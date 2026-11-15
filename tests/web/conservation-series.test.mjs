@@ -15,6 +15,7 @@ const {
   orderInOwnPlaces,
   orderSeriesByRingRows,
   orderedConservationSources,
+  parseConservationLabelText,
   reassignDrawnRingColors,
   reassignRingColorsOnReorder,
   reconcileConservationSeries,
@@ -362,4 +363,11 @@ test('the series takes its managed ring rows\' order, each entry in a place the 
   const items = ['x', 3, 'y', 1, 2];
   assert.equal(orderInOwnPlaces(items, (item) => (typeof item === 'number' ? item : undefined)), true);
   assert.deepEqual(items, ['x', 1, 'y', 2, 3]);
+});
+
+// OV-2792: ring names typed in an fa or ar UI are cut at the Arabic comma too.
+test('ring names are cut at the comma, the Arabic comma and a line break', () => {
+  assert.deepEqual(parseConservationLabelText('Ring A، Ring B'), ['Ring A', 'Ring B']);
+  assert.deepEqual(parseConservationLabelText('Ring A\nRing B, Ring C'), ['Ring A', 'Ring B', 'Ring C']);
+  assert.deepEqual(parseConservationLabelText(''), []);
 });
