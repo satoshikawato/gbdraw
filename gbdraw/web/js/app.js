@@ -42,6 +42,7 @@ import { keepsListFocus } from './app/list-focus.js';
 import { FIELD_HINT_LISTENERS, hintWidth } from './app/field-hint.js';
 import { formatFeatureLocation } from './services/feature-utils.js';
 import { UI_LOCALES, joinSentences, numberText, sentenceSeparator, t, thenArrow, thenText, tm, tn, tx, uiLocale } from './utils/i18n.js';
+import { itemListText } from './utils/item-list.js';
 import { errorText } from './utils/error-text.js';
 import { INTERACTIVE_GALLERY_URL } from './utils/gallery-routes.js';
 import { DEFAULT_RECORD_GAP_PX, ROW_GAPS_MAX_SHARE } from './contracts/schema.generated.js';
@@ -71,7 +72,7 @@ const app = createApp({
 // field to that directive (app/committed-value.js). `thenText` writes "a, then b"
 // (`thenArrow` the arrow alone between two elements) and `comparisonPairLabel` a
 // comparison pair ("#1 → #2"), in the reading direction of the UI language.
-Object.assign(app.config.globalProperties, { t, tn, tx, tm, numberText, thenArrow, thenText, comparisonPairLabel, uiLocale, errorText, UI_LOCALES, joinSentences, sentenceSeparator, INTERACTIVE_GALLERY_URL, DEFAULT_RECORD_GAP_PX, ROW_GAPS_MAX_SHARE, SVG_SIZE_UNIT, settleCommittedField });
+Object.assign(app.config.globalProperties, { t, tn, tx, tm, numberText, itemListText, thenArrow, thenText, comparisonPairLabel, uiLocale, errorText, UI_LOCALES, joinSentences, sentenceSeparator, INTERACTIVE_GALLERY_URL, DEFAULT_RECORD_GAP_PX, ROW_GAPS_MAX_SHARE, SVG_SIZE_UNIT, settleCommittedField });
 // A sentence with elements inside it: <i18n-text :text="t('…{name}…')"> with a #name slot.
 app.component('I18nText', I18nText);
 app.directive('dialog-focus', dialogFocus);
