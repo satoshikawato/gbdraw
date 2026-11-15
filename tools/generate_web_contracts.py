@@ -125,6 +125,9 @@ _CONSTANTS: tuple[tuple[str, str, str], ...] = (
     ("TYPE_COLOR_VALUE", "gbdraw.features.colors", "TYPE_COLOR_VALUE"),
     # The color such a rule draws a type in when the palette has neither the type nor a `default`.
     ("FALLBACK_TYPE_COLOR", "gbdraw.features.colors", "FALLBACK_TYPE_COLOR"),
+    # The sign of a `#N` record selector and the key of a `hash=` feature selector, as the Web writes them.
+    ("RECORD_INDEX_SELECTOR_PREFIX", "gbdraw.io.record_select", "RECORD_INDEX_SELECTOR_PREFIX"),
+    ("FEATURE_HASH_SELECTOR_KEY", "gbdraw.features.selector_values", "FEATURE_HASH_SELECTOR_KEY"),
     ("CLI_RECORD_KEY_PREFIX", "gbdraw.api.record_planning", "CLI_RECORD_KEY_PREFIX"),
     ("EXPANDED_RECORD_KEY_SEPARATOR", "gbdraw.api.requests", "EXPANDED_RECORD_KEY_SEPARATOR"),
     ("CONFIG_UNSET_NUMBER_SPELLINGS", "gbdraw.core.numeric", "UNSET_NUMBER_SPELLINGS"),

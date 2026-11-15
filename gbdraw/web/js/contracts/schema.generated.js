@@ -194,6 +194,12 @@ export const TYPE_COLOR_VALUE = 'palette';
 // gbdraw/features/colors.py: FALLBACK_TYPE_COLOR
 export const FALLBACK_TYPE_COLOR = '#d3d3d3';
 
+// gbdraw/io/record_select.py: RECORD_INDEX_SELECTOR_PREFIX
+export const RECORD_INDEX_SELECTOR_PREFIX = '#';
+
+// gbdraw/features/selector_values.py: FEATURE_HASH_SELECTOR_KEY
+export const FEATURE_HASH_SELECTOR_KEY = 'hash';
+
 // gbdraw/api/record_planning.py: CLI_RECORD_KEY_PREFIX
 export const CLI_RECORD_KEY_PREFIX = 'record-';
 

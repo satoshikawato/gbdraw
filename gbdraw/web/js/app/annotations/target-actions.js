@@ -3,7 +3,8 @@ import { isUnspecifiedRecordSelectorValue } from '../../services/record-options.
 import { featureIdentityKeyOf } from '../../services/feature-placement.js';
 import { recordIndexNumber } from '../../services/record-draw-selection.js';
 import { renderErrorText } from '../../utils/error-normalization.js';
-import { CODE_TEXT, msg } from '../../utils/i18n.js';
+import { msg } from '../../utils/i18n.js';
+import { SELECTOR_TEXT } from '../../utils/selector-syntax.js';
 /** @import { ErrorTextPart } from '../../utils/error-normalization.js' */
 
 /**
@@ -37,7 +38,7 @@ export const parseAnnotationRecordSelectorValue = (value) => {
     return {
       selector: null,
       error: { text: msg('Invalid record selector {selector}. Use {form} or record_id.'),
-        params: { selector: JSON.stringify(text), form: CODE_TEXT.recordNumber } }
+        params: { selector: JSON.stringify(text), form: SELECTOR_TEXT.recordNumber } }
     };
   }
   const index = number - 1;
