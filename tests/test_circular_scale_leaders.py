@@ -387,8 +387,8 @@ def test_a_region_band_or_spacer_outside_the_features_does_not_hold_the_outer_la
     seen = []
     radii_of = assemble_module.circular_label_radii
 
-    def recording(radial_layout):
-        seen.append((radial_layout, radii_of(radial_layout)))
+    def recording(radial_layout, *args):
+        seen.append((radial_layout, radii_of(radial_layout, *args)))
         return seen[-1][1]
 
     monkeypatch.setattr(assemble_module, "circular_label_radii", recording)
