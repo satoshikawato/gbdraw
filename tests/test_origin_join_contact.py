@@ -28,7 +28,9 @@ from gbdraw.config.models import CircularRenderProfile, GbdrawConfig
 from gbdraw.config.modify import modify_config_dict
 from gbdraw.config.toml import load_config_toml
 from gbdraw.features.factory import FeatureLayerMode, create_feature_layers
-from gbdraw.labels.circular import _is_label_embedded_in_segment, prepare_label_list
+from gbdraw.labels.circular import (
+    EmbeddedGlyphBox, EmbeddedTextPath, embedded_glyphs_outline_margin_px, prepare_label_list,
+)
 from gbdraw.labels.circular_candidates import _candidate_segment
 from gbdraw.labels.coordinates import display_label_segment
 from gbdraw.svg.circular_features import _span_bp, circular_feature_parts
@@ -248,6 +250,20 @@ def test_a_display_start_inside_a_record_on_a_shared_circle_joins_over_the_origi
 
 
 _ROUND_THE_RECORD = [("single", SimpleLocation(0, _LENGTH, strand=1)), ("over", _join((1500, 3000), (0, 1500)))]
+
+
+def _is_label_embedded_in_segment(
+    label_start: float, label_end: float, segment_start: float, segment_end: float, total_length: int,
+) -> bool:
+    """Whether glyphs spanning ``label_start..label_end`` stand inside the block ``segment_start..segment_end``
+    (read clockwise round the circle) on a lane whose outline is wider than the glyphs: the embed check's block
+    rule (``embedded_glyphs_outline_margin_px``) alone."""
+    radius = 100.0
+    half_px = 0.5 * (label_end - label_start) * 2 * math.pi * radius / total_length
+    return embedded_glyphs_outline_margin_px(
+        EmbeddedTextPath(radius, False), EmbeddedGlyphBox(-half_px, half_px, -1.0, 1.0),
+        0.5 * (label_start + label_end), total_length, lambda _position: (0.0, 1000.0), (segment_start, segment_end),
+    ) >= 0.0
 
 
 def _embeds_a_short_label(segment, total_length: int) -> bool:
