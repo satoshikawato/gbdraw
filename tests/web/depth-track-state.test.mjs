@@ -16,7 +16,8 @@ await writeFile(join(tempDir, 'services', 'track-slot-display.js'), await readFi
 await cp(new URL('../../gbdraw/web/js/utils', import.meta.url), join(tempDir, 'utils'), { recursive: true });
 // color-utils.js reads the generated palette name aliases.
 await cp(new URL('../../gbdraw/web/js/contracts/schema.generated.js', import.meta.url), join(tempDir, 'contracts', 'schema.generated.js'));
-// The series settings' names, values and defaults are the request description's.
+// The series settings' names, values and defaults are the request description's; track-slot-display.js reads the
+// annotation marks from it.
 await cp(new URL('../../gbdraw/web/js/contracts/request-shape.generated.js', import.meta.url), join(tempDir, 'contracts', 'request-shape.generated.js'));
 // track-slot-display.js reads the generated size-class boundaries.
 await writeFile(
