@@ -388,6 +388,22 @@ kept. It can enlarge the canvas by up to about 24 px and adds about 1 to 8 s to
 the drawing of a repaired map. Records the repair does not change are not
 affected.
 
+If a record's horizontal Circular labels still overlap or have crossing leader
+lines after the repair, gbdraw tries placing them again, packed along the
+ellipse the labels are placed on and in genome order. It first keeps every
+label on the half of the circle that holds its feature; if that does not fit,
+it moves the run of labels at 12 or 6 o'clock to the other side. Of those
+arrangements, built in order of how few labels they move, it tries the first
+one with the fewest crossing leader lines. Two packed labels on one text line
+stay at least one character apart (1 em of the largest label font on that
+side), also after the later adjustments. The packed layout is drawn only if it
+leaves no overlapping labels and no crossing leader lines; otherwise the record
+keeps its first layout and the rules below apply. A record whose first layout
+has no overlaps or crossings is never packed. With a set figure width or
+height, gbdraw finds the size with the first layout and finds it again with
+packing only if that figure does not fit, so such a figure can take about
+twice as long to draw.
+
 - If any labels overlap, or radial labels need more room than the circular
   tracks leave, nothing is drawn. The command line prints `ERROR:` with the
   message and exits with status 1. Python raises `LabelsDoNotFitError`, a
