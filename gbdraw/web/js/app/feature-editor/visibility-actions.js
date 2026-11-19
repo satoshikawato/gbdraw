@@ -45,7 +45,7 @@ import { msg, t } from '../../utils/i18n.js';
 /**
  * @typedef {object} FeatureVisibilityActionsOptions
  * @property {Pick<WebState, 'activeDrawing' | 'clickedFeature' | 'errorLog' | 'extractedFeatures' | 'featureCatalog'
- *   | 'featureVisibilityScopeDialog' | 'labelReflowProcessing' | 'orthogroups' | 'resultGenerationKey' | 'results'
+ *   | 'featureVisibilityScopeDialog' | 'orthogroups' | 'resultGenerationKey' | 'results'
  *   | 'selectedResultIndex' | 'sessionOperationAvailability' | 'svgContainer'>} state App state (state.js).
  * @property {(options: { domains: readonly string[] }) => boolean} showEditorIntent
  *   The root's port of the editor intent onto the displayed Result (R13), which
@@ -539,15 +539,14 @@ export const createFeatureVisibilityActions = ({
   // does not draw asks for the rerender (R-5). The draft keeps a rule that
   // Generate rejects. An edit that leaves the rules Generate reads as they
   // were (a rule added, or a field set before its value) projects nothing.
-  // A rerender that runs when the rules change may have read the old ones and
-  // is about to replace the Result this edit is decided against. The newest
-  // edit asks for one more rerender when a rerender was running as it began,
-  // or when a later projection superseded its own, as the display of that
-  // rerender's Result does (OV-330, OV-1134). A Result display that supersedes
-  // the newest edit while no rerender runs asks for none, so the edit asks
-  // when the displayed Result lacks what the rules draw (OV-1141). An older
-  // edit does not: the newer edit asks, or projects on the newer Result. Nor
-  // does an edit of a table Generate rejects.
+  // A rerender that runs when the rules change and read the old ones does not
+  // keep its Result: it runs again from the edited rules (its admission,
+  // `committedEditorIntentIsCurrent`), so the edit asks for nothing more than
+  // it would with no rerender running (OV-330, OV-3845). A Result display that
+  // supersedes the newest edit asks for no rerender, so the edit asks when the
+  // displayed Result lacks what the rules draw (OV-1141). An older edit does
+  // not: the newer edit asks, or projects on the newer Result. Nor does an
+  // edit of a table Generate rejects.
   /**
    * @param {DrawingState} drawing
    * @param {(rules: FeatureVisibilityRuleDraft[]) => boolean | void} edit Changes the copy; false writes nothing.
@@ -561,12 +560,10 @@ export const createFeatureVisibilityActions = ({
     replaceVisibilityRules(drawing.slices.visibilityRules, rules);
     if (JSON.stringify(requestFeatureVisibilityRules(rules)) === requested) return true;
     const editRun = ++visibilityEditRun;
-    const rerendering = state.labelReflowProcessing.value;
     const outcome = await runProjection(drawing);
     const projection = outcome.status === 'projected' ? outcome.projection : null;
     const newest = editRun === visibilityEditRun;
     const rerender = Boolean(projection?.needsRerender)
-      || (rerendering && outcome.status !== 'rejected' && newest)
       || (outcome.status === 'superseded' && newest && await displayLacksRules(drawing));
     if (projection?.updated || rerender) followLabels({ rerender });
     return true;

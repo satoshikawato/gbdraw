@@ -23,7 +23,8 @@ const { showDrawing } = require('./helpers/drawing-bar.cjs');
 const {
   SINGLE_FIXTURE, DEPTH_TSV, open, openBothDrawings, otherMode, switchDrawing, generate, popupEdit, addVisibilityRule, appAction, addColorRule, history, FL1_OFF,
   legendRowColor, FL1_ALPHA, renameRow, legendRowStrokeColor, editorLegendRows, switchPalette, deleteLegendRow,
-  BATCH_0004_OFF, renameLegendRow, resetSettings, displayWhileSaveHeld, saveWhileDisplaying, loadFeatureEdits
+  BATCH_0004_OFF, renameLegendRow, resetSettings, displayWhileSaveHeld, saveWhileDisplaying, loadFeatureEdits,
+  holdNextRerender, insideHeldRerender, releaseRerender
 } = require('./helpers/live-generate-parity-steps.cjs');
 const { WORK_ALLOWLIST } = require('./helpers/live-work-allowlist.mjs');
 const { drawnAnnotationMarks, fasta, genbankBases, reverseComplement, searchByAction, span } = require('./helpers/sequence-search.cjs');
@@ -1895,6 +1896,32 @@ test('a label text edit on a Linear diagram draws the leader Generate draws, Aut
   await open(page, { mode: 'linear', results: 'single', reflow: 'off' });
   await popupEdit(page, 'FL1', { labelText: 'alpha protein, edited live with a much longer text' });
   await expectLiveEqualsGenerate(page, { allowed: [], label: 'the edit on a Linear diagram' });
+});
+// OV-4000: with Auto Reflow on, a label text edit asks for a rerender; an Undo
+// made while that rerender runs restores the text, and asks for none, since the
+// shown Result draws the restored text. The rerender read the edited text, so
+// its Result is not kept: it runs again from the restored text.
+test('an Undo inside the rerender of a label text edit leaves the label Generate draws, Auto Reflow on (OV-4000)', async ({ page }) => {
+  test.setTimeout(300_000);
+  await open(page, { mode: 'linear', results: 'single', reflow: 'on' });
+  await holdNextRerender(page);
+  await evaluateWithRetainedPromise(page, async () => {
+    const app = window.__GBDRAW_APP__;
+    await app.openFeatureEditorFromList(app.filteredFeatures.find((item) => item.locus_tag === 'FL2'), null);
+    await window.Vue.nextTick();
+    app.clickedFeature.labelText = 'beta protein, edited live';
+    await app.updateClickedFeatureLabelText();
+    if (app.labelTextScopeDialog.show) await app.handleLabelTextScopeChoice('single');
+    if (app.hiddenLabelTextDialog.show) await app.handleHiddenLabelTextChoice('show');
+    app.clickedFeature = null;
+  });
+  await insideHeldRerender(page);
+  // The rerender is held, so the Undo is not followed by a settle here.
+  await page.evaluate(() => window.__GBDRAW_HISTORY__.undo());
+  expect(await page.evaluate(() => Object.values(window.__GBDRAW_APP__.featureOverrides)
+    .filter((row) => row.labelText).length), 'the Undo takes the label text back').toBe(0);
+  await releaseRerender(page);
+  await expectLiveEqualsGenerate(page, { label: 'an Undo inside the label text edit\'s rerender' });
 });
 // The random walk's allowance for an Undo covers the edited label alone: a leader
 // lost on any other label is a difference. The test removes one to show it.

@@ -74,6 +74,7 @@ import {
   committedFeatureVisibilityMatches,
   requestRecordSources,
   projectCommittedEditorIntent,
+  committedEditorIntentIsCurrent,
   projectCommittedRecordTransform,
   projectLiveSettingWrites,
   requireRedrawableCommittedSession,
@@ -6459,7 +6460,11 @@ export const createRunAnalysis = ({
         decorationContinuity,
         mode: canonical.renderRequest.mode,
         kind: 'reflow',
-        shouldAdmit: paint.shouldAdmit,
+        // Nor is a Result whose editor intent changed while it ran (any value the request read): an Undo asks for
+        // no rerender when the shown Result draws what it restores, so this one runs again (OV-3845, OV-4000). A
+        // record rotation or an alignment Apply does not ask: History refuses an Undo while it runs, and an edit
+        // made meanwhile asks for its own rerender, which runs after it.
+        shouldAdmit: () => paint.shouldAdmit() && committedEditorIntentIsCurrent(canonical),
         prepareCommit: prepareReflowResultCommit,
         prepareCommitInput: {
           featureColorOverrides: drawing.featureColorOverrides,

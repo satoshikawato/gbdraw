@@ -545,12 +545,13 @@ assert.equal(appliedPreviewChanges.length, previewChangeCountBeforeStaleApply);
   assert.equal(follows.length, followCount + 1);
 }
 
-// OV-330: a rule edit made while an automatic rerender runs is decided
-// against the Result that rerender is about to replace, and the rerender may
-// have read the rules before the edit. The edit therefore asks for one more
-// rerender (the running one coalesces it), also when the displayed Result
-// already draws what the edited rules draw. Without a running rerender, such
-// an edit asks for nothing.
+// OV-330, OV-3845: a rule edit made while an automatic rerender runs asks for
+// no rerender by itself. A rerender that read the rules before the edit does
+// not keep its Result: its admission (`committedEditorIntentIsCurrent`, pinned
+// in tests/web/session-request.test.mjs) runs it again from the edited
+// rules. So the edit asks for what it asks with no rerender running: nothing
+// when the displayed Result draws what the edited rules draw, also when that
+// Result's display supersedes the edit's projection (OV-1134).
 {
   const catalog = {
     schema: 5,
@@ -606,23 +607,20 @@ assert.equal(appliedPreviewChanges.length, previewChangeCountBeforeStaleApply);
   assert.deepEqual(follows, [], 'a rule that draws what the Result draws asks for nothing');
   rerenderState.labelReflowProcessing.value = true;
   await owner.setFeatureVisibilityRuleField(0, 'value', '^(A)$');
-  assert.deepEqual(follows, [{ rerender: true }], 'an edit during a rerender asks for one more');
+  assert.deepEqual(follows, [], 'an edit during a rerender asks for nothing more');
   // OV-1134: the display of the rerender's Result projects while the edit
-  // still waits for its matches, which supersedes the edit's projection; the
-  // edit still asks for one more rerender.
-  follows.length = 0;
+  // still waits for its matches, which supersedes the edit's projection; that
+  // Result draws what the edited rules draw, so the edit asks for nothing.
   const edit = owner.setFeatureVisibilityRuleField(0, 'value', '^((A))$');
   await owner.projectFeatureVisibility();
   await edit;
-  assert.deepEqual(follows, [{ rerender: true }], 'a superseded edit during a rerender still asks for one more');
-  // Two edits of one burst, both superseded by that display projection, ask
-  // for one rerender: only the newest edit asks.
-  follows.length = 0;
+  assert.deepEqual(follows, [], 'a superseded edit during a rerender asks for nothing');
+  // Nor does a burst of edits superseded by that display projection.
   const first = owner.setFeatureVisibilityRuleField(0, 'value', '^(((A)))$');
   const second = owner.setFeatureVisibilityRuleField(0, 'value', '^((((A))))$');
   await owner.projectFeatureVisibility();
   await Promise.all([first, second]);
-  assert.deepEqual(follows, [{ rerender: true }], 'a burst of superseded edits asks for one rerender');
+  assert.deepEqual(follows, [], 'a burst of superseded edits asks for nothing');
   // A rule table Generate rejects asks for none: the rerender would fail.
   rerenderState.biologicalFeatures = ref(catalog.items[0].biologicalFeatures);
   follows.length = 0;

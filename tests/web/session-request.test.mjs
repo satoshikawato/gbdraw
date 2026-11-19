@@ -28,6 +28,7 @@ const {
   normalizeWebGridColumnOrdering,
   promoteCanonicalRenderRequestToCurrent,
   projectCommittedEditorIntent: projectDrawingEditorIntent,
+  committedEditorIntentIsCurrent,
   projectCommittedRecordTransform,
   projectCommittedSimilarityAlignment,
   projectCanonicalSessionRequest,
@@ -3045,7 +3046,24 @@ for (const [label, targetPatch, transformPatch, requestPatch] of [
       assert.equal(reflow.resources[resourceId], committed.resources[resourceId]);
     }
   });
-
+  // OV-3845, OV-4000: the candidate is current while the page holds every editor intent value it read; a change of
+  // any one (an edit, or an Undo that a rerender running meanwhile did not read) makes it stale, and a write back of
+  // the value read makes it current again. No list of tables: each value the projection reads counts.
+  assert.equal(committedEditorIntentIsCurrent(reflow), true, 'current as projected');
+  const featureRow = Object.values(draft.featureOverrides)[0];
+  const visibilityRules = draft.featureVisibilityRules.value;
+  for (const [label, change, restore] of [
+    ['a per-feature label text (OV-4000)', () => { featureRow.labelText = 'Renamed f1 again'; }, () => { featureRow.labelText = 'Renamed f1'; }],
+    ['a Feature visibility rule (OV-3845)', () => { draft.featureVisibilityRules.value = []; }, () => { draft.featureVisibilityRules.value = visibilityRules; }],
+    ['a bulk label text', () => { draft.labelTextBulkOverrides.alpha = 'Alpha'; }, () => { draft.labelTextBulkOverrides.alpha = 'Renamed alpha'; }],
+    ['a specific color rule', () => { draft.manualSpecificRules[0].color = '#000000'; }, () => { draft.manualSpecificRules[0].color = '#445566'; }]
+  ]) {
+    change();
+    assert.equal(committedEditorIntentIsCurrent(reflow), false, `${label}: changed`);
+    restore();
+    assert.equal(committedEditorIntentIsCurrent(reflow), true, `${label}: written back`);
+  }
+  assert.throws(() => committedEditorIntentIsCurrent(committed), /not projected from the editor intent/);
 }
 
 state.form.prefix = '';
