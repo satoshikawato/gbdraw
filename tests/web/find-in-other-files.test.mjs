@@ -480,7 +480,7 @@ test('typing in Start or End counts the genes once typing pauses', async () => {
   assert.equal(calls.steps.filter((step) => step.step === 'reference').length, counted + 1);
 });
 
-// The ends a window reaches and the genes of a File are shown items, joined by their one owner (utils/item-list.js).
+// The ends a window reaches and the genes of a File are shown items, joined by their one owner (itemListText in utils/i18n.js).
 test('the contig ends and the gene lists of a File are joined as the UI language joins shown items', async () => {
   const plan = { ...searchPlan(), files: [
     filePlan('a', [planned('a', 'A', 1, 1, 9000, { genes: [1], ends: [true, true] })], [], coverage(['p1'], [], ['p2', 'p3']))
