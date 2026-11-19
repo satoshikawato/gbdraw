@@ -235,7 +235,6 @@ IMPORT_CYCLE_SIZES: dict[str, int] = {
 }
 
 FUNCTION_STATEMENTS: dict[str, int] = {
-    "gbdraw/analysis/collinearity_units.py::build_collinearity_unit_index": 75,
     "gbdraw/analysis/ortholog_paths.py::OrthologPathCollection._build_index": 60,
     "gbdraw/analysis/protein_artifacts.py::validate_current_derived_protein_artifacts": 79,
     "gbdraw/analysis/protein_colinearity.py::_build_adjacent_display_edges_by_pair": 92,
