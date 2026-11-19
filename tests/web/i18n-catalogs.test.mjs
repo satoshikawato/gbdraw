@@ -18,7 +18,7 @@ import { pathToFileURL } from 'node:url';
 
 import { makeTempDirSync, removeTempDir } from './helpers/temp-dir.cjs';
 import {
-  CONTEXT_SEPARATOR, SOURCE_LOCALE, UI_LOCALES, joinSentences, listText, msg, numberText, pluralTranslation, sentenceBody, sentenceSeparator, setUiLocale, t, textParts, tm, tn, tx, uiLocale,
+  CONTEXT_SEPARATOR, SOURCE_LOCALE, UI_LOCALES, itemListText, joinSentences, listText, msg, numberText, pluralTranslation, sentenceBody, sentenceSeparator, setUiLocale, t, textParts, thenText, tm, tn, tx, uiLocale,
   uiLocaleOf
 } from '../../gbdraw/web/js/utils/i18n.js';
 import { COLLINEAR_COLOR_MODE_TEXT, memberValueLabelKeys } from '../../gbdraw/web/js/services/pairwise-match-popup.js';
@@ -925,7 +925,7 @@ const loadWithRightToLeftFixture = async () => {
   assert.equal(source.split(opening).length, 2, 'the fixture inserts its language at the start of UI_LOCALES');
   const directory = makeTempDirSync('i18n-rtl-');
   const path = join(directory, 'i18n.js');
-  writeFileSync(path, source.replace(opening, `${opening}  Object.freeze({ tag: 'qaa', name: 'qaa', sentenceSeparator: ' ', textStyle: 'cased', dir: 'rtl' }),\n`));
+  writeFileSync(path, source.replace(opening, `${opening}  Object.freeze({ tag: 'qaa', name: 'qaa', sentenceSeparator: ' ', textStyle: 'cased', dir: 'rtl', listSeparator: ', ' }),\n`));
   try {
     return await import(pathToFileURL(path).href);
   } finally {
@@ -988,7 +988,8 @@ test('in a right-to-left language each left-to-right run with a value is isolate
     i18n.t('{pair}: {text}.', { pair: i18n.thenText('#1', '#2'), text: 'متن' }),
     i18n.listText([i18n.thenText('#1', '#2'), i18n.thenText('#3', '#4')]),
     i18n.t('{name} copy', { name: 'دایره' }),
-    i18n.fillText(i18n.t('{name} copy'), { name: 'دایره' })
+    i18n.fillText(i18n.t('{name} copy'), { name: 'دایره' }),
+    i18n.itemListText(['GenBank', 'x (y)'])
   ];
   const english = shown();
   try {
@@ -1024,7 +1025,9 @@ test('in a right-to-left language each left-to-right run with a value is isolate
       '⟪⟨⟪⟨#1⟩ ← ⟨#2⟩⟩⟩ and ⟨⟪⟨#3⟩ ← ⟨#4⟩⟩⟩⟩',
       '⟨دایره⟩ کپی',
       // A stored text (a copied drawing's name) has no isolate.
-      'دایره کپی'
+      'دایره کپی',
+      // Items without a conjunction read right to left as one isolate, each item isolated.
+      '⟪⟨GenBank⟩, ⟨x (y)⟩⟩'
     ].map((value) => (Array.isArray(value) ? value.map((part) => (part.text ? { text: ISOLATED(part.text) } : part)) : ISOLATED(value))));
     assert.equal(renderErrorText(errorParts), 'Close the group with ). Column 3, line 7.', 'the English text of an error has no isolate');
     await i18n.setUiLocale('en');
@@ -1032,7 +1035,8 @@ test('in a right-to-left language each left-to-right run with a value is isolate
     assert.deepEqual(shown(), english);
     assert.deepEqual(english.slice(0, 9), ['Rows 3–9', 'GC skew', 'Depth series #2', '80% identity', '1/3 jobs', '"gene (x)" (deleted)', 'Length 1,234 bp.', '2 rows', 'NC_1 is linear']);
     assert.deepEqual(english.slice(11), ['GenBank and x (y)', '→', 'Close the group with ). Column 3, line 7.', 'Rows 1–9', 'NC_1 1–9', '5 px (auto)',
-      'Circular record NC_1 نمونه', '10 × 20', '1..9', "The record's 3 rows", 'ج skew', '#1 → #2', '#1 → #2: متن.', '#1 → #2 and #3 → #4', 'دایره copy', 'دایره copy']);
+      'Circular record NC_1 نمونه', '10 × 20', '1..9', "The record's 3 rows", 'ج skew', '#1 → #2', '#1 → #2: متن.', '#1 → #2 and #3 → #4', 'دایره copy', 'دایره copy',
+      'GenBank, x (y)']);
   } finally {
     if (previous) Object.defineProperty(globalThis, 'document', previous); else delete globalThis.document;
   }
@@ -1087,6 +1091,23 @@ test('a list keeps today\'s English and uses the locale\'s list pattern in every
     for (const [tag, two, three] of [['id', 'A dan B', 'A, B, dan C'], ['vi', 'A và B', 'A, B và C'], ['th', 'AและB', 'A B และC']]) {
       await setUiLocale(tag, async () => ({ default: {} }));
       assert.deepEqual([listText(['A', 'B']), listText(['A', 'B', 'C'])], [two, three], tag);
+    }
+  } finally {
+    await setUiLocale(SOURCE_LOCALE);
+  }
+});
+
+// Shown items one after the other with no conjunction (record ids, gene names, file names): each UI language's
+// separator (`listSeparator`); every shipped language keeps the bytes of `join(', ')`.
+test('a list of items without a conjunction takes the separator of the UI language', async () => {
+  assert.deepEqual(UI_LOCALES.filter(({ listSeparator }) => listSeparator !== ', ').map(({ tag }) => tag), []);
+  for (const items of [[], ['NC_000913'], ['NC_000913', 'NC_002695'], ['contig start', 'contig end', 'x']]) {
+    assert.equal(itemListText(items), items.join(', '), JSON.stringify(items));
+  }
+  try {
+    for (const { tag } of UI_LOCALES) {
+      await setUiLocale(tag, async () => ({ default: {} }));
+      assert.equal(itemListText(['NC_1', 'gene (x)', 'شروع کانتیگ']), 'NC_1, gene (x), شروع کانتیگ', tag);
     }
   } finally {
     await setUiLocale(SOURCE_LOCALE);
