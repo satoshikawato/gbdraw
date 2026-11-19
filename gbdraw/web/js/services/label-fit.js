@@ -367,7 +367,7 @@ export const labelFitRowReasonText = (reason) => {
     case 'font_limit': return t('Does not fit down to {size} {unit}', { size: numberText(reason.limit), unit: SIZE_UNIT });
     case 'spacing_limit': return t('Does not fit down to {spacing} {unit} label spacing', { spacing: numberText(reason.limit), unit: SIZE_UNIT });
     case 'search_bound': return tn(reason.limit, 'No value found within {count} second.',
-      'No value found within {count} seconds.', { count: numberText(reason.limit) });
+      'No value found within {count} seconds.');
     case 'combination_limit': return t('Does not fit at {size} {unit} up to Y offset {limit}',
       { size: numberText(reason.fontSize), unit: SIZE_UNIT, limit: numberText(reason.limit) });
     case 'labels_do_not_fit': return reason.counts.length
