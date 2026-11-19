@@ -247,6 +247,12 @@ export const askingTrackRowRemoval = ({ askChoice, runUndoable, busy, rows, mode
 
 /** @param {number} index A row's index in its stack. @param {unknown} id Its slot id. */
 export const trackRowItem = (index, id) => t('{row} ({id})', { row: trackRowName(index), id: String(id) });
+/**
+ * A row as a question that names several drawings names it: `trackRowItem` in its drawing (D-39).
+ * @param {string} drawing The drawing's name as its tab shows it.
+ * @returns {(index: number, id: unknown) => string}
+ */
+export const trackRowInDrawingItem = (drawing) => (index, id) => t('{row} in {drawing}', { row: trackRowItem(index, id), drawing });
 
 /** A stack row as Add track reads it: its slot id, switch, renderer and params. @typedef {{ id?: unknown, enabled?: unknown, renderer?: unknown, params?: unknown }} AnnotationAddRow */
 /** The action id of the choice that adds a row drawing the set of this id again. */
@@ -335,19 +341,24 @@ export const emptyDepthSeriesText = (series) => tn(series.length,
  * one reading of it: a Depth row left on with no file that another row reaches turns off (`alsoOff`), as does every
  * row that starts at or extends to a row that leaves or turns off (`reaching`, by place in `stack`); `emptySeries`
  * are the Depth series then left with no file while the drawing draws Depth, and `staying` names the Depth rows that
- * stay in the stack turned off. A Depth source removal (`askTrackSourceRemoval`) and a File card's Replace that
- * removes Depth files (`createCircularSourceReplacementQuestion`) read it; `depthLossSentences` says it.
+ * stay in the stack turned off and `reachingItems` the rows that reach, each as `nameRow` names it (`trackRowItem`;
+ * `trackRowInDrawingItem` in a question that names several drawings). A Depth source removal
+ * (`askTrackSourceRemoval`) and a File card's Replace that removes Depth files
+ * (`createCircularSourceReplacementQuestion`) read it; `depthLossSentences` says it.
  * @param {readonly SwitchedTrackRow[]} stack @param {'circular' | 'linear'} mode @param {DepthSourceLoss} loss
- * @returns {{ alsoOff: Set<string>, reaching: number[], turnedOff: Set<string>, emptySeries: readonly number[], staying: string[] }}
+ * @param {(index: number, id: unknown) => string} [nameRow]
+ * @returns {{ alsoOff: Set<string>, reaching: number[], reachingItems: string[], turnedOff: Set<string>,
+ *   emptySeries: readonly number[], staying: string[] }}
  */
-export const depthLossOutcome = (stack, mode, loss) => {
+export const depthLossOutcome = (stack, mode, loss, nameRow = trackRowItem) => {
   const alsoOff = new Set([...loss.stayingOn].filter((id) => overlayRowsReaching(stack, mode, new Set([id])).length > 0));
   const reaching = overlayRowsReaching(stack, mode, new Set([...loss.leaving, ...alsoOff]));
   const turnedOff = new Set([...reaching.map((index) => String(stack[index].id)), ...alsoOff]);
   return {
     alsoOff, reaching, turnedOff,
+    reachingItems: reaching.map((index) => nameRow(index, stack[index].id)),
     emptySeries: loss.emptySeries(turnedOff),
-    staying: stack.flatMap((row, index) => (alsoOff.has(String(row.id)) ? [trackRowItem(index, row.id)] : []))
+    staying: stack.flatMap((row, index) => (alsoOff.has(String(row.id)) ? [nameRow(index, row.id)] : []))
   };
 };
 /**

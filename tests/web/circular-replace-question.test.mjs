@@ -106,16 +106,32 @@ test('OV-3954: a Replace that leaves a Depth series with no file says Generate w
   assert.deepEqual(two.changes, [{ drawing: 'drawing-1', change: SAME_SERIES }]);
 });
 
-test('OV-3955: a Replace that removes a Depth row another row reaches names that row, which turns off too', async () => {
+const reachingStack = () => {
   const row = (id, renderer, params = {}, side = 'inside') => ({ id, renderer, enabled: true, side, z: 0, params });
-  const slots = [
+  return [
     row('features', 'features', { lane_direction: 'outside' }, 'outside'),
     row('depth', 'depth', { track_index: 0 }),
     { ...row('mark', 'annotations', { set_id: 'tint_set', anchor_slot: 'depth', layer: 'foreground' }, 'overlay'), z: 1 }
   ];
-  const asked = await askedOnReplace(await drawingWith(genbank('a.gbk', genbankA), [['sample-a.tsv']], { slots }), genbank('b.gbk', genbankB));
+};
+
+test('OV-3955: a Replace that removes a Depth row another row reaches names that row, which turns off too', async () => {
+  const asked = await askedOnReplace(
+    await drawingWith(genbank('a.gbk', genbankA), [['sample-a.tsv']], { slots: reachingStack() }), genbank('b.gbk', genbankB));
   assert.deepEqual(asked.items, ['#1 BGC0000708: sample-a.tsv', 'Track row 3 (mark)']);
   assert.equal(asked.description, `${LEAVING} This row starts at or extends to a track that this change removes or turns off. It is turned off too, as it cannot be drawn without that track.`);
+});
+
+test('D-39: a Replace in several drawings names each row that turns off with its drawing', async () => {
+  const asked = await askedOnReplace([
+    await drawingWith(genbank('a.gbk', genbankA), [['sample-a.tsv']], { slots: reachingStack() }),
+    await drawingWith(genbank('a.gbk', genbankA), [['sample-a.tsv']], { id: 'drawing-2', slots: reachingStack() })
+  ], genbank('b.gbk', genbankB));
+  assert.deepEqual(asked.items, [
+    '#1 BGC0000708 in Drawing 1: sample-a.tsv', '#1 BGC0000708 in Drawing 2: sample-a.tsv',
+    'Track row 3 (mark) in Drawing 1', 'Track row 3 (mark) in Drawing 2'
+  ]);
+  assert.equal(asked.description, `${LEAVING} These rows start at or extend to a track that this change removes or turns off. They are turned off too, as they cannot be drawn without that track.`);
 });
 
 test('OV-3954: a Replace that leaves every Depth series a file, or a drawing that draws no Depth, adds no sentence', async () => {
