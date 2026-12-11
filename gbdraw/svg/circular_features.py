@@ -254,22 +254,22 @@ def _ray_radius_on_chord(angle_deg: float, start: tuple[float, float], end: tupl
     return (start[0] * dy - start[1] * dx) / across
 
 
-def circular_block_edge_radii_at(
+def circular_block_edge_radii(
     coord_dict: CircularCoordDict,
     glyph: LinearBlockGlyph,
-    position_bp: float,
     total_length: int,
     head_length_bp: float,
     inner_radius_px: float,
     center_radius_px: float,
     outer_radius_px: float,
     shaft_width_ratio: float,
-) -> tuple[float, float]:
-    """The inner and outer radius, at ``position_bp`` (held to the block), of the outline the block's path draws as
-    ``glyph`` (``generate_circular_*_path_with_radii``): the lane's edges on a rectangle, the shaft's on a narrowed
-    shaft, and in an arrowhead the straight edges from the shoulder's corners to the tip on the centre radius."""
+) -> Callable[[float], tuple[float, float]]:
+    """The inner and outer radius, as a function of the position (held to the block), of the outline the block's
+    path draws as ``glyph`` (``generate_circular_*_path_with_radii``): the lane's edges on a rectangle, the shaft's
+    on a narrowed shaft, and in an arrowhead the straight edges from the shoulder's corners to the tip on the centre
+    radius. The shaft, head and corners are measured once."""
     if glyph == "rectangle":
-        return inner_radius_px, outer_radius_px
+        return lambda _position_bp: (inner_radius_px, outer_radius_px)
     full_width = float(shaft_width_ratio) == 1.0
     shaft_inner_px, shaft_outer_px = (
         (inner_radius_px, outer_radius_px)
@@ -277,27 +277,33 @@ def circular_block_edge_radii_at(
         else calculate_arrow_shaft_bounds(inner_radius_px, center_radius_px, outer_radius_px, shaft_width_ratio)
     )
     if glyph == "shaft":
-        return shaft_inner_px, shaft_outer_px
-    coord_strand, tail, tip, direction, coord_len_bp = _arrow_span(coord_dict, total_length)
+        return lambda _position_bp: (shaft_inner_px, shaft_outer_px)
+    _coord_strand, tail, tip, direction, coord_len_bp = _arrow_span(coord_dict, total_length)
     if full_width:
         head_bp, triangle = float(head_length_bp), is_legacy_arrow_short(coord_len_bp, head_length_bp)
     else:
         head_bp = cap_arrow_head_length(coord_len_bp, head_length_bp)
         triangle = not has_arrow_shaft(coord_len_bp, head_bp)
     shoulder_from_tail_bp = 0.0 if triangle else coord_len_bp - head_bp
-    from_tail_bp = (direction * (float(position_bp) - tail)) % total_length
-    if from_tail_bp > coord_len_bp:
-        # Past the block: hold to the nearer end.
-        from_tail_bp = coord_len_bp if from_tail_bp - coord_len_bp < total_length - from_tail_bp else 0.0
-    if from_tail_bp < shoulder_from_tail_bp:
-        return shaft_inner_px, shaft_outer_px
     shoulder_angle = position_angle(tail + direction * shoulder_from_tail_bp, total_length)
     tip_point = circle_point(center_radius_px, position_angle(tip, total_length))
-    angle = position_angle(tail + direction * from_tail_bp, total_length)
-    return (
-        _ray_radius_on_chord(angle, circle_point(inner_radius_px, shoulder_angle), tip_point),
-        _ray_radius_on_chord(angle, circle_point(outer_radius_px, shoulder_angle), tip_point),
-    )
+    inner_corner = circle_point(inner_radius_px, shoulder_angle)
+    outer_corner = circle_point(outer_radius_px, shoulder_angle)
+
+    def radii_at(position_bp: float) -> tuple[float, float]:
+        from_tail_bp = (direction * (float(position_bp) - tail)) % total_length
+        if from_tail_bp > coord_len_bp:
+            # Past the block: hold to the nearer end.
+            from_tail_bp = coord_len_bp if from_tail_bp - coord_len_bp < total_length - from_tail_bp else 0.0
+        if from_tail_bp < shoulder_from_tail_bp:
+            return shaft_inner_px, shaft_outer_px
+        angle = position_angle(tail + direction * from_tail_bp, total_length)
+        return (
+            _ray_radius_on_chord(angle, inner_corner, tip_point),
+            _ray_radius_on_chord(angle, outer_corner, tip_point),
+        )
+
+    return radii_at
 
 
 def circular_feature_edge_radii(
@@ -308,30 +314,37 @@ def circular_feature_edge_radii(
     shaft_width_ratio: float,
 ) -> Callable[[float], tuple[float, float]]:
     """``circular_feature_edge_radii_at`` of one feature in one lane, as a function of the position, with the
-    feature's drawn blocks and their glyphs read once: for a caller that reads many positions of the same feature."""
+    feature's drawn blocks, their glyphs and their outlines (``circular_block_edge_radii``) read once: for a caller
+    that reads many positions of the same feature."""
     blocks = [
         (
-            coord_dict,
+            int(coord_dict["coord_start"]),
             _span_bp(coord_dict, total_length),
-            linear_block_glyph(feature_object.glyph_kind, str(coord_dict["coord_strand"]), is_last, shaft_width_ratio),
+            circular_block_edge_radii(
+                coord_dict,
+                linear_block_glyph(
+                    feature_object.glyph_kind, str(coord_dict["coord_strand"]), is_last, shaft_width_ratio
+                ),
+                total_length,
+                head_length_bp,
+                *radii_px,
+                shaft_width_ratio,
+            ),
         )
         for coord_dict, is_last in circular_feature_parts(feature_object, total_length)
         if coord_dict["coord_type"] == "block"
     ]
 
     def radii_at(position_bp: float) -> tuple[float, float]:
-        best: tuple[float, CircularCoordDict, LinearBlockGlyph] | None = None
-        for coord_dict, span_bp, glyph in blocks:
-            offset_bp = (float(position_bp) - int(coord_dict["coord_start"])) % total_length
+        best: tuple[float, Callable[[float], tuple[float, float]]] | None = None
+        for start_bp, span_bp, block_radii_at in blocks:
+            offset_bp = (float(position_bp) - start_bp) % total_length
             miss_bp = 0.0 if offset_bp <= span_bp else min(offset_bp - span_bp, total_length - offset_bp)
             if best is None or miss_bp < best[0]:
-                best = (miss_bp, coord_dict, glyph)
+                best = (miss_bp, block_radii_at)
         if best is None:
             return radii_px[0], radii_px[2]
-        _, coord_dict, glyph = best
-        return circular_block_edge_radii_at(
-            coord_dict, glyph, position_bp, total_length, head_length_bp, *radii_px, shaft_width_ratio
-        )
+        return best[1](position_bp)
 
     return radii_at
 
@@ -502,7 +515,7 @@ def generate_circular_arrowhead_path(
 
 __all__ = [
     "CircularCoordDict",
-    "circular_block_edge_radii_at",
+    "circular_block_edge_radii",
     "circular_feature_edge_radii",
     "circular_feature_edge_radii_at",
     "circular_feature_parts",
