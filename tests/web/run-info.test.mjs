@@ -1566,28 +1566,48 @@ test('the depth series settings have their CLI flags in the Source recipe and re
     { format: 'auto', agg: 'mean', style: 'area', negative_color: null, baseline: 'mean', min_value: null, max_value: 3, unit: 'x' }
   ]);
 
-  // D-33: the CLI reads a file named as BED as BED unless a format is given, so a series that reads such a file by
-  // its columns (Auto, which a user can choose) states auto; a recipe without such a name writes no format flag.
-  const named = withTracks([{}, {}]);
+  // D-36: under auto the name of a series' file says whether it reads as BED, on the CLI as in the request's decoder.
+  // A recipe file keeps its resource's suffix (its original name, else the name its descriptor stores), so the CLI
+  // reads each series as the request does, with no format flag of its own.
+  const named = withTracks([{}, {}, {}]);
   named.resources['depth-0'] = resource('depth-track-file', 'Sites.BED', 'input\t0\t10\n');
-  named.webFiles = { ...named.webFiles, resourceOriginalNames: { ...named.webFiles?.resourceOriginalNames, 'depth-0': 'Sites.BED' } };
+  named.resources['depth-2'] = resource('depth-track-file', 'depth-2-peaks.bed', 'input\t0\t10\n');
+  const originalNames = { ...named.webFiles?.resourceOriginalNames, 'depth-0': 'Sites.BED' };
+  named.webFiles = { ...named.webFiles, resourceOriginalNames: originalNames };
   const bedRecipe = await buildSourceRecipe(named);
   assert.equal(bedRecipe.available, true, bedRecipe.unavailableReason);
-  const bedFlag = bedRecipe.args.indexOf('--depth_track_format');
-  assert.notEqual(bedFlag, -1, JSON.stringify(bedRecipe.args));
-  assert.deepEqual(bedRecipe.args.slice(bedFlag + 1, bedFlag + 3), ['auto', 'auto'], JSON.stringify(bedRecipe.args));
-  const bedReadBack = await evaluatePython([
+  assert.equal(bedRecipe.args.includes('--depth_track_format'), false, JSON.stringify(bedRecipe.args));
+  const cliFormats = await evaluatePython([
     'from gbdraw.circular import _get_args',
     'from gbdraw.cli_utils.common import depth_track_inputs_from_args',
     'result = [track.format for track in depth_track_inputs_from_args(_get_args(payload["args"]))]'
   ].join('\n'), { args: bedRecipe.args.map((token) => bedRecipe.fileMetadata.get(token)?.name || token) });
-  assert.deepEqual(bedReadBack, ['auto', 'auto']);
+  // The Worker stages each resource under a name of its own and names it by its File, else its descriptor.
+  const decodedFormats = await evaluatePython([
+    'import base64, pathlib, tempfile',
+    'from gbdraw.session_request_codec import decode_canonical_request',
+    'root = pathlib.Path(tempfile.mkdtemp())',
+    'paths = {}',
+    'for index, (resource_id, descriptor) in enumerate(payload["resources"].items(), 1):',
+    '    path = root / f"{index:04d}.bin"',
+    '    path.write_bytes(base64.b64decode(descriptor["data"]))',
+    '    paths[resource_id] = str(path)',
+    'request = decode_canonical_request(payload["request"], resource_paths=paths, output_directory=str(root / "out"),',
+    '                                   resource_names=payload["names"])',
+    'result = [track.format for track in request.options.depth_tracks]'
+  ].join('\n'), {
+    request: named.renderRequest,
+    resources: named.resources,
+    names: Object.fromEntries(Object.entries(named.resources).map(([id, descriptor]) => [id, originalNames[id] || descriptor.name]))
+  });
+  assert.deepEqual({ cli: cliFormats, decoded: decodedFormats }, { cli: ['bed', 'auto', 'bed'], decoded: ['bed', 'auto', 'bed'] });
   const auto = withTracks([{}]);
   auto.resources['depth-0'] = resource('depth-track-file', 'sites.bed', 'input\t0\t10\n');
   auto.webFiles = { ...auto.webFiles, resourceOriginalNames: { ...auto.webFiles?.resourceOriginalNames, 'depth-0': 'sites.bed' } };
-  auto.renderRequest.diagramOptions.depthTracks[0].format = 'bed';
+  auto.renderRequest.diagramOptions.depthTracks[0].format = 'auto';
   const stated = await buildSourceRecipe(auto);
-  assert.equal(stated.args.includes('--depth_track_format'), true, 'a stated format keeps its flag');
+  const statedFlag = stated.args.indexOf('--depth_track_format');
+  assert.deepEqual(stated.args.slice(statedFlag, statedFlag + 2), ['--depth_track_format', 'auto'], 'a stated format keeps its flag');
 });
 
 test('a negative number with an exponent is written in Run Info as digits the CLI reads back (review r1 L5)', async () => {

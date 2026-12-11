@@ -36,6 +36,7 @@ from gbdraw.analysis.depth import (
     DepthAggregation,
     DepthFileFormat,
     check_depth_range,
+    depth_file_format_of_names,
 )
 from gbdraw.analysis.feature_density import FeatureDensityTrack, unique_feature_density_tracks
 from gbdraw.analysis.conservation import (
@@ -230,7 +231,8 @@ DEPTH_TRACK_POSITIVE_FIELDS: tuple[str, ...] = (
 class DepthTrackInput:
     """Data and styling for one logical depth track (a numeric series) in a typed request.
 
-    ``format`` is how its files are read (``DEPTH_FILE_FORMATS``; ``auto`` tells the forms apart by their columns),
+    ``format`` is how its files are read (``DEPTH_FILE_FORMATS``; ``auto`` reads a path named ``.bed`` or ``.bed.gz``
+    as ``bed``, which it then holds, and tells the other forms apart by their columns),
     ``agg`` the value of a window (``DEPTH_AGGREGATIONS``), ``style`` how it draws (``SERIES_STYLES``),
     ``negative_color`` the colour below its baseline (None: its colour), ``baseline`` the value it is drawn from
     (``auto``, ``mean`` or a number), ``min_value``/``max_value`` its value range (a number or ``auto``; None: the
@@ -309,6 +311,11 @@ class DepthTrackInput:
                 ),
             )
         self._check_series_settings()
+        object.__setattr__(
+            self,
+            "format",
+            depth_file_format_of_names(self.format, self.source if isinstance(self.source, tuple) else (self.source,)),
+        )
 
     def _check_series_settings(self) -> None:
         """Refuse a format, aggregate or style that is not one of its kind, a baseline or range bound that is not

@@ -34,7 +34,7 @@ from gbdraw.api.input_summary import log_input_warnings as _log_input_warnings
 from gbdraw.io.comparison_sequences import comparison_genome, read_comparison_sequence_file
 from gbdraw.io.genome import load_fasta as _load_fasta
 from gbdraw.io.record_sequences import detached_records
-from gbdraw.analysis.depth import DepthAggregation, DepthFileFormat, depth_file_format_of_names
+from gbdraw.analysis.depth import DepthAggregation, DepthFileFormat
 from gbdraw.analysis.depth_tracks import depth_track_number
 from gbdraw.layout.series_style import SeriesBaseline, SeriesBound, SeriesStyle
 from gbdraw.api.options import (
@@ -209,8 +209,8 @@ class DepthTrackOptions:
 
     ``format``, ``agg``, ``style``, ``negative_color``, ``baseline``, ``min_value``, ``max_value`` and ``unit`` are
     those of :class:`gbdraw.api.DepthTrackInput`, which each track becomes; one left None takes that input's
-    default. An unset ``format`` reads a file named ``.bed`` or ``.bed.gz`` as BED, others by their columns
-    (``auto``).
+    default. ``format`` ``auto`` (the default) reads a file named ``.bed`` or ``.bed.gz`` as BED, others by their
+    columns.
     """
 
     source: TableSource | Sequence[TableSource | None]
@@ -929,7 +929,7 @@ def _depth_kwargs(
                 tick_font_size=depth_track_number(track.tick_font_size, field_name="depth_track_tick_font_sizes"),
                 # Only the settings given; DepthTrackInput owns the defaults.
                 **given_depth_series_settings(
-                    format=track.format or depth_file_format_of_names(record_sources),
+                    format=track.format,
                     agg=track.agg,
                     style=track.style,
                     negative_color=track.negative_color,

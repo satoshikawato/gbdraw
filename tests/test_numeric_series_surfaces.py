@@ -591,16 +591,23 @@ def _bed3(path: Path) -> Path:
 
 
 @pytest.mark.parametrize("name", ["sites.bed", "Sites.BED.GZ"])
-def test_a_file_named_as_bed_reads_as_bed_unless_a_format_is_given(tmp_path: Path, name: str) -> None:
-    """Under auto a BED3 file read as samtools depth by its columns (its ends drawn as values, review r1 M1, D-33):
-    the CLI and the beginner API read a file named .bed or .bed.gz as BED and record it; a stated format wins."""
+def test_a_file_named_as_bed_reads_as_bed_under_auto_on_the_cli_and_in_python(tmp_path: Path, name: str) -> None:
+    """Under auto a BED3 file read as samtools depth by its columns (its ends drawn as values, review r1 M1). D-36:
+    ``auto``, given or not, reads a file named .bed or .bed.gz as BED on every surface; only a stated format wins
+    (an explicit ``--depth_track_format auto`` read such a file by its columns, review r2)."""
 
     bed = _bed3(tmp_path / name)
     other = _bed3(tmp_path / "sites.txt")
     assert _cli_tracks(circular_cli, "--depth_track", str(bed))[0].format == "bed"
-    assert _cli_tracks(circular_cli, "--depth_track", str(bed), "--depth_track_format", "auto")[0].format == "auto"
+    assert _cli_tracks(circular_cli, "--depth_track", str(bed), "--depth_track_format", "auto")[0].format == "bed"
+    assert _cli_tracks(circular_cli, "--depth_track", str(bed), "--depth_track_format", "samtools")[0].format == (
+        "samtools"
+    )
     assert _cli_tracks(circular_cli, "--depth_track", str(other))[0].format == "auto"
     assert _cli_tracks(linear_cli, "--depth_track", "-", str(bed))[0].format == "bed", "a record without a file"
+    assert DepthTrackInput(source=bed).format == "bed"
+    assert DepthTrackInput(source=bed, format="auto").format == "bed"
+    assert DepthTrackInput(source=[None, str(bed)]).format == "bed"
 
     circular_cli.circular_main([
         "--gbk", str(_HMMT), "-o", str(tmp_path / "cli"), "-f", "svg", "--depth_track", str(bed), "--save_session",
@@ -619,8 +626,50 @@ def test_a_file_named_as_bed_reads_as_bed_unless_a_format_is_given(tmp_path: Pat
         return re.findall(r">(\[[^<]*\])<", svg)
 
     assert labels(gbdraw.DepthTrackOptions(source=bed)) == ["[0–2x]"]
-    assert labels(gbdraw.DepthTrackOptions(source=bed, format="auto")) == labels(gbdraw.DepthTrackOptions(source=other))
+    assert labels(gbdraw.DepthTrackOptions(source=bed, format="auto")) == ["[0–2x]"]
     assert labels(gbdraw.DepthTrackOptions(source=other)) != ["[0–2x]"]
+
+
+@pytest.mark.parametrize("stated", [None, "auto"])
+def test_a_stored_request_reads_a_resource_named_as_bed_as_bed_under_auto(tmp_path: Path, stated: str | None) -> None:
+    """D-36: the Web records ``auto`` (or nothing) for a series and keeps its file's name with the resource. The
+    decoder applies the name rule to the resource's name: the name the page gave it (the Worker stages it under
+    another name) or the name of the file a Session replay writes it to."""
+
+    text_file = _bed3(tmp_path / "sites.txt")
+    encoded = encode_canonical_request(_request(DepthTrackInput(source=text_file)))
+    payload = {**encoded.payload}
+    track = dict(payload["diagramOptions"]["depthTracks"][0])
+    assert "format" not in track
+    if stated is not None:
+        track["format"] = stated
+    payload["diagramOptions"] = {**payload["diagramOptions"], "depthTracks": [track]}
+    (resource,) = [item for item in encoded.resources if item.resource_id == track["source"]["resourceId"]]
+    paths = {item.resource_id: item.source_path for item in encoded.resources if item.source_path is not None}
+    staged = tmp_path / "staged" / "0001.bin"
+    staged.parent.mkdir()
+    staged.write_bytes(text_file.read_bytes())
+    replayed = tmp_path / "replay" / "depth-0-sites.bed"
+    replayed.parent.mkdir()
+    replayed.write_bytes(text_file.read_bytes())
+
+    def decoded(path: Path, names: dict[str, str] | None):
+        return decode_canonical_request(
+            payload, resource_paths={**paths, resource.resource_id: path}, output_directory=tmp_path / "out",
+            resource_names=names,
+        )
+
+    web = decoded(staged, {resource.resource_id: "sites.bed"})
+    assert web.options.depth_tracks[0].format == "bed"
+    assert decoded(replayed, None).options.depth_tracks[0].format == "bed"
+    assert decoded(staged, {resource.resource_id: "sites.txt"}).options.depth_tracks[0].format == "auto"
+    assert decoded(text_file, None).options.depth_tracks[0].format == "auto"
+
+    from gbdraw.api import render_request
+
+    (output,) = [path for path in render_request(web).output_paths if path.suffix == ".svg"]
+    svg = output.read_text(encoding="utf-8")
+    assert re.findall(r">(\[[^<]*\])<", svg) == ["[0–2x]"]
 
 
 # --- Circular figure bounds ------------------------------------------------------------------------------------------

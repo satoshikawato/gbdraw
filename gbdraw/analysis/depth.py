@@ -4,8 +4,9 @@
 """Depth coverage parsing and binning helpers.
 
 A depth file is a table of numbers along a reference. Its format (``DepthFileFormat``) is stated, or ``auto``:
-then it is told apart by the column count of its first data line (never by the file's name, which the Web does not
-keep; a file named as BED is stated as ``bed`` before it is read, ``depth_file_format_of_names``): two columns are a 1-based position and a value (``position_value``), three are a reference name, a 1-based
+then a file whose name ends in ``.bed`` or ``.bed.gz`` reads as ``bed`` (``depth_file_format_of_names``, applied
+where a series' files are named, before the reader, which sees a staged copy) and any other is told apart by the
+column count of its first data line: two columns are a 1-based position and a value (``position_value``), three are a reference name, a 1-based
 position and a value (``samtools``, ``samtools depth``), and four or more are a reference name, a 0-based start, an
 exclusive end and a value (``bedgraph``). A ``bed`` file is never told by its columns: its rows are features, each
 adding its score (column 5, else 1) to every base it covers. Values may be negative. Every format is read into one
@@ -37,8 +38,8 @@ DEPTH_COLUMNS = ["reference_name", "position", "depth"]
 DepthFileFormat = Literal["auto", "samtools", "bedgraph", "bed", "position_value"]
 DEPTH_FILE_FORMATS: tuple[DepthFileFormat, ...] = get_args(DepthFileFormat)
 # The ends of a file name (without case) that state the file's format: a BED file of three columns reads as samtools
-# depth by its columns, so a series whose format is ``auto`` reads a file named so as BED. The CLI and the beginner API
-# apply it where they take a series' files, the Web when a file is attached, so a request records the stated format.
+# depth by its columns, so a series whose format is ``auto`` reads a file named so as BED (``depth_file_format_of_names``:
+# ``DepthTrackInput`` applies it to its paths, the request decoder to its resources' names; the Web keeps no copy).
 DEPTH_FILE_NAME_FORMATS: Mapping[str, DepthFileFormat] = {".bed": "bed", ".bed.gz": "bed"}
 # The value of a window: the mean of the bases it counts, their largest value, or their sum.
 DepthAggregation = Literal["mean", "max", "sum"]
@@ -121,17 +122,21 @@ def checked_depth_file_format(file_format: str) -> DepthFileFormat:
     raise ValidationError(f"Depth file format must be one of {', '.join(DEPTH_FILE_FORMATS)}; got {file_format!r}.")
 
 
-def depth_file_format_of_names(sources: Iterable[object]) -> DepthFileFormat | None:
-    """The format the names of a series' files state (``DEPTH_FILE_NAME_FORMATS``): the first a path's name states,
-    else None (the series' format is its default). A table or a missing source has no name."""
+def depth_file_format_of_names(file_format: DepthFileFormat, sources: Iterable[object]) -> DepthFileFormat:
+    """The format a series' files are read in, by its ``file_format`` and its files' names (D-36): a stated format
+    as it is; ``auto``, given or not, the format the first name that states one gives (``DEPTH_FILE_NAME_FORMATS``,
+    without case), else ``auto`` (by the columns). A source is a path or the name of the file a resource was given
+    as; a table or a missing source has no name. The one owner of the name rule, for every surface."""
 
+    if file_format != "auto":
+        return file_format
     for source in sources:
         if isinstance(source, (str, PathLike)):
             name = str(fspath(source)).strip().lower()
-            for suffix, file_format in DEPTH_FILE_NAME_FORMATS.items():
+            for suffix, stated in DEPTH_FILE_NAME_FORMATS.items():
                 if name.endswith(suffix):
-                    return file_format
-    return None
+                    return stated
+    return file_format
 
 
 @dataclass(frozen=True)

@@ -58,6 +58,7 @@ from gbdraw.analysis.collinearity import (
 )
 from gbdraw.analysis.collinearity_units import _COLLINEARITY_UNIT_MODES, COLLINEARITY_UNIT_MODE_SPELLINGS
 from gbdraw.analysis.conservation import _default_label as _default_conservation_label
+from gbdraw.analysis.depth import depth_file_format_of_names
 from gbdraw.analysis.depth_tracks import depth_track_number
 from gbdraw.analysis.feature_density import (
     FEATURE_DENSITY_TRACK_FIELD_ATTRIBUTES,
@@ -969,6 +970,7 @@ def _decode_canonical_request(
             "A replay output directory must be supplied by the caller."
         )
 
+    names = _resource_file_names(resource_paths, resource_names or {})
     raw_records = top["records"]
     if not isinstance(raw_records, list) or not raw_records:
         raise CanonicalRequestDecodingError(
@@ -985,10 +987,11 @@ def _decode_canonical_request(
         mode=mode,
         schema=schema,
         resource_paths=resource_paths,
+        resource_names=names,
     )
     comparison_kwargs = _decode_comparisons(
         top["comparisons"], mode=mode, schema=schema, resource_paths=resource_paths,
-        resource_names=resource_names or {},
+        resource_names=names,
     )
     legacy_similarity_alignment = comparison_kwargs.pop(
         "_legacy_similarity_alignment",
@@ -2329,12 +2332,23 @@ def _precomputed_ring_labels(
     return tuple(labels)
 
 
+def _resource_file_names(
+    resource_paths: Mapping[str, str | Path], resource_names: Mapping[str, str]
+) -> dict[str, str]:
+    """The name of the file each resource was given as, by resource ID: the name the caller gives it (the Web Worker
+    stages a resource under its content token and gives the name the page read), else the name of the file it is
+    read from (a Session replay writes each resource under its Session name)."""
+
+    return {resource_id: resource_names.get(resource_id) or Path(path).name for resource_id, path in resource_paths.items()}
+
+
 def _decode_diagram_options(
     value: object,
     *,
     mode: Literal["circular", "linear"],
     schema: int,
     resource_paths: Mapping[str, str | Path],
+    resource_names: Mapping[str, str],
 ) -> dict[str, Any]:
     payload = _object(value, path="renderRequest.diagramOptions")
     if schema in {1, 2}:
@@ -2384,6 +2398,7 @@ def _decode_diagram_options(
             mode=mode,
             schema=schema,
             resource_paths=resource_paths,
+            resource_names=resource_names,
         )
         for key, raw in payload.items()
     }
@@ -3196,6 +3211,7 @@ def _decode_depth_tracks(
     value: object,
     *,
     resource_paths: Mapping[str, str | Path],
+    resource_names: Mapping[str, str],
 ) -> tuple[DepthTrackInput, ...]:
     raw_tracks = _array(
         value,
@@ -3219,6 +3235,7 @@ def _decode_depth_tracks(
         series = {name: track.get(key, _DEPTH_TRACK_SERIES_DEFAULTS[name]) for key, name in series_keys.items()}
         raw_source = track["source"]
         source_name = f"depth-tracks-{track_index}-source"
+        refs = raw_source if isinstance(raw_source, list) else [raw_source]
         if isinstance(raw_source, list):
             source: object = tuple(
                 (
@@ -3247,7 +3264,11 @@ def _decode_depth_tracks(
                 large_tick_interval=track["largeTickInterval"],
                 small_tick_interval=track["smallTickInterval"],
                 tick_font_size=track["tickFontSize"],
-                format=series["format"],
+                # A series' format by its files' names (D-36): the staged copies the reader sees are named otherwise.
+                format=depth_file_format_of_names(series["format"], (
+                    resource_names[ref["resourceId"]] for ref in refs
+                    if ref is not None and ref["representation"] == "file"
+                )),
                 agg=series["agg"],
                 style=series["style"],
                 negative_color=_optional_string(series["negative_color"], f"{path}.negativeColor"),
@@ -3432,6 +3453,7 @@ def _decode_option_value(
     mode: Literal["circular", "linear"],
     schema: int,
     resource_paths: Mapping[str, str | Path],
+    resource_names: Mapping[str, str],
 ) -> Any:
     if schema < DISPLAY_PLACEMENT_SCHEMA:
         value = _without_unwritten_feature_tolerance(name, value, CanonicalRequestDecodingError)
@@ -3450,7 +3472,7 @@ def _decode_option_value(
     if name == "output":
         return _decode_assembly_output(value, mode=mode, schema=schema)
     if name == "depth_tracks":
-        return _decode_depth_tracks(value, resource_paths=resource_paths)
+        return _decode_depth_tracks(value, resource_paths=resource_paths, resource_names=resource_names)
     if name == "feature_density_tracks" and value is not None:
         return _decode_feature_density_tracks(value)
     if name in _TABLE_FIELDS:
@@ -4853,9 +4875,7 @@ def _decode_comparisons(
                         register_prepared_resource_value(table, resource_path),
                         search_frame_text=text,
                         search_frame_gzip=stored,
-                        source_name=stored_comparison_name(
-                            item, resource_names.get(item["resourceId"]) or resource_path.name
-                        ),
+                        source_name=stored_comparison_name(item, resource_names[item["resourceId"]]),
                     )
                 )
             else:
@@ -6643,7 +6663,7 @@ def describe_canonical_request() -> dict[str, Any]:
         shape = (resource if name in option_files else of)(hint)
         try:
             _decode_option_value(
-                name, None, mode=mode, schema=CANONICAL_REQUEST_SCHEMA, resource_paths={}
+                name, None, mode=mode, schema=CANONICAL_REQUEST_SCHEMA, resource_paths={}, resource_names={}
             )
         except CanonicalRequestDecodingError:
             return non_null(shape)
