@@ -42,12 +42,13 @@ import { msg } from '../utils/i18n.js';
  * @property {string} title
  * @property {'found' | 'found_with_notice' | 'not_found' | 'not_computed' | 'computing' | 'failed'} status
  * @property {boolean} offered Apply can choose it (`found`, or `found_with_notice`).
- * @property {string} settingsText The settings it changes, as one list in the shown language (`labelFitSettingsText`).
+ * @property {() => string} settingsText Words the settings it changes, as one list in the shown language
+ *   (`labelFitSettingsText`), when the dialog shows them.
  * @property {{ width: number, height: number } | null} canvasSize
- * @property {string | null} reason Why the row has no value, in the shown language (a failed computation: the
- *   error's summary).
- * @property {string | null} note What the row leaves (crossing leaders, labels over the definition text, region
- *   label warnings), in the shown language.
+ * @property {(() => string) | null} reason Words why the row has no value in the shown language, when shown (a failed
+ *   computation: the error's summary); null when it has a value or is not computed yet.
+ * @property {(() => string) | null} note Words what the row leaves (crossing leaders, labels over the definition text,
+ *   region label warnings) in the shown language, when shown; null when it leaves nothing.
  */
 /**
  * @typedef {object} LabelFitDialogState
@@ -68,8 +69,9 @@ import { msg } from '../utils/i18n.js';
  * @property {string} recordId Shown in bold at the line's `{record}` slot.
  * @property {number | null} recordIndex
  * @property {LabelFitLabelKind} labelKind With the record's identity, the item's key.
- * @property {string} line The record's line in the shown language, with `{record}` left for the slot
- *   (`labelFitRecordText`): its counts, why radial labels were refused (OV-699), or the room labels not placed need.
+ * @property {() => string} line Words the record's line in the shown language when shown, with `{record}` left for
+ *   the slot (`labelFitRecordText`): its counts, why radial labels were refused (OV-699), or the room labels not placed
+ *   need.
  */
 /**
  * @typedef {object} LabelFitDefinitionRecord A drawn record whose name lines "Edit Species / Strain…" shows.
@@ -103,23 +105,37 @@ import { msg } from '../utils/i18n.js';
  */
 
 /**
- * A row as the dialog shows it: its reason and note worded in the shown language from Python's data (OV-3109).
+ * A row as the dialog shows it: its settings, reason and note worded in the shown language from Python's data
+ * (OV-3109) each time the dialog shows them, so a language that arrives while the dialog is open words them too (the
+ * header menu waits for its catalog; a Generate that finishes meanwhile opens the dialog).
  * @param {LabelFitRow} row
  * @returns {LabelFitDialogRow}
  */
-const displayRow = (row) => ({
-  kind: row.kind,
-  title: row.title,
-  status: row.status,
-  offered: labelFitRowOffered(row.status),
-  settingsText: labelFitSettingsText(row.settings),
-  canvasSize: row.canvasSize,
-  reason: row.reason ? labelFitRowReasonText(row.reason) : null,
-  note: labelFitRowNoteText(row.remaining)
-});
+const displayRow = (row) => {
+  const { reason, remaining } = row;
+  return {
+    kind: row.kind,
+    title: row.title,
+    status: row.status,
+    offered: labelFitRowOffered(row.status),
+    settingsText: () => labelFitSettingsText(row.settings),
+    canvasSize: row.canvasSize,
+    reason: reason ? () => labelFitRowReasonText(reason) : null,
+    note: remaining.length ? () => labelFitRowNoteText(remaining) ?? '' : null
+  };
+};
 
 /**
- * Each report record as the dialog shows it, in report order: its line worded in the shown language (OV-3515).
+ * A row whose computation failed: its reason is the error's summary, worded when shown.
+ * @param {(error: unknown) => string} errorSummary
+ * @param {unknown} error
+ * @returns {Partial<LabelFitDialogRow>}
+ */
+const failedRow = (errorSummary, error) => ({ status: 'failed', reason: () => errorSummary(error) });
+
+/**
+ * Each report record as the dialog shows it, in report order: its line worded in the shown language when shown
+ * (OV-3515).
  * @param {LabelFitReport} report
  * @returns {LabelFitDialogState['records']}
  */
@@ -127,7 +143,7 @@ const dialogRecords = (report) => report.records.map((record) => ({
   recordId: record.recordId,
   recordIndex: record.recordIndex,
   labelKind: record.labelKind,
-  line: labelFitRecordText(record)
+  line: () => labelFitRecordText(record)
 }));
 
 /**
@@ -254,7 +270,7 @@ export const createLabelFitDialog = ({
         selection.select();
       } catch (error) {
         if (opened !== openCount) return;
-        updateRow(row.kind, { status: 'failed', reason: errorSummary(error) });
+        updateRow(row.kind, failedRow(errorSummary, error));
       } finally {
         if (runningRow === computing) runningRow = null;
       }

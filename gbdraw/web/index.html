@@ -9738,7 +9738,7 @@
                 : t('Nothing was drawn.') }}</p>
             <ul class="mt-2 text-xs text-slate-500" data-label-fit-records>
                 <li v-for="(record, position) in labelFitDialog.records" :key="`${position}:${record.recordIndex}:${record.recordId}:${record.labelKind}`">
-                    <i18n-text :text="record.line"><template #record><span class="font-semibold text-slate-700">{{ record.recordId }}</span></template></i18n-text>
+                    <i18n-text :text="record.line()"><template #record><span class="font-semibold text-slate-700">{{ record.recordId }}</span></template></i18n-text>
                 </li>
             </ul>
             <fieldset v-if="labelFitDialog.rows.length" class="mt-3">
@@ -9753,11 +9753,11 @@
                             <span class="min-w-0 flex-1">
                                 <span class="block font-semibold first-letter:uppercase" :class="row.offered ? 'text-slate-800' : ''">{{ tm(row.title) }}</span>
                                 <span v-if="row.offered" class="block text-xs text-slate-600">
-                                    {{ row.settingsText }}<template v-if="row.canvasSize"> · <span dir="ltr">{{ numberText(Math.round(row.canvasSize.width)) }} × {{ numberText(Math.round(row.canvasSize.height)) }} px</span></template>
-                                    <span v-if="row.note" class="block text-amber-800" data-label-fit-note>{{ row.note }}</span>
+                                    {{ row.settingsText() }}<template v-if="row.canvasSize"> · <span dir="ltr">{{ numberText(Math.round(row.canvasSize.width)) }} × {{ numberText(Math.round(row.canvasSize.height)) }} px</span></template>
+                                    <span v-if="row.note" class="block text-amber-800" data-label-fit-note>{{ row.note() }}</span>
                                 </span>
                                 <span v-else-if="row.status === 'computing'" class="block text-xs" role="status">{{ t('Computing…') }}</span>
-                                <span v-else class="block text-xs">{{ row.reason || t('Not computed.') }}</span>
+                                <span v-else class="block text-xs">{{ row.reason ? row.reason() : t('Not computed.') }}</span>
                             </span>
                         </label>
                     </li>

@@ -24,7 +24,7 @@ const {
   labelCapacityNoticeText, labelCapacityText, labelFitRowNoteText, labelFitRowReasonText, normalizeLabelCapacityNotice,
   normalizeLabelFitFailure, normalizeLabelFitRow, normalizeResultLabelFits
 } = await import('../../gbdraw/web/js/services/label-fit.js');
-const { SOURCE_LOCALE, setUiLocale } = await import('../../gbdraw/web/js/utils/i18n.js');
+const { SOURCE_LOCALE, setUiLocale, uiLocale } = await import('../../gbdraw/web/js/utils/i18n.js');
 const { createLabelFitDialog } = await import('../../gbdraw/web/js/app/label-fit-dialog.js');
 
 const drawing = modeDrawing(state, 'circular');
@@ -274,7 +274,10 @@ test('a row may write exactly the config paths Python\'s rows send, in the mode 
   }
 });
 
-const dialogHarness = ({ computeRow = async () => ({}), onWrite = () => {}, alignmentWork = () => null } = {}) => {
+const dialogHarness = ({
+  computeRow = async () => ({}), onWrite = () => {}, alignmentWork = () => null,
+  errorSummary = () => 'The row could not be computed.'
+} = {}) => {
   const steps = [];
   const writes = [];
   const generates = [];
@@ -295,7 +298,7 @@ const dialogHarness = ({ computeRow = async () => ({}), onWrite = () => {}, alig
     closeAfterChoice: (close) => closes.push(close),
     choicePending: () => pending.value,
     runAnalysis: async () => { generates.push(true); },
-    errorSummary: () => 'The row could not be computed.',
+    errorSummary,
     alignment: { busy: alignmentWork }
   });
   return { dialog, steps, writes, generates, shown, pending };
@@ -328,21 +331,71 @@ test('the dialog lists a row\'s settings as the shown language lists items, with
     settings: [{ name: 'Outer Y Offset', unit: 'px', value: 1500 }, { name: 'Label Mode', unit: '', value: 'Out' }] });
   const { dialog } = dialogHarness();
   await dialog.openLabelFitDialog(normalizeReport(report([settingsRow()])), { drawing });
-  assert.equal(dialog.labelFitDialog.rows[0].settingsText, 'Outer Y Offset 1,500 px, Label Mode Out');
+  assert.equal(dialog.labelFitDialog.rows[0].settingsText(), 'Outer Y Offset 1,500 px, Label Mode Out');
   await setUiLocale('fa', async () => ({ default: {} }));
   try {
     const { dialog: persian } = dialogHarness();
     await persian.openLabelFitDialog(normalizeReport(report([settingsRow()])), { drawing });
-    assert.match(persian.labelFitDialog.rows[0].settingsText, /1,500 px\u2069\u060C \u2068Label Mode Out/u);
+    assert.match(persian.labelFitDialog.rows[0].settingsText(), /1,500 px\u2069\u060C \u2068Label Mode Out/u);
   } finally {
     await setUiLocale(SOURCE_LOCALE);
+  }
+});
+
+// A language chosen in the header before the dialog opens can reach it while it is open: the header menu waits for
+// its catalog (utils/i18n.js setUiLocale), and a Generate that finishes meanwhile opens the dialog. So the dialog words
+// a row's settings, reason and note and a record's line when it shows them, from Python's data, never at its opening.
+test('a language that arrives while the dialog is open words its rows and record lines', async () => {
+  const japanese = {
+    'Does not fit down to {size} pt': '{size} pt まで小さくしても収まりません',
+    '{count} leader pair still crosses.': '引き出し線 {count} 組がまだ交差しています。',
+    '{count} leader pairs still cross.': '引き出し線 {count} 組がまだ交差しています。',
+    '{record}: {count} outer label at {size} pt ({counts})': '{record}：外側ラベル {count} 個（{size} pt、{counts}）',
+    '{record}: {count} outer labels at {size} pt ({counts})': '{record}：外側ラベル {count} 個（{size} pt、{counts}）',
+    '{count} label pair overlaps': 'ラベル {count} 組が重なっています',
+    '{count} label pairs overlap': 'ラベル {count} 組が重なっています',
+    '{count} leader pair crosses': '引き出し線 {count} 組が交差しています',
+    '{count} leader pairs cross': '引き出し線 {count} 組が交差しています'
+  };
+  const { dialog } = dialogHarness({
+    computeRow: async () => { throw new Error('worker stopped'); },
+    errorSummary: () => `failed (${uiLocale.value})`
+  });
+  const rows = [
+    row('outward_vertical', 'found', { values: { [Y_OFFSET]: 1500 }, canvasSize: { width: 1200, height: 900 },
+      settings: [{ name: 'Outer Y Offset', unit: 'px', value: 1500 }, { name: 'Label Mode', unit: '', value: 'Out' }] }),
+    row('smaller_font', 'not_found', { reason: { kind: 'font_limit', limit: 6 } }),
+    row('separate_features', 'found_with_notice', { values: { 'canvas.resolve_overlaps': true },
+      canvasSize: { width: 900, height: 900 }, remaining: [{ field: 'crossing_pairs', count: 3 }] }),
+    row('radial', 'not_computed')
+  ];
+  const page = globalThis.document;
+  globalThis.document = undefined;
+  try {
+    await dialog.openLabelFitDialog(normalizeReport(report(rows)), { rowToken: 'token', drawing });
+    const texts = () => {
+      const [settings, font, notice, failed] = dialog.labelFitDialog.rows;
+      return [settings.settingsText(), font.reason?.(), notice.note?.(), failed.reason?.(),
+        dialog.labelFitDialog.records[0].line()];
+    };
+    assert.deepEqual(texts(), ['Outer Y Offset 1,500 px, Label Mode Out', 'Does not fit down to 6 pt',
+      '3 leader pairs still cross.', 'failed (en)', '{record}: 80 outer labels at 18 pt (3 label pairs overlap and 5 leader pairs cross)']);
+    await setUiLocale('fa', async () => ({ default: {} }));
+    assert.match(texts()[0], /1,500 px\u2069\u060C \u2068Label Mode Out/u);
+    assert.equal(texts()[3], 'failed (fa)');
+    await setUiLocale('ja', async () => ({ default: japanese }));
+    assert.deepEqual(texts().slice(1), ['6 pt まで小さくしても収まりません', '引き出し線 3 組がまだ交差しています。', 'failed (ja)',
+      '{record}：外側ラベル 80 個（18 pt、ラベル 3 組が重なっています、引き出し線 5 組が交差しています）']);
+  } finally {
+    await setUiLocale(SOURCE_LOCALE);
+    globalThis.document = page;
   }
 });
 
 test('the dialog words each row reason and note from Python\'s kinds and counts (OV-3109)', async () => {
   const { dialog } = dialogHarness();
   await dialog.openLabelFitDialog(normalizeReport(report(reasonRows())), { drawing });
-  assert.deepEqual(dialog.labelFitDialog.rows.map(({ reason, note }) => reason ?? note), [
+  assert.deepEqual(dialog.labelFitDialog.rows.map(({ reason, note }) => (reason ?? note)?.()), [
     'Does not fit up to X and Y offset 2',
     'Does not fit up to Y offset 2',
     'Does not fit up to X offset 2',
@@ -392,7 +445,7 @@ test('the row reasons and notes follow the shown language and its plural forms (
     await setUiLocale(locale, async () => ({ default: catalog }));
     const { dialog } = dialogHarness();
     await dialog.openLabelFitDialog(normalizeReport(report(rows)), { drawing });
-    return dialog.labelFitDialog.rows.map(({ reason, note }) => reason ?? note);
+    return dialog.labelFitDialog.rows.map(({ reason, note }) => (reason ?? note)?.());
   };
   const crossing = (count) => row('separate_features', 'found_with_notice', { values: { 'canvas.resolve_overlaps': true },
     canvasSize: { width: 900, height: 900 }, remaining: [{ field: 'crossing_pairs', count }] });
@@ -485,7 +538,7 @@ test('the record lines and the notice sentences are worded from Python\'s counts
     const parsed = normalizeReport(wordedReport());
     const { dialog } = dialogHarness();
     await dialog.openLabelFitDialog(parsed, { drawing });
-    return { lines: dialog.labelFitDialog.records.map(({ line }) => line), notice: labelFitNoticeText(parsed.notice) };
+    return { lines: dialog.labelFitDialog.records.map(({ line }) => line()), notice: labelFitNoticeText(parsed.notice) };
   };
   assert.deepEqual(await shown(), {
     lines: [
@@ -572,7 +625,7 @@ test('the dialog shows each report record\'s display fields in order, and one de
   const parsed = normalizeReport(drawn);
   assert.notEqual(parsed.records[0].capacity, null);
   await dialog.openLabelFitDialog(parsed, { mode: 'circular' });
-  assert.deepEqual(dialog.labelFitDialog.records, [
+  assert.deepEqual(dialog.labelFitDialog.records.map((record) => ({ ...record, line: record.line() })), [
     { recordId: 'NC_1', recordIndex: 0, labelKind: 'circular_outer',
       line: '{record}: 80 outer labels at 18 pt need about 2.5 times the room around the map' },
     { recordId: 'NC_2', recordIndex: 1, labelKind: 'circular_definition',
@@ -707,7 +760,7 @@ test('a row that leaves crossing leaders is offered after the rows that fit, and
     { drawing });
   const rows = dialog.labelFitDialog.rows;
   assert.deepEqual(rows.map((item) => [item.kind, item.offered]), [['radial', false], ['separate_features', true]]);
-  assert.equal(rows[1].note, '14 leader pairs still cross.');
+  assert.equal(rows[1].note?.(), '14 leader pairs still cross.');
   // The only offered row is preselected.
   assert.equal(dialog.labelFitDialog.selectedKind, 'separate_features');
   await dialog.resolveLabelFitChoice('apply');
@@ -736,7 +789,7 @@ test('rows Generate did not search are computed one after another when the dialo
   assert.deepEqual(asked, [['circular:1:0', 'outward_vertical'], ['circular:1:0', 'tighter_rows'],
     ['circular:1:0', 'combination']]);
   assert.deepEqual(dialog.labelFitDialog.rows.map((item) => item.status), ['found', 'failed', 'not_found']);
-  assert.equal(dialog.labelFitDialog.rows[1].reason, 'The row could not be computed.');
+  assert.equal(dialog.labelFitDialog.rows[1].reason?.(), 'The row could not be computed.');
   assert.equal(dialog.labelFitDialog.selectedKind, 'outward_vertical');
 });
 
@@ -772,7 +825,7 @@ test('a row that fits is selected over a row with the notice, until the user cho
   releases.get('smaller_font')();
   await opened;
   assert.equal(auto.dialog.labelFitDialog.selectedKind, 'smaller_font');
-  assert.equal(auto.dialog.labelFitDialog.rows[0].note, regionNote);
+  assert.equal(auto.dialog.labelFitDialog.rows[0].note?.(), regionNote);
 
   // A row the user chose stays chosen when a row that fits arrives.
   releases.clear();
@@ -953,7 +1006,7 @@ test('the dialog over a capacity stop lists the remedies in Python\'s order, no 
     ['Draw a Linear map.', {}]
   ]);
   assert.deepEqual(state.rows, []);
-  assert.deepEqual(state.records.map((record) => [record.recordId, record.line]),
+  assert.deepEqual(state.records.map((record) => [record.recordId, record.line()]),
     [['AP027078.1', '{record}: 562 outer labels at 8 pt need about 2.5 times the room around the map']]);
   assert.equal(state.selectedKind, '');
   await dialog.resolveLabelFitChoice('cancel');
@@ -963,7 +1016,7 @@ test('the dialog over a capacity stop lists the remedies in Python\'s order, no 
   await dialog.openLabelFitDialog(normalizeReport(report([foundRow('smaller_font', 1.2)])), { mode: 'circular' });
   assert.equal(state.capacity, false);
   assert.deepEqual(state.remedies, []);
-  assert.deepEqual(state.records.map((record) => record.line),
+  assert.deepEqual(state.records.map((record) => record.line()),
     ['{record}: 80 outer labels at 18 pt (3 label pairs overlap and 5 leader pairs cross)']);
 
   const html = await readFile(new URL('../../gbdraw/web/index.html', import.meta.url), 'utf8');
@@ -978,7 +1031,7 @@ test('the dialog over a capacity stop lists the remedies in Python\'s order, no 
   assert.match(markup, />\{\{ labelFitDialog\.capacity \? t\('Close'\) : labelFitDialog\.drawn \? t\('Keep as drawn'\) : t\('Cancel'\) \}\}<\/button>/);
   // Every record line reads in the Web's words (OV-2179, OV-3515), the record ID in bold at its slot; an item is keyed
   // by the record's identity and label kind, not by its words.
-  assert.match(markup, /<li v-for="\(record, position\) in labelFitDialog\.records" :key="`\$\{position\}:\$\{record\.recordIndex\}:\$\{record\.recordId\}:\$\{record\.labelKind\}`">\s*<i18n-text :text="record\.line"><template #record><span[^>]*>\{\{ record\.recordId \}\}<\/span><\/template><\/i18n-text>\s*<\/li>/);
+  assert.match(markup, /<li v-for="\(record, position\) in labelFitDialog\.records" :key="`\$\{position\}:\$\{record\.recordIndex\}:\$\{record\.recordId\}:\$\{record\.labelKind\}`">\s*<i18n-text :text="record\.line\(\)"><template #record><span[^>]*>\{\{ record\.recordId \}\}<\/span><\/template><\/i18n-text>\s*<\/li>/);
 });
 
 // At a requested size the figure_size remedy names Python's estimate and the control (issue #1427, D-14).
