@@ -1,7 +1,7 @@
 // @ts-check
 /** @import { CommittedCanonicalSession } from '../services/session-request.js' */
 /** @import { RulePreparation, RulePreparationOptions } from './rule-matching.js' */
-/** @import { EditDefaultColorsPort, PreparedFileLegend, RevealSetting, RuleActionsPorts } from './feature-editor/rule-actions.js' */
+/** @import { EditDefaultColorsPort, PrepareFileLegendEntriesPort, RevealSetting, RuleActionsPorts } from './feature-editor/rule-actions.js' */
 /** @import { VisibilityActionsPorts } from './feature-editor/visibility-actions.js' */
 /** @import { CancelMarqueePointerPort, ClearFeatureSelectionPort, CommitMarqueePointerPort, ConsumeSuppressNextClickPort, IsPreviewTransformActivePort, MarkPlainFeatureClickPort, MoveMarqueePointerPort, PrepareDrawnFeatureMatchesPort, SelectFeatureByClickPort, ShowElementSettings, ShownAxisRecordsPort, ShownLegendNamePort, StartMarqueePointerPort, SubscribePreviewTransformChangesPort } from './feature-editor/svg-actions.js' */
 /** @import { FindLegendRowNamedPort, KeepBothNamesPort, LegendEntryNamePort, LegendRowIsNamedPort, LegendRowNamePort, ReadDrawnTracksPort, ReadUserDefaultColorPort, SetDefaultColorPort, WriteLegendRowColorPort } from './feature-editor/color-actions.js' */
@@ -48,12 +48,10 @@ import { createFeatureEditTableActions } from './feature-editor/feature-edit-tab
  *   The diagram helper that reads a Feature Edits TSV (R7).
  * @property {(feature: RecordKeyedFeature) => boolean} isCurrentFeature Whether the feature belongs to the displayed Result.
  * @property {(callback?: () => void) => Promise<void>} nextTick Vue `nextTick`
- * @property {(intents: Record<string, any>[], options?: { previousFileIntents?: Record<string, any>[], isCurrent?: () => boolean }) => Promise<PreparedFileLegend | false>} prepareFileLegendEntries
+ * @property {PrepareFileLegendEntriesPort} prepareFileLegendEntries
  *   The Legend owner's preparation of the rows the rules draw.
  * @property {import('./feature-editor/rule-actions.js').MoveLegendRecordsPort} moveLegendRecords
  *   The Legend owner's move of a drawing's Legend records (Delete settings' take-back of rule rows).
- * @property {import('./candidate-render.js').ReadLegendRowColorsPort} readLegendRowColors
- *   The root's colors of a drawing's Legend rows as they show (OV-282), which the rule owner's commit owns rows by.
  * @property {ConsumeSuppressNextClickPort} consumeSuppressNextClick
  * @property {SelectFeatureByClickPort} selectFeatureByClick
  * @property {MarkPlainFeatureClickPort} markPlainFeatureClick
@@ -118,7 +116,6 @@ export const createFeatureEditor = ({
   nextTick,
   prepareFileLegendEntries,
   moveLegendRecords,
-  readLegendRowColors,
   consumeSuppressNextClick, selectFeatureByClick, markPlainFeatureClick, clearFeatureSelection, startMarqueePointer, moveMarqueePointer, commitMarqueePointer, cancelMarqueePointer,
   commitActiveResultEdit = null,
   currentResults,
@@ -153,7 +150,7 @@ export const createFeatureEditor = ({
   // created before it call them through this object only.
   const editorPorts = /** @type {FeatureEditorPorts} */ ({});
   const ruleActions = createFeatureRuleActions({
-    state, prepareFileLegendEntries, moveLegendRecords, readLegendRowColors, runUndoable, runUndoableCheckpoint, projectPaletteAndRules,
+    state, prepareFileLegendEntries, moveLegendRecords, runUndoable, runUndoableCheckpoint, projectPaletteAndRules,
     isRuleInputCurrent: rulePreparation.isCurrent, snapshotRuleInputs: rulePreparation.snapshot, isRulePrepared: rulePreparation.isPrepared, prepareRuleCandidate: rulePreparation.prepareCandidate, synthesizeGroupRules: rulePreparation.synthesizeGroup, ports: editorPorts, editDefaultColors, getCommittedRequest, ref, computed, watch, isPatternEditAvailable, askChoice, showNotice, revealSetting
   });
   const { commitSpecificRules, countFeaturesMatchingRule, findExistingColorForCaption, findFeaturesWithSameDisplayedLabel, findFeaturesWithSameIndividualLabel, findFeaturesWithSameLegendItem,

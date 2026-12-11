@@ -217,6 +217,8 @@ const dormantAfterDraw = (drawing, { previous, dormant, drawn }) => {
  */
 /** @type {DefaultRowOf} A commit that names no next table: no type keeps a default row. */
 const NO_DEFAULT_ROW = () => null;
+/** @type {ReadonlySet<PythonLegendKey>} A preparation that names no owned rows: the rules own no listed row. */
+const NO_OWNED_KEYS = Object.freeze(new Set());
 /**
  * The type whose row a listed row is before a rule commit: K for K's own row and for K's "other" row (the rule owner's
  * `featureLegendRows(...).otherRowType` of the current rule table), else the row's key.
@@ -522,10 +524,10 @@ export const createLegendEntryActions = ({
   };
 
   // The Legend rows the specific-color rules draw, computed on the listed rows
-  // (R1, R13): the rows the rules own (a caption and color of the previous rule
-  // intents) and the listed rows of a wanted caption and color are diffed with
-  // the wanted rows; a listed row the rules do not own with a wanted caption
-  // in another color stops the commit. The rule owner runs its transition and
+  // (R1, R13): the rows the rules own (by key, `ownedKeys`, which the rule
+  // owner names) and the listed rows of a wanted key and the color they show
+  // are diffed with the wanted rows; a listed row the rules do not own with a
+  // wanted key in another color stops the commit (OV-644). The rule owner runs its transition and
   // then `apply` in one History step, while `isCurrent` holds; `apply` writes
   // the rows into the intent, a row the commit splits off right after the row
   // `placement.after` (D-29), the rows of `legendOrder` where it puts them
@@ -542,33 +544,25 @@ export const createLegendEntryActions = ({
   // false when the Result or the caller became stale.
   /**
    * @param {(EntryRecord & { name?: string })[]} intents
-   * @param {{ drawing?: DrawingState, previousFileIntents?: EntryRecord[], isCurrent?: () => boolean,
+   * @param {{ drawing?: DrawingState, ownedKeys?: ReadonlySet<PythonLegendKey>, isCurrent?: () => boolean,
    *   placement?: LegendRowPlacement | null, rekeyed?: ReadonlyMap<PythonLegendKey, PythonLegendKey>,
    *   legendOrder?: readonly PythonLegendKey[] | null, defaultRowOf?: DefaultRowOf, rowTypeOf?: RowTypeOf }} [options]
    */
   const prepareFileLegendEntries = async (intents, {
-    drawing = state.activeDrawing(), previousFileIntents = [], isCurrent = () => true, placement = null, rekeyed = new Map(),
+    drawing = state.activeDrawing(), ownedKeys = NO_OWNED_KEYS, isCurrent = () => true, placement = null, rekeyed = new Map(),
     legendOrder = null, defaultRowOf = NO_DEFAULT_ROW, rowTypeOf = OWN_ROW_TYPE
   } = {}) => {
     const mountedSvg = svgContainer.value?.querySelector('svg');
     if (getAllFeatureLegendGroups(mountedSvg).length === 0) {
       return { diff: { add: [], update: [], remove: [], unchanged: [] }, reorders: false, isCurrent: () => true, apply: () => null };
     }
-    /** @type {Map<string, Set<string>>} */
-    const provenance = new Map();
-    for (const entry of previousFileIntents) {
-      const caption = legendCaption(entry);
-      if (!provenance.has(caption)) provenance.set(caption, new Set());
-      provenance.get(caption)?.add(normalizedColor(entry?.color));
-    }
     // A listed row is its key: an intent's `caption` is its row's key, and
-    // its color the one it shows (OV-282: the palette's for a palette row),
-    // as the previous intents name it.
+    // its color the one it shows (OV-282: the palette's for a palette row).
     const shown = readLegendRowColors(drawing);
-    /** @type {{ caption: string, color: string }[]} */
+    /** @type {{ caption: PythonLegendKey, color: string }[]} */
     const listed = drawing.legendEntries.value
       .map((/** @type {EntryRecord} */ entry) => ({ caption: legendEntryKey(entry), color: normalizedColor(shown.listed(entry)) }));
-    const owned = listed.filter((entry) => provenance.get(entry.caption)?.has(entry.color));
+    const owned = listed.filter((entry) => ownedKeys.has(entry.caption));
     const desiredByCaption = new Map(intents.map((intent) => [intent.caption, normalizedColor(intent.color)]));
     for (const intent of intents) {
       const existing = listed.find((entry) => entry.caption === intent.caption);
