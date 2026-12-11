@@ -16,7 +16,7 @@ import { isCardRow, serializeSpecificRules, withoutImportedRows } from '../../se
 import { formatFeatureRange, getFeatureColorRuleHash } from '../../services/feature-utils.js';
 import {
   buildLegendIntents, createRuleLegendCaptions, drawnRuleMatches, legendColorCopies, legendRowRules, listedRuleRowRemoval,
-  prepareSpecificColorImport, rekeyedRuleRows, ruleCommitLegendRows, ruleLegendCaptions, specificRuleHasQualifier
+  prepareSpecificColorImport, ruleCommitLegendRows, ruleLegendCaptions, specificRuleHasQualifier
 } from '../../services/specific-color-rules.js';
 import { downloadTextFile } from '../../services/text-download.js';
 import {
@@ -271,20 +271,16 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
    */
   const candidateLegendIntents = (drawing, candidateRules, retiredLegendIntents) => {
     const displayed = displayedLegendRowContext(state, drawing);
-    const candidateMatches = ruleMatcher(candidateRules);
-    const used = new Set([...displayed.features].map(feature => candidateMatches.first(feature)).filter(Boolean));
-    const { rendererRows, takenKeys } = ruleCommitLegendRows({
+    const { rendererRows, takenKeys, intents, rekeyed } = ruleCommitLegendRows({
       ...displayed,
       rules: [...drawing.manualSpecificRules, ...candidateRules,
         ...retiredLegendIntents.map(intent => ({ cap: intent.caption, color: intent.color }))]
-    });
-    const currentCaption = createRuleLegendCaptions(drawing.manualSpecificRules, rendererRows);
+    }, drawing.manualSpecificRules, candidateRules);
+    const currentMatches = drawnRuleMatches({ rules: drawing.manualSpecificRules, features: displayed.features, palette: displayed.palette });
+    const displayedKey = ruleLegendCaptions(displayed, currentMatches);
     /** @type {SpecificColorRule[]} */
     const captioned = drawing.manualSpecificRules.filter((/** @type {SpecificColorRule} */ rule) => rule.cap);
-    /** @param {SpecificColorRule} rule @returns {{ caption: PythonLegendKey, color: string }} */
-    const rowOf = (rule) => ({ caption: currentCaption(rule), color: rule.color });
-    const ruleRows = captioned.map(rowOf);
-    const currentMatches = drawnRuleMatches({ rules: drawing.manualSpecificRules, features: displayed.features, palette: displayed.palette });
+    const ruleRows = captioned.map((rule) => ({ caption: displayedKey(rule), color: rule.color }));
     // OV-2265 (OV-61): a rule row with a Legend color of its own shows that
     // color, as Generate draws it, until a commit recolors the row's rule:
     // that commit retires the Legend color (`supersededLegendColors`).
@@ -295,7 +291,6 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
       return Object.hasOwn(overrides, row.caption) && current && resolveColorToHex(current.color) === resolveColorToHex(row.color)
         ? { ...row, color: overrides[row.caption] } : row;
     };
-    const displayedKey = ruleLegendCaptions(displayed, currentMatches);
     const drawnRuleKeys = (currentMatches.known ? captioned.filter(currentMatches.rows.drawsRow) : captioned).map(displayedKey);
     /** @type {readonly LegendRow[]} */
     const listed = drawing.legendEntries.value;
@@ -305,11 +300,11 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
     /** @type {ReadonlySet<string>} The Legend editor's record of added rows holds captions. */
     const ownedCaptions = new Set([...ruleRows.map(row => row.caption), ...takenRowKeys, ...retiredKeys]);
     return {
-      intents: buildLegendIntents(candidateRules, rendererRows, rule => used.has(rule)).intents.map(shownRow),
+      intents: intents.map(shownRow),
       ownedKeys: new Set([...drawnRuleKeys, ...takenRowKeys, ...retiredKeys]),
       ownedCaptions,
       removedRuleRows: ruleRows.filter(row => !candidateCaptions.has(row.caption)),
-      rekeyed: rekeyedRuleRows(drawing.manualSpecificRules, candidateRules, rendererRows),
+      rekeyed,
       rendererRows,
       defaultRowOf: nextDefaultRowOf({ rules: candidateRules, features: displayed.features, palette: displayed.palette }),
       rowTypeOf: currentRowTypeOf(currentMatches)

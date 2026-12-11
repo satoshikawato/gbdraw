@@ -900,7 +900,7 @@ test('a rule captioned with a track row draws its own row, and the commit leaves
   };
   assert.equal(ruleLegendCaptions(context)(live), 'GC content [#ff0000]', 'Python\'s key for the rule');
   assert.deepEqual(legendRowRules('GC content', context), [], 'the GC content row is the track\'s');
-  assert.deepEqual([...ruleCommitLegendRows({ ...context, rules: [live, next] }).takenKeys], []);
+  assert.deepEqual([...ruleCommitLegendRows({ ...context, palette: {}, rules: [live, next] }, [live], [next]).takenKeys], []);
 });
 
 test('the Legend editor recolors the rule of a suffixed row, and only that row', () => {
@@ -1223,20 +1223,22 @@ test('a whole-row Legend rename asks no rerender, an appended or partial one ask
       { legendPlacement }), true, name);
     assert.deepEqual(orders.at(-1), order, name);
   }
-  // A rule captioned like a renderer row of another color (Python's row
-  // `CDS [#ff0000]` beside the drawn `CDS` row of B) is named by the key the
-  // commit gives it (review N1 of #1468).
-  const redCds = { feat: 'CDS', qual: 'locus_tag', val: '^(Q)$', color: '#ff0000', cap: 'CDS' };
-  state.manualSpecificRules.splice(0, state.manualSpecificRules.length, tagRule('A|Y', 'beta'), redCds);
-  state.legendEntries.value = [{ caption: 'beta', color: '#112233' }, { caption: 'CDS [#ff0000]', color: '#ff0000' },
-    { caption: 'CDS', originalCaption: 'CDS', color: '#808080' }];
+  // A rule captioned like a renderer row of another color of the same table
+  // (a red rule `other proteins` beside the `other proteins` row of B, the
+  // CDS row once a captioned CDS rule is used) is named by the key the commit
+  // gives it, as Python's `rule_legend_keys` allocates it against the rows of
+  // the table it draws (review N1 of #1468).
+  const redOther = { feat: 'CDS', qual: 'locus_tag', val: '^(Q)$', color: '#ff0000', cap: 'other proteins' };
+  state.manualSpecificRules.splice(0, state.manualSpecificRules.length, tagRule('A|Y', 'beta'), redOther);
+  state.legendEntries.value = [{ caption: 'beta', color: '#112233' },
+    { caption: 'other proteins', originalCaption: 'other proteins', color: '#808080' }];
   const shownSvg = state.svgContainer;
   const shownOrder = state.originalLegendOrder;
-  state.originalLegendOrder = { value: ['beta', 'CDS [#ff0000]', 'CDS'] };
-  state.svgContainer = mounted([['beta', '#112233'], ['CDS [#ff0000]', '#ff0000'], ['CDS', '#808080']]);
-  assert.equal(await actions.commitSpecificRules(() => ({ rules: [tagRule('Y', 'beta'), redCds, tagRule('A', 'delta')], legend: [0, 1, 2, 'CDS'] }),
+  state.originalLegendOrder = { value: ['beta', 'other proteins'] };
+  state.svgContainer = mounted([['beta', '#112233'], ['other proteins', '#808080']]);
+  assert.equal(await actions.commitSpecificRules(() => ({ rules: [tagRule('Y', 'beta'), redOther, tagRule('A', 'delta')], legend: [0, 1, 2, 'other proteins'] }),
     'Rename legend item'), true, 'renderer row');
-  assert.deepEqual(orders.at(-1), ['beta', 'CDS [#ff0000]', 'delta', 'CDS'], 'a rule row keyed apart from the renderer row');
+  assert.deepEqual(orders.at(-1), ['beta', 'other proteins [#ff0000]', 'delta', 'other proteins'], 'a rule row keyed apart from the renderer row');
   state.svgContainer = shownSvg;
   state.originalLegendOrder = shownOrder;
   // OV-2193 (review L3 of #1467): the rule owner's `reviseColorRules`, the

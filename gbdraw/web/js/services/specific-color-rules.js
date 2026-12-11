@@ -498,18 +498,122 @@ const rendererRowsOf = (rows, { originalLegendOrder = [], rules = [] }) => {
     && !normalizedRules.some((rule) => drawsRow(row, rule)));
 };
 
-// The rows a commit of `context.rules` reads: the renderer rows of the N-06
-// allocation, and the keys of the rows Python drew that those rules take,
-// whose listed rows the commit replaces (`rowsLeftOut`: the row of a feature
-// type once a captioned rule of the type colors a feature the displayed
-// Result draws, OV-306, and a row Python drew for a rule, OV-307).
+/**
+ * A feature row Generate draws for a rule table: the rows of one name and one swatch joined into one, under the
+ * key of the first (Python's `LegendTable._add`).
+ * @typedef {object} TableLegendJoinRow
+ * @property {PythonLegendKey} key
+ * @property {string} name A rule row's caption; a renderer row's key.
+ * @property {string} swatch The fill and the line of its swatch.
+ * @property {SpecificColorRule | null} rule The rule of the first row joined; null when that is a renderer row.
+ * @property {PythonLegendKey[]} rendererKeys The renderer rows joined (a type's own or "other" row), by key.
+ */
+
+/**
+ * The feature rows Generate draws for one rule table on the displayed features (`tableLegendRows`).
+ * @typedef {object} TableLegendRows
+ * @property {RendererLegendRow[]} rendererRows The renderer rows the table's rule keys are allocated against
+ *   (Python's `rule_legend_keys` reads the rows of the same table): its types' own and "other" rows, and the others.
+ * @property {TableLegendJoinRow[]} rows In Legend order.
+ * @property {boolean} known Whether every drawn feature's match is known.
+ */
+
+// The swatch of a row: its fill, and whether it has a rule row's line (`hasRuleSwatch`).
+/** @param {SwatchColor} color @param {boolean | undefined} ruleLine */
+const swatchOf = (color, ruleLine) => `${color}|${ruleLine !== false}`;
+
+// The renderer rows of a rule table's feature types: each drawn type's own or "other" row, in the color the
+// palette gives the type (else the fill Python drew the row in), with the line Python drew it with.
+/** @param {LegendRowContext} context @param {FeatureLegendRows} rows @returns {RendererLegendRow[]} */
+const typeRendererRows = (context, rows) => rows.present.flatMap((type) => {
+  const key = rows.typeRow(type);
+  // A type row the displayed Result does not draw yet has no Python row.
+  const drawn = key === null ? undefined : context.pythonRows.get(key);
+  const color = fillOf(paletteFeatureColor(context.palette, type) ?? drawn?.color);
+  return key === null || !color ? [] : [{ caption: key, color, ...(drawn?.ruleLine === false ? { ruleLine: false } : {}) }];
+});
+
+// THE feature rows Generate draws for `rules` on the displayed features: `FeatureLegendRows.rows()` in order, a
+// rule row keyed by the allocation against the table's own renderer rows, a renderer row by its key, the rows of
+// one name and one swatch joined under the first one's key (gbdraw/legend/table.py `prepare_legend_table`).
+// `otherRows` are the renderer rows that are no feature type's row (the track rows).
 /**
  * @param {LegendRowContext} context
- * @returns {{ rendererRows: RendererLegendRow[], takenKeys: Set<PythonLegendKey> }}
+ * @param {readonly Partial<SpecificColorRule>[]} rules
+ * @param {readonly RendererLegendRow[]} otherRows
+ * @returns {TableLegendRows}
  */
-export const ruleCommitLegendRows = (context) => {
+const tableLegendRows = (context, rules, otherRows) => {
+  const matches = drawnRuleMatches({ rules, features: context.features, palette: context.palette });
+  const typeRows = typeRendererRows(context, matches.rows);
+  const typeKeys = new Set(matches.rows.present.flatMap((type) => [captionRowKey(type), otherFeatureRowKey(type)]));
+  const rendererRows = [...typeRows, ...otherRows.filter((row) => !typeKeys.has(row.caption))];
+  const keyOf = createRuleLegendCaptions([...rules], rendererRows);
+  const typeRowOf = new Map(typeRows.map((row) => [row.caption, row]));
+  /** @type {TableLegendJoinRow[]} */
+  const joined = [];
+  for (const entry of matches.rows.rows()) {
+    const row = typeof entry === 'string' ? typeRowOf.get(entry) : undefined;
+    const source = typeof entry === 'string'
+      ? { key: entry, name: entry, swatch: row ? swatchOf(row.color, row.ruleLine) : '', rule: null }
+      : { key: keyOf(entry), name: entry.cap, swatch: swatchOf(fillOf(entry.color), true), rule: entry };
+    const into = source.swatch ? joined.find((each) => each.name === source.name && each.swatch === source.swatch) : undefined;
+    if (!into) joined.push({ ...source, rendererKeys: source.rule ? [] : [source.key] });
+    else if (!source.rule) into.rendererKeys.push(source.key);
+  }
+  return { rendererRows, rows: joined, known: matches.known };
+};
+
+/**
+ * The Legend rows a rule commit reads (`ruleCommitLegendRows`).
+ * @typedef {object} RuleCommitLegendRows
+ * @property {RendererLegendRow[]} rendererRows The renderer rows the candidate table's rule keys are allocated against.
+ * @property {Set<PythonLegendKey>} takenKeys The keys of the rows Python drew that the candidate rules take, whose
+ *   listed rows the commit replaces.
+ * @property {RuleLegendIntent[]} intents The candidate table's rule rows: the rows whose first row joined is a
+ *   rule's, never a type's row a rule joins.
+ * @property {Map<PythonLegendKey, PythonLegendKey>} rekeyed The rows both tables draw under another key, old key to
+ *   new key: a rule group re-allocated (`rekeyedRuleRows`), or a type's row a rule row now draws first.
+ */
+
+// The rows a commit of the `candidate` rule table reads, from the rows Generate draws for the `current` and the
+// `candidate` table (`tableLegendRows`). `context.rules` are every rule the commit reads (current, candidate and
+// retired): the rows Python drew that they take (`rowsLeftOut`: the row of a feature type once a captioned rule
+// of the type colors a feature the displayed Result draws, OV-306, and a row Python drew for a rule, OV-307) are
+// no renderer rows, and are taken, as is a type's row the candidate no longer draws as a row of its own (a rule
+// row of its name and swatch joins it, or a rule takes all its features).
+/**
+ * @param {LegendRowContext} context
+ * @param {readonly Partial<SpecificColorRule>[]} current
+ * @param {readonly Partial<SpecificColorRule>[]} candidate
+ * @returns {RuleCommitLegendRows}
+ */
+export const ruleCommitLegendRows = (context, current, candidate) => {
   const { compared, taken } = pythonRowsOf(context);
-  return { rendererRows: rendererRowsOf(compared, context), takenKeys: taken };
+  const otherRows = rendererRowsOf(compared, context);
+  const before = tableLegendRows(context, current, otherRows);
+  const after = tableLegendRows(context, candidate, otherRows);
+  const ruleRows = after.rows.filter((row) => row.rule !== null);
+  const rendererFirst = new Set(after.rows.filter((row) => row.rule === null).map((row) => row.key));
+  const rekeyed = new Map([...rekeyedRuleRows(current, candidate, after.rendererRows)].filter(([, to]) => !rendererFirst.has(to)));
+  for (const row of ruleRows) {
+    for (const key of row.rendererKeys) {
+      const from = before.rows.find((each) => each.rendererKeys.includes(key))?.key;
+      if (from !== undefined && from !== row.key) rekeyed.set(from, row.key);
+    }
+  }
+  const drawnKeys = new Set(after.rows.map((row) => row.key));
+  const dropped = before.known && after.known
+    ? before.rows.filter((row) => row.rule === null && !drawnKeys.has(row.key)).map((row) => row.key) : [];
+  return {
+    rendererRows: after.rendererRows,
+    takenKeys: new Set([...taken, ...dropped]),
+    intents: ruleRows.map(({ key, rule }) => {
+      const { cap, color } = /** @type {SpecificColorRule} */ (rule);
+      return { caption: key, color, ...(cap === key ? {} : { name: cap }) };
+    }),
+    rekeyed
+  };
 };
 
 // Python's `_unique_legend_key` (gbdraw/legend/table.py).
