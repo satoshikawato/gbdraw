@@ -787,7 +787,7 @@ const fb = { type: 'CDS', svg_id: 'b', fill_color: '#54bcf8', qualifiers: { gene
 const ruleA = { feat: 'CDS', qual: 'gene', val: '^a$', color: '#ff0000', cap: 'tRNA' };
 const ruleB = { ...ruleA, val: '^b$', color: '#e6194b' };
 const STROKE = { strokeColor: '#111111', strokeWidth: 3 };
-const typeRowCommit = async ({ rows, features, rules, edit, strokeOn, strokes = {}, colors = {}, commit = [] }) => {
+const typeRowCommit = async ({ rows, listed = rows.map(([key]) => key), features, rules, edit, strokeOn, strokes = {}, colors = {}, commit = [] }) => {
   const s = setup();
   const ref = (value) => ({ value });
   s.state.extractedFeatures.value = features;
@@ -800,7 +800,7 @@ const typeRowCommit = async ({ rows, features, rules, edit, strokeOn, strokes = 
   s.state.manualSpecificRules.push(...rules.map((rule) => ({ ...rule })));
   // The displayed Result was drawn from the current rules, so their matches are known.
   assert.equal(await s.preparation.prepare(s.state.manualSpecificRules), true);
-  s.state.legendEntries.value = rows.map(([key]) => ({ caption: key, originalCaption: key }));
+  s.state.legendEntries.value = listed.map((key) => ({ caption: key, originalCaption: key }));
   const legend = createLegendManager({
     state: s.view, commitLegendRowRules: () => true, readLegendRowColors: (drawing) => displayedLegendRowColors(s.view, drawing, [])
   });
@@ -896,6 +896,19 @@ test('adding a rule that takes a type row\'s features re-keys another rule\'s ro
   assert.deepEqual(live.keys, ['tRNA', 'other proteins', 'x'], 'the Legend keys of `gbdraw circular`, in its order');
   assert.deepEqual({ ...live.strokes.tRNA }, STROKE, 'rule G\'s stroke record follows its row; the type row\'s goes');
   assert.equal(Object.hasOwn(live.strokes, 'tRNA [#ff0000]'), false, 'and does not stay on the old key');
+});
+// OV-1486 (PD-OI-063): removing the only captioned CDS rule from a sorted Legend gives the CDS type its own row back
+// ("other proteins" becomes "CDS"). The type still draws a row, so the commit does not take its listed row: the row
+// keeps its place in the sorted order, with its records, and the rerender draws it as "CDS" there.
+test('removing a rule keeps the place of the type row it gives back in a sorted Legend (OV-1486)', async () => {
+  const alphaRule = { feat: 'CDS', qual: 'gene', val: '^a$', color: '#ff0000', cap: 'alpha' };
+  const live = await typeRowCommit({
+    rows: [['alpha', '#ff0000'], ['other proteins', '#54bcf8'], ['tRNA', '#e6194b']], listed: ['tRNA', 'other proteins', 'alpha'],
+    features: [fa, fb, ft], rules: [alphaRule], edit: (current) => current.filter((rule) => rule.cap !== 'alpha'), strokeOn: 'other proteins'
+  });
+  assert.equal(live.owned.includes('other proteins'), false, 'the commit does not take the CDS type\'s row');
+  assert.deepEqual(live.keys, ['tRNA', 'other proteins'], 'the CDS type\'s row keeps its place in the sorted order');
+  assert.deepEqual({ ...live.strokes['other proteins'] }, STROKE, 'and its records');
 });
 // OV-2193: renaming a whole row into another listed rule row of its color joins the two rows. The joined row is no
 // type row a re-keyed rule row takes over, so it keeps its place and its records, and the renamed row's records do

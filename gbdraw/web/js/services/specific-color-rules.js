@@ -519,6 +519,7 @@ const rendererRowsOf = (rows, { originalLegendOrder = [], rules = [] }) => {
  * @property {RendererLegendRow[]} rendererRows The renderer rows the table's rule keys are allocated against
  *   (Python's `rule_legend_keys` reads the rows of the same table): its types' own and "other" rows, and the others.
  * @property {TableLegendJoinRow[]} rows In Legend order.
+ * @property {readonly string[]} types The drawn feature types (`FeatureLegendRows.present`).
  * @property {boolean} known Whether every drawn feature's match is known.
  */
 
@@ -567,7 +568,7 @@ const tableLegendRows = (context, rules, otherRows) => {
     if (!into) joined.push({ ...source, rendererKeys: source.rule ? [] : [source.key] });
     else if (!source.rule) into.rendererKeys.push(source.key);
   }
-  return { rendererRows, rows: joined, known: matches.known };
+  return { rendererRows, rows: joined, types: matches.rows.present, known: matches.known };
 };
 
 /**
@@ -590,7 +591,9 @@ const tableLegendRows = (context, rules, otherRows) => {
 // retired): the rows Python drew that they take (`rowsLeftOut`: the row of a feature type once a captioned rule
 // of the type colors a feature the displayed Result draws, OV-306, and a row Python drew for a rule, OV-307) are
 // no renderer rows, and are taken, as is a type's row the candidate no longer draws as a row of its own (a rule
-// row of its name and swatch joins it, or a rule takes all its features).
+// row of its name and swatch joins it, or a rule takes all its features). A type whose row the candidate still
+// draws first, under its own key or its "other" row's (a removed rule gives back the type's own row), keeps its
+// listed row, in its place (OV-1486).
 /**
  * @param {LegendRowContext} context
  * @param {readonly Partial<SpecificColorRule>[]} current
@@ -613,8 +616,10 @@ export const ruleCommitLegendRows = (context, current, candidate) => {
   }
   const currentTypeKeys = new Set(before.rows.filter((row) => row.rule === null).map((row) => row.key));
   const drawnKeys = new Set(after.rows.map((row) => row.key));
-  const dropped = before.known && after.known
-    ? before.rows.filter((row) => row.rule === null && !drawnKeys.has(row.key)).map((row) => row.key) : [];
+  const rowTypes = new Set(after.rows.filter((row) => row.rule === null)
+    .flatMap((row) => row.rendererKeys).map((key) => legendRowType(key, after.types)));
+  const dropped = before.known && after.known ? before.rows.filter((row) => row.rule === null && !drawnKeys.has(row.key)
+    && !rowTypes.has(legendRowType(row.key, before.types))).map((row) => row.key) : [];
   return {
     rendererRows: after.rendererRows,
     takenKeys: new Set([...taken, ...dropped]),
