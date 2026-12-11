@@ -908,7 +908,7 @@ test('Gallery alone owns PR parity without expanding dev or release execution', 
   }
   assert.match(gallery, /node-version-file: \.node-version/);
   assert.match(gallery, /npm ci/);
-  assert.match(gallery, /npx playwright install --with-deps chromium/);
+  assert.match(gallery, /uses: \.\/\.github\/actions\/playwright-install\n {8}with:\n {10}runner: npx\n/);
   assert.equal((gallery.match(/run: python tools\/prepare_browser_wheel\.py/g) || []).length, 1);
   assert.match(gallery, /if: failure\(\) && env\.GBDRAW_GALLERY_PR_PARITY == 'true'/);
   assert.match(gallery, /path: test-results\//);
@@ -1036,7 +1036,7 @@ test('browser jobs seed apt from one verified cache and bound their test steps',
   )?.[0] || '';
   const jobIds = [...workflow.slice(workflow.indexOf('\njobs:\n')).matchAll(/\n  ([a-z0-9-]+):\n/g)]
     .map(([, id]) => id);
-  const browserJobs = jobIds.filter((id) => job(id).includes('playwright install --with-deps chromium'));
+  const browserJobs = jobIds.filter((id) => job(id).includes('uses: ./.github/actions/playwright-install'));
   assert.deepEqual(browserJobs, [
     'gallery',
     'browser',
@@ -1065,23 +1065,14 @@ test('browser jobs seed apt from one verified cache and bound their test steps',
     assert.ok(restore && install && save, `${id} must restore, install, and save`);
     assert.ok(source.indexOf(restore) < source.indexOf(install), id);
     assert.ok(source.indexOf(install) < source.indexOf(save), id);
-    assert.equal((source.match(/playwright install --with-deps chromium/g) || []).length, 1, id);
+    assert.doesNotMatch(source, /playwright install --with-deps chromium/, `${id}: the install lives in the composite action`);
     assert.match(restore, /id: playwright-apt\n[\s\S]*uses: actions\/cache\/restore@[0-9a-f]{40} # v\d+\.\d+\.\d+/);
     assert.ok(restore.includes(`key: ${prefix}\n`), id);
     assert.ok(restore.includes(`restore-keys: ${prefix}`), id);
-    // apt only receives cached files; the install command and its exit status are unchanged.
-    assert.match(
-      install,
-      /id: playwright-install\n[\s\S]*sudo cp -t \/var\/cache\/apt\/archives\/ ~\/\.cache\/playwright-apt\/\*\.deb [^\n]*\n {10}(?:npx|python -m) playwright install --with-deps chromium\n/
-    );
-    assert.doesNotMatch(install, /playwright install[^\n]*(?:\|\||continue-on-error)/);
-    assert.doesNotMatch(source, /continue-on-error/);
-    assert.match(install, /sudo apt-get autoclean/);
-    assert.match(install, /sha256sum -- \*\.deb \| LC_ALL=C sort \| sha256sum/);
-    assert.match(
-      install,
-      /echo "apt-cache-key=playwright-apt-v1-\$\{RUNNER_OS\}-\$\{RUNNER_ARCH\}-\$\{sum\}" >> "\$GITHUB_OUTPUT"/
-    );
+    // The install step is one composite action; its limit is the step's own.
+    assert.match(install, /id: playwright-install\n(?: {8}timeout-minutes: \d+\n)? {8}uses: \.\/\.github\/actions\/playwright-install\n {8}with:\n {10}runner: (?:npx|python)\n/);
+    assert.match(install, /\n {8}timeout-minutes: \d+\n/, `${id}: the install step needs its own limit`);
+    assert.doesNotMatch(install, /continue-on-error/);
     assert.match(save, /uses: actions\/cache\/save@[0-9a-f]{40} # v\d+\.\d+\.\d+/);
     assert.match(save, /steps\.playwright-install\.outputs\.apt-cache-key != ''/);
     assert.match(
@@ -1091,9 +1082,24 @@ test('browser jobs seed apt from one verified cache and bound their test steps',
     assert.match(save, /key: \$\{\{ steps\.playwright-install\.outputs\.apt-cache-key \}\}/);
     copies.add([restore, install, save].join('')
       .replace(/\n {8}if: (?:env\.GBDRAW_GALLERY_PR_PARITY == 'true'|matrix\.surface == 'browser'|steps\.shard\.outputs\.files != '')(?=\n)/g, '')
-      .replace('python -m playwright', 'npx playwright'));
+      .replace(/\n {8}timeout-minutes: \d+(?=\n)/g, '')
+      .replace('runner: python', 'runner: npx'));
   }
   assert.equal(copies.size, 1, 'every browser job must use the same cache steps');
+  const installAction = readFileSync(resolve(REPOSITORY_ROOT, '.github/actions/playwright-install/action.yml'), 'utf8');
+  // apt only receives cached files; the install command and its exit status are unchanged.
+  assert.match(
+    installAction,
+    /sudo cp -t \/var\/cache\/apt\/archives\/ ~\/\.cache\/playwright-apt\/\*\.deb [^\n]*\n[\s\S]*Acquire::Retries[\s\S]*Acquire::http::Timeout[\s\S]*npx playwright install --with-deps chromium\n[\s\S]*python -m playwright install --with-deps chromium\n/
+  );
+  assert.doesNotMatch(installAction, /playwright install[^\n]*(?:\|\||continue-on-error)/);
+  assert.match(installAction, /sudo apt-get autoclean/);
+  assert.match(installAction, /sha256sum -- \*\.deb \| LC_ALL=C sort \| sha256sum/);
+  assert.match(
+    installAction,
+    /echo "apt-cache-key=playwright-apt-v1-\$\{RUNNER_OS\}-\$\{RUNNER_ARCH\}-\$\{sum\}" >> "\$GITHUB_OUTPUT"/
+  );
+  assert.match(installAction, /value: \$\{\{ steps\.install\.outputs\.apt-cache-key \}\}/);
 
   const jobTimeouts = Object.fromEntries(browserJobs.map((id) => [
     id,
@@ -1128,6 +1134,16 @@ test('browser jobs seed apt from one verified cache and bound their test steps',
     'playwright-performance': { 'Run Playwright performance tests': 10 },
     'vibrio-generate-release': { 'Run Vibrio full generation': 25 }
   };
+  // 1.5 times the longest green run of the step over the last runs; sites with no green sample get 5.
+  const installLimits = {
+    gallery: 2, browser: 4, 'web-contracts-pr': 2, 'web-pr-smoke': 2, 'playwright-functional': 5,
+    'playwright-performance': 3, 'acceptance-supported-main': 5, 'vibrio-generate-release': 5,
+    'losat-cache-browser-acceptance': 3, 'promotion-audit-sweeps': 5, 'promotion-audit-journeys': 5,
+    'promotion-audit-random-walk': 5
+  };
+  for (const [id, minutes] of Object.entries(installLimits)) {
+    assert.match(step(job(id), 'Install Playwright Chromium and system packages'), new RegExp(`\\n {8}timeout-minutes: ${minutes}\\n`), id);
+  }
   for (const [id, limits] of Object.entries(stepTimeouts)) {
     for (const [name, minutes] of Object.entries(limits)) {
       assert.match(step(job(id), name), new RegExp(`\\n {8}timeout-minutes: ${minutes}\\n`), `${id}: ${name}`);
