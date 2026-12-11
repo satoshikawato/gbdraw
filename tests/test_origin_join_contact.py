@@ -599,33 +599,29 @@ def _whole_view_labels(record: SeqRecord, start: int | None = None, **settings: 
     }
 
 
-def _placed_blocks(feature, total_length: int) -> list[tuple[int, int]]:
-    """The blocks label placement keeps clear of (``feature_block_intervals``), each once, in their order."""
-    blocks = []
-    for block, _start, _end in feature_block_intervals(feature, total_length):
-        if not blocks or blocks[-1] is not block:
-            blocks.append(block)
-    return [(int(block.start), int(block.end)) for block in blocks]
+def _placed_intervals(feature, total_length: int) -> list[tuple[float, float]]:
+    """The intervals label placement keeps clear of (``feature_block_intervals``, as ``FeatureRadiusBlock`` reads
+    them: without the block)."""
+    return [(start, end) for _block, start, end in feature_block_intervals(feature, total_length)]
 
 
-@pytest.mark.parametrize(("parts", "length", "strand", "start"), [
-    (((0, 300), (2700, 3000)), _LENGTH, 1, None), (((0, 300), (2700, 3000)), _LENGTH, -1, None),
-    (((0, 300), (2700, 3000)), _LENGTH, 1, 1001), (((0, 300), (2700, 3000)), _LENGTH, -1, 1001),
-    (((50, 100), (0, 50)), 100, 1, None), (((50, 100), (0, 50)), 100, 1, 26),
-    (((0, 50), (50, 100)), 100, -1, 26),
+@pytest.mark.parametrize(("parts", "length", "strand", "start", "intervals"), [
+    (((0, 300), (2700, 3000)), _LENGTH, 1, 1001, [(1700.0, 2300.0)]),
+    (((0, 300), (2700, 3000)), _LENGTH, -1, 1001, [(1700.0, 2300.0)]),
+    (((50, 100), (0, 50)), 100, 1, 26, [(25.0, 100.0), (0.0, 25.0)]),
+    (((0, 50), (50, 100)), 100, -1, 26, [(0.0, 25.0), (25.0, 100.0)]),
 ])
-def test_label_placement_keeps_clear_of_the_blocks_a_join_over_the_origin_is_drawn_with(parts, length, strand, start):
-    # The parts of a join over the origin are drawn as one block (OV-3866); label placement read them as the two
-    # parts (the whole view) or as their two display pieces meeting at the record's origin (from display start
-    # 1001 at offset 2000), so a radial leader met two obstacles split where the drawing has no edge.
-    # From display start 26 the block round the whole circle is drawn in two pieces, split at the display's ends.
+def test_label_placement_avoids_the_intervals_a_join_over_the_origin_is_drawn_over_from_a_display_start(
+    parts, length, strand, start, intervals,
+):
+    # The parts of a join over the origin are drawn as one block (OV-3866). From display start 1001 label placement
+    # read them as their two display pieces meeting at the record's origin (offset 2000), so a radial leader met
+    # two obstacles split where the drawing has no edge; the block covers 1700..2300 in one interval. From display
+    # start 26 the block round the whole circle is drawn in two pieces, split at the display's ends (offset 0),
+    # and placement reads the same two intervals.
     feature = _features(_whole_record(length, *parts, strand=strand), "circular", start)["whole"]
     assert feature.joins_over_origin
-    drawn = [
-        (int(part["coord_start"]), int(part["coord_end"]))
-        for part, _ in circular_feature_parts(feature, length) if part["coord_type"] == "block"
-    ]
-    assert _placed_blocks(feature, length) == drawn
+    assert _placed_intervals(feature, length) == intervals
 
 
 def _edge_point_angles(label: dict) -> list[float]:
