@@ -263,6 +263,17 @@ test('the Interactive SVG writes a number by the app\'s number text rule', () =>
   }
   assert.equal(embeddedNumber(4641652), '4,641,652');
   assert.equal(embeddedNumber(1234567.5), '1,234,567.5');
+  // A decimal text keeps every digit, also past 2**53 (a group's path count, OV-4046).
+  for (const text of ['18014398509481985', '1234.5', '-1234']) {
+    assert.equal(embeddedNumber(text), numberText(text), text);
+  }
+  assert.equal(numberText('18014398509481985'), '18,014,398,509,481,985');
+  const embeddedMatchNumber = new Function(
+    `${embeddedFunction('numberText')} ${embeddedFunction('matchNumberText')} return matchNumberText;`
+  )();
+  assert.equal(embeddedMatchNumber('18014398509481985'), '18,014,398,509,481,985');
+  assert.equal(embeddedMatchNumber(' 8448 '), '8,448');
+  assert.equal(embeddedMatchNumber('n/a'), 'n/a');
 });
 
 // OV-1010 / OV-1017: the runtime shows a member's location as the app popup
