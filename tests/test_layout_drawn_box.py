@@ -338,17 +338,20 @@ def test_every_label_and_tick_layout_width_holds_the_drawn_ink() -> None:
 
 
 # 11: the drawn labels of Gallery-quality figures neither overlap nor go missing.
+# Drawn outside their features: in tobacco ndhD slides along its feature clear of its arrowhead and stays inside,
+# and psbC and rpoC1 slide inside; in both HmmtDNA figures "NADH dehydrogenase subunit 4" comes inside, its glyphs
+# clear of its outline (OV-3649).
 GALLERY_CASES = {
-    "tobacco": (["--session", str(SESSIONS / "tobacco-chloroplast.gbdraw")], 118),
+    "tobacco": (["--session", str(SESSIONS / "tobacco-chloroplast.gbdraw")], 116),
     "hmmtdna-serif": (
         [
             "--gbk", str(REPO_ROOT / "tests" / "test_inputs" / "HmmtDNA.gbk"), "--separate_strands",
             "--track_type", "middle", "--labels", "out", "--species", "<i>Homo sapiens</i>",
             "--font_family", "Liberation Serif",
         ],
-        32,
+        31,
     ),
-    "hmmtdna-basic": (["--session", str(SESSIONS / "HmmtDNA_basic_circular.gbdraw")], 32),
+    "hmmtdna-basic": (["--session", str(SESSIONS / "HmmtDNA_basic_circular.gbdraw")], 31),
 }
 
 
