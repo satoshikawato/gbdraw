@@ -657,3 +657,39 @@ def _whole_view_labels(record: SeqRecord, start: int | None = None) -> dict:
             features, len(record.seq), 390, 0.19, CircularRenderProfile(cfg), record_transform=transform,
         )
     }
+
+
+def _between_record() -> SeqRecord:
+    """A 2,000 bp circular record: CDS 101..400, misc_feature 500^501 (a between position) and CDS
+    complement(901..1500)."""
+    record = SeqRecord(Seq(("ACGTTGCA" * 250)[:2000]), id="zl", name="zl", annotations={
+        "topology": "circular", "molecule_type": "DNA",
+    })
+    record.features = [
+        SeqFeature(SimpleLocation(100, 400, strand=1), type="CDS", qualifiers={"locus_tag": ["a"]}),
+        SeqFeature(SimpleLocation(500, 500, strand=1), type="misc_feature", qualifiers={"locus_tag": ["between"]}),
+        SeqFeature(SimpleLocation(900, 1500, strand=-1), type="CDS", qualifiers={"locus_tag": ["b"]}),
+    ]
+    return record
+
+
+@pytest.mark.parametrize(("location", "spans"), [
+    (SimpleLocation(500, 500, strand=1), [0]),
+    (_join((0, 3), (5, 5), (7, 10)), [3, 0, 3]),
+])
+def test_a_between_position_is_a_0_bp_block_in_the_whole_view_as_on_dev(location, spans):
+    # Review r2 NEW-1: a zero-length part (500^501) became a block round the whole circle in the whole view
+    # (``end_over_origin`` read start == end as the whole circle), a ring over the feature track that hid the other
+    # features. A run of one piece keeps its own bounds: a 0 bp block, as on dev.
+    record = _between_record()
+    record.features[1] = SeqFeature(location, type="misc_feature", qualifiers={"locus_tag": ["between"]})
+    plan = _plan(InMemoryRecordSource(record), None)
+    feature = next(
+        feature for feature in create_feature_layers(
+            plan.records[0], {}, ["CDS", "misc_feature"], {"CDS": "gray", "misc_feature": "gray"}, False, True, {},
+            layer_mode=FeatureLayerMode(joins_over_origin=True), record_transform=plan.transforms[0],
+        ).foreground_features.values()
+        if feature.qualifiers["locus_tag"][0] == "between"
+    )
+    blocks = [part for part, _ in circular_feature_parts(feature, 2000) if part["coord_type"] == "block"]
+    assert [_span_bp(block, 2000) for block in blocks] == spans

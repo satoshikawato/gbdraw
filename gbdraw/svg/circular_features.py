@@ -325,7 +325,10 @@ def _run_ends(run: Sequence[RunPiece]) -> tuple[RunPiece, RunPiece]:
 
 
 def _bounds(run: Sequence[RunPiece], total_length: int) -> tuple[int, int]:
-    """The start of a run's low end piece and the end of its high one (``run_bounds``)."""
+    """The start of a run's low end piece and the end of its high one (``run_bounds``). A run of one piece keeps
+    its own bounds: a zero-length part (a between position, 500^501) stays 0 bp, not the whole circle."""
+    if len(run) == 1:
+        return run[0].location.start, run[0].location.end
     low, high = _run_ends(run)
     start = low.location.start
     return start, end_over_origin(start, high.location.end, total_length)
