@@ -274,6 +274,7 @@ import {
   expandInputBytes,
   fileBackedDescriptor,
   fileBackedReaderOf,
+  resourcePayloadKey,
   validateWebFileBindings,
   webBindingInputSlot,
   webFileBindingsWithoutDepth
@@ -5500,7 +5501,7 @@ const compositionSourceIdentity = (source, resources) => {
       const part = /** @type {UnvalidatedFields<'data' | 'size' | 'encoding'>} */ (entry);
       return {
         // A file-backed part is named by its File's reader, not by its metadata.
-        payload: typeof part?.data === 'string' ? part.data : fileBackedReaderOf(part) ?? part,
+        payload: resourcePayloadKey(/** @type {RawSessionResourceDescriptor} */ (part)) ?? part,
         size: part?.size,
         encoding: part?.encoding || 'file'
       };

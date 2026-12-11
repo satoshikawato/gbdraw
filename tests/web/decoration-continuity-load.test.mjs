@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { File } from 'node:buffer';
 import { test } from 'node:test';
 
+import { fileBackedDescriptor } from '../../gbdraw/web/js/services/session-resource-backing.js';
 import { installFakeSvgDom } from './fake-svg-dom.mjs';
 import { modeDrawing } from './helpers/drawing-state.mjs';
 import { pythonLegacySessionUpgrader, validateWebConfigOverrides } from './helpers/python-evaluator.mjs';
@@ -80,9 +81,11 @@ for (const [mode, gallery] of [['circular', 'HmmtDNA_basic_circular'], ['linear'
     assert.deepEqual(compositionUserDeltas(next).legend, [40, 20]);
     // Another source under the same record key is another record.
     const resourceId = candidate.renderRequest.records[0].source.resourceId;
-    const changed = { ...candidate, resources: { ...candidate.resources,
-      [resourceId]: { ...candidate.resources[resourceId], encoding: 'base64', data: 'YWJj', size: 3 } } };
-    assert.throws(() => plan(changed, { catalog }),
-      { code: 'DECORATION_CONTINUITY', context: { field: 'decorations', inputOrdinal: 1, reason: 'DECORATION_IDENTITY' } });
+    const expected = { code: 'DECORATION_CONTINUITY', context: { field: 'decorations', inputOrdinal: 1, reason: 'DECORATION_IDENTITY' } };
+    const swapped = (descriptor) => ({ ...candidate, resources: { ...candidate.resources, [resourceId]: descriptor } });
+    const { name, type, size, lastModified } = candidate.resources[resourceId];
+    assert.throws(() => plan(swapped({ ...candidate.resources[resourceId], encoding: 'base64', data: 'YWJj', size: 3 }), { catalog }), expected);
+    assert.throws(() => plan(swapped(fileBackedDescriptor({ kind: 'file', name, type, size, lastModified },
+      async () => new Uint8Array([1, 2, 3]))), { catalog }), expected);
   });
 }
