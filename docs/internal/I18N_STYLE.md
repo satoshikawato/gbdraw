@@ -3161,8 +3161,8 @@ Arabic science or software has no word in use, the English word stays in Latin l
      "… {count} صف.": تم تحميل 0 صف. / 1 صف. / 2 صف. / 3 صفوف. / 11 صفاً. / 100 صف.
   3. `Undo {count} step` (button, no period): one "تراجع عن {count} خطوة"; few "تراجع عن {count} خطوات", every other
      form "تراجع عن {count} خطوة": … 0 خطوة / 1 خطوة / 2 خطوة / 3 خطوات / 11 خطوة / 100 خطوة.
-  4. `There is {count} other feature with the legend name "{name}".`: one "يوجد {count} عنصر آخر يحمل اسم وسيلة
-     الإيضاح "{name}"."; few "يوجد {count} عناصر أخرى تحمل …", many "يوجد {count} عنصراً آخر يحمل …", zero, two,
+  4. `There is {count} other feature with the legend name "{name}".`: one "يوجد {count} عنصر آخر يحمل الاسم "{name}"
+     في وسيلة الإيضاح."; few "يوجد {count} عناصر أخرى تحمل …", many "يوجد {count} عنصراً آخر يحمل …", zero, two,
      other "يوجد {count} عنصر آخر يحمل …": 0 عنصر آخر يحمل / 1 عنصر آخر يحمل / 2 عنصر آخر يحمل / 3 عناصر أخرى تحمل
      / 11 عنصراً آخر يحمل / 100 عنصر آخر يحمل.
   5. `Importing it removes the annotation set.` (no {count}) / `… removes the {count} annotation sets.`: one key "يؤدي
