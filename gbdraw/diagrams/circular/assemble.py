@@ -70,6 +70,7 @@ from ...features.factory import FeatureBuildResult, FeatureLayerMode, create_fea
 from ...features.objects import FeatureObject
 from ...labels.label_ink import circular_label_ink
 from ...labels.label_style import FeatureLabelStyle, label_leader_width_px
+from ...mode_profiles import one_circle_refusal
 from ...render.drawers.label_backing import feature_label_drawn_parts
 from ...labels.circular import (
     CircularLabelProbeStopped,
@@ -3851,10 +3852,7 @@ def _refuse_one_circle_inputs(annotation_track_layouts: Mapping[str, object]) ->
     ``gbdraw/api/diagram.py`` refuses depth and conservation before they are read)."""
 
     if annotation_track_layouts:
-        raise ValidationError(
-            "Region tracks are not drawn when several records share one circle.",
-            diagnostic={"code": "TRACK_INVALID", "reason": "ONE_CIRCLE_REGIONS"},
-        )
+        raise one_circle_refusal("regions")
 
 
 def _merged_feature_layers(layers: Sequence[FeatureBuildResult]) -> tuple[FeatureBuildResult, tuple[tuple[str, ...], ...]]:

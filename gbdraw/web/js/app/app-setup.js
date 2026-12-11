@@ -3716,6 +3716,7 @@ export const createAppSetup = () => {
     annotationSets: drawingMember('annotationSets'),
     selectedAnnotation,
     ...featureDensityTrackEditor,
+    annotationAddRefusal: annotationEditor.addRefusal,
     addAnnotationSet: annotationEditor.addAnnotationSet,
     renameAnnotationSet: annotationEditor.renameAnnotationSet,
     duplicateAnnotationSet: annotationEditor.duplicateAnnotationSet,

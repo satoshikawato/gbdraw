@@ -9,6 +9,7 @@
  * @import { AnnotationRow, AnnotationSetRow, NumberInputValue } from '../services/drawing/annotation-sets.js'
  * @import { AnnotationSetsDrawing } from './annotations/record-selector.js'
  * @import { ResultRecordBinding } from '../services/sequence-search.js'
+ * @import { CircularLayoutDraft } from '../services/one-circle-layout.js'
  */
 import { createAnnotationSet, createDefaultAnnotationStyle, normalizeAnnotationSets, uniqueAnnotationSetId } from '../services/annotation-state.js';
 import { nextCopyId } from '../services/track-slot-validation.js';
@@ -28,6 +29,7 @@ import {
 import { readFileText } from '../services/file-content-cache.js';
 import { downloadTextFile } from '../services/text-download.js';
 import { normalizeCaughtError, normalizeUserFacingError } from '../utils/error-normalization.js';
+import { oneCircleRefusalText } from '../services/one-circle-layout.js';
 import { errorText } from '../utils/error-text.js';
 import { toRaw } from '../utils/vue-raw.js';
 import { joinSentences, t, tn } from '../utils/i18n.js';
@@ -95,6 +97,17 @@ const idEditNotice = (kind, requested, stored) => {
 };
 
 /**
+ * The label of Select region's next row: "Region N", the next number no row of the set uses.
+ * @param {readonly AnnotationRow[]} annotations
+ */
+const nextRegionLabel = (annotations) => {
+  const used = new Set(annotations.map((item) => /^Region (\d+)$/.exec(String(item.label ?? ''))?.[1]).filter(Boolean).map(Number));
+  let number = 1;
+  while (used.has(number)) number += 1;
+  return `Region ${number}`;
+};
+
+/**
  * @param {readonly AnnotationRow[]} annotations
  * @param {string} prefix
  */
@@ -112,10 +125,10 @@ const nextAnnotationId = (annotations, prefix) => {
  *   | 'sessionOperationAvailability'> & {
  *   activeDrawing: () => AnnotationEditorDrawing
  * }} AnnotationEditorState
- * @typedef {AnnotationSetsDrawing & {
+ * @typedef {AnnotationSetsDrawing & CircularLayoutDraft & { mode: string } & {
  *   adv: { circular_track_slots?: any[], linear_track_slots?: any[] }
  * }} AnnotationEditorDrawing The members of a drawing (`DrawingState` of state.js) the editor reads, and the
- *   handle the set list's writers take.
+ *   handle the set list's writers take; its record layout says whether it draws one circle.
  * @typedef {object} AnnotationEditorOptions
  * @property {AnnotationEditorState} state
  * @property {() => AnnotationRecordCatalog | null | undefined} getRecordCatalog
@@ -174,10 +187,18 @@ export const createAnnotationEditor = ({
       reconcileAnnotationRecordBindings(drawing, catalog);
     });
   };
+  /**
+   * Why the panel's adds and Select region's Add to annotation set are off, worded; '' when they are on. One circle
+   * draws no region track, and Python refuses a request with one (OV-4086): while the draft draws one circle, no set
+   * or row is added, and a set it holds can still be edited or removed.
+   */
+  const addRefusal = () => oneCircleRefusalText(state.activeDrawing(), 'regions');
+  // What keeps an add from running: a Session operation (its busy outcome), else one circle (the refusal's text).
+  const addBlocked = () => state.sessionOperationAvailability() || addRefusal();
   const addAnnotationSet = (base = 'annotations') => {
     const drawing = state.activeDrawing();
-    const sessionBusy = state.sessionOperationAvailability();
-    if (sessionBusy) return sessionBusy;
+    const blocked = addBlocked();
+    if (blocked) return blocked;
     const set = createAnnotationSet({ id: uniqueAnnotationSetId(drawing.annotationSets, base) });
     return addSetToDrawing(drawing.slices.annotationSets, set);
   };
@@ -216,8 +237,8 @@ export const createAnnotationEditor = ({
   /** @param {AnnotationSetRow} set */
   const duplicateAnnotationSet = (set) => {
     const drawing = state.activeDrawing();
-    const sessionBusy = state.sessionOperationAvailability();
-    if (sessionBusy) return sessionBusy;
+    const blocked = addBlocked();
+    if (blocked) return blocked;
     const copy = createAnnotationSet(JSON.parse(JSON.stringify(set)));
     copy.id = nextCopyId(set.id, drawing.annotationSets);
     return addSetToDrawing(drawing.slices.annotationSets, copy);
@@ -237,8 +258,8 @@ export const createAnnotationEditor = ({
    */
   const addCoordinateAnnotation = (set, options = {}) => {
     const drawing = state.activeDrawing();
-    const sessionBusy = state.sessionOperationAvailability();
-    if (sessionBusy) return sessionBusy;
+    const blocked = addBlocked();
+    if (blocked) return blocked;
     if (!set) return null;
     const id = nextAnnotationId(set.annotations, 'region');
     const item = { id, target: coordinateTarget({ start: 1, end: 1, ...options }), label: '', mark: 'highlight', lane: null, style: null, legendLabel: null, metadata: {} };
@@ -253,21 +274,18 @@ export const createAnnotationEditor = ({
    */
   const addRegionAnnotation = ({ record, start, end }) => {
     const drawing = state.activeDrawing();
-    const sessionBusy = state.sessionOperationAvailability();
-    if (sessionBusy) return sessionBusy;
+    const blocked = addBlocked();
+    if (blocked) return blocked;
     const set = drawing.annotationSets[0]
       ?? addSetToDrawing(drawing.slices.annotationSets, createAnnotationSet({ id: uniqueAnnotationSetId(drawing.annotationSets, 'annotations') }));
-    const used = new Set(set.annotations.map((item) => /^Region (\d+)$/.exec(String(item.label ?? ''))?.[1]).filter(Boolean).map(Number));
-    let number = 1;
-    while (used.has(number)) number += 1;
-    const item = { id: nextAnnotationId(set.annotations, 'region'), target: coordinateTarget({ start, end }), label: `Region ${number}`, mark: 'highlight', lane: null, style: null, legendLabel: null, metadata: {} };
+    const item = { id: nextAnnotationId(set.annotations, 'region'), target: coordinateTarget({ start, end }), label: nextRegionLabel(set.annotations), mark: 'highlight', lane: null, style: null, legendLabel: null, metadata: {} };
     return addAnnotations(drawing.slices.annotationSets, set, [boundAnnotation(item, record)])[0] ?? null;
   };
   /** @param {AnnotationSetRow | null | undefined} set */
   const addSelectedFeatures = (set) => {
     const drawing = state.activeDrawing();
-    const sessionBusy = state.sessionOperationAvailability();
-    if (sessionBusy) return sessionBusy;
+    const blocked = addBlocked();
+    if (blocked) return blocked;
     if (!set) return [];
     const targets = featureTargetsFromSelection(state.selectedFeatures.value);
     if (!targets) {
@@ -380,8 +398,8 @@ export const createAnnotationEditor = ({
   });
   /** @param {string} text */
   const importAnnotationTable = async (text) => {
-    const sessionBusy = state.sessionOperationAvailability();
-    if (sessionBusy) return sessionBusy;
+    const blocked = addBlocked();
+    if (blocked) return blocked;
     onImportNotice?.(null);
     const { sets, notice } = parseAnnotationTableWithNotice(text);
     const setCount = state.activeDrawing().annotationSets.length;
@@ -433,7 +451,7 @@ export const createAnnotationEditor = ({
     }
   };
   return {
-    addAnnotationSet, renameAnnotationSet, setAnnotationSetLegendLabel, duplicateAnnotationSet, removeAnnotationSet,
+    addRefusal, addAnnotationSet, renameAnnotationSet, setAnnotationSetLegendLabel, duplicateAnnotationSet, removeAnnotationSet,
     addCoordinateAnnotation, addRegionAnnotation, addSelectedFeatures, removeAnnotation, renameAnnotation, setAnnotationStyle, setAnnotationTargetKind,
     setAnnotationField,
     importAnnotationTable, importAnnotationTableFile, replaceAnnotationSets: replaceSets,

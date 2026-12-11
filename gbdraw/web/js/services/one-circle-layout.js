@@ -9,13 +9,15 @@
 // back as. A drawing draws one circle when its Multi-Record Canvas switch is on (all records in one figure) and
 // its record layout is `one_circle`.
 import { CANONICAL_REQUEST_DESCRIPTION } from '../contracts/request-shape.generated.js';
-import { ONE_CIRCLE_PROFILE, readGcContentMode } from '../mode-profiles.js';
+import { ONE_CIRCLE_PROFILE, ONE_CIRCLE_REFUSALS, readGcContentMode } from '../mode-profiles.js';
 import { WEB_UX_PROFILE } from '../web-ux-profile.js';
 import { projectOptionalNumber } from '../utils/optional-positive-number.js';
 import { isPlainObject } from '../utils/contract-shape.js';
+import { reasonText } from '../utils/error-normalization.js';
+import { tm } from '../utils/i18n.js';
 /** @import { ObjectShape } from '../utils/contract-shape.js' */
 /** @import { CanonicalCircularLayout } from '../contracts/request.generated.js' */
-/** @import { GcContentMode } from '../mode-profiles.js' */
+/** @import { GcContentMode, OneCircleRefusedInput } from '../mode-profiles.js' */
 
 /** @typedef {'grid' | 'one_circle'} CircularRecordLayout */
 /** @typedef {'separate' | 'grid' | 'one_circle'} CircularRecordLayoutChoice */
@@ -104,6 +106,28 @@ export const circularRecordLayoutOf = (drawing) => {
  * @param {CircularLayoutDraft} drawing
  */
 export const drawsOneCircle = (drawing) => circularRecordLayoutOf(drawing) === 'one_circle';
+
+/**
+ * Why a drawing refuses an input of `kind` before it is added: while its draft draws one circle, the reason Python's
+ * refusal of a one-circle request with that input names (`ONE_CIRCLE_REFUSALS`), which the wording owner words;
+ * '' when the draft draws it. A Linear drawing keeps its Circular fields but draws no circle.
+ * @param {CircularLayoutDraft & { mode: string }} drawing
+ * @param {OneCircleRefusedInput} kind
+ * @returns {string}
+ */
+export const oneCircleRefusal = (drawing, kind) => (
+  drawing.mode === 'circular' && drawsOneCircle(drawing) ? ONE_CIRCLE_REFUSALS[kind] : ''
+);
+/**
+ * `oneCircleRefusal` as it shows: the wording owner's text for its reason, the text Generate's refusal shows; ''
+ * when the drawing takes the input.
+ * @param {CircularLayoutDraft & { mode: string }} drawing
+ * @param {OneCircleRefusedInput} kind
+ */
+export const oneCircleRefusalText = (drawing, kind) => {
+  const reason = oneCircleRefusal(drawing, kind);
+  return reason ? tm(/** @type {string} */ (reasonText(reason))) : '';
+};
 
 /** The layout a fresh drawing draws, which a one-circle Session without a left layout returns to. */
 const FRESH_LAYOUT = /** @type {LeftRecordLayout} */ (WEB_UX_PROFILE.circular.gridByDefault ? 'grid' : 'separate');

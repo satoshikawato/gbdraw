@@ -4173,16 +4173,17 @@
                         <summary :aria-label="t('Region Annotations')"><settings-section-title section="region-annotations"></settings-section-title> <setting-note setting="region-annotations"></setting-note> <help-tip :text="t('Highlights render automatically behind the feature track. Line, Bracket, and Band render in a separate annotation lane. Custom Track Slots can override this automatic placement.')"></help-tip></summary>
                         <div class="mt-2 space-y-2 pt-2 border-t border-slate-200">
                             <div class="flex flex-wrap gap-1">
-                                <button type="button" class="btn btn-secondary text-[10px] flex-auto px-2" @click="addAnnotationSet()" :disabled="!semanticMutationAvailable"><i class="ph ph-plus" aria-hidden="true"></i> {{ t('Add annotation set') }}</button>
-                                <button type="button" data-history-ignore class="btn btn-secondary text-[10px] flex-auto px-2" @click="$refs.annotationTsvInput.click()" :disabled="!semanticMutationAvailable"><i aria-hidden="true" class="ph ph-upload-simple"></i> {{ t('Import TSV') }}</button>
+                                <button type="button" class="btn btn-secondary text-[10px] flex-auto px-2" @click="addAnnotationSet()" :disabled="!semanticMutationAvailable || Boolean(annotationAddRefusal())"><i class="ph ph-plus" aria-hidden="true"></i> {{ t('Add annotation set') }}</button>
+                                <button type="button" data-history-ignore class="btn btn-secondary text-[10px] flex-auto px-2" @click="$refs.annotationTsvInput.click()" :disabled="!semanticMutationAvailable || Boolean(annotationAddRefusal())"><i aria-hidden="true" class="ph ph-upload-simple"></i> {{ t('Import TSV') }}</button>
                                 <input ref="annotationTsvInput" data-history-managed type="file" accept=".tsv,.tab,.txt,text/tab-separated-values,text/plain,.gz,application/gzip" class="hidden" @change="importAnnotationTableFile">
                                 <button type="button" data-history-ignore class="btn btn-secondary text-[10px] flex-auto px-2" @click="downloadAnnotationTable()" :disabled="!canDownloadAnnotationTable()"><i aria-hidden="true" class="ph ph-download-simple"></i> {{ t('Download TSV') }}</button>
                             </div>
+                            <p v-if="annotationAddRefusal()" class="ui-hint" data-annotation-add-reason>{{ annotationAddRefusal() }}</p>
                             <p role="status" aria-live="polite" aria-atomic="true" class="text-[10px] text-slate-600 break-words">{{ annotationImportNotice }}</p>
                             <div v-for="(set, setIndex) in annotationSets" :key="set.id" class="rounded border border-slate-200 bg-white p-2 space-y-2">
                                 <div class="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-1">
                                     <input v-committed-value="set.id" @change="renameAnnotationSet(set, $event.target.value)" class="form-input px-1 py-0.5 text-[10px]" :aria-label="t('Annotation set id')" :disabled="!semanticMutationAvailable">
-                                    <button :aria-label="t('Duplicate set')" type="button" class="btn btn-secondary h-6 w-6 p-0 text-[10px]" @click="duplicateAnnotationSet(set)" :title="t('Duplicate set')" :disabled="!semanticMutationAvailable"><i class="ph ph-copy" aria-hidden="true"></i></button>
+                                    <button :aria-label="t('Duplicate set')" type="button" class="btn btn-secondary h-6 w-6 p-0 text-[10px]" @click="duplicateAnnotationSet(set)" :title="t('Duplicate set')" :disabled="!semanticMutationAvailable || Boolean(annotationAddRefusal())"><i class="ph ph-copy" aria-hidden="true"></i></button>
                                     <button :aria-label="t('Delete set')" type="button" class="btn btn-danger h-6 w-6 p-0 text-[10px]" @click="removeAnnotationSet(set)" :title="t('Delete set')" :disabled="!semanticMutationAvailable"><i class="ph ph-trash" aria-hidden="true"></i></button>
                                 </div>
                                 <input v-committed-value="set.legendLabel" @input="setAnnotationSetLegendLabel(set, $event.target.value)" :aria-label="t('Set legend label')" class="form-input px-1 py-0.5 text-[10px]" :placeholder="t('legend label')" :disabled="!semanticMutationAvailable">
@@ -4255,8 +4256,8 @@
                                     </details>
                                 </div>
                                 <div class="flex gap-1">
-                                    <button type="button" class="btn btn-secondary text-[10px] flex-1" @click="addCoordinateAnnotation(set)" :disabled="!semanticMutationAvailable"><i class="ph ph-plus" aria-hidden="true"></i> {{ t('Coordinates') }}</button>
-                                    <button type="button" class="btn btn-secondary text-[10px] flex-1" @click="addSelectedFeatureAnnotations(set)" :disabled="!semanticMutationAvailable || (selectedFeatureCount === 0)"><i class="ph ph-selection" aria-hidden="true"></i> {{ t('Selected features') }}</button>
+                                    <button type="button" class="btn btn-secondary text-[10px] flex-1" @click="addCoordinateAnnotation(set)" :disabled="!semanticMutationAvailable || Boolean(annotationAddRefusal())"><i class="ph ph-plus" aria-hidden="true"></i> {{ t('Coordinates') }}</button>
+                                    <button type="button" class="btn btn-secondary text-[10px] flex-1" @click="addSelectedFeatureAnnotations(set)" :disabled="!semanticMutationAvailable || (selectedFeatureCount === 0) || Boolean(annotationAddRefusal())"><i class="ph ph-selection" aria-hidden="true"></i> {{ t('Selected features') }}</button>
                                 </div>
                             </div>
                         </div>
@@ -8017,8 +8018,9 @@
                                             :disabled="regionPopup.busy || regionPopup.featureCount === 0" @click="regionSelect.selectFeaturesInside()"><i class="ph ph-selection-plus" aria-hidden="true"></i><span>{{ regionPopup.selectFeaturesText }}</span></button>
                                     <div>
                                         <button type="button" class="btn btn-secondary w-full text-xs flex items-center justify-start gap-2 py-1.5" data-region-add-annotation
-                                                :disabled="!semanticMutationAvailable || regionPopup.busy" :aria-busy="regionPopup.add.busy ? 'true' : 'false'"
+                                                :disabled="!semanticMutationAvailable || regionPopup.busy || Boolean(annotationAddRefusal())" :aria-busy="regionPopup.add.busy ? 'true' : 'false'"
                                                 @click="regionSelect.addToAnnotationSet()"><i class="ph ph-note-pencil" aria-hidden="true"></i><span>{{ t('Add to annotation set') }}</span></button>
+                                        <p v-if="annotationAddRefusal()" class="text-xs text-slate-500 mt-0.5 px-1" data-region-add-reason>{{ annotationAddRefusal() }}</p>
                                         <p v-if="regionPopup.add.status" class="text-xs text-red-700 mt-0.5 px-1" role="status" data-region-add-status>{{ regionPopup.add.status }}</p>
                                     </div>
                                     <div>

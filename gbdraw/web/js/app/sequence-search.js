@@ -14,6 +14,7 @@ import { t } from '../utils/i18n.js';
 import { normalizeUserFacingError } from '../utils/error-normalization.js';
 import { comparisonStateForMode, resolveComparisonThresholds } from '../mode-profiles.js';
 import { draftAnnotationSetsOfRequest } from '../services/annotation-state.js';
+import { oneCircleRefusalText } from '../services/one-circle-layout.js';
 import { boundAnnotation } from './annotations/record-selector.js';
 import { SEARCH_GRADIENT_END_COLOR, SEARCH_GRADIENT_START_COLOR } from '../utils/sequence-search-colors.generated.js';
 import {
@@ -32,6 +33,7 @@ import { createSearchHitTable } from './sequence-search/hit-table.js';
 /** @import { DrawingId } from '../services/drawing-view.js' */
 /** @import { RunHelper, SearchError } from './sequence-search/queries.js' */
 /** @import { SearchOutcome } from './sequence-search/hit-table.js' */
+/** @import { CircularLayoutDraft } from '../services/one-circle-layout.js' */
 
 /**
  * The thresholds the panel's fields hold: a number field holds its number, or null when it is blank (`v-blank-null`),
@@ -40,8 +42,9 @@ import { createSearchHitTable } from './sequence-search/hit-table.js';
  */
 
 /**
- * The drawing a search runs on: the store's drawing object, which keeps its identity while it lives.
- * @typedef {{ id: DrawingId, mode: 'circular' | 'linear', annotationSets: readonly { id: string }[] }} SearchedDrawing
+ * The drawing a search runs on: the store's drawing object, which keeps its identity while it lives; its record layout
+ * says whether it draws one circle, which draws no search set.
+ * @typedef {{ id: DrawingId, mode: 'circular' | 'linear', annotationSets: readonly { id: string }[] } & CircularLayoutDraft} SearchedDrawing
  */
 /**
  * The ports the composition root gives the panel.
@@ -124,6 +127,26 @@ const followDrawingCopy = (searched, drawing, copy) => {
   if (sets) searched.set(copy, new Map(sets));
 };
 
+/**
+ * Why Search is off, in the order the user meets them; '' when it can run.
+ * @param {boolean} shown Whether a Result is shown: only a Result names the drawn bases (its record axis, as for Select
+ *   region); the axis is reactive, the committed Session that every Result comes from is not, so the axis alone decides.
+ * @param {SearchedDrawing} drawing
+ * @param {ReturnType<typeof initialPanel>} panel
+ * @param {{ unread: () => boolean }} queries
+ */
+const searchOffReason = (shown, drawing, panel, queries) => {
+  if (!shown) return t('Generate to search');
+  // One circle draws no region track: Python refuses the set a search would add (OV-4086).
+  const refusal = oneCircleRefusalText(drawing, 'regions');
+  if (refusal) return refusal;
+  // A text not read yet, or whose read still runs, is read when Search runs: Search waits for it (OV-2579).
+  const unread = queries.unread();
+  if (panel.queryError && !unread) return t('Correct the query to search');
+  if (panel.queries.length === 0 && (!unread || panel.queryText.trim() === '')) return t('Paste or choose a query FASTA');
+  return '';
+};
+
 /** @param {SequenceSearchPorts} ports */
 export const createSequenceSearch = ({
   state, readAxisRecords, readRecordSpans, committedSets, readRecordBindings, runLosatJobs, runHelper, helperOperations,
@@ -142,17 +165,7 @@ export const createSequenceSearch = ({
   const queries = createSearchQueries(panel, runHelper, helperOperations.readQueries);
   const table = createSearchHitTable(panel, { activeDrawing: state.activeDrawing, shownRoot });
 
-  // Why Search is off, in the order the user meets them; '' when it can run.
-  const searchDisabledReason = computed(() => {
-    // Only a Result names the drawn bases (its record axis, as for Select region); the axis is reactive, the committed
-    // Session that every Result comes from is not, so the axis alone decides.
-    if (readAxisRecords().length === 0) return t('Generate to search');
-    // A text not read yet, or whose read still runs, is read when Search runs: Search waits for it (OV-2579).
-    const unread = queries.unread();
-    if (panel.queryError && !unread) return t('Correct the query to search');
-    if (panel.queries.length === 0 && (!unread || panel.queryText.trim() === '')) return t('Paste or choose a query FASTA');
-    return '';
-  });
+  const searchDisabledReason = computed(() => searchOffReason(readAxisRecords().length > 0, state.activeDrawing(), panel, queries));
 
   const search = async () => {
     if (searchDisabledReason.value || panel.running) return;

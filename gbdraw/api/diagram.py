@@ -275,6 +275,7 @@ from gbdraw.linear_comparison import (
 from gbdraw.mode_profiles import (
     DEFAULT_FEATURE_TYPES,
     ComparisonThresholds,
+    one_circle_refusal,
 )
 from gbdraw.render.document import bind_export_size, drawing_size
 from gbdraw.render.export_limits import bind_export_wrap
@@ -3524,15 +3525,9 @@ def _refuse_one_circle_tables(inputs: CircularAssemblyInputs) -> None:
     """Refuse the track tables several records on one circle do not draw yet: depth and conservation."""
 
     if _has_depth_input(inputs):
-        raise ValidationError(
-            "Depth tracks are not drawn when several records share one circle.",
-            diagnostic={"code": "TRACK_INVALID", "reason": "ONE_CIRCLE_DEPTH"},
-        )
+        raise one_circle_refusal("depth")
     if inputs.conservation_blast_files or inputs.conservation_dataframes:
-        raise ValidationError(
-            "Conservation rings are not drawn when several records share one circle.",
-            diagnostic={"code": "TRACK_INVALID", "reason": "ONE_CIRCLE_CONSERVATION"},
-        )
+        raise one_circle_refusal("conservation")
 
 
 def _record_feature_density(

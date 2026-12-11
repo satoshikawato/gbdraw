@@ -8,7 +8,7 @@ import math
 import re
 from numbers import Integral, Real
 from types import MappingProxyType
-from typing import Literal, Mapping, cast
+from typing import Literal, Mapping, NamedTuple, cast
 
 from gbdraw.config.models.canvas import (
     LINEAR_AXIS_RULER_COLOR_PATHS,
@@ -200,6 +200,32 @@ ONE_CIRCLE_CONFIG_OVERRIDES: Mapping[str, object] = MappingProxyType(
 )
 
 
+class OneCircleRefusal(NamedTuple):
+    """Why a request whose records share one circle is refused: its diagnostic reason and its message."""
+
+    reason: str
+    message: str
+
+
+# The inputs several records on one circle do not draw yet. A request with one is refused (``one_circle_refusal``);
+# the Web reads the reasons (``oneCircleRefusals`` of the generated mode profiles) to refuse them before they are added.
+OneCircleRefusedInput = Literal["depth", "conservation", "regions"]
+ONE_CIRCLE_REFUSALS: Mapping[OneCircleRefusedInput, OneCircleRefusal] = MappingProxyType({
+    "depth": OneCircleRefusal("ONE_CIRCLE_DEPTH", "Depth tracks are not drawn when several records share one circle."),
+    "conservation": OneCircleRefusal(
+        "ONE_CIRCLE_CONSERVATION", "Conservation rings are not drawn when several records share one circle."
+    ),
+    "regions": OneCircleRefusal("ONE_CIRCLE_REGIONS", "Region tracks are not drawn when several records share one circle."),
+})
+
+
+def one_circle_refusal(kind: OneCircleRefusedInput) -> ValidationError:
+    """The refusal of a one-circle request that has an input of ``kind`` (``ONE_CIRCLE_REFUSALS``)."""
+
+    refusal = ONE_CIRCLE_REFUSALS[kind]
+    return ValidationError(refusal.message, diagnostic={"code": "TRACK_INVALID", "reason": refusal.reason})
+
+
 def resolve_mode_profile_overrides(
     mode: DiagramMode | str,
     explicit_overrides: Mapping[str, object] | None = None,
@@ -293,6 +319,10 @@ __all__ = [
     "MODE_PROFILES",
     "ModeProfile",
     "ONE_CIRCLE_CONFIG_OVERRIDES",
+    "ONE_CIRCLE_REFUSALS",
+    "OneCircleRefusal",
+    "OneCircleRefusedInput",
+    "one_circle_refusal",
     "effective_linear_track_leaves",
     "get_mode_profile",
     "linear_wrap_default_overrides",

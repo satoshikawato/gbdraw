@@ -12,6 +12,7 @@ import { textChoice } from './utils/field-reading.js';
  * @typedef {'none' | 'under'} LabelLine
  * @typedef {'none' | 'halo' | 'box'} LabelProtection
  * @typedef {'deviation' | 'percent'} GcContentMode
+ * @typedef {'depth' | 'conservation' | 'regions'} OneCircleRefusedInput
  * @typedef {{
  *   comparison: { alignmentLength: number, bitscore: number, evalue: number, identity: number },
  *   labelStyle: { line: LabelLine, protection: LabelProtection, italicGeneLabels: boolean },
@@ -28,6 +29,7 @@ import { textChoice } from './utils/field-reading.js';
  *   labelStyleChoices: { line: LabelLine[], protection: LabelProtection[] },
  *   modes: Record<ModeProfileName, ModeProfile>,
  *   oneCircleConfigOverrides: { 'canvas.show_skew': boolean, 'objects.gc_content.mode': GcContentMode },
+ *   oneCircleRefusals: Record<OneCircleRefusedInput, string>,
  *   version: number
  * }} ModeProfileData
  * @typedef {{ bitscore: number, evalue: string, identity: number, alignment_length: number }} ComparisonFilters
@@ -86,6 +88,11 @@ export const ONE_CIRCLE_PROFILE = Object.freeze({
   showSkew: /** @type {ModeProfileData} */ (MODE_PROFILE_DATA).oneCircleConfigOverrides['canvas.show_skew'],
   gcContentMode: /** @type {ModeProfileData} */ (MODE_PROFILE_DATA).oneCircleConfigOverrides['objects.gc_content.mode']
 });
+/**
+ * The inputs one circle does not draw, by kind, and the reason Python's refusal of a request with one names
+ * (`ONE_CIRCLE_REFUSALS` in gbdraw/mode_profiles.py). @type {Readonly<Record<OneCircleRefusedInput, string>>}
+ */
+export const ONE_CIRCLE_REFUSALS = Object.freeze({ .../** @type {ModeProfileData} */ (MODE_PROFILE_DATA).oneCircleRefusals });
 /** The values of `objects.gc_content.mode` (Python's `GcContentMode`). @type {readonly GcContentMode[]} */
 export const GC_CONTENT_MODES = Object.freeze([.../** @type {ModeProfileData} */ (MODE_PROFILE_DATA).gcContentModes]);
 /**

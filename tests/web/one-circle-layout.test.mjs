@@ -27,7 +27,7 @@ const { duplicateDrawingState } = await import('../../gbdraw/web/js/services/con
 const { createDefaultCircularTrackSlots } = await import('../../gbdraw/web/js/services/circular-track-slot-model.js');
 const {
   CIRCULAR_RECORD_LAYOUTS, ONE_CIRCLE_LIMITS, chooseRecordLayout, circularRecordLayoutOf, oneCircleLeftOfRequest,
-  readOneCircleLeft
+  oneCircleRefusal, readOneCircleLeft
 } = await import('../../gbdraw/web/js/services/one-circle-layout.js');
 const { readGcContentMode, GC_CONTENT_MODES } = await import('../../gbdraw/web/js/mode-profiles.js');
 const { MODE_PROFILE_DATA } = await import('../../gbdraw/web/js/mode-profiles.generated.js');
@@ -47,6 +47,16 @@ test('the layouts and limits are Python\'s, read from the generated request cont
     gapDegrees: { minimum: fields.oneCircleGapDegrees.minimum, maximum: fields.oneCircleGapDegrees.maximum },
     minLength: { minimum: fields.oneCircleMinLength.minimum }
   });
+});
+
+test('one circle refuses the inputs Python\'s one-circle refusal names, with its reason; other layouts take them (OV-4086)', () => {
+  assert.deepEqual(MODE_PROFILE_DATA.oneCircleRefusals, {
+    depth: 'ONE_CIRCLE_DEPTH', conservation: 'ONE_CIRCLE_CONSERVATION', regions: 'ONE_CIRCLE_REGIONS'
+  });
+  assert.equal(oneCircleRefusal({ mode: 'circular', ...draft('one_circle') }, 'regions'), 'ONE_CIRCLE_REGIONS');
+  for (const layout of ['grid', 'separate']) assert.equal(oneCircleRefusal({ mode: 'circular', ...draft(layout) }, 'regions'), '');
+  // A Linear drawing keeps the Circular fields it last had; it draws no circle.
+  assert.equal(oneCircleRefusal({ mode: 'linear', ...draft('one_circle') }, 'regions'), '');
 });
 
 test('leaving one circle returns to the layout it left with the GC values it left', () => {

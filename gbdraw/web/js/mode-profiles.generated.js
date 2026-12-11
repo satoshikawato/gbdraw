@@ -495,6 +495,11 @@ export const MODE_PROFILE_DATA = deepFreeze({
     "canvas.show_skew": false,
     "objects.gc_content.mode": "percent"
   },
+  "oneCircleRefusals": {
+    "conservation": "ONE_CIRCLE_CONSERVATION",
+    "depth": "ONE_CIRCLE_DEPTH",
+    "regions": "ONE_CIRCLE_REGIONS"
+  },
   "regionDrawing": {
     "copyRefusalReasons": [
       "CIRCULAR_WHOLE_RECORDS",

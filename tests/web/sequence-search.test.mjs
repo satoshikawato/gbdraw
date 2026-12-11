@@ -304,7 +304,7 @@ test('Use as search query adds a span as a query once; a removed query stays rem
   });
   const reads = [];
   const panel = createSequenceSearch({
-    state: { activeDrawing: () => ({ id: 'circular', mode: 'circular', annotationSets: [] }) },
+    state: { activeDrawing: () => ({ id: 'circular', mode: 'circular', annotationSets: [], form: { multi_record_canvas: false }, adv: { circular_record_layout: 'grid' } }) },
     readAxisRecords: () => [],
     readRecordSpans: async () => { throw new Error('no search here'); },
     runLosatJobs: async () => ({ status: 'canceled' }),
@@ -337,13 +337,35 @@ test('Use as search query adds a span as a query once; a removed query stays rem
 
 // OV-2579: a click on Search blurs the query box, whose change event starts the read of the pasted text before the
 // click lands. While that read runs, Search stays on (the search waits for the read), so the click searches.
+test('on one circle Search is off with Python\'s reason: its hit set would not be drawn (OV-4086)', async () => {
+  const { createSequenceSearch } = await import('../../gbdraw/web/js/app/sequence-search.js');
+  const drawing = { id: 'circular', mode: 'circular', annotationSets: [], form: { multi_record_canvas: true }, adv: { circular_record_layout: 'one_circle' } };
+  const panel = createSequenceSearch({
+    state: { activeDrawing: () => drawing },
+    readAxisRecords: () => [{ recordKey: 'record-1' }],
+    readRecordSpans: async () => { throw new Error('no search here'); },
+    runLosatJobs: async () => { throw new Error('no search here'); },
+    runHelper: async () => ({ result: { queries: [{ name: 'q', length: 4, program: 'blastn', reach: 4, fasta: '>q\nACGT\n' }] } }),
+    helperOperations: { readQueries: 'readSearchQueries', buildHitSet: 'searchHitAnnotationSet' },
+    addSearchSet: () => { throw new Error('no set on one circle'); },
+    shownRoot: () => null,
+    closeRegionPopup: () => {},
+    revealSection: async () => {}
+  });
+  await panel.readQueries('>q\nACGT\n');
+  assert.equal(panel.searchDisabledReason.value, 'Region tracks are not drawn when several records share one circle.');
+  await panel.search();
+  drawing.adv.circular_record_layout = 'grid';
+  assert.equal(panel.searchDisabledReason.value, '');
+});
+
 test('Search stays on while a pasted text is read, so a click right after the paste searches', async () => {
   const { createSequenceSearch } = await import('../../gbdraw/web/js/app/sequence-search.js');
   /** @type {() => void} */
   let finish = () => {};
   const read = new Promise((resolve) => { finish = resolve; });
   const panel = createSequenceSearch({
-    state: { activeDrawing: () => ({ id: 'circular', mode: 'circular', annotationSets: [] }) },
+    state: { activeDrawing: () => ({ id: 'circular', mode: 'circular', annotationSets: [], form: { multi_record_canvas: false }, adv: { circular_record_layout: 'grid' } }) },
     readAxisRecords: () => [{ recordKey: 'record-1' }],
     readRecordSpans: async () => { throw new Error('no search here'); },
     runLosatJobs: async () => ({ status: 'canceled' }),

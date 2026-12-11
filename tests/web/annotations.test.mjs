@@ -95,6 +95,34 @@ test('TSV cannot silently replace invalid known annotation choices', () => {
   assert.equal(local.target.coordinateSpace, 'local');
 });
 
+test('on one circle every add of the Region Annotations panel and Add to annotation set refuse with Python\'s reason (OV-4086)', async () => {
+  const layout = (recordLayout) => ({
+    mode: 'circular', form: { multi_record_canvas: true }, adv: { circular_record_layout: recordLayout },
+    annotationSets: [], selectedFeatures: { value: [{ scope: 'circular', record_key: 'k', biological_feature_id: 'f1' }] }
+  });
+  const reason = 'Region tracks are not drawn when several records share one circle.';
+  const oneCircle = withDrawings(layout('one_circle'));
+  const editor = createAnnotationEditor({ state: oneCircle });
+  assert.equal(editor.addRefusal(), reason);
+  assert.equal(editor.addAnnotationSet(), reason);
+  assert.equal(editor.addRegionAnnotation({ record: null, start: 1, end: 10 }), reason);
+  assert.equal(await editor.importAnnotationTable('set_id\tid\tmark\tstart\tend\ns\ta\thighlight\t1\t5\n'), reason);
+  assert.deepEqual(oneCircle.annotationSets, []);
+  const grid = withDrawings(layout('grid'));
+  const gridEditor = createAnnotationEditor({ state: grid });
+  assert.equal(gridEditor.addRefusal(), '');
+  const set = gridEditor.addAnnotationSet();
+  assert.equal(gridEditor.addRegionAnnotation({ record: { key: 'k', backendSelector: { recordId: 'K' } }, start: 1, end: 10 }).label, 'Region 1');
+  // A set the draft held before one circle was chosen takes no new row either; it can still be removed.
+  grid.adv.circular_record_layout = 'one_circle';
+  for (const add of [gridEditor.addCoordinateAnnotation, gridEditor.addSelectedFeatures, gridEditor.duplicateAnnotationSet]) {
+    assert.equal(add(set), reason);
+  }
+  assert.equal(set.annotations.length, 1);
+  gridEditor.removeAnnotationSet(set);
+  assert.deepEqual(grid.annotationSets, []);
+});
+
 test('row style edits do not recolor sibling annotations or their inherited default', () => {
   const state = { annotationSets: [], adv: {} };
   const editor = createAnnotationEditor({ state: withDrawings(state) });
