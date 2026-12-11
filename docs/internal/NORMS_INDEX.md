@@ -753,6 +753,7 @@ under "Cited ids without a record".
   - `tests/web/i18n-lint/fa.tsv`
   - `tests/web/physical-sides.test.mjs`
   - `tests/web/sequence-search.playwright.spec.js`
+  - `tests/web/similarity-popup-views.test.mjs`
   - `tests/web/ui-language.playwright.spec.js`
 
 - [PD-OI-107](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-107-organism-name-lines-from-record-metadata): Organism name lines from record metadata. ACCEPTED, concern `diagram-generation.organism-name-lines`, scenario revision 1.

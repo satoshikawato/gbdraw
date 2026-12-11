@@ -5380,10 +5380,10 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
     var summaryRows = [];
     addMaterializedMatchRow(summaryRows, 'Query record', match.query_record_id);
     addMaterializedMatchRow(summaryRows, 'Subject record', match.subject_record_id);
-    addMaterializedMatchRow(summaryRows, 'Query interval', qInterval);
-    addMaterializedMatchRow(summaryRows, 'Query table interval', match.qtable_interval);
-    addMaterializedMatchRow(summaryRows, 'Subject interval', sInterval);
-    addMaterializedMatchRow(summaryRows, 'Subject table interval', match.stable_interval);
+    addMaterializedMatchRow(summaryRows, 'Query interval', matchIntervalText(qInterval));
+    addMaterializedMatchRow(summaryRows, 'Query table interval', matchIntervalText(match.qtable_interval));
+    addMaterializedMatchRow(summaryRows, 'Subject interval', matchIntervalText(sInterval));
+    addMaterializedMatchRow(summaryRows, 'Subject table interval', matchIntervalText(match.stable_interval));
     addMaterializedMatchRow(summaryRows, 'Orientation', match.orientation);
     if (kind === 'homology') {
       addMaterializedMatchRow(summaryRows, 'Ring label', match.track_label);
@@ -5393,18 +5393,18 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
     }
     var alignmentRows = [];
     addMaterializedMatchRow(alignmentRows, 'Identity', match.identity);
-    addMaterializedMatchRow(alignmentRows, 'Alignment length', match.alignment_length);
+    addMaterializedMatchRow(alignmentRows, 'Alignment length', matchNumberText(match.alignment_length));
     addMaterializedMatchRow(alignmentRows, 'E-value', match.evalue);
-    addMaterializedMatchRow(alignmentRows, 'Bit score', match.bitscore);
-    addMaterializedMatchRow(alignmentRows, 'Mismatches', match.mismatches);
-    addMaterializedMatchRow(alignmentRows, 'Gap opens', match.gap_opens);
+    addMaterializedMatchRow(alignmentRows, 'Bit score', matchNumberText(match.bitscore));
+    addMaterializedMatchRow(alignmentRows, 'Mismatches', matchNumberText(match.mismatches));
+    addMaterializedMatchRow(alignmentRows, 'Gap opens', matchNumberText(match.gap_opens));
     var memberRows = group ? orthogroupMemberTableRows(Array.isArray(group.members) ? group.members : [], group) : [];
     var orthogroupRows = [];
     addMaterializedMatchRow(orthogroupRows, 'Similarity group ID', orthogroupId);
     addMaterializedMatchRow(orthogroupRows, 'Display name', displayName);
     addMaterializedMatchRow(orthogroupRows, 'Description', group && group.description);
-    addMaterializedMatchRow(orthogroupRows, 'Members', group && (group.member_count || group.memberCount));
-    addMaterializedMatchRow(orthogroupRows, 'Record coverage', group && (group.record_coverage_count || group.recordCoverage));
+    addMaterializedMatchRow(orthogroupRows, 'Members', matchNumberText(group && (group.member_count || group.memberCount)));
+    addMaterializedMatchRow(orthogroupRows, 'Record coverage', matchNumberText(group && (group.record_coverage_count || group.recordCoverage)));
     var sections = [];
     if (kind === 'orthogroup') {
       // The popup of a similarity-group ribbon is titled with the group already.
@@ -5420,7 +5420,7 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
           title: localCollinearGroups ? 'Local collinear groups' : 'Similarity groups covered',
           rows: [[
             localCollinearGroups ? 'Number of local collinear groups' : 'Number of similarity groups covered',
-            String(orthogroupIds.length)
+            numberText(orthogroupIds.length)
           ]],
           block_orthogroups: orthogroupIds.map(function (id) {
             var blockGroup = orthogroupsById.get(id) || {};
@@ -5436,8 +5436,8 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
                 [localCollinearGroups ? 'Collinear group ID' : 'Similarity group ID', id],
                 ['Display name', blockDisplayName],
                 ['Description', firstDisplayText(blockGroup.description)],
-                ['Members', firstDisplayText(blockGroup.member_count, blockGroup.memberCount)],
-                ['Record coverage', firstDisplayText(blockGroup.record_coverage_count, blockGroup.recordCoverage)]
+                ['Members', matchNumberText(firstDisplayText(blockGroup.member_count, blockGroup.memberCount))],
+                ['Record coverage', matchNumberText(firstDisplayText(blockGroup.record_coverage_count, blockGroup.recordCoverage))]
               ].filter(function (row) { return row[1]; }),
               memberRows: orthogroupMemberTableRows(Array.isArray(blockGroup.members) ? blockGroup.members : [], blockGroup)
             };
@@ -5451,10 +5451,10 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
       addMaterializedMatchRow(blockRows, 'Color mode', match.block_color_mode);
       if (kind === 'collinear') {
         addMaterializedMatchRow(blockRows, 'Average identity', match.identity);
-        addMaterializedMatchRow(blockRows, 'Aligned length', match.alignment_length);
+        addMaterializedMatchRow(blockRows, 'Aligned length', matchNumberText(match.alignment_length));
       }
-      addMaterializedMatchRow(blockRows, 'Block score', match.block_score);
-      addMaterializedMatchRow(blockRows, 'Anchors', match.anchor_count);
+      addMaterializedMatchRow(blockRows, 'Block score', matchNumberText(match.block_score));
+      addMaterializedMatchRow(blockRows, 'Anchors', matchNumberText(match.anchor_count));
       if (blockRows.length) sections.push({ title: 'Collinearity', rows: blockRows });
       if (kind !== 'homology') {
         sections.push({
@@ -5484,12 +5484,12 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
     var hoverRows = [];
     addMaterializedMatchRow(hoverRows, 'Kind', kind);
     addMaterializedMatchRow(hoverRows, 'Identity', match.identity);
-    addMaterializedMatchRow(hoverRows, 'Query', qInterval);
-    addMaterializedMatchRow(hoverRows, 'Subject', sInterval);
+    addMaterializedMatchRow(hoverRows, 'Query', matchIntervalText(qInterval));
+    addMaterializedMatchRow(hoverRows, 'Subject', matchIntervalText(sInterval));
     addMaterializedMatchRow(
       hoverRows,
       kind === 'collinear' ? (localCollinearGroups ? 'Collinear groups' : 'Similarity groups') : 'Similarity group',
-      kind === 'collinear' ? orthogroupIds.length : orthogroupId
+      kind === 'collinear' ? numberText(orthogroupIds.length) : orthogroupId
     );
     addMaterializedMatchRow(hoverRows, 'Block', match.collinearity_block_id);
     var title = kind === 'orthogroup'
@@ -5923,6 +5923,18 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
   // import): English digits, decimal point and grouping by thousands, every fraction digit kept.
   function numberText(value) {
     return value.toLocaleString('en-US', { maximumFractionDigits: 20 });
+  }
+
+  // A number Python wrote into a match, as the Web popup writes it (shownNumberText in pairwise-match-popup.js):
+  // numberText of a finite number, any other text as written; an interval ("586,163..595,833") end by end.
+  function matchNumberText(value) {
+    var text = String(value == null ? '' : value).trim();
+    var number = Number(text);
+    return text && Number.isFinite(number) ? numberText(number) : text;
+  }
+
+  function matchIntervalText(interval) {
+    return String(interval || '').split('..').map(matchNumberText).join('..');
   }
 
   function getFeatureDisplayColor(feature, svgId) {
