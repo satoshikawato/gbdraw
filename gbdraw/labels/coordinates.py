@@ -5,7 +5,6 @@ from dataclasses import dataclass
 
 from ..features.objects import FeatureDisplayPart, FeatureObject
 from ..layout.record_coordinates import RecordDisplayTransform
-from ..svg.circular_features import end_over_origin
 
 
 @dataclass(frozen=True)
@@ -70,10 +69,11 @@ def display_label_segment(
         if circular and middle == length:
             middle = record_transform.source_boundary_to_display_offset(int(source_middle))
     start, end = ordered[0].fragment.display_start, ordered[-1].fragment.display_end
-    if circular:
-        # A group round the whole circle ends a circle's length after it starts, as the drawer and the whole view's
-        # label candidate read it (``end_over_origin``), not where it starts.
-        end = end_over_origin(start, end, length)
+    if circular and (end - start) % length == 0:
+        # A group that ends where it starts runs round the whole arc of its record: it ends its own length after it
+        # starts, as the drawer and the whole view's label candidate read a block round the whole circle
+        # (``end_over_origin``). On a circle the record shares with others its arc is shorter than the circle.
+        end = start + span
     return DisplayLabelSegment(
         start, end,
         middle, span, group[0].strand,

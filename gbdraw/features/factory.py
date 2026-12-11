@@ -61,8 +61,8 @@ class FeatureLayerMode:
     # Linear: a part past the end of a record whose spans may cross its origin is drawn as the join over the origin
     # (``location_over_origin``, OV-3724); Circular draws it by its angles.
     past_end_as_join: bool = False
-    # Circular: two blocks that meet over the origin of a record drawn as a circle, or touch at both of its ends,
-    # are drawn as one block where they meet (``origin_join_order``).
+    # Circular: two blocks that meet over the origin of a record drawn as a circle are drawn as one block there
+    # (``origin_join_order``).
     joins_over_origin: bool = False
 
 

@@ -13,11 +13,9 @@
   circle, in the whole view and from every display start, with its label inside
   the block and its arrowhead at the feature's last base as written. Both views
   drew a seam where the parts meet at the origin, and the label stood outside
-  the circle.
-- Fixed: In a Circular diagram, a join written in order whose parts touch and
-  cover the whole circular record, such as `join(1..50,51..100)` on a 100 bp
-  record, is now drawn as one block with no seam where its parts meet; its
-  arrowhead stays at base 100. A seam was drawn between the two parts.
+  the circle. Touching parts are joined only where the feature's own order
+  crosses the origin: a join written in order, such as `join(1..50,51..100)`,
+  is drawn as before, as two blocks.
 - Fixed: A join over the origin that leaves base 1 out, such as
   `join(2901..3000,2..100)`, now shows its 1-base gap and connector line in the
   whole Circular view as it does from a display start, and its label stands on

@@ -245,6 +245,17 @@ def test_a_display_start_inside_a_record_on_a_shared_circle_joins_over_the_origi
     assert [part["coord_type"] for part, _ in circular_feature_parts(feature, 5200)] == ["block"]
 
 
+@pytest.mark.parametrize("location", [
+    ("single", SimpleLocation(0, _LENGTH, strand=1)), ("over", _join((1500, 3000), (0, 1500))),
+])
+def test_a_label_group_round_the_whole_record_on_a_shared_circle_ends_a_record_length_after_it_starts(location):
+    # Review r4 NEW 2: from display start 1001 the group round the record's whole arc read as a group round the
+    # whole 5200 bp circle (segment 2100..7300 for 3000 bp), past the record's arc into the other records.
+    feature = _on_a_shared_circle(_record(location), 1001)[location[0]]
+    segment = display_label_segment(feature, 5200, circular=True)
+    assert segment is not None and (segment.span, segment.end - segment.start) == (_LENGTH, _LENGTH)
+
+
 def test_a_one_circle_drawing_keeps_the_connector_of_a_join_in_order_inside_the_record_arc():
     other = SeqRecord(Seq(_SEQUENCE[:2000]), id="other", name="other", annotations={
         "topology": "circular", "molecule_type": "DNA",
@@ -343,24 +354,26 @@ def test_a_join_over_the_whole_record_draws_one_block_round_the_circle(strand, s
 
 
 @pytest.mark.parametrize(("strand", "parts", "head"), [
-    (1, ((0, 50), (50, 100)), 100), (1, ((0, 10), (10, 100)), 100), (-1, ((50, 100), (0, 50)), 1),
+    (1, ((0, 50), (50, 100)), 100), (1, ((0, 50), (50, 99)), 99), (1, ((20, 50), (50, 100)), 100),
+    (1, ((0, 10), (10, 100)), 100), (-1, ((50, 100), (0, 50)), 1), (-1, ((50, 99), (0, 50)), 1),
+    (-1, ((50, 100), (20, 50)), 21),
 ])
 @pytest.mark.parametrize("start", _STARTS)
-def test_a_join_in_order_over_the_whole_record_joins_where_its_parts_meet_and_keeps_its_3_end(
+def test_a_touching_join_in_order_draws_two_blocks_with_its_seam_where_they_meet_as_on_dev(
     strand, parts, head, start,
 ):
-    # Review r3 MEDIUM 3: join(1..50,51..100) touches base 1 and base 100 too, but the feature does not cross the
-    # origin; it was read over it and drew its arrowhead at base 50. Its parts join where they meet in the
-    # feature's own order (base 50|51, or 10|11), with no stroked edge there, and the arrowhead stays at the
-    # written 3' end: base 100, or base 1 for complement(join(1..50,51..100)).
+    # Review r4 NEW 1: join(1..50,51..100) was drawn as one block only because its parts also reach base 1 and the
+    # last base; join(1..50,51..99) and join(21..50,51..100) kept the seam at 50|51. Touching parts join only where
+    # the feature's own order crosses the origin, so a join written in order is drawn as on dev in every view: two
+    # blocks, a stroked edge where they meet (base 50|51, or 10|11), and the arrowhead at the written 3' end (base
+    # 100 or 99; base 1 or 21 for the complement form).
     feature = _features(_whole_record(100, *parts, strand=strand), "circular", start)["whole"]
+    assert not feature.joins_over_origin
     contact = parts[0][1] if strand == 1 else parts[0][0]
-    blocks = _drawn_blocks(feature, 100)
-    assert sum(blocks) == 100
-    if start is None or 0 in (_display_offset(1, 100, start), _display_offset(contact + 1, 100, start)):
-        assert blocks == [100]
-    assert _seams(feature, 100, _display_offset(contact + 1, 100, start)) == []
+    assert _seams(feature, 100, _display_offset(contact + 1, 100, start))
     assert _head_base(feature, 100, start) == head
+    if start is None:
+        assert sorted(_drawn_blocks(feature, 100)) == sorted(end - begin for begin, end in parts)
 
 
 @pytest.mark.parametrize("start", [None, 2])
