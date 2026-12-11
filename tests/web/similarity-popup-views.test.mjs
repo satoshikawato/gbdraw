@@ -3,14 +3,18 @@
 // OV-420 (a pairwise match with no similarity group showed a "Similarity
 // group" section holding the query product).
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
 import {
   buildMatchPopupPayload,
   buildPairwiseMatchHoverRows,
+  buildPairwiseMatchHoverSummary,
   groupCountText
 } from '../../gbdraw/web/js/services/pairwise-match-popup.js';
+import { STANDALONE_INTERACTIVE_SCRIPT } from '../../gbdraw/web/js/services/standalone-interactivity-assets.js';
 import { CONTEXT_SEPARATOR, SOURCE_LOCALE, setUiLocale, tm } from '../../gbdraw/web/js/utils/i18n.js';
 import { errorText } from '../../gbdraw/web/js/utils/error-text.js';
 
@@ -427,4 +431,148 @@ test('every similarity group scope name is a source key of the UI catalogs', asy
     const name = groupMetadataScopeLabel(scope);
     assert.ok(keys.has(name), `${scope}: "${name}" is no source key`);
   }
+});
+
+// OV-4046: every number Python writes into a match attribute shows as the UI writes numbers (numberText, PD-OI-106:
+// "1,234,567"), in the Web popup, its hover rows and the exported file's viewer. Python's renderer names the attributes
+// (pairwise_match.py) and its collinear row writer says which hold a number: a probe block whose text fields hold words.
+// Attributes the probe block does not reach are written as words by the other row writers (group scope and kind,
+// member role, confidence and assignment reason in protein_colinearity.py); a new one fails here until it is placed.
+const REPO = fileURLToPath(new URL('../../', import.meta.url));
+const PYTHON_MATCH_ATTRIBUTES = JSON.parse(execFileSync('python', ['-c', `
+import dataclasses, json, typing
+from gbdraw.analysis.collinearity import (CollinearityAnchor, CollinearityBlock, CollinearityResult,
+    convert_collinearity_blocks_to_pair_comparisons)
+from gbdraw.render.groups.linear import pairwise_match
+from gbdraw.web_support.feature_catalog import _MATCH_ATTRIBUTES
+
+def sample(hint, name):
+    args = [arg for arg in typing.get_args(hint) if arg is not type(None)]
+    if typing.get_origin(hint) is typing.Literal:
+        return args[0]
+    if args:
+        return sample(args[0], name)
+    return {bool: True, int: 3, float: 2.5}.get(hint, 'word ' + name)
+
+hints = typing.get_type_hints(CollinearityAnchor)
+anchor = CollinearityAnchor(**{field.name: sample(hints[field.name], field.name) for field in dataclasses.fields(CollinearityAnchor)})
+anchor = dataclasses.replace(anchor, query_record_index=0, subject_record_index=1)
+block = CollinearityBlock(block_id='word', query_record_index=0, subject_record_index=1, orientation='plus', score=2.5, anchors=(anchor,))
+(frame,) = convert_collinearity_blocks_to_pair_comparisons(CollinearityResult(blocks=(block,)), search_scope='all').values()
+row = next(frame.itertuples(index=False))
+numeric, unreached = [], []
+for attribute, column in [*pairwise_match._REQUIRED_ROW_ATTRIBUTES, *((a, c) for c, a in pairwise_match._OPTIONAL_METADATA_ATTRIBUTES)]:
+    if column not in frame.columns:
+        unreached.append(attribute)
+        continue
+    try:
+        float(pairwise_match._attribute_text(getattr(row, column)))
+        numeric.append(attribute)
+    except ValueError:
+        pass
+print(json.dumps({'numeric': numeric, 'unreached': unreached, 'viewerKeys': _MATCH_ATTRIBUTES}))
+`], { encoding: 'utf8', cwd: REPO, env: { ...process.env, PYTHONPATH: REPO } }));
+// Shown as written: an E-value ("1e-50" is no grouped number) and the identity Python computed.
+const NUMBERS_SHOWN_AS_WRITTEN = new Set(['data-evalue', 'data-identity']);
+const PROBE_NUMBER = '1234567';
+const MATCH_KINDS = ['pairwise', 'collinear', 'homology', 'orthogroup'];
+
+const probeAttributes = (kind, attribute) => ({
+  'data-gbdraw-match-id': 'comparison1_match1',
+  'data-match-kind': kind,
+  'data-query-record-id': 'record_a',
+  'data-subject-record-id': 'record_b',
+  ...(kind === 'collinear' ? { 'data-collinearity-block-id': 'block_1' } : {}),
+  ...(kind === 'orthogroup' ? { 'data-orthogroup-id': 'og_1' } : {}),
+  [attribute]: PROBE_NUMBER
+});
+
+/**
+ * Every text the Web popup and its hover rows show for a match element, but a feature's Location: a match interval
+ * stands there for a feature that does not resolve, written as feature locations are (the viewer's feature rows
+ * likewise).
+ */
+const webShownTexts = (element) => {
+  const payload = buildMatchPopupPayload(element, {});
+  const block = payload.block;
+  return [
+    ...payload.sections.flatMap((section) => section.rows.filter((row) => row.id !== 'Location').map((row) => row.value())),
+    ...(block ? [block.query.text, block.subject.text, block.summaryText(), ...block.detailRows.map((row) => row.value())] : []),
+    ...buildPairwiseMatchHoverRows(payload).map((row) => row.value),
+    ...buildPairwiseMatchHoverSummary(element).rows.map((row) => row.value)
+  ];
+};
+
+const embeddedFunction = (name) => {
+  const start = STANDALONE_INTERACTIVE_SCRIPT.indexOf(`function ${name}(`);
+  assert.notEqual(start, -1, `missing embedded function ${name}`);
+  let depth = 0;
+  for (let index = STANDALONE_INTERACTIVE_SCRIPT.indexOf('{', start); index < STANDALONE_INTERACTIVE_SCRIPT.length; index += 1) {
+    if (STANDALONE_INTERACTIVE_SCRIPT[index] === '{') depth += 1;
+    if (STANDALONE_INTERACTIVE_SCRIPT[index] === '}') depth -= 1;
+    if (depth === 0) return STANDALONE_INTERACTIVE_SCRIPT.slice(start, index + 1);
+  }
+  return assert.fail(`unterminated embedded function ${name}`);
+};
+// The viewer's match rows, with the helpers that name features, groups and sequences left out (they show no match
+// attribute as a number).
+const viewerMaterialize = new Function(`
+  var orthogroupsById = new Map();
+  function getOrthogroupIds(value) { return String(value || '').split(';').map(function (id) { return id.trim(); }).filter(Boolean); }
+  function firstDisplayText() { for (var i = 0; i < arguments.length; i += 1) { var text = String(arguments[i] == null ? '' : arguments[i]).trim(); if (text) return text; } return ''; }
+  function orthogroupMemberTableRows() { return []; }
+  function materializedMatchFeatureRows() { return []; }
+  function materializedBlockMemberLabels() { return ''; }
+  function buildEmbeddedMatchBundle() { return null; }
+  ${embeddedFunction('numberText')}
+  ${embeddedFunction('matchNumberText')}
+  ${embeddedFunction('matchIntervalText')}
+  ${embeddedFunction('addMaterializedMatchRow')}
+  ${embeddedFunction('materializeCompactMatch')}
+  return materializeCompactMatch;
+`)();
+/** Every text the exported file's viewer shows for a compact match. */
+const viewerShownTexts = (match) => {
+  const view = viewerMaterialize(match);
+  return [
+    ...view.sections.flatMap((section) => section.rows.map((row) => row[1])),
+    ...view.hover_rows.map((row) => row[1])
+  ].map(String);
+};
+
+/**
+ * The attributes Python writes as numbers that a surface shows ungrouped.
+ * @param {(kind: string, attribute: string) => string[]} shownTexts
+ */
+const ungroupedNumberAttributes = (shownTexts) => PYTHON_MATCH_ATTRIBUTES.numeric
+  .filter((attribute) => !NUMBERS_SHOWN_AS_WRITTEN.has(attribute))
+  .filter((attribute) => MATCH_KINDS.some((kind) => shownTexts(kind, attribute).some((text) => text.includes(PROBE_NUMBER))));
+const webTexts = (kind, attribute) => webShownTexts(elementFrom(probeAttributes(kind, attribute)));
+const viewerKeyOf = (attribute) => Object.keys(PYTHON_MATCH_ATTRIBUTES.viewerKeys)
+  .find((key) => PYTHON_MATCH_ATTRIBUTES.viewerKeys[key] === attribute);
+const viewerTexts = (kind, attribute) => {
+  const key = viewerKeyOf(attribute);
+  return key ? viewerShownTexts({ id: 'm1', match_kind: kind, collinearity_block_id: 'block_1', [key]: PROBE_NUMBER }) : [];
+};
+
+test('OV-4046: the match popup, its hover rows and the exported viewer group every number Python writes', () => {
+  assert.deepEqual(PYTHON_MATCH_ATTRIBUTES.unreached, [
+    'data-query-orthogroup-role', 'data-subject-orthogroup-role',
+    'data-query-orthogroup-confidence', 'data-subject-orthogroup-confidence',
+    'data-query-orthogroup-assignment-reason', 'data-subject-orthogroup-assignment-reason'
+  ]);
+  assert.ok(PYTHON_MATCH_ATTRIBUTES.numeric.includes('data-bitscore'));
+  assert.deepEqual(ungroupedNumberAttributes(webTexts), []);
+  assert.deepEqual(ungroupedNumberAttributes(viewerTexts), []);
+  // Grouped, as numberText writes them; an E-value stays as written.
+  const element = elementFrom({ ...probeAttributes('pairwise', 'data-bitscore'), 'data-qstart': '586163', 'data-qend': '595833', 'data-evalue': '1e-50' });
+  const texts = webShownTexts(element);
+  for (const shown of ['1,234,567', '586,163..595,833', '1e-50']) assert.ok(texts.includes(shown), shown);
+  const viewer = viewerShownTexts({ id: 'm1', match_kind: 'pairwise', bitscore: PROBE_NUMBER, qstart: '586163', qend: '595833', evalue: '1e-50' });
+  for (const shown of ['1,234,567', '586,163..595,833', '1e-50']) assert.ok(viewer.includes(shown), shown);
+});
+
+test('OV-4046: the number guard names a row that shows Python\'s number as written', () => {
+  const planted = (kind, attribute) => [...webTexts(kind, attribute), attribute === 'data-gap-opens' ? PROBE_NUMBER : ''];
+  assert.deepEqual(ungroupedNumberAttributes(planted), ['data-gap-opens']);
 });
