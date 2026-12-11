@@ -29,10 +29,11 @@ from gbdraw.config.modify import modify_config_dict
 from gbdraw.config.toml import load_config_toml
 from gbdraw.features.factory import FeatureLayerMode, create_feature_layers
 from gbdraw.labels.circular import (
-    EmbeddedGlyphBox, EmbeddedTextPath, embedded_glyphs_outline_margin_px, prepare_label_list,
+    EmbeddedGlyphBox, embedded_label_middle, prepare_label_list,
 )
 from gbdraw.labels.circular_candidates import _candidate_segment
 from gbdraw.labels.coordinates import display_label_segment
+from gbdraw.layout.circular import feature_block_intervals
 from gbdraw.svg.circular_features import _span_bp, circular_feature_parts
 from gbdraw.layout.record_coordinates import CirclePlace
 
@@ -252,24 +253,18 @@ def test_a_display_start_inside_a_record_on_a_shared_circle_joins_over_the_origi
 _ROUND_THE_RECORD = [("single", SimpleLocation(0, _LENGTH, strand=1)), ("over", _join((1500, 3000), (0, 1500)))]
 
 
-def _is_label_embedded_in_segment(
-    label_start: float, label_end: float, segment_start: float, segment_end: float, total_length: int,
-) -> bool:
-    """Whether glyphs spanning ``label_start..label_end`` stand inside the block ``segment_start..segment_end``
-    (read clockwise round the circle) on a lane whose outline is wider than the glyphs: the embed check's block
-    rule (``embedded_glyphs_outline_margin_px``) alone."""
+def _embedded_middle(
+    label_bp: float, middle_bp: float, block_bp: tuple[float, float], total_length: int,
+    outline_radii_at=lambda _position: (0.0, 1000.0),
+) -> float | None:
+    """Where the embed decision of label placement (``embedded_label_middle``) draws a label ``label_bp`` wide, centred
+    on ``middle_bp`` in the block ``block_bp`` (read clockwise round the circle), inside a lane whose outline is
+    ``outline_radii_at`` (by default wider than the glyphs); None when it goes outside."""
     radius = 100.0
-    half_px = 0.5 * (label_end - label_start) * 2 * math.pi * radius / total_length
-    return embedded_glyphs_outline_margin_px(
-        EmbeddedTextPath(radius, False), EmbeddedGlyphBox(-half_px, half_px, -1.0, 1.0),
-        0.5 * (label_start + label_end), total_length, lambda _position: (0.0, 1000.0), (segment_start, segment_end),
-    ) >= 0.0
-
-
-def _embeds_a_short_label(segment, total_length: int) -> bool:
-    """Whether the embed check takes a 40 bp label at the middle of ``segment`` inside it."""
-    return _is_label_embedded_in_segment(
-        segment.middle - 20, segment.middle + 20, int(segment.start), int(segment.end), total_length,
+    half_px = 0.5 * label_bp * 2 * math.pi * radius / total_length
+    return embedded_label_middle(
+        EmbeddedGlyphBox(-half_px, half_px, -1.0, 1.0), radius, 0.0, middle_bp, total_length, outline_radii_at,
+        block_bp, 0.0,
     )
 
 
@@ -292,10 +287,9 @@ def test_a_label_group_round_the_whole_record_on_a_shared_circle_is_its_longest_
     segment = display_label_segment(feature, 5200, circular=True)
     assert segment is not None and (segment.start, segment.end) == piece
     assert (segment.span, segment.middle) == (piece[1] - piece[0], (piece[0] + piece[1]) / 2)
-    # A short label embeds as in the whole view.
-    whole = display_label_segment(_on_a_shared_circle(_record(location), None)[location[0]], 5200, circular=True)
-    assert whole is not None and _embeds_a_short_label(whole, 5200)
-    assert _embeds_a_short_label(segment, 5200)
+    # A short label stands inside, as in the whole view.
+    assert _label_kinds(_record(location), None)[location[0]] == "inside"
+    assert _label_kinds(_record(location), start)[location[0]] == "inside"
 
 
 def test_a_label_group_split_at_its_record_display_cut_on_a_shared_circle_is_its_longest_piece():
@@ -306,8 +300,8 @@ def test_a_label_group_split_at_its_record_display_cut_on_a_shared_circle_is_its
     feature = _on_a_shared_circle(_record(("inord", _join((0, 1500), (1500, 3000)))), 1001)["inord"]
     segment = display_label_segment(feature, 5200, circular=True)
     assert segment is not None and (segment.start, segment.end, segment.middle) == (2100, 3100, 2600)
-    assert _is_label_embedded_in_segment(segment.middle - 351, segment.middle + 351, 2100, 3100, 5200)
-    assert not _is_label_embedded_in_segment(segment.middle - 501, segment.middle + 501, 2100, 3100, 5200)
+    assert _embedded_middle(702, segment.middle, (segment.start, segment.end), 5200) == segment.middle
+    assert _embedded_middle(1002, segment.middle, (segment.start, segment.end), 5200) is None
 
 
 def _one_circle_drawing(record: SeqRecord, start: int | None) -> ET.Element:
@@ -602,3 +596,44 @@ def _whole_view_labels(record: SeqRecord, start: int | None = None) -> dict:
             features, len(record.seq), 390, 0.19, CircularRenderProfile(cfg), record_transform=transform,
         )
     }
+
+
+def _placed_blocks(feature, total_length: int) -> list[tuple[int, int]]:
+    """The blocks label placement keeps clear of (``feature_block_intervals``), each once, in their order."""
+    blocks = []
+    for block, _start, _end in feature_block_intervals(feature, total_length):
+        if not blocks or blocks[-1] is not block:
+            blocks.append(block)
+    return [(int(block.start), int(block.end)) for block in blocks]
+
+
+@pytest.mark.parametrize(("parts", "length", "strand", "start"), [
+    (((0, 300), (2700, 3000)), _LENGTH, 1, None), (((0, 300), (2700, 3000)), _LENGTH, -1, None),
+    (((0, 300), (2700, 3000)), _LENGTH, 1, 1001), (((0, 300), (2700, 3000)), _LENGTH, -1, 1001),
+    (((50, 100), (0, 50)), 100, 1, None), (((50, 100), (0, 50)), 100, 1, 26),
+    (((0, 50), (50, 100)), 100, -1, 26),
+])
+def test_label_placement_keeps_clear_of_the_blocks_a_join_over_the_origin_is_drawn_with(parts, length, strand, start):
+    # The parts of a join over the origin are drawn as one block (OV-3866); label placement read them as the two
+    # parts (the whole view) or as their two display pieces meeting at the record's origin (from display start
+    # 1001 at offset 2000), so a radial leader met two obstacles split where the drawing has no edge.
+    # From display start 26 the block round the whole circle is drawn in two pieces, split at the display's ends.
+    feature = _features(_whole_record(length, *parts, strand=strand), "circular", start)["whole"]
+    assert feature.joins_over_origin
+    drawn = [
+        (int(part["coord_start"]), int(part["coord_end"]))
+        for part, _ in circular_feature_parts(feature, length) if part["coord_type"] == "block"
+    ]
+    assert _placed_blocks(feature, length) == drawn
+
+
+def test_a_label_round_the_whole_circle_slides_off_its_arrowhead_inside_its_block():
+    # The embed decision read the reach of a block round the whole circle (``block_bp`` ending a circle's length
+    # after it starts) as 0 bp, so a label whose centred glyphs crossed the arrowhead could not slide and went
+    # outside; the block reaches the whole circle (``span_over_origin``).
+    def outline(position_bp: float) -> tuple[float, float]:
+        # The arrowhead narrows the outline over the last 200 bp of the block 500..1500 of a 1,000 bp circle.
+        return (99.5, 100.5) if 300.0 <= position_bp % 1000.0 < 500.0 else (0.0, 1000.0)
+
+    middle = _embedded_middle(700, 0.0, (500, 1500), 1000, outline)
+    assert middle is not None and -100.0 <= middle < -50.0

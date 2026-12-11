@@ -74,7 +74,7 @@ from ..svg.ids import instance_svg_id
 from ..tracks.circular import NUMERIC_CIRCULAR_TRACK_RENDERERS
 
 # Keep dense large-font labels from being pushed excessively far from features.
-from gbdraw.layout.record_coordinates import RecordDisplayTransform
+from gbdraw.layout.record_coordinates import RecordDisplayTransform, span_over_origin
 
 MIN_BBOX_GAP_RATIO = 0.01
 MIN_BBOX_GAP_FLOOR_PX = 1.2
@@ -5744,12 +5744,8 @@ def embedded_glyphs_outline_margin_px(
             (outer_px - band[1], outer_px, (after[1] - before[1]) / step_rad),
         ):
             margin = min(margin, gap / math.hypot(1.0, slope / edge_px) if edge_px > 0.0 else gap)
-    block_start, block_end = float(block_bp[0]), float(block_bp[1])
-    # A block over the origin ends before it starts; one round the whole circle ends a circle's length after it
-    # (``end_over_origin``).
-    block_span = block_end - block_start
-    if block_span < 0.0:
-        block_span += float(total_length)
+    block_start = float(block_bp[0])
+    block_span = span_over_origin(block_start, float(block_bp[1]), total_length)
     px_per_bp_inner = 2 * math.pi * band[0] / float(total_length)
     for along in along_bp:
         offset = (float(middle_bp) + along * bp_per_px - block_start) % float(total_length)
@@ -5802,7 +5798,7 @@ def embedded_label_middle(
 
     if clear(middle_bp, 0.0):
         return float(middle_bp)
-    span_bp = (float(block_bp[1]) - float(block_bp[0])) % float(total_length)
+    span_bp = span_over_origin(float(block_bp[0]), float(block_bp[1]), total_length)
     span_px = 2 * math.pi * float(center_radius_px) * span_bp / float(total_length)
     if glyphs.along_end_px - glyphs.along_start_px + 2 * clearance_px >= span_px:
         return None

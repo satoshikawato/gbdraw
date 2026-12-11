@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any, List, Literal, NamedTuple, Optional, cast
 
 from .shapes import FeatureGlyph
 from ..svg.arrows import in_drawing_order
-from ..layout.record_coordinates import DisplayFragment
+from ..layout.record_coordinates import DisplayFragment, end_over_origin
 
 
 if TYPE_CHECKING:
@@ -163,14 +163,6 @@ class FeatureObject:
         self._feature_type = value
 
     @property
-    def drawn_location(self) -> FeatureLocation:
-        """The parts the feature is drawn with, in the drawing's coordinates: its display fragments when the record is
-        projected (a display start, a crop), else its location. Placement that avoids features reads these."""
-        if self.display_parts is None:
-            return self.location
-        return [part.location for part in self.display_parts]
-
-    @property
     def is_directional(self) -> bool:
         """Backward-compatible directionality derived from the stored glyph."""
 
@@ -308,6 +300,72 @@ class LinearDrawnPart(NamedTuple):
     row: int
 
 
+def circular_drawn_parts(feature: FeatureObject, total_length: int) -> FeatureLocation:
+    """The parts a Circular feature is drawn with, in the drawing's coordinates (a circle of ``total_length``) and in
+    drawing order (``in_drawing_order``: lines under blocks): its display parts when the record is projected (a
+    display start, a crop, a shared circle), else its location. A feature whose two parts are drawn as one block
+    (``FeatureObject.joins_over_origin``) has them as one part, with no split where they meet
+    (``_joined_over_origin``). The feature path, the leader anchor, the label candidate and label placement read
+    these parts."""
+
+    if feature.display_parts is None:
+        parts = _joined_over_origin(feature, total_length) or feature.location
+    else:
+        parts = _joined_at_origin(feature, total_length)
+    return in_drawing_order(parts, lambda part: part.kind)
+
+
+def _joined(low: FeatureLocationPart, high: FeatureLocationPart, total_length: int) -> FeatureLocationPart:
+    """``low`` and the part ``high`` it meets at its end as one block, from the start of ``low`` to the end of
+    ``high`` (``end_over_origin``: over the origin, or round the whole circle), so no stroked edge crosses the feature
+    where they meet (OV-3866); its arrowhead stays at its 3' end."""
+
+    return low._replace(
+        end=end_over_origin(int(low.start), int(high.end), total_length),
+        is_last=low.is_last or high.is_last, open_end=high.open_end,
+    )
+
+
+def _joined_over_origin(feature: FeatureObject, total_length: int) -> FeatureLocation | None:
+    """The two blocks of an unprojected feature drawn as one block (``FeatureObject.joins_over_origin``, e.g. a D-loop
+    as ``join(end..genome,1..start)``) as that block, else None: its location runs in the order ``origin_join_order``
+    gives, the first part's 3' end meeting the second part's 5' end, at the first part's end on the plus strand and
+    at its start on the minus strand."""
+
+    if not feature.joins_over_origin:
+        return None
+    first, second = [part for part in feature.location if part.kind == "block"]
+    low, high = (second, first) if first.strand == "negative" else (first, second)
+    return [_joined(low, high, total_length)]
+
+
+def _joined_at_origin(feature: FeatureObject, total_length: int) -> FeatureLocation:
+    """The display pieces of a projected feature, the two that meet at its contact as one piece when its two parts
+    are drawn as one block (``FeatureObject.joins_over_origin``).
+
+    Its parts are built in the order ``origin_join_order`` gives, so in traversal order the last piece of the first
+    part ends at its 3' end and the first piece of the second part starts at its 5' end: on the display axis
+    (``total_length``, its length; on a whole circle a display start may put the contact at its ends) the first
+    meets the second at its high end when the display runs forward (``DisplayFragment.orientation``), at its low
+    end when it runs backward."""
+
+    display_parts = feature.display_parts or ()
+    coords = [part.location for part in display_parts]
+    if not feature.joins_over_origin:
+        return coords
+    blocks = [index for index, part in enumerate(display_parts) if part.kind == "block"]
+    first = [index for index in blocks if display_parts[index].fragment.part_index == 0]
+    second = [index for index in blocks if display_parts[index].fragment.part_index == 1]
+    if not first or not second:
+        return coords
+    pair = (coords[first[-1]], coords[second[0]])
+    low, high = pair if display_parts[first[-1]].fragment.orientation == 1 else pair[::-1]
+    if (int(low.end) - int(high.start)) % total_length:
+        return coords
+    joined = _joined(low, high, total_length)
+    return [joined if coord is low else coord for coord in coords if coord is not high]
+
+
 def linear_drawn_parts(feature: FeatureObject) -> list[LinearDrawnPart]:
     """The parts a Linear feature draws, in drawing order (``in_drawing_order``: lines under blocks): its
     projected display parts when it has them, else its location."""
@@ -328,5 +386,6 @@ __all__ = [
     "LinearDrawnPart",
     "RepeatObject",
     "Strand",
+    "circular_drawn_parts",
     "linear_drawn_parts",
 ]
