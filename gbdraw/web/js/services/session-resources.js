@@ -321,6 +321,87 @@ const mergeOtherRequestWebFiles = (webFiles, otherWebFiles, aliases) => {
 };
 
 /**
+ * The name Load gave each file of a committed request's drawing, by resource ID: the drawing's own Web file binding
+ * name, else its original name, else its stored name without the "<ID>-" prefix (Python's `loaded_resource_names`).
+ * @param {CanonicalRenderEnvelope} committed
+ * @returns {(id: string) => string}
+ */
+const committedReadNames = (committed) => {
+  const bound = boundResourceFileNames(committed.webFiles?.bindings);
+  return (id) => normalizeOriginalResourceName(bound.get(id) ?? '') || committedFileName(committed.webFiles, committed.resources, id);
+};
+
+/**
+ * Keep the name Load gave each drawing's committed references (OV-4148, D-57): a written drawing whose bindings no
+ * longer name a reference's resource reads it by the project's original name of it, else its stored name, so where
+ * that is not the name Load gave the reference (a binding's, as a CLI sidecar names 'x.bed' 'x.bed~'), the name is
+ * written as the resource's original name. The project holds one original name per resource, so where drawings read
+ * one resource by two such names, each name other than the one kept gets a resource of its own (equal bytes).
+ * Nothing changes where every reference reads the name Load gave it.
+ * @param {readonly SessionResourceSet[]} sets
+ * @param {SessionResourceDrawing[]} written In the order of `sets`; changed in place.
+ * @param {Map<SessionResourceSet, Map<string, string>>} setAliases Each set's committed ID -> written ID.
+ * @param {Record<string, RawSessionResourceDescriptor>} resources The written table; changed in place.
+ * @param {() => string} nextResourceId
+ */
+const keepCommittedReadNames = (sets, written, setAliases, resources, nextResourceId) => {
+  // What Load reads for every drawing: the project keeps one map of original names (`exportSession` merges them).
+  const projectNames = Object.assign({}, ...written.map(({ webFiles }) => webFiles.resourceOriginalNames ?? {}));
+  /** @type {Map<string, Map<string, Array<[number, string]>>>} Written ID -> read name -> (set index, committed ID). */
+  const readers = new Map();
+  sets.forEach(({ committed }, index) => {
+    if (!committed) return;
+    const writtenBound = boundResourceFileNames(written[index].webFiles.bindings);
+    const aliases = setAliases.get(sets[index]) ?? new Map();
+    const readName = committedReadNames(committed);
+    for (const id of collectCanonicalResourceIds(committed.renderRequest)) {
+      const target = aliases.get(id) ?? id;
+      // Load names a resource that a binding of the drawing names by that binding.
+      if (writtenBound.has(target)) continue;
+      let byName = readers.get(target);
+      if (!byName) readers.set(target, byName = new Map());
+      byName.set(readName(id), [...(byName.get(readName(id)) ?? []), [index, id]]);
+    }
+  });
+  /** @param {number} index @param {string} id @param {string} name */
+  const nameIn = (index, id, name) => {
+    const { webFiles } = written[index];
+    written[index].webFiles = { ...webFiles, resourceOriginalNames: { ...(webFiles.resourceOriginalNames ?? {}), [id]: name } };
+  };
+  /** @type {Map<number, Map<string, string>>} Set index -> committed ID -> the resource of its own. */
+  const splits = new Map();
+  for (const [target, byName] of readers) {
+    const unbound = loadedResourceFileName(projectNames, target, resources[target].name);
+    const kept = byName.has(unbound) ? unbound : /** @type {string} */ (byName.keys().next().value);
+    for (const [name, references] of byName) {
+      if (name === unbound) continue;
+      if (name === kept) {
+        // Every drawing that names it stores the one name, so the project's map holds it.
+        written.forEach(({ webFiles }, index) => {
+          if (references.some(([reader]) => reader === index) || Object.hasOwn(webFiles.resourceOriginalNames ?? {}, target)) {
+            nameIn(index, target, name);
+          }
+        });
+        continue;
+      }
+      const id = nextResourceId();
+      resources[id] = renamedResourceDescriptor(resources[target], `${id}-${safeResourceLeaf(name)}`);
+      for (const [index, committedId] of references) {
+        if (!splits.has(index)) splits.set(index, new Map());
+        /** @type {Map<string, string>} */ (splits.get(index)).set(committedId, id);
+        nameIn(index, id, name);
+      }
+    }
+  }
+  // A split reference is rewritten from its committed ID, so the drawing's other references keep theirs.
+  for (const [index, split] of splits) {
+    const { committed } = sets[index];
+    const aliases = new Map([...(setAliases.get(sets[index]) ?? []), ...split]);
+    written[index].renderRequest = rewriteResourceRefs(/** @type {CanonicalRenderEnvelope} */ (committed).renderRequest, aliases);
+  }
+};
+
+/**
  * What Save writes of one drawing: the drawing whose inputs its bindings name
  * (null: no bindings) and its committed request (null: none).
  * @typedef {{ drawing: SessionBindingDrawing | null, committed: CanonicalRenderEnvelope | null }} SessionResourceSet
@@ -664,21 +745,21 @@ export const buildSessionDrawingResources = async (state, sets) => {
     // Only what the committed request and its Web metadata name is kept as
     // is; the bindings and the other mode's request (E1) are allocated below,
     // so a resource that nothing names any more is not written. A resource
-    // whose bytes, kind and original name equal an earlier one's is written
-    // once (D-220, D-228): its id becomes an alias of the earlier id. Bytes are
-    // compared only when kind, name and size match (`firstEqualPayload`).
+    // whose bytes, kind and the name Load gave its file equal an earlier one's
+    // is written once (D-220, D-228; the name, D-44): its id becomes an alias of
+    // the earlier id. Bytes are compared only when kind, name and size match
+    // (`firstEqualPayload`).
     const webFiles = committedRequest?.webFiles || {};
     const named = collectCanonicalResourceIds(committedRequest?.renderRequest);
     collectCanonicalResourceIds(webFiles, named);
     ['conservationLosatFastaSources', 'conservationSequenceSources'].forEach((field) => {
       ringGenomeIdLists(webFiles[field]).flat().forEach((id) => named.add(id));
     });
-    const hints = webFiles.resourceOriginalNames || {};
+    const readName = committedReadNames(committedRequest);
     /** @type {Map<string, CommittedPayload[]>} */
     const firstIds = new Map();
     for (const [id, descriptor] of Object.entries(committedResources)) {
-      // A missing name equals only a missing name.
-      const key = JSON.stringify([descriptor.kind, Object.hasOwn(hints, id) ? hints[id] : null, descriptor.size]);
+      const key = JSON.stringify([descriptor.kind, readName(id), descriptor.size]);
       let earlier = firstIds.get(key);
       if (!earlier) firstIds.set(key, earlier = []);
       // A view of one resource id is a single backing.
@@ -716,8 +797,10 @@ export const buildSessionDrawingResources = async (state, sets) => {
   for (const set of sets) {
     const other = set.committed;
     if (!other || set === primary) continue;
+    // A set on the primary's table finds each resource of it that the allocator kept, its bindings' too (review r8b
+    // N-1): every set's scope reads its bindings through its own aliases (`scopeOf`).
     /** @type {Map<string, string>} */
-    const otherAliases = new Map();
+    const otherAliases = new Map(other.resources === committedRequest?.resources ? aliases : []);
     setAliases.set(set, otherAliases);
     const reuseOther = isAdoptedCanonicalSession(other);
     const otherTable = other.resources === committedRequest?.resources
@@ -792,6 +875,7 @@ export const buildSessionDrawingResources = async (state, sets) => {
       ? { ...webFiles, bindings: await bindingsOf(set.drawing, renderRequest, binderOf(scopeOf(set))) }
       : webFiles });
   }
+  keepCommittedReadNames(sets, written, setAliases, resources, nextResourceId);
   return { resources, written };
 };
 

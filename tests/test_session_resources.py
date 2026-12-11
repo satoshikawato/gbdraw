@@ -190,11 +190,15 @@ _BINDING = {"schema": 2, "d_color": {"resourceId": "ring-1", "name": "ring.tsv",
         # D-53: the Web file binding name of the drawing written (a one-drawing view's, or its own in a Session 51).
         ("resource-0001-first.tsv", _named_by(bindings=_BINDING), True),
         ("resource-0001-first.tsv", _in_drawings(d={"bindings": _BINDING}), True),
+        # Review r8b N-1 (Web twin in tests/web/session-resources.test.mjs): 'd' is the second drawing, whose own
+        # binding names a resource that its request does not read.
+        ("resource-0001-first.tsv", _in_drawings(other={}, d={"bindings": _BINDING}), True),
         # Review r5b B-2: not another drawing's binding name, which names the file of that drawing only.
         ("resource-0001-first.tsv", _in_drawings(other={"bindings": _BINDING}), False),
         # The stored name without the "<ID>-" prefix of the Web writer: the name Web Load gives a request's reference
         # to a file that stores no original name.
         ("ring-1-ring.tsv", (), True),
+        # Web twin (review r8b N-2): another drawing's binding does not stop this drawing's Load name from sharing.
         ("ring-1-ring.tsv", _in_drawings(other={"bindings": _BINDING}), True),
         # D-53: not where the drawing's own binding gives it another name, which Web Load gives it instead.
         ("ring-1-ring.tsv", _named_by(bindings={**_BINDING, "d_color": {**_BINDING["d_color"], "name": "x.tsv"}}), False),
