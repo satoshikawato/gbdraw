@@ -1965,3 +1965,45 @@ test('the popup reads a feature of no captioned rule in the row Generate draws f
   s.state.manualSpecificRules.splice(0,1);
   assert.equal(s.actions.effectiveLegendCaptions()(b),'CDS','without a used captioned rule the type keeps its row');
 });
+
+// A rule whose match the displayed features decline (a `location` rule on features drawn without a location) leaves
+// their matches unknown until the rerender it asks for. Until then the commit reads such a feature by its best known
+// match, so a shown rule row it still draws keeps its rename and stroke; Generate draws "foo" when the location rule
+// does not match.
+test('a rule commit keeps a shown rule row while another rule\'s match is not known', async () => {
+  const s = setup();
+  const ref = (value) => ({ value });
+  const unknown = { drawnSelector: null, selector: { hash: 'zz' } };
+  const rows = [['foo', '#ff0000'], ['other proteins', '#54bcf8']];
+  s.state.extractedFeatures.value = [
+    { type: 'CDS', svg_id: 'a', fill_color: '#ff0000', qualifiers: { gene: ['a'] }, ...unknown },
+    { type: 'CDS', svg_id: 'b', fill_color: '#54bcf8', qualifiers: { gene: ['b'] }, ...unknown }
+  ];
+  Object.assign(s.state, {
+    appliedPaletteColors: ref({ CDS: '#54bcf8', default: '#cccccc' }),
+    originalLegendOrder: ref(rows.map(([key]) => key)), deletedLegendEntries: ref([]), dormantLegendEntries: ref([]),
+    originalLegendColors: ref(Object.fromEntries(rows)), legendStrokeOverrides: { foo: { ...STROKE } },
+    legendColorOverrides: {}, adv: {}, selectedResultIndex: ref(0), svgContainer: mounted(rows), svgContent: ref('<svg/>')
+  });
+  s.state.manualSpecificRules.push({ feat: 'CDS', qual: 'gene', val: '^a$', color: '#ff0000', cap: 'foo' });
+  s.state.legendEntries.value = [{ caption: 'Foo renamed', originalCaption: 'foo' }, { caption: 'other proteins', originalCaption: 'other proteins' }];
+  const legend = createLegendManager({
+    state: s.view, commitLegendRowRules: () => true, readLegendRowColors: (drawing) => displayedLegendRowColors(s.view, drawing, [])
+  });
+  let live = null;
+  s.setLegendPreparation(async (intents) => {
+    if (live) return;
+    const prepared = await legend.prepareFileLegendEntries(intents, { ownedKeys: s.ownedKeys(), rekeyed: s.rekeyed(), defaultRowOf: s.defaultRowOf() });
+    prepared.apply();
+    const drawing = s.view.activeDrawing();
+    live = {
+      rows: drawing.legendEntries.value.map((entry) => [legendEntryKey(entry), entry.caption]),
+      strokes: { ...drawing.legendStrokeOverrides }, dormant: drawing.dormantLegendEntries.value.map(legendEntryKey)
+    };
+  });
+  const located = { feat: 'CDS', qual: 'location', val: 'zzz', color: '#00ff00', cap: 'loc' };
+  assert.equal(await s.actions.commitSpecificRules((current) => [located, ...current]), true);
+  assert.deepEqual(live.rows, [['foo', 'Foo renamed'], ['other proteins', 'other proteins']], 'the row "foo" stays live with its rename');
+  assert.deepEqual({ ...live.strokes.foo }, STROKE);
+  assert.deepEqual(live.dormant, []);
+});

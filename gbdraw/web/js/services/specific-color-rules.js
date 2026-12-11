@@ -197,7 +197,7 @@ const drawsRow = (row, rule) => hasRuleSwatch(row, rule.color)
  * @property {ReadonlyMap<Partial<SpecificColorRule>, readonly LegendRowFeature[]>} takenBy Each captioned
  *   rule of `rules` that some drawn feature with a known match takes as its first rule, and those features.
  * @property {FeatureLegendRows} rows The feature rows Generate draws for them, a feature of an unknown
- *   match read as one no rule colors.
+ *   match read as `options.unknownMatch` says.
  * @property {(feature: LegendRowFeature) => SpecificRuleInput | null | undefined} winnerOf The rule a feature
  *   takes as its first rule: null for none, undefined while its match is not known.
  */
@@ -356,10 +356,13 @@ export const isTrackLegendKey = (key) => key === 'Depth' || TRACK_ROW.test(key);
 // and the feature rows Generate draws for them (`featureLegendRows`).
 /**
  * @param {Pick<LegendRowContext, 'rules' | 'features' | 'palette'>} context
+ * @param {{ unknownMatch?: 'none' | 'bestKnown' }} [options] How `rows` read a feature whose match is not
+ *   known: as one no rule colors (`none`), or by its best known match (`bestKnown`, `ruleMatcher().first`).
  * @returns {DrawnRuleMatches}
  */
-export const drawnRuleMatches = ({ rules = [], features = [], palette }) => {
-  const winnerOf = ruleMatcher([...rules]).firstIfKnown;
+export const drawnRuleMatches = ({ rules = [], features = [], palette }, { unknownMatch = 'none' } = {}) => {
+  const matcher = ruleMatcher([...rules]);
+  const winnerOf = matcher.firstIfKnown;
   let known = true;
   /** @type {Map<Partial<SpecificColorRule>, LegendRowFeature[]>} */
   const takenBy = new Map();
@@ -368,7 +371,8 @@ export const drawnRuleMatches = ({ rules = [], features = [], palette }) => {
   for (const feature of features) {
     const rule = winnerOf(feature);
     if (rule === undefined) known = false;
-    drawn.push({ type: normalizeText(feature.type), winner: rule ?? null });
+    const read = rule === undefined && unknownMatch === 'bestKnown' ? matcher.first(feature) : rule;
+    drawn.push({ type: normalizeText(feature.type), winner: read ?? null });
     if (!rule || !normalizeText(rule.cap)) continue;
     const colored = takenBy.get(rule);
     if (colored) colored.push(feature);
@@ -536,6 +540,8 @@ const typeRendererRows = (context, rows) => rows.present.flatMap((type) => {
 // THE feature rows Generate draws for `rules` on the displayed features: `FeatureLegendRows.rows()` in order, a
 // rule row keyed by the allocation against the table's own renderer rows, a renderer row by its key, the rows of
 // one name and one swatch joined under the first one's key (gbdraw/legend/table.py `prepare_legend_table`).
+// A feature whose match is not known yet (a rule it declines; the rerender that asks for answers it) is read by
+// its best known match, so a row it still draws stays until then.
 // `otherRows` are the renderer rows that are no feature type's row (the track rows).
 /**
  * @param {LegendRowContext} context
@@ -544,7 +550,7 @@ const typeRendererRows = (context, rows) => rows.present.flatMap((type) => {
  * @returns {TableLegendRows}
  */
 const tableLegendRows = (context, rules, otherRows) => {
-  const matches = drawnRuleMatches({ rules, features: context.features, palette: context.palette });
+  const matches = drawnRuleMatches({ rules, features: context.features, palette: context.palette }, { unknownMatch: 'bestKnown' });
   const typeRows = typeRendererRows(context, matches.rows);
   const typeKeys = new Set(matches.rows.present.flatMap((type) => [captionRowKey(type), otherFeatureRowKey(type)]));
   const rendererRows = [...typeRows, ...otherRows.filter((row) => !typeKeys.has(row.caption))];
