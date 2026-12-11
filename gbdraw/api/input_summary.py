@@ -15,6 +15,7 @@ counts come from the threshold tests of
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping, Sequence
@@ -115,9 +116,11 @@ class RecordInputSummary:
     left_off_circle_under_bp: int | None = None
     # The features left out because they do not fit in the source record (``fit_features_to_record``).
     features_outside_record: tuple[FeatureOutsideRecord, ...] = ()
-    # For a record with no file that leaves features out, its source record by the digest of its content: the record
-    # a crop was cut from (its ``WindowSource``), else the record itself, which is the record ``apply_region_specs``
-    # cuts its crops from. The identity the whole record and its crops share, so they warn once about those features.
+    # For a record with no file that leaves features out, its source record by a digest of its content and of the
+    # features left out of it (type, location and name, as the warning names them): the record a crop was cut from
+    # (its ``WindowSource``), else the record itself, which is the record ``apply_region_specs`` cuts its crops from.
+    # The identity the whole record and its crops share, so they warn once about those features; records whose
+    # warnings differ have other identities.
     source_content: str | None = None
 
     @property
@@ -238,13 +241,21 @@ def _record_feature_tallies(
     )
 
 
-def _source_content(record: SeqRecord, digests: dict[int, str]) -> str:
-    """The digest of ``record``'s source record: the record a crop was cut from, else ``record``; each is read once."""
+def _source_content(
+    record: SeqRecord, outside: Sequence[FeatureOutsideRecord], digests: dict[int, str]
+) -> str:
+    """The digest of ``record``'s source record (the record a crop was cut from, else ``record``; each is read once)
+    with the features its fit left out, ``outside``. The fit keeps only the features that fit, so the left-out ones
+    are added as the warning names each (``_feature_outside_record_text``: type, location and name). Not their spans, which depend on
+    whether the record is read over the origin; a whole record and its crops read the same left-out features."""
 
     source = window_source(record).record
     if id(source) not in digests:
         digests[id(source)] = RecordContent(source).digest
-    return digests[id(source)]
+    digest = hashlib.blake2b(digests[id(source)].encode(), digest_size=16)
+    for feature in outside:
+        digest.update(f"\0{_feature_outside_record_text(feature)}".encode())
+    return digest.hexdigest()
 
 
 def _drawn_region(record: SeqRecord, source_length: int) -> tuple[int, int] | None:
@@ -311,7 +322,8 @@ def summarize_inputs(
             features_outside_record=item.features_outside_record,
             # A record with a file is known by it; only a record in memory that leaves features out reads its bases.
             source_content=(
-                _source_content(record, digests) if item.features_outside_record and not item.source_paths else None
+                _source_content(record, item.features_outside_record, digests)
+                if item.features_outside_record and not item.source_paths else None
             ),
         ))
     return InputSummary(
@@ -486,7 +498,8 @@ def _features_outside_record_warning(record: RecordInputSummary) -> InputWarning
         named.append(f"and {len(features) - len(named):,} more")
     verb = "does" if len(features) == 1 else "do"
     # The source record's identity, so the whole record and its windows warn once: its place in its files, or for a
-    # record in memory its content (two identical copies are one source record; their warnings read the same).
+    # record in memory its content with what it leaves out (two identical copies are one source record; their
+    # warnings read the same).
     subject = (
         ("record in memory", record.source_content) if record.source_content is not None
         else _record_subject(replace(record, region=None))

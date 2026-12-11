@@ -1286,6 +1286,37 @@ def test_a_record_in_memory_drawn_whole_and_cropped_warns_once_about_its_left_ou
     ]
 
 
+@pytest.mark.parametrize("cut", [(None, None), ("rec:1-30", "rec:1-30"), (None, "rec:51-100")])
+def test_records_in_memory_that_leave_out_other_features_each_warn(
+    caplog: pytest.LogCaptureFixture, cut: tuple[str | None, str | None]
+) -> None:
+    """Two records in memory with one ID, the same bases and the same kept feature, but other features left out,
+    are two source records: each names its own left-out feature, whole or cropped (review r5 of OV-3867: the second
+    warning was lost; dev wrote both for whole records)."""
+    import logging
+
+    from Bio.SeqFeature import FeatureLocation, SeqFeature
+
+    from gbdraw.api import apply_region_specs, parse_region_specs
+
+    first = _api_record("linear", "past")
+    second = _api_record("linear", None)
+    second.features.append(SeqFeature(FeatureLocation(80, 120, 1), type="CDS", qualifiers={"locus_tag": ["y"]}))
+    records = [
+        part
+        for record, region in zip((first, second), cut, strict=True)
+        for part in ([record] if region is None else apply_region_specs([record], parse_region_specs([region])))
+    ]
+
+    with caplog.at_level(logging.WARNING):
+        gbdraw.draw_linear(records)
+
+    assert [record.getMessage() for record in caplog.records if "left out" in record.getMessage()] == [
+        "Record rec (in-memory record): left out 1 feature that does not fit in the record's 100 bp: CDS 81..110 (x).",
+        "Record rec (in-memory record): left out 1 feature that does not fit in the record's 100 bp: CDS 81..120 (y).",
+    ]
+
+
 # A 100 bp record with a CDS that fits and one that starts in the record and is longer than it: read over the
 # origin (a circular record, or any record in Circular), it covers 61..100 and 1..70, so it does not fit.
 LONGER_THAN_RECORD = (("41..50", 'locus_tag="in"'), ("61..170", 'locus_tag="longer"'))
