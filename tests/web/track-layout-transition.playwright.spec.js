@@ -1667,12 +1667,21 @@ test('a Rotate after a ring reorder leaves each ring its own row, width, and anc
     await rotateByTrna(page);
     // A rerender of the committed request leaves the draft's rings as the move left them (R1 (c), #1777 review 7).
     expect(await ringLabels(page), 'the Rotate leaves the moved rings in the draft').toEqual(['ringb', 'ringa', 'ringc']);
-    expect(await ringRows(page), 'each row stays on its own ring').toEqual(before);
+    // OV-3852 A: under Use custom stack the ring rows follow Move series, each keeping its own id, file, label, and width.
+    const moved = [before[1], before[0], before[2]];
+    expect(await ringRows(page), 'the rows follow the move, each with its own id, file, and width').toEqual(moved);
     await expectGenerates(page);
     await settleLive(page);
     const after = await ringRows(page);
-    expect(after.map((row) => [row.id, row.label, row.width])).toEqual(before.map((row) => [row.id, row.label, row.width]));
-    expect(await drawnRings(page), 'the next Generate draws each row in the color and at the radii it had before the Rotate').toEqual(drawn);
+    expect(after.map((row) => [row.id, row.label, row.width])).toEqual(moved.map((row) => [row.id, row.label, row.width]));
+    const drawnAfter = await drawnRings(page);
+    expect(drawnAfter.map((ring) => ring.row), 'the next Generate draws the rows in the moved order').toEqual(moved.map((row) => row.id));
+    for (const ring of drawnAfter) {
+      const was = drawn.find((entry) => entry.row === ring.row);
+      expect(ring.fills, `${ring.row} keeps its color`).toEqual(was.fills);
+      const thickness = (entry) => Math.round((Math.max(...entry.radii.map(Number)) - Math.min(...entry.radii.map(Number))) * 100) / 100;
+      expect(thickness(ring), `${ring.row} keeps its width`).toEqual(thickness(was));
+    }
     expect(await page.evaluate(async () => (await import('./js/state.js')).state.activeDrawing().adv.circular_track_slots.find((row) => row.id === 'mark').params.anchor_slot))
       .toBe('conservation_ringa');
   } finally { await page.context().close(); }
@@ -1846,7 +1855,7 @@ test('Rotate Apply now reached by keyboard while a Generate runs is disabled and
 // each with the genetic code of the draft's ring at its place (`adoptCircularRingResult`). The controls named above are
 // disabled while a Generate runs, and Reset Settings and the Rotate, Align, and Align at feature runs are refused;
 // these tests check no other.
-test('a ring reorder after the request is built puts no row on another ring', async ({ browser }) => {
+test('a ring reorder while a run builds its request is refused and puts no row on another ring', async ({ browser }) => {
   test.setTimeout(420000);
   const page = await loadAddedRings(browser);
   try {
@@ -1863,7 +1872,8 @@ test('a ring reorder after the request is built puts no row on another ring', as
       };
     });
     await expectGenerates(page);
-    expect(await page.evaluate(() => window.__RING_MOVED__)).toEqual(['ringb', 'ringa', 'ringc']);
+    // D-20: every ring handler refuses during a run, so the move at 'canonical-request-built' changes nothing.
+    expect(await page.evaluate(() => window.__RING_MOVED__)).toEqual(['ringa', 'ringb', 'ringc']);
     await settleLive(page);
     await expectEachRowOnItsRing(page);
   } finally { await page.context().close(); }

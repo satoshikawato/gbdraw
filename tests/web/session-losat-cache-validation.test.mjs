@@ -1100,8 +1100,9 @@ const { createCircularTrackSlotEditor } = await import('../../gbdraw/web/js/app/
 const { createCircularConservationSources, createCircularConservationComparisonFiles } = await import('../../gbdraw/web/js/app/circular-conservation.js');
 const ringKeyHelpers = await import('../../gbdraw/web/js/services/circular-conservation-keys.js');
 const ringStackEditor = createCircularTrackSlotEditor({ state });
+const { applyIntentPatch, buildIntentPatch } = await import('../../gbdraw/web/js/services/history.js');
 const ringSources = createCircularConservationSources({
-  state,
+  state, buildIntentPatch, applyIntentPatch,
   editLosatRows: () => {},
   syncCircularConservationSlots: ringStackEditor.syncCircularConservationSlots,
   rekeyCircularConservationRows: ringStackEditor.rekeyCircularConservationRows,
@@ -1164,15 +1165,13 @@ const ringDrawing = async (files, fields, colorScheme = 'ten') => {
 /**
  * A ring Generate of the drawing (run-analysis.js): the rings it searches (`searchedRingSources`), its request
  * (`losatRequestRings`; each ring's table holds its genome file's name), and the app's adoption with those rings. `beforeAdoption` runs while it runs; a change of the
- * rings there makes the draft's rings no longer those it searched (`builtFromDraft`).
+ * rings there leaves the adoption to find each searched ring in the draft by its genome files.
  * @returns {Promise<{ canonical: Record<string, any>, rings: Record<string, any>[] }>}
  */
 const ringGenerate = async (drawing, tableName = blastTableOf, beforeAdoption = () => {}) => {
   const { buildCanonicalRenderRequest } = await import('../../gbdraw/web/js/services/session-request.js');
   const { ringGenomeFileLists } = await import('../../gbdraw/web/js/services/drawing/inputs.js');
   const rings = ringKeyHelpers.searchedRingSources(drawing);
-  const keysOf = () => JSON.stringify(ringKeyHelpers.searchedRingSources(drawing).map((ring) => ring.sourceKey));
-  const before = keysOf();
   const filesData = await serializeActiveRenderFiles(state, drawing);
   const canonical = buildCanonicalRenderRequest({
     state, drawing, filesData,
@@ -1181,7 +1180,7 @@ const ringGenerate = async (drawing, tableName = blastTableOf, beforeAdoption = 
   });
   beforeAdoption();
   adoptRingResult(canonical, { adoptOwnedRequest: true, drawing, conservationPairs: new Set() },
-    { searched: rings, builtFromDraft: before === keysOf() });
+    { searched: rings });
   assert.equal(drawing.files.c_conservation_blasts_source, 'losat-cache', 'the Generate adopted a LOSAT-cache result');
   return { canonical, rings };
 };
@@ -1464,17 +1463,25 @@ test('a ring kept by a Remove keeps its fields through a Replace of the ring tab
   }
 });
 
-// A ring row the stack lacks goes after the last ring row: an Add Seq, and a ring the series moved first while the
-// stack was off when Use custom stack turns on. A Replace of the middle ring's table (uploaded, or the result of a ring
-// search) keeps the ring at its place, and its row with it (`keepRingsAtPlaces`).
+// A ring row the stack lacks joins the ring rows: an Add Seq, and a ring the series moved first while the stack was off
+// when Use custom stack turns on. The ring rows stay one block at the ring places, in the series order (one ring order,
+// OV-3852): the ring moved first takes the first of them. (Where the new row went in before that order is not visible
+// here: with the ring rows in one block, a row put in after the last one and a row put in before the first give the same
+// block.) A Replace of the middle ring's table (uploaded, or the result
+// of a ring search) keeps the ring at its place, and its row with it (`keepRingsAtPlaces`).
 test('a ring row the stack lacks goes after the last ring row; a replaced table keeps its ring\'s row', async () => {
   const { moveConservationSeriesEntry } = await import('../../gbdraw/web/js/services/conservation-series.js');
   const moveConservationSeries = (series) => [3, 2, 1].every((index) => moveConservationSeriesEntry(series, index, -1));
+  /** @param {DrawingState} drawing The stack places of the ring rows. */
+  const ringPlaces = (drawing) => drawing.adv.circular_track_slots.flatMap((slot, index) => (
+    slot.renderer === 'sequence_conservation' ? [index] : []));
   const added = await ringStackDrawing(['ringa', 'ringb', 'ringc']);
+  const [first] = ringPlaces(added);
   ringFiles.addCircularConservationComparisonFile({ target: { files: [ringFasta('ringz.fna', 'aaaacccg')], value: 'ringz.fna' } });
   assert.ok(moveConservationSeries(added.circularConservation.series));
   ringSources.refreshCircularConservationSlots(added);
-  assert.deepEqual(ringRowFiles(added), ['ringa.fna', 'ringb.fna', 'ringc.fna', 'ringz.fna'], 'Add Seq, the ring moved first');
+  assert.deepEqual(ringRowFiles(added), ['ringz.fna', 'ringa.fna', 'ringb.fna', 'ringc.fna'], 'Add Seq, the ring moved first');
+  assert.deepEqual(ringPlaces(added), [first, first + 1, first + 2, first + 3], 'Add Seq: the ring rows stay one block at the ring places');
   ringStackEditor.setCircularTrackSlotsEnabled(false);
 
   const turnedOn = await ringStackDrawing(['ringa', 'ringb', 'ringc']);
@@ -1482,7 +1489,8 @@ test('a ring row the stack lacks goes after the last ring row; a replaced table 
   ringFiles.addCircularConservationComparisonFile({ target: { files: [ringFasta('ringz.fna', 'aaaacccg')], value: 'ringz.fna' } });
   assert.ok(moveConservationSeries(turnedOn.circularConservation.series));
   ringStackEditor.setCircularTrackSlotsEnabled(true);
-  assert.deepEqual(ringRowFiles(turnedOn), ['ringa.fna', 'ringb.fna', 'ringc.fna', 'ringz.fna'], 'Use custom stack on after the move');
+  assert.deepEqual(ringRowFiles(turnedOn), ['ringz.fna', 'ringa.fna', 'ringb.fna', 'ringc.fna'], 'Use custom stack on after the move');
+  assert.deepEqual(ringPlaces(turnedOn), [first, first + 1, first + 2, first + 3], 'Use custom stack on: the ring rows stay one block at the ring places');
   ringStackEditor.setCircularTrackSlotsEnabled(false);
 
   const { setConservationBlastsSource, bindDrawingInputFileList } = await import('../../gbdraw/web/js/services/drawing/inputs.js');

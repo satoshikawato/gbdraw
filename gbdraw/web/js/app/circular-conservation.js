@@ -22,6 +22,7 @@ import {
   ringKeyChangesOf,
   moveConservationSeriesEntry,
   normalizeFileList,
+  orderSeriesByRingRows,
   orderedConservationSources,
   parseConservationLabelText,
   readRingColorScheme,
@@ -38,13 +39,20 @@ import {
 } from '../services/conservation-series.js';
 import { normalizeOptionalHexColor } from '../utils/color-utils.js';
 import { shownAfterSourceChange } from '../services/depth-track-state.js';
+import { restoreTrackLayout, saveTrackLayout } from './feature-editor/placement-actions.js';
+import { SETTINGS_SLICE } from '../services/drawing/settings.js';
+import { cloneJsonData } from '../services/json-clone.js';
 import { msg, t } from '../utils/i18n.js';
 import { askTrackSourceRemoval } from './track-slot-edits.js';
+import { ringRowsSwapCrossesAxis } from './circular-track-slots.js';
+import { searchedRingSources } from '../services/circular-conservation-keys.js';
+/** @import { SavedTrackLayout } from './feature-editor/placement-actions.js' */
 /** @import { DiagramMode, DrawingState, SessionBusy, WebState } from '../state.js' */
 /** @import { AskingStackPorts, SwitchedTrackRow } from './track-slot-edits.js' */
 /** @import { ConservationSlotEntry } from './circular-track-slots.js' */
 /** @import { FileLike } from '../services/session-resource-backing.js' */
 /** @import { InputFileRef } from '../services/history-files.js' */
+/** @import { HistoryIntent, HistoryIntentChange } from '../services/history.js' */
 /**
  * @import {
  *   ConservationFile, ConservationSeriesEntry, ConservationSourceDescriptor, ConservationSourcePlace, RawConservationSeriesEntry,
@@ -60,9 +68,17 @@ const { computed } = window.Vue;
 
 /**
  * A mode panel's mutating handler: the session's busy answer, nothing when the
- * shown drawing is of another mode, else `action` on the shown drawing.
- * @typedef {<T>(drawingMode: DiagramMode, action: (drawing: DrawingState) => T) => T | SessionBusy | undefined} ShownAction
+ * shown drawing is of another mode, else `action` on the shown drawing. With
+ * `'not-during-run'` the busy answer also refuses while a run processes.
+ * @typedef {<T>(drawingMode: DiagramMode, action: (drawing: DrawingState) => T, operation?: 'not-during-run') => T | SessionBusy | undefined} ShownAction
  */
+/**
+ * The admission of the ring controls that change the rings a running Generate searched and then adopts (the source
+ * radio, Add comparison sequence, a ring row's files, Move series, Remove series, Re-assign colors): their controls are
+ * disabled while a run processes (`sessionOperationAvailability('not-during-run')`, the predicate their `:disabled`
+ * reads), and their handlers refuse with its busy answer, so a call that reaches one changes nothing (OV-2317).
+ */
+const DURING_RUN_REFUSED = /** @type {const} */ ('not-during-run');
 /** @typedef {(drawingMode: DiagramMode) => DrawingState | null} ShownDrawingOfMode The shown drawing when it is of that mode. */
 /** @typedef {(drawing: DrawingState) => void} DrawingRingStep A ring transition of one drawing. */
 /**
@@ -93,6 +109,83 @@ const { computed } = window.Vue;
  * after the others, a ring row's file edit changes the files at one).
  * @typedef {(drawing: DrawingState, lists: readonly (readonly InputFileRef[])[], change: DepthSourceChange) => void} SetRingGenomeLists
  */
+/**
+ * What a Generate's adoption of its ring result may write in a drawing (`adoptCircularRingResult`): the ring settings
+ * and series, the custom stack's rows (the managed ring rows it re-keys, adds and takes out) with the stack's Axis
+ * index, and the ring files of the LOSAT-cache replay it binds, copied as one value.
+ * @typedef {object} AdoptedRings
+ * @property {unknown} conservation The drawing's `circularConservation`, copied.
+ * @property {SavedTrackLayout} layout The custom stacks, saved by their owner (`saveTrackLayout`): ring rows and the Axis.
+ * @property {InputFileRef[]} blasts
+ * @property {'losat-cache' | null} blastsSource
+ * @property {InputFileRef[][]} fastas
+ * @property {InputFileRef[][]} sequenceSources
+ */
+/**
+ * `AdoptedRings` in the shape History's intent patch compares (`buildIntentPatch`: into plain objects, each array as
+ * one value): the series by place, each stack's rows by row id with their order as one value, and each ring file list
+ * as one value. A change then names one ring's value, one row's value or one list, wherever the row stands.
+ * @typedef {object} RingsView
+ * @property {Record<string, unknown>} conservation The ring settings, without the series.
+ * @property {Record<string, unknown>} series The series entries by place.
+ * @property {Record<string, unknown>} files
+ * @property {Record<string, unknown>} form
+ * @property {Record<string, { enabled: unknown, axis: unknown, order: string[], rows: Record<string, unknown> }>} stacks
+ */
+/**
+ * One side of a Generate's adoption of its ring result: the values it changed in a drawing's rings (`RingsView`), and
+ * whether they are put back as they were before it (`undo`) or as it left them (`redo`).
+ * @typedef {{ changes: readonly HistoryIntentChange[], direction: 'undo' | 'redo' }} AdoptedRingsSide
+ */
+/**
+ * The answer of a Generate's adoption of its ring result: the values it changed, as they were right before and right
+ * after it wrote (`installAdoptedRings` puts one side back). The Generate's History step holds them, so its Undo and
+ * Redo give the series, the rows and the ring files back together and leave every other value as it is: an edit made
+ * while the run searched, even one whose own step closes after the Generate's (a label typed across the commit,
+ * D-38), stays the user's (OV-2445).
+ * @typedef {object} AdoptedRingsChange
+ * @property {AdoptedRingsSide} before
+ * @property {AdoptedRingsSide} after
+ */
+
+/** @param {AdoptedRings} rings @returns {RingsView} */
+const ringsView = (rings) => {
+  const { series, ...conservation } = /** @type {{ series: unknown[] }} */ (rings.conservation);
+  return {
+    conservation,
+    series: { ...series },
+    files: { blasts: rings.blasts, blastsSource: rings.blastsSource, fastas: rings.fastas, sequenceSources: rings.sequenceSources },
+    form: rings.layout.form,
+    stacks: Object.fromEntries(rings.layout.stacks.map(({ mode, enabled, axis, rows }) => {
+      const contents = rows.map(([, content]) => /** @type {Record<string, unknown>} */ (content));
+      return [mode, { enabled, axis, order: contents.map((content) => String(content.id)),
+        rows: Object.fromEntries(contents.map((content) => [String(content.id), content])) }];
+    }))
+  };
+};
+/**
+ * The rings a `RingsView` holds, on the stacks of `current`: a row keeps its live object where it has one (History's
+ * restore of an earlier step may have replaced them); a row id whose row a later edit took out is passed over.
+ * @param {RingsView} view A copy (`applyIntentPatch`), so no checkpoint shares an object with the draft.
+ * @param {AdoptedRings} current @returns {AdoptedRings}
+ */
+const ringsOfView = (view, current) => ({
+  // A place is an index key, and an object lists index keys in ascending order.
+  conservation: { ...view.conservation, series: Object.values(view.series) },
+  blasts: /** @type {InputFileRef[]} */ (view.files.blasts),
+  blastsSource: /** @type {'losat-cache' | null} */ (view.files.blastsSource),
+  fastas: /** @type {InputFileRef[][]} */ (view.files.fastas),
+  sequenceSources: /** @type {InputFileRef[][]} */ (view.files.sequenceSources),
+  layout: {
+    form: view.form,
+    stacks: current.layout.stacks.map((stack) => {
+      const { enabled, axis, order, rows } = view.stacks[stack.mode];
+      const live = new Map(stack.rows.map(([slot, content]) => [String(/** @type {Record<string, unknown>} */ (content).id), slot]));
+      return { ...stack, enabled, axis, rows: order.filter((id) => id in rows)
+        .map((id) => /** @type {[Record<string, unknown>, unknown]} */ ([live.get(id) ?? {}, rows[id]])) };
+    })
+  }
+});
 
 /** @param {DrawingState} drawing */
 const isCircularConservationUploadSource = (drawing) => (
@@ -158,29 +251,53 @@ const changeRingSourceFiles = (state, drawing, change, write) => {
 };
 
 /**
+ * The draft's ring that each searched ring is: the one whose genome files are the same files (by file id), the one at
+ * the searched ring's place first, each draft ring taken once; none for a ring whose files changed since the search.
+ * Files, not keys or places: a key names files by name, size and date, and a series moved while the search ran puts
+ * a ring at another place in the list.
+ * @param {SearchedRingAdoption['searched']} searched
+ * @param {SearchedRingAdoption['searched']} draftRings The draft's rings before the adoption, as a search reads them.
+ * @returns {(SearchedRingAdoption['searched'][number] | null)[]}
+ */
+const draftRingsOfSearched = (searched, draftRings) => {
+  /** @param {{ files: readonly InputFileRef[] }} ring */
+  const filesOf = (ring) => JSON.stringify(ring.files.map((file) => file.fileId));
+  const taken = new Set();
+  return searched.map((ring) => {
+    const same = draftRings.filter((draft) => !taken.has(draft) && filesOf(draft) === filesOf(ring));
+    const draft = same.find((candidate) => candidate.placeIndex === ring.placeIndex) ?? same[0] ?? null;
+    if (draft) taken.add(draft);
+    return draft;
+  });
+};
+/**
  * After a Generate's adoption of its LOSAT result, Generate's own rings (`ringAdoption`, OV-3195): adopted ring k is the
- * ring it searched at k, so it takes that ring's genetic code, and its own colour or none and its scheme index
- * (PD-OI-110), which the request does not carry (it holds the colour each ring drew); and, while the draft's
- * rings are still those it searched (`builtFromDraft`), the stack row of the draft's ring at that ring's place (a ring's
- * genome files and, in a LOSAT-cache replay, its table sit at its place, `ringGenomePlaces`) moves to adopted ring k's
- * key. Every other ring row of the draft goes, so no row lands on another ring.
+ * ring it searched at k. It takes the label, genetic code, own colour or none and scheme index (PD-OI-110, which the
+ * request does not carry: it holds the colour each ring drew) of the draft's ring with the same genome files
+ * (`draftRingsOfSearched`), so a value edited while the search ran stays (OV-3957, D-28), and that ring's stack row
+ * moves to adopted ring k's key (a ring's genome files and, in a LOSAT-cache replay, its table sit at its place,
+ * `ringGenomePlaces`). A searched ring whose files the draft no longer holds takes the values it was searched with;
+ * the row of a draft ring that is no searched ring goes, so no row lands on another ring.
  * @param {DrawingState} drawing
  * @param {readonly ConservationSourceDescriptor[]} draftSources The draft's ring sources before the adoption.
- * @param {SearchedRingAdoption} ringAdoption
+ * @param {SearchedRingAdoption['searched']} searched
+ * @param {SearchedRingAdoption['searched']} draftRings The draft's rings before the adoption as a search reads them
+ *   (`searchedRingSources`).
  * @returns {RingKeyChanges}
  */
-const adoptedRingKeyChanges = (drawing, draftSources, ringAdoption) => {
-  const { searched, builtFromDraft } = ringAdoption;
+const adoptedRingKeyChanges = (drawing, draftSources, searched, draftRings) => {
+  const drafts = draftRingsOfSearched(searched, draftRings);
   drawing.circularConservation.series.forEach((/** @type {RawConservationSeriesEntry} */ entry, /** @type {number} */ index) => {
-    const ring = searched[index];
+    const ring = drafts[index] ?? searched[index];
     if (!ring) return;
     entry.losat_gencode = ring.losat_gencode;
     entry.color = ring.ownColor;
     entry.schemeIndex = ring.schemeIndex;
+    entry.label = ring.label;
   });
   const { matched } = conservationSourcesOfSeries(circularRingSources(drawing), drawing.circularConservation);
   return new Map(draftSources.map((source) => {
-    const index = builtFromDraft ? searched.findIndex((ring) => ring.placeIndex === source.placeIndex) : -1;
+    const index = drafts.findIndex((draft) => draft?.placeIndex === source.placeIndex);
     return /** @type {[string, string]} */ ([source.sourceKey, index >= 0 ? String(matched[index]?.sourceKey || '') : '']);
   }));
 };
@@ -250,6 +367,10 @@ const seriesOfReplayTables = (drawing, keyChanges) => {
  * @property {(drawing: DrawingState, entries: readonly ConservationSlotEntry[], keyChanges: RingKeyChanges) => Set<string>}
  *   circularConservationRowsLeaving The slot ids of the managed ring rows a change of the sources takes out of the stack.
  * @property {(slotsKey: 'circular_track_slots') => AskingStackPorts<SwitchedTrackRow>} askingStackPorts
+ * @property {(before: unknown, after: unknown) => HistoryIntentChange[]} buildIntentPatch History's patch of the changes
+ *   from `before` to `after`, with which a Generate's ring adoption records what it changed.
+ * @property {(source: HistoryIntent, changes: readonly HistoryIntentChange[], direction: 'undo' | 'redo') => HistoryIntent}
+ *   applyIntentPatch History's application of such a patch, with which `installAdoptedRings` puts one side back.
  */
 
 /**
@@ -260,7 +381,7 @@ const seriesOfReplayTables = (drawing, keyChanges) => {
  */
 export const createCircularConservationSources = ({
   state, editLosatRows, syncCircularConservationSlots, rekeyCircularConservationRows, circularConservationRowsLeaving,
-  askingStackPorts
+  askingStackPorts, buildIntentPatch, applyIntentPatch
 }) => {
   /** @param {DrawingState} drawing */
   const clearDerivedCircularConservationBlasts = (drawing) => {
@@ -343,6 +464,34 @@ export const createCircularConservationSources = ({
   // stand for the rings Generate searched): each entry takes the identity of
   // the table the matcher gives it, so after a Generate's adoption an entry
   // names its table as its row does, and the rows move only by `keyChanges`.
+  /**
+   * @param {DrawingState} drawing
+   * @returns {AdoptedRings}
+   */
+  const captureAdoptedRings = (drawing) => ({
+    conservation: cloneJsonData(drawing.circularConservation),
+    layout: saveTrackLayout(drawing),
+    blasts: [...drawing.files.c_conservation_blasts],
+    blastsSource: drawing.files.c_conservation_blasts_source === 'losat-cache' ? 'losat-cache' : null,
+    fastas: drawing.files.c_conservation_fastas.map((list) => [...list]),
+    sequenceSources: drawing.files.c_conservation_sequence_sources.map((list) => [...list])
+  });
+  /**
+   * Puts back one side of an adoption's answer (`AdoptedRingsChange`): the values it changed, as they were on that side,
+   * into the rings as they are now (a History restore calls no reconcile, R11).
+   * @param {DrawingState} drawing @param {AdoptedRingsSide} side
+   */
+  const installAdoptedRings = (drawing, { changes, direction }) => {
+    const current = captureAdoptedRings(drawing);
+    const rings = ringsOfView(/** @type {RingsView} */ (applyIntentPatch(ringsView(current), changes, direction)), current);
+    const inputs = drawing.slices.inputs;
+    bindDrawingInputFileList(state.inputFiles, inputs, 'c_conservation_blasts', rings.blasts);
+    setConservationBlastsSource(inputs, rings.blastsSource);
+    bindDrawingInputFileTree(state.inputFiles, inputs, 'c_conservation_fastas', rings.fastas);
+    bindDrawingInputFileTree(state.inputFiles, inputs, 'c_conservation_sequence_sources', rings.sequenceSources);
+    SETTINGS_SLICE.install(drawing.slices.settings, { circularConservation: rings.conservation });
+    restoreTrackLayout(drawing, rings.layout);
+  };
   /** @type {ReconcileRings} */
   const reconcileCircularConservation = (drawing, keyChanges = NO_RING_KEY_CHANGES) => {
     const reconciled = isDerivedCircularConservationReplay(drawing)
@@ -367,16 +516,25 @@ export const createCircularConservationSources = ({
   /**
    * The one gate of the rings' adoption. Only a Generate that searched rings of this drawing (`ringAdoption` with
    * searched rings) asks `adopt` to install them (`adopt` says whether a LOSAT result did), then reconciles the rings
-   * with Generate's own rings (`adoptedRingKeyChanges`): each takes its searched ring's genetic code and stack row. Any
+   * with Generate's own rings (`adoptedRingKeyChanges`): each takes its searched ring's stack row, and keeps the label,
+   * colour and genetic code the draft holds for it, edits made while the search ran included (OV-3957). Any
    * other adoption (a Linear Generate, a Generate that searched no ring, a candidate of the committed request) leaves
-   * the draft's rings unread and as they are.
+   * the draft's rings unread and as they are, and answers none.
    * @param {DrawingState} drawing @param {(installRings: boolean) => boolean} adopt
    * @param {SearchedRingAdoption | null} ringAdoption
+   * @returns {AdoptedRingsChange | null}
    */
   const adoptCircularRingResult = (drawing, adopt, ringAdoption) => {
-    if (!ringAdoption || ringAdoption.searched.length === 0) return void adopt(false);
+    if (!ringAdoption || ringAdoption.searched.length === 0) {
+      adopt(false);
+      return null;
+    }
+    const before = captureAdoptedRings(drawing);
     const draftSources = conservationSourceDescriptors(circularRingSources(drawing));
-    if (adopt(true)) reconcileCircularConservation(drawing, adoptedRingKeyChanges(drawing, draftSources, ringAdoption));
+    const draftRings = searchedRingSources(drawing);
+    if (adopt(true)) reconcileCircularConservation(drawing, adoptedRingKeyChanges(drawing, draftSources, ringAdoption.searched, draftRings));
+    const changes = buildIntentPatch(ringsView(before), ringsView(captureAdoptedRings(drawing)));
+    return { before: { changes, direction: 'undo' }, after: { changes, direction: 'redo' } };
   };
   // Session Load (`afterImport`): a Session whose Show Comparison Rings is not
   // a setting (`ringSettingStored` false: before Session 51, the drawings
@@ -385,6 +543,11 @@ export const createCircularConservationSources = ({
   /** @param {DrawingState} drawing @param {boolean} ringSettingStored */
   const reconcileLoadedCircularConservation = (drawing, ringSettingStored) => {
     if (!ringSettingStored) drawing.circularConservation.enabled = hasRingSourceFiles(drawing);
+    // One ring order (OV-3852): a Session whose custom stack drew its rings in another order than its series lists them
+    // keeps the order it drew; its series takes the rows' order before the rows follow the series.
+    if (drawing.adv.circular_track_slots_enabled === true) {
+      orderSeriesByRingRows(drawing.circularConservation.series, drawing.adv.circular_track_slots);
+    }
     reconcileCircularConservation(drawing);
   };
   // A ring row's name or color, or a record label read for it, shows in its
@@ -397,7 +560,7 @@ export const createCircularConservationSources = ({
   };
   return {
     setRingGenomeLists, setCircularConservationSourceFiles, replaceCircularConservationBlasts, adoptCircularRingResult,
-    askRingSourceRemoval, reconcileCircularConservation, rederiveCircularConservation, reconcileLoadedCircularConservation,
+    installAdoptedRings, askRingSourceRemoval, reconcileCircularConservation, rederiveCircularConservation, reconcileLoadedCircularConservation,
     refreshCircularConservationSlots
   };
 };
@@ -466,28 +629,37 @@ export const createCircularConservationSeriesPanel = ({
       handSet: ringOwnColor(entry) !== null
     }));
   });
-  /** @param {number} index @param {number} direction */
-  const canMoveCircularConservationSeries = (index, direction) => {
-    const drawing = shownDrawingOfMode('circular');
-    if (!drawing) return false;
+  /**
+   * Whether the ring at `index` can swap places with its neighbour in `direction`: both in the list, and their stack rows
+   * on one side of the Axis (`ringRowsSwapCrossesAxis`, the stack's own rule, D-24).
+   * @param {DrawingState} drawing @param {number} index @param {number} direction
+   */
+  const canMoveSeriesOf = (drawing, index, direction) => {
+    const { series } = drawing.circularConservation;
     const idx = Number(index);
     const target = idx + Math.sign(Number(direction));
     return (
-      Array.isArray(drawing.circularConservation.series) &&
+      Array.isArray(series) &&
       Number.isInteger(idx) &&
       idx >= 0 &&
-      idx < drawing.circularConservation.series.length &&
+      idx < series.length &&
       target >= 0 &&
-      target < drawing.circularConservation.series.length
+      target < series.length &&
+      !ringRowsSwapCrossesAxis(drawing, String(series[idx].sourceKey || ''), String(series[target].sourceKey || ''))
     );
   };
   /** @param {number} index @param {number} direction */
+  const canMoveCircularConservationSeries = (index, direction) => {
+    const drawing = shownDrawingOfMode('circular');
+    return drawing !== null && canMoveSeriesOf(drawing, index, direction);
+  };
+  /** @param {number} index @param {number} direction */
   const moveCircularConservationSeries = (index, direction) => shownAction('circular', (drawing) => {
-    if (moveConservationSeriesEntry(drawing.circularConservation.series, index, direction)) {
+    if (canMoveSeriesOf(drawing, index, direction) && moveConservationSeriesEntry(drawing.circularConservation.series, index, direction)) {
       refreshCircularConservationSlots(drawing);
       if (reassignRingColorsOnReorder(drawing)) refreshCircularConservationSlots(drawing);
     }
-  });
+  }, DURING_RUN_REFUSED);
   // Ring colors (PD-OI-110): the scheme, the re-assignment on reorder, the one-time re-assignment, a ring's own
   // colour, and 「方式の色に戻す」 (D-03). Each is one History step of its control; the card applies on Generate.
   /** @param {unknown} scheme */
@@ -501,7 +673,7 @@ export const createCircularConservationSeriesPanel = ({
   });
   const reassignCircularConservationColors = () => shownAction('circular', (drawing) => {
     if (reassignDrawnRingColors(drawing)) refreshCircularConservationSlots(drawing);
-  });
+  }, DURING_RUN_REFUSED);
   /** @param {number} index @param {unknown} value A colour picked for the ring: its own colour from now on. */
   const setCircularConservationRingColor = (index, value) => shownAction('circular', (drawing) => {
     const entry = drawing.circularConservation.series[Number(index)];
@@ -527,7 +699,7 @@ export const createCircularConservationSeriesPanel = ({
   const changeCircularConservationSource = (source) => shownAction('circular', (drawing) => {
     changeRingSourceFiles(state, drawing, RING_SOURCE_CHANGED, () => { drawing.circularConservation.source = source; });
     reconcileCircularConservation(drawing);
-  });
+  }, DURING_RUN_REFUSED);
   /** @param {boolean} shown */
   const setCircularConservationShown = (shown) => shownAction('circular', (drawing) => {
     drawing.circularConservation.enabled = shown;
@@ -623,7 +795,7 @@ const createRingRowFileEdits = ({ state, shownAction, setRingGenomeLists }) => {
     if (picked.length === 0) return;
     const added = picked.map((file) => /** @type {InputFileRef} */ (registerChosenComparisonFile(state, file)));
     setRingRowFiles(drawing, Number(rowIndex), [...(ringRowFiles(drawing)[Number(rowIndex)] || []), ...added], RING_FILE_REPLACED);
-  });
+  }, DURING_RUN_REFUSED);
   /**
    * Remove a file of a ring row. A LOSAT ring keeps at least one file (Remove
    * series removes the ring); an uploaded table's comparison sequence is
@@ -634,7 +806,7 @@ const createRingRowFileEdits = ({ state, shownAction, setRingGenomeLists }) => {
     const files = ringRowFiles(drawing)[Number(rowIndex)] || [];
     if (!canRemoveRingRowFile(drawing, files.length) || !(Number(fileIndex) in files)) return;
     setRingRowFiles(drawing, Number(rowIndex), files.filter((_, index) => index !== Number(fileIndex)), RING_SOURCE_CHANGED);
-  });
+  }, DURING_RUN_REFUSED);
   return { addRingRowFiles, removeRingRowFile };
 };
 
@@ -685,7 +857,7 @@ export const createCircularConservationComparisonFiles = ({
     setRingGenomeLists(drawing, [...ringGenomeFileLists(drawing.files.c_conservation_fastas), [selectedRef]], RING_FILE_ADDED);
     if (target) target.value = '';
     return step;
-  });
+  }, DURING_RUN_REFUSED);
   /** @param {number} index */
   const removeCircularConservationSource = (index) => shownAction('circular', (drawing) => {
     const idx = Number(index);
@@ -763,7 +935,7 @@ export const createCircularConservationComparisonFiles = ({
     return askRingSourceRemoval(
       drawing, keptFiles, seriesOfRingFiles(drawing, keptFiles, keptSeries, removedRow), msg('Remove series'), apply
     ) ?? apply();
-  });
+  }, DURING_RUN_REFUSED);
   return {
     settleComparisonRecordLabels, addCircularConservationComparisonFile, removeCircularConservationSource,
     ...createRingRowFileEdits({ state, shownAction, setRingGenomeLists })
