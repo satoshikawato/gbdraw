@@ -915,6 +915,23 @@ const HELPER_OPERATION_SPECS = Object.freeze({
       ]
     )
   },
+  // The color or visibility rules a row of the committed request matches, by identity (DESIGN E6 5.2): Python reads
+  // every source feature of the drawn records, drawn or not, from the request the shown Result was made from.
+  [DIAGRAM_HELPER_OPERATIONS.EVALUATE_CATALOG_RULES]: {
+    keys: ['canonicalRequest', 'rules', 'kind'],
+    fileRoles: [],
+    run: async (pyodide, payload, _paths, _operation, workspace) => callJsonHelper(
+      pyodide, 'evaluate_catalog_rules_json', [
+        jsonArgument(payload.canonicalRequest, null),
+        jsonArgument(await prepareCanonicalResources(pyodide, `${workspace}/request`, payload), {}),
+        `${workspace}/output`,
+        jsonArgument(payload.rules, []),
+        String(payload.kind || ''),
+        'null',
+        jsonArgument(buildPreparedResourceIdentityMap(payload.resourceManifest), {})
+      ]
+    )
+  },
   [DIAGRAM_HELPER_OPERATIONS.EVALUATE_RULES]: {
     keys: ['features', 'rules', 'kind'],
     fileRoles: [],

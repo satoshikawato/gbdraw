@@ -1,4 +1,4 @@
-import { evaluatePythonRules, groupColorRulesOver, reviseColorRulesOver, synthesisPythonQualifiers, synthesizePythonColorRules } from './helpers/python-evaluator.mjs';
+import { catalogRulesOver, evaluatePythonRules, groupColorRulesOver, reviseColorRulesOver, synthesisPythonQualifiers, synthesizePythonColorRules, ownCommittedRequest } from './helpers/python-evaluator.mjs';
 import assert from 'node:assert/strict';
 import { cp, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -142,7 +142,9 @@ const preparationState = { ...preparationMembers(), extractedFeatures, biologica
 let legendSiblings = [featureB, hashOnlyFeature];
 let matchingRegexRule = specificRule;
 const preparedRuleSets = [];
-const actionsPreparation = createRulePreparation({ state: withDrawings(preparationState), evaluate: evaluatePythonRules, synthesize: synthesizePythonColorRules, synthesisQualifiers: synthesisPythonQualifiers });
+// The rows a preparation matches: the catalog and biological features of its state.
+const catalogOf = (state) => catalogRulesOver(() => [...state.extractedFeatures.value, ...state.biologicalFeatures.value]);
+const actionsPreparation = createRulePreparation({ committedRequest: ownCommittedRequest(), state: withDrawings(preparationState), evaluate: catalogOf(preparationState), synthesize: synthesizePythonColorRules, synthesisQualifiers: synthesisPythonQualifiers });
 const runWithRuleMatchesForActions = runWithRuleMatchesOf(actionsPreparation, preparationState);
 // The key of the row `single feature` holds in `#123456`, as the case sets that Legend table.
 let singleFeatureRowKey = 'single feature';
@@ -184,7 +186,8 @@ const actions = createFeatureColorActions({ readDrawnTracks: () => [], writeLege
     const rules = await build(manualSpecificRules, (row, patch) => ({ ...row, ...patch }));
     if (!rules) return false;
     committedLegendIntents.push(previousLegendIntents);
-    const preparation = createRulePreparation({state:withDrawings({...preparationMembers(),extractedFeatures,biologicalFeatures,manualSpecificRules}),evaluate:evaluatePythonRules});
+    const preparationOwn = {...preparationMembers(),extractedFeatures,biologicalFeatures,manualSpecificRules};
+    const preparation = createRulePreparation({committedRequest:ownCommittedRequest(),state:withDrawings(preparationOwn),evaluate:catalogOf(preparationOwn)});
     const candidate = await preparation.prepareCandidate(rules);
     if (!candidate) return false;
     // The rule rows the commit draws on these features, from the owner (no Python rows, no type colors).
@@ -920,9 +923,11 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   /** @type {Map<string, string>} */
   const resetRows = new Map();
   const resetRowOf = (feature) => resetRows.get(feature.svg_id) ?? feature.type;
+  const resetState = { ...preparationMembers(), extractedFeatures: resetFeatures, biologicalFeatures: resetFeatures, manualSpecificRules: resetRules };
   const resetPreparation = createRulePreparation({
-    state: withDrawings({ ...preparationMembers(), extractedFeatures: resetFeatures, biologicalFeatures: resetFeatures, manualSpecificRules: resetRules }),
-    evaluate: evaluatePythonRules,
+    committedRequest: ownCommittedRequest(),
+    state: withDrawings(resetState),
+    evaluate: catalogOf(resetState),
     synthesize: synthesizePythonColorRules,
     synthesisQualifiers: synthesisPythonQualifiers
   });
@@ -1066,7 +1071,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
     // The popup's feature is the catalog's, as the feature click gives it (`buildClickedFeaturePayload`).
     if (clicked?.feat) clicked.feat = featureList.value.find((feature) => feature.svg_id === clicked.feat.svg_id) ?? clicked.feat;
     const renameState = { ...preparationMembers(), extractedFeatures: featureList, biologicalFeatures: featureList, manualSpecificRules: rules };
-    const renamePreparation = createRulePreparation({ state: withDrawings(renameState), evaluate: evaluatePythonRules, synthesize: synthesizePythonColorRules, synthesisQualifiers: synthesisPythonQualifiers });
+    const renamePreparation = createRulePreparation({ committedRequest: ownCommittedRequest(), state: withDrawings(renameState), evaluate: catalogOf(renameState), synthesize: synthesizePythonColorRules, synthesisQualifiers: synthesisPythonQualifiers });
     // Python's rows of the displayed Result: the listed rows as Python drew them.
     /** @param {string} caption */
     const rowRules = (caption) => legendRowRules(caption, {
@@ -2088,7 +2093,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
     }),
     nextTick: async () => {},
     showEditorIntent: () => {},
-    runWithRuleMatches: runWithRuleMatchesOf(createRulePreparation({ state: withDrawings(fl1State), evaluate: evaluatePythonRules }), fl1State),
+    runWithRuleMatches: runWithRuleMatchesOf(createRulePreparation({ committedRequest: ownCommittedRequest(), state: withDrawings(fl1State), evaluate: catalogOf(fl1State) }), fl1State),
     commitSpecificRules: async () => true,
     countFeaturesMatchingRule: () => 0,
     effectiveLegendCaptions: () => () => 'CDS',

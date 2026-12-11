@@ -4,6 +4,7 @@ import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { makeTempDir } from './helpers/temp-dir.cjs';
+import { copyImportClosure } from './helpers/module-closure.mjs';
 
 const repoRoot = process.cwd();
 const tempDir = await makeTempDir('gbdraw-session-feature-metadata-');
@@ -101,6 +102,8 @@ for (const name of ['services/legend-row-names.js', 'services/specific-color-rul
   'services/rule-matchers.js', 'utils/color-utils.js', 'utils/i18n.js', 'utils/named-colors.js', 'utils/tsv-cell.js']) {
   await copyModule(`gbdraw/web/js/${name}`, name);
 }
+// rule-matchers.js keys its results by the row identity that feature-catalog.js owns.
+await copyImportClosure(tempDir, ['services/rule-matchers.js']);
 
 const {
   alignRecoveredFeatureIdsToRenderedSvg,

@@ -22,7 +22,7 @@ from gbdraw.exceptions import (
 from gbdraw.labels.fit import HorizontalLabelKind
 from gbdraw.layout.figure_size import FIGURE_PRIMARY_ITEMS, FIGURE_SIZE_PARTS, FIGURE_SIZE_REASONS
 
-OPERATIONS = frozenset("""unknown generate align feature-extraction export-svg export-png export-pdf evaluateRules embedFonts pdfFonts
+OPERATIONS = frozenset("""unknown generate align feature-extraction export-svg export-png export-pdf evaluateCatalogRules evaluateRules embedFonts pdfFonts
 buildProteinLosatCacheKeys checkExportLimit convertLosatpPairsToGenomicPayload decideAutoOrientation deriveRegionDrawing convertRingTablesToSearchFrame convertStoredProteinResultFrames
 extractCdsProteinFasta extractFirstFasta findInOtherFiles hydrateProteinLosatTsv
 listGffFastaRecords listSequenceRecords planCardWindows planGenomeScales planLinearUnits planRecordPlaces planRingScales promoteLegacyLosatpCache

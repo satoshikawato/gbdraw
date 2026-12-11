@@ -7,7 +7,7 @@ import { createRulePreparation, runWhenPrepared } from '../../gbdraw/web/js/app/
 import { createFeatureColorActions } from '../../gbdraw/web/js/app/feature-editor/color-actions.js';
 import { createHistoryManager } from '../../gbdraw/web/js/services/history.js';
 import { withDrawings } from './helpers/drawing-state.mjs';
-import { groupColorRulesOver, synthesisPythonQualifiers, synthesizePythonColorRules } from './helpers/python-evaluator.mjs';
+import { catalogRulesOver, groupColorRulesOver, ownCommittedRequest, synthesisPythonQualifiers, synthesizePythonColorRules } from './helpers/python-evaluator.mjs';
 
 // The Legend owner's writer of a row's own color (app/feature-editor.js wires it); these tests record its calls.
 const legendRowColorWrites = [];
@@ -22,15 +22,6 @@ const features = ['p0', 'p1'].map((product, index) => ({
 }));
 const savedRule = { feat: 'CDS', qual: 'product', val: '^p1$', color: '#111111', cap: 'p1' };
 const hashRule = { feat: 'CDS', qual: 'hash', val: 'f0', color: '#222222', cap: 'p0' };
-
-// Python's answer for `hash` and `product` rules (gbdraw/web_support/rule_matching.py).
-const evaluateRules = async ({ features: payloads, rules }) => {
-  const matches = payloads.map((payload) => rules.flatMap((rule, index) => {
-    const values = rule.qual === 'hash' ? [payload.selector.hash] : payload.qualifiers[rule.qual] || [];
-    return values.some((value) => new RegExp(rule.val).test(value)) ? [index] : [];
-  }));
-  return { matches, priorities: matches.map((row) => row.map(() => 0)) };
-};
 
 test('a popup fill reset without a dialog commits inside its History step', async () => {
   /** @type {string[]} */
@@ -49,10 +40,11 @@ test('a popup fill reset without a dialog commits inside its History step', asyn
     appliedPaletteColors: ref({ CDS: '#cccccc' }), skipCaptureBaseConfig: ref(false), skipExtractOnSvgChange: ref(false)
   });
   const preparation = createRulePreparation({
+    committedRequest: ownCommittedRequest(),
     state,
     evaluate: (payload) => {
       stages.push(`worker:evaluateRules:${payload.kind}:${payload.rules.map((rule) => rule.qual).join('+')}`);
-      return evaluateRules(payload);
+      return catalogRulesOver(() => features)(payload);
     },
     synthesize: (request) => {
       stages.push(`worker:synthesizeColorRules:${request.scope}`);

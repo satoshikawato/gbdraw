@@ -4584,11 +4584,15 @@ test('a Generate with a Legend row stroke prepares the rule matches of the catal
   Object.assign(drawing.adv, { linear_track_slots_enabled: false, linear_track_slots: [] });
   /** @type {number[]} */
   const evaluated = [];
+  // The request the page shows: Python matches the rules over the rows of a request, so the preparation of a request
+  // that is not the page's evaluates once more.
+  const shown = { renderRequest: {}, resources: {} };
   const rulePreparation = createRulePreparation({
+    committedRequest: () => shown,
     state,
-    evaluate: async ({ features }) => {
-      evaluated.push(features.length);
-      return { matches: features.map(() => [0]), priorities: features.map(() => [0]) };
+    evaluate: async ({ canonicalRequest }) => {
+      evaluated.push(canonicalRequest === shown.renderRequest ? 'page' : 'render');
+      return { records: [] };
     }
   });
   const admitted = [];
@@ -4636,9 +4640,8 @@ test('a Generate with a Legend row stroke prepares the rule matches of the catal
       rendered.every((feature) => matcher.firstIfKnown(feature) !== undefined),
       'the commit reads the matches of the admitted features'
     );
-    // The page's features first (the request's rules), then the admitted ones (the commit's row strokes):
-    // each time the rendered feature and its biological feature.
-    assert.deepEqual(evaluated, [2, 2]);
+    // The shown request's rules first, then the admitted catalog's request (the commit's row strokes).
+    assert.deepEqual(evaluated, ['page', 'render']);
   } finally {
     drawing.manualSpecificRules.splice(0);
     delete drawing.legendStrokeOverrides['Audit row'];

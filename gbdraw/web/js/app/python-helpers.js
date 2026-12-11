@@ -30,6 +30,7 @@ from gbdraw.web_support.region_drawing import derive_web_region_drawing_json
 from gbdraw.web_support.locate import locate_web_json
 from gbdraw.web_support.record_spans import read_record_span_sequences_json
 from gbdraw.web_support.catalog_sequences import (
+    evaluate_catalog_rules_json,
     read_embed_sequences_json,
     read_feature_sequences_json,
     read_match_sequences_json,
@@ -1879,6 +1880,10 @@ _WEB_JSON_HELPERS = {
     "read_feature_sequences_json": (
         _replied_in_utf8(_with_prepared_input_lookup(read_feature_sequences_json, 1, publish_inputs=True)),
         "readFeatureSequences",
+    ),
+    # The rules each row of the committed request matches, by identity (E6): its parse is kept as the reads' is.
+    "evaluate_catalog_rules_json": (
+        _with_prepared_input_lookup(evaluate_catalog_rules_json, 1, publish_inputs=True), "evaluateRules"
     ),
     "read_match_sequences_json": (
         _replied_in_utf8(_with_prepared_input_lookup(read_match_sequences_json, 1, publish_inputs=True)),

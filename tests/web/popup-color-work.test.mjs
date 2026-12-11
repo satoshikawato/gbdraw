@@ -13,7 +13,7 @@ import { createDialogChoice } from '../../gbdraw/web/js/app/history-inputs.js';
 import { createResultsManager } from '../../gbdraw/web/js/app/results.js';
 import { createLegendManager } from '../../gbdraw/web/js/app/legend.js';
 import { withDrawings } from './helpers/drawing-state.mjs';
-import { groupColorRulesOver, synthesisPythonQualifiers, synthesizePythonColorRules } from './helpers/python-evaluator.mjs';
+import { catalogRulesOver, groupColorRulesOver, ownCommittedRequest, synthesisPythonQualifiers, synthesizePythonColorRules } from './helpers/python-evaluator.mjs';
 
 const ref = (value) => ({ value });
 
@@ -23,15 +23,6 @@ const featuresOf = (products) => products.map((product, index) => ({
   type: 'CDS', product, qualifiers: { product: [`p${index}`] }
 }));
 const savedRule = { feat: 'CDS', qual: 'product', val: '^p3$', color: '#111111', cap: 'p3' };
-
-// Python's answer for `hash` and `product` rules (gbdraw/web_support/rule_matching.py).
-const evaluateRules = async ({ features: payloads, rules, kind }) => {
-  const matches = payloads.map((payload) => rules.flatMap((rule, index) => {
-    const values = rule.qual === 'hash' ? [payload.selector.hash] : payload.qualifiers[rule.qual] || [];
-    return values.some((value) => new RegExp(rule.val).test(value)) ? [index] : [];
-  }));
-  return { matches, priorities: matches.map((row) => row.map(() => 0)) };
-};
 
 const setup = ({
   siblings, features = featuresOf(['p', 'p', 'p', 'p']), savedRules = [savedRule], commit = async () => true,
@@ -82,12 +73,13 @@ const setup = ({
     currentColors: ref({ CDS: queued ? '#228b22' : '#cccccc', ...userColors }), hasPendingPaletteDraft: ref(queued)
   });
   const preparation = createRulePreparation({
+    committedRequest: ownCommittedRequest(),
     state,
     synthesize: synthesizePythonColorRules,
     synthesisQualifiers: synthesisPythonQualifiers,
     evaluate: (payload) => {
       stages.push(`worker:evaluateRules:${payload.kind}:${payload.rules.map((rule) => rule.qual).join('+')}`);
-      return evaluateRules(payload);
+      return catalogRulesOver(() => features)(payload);
     }
   });
   const history = createHistoryManager({
@@ -241,8 +233,9 @@ for (const [name, open, dialogOf, choice, savedRules] of [
     gated = true;
     setup_.stages.length = 0;
     const first = setup_.choices[name](choice);
-    for (let turn = 0; turn < 1000 && !setup_.stages.includes('commitSpecificRules'); turn += 1) {
-      await new Promise((resolve) => setImmediate(resolve));
+    // The choice prepares its rules through Python (a child process), so wait by time, not by event-loop turns.
+    for (let waited = 0; waited < 20000 && !setup_.stages.includes('commitSpecificRules'); waited += 5) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
     }
     assert.ok(setup_.stages.includes('commitSpecificRules'), `the choice commits its rules: ${setup_.stages.join(', ')}`);
     assert.equal(setup_.history.mutationPending(), true);

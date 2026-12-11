@@ -12,10 +12,16 @@ import {
   rekeyedRuleRows, ruleCommitLegendRows, ruleLegendCaptions, savedRuleCaption, savedSpecificRules, specificRuleHasQualifier
 } from '../../gbdraw/web/js/services/specific-color-rules.js';
 import { legendColorIdentity, sameLegendLine } from '../../gbdraw/web/js/services/legend-row-names.js';
-import { recordRuleMatches, recordVisibilityMatch, ruleKey } from '../../gbdraw/web/js/services/rule-matchers.js';
+import { ruleKey } from '../../gbdraw/web/js/services/rule-matchers.js';
+import { recordColorMatches, recordVisibilityMatchesOf } from './helpers/rule-matches.mjs';
 import { setFeatureVisibilityOverride } from '../../gbdraw/web/js/services/feature-visibility.js';
 import { isLegendOrderEdited } from '../../gbdraw/web/js/services/legend-svg.js';
-import { evaluatePythonRules, synthesisPythonQualifiers, synthesizePythonColorRules } from './helpers/python-evaluator.mjs';
+import { catalogRulesOver, evaluatePythonRules as evaluatePythonPositional, ownCommittedRequest, synthesisPythonQualifiers, synthesizePythonColorRules } from './helpers/python-evaluator.mjs';
+
+// The rows the preparation of the latest `setup` matches: the catalog and biological features of its state, by
+// identity (Python answers `CatalogRuleMatches`; a feature without identity has no row).
+let catalogRows = () => [];
+const evaluatePythonRules = (payload) => catalogRulesOver(catalogRows)(payload);
 import { withDrawings, withModeDrawings } from './helpers/drawing-state.mjs';
 import { FEATURE_EDITS_SLICE } from '../../gbdraw/web/js/services/drawing/feature-edits.js';
 import { ruleOwnerPorts } from './helpers/rule-preparation-ports.mjs';
@@ -65,7 +71,9 @@ const setup = (evaluate = evaluatePythonRules, { createHistory = null, linear = 
   const transactions = [], transactionScopes = [];
   // `linear`: a second drawing; `state.mode.value` picks the shown one.
   const view = linear ? withModeDrawings(Object.assign(state, { mode: { value: 'circular' } }), { circular: state, linear }) : withDrawings(state);
-  const preparation = createRulePreparation({state: view, evaluate, synthesize, synthesisQualifiers: synthesisPythonQualifiers});
+  catalogRows = () => [...state.extractedFeatures.value, ...state.biologicalFeatures.value];
+  const committed = ownCommittedRequest();
+  const preparation = createRulePreparation({committedRequest: committed, state: view, evaluate, synthesize, synthesisQualifiers: synthesisPythonQualifiers});
   let prepareLegend = async () => {};
   /** @type {ReadonlySet<string>} */
   let ownedKeys = new Set();
@@ -105,7 +113,7 @@ const setup = (evaluate = evaluatePythonRules, { createHistory = null, linear = 
   // `state` already has its drawing store, which a test may have made per mode.
   moveLegendRecords: (...args) => createLegendManager({ state, commitLegendRowRules: () => true }).moveLegendRecords(...args),
   projectPaletteAndRules:()=>true, ports:{requestAutomaticRerender:()=>{rerenders+=1;return true;}}, nextTick:async()=>{}, watch, ...options});
-  return {state,view,actions,history,preparation,transactions,transactionScopes,legendApplies, setLegendPreparation: fn => {prepareLegend=fn;}, ownedKeys:()=>ownedKeys, rekeyed:()=>lastRekeyed, typeRowsTakenOver:()=>lastTypeRowsTakenOver, defaultRowOf:()=>lastDefaultRowOf, rerenders:()=>rerenders, setRerendering};
+  return {request:committed(),state,view,actions,history,preparation,transactions,transactionScopes,legendApplies, setLegendPreparation: fn => {prepareLegend=fn;}, ownedKeys:()=>ownedKeys, rekeyed:()=>lastRekeyed, typeRowsTakenOver:()=>lastTypeRowsTakenOver, defaultRowOf:()=>lastDefaultRowOf, rerenders:()=>rerenders, setRerendering};
 };
 // Waits until a held Legend preparation has started (`ready`). A commit that
 // ends or throws before its Legend step fails the test at once instead of
@@ -312,7 +320,7 @@ test('complete caption recolor uses bounded intent while caption replacement ret
 // holds, or a hidden feature.
 test('biological safety rows and hidden rendered features do not create unused legends', async () => {
   const s = setup();
-  s.state.biologicalFeatures = { value: [{ type: 'CDS', svg_id: 'unrendered', qualifiers: { gene: ['c'] } }] };
+  s.state.biologicalFeatures = { value: [{ type: 'CDS', svg_id: 'unrendered', record_key: 'record-1', biological_feature_id: 'unrendered', qualifiers: { gene: ['c'] } }] };
   // Per-feature visibility is the feature's identity row (design Q4).
   Object.assign(s.state.extractedFeatures.value[1], { scope: 'circular', record_key: 'record-1', biological_feature_id: 'bio-b' });
   s.state.featureOverrides[JSON.stringify(['record-1', 'bio-b'])] = {
@@ -338,7 +346,7 @@ test('biological safety rows and hidden rendered features do not create unused l
 test('a This feature only rule on a cropped record paints its feature live as Generate does', async () => {
   const s = setup();
   const cropped = {
-    type: 'CDS', svg_id: 'f3ccacda4_record_1', stable_feature_id: 'f3ccacda4', record_id: 'TESTA',
+    type: 'CDS', svg_id: 'f3ccacda4_record_1', record_key: 'record-1', biological_feature_id: 'f3ccacda4_record_1', stable_feature_id: 'f3ccacda4', record_id: 'TESTA',
     selector: { type: 'CDS', start: 300, end: 600, strand: '+', hash: 'f3ccacda4', qualifiers: { locus_tag: ['TESTA_0001'] } },
     qualifiers: { locus_tag: ['TESTA_0001'] }
   };
@@ -383,19 +391,20 @@ const mounted = (rows) => {
 // feature type's row.
 test('the rules a Legend row draws follow Python\'s rows, also after a live recolor of a rule', () => {
   const rows = (entries) => new Map(entries.map(([key, color]) => [key, { key, color }]));
-  const fl2 = { type: 'CDS', svg_id: 'fl2', fill_color: '#2266aa', qualifiers: {} };
+  const request = ownCommittedRequest()();
+  const fl2 = { type: 'CDS', svg_id: 'fl2', record_key: 'record-1', biological_feature_id: 'fl2', fill_color: '#2266aa', qualifiers: {} };
   const named = { feat: 'CDS', qual: 'locus_tag', val: '^FL2$', color: '#2266aa', cap: 'repeat_region' };
   const palette = { CDS: '#54bcf8', default: '#d3d3d3' };
   const generated = {
     rules: [named], features: [fl2], palette, originalLegendOrder: ['CDS', 'repeat_region', 'repeat_region [#2266aa]'],
     pythonRows: rows([['CDS', '#54bcf8'], ['repeat_region', '#d3d3d3'], ['repeat_region [#2266aa]', '#2266aa']])
   };
-  recordRuleMatches([fl2], [ruleKey(named)], () => ({ matched: [0], priorities: [0], declined: [] }));
+  recordColorMatches(request, [fl2], [ruleKey(named)], () => ({ matched: [0], priorities: [0] }));
   assert.deepEqual(legendRowRules('repeat_region', generated), [], 'the row the caption names is no rule row');
   assert.deepEqual(legendRowRules('repeat_region [#2266aa]', generated), [named]);
 
   const recolored = { ...named, cap: 'Group', color: '#11aa55' };
-  recordRuleMatches([fl2], [ruleKey(recolored)], () => ({ matched: [0], priorities: [0], declined: [] }));
+  recordColorMatches(request, [fl2], [ruleKey(recolored)], () => ({ matched: [0], priorities: [0] }));
   const group = {
     rules: [recolored], features: [fl2], palette, originalLegendOrder: ['CDS', 'Group'],
     pythonRows: rows([['CDS', '#54bcf8'], ['Group', '#2266aa']])
@@ -403,7 +412,7 @@ test('the rules a Legend row draws follow Python\'s rows, also after a live reco
   assert.deepEqual(legendRowRules('Group', group), [recolored], 'Python drew the row for the rule');
   // A caption naming a feature type's row is compared with that row, whatever its fill.
   const other = { ...recolored, cap: 'other proteins' };
-  recordRuleMatches([fl2], [ruleKey(other)], () => ({ matched: [0], priorities: [0], declined: [] }));
+  recordColorMatches(request, [fl2], [ruleKey(other)], () => ({ matched: [0], priorities: [0] }));
   const otherRows = { ...group, rules: [other], pythonRows: rows([['CDS', '#54bcf8'], ['other proteins', '#2266aa']]),
     originalLegendOrder: ['CDS', 'other proteins'] };
   assert.deepEqual(legendRowRules('other proteins', otherRows), []);
@@ -412,8 +421,8 @@ test('the rules a Legend row draws follow Python\'s rows, also after a live reco
 
 test('a rule captioned like a generated row commits, and is edited through, its suffixed row', async () => {
   const s = setup();
-  const trna = { type: 'tRNA', svg_id: 'trna', qualifiers: { product: ['tRNA-Phe'] } };
-  s.state.extractedFeatures.value = [{ type: 'CDS', svg_id: 'cds', qualifiers: { gene: ['a'] } }, trna];
+  const trna = { type: 'tRNA', svg_id: 'trna', record_key: 'record-1', biological_feature_id: 'trna', qualifiers: { product: ['tRNA-Phe'] } };
+  s.state.extractedFeatures.value = [{ type: 'CDS', svg_id: 'cds', record_key: 'record-1', biological_feature_id: 'cds', qualifiers: { gene: ['a'] } }, trna];
   s.state.originalLegendOrder = { value: ['CDS', 'tRNA'] };
   s.state.legendEntries.value = [
     { caption: 'CDS', originalCaption: 'CDS', color: '#54bcf8' },
@@ -452,12 +461,12 @@ test('a feature of a caption written in two colors belongs to the row of its col
   const s = setup();
   s.state.manualSpecificRules.push(...rules.map((rule) => ({ ...rule })));
   const [a, b] = s.state.extractedFeatures.value;
-  const edited = { type: 'CDS', svg_id: 'c', qualifiers: { gene: ['c'] } };
+  const edited = { type: 'CDS', svg_id: 'c', record_key: 'record-1', biological_feature_id: 'c', qualifiers: { gene: ['c'] } };
   s.state.extractedFeatures.value.push(edited);
   const keys = s.state.manualSpecificRules.map(ruleKey);
   const matches = [[0], [1], []];
-  recordRuleMatches([a, b, edited], keys, (index) => ({ matched: matches[index], priorities: matches[index].map(() => 0), declined: [] }));
-  s.state.featureColorOverrides.c = { color: '#445566', caption: 'Shared' };
+  recordColorMatches(s.request, [a, b, edited], keys, (index) => ({ matched: matches[index], priorities: matches[index].map(() => 0) }));
+  s.state.featureColorOverrides['record-1\u0000c'] = { color: '#445566', caption: 'Shared' };
   s.state.originalLegendOrder = { value: ['Shared [#112233]', 'Shared [#445566]'] };
   s.state.svgContainer = mounted([['Shared [#112233]', '#112233'], ['Shared [#445566]', '#445566']]);
   const captionOf = s.actions.effectiveLegendCaptions();
@@ -473,7 +482,7 @@ test('a feature of a caption written in two colors belongs to the row of its col
 test('a color edit over a matching captioned rule puts its feature in the row Python draws it in', async () => {
   const s = setup();
   const feature = {
-    type: 'CDS', svg_id: 'f1_record_1', stable_feature_id: 'f1', record_id: 'TESTA',
+    type: 'CDS', svg_id: 'f1_record_1', record_key: 'record-1', biological_feature_id: 'f1_record_1', stable_feature_id: 'f1', record_id: 'TESTA',
     selector: { type: 'CDS', start: 300, end: 600, strand: '+', hash: 'f1', qualifiers: { product: ['ribosomal protein L2'] } },
     qualifiers: { product: ['ribosomal protein L2'] }
   };
@@ -672,8 +681,8 @@ test('Restore gives a deleted palette row the palette color it shows after a pal
 // another batch Result, or a feature hidden since, takes no row of this one.
 test('a rule commit owns no type row of the displayed Result for a feature it does not draw', async () => {
   const s = setup();
-  const a1 = { type: 'CDS', svg_id: 'a1', fill_color: '#54bcf8', qualifiers: { locus_tag: ['A1'] } };
-  const fl2 = { type: 'CDS', svg_id: 'fl2', fill_color: '#54bcf8', qualifiers: { locus_tag: ['FL2'] } };
+  const a1 = { type: 'CDS', svg_id: 'a1', record_key: 'record-1', biological_feature_id: 'a1', fill_color: '#54bcf8', qualifiers: { locus_tag: ['A1'] } };
+  const fl2 = { type: 'CDS', svg_id: 'fl2', record_key: 'record-1', biological_feature_id: 'fl2', fill_color: '#54bcf8', qualifiers: { locus_tag: ['FL2'] } };
   const hidden = { type: 'CDS', svg_id: 'a2', fill_color: '#54bcf8', qualifiers: { locus_tag: ['A2'] }, record_key: 'A', biological_feature_id: 'a2' };
   s.state.extractedFeatures.value = [a1, hidden, fl2];
   s.state.results.value = [{ name: 'A', content: 'a' }, { name: 'B', content: 'b' }];
@@ -695,8 +704,8 @@ test('a rule commit owns no type row of the displayed Result for a feature it do
 // added rows (`addedLegendCaptions`), as before.
 test('a rule edit on a Result the rule does not color owns no row there and still clears its added caption (OV-2187)', async () => {
   const s = setup();
-  const a1 = { type: 'CDS', svg_id: 'a1', fill_color: '#54bcf8', qualifiers: { locus_tag: ['A1'] } };
-  const a2 = { type: 'CDS', svg_id: 'a2', fill_color: '#54bcf8', qualifiers: { locus_tag: ['A2'] } };
+  const a1 = { type: 'CDS', svg_id: 'a1', record_key: 'record-1', biological_feature_id: 'a1', fill_color: '#54bcf8', qualifiers: { locus_tag: ['A1'] } };
+  const a2 = { type: 'CDS', svg_id: 'a2', record_key: 'record-1', biological_feature_id: 'a2', fill_color: '#54bcf8', qualifiers: { locus_tag: ['A2'] } };
   s.state.extractedFeatures.value = [a1, a2];
   s.state.results.value = [{ name: 'A', content: 'a' }, { name: 'B', content: 'b' }];
   Object.assign(s.state, {
@@ -720,9 +729,9 @@ test('a rule edit on a Result the rule does not color owns no row there and stil
 const paletteNamedRule = (s, rows) => {
   const ref = (value) => ({ value });
   s.state.extractedFeatures.value = [
-    { type: 'CDS', svg_id: 'a', fill_color: '#ff0000', qualifiers: { gene: ['a'] } },
-    { type: 'CDS', svg_id: 'b', fill_color: '#54bcf8', qualifiers: { gene: ['b'] } },
-    { type: 'tRNA', svg_id: 't', fill_color: '#e6194b', qualifiers: { gene: ['t'] } }
+    { type: 'CDS', svg_id: 'a', record_key: 'record-1', biological_feature_id: 'a', fill_color: '#ff0000', qualifiers: { gene: ['a'] } },
+    { type: 'CDS', svg_id: 'b', record_key: 'record-1', biological_feature_id: 'b', fill_color: '#54bcf8', qualifiers: { gene: ['b'] } },
+    { type: 'tRNA', svg_id: 't', record_key: 'record-1', biological_feature_id: 't', fill_color: '#e6194b', qualifiers: { gene: ['t'] } }
   ];
   Object.assign(s.state, {
     originalLegendOrder: ref(rows.map(([key]) => key)), deletedLegendEntries: ref([]), dormantLegendEntries: ref([]),
@@ -781,9 +790,9 @@ test('a rule added in a palette row\'s color beside a rule named like that row k
 // rows by Python's order (a type's captioned rules, then its own row). These cases commit through the real Legend
 // preparation and compare the live Legend keys with the keys `gbdraw circular` draws for the same rules (the CLI,
 // since Generate runs it). `rows` are the keys and colors before the commit.
-const ft = { type: 'tRNA', svg_id: 't', fill_color: '#e6194b', qualifiers: { gene: ['t'] } };
-const fa = { type: 'CDS', svg_id: 'a', fill_color: '#ff0000', qualifiers: { gene: ['a'] } };
-const fb = { type: 'CDS', svg_id: 'b', fill_color: '#54bcf8', qualifiers: { gene: ['b'] } };
+const ft = { type: 'tRNA', svg_id: 't', record_key: 'record-1', biological_feature_id: 't', fill_color: '#e6194b', qualifiers: { gene: ['t'] } };
+const fa = { type: 'CDS', svg_id: 'a', record_key: 'record-1', biological_feature_id: 'a', fill_color: '#ff0000', qualifiers: { gene: ['a'] } };
+const fb = { type: 'CDS', svg_id: 'b', record_key: 'record-1', biological_feature_id: 'b', fill_color: '#54bcf8', qualifiers: { gene: ['b'] } };
 const ruleA = { feat: 'CDS', qual: 'gene', val: '^a$', color: '#ff0000', cap: 'tRNA' };
 const ruleB = { ...ruleA, val: '^b$', color: '#e6194b' };
 const STROKE = { strokeColor: '#111111', strokeWidth: 3 };
@@ -914,9 +923,9 @@ test('removing a rule keeps the place of the type row it gives back in a sorted 
 // type row a re-keyed rule row takes over, so it keeps its place and its records, and the renamed row's records do
 // not move onto it.
 test('a rename that joins another listed row keeps that row and its records (OV-2193)', async () => {
-  const fbeta = { type: 'CDS', svg_id: 'b1', fill_color: '#2a9d8f', qualifiers: { gene: ['b1'] } };
-  const fdelta = { type: 'CDS', svg_id: 'd', fill_color: '#e9c46a', qualifiers: { gene: ['d'] } };
-  const falpha = { type: 'CDS', svg_id: 'al', fill_color: '#2a9d8f', qualifiers: { gene: ['al'] } };
+  const fbeta = { type: 'CDS', svg_id: 'b1', record_key: 'record-1', biological_feature_id: 'b1', fill_color: '#2a9d8f', qualifiers: { gene: ['b1'] } };
+  const fdelta = { type: 'CDS', svg_id: 'd', record_key: 'record-1', biological_feature_id: 'd', fill_color: '#e9c46a', qualifiers: { gene: ['d'] } };
+  const falpha = { type: 'CDS', svg_id: 'al', record_key: 'record-1', biological_feature_id: 'al', fill_color: '#2a9d8f', qualifiers: { gene: ['al'] } };
   const beta = { feat: 'CDS', qual: 'gene', val: '^b1$', color: '#2a9d8f', cap: 'beta' };
   const delta = { feat: 'CDS', qual: 'gene', val: '^d$', color: '#e9c46a', cap: 'delta' };
   const alpha = { feat: 'CDS', qual: 'gene', val: '^al$', color: '#2a9d8f', cap: 'alpha' };
@@ -942,15 +951,15 @@ test('a rename that joins another listed row keeps that row and its records (OV-
 // visibility rule hides, draws no row on it, as Generate draws none.
 test('a rule commit draws no row for a rule that only features the displayed Result does not draw match (OV-344)', async () => {
   const s = setup();
-  const shown = { type: 'CDS', svg_id: 'b1', qualifiers: { locus_tag: ['B1'] } };
-  const ruleHidden = { type: 'CDS', svg_id: 'b2', qualifiers: { locus_tag: ['B2'] } };
-  const otherResult = { type: 'CDS', svg_id: 'a2', qualifiers: { locus_tag: ['A2'] } };
+  const shown = { type: 'CDS', svg_id: 'b1', record_key: 'record-1', biological_feature_id: 'b1', qualifiers: { locus_tag: ['B1'] } };
+  const ruleHidden = { type: 'CDS', svg_id: 'b2', record_key: 'record-1', biological_feature_id: 'b2', qualifiers: { locus_tag: ['B2'] } };
+  const otherResult = { type: 'CDS', svg_id: 'a2', record_key: 'record-1', biological_feature_id: 'a2', qualifiers: { locus_tag: ['A2'] } };
   s.state.extractedFeatures.value = [otherResult, shown, ruleHidden];
   s.state.results.value = [{ name: 'A', content: 'a' }, { name: 'B', content: 'b' }];
   const hideB2 = { recordId: '*', featureType: 'CDS', qualifier: 'locus_tag', value: '^B2$', action: 'off' };
   s.state.featureVisibilityManualRules = [hideB2];
   // Python's matches of the visibility rule (R4).
-  [shown, ruleHidden, otherResult].forEach((feature) => recordVisibilityMatch(feature, hideB2, { matches: feature === ruleHidden }));
+  recordVisibilityMatchesOf(s.request, [shown, ruleHidden, otherResult], hideB2, [ruleHidden]);
   s.state.displayedResultMetadata = () => ({ renderedFeatureIdentities: { renderedIds: new Set(['b1', 'b2']) } });
   let intents = null;
   s.setLegendPreparation(async (next) => { intents = next; });
@@ -967,10 +976,11 @@ test('a rule commit draws no row for a rule that only features the displayed Res
 // color: Python draws it in "<caption> [<hex>]" and keeps the track's row.
 test('a rule captioned with a track row draws its own row, and the commit leaves the track row alone', () => {
   const rows = (entries) => new Map(entries.map(([key, color]) => [key, { key, color }]));
-  const fl2 = { type: 'CDS', svg_id: 'fl2', fill_color: '#a0a0a0', qualifiers: {} };
+  const request = ownCommittedRequest()();
+  const fl2 = { type: 'CDS', svg_id: 'fl2', record_key: 'record-1', biological_feature_id: 'fl2', fill_color: '#a0a0a0', qualifiers: {} };
   const live = { feat: 'CDS', qual: 'locus_tag', val: '^FL2$', color: '#ff0000', cap: 'GC content' };
   const next = { ...live, color: '#00ff00' };
-  recordRuleMatches([fl2], [ruleKey(live), ruleKey(next)], () => ({ matched: [0, 1], priorities: [0, 0], declined: [] }));
+  recordColorMatches(request, [fl2], [ruleKey(live), ruleKey(next)], () => ({ matched: [0, 1], priorities: [0, 0] }));
   const context = {
     rules: [live], features: [fl2], originalLegendOrder: ['other proteins', 'GC content'],
     pythonRows: rows([['other proteins', '#54bcf8'], ['GC content', '#a0a0a0']])
@@ -1045,7 +1055,7 @@ test('the Legend editor recolors every row a merged row stands for, a rule row t
 // for, through the Legend owner's writers, and the row stays one row.
 test('the popup\'s Legend item scope recolors and restrokes every row a merged row stands for (D-35, review N-1)', async () => {
   const ref = (value) => ({ value });
-  const cds = { id: 'c1', svg_id: 'c1', type: 'CDS', qualifiers: {} };
+  const cds = { id: 'c1', svg_id: 'c1', record_key: 'record-1', biological_feature_id: 'c1', type: 'CDS', qualifiers: {} };
   // CDS renamed `Shared` in the color of the tRNA rule row `Shared`: one row.
   const fixture = (defaultColorType, key = 'CDS') => {
     const rule = { feat: 'tRNA', qual: 'product', val: '.*', color: '#445566', cap: 'Shared' };
@@ -1241,7 +1251,7 @@ test('a whole-row Legend rename asks no rerender, an appended or partial one ask
   const rekeys = [];
   const actions = createFeatureRuleActions({
     ref: value => ({ value }), computed: get => ({ get value() { return get(); } }), state: drawingState,
-    ...ruleOwnerPorts(createRulePreparation({ state: drawingState, evaluate: evaluatePythonRules, synthesize: synthesizePythonColorRules, synthesisQualifiers: synthesisPythonQualifiers })),
+    ...ruleOwnerPorts(createRulePreparation({ committedRequest: ownCommittedRequest(), state: drawingState, evaluate: (payload) => catalogRulesOver(() => [...drawingState.extractedFeatures.value, ...drawingState.biologicalFeatures.value])(payload), synthesize: synthesizePythonColorRules, synthesisQualifiers: synthesisPythonQualifiers })),
     runUndoableCheckpoint: async (_label, commit) => commit(), runUndoable: async (_label, commit) => commit(),
     prepareFileLegendEntries: async (intents, options = {}) => {
       orders.push(options.legendOrder ?? null);
@@ -1710,7 +1720,7 @@ const twoColorPopup=()=>{
   s.state.errorLog={value:null};
   s.state.manualSpecificRules.push(...rules.map(rule=>({...rule})));
   const [a,b]=s.state.extractedFeatures.value;
-  recordRuleMatches([a,b],s.state.manualSpecificRules.map(ruleKey),index=>({matched:[index],priorities:[0],declined:[]}));
+  recordColorMatches(s.request,[a,b],s.state.manualSpecificRules.map(ruleKey),index=>({matched:[index],priorities:[0]}));
   s.setLegendPreparation(async()=>{});
   const popup=popupFor(s,{legendRowName:caption=>(/^Shared \[#[0-9a-f]{6}\]$/.test(caption)?'Shared':caption)});
   const table=()=>s.state.manualSpecificRules.map(rule=>`${rule.qual} ${rule.color} ${rule.cap}`);
@@ -1892,7 +1902,7 @@ test('a group edit whose catalog changed during the synthesis is synthesized aga
   assert.equal(await pending, true);
   assert.equal(held.calls(), 2);
   assert.deepEqual(s.state.manualSpecificRules.map((rule) => [rule.qual, rule.color]), [['hash', '#ff0000']]);
-  const { winners } = await evaluatePythonRules({ kind: 'color', features: [feature, other, added].map((item) => ruleFeaturePayload(item)), rules: s.state.manualSpecificRules });
+  const { winners } = await evaluatePythonPositional({ kind: 'color', features: [feature, other, added].map((item) => ruleFeaturePayload(item)), rules: s.state.manualSpecificRules });
   assert.deepEqual(winners, [0, -1, -1]);
 });
 
@@ -1955,31 +1965,28 @@ test('a row edit that gives a rule without a qualifier one is applied (OV-2435)'
 // goes to Python only for a rule that reads it; every other key keeps its place under a short name no rule reads,
 // since Generate ranks a color rule by its key's place among the feature's keys. The matches and their ranks are
 // those of the whole payload.
-test('rule evaluation sends only the qualifier values the rules read and matches as the whole payload does', async () => {
-  const sent = [];
-  const capture = async (payload, options) => { sent.push(payload); return evaluatePythonRules(payload, options); };
-  const s = setup(capture);
+// The page payload of a feature that color-rule synthesis and label import still send (removed with them when they
+// match over the committed request's rows): it carries only the qualifier values the rules read.
+test('a rule payload sends only the qualifier values the rules read and matches as the whole payload does', async () => {
   const translated = {
     type: 'CDS', svg_id: 't', record_key: 'record-1', biological_feature_id: 't',
     qualifiers: { locus_tag: ['T_1'], translation: ['MKVLAAGIVAL'], product: ['kinase'] }
   };
-  s.state.extractedFeatures.value = [translated];
   const rules = [
     { feat: 'CDS', qual: 'product', val: 'kinase' },
     { feat: 'CDS', qual: 'translation', val: '^MKV' },
     { feat: 'CDS', qual: 'locus_tag', val: 'T_' }
   ];
-  assert.equal(await s.preparation.prepare([rules[0]]), true);
-  assert.deepEqual(Object.entries(sent.at(-1).features[0].qualifiers), [['-0', []], ['-1', []], ['product', ['kinase']]]);
-  assert.equal(await s.preparation.prepare(rules), true);
-  assert.deepEqual(Object.entries(sent.at(-1).features[0].qualifiers),
+  const payloadOf = (read) => ruleFeaturePayloadReading(translated, qualifiersRead(read, 'qual'));
+  assert.deepEqual(Object.entries(payloadOf([rules[0]]).qualifiers), [['-0', []], ['-1', []], ['product', ['kinase']]]);
+  assert.deepEqual(Object.entries(payloadOf(rules.slice(1)).qualifiers),
     [['locus_tag', ['T_1']], ['translation', ['MKVLAAGIVAL']], ['-0', []]]);
   // The rank of each rule a feature matches, by its qualifier.
   const ranks = ({ matches, priorities }, asked) => Object.fromEntries(
     matches[0].map((index, position) => [asked[index].qual, priorities[0][position]]));
   const asked = rules.slice(1);
-  const whole = await evaluatePythonRules({ kind: 'color', features: [ruleFeaturePayload(translated)], rules: asked });
-  const read = await evaluatePythonRules({ kind: 'color', features: sent.at(-1).features, rules: asked });
+  const whole = await evaluatePythonPositional({ kind: 'color', features: [ruleFeaturePayload(translated)], rules: asked });
+  const read = await evaluatePythonPositional({ kind: 'color', features: [payloadOf(asked)], rules: asked });
   assert.deepEqual(ranks(read, asked), ranks(whole, asked));
   assert.deepEqual(Object.keys(ranks(whole, asked)).sort(), ['locus_tag', 'translation']);
   // A placeholder skips a name a rule reads.
@@ -1997,12 +2004,12 @@ test('the popup reads a feature of no captioned rule in the row Generate draws f
   const s=setup();
   s.state.manualSpecificRules.push({feat:'CDS',qual:'gene',val:'a',color:'#112233',cap:'Alpha'});
   const [a,b]=s.state.extractedFeatures.value;
-  recordRuleMatches([a,b],s.state.manualSpecificRules.map(ruleKey),index=>({matched:index===0?[0]:[],priorities:index===0?[0]:[],declined:[]}));
+  recordColorMatches(s.request,[a,b],s.state.manualSpecificRules.map(ruleKey),index=>({matched:index===0?[0]:[],priorities:index===0?[0]:[]}));
   const captionOf=s.actions.effectiveLegendCaptions();
   assert.equal(captionOf(a),'Alpha');
   assert.equal(captionOf(b),'other proteins','the default CDS is in the "other proteins" row');
   s.state.manualSpecificRules.push({feat:'CDS',qual:'gene',val:'b',color:'#445566',cap:''});
-  recordRuleMatches([a,b],s.state.manualSpecificRules.map(ruleKey),index=>({matched:[index],priorities:[0],declined:[]}));
+  recordColorMatches(s.request,[a,b],s.state.manualSpecificRules.map(ruleKey),index=>({matched:[index],priorities:[0]}));
   assert.equal(s.actions.effectiveLegendCaptions()(b),'','a feature of an uncaptioned rule is in no row');
   s.state.manualSpecificRules.splice(0,1);
   assert.equal(s.actions.effectiveLegendCaptions()(b),'CDS','without a used captioned rule the type keeps its row');

@@ -10,7 +10,7 @@ import { displayedFeatureAddressing } from '../../gbdraw/web/js/services/feature
 import { createFeatureColorActions } from '../../gbdraw/web/js/app/feature-editor/color-actions.js';
 import { createFeatureRuleActions } from '../../gbdraw/web/js/app/feature-editor/rule-actions.js';
 import { withDrawings } from './helpers/drawing-state.mjs';
-import { groupColorRulesOver, synthesisPythonQualifiers, synthesizePythonColorRules } from './helpers/python-evaluator.mjs';
+import { catalogRulesOver, groupColorRulesOver, ownCommittedRequest, synthesisPythonQualifiers, synthesizePythonColorRules } from './helpers/python-evaluator.mjs';
 import { ruleOwnerPorts } from './helpers/rule-preparation-ports.mjs';
 
 // The Legend owner's writer of a row's own color (app/feature-editor.js wires it); these tests record its calls.
@@ -38,20 +38,9 @@ const counting = () => {
   };
 };
 
-// Python's answer for `hash` rules (gbdraw/web_support/rule_matching.py):
-// a feature matches the rules whose value is its hash.
-const evaluateHashRules = async ({ features, rules }) => {
-  const byValue = new Map();
-  rules.forEach((rule, index) => byValue.set(rule.val, [...(byValue.get(rule.val) || []), index]));
-  const matches = features.map((feature) => byValue.get(feature.selector.hash) || []);
-  // Dense rows of equal ranks read the same through the aligned reader, so the
-  // fake also answers the dense reader of the parent commit (failing-first by counts).
-  return { matches, priorities: matches.map(() => rules.map(() => 0)), winners: [] };
-};
-
 const setup = (count, count_) => {
   const features = Array.from({ length: count }, (_, index) => count_.feature({
-    id: `feature-${index}`, svg_id: hashOf(index), type: 'CDS', qualifiers: { product: [`p${index}`] }
+    id: `feature-${index}`, record_key: 'record-1', biological_feature_id: `feature-${index}`, svg_id: hashOf(index), type: 'CDS', qualifiers: { product: [`p${index}`] }
   }));
   const rules = features.map((_, index) => count_.feature({ feat: 'CDS', qual: 'hash', val: hashOf(index), color: '#111111', cap: 'CDS' }));
   const state = withDrawings({
@@ -74,7 +63,7 @@ test('a whole-feature pass over K features and K hash rules does O(K) work', asy
   for (const count of [50, 200]) {
     const count_ = counting();
     const { features, rules, state } = setup(count, count_);
-    const preparation = createRulePreparation({ state, evaluate: evaluateHashRules });
+    const preparation = createRulePreparation({ committedRequest: ownCommittedRequest(), state, evaluate: catalogRulesOver(() => features) });
     assert.equal(await preparation.prepare(rules), true);
     // The live rule paint of the displayed Result (app/candidate-render.js, the
     // compile's `rules` stage).
@@ -98,7 +87,7 @@ test('"All features with legend item" over K features with K hash rules does O(K
   for (const count of [50, 200]) {
     const count_ = counting();
     const { features, rules, state } = setup(count, count_);
-    const preparation = createRulePreparation({ state, evaluate: evaluateHashRules, synthesize: synthesizePythonColorRules, synthesisQualifiers: synthesisPythonQualifiers });
+    const preparation = createRulePreparation({ committedRequest: ownCommittedRequest(), state, evaluate: catalogRulesOver(() => features), synthesize: synthesizePythonColorRules, synthesisQualifiers: synthesisPythonQualifiers });
     assert.equal(await preparation.prepare(rules), true);
     let committed = null;
     // Not a palette row (D-15): Python writes one exact product rule per
@@ -141,7 +130,7 @@ test('the Legend item of K features, whose K hash rules name a row of another co
     const count_ = counting();
     const { features, rules, state } = setup(count, count_);
     rules.forEach((rule) => { rule.color = '#abcdef'; });
-    const preparation = createRulePreparation({ state, evaluate: evaluateHashRules });
+    const preparation = createRulePreparation({ committedRequest: ownCommittedRequest(), state, evaluate: catalogRulesOver(() => features) });
     assert.equal(await preparation.prepare(rules), true);
     Object.assign(state, {
       results: ref([]), files: { t_color: null }, originalLegendOrder: ref(['CDS']), svgContainer: ref(null),
@@ -176,7 +165,7 @@ test('the rule preparation builds the feature union once per pair of array ident
     });
     return array;
   };
-  const row = (index) => ({ id: `feature-${index}`, svg_id: hashOf(index), type: 'CDS', qualifiers: { product: [`p${index}`] } });
+  const row = (index) => ({ id: `feature-${index}`, record_key: 'record-1', biological_feature_id: `feature-${index}`, svg_id: hashOf(index), type: 'CDS', qualifiers: { product: [`p${index}`] } });
   const rows = [row(0), row(1), row(2)];
   const rules = rows.map((_, index) => ({ feat: 'CDS', qual: 'hash', val: hashOf(index), color: '#111111', cap: 'CDS' }));
   const state = withDrawings({
@@ -185,13 +174,10 @@ test('the rule preparation builds the feature union once per pair of array ident
     featureColorOverrides: {}, legendColorOverrides: {}, legendStrokeOverrides: {}, featureStrokeOverrides: {},
     addedLegendCaptions: ref(new Set()), mode: ref('circular'), results: ref([]), selectedResultIndex: ref(0)
   });
-  /** @type {string[][]} */
-  const evaluated = [];
-  const evaluate = async (payload) => {
-    evaluated.push(payload.features.map((feature) => feature.selector.hash));
-    return evaluateHashRules(payload);
-  };
-  const preparation = createRulePreparation({ state, evaluate });
+  // Python matches the rules over the rows of the request, so the preparation sends no features: the union it
+  // builds is read for the rows it adopts the matches into, which the iteration counts below pin.
+  let loadedRows = rows;
+  const preparation = createRulePreparation({ committedRequest: ownCommittedRequest(), state, evaluate: catalogRulesOver(() => loadedRows) });
   const reads = () => Object.fromEntries(iterations);
 
   assert.equal(await preparation.prepare(rules), true);
@@ -214,8 +200,7 @@ test('the rule preparation builds the feature union once per pair of array ident
   const loaded = [row(7), row(8)];
   state.extractedFeatures.value = counted('catalog', loaded);
   state.biologicalFeatures.value = counted('biology', []);
-  evaluated.length = 0;
+  loadedRows = loaded;
   assert.equal(await preparation.prepare([{ feat: 'CDS', qual: 'hash', val: hashOf(7), color: '#222222', cap: 'CDS' }]), true);
-  assert.deepEqual(evaluated, [[hashOf(7), hashOf(8)]], 'the next preparation evaluates the loaded features only');
   assert.deepEqual(reads(), { catalog: 1, biology: 1 });
 });

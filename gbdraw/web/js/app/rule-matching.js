@@ -7,15 +7,17 @@ import { toRaw } from '../utils/vue-raw.js';
 import { appliedFeatureColors } from '../utils/color-utils.js';
 import { featureVisibilityRows } from '../services/feature-visibility.js';
 import {
-  recordRuleMatches, recordVisibilityMatch, ruleKey, ruleKeysPending, ruleMatcher, visibilityRuleKnown
+  recordRuleMatches, recordVisibilityMatches, requestRuleResults, ruleKey, visibilityRuleKey
 } from '../services/rule-matchers.js';
 /** @import { FeatureLike } from '../services/feature-utils.js' */
-/** @import { ColorRule, RuleFeature, VisibilityRule } from '../services/rule-matchers.js' */
+/** @import { RequestRuleResults, RuleFeature } from '../services/rule-matchers.js' */
+/** @import { CatalogRulesPayload } from '../services/diagram-worker-protocol.js' */
+/** @import { CommittedCanonicalSession } from '../services/session-request.js' */
 /** @import { SpecificColorRule } from '../services/specific-color-rules.js' */
 /** @import { DrawingState, LinearSeq, WebState } from '../state.js' */
 /** @import { RequestProgress } from '../services/diagram-generation.js' */
 /** @import { FeatureVisibilityRule } from '../services/feature-visibility.js' */
-/** @import { ColorRuleCondition, JoinedLegendRow, LabelRuleRow, RuleEvaluationResult, RuleFeaturePayload, SynthesisQualifiers, SynthesisQualifiersRequest, SynthesizeColorRulesRequest, SynthesizedColorRules, VisibilityRuleRow } from '../contracts/rule-synthesis.generated.js' */
+/** @import { CatalogRuleMatches, ColorRuleCondition, JoinedLegendRow, LabelRuleRow, RuleEvaluationResult, RuleFeaturePayload, SynthesisQualifiers, SynthesisQualifiersRequest, SynthesizeColorRulesRequest, SynthesizedColorRules } from '../contracts/rule-synthesis.generated.js' */
 
 // A feature of a catalog before schema 5 has no drawn selector values. Where
 // its rendered ID carries its source hash, its record was drawn with the
@@ -37,28 +39,6 @@ export const DRAWN_SELECTOR_QUALIFIERS = new Set(['location', 'record_location']
 export const drawnSelectorUnknown = (feature) => !feature?.drawnSelector
   && Object.prototype.hasOwnProperty.call(feature || {}, 'drawnSelector')
   && getRenderedFeatureHash(feature) !== String(feature?.selector?.hash || '');
-// The indexes of the `rules` a feature declines (`drawnSelectorUnknown`).
-/** @param {readonly ColorRule[]} rules */
-const liveMatchDeclines = (rules) => {
-  const drawnRules = rules.flatMap((rule, index) => (
-    DRAWN_SELECTOR_QUALIFIERS.has(String(rule?.qual || '').toLowerCase()) ? [index] : []
-  ));
-  /** @param {RuleMatchedFeature} feature */
-  return (feature) => (drawnSelectorUnknown(feature) ? drawnRules : []);
-};
-// A catalog feature that Python did not render carries no drawn values (feature
-// catalog 5 has them on rendered features only), so a `location` or
-// `record_location` rule is not matched live for it.
-/**
- * @param {RuleMatchedFeature} feature
- * @param {VisibilityRule} rule
- */
-const declinesVisibilityMatch = (feature, rule) => {
-  const qualifier = String(rule?.qualifier || '').toLowerCase();
-  return Object.prototype.hasOwnProperty.call(feature || {}, 'drawnSelector')
-    ? drawnSelectorUnknown(feature) && DRAWN_SELECTOR_QUALIFIERS.has(qualifier)
-    : DRAWN_SELECTOR_QUALIFIERS.has(qualifier);
-};
 // Generate matches `location` and `record_location` rules against the drawn
 // feature (D-14): a cropped or reverse-complemented record draws other
 // coordinates than its source. The catalog gives those drawn values
@@ -124,16 +104,6 @@ export const ruleFeaturePayloadReading = (feature, read, label = '') => {
     return `-${unread++}`;
   };
   return { ...payload, qualifiers: Object.fromEntries(entries.map(([key, values]) => (reads(key) ? [key, values] : [placeholder(), []]))) };
-};
-/**
- * The payloads of `features` for `rules`, which read the key `field` names.
- * @param {readonly RuleMatchedFeature[]} features
- * @param {readonly object[]} rules
- * @param {'qual' | 'qualifier'} field
- */
-const payloadsReading = (features, rules, field) => {
-  const read = qualifiersRead(rules, field);
-  return features.map((feature) => ruleFeaturePayloadReading(feature, read));
 };
 /**
  * The payloads of the features a label rule table is imported over, each with the label text it shows.
@@ -243,17 +213,9 @@ export const runWhenPrepared = (state, preparations, commit, stale = () => undef
 };
 
 /**
- * What the diagram helper `evaluateRules` matches (R7): the feature payloads,
- * and the rules of one kind in table order. Python's `evaluate_rules_json`
- * (gbdraw/web_support/rule_matching.py) takes the three as separate
- * arguments; their types, and its answer `RuleEvaluationResult`, are Python's.
- * The color rows are `Partial` as the rule table's rows are typed
- * (`Partial<SpecificColorRule>`); Python reads all three fields.
- * @typedef {{ features: RuleFeaturePayload[] } & (
- *   { kind: 'color', rules: readonly Partial<ColorRuleCondition>[] }
- *   | { kind: 'visibility', rules: readonly VisibilityRuleRow[] }
- *   | { kind: 'label', rules: readonly LabelRuleRow[] }
- * )} RuleEvaluationRequest
+ * The Label TSV import's evaluation: Python matches the label rules over the payloads of the labels it imports
+ * over (`labelRulePayloads`), with the text each shows (`evaluate_rules_json`, R7).
+ * @typedef {(payload: { kind: 'label', rules: readonly LabelRuleRow[], features: RuleFeaturePayload[] }) => Promise<RuleEvaluationResult>} LabelRuleEvaluation
  */
 /**
  * The options of one evaluation: the progress observer of a run.
@@ -313,14 +275,25 @@ const createVisibilityVerdict = ({ visibilityRules: rules }) => {
   };
 };
 
+// Each rule by its key, as the request writes it (`normalizeSpecificRule`: a missing field is empty).
+/**
+ * @param {readonly Partial<SpecificColorRule>[]} rules
+ * @returns {Map<string, ColorRuleCondition>}
+ */
+const colorRuleConditions = (rules) => new Map(rules.map((rule) => [ruleKey(rule), {
+  feat: rule.feat ?? '', qual: rule.qual ?? '', val: rule.val ?? '' }]));
+
 /**
  * @typedef {object} RulePreparationOptions
  * @property {Pick<WebState, 'activeDrawing' | 'biologicalFeatures' | 'extractedFeatures' | 'mode' | 'results'
  *   | 'selectedResultIndex' | 'sessionOperationAvailability' | 'svgResultIdentity' | 'paletteDefinitions'
  *   | 'appliedPaletteName' | 'appliedPaletteColors'>} state The applied palette gives the type colors the Legend
  *   order Python answers reads (`synthesizeGroup`).
- * @property {(payload: RuleEvaluationRequest, options?: RuleEvaluationOptions) => Promise<RuleEvaluationResult>} evaluate
- *   The diagram helper that matches rules against feature payloads (R7).
+ * @property {(payload: CatalogRulesPayload, options?: RuleEvaluationOptions) => Promise<CatalogRuleMatches>} evaluate
+ *   The diagram helper that matches color or visibility rules over every row of a committed request, by identity
+ *   (`evaluateCatalogRules`, R7).
+ * @property {() => CommittedCanonicalSession | null} committedRequest The request the shown Result was made from;
+ *   null for a Result without one, whose matches stay unknown until the next Generate.
  * @property {(request: SynthesizeColorRulesRequest) => Promise<SynthesizedColorRules>} synthesize
  *   The diagram helper that writes the rules of a group color edit (OV-244, Owner R-07).
  * @property {(request: SynthesisQualifiersRequest) => Promise<SynthesisQualifiers>} synthesisQualifiers
@@ -346,9 +319,14 @@ const createVisibilityVerdict = ({ visibilityRules: rules }) => {
  */
 
 /**
- * The features a preparation matches: the page's (`ruleTargets` of its catalog and biological features) unless
- * given, as a render gives those of the catalog it admits before its commit makes them the page's.
- * @typedef {{ targets?: RuleFeature[] }} RulePreparationTargets
+ * The features a preparation reads the matches for, and the request they are rows of: the page's (`ruleTargets` of
+ * its catalog and biological features, and the committed request) unless given, as a render gives those of the
+ * catalog it admits, with its request, before its commit makes them the page's.
+ * @typedef {{ targets?: RuleFeature[], request?: RuleRowsRequest | null }} RulePreparationTargets
+ */
+/**
+ * What rule matching reads of a committed request: the request whose rows Python matches, and its resources.
+ * @typedef {Pick<CommittedCanonicalSession, 'renderRequest' | 'resources'>} RuleRowsRequest
  */
 
 // The features the rule matches are read for: the catalog features and the
@@ -464,7 +442,7 @@ const synthesizeGroupOver = async (targets, { scope, features: selected, labels,
  * @returns {RulePreparation}
  */
 export const createRulePreparation = ({
-  state, evaluate, synthesize, synthesisQualifiers, pending = { value: false }, blocking = { value: false },
+  state, evaluate, committedRequest, synthesize, synthesisQualifiers, pending = { value: false }, blocking = { value: false },
   visibilityRules = () => []
 }) => {
   // The rule keys Python accepted: a key's syntax is a fact of its content.
@@ -554,17 +532,13 @@ export const createRulePreparation = ({
       ? before[key].length === after[key].length && before[key].every((file, index) => file === after[key][index])
       : before[key] === after[key]);
   };
-  /**
-   * @param {RuleFeature[]} targets
-   * @param {ColorRule[]} draft
-   */
-  const matchesPrepared = (targets, draft) => !draft.length || (
-    draft.every((rule) => validated.has(ruleKey(rule))) && ruleMatcher(draft).ready(targets)
-  );
+  // A key is known once Python matched it over the rows (and so accepted its syntax), or declined it.
+  /** @param {RequestRuleResults} results @param {string} key */
+  const known = (results, key) => results.evaluated.has(key) && (validated.has(key) || results.declined.has(key));
   /** @type {RulePreparation['isPrepared']} */
   const isPrepared = (rules = state.activeDrawing().manualSpecificRules) => {
-    const draft = [...new Map(rules.map((rule) => [ruleKey(rule), rule])).values()];
-    return matchesPrepared(features(), draft);
+    const results = requestRuleResults(committedRequest(), features());
+    return rules.every((rule) => known(results, ruleKey(rule)));
   };
   // Rules a restore replaces: the next preparation matches them with the
   // restored ones, in one evaluation, so the Legend change of the restore is
@@ -575,51 +549,55 @@ export const createRulePreparation = ({
   const retain = (rules = []) => { retained = rules; };
   /** @type {RulePreparation['prepare']} */
   const prepare = (rules = state.activeDrawing().manualSpecificRules, {
-    blocked = () => Boolean(state.sessionOperationAvailability()), view = false, targets = features(), ...options
+    blocked = () => Boolean(state.sessionOperationAvailability()), view = false, targets = features(),
+    request = committedRequest(), ...options
   } = {}) => {
-    const draft = [...new Map([...rules, ...retained].map((rule) => [ruleKey(rule), { feat: rule.feat, qual: rule.qual, val: rule.val }])).values()];
-    // Empty catalogs still require syntax validation at input boundaries.
-    if (matchesPrepared(targets, draft)) return true;
-    // Only the rules without a result for every target, or not yet validated,
-    // go to Python; the others' results are already known.
-    const pendingKeys = new Set(ruleKeysPending(targets, draft.map(ruleKey)));
-    const sent = draft.filter((rule) => pendingKeys.has(ruleKey(rule)) || !validated.has(ruleKey(rule)));
+    const draft = colorRuleConditions([...rules, ...retained]);
+    const results = requestRuleResults(request, targets);
+    // Only the rules without a known result for the rows go to Python.
+    const sent = [...draft].filter(([key]) => !known(results, key));
+    const keys = sent.map(([key]) => key);
+    if (keys.length === 0) return true;
+    // A Result without its request has no rows to match: its matches stay unknown until the next Generate.
+    if (!request) {
+      recordRuleMatches(results, keys, null);
+      return true;
+    }
     const before = snapshot();
     const release = track(view);
-    return evaluate({ features: payloadsReading(targets, sent, 'qual'), rules: sent, kind: 'color' }, options)
-      .then((result) => {
-        if (!isCurrent(before) || blocked()) return false;
-        const keys = sent.map(ruleKey);
-        keys.forEach((key) => validated.add(key));
-        const declines = liveMatchDeclines(sent);
-        recordRuleMatches(targets, keys, (index) => ({
-          matched: result.matches[index], priorities: result.priorities[index], declined: declines(targets[index])
-        }));
-        return true;
-      }).finally(release);
+    return evaluate({
+      canonicalRequest: request.renderRequest, resources: request.resources, kind: 'color',
+      rules: sent.map(([, rule]) => rule)
+    }, options).then((reply) => {
+      if (!isCurrent(before) || blocked()) return false;
+      keys.forEach((key) => validated.add(key));
+      recordRuleMatches(results, keys, reply);
+      return true;
+    }).finally(release);
   };
   // The verdict of the newest evaluation of the visibility rule table (`visibilityTableRejected`).
   const visibilityVerdict = createVisibilityVerdict({ visibilityRules });
-  // The visibility rule matches of every catalog feature. The rules go to
-  // Python in table order, so a table Generate rejects (an invalid regex)
-  // fails with Generate's error and row: its matches stay unknown, and the
-  // preparation resolves to `{ error }`.
+  // The visibility rule matches of every row. The rules go to Python in table
+  // order, so a table Generate rejects (an invalid regex) fails with
+  // Generate's error and row: its matches stay unknown, and the preparation
+  // resolves to `{ error }`.
   /** @returns {boolean | Promise<boolean | RuleTableRejection>} */
   const prepareVisibility = (view = false) => {
     const draft = visibilityVerdict.draft();
-    if (draft.length === 0) return true;
-    const targets = features().filter((feature) => draft.some((rule) => !visibilityRuleKnown(feature, rule)));
-    if (targets.length === 0) return true;
+    const request = committedRequest();
+    const results = requestRuleResults(request, features());
+    if (draft.every((rule) => results.visibility.has(visibilityRuleKey(rule)))) return true;
+    if (!request) {
+      recordVisibilityMatches(results, draft, null);
+      return true;
+    }
     const release = track(view);
     return visibilityVerdict.record(draft, Promise.resolve()
-      .then(() => evaluate({ features: payloadsReading(targets, draft, 'qualifier'), rules: draft, kind: 'visibility' }))
-      .then((result) => {
-        targets.forEach((feature, index) => {
-          const matches = new Set(result.matches[index]);
-          draft.forEach((rule, ruleIndex) => recordVisibilityMatch(feature, rule, declinesVisibilityMatch(feature, rule)
-            ? { matches: null, declined: true }
-            : { matches: matches.has(ruleIndex) }));
-        });
+      .then(() => evaluate({
+        canonicalRequest: request.renderRequest, resources: request.resources, rules: draft, kind: 'visibility'
+      }))
+      .then((reply) => {
+        recordVisibilityMatches(results, draft, reply);
         return true;
       }, (error) => ({ error }))
       .finally(release));

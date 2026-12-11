@@ -11,7 +11,8 @@ import {
   sameLegendSources,
   setFeatureVisibilityOverride
 } from '../../gbdraw/web/js/services/feature-visibility.js';
-import { recordRuleMatches, ruleKey } from '../../gbdraw/web/js/services/rule-matchers.js';
+import { ruleKey } from '../../gbdraw/web/js/services/rule-matchers.js';
+import { recordColorMatches } from './helpers/rule-matches.mjs';
 import { FEATURE_EDITS_SLICE } from '../../gbdraw/web/js/services/drawing/feature-edits.js';
 // A feature-edits slice over a draft map, so a writer writes the map.
 const editsOf = (featureOverrides, featurePlacementOverrides) => FEATURE_EDITS_SLICE.create({ featureOverrides, featurePlacementOverrides }).handle;
@@ -132,15 +133,16 @@ const tagRule = (pattern, cap, color = '#ff0000') => ({ feat: 'CDS', qual: 'locu
 // Records each rule's match on the rendered features of every Result, as the
 // rule preparation does with Python's answers.
 const prepareMatches = (state, rules) => {
+  const request = { renderRequest: {}, resources: {} };
   state.results.value.forEach((_, index) => {
     const features = [...resultCatalogFeatures(state, 'circular', index).renderedByIdentity.values()];
     const keys = rules.map(ruleKey);
-    recordRuleMatches(features, keys, (featureIndex) => {
+    recordColorMatches(request, features, keys, (featureIndex) => {
       const tag = features[featureIndex].locus_tag || features[featureIndex].biological_feature_id;
       const matched = rules.flatMap((rule, ruleIndex) => (
         rule.feat === features[featureIndex].type && new RegExp(rule.val).test(tag) ? [ruleIndex] : []
       ));
-      return { matched, priorities: matched.map(() => 0), declined: [] };
+      return { matched, priorities: matched.map(() => 0) };
     });
   });
 };

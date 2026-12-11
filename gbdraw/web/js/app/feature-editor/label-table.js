@@ -7,7 +7,7 @@
 // through the ports the composition root (`feature-editor.js`) passes (R13).
 /** @import { NoticeHandle, ShowNotice } from '../app-messages.js' */
 /** @import { DrawingState, WebState } from '../../state.js' */
-/** @import { RulePreparation, RulePreparationOptions } from '../rule-matching.js' */
+/** @import { LabelRuleEvaluation, RulePreparation } from '../rule-matching.js' */
 /** @import { UserFacingError } from '../../utils/error-normalization.js' */
 /** @import { LabelImportEdit, LabelImportTarget } from '../../services/label-import-plan.js' */
 /** @import { LabelFeature } from './label-actions.js' */
@@ -45,7 +45,7 @@ import { t } from '../../utils/i18n.js';
  * @property {<T>(getter: () => T) => { value: T }} computed Vue `computed`
  * @property {RulePreparation['isCurrent']} isRuleInputCurrent Whether a snapshot of the rule inputs is still the current inputs.
  * @property {RulePreparation['snapshot']} snapshotRuleInputs The inputs the rule matches depend on.
- * @property {RulePreparationOptions['evaluate']} evaluateLabelRules
+ * @property {LabelRuleEvaluation} evaluateLabelRules
  *   The root's Python evaluation of Label TSV rows against the displayed labels (R7).
  * @property {ShowNotice} showNotice The root's notice banner: a table import or export reports there.
  * @property {(drawing: DrawingState, svg: SVGSVGElement) => LabelImportTarget[]} labelTargetsOf

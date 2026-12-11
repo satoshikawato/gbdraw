@@ -4,16 +4,22 @@ import { createRulePreparation, runWhenPrepared } from '../../gbdraw/web/js/app/
 import { ruleMatcher, ruleMatchesFeature } from '../../gbdraw/web/js/services/rule-matchers.js';
 
 const firstMatchingRule = (feature, rules) => ruleMatcher(rules).first(feature);
-import { evaluatePythonRules } from './helpers/python-evaluator.mjs';
+import { catalogRulesOver, ownCommittedRequest } from './helpers/python-evaluator.mjs';
+
+// The rows the preparation matches are those of the state `setup` built (identities: record `r`, feature `b<i>`).
+let rows = () => [];
+const evaluatePythonRules = (payload) => catalogRulesOver(rows)(payload);
 import { withDrawings } from './helpers/drawing-state.mjs';
 
 const setup = (evaluate = evaluatePythonRules) => {
   const features = ['NADH', 'β-lactamase', 'ı', 'other'].map((product, i) => ({
-    type: 'CDS', svg_id: `f${i}`, qualifiers: { product: [product] }
+    type: 'CDS', svg_id: `f${i}`, record_key: 'r', biological_feature_id: `b${i}`, qualifiers: { product: [product] }
   }));
   const state = { extractedFeatures: { value: features }, files: { t_color: null }, circularSources: [], manualSpecificRules: [], svgResultIdentity: { value: 'one' },
     biologicalFeatures: { value: [] }, mode: { value: 'circular' }, results: { value: [] }, selectedResultIndex: { value: 0 } };
-  return { state, features, preparation: createRulePreparation({ state: withDrawings(state), evaluate }) };
+  rows = () => [...state.extractedFeatures.value, ...state.biologicalFeatures.value];
+  const committed = { request: ownCommittedRequest()() };
+  return { state, features, committed, preparation: createRulePreparation({ committedRequest: () => committed.request, state: withDrawings(state), evaluate }) };
 };
 const rule = val => ({ feat: 'CDS', qual: 'product', val });
 // One caption in two colors: Python allocates the captions, so the candidate waits for a request.
@@ -72,7 +78,7 @@ test('25,000-feature matching is prepared once and reused synchronously', async 
   let calls = 0;
   const { state, preparation } = setup(async payload => { calls++; return evaluatePythonRules(payload); });
   state.extractedFeatures.value = Array.from({ length: 25000 }, (_, i) => ({
-    type: 'CDS', svg_id: `f${i}`, qualifiers: { product: [i % 2 ? 'other' : 'β-lactamase'] }
+    type: 'CDS', svg_id: `f${i}`, record_key: 'r', biological_feature_id: `b${i}`, qualifiers: { product: [i % 2 ? 'other' : 'β-lactamase'] }
   }));
   const rules = [rule('\\bβ'), rule('(?i)lactamase')];
   const start = performance.now();
@@ -91,7 +97,7 @@ test('25,000-feature matching is prepared once and reused synchronously', async 
 test('a candidate keeps every caption as written, asks Python only for matches, and retains provenance', async () => {
   const kinds = [];
   const { state, features } = setup();
-  const preparation = createRulePreparation({
+  const preparation = createRulePreparation({ committedRequest: ownCommittedRequest(),
     state: withDrawings(state), evaluate: (payload) => { kinds.push(payload.kind); return evaluatePythonRules(payload); }
   });
   const source = [
@@ -123,7 +129,7 @@ for (const replace of [s => { s.files.t_color = {}; }, s => { s.results.value = 
     state.results = { value: [] };
     state.legendEntries = { value: [] };
     let release;
-    const preparation = createRulePreparation({ state: withDrawings(state), evaluate: payload => new Promise(resolve => { release = () => evaluatePythonRules(payload).then(resolve); }) });
+    const preparation = createRulePreparation({ committedRequest: ownCommittedRequest(), state: withDrawings(state), evaluate: payload => new Promise(resolve => { release = () => evaluatePythonRules(payload).then(resolve); }) });
     const pending = preparation.prepareCandidate([{...rule('NADH'), color:'#112233', cap:'Shared'}]);
     replace(state);
     await release();
@@ -134,7 +140,7 @@ for (const replace of [s => { s.files.t_color = {}; }, s => { s.results.value = 
 
 test('a canceled preparation admits no rules', async () => {
   const {state}=setup();
-  const preparation=createRulePreparation({state: withDrawings(state),evaluate:async()=>{throw new Error('canceled');}});
+  const preparation=createRulePreparation({ committedRequest: ownCommittedRequest(),state: withDrawings(state),evaluate:async()=>{throw new Error('canceled');}});
   await assert.rejects(()=>preparation.prepareCandidate([{...rule('NADH'),color:'#112233',cap:'Shared'}]),/canceled/);
   assert.deepEqual(state.manualSpecificRules,[]);
 });
@@ -222,9 +228,9 @@ for (const owner of ['extractedFeatures', 'biologicalFeatures']) {
   });
 }
 
-test('prepared-rule readiness distinguishes warm config, new predicates, and new feature objects', async () => {
+test('prepared-rule readiness distinguishes warm config, new predicates, and a new request', async () => {
   let calls = 0;
-  const { state, preparation } = setup(async payload => { calls++; return evaluatePythonRules(payload); });
+  const { state, committed, preparation } = setup(async payload => { calls++; return evaluatePythonRules(payload); });
   const first = { ...rule('NADH'), color: '#00662c' };
   state.manualSpecificRules.push(first);
   assert.equal(preparation.isPrepared(), false);
@@ -237,7 +243,11 @@ test('prepared-rule readiness distinguishes warm config, new predicates, and new
   assert.equal(preparation.isPrepared(), false);
   assert.equal(await preparation.prepare(), true);
   assert.equal(calls, 2);
+  // Matches belong to the rows of a request, by identity: new objects of the same rows keep them, and a new request
+  // (other rows) needs its own evaluation.
   state.extractedFeatures.value = state.extractedFeatures.value.map(feature => ({ ...feature }));
+  assert.equal(preparation.isPrepared(), true);
+  committed.request = { renderRequest: {}, resources: {} };
   assert.equal(preparation.isPrepared(), false);
   assert.equal(await preparation.prepare(), true);
   assert.equal(calls, 3);
@@ -267,7 +277,7 @@ test('a view preparation raises pending but not the edit lock (OV-377)', async (
   const blocking = { value: false };
   let release;
   const gate = new Promise((resolve) => { release = resolve; });
-  const preparation = createRulePreparation({ state: withDrawings(state), pending, blocking,
+  const preparation = createRulePreparation({ committedRequest: ownCommittedRequest(), state: withDrawings(state), pending, blocking,
     evaluate: async (payload) => { await gate; return evaluatePythonRules(payload); } });
   const viewing = preparation.prepareDrawn({ strict: true, view: true });
   assert.equal(pending.value, true);
@@ -287,13 +297,13 @@ test('a view preparation raises pending but not the edit lock (OV-377)', async (
 test('a group color edit sends the synthesis only the qualifiers it reads and gets the whole payloads\' answer', async () => {
   const { synthesisPythonQualifiers, synthesizePythonColorRules } = await import('./helpers/python-evaluator.mjs');
   const { ruleFeaturePayload } = await import('../../gbdraw/web/js/app/rule-matching.js');
-  const cds = (i, qualifiers) => ({ type: 'CDS', svg_id: `g${i}`, record_id: 'rec', start: i * 100, end: i * 100 + 60, strand: 1,
+  const cds = (i, qualifiers) => ({ type: 'CDS', svg_id: `g${i}`, record_key: 'r', biological_feature_id: `g${i}`, record_id: 'rec', start: i * 100, end: i * 100 + 60, strand: 1,
     qualifiers: { locus_tag: [`L${i}`], ...qualifiers, translation: [`MK${'V'.repeat(30)}${i}`] } });
   const features = [cds(0, { product: ['kinase'], note: ['first'] }), cds(1, { product: ['kinase'], note: ['second'] }),
     cds(2, { product: ['ligase'], note: ['first'] })];
   const state = { extractedFeatures: { value: features }, biologicalFeatures: { value: [] }, files: { t_color: null }, circularSources: [], manualSpecificRules: [], svgResultIdentity: { value: 'one' } };
   const sent = [];
-  const preparation = createRulePreparation({ state: withDrawings(state), evaluate: evaluatePythonRules,
+  const preparation = createRulePreparation({ committedRequest: ownCommittedRequest(), state: withDrawings(state), evaluate: evaluatePythonRules,
     synthesize: (request) => { sent.push(request); return synthesizePythonColorRules(request); },
     synthesisQualifiers: synthesisPythonQualifiers });
   const rules = [{ feat: 'CDS', qual: 'locus_tag', val: '^L2$', color: '#00ff00', cap: 'L' }];

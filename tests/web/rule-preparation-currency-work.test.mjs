@@ -12,6 +12,7 @@ const Vue = loadPageVue();
 globalThis.window = { Vue };
 const { ref, reactive, toRaw } = Vue;
 const { createRulePreparation } = await import('../../gbdraw/web/js/app/rule-matching.js');
+const { catalogRulesOver } = await import('./helpers/python-evaluator.mjs');
 
 const COUNT = 500;
 const drawing = () => ({
@@ -32,7 +33,7 @@ const setup = () => {
     mode: ref('circular'), extractedFeatures: ref([]), biologicalFeatures: ref([]), svgResultIdentity: ref('one'),
     linearSeqs: [], results: ref([]), selectedResultIndex: ref(0)
   }, drawings);
-  return { drawings, state, preparation: createRulePreparation({ state, evaluate: async () => ({}) }) };
+  return { drawings, state, preparation: createRulePreparation({ committedRequest: () => null, state, evaluate: async () => ({ records: [] }) }) };
 };
 
 // JSON.stringify calls whose argument is the given reactive object.
@@ -163,18 +164,20 @@ test('the matches a render prepares on its admitted catalog are the matches the 
   const { featureState } = admitFeatureCatalog(catalog, [{ name: 'diagram.svg', content: '<svg/>' }], { adopt: true, mode: 'circular' });
   const { state } = setup();
   let evaluations = 0;
+  const request = { renderRequest: {}, resources: {} };
   const preparation = createRulePreparation({
+    committedRequest: () => request,
     state,
-    evaluate: async ({ features }) => {
+    evaluate: async (payload) => {
       evaluations += 1;
-      return { matches: features.map(() => [0]), priorities: features.map(() => [0]) };
+      return catalogRulesOver(() => targets)(payload);
     }
   });
   const rules = [{ feat: 'CDS', qual: 'product', val: 'p0', color: '#111111', cap: 'CDS' }];
   const targets = ruleTargets(featureState);
   const rendered = [...featureState.renderedFeaturesByResult[0].values()];
   assert.ok(rendered.every((feature) => targets.includes(feature)), 'the commit reads the prepared objects');
-  assert.equal(await preparation.prepare(rules, { targets }), true);
+  assert.equal(await preparation.prepare(rules, { targets, request }), true);
   assert.equal(evaluations, 1);
   assert.ok(rendered.every((feature) => ruleMatcher(rules).firstIfKnown(feature) !== undefined));
   // The commit makes the admitted features the page's.

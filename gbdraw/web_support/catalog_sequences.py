@@ -30,6 +30,7 @@ from typing import Literal, TypedDict, cast, final
 from gbdraw.api.record_planning import ResolvedRecordCollection
 from gbdraw.api.request_render import load_comparison_sequence_records, resolve_request_records
 from gbdraw.api.requests import DiagramRequest, LinearDiagramRequest
+from gbdraw.contract_shapes import Shape
 from gbdraw.core.record_metadata import _iter_source_features
 from gbdraw.exceptions import ValidationError
 from gbdraw.features.ids import biological_feature_ids
@@ -64,6 +65,7 @@ from gbdraw.web_support.rule_matching import (
     SynthesizedColorRules,
     VisibilityRuleRow,
     color_edit,
+    describe_rule_helpers,
     evaluate_rules,
     match_feature,
     synthesize_color_rules,
@@ -570,6 +572,13 @@ def synthesize_catalog_color_rules(
     return synthesize_color_rules(color_edit(indexed, features), features)
 
 
+def describe_catalog_rule_helpers() -> dict[str, dict[str, Shape]]:
+    """The rule helpers' shapes (``rule_matching.describe_rule_helpers``) with the answer of
+    :func:`evaluate_catalog_rules_json` and the label texts it reads (tools/generate_web_contracts.py)."""
+
+    return describe_rule_helpers(CatalogRuleMatches, CatalogRuleLabel)
+
+
 def read_feature_sequences_json(
     request_json: str, resource_paths_json: str, output_directory: str, features_json: str
 ) -> str:
@@ -653,6 +662,7 @@ __all__ = [
     "RecordMatchSpan",
     "RecordRuleMatches",
     "ReferenceMatchSpan",
+    "describe_catalog_rule_helpers",
     "evaluate_catalog_rules",
     "evaluate_catalog_rules_json",
     "read_embed_catalog_item",

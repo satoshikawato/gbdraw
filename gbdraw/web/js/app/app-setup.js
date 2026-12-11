@@ -300,7 +300,7 @@ import {
   depthSeriesRemovalLoss
 } from '../services/depth-track-state.js';
 /** @import { HistoryIntentChange, HistoryManagerOptions } from '../services/history.js' */
-/** @import { RulePreparationOptions } from './rule-matching.js' */
+/** @import { LabelRuleEvaluation, RulePreparationOptions } from './rule-matching.js' */
 /** @import { SpecificColorRule } from '../services/specific-color-rules.js' */
 /** @import { SequenceRecord } from '../services/record-discovery.js' */
 /** @import { AlignmentOrientationCheckpoint, TargetDraftCheckpoint } from './record-display-options.js' */
@@ -524,6 +524,15 @@ const readShownRecordSpans = (spans) => requestRecordSpanSequences(
   (payload) => runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.READ_RECORD_SPAN_SEQUENCES, { ...payload,
     resources: /** @type {GenerationPayload['resources']} */ (payload.resources) })
 );
+// Python's rule evaluation (R7): the rule preparation's over the rows of the
+// committed request, and the Label TSV import's own stateless one (`evaluateLabelRules`).
+// The committed Session's resource table holds the descriptors its writer wrote.
+/** @type {RulePreparationOptions['evaluate']} */
+const evaluateCatalogRules = async (payload, options) => (
+  await runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.EVALUATE_CATALOG_RULES, { ...payload,
+    resources: /** @type {GenerationPayload['resources']} */ (payload.resources) }, options)).result;
+/** @type {LabelRuleEvaluation} */
+const evaluateRules = async (payload) => (await runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.EVALUATE_RULES, payload)).result;
 /** A rule synthesis helper of the diagram Worker: the `result` it answers for one `request`. @param {string} operation */
 const ruleSynthesisHelper = (operation) => async (/** @type {object} */ request) => (await runDiagramHelperOperation(operation, { request })).result;
 // The sequences the catalog does not store, read by Python from the committed request the shown Result was made from
@@ -1193,15 +1202,12 @@ export const createAppSetup = () => {
   const { ruleMatchingPending } = state;
   // An edit's rule preparation: Save and Load wait for it, not for a popup's (OV-377).
   const ruleMatchingBlocking = ref(false);
-  // Python's rule evaluation (R7): the rule preparation's, and the Label TSV
-  // import's own stateless one (`evaluateLabelRules`).
-  /** @type {RulePreparationOptions['evaluate']} */
-  const evaluateRules = async (payload, options) => (await runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.EVALUATE_RULES, payload, options)).result;
   const rulePreparation = createRulePreparation({
     state,
     pending: ruleMatchingPending,
     blocking: ruleMatchingBlocking,
-    evaluate: evaluateRules,
+    evaluate: evaluateCatalogRules,
+    committedRequest: getCommittedCanonicalSession,
     synthesize: ruleSynthesisHelper(DIAGRAM_HELPER_OPERATIONS.SYNTHESIZE_COLOR_RULES), synthesisQualifiers: ruleSynthesisHelper(DIAGRAM_HELPER_OPERATIONS.SYNTHESIS_QUALIFIERS),
     visibilityRules: () => requestFeatureVisibilityRules(state.activeDrawing().featureVisibilityManualRules)
   });

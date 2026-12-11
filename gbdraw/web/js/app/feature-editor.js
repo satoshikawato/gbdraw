@@ -1,6 +1,6 @@
 // @ts-check
 /** @import { CommittedCanonicalSession } from '../services/session-request.js' */
-/** @import { RulePreparation, RulePreparationOptions } from './rule-matching.js' */
+/** @import { LabelRuleEvaluation, RulePreparation } from './rule-matching.js' */
 /** @import { EditDefaultColorsPort, PrepareFileLegendEntriesPort, RevealSetting, RuleActionsPorts } from './feature-editor/rule-actions.js' */
 /** @import { VisibilityActionsPorts } from './feature-editor/visibility-actions.js' */
 /** @import { CancelMarqueePointerPort, ClearFeatureSelectionPort, CommitMarqueePointerPort, ConsumeSuppressNextClickPort, IsPreviewTransformActivePort, MarkPlainFeatureClickPort, MoveMarqueePointerPort, PrepareDrawnFeatureMatchesPort, SelectFeatureByClickPort, ShowElementSettings, ShownAxisRecordsPort, ShownLegendNamePort, StartMarqueePointerPort, SubscribePreviewTransformChangesPort } from './feature-editor/svg-actions.js' */
@@ -79,7 +79,7 @@ import { createFeatureEditTableActions } from './feature-editor/feature-edit-tab
  *   The root's projection of the palette and the rules (R3).
  * @property {() => any} projectFeatureEdits
  *   The root's projection of loaded feature edits onto the displayed Result (R3).
- * @property {RulePreparationOptions['evaluate']} evaluateLabelRules
+ * @property {LabelRuleEvaluation} evaluateLabelRules
  *   The root's Python evaluation of Label TSV rows against the displayed labels (R7).
  * @property {ReadUserDefaultColorPort} readUserDefaultColor
  * @property {SetDefaultColorPort} setDefaultColor

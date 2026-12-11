@@ -4,7 +4,8 @@
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { makeTempDirSync } from './temp-dir.cjs';
-import { joinedLegendRow, synthesizedRuleTable } from '../../../gbdraw/web/js/app/rule-matching.js';
+import { joinedLegendRow, ruleFeaturePayload, synthesizedRuleTable } from '../../../gbdraw/web/js/app/rule-matching.js';
+import { stableFeatureOverrideKey } from '../../../gbdraw/web/js/services/feature-catalog.js';
 
 const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const STDERR_TAIL_BYTES = 16 * 1024;
@@ -110,6 +111,73 @@ import json
 from gbdraw.web_support.rule_matching import evaluate_rules_json
 result = evaluate_rules_json(json.dumps(payload['features']), json.dumps(payload['rules']), payload['kind'])
 `, payload));
+
+/**
+ * A rule preparation's `committedRequest` port: its own request, the same object every time (matches are kept per
+ * request, so two preparations never share one). `evaluate` never reads it (`catalogRulesOver` answers over the
+ * test's features).
+ * @returns {() => { renderRequest: any, resources: any }}
+ */
+export const ownCommittedRequest = () => {
+  const request = { renderRequest: {}, resources: {} };
+  return () => request;
+};
+
+/**
+ * The Worker's `evaluateCatalogRules` over the test's features, for a rule preparation's `evaluate`: Python's
+ * `evaluate_rules_json` matches the rules over the payloads of `getFeatures()`, and its positional reply is
+ * turned into `CatalogRuleMatches` (by record key and biological feature ID). A feature without both identity
+ * fields has no row: it matches nothing. `options` and the request of the payload are not read.
+ * @param {() => readonly object[]} getFeatures
+ * @param {typeof evaluatePythonRules} [evaluateRows] Python's positional evaluation (a test that classifies its errors passes its own)
+ * @returns {(payload: { kind: string, rules: readonly unknown[] }, options?: unknown) => Promise<import('../../../gbdraw/web/js/contracts/rule-synthesis.generated.js').CatalogRuleMatches>}
+ */
+export const catalogRulesOver = (getFeatures, evaluateRows = evaluatePythonRules) => async ({ kind, rules }) => {
+  const seen = new Set();
+  const rows = getFeatures().filter((feature) => {
+    const record = /** @type {any} */ (feature).record_key ?? /** @type {any} */ (feature).recordKey;
+    const id = /** @type {any} */ (feature).biological_feature_id ?? /** @type {any} */ (feature).biologicalFeatureId;
+    if (!record || !id) return false;
+    const identity = stableFeatureOverrideKey(/** @type {any} */ (feature));
+    if (seen.has(identity)) return false;
+    seen.add(identity);
+    return true;
+  });
+  const reply = await evaluateRows({ kind, rules, features: rows.map((feature) => ruleFeaturePayload(/** @type {any} */ (feature))) });
+  /** @type {Map<string, { recordKey: string, matches: string[][], priorities: number[][], winners: string[][] }>} */
+  const records = new Map();
+  const recordOf = (/** @type {any} */ feature) => {
+    const recordKey = feature.record_key ?? feature.recordKey;
+    if (!records.has(recordKey)) {
+      records.set(recordKey, {
+        recordKey,
+        matches: rules.map(() => []),
+        priorities: kind === 'color' ? rules.map(() => []) : [],
+        winners: kind === 'visibility' ? [] : rules.map(() => [])
+      });
+    }
+    return /** @type {NonNullable<ReturnType<typeof records.get>>} */ (records.get(recordKey));
+  };
+  rows.forEach((feature, index) => {
+    const row = /** @type {any} */ (feature);
+    const id = row.biological_feature_id ?? row.biologicalFeatureId;
+    const record = recordOf(row);
+    reply.matches[index].forEach((rule, at) => {
+      record.matches[rule].push(id);
+      if (kind === 'color') record.priorities[rule].push(reply.priorities[index][at]);
+    });
+    if (kind !== 'visibility' && reply.winners[index] >= 0) record.winners[reply.winners[index]].push(id);
+  });
+  records.forEach((record) => {
+    record.matches.forEach((ids, rule) => {
+      const order = ids.map((_, at) => at).sort((a, b) => (ids[a] < ids[b] ? -1 : ids[a] > ids[b] ? 1 : 0));
+      record.matches[rule] = order.map((at) => ids[at]);
+      if (kind === 'color') record.priorities[rule] = order.map((at) => record.priorities[rule][at]);
+    });
+    record.winners = record.winners.map((ids) => [...ids].sort());
+  });
+  return { records: [...records.values()] };
+};
 
 /**
  * The Worker's typed override check, for `setUnmanagedConfigOverrideValidator`.

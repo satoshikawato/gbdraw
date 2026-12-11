@@ -4,6 +4,7 @@
 /** @import { CommittedCanonicalSession } from './session-request.js' */
 /** @import { CanonicalRecord, CanonicalRenderRequest } from '../contracts/request.generated.js' */
 /** @import { MATCH_SPAN_REASONS } from '../contracts/schema.generated.js' */
+/** @import { ColorRuleCondition, VisibilityRuleRow } from '../contracts/rule-synthesis.generated.js' */
 
 /**
  * A font file the page sends a Worker (init `fonts`, and each font it
@@ -66,6 +67,7 @@
 export const DIAGRAM_WORKER_INTERRUPT_SIGNAL = 2;
 
 export const DIAGRAM_HELPER_OPERATIONS = Object.freeze({
+  EVALUATE_CATALOG_RULES: 'evaluateCatalogRules',
   EVALUATE_RULES: 'evaluateRules',
   EMBED_FONTS: 'embedFonts',
   PDF_FONTS: 'pdfFonts',
@@ -144,6 +146,7 @@ const STAGED_HELPER_REFERENCES = Object.freeze({
   [DIAGRAM_HELPER_OPERATIONS.FIND_IN_OTHER_FILES]: (payload) => payload.canonicalRequest,
   [DIAGRAM_HELPER_OPERATIONS.READ_RECORD_SPAN_SEQUENCES]: (payload) => payload.canonicalRequest,
   [DIAGRAM_HELPER_OPERATIONS.READ_FEATURE_SEQUENCES]: (payload) => payload.canonicalRequest,
+  [DIAGRAM_HELPER_OPERATIONS.EVALUATE_CATALOG_RULES]: (payload) => payload.canonicalRequest,
   [DIAGRAM_HELPER_OPERATIONS.READ_MATCH_SEQUENCES]: (payload) => payload.canonicalRequest,
   [DIAGRAM_HELPER_OPERATIONS.READ_EMBED_SEQUENCES]: (payload) => payload.canonicalRequest,
   [DIAGRAM_HELPER_OPERATIONS.RESOLVE_SIMILARITY_ALIGNMENT]: (payload) => payload.projection?.canonicalRequest,
@@ -322,6 +325,16 @@ const STAGED_HELPER_REFERENCES = Object.freeze({
  * @property {CanonicalRenderRequest} canonicalRequest
  * @property {CommittedCanonicalSession['resources']} resources
  * @property {readonly FeatureSequenceInput[]} features
+ */
+
+/**
+ * The payload of `evaluateCatalogRules`: the committed request, its resources, and the color or visibility rules, in
+ * table order, that Python matches over every source feature of the records the request draws
+ * (gbdraw/web_support/catalog_sequences.py `evaluate_catalog_rules`). Its reply is `CatalogRuleMatches`: by record,
+ * for each rule, the biological feature IDs of the rows it matches.
+ * @typedef {{ canonicalRequest: CanonicalRenderRequest, resources: CommittedCanonicalSession['resources'] } & (
+ *   { kind: 'color', rules: readonly ColorRuleCondition[] } | { kind: 'visibility', rules: readonly VisibilityRuleRow[] }
+ * )} CatalogRulesPayload
  */
 
 /** The `readFeatureSequences` reply (`FeatureSequencesReply`): the features in the order asked. @typedef {{ features: readonly FeatureSequencesOf[] }} FeatureSequencesReply */

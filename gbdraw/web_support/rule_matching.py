@@ -252,12 +252,14 @@ class SynthesizedColorRules(TypedDict):
     legend: list[int | str] | None
 
 
-def describe_rule_helpers() -> dict[str, dict[str, Shape]]:
+def describe_rule_helpers(*replies: type) -> dict[str, dict[str, Shape]]:
     """What the two rule helpers read and answer, as named shapes of
     :mod:`gbdraw.contract_shapes` (tools/generate_web_contracts.py): the request
     and the answer of :func:`synthesize_color_rules_json`, and the rule rows of
     each kind and the answer of :func:`evaluate_rules_json` (its features are
-    `RuleFeaturePayload`)."""
+    `RuleFeaturePayload`); then the TypedDicts ``replies`` of the helpers that
+    match the same rule rows over the drawn records
+    (:func:`gbdraw.web_support.catalog_sequences.describe_catalog_rule_helpers`)."""
 
     types_: dict[str, Shape] = {}
 
@@ -270,7 +272,7 @@ def describe_rule_helpers() -> dict[str, dict[str, Shape]]:
         return None
 
     for root in (SynthesizeColorRulesRequest, SynthesizedColorRules, SynthesisQualifiersRequest, SynthesisQualifiers,
-                 ColorRuleCondition, VisibilityRuleRow, LabelRuleRow, RuleEvaluationResult):
+                 ColorRuleCondition, VisibilityRuleRow, LabelRuleRow, RuleEvaluationResult, *replies):
         special(root)
     return {"types": types_}
 

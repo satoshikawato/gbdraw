@@ -203,7 +203,7 @@ test('native runtime initialization and transport preparation failures retain th
   await page.evaluate(() => {
     const send = Worker.prototype.postMessage;
     Worker.prototype.postMessage = function (message, ...args) {
-      if (message.operation === 'evaluateRules') {
+      if (message.operation === 'evaluateCatalogRules') {
         Worker.prototype.postMessage = send;
         throw { code: 'RESOURCE_INVALID', operation: 'evaluateRules', stage: 'resource-staging', message: 'PRIVATE_PREPARATION_SENTINEL' };
       }
@@ -322,7 +322,7 @@ for (const boundary of ['drawer', 'mode cycle', 'remove', 'reorder', 'Session', 
       const a = window.__GBDRAW_APP__;
       const send = Worker.prototype.postMessage;
       Worker.prototype.postMessage = function (message, ...args) {
-        if (message.operation === 'evaluateRules') {
+        if (message.operation === 'evaluateCatalogRules') {
           Worker.prototype.postMessage = send;
           window.__heldKind = message.payload?.kind;
           window.__releasePattern = () => send.call(this, message, ...args);
