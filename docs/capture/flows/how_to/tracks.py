@@ -719,7 +719,11 @@ def capture_gui_quantitative_tracks(
 
         _configure_title(page, "Complete AP027133.1 genome with quantitative tracks")
 
-        depth_section.evaluate("(element) => element.scrollIntoView({ block: 'start' })")
+        # The series card is taller than the sidebar: start at the Depth Window
+        # row so the card shows through its file row and the Add button.
+        page.get_by_label("Depth Window", exact=True).evaluate(
+            "(element) => element.closest('div').parentElement.scrollIntoView({ block: 'start' })"
+        )
         screenshot_bytes["track-settings.png"] = capture_screenshot(
             page,
             output_paths["track-settings.png"],
