@@ -68,7 +68,7 @@ import { proposalCountText, proposalView, windowChoices, windowDrafts, windowRef
  * @property {string} reference The proposal's line about the reference.
  * @property {string} cutGenes The reference CDS a window edge cuts, or ''.
  * @property {ProposalFileView[]} proposal
- * @property {string} count "N windows in M files".
+ * @property {string} countText "N windows in M files".
  * @property {string} createReason Why Create is disabled, or ''.
  * @property {{ setting: string, label: string, explicit: string, auto: string }[]} returnedToAuto
  * @property {string[]} notCarried
@@ -82,7 +82,7 @@ const TYPING_PAUSE_MS = 250;
 const closedDialog = () => ({
   show: false, screen: 'search', status: 'loading', message: '', files: [], rows: [], referenceReason: '', genes: null,
   targets: {}, settings: { program: 'tlosatn', bitscore: '', evalue: '', identity: '', alignmentLength: '' }, reference: '',
-  cutGenes: '', proposal: [], count: '', createReason: '', returnedToAuto: [], notCarried: [], edit: null
+  cutGenes: '', proposal: [], countText: '', createReason: '', returnedToAuto: [], notCarried: [], edit: null
 });
 
 /** The record of a key among the Files of the drawing, with its File. @param {FindDialogView} dialog @param {string} key */
@@ -347,7 +347,7 @@ const proposalActions = ({ dialog, session, begin, current, step, fail }, newDra
       }
       found.derived = reply;
       Object.assign(dialog, {
-        status: 'proposal', message: '', proposal: proposalView(search, reply, drafts, names), count: proposalCountText(drafts),
+        status: 'proposal', message: '', proposal: proposalView(search, reply, drafts, names), countText: proposalCountText(drafts),
         createReason: drafts.some((draft) => draft.ticked) ? '' : t('Tick at least one window to create the drawing.'),
         ...derivedDrawingNotes(reply.drawing)
       });

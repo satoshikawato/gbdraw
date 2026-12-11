@@ -43,6 +43,10 @@ assert.match(versionRefusal({ reason: 'SESSION_TOO_NEW', sessionVersion: 49, lat
   /Session version 49 is newer than this gbdraw supports \(48\)\./);
 assert.match(versionRefusal({ reason: 'SESSION_VERSION_UNSUPPORTED', sessionVersion: 34, readSessionVersions: ['27–33', '39–42', '44', '46–48'] }),
   /Unsupported session version: 34\. This gbdraw reads Session versions 27–33, 39–42, 44, and 46–48\./);
+// The Diagnostics detail lists the versions as the English summary does, with its "and".
+assert.match(normalizeUserFacingError({ code: 'INPUT_INVALID', stage: 'request-validation', context: { field: 'schema',
+  reason: 'SESSION_VERSION_UNSUPPORTED', sessionVersion: 34, readSessionVersions: ['27–33', '39–42', '44'] } },
+{ operation: 'session-load' }).details[0].text, /\nreadSessionVersions: 27–33, 39–42, and 44$/);
 assert.doesNotMatch(versionRefusal({ reason: 'SESSION_TOO_NEW', sessionVersion: 99, latestSessionVersion: 48 }), /Check the required fields/);
 // A context word list that is not a version list is dropped, not shown.
 assert.doesNotMatch(versionRefusal({ reason: 'SESSION_VERSION_UNSUPPORTED', sessionVersion: 34, readSessionVersions: ['<b>27</b>'] }), /<b>/);
@@ -61,11 +65,14 @@ assert.equal(sessionLimit({ sessionBytes: 600 * 1024 * 1024, sessionByteLimit: 5
   'The Session was not loaded: its settings and results are 600.0 MB, and the browser loads at most 512 MB. '
   + 'The gbdraw command line can draw this Session.');
 assert.equal(sessionLimit({ storageNeedBytes: 3 * 1024 * 1024 * 1024, storageFreeBytes: 1536 * 1024 * 1024 }, 'session-load').summary,
-  'The Session was not loaded: its inputs need 3072.0 MB of browser storage and 1536.0 MB is free. '
+  'The Session was not loaded: its inputs need 3,072.0 MB of browser storage and 1,536.0 MB is free. '
   + 'Free up disk space, then load it again. The gbdraw command line can draw this Session.');
 const saveStorage = sessionLimit({ storageNeedBytes: 700 * 1024 * 1024, storageFreeBytes: 100 * 1024 * 1024,
   largestInputs: ['depth-a.tsv', 'depth\u0007b.tsv', 'x'.repeat(400), 'fourth.tsv'] }, 'session-save');
-assert.match(saveStorage.summary, /^The Session was not saved: it needs up to 700\.0 MB of browser storage and 100\.0 MB is free\. Largest inputs: depth-a\.tsv, depth b\.tsv, x{80}\. Free up disk space, or close private windows, then save again\.$/);
+// Each name is cut at the bound Python's Generate refusal uses (INPUT_NAME_CHARACTERS, 200).
+assert.match(saveStorage.summary, /^The Session was not saved: it needs up to 700\.0 MB of browser storage and 100\.0 MB is free\. Largest inputs: depth-a\.tsv, depth b\.tsv, x{200}\. Free up disk space, or close private windows, then save again\.$/);
+assert.match(sessionLimit({ storageNeedBytes: 1, largestInputs: [`${'n'.repeat(116)}.tsv`] }, 'session-save').summary,
+  new RegExp(`Largest inputs: ${'n'.repeat(116)}\\.tsv\\.`), 'a 120-character name shows in full');
 assert.deepEqual(saveStorage.actions, ['select-input']);
 assert.equal(sessionLimit({ storageNeedBytes: 700 * 1024 * 1024, largestInputs: ['genome.gbk'] }, 'session-save').summary,
   'The Session was not saved: the browser has no room for it (up to 700.0 MB). Largest inputs: genome.gbk. '

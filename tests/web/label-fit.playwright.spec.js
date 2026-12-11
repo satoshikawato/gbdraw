@@ -82,7 +82,7 @@ test('overlapping labels: the dialog shows every row; Cancel writes nothing; App
   const separate = dialog.locator('[data-label-fit-row="separate_features"]');
   await expect(separate).toContainText('separate overlapping features');
   await expect(separate).toContainText('Resolve Overlaps On');
-  await expect(separate).toContainText(/\d+ × \d+ px/);
+  await expect(separate).toContainText(/\d[\d,]* × \d[\d,]* px/);
   await expect(separate.locator('[data-label-fit-note]')).toHaveText('15 leader pairs still cross.');
   await shot(dialog.getByRole('dialog'), 'label-fit-dialog-crossing-row.png');
 

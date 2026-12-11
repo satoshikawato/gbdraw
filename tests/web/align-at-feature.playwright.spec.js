@@ -101,8 +101,8 @@ test('Align at feature rotates both mitogenomes in one step, Display start shows
   const undoCount = () => page.evaluate(() => window.__GBDRAW_HISTORY__.getUndoCount());
   const stepsBefore = await undoCount();
   const preview = await resolveSelector(page, 'gene=COX1');
-  await expect(preview).toContainText('#1 NC_012920.1 starts at base 5904 (rotated)');
-  await expect(preview).toContainText('#2 NC_002333.2 starts at base 6425 (rotated)');
+  await expect(preview).toContainText('#1 NC_012920.1 starts at base 5,904 (rotated)');
+  await expect(preview).toContainText('#2 NC_002333.2 starts at base 6,425 (rotated)');
   // Nothing changes before Apply.
   expect(await placement(page)).toEqual(before);
   expect(await undoCount()).toBe(stepsBefore);
@@ -162,8 +162,8 @@ test('Align at feature on a loaded Session of a two-record file rotates each rec
   expect(loaded.records.map(({ startCoordinate }) => startCoordinate)).toEqual([null, null]);
 
   const preview = await resolveSelector(page, 'gene=COX1');
-  await expect(preview).toContainText('#1 NC_012920.1 starts at base 5904 (rotated)');
-  await expect(preview).toContainText('#2 NC_002333.2 starts at base 6425 (rotated)');
+  await expect(preview).toContainText('#1 NC_012920.1 starts at base 5,904 (rotated)');
+  await expect(preview).toContainText('#2 NC_002333.2 starts at base 6,425 (rotated)');
   await page.getByTestId('linear-anchor-feature-apply').click();
   await expect(page.getByTestId('linear-anchor-feature-notice')).toHaveText('Records aligned at gene=COX1.', { timeout: 180_000 });
   const after = await placement(page);

@@ -9,7 +9,7 @@
 /** @import { AnnotationSetRow } from '../services/drawing/annotation-sets.js' */
 /** @import { DrawingState } from '../state.js' */
 import { annotationRowSetId, annotationSetForNewRow, annotationSetIdsOf, overlayRowsReaching } from '../services/track-slot-validation.js';
-import { joinSentences, listText, msg, t, tn } from '../utils/i18n.js';
+import { joinSentences, listText, msg, numberText, t, tn } from '../utils/i18n.js';
 
 /**
  * The edited checkbox, select, or button, with the members the placement owner reads; it names the
@@ -386,7 +386,7 @@ export const askTrackSourceRemoval = ({ askChoice, runUndoable, busy, rows, mode
           emptySeries.length === 0 ? '' : tn(emptySeries.length,
             'Depth series {series} stays empty, and Generate will ask for a file or its removal.',
             'Depth series {series} stay empty, and Generate will ask for a file or their removal.',
-            { series: listText(emptySeries.map((index) => `#${index + 1}`)) }),
+            { series: listText(emptySeries.map((index) => `#${numberText(index + 1)}`)) }),
           staying.length === 0 ? '' : tn(staying.length,
             '{rows} has no Depth file left. It stays in the stack, turned off.',
             '{rows} have no Depth file left. They stay in the stack, turned off.',

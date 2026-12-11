@@ -9748,8 +9748,7 @@
                             <span class="min-w-0 flex-1">
                                 <span class="block font-semibold first-letter:uppercase" :class="row.offered ? 'text-slate-800' : ''">{{ tm(row.title) }}</span>
                                 <span v-if="row.offered" class="block text-xs text-slate-600">
-                                    <template v-for="(setting, index) in row.settings" :key="setting.name">{{ index ? ', ' : '' }}{{ tm(setting.name) }} {{ typeof setting.value === 'string' ? tm(setting.value) : setting.value }}{{ setting.unit ? ` ${setting.unit}` : '' }}</template>
-                                    <template v-if="row.canvasSize"> · <span dir="ltr">{{ Math.round(row.canvasSize.width) }} × {{ Math.round(row.canvasSize.height) }} px</span></template>
+                                    {{ row.settingsText }}<template v-if="row.canvasSize"> · <span dir="ltr">{{ numberText(Math.round(row.canvasSize.width)) }} × {{ numberText(Math.round(row.canvasSize.height)) }} px</span></template>
                                     <span v-if="row.note" class="block text-amber-800" data-label-fit-note>{{ row.note }}</span>
                                 </span>
                                 <span v-else-if="row.status === 'computing'" class="block text-xs" role="status">{{ t('Computing…') }}</span>
@@ -10268,7 +10267,7 @@
                     </div>
                 </div>
                 <div class="mt-3 flex flex-wrap items-center justify-end gap-2">
-                    <span data-find-files-count class="me-auto text-xs text-slate-600">{{ numberText(findInOtherFiles.dialog.count) }}</span>
+                    <span data-find-files-count class="me-auto text-xs text-slate-600">{{ findInOtherFiles.dialog.countText }}</span>
                     <p v-if="findInOtherFiles.dialog.createReason" data-find-files-create-reason class="basis-full text-end text-xs text-slate-600">{{ findInOtherFiles.dialog.createReason }}</p>
                     <button type="button" data-history-ignore data-find-files-back @click="findInOtherFiles.back()" class="btn btn-secondary btn-sm">{{ t('Back') }}</button>
                     <button type="button" data-history-ignore data-find-files-cancel @click="findInOtherFiles.close()" class="btn btn-secondary btn-sm">{{ t('Cancel') }}</button>

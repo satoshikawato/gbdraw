@@ -1008,9 +1008,9 @@ const contextFor = (value) => {
     context.storageNeedBytes = value.storageNeedBytes;
     if (Number.isSafeInteger(value.storageFreeBytes) && value.storageFreeBytes >= 0) context.storageFreeBytes = value.storageFreeBytes;
   }
-  // At most three names of at most 80 characters each, each on one line.
+  // At most three names, each on one line and cut at the bound of an input name (INPUT_NAME_CHARACTERS).
   const inputs = (Array.isArray(value.largestInputs) ? value.largestInputs : []).slice(0, 3)
-    .map((name) => oneLine(name, 80)).filter(Boolean);
+    .map((name) => oneLine(name, INPUT_NAME_CHARACTERS)).filter(Boolean);
   if (inputs.length) context.largestInputs = inputs;
   // Python's Generate refusal cuts the name at the same bound (gbdraw/web_support/error_adapter.py).
   const inputName = oneLine(value.inputName, INPUT_NAME_CHARACTERS);
@@ -1087,7 +1087,7 @@ const sessionLimitParts = ({ code, operation, context }) => {
   const save = SESSION_WRITES.has(operation);
   if (code !== 'SESSION_SIZE_LIMIT' || (!save && operation !== 'session-load')) return null;
   /** @param {number} bytes */
-  const megabytes = (bytes) => (bytes / 1048576).toFixed(1);
+  const megabytes = (bytes) => numberText(bytes / 1048576, 1);
   if (storageNeedBytes !== undefined) {
     const need = megabytes(storageNeedBytes);
     const free = storageFreeBytes === undefined ? undefined : megabytes(storageFreeBytes);
@@ -1352,7 +1352,8 @@ export const normalizeUserFacingError = (value, {
   Number.isSafeInteger(summaryLimit) ? Math.max(0, Math.min(summaryLimit, 1000)) : 1000);
   result.summary = renderErrorText(result.summaryParts);
   const detail = [`Code: ${result.code}`, `Operation: ${result.operation}`, `Stage: ${result.stage}`,
-    ...Object.entries(result.context).map(([key, item]) => `${key}: ${Array.isArray(item) ? item.join(', ') : item}`),
+    ...Object.entries(result.context).map(([key, item]) => `${key}: ${Array.isArray(item)
+      ? (key === 'readSessionVersions' ? englishListText(item) : item.join(', ')) : item}`),
     ...result.secondary.map((item) => `Secondary: ${item.code} / ${item.stage}`)].join('\n');
   result.details = [{ label: 'Diagnostics', text: detail.slice(0,
     Number.isSafeInteger(detailLimit) ? Math.max(0, Math.min(detailLimit, 4000)) : 4000) }].slice(0, 8);
