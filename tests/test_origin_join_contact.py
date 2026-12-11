@@ -376,6 +376,24 @@ def test_a_touching_join_in_order_draws_two_blocks_with_its_seam_where_they_meet
         assert sorted(_drawn_blocks(feature, 100)) == sorted(end - begin for begin, end in parts)
 
 
+@pytest.mark.parametrize("strand", [1, -1])
+@pytest.mark.parametrize("start", _STARTS)
+def test_the_label_of_a_touching_join_in_order_over_the_whole_record_stands_inside_one_of_its_blocks(strand, start):
+    # s26: dev read join(1..50,51..100) as one 100 bp label group (an order-free merge of its two parts) and put
+    # the label outside the circle at the origin, or across the seam at 50|51; the feature is drawn as two blocks,
+    # so its label stands inside one of them, at its middle, as for join(1..50,51..99).
+    record = _whole_record(100, *(((0, 50), (50, 100)) if strand == 1 else ((50, 100), (0, 50))), strand=strand)
+    feature = _features(record, "circular", start)["whole"]
+    if start is None:
+        span = _candidate_segment(feature, 100)[3]
+    else:
+        segment = display_label_segment(feature, 100, circular=True)
+        assert segment is not None
+        span = segment.span
+    assert span <= 51
+    assert _whole_view_labels(record, start)["whole"]["is_embedded"]
+
+
 @pytest.mark.parametrize("start", [None, 2])
 def test_a_two_base_join_over_the_origin_draws_one_block(start):
     # join(2,1) on a 2 bp record: two 1 bp parts that touch at both ends, one block of 2 bp.

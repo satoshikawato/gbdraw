@@ -16,6 +16,11 @@
   the circle. Touching parts are joined only where the feature's own order
   crosses the origin: a join written in order, such as `join(1..50,51..100)`,
   is drawn as before, as two blocks.
+- Fixed: In a Circular diagram, the label of a join written in order whose
+  parts touch and cover the whole circular record, such as `join(1..50,51..100)`
+  on a 100 bp record, now stands inside one of its two blocks at its middle, as
+  for any join drawn as two blocks. It stood outside the circle at the origin,
+  or across the place where the two parts meet.
 - Fixed: A join over the origin that leaves base 1 out, such as
   `join(2901..3000,2..100)`, now shows its 1-base gap and connector line in the
   whole Circular view as it does from a display start, and its label stands on
