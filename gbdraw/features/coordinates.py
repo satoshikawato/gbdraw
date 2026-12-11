@@ -112,7 +112,7 @@ def origin_join_order(parts: Sequence[_P], origin_length: int | None) -> list[_P
       cross the origin and is drawn as written, like any other join whose parts touch: two blocks, None.
 
     The Circular whole view draws the pair as one block, a display start draws it as one block across the contact
-    (``_joined_at_origin``), and lanes read the arc they cover (``get_feature_ends``).
+    (``circular_runs``), and lanes read the arc they cover (``get_feature_ends``).
     """
 
     if origin_length is None or len(parts) != 2 or parts[0].strand != parts[1].strand:
@@ -191,8 +191,6 @@ def project_feature_parts(
     result: list[FeatureDisplayPart] = []
     previous_index = None
     for index, part in enumerate(parts):
-        if part.start == part.end:
-            continue
         if previous_index is not None and not is_trans_spliced:
             previous = parts[previous_index]
             gaps = connector_gaps(previous, part, exons[previous_index].strand, exons[index].strand, crossing)

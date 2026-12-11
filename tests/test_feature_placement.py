@@ -1380,7 +1380,8 @@ def test_final_svg_isolated_secondary_lane_keeps_empty_main(monkeypatch, mode, s
     root = ET.fromstring((drawing.drawing if hasattr(drawing, "drawing") else drawing).tostring())
     paths = [p for p in root.iter() if p.get("data-gbdraw-feature-part") in {"block", "connector"}
              and not p.get("id", "").endswith("__outline")]
-    assert len(paths) == (3 if start is None else 4)
+    # From a display start a Linear line cuts the first part in two; a Circular part across the display axis stays one block.
+    assert len(paths) == (3 if start is None or mode == "circular" else 4)
     assert record.seq == before.seq and record.features == before.features
     assert record.annotations == before.annotations
     number = r"[-+0-9.eE]+"

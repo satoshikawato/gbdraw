@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from ..features.objects import FeatureDisplayPart, FeatureObject
 from ..layout.record_coordinates import RecordDisplayTransform
+from ..svg.circular_features import circular_runs, run_bounds
 
 
 @dataclass(frozen=True)
@@ -26,33 +27,12 @@ def _size(part: FeatureDisplayPart) -> int:
 
 
 def _longest_run(group: list[FeatureDisplayPart], length: int) -> list[FeatureDisplayPart]:
-    """The stretch of ``group`` a label stands on: its longest run, the first of equal ones in traversal order.
-
-    ``group`` is in the feature's traversal order. A fragment continues the run before it where it starts at the
-    point that run ended, read in the feature's direction, also over the origin of a ``length`` circle. The
-    fragments of a record on a circle it shares with other records meet only inside the record's arc, so a group
-    that the record's display cut splits is two runs, and its label stands on the longer one, away from the cut.
+    """The stretch of ``group`` a label stands on: its longest run as the Circular drawer draws it
+    (``circular_runs``), the first of equal ones in traversal order. The fragments of a record on a circle it shares
+    with other records meet only inside the record's arc, so a group that the record's display cut splits is two
+    runs, and its label stands on the longer one, away from the cut.
     """
-    forward = group[0].fragment.orientation == 1
-    runs: list[list[FeatureDisplayPart]] = []
-    for part in group:
-        last = runs[-1][-1].fragment if runs else None
-        if last is not None and (
-            (part.fragment.display_start - last.display_end if forward
-             else last.display_start - part.fragment.display_end) % length == 0
-        ):
-            runs[-1].append(part)
-        else:
-            runs.append([part])
-    return max(runs, key=lambda run: sum(_size(part) for part in run))
-
-
-def _run_bounds(run: list[FeatureDisplayPart], length: int) -> tuple[int, int]:
-    """Where ``run`` starts and ends on the circle: a run over the origin of a ``length`` circle ends before it
-    starts, and a run round the whole circle ends ``length`` after it starts (``end_over_origin``)."""
-    ordered = run if run[0].fragment.orientation == 1 else run[::-1]
-    start, end = ordered[0].fragment.display_start, ordered[-1].fragment.display_end
-    return (start, start + length) if end % length == start % length else (start, end)
+    return max(circular_runs(group, length, across_parts=True), key=lambda run: sum(_size(part) for part in run))
 
 
 def display_label_segment(
@@ -100,7 +80,7 @@ def display_label_segment(
                          else anchor.source_end - distance)
         if circular and middle == length:
             middle = record_transform.source_boundary_to_display_offset(int(source_middle))
-    start, end = _run_bounds(run, length)
+    start, end = run_bounds(run, length)
     return DisplayLabelSegment(
         start, end,
         middle, span, group[0].strand,

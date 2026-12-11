@@ -232,7 +232,10 @@ def test_display_fragments_preview_and_standalone_source_actions(source_server, 
         feature_paths = page.locator('path[data-gbdraw-feature-id][fill="#54bcf8"]')
         feature_id = feature_paths.first.get_attribute('data-gbdraw-feature-id')
         feature_paths = page.locator(f'path[data-gbdraw-feature-id="{feature_id}"]:not([fill="none"])')
-        assert feature_paths.count() == 2
+        # The feature runs across the display start: Linear cuts it into two fragments at the row ends, Circular draws the
+        # pieces that meet at the display axis as one block.
+        drawn_blocks = 2 if mode == "linear" else 1
+        assert feature_paths.count() == drawn_blocks
         feature_payloads = []
         feature_bases = str(record().features[0].extract(record().seq))
         for index in range(feature_paths.count()):
@@ -255,7 +258,7 @@ def test_display_fragments_preview_and_standalone_source_actions(source_server, 
                 page.evaluate("fixtureDownload('feature.fna', fixtureState.clickedFeature.value.sequence.nucleotideFasta)")
             assert Path(download_info.value.path()).read_text() == fasta
             feature_payloads.append(payload)
-        assert feature_payloads[0] == feature_payloads[1]
+        assert len(feature_payloads) == drawn_blocks and all(p == feature_payloads[0] for p in feature_payloads)
 
         b_source, _, _ = interactive_fixture(mode, reverse, start=11, manual=manual)
         for content in (source, b_source, source):
@@ -294,7 +297,7 @@ def test_display_fragments_preview_and_standalone_source_actions(source_server, 
             assert fasta.count(">") == 2
             assert ["".join(part.splitlines()[1:]) for part in fasta.split(">")[1:]] == [query_sequence, subject_sequence]
         feature_paths = page.locator(f'path[data-gbdraw-feature-id="{feature_id}"]:not([fill="none"])')
-        assert feature_paths.count() == 2
+        assert feature_paths.count() == drawn_blocks
         for index in range(feature_paths.count()):
             feature_paths.nth(index).dispatch_event('click')
             popup = page.locator('#gbdraw-feature-popup')

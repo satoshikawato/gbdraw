@@ -257,9 +257,7 @@ def test_plan_labels_select_projected_coverage_and_connect_leaders(mode, placeme
     features, labels = captured[-1]
     feature = next(iter(features.values()))
     blocks = [p.fragment for p in feature.display_parts if p.kind == "block"]
-    if shape == "empty":
-        assert not labels
-        return
+    # "empty" is a between position (4000^4001) at the display axis: one 0 bp point with its label, as in the whole view.
     assert len(labels) == 1
     label, = labels
     if mode == "linear":
@@ -269,6 +267,7 @@ def test_plan_labels_select_projected_coverage_and_connect_leaders(mode, placeme
             (False, "multipart"): 3000, (True, "multipart"): 7001,
             (False, "origin"): 5500, (True, "origin"): 3501,
             (False, "tie"): 1000, (True, "tie"): 1000.5,
+            (False, "empty"): 0, (True, "empty"): 1,
         }[reverse, shape]
         record_group = next(n for n in root.iter() if n.get("data-gbdraw-record-id") == "duplicate"
                             and n.get("data-gbdraw-role") is None)
@@ -280,7 +279,7 @@ def test_plan_labels_select_projected_coverage_and_connect_leaders(mode, placeme
         left, right, top, bottom = calculate_label_bounds(label)
         assert left < right and top < bottom
     else:
-        expected = {"ordinary": 8500, "cut": 500, "multipart": 3000, "origin": 6000, "tie": 0}[shape]
+        expected = {"ordinary": 8500, "cut": 500, "multipart": 3000, "origin": 6000, "tie": 0, "empty": 0}[shape]
         if reverse:
             expected = (1 - expected) % 10000
         assert label["middle"] == pytest.approx(expected)

@@ -204,11 +204,10 @@ def test_inverse_permutation_and_fragment_length_properties(step):
                         for f in fragments
                     )
                     assert len(fragments) <= 2
-                    if hi == lo:
-                        assert fragments == ()
-                    else:
-                        assert sum(f.biological_start for f in fragments) == 1
-                        assert sum(f.biological_end for f in fragments) == 1
+                    # A zero-length interval is one 0 bp point, with both ends (OV-4058).
+                    assert len(fragments) >= 1 and (hi != lo or len(fragments) == 1)
+                    assert sum(f.biological_start for f in fragments) == 1
+                    assert sum(f.biological_end for f in fragments) == 1
 
 
 @pytest.mark.parametrize(
@@ -305,7 +304,7 @@ def test_length_one_base_boundary_full_and_empty(step):
         (f.display_start, f.display_end)
         for f in tx.project_interval(SourceInterval(0, 1))
     ] == [(0, 1)]
-    assert tx.project_interval(SourceInterval(0, 0)) == ()
+    assert [(f.display_start, f.display_end) for f in tx.project_interval(SourceInterval(0, 0))] == [(0, 0)]
 
 
 def test_unset_local_fast_paths_and_existing_crop_affine_meaning():
@@ -456,9 +455,11 @@ def test_nonuniform_periodic_series_interpolation_preserves_sample_identity():
     assert sampled.seam_sampled
 
 
-@pytest.mark.parametrize("parts", [(), (SourceInterval(0, 0),)])
-def test_empty_parts_have_no_terminals(parts):
-    assert transform(start=5).project_parts(parts) == ()
+def test_no_parts_project_nothing_and_an_empty_part_is_one_terminal_point():
+    assert transform(start=5).project_parts(()) == ()
+    (point,) = transform(start=5).project_parts((SourceInterval(0, 0),))
+    assert point.display_start == point.display_end
+    assert point.biological_start and point.biological_end
 
 
 def test_multipart_preserves_explicitly_absent_terminals_and_default_ordinals():

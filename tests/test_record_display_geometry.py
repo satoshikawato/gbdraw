@@ -20,6 +20,7 @@ from gbdraw.api.requests import (
     RecordPresentation, InMemoryRecordSource, GenBankInputSource,
 )
 from gbdraw.features.coordinates import project_feature_parts
+from gbdraw.svg.circular_features import circular_runs
 
 
 def _record(parts=None):
@@ -104,8 +105,10 @@ def test_feature_fragment_coverage_terminals_and_unknown_strand(strand, reverse,
     fragments = project_feature_parts(plan.records[0].features[0].location.parts, plan.transforms[0], origin_length=10)
     blocks = [p for p in fragments if p.kind == "block"]
     assert sum(p.fragment.source_end - p.fragment.source_start for p in blocks) == bounds[1] - bounds[0]
-    assert sum(p.fragment.biological_end for p in blocks) == int(bounds[0] != bounds[1] and strand in (1, -1))
-    assert all(0 <= p.fragment.display_start < p.fragment.display_end <= 10 for p in blocks)
+    # A zero-length part (5^6) is a 0 bp block with the feature's 3' end, as the whole view draws it (OV-4058).
+    assert sum(p.fragment.biological_end for p in blocks) == int(strand in (1, -1))
+    assert all(0 <= p.fragment.display_start <= p.fragment.display_end <= 10 for p in blocks)
+    assert all(p.fragment.display_start < p.fragment.display_end for p in blocks) == (bounds[0] != bounds[1])
     if strand not in (1, -1):
         assert all(p.strand == "undefined" for p in blocks)
     # Exercise both final path generators for the same true-boundary geometry.
@@ -118,8 +121,11 @@ def test_feature_fragment_coverage_terminals_and_unknown_strand(strand, reverse,
     feature.display_parts = fragments
     circular = Circular(100, 10, .1, .5, 0, "middle", False, head_length_ratio=1.0).generate_circular_gene_path(feature)
     linear = Linear(10, 100, 10, 1, feature.strand, False, 1).generate_linear_gene_path(feature)
-    assert len(circular) == len(linear) == len(blocks)
-    for part, cp, lp in zip(blocks, circular, linear, strict=True):
+    assert len(linear) == len(blocks)
+    # The Circular drawer draws the pieces the display cut makes of one part as one closed block (circular_runs).
+    assert len(circular) == len(circular_runs(blocks, 10, across_parts=False))
+    assert all(len(cp) == 2 and cp[1].rstrip().endswith("z") for cp in circular)
+    for part, lp in zip(blocks, linear, strict=True):
         fragment = part.fragment
         xs = [float(v) for v in re.findall(r"[ML]\s*([-+\d.eE]+),", lp[1])]
         assert min(xs) == pytest.approx(fragment.display_start * 10)
@@ -133,8 +139,7 @@ def test_feature_fragment_coverage_terminals_and_unknown_strand(strand, reverse,
             head_x = fragment.display_end if part.strand == "positive" else fragment.display_start
             assert (head_x * 10, middle) in points
         if fragment.artificial_start or fragment.artificial_end:
-            assert len(cp) == len(lp) == 3
-            assert not cp[2].rstrip().endswith("z")
+            assert len(lp) == 3
             assert not lp[2].rstrip().endswith("z")
             previous = None
             for command, x, y in re.findall(r"([ML])\s*([-+\d.eE]+),([-+\d.eE]+)", lp[2]):
@@ -230,17 +235,16 @@ def test_multi_record_builder_receives_each_instance_transform(mode, monkeypatch
 
 
 @pytest.mark.parametrize("mode", ["circular", "linear"])
-@pytest.mark.parametrize("start", [1, 10])
+@pytest.mark.parametrize("start", [None, 1, 10])
 @pytest.mark.parametrize("bounds", [(0, 0), (0, 1), (9, 10), (0, 10)])
 def test_full_builder_empty_and_boundary_features(mode, start, bounds):
     record = _record([SimpleLocation(*bounds, strand=1)])
     paths = _paths(plan_request(_request(mode, InMemoryRecordSource(record), start)))
     fills = [p for p in paths if not p.get("id", "").endswith("__outline")]
-    if bounds == (0, 0):
-        assert fills == []
-    else:
-        assert len(fills) == (2 if bounds == (0, 10) and start == 10 else 1)
-        assert all(p.get("d") and "nan" not in p.get("d").lower() for p in paths)
+    # A zero-length part (0^1) is one 0 bp block in every view (OV-4058); the Circular drawer draws a part the
+    # display cut splits as one block (circular_runs), the Linear drawer as its two pieces.
+    assert len(fills) == (2 if bounds == (0, 10) and start == 10 and mode == "linear" else 1)
+    assert all(p.get("d") and "nan" not in p.get("d").lower() for p in paths)
 
 
 def test_already_resolved_collection_rebinds_display_without_rc_or_crop():
@@ -258,15 +262,19 @@ def test_already_resolved_collection_rebinds_display_without_rc_or_crop():
     assert collection.transforms[0].start_coordinate == 3
 
 
-def test_empty_parts_gain_no_terminals_and_mixed_strand_parts_connect_as_unrotated():
+def test_empty_parts_are_0_bp_blocks_and_mixed_strand_parts_connect_as_unrotated():
     from gbdraw.layout.record_coordinates import RecordDisplayTransform
     exons = [SimpleLocation(0, 0, strand=1), SimpleLocation(1, 3, strand=1),
              SimpleLocation(5, 5, strand=1), SimpleLocation(7, 9, strand=-1)]
     geometry = project_feature_parts(exons, RecordDisplayTransform(10, 1, 1, 5, True), origin_length=10)
-    # A display start draws the connection the whole record draws: by the first part's strand (connector_gaps).
-    # The gap [3, 7) crosses the display cut at base 5, so its line is drawn in two pieces.
-    assert [(p.kind, p.fragment.part_index) for p in geometry] == [("block", 1), ("line", 3), ("line", 3), ("block", 3)]
-    assert sum(p.fragment.display_end - p.fragment.display_start for p in geometry if p.kind == "line") == 4
+    # A display start draws the parts and connections the whole record draws (get_exon_and_intron_coordinates):
+    # a zero-length part is a 0 bp block (OV-4058); lines by the first part's strand (connector_gaps). The gap [3, 5)
+    # crosses the display cut at base 5, so its line is drawn in two pieces.
+    assert [(p.kind, p.fragment.part_index) for p in geometry] == [
+        ("block", 0), ("line", 1), ("block", 1), ("line", 2), ("line", 2), ("block", 2), ("line", 3), ("block", 3),
+    ]
+    assert sum(p.fragment.display_end - p.fragment.display_start for p in geometry if p.kind == "line") == 5
     blocks = [p for p in geometry if p.kind == "block"]
-    assert [p.strand for p in blocks] == ["positive", "negative"]
-    assert [p.fragment.biological_end for p in blocks] == [False, True]
+    assert [p.fragment.display_end - p.fragment.display_start for p in blocks] == [0, 2, 0, 2]
+    assert [p.strand for p in blocks] == ["positive", "positive", "positive", "negative"]
+    assert [p.fragment.biological_end for p in blocks] == [False, False, False, True]
