@@ -17,8 +17,8 @@
   ],
   "files": {
     "gallery/examples.json": {
-      "bytes": 35279,
-      "sha256": "9273b35e30aa2dacdcb4ff92776b9526045251f2bd4698190b9cb1d93ebc61ce"
+      "bytes": 35583,
+      "sha256": "bb0e55a3f7158645aadf0f5d385a29bb4db9c11e6cfd9b54ee82494a22464c76"
     },
     "gallery/examples/BGC0000708-BGC0000713.svg": {
       "bytes": 1320281,
@@ -53,8 +53,8 @@
       "sha256": "3b40b323f54bc83306d9deaed5af829df1e228d3a60f01196f8cc93f2ef62728"
     },
     "gallery/examples/hepatoplasmataceae_orthogroup.svg": {
-      "bytes": 16668702,
-      "sha256": "b26f2cc870ca9bbbd7ecd027dc3e293546fd20326f52e54810ca9360f4a769bc"
+      "bytes": 17416636,
+      "sha256": "c5d3fa614a57f7266501a872d0d49264c031c1b57d2282b679cb6aea35e4be88"
     },
     "gallery/examples/lambda_basic_linear.svg": {
       "bytes": 870616,
@@ -109,8 +109,8 @@
       "sha256": "ef7c834a86757317440df4faf2e54233fa43242a32edec4b9e1a60d219e2d912"
     },
     "gallery/sessions/hepatoplasmataceae_orthogroup.gbdraw": {
-      "bytes": 12026047,
-      "sha256": "183efd3cb9e7cf364dd6a5da334954662e76aa83cc94081d34017a527030e158"
+      "bytes": 12033753,
+      "sha256": "07085a05ae9de68b92e9bf2511a84973ff3e3baf52bee18f75dd7a337f7e2b94"
     },
     "gallery/sessions/lambda_basic_linear.gbdraw": {
       "bytes": 92593,
@@ -165,8 +165,8 @@
       "sha256": "32882e9bc49464c4a32a1cbbfe030b7225c7a9993ff7fad3ad322ccfa6106b74"
     },
     "gallery/sources/hepatoplasmataceae_orthogroup.svg": {
-      "bytes": 5550918,
-      "sha256": "880c6644a5f203347d6b92786f82021790c884a6e8681ab4d2fe29357b35e2b9"
+      "bytes": 5552980,
+      "sha256": "dc9191e530443560ac4a6f0775f2af811eaa8f6ebd06d55375c3e4cee795bf89"
     },
     "gallery/sources/lambda_basic_linear.svg": {
       "bytes": 129602,
@@ -221,8 +221,8 @@
       "sha256": "c5119136d1d5b8b1e0b116929b428267b26892345fa6bb8a86535b343da62315"
     },
     "gallery/thumbnails/hepatoplasmataceae_orthogroup.webp": {
-      "bytes": 21118,
-      "sha256": "64ea1e068ee88c77dad558a99f35778fbb3c74d8c8fd1fddfd2f2df203a2e2ff"
+      "bytes": 19730,
+      "sha256": "161a1ca3d27b9e43f0f3c1d28479c492e015bbea74fa21e90f5c0e3a6aeb9318"
     },
     "gallery/thumbnails/lambda_basic_linear.webp": {
       "bytes": 24090,

@@ -315,6 +315,36 @@ def test_refresh_reopens_stored_protein_results_in_the_declared_mode() -> None:
     assert _reopen_for_publication(gallery_path.parent / TEST_INPUT_SESSION_FILES[0], same_name) == 1
 
 
+def test_refresh_reopens_the_web_bindings_of_stored_protein_results() -> None:
+    """A Web-saved Session's adopted comparison bindings follow the reopened request (OV-4205).
+
+    The Web saves, next to each stored protein comparison of the request, a
+    ``linearCanonicalComparisons`` binding naming its resource. The reopen
+    removes those resources, so the bindings that name them leave too, and the
+    pipeline marker's binding takes the declared mode; otherwise the
+    publication bridge refuses the Session (INPUT_INVALID/FIELDS).
+    """
+
+    session = _stored_protein_session(None)
+    session["webFiles"] = {
+        "bindings": {
+            "schema": 2,
+            "linearCanonicalComparisons": [
+                {"kind": "precomputedProteinComparison", "encoding": "canonicalTsv",
+                 "file": {"resourceId": "table-1", "name": "t.tsv", "type": "", "lastModified": 0}},
+                {"kind": "orthogroupResult", "encoding": "canonicalJson",
+                 "file": {"resourceId": "groups", "name": "g.json", "type": "", "lastModified": 0}},
+                {"kind": "generatedProteinComparison", "mode": "none", "pairs": [], "settings": {}},
+            ],
+        }
+    }
+
+    assert _reopen_for_publication(Path("hepatoplasmataceae_orthogroup.gbdraw"), session) == 1
+    assert session["webFiles"]["bindings"]["linearCanonicalComparisons"] == [
+        {"kind": "generatedProteinComparison", "mode": "orthogroup", "pairs": [], "settings": {}}
+    ]
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize(
     "session_path",
