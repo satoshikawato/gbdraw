@@ -1705,7 +1705,11 @@ export const createAppSetup = () => {
   const {
     setDepthTrackColor, setDepthTrackLabel, setDepthTrackLegendLabelForSlot, syncDepthTrackSlotLabel
   } = createDepthSeriesEdits({
-    state, mode, sessionOperationAvailability, retireLegendStylesOfUnnamedCaptions
+    state, mode, sessionOperationAvailability, retireLegendStylesOfUnnamedCaptions,
+    trackRowEdited: {
+      circular: circularTrackSlotEditor.circularTrackRowEdited,
+      linear: linearTrackSlotEditor.linearTrackRowEdited
+    }
   });
   const {
     replaceCircularDepthFile, setCircularDepthFile, setLinearDepthFiles, setLinearDepthFile, setLinearSourceDepthFile,
@@ -3908,6 +3912,7 @@ export const createAppSetup = () => {
     circularDrawingDinucleotide: circularTrackSlotEditor.circularDrawingDinucleotide,
     updateCircularTrackSlotMeasure: circularTrackSlotEditor.updateCircularTrackSlotMeasure,
     updateCircularTrackSlotGap: circularTrackSlotEditor.updateCircularTrackSlotGap,
+    circularTrackRowEdited: circularTrackSlotEditor.circularTrackRowEdited,
     circularTrackRendererLabel: circularTrackSlotEditor.circularTrackRendererLabel,
     resetCircularTrackSlotsFromSimpleControls: circularTrackSlotEditor.resetCircularTrackSlotsFromSimpleControls,
     resetCircularTrackSlotsToPreset: circularTrackSlotEditor.resetCircularTrackSlotsToPreset,
@@ -3991,6 +3996,7 @@ export const createAppSetup = () => {
     canMoveLinearTrackSlotToAxis: linearTrackSlotEditor.canMoveLinearTrackSlotToAxis,
     updateLinearTrackSlotRenderer: linearTrackSlotEditor.updateLinearTrackSlotRenderer,
     updateLinearTrackSlotPlacement: linearTrackSlotEditor.updateLinearTrackSlotPlacement,
+    linearTrackRowEdited: linearTrackSlotEditor.linearTrackRowEdited,
     linearTrackSlotIssue: linearTrackSlotEditor.linearTrackSlotIssue,
     linearTrackGlobalIssues: linearTrackSlotEditor.linearTrackGlobalIssues,
     linearAnnotationAnchorOptions: linearTrackSlotEditor.linearAnnotationAnchorOptions,

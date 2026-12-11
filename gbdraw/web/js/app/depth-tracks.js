@@ -32,7 +32,7 @@ import {
   uploadedDepthFileCount
 } from '../services/depth-track-state.js';
 import { msg, t, tn } from '../utils/i18n.js';
-import { askTrackSourceRemoval } from './track-slot-edits.js';
+import { askTrackSourceRemoval, placingRowSetters } from './track-slot-edits.js';
 /** @import { DiagramMode, DrawingState, LinearSeq, SessionBusy, WebState } from '../state.js' */
 /** @import { AskingStackPorts, SwitchedTrackRow } from './track-slot-edits.js' */
 /** @import { FileLike } from '../services/session-resource-backing.js' */
@@ -348,6 +348,8 @@ export const createDepthTrackPanels = ({ state, shownDrawingOfMode }) => {
  * @property {{ readonly value: DiagramMode }} mode The shown drawing's mode.
  * @property {() => SessionBusy | null} sessionOperationAvailability
  * @property {RetireLegendStyles} retireLegendStylesOfUnnamedCaptions
+ * @property {Record<DiagramMode, (event?: Event) => void>} trackRowEdited Each mode's stack editor's hook for an edit of
+ *   a row of its stack, which places the stack (OV-3926).
  */
 
 /**
@@ -356,7 +358,7 @@ export const createDepthTrackPanels = ({ state, shownDrawingOfMode }) => {
  * @param {DepthSeriesEditsPorts} ports
  */
 export const createDepthSeriesEdits = ({
-  state, mode, sessionOperationAvailability, retireLegendStylesOfUnnamedCaptions
+  state, mode, sessionOperationAvailability, retireLegendStylesOfUnnamedCaptions, trackRowEdited
 }) => {
   /** @param {number} index @param {unknown} value */
   const setDepthTrackColor = (index, value) => {
@@ -413,7 +415,11 @@ export const createDepthSeriesEdits = ({
     if (hasSource) delete slot.depth_binding_error;
     syncDepthTrackSlotLabelsForTrack(drawing, trackIndex);
   };
-  return { setDepthTrackColor, setDepthTrackLabel, setDepthTrackLegendLabelForSlot, syncDepthTrackSlotLabel };
+  return {
+    setDepthTrackColor, setDepthTrackLabel, syncDepthTrackSlotLabel,
+    // A Depth row's Legend label is an edit of its stack's row, which places that stack (OV-3926).
+    ...placingRowSetters(() => trackRowEdited[mode.value](), { setDepthTrackLegendLabelForSlot })
+  };
 };
 
 /**

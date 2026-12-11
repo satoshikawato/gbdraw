@@ -4860,6 +4860,7 @@
                                                 :key="entry.kind === 'axis' ? 'linear-axis-row' : linearTrackSlotEditorKey(entry.slot)"
                                                 :data-capture="entry.kind === 'axis' ? 'linear-track-axis-row' : `linear-track-slot-${entry.slot.id}`"
                                                 role="group"
+                                                @change="linearTrackRowEdited($event)"
                                                 :aria-label="entry.kind === 'axis' ? t('Linear track axis') : t('Linear track slot {id}', { id: entry.slot.id })"
                                             >
                                                 <div
@@ -5263,6 +5264,7 @@
                                                 :key="entry.kind === 'axis' ? 'circular-axis-row' : circularTrackSlotEditorKey(entry.slot)"
                                                 :data-capture="entry.kind === 'axis' ? 'circular-track-axis-row' : `circular-track-slot-${entry.slot.id}`"
                                                 role="group"
+                                                @change="circularTrackRowEdited($event)"
                                                 :aria-label="entry.kind === 'axis' ? t('Circular track axis') : t('Circular track slot {id}', { id: entry.slot.id })"
                                             >
                                                 <div

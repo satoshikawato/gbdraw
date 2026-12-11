@@ -4,7 +4,7 @@
 // Hide GC Skew reaches only the GC rows, Reset follows the loaded Depth
 // series, and Duplicate is unavailable while a Session operation runs.
 import assert from 'node:assert/strict';
-import { cp, writeFile } from 'node:fs/promises';
+import { cp, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
@@ -1586,3 +1586,118 @@ for (const mode of ['circular', 'linear']) {
     assert.deepEqual(stackShape(opened, mode).rows, drawn.rows);
   });
 }
+
+// OV-3926: an edit of a row of a stack nobody placed places it (`trackStackPlacedByRowEdit`): its Axis index is set to
+// the index the rows read as, so Use custom stack turned on keeps the edit instead of building the stack again from
+// the simple controls. The row setters that do not normalize the stack place it themselves; a field the template
+// writes itself (`v-model`) places it through the row group's change hook (`<mode>TrackRowEdited`, index.html). A
+// placed stack is left as it is.
+const offAndUnplaced = (mode) => {
+  const opened = MODES[mode](createDefaultAdv(mode)[`${mode}_track_slots`]);
+  const drawing = opened.state.activeDrawing();
+  drawing.adv[`${mode}_track_slots_enabled`] = false;
+  drawing.adv[`${mode}_track_slots_axis_index`] = null;
+  return opened;
+};
+const rowOf = (opened, renderer) => opened.slots().find((slot) => slot.renderer === renderer);
+/** The template's own write of a row field, then the change the row group hears. */
+const templateWrite = (opened, mode, renderer, write) => {
+  write(rowOf(opened, renderer));
+  opened.editor[`${mode}TrackRowEdited`]();
+};
+const ROW_EDITS = [
+  ['circular', 'the GC skew row\'s positive color', (opened) => opened.editor.setCircularTrackSlotSkewColor(rowOf(opened, 'dinucleotide_skew'), 'positive_color', '#123456'),
+    (opened) => rowOf(opened, 'dinucleotide_skew')?.params?.positive_color, '#123456'],
+  ['circular', 'the GC content row\'s Legend label', (opened) => templateWrite(opened, 'circular', 'dinucleotide_content', (row) => { row.params = { ...row.params, legend_label: 'My GC' }; }),
+    (opened) => rowOf(opened, 'dinucleotide_content')?.params?.legend_label, 'My GC'],
+  ['circular', 'the GC skew row\'s ID', (opened) => templateWrite(opened, 'circular', 'dinucleotide_skew', (row) => { row.id = 'my_skew'; }),
+    (opened) => rowOf(opened, 'dinucleotide_skew')?.id, 'my_skew'],
+  ['linear', 'the features row\'s Show labels', (opened) => templateWrite(opened, 'linear', 'features', (row) => { row.params = { ...row.params, show_labels: false }; }),
+    (opened) => rowOf(opened, 'features')?.params?.show_labels, false],
+  ['linear', 'the features row\'s ID', (opened) => templateWrite(opened, 'linear', 'features', (row) => { row.id = 'genes'; }),
+    (opened) => rowOf(opened, 'features')?.id, 'genes']
+];
+for (const [mode, field, edit, read, expected] of ROW_EDITS) {
+  test(`${mode}: an edit of ${field} while Use custom stack is off places the stack, and Use custom stack keeps it (OV-3926)`, () => {
+    const opened = offAndUnplaced(mode);
+    edit(opened);
+    const axis = opened.state.activeDrawing().adv[`${mode}_track_slots_axis_index`];
+    assert.equal(Number.isInteger(axis), true, `the edit sets the Axis index the rows read as: ${axis}`);
+    opened.turnOn(true);
+    assert.deepEqual(read(opened), expected);
+  });
+}
+test('linear: the height setter places the stack (OV-3926)', () => {
+  const opened = offAndUnplaced('linear');
+  opened.editor.setLinearTrackSlotHeight(rowOf(opened, 'features'), '30');
+  assert.equal(opened.state.activeDrawing().adv.linear_track_slots_axis_index, 0, 'the index the features row reads as');
+});
+for (const mode of ['circular', 'linear']) {
+  test(`${mode}: the Legend label of a Depth row a Depth file added places the stack; Use custom stack keeps it (OV-3926)`, async () => {
+    globalThis.window ??= { Vue: loadPageVue() };
+    const { createDepthSeriesEdits } = await import(pathToFileURL(join(repoRoot, 'gbdraw', 'web', 'js', 'app', 'depth-tracks.js')));
+    const opened = offAndUnplaced(mode);
+    addDepthFile(opened, mode);
+    assert.equal(opened.state.activeDrawing().adv[`${mode}_track_slots_axis_index`], null, 'the Depth file places no stack');
+    const { setDepthTrackLegendLabelForSlot } = createDepthSeriesEdits({
+      state: opened.state, mode: { value: mode }, sessionOperationAvailability: () => null,
+      retireLegendStylesOfUnnamedCaptions: (_drawing, change) => change(),
+      trackRowEdited: { circular: () => {}, linear: () => {}, [mode]: opened.editor[`${mode}TrackRowEdited`] }
+    });
+    setDepthTrackLegendLabelForSlot(rowOf(opened, 'depth'), 'Reads');
+    assert.equal(Number.isInteger(opened.state.activeDrawing().adv[`${mode}_track_slots_axis_index`]), true, 'the edit places the stack');
+    opened.turnOn(true);
+    assert.equal(rowOf(opened, 'depth')?.params?.legend_label, 'Reads');
+  });
+  test(`${mode}: the row hook leaves a placed stack as it is (OV-3926)`, () => {
+    const opened = MODES[mode](ROWS[mode]());
+    const drawing = opened.state.activeDrawing();
+    drawing.adv[`${mode}_track_slots_axis_index`] = null;
+    opened.editor[`${mode}TrackRowEdited`]();
+    assert.equal(drawing.adv[`${mode}_track_slots_axis_index`], null, 'a drawn stack keeps its unset index');
+  });
+  test(`${mode}: Feature density Add after a row edit while Use custom stack is off puts its row; Use custom stack keeps both (OV-3926)`, async () => {
+    const { createFeatureDensityTrackEditor } = await import(pathToFileURL(join(tempRoot, 'app', 'feature-density-tracks.js')));
+    const { createAskingStackPorts } = await import(pathToFileURL(join(tempRoot, 'app', 'track-slot-edits.js')));
+    const opened = offAndUnplaced(mode);
+    const drawing = opened.state.activeDrawing();
+    drawing.adv.features = ['CDS'];
+    templateWrite(opened, mode, 'features', (row) => { row.params = { ...row.params, show_labels: false }; });
+    const { askingStackPorts } = createAskingStackPorts({
+      askChoice: async () => 'hide', runUndoable: (_label, fn) => fn(), busy: () => null, shownDrawing: () => drawing
+    });
+    const densityEditor = createFeatureDensityTrackEditor({
+      shownDrawing: () => drawing, busy: () => null, askingStackPorts, changeTrackLayout: (apply) => apply(),
+      normalizeStack: (each) => (mode === 'circular' ? opened.editor.normalizeCircularTrackSlots(each) : opened.editor.normalizeLinearTrackSlots())
+    });
+    densityEditor.addFeatureDensityTrack();
+    assert.equal(rowOf(opened, 'feature_density')?.params?.track, 'track', 'the edited stack gets the track\'s row');
+    opened.turnOn(true);
+    assert.equal(rowOf(opened, 'features')?.params?.show_labels, false, 'the edit is kept');
+    assert.equal(rowOf(opened, 'feature_density')?.params?.track, 'track');
+  });
+}
+// Every field of a stack row that the template writes itself (`v-model` on `entry.slot`) sits inside the row group,
+// whose change hook places the stack (OV-3926).
+test('index.html: every v-model of a stack row lies inside a row group with the change hook that places the stack (OV-3926)', async () => {
+  const html = await readFile(join(repoRoot, 'gbdraw', 'web', 'index.html'), 'utf8');
+  const groups = ['linear', 'circular'].map((mode) => {
+    const at = html.indexOf(`v-for="entry in ${mode}TrackStackEntries()"`);
+    assert.notEqual(at, -1, `${mode}: the row group`);
+    const start = html.lastIndexOf('<div', at);
+    const openTag = html.slice(start, html.indexOf('>', at) + 1);
+    assert.match(openTag, new RegExp(`@change="${mode}TrackRowEdited\\(\\$event\\)"`), `${mode}: the row group's change hook`);
+    const tags = /<div\b|<\/div>/g;
+    tags.lastIndex = start;
+    let depth = 0;
+    for (let tag = tags.exec(html); tag; tag = tags.exec(html)) {
+      depth += tag[0] === '</div>' ? -1 : 1;
+      if (depth === 0) return { mode, start, end: tags.lastIndex };
+    }
+    return assert.fail(`${mode}: the row group is not closed`);
+  });
+  const writes = [...html.matchAll(/v-model(?:\.[a-z]+)*="entry\.slot\b[^"]*"/g)];
+  assert.ok(writes.length >= 2, 'the row fields the template writes');
+  const outside = writes.filter(({ index }) => !groups.some(({ start, end }) => index > start && index < end)).map(([write]) => write);
+  assert.deepEqual(outside, []);
+});

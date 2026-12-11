@@ -3,8 +3,9 @@
 // them (PD-OI-126): Add, Duplicate, Move, Remove, and the fields of a track. A button or a field the user changes is one History
 // step (app/history-inputs.js); a Remove that asks runs its chosen removal as its own step. A track is found by its
 // id, never by its place or caption. A track's rows in the drawing's stack follow it: Add and Duplicate put one row
-// for the new track into a stack that draws (Use custom stack on) or that a Session or the user saved, and leave a
-// stack no Session saved, which Use custom stack builds again with every track (as PD-OI-058 does for Depth rows);
+// for the new track into a stack that draws (Use custom stack on) or that Use custom stack keeps, and leave a stack
+// that Use custom stack builds again from the simple controls with every track (`buildsTrackStackFromSimpleControls`,
+// the one rule of both; as PD-OI-058 does for Depth rows);
 // Remove takes the track's rows out, asking first when other rows start at or extend to them (PD-OI-104). Python
 // owns the track's values (R7): the fields write the request's shape, and Generate refuses a wrong value in Python's
 // words.
@@ -19,7 +20,7 @@ import {
   FEATURE_DENSITY_TRACK_CHOICES, copiedFeatureDensityTrack, featureDensitySlotId, insertFeatureDensityRow, newFeatureDensityTrack, removeFeatureDensityRows,
   writeFeatureDensityTrackField
 } from '../services/feature-density-tracks.js';
-import { isUnsavedDefaultStack, nextNumberedId } from '../services/track-slot-validation.js';
+import { buildsTrackStackFromSimpleControls, nextNumberedId } from '../services/track-slot-validation.js';
 import { msg } from '../utils/i18n.js';
 import { askTrackSourceRemoval } from './track-slot-edits.js';
 import { editCircularFeatureDensityRows } from './circular-track-slots.js';
@@ -74,7 +75,7 @@ export const createFeatureDensityTrackEditor = ({ shownDrawing, busy, askingStac
     tracksOf(drawing).splice(at, 0, track);
     const stack = stackOf(drawing);
     const rows = /** @type {FeatureDensityStackRow[]} */ (drawing.adv[stack.slotsKey]);
-    if (!stack.enabled && isUnsavedDefaultStack(rows, stack.unsaved())) return;
+    if (!stack.enabled && buildsTrackStackFromSimpleControls(drawing.adv, drawing.mode, stack.unsaved())) return;
     const row = /** @type {FeatureDensityStackRow} */ (stack.makeRow(track.id));
     row.id = nextNumberedId(featureDensitySlotId(track.id), rows);
     stack.editRows(changeTrackLayout, drawing, (slots, axisIndex) => insertFeatureDensityRow(slots, axisIndex, row), normalizeStack);

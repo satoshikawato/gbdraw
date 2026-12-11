@@ -1375,9 +1375,8 @@ export const axisIndexAfterReconcile = (stored, placed, readsAs) => (isUnsetValu
 
 /**
  * Whether a stored stack is one the Web holds when a Session saved none (`unsaved`, the mode's stacks for that case):
- * row for row the same ids, renderers, switches, sides and params as one of them. While Use custom stack is off, the
- * Feature density section's Add and Duplicate put no row into such a stack (PD-OI-126): Use custom stack builds it again
- * from the simple controls with every track (`buildsTrackStackFromSimpleControls`).
+ * row for row the same ids, renderers, switches, sides and params as one of them. Use custom stack builds such a stack
+ * again from the simple controls with every track (`buildsTrackStackFromSimpleControls`).
  * @typedef {{ id: string, renderer: string, enabled?: boolean, side?: string | null, params?: Record<string, unknown> }} StoredStackRow
  */
 /**
@@ -1385,7 +1384,7 @@ export const axisIndexAfterReconcile = (stored, placed, readsAs) => (isUnsetValu
  * @param {readonly (readonly StoredStackRow[])[]} unsaved
  * @returns {boolean}
  */
-export const isUnsavedDefaultStack = (rows, unsaved) => {
+const isUnsavedDefaultStack = (rows, unsaved) => {
   const key = (/** @type {readonly StoredStackRow[]} */ list) => JSON.stringify(list.map(({ id, renderer, enabled, side, params }) => [id, renderer, enabled, side, params]));
   return unsaved.some((stack) => key(stack) === key(rows));
 };
@@ -1425,6 +1424,22 @@ export const turnedOffTrackStack = (adv, stack, readsAs) => {
   const drawn = adv[`${stack}_track_slots_enabled`] === true && isUnsetValue(adv[axisKey]);
   return { [`${stack}_track_slots_enabled`]: false, ...(drawn ? { [axisKey]: readsAs } : {}) };
 };
+
+/**
+ * The settings that an edit of a row of the drawing's stack of `stack` writes besides the row: for a stack nobody placed
+ * (`placesTrackStack`), the Axis index its rows read as (`readsAs`, no row changes side); for a placed stack none
+ * (null). So every edit of the stack places it, also one that changes no side or order (a row's ID, a field, a color),
+ * as the edits that normalize the stack do, and Use custom stack turned on keeps the edit
+ * (`buildsTrackStackFromSimpleControls`, OV-3926). Writes nothing; the stack editor applies them in the feature placement
+ * transition. One rule for both modes.
+ * @param {Readonly<Record<string, unknown>>} adv The drawing's settings.
+ * @param {'circular' | 'linear'} stack
+ * @param {() => number} readsAs The index the stack editor reads the rows about; read only for a stack nobody placed.
+ * @returns {Record<string, number> | null}
+ */
+export const trackStackPlacedByRowEdit = (adv, stack, readsAs) => (
+  placesTrackStack(adv, stack) ? null : { [`${stack}_track_slots_axis_index`]: readsAs() }
+);
 
 /**
  * The ID of a track slot or annotation set that Add creates, in both modes: the
