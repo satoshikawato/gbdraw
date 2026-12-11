@@ -8,4 +8,6 @@
   (for example "Buscar" in Spanish).
 - Fixed: The Open, Clear, and Search buttons of the Preview feature search now
   widen to hold their label, so their labels no longer spill out of the button
-  in some UI languages (for example Russian and Ukrainian).
+  in some UI languages (for example Russian and Ukrainian). The search field
+  gives up room for them first, down to the width of its hint, so at the
+  default window size the toolbar stays on one line wherever it did before.
