@@ -479,8 +479,9 @@ def test_overprinted_embedded_labels_offer_only_the_resolve_overlaps_control(tmp
     assert found[0]["values"] == {SEPARATE_FEATURES_PATH: True}
     assert found[0]["settings"] == [{"name": "Resolve Overlaps", "unit": "", "value": "On"}]
 
-    fitted = _web_render(_sars_request({SEPARATE_FEATURES_PATH: True}), tmp_path / "fitted")
-    # The labels fit. The definition, never wrapped, is drawn over the tracks with its notice (DF-D02, DF-D25).
+    fitted = _web_render(_sars_request({SEPARATE_FEATURES_PATH: True, DEFINITION_FONT_PATH: 18.0}), tmp_path / "fitted")
+    # The labels fit. The definition, never wrapped, is drawn over the tracks with its notice (DF-D02, DF-D25) at a
+    # set 18; an Auto font draws the size that clears (OV-3323).
     (entry,) = fitted["metadata"]["labelFitReports"]
     assert {record["labelKind"] for record in entry["report"]["records"]} == {"circular_definition"}
 
@@ -539,7 +540,8 @@ def test_a_definition_over_the_tracks_offers_the_center_reserved_radius_that_nar
     the size at which that line clears the tracks at their widths, and the narrow row writes the radius the
     definition reserves as Center Reserved Radius; drawn with it, the figure has no notice."""
 
-    (default,) = _web_render(_mers_request(), tmp_path / "default")["metadata"]["labelFitReports"]
+    # A set 18; an Auto font draws the size that clears (OV-3323).
+    (default,) = _web_render(_mers_request(definition_font=18.0), tmp_path / "default")["metadata"]["labelFitReports"]
     assert default["report"]["drawn"] is True
     assert [row["kind"] for row in default["report"]["rows"]] == ["smaller_definition_font", "narrow_tracks"]
 

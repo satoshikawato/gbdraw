@@ -139,8 +139,8 @@ def test_a_hidden_definition_reserves_no_centre_band(monkeypatch: pytest.MonkeyP
 def test_cli_hide_definition_draws_no_definition_and_no_fit_warning(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """MERS-CoV's definition does not fit at the default font and warns; ``--hide_definition`` draws none and
-    warns nothing."""
+    """MERS-CoV's definition does not fit at a set 18 and warns (an Auto font draws the size that clears, OV-3323);
+    ``--hide_definition`` draws none and warns nothing."""
 
     from gbdraw import cli
 
@@ -154,7 +154,7 @@ def test_cli_hide_definition_draws_no_definition_and_no_fit_warning(
         cli.main()
         return output.with_suffix(".svg").read_text(), capsys.readouterr().err
 
-    shown_svg, shown_err = draw("shown")
+    shown_svg, shown_err = draw("shown", "--definition_font_size", "18")
     hidden_svg, hidden_err = draw("hidden", "--hide_definition")
 
     assert "definition line does not fit" in shown_err

@@ -160,7 +160,6 @@ from gbdraw.diagrams.circular.assemble import (
 from gbdraw.diagrams.circular.parts import (
     CircularCircleUnit,
     CircularDefinitionFont,
-    CircularDefinitionFontFit,
     CircularOneCircle,
     CircularPresentationInputs,
     CircularRecordData,
@@ -194,7 +193,6 @@ from gbdraw.labels.circular_fit import (
     CircularLabelLayout,
     check_circular_label_fit,
     circular_label_outcome,
-    font_grid,
     labels_not_placed,
 )
 from gbdraw.labels.filtering import (

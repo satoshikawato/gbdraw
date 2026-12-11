@@ -353,7 +353,8 @@ def _inside_slot_over_the_definition() -> tuple[SeqRecord, gbdraw.CircularOption
 
 def _inside_slot_whose_rows_draw_it() -> tuple[SeqRecord, gbdraw.CircularOptions]:
     """150 labelled regions on an inside slot whose inner lanes meet the centre definition: the label fit check
-    verifies smaller definition fonts, and each verified row draws the slot (OV-3111)."""
+    verifies smaller definition fonts, and each verified row draws the slot (OV-3111). The font is set to 18: an Auto
+    font draws the size that clears instead (OV-3323)."""
 
     record = gbdraw.read_genbank(str(_HMMT))[0]
     length = len(record.seq)
@@ -372,6 +373,7 @@ def _inside_slot_whose_rows_draw_it() -> tuple[SeqRecord, gbdraw.CircularOptions
     options = gbdraw.CircularOptions(
         annotations=AnnotationOptions(sets=(AnnotationSet("s", regions("q")),)),
         tracks=gbdraw.CircularTrackOptions(slots=("features:features", "s:annotations@side=inside,set_id=s")),
+        config_overrides={"objects.definition.circular.font_size": 18.0},
     )
     return record, options
 
@@ -1630,7 +1632,8 @@ def test_a_label_without_letters_in_a_clipped_slot_is_counted_once_as_without_le
 
 def test_the_warning_reports_a_label_without_letters_at_its_own_size() -> None:
     # The label fit warning names the largest font size among the labels it counts: the innermost label, at 20 pt,
-    # keeps no letter on its circle, and the warning reports 20 pt, not the 14 pt of the labels drawn.
+    # keeps no letter on its circle, and the warning reports 20 pt, not the 14 pt of the labels drawn. The Auto
+    # definition font draws the size that clears the tracks, so the warning counts the region labels alone (OV-3323).
     from gbdraw.api.diagram import label_fit_report
     from gbdraw.web_support.label_fit import label_fit_report_payload
 
@@ -1641,7 +1644,7 @@ def test_the_warning_reports_a_label_without_letters_at_its_own_size() -> None:
     items, caught, drawing = _nested_inside(9, orientation="auto", extra=(innermost,))
 
     assert not _labelled(items["z"])
-    assert any("10 region labels at 20 pt" in str(item.message) for item in caught), [str(item.message) for item in caught]
+    assert any("10 region labels do not fit at 20 pt" in str(item.message) for item in caught), [str(item.message) for item in caught]
     payload = label_fit_report_payload(label_fit_report(drawing), "circular")
     (region,) = [record for record in payload["records"] if record["labelKind"] == "circular_region"]
     assert region["fontSize"] == 20.0 and {"field": "region_cuts_left_out", "count": 1} in region["counts"]

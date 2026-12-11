@@ -403,7 +403,7 @@ def _add_circular_title_args(parser: argparse.ArgumentParser) -> None:
 
     parser.add_argument(
         '--definition_font_size',
-        help='Definition font size (optional; default: 18)',
+        help='Definition font size (optional; default: auto (18, or the largest smaller size at which no line touches a track))',
         type=argparse_float)
     parser.add_argument(
         '--hide_definition',
@@ -1314,7 +1314,6 @@ def _circular_config(args: argparse.Namespace, inputs: _CircularInputs) -> dict:
         "canvas.show_depth": bool(args.depth_track),
         "objects.depth.fill_color": args.depth_color,
         **depth_overrides(args),
-        "objects.definition.circular.font_size": args.definition_font_size,
         "objects.definition.circular.plot_title_font_size": args.plot_title_font_size,
         # Only a hidden definition is an override, so a default run's request is unchanged.
         "objects.definition.circular.show": False if args.hide_definition else None,
@@ -1431,6 +1430,13 @@ def _circular_request_options(
 
     return _cli_ring_options(
         config=config,
+        # A set definition font is an override, not part of the written config, so the
+        # fit owner tells it from Auto (an unset font picks its size).
+        config_overrides=(
+            None
+            if args.definition_font_size is None
+            else {"objects.definition.circular.font_size": args.definition_font_size}
+        ),
         tracks=CircularRequestTrackOptions(
             circular_track_slots=track_slots,
             circular_track_axis_index=inputs.tracks.axis_index,

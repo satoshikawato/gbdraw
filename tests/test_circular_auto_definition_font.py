@@ -208,3 +208,21 @@ def test_the_drawn_auto_size_is_in_the_result_and_the_request_keeps_auto() -> No
     (geometry,) = drawing._gbdraw_track_slot_geometry["records"]
     assert geometry["definitionFontSizePx"] == 14.5
     assert options.config_overrides is None
+
+
+@pytest.mark.parametrize("interval", [None, 30])
+def test_a_font_only_fit_row_config_is_the_config_the_overrides_build(interval: int | None) -> None:
+    """The candidate sizes replace the font leaf in place; the config equals the one the overrides build, with
+    the interval following the font unless it does not follow the config's own."""
+
+    from gbdraw.api.config import apply_config_overrides
+    from gbdraw.config.modify import with_config_overrides, with_fit_row_overrides
+
+    path = "objects.definition.circular.font_size"
+    config = apply_config_overrides(
+        None, None if interval is None else {"objects.definition.circular.interval": interval}
+    )
+    expected_overrides: dict[str, object] = {path: 11.5}
+    if interval is not None:
+        expected_overrides["objects.definition.circular.interval"] = interval
+    assert with_fit_row_overrides(config, {path: 11.5}) == with_config_overrides(config, expected_overrides)

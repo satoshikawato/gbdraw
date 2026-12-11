@@ -171,7 +171,8 @@ def test_cli_draws_mers_cov_with_the_warning_and_the_suggested_font_clears_it(
     the font at which the line clears the tracks (17.5 pt, where the floor clears the smaller band) and a shorter
     Species or Strain. With ``--no_track_narrowing`` the font must clear the tracks at their widths (14.5 pt). Both
     sizes rose by half a point when labels inside the scale came to stand closer to the ticks and the inside tracks
-    moved outward (OV-3300; 17 and 14 pt before; 13 pt before the GC skew windows were centred, OV-2870)."""
+    moved outward (OV-3300; 17 and 14 pt before; 13 pt before the GC skew windows were centred, OV-2870). The font
+    is set to 18: an Auto font draws the size that clears instead (OV-3323)."""
 
     from gbdraw import cli
 
@@ -186,7 +187,7 @@ def test_cli_draws_mers_cov_with_the_warning_and_the_suggested_font_clears_it(
         assert output.with_suffix(".svg").is_file()
         return capsys.readouterr().err
 
-    assert draw("mers") == (
+    assert draw("mers", "--definition_font_size", "18") == (
         "WARNING: NC_019843.3: 1 definition line does not fit at 18 pt (1 line overlaps a track). The figure is drawn.\n"
         "Run again with one of:\n"
         "  --definition_font_size 17.5   (smaller definition font)\n"
@@ -199,7 +200,7 @@ def test_cli_draws_mers_cov_with_the_warning_and_the_suggested_font_clears_it(
         "WARNING: NC_019843.3: 1 definition line does not fit at 18 pt (1 line overlaps a track). The figure is drawn.\n"
     )
 
-    assert draw("mers_off", "--no_track_narrowing") == (
+    assert draw("mers_off", "--no_track_narrowing", "--definition_font_size", "18") == (
         "WARNING: NC_019843.3: 1 definition line does not fit at 18 pt (1 line overlaps a track). The figure is drawn.\n"
         "Run again with one of:\n"
         "  --definition_font_size 14.5   (smaller definition font)\n"
@@ -216,7 +217,8 @@ def test_cli_draws_mers_cov_with_the_warning_and_the_suggested_font_clears_it(
 def test_cli_names_the_record_of_each_file_it_warns_for(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """OV-1836: records drawn to separate files warn one by one; each warning names its record."""
+    """OV-1836: records drawn to separate files warn one by one; each warning names its record (at a set 18: an Auto
+    font clears, OV-3323)."""
 
     import copy
 
@@ -228,7 +230,11 @@ def test_cli_names_the_record_of_each_file_it_warns_for(
     second.id = second.name = "MERS_COPY"
     gbk = tmp_path / "two.gb"
     SeqIO.write([first, second], str(gbk), "genbank")
-    monkeypatch.setattr(sys, "argv", ["gbdraw", "circular", "--gbk", str(gbk), "-o", str(tmp_path / "out"), "-f", "svg"])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["gbdraw", "circular", "--gbk", str(gbk), "--definition_font_size", "18", "-o", str(tmp_path / "out"), "-f", "svg"],
+    )
     cli.main()
 
     warnings_printed = [line for line in capsys.readouterr().err.splitlines() if line.startswith("WARNING: ")]
@@ -241,8 +247,11 @@ def test_python_warns_with_the_report_and_a_figure_without_the_overlap_does_not(
     from gbdraw.api.options import CircularDiagramOptions
 
     record = SeqIO.read(str(MERS_COV), "genbank")
+    # A set 18; an Auto font draws the size that clears (OV-3323).
     with pytest.warns(LabelLeadersCrossWarning):
-        drawing = build_circular_diagram(record, options=CircularDiagramOptions())
+        drawing = build_circular_diagram(
+            record, options=CircularDiagramOptions(config_overrides={DEFINITION_FONT_PATH: 18.0})
+        )
     report = label_fit_report(drawing)
     assert report is not None and report.drawn
     assert [(item.label_kind, item.fit) for item in report.records] == [("circular_definition", DEFINITION)]
@@ -359,7 +368,12 @@ def test_the_row_keeps_a_set_definition_interval_as_a_run_again_does() -> None:
     interval = {"objects.definition.circular.interval": 25}
     with pytest.warns(LabelLeadersCrossWarning):
         drawing = build_circular_diagram(
-            record, options=CircularDiagramOptions(config=with_config_overrides(base, interval))
+            record,
+            # A set 18 (an Auto font draws the size that clears, OV-3323); a font set without an interval would
+            # derive one, so the interval is set beside it.
+            options=CircularDiagramOptions(
+                config=with_config_overrides(base, interval), config_overrides={**interval, DEFINITION_FONT_PATH: 18.0}
+            ),
         )
     row = label_fit_row(drawing, "smaller_definition_font")
     assert row is not None and row.status == "found"
@@ -413,7 +427,8 @@ def test_mjenmv_full_name_is_drawn_on_one_line_and_warns_only_without_narrowing(
     cli.main()
     assert "definition line" not in capsys.readouterr().err
 
-    monkeypatch.setattr(sys, "argv", [*argv, "--no_track_narrowing", "--overwrite"])
+    # A set 18 keeps the notice; an Auto font draws the size that clears (OV-3323).
+    monkeypatch.setattr(sys, "argv", [*argv, "--no_track_narrowing", "--definition_font_size", "18", "--overwrite"])
     cli.main()
     assert capsys.readouterr().err.endswith(
         "WARNING: LC738868.1: 1 definition line does not fit at 18 pt (1 line overlaps a track). The figure is drawn.\n"
@@ -656,7 +671,9 @@ def test_the_row_keeps_a_set_interval_equal_to_the_one_the_font_derives() -> Non
     record = SeqIO.read(str(MERS_COV), "genbank")
     interval = {"objects.definition.circular.interval": 20}
     with pytest.warns(LabelLeadersCrossWarning):
-        drawing = build_circular_diagram(record, options=CircularDiagramOptions(config_overrides=interval))
+        drawing = build_circular_diagram(
+            record, options=CircularDiagramOptions(config_overrides={**interval, DEFINITION_FONT_PATH: 18.0})
+        )
     row = label_fit_row(drawing, "smaller_definition_font")
     assert row is not None and row.status == "found"
 
