@@ -11,7 +11,7 @@ explicit-radii functions.
 
 import math
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Dict, Union
+from typing import TYPE_CHECKING, Callable, Dict, NamedTuple, TypeVar, Union
 
 from .arrows import (
     LinearBlockGlyph,
@@ -32,6 +32,16 @@ if TYPE_CHECKING:
     from ..features.objects import FeatureDisplayPart, FeatureLocationPart, FeatureObject
 
 CircularCoordDict = Dict[str, Union[str, int]]
+_Piece = TypeVar("_Piece")
+
+
+class RunPiece(NamedTuple):
+    """One drawn piece of a feature as the run rule (``circular_runs``) reads it: its kind, location part
+    (``segment_id``) and bounds (``location``), and the direction the feature runs along the circle there
+    (``orientation``, 1 or -1)."""
+
+    location: "FeatureLocationPart"
+    orientation: int
 
 
 def _point(radius: float, position: float, total_length: int) -> str:
@@ -230,25 +240,21 @@ def generate_circular_narrow_arrow_shaft_path_with_radii(
 
 def circular_feature_parts(feature_object: "FeatureObject", total_length: int) -> list[tuple[CircularCoordDict, bool]]:
     """The parts a Circular feature is drawn with, each with its ``is_last``, in drawing order
-    (``in_drawing_order``: lines under blocks): the record's display fragments when it is projected, each run of them
-    as one piece (``circular_runs``); else its location parts. A feature whose two parts are drawn as one block
-    (``FeatureObject.joins_over_origin``) is drawn without a split where they meet, in either case
-    (``_merged_origin_spanning_block``, ``circular_runs``). The feature path and the leader anchor
+    (``in_drawing_order``: lines under blocks): its pieces (the record's display fragments when it is projected,
+    else its location parts), each run of them as one piece (``circular_runs``). A feature whose two parts are
+    drawn as one block (``FeatureObject.joins_over_origin``) is drawn without a split where they meet, in either
+    case (``_merged_origin_spanning_block``, ``circular_runs``). The feature path and the leader anchor
     (``circular_feature_edge_radii_at``) read these same parts."""
     if feature_object.display_parts is None:
         merged = _merged_origin_spanning_block(feature_object, total_length)
         if merged is not None:
             return [merged]
-        coords = feature_object.location
+        pieces = [_location_piece(part) for part in feature_object.location]
     else:
-        coords = [
-            _run_location(run, total_length)
-            for run in circular_runs(
-                feature_object.display_parts, total_length, across_parts=feature_object.joins_over_origin
-            )
-        ]
+        pieces = [_display_piece(part) for part in feature_object.display_parts]
+    runs = _runs(pieces, _as_read, total_length, across_parts=feature_object.joins_over_origin)
     parts: list[tuple[CircularCoordDict, bool]] = []
-    for coord in coords:
+    for coord in (_run_location(run, total_length) for run in runs):
         coord_dict: CircularCoordDict = {
             "coord_type": str(coord.kind),
             "coord_strand": coord.strand,
@@ -261,54 +267,85 @@ def circular_feature_parts(feature_object: "FeatureObject", total_length: int) -
     return in_drawing_order(parts, lambda part: str(part[0]["coord_type"]))
 
 
-def circular_runs(
-    parts: "Sequence[FeatureDisplayPart]", total_length: int, *, across_parts: bool
-) -> list[list["FeatureDisplayPart"]]:
-    """The display pieces of a feature (``parts``, in its traversal order) in runs that are drawn as one piece.
+def _display_piece(part: "FeatureDisplayPart") -> RunPiece:
+    """A display fragment of a projected feature as the run rule reads it: its location part is its
+    ``part_index``, its direction the fragment's ``orientation``."""
+    return RunPiece(part.location, part.fragment.orientation)
+
+
+def _location_piece(part: "FeatureLocationPart") -> RunPiece:
+    """A location part of the whole view as the run rule reads it: the feature runs along its strand."""
+    return RunPiece(part, -1 if part.strand == "negative" else 1)
+
+
+def _as_read(piece: RunPiece) -> RunPiece:
+    return piece
+
+
+def _runs(
+    pieces: "Sequence[_Piece]", read: Callable[[_Piece], RunPiece], total_length: int, *, across_parts: bool
+) -> list[list[_Piece]]:
+    """``pieces`` (in the feature's traversal order, each read by ``read``) in runs that are drawn as one piece.
 
     A piece continues the run before it where it is of the same kind and starts where that run ends, read in the
-    feature's direction (``DisplayFragment.orientation``) and also over the end of the display axis of a
-    ``total_length`` circle: within one location part, which the display start cuts at the axis end (OV-4053), and,
-    with ``across_parts`` (``FeatureObject.joins_over_origin``), from one part into the next where the feature joins
-    over the origin (OV-3866). A record on a circle it shares with other records is cut at the two ends of its arc,
-    next to the gaps to the other records: the pieces there do not meet and stay apart."""
-    runs: list[list[FeatureDisplayPart]] = []
-    for part in parts:
-        last = runs[-1][-1] if runs else None
-        if last is not None and last.kind == part.kind and (
-            across_parts or last.fragment.part_index == part.fragment.part_index
-        ) and (
-            (part.fragment.display_start - last.fragment.display_end if last.fragment.orientation == 1
-             else last.fragment.display_start - part.fragment.display_end) % total_length == 0
-        ):
-            runs[-1].append(part)
+    feature's direction and also over the end of the axis of a ``total_length`` circle: within one location part
+    (one ``segment_id`` of a kind), which the display start cuts at the axis end (OV-4053) and a connector over
+    the record's origin crosses in two pieces (``connector_gaps``), and, with ``across_parts``
+    (``FeatureObject.joins_over_origin``), from one part into the next where the feature joins over the origin
+    (OV-3866). A record on a circle it shares with other records is cut at the two ends of its arc, next to the
+    gaps to the other records: the pieces there do not meet and stay apart."""
+    runs: list[list[_Piece]] = []
+    for piece in pieces:
+        if runs and _continues(read(runs[-1][-1]), read(piece), total_length, across_parts=across_parts):
+            runs[-1].append(piece)
         else:
-            runs.append([part])
+            runs.append([piece])
     return runs
 
 
-def _run_ends(run: "Sequence[FeatureDisplayPart]") -> tuple["FeatureDisplayPart", "FeatureDisplayPart"]:
-    """The pieces at the low and the high end of a run (``circular_runs``) on the display axis."""
-    return (run[0], run[-1]) if run[0].fragment.orientation == 1 else (run[-1], run[0])
+def _continues(last: RunPiece, piece: RunPiece, total_length: int, *, across_parts: bool) -> bool:
+    """Whether ``piece`` goes on from ``last`` as one drawn piece (``_runs``)."""
+    before, after = last.location, piece.location
+    return before.kind == after.kind and (across_parts or before.segment_id == after.segment_id) and (
+        (after.start - before.end if last.orientation == 1 else before.start - after.end) % total_length == 0
+    )
+
+
+def circular_runs(
+    parts: "Sequence[FeatureDisplayPart]", total_length: int, *, across_parts: bool
+) -> list[list["FeatureDisplayPart"]]:
+    """The display pieces of a projected feature (``parts``, in its traversal order) in the runs the Circular
+    drawer draws as one piece (``_runs``)."""
+    return _runs(parts, _display_piece, total_length, across_parts=across_parts)
+
+
+def _run_ends(run: Sequence[RunPiece]) -> tuple[RunPiece, RunPiece]:
+    """The pieces at the low and the high end of a run (``_runs``) on the display axis."""
+    return (run[0], run[-1]) if run[0].orientation == 1 else (run[-1], run[0])
+
+
+def _bounds(run: Sequence[RunPiece], total_length: int) -> tuple[int, int]:
+    """The start of a run's low end piece and the end of its high one (``run_bounds``)."""
+    low, high = _run_ends(run)
+    start = low.location.start
+    return start, end_over_origin(start, high.location.end, total_length)
 
 
 def run_bounds(run: "Sequence[FeatureDisplayPart]", total_length: int) -> tuple[int, int]:
     """Where a run (``circular_runs``) starts and ends on a ``total_length`` circle: at the start of its low end
     piece and the end of its high one (``end_over_origin``: an end before the start for a run over the end of the
     axis, one circle after the start for a run round the whole circle)."""
-    low, high = _run_ends(run)
-    start = low.fragment.display_start
-    return start, end_over_origin(start, high.fragment.display_end, total_length)
+    return _bounds([_display_piece(part) for part in run], total_length)
 
 
-def _run_location(run: "Sequence[FeatureDisplayPart]", total_length: int) -> "FeatureLocationPart":
-    """One run (``circular_runs``) as the one piece it is drawn as: open where its end pieces are, last where one
-    of its pieces is (so the arrowhead stays at the feature's 3' end)."""
+def _run_location(run: Sequence[RunPiece], total_length: int) -> "FeatureLocationPart":
+    """One run (``_runs``) as the one piece it is drawn as: open where its end pieces are, last where one of its
+    pieces is (so the arrowhead stays at the feature's 3' end)."""
     low, high = _run_ends(run)
-    start, end = run_bounds(run, total_length)
+    start, end = _bounds(run, total_length)
     return low.location._replace(
-        start=start, end=end, is_last=any(part.fragment.biological_end for part in run),
-        open_start=low.fragment.open_start, open_end=high.fragment.open_end,
+        start=start, end=end, is_last=any(piece.location.is_last for piece in run),
+        open_start=low.location.open_start, open_end=high.location.open_end,
     )
 
 

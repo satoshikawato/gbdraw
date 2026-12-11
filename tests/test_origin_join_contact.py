@@ -536,6 +536,22 @@ def test_a_connector_across_the_display_axis_end_draws_one_line():
     assert _drawn_parts(InMemoryRecordSource(record), 50) == Counter({"block": 2, "connector": 1})
 
 
+@pytest.mark.parametrize(("strand", "parts"), [
+    (1, ((90, 95), (5, 10))), (-1, ((5, 10), (90, 95))), (1, ((60, 95), (5, 40))),
+])
+@pytest.mark.parametrize("start", [None, 1, 50, 93, 98])
+def test_a_connector_over_the_origin_draws_one_line_in_every_view(strand, parts, start):
+    # Review r1 finding 1: the connector of join(91..95,6..10) runs over the origin in two pieces (96..100, 1..5),
+    # which meet there. They are one line, drawn as one path, from every display start (also 98, which cuts the
+    # line at the display axis end) and in the whole view, which drew two butt-capped pieces meeting at the origin.
+    record = _whole_record(100, *parts, strand=strand)
+    feature = _features(record, "circular", start)["whole"]
+    assert not feature.joins_over_origin
+    lines = [part for part, _ in circular_feature_parts(feature, 100) if part["coord_type"] == "line"]
+    assert [_span_bp(line, 100) for line in lines] == [10]
+    assert _drawn_parts(InMemoryRecordSource(record), start) == Counter({"block": 2, "connector": 1})
+
+
 def test_a_feature_across_its_record_display_cut_on_a_shared_circle_stays_two_pieces():
     # On a circle shared with other records the record's display cut stands at the two ends of its arc ([100, 3100)
     # on a 5,200 bp circle), next to the gaps to the other records: the pieces it cuts do not meet and stay apart,
