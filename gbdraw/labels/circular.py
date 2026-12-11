@@ -6351,6 +6351,10 @@ def prepare_label_list(
                 )
 
             if is_embedded:
+                # The slot whose lanes placed the label draws it (OV-4181).
+                slot_id = label_lanes.outer_slot_id if is_outer_label else label_lanes.inner_slot_id
+                if slot_id is not None:
+                    label_entry["slot_id"] = slot_id
                 embedded_labels.append(label_entry)
             else:
                 if is_outer_label:

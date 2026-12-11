@@ -2995,9 +2995,12 @@ def _draw_resolved_circular_slot(
             group_key=GroupKey(record_key, GroupKind.FEATURES, str(resolved_slot.id)),
             feature_layers=feature_layers,
             render_context=render_context.slot_feature_context(resolved_slot),
-            # The record group draws the embedded labels; the legend shift moves only external ones.
+            # The record group draws the embedded labels the slot placed (OV-4181); the legend shift moves only
+            # external ones.
             precalculated_labels=tuple(
-                label for label in precalculated_labels or () if label.get("is_embedded")
+                label
+                for label in precalculated_labels or ()
+                if label.get("is_embedded") and label.get("slot_id", resolved_slot.id) == resolved_slot.id
             ),
             feature_track_ratio_factor_override=ratio_override,
             record_index=annotation_record_index,
