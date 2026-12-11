@@ -22,7 +22,10 @@ from gbdraw.api import (
     DepthTrackInput,
     GenBankInputSource,
     RecordInput,
+    RenderOutputRequest,
+    render_request,
 )
+from gbdraw.analysis.depth import depth_file_format_of_names
 from gbdraw.api.options import CircularDiagramOptions
 from gbdraw.cli_utils.common import depth_track_inputs_from_args
 from gbdraw.exceptions import ValidationError
@@ -616,7 +619,8 @@ def test_a_file_named_as_bed_reads_as_bed_under_auto_on_the_cli_and_in_python(tm
     from gbdraw.session import session_drawing_artifacts
 
     stored = session_drawing_artifacts(load_session_document(tmp_path / "cli.gbdraw"), "circular").fields
-    assert stored["renderRequest"]["diagramOptions"]["depthTracks"][0]["format"] == "bed"
+    # The stated Auto, as the Web writes it (not written: the default); the resource's name says BED.
+    assert "format" not in stored["renderRequest"]["diagramOptions"]["depthTracks"][0]
     assert re.findall(r">(\[[^<]*\])<", (tmp_path / "cli.svg").read_text(encoding="utf-8")) == ["[0–2x]"]
 
     records = gbdraw.read_genbank(_HMMT)
@@ -628,6 +632,39 @@ def test_a_file_named_as_bed_reads_as_bed_under_auto_on_the_cli_and_in_python(tm
     assert labels(gbdraw.DepthTrackOptions(source=bed)) == ["[0–2x]"]
     assert labels(gbdraw.DepthTrackOptions(source=bed, format="auto")) == ["[0–2x]"]
     assert labels(gbdraw.DepthTrackOptions(source=other)) != ["[0–2x]"]
+
+
+def test_a_replayed_track_given_a_new_file_reads_it_as_a_track_made_from_that_file(tmp_path: Path) -> None:
+    """A track saved by the CLI from 'peaks.bed' replays as BED by its stored name, and keeps the stated Auto, so a copy
+    given 'data.txt' reads that file by its columns as ``DepthTrackInput('data.txt')`` does (review r6a L-1: the writer
+    wrote the read format as the stated one, so the copy read data.txt as BED)."""
+
+    from dataclasses import replace
+
+    from gbdraw.session import materialize_session, session_to_request
+
+    (tmp_path / "in").mkdir()
+    peaks = _bed3(tmp_path / "in" / "peaks.bed")
+    data = _bed3(tmp_path / "in" / "data.txt")
+    circular_cli.circular_main([
+        "--gbk", str(_HMMT), "-o", str(tmp_path / "cli"), "-f", "svg", "--depth_track", str(peaks), "--save_session",
+    ])
+
+    def labels(track: DepthTrackInput) -> list[str]:
+        request = CircularDiagramRequest(
+            records=(RecordInput(source=GenBankInputSource(_HMMT)),),
+            options=CircularDiagramOptions(depth_tracks=(track,)),
+            output=RenderOutputRequest(output_directory=tmp_path / f"out-{len(list(tmp_path.glob('out-*')))}"),
+        )
+        return re.findall(r">(\[[^<]*\])<", render_request(request).drawing.tostring())
+
+    with materialize_session(tmp_path / "cli.gbdraw", output_directory=tmp_path / "materialized") as materialized:
+        (replayed,) = session_to_request(materialized).options.depth_tracks
+        moved = replace(replayed, source=str(data))
+        assert (replayed.format, replayed.read_format) == ("auto", "bed")
+        assert labels(replayed) == labels(DepthTrackInput(source=peaks)) == ["[0–2x]"]
+        assert (moved.format, moved.read_format) == ("auto", "auto")
+        assert labels(moved) == labels(DepthTrackInput(source=data)) != ["[0–2x]"]
 
 
 @pytest.mark.parametrize("stated", [None, "auto"])
@@ -685,7 +722,7 @@ def test_a_resource_named_as_bed_without_a_safe_stem_reads_as_bed_after_a_sessio
     payload = read_session_payload(tmp_path / "cli.gbdraw")
     (track,) = payload["drawings"][0]["renderRequest"]["diagramOptions"]["depthTracks"]
     assert payload["resources"][track["source"]["resourceId"]]["name"] == "_.bed"
-    del track["format"]
+    assert "format" not in track, "the stated Auto, as the Web writes it"
     write_session_file(tmp_path / "auto.gbdraw", payload)
 
     circular_cli.circular_main(["--session", str(tmp_path / "auto.gbdraw"), "-o", str(tmp_path / "replay"), "-f", "svg"])
@@ -708,7 +745,7 @@ def test_a_web_saved_bed_file_reads_as_bed_on_session_replay_by_its_original_nam
     payload = read_session_payload(tmp_path / "cli.gbdraw")
     (track,) = payload["drawings"][0]["renderRequest"]["diagramOptions"]["depthTracks"]
     resource_id = track["source"]["resourceId"]
-    del track["format"]
+    assert "format" not in track, "the stated Auto, as the Web writes it"
     # As the Web writer stores it: the safe name with the resource ID before it, and the file the user chose.
     payload["resources"][resource_id]["name"] = f"{resource_id}-bed"
     payload["webFiles"] = {**payload.get("webFiles", {}), "resourceOriginalNames": {resource_id: "サイト.bed"}}
@@ -820,8 +857,7 @@ def test_a_second_bed_file_of_the_same_name_reads_as_bed_after_a_session_round_t
     )
     payload = read_session_payload(tmp_path / "api.gbdraw")
     tracks = payload["drawings"][0]["renderRequest"]["diagramOptions"]["depthTracks"]
-    for track in tracks:
-        del track["format"]
+    assert [track for track in tracks if "format" in track] == [], "the stated Auto, as the Web writes it"
     write_session_file(tmp_path / "auto.gbdraw", payload)
 
     circular_cli.circular_main(["--session", str(tmp_path / "auto.gbdraw"), "-o", str(tmp_path / "replay"), "-f", "svg"])
@@ -1217,8 +1253,11 @@ def test_a_region_drawing_reads_a_depth_file_as_its_source_drawing_does(
         (track,) = derived.drawing.request.options.depth_tracks
         expected = "auto" if drawn == "[0–9x]" else "bed"
         assert source.options.depth_tracks[0].read_format == track.read_format == expected
-        (written,) = encode_canonical_request(derived.drawing.request).payload["diagramOptions"]["depthTracks"]
-        assert written.get("format", "auto") == expected
+        encoded = encode_canonical_request(derived.drawing.request)
+        (written,) = encoded.payload["diagramOptions"]["depthTracks"]
+        # The stated Auto, and the file under the name it was read by, which gives the format back.
+        assert "format" not in written
+        assert depth_file_format_of_names("auto", [encoded.file_names[written["source"]["resourceId"]]]) == expected
         derived_labels = _drawn_labels(derived.drawing.request, tmp_path, "derived")
     assert _axis_labels(tmp_path / "cli.svg") == derived_labels == [drawn]
 

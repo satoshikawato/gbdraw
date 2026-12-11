@@ -362,6 +362,7 @@ def _default_color_overrides(colors: ColorOptions) -> DataFrame | None:
     return register_prepared_resource_value(
         read_default_color_overrides(colors.default_colors_file),
         colors.default_colors_file,
+        ("default-color-overrides",),
     )
 
 
@@ -380,6 +381,7 @@ def _resolve_request_option_tables(
             color_table = register_prepared_resource_value(
                 read_color_table(colors.color_table_file),
                 colors.color_table_file,
+                ("color-table",),
             )
         # A Default colors file stays a file unless a table shadows it: a
         # Session saves the rows the user gave, which apply over the palette
@@ -400,6 +402,7 @@ def _resolve_request_option_tables(
                     options.feature_visibility_table_file
                 ),
                 options.feature_visibility_table_file,
+                ("feature-visibility-table",),
             )
         changed = True
     label_whitelist_table = options.label_whitelist_table
@@ -412,6 +415,7 @@ def _resolve_request_option_tables(
             label_whitelist_table = register_prepared_resource_value(
                 read_filter_list_file(options.label_whitelist_file),
                 options.label_whitelist_file,
+                ("label-whitelist",),
             )
         changed = True
     qualifier_priority_table = options.qualifier_priority_table
@@ -425,6 +429,7 @@ def _resolve_request_option_tables(
             qualifier_priority_table = register_prepared_resource_value(
                 read_qualifier_priority_file(options.qualifier_priority_file),
                 options.qualifier_priority_file,
+                ("qualifier-priority",),
             )
         changed = True
     label_override_table = options.label_override_table
@@ -437,6 +442,7 @@ def _resolve_request_option_tables(
             label_override_table = register_prepared_resource_value(
                 read_label_override_file(options.label_override_file),
                 options.label_override_file,
+                ("label-overrides",),
             )
         changed = True
     annotations = options.annotations
@@ -444,6 +450,8 @@ def _resolve_request_option_tables(
         annotations = register_prepared_resource_value(
             read_annotation_options(annotations, mode=mode),
             annotations.table_file,
+            # The table reader reads the columns of this mode.
+            ("annotation-table", mode),
         )
         changed = True
     if not changed:

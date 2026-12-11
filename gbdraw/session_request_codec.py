@@ -3165,9 +3165,10 @@ def _encode_depth_tracks(
                 resources=resources,
                 track=track,
             )
-        # The format the track's files are read in, not the stated one: a file named as BED is written as read, so
-        # the request reads it the same way under any resource name (D-52).
-        series = {**{name: getattr(track, name) for name in _DEPTH_TRACK_SERIES_DEFAULTS}, "format": track.read_format}
+        # The stated format, as the Web writes it: each file is stored under the name the track read it by
+        # (_encode_depth_source), so the request reads it in the same format, and a copy given a new file reads that
+        # file by its own name.
+        series = {name: getattr(track, name) for name in _DEPTH_TRACK_SERIES_DEFAULTS}
         encoded.append(
             {
                 "source": encoded_source,
@@ -4867,10 +4868,11 @@ def _decode_comparisons(
                     register_prepared_resource_value,
                 )
 
+                edge_decoder = ("nucleotide-blast-edge-v2",)
                 try:
                     text, stored, table = get_or_build_decoded_resource(
                         resource_path,
-                        ("nucleotide-blast-edge-v2",),
+                        edge_decoder,
                         partial(_read_blast_edge, resource_path, f"BLAST resource {item['resourceId']!r}"),
                     )
                 except (OSError, UnicodeError, ValidationError, *GZIP_ERRORS) as exc:
@@ -4886,7 +4888,7 @@ def _decode_comparisons(
                     LinearComparison(
                         query_index,
                         subject_index,
-                        register_prepared_resource_value(table, resource_path),
+                        register_prepared_resource_value(table, resource_path, (*edge_decoder, "table")),
                         search_frame_text=text,
                         search_frame_gzip=stored,
                         source_name=stored_comparison_name(item, resource_names[item["resourceId"]]),
@@ -5350,7 +5352,7 @@ def _read_canonical_table(
         ) from exc
     from gbdraw.api.prepared import register_prepared_resource_value
 
-    return register_prepared_resource_value(table, file_path)
+    return register_prepared_resource_value(table, file_path, ("canonical-tsv", text_cells))
 
 
 def _typed_json_resource(
@@ -6697,8 +6699,8 @@ def describe_canonical_request() -> dict[str, Any]:
         # DepthTrackInput.__post_init__: at least one source, and positive numbers.
         depth_hints = _class_type_hints(DepthTrackInput)
         # _encode_depth_tracks writes a series setting only when it differs from its default, which a reader takes
-        # for one the request leaves out (the Web's series controls show it), ``format`` as the files are read
-        # (DepthTrackInput.read_format), and no file names: a reader is given each resource's name (resource_names).
+        # for one the request leaves out (the Web's series controls show it), ``format`` as stated, and no file
+        # names: a reader is given each resource's name (resource_names), the name the track read each file by.
         data(DepthTrackInput, f"{title}DepthTrack", files=frozenset({"source"}), optional=frozenset(DEPTH_TRACK_SERIES_FIELDS), unwritten=frozenset({"file_names"}), defaults={
             _camel(name): default for name, default in _DEPTH_TRACK_SERIES_DEFAULTS.items()
         }, replace={

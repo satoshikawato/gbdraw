@@ -342,8 +342,8 @@ class DepthTrackInput:
     @property
     def read_format(self) -> DepthFileFormat:
         """The format this track's files are read in: the stated ``format``, or under ``auto`` the one the names its
-        files were given as state (``depth_file_format_of_names``, the one name rule, D-36); every reader and the
-        request writer read it (D-52)."""
+        files were given as state (``depth_file_format_of_names``, the one name rule, D-36). Every reader reads it; a
+        writer writes the stated ``format`` and each file under its name (:meth:`file_name`), which give it back."""
 
         assert self.file_names is not None
         return depth_file_format_of_names(self.format, self.file_names.values())
