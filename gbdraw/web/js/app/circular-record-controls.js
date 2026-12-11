@@ -24,7 +24,7 @@ import { circularMultiRecordDefaults, updateActiveLayoutPreference } from '../se
 import { settingsScrollOwner } from '../services/settings-sections.js';
 import { chooseRecordLayout } from '../services/one-circle-layout.js';
 import { drawingTabLabels } from './input-replacement-ports.js';
-import { depthLossOutcome, depthLossSentences, depthSeriesName, reachingRowsText, trackRowInDrawingItem } from './track-slot-edits.js';
+import { depthLossOutcome, depthLossSentences, depthSeriesOrdinal, reachingRowsText, trackRowInDrawingItem } from './track-slot-edits.js';
 /** @import { DiagramMode, DrawingState, SessionBusy, WebState } from '../state.js' */
 /** @import { InputFileCandidate, InputFileRef } from '../services/history-files.js' */
 /** @import { CircularTrackSlot } from '../services/circular-track-slot-model.js' */
@@ -418,7 +418,7 @@ export const createCircularSourceReplacementQuestion = ({
       });
       // The Depth series left with no file, each in its drawing when the question names drawings.
       const emptySeries = outcomes.flatMap(({ drawingId, emptySeries: series }) => series
-        .map((index) => depthSeriesName(index, named ? drawingName(drawingId) : undefined)));
+        .map((index) => depthSeriesOrdinal(index, named ? drawingName(drawingId) : undefined)));
       const reaching = outcomes.flatMap(({ reachingItems }) => reachingItems);
       const answer = await askChoice({
         title: t('Replace the file and remove Depth files?'),
