@@ -199,7 +199,7 @@ def test_labels_over_capacity_carry_their_ratio_the_remedies_and_their_own_reaso
 
 def test_a_report_with_no_fitting_row_lists_the_ways_to_make_room() -> None:
     """NO-ROW-WAYS (OV-2180, PD-OI-097): when every row is known not to fit, the report names the ways to make room the
-    capacity stop names (the same owner, so a smaller font is left out at the 6 pt floor), and the CLI text lists them."""
+    capacity stop names (the same owner, so a smaller font is left out at the 6 px floor), and the CLI text lists them."""
 
     not_found = (
         LabelFitRow("outward_both", "not_found", reason=LimitReason("xy_offset_limit", 2.0)),
@@ -418,9 +418,9 @@ def _sars_request(overrides: dict[str, object]) -> dict:
     )))
 
 
-# Lambda with outer labels at 17 pt and no blacklist: 10 leader pairs cross and no labels overlap, so
-# the figure is drawn with the notice. (16 pt did while labels were laid out in point-mode boxes, OV-165.
-# SARS-CoV-2 with external labels only at 14 pt crossed only because labels next to the origin could wrap
+# Lambda with outer labels at 17 px and no blacklist: 10 leader pairs cross and no labels overlap, so
+# the figure is drawn with the notice. (16 px did while labels were laid out in point-mode boxes, OV-165.
+# SARS-CoV-2 with external labels only at 14 px crossed only because labels next to the origin could wrap
 # past their neighbours, OV-1366; it fits now.)
 CROSSING_OVERRIDES: dict[str, object] = {
     "labels.circular.scope": "outer",
@@ -533,9 +533,9 @@ def _mers_request(
 
 
 def test_a_definition_over_the_tracks_offers_the_center_reserved_radius_that_narrows_them(tmp_path) -> None:
-    """PD-OI-097 (N-a): MERS-CoV's definition is drawn on one line over a track. At 18 pt its band (the farthest
+    """PD-OI-097 (N-a): MERS-CoV's definition is drawn on one line over a track. At 18 px its band (the farthest
     corner of the bold line's ink, OV-1854) is cleared neither by the floor nor by any Center Reserved Radius, so the
-    narrow row finds nothing and the font row offers 17.5 pt. At 17.5 pt with track narrowing off, the font row offers
+    narrow row finds nothing and the font row offers 17.5 px. At 17.5 px with track narrowing off, the font row offers
     the size at which that line clears the tracks at their widths, and the narrow row writes the radius the
     definition reserves as Center Reserved Radius; drawn with it, the figure has no notice."""
 
@@ -554,8 +554,8 @@ def test_a_definition_over_the_tracks_offers_the_center_reserved_radius_that_nar
     ]
     assert [row["kind"] for row in entry["report"]["rows"]] == ["smaller_definition_font", "narrow_tracks"]
     font = searches.row(entry["rowToken"], "smaller_definition_font")
-    # 14.5 pt since the inside tracks moved outward with the tick labels inside the scale (OV-3300; 14 pt before, and
-    # 13 pt before the GC skew windows were centred, OV-2870): the skew ring the line meets moved.
+    # 14.5 px since the inside tracks moved outward with the tick labels inside the scale (OV-3300; 14 px before, and
+    # 13 px before the GC skew windows were centred, OV-2870): the skew ring the line meets moved.
     assert (font["status"], font["values"]) == ("found", {DEFINITION_FONT_PATH: 14.5})
     narrow = searches.row(entry["rowToken"], "narrow_tracks")
     # The radius is a track option of the request, not a config path: the Web writes it by the request's name.
@@ -767,7 +767,7 @@ def test_web_rows_computed_after_the_staged_depth_file_is_gone_match_the_rows_wi
         assert gone["status"] != "not_computed"
 
 
-# Two lambda records drawn together: a 12 pt definition stays clear of their tracks, so the rows are the label rows
+# Two lambda records drawn together: a 12 px definition stays clear of their tracks, so the rows are the label rows
 # only (the definition rows redraw both records per font step and would triple the run, DF-D02).
 TWO_RECORD_OVERRIDES: dict[str, object] = {"objects.definition.circular.font_size": 12}
 

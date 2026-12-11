@@ -66,7 +66,7 @@ test('overlapping labels: the dialog shows every row; Cancel writes nothing; App
   const dialog = page.locator('[data-label-fit-dialog]');
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('heading')).toHaveText('Labels do not fit');
-  await expect(dialog.locator('[data-label-fit-records]')).toContainText('3 embedded labels at 14 pt (1 label pair overlaps');
+  await expect(dialog.locator('[data-label-fit-records]')).toContainText('3 embedded labels at 14 px (1 label pair overlaps');
   // Python searches the rows for at most SWITCH_SEARCH_SECONDS before the
   // dialog opens; on a loaded machine the dialog computes the rows it did not
   // reach (OD-F14), so the rows are read once none is still being computed.
@@ -125,9 +125,9 @@ test('overlapping labels: the dialog shows every row; Cancel writes nothing; App
 
 test('crossing leaders: the notice bar opens the dialog, which computes the rows; Keep as drawn keeps the figure', async ({ page }) => {
   test.setTimeout(600000);
-  // Lambda with labels Out at 17 pt and no blacklist: no labels overlap and 10 leader pairs cross, the recipe of
-  // the Python twin (tests/test_web_label_fit.py). 16 pt crossed while labels were laid out in point-mode boxes
-  // (OV-165). SARS-CoV-2 with external labels only at 14 pt crossed only because labels next to the origin could
+  // Lambda with labels Out at 17 px and no blacklist: no labels overlap and 10 leader pairs cross, the recipe of
+  // the Python twin (tests/test_web_label_fit.py). 16 px crossed while labels were laid out in point-mode boxes
+  // (OV-165). SARS-CoV-2 with external labels only at 14 px crossed only because labels next to the origin could
   // wrap past their neighbours (OV-1366); it fits now.
   await openWithOuterLabels(page, { name: 'NC_001416.gb', text: LAMBDA(), fontSize: 17 });
   await generateAndWaitForResult(page);
@@ -205,7 +205,7 @@ test('the definition text over a track: the notice offers a smaller font and the
     return opened;
   };
   let dialog = await openDialog();
-  await expect(dialog.locator('[data-label-fit-records]')).toContainText('1 definition line at 18 pt (1 line overlaps a track)');
+  await expect(dialog.locator('[data-label-fit-records]')).toContainText('1 definition line at 18 px (1 line overlaps a track)');
   const row = dialog.locator('[data-label-fit-row="smaller_definition_font"]');
   await expect(row).toHaveAttribute('data-label-fit-status', 'found', { timeout: 300000 });
   await expect(dialog.locator('[data-label-fit-row="narrow_tracks"]')).toHaveAttribute(
@@ -260,7 +260,7 @@ const genbank = (name, features) => {
     ...features.flatMap(feature), 'ORIGIN', ...origin, '//', ''].join('\n');
 };
 // CAPACITY-STOP (PD-OI-097): 600 long outer labels on a 6 kb map need about
-// three times the room around it, even at 6 pt with the outer offsets at 2.
+// three times the room around it, even at 6 px with the outer offsets at 2.
 // Python stops before placing them: nothing is drawn within seconds, and the
 // dialog lists the ways to make room, with Close only.
 test('labels far over the room around the map: Generate stops at once with the ways to make room and Close only', async ({ page }) => {
@@ -286,7 +286,7 @@ test('labels far over the room around the map: Generate stops at once with the w
   await expect(dialog.locator('#label-fit-description')).toHaveText(
     'Nothing was drawn. These labels need much more room than the map has, so placing them was not tried.');
   await expect(dialog.locator('[data-label-fit-records]')).toHaveText(
-    /^capacity: 600 outer labels at 14 pt need about \d\.\d times the room around the map\s*$/);
+    /^capacity: 600 outer labels at 14 px need about \d\.\d times the room around the map\s*$/);
   await expect(dialog.locator('[data-label-fit-remedies] li')).toHaveText([
     'Label fewer features: Blacklist or Whitelist under LABEL FILTERING.',
     'Shorten the label text: a priority rule, for example gene before product.',
@@ -310,14 +310,14 @@ test('labels far over the room around the map: Generate stops at once with the w
   await generateAndWaitForResult(page, { expectedStatus: 'error', requireCommittedResult: false });
   await expect(dialog).toBeVisible();
   await expect(dialog.locator('[data-label-fit-records]')).toHaveText(
-    /^capacity：14 ptの外側のラベル600個には、図のまわりにあるスペースの約\d\.\d倍が必要です。\s*$/);
+    /^capacity：14 pxの外側のラベル600個には、図のまわりにあるスペースの約\d\.\d倍が必要です。\s*$/);
   await expect(dialog.locator('[data-label-fit-records] .font-semibold')).toHaveText('capacity');
   await expect(page.getByRole('alert')).toContainText(/外側のラベルには、図のまわりにあるスペースの約\d\.\d倍が必要です。/);
   await expect(page.getByRole('alert')).not.toContainText('room around the map');
   await shot(dialog, 'capacity-dialog-ja.png');
 });
 
-// The labels are pinned at 10 pt, the size the OV-1155 cases were drawn at (a region label without
+// The labels are pinned at 10 px, the size the OV-1155 cases were drawn at (a region label without
 // its own font takes the feature label size since #1202).
 const regionsTsv = (rows) => ['set_id\tid\tmark\tstart\tend\tlabel\tlabel_font_size',
   ...rows.map(([id, start, end, label]) => `regions\t${id}\thighlight\t${start}\t${end}\t${label}\t10`), ''].join('\n');

@@ -253,7 +253,7 @@ def test_linear_annotation_cover_anchor_expands_overlay_to_feature_band() -> Non
 
 
 # The region label font the placement scenarios below were laid out with. A region label without its own
-# font takes the feature label font of the drawing (24 pt on these short records).
+# font takes the feature label font of the drawing (24 px on these short records).
 _SCENARIO_LABEL_STYLE = RegionAnnotationStyle(label_font_size=10.0)
 
 
@@ -1751,7 +1751,7 @@ def test_linear_label_without_a_clear_place_moves_the_feature_label_off_it_and_c
     cover: tRNA-Leu moves to a new row (LP-D82 (b)), and the label, then over its leader only, is drawn above
     the record's leader lines on a white rounded box at 70 % opacity, where the leader behind it is no conflict."""
 
-    # 18 pt: since labels hold their drawn box, a 10 pt label without the underline sits 7.7 px under the
+    # 18 px: since labels hold their drawn box, a 10 px label without the underline sits 7.7 px under the
     # tRNA-Leu letters, so its box clears them and the plain variant below would have no conflict to keep.
     region = RegionAnnotation(
         "control",
@@ -1800,7 +1800,7 @@ _REGION_CASES = {
     # Two close regions with long labels: they overlap each other.
     "adjacent": (((3000, 3300, "photosystem II protein D1", 1),),
                  ((1000, 1100, "First region with a long label"), (1120, 1220, "Second region with a long label")), 10.0),
-    # The tRNA-Pro letters and the tRNA-Leu leader meet the 20 pt label.
+    # The tRNA-Pro letters and the tRNA-Leu leader meet the 20 px label.
     "combo20": (((150, 170, "tRNA-Leu", 1), (420, 440, "tRNA-Pro", 1), (3000, 3300, "photosystem II protein D1", 1)),
                 ((1, 500, "Mitochondrial control region"),), 20.0),
 }
@@ -1891,7 +1891,7 @@ def test_feature_labels_that_a_region_label_meets_move_to_another_row_and_both_w
 
 def _hmmtdna_render(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], font: str):
     """A renderer of HmmtDNA (``above``) with its rRNA and control regions as highlights, their labels at
-    ``font`` pt (``""``: the default region label font, the feature label size): name -> (SVG, stderr)."""
+    ``font`` px (``""``: the default region label font, the feature label size): name -> (SVG, stderr)."""
 
     from gbdraw import cli
 
@@ -1919,7 +1919,7 @@ def _hmmtdna_render(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pyt
 def test_cli_moves_the_hmmtdna_trna_pro_label_off_the_control_region_label(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """HmmtDNA with 20 pt region labels (OV-1155 Step 0): "rRNA genes" goes into its box (LP-D75), and
+    """HmmtDNA with 20 px region labels (OV-1155 Step 0): "rRNA genes" goes into its box (LP-D75), and
     tRNA-Pro, whose letters the "Control region" label meets, moves to another row (LP-D82 (b))."""
 
     from gbdraw.diagrams.linear import annotation_labels
@@ -1942,10 +1942,10 @@ def test_cli_moves_the_hmmtdna_trna_pro_label_off_the_control_region_label(
 def test_cli_draws_the_hmmtdna_control_region_label_in_front_at_the_default_region_font(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """OV-1290: at the default region font (24 pt) "Control region" meets the tRNA-Pro letters; tRNA-Pro
+    """OV-1290: at the default region font (24 px) "Control region" meets the tRNA-Pro letters; tRNA-Pro
     moves to row 5, above "NADH dehydrogenase subunit 6" (row 4), and the label, then over the tRNA-Pro
     and tRNA-Thr leaders only, comes in front on its backing. The backing stops at its mark's edge, so its
-    padding (0.18 em, past the 4 px ``label_offset`` at 24 pt) does not reach the tRNA-Thr glyph below."""
+    padding (0.18 em, past the 4 px ``label_offset`` at 24 px) does not reach the tRNA-Thr glyph below."""
 
     svg, err = _hmmtdna_render(tmp_path, monkeypatch, capsys, "")("default")
     ys = _feature_label_ys(svg)
@@ -2128,7 +2128,7 @@ def test_a_region_label_over_a_feature_label_or_its_underline_is_counted(build) 
 
 
 def test_a_region_label_keeps_off_a_feature_label_box() -> None:
-    """OV-1357: at 24 pt a feature label's box reaches 0.18 em (4.32 px) past its letters, beyond the 3 px a
+    """OV-1357: at 24 px a feature label's box reaches 0.18 em (4.32 px) past its letters, beyond the 3 px a
     region label keeps from them. The box belongs to what the label draws, so the "Control region" label,
     drawn behind the record, keeps off it as off the letters, and nothing is left to count."""
 
@@ -2158,7 +2158,7 @@ def _label_candidates(svg: str) -> dict[str, str]:
     return found
 
 
-# The OV-1155 matrix drew these region labels at 10 pt (their size before they took the feature label size).
+# The OV-1155 matrix drew these region labels at 10 px (their size before they took the feature label size).
 _HMMTDNA_REGIONS = (
     "set_id\tid\tmark\tstart\tend\tlabel\tfill\tfill_opacity\tstroke\tstroke_width\tlegend_label\tlabel_font_size\n"
     "regions\trrna\t{mark}\t648\t3229\trRNA genes\t#7b68b5\t0.2\t#7b68b5\t0.6\trRNA genes\t10\n"
@@ -2233,7 +2233,7 @@ def _six_kb_label_and_name(region: RegionAnnotation, features: tuple[tuple[int, 
         pytest.param(5701, 6000, ((5790, 5810, "tRNA-Leu"),), "end", 10.0, id="bar-end"),
         # Next to the record name: the letters hang before the bar start, clear of the name.
         pytest.param(1, 450, ((320, 340, "tRNA-Leu"),), "start", 10.0, id="bar-start"),
-        # At the 24 pt feature label size the letters begin left of the record name (OV-1185 review LOW-1),
+        # At the 24 px feature label size the letters begin left of the record name (OV-1185 review LOW-1),
         # so only the figure's left edge, not the name, decides whether they fit.
         pytest.param(1, 900, ((440, 460, "tRNA-Leu"), (650, 680, "tRNA-Ser")), "start", 24.0, id="bar-start-left-of-name"),
     ],
@@ -2682,7 +2682,7 @@ def test_linear_region_set_without_a_stack_tags_its_slot_as_the_written_stack_do
 
 
 # OV-3078, OV-3219 (Owner D-65, C1): a region overlay that spans nothing (no cover_anchor, no to_slot) anchored to a
-# features slot keeps its labels off that slot's glyphs. The lambda phage repro: seven 20 pt labels on line marks.
+# features slot keeps its labels off that slot's glyphs. The lambda phage repro: seven 20 px labels on line marks.
 _OVERLAY_REGIONS_TSV = """set_id\tid\tmark\tstart\tend\tlabel\tlabel_orientation\tlabel_font_size
 regions\thead\tline\t1\t9500\tHead genes\thorizontal\t20
 regions\ttail\tline\t9600\t19000\tTail genes\thorizontal\t20

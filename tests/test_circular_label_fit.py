@@ -124,7 +124,7 @@ def _verifier(*layouts_fits: Callable[[float, float, float, float], bool]):
 
 
 def _p1_like(x: float, y: float, font: float, spacing: float) -> bool:
-    """Fits from Y 1.15, at 12 pt, or with 1.05 of Y per 0.5 pt removed; X and spacing never help."""
+    """Fits from Y 1.15, at 12 px, or with 1.05 of Y per 0.5 px removed; X and spacing never help."""
 
     return (y - 1.0) / 0.025 + (14.0 - font) / 0.5 * 1.5 >= 6 - 1e-9
 
@@ -198,7 +198,7 @@ def test_overlaps_raise_with_six_verified_rows() -> None:
     assert rows["outward_horizontal"].reason == LimitReason("x_offset_limit", 2.0)
     assert rows["smaller_font"].values == {path: 12.0 for path in FONT_SIZE_PATHS}
     assert rows["tighter_rows"].reason == LimitReason("spacing_limit", 0.1)
-    # OD-F7: half the font row's 2 pt drop, then the smallest Y offset at 13 pt.
+    # OD-F7: half the font row's 2 px drop, then the smallest Y offset at 13 px.
     assert rows["combination"].values == {
         **{path: 13.0 for path in FONT_SIZE_PATHS},
         Y_OFFSET_PATH: 1.075,
@@ -207,7 +207,7 @@ def test_overlaps_raise_with_six_verified_rows() -> None:
 
 
 def _fractional_font_rows(fits_at_or_below: float) -> dict[str, LabelFitRow]:
-    """The rows of an 8.2 pt map whose labels fit only at or below a font size; no offset helps."""
+    """The rows of an 8.2 px map whose labels fit only at or below a font size; no offset helps."""
 
     def fits(values: Mapping[str, float]) -> bool:
         return values.get(FONT_SIZE_PATHS[0], 8.2) <= fits_at_or_below + 1e-9
@@ -225,18 +225,18 @@ def _fractional_font_rows(fits_at_or_below: float) -> dict[str, LabelFitRow]:
 
 
 def test_the_combination_font_is_rounded_as_the_font_grid_rounds_it() -> None:
-    """OV-3516 (and OV-3109 H1): from 8.2 pt the Combination row drops 0.5 pt to 7.7 pt, not 7.699999999999999 pt, both
+    """OV-3516 (and OV-3109 H1): from 8.2 px the Combination row drops 0.5 px to 7.7 px, not 7.699999999999999 px, both
     in the font it sets and in the reason the Web words when it does not fit."""
 
     fitting = _fractional_font_rows(7.7)
     assert fitting["smaller_font"].values == {path: 7.7 for path in FONT_SIZE_PATHS}
     assert fitting["combination"].values == {path: 7.7 for path in FONT_SIZE_PATHS}
-    # The font row finds 7.2 pt: half its 1 pt drop is 0.5 pt, and 7.7 pt does not fit at any Y offset.
+    # The font row finds 7.2 px: half its 1 px drop is 0.5 px, and 7.7 px does not fit at any Y offset.
     unfit = _fractional_font_rows(7.2)
     assert unfit["smaller_font"].values == {path: 7.2 for path in FONT_SIZE_PATHS}
     assert unfit["combination"].status == "not_found"
     assert unfit["combination"].reason == CombinationLimitReason(7.7, 2.0)
-    # The Web words the payload's number as given ("Does not fit at 7.7 pt up to Y offset 2").
+    # The Web words the payload's number as given ("Does not fit at 7.7 px up to Y offset 2").
     from gbdraw.web_support.label_fit import label_fit_row_payload
 
     assert label_fit_row_payload(unfit["combination"], "circular")["reason"] == {
@@ -455,7 +455,7 @@ def _assembly(fits: Callable[[Mapping[str, object]], bool]):
 
 
 def _p1_inner(values: Mapping[str, object]) -> bool:
-    """P1 at 14 pt: inner labels fit at 12 pt and from 10 pt down, not at 11 pt (not monotone)."""
+    """P1 at 14 px: inner labels fit at 12 px and from 10 px down, not at 11 px (not monotone)."""
 
     font = values.get(FONT_SIZE_PATHS[0])
     return isinstance(font, float) and (font == 12.0 or font <= 10.0)
@@ -624,7 +624,7 @@ def test_overlapping_embedded_labels_offer_to_separate_the_features() -> None:
 
 @pytest.mark.circular
 def test_separated_features_that_leave_no_track_room_are_a_row_not_found(tmp_path: Path) -> None:
-    """OV-1266: lambda at 12 pt with gene names first overprints two embedded labels; separating the features
+    """OV-1266: lambda at 12 px with gene names first overprints two embedded labels; separating the features
     needs six lanes the inside tracks cannot hold, so that row is not found and the labels ask (E-ROW). The
     definition no longer reserves the centre on its own (DF-D02), so the run reserves it with center_reserved_radius."""
 
@@ -788,7 +788,7 @@ def test_a_drawn_figure_offers_only_rows_that_fit() -> None:
 def _region_case(
     *, drawn: bool, region_clear_y: float = 3.0
 ) -> tuple[CircularLabelLayout, Callable[[Mapping[str, object]], LabelFit]]:
-    """Outer labels at 17 pt whose leaders cross (or overlap, when nothing was drawn) until Y 1.025, X 1.075 or 15 pt,
+    """Outer labels at 17 px whose leaders cross (or overlap, when nothing was drawn) until Y 1.025, X 1.075 or 15 px,
     and one region label over them that the smaller font clears, and from ``region_clear_y`` the Y offset."""
 
     def outer(values: Mapping[str, object]) -> LabelFit:
@@ -871,8 +871,8 @@ def test_label_rows_answer_for_the_labels_they_move_and_say_which_region_warning
 def test_the_combination_starts_from_the_font_the_smaller_font_row_offers(monkeypatch: pytest.MonkeyPatch) -> None:
     """D-118: the combination halves the drop of the font the smaller-font row offers, its walked value when that
     value's whole figure fits, as dev does; so where dev's combination fits, it fits here too. The region label warning
-    clears only at 15.5 and 14.5 pt: the font row's first value (15 pt) keeps it and the row walks on to 14.5 pt; the
-    combination is 17 - round_half(2.5 / 2) = 15.5 pt + Y 1.025, which fits (from 15 pt it would be 16 pt, which
+    clears only at 15.5 and 14.5 px: the font row's first value (15 px) keeps it and the row walks on to 14.5 px; the
+    combination is 17 - round_half(2.5 / 2) = 15.5 px + Y 1.025, which fits (from 15 px it would be 16 px, which
     keeps the warning up to Y 2)."""
 
     clock = [0.0]
@@ -916,7 +916,7 @@ def test_the_combination_starts_from_the_font_the_smaller_font_row_offers(monkey
 def _bound_case(
     outer: Callable[[float, float, float], bool], region: Callable[[float, float, float], int]
 ) -> tuple[CircularLabelLayout, Callable[[Mapping[str, object]], LabelFit]]:
-    """Lambda-like outer labels at 17 pt with one region label: ``outer(x, y, font)`` says whether the outer labels
+    """Lambda-like outer labels at 17 px with one region label: ``outer(x, y, font)`` says whether the outer labels
     fit, ``region(x, y, font)`` how many region label overlaps the figure keeps; returns the layout and the whole
     figure's fit."""
 
@@ -962,8 +962,8 @@ def test_a_smaller_font_row_offered_with_the_notice_leaves_the_combination_start
 ) -> None:
     """D-118 as amended: only a value whose whole figure fits bounds the rows that start from it, as on dev; a row
     offered with the notice bounds none. Smaller font never clears the region label (only Y 1.1 does), so it is
-    offered at its first value (15 pt) with the notice, and the combination starts from 6 pt, as on dev
-    (11.5 pt + Y 1.1)."""
+    offered at its first value (15 px) with the notice, and the combination starts from 6 px, as on dev
+    (11.5 px + Y 1.1)."""
 
     comb = _bound_case(lambda x, y, font: y >= 1.025 - 1e-9 or font <= 15.0, lambda x, y, font: 0 if y >= 1.1 - 1e-9 else 1)
     for rows in _bound_case_rows(monkeypatch, comb):
@@ -997,9 +997,9 @@ def test_an_outward_vertical_row_offered_with_the_notice_leaves_outward_both_unb
 def test_the_cli_first_pass_leaves_the_combination_to_the_second_while_the_font_row_walks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """D-118: Smaller font's first value (16 pt) keeps the region warning and its walk is not finished in the CLI's
-    first pass, so the combination waits for the second pass instead of starting from 6 pt; then Smaller font fits
-    at 14 pt and the combination is 15.5 pt + Y 1.025, as on dev, in 7 redraws (one second each, 8 s bound or none).
+    """D-118: Smaller font's first value (16 px) keeps the region warning and its walk is not finished in the CLI's
+    first pass, so the combination waits for the second pass instead of starting from 6 px; then Smaller font fits
+    at 14 px and the combination is 15.5 px + Y 1.025, as on dev, in 7 redraws (one second each, 8 s bound or none).
     With a 7 s bound, which ends before the second pass reaches it, the combination is not searched, as on dev."""
 
     def values_of(values: Mapping[str, object]) -> tuple[float, float, float]:
@@ -1367,9 +1367,9 @@ def test_cli_draws_crossing_leaders_and_prints_the_warning(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """LP-D46 CROSS-WARN: lambda at 15 pt has 2 crossing leader pairs and no overlaps (with the repair off).
+    """LP-D46 CROSS-WARN: lambda at 15 px has 2 crossing leader pairs and no overlaps (with the repair off).
 
-    14 pt had them while labels were laid out in point-mode boxes; in their drawn boxes 14 pt fits (OV-165)."""
+    14 px had them while labels were laid out in point-mode boxes; in their drawn boxes 14 px fits (OV-165)."""
 
     from gbdraw import cli
 
@@ -1397,7 +1397,7 @@ def test_drawing_with_crossing_leaders_carries_the_report_and_computes_rows(monk
     """The Web reads the report from the success result and asks for one row at a time.
 
     The local repair (LP-D57) clears lambda's 2 crossings; it is off here, as for crossings it cannot clear.
-    Lambda at 15 pt (14 pt while labels were laid out in point-mode boxes; OV-165).
+    Lambda at 15 px (14 px while labels were laid out in point-mode boxes; OV-165).
     """
 
     from gbdraw.api.diagram import (
@@ -1438,7 +1438,7 @@ def test_drawing_with_crossing_leaders_carries_the_report_and_computes_rows(monk
 def _lambda_band_rows(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, start: int, end: int, label: str
 ) -> tuple[LabelFitReport, list[dict[str, object]], str]:
-    """Lambda at 17 pt with outer labels and one region band: the drawn report, every full assembly of its rows in
+    """Lambda at 17 px with outer labels and one region band: the drawn report, every full assembly of its rows in
     order, and the CLI warning text."""
 
     from gbdraw.annotations import AnnotationOptions
@@ -1487,10 +1487,10 @@ def _lambda_band_rows(
 def test_a_region_label_among_outer_labels_lets_each_row_walk_on_to_a_value_that_fits(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """OV-3105 (D-108), OV-3110 (D-117), D-110: lambda at 17 pt with a long region label among the outer labels, which
+    """OV-3105 (D-108), OV-3110 (D-117), D-110: lambda at 17 px with a long region label among the outer labels, which
     the rev 26 backing still counts (3 overlaps with feature labels' letters). Every row's first value comes first;
     the rows whose first value keeps some of those overlaps walk on to the first value whose whole figure fits, as
-    dev does: Smaller font 12.5 pt; the combination halves that font's drop, as on dev (14.5 pt, D-118). The CLI's
+    dev does: Smaller font 12.5 px; the combination halves that font's drop, as on dev (14.5 px, D-118). The CLI's
     first pass leaves the combination to the second while the font row walks, so it draws 10 figures, as dev does."""
 
     report, assemblies, text = _lambda_band_rows(monkeypatch, tmp_path, 18500, 19000, "prophage integration region")
@@ -1532,7 +1532,7 @@ def test_a_region_label_among_outer_labels_lets_each_row_walk_on_to_a_value_that
 def test_outer_rows_walk_past_values_that_put_a_region_label_over_a_leader(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """D-112: lambda at 17 pt with the band 22000..22500, whose region label the rev 26 backing clears on the drawn
+    """D-112: lambda at 17 px with the band 22000..22500, whose region label the rev 26 backing clears on the drawn
     figure. Y 1.025 puts it over a feature label's letters, so the vertical, both-directions and combination rows walk
     on to 1.05, which fits."""
 
@@ -1576,7 +1576,7 @@ def _drawn_label_digest(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, args: l
 def test_dense_map_that_fits_with_legacy_rows_draws_as_before(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """LP-D45: plasmid NZ_CP125877.1 at 8 pt overlaps with 3 px rows; it draws as on 0.13 (0.1 px rows)."""
+    """LP-D45: plasmid NZ_CP125877.1 at 8 px overlaps with 3 px rows; it draws as on 0.13 (0.1 px rows)."""
 
     records = SeqIO.parse(str(TEST_INPUTS / "GCF_030060435.1_ASM3006043v1_genomic.gbff"), "genbank")
     record = next(record for record in records if record.id == "NZ_CP125877.1")
@@ -1602,7 +1602,7 @@ def test_dense_map_that_fits_with_legacy_rows_draws_as_before(
 def test_dense_map_whose_spaced_rows_cross_draws_as_before(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """LP-D45: E. coli RNA labels at 8 pt fit with 3 px rows but 1 leader pair crosses; drawn as on 0.13."""
+    """LP-D45: E. coli RNA labels at 8 px fit with 3 px rows but 1 leader pair crosses; drawn as on 0.13."""
 
     whitelist = tmp_path / "rna_whitelist.tsv"
     whitelist.write_text("tRNA\tproduct\ttRNA\nrRNA\tproduct\tribosomal RNA\n")

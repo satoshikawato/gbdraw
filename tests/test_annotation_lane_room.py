@@ -777,7 +777,7 @@ def test_a_fixed_slot_with_overflow_error_rejects_the_room() -> None:
 
 
 def _nested_regions(count: int, step: int, size: float, orientation: str) -> tuple[RegionAnnotation, ...]:
-    """``count`` nested bands from 1501-3500 inward by ``step`` bp, labelled at ``size`` pt in ``orientation``."""
+    """``count`` nested bands from 1501-3500 inward by ``step`` bp, labelled at ``size`` px in ``orientation``."""
 
     return tuple(
         RegionAnnotation(
@@ -831,7 +831,7 @@ def test_a_slot_that_raises_names_the_smallest_size_that_draws_its_lanes(
 def test_an_inside_slot_whose_set_width_passes_the_centre_is_checked_against_the_room_before_it(
     overflow: str, refusal: str
 ) -> None:
-    # OV-2990: seven nested bands labelled at 12 pt in an inside slot 640 px wide, past the centre. The drawer gives
+    # OV-2990: seven nested bands labelled at 12 px in an inside slot 640 px wide, past the centre. The drawer gives
     # the slot only the room before the centre; its lanes and their rooms take more, so the slot's overflow refuses
     # it there, naming that room, rather than drawing the bands 0 px wide with their labels stacked at the centre.
     slot = f"regions:annotations@side=inside,set_id=regions,w=640px,overflow={overflow}"
@@ -844,7 +844,7 @@ def test_an_inside_slot_whose_set_width_passes_the_centre_is_checked_against_the
 
 @pytest.mark.parametrize("width", (60, 300, 640))
 def test_an_inside_slot_whose_lanes_need_more_than_the_room_before_the_centre_names_that_room(width: int) -> None:
-    # OV-2990: seven nested bands labelled at 12 pt need more than the room before the centre, so no set width draws
+    # OV-2990: seven nested bands labelled at 12 px need more than the room before the centre, so no set width draws
     # them. The refusal names that room as the bound, whatever the set width, not a size that would not draw either.
     slot = f"regions:annotations@side=inside,set_id=regions,w={width}px,overflow=error"
     with pytest.raises(ValidationError) as raised:
@@ -1063,7 +1063,7 @@ def _marked_region(identity: str, start: int, end: int, label: str, mark: str, s
 def test_a_clipped_slot_measures_the_cut_from_the_paint_of_a_line_mark() -> None:
     # LBL-ROOM-CLIP-FIT-OMIT: a line mark paints its stroke at the middle of its lane, and its label stands
     # label_offset beyond that paint (``linear_annotation_mark_reach``). Three nested line marks pass 30 px, so the
-    # slot clips; Alpha's 4 pt letters above the line in lane 0 end within the slot, so they are drawn whole (as on
+    # slot clips; Alpha's 4 px letters above the line in lane 0 end within the slot, so they are drawn whole (as on
     # dev), not left out as if the line were painted at its lane's edge.
     regions = (
         _marked_region("a", 1001, 9000, "Alpha", "line", 4.0),
@@ -1081,7 +1081,7 @@ def test_a_clipped_slot_measures_the_cut_from_the_paint_of_a_line_mark() -> None
 
 
 def test_a_clipped_slot_reports_the_left_out_labels_at_their_own_size() -> None:
-    # The warning names the size of the region labels it counts: Alpha's own 4 pt, though every one is left out
+    # The warning names the size of the region labels it counts: Alpha's own 4 px, though every one is left out
     # (its band's letters would pass the slot's top), not the feature labels' size.
     regions = (
         _marked_region("a", 1001, 9000, "Alpha", "band", 4.0),
@@ -1399,7 +1399,7 @@ def _bands_and_left_out(
     size: float = 60,
     sizes: dict[str, float] | None = None,
 ) -> _LeftOut:
-    """The band radii of ``regions`` (id, start, end, label) labelled at ``size`` pt (or their size in ``sizes``) in
+    """The band radii of ``regions`` (id, start, end, label) labelled at ``size`` px (or their size in ``sizes``) in
     ``orientation`` in an inside slot (``slot`` adds settings), the labels of ``empty`` without text, the labels left
     out because no letter of them
     fits their circle (``CircularAnnotationLabels.without_letters``), as the assembler gets them, the warnings, each
@@ -1474,7 +1474,7 @@ def test_a_label_that_keeps_no_letter_moves_no_band(
     assert _bands_and_left_out(regions, slot, orientation, drawn.without_letters).bands == drawn.bands
 
 
-# Reviewer probe figures (``random.Random(7)``, 48 pt, inside slot without a set width): figure 29, where the lane
+# Reviewer probe figures (``random.Random(7)``, 48 px, inside slot without a set width): figure 29, where the lane
 # packer put r0 and r1 in one lane, measured where that lane stands before the rooms between the lanes are known
 # (OV-2849), and figure 72, with ``w=600px,overflow=error``, where r4 was left out in an early packing round and stayed
 # out although the last packing gives it letters (OV-2850).
@@ -1518,7 +1518,7 @@ def test_labels_that_share_a_lane_stay_apart_where_the_rooms_carry_that_lane(
 
 
 def test_a_label_drawn_where_a_set_width_squeezes_the_lanes_gets_its_room() -> None:
-    # OV-2989: nine nested bands at 24 pt along their circles, 10 px apart, in an inside slot whose set width reaches
+    # OV-2989: nine nested bands at 24 px along their circles, 10 px apart, in an inside slot whose set width reaches
     # past the centre (``w=600px,overflow=compress,lane_gap_px=10``). The lanes and their rooms take more than the
     # centre leaves, so the drawer narrows the gaps and shares the band up to the centre less the rooms among the
     # lanes, narrower than the extent they take. (The figure first reported, ten bands with ``overflow=error``, is
@@ -1545,7 +1545,7 @@ def test_a_label_drawn_where_a_set_width_squeezes_the_lanes_gets_its_room() -> N
 
 def test_a_label_two_lanes_from_the_mark_it_crosses_gets_its_room_where_a_set_width_squeezes_the_lanes() -> None:
     # The set width squeezes the lanes as above (seven nested bands 20 px apart, ``overflow=compress``), so each lane
-    # between a label and the mark it crosses gives it less than the extent the lanes take. c's 150 pt label stands in
+    # between a label and the mark it crosses gives it less than the extent the lanes take. c's 150 px label stands in
     # lane 0 beside its mark and crosses the marks of b (lane 1) and a (lane 2): its room counts the lanes between
     # where the drawer draws them, and its letters stay a label offset clear of a's painted mark (counted at the
     # extent, they came 7.5 px into it).
@@ -1573,9 +1573,9 @@ def test_a_label_left_out_in_an_early_packing_is_drawn_where_the_last_packing_gi
 
 
 def test_an_inside_slot_stands_nowhere_that_leaves_out_a_label_its_lanes_draw() -> None:
-    # OV-2848: four nested bands at 56 pt in an inside slot without a set width. Further in, where the letters of the
+    # OV-2848: four nested bands at 56 px in an inside slot without a set width. Further in, where the letters of the
     # other labels find more room, the innermost label keeps no letter; the slot does not move there, so every label
-    # is drawn, and the lanes settle before the assembler's last pass. At 60 pt the innermost label keeps no letter
+    # is drawn, and the lanes settle before the assembler's last pass. At 60 px the innermost label keeps no letter
     # wherever the slot stands: its corners come within its label offset of its mark (OV-2979). It alone is left out.
     import gbdraw.diagrams.circular.assemble as assemble_module
 
@@ -1616,7 +1616,7 @@ def test_a_label_left_out_for_want_of_a_letter_keeps_its_band_where_it_stands_wi
 
 
 def test_a_label_without_letters_in_a_clipped_slot_is_counted_once_as_without_letters() -> None:
-    # RGN-CUT-EMPTY-OMIT with LBL-ROOM-CLIP-FIT-OMIT: seven nested bands at 60 pt in a clipped inside slot 300 px
+    # RGN-CUT-EMPTY-OMIT with LBL-ROOM-CLIP-FIT-OMIT: seven nested bands at 60 px in a clipped inside slot 300 px
     # wide. The clip leaves out four labels; the innermost keeps no letter on its circle and is counted once, as a
     # label without letters, not also as cut by the clip.
     left_out = _bands_and_left_out(_SEVEN_NESTED, ",w=300px,overflow=clip", "arc")
@@ -1629,8 +1629,8 @@ def test_a_label_without_letters_in_a_clipped_slot_is_counted_once_as_without_le
 
 
 def test_the_warning_reports_a_label_without_letters_at_its_own_size() -> None:
-    # The label fit warning names the largest font size among the labels it counts: the innermost label, at 20 pt,
-    # keeps no letter on its circle, and the warning reports 20 pt, not the 14 pt of the labels drawn.
+    # The label fit warning names the largest font size among the labels it counts: the innermost label, at 20 px,
+    # keeps no letter on its circle, and the warning reports 20 px, not the 14 px of the labels drawn.
     from gbdraw.api.diagram import label_fit_report
     from gbdraw.web_support.label_fit import label_fit_report_payload
 
@@ -1739,7 +1739,7 @@ def test_an_inside_label_whose_letters_pass_the_centre_onto_other_marks_is_left_
 def test_an_inside_label_whose_letters_pass_the_centre_in_a_set_width_is_left_out(slot: str, counts: str) -> None:
     # OV-2991-B (Owner 2026-11-09: A), LBL-ACROSS-CENTRE-OMIT: whatever an inside slot's width and overflow, a label
     # drawn across the centre whose letters come within their label offset of another mark is left out. Seven nested
-    # bands, only r6 labelled at 24 pt, in a set width that fits before the centre (or passes it, clipped): r6's
+    # bands, only r6 labelled at 24 px, in a set width that fits before the centre (or passes it, clipped): r6's
     # letters, centred on the centre, come back over r5 and r4. It is not drawn, every mark is, the warning counts it,
     # and the slot raises no error.
     drawn = _bands_and_left_out(_SEVEN_NESTED, slot, "horizontal", empty=frozenset(f"r{index}" for index in range(6)), size=24)
@@ -1764,8 +1764,8 @@ def test_an_inside_label_whose_letters_pass_the_centre_onto_its_own_mark_is_left
 ) -> None:
     # OV-3035 (Owner 2026-11-09: C), LBL-ACROSS-CENTRE-OMIT: one band, labelled, in an inside slot without a set
     # width or one about as wide as the band (14 px) with each overflow. Its letters are wider than the circle its band
-    # leaves them, so the drawer centres them on the centre of the circle. At 60 pt they stop short of the band, nearer
-    # it than their label offset: the label is drawn, as before. At 96 pt they cross the band: the label is left out,
+    # leaves them, so the drawer centres them on the centre of the circle. At 60 px they stop short of the band, nearer
+    # it than their label offset: the label is drawn, as before. At 96 px they cross the band: the label is left out,
     # its band is drawn, and the warning counts it (in clipped slots where the slot clips, D-106).
     from gbdraw.layout.text_geometry import annular_sector_parts, convex_polygons_intersect, grown_convex_polygon
 
