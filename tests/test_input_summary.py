@@ -1238,6 +1238,40 @@ def test_a_crop_by_apply_region_specs_reads_a_part_past_the_end_as_its_record_is
         assert len(past_empty) == (1 if "rec:41-70" in regions else 0)
 
 
+@pytest.mark.parametrize("draw", ["draw_linear", "draw_circular"])
+def test_a_feature_added_to_a_crop_after_its_share_of_a_left_out_feature_is_removed_is_drawn(
+    caplog: pytest.LogCaptureFixture, draw: str
+) -> None:
+    """A feature added to a crop is drawn, even when the caller first removed the crop's share of a feature that the
+    fit of its record leaves out (CDS ``81..110`` of a 100 bp linear record): it carries no source feature index, so
+    the fit does not read it as that feature's share (OV-4051 review r1: it took the removed feature's index and
+    Linear dropped it without a warning). The only left-out warning names that feature, in Linear."""
+    import logging
+    import re
+
+    from Bio.SeqFeature import FeatureLocation, SeqFeature
+
+    from gbdraw.api import apply_region_specs, parse_region_specs
+
+    def drawn(location: str | None) -> list[str]:
+        [crop] = apply_region_specs([_api_record("linear", location)], parse_region_specs(["rec:1-30"]))
+        crop.features = [feature for feature in crop.features if feature.qualifiers.get("locus_tag") != ["x"]]
+        crop.features.append(SeqFeature(FeatureLocation(12, 18, 1), type="CDS", qualifiers={"locus_tag": ["added"]}))
+        return re.findall(r' d="([^"]*)"', getattr(gbdraw, draw)([crop]).to_svg())
+
+    with caplog.at_level(logging.WARNING):
+        past = drawn("past")
+        warned = [record.getMessage() for record in caplog.records if "left out" in record.getMessage()]
+        caplog.clear()
+        expected = drawn(None)
+
+    assert past == expected
+    assert warned == (
+        ["Record rec (in-memory record): left out 1 feature that does not fit in the record's 100 bp: CDS 81..110 (x)."]
+        if draw == "draw_linear" else []
+    )
+
+
 @pytest.mark.parametrize("mode", ["circular", "linear"])
 def test_a_crop_in_memory_draws_what_a_window_of_its_record_draws_on_every_surface(
     tmp_path: Path, caplog: pytest.LogCaptureFixture, mode: str

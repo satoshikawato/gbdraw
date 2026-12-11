@@ -10,7 +10,7 @@ from collections import Counter
 from collections.abc import Iterator, Sequence, Set as AbstractSet
 from itertools import islice
 import codecs
-from typing import Callable, List, Dict, Literal
+from typing import Callable, List, Dict, Literal, NamedTuple
 
 from Bio import SeqIO
 from Bio.SeqIO.InsdcIO import _insdc_location_string
@@ -670,7 +670,40 @@ def _features_left_out_before(record: SeqRecord) -> tuple[FeatureOutsideRecord, 
     return ()
 
 
-def fit_features_to_record(record: SeqRecord, *, over_origin: bool) -> FittedRecord:
+class _SourceFit(NamedTuple):
+    """The fit of a record crops were cut from, and the source feature indexes it keeps (none read when it keeps
+    the record as it is)."""
+
+    fitted: FittedRecord
+    kept: frozenset[int]
+
+
+class SourceFits:
+    """The fit of each record that crops were cut from, made once per record and ``over_origin`` for one plan (the
+    planner holds one while it plans a request): the crops of one record then share one fitted record, as the
+    windows the planner cuts from one record do, so a Session holds that record once (OV-4051 review r1)."""
+
+    def __init__(self) -> None:
+        # Keyed by ``id`` of the source record; the record is kept with its fit, so a key is never reused.
+        self._fits: dict[tuple[int, bool], tuple[SeqRecord, _SourceFit]] = {}
+
+    def of(self, record: SeqRecord, *, over_origin: bool) -> _SourceFit:
+        key = (id(record), over_origin)
+        held = self._fits.get(key)
+        if held is None:
+            fitted = _fit_record(record, over_origin=over_origin)
+            # The kept features are copies that carry their source index (``_fit_record``).
+            kept: frozenset[int] = frozenset() if fitted.record is record else frozenset(
+                index for feature in _iter_source_features(fitted.record.features)
+                if (index := _source_feature_index(feature)) is not None
+            )
+            held = self._fits[key] = (record, _SourceFit(fitted, kept))
+        return held[1]
+
+
+def fit_features_to_record(
+    record: SeqRecord, *, over_origin: bool, source_fits: SourceFits | None = None,
+) -> FittedRecord:
     """``record`` with only the features that fit in it, and the features left out (OV-3678, OV-3724).
 
     The one owner of whether a feature fits its record (``location_fits_record``): a record is planned through it
@@ -684,12 +717,14 @@ def fit_features_to_record(record: SeqRecord, *, over_origin: bool) -> FittedRec
 
     A crop made before drawing (``apply_region_specs``) is fitted as the record it was cut from (its
     ``WindowSource``): the share of a feature the fit of that record leaves out is left out of the crop too, so the
-    crop draws what a window of that record draws by the same ``over_origin`` (OV-4051).
+    crop draws what a window of that record draws by the same ``over_origin`` (OV-4051). ``source_fits`` holds the
+    fits of those records for one plan, so crops of one record read one fitted record.
     """
 
     stored = record.annotations.get(WINDOW_SOURCE_ANNOTATION)
     if isinstance(stored, WindowSource) and stored.record is not record:
-        return _fit_crop(record, stored, over_origin=over_origin)
+        fits = SourceFits() if source_fits is None else source_fits
+        return _fit_crop(record, stored, fits.of(stored.record, over_origin=over_origin), over_origin=over_origin)
     return _fit_record(record, over_origin=over_origin)
 
 
@@ -724,22 +759,26 @@ def _fit_record(record: SeqRecord, *, over_origin: bool) -> FittedRecord:
     return FittedRecord(fitted, left)
 
 
-def _fit_crop(crop: SeqRecord, stored: WindowSource, *, over_origin: bool) -> FittedRecord:
-    """The fit of ``crop`` cut from ``stored.record``: that record's fit decides each feature the crop cut from it,
-    then the crop's own fit decides the features added to it. A crop the fit of its record changes is cut from the
-    fitted record (its ``WindowSource``), as a window the planner cuts from it is, so both read one source record."""
+def _fit_crop(crop: SeqRecord, stored: WindowSource, source: _SourceFit, *, over_origin: bool) -> FittedRecord:
+    """The fit of ``crop`` cut from ``stored.record`` (whose fit is ``source``): that record's fit decides each
+    feature the crop cut from it, then the crop's own fit decides the features added to it. A crop the fit of its
+    record changes is cut from the fitted record (its ``WindowSource``), as a window the planner cuts from it is, so
+    both read one source record."""
 
-    source = stored.record
-    fitted_source = _fit_record(source, over_origin=over_origin)
-    new = fitted_source.outside[len(_features_left_out_before(source)):]
+    fitted_source = source.fitted
+    new = fitted_source.outside[len(_features_left_out_before(stored.record)):]
     if not new:
         return _fit_record(crop, over_origin=over_origin)
-    # The kept features are copies that carry their source index (``_fit_record``).
-    kept = {_source_feature_index(feature) for feature in _iter_source_features(fitted_source.record.features)}
-    removed = stored.cut_indexes.difference(kept)
+    removed = stored.cut_indexes.difference(source.kept)
     crop_indexes = _feature_source_index_map(crop.features)
+
+    def cut_and_left_out(feature: SeqFeature) -> bool:
+        # A feature that carries no index, or whose carried index an earlier feature holds, is added to the crop.
+        index = crop_indexes[id(feature)]
+        return index in removed and _source_feature_index(feature) == index
+
     trimmed = copy.copy(crop)
-    trimmed.features = [feature for feature in crop.features if crop_indexes[id(feature)] not in removed]
+    trimmed.features = [feature for feature in crop.features if not cut_and_left_out(feature)]
     trimmed.annotations = {
         **crop.annotations, FEATURES_OUTSIDE_RECORD_ANNOTATION: _features_left_out_before(crop) + new,
     }
@@ -966,6 +1005,7 @@ __all__ = [
     "FeatureOutsideRecord",
     "FittedRecord",
     "fit_features_to_record",
+    "SourceFits",
     "filter_features_by_type",
 ]
 

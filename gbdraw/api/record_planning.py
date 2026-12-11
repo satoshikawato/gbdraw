@@ -56,8 +56,8 @@ from gbdraw.io.cli_tables import (
 )
 from gbdraw.io.comparisons import read_comparison_resource
 from gbdraw.io.genome import (
-    FeatureOutsideRecord, feature_types_left_out, filter_features_by_type, fit_features_to_record, load_fasta, load_gbks,
-    parse_gff_fasta, require_record_sequence,
+    FeatureOutsideRecord, SourceFits, feature_types_left_out, filter_features_by_type, fit_features_to_record, load_fasta,
+    load_gbks, parse_gff_fasta, require_record_sequence,
 )
 from gbdraw.io.record_sequences import detached_records
 from gbdraw.io.record_select import (
@@ -2189,6 +2189,8 @@ def resolve_record_inputs(
     cache = {} if parsed_sources is None else parsed_sources
     id_counts: dict[tuple[object, ...], Counter[str]] = {}
     pending: list[_PendingRecord] = []
+    # One fit per record that in-memory crops were cut from, so its crops read one fitted record (OV-4051 review r1).
+    source_fits = SourceFits()
     selections: list[tuple[tuple[object, ...], ParsedRecordInputs, tuple[int, ...]]] = []
     for input_index, record_input in enumerate(inputs):
         key = _source_key(record_input.source)
@@ -2231,7 +2233,7 @@ def resolve_record_inputs(
                 )
             fitted = fit_features_to_record(source_record, over_origin=reads_over_origin(
                 circle_diagram, record_input.display.is_circular, source_record, source_kind,
-            ))
+            ), source_fits=source_fits)
             source_record = fitted.record
             source_cropped = bool(source_record.annotations.get("gbdraw_region_applied"))
             record = _detached_record(source_record)
