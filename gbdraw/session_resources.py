@@ -104,7 +104,7 @@ class SessionResourceTable:
     resource's ID and file name, so a re-saved Session keeps the IDs of its
     unchanged inputs. A file that a reader reads by its name (a record file,
     a path input, a Web file binding) shares a held resource only under one
-    of its names (D-44, D-47): Web Load gives every file of a resource one
+    of its names (D-44, D-47): Web Load gives each file of a resource a
     name, and the reader rules read it (a depth file named .bed). A value
     gbdraw encodes itself (a canonical table, a typed JSON value, comparison
     rows) is read by no name and shares a held resource of equal bytes
@@ -316,8 +316,9 @@ class RequestResources:
     alone: the planner reads each source file as one genome
     (``losat_source_ids``), so two inputs never become one file. An input
     takes a held resource with equal bytes that no other input of the request
-    took (its preferred ID first, then its stored name), else a new resource;
-    a file read by its name takes one only under one of its names.
+    took (its preferred ID first, then one whose Load names hold the file's
+    name, then its stored name), else a new resource; a file read by its name
+    takes one only under one of its names.
     """
 
     def __init__(self, table: SessionResourceTable) -> None:

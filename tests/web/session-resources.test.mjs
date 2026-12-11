@@ -788,4 +788,27 @@ for (const adopted of [false, true]) {
     linearSeqs: [], circularSources: [] };
   const reloaded = await buildSessionDrawingResources({ inputFiles: cardStore }, [{ drawing: card, committed: unnamed }]);
   assert.equal(Object.keys(reloaded.resources).length, 1, 'the card file shares the committed resource');
+
+  // Review r4b L-1: Load names the file a binding names by the binding's name, so a file of that name shares the
+  // resource, as Python's writer counts binding names; for a request Save re-allocates, and for one Load adopted,
+  // whose resources Save keeps. A stored name without its "<ID>-" prefix is a name Load gives only when the Session
+  // stores no original name.
+  for (const adopted of [false, true]) {
+    const loaded = (storedName, webFiles, newName) => {
+      const request = committed('a.bed');
+      request.resources['record-1-depth'].name = storedName;
+      request.webFiles = webFiles;
+      const files = createInputFileStore();
+      const drawing = { mode: 'circular', files: { c_depth: [files.registerFile(makeFile('SAME\n', newName))] },
+        linearSeqs: [], circularSources: [] };
+      const canonical = adopted ? authority.adoptRuntimeCanonicalSession(request) : request;
+      return buildSessionDrawingResources({ inputFiles: files }, [{ drawing, committed: canonical }]);
+    };
+    const binding = { resourceId: 'record-1-depth', name: 'my peaks.tsv', type: 'text/plain', lastModified: 0 };
+    const bound = await loaded('record-1-depth-my_peaks.tsv', { bindings: { schema: 2, c_depth: [binding] } }, 'my peaks.tsv');
+    assert.equal(Object.keys(bound.resources).length, 1, `a file named by the binding shares it (adopted ${adopted})`);
+    const renamed = await loaded('record-1-depth-bed', { resourceOriginalNames: { 'record-1-depth': 'サイト.bed' } }, 'bed');
+    assert.equal(Object.keys(renamed.resources).length, 2,
+      `the stored name without its prefix is not Load's name here (adopted ${adopted})`);
+  }
 }

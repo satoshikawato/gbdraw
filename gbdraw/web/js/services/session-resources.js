@@ -168,16 +168,41 @@ const firstEqualPayload = async (earlier, entry, identityOf) => {
 };
 
 /**
- * The name Web Load gives the file of a committed request's resource (`loadedResourceFileName`). A resource is shared
- * only by files of one name (D-44), as Load gives every file of a resource one name, which the reader rules read (a
- * depth file named .bed).
+ * Adds to `names` each name a Web file binding in `value` (a binding, or bindings at any depth, composites included)
+ * gives the file of resource `id`: Web Load names the file a binding binds by the binding's name
+ * (`webBindingAsLegacyFile` in session-request.js). Python's twin: `_each_binding_name` in session_migration.py.
+ * @param {unknown} value
+ * @param {string} id
+ * @param {Set<string>} names
+ */
+const addBindingNames = (value, id, names) => {
+  if (Array.isArray(value)) {
+    value.forEach((item) => addBindingNames(item, id, names));
+    return;
+  }
+  if (!value || typeof value !== 'object') return;
+  const binding = /** @type {Record<string, unknown>} */ (value);
+  if (binding.resourceId === id && typeof binding.name === 'string' && binding.name) names.add(binding.name);
+  Object.values(binding).forEach((item) => addBindingNames(item, id, names));
+};
+
+/**
+ * The names Web Load gives the files of a committed request's resource: the name of a request's reference to it
+ * (`loadedResourceFileName`) first, then each name a Web file binding gives it. A file shares a resource only under
+ * one of them (D-44, D-49), as the reader rules read a file's name (a depth file named .bed); Python's writer holds
+ * the same names (`held_resource_names` in session_migration.py).
  * @param {CanonicalRenderEnvelope['webFiles'] | undefined} webFiles The committed request's.
  * @param {Record<string, RawSessionResourceDescriptor>} resources The committed request's.
  * @param {string} id
+ * @returns {[string, ...string[]]}
  */
-const committedFileName = (webFiles, resources, id) => (
-  loadedResourceFileName(webFiles?.resourceOriginalNames || {}, id, resources[id].name)
-);
+const committedFileNames = (webFiles, resources, id) => {
+  const loaded = loadedResourceFileName(webFiles?.resourceOriginalNames || {}, id, resources[id].name);
+  const names = new Set([loaded]);
+  addBindingNames(webFiles?.bindings, id, names);
+  names.delete(loaded);
+  return [loaded, ...names];
+};
 
 /**
  * The bucket of the candidates a file may share: those of its size and of its name as Load shows it (D-44).
@@ -442,22 +467,24 @@ export const buildSessionDrawingResources = async (state, sets) => {
   /**
    * @param {string} id
    * @param {ResourceCandidate} candidate
-   * @param {string} fileName The name of the file it holds.
+   * @param {readonly string[]} fileNames The names Web Load gives the file it holds.
    */
-  const register = (id, candidate, fileName) => {
-    let bucket = candidatesByFile.get(fileKey(candidate, fileName));
-    if (!bucket) {
-      bucket = { encoded: new Map(), identities: new Map(), pending: new Map() };
-      candidatesByFile.set(fileKey(candidate, fileName), bucket);
+  const register = (id, candidate, fileNames) => {
+    for (const fileName of fileNames) {
+      let bucket = candidatesByFile.get(fileKey(candidate, fileName));
+      if (!bucket) {
+        bucket = { encoded: new Map(), identities: new Map(), pending: new Map() };
+        candidatesByFile.set(fileKey(candidate, fileName), bucket);
+      }
+      const descriptor = candidate.descriptor;
+      if (descriptor) {
+        let encoded = bucket.encoded.get(descriptor.encoding);
+        if (!encoded) bucket.encoded.set(descriptor.encoding, encoded = new Map());
+        const key = resourcePayloadKey(descriptor);
+        if (!encoded.has(key)) encoded.set(key, id);
+      }
+      bucket.pending.set(id, candidate);
     }
-    const descriptor = candidate.descriptor;
-    if (descriptor) {
-      let encoded = bucket.encoded.get(descriptor.encoding);
-      if (!encoded) bucket.encoded.set(descriptor.encoding, encoded = new Map());
-      const key = resourcePayloadKey(descriptor);
-      if (!encoded.has(key)) encoded.set(key, id);
-    }
-    bucket.pending.set(id, candidate);
     // `id` is in `resources` or `reserved`.
     usedNames.add((resources[id] || /** @type {RawSessionResourceDescriptor} */ (reserved.get(id))).name);
   };
@@ -485,10 +512,11 @@ export const buildSessionDrawingResources = async (state, sets) => {
    * @param {ResourceSource} source
    * @param {ResourceMetadata} metadata
    * @param {string} preferredId
-   * @param {string} fileName The name Web Load gives the file (D-44).
+   * @param {readonly [string, ...string[]]} fileNames The names Web Load gives the file (D-44, D-49): it shares a
+   *   resource held under the first, and the resource it gets is held under each.
    * @returns {Promise<string>}
    */
-  const allocate = (source, metadata, preferredId, fileName) => {
+  const allocate = (source, metadata, preferredId, fileNames) => {
     // File arrays may resolve concurrently; allocation itself is one ordered
     // transaction so two equal sources cannot publish duplicate payloads.
     allocation = allocation.then(async () => {
@@ -497,9 +525,10 @@ export const buildSessionDrawingResources = async (state, sets) => {
       if (source.descriptor.checksum && source.descriptor !== existing
         && source.descriptor.checksum !== existing?.checksum) await checkEncodedPayload(source);
       if (existing && sameEncodedPayload(existing, source.descriptor)) {
+        register(preferredId, candidate, fileNames);
         return use(preferredId);
       }
-      const equivalent = await equivalentId(candidate, fileName);
+      const equivalent = await equivalentId(candidate, fileNames[0]);
       if (equivalent) return use(equivalent);
       // Preserve the existing collision integrity check through the lazy backing.
       if (existing) await checkEncodedPayload(source);
@@ -515,7 +544,7 @@ export const buildSessionDrawingResources = async (state, sets) => {
         name = `${id}-${safeResourceLeaf(metadata.name)}`;
       }
       resources[id] = safePreferred ? descriptor : renamedResourceDescriptor(descriptor, String(name));
-      register(id, candidate, fileName);
+      register(id, candidate, fileNames);
       return id;
     });
     // `allocation` is the promise just chained, which resolves to the allocated id.
@@ -557,7 +586,7 @@ export const buildSessionDrawingResources = async (state, sets) => {
       if (named.has(id)) resources[id] = descriptor;
       else reserved.set(id, descriptor);
       aliases.set(id, id);
-      register(id, entry.candidate, committedFileName(webFiles, committedResources, id));
+      register(id, entry.candidate, committedFileNames(webFiles, committedResources, id));
     }
   }
   for (const id of collectCanonicalResourceIds(committedRequest?.renderRequest)) {
@@ -571,7 +600,7 @@ export const buildSessionDrawingResources = async (state, sets) => {
       sessionResourceSource(createSessionResourceFileView(committedTable, id))
     );
     await checkEncodedPayload(source);
-    aliases.set(id, await allocate(source, source.descriptor, '', committedFileName(committedRequest?.webFiles, committedResources, id)));
+    aliases.set(id, await allocate(source, source.descriptor, '', committedFileNames(committedRequest?.webFiles, committedResources, id)));
   }
   /** @type {Map<SessionResourceSet, Map<string, string>>} */
   const setAliases = new Map();
@@ -594,7 +623,7 @@ export const buildSessionDrawingResources = async (state, sets) => {
         sessionResourceSource(createSessionResourceFileView(otherTable, id))
       );
       if (!reuseOther) await checkEncodedPayload(source);
-      otherAliases.set(id, await allocate(source, source.descriptor, reuseOther ? id : '', committedFileName(other.webFiles, other.resources, id)));
+      otherAliases.set(id, await allocate(source, source.descriptor, reuseOther ? id : '', committedFileNames(other.webFiles, other.resources, id)));
     }
   }
 
@@ -603,7 +632,7 @@ export const buildSessionDrawingResources = async (state, sets) => {
    * @param {ResourceMetadata} metadata
    */
   const bindSource = async (source, metadata) => bindingForFile(
-    metadata, await allocate(source, metadata, source.resourceId ?? '', String(metadata.name ?? ''))
+    metadata, await allocate(source, metadata, source.resourceId ?? '', [String(metadata.name ?? '')])
   );
   /** @type {Pick<InputFileStore, 'fileOf'>} */
   const inputFiles = state.inputFiles;
