@@ -965,6 +965,9 @@ under "Cited ids without a record".
   - `tests/web/feature-color-actions.test.mjs`
   - `tests/web/gui-audit-20260930-editor.playwright.spec.js`
 
+- [PD-OI-2173](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2173-record-captions-that-would-overlap-in-a-linear-row): Record captions that would overlap in a Linear row. ACCEPTED, concern `diagram-generation.linear-row-record-captions`, scenario revision 1.
+  - `tests/test_linear_row_record_captions.py`
+
 ### Cited ids without a record
 
 - `PD-OI-086`: no record. Records that mention it: [PD-OI-089](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-089-default-colors-a-user-edits-win-over-the-palette), [PD-OI-090](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-090-project-with-drawings).
