@@ -91,6 +91,12 @@ _OVERLAY_CANDIDATE_METRICS = (
 _overlay_candidate_score = itemgetter(
     *(_OVERLAY_CANDIDATE_METRICS.index(name) for name in OVERLAY_CANDIDATE_SCORE_ORDER)
 )
+# The canvas growth metrics in the order they are computed below, picked in the
+# order of OVERLAY_CANVAS_GROWTH_SCORE_ORDER.
+_OVERLAY_CANVAS_GROWTH_METRICS = ("addedArea", "addedExtent", "candidateOrder")
+_overlay_canvas_growth_score = itemgetter(
+    *(_OVERLAY_CANVAS_GROWTH_METRICS.index(name) for name in OVERLAY_CANVAS_GROWTH_SCORE_ORDER)
+)
 
 
 class LegendPlacement(str, Enum):
@@ -613,41 +619,41 @@ def _place_overlay_legend(
     y_terms = {
         y: axis_terms(y, height, primary.min_y, primary.max_y, y_quadrant, anchor_y, upper) for y in y_values
     }
-    primary_area = primary.width * primary.height
+    primary_width = primary.width
+    primary_height = primary.height
+    primary_area = primary_width * primary_height
     growth_rank = {name: rank for rank, name in enumerate(OVERLAY_CANVAS_GROWTH_CANDIDATE_ORDER)}
+    # The side the canvas grows on, by (grows sideways, grows up or down), in
+    # the policy's order; none first, both last.
+    growth_side = {
+        (False, False): -1,
+        (True, False): growth_rank["horizontal"],
+        (False, True): growth_rank["vertical"],
+        (True, True): len(growth_rank),
+    }
 
     def candidate_score(coordinate: tuple[float, float]) -> tuple[float, ...]:
         union_width, x_distance, near_edge_x = x_terms[coordinate[0]]
         union_height, y_distance, near_edge_y = y_terms[coordinate[1]]
-        grows_x = union_width > primary.width
-        grows_y = union_height > primary.height
-        growth = {
-            "addedArea": (union_width * union_height) - primary_area,
-            "addedExtent": (union_width - primary.width) + (union_height - primary.height),
-            # The side the canvas grows on, in the policy's order; none first, both last.
-            "candidateOrder": (
-                growth_rank["horizontal"]
-                if grows_x and not grows_y
-                else growth_rank["vertical"]
-                if grows_y and not grows_x
-                else -1
-                if not grows_x
-                else len(growth_rank)
+        return cast(
+            tuple[float, ...],
+            _overlay_canvas_growth_score(
+                (
+                    (union_width * union_height) - primary_area,
+                    (union_width - primary_width) + (union_height - primary_height),
+                    growth_side[union_width > primary_width, union_height > primary_height],
+                )
             ),
-        }
-        return (
-            *(growth[name] for name in OVERLAY_CANVAS_GROWTH_SCORE_ORDER),
-            *cast(
-                tuple[float, ...],
-                _overlay_candidate_score(
-                    (
-                        x_distance + y_distance,
-                        x_distance,
-                        y_distance,
-                        near_edge_x,
-                        near_edge_y,
-                    )
-                ),
+        ) + cast(
+            tuple[float, ...],
+            _overlay_candidate_score(
+                (
+                    x_distance + y_distance,
+                    x_distance,
+                    y_distance,
+                    near_edge_x,
+                    near_edge_y,
+                )
             ),
         )
 
@@ -682,7 +688,7 @@ def _place_overlay_legend(
             ):
                 break
         else:
-            grows = x_terms[min_x][0] > primary.width or y_terms[min_y][0] > primary.height
+            grows = x_terms[min_x][0] > primary_width or y_terms[min_y][0] > primary_height
             return (
                 _align_min(legend, min_x=min_x, min_y=min_y),
                 initial_conflicts,
