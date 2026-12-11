@@ -56,9 +56,9 @@ from gbdraw.io.cli_tables import (
 )
 from gbdraw.io.comparisons import read_comparison_resource
 from gbdraw.io.genome import (
-    FeatureOutsideRecord, SourceFits, feature_types_left_out, filter_features_by_type, load_fasta,
-    load_gbks, parse_gff_fasta, require_record_sequence,
+    feature_types_left_out, filter_features_by_type, load_fasta, load_gbks, parse_gff_fasta, require_record_sequence,
 )
+from gbdraw.io.record_fit import FeatureOutsideRecord, SourceFits
 from gbdraw.io.record_sequences import detached_records
 from gbdraw.io.record_select import (
     RecordSelector,

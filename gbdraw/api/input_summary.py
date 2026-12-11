@@ -36,7 +36,7 @@ from gbdraw.features.selector_values import get_feature_type
 from gbdraw.features.visibility import should_render_feature
 from gbdraw.io.comparison_sequences import RepeatedRecordIds
 from gbdraw.io.comparisons import ComparisonThresholdName, ComparisonThresholdTally
-from gbdraw.io.genome import FeatureOutsideRecord
+from gbdraw.io.record_fit import FeatureOutsideRecord
 from gbdraw.layout.linear import RecordCaptionsLeftOut
 from gbdraw.layout.linear_wrap import LinearWrapSummary
 from gbdraw.linear_comparison import ComparisonTableTally
