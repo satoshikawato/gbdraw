@@ -1284,6 +1284,36 @@ export const loadedResourceFileName = (originalNames, resourceId, storedName) =>
 );
 
 /**
+ * The name a drawing's Web file bindings (schema 1 or 2, composites included) give each resource they name: Load names
+ * the file of a binding by it (`webBindingAsLegacyFile`), so it comes before `loadedResourceFileName`. The first named
+ * binding of a resource in document order wins; a binding without a name gives none. The Python writer reads the same
+ * names (`_binding_names` in gbdraw/session_migration.py).
+ * @param {unknown} bindings `webFiles.bindings`.
+ * @returns {Map<string, string>} Resource ID -> name.
+ */
+export const boundResourceFileNames = (bindings) => {
+  /** @type {Map<string, string>} */
+  const names = new Map();
+  /** @param {unknown} value */
+  const visit = (value) => {
+    if (Array.isArray(value)) {
+      value.forEach(visit);
+      return;
+    }
+    if (!value || typeof value !== 'object') return;
+    const { resourceId, name } = /** @type {{ resourceId?: unknown, name?: unknown }} */ (value);
+    if (typeof resourceId === 'string' && typeof name === 'string' && name && !names.has(resourceId)) {
+      names.set(resourceId, name);
+    }
+    Object.values(value).forEach((item) => {
+      if (item && typeof item === 'object') visit(item);
+    });
+  };
+  visit(bindings);
+  return names;
+};
+
+/**
  * The text or JSON value of each descriptor the request writer generated, keyed by that descriptor.
  * @type {WeakMap<object, string | { bindings: unknown[] }>}
  */

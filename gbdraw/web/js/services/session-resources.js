@@ -26,7 +26,7 @@ import {
   isCanonicalResourceReferenceField
 } from './canonical-resource-references.js';
 import { isResourceBackedCanonicalComparison, writeDraftComparisons } from './canonical-comparisons.js';
-import { loadedResourceFileName, normalizeOriginalResourceName } from './session-request.js';
+import { boundResourceFileNames, loadedResourceFileName, normalizeOriginalResourceName } from './session-request.js';
 
 /** @import { CanonicalRenderEnvelope } from './session-request.js' */
 /** @import { FileLike, RawSessionResourceDescriptor, StoredResourceBytes } from './session-resource-backing.js' */
@@ -63,6 +63,19 @@ import { loadedResourceFileName, normalizeOriginalResourceName } from './session
  * @typedef {ResourceSource & { stored: StoredResourceBytes, size: number, identityPromise: Promise<string> | null }} ResourceCandidate
  */
 /** @typedef {{ encoded: Map<unknown, Map<unknown, string>>, identities: Map<string, string>, pending: Map<string, ResourceCandidate> }} SizeBucket */
+/**
+ * What one set's drawing may share (D-53): the resources its own committed Web file bindings name, by the name they
+ * give each (`boundAs`, resource ID -> name), and the buckets of that set's names (`buckets`, keyed as the global ones).
+ * @typedef {{ readonly buckets: Map<string, SizeBucket>, readonly boundAs: Map<string, string> }} ResourceScope
+ */
+/**
+ * How one set's drawing binds its input files, under the names that set's drawing gives them: `bindFile` allocates a
+ * file's resource and returns its binding; `writtenIdOf` returns the resource that already holds its bytes, or null.
+ * @typedef {{
+ *   readonly bindFile: (ref: InputFileRef | null | undefined) => Promise<unknown>,
+ *   readonly writtenIdOf: (ref: InputFileRef | null | undefined) => Promise<string | null>
+ * }} DrawingBinder
+ */
 
 /** @param {unknown} value */
 const safeResourceLeaf = (value) => {
@@ -185,6 +198,27 @@ const committedFileName = (webFiles, resources, id) => (
  * @param {string} fileName
  */
 const fileKey = (candidate, fileName) => JSON.stringify([candidate.size, normalizeOriginalResourceName(fileName)]);
+
+/**
+ * Put a resource's candidate into the bucket of its size and file name.
+ * @param {Map<string, SizeBucket>} buckets
+ * @param {string} id
+ * @param {ResourceCandidate} candidate
+ * @param {string} fileName
+ */
+const addToBucket = (buckets, id, candidate, fileName) => {
+  const key = fileKey(candidate, fileName);
+  let bucket = buckets.get(key);
+  if (!bucket) buckets.set(key, bucket = { encoded: new Map(), identities: new Map(), pending: new Map() });
+  const descriptor = candidate.descriptor;
+  if (descriptor) {
+    let encoded = bucket.encoded.get(descriptor.encoding);
+    if (!encoded) bucket.encoded.set(descriptor.encoding, encoded = new Map());
+    const payloadKey = resourcePayloadKey(descriptor);
+    if (!encoded.has(payloadKey)) encoded.set(payloadKey, id);
+  }
+  bucket.pending.set(id, candidate);
+};
 
 // A reference is replaced by another string id, so the rewritten value has the shape of `value`.
 /**
@@ -342,6 +376,99 @@ const adoptedComparisons = async (comparisons, renderRequest, writtenIdOf, bindF
 };
 
 /**
+ * @param {DrawingBinder} binder
+ * @param {BoundFileValue} value
+ * @returns {Promise<unknown>}
+ */
+const bindFileValue = async (binder, value) => {
+  if (Array.isArray(value)) {
+    return Promise.all(value.map((item) => bindFileValue(binder, item)));
+  }
+  // `Array.isArray` does not narrow a readonly list out of the union.
+  return binder.bindFile(/** @type {InputFileRef | null | undefined} */ (value));
+};
+
+/**
+ * @param {DrawingBinder} binder
+ * @param {SessionBindingDrawing} drawing Its five card files (R16-4).
+ */
+const cardBindings = async ({ bindFile }, { files }) => ({
+  d_color: await bindFile(files.d_color),
+  t_color: await bindFile(files.t_color),
+  blacklist: await bindFile(files.blacklist),
+  whitelist: await bindFile(files.whitelist),
+  qualifier_priority: await bindFile(files.qualifier_priority)
+});
+/**
+ * @param {DrawingBinder} binder
+ * @param {SessionBindingDrawing} drawing The bindings of its mode's inputs: one row per File card.
+ */
+const circularBindings = async (binder, { files, circularSources }) => ({
+  circularSources: await Promise.all(circularSources.map(async (card) => ({
+    uid: card.uid,
+    gb: await binder.bindFile(card.gb),
+    gff: await binder.bindFile(card.gff),
+    fasta: await binder.bindFile(card.fasta)
+  }))),
+  c_depth: await bindFileValue(binder, files.c_depth),
+  c_conservation_blasts: await bindFileValue(binder, files.c_conservation_blasts),
+  c_conservation_blasts_source:
+    files.c_conservation_blasts_source === 'losat-cache' ? 'losat-cache' : null,
+  c_conservation_fastas: await bindFileValue(binder, files.c_conservation_fastas),
+  c_conservation_sequence_sources: await bindFileValue(binder,
+    files.c_conservation_sequence_sources
+  )
+});
+/**
+ * @param {DrawingBinder} binder
+ * @param {SessionBindingDrawing} drawing
+ * @param {unknown} renderRequest The request this drawing's Session entry writes.
+ */
+const linearBindings = async (binder, { files, linearSeqs, linearComparisonPlan }, renderRequest) => ({
+  linearSeqs: await Promise.all(linearSeqs.map(async (sequence) => ({
+    uid: String(sequence?.uid || ''),
+    gb: await binder.bindFile(sequence?.gb),
+    gff: await binder.bindFile(sequence?.gff),
+    fasta: await binder.bindFile(sequence?.fasta),
+    depth: await bindFileValue(binder, sequence?.depth),
+    losat_gencode: losatRecordGencode(sequence),
+    definition: String(sequence?.definition || ''),
+    record_subtitle: String(sequence?.record_subtitle || ''),
+    file_definition: String(sequence?.file_definition || ''),
+    file_subtitle: String(sequence?.file_subtitle || ''),
+    inferred_definition: String(sequence?.inferred_definition || ''),
+    region_record_id: String(sequence?.region_record_id || ''),
+    region_start: sequence?.region_start ?? null, region_end: sequence?.region_end ?? null,
+    region_reverse: Boolean(sequence?.region_reverse),
+    windows: Array.isArray(sequence?.windows) ? sequence.windows.map((window) => ({ ...window })) : []
+  }))),
+  linearComparisons: await Promise.all(
+    (linearComparisonPlan?.edges ?? [])
+      .filter((/** @type {LinearComparisonEdge} */ comparison) => comparison?.file)
+      .map(async (/** @type {LinearComparisonEdge} */ comparison) => ({
+        id: String(comparison?.id || ''),
+        file: await binder.bindFile(comparison.file)
+      }))
+  ),
+  linearCanonicalComparisons: await adoptedComparisons(files.linearCanonicalComparisons ?? [], renderRequest, binder.writtenIdOf, binder.bindFile)
+});
+/**
+ * The Web file bindings of a drawing.
+ * @param {SessionBindingDrawing} drawing
+ * @param {unknown} renderRequest The request this drawing's Session entry writes.
+ * @param {DrawingBinder} binder
+ */
+const bindingsOf = async (drawing, renderRequest, binder) => {
+  // The cards first: a drawing's files are allocated in the order 48 wrote them.
+  const cards = await cardBindings(binder, drawing);
+  return {
+    schema: 2,
+    ...(drawing.mode === 'linear' ? await linearBindings(binder, drawing, renderRequest) : await circularBindings(binder, drawing)),
+    ...cards
+  };
+};
+
+/**
  * One resource table for the committed requests and the input bindings of
  * every drawing Save writes: all are allocated through the same
  * content-deduplicating allocator, so equal bytes of one file name share one
@@ -374,10 +501,12 @@ export const buildSessionDrawingResources = async (state, sets) => {
   const reuseEncodedResources = isAdoptedCanonicalSession(committedRequest);
   // A textual ID is canonical only within its own source table.
   const committedTable = adoptCurrentSessionResources(committedRequest?.resources || {});
-  /** @type {Map<unknown, SizeBucket>} */
+  /** @type {Map<string, SizeBucket>} */
   const candidatesByFile = new Map();
   /** @type {WeakMap<WeakKey, ResourceCandidate>} */
   const candidatesByDescriptor = new WeakMap();
+  /** @type {Map<string, ResourceCandidate>} */
+  const candidatesById = new Map();
   /** @type {Set<unknown>} */
   const usedNames = new Set();
   // Resources of an adopted table that nothing names yet: they keep their IDs
@@ -443,30 +572,23 @@ export const buildSessionDrawingResources = async (state, sets) => {
    * @param {string} id
    * @param {ResourceCandidate} candidate
    * @param {string} fileName The name of the file it holds.
+   * @param {ResourceScope | null} scope The set whose file it holds, which finds it under that name first.
    */
-  const register = (id, candidate, fileName) => {
-    let bucket = candidatesByFile.get(fileKey(candidate, fileName));
-    if (!bucket) {
-      bucket = { encoded: new Map(), identities: new Map(), pending: new Map() };
-      candidatesByFile.set(fileKey(candidate, fileName), bucket);
-    }
-    const descriptor = candidate.descriptor;
-    if (descriptor) {
-      let encoded = bucket.encoded.get(descriptor.encoding);
-      if (!encoded) bucket.encoded.set(descriptor.encoding, encoded = new Map());
-      const key = resourcePayloadKey(descriptor);
-      if (!encoded.has(key)) encoded.set(key, id);
-    }
-    bucket.pending.set(id, candidate);
+  const register = (id, candidate, fileName, scope) => {
+    addToBucket(candidatesByFile, id, candidate, fileName);
+    if (scope) addToBucket(scope.buckets, id, candidate, fileName);
+    if (!candidatesById.has(id)) candidatesById.set(id, candidate);
     // `id` is in `resources` or `reserved`.
     usedNames.add((resources[id] || /** @type {RawSessionResourceDescriptor} */ (reserved.get(id))).name);
   };
   /**
+   * The resource of a bucket that holds bytes equal to `candidate`'s, or null.
+   * @param {Map<string, SizeBucket>} buckets
    * @param {ResourceCandidate} candidate
    * @param {string} fileName
    */
-  const equivalentId = async (candidate, fileName) => {
-    const bucket = candidatesByFile.get(fileKey(candidate, fileName));
+  const equalIdIn = async (buckets, candidate, fileName) => {
+    const bucket = buckets.get(fileKey(candidate, fileName));
     if (!bucket) return null;
     const descriptor = candidate.descriptor;
     const encodedId = descriptor && bucket.encoded.get(descriptor.encoding)?.get(resourcePayloadKey(descriptor));
@@ -482,13 +604,28 @@ export const buildSessionDrawingResources = async (state, sets) => {
     return null;
   };
   /**
+   * The held resource a file of a set shares: one of equal bytes under the name Load gives that set's drawing's
+   * reference to it (D-53). Its own Web file binding's name comes first, so the Load name of a resource that binding
+   * names otherwise does not share it; another set's binding name is not this set's.
+   * @param {ResourceCandidate} candidate
+   * @param {string} fileName
+   * @param {ResourceScope | null} scope
+   */
+  const equivalentId = async (candidate, fileName, scope) => {
+    const bound = scope && await equalIdIn(scope.buckets, candidate, fileName);
+    if (bound) return bound;
+    const held = await equalIdIn(candidatesByFile, candidate, fileName);
+    return held && !(scope && scope.boundAs.has(held)) ? held : null;
+  };
+  /**
    * @param {ResourceSource} source
    * @param {ResourceMetadata} metadata
    * @param {string} preferredId
    * @param {string} fileName The name Web Load gives the file (D-44).
+   * @param {ResourceScope | null} scope The set whose file it is; null for a committed request's resource.
    * @returns {Promise<string>}
    */
-  const allocate = (source, metadata, preferredId, fileName) => {
+  const allocate = (source, metadata, preferredId, fileName, scope) => {
     // File arrays may resolve concurrently; allocation itself is one ordered
     // transaction so two equal sources cannot publish duplicate payloads.
     allocation = allocation.then(async () => {
@@ -499,7 +636,7 @@ export const buildSessionDrawingResources = async (state, sets) => {
       if (existing && sameEncodedPayload(existing, source.descriptor)) {
         return use(preferredId);
       }
-      const equivalent = await equivalentId(candidate, fileName);
+      const equivalent = await equivalentId(candidate, fileName, scope);
       if (equivalent) return use(equivalent);
       // Preserve the existing collision integrity check through the lazy backing.
       if (existing) await checkEncodedPayload(source);
@@ -515,7 +652,7 @@ export const buildSessionDrawingResources = async (state, sets) => {
         name = `${id}-${safeResourceLeaf(metadata.name)}`;
       }
       resources[id] = safePreferred ? descriptor : renamedResourceDescriptor(descriptor, String(name));
-      register(id, candidate, fileName);
+      register(id, candidate, fileName, scope);
       return id;
     });
     // `allocation` is the promise just chained, which resolves to the allocated id.
@@ -557,7 +694,7 @@ export const buildSessionDrawingResources = async (state, sets) => {
       if (named.has(id)) resources[id] = descriptor;
       else reserved.set(id, descriptor);
       aliases.set(id, id);
-      register(id, entry.candidate, committedFileName(webFiles, committedResources, id));
+      register(id, entry.candidate, committedFileName(webFiles, committedResources, id), null);
     }
   }
   for (const id of collectCanonicalResourceIds(committedRequest?.renderRequest)) {
@@ -571,7 +708,7 @@ export const buildSessionDrawingResources = async (state, sets) => {
       sessionResourceSource(createSessionResourceFileView(committedTable, id))
     );
     await checkEncodedPayload(source);
-    aliases.set(id, await allocate(source, source.descriptor, '', committedFileName(committedRequest?.webFiles, committedResources, id)));
+    aliases.set(id, await allocate(source, source.descriptor, '', committedFileName(committedRequest?.webFiles, committedResources, id), null));
   }
   /** @type {Map<SessionResourceSet, Map<string, string>>} */
   const setAliases = new Map();
@@ -594,124 +731,53 @@ export const buildSessionDrawingResources = async (state, sets) => {
         sessionResourceSource(createSessionResourceFileView(otherTable, id))
       );
       if (!reuseOther) await checkEncodedPayload(source);
-      otherAliases.set(id, await allocate(source, source.descriptor, reuseOther ? id : '', committedFileName(other.webFiles, other.resources, id)));
+      otherAliases.set(id, await allocate(source, source.descriptor, reuseOther ? id : '', committedFileName(other.webFiles, other.resources, id), null));
     }
   }
 
   /**
-   * @param {ResourceSource} source
-   * @param {ResourceMetadata} metadata
+   * The resources one set's own committed Web file bindings name, under the names they give them (D-53).
+   * @param {SessionResourceSet} set
+   * @returns {ResourceScope}
    */
-  const bindSource = async (source, metadata) => bindingForFile(
-    metadata, await allocate(source, metadata, source.resourceId ?? '', String(metadata.name ?? ''))
-  );
+  const scopeOf = (set) => {
+    /** @type {ResourceScope} */
+    const scope = { buckets: new Map(), boundAs: new Map() };
+    const setAlias = setAliases.get(set) ?? new Map();
+    for (const [committedId, name] of boundResourceFileNames(set.committed?.webFiles?.bindings)) {
+      const id = setAlias.get(committedId);
+      const candidate = id === undefined ? undefined : candidatesById.get(id);
+      if (id === undefined || !candidate || scope.boundAs.has(id)) continue;
+      scope.boundAs.set(id, name);
+      addToBucket(scope.buckets, id, candidate, name);
+    }
+    return scope;
+  };
   /** @type {Pick<InputFileStore, 'fileOf'>} */
   const inputFiles = state.inputFiles;
   /** @type {Map<object, Promise<ResourceSource>>} */
   const storedFileSources = new Map();
   /**
-   * The binding of one input file: a binding names it by ref (`state.inputFiles`).
-   * @param {InputFileRef | null | undefined} ref
+   * A set's binder: a binding names a file by ref (`state.inputFiles`).
+   * @param {ResourceScope} scope
+   * @returns {DrawingBinder}
    */
-  const bindFile = async (ref) => {
-    const file = inputFiles.fileOf(ref);
-    return file ? bindSource(await sourceOfFile(file, storedFileSources), file) : null;
-  };
-  /**
-   * The resource that already holds one input file's bytes in this Session, or null; it allocates nothing.
-   * @param {InputFileRef | null | undefined} ref
-   * @returns {Promise<string | null>}
-   */
-  const writtenIdOf = async (ref) => {
-    const file = inputFiles.fileOf(ref);
-    const candidate = file ? candidateFor(await sourceOfFile(file, storedFileSources)) : null;
-    return file && candidate && /** @type {Promise<string | null>} */ (
-      allocation = allocation.then(() => equivalentId(candidate, String(file.name ?? '')))
-    );
-  };
-
-  /**
-   * @param {BoundFileValue} value
-   * @returns {Promise<unknown>}
-   */
-  const bindFileValue = async (value) => {
-    if (Array.isArray(value)) {
-      return Promise.all(value.map((item) => bindFileValue(item)));
+  const binderOf = (scope) => ({
+    bindFile: async (ref) => {
+      const file = inputFiles.fileOf(ref);
+      if (!file) return null;
+      const source = await sourceOfFile(file, storedFileSources);
+      return bindingForFile(file, await allocate(source, file, source.resourceId ?? '', String(file.name ?? ''), scope));
+    },
+    // It allocates nothing.
+    writtenIdOf: async (ref) => {
+      const file = inputFiles.fileOf(ref);
+      const candidate = file ? candidateFor(await sourceOfFile(file, storedFileSources)) : null;
+      return file && candidate && /** @type {Promise<string | null>} */ (
+        allocation = allocation.then(() => equivalentId(candidate, String(file.name ?? ''), scope))
+      );
     }
-    // `Array.isArray` does not narrow a readonly list out of the union.
-    return bindFile(/** @type {InputFileRef | null | undefined} */ (value));
-  };
-
-  /** @param {SessionBindingDrawing} drawing Its five card files (R16-4). */
-  const cardBindings = async ({ files }) => ({
-    d_color: await bindFile(files.d_color),
-    t_color: await bindFile(files.t_color),
-    blacklist: await bindFile(files.blacklist),
-    whitelist: await bindFile(files.whitelist),
-    qualifier_priority: await bindFile(files.qualifier_priority)
   });
-  /** @param {SessionBindingDrawing} drawing The bindings of its mode's inputs: one row per File card. */
-  const circularBindings = async ({ files, circularSources }) => ({
-    circularSources: await Promise.all(circularSources.map(async (card) => ({
-      uid: card.uid,
-      gb: await bindFile(card.gb),
-      gff: await bindFile(card.gff),
-      fasta: await bindFile(card.fasta)
-    }))),
-    c_depth: await bindFileValue(files.c_depth),
-    c_conservation_blasts: await bindFileValue(files.c_conservation_blasts),
-    c_conservation_blasts_source:
-      files.c_conservation_blasts_source === 'losat-cache' ? 'losat-cache' : null,
-    c_conservation_fastas: await bindFileValue(files.c_conservation_fastas),
-    c_conservation_sequence_sources: await bindFileValue(
-      files.c_conservation_sequence_sources
-    )
-  });
-  /**
-   * @param {SessionBindingDrawing} drawing
-   * @param {unknown} renderRequest The request this drawing's Session entry writes.
-   */
-  const linearBindings = async ({ files, linearSeqs, linearComparisonPlan }, renderRequest) => ({
-    linearSeqs: await Promise.all(linearSeqs.map(async (sequence) => ({
-      uid: String(sequence?.uid || ''),
-      gb: await bindFile(sequence?.gb),
-      gff: await bindFile(sequence?.gff),
-      fasta: await bindFile(sequence?.fasta),
-      depth: await bindFileValue(sequence?.depth),
-      losat_gencode: losatRecordGencode(sequence),
-      definition: String(sequence?.definition || ''),
-      record_subtitle: String(sequence?.record_subtitle || ''),
-      file_definition: String(sequence?.file_definition || ''),
-      file_subtitle: String(sequence?.file_subtitle || ''),
-      inferred_definition: String(sequence?.inferred_definition || ''),
-      region_record_id: String(sequence?.region_record_id || ''),
-      region_start: sequence?.region_start ?? null, region_end: sequence?.region_end ?? null,
-      region_reverse: Boolean(sequence?.region_reverse),
-      windows: Array.isArray(sequence?.windows) ? sequence.windows.map((window) => ({ ...window })) : []
-    }))),
-    linearComparisons: await Promise.all(
-      (linearComparisonPlan?.edges ?? [])
-        .filter((/** @type {LinearComparisonEdge} */ comparison) => comparison?.file)
-        .map(async (/** @type {LinearComparisonEdge} */ comparison) => ({
-          id: String(comparison?.id || ''),
-          file: await bindFile(comparison.file)
-        }))
-    ),
-    linearCanonicalComparisons: await adoptedComparisons(files.linearCanonicalComparisons ?? [], renderRequest, writtenIdOf, bindFile)
-  });
-  /**
-   * @param {SessionBindingDrawing} drawing
-   * @param {unknown} renderRequest The request this drawing's Session entry writes.
-   */
-  const bindingsOf = async (drawing, renderRequest) => {
-    // The cards first: a drawing's files are allocated in the order 48 wrote them.
-    const cards = await cardBindings(drawing);
-    return {
-      schema: 2,
-      ...(drawing.mode === 'linear' ? await linearBindings(drawing, renderRequest) : await circularBindings(drawing)),
-      ...cards
-    };
-  };
 
   /** @type {SessionResourceDrawing[]} */
   const written = [];
@@ -722,7 +788,9 @@ export const buildSessionDrawingResources = async (state, sets) => {
       ? (identity ? set.committed.renderRequest : rewriteResourceRefs(set.committed.renderRequest, setAlias))
       : null;
     const webFiles = rewriteOriginalNameHints(set.committed?.webFiles, setAlias);
-    written.push({ renderRequest, webFiles: set.drawing ? { ...webFiles, bindings: await bindingsOf(set.drawing, renderRequest) } : webFiles });
+    written.push({ renderRequest, webFiles: set.drawing
+      ? { ...webFiles, bindings: await bindingsOf(set.drawing, renderRequest, binderOf(scopeOf(set))) }
+      : webFiles });
   }
   return { resources, written };
 };
