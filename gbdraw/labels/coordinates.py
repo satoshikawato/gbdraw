@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from collections.abc import Set
 
 from ..features.objects import (
-    FeatureDisplayPart, FeatureLocationPart, FeatureObject, display_run_piece, run_location, run_span, runs,
+    FeatureDisplayPart, FeatureLocationPart, FeatureObject, display_run_piece, goes_on, run_location, run_span, runs,
 )
 from ..layout.record_coordinates import RecordDisplayTransform
 
@@ -41,11 +41,11 @@ def _longest_run(group: list[FeatureDisplayPart], contacts: Set[int], length: in
 
 
 def _touching_groups(blocks: list[FeatureDisplayPart], contacts: Set[int]) -> list[list[FeatureDisplayPart]]:
-    """``blocks`` by location part, the parts that touch in the feature's own order (``part_contacts``) in one group."""
+    """``blocks`` in the stretches the feature goes on along (``goes_on``): by location part, the parts that touch in
+    the feature's own order (``part_contacts``) in one group."""
     groups: list[list[FeatureDisplayPart]] = []
     for part in blocks:
-        index, last = part.fragment.part_index, groups[-1][-1].fragment.part_index if groups else None
-        if last is not None and (index == last or (index == last + 1 and last in contacts)):
+        if groups and goes_on(display_run_piece(groups[-1][-1]), display_run_piece(part), contacts):
             groups[-1].append(part)
         else:
             groups.append([part])
