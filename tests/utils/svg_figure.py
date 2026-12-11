@@ -1,18 +1,21 @@
 """One reader of a drawn gbdraw figure: what its SVG paints, and where, in canvas px.
 
 ``read_figure`` walks the SVG once, as a renderer draws it: every ancestor's ``transform`` composed with the
-element's own, what is not drawn skipped (``<defs>`` and other non-rendering content, ``display="none"``,
-``visibility="hidden"``, ``opacity="0"``), ``<use>`` placed at its reference, each drawn text read exactly once.
-Text ink comes from gbdraw's measurement owner (``gbdraw.core.text``): a straight text's ink box from
-``text_runs_ink_offsets``, a text on a path one box per glyph from ``text_runs_glyph_outlines``, each glyph standing
-at its advance middle on the path and turned to the path's tangent there. Paint is each subpath flattened (arcs and
-curves sampled to at most 0.25 px from the drawn curve), never a hull. Clipping (``clip-path``) is not applied: a
-clipped paint is read whole.
+element's own, what is not drawn skipped (``<defs>`` and other non-rendering content, a subtree under
+``display="none"`` or ``opacity="0"``, a text or shape whose inherited ``visibility`` is ``hidden`` or ``collapse``;
+a child that sets ``visibility="visible"`` under a hidden parent is drawn), ``<use>`` placed at its reference. A
+drawn text is read once where it stands; a ``<use>`` of it at the same place (a halo) adds nothing, a ``<use>`` that
+places it elsewhere reads it again there. Text ink comes from gbdraw's measurement owner (``gbdraw.core.text``): a
+straight text's ink box from ``text_runs_ink_offsets``, a text on a path one box per glyph from
+``text_runs_glyph_outlines``, each glyph standing at its advance middle on the path (a closed path including its
+closing segment) and turned to the path's tangent there. Paint is each subpath flattened (arcs and curves sampled to
+at most 0.25 px from the drawn curve), never a hull. Clipping (``clip-path``) is not applied: the geometry of a
+clipped text or paint is the unclipped superset of what is drawn, and its record says ``clipped``.
 
 Kinds come from the markers gbdraw writes (never from colour or text), the nearest marked ancestor winning. What the
-reader cannot read exactly (an unknown transform function, path command or element, a ``tspan`` placed on its own,
-a font it cannot measure) raises ``ValueError`` naming the element, so a figure is never read with something left
-out.
+reader cannot read exactly (an unknown transform function, path command or element, a malformed number, a ``tspan``
+placed or hidden on its own, a ``<use>`` of a ``<symbol>``, a marker or mask, a font it cannot measure) raises
+``ValueError`` naming the element, so a figure is never read with something left out.
 """
 
 from __future__ import annotations
@@ -53,11 +56,13 @@ TextKind = Literal[
 PaintKind = Literal[
     "feature",  # an element (or its group) with data-gbdraw-feature-id
     "region-mark",  # paint in an annotation item (data-gbdraw-annotation-mark)
-    "leader",  # a line or polyline with data-label-feature-id: a feature label's leader or underline
-    "label-backing",  # any other shape with data-label-feature-id (a box behind a label), or paint in a group with
+    "leader",  # a line or polyline with data-label-feature-id and no aria-hidden="true": a feature label's leader
+    # or underline
+    "label-backing",  # any other shape with data-label-feature-id: a box behind a label, or an underline's white
+    # casing (gbdraw marks both, and halos, aria-hidden="true"); or paint in a group with
     # data-gbdraw-region-label-for (a region label's backing)
     "tick-mark",  # paint in a ticks slot that is not text
-    "axis",  # paint in the group id="Axis"
+    "axis",  # paint in the group id="Axis", or id="Axis_<n>" (one per record of a multi-record Circular figure)
     "track",  # any other paint in a group with data-gbdraw-slot-id (GC content, skew, depth, a Linear axis line, ...)
     "legend",  # paint in the legend
     "other",  # paint outside every group above
@@ -84,6 +89,9 @@ class DrawnText:
     slot_id: str | None
     # The nearest ancestor's data-gbdraw-record-index, or None.
     record_index: int | None
+    # True when the text or an ancestor (or a <use> that draws it, or one of its ancestors) has a clip-path: the
+    # parts are then the unclipped superset of the drawn ink.
+    clipped: bool
 
 
 @dataclass(frozen=True)
@@ -93,8 +101,8 @@ class DrawnPaint:
 
     kind: PaintKind
     # Its identity: the feature id of a feature or a leader, the item group's id of a region mark or region label
-    # backing, the slot id of a track or tick mark, the legend key of a legend entry, "Axis", or the nearest ancestor
-    # id (or "figure") of other paint. The n-th paint (n >= 2) of one kind with one identity gets "#n" appended.
+    # backing, the slot id of a track or tick mark, the legend key of a legend entry, the axis group's id ("Axis" or
+    # "Axis_<n>"), or the nearest ancestor id (or "figure") of other paint. The n-th paint (n >= 2) of one kind with one identity gets "#n" appended.
     identity: str
     # Each subpath flattened (arcs and curves sampled to at most 0.25 px from the drawn curve), canvas px. A closed
     # subpath (Z, a rect, circle, ellipse or polygon) ends with its first point again.
@@ -108,6 +116,9 @@ class DrawnPaint:
     slot_id: str | None
     # The nearest ancestor's data-gbdraw-record-index, or None.
     record_index: int | None
+    # True when the shape or an ancestor (or a <use> that draws it, or one of its ancestors) has a clip-path: the
+    # outlines are then the unclipped superset of the drawn paint.
+    clipped: bool
 
 
 @dataclass(frozen=True)
@@ -164,7 +175,9 @@ _XLINK_HREF = "{http://www.w3.org/1999/xlink}href"
 _NUMBER = r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?"
 _NUMBER_RE = re.compile(_NUMBER)
 _LENGTH_RE = re.compile(rf"\s*({_NUMBER})\s*(?:px)?\s*")
-_NUMBER_LIST_RE = re.compile(rf"\s*(?:{_NUMBER}(?:\s*,\s*|\s+)?)*\s*")
+# One number of a list and the separator after it; a list is read by a match loop, so a malformed one fails at once.
+_LIST_ITEM_RE = re.compile(rf"\s*({_NUMBER})\s*,?")
+_AXIS_ID_RE = re.compile(r"Axis(?:_\d+)?")
 _TRANSFORM_RE = re.compile(r"\s*,?\s*([A-Za-z]+)\s*\(([^)]*)\)")
 _PATH_TOKEN_RE = re.compile(rf"\s*,?\s*(?:([A-Za-z])|({_NUMBER}))")
 # Paint is flattened to this far from the drawn curve, canvas px. The path a text follows is flattened much closer,
@@ -184,13 +197,15 @@ _SHAPES = frozenset({"path", "line", "polyline", "polygon", "rect", "circle", "e
 # Presentation properties a child inherits.
 _INHERITED = (
     "fill", "fill-opacity", "stroke", "stroke-width", "stroke-opacity", "font-family", "font-size", "font-weight",
-    "font-style", "text-anchor", "dominant-baseline",
+    "font-style", "text-anchor", "dominant-baseline", "visibility",
 )
 _INITIAL: dict[str, str] = {
     "fill": "black", "fill-opacity": "1", "stroke": "none", "stroke-width": "1", "stroke-opacity": "1",
     "font-family": "", "font-size": "16", "font-weight": "normal", "font-style": "normal", "text-anchor": "start",
-    "dominant-baseline": "auto",
+    "dominant-baseline": "auto", "visibility": "visible",
 }
+# Properties that draw something the reader does not read (a marker's or mask's content); markers inherit.
+_UNREAD_PROPERTIES = ("marker", "marker-start", "marker-mid", "marker-end", "mask")
 
 Affine = tuple[float, float, float, float, float, float]
 _IDENTITY: Affine = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
@@ -220,6 +235,7 @@ class _Scope:
     track: int | None  # index of the nearest slot element in the reader's tracks
     slot_id: str | None
     record_index: int | None
+    clipped: bool  # the element or an ancestor has a clip-path
 
 
 @dataclass
@@ -256,12 +272,20 @@ def _own(element: ET.Element, name: str) -> str | None:
 
 
 def _hidden(element: ET.Element) -> bool:
+    """``element`` and its whole subtree draw nothing (``display`` and ``opacity`` do not inherit, and a child
+    cannot undo them; ``visibility`` inherits and is read by ``_shown``)."""
+
     opacity = _own(element, "opacity")
-    return (
-        _own(element, "display") == "none"
-        or _own(element, "visibility") in ("hidden", "collapse")
-        or (opacity is not None and _length(opacity, "opacity", element) <= 0.0)
-    )
+    return _own(element, "display") == "none" or (opacity is not None and _length(opacity, "opacity", element) <= 0.0)
+
+
+def _shown(properties: dict[str, str], element: ET.Element) -> bool:
+    """The inherited ``visibility`` of ``element`` lets it draw."""
+
+    visibility = properties["visibility"].strip()
+    if visibility not in ("visible", "hidden", "collapse"):
+        raise ValueError(f"cannot read visibility={visibility!r} of {_describe(element)}")
+    return visibility == "visible"
 
 
 def _length(value: str, name: str, element: ET.Element) -> float:
@@ -304,15 +328,28 @@ def _mean_scale(m: Affine) -> float:
     return math.sqrt(abs(m[0] * m[3] - m[1] * m[2]))
 
 
+def _number_list(value: str, name: str, element: ET.Element) -> list[float]:
+    """The numbers of a list separated by white space and at most one comma (a trailing comma allowed)."""
+
+    numbers: list[float] = []
+    position = 0
+    while (match := _LIST_ITEM_RE.match(value, position)) is not None:
+        numbers.append(float(match.group(1)))
+        position = match.end()
+    if value[position:].strip():
+        raise ValueError(f"cannot read {name}={value!r} of {_describe(element)}")
+    return numbers
+
+
 def _transform(element: ET.Element) -> Affine:
     text = element.get("transform") or ""
     matrix = _IDENTITY
     position = 0
     while text[position:].strip():
         match = _TRANSFORM_RE.match(text, position)
-        if match is None or _NUMBER_LIST_RE.fullmatch(match.group(2)) is None:
+        if match is None:
             raise ValueError(f"cannot read transform {text!r} of {_describe(element)}")
-        name, values = match.group(1), [float(value) for value in _NUMBER_RE.findall(match.group(2))]
+        name, values = match.group(1), _number_list(match.group(2), "transform", element)
         count = len(values)
         if name == "matrix" and count == 6:
             step: Affine = (values[0], values[1], values[2], values[3], values[4], values[5])
@@ -527,10 +564,7 @@ def _path_subpaths(d: str, element: ET.Element, tolerance: float) -> list[tuple[
 
 
 def _numbers(element: ET.Element, name: str) -> list[float]:
-    value = element.get(name) or ""
-    if _NUMBER_LIST_RE.fullmatch(value) is None:
-        raise ValueError(f"cannot read {name}={value!r} of {_describe(element)}")
-    return [float(number) for number in _NUMBER_RE.findall(value)]
+    return _number_list(element.get(name) or "", name, element)
 
 
 def _shape_subpaths(element: ET.Element, tag: str, tolerance: float) -> list[tuple[list[Point], bool]]:
@@ -572,9 +606,9 @@ def _runs(element: ET.Element, properties: dict[str, str]) -> list[tuple[str, st
             for name in ("x", "y", "dx", "dy", "rotate", "textLength"):
                 if child.get(name) is not None:
                     raise ValueError(f"cannot read a tspan placed on its own ({name}) in {_describe(element)}")
-            if _hidden(child):
-                raise ValueError(f"cannot read a hidden tspan in {_describe(element)}")
             inner = _inherit(child, properties)
+            if _hidden(child) or inner["visibility"] != properties["visibility"]:
+                raise ValueError(f"cannot read a tspan hidden or shown on its own in {_describe(element)}")
             for name in ("font-family", "font-size", "font-weight"):
                 if inner[name] != properties[name]:
                     raise ValueError(f"cannot read a tspan with its own {name} in {_describe(element)}")
@@ -638,7 +672,9 @@ def _path_glyph_parts(
     if len(subpaths) != 1:
         raise ValueError(f"cannot read a text path of {len(subpaths)} subpaths: {_describe(path)}")
     placement = _transform(path)
-    points = [_apply(placement, point) for point in subpaths[0][0]]
+    flattened, closed = subpaths[0]
+    # A closed path runs on along its closing segment back to its start.
+    points = [_apply(placement, point) for point in (flattened + flattened[:1] if closed else flattened)]
     lengths = [0.0]
     for (x1, y1), (x2, y2) in zip(points, points[1:]):
         lengths.append(lengths[-1] + math.hypot(x2 - x1, y2 - y1))
@@ -712,19 +748,35 @@ class _Reader:
         self.ordinals[(record, kind, base)] = count
         return base if count == 1 else f"{base}#{count}"
 
-    def drawn_in_place(self, element: ET.Element) -> bool:
-        node: ET.Element | None = element
-        while node is not None:
+    def chain(self, element: ET.Element) -> list[ET.Element]:
+        """``element`` and its ancestors, the root first."""
+
+        chain = [element]
+        while chain[-1] in self.parents:
+            chain.append(self.parents[chain[-1]])
+        return chain[::-1]
+
+    def drawn_in_place(self, element: ET.Element) -> Affine | None:
+        """Where ``element``'s parent places it (its ancestors' transforms composed) when it is drawn where it
+        stands, else None."""
+
+        matrix, properties = _IDENTITY, dict(_INITIAL)
+        chain = self.chain(element)
+        for node in chain:
             if _local(node.tag) in _NOT_DRAWN or _hidden(node):
-                return False
-            node = self.parents.get(node)
-        return True
+                return None
+            properties = _inherit(node, properties)
+            if node is not element:
+                matrix = _compose(matrix, _transform(node))
+        return matrix if _shown(properties, element) else None
 
     def enter(self, element: ET.Element, scope: _Scope) -> _Scope:
         get = element.get
         marker, base = scope.marker, scope.base
         track, slot_id, record_index = scope.track, scope.slot_id, scope.record_index
         nearest_id = get("id") or scope.nearest_id
+        clip = _own(element, "clip-path")
+        clipped = scope.clipped or (clip is not None and clip.strip() != "none")
         if get("data-gbdraw-record-index") is not None:
             record_index = int(get("data-gbdraw-record-index") or "")
         slot = get("data-gbdraw-slot-id")
@@ -746,15 +798,15 @@ class _Reader:
             base = get("data-legend-key") or ""
         if get("id") == "length_bar":
             marker, base = "length-bar", "length_bar"
-        if get("id") == "Axis":
-            marker, base = "axis", "Axis"
+        if _AXIS_ID_RE.fullmatch(get("id") or ""):
+            marker, base = "axis", get("id") or ""
         if get("data-gbdraw-annotation-mark") is not None:
             marker, base = "annotation-item", get("id") or get("data-gbdraw-annotation-id") or nearest_id
         if get("data-gbdraw-region-label-for") is not None:
             marker, base = "region-label", get("data-gbdraw-region-label-for") or ""
         if get("data-gbdraw-feature-id") is not None:
             marker, base = "feature", get("data-gbdraw-feature-id") or ""
-        return _Scope(marker, base, nearest_id, track, slot_id, record_index)
+        return _Scope(marker, base, nearest_id, track, slot_id, record_index, clipped)
 
     def walk(self, element: ET.Element, matrix: Affine, properties: dict[str, str], scope: _Scope) -> None:
         tag = _local(element.tag)
@@ -762,6 +814,10 @@ class _Reader:
             return
         if tag == "svg" and element in self.parents:
             raise ValueError(f"cannot read a nested <svg>: {_describe(element)}")
+        for name in _UNREAD_PROPERTIES:
+            value = _own(element, name)
+            if value is not None and value.strip() != "none":
+                raise ValueError(f"cannot read {name}={value!r} of {_describe(element)}")
         matrix = _compose(matrix, _transform(element))
         properties = _inherit(element, properties)
         scope = self.enter(element, scope)
@@ -782,19 +838,23 @@ class _Reader:
         target = self.ids.get(reference[1:]) if reference.startswith("#") else None
         if target is None:
             raise ValueError(f"a <use> of nothing: {_describe(element)}")
-        if _local(target.tag) == "text" and self.drawn_in_place(target):
-            return  # a halo: the text is read where it is drawn
+        if _local(target.tag) == "symbol":
+            raise ValueError(f"cannot read a <use> of a <symbol>: {_describe(element)}")
+        placed = _compose(matrix, (1.0, 0.0, 0.0, 1.0, _single(element, "x"), _single(element, "y")))
+        if _local(target.tag) == "text":
+            in_place = self.drawn_in_place(target)
+            if in_place is not None and all(abs(a - b) <= 1e-9 for a, b in zip(in_place, placed)):
+                return  # a halo: the text is read where it is drawn
         if reference in self.using:
             raise ValueError(f"a <use> that uses itself: {_describe(element)}")
         self.using.add(reference)
-        placed = _compose(matrix, (1.0, 0.0, 0.0, 1.0, _single(element, "x"), _single(element, "y")))
         self.walk(target, placed, properties, scope)
         self.using.discard(reference)
 
     def add_text(self, kind: TextKind, base: str, text: str, parts: Sequence[ConvexPolygon], on_path: bool,
                  scope: _Scope) -> None:
         drawn = DrawnText(kind, self.identity("text", kind, base), text, tuple(parts), on_path, scope.slot_id,
-                          scope.record_index)
+                          scope.record_index, scope.clipped)
         self.texts.append(drawn)
         if scope.track is not None:
             self.tracks[scope.track].texts.append(drawn)
@@ -810,7 +870,7 @@ class _Reader:
         if not text_paths:
             runs = tuple(_runs(element, properties))
             drawn = "".join(text for text, _style in collapse_runs_white_space(runs))
-            if drawn:
+            if drawn and _shown(properties, element):
                 part = _straight_text_part(element, runs, _font(element, properties))
                 self.add_text(kind, base, drawn, [tuple(_apply(matrix, point) for point in part)], False, scope)
             return
@@ -824,7 +884,7 @@ class _Reader:
         path_properties = _inherit(text_path, properties)
         runs = tuple(_runs(text_path, path_properties))
         drawn = "".join(text for text, _style in collapse_runs_white_space(runs))
-        if not drawn:
+        if not drawn or not _shown(path_properties, text_path):
             return
         reference = text_path.get(_XLINK_HREF) or text_path.get("href") or ""
         path = self.ids.get(reference[1:]) if reference.startswith("#") else None
@@ -836,6 +896,8 @@ class _Reader:
 
     def read_shape(self, element: ET.Element, tag: str, matrix: Affine, properties: dict[str, str],
                    scope: _Scope) -> None:
+        if not _shown(properties, element):
+            return
         fill = properties["fill"].strip()
         fill_opacity = _length(properties["fill-opacity"], "fill-opacity", element)
         filled = tag != "line" and fill not in ("none", "transparent") and fill_opacity > 0.0
@@ -862,12 +924,14 @@ class _Reader:
         if feature:
             kind, base = "feature", feature
         elif label:
-            kind, base = ("leader" if tag in ("line", "polyline") else "label-backing"), label
+            # gbdraw writes aria-hidden="true" only on a label's decorations (halo, underline casing, box).
+            leader = tag in ("line", "polyline") and element.get("aria-hidden") != "true"
+            kind, base = ("leader" if leader else "label-backing"), label
         else:
             kind = _PAINT_KIND.get(scope.marker, "other")
             base = scope.base if kind != "other" else scope.nearest_id
         drawn = DrawnPaint(kind, self.identity("paint", kind, base), outlines, filled, stroke_px, scope.slot_id,
-                           scope.record_index)
+                           scope.record_index, scope.clipped)
         self.paints.append(drawn)
         if scope.track is not None:
             self.tracks[scope.track].paints.append(drawn)
@@ -901,7 +965,7 @@ def read_figure(svg: Path | str) -> DrawnFigure:
     if root.get("transform"):
         raise ValueError("cannot read a transform on the root <svg>")
     reader = _Reader(root)
-    reader.walk(root, _IDENTITY, dict(_INITIAL), _Scope("none", "figure", "figure", None, None, None))
+    reader.walk(root, _IDENTITY, dict(_INITIAL), _Scope("none", "figure", "figure", None, None, None, False))
     return DrawnFigure(
         frame=_frame(root),
         texts=tuple(reader.texts),

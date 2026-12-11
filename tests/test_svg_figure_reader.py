@@ -8,17 +8,19 @@ the numbers are.
 from __future__ import annotations
 
 import math
+import time
 import xml.etree.ElementTree as ET
 from collections import Counter
 from pathlib import Path
 
 import pytest
 
-from gbdraw.core.text import text_ink, text_ink_offsets
+from gbdraw.core.text import dominant_baseline_shift_em, get_font_vertical_metrics, text_ink, text_ink_offsets
 from tests.utils.cli_in_process import run_gbdraw
 from tests.utils.svg_figure import ConvexPolygon, DrawnFigure, read_figure
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+MAJANI_ORTHOGROUP = REPO_ROOT / "examples" / "majani_orthogroup.svg"
 HMMTDNA = REPO_ROOT / "tests" / "test_inputs" / "HmmtDNA.gbk"
 SANS = "'Liberation Sans', 'Arial', 'Helvetica', 'Nimbus Sans L', sans-serif"
 SVG_NS = "http://www.w3.org/2000/svg"
@@ -70,6 +72,61 @@ def test_a_halo_use_of_a_drawn_text_does_not_read_the_text_twice() -> None:
         f'<text id="label" x="20" y="40" font-family="{SANS}" font-size="10">halo</text>'
     )
     assert [text.text for text in figure.texts] == ["halo"]
+
+
+def test_a_use_of_a_drawn_text_at_the_same_place_adds_nothing_and_elsewhere_reads_it_again() -> None:
+    font = f'font-family="{SANS}" font-size="10"'
+    # The text's parent places it by translate(5,5); a use with transform="translate(5,5)" places it there too.
+    same = _figure(
+        f'<g transform="translate(5,5)"><text id="t" x="10" y="20" {font}>AB</text></g>'
+        '<use href="#t" transform="translate(5,5)" stroke="white"/>'
+    )
+    assert [(text.identity, text.text) for text in same.texts] == [("t", "AB")]
+    moved = _figure(f'<text id="t" x="10" y="20" {font}>AB</text><use href="#t" x="100" y="100"/>')
+    assert [(text.identity, text.text) for text in moved.texts] == [("t", "AB"), ("t#2", "AB")]
+    first, second = (text.parts[0] for text in moved.texts)
+    assert _close(second, [(x + 100, y + 100) for x, y in first], 1e-9)
+
+
+def test_visibility_is_inherited_and_a_child_may_show_itself_under_a_hidden_parent() -> None:
+    font = f'font-family="{SANS}" font-size="10"'
+    figure = _figure(
+        '<g visibility="hidden"><rect id="shown" visibility="visible" x="1" width="5" height="5"/>'
+        f'<rect id="hidden" width="5" height="5"/><text {font}>gone</text>'
+        f'<text visibility="visible" {font}>kept</text></g>'
+        # display="none" removes the whole subtree; a child's visibility cannot bring it back.
+        '<g display="none"><rect visibility="visible" width="5" height="5"/></g>'
+        '<rect style="visibility: collapse" width="5" height="5"/>'
+    )
+    assert [paint.identity for paint in figure.paints] == ["shown"]
+    assert [text.text for text in figure.texts] == ["kept"]
+
+
+def test_clipped_texts_and_paints_say_so() -> None:
+    font = f'font-family="{SANS}" font-size="10"'
+    figure = _figure(
+        '<defs><clipPath id="c"><rect width="3" height="3"/></clipPath>'
+        '<rect id="r" width="5" height="5" fill="red"/></defs>'
+        f'<g clip-path="url(#c)"><g><rect id="inner" width="5" height="5"/><text {font}>in</text></g></g>'
+        f'<rect id="free" width="5" height="5"/><text {font}>out</text>'
+        '<use href="#r" clip-path="url(#c)"/><rect id="none" clip-path="none" width="5" height="5"/>'
+    )
+    assert [(paint.identity, paint.clipped) for paint in figure.paints] == [
+        ("inner", True), ("free", False), ("r", True), ("none", False),
+    ]
+    assert [(text.text, text.clipped) for text in figure.texts] == [("in", True), ("out", False)]
+
+
+def test_skew_transforms_shear_along_their_axis() -> None:
+    figure = _figure('<rect transform="skewX(30) skewY(45)" x="2" y="10" width="4" height="6" fill="black"/>')
+    # skewY(45) first: (x, y + x tan 45) = (x, x + y); then skewX(30): (x + y' tan 30, y').
+    t30 = math.tan(math.radians(30))
+    expected = []
+    for x, y in ((2, 10), (6, 10), (6, 16), (2, 16), (2, 10)):
+        y_skewed = y + x
+        expected.append((x + y_skewed * t30, y_skewed))
+    (paint,) = figure.paints
+    assert _close(paint.outlines[0], expected, 1e-9)
 
 
 def test_a_straight_text_is_its_measured_ink_box_moved_by_its_transform() -> None:
@@ -131,6 +188,82 @@ def test_a_text_on_a_half_circle_stands_each_glyph_on_the_circle_turned_to_its_t
     assert max(y for _, y in middle) == pytest.approx(150 - radius - glyph.bottom * size, abs=0.02)
 
 
+def _glyph_on_line(char: str, size: float, start: tuple[float, float], along: float, down: float) -> list[tuple[float, float]]:
+    """The ink box of glyph ``char`` standing with its advance middle ``along`` a horizontal line from ``start``,
+    moved ``down`` px below the line (the baseline shift)."""
+
+    glyph = text_ink(char, SANS)
+    assert glyph is not None
+    middle = glyph.advance * size / 2
+    x0, y0 = start[0] + along - middle, start[1] + down
+    return [
+        (x0 + glyph.left * size, y0 - glyph.top * size),
+        (x0 + glyph.right * size, y0 - glyph.top * size),
+        (x0 + glyph.right * size, y0 - glyph.bottom * size),
+        (x0 + glyph.left * size, y0 - glyph.bottom * size),
+    ]
+
+
+def test_a_text_path_moves_its_glyphs_off_the_path_by_the_dominant_baseline_shift() -> None:
+    size = 20.0
+    figure = _figure(
+        '<path id="line" d="M 50,100 L 250,100" fill="none"/><text><textPath xlink:href="#line" startOffset="25%" '
+        f'dominant-baseline="central" font-family="{SANS}" font-size="{size}">H</textPath></text>'
+    )
+    metrics = get_font_vertical_metrics(SANS)
+    assert metrics is not None
+    shift = dominant_baseline_shift_em("central", metrics)
+    assert shift is not None and shift != 0.0
+    glyph = text_ink("H", SANS)
+    assert glyph is not None
+    # startOffset 25 % of 200 px; text-anchor start, so the glyph's advance middle stands half an advance further.
+    expected = _glyph_on_line("H", size, (50, 100), 50 + glyph.advance * size / 2, shift * size)
+    (text,) = figure.texts
+    assert _close(text.parts[0], expected, 1e-6)
+
+
+def test_a_numeric_start_offset_is_a_length_along_the_path() -> None:
+    size = 20.0
+    figure = _figure(
+        '<path id="line" d="M 50,100 L 250,100" fill="none"/><text><textPath xlink:href="#line" startOffset="120" '
+        f'text-anchor="end" font-family="{SANS}" font-size="{size}">H</textPath></text>'
+    )
+    glyph = text_ink("H", SANS)
+    assert glyph is not None
+    # text-anchor end: the advance ends at 120 px, so its middle stands half an advance before.
+    expected = _glyph_on_line("H", size, (50, 100), 120 - glyph.advance * size / 2, 0.0)
+    (text,) = figure.texts
+    assert _close(text.parts[0], expected, 1e-6)
+
+
+def test_a_text_on_a_closed_path_runs_on_along_its_closing_segment() -> None:
+    size = 10.0
+    figure = _figure(
+        '<g transform="translate(150,100)"><path id="loop" d="M 0,0 L 100,0 L 100,100 Z" fill="none"/>'
+        '<text><textPath xlink:href="#loop" startOffset="75%" text-anchor="middle" '
+        f'font-family="{SANS}" font-size="{size}">i</textPath></text></g>'
+    )
+    glyph = text_ink("i", SANS)
+    assert glyph is not None
+    advance = glyph.advance * size
+    total = 200 + 100 * math.sqrt(2)  # 341.42: the closing segment from (100,100) back to (0,0) included
+    into_closing = 0.75 * total - 200  # one glyph, anchored at its middle, stands at the offset itself
+    c = math.sqrt(0.5)
+    px, py = 150 + 100 - into_closing * c, 100 + 100 - into_closing * c
+    assert (px, py) == (pytest.approx(210.36, abs=0.01), pytest.approx(160.36, abs=0.01))
+    tx, ty = -c, -c
+    nx, ny = -ty, tx
+    box = [
+        (glyph.left * size - advance / 2, glyph.top * size),
+        (glyph.right * size - advance / 2, glyph.top * size),
+        (glyph.right * size - advance / 2, glyph.bottom * size),
+        (glyph.left * size - advance / 2, glyph.bottom * size),
+    ]
+    expected = [(px + gx * tx - gy * nx, py + gx * ty - gy * ny) for gx, gy in box]
+    (text,) = figure.texts
+    assert _close(text.parts[0], expected, 1e-6), (text.parts[0], expected)
+
+
 def test_each_kind_comes_from_the_marker_gbdraw_writes() -> None:
     font = f'font-family="{SANS}" font-size="10"'
     figure = _figure(
@@ -141,12 +274,15 @@ def test_each_kind_comes_from_the_marker_gbdraw_writes() -> None:
         f'<g data-gbdraw-feature-id="f1"><path d="M 0,0 L 5,0 L 5,5 Z" fill="blue"/></g>'
         f'<text data-label-feature-id="f1" {font}>cds</text>'
         f'<line data-label-feature-id="f1" x1="0" y1="0" x2="5" y2="5" stroke="black"/>'
+        f'<line data-label-feature-id="f1" aria-hidden="true" x1="0" y1="0" x2="5" y2="0" stroke="#ffffff"/>'
         f'<rect data-label-feature-id="f1" width="5" height="5" fill="white"/></g></g>'
         f'<g data-gbdraw-role="record-definition" data-gbdraw-record-id="NC_1"><text {font}>Homo</text>'
         f'<text {font}>sapiens</text></g>'
         f'<g id="legend"><g data-legend-key="CDS"><rect width="5" height="5" fill="red"/><text {font}>CDS</text></g></g>'
         f'<g id="length_bar"><line x1="0" y1="0" x2="5" y2="0" stroke="black"/><text {font}>1 kbp</text></g>'
         f'<g id="Axis"><circle r="10" fill="none" stroke="black"/></g>'
+        f'<g id="Axis_1"><circle r="10" fill="none" stroke="black"/></g>'
+        f'<g id="Axis_box"><circle r="10" fill="none" stroke="black"/></g>'
         f'<g data-gbdraw-annotation-mark="region" id="ann1"><rect width="5" height="5" fill="red"/>'
         f'<text {font}>region</text></g>'
         f'<g data-gbdraw-region-label-for="ann2"><rect width="5" height="5" fill="white"/><text {font}>R2</text></g>'
@@ -170,17 +306,32 @@ def test_each_kind_comes_from_the_marker_gbdraw_writes() -> None:
         ("track", "gc"),
         ("feature", "f1"),
         ("leader", "f1"),
-        ("label-backing", "f1"),
+        ("label-backing", "f1"),  # the underline's casing
+        ("label-backing", "f1#2"),
         ("legend", "CDS"),
         ("other", "length_bar"),
         ("axis", "Axis"),
+        ("axis", "Axis_1"),
+        ("other", "Axis_box"),
         ("region-mark", "ann1"),
         ("label-backing", "ann2"),
     ]
     assert [(t.slot_id, t.renderer, t.record_index, len(t.paints), len(t.texts)) for t in figure.tracks] == [
         ("ticks", "ticks", 2, 1, 1),
-        ("gc", "gc_content", 2, 4, 1),
+        ("gc", "gc_content", 2, 5, 1),
     ]
+
+
+def test_underline_casings_of_a_real_figure_are_label_backings_not_leaders() -> None:
+    root = ET.parse(MAJANI_ORTHOGROUP).getroot()
+    lines = Counter(
+        element.get("aria-hidden") for element in root.iter(f"{{{SVG_NS}}}line") if element.get("data-label-feature-id")
+    )
+    boxes = sum(1 for element in root.iter(f"{{{SVG_NS}}}rect") if element.get("data-label-feature-id"))
+    # 450 leaders and underlines, 150 white casings (aria-hidden), 150 label boxes.
+    assert (lines[None], lines["true"], boxes) == (450, 150, 150)
+    kinds = Counter(paint.kind for paint in read_figure(MAJANI_ORTHOGROUP).paints)
+    assert (kinds["leader"], kinds["label-backing"]) == (450, 300)
 
 
 @pytest.mark.parametrize(
@@ -189,12 +340,33 @@ def test_each_kind_comes_from_the_marker_gbdraw_writes() -> None:
         ('<g transform="perspective(3)"><rect width="1" height="1"/></g>', "transform"),
         ('<path d="M 0,0 B 1,2" stroke="black"/>', "path|command"),
         (f'<text font-family="{SANS}" font-size="10">a<tspan x="4">b</tspan></text>', "tspan"),
+        (f'<text font-family="{SANS}" font-size="10">a<tspan visibility="hidden">b</tspan></text>', "tspan"),
+        ('<rect transform="translate(-90.2666645893524,nan)" width="1" height="1"/>', "transform"),
+        ('<polygon points="0,0 5,5 inf,0" fill="black"/>', "points"),
+        ('<defs><symbol id="s"><rect width="5" height="5"/></symbol></defs><use href="#s"/>', "symbol"),
+        ('<path d="M 0,0 L 5,5" stroke="black" marker-end="url(#m)"/>', "marker-end"),
+        ('<g style="marker-start: url(#m)"><path d="M 0,0 L 5,5" stroke="black"/></g>', "marker-start"),
+        ('<rect mask="url(#m)" width="5" height="5"/>', "mask"),
     ],
-    ids=["unknown transform", "unknown path command", "tspan with its own x"],
+    ids=[
+        "unknown transform", "unknown path command", "tspan with its own x", "tspan hidden on its own",
+        "nan in a transform", "inf in points", "use of a symbol", "marker-end", "inherited marker-start", "mask",
+    ],
 )
 def test_what_cannot_be_read_exactly_raises(body: str, message: str) -> None:
     with pytest.raises(ValueError, match=message):
         _figure(body)
+
+
+def test_a_long_malformed_number_list_raises_at_once() -> None:
+    started = time.perf_counter()
+    for body in (
+        f'<rect transform="translate(1{"1" * 40}x)" width="1" height="1"/>',
+        f'<polyline points="{"1 " * 2000}x" stroke="black"/>',
+    ):
+        with pytest.raises(ValueError, match="cannot read"):
+            _figure(body)
+    assert time.perf_counter() - started < 0.5
 
 
 def _inside(part: ConvexPolygon, frame: ConvexPolygon, margin: float) -> bool:
