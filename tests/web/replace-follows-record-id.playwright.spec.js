@@ -309,3 +309,82 @@ test('a Replace that removes the last Depth file retires its Legend row as Remov
   await recordOrder(page, ['BGC0000709']);
   expect(await legendState(page)).toEqual(retired);
 });
+
+// OV-4034 (D-42): a Replace with a new version of the record (BGC0000708.1 to BGC0000708.2) moves each feature edit to
+// the feature of the new version with the same type, location and strand, when exactly one feature of each version
+// has them; an edit whose feature has a twin in the new version is dropped, as an edit of a removed feature is.
+const genbankV1 = genbankA.replaceAll('BGC0000708', 'BGC0000708.1');
+// livC's CDS block, written twice in the new version: two features with the same type and location.
+const livC = genbankV1.slice(genbankV1.indexOf('     CDS             9870..11024'), genbankV1.indexOf('     regulatory      11087..11092'));
+const genbankV2 = genbankV1.replaceAll('BGC0000708.1', 'BGC0000708.2').replace(livC, `${livC}${livC}`);
+// Opens the feature popup on the CDS of gene `gene` and applies a "This feature only" fill or a label text, as the
+// popup's controls do.
+const editFeature = (page, gene, change) => evaluateWithRetainedPromise(page, async ({ gene, change }) => {
+  const app = window.__GBDRAW_APP__;
+  const matches = app.extractedFeatures.filter((item) => item.type === 'CDS' && item.gene === gene);
+  if (matches.length !== 1) throw new Error(`gene ${gene}: ${matches.length} CDS`);
+  await app.openFeatureEditorFromList(matches[0], null);
+  if (change.fill) {
+    await app.updateClickedFeatureColor(change.fill);
+    if (app.featureStyleScopeDialog.show) await app.handleFeatureStyleScopeChoice('single');
+  }
+  if (change.labelText) {
+    app.clickedFeature.labelText = change.labelText;
+    app.clickedFeature.labelVisibility = 'on';
+    let applying = true;
+    const applied = Promise.resolve(app.updateClickedFeatureLabelText()).finally(() => { applying = false; });
+    while (applying && !app.hiddenLabelTextDialog.show && !app.labelTextScopeDialog.show) await new Promise((r) => setTimeout(r, 20));
+    if (app.labelTextScopeDialog.show) await app.handleLabelTextScopeChoice('single');
+    if (app.hiddenLabelTextDialog.show) await app.handleHiddenLabelTextChoice('show');
+    await applied;
+  }
+  app.clickedFeature = null;
+}, { gene, change });
+// The edits the Result draws: the label text drawn for the CDS of each gene, and the fill of livS's CDS.
+const drawnEdits = (page, name) => page.evaluate(() => {
+  const app = window.__GBDRAW_APP__;
+  const svgText = app.currentResults()[0]?.content || '';
+  const svg = new DOMParser().parseFromString(svgText, 'image/svg+xml');
+  const cds = (gene) => app.extractedFeatures.filter((item) => item.type === 'CDS' && item.gene === gene).map((item) => item.svg_id);
+  const labels = (gene) => cds(gene).map((id) => [...svg.querySelectorAll(`text[data-label-feature-id="${id}"]`)]
+    .map((text) => text.textContent).join(''));
+  return {
+    svgText,
+    recordIds: app.circularRecordList.map((record) => record.record_id),
+    livE: labels('livE'),
+    livC: labels('livC'),
+    livSFill: cds('livS').map((id) => svg.querySelector(`[data-gbdraw-feature-id="${id}"]`)?.getAttribute('fill') ?? null)
+  };
+}).then(({ svgText, ...shown }) => {
+  // The figures for review images (GBDRAW_VERSION_EDITS_SVG_DIR names the folder).
+  if (process.env.GBDRAW_VERSION_EDITS_SVG_DIR) require('node:fs').writeFileSync(join(process.env.GBDRAW_VERSION_EDITS_SVG_DIR, `${name}.svg`), svgText);
+  return shown;
+});
+
+test('a Replace with a new version of the record keeps its label and color edits at the next Generate, and drops an edit whose feature has a twin', async ({ page }) => {
+  test.setTimeout(900_000);
+  await openApp(page, { waitForPalette: false });
+  await page.evaluate(async (text) => {
+    const app = window.__GBDRAW_APP__;
+    app.selectDrawing('circular');
+    app.setCircularInputType('gb');
+    await app.addCircularSourceFiles([new File([text], 'v1.gbk', { type: 'text/plain', lastModified: 1 })]);
+  }, genbankV1);
+  expect(await evaluateWithRetainedPromise(page, () => window.__GBDRAW_APP__.runAnalysis())).toEqual({ status: 'ok' });
+  await editFeature(page, 'livE', { labelText: 'my gene' });
+  await editFeature(page, 'livS', { fill: '#d62728' });
+  await editFeature(page, 'livC', { labelText: 'twin gene' });
+  expect(await evaluateWithRetainedPromise(page, () => window.__GBDRAW_APP__.runAnalysis())).toEqual({ status: 'ok' });
+  expect(await drawnEdits(page, 'v1-edited')).toEqual({ recordIds: ['BGC0000708.1'], livE: ['my gene'], livC: ['twin gene'], livSFill: ['#d62728'] });
+
+  await replaceCardFile(page, 'v2.gbk', genbankV2);
+  await expect(page.locator('[data-choice-prompt]')).toHaveCount(0);
+  await recordOrder(page, ['BGC0000708.2']);
+  expect(await evaluateWithRetainedPromise(page, () => window.__GBDRAW_APP__.runAnalysis())).toEqual({ status: 'ok' });
+  const shown = await drawnEdits(page, 'v2-after-replace');
+  expect(shown.recordIds).toEqual(['BGC0000708.2']);
+  expect(shown.livE).toEqual(['my gene']);
+  expect(shown.livSFill).toEqual(['#d62728']);
+  // Neither twin draws the dropped label (labels are off but for the edited ones).
+  expect(shown.livC).toEqual(['', '']);
+});
