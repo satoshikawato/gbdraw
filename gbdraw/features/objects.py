@@ -336,11 +336,27 @@ def location_run_piece(part: FeatureLocationPart) -> RunPiece:
 
 def feature_pieces(feature: FeatureObject) -> list[RunPiece]:
     """The pieces a feature draws, in its traversal order: its display fragments when it is projected, else its
-    location parts."""
+    location parts. Each is open at an end where the feature goes on into the piece next to it (``goes_on``), so a
+    run (``runs``) that a cut of the drawing (a Linear wrap row break, the Linear display cut) ends is open there,
+    as a part the same cut goes through is (OV-4056)."""
 
-    if feature.display_parts is None:
-        return [location_run_piece(part) for part in feature.location]
-    return [display_run_piece(part) for part in feature.display_parts]
+    pieces = (
+        [location_run_piece(part) for part in feature.location] if feature.display_parts is None
+        else [display_run_piece(part) for part in feature.display_parts]
+    )
+    links = [goes_on(last, piece, feature.part_contacts) for last, piece in zip(pieces, pieces[1:])]
+    return [_opened(piece, entered, left) for piece, entered, left in zip(pieces, [False, *links], [*links, False])]
+
+
+def _opened(piece: RunPiece, entered: bool, left: bool) -> RunPiece:
+    """``piece`` open also at the end the feature comes into it from (``entered``) and the end it goes on from
+    (``left``), read along the axis in its direction."""
+
+    low, high = (entered, left) if piece.orientation == 1 else (left, entered)
+    location = piece.location
+    return piece._replace(
+        location=location._replace(open_start=location.open_start or low, open_end=location.open_end or high)
+    )
 
 
 def runs(
@@ -349,9 +365,8 @@ def runs(
     """``pieces`` (in the feature's traversal order, each read by ``read``) in the runs that are drawn as one piece:
     the one rule of which drawn pieces of a feature are one (D-232).
 
-    A piece goes on from the run before it where it is of the same kind, in the same wrap row, of the same location
-    part or of the next one that its part touches in the feature's own order (``contacts``, ``part_contacts``), and
-    starts where that run ends, read in the feature's direction. On a circle (``circle_length``) it may start there
+    A piece goes on from the run before it where the feature goes on from that run's last piece into it
+    (``goes_on``), in the same wrap row, and it starts where that run ends, read in the feature's direction. On a circle (``circle_length``) it may start there
     over the end of the axis: a part that a display start cuts at the axis end (OV-4053), a connector over the
     record's origin in two pieces (``connector_gaps``), parts that touch over the origin (OV-3866). A Linear axis
     (``circle_length`` None) has two ends, and a wrap row break cuts a run. A record on a circle it shares with other
@@ -367,14 +382,25 @@ def runs(
     return result
 
 
-def _continues(last: RunPiece, piece: RunPiece, contacts: Set[int], circle_length: int | None) -> bool:
-    """Whether ``piece`` goes on from ``last`` as one drawn piece (``runs``)."""
+def goes_on(last: RunPiece, piece: RunPiece, contacts: Set[int]) -> bool:
+    """Whether the feature goes on from the piece ``last`` into the piece after it in its traversal order: a piece
+    of the same kind and of the same location part, or of the next one that its part touches in the feature's own
+    order (``contacts``, ``part_contacts``). Where the drawing does not put the two next to each other (``runs``) a
+    cut separates them, and the feature goes on past their ends there (``feature_pieces``)."""
 
     before, after = last.location, piece.location
-    if before.kind != after.kind or last.row != piece.row:
+    return before.kind == after.kind and (
+        before.segment_id == after.segment_id or (piece.part == last.part + 1 and last.part in contacts)
+    )
+
+
+def _continues(last: RunPiece, piece: RunPiece, contacts: Set[int], circle_length: int | None) -> bool:
+    """Whether ``piece`` goes on from ``last`` as one drawn piece (``runs``): the feature goes on, and the drawing
+    puts the two next to each other, on one wrap row."""
+
+    if last.row != piece.row or not goes_on(last, piece, contacts):
         return False
-    if before.segment_id != after.segment_id and not (piece.part == last.part + 1 and last.part in contacts):
-        return False
+    before, after = last.location, piece.location
     gap = after.start - before.end if last.orientation == 1 else before.start - after.end
     return gap == 0 if circle_length is None else gap % circle_length == 0
 
@@ -454,6 +480,7 @@ __all__ = [
     "end_over_origin",
     "feature_pieces",
     "feature_runs",
+    "goes_on",
     "linear_drawn_parts",
     "location_run_piece",
     "run_ends",

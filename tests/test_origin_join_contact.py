@@ -933,3 +933,149 @@ def test_a_part_with_no_length_is_not_drawn_round_the_whole_circle(blocks, mode,
         return
     longest = max(high - low for low, high in expected)
     assert label in [(low, high) for low, high in expected if high - low == longest]
+
+
+def _feature_record(length: int, location, topology: str) -> SeqRecord:
+    """A ``length`` bp record (``topology``) with one CDS "f" at ``location``."""
+    record = SeqRecord(Seq(_SEQUENCE[:length]), id="cut", name="cut", annotations={
+        "topology": topology, "molecule_type": "DNA",
+    })
+    record.features = [SeqFeature(location, type="CDS", qualifiers={"locus_tag": ["f"]})]
+    return record
+
+
+def _linear_plan(record: SeqRecord, start: int | None, wrap: int | None):
+    """The plan of the Linear drawing of ``record`` from display start ``start``, wrapped at ``wrap`` bp, no labels."""
+    from gbdraw.api.options import LinearDiagramOptions
+    from gbdraw.api.requests import LinearDiagramRequest
+
+    overrides: dict[str, object] = {"labels.linear.scope": "none", "canvas.show_gc": False, "canvas.show_skew": False}
+    if wrap is not None:
+        overrides.update({
+            "canvas.linear.wrap_length": wrap, "canvas.linear.track_layout": "above", "objects.scale.style": "ruler",
+        })
+    display = RecordDisplayOptions(is_circular=True, start_coordinate=start) if start else RecordDisplayOptions()
+    return plan_request(LinearDiagramRequest(
+        records=(RecordInput(InMemoryRecordSource(record), display=display),),
+        options=LinearDiagramOptions(config=apply_config_overrides(None, overrides)),
+    ))
+
+
+def _linear_paths(record: SeqRecord, start: int | None, wrap: int | None) -> list[tuple[float, float, str, str]]:
+    """The paths the Linear drawing of ``record`` draws for its feature: where each is placed (the translations of
+    its groups), its kind and its path data, in drawing order."""
+    paths: list[tuple[float, float, str, str]] = []
+
+    def walk(node: ET.Element, x: float, y: float) -> None:
+        for dx, dy in re.findall(r"translate\(([-\d.eE]+)[,\s]+([-\d.eE]+)\)", node.get("transform", "")):
+            x, y = x + float(dx), y + float(dy)
+        part = node.get("data-gbdraw-feature-part")
+        if part:
+            paths.append((round(x, 6), round(y, 6), part, str(node.get("d"))))
+        for child in node:
+            walk(child, x, y)
+
+    walk(ET.fromstring(_linear_plan(record, start, wrap).build().drawing.tostring()), 0.0, 0.0)
+    assert paths
+    return paths
+
+
+def _linear_blocks(record: SeqRecord, start: int | None, wrap: int | None) -> list[tuple[int, int, int, bool, bool, bool]]:
+    """The blocks the Linear drawer draws for ``record``'s one feature (``linear_drawn_parts``): (row, start, end,
+    open at the start, open at the end, arrowhead), in drawing order."""
+    plan = _linear_plan(record, start, wrap)
+    transform = plan.transforms[0] if wrap is None else plan.transforms[0].with_wrap(wrap, len(record.seq))
+    (feature,) = create_feature_layers(
+        plan.records[0], {}, ["CDS"], {"CDS": "gray"}, False, True, {},
+        layer_mode=FeatureLayerMode(past_end_as_join=True), record_transform=transform,
+    ).foreground_features.values()
+    return [
+        (part.row, int(part.location.start), int(part.location.end), part.location.open_start,
+         part.location.open_end, part.location.is_last)
+        for part in linear_drawn_parts(feature) if part.location.kind == "block"
+    ]
+
+
+# OV-4056: touching parts whose contact falls exactly on a Linear cut (a wrap row break, the display cut) drew two
+# closed ends there, a stroke that reads as a part boundary, where one part across the same cut is open; the same
+# join wrapped elsewhere showed no boundary. The cut opens the ends it makes once, for parts and runs alike.
+# Each case: (record length, topology, the join, one part drawn over the same display bases, display start, wrap).
+_CUT_CONTACTS = {
+    # join(1..100,101..200) on a 1,000 bp linear record wrapped at 100: the contact is the row break.
+    "row break": (1000, "linear", ((0, 100), (100, 200)), (0, 200), None, 100),
+    # The same join wrapped at 150: the contact is inside row 0, the part 101..200 is cut by the row break.
+    "inside a row": (1000, "linear", ((0, 100), (100, 200)), (0, 200), None, 150),
+    # join(21..50,51..100) on a 100 bp circular record from display start 51: the contact is the display cut.
+    "display cut": (100, "circular", ((20, 50), (50, 100)), (20, 100), 51, None),
+    # join(1801..2000,1..200) from display start 1001 wrapped at 1000: the origin contact is the row break. One
+    # part over the same display bases: 801..1200 drawn from base 1.
+    "origin on a row break": (2000, "circular", ((1800, 2000), (0, 200)), (800, 1200), 1001, 1000),
+}
+
+
+def _cut_join(parts: tuple[tuple[int, int], ...], strand: int) -> CompoundLocation:
+    """The join of ``parts`` written in the order its strand reads them."""
+    return _join(*(parts if strand == 1 else tuple(reversed(parts))), strand=strand)
+
+
+@pytest.mark.linear
+@pytest.mark.parametrize("strand", [1, -1])
+@pytest.mark.parametrize("name", sorted(_CUT_CONTACTS))
+def test_touching_parts_whose_contact_is_a_linear_cut_are_drawn_as_one_part_across_that_cut(name, strand):
+    length, topology, parts, single, start, wrap = _CUT_CONTACTS[name]
+    joined = _feature_record(length, _cut_join(parts, strand), topology)
+    one_part = _feature_record(length, SimpleLocation(*single, strand=strand), topology)
+    one_part_start = None if name == "origin on a row break" else start
+    assert _linear_paths(joined, start, wrap) == _linear_paths(one_part, one_part_start, wrap)
+    blocks = _linear_blocks(joined, start, wrap)
+    assert blocks == _linear_blocks(one_part, one_part_start, wrap)
+    # The arrowhead stays at the written 3' end only: the end of the last part on the plus strand, the start of the
+    # first on the minus strand, at its display offset from the display start, in its wrap row.
+    boundary = parts[-1][1] if strand == 1 else parts[0][0]
+    offset = (boundary - (start or 1) + 1) % length or (length if strand == 1 else 0)
+    row = (offset - (strand == 1)) // (wrap or length)
+    local = offset - row * (wrap or length)
+    assert [(block[0], block[2] if strand == 1 else block[1]) for block in blocks if block[5]] == [(row, local)]
+
+
+@pytest.mark.linear
+@pytest.mark.parametrize("strand", [1, -1])
+def test_the_row_break_at_a_contact_leaves_the_two_rows_open_there(strand):
+    # join(1..100,101..200) wrapped at 100: row 0 open at its right end, row 1 open at its left end.
+    blocks = _linear_blocks(_feature_record(1000, _cut_join(((0, 100), (100, 200)), strand), "linear"), None, 100)
+    assert sorted(block[:5] for block in blocks) == [(0, 0, 100, False, True), (1, 0, 100, True, False)]
+
+
+@pytest.mark.linear
+@pytest.mark.parametrize("strand", [1, -1])
+@pytest.mark.parametrize(("parts", "start", "wrap"), [
+    # join(1..100,102..200) wrapped at 100: the parts leave base 101 between them, so they do not touch at the cut.
+    (((0, 100), (101, 200)), None, 100),
+    # join(1..90,92..200): base 91 between them inside row 0, the row break cuts the second part.
+    (((0, 90), (91, 200)), None, 100),
+    # join(21..49,51..100) from display start 51: base 50 between them at the display cut.
+    (((20, 49), (50, 100)), 51, None),
+])
+def test_parts_that_do_not_touch_at_a_linear_cut_keep_their_closed_ends(parts, start, wrap, strand):
+    length, topology = (1000, "linear") if start is None else (100, "circular")
+    blocks = _linear_blocks(_feature_record(length, _cut_join(parts, strand), topology), start, wrap)
+    # Every block end that is a part's own end is closed; only a part the cut itself goes through is open there.
+    for row, low, high, open_low, open_high, _last in blocks:
+        assert not open_low or low == 0
+        assert not open_high or high == (wrap or length)
+    assert sum(open_low or open_high for _row, _low, _high, open_low, open_high, _last in blocks) == (
+        2 if parts == ((0, 90), (91, 200)) else 0
+    )
+
+
+@pytest.mark.linear
+@pytest.mark.parametrize("strand", [1, -1])
+@pytest.mark.parametrize("start", [None, 1])
+def test_a_join_over_the_origin_is_open_at_the_two_ends_of_the_linear_axis(strand, start):
+    # join(1801..2000,1..200) on a 2,000 bp circular record drawn Linear from base 1: the axis cuts the circle at
+    # the origin, where the parts meet, so they are open there, as a part across the display cut is from display
+    # start 1901; the arrowhead stays at base 200 (base 1801 on the minus strand).
+    blocks = _linear_blocks(_feature_record(2000, _cut_join(((1800, 2000), (0, 200)), strand), "circular"), start, None)
+    assert sorted(blocks) == [(0, 0, 200, True, False, strand == 1), (0, 1800, 2000, False, True, strand == -1)]
+    one_part = _linear_blocks(_feature_record(2000, SimpleLocation(1900, 2000, strand=strand), "circular"), 1951, None)
+    assert sorted(block[3:5] for block in one_part) == [(False, True), (True, False)]
