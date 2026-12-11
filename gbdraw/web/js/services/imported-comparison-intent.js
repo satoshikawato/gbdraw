@@ -424,7 +424,6 @@ export const classifyImportedComparisonIntent = ({
     return decision(msg('The saved comparison has no supported diagram mode.'));
   }
 
-
   const records = Array.isArray(renderRequest?.records) ? renderRequest.records : [];
   if (records.length === 0) {
     return decision(msg('The saved comparison has no available records.'));
