@@ -217,17 +217,28 @@ const ringRowFiles = (drawing) => {
  */
 /**
  * The rings' reconcile, the one move of the rings to their new keys (`RingKeyChanges`), carries each ring's row key to
- * its new key, as it moves the ring's managed stack row (`carryRingRowKeys`); a ring new to the list takes a new row
- * key. A ring's earlier keys keep naming its row, so a History restore of them (it calls no reconcile) shows the
- * ring's row again. The keys live as long as their drawing (R15).
+ * its new key, as it moves the ring's managed stack row (`carryRingRowKeys`). A ring no reconcile has named yet (a new
+ * ring, a ring of a Duplicate's copy or of a Load) is listed by its ring key (`ringRowKey`) and keeps that row key. A
+ * ring's earlier keys keep naming its row, so a History restore of them (it calls no reconcile) shows the ring's row
+ * again, unless another ring has taken the key since: after a Remove of the first of two copies of one file, the
+ * restored first copy shows the second copy's row (OV-4039; telling them apart needs an id of the ring itself). The keys
+ * live as long as their drawing (R15).
  * @type {WeakMap<DrawingState, RingRowKeys>}
  */
 const ringRowKeysOfDrawing = new WeakMap();
 let nextRingRowKey = 1;
 /**
+ * The row key a ring key names (`RingRowKeys`): the one stored, else, for a ring no reconcile has named yet, one made
+ * of the ring key.
+ * @param {Map<string, RingRowKey>} rows @param {string} key
+ * @returns {RingRowKey}
+ */
+const ringRowKey = (rows, key) => rows.get(key) ?? `ring-key:${key}`;
+/**
  * Carries the drawing's ring row keys through a change of the rings' keys; the series is the one the change left.
  * A ring keeps the row key its key held before the change (`keyChanges`) or, when its key did not move, the row key its
- * key holds; a row key another ring took since (a key a ring left and a new ring takes) is not reused.
+ * key holds (`ringRowKey`; a row key no ring holds yet is its own); a row key another ring took since (a key a ring
+ * left and a new ring takes) is not reused.
  * @param {DrawingState} drawing @param {RingKeyChanges} keyChanges
  */
 const carryRingRowKeys = (drawing, keyChanges) => {
@@ -235,15 +246,14 @@ const carryRingRowKeys = (drawing, keyChanges) => {
   /** @type {Map<string, RingRowKey>} */
   const moved = new Map();
   keyChanges.forEach((key, previous) => {
-    const rowKey = rows.get(previous);
-    if (key && rowKey) moved.set(key, rowKey);
+    if (key) moved.set(key, ringRowKey(rows, previous));
   });
   /** @type {Set<RingRowKey>} */
   const taken = new Set();
   drawing.circularConservation.series.forEach((/** @type {RawConservationSeriesEntry} */ entry) => {
     const key = String(entry.sourceKey || '');
-    const held = keyChanges.has(key) ? undefined : rows.get(key);
-    const kept = moved.get(key) ?? (held !== undefined && holders.get(held) === key ? held : undefined);
+    const held = keyChanges.has(key) ? undefined : ringRowKey(rows, key);
+    const kept = moved.get(key) ?? (held !== undefined && (holders.get(held) ?? key) === key ? held : undefined);
     let rowKey = kept;
     if (rowKey === undefined || taken.has(rowKey)) {
       rowKey = `ring-row-${nextRingRowKey}`;
@@ -256,8 +266,8 @@ const carryRingRowKeys = (drawing, keyChanges) => {
   ringRowKeysOfDrawing.set(toRaw(drawing), { rows, holders });
 };
 /**
- * Each ring row's key in the ring list, in series order (`carryRingRowKeys`); a ring no reconcile has named yet is
- * keyed by its ring key. Two rows of one key (two entries of one ring key) count their occurrence.
+ * Each ring row's key in the ring list, in series order (`carryRingRowKeys`, `ringRowKey`). Two rows of one key (two
+ * entries of one ring key) count their occurrence.
  * @param {DrawingState} drawing
  * @returns {RingRowKey[]}
  */
@@ -267,7 +277,7 @@ const ringRowKeys = (drawing) => {
   const shown = new Set();
   return drawing.circularConservation.series.map((/** @type {RawConservationSeriesEntry} */ entry) => {
     const key = String(entry.sourceKey || '');
-    const rowKey = known.get(key) ?? `ring-key:${key}`;
+    const rowKey = ringRowKey(known, key);
     let unique = rowKey;
     for (let count = 1; shown.has(unique); count += 1) unique = `${rowKey}#${count}`;
     shown.add(unique);
