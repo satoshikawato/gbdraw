@@ -1715,8 +1715,12 @@ def _load_source_records(
                 source_feature_catalogs=gff_catalogs,
             )
         elif isinstance(source, InMemoryRecordSource):
-            # The caller keeps its record: a plan must not change with it.
-            records = [in_draw_order(copy.deepcopy(source.record))]
+            # The caller keeps its record: a plan must not change with it. Its copy is gbdraw's: it carries the IDs
+            # of the caller's catalog into every crop of it.
+            record = copy.deepcopy(source.record)
+            if source.source_features is not None:
+                source.source_features.stamp_copy(record)
+            records = [in_draw_order(record)]
         else:  # pragma: no cover - RecordInput validates this union.
             raise ValidationError("Unsupported record input source.")
         if not records:

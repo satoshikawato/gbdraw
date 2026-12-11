@@ -8,7 +8,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
-from typing import Literal, NamedTuple, TypeVar, overload
+from typing import Literal, TypeVar, overload
 
 from Bio.SeqFeature import SeqFeature
 from Bio.SeqRecord import SeqRecord
@@ -21,15 +21,18 @@ from gbdraw.core.record_metadata import (
     _settle_source_location,
     _source_feature_anchor_profile,
     _stamp_source_feature_hash,
+    _stamped_biological_feature_id,
     is_window_of,
 )
 from gbdraw.exceptions import ValidationError
 from gbdraw.io.input_text import GZIP_ERRORS, open_input_text
 from gbdraw.io.record_select import RecordSelector, drawn_record_units, parse_record_selector, select_record_units
 from .ids import (
+    HashedSourceFeature,
     SourceFeatureHash,
-    computed_source_feature_hash_and_parts,
-    disambiguate_feature_ids,
+    compute_source_feature_hash,
+    hash_source_features,
+    name_source_features,
 )
 from .selector_values import (
     matches_feature_selector,
@@ -66,13 +69,6 @@ class SourceFeatureIdentity:
         )
 
 
-class _CapturedSourceFeature(NamedTuple):
-    source_feature_index: int
-    stable_feature_id: SourceFeatureHash
-    location_parts: tuple[tuple[int, int, int | None], ...]
-    feature: SeqFeature
-
-
 @dataclass(frozen=True, eq=False)
 class SourceFeatureCatalog:
     """The original-source features of one record, captured when it loads.
@@ -89,18 +85,11 @@ class SourceFeatureCatalog:
 
     record_id: str
     source_hashes: Mapping[int, SourceFeatureHash] = field(repr=False)
-    captured: tuple[_CapturedSourceFeature, ...] = field(repr=False)
+    captured: tuple[HashedSourceFeature, ...] = field(repr=False)
 
     @cached_property
     def biological_feature_ids(self) -> Mapping[int, str]:
-        identities = disambiguate_feature_ids(
-            (self.record_id, item.stable_feature_id, item.source_feature_index)
-            for item in self.captured
-        )
-        return {
-            item.source_feature_index: identity
-            for item, identity in zip(self.captured, identities, strict=True)
-        }
+        return name_source_features(self.record_id, self.captured)
 
     @cached_property
     def entries(self) -> tuple[SourceFeatureIdentity, ...]:
@@ -120,8 +109,28 @@ class SourceFeatureCatalog:
             for item in self.captured
         )
 
+    def stamp_copy(self, record: SeqRecord) -> None:
+        """Stamp each source feature of ``record``, gbdraw's own copy of the record this catalog captured without
+        stamping it (a caller's record), with the hash and the biological feature ID the catalog gave it, so every
+        crop and window of the copy keeps them (OV-4099). A feature that carries an ID already, or whose hash is not
+        the one the catalog holds at its source index (a feature changed since the capture), keeps its state."""
+
+        if str(record.id) != self.record_id:
+            return
+        indexes = _feature_source_index_map(record.features)
+        names = self.biological_feature_ids
+        for feature in _iter_source_features(record.features):
+            index = indexes[id(feature)]
+            stable_id = self.source_hashes.get(index)
+            if (
+                stable_id is not None
+                and _stamped_biological_feature_id(feature, record.id) is None
+                and compute_source_feature_hash(feature, record, record_id=record.id) == stable_id
+            ):
+                _stamp_source_feature_hash(feature, record.id, stable_id, names[index])
+
     @cached_property
-    def _captured_by_index(self) -> Mapping[int, _CapturedSourceFeature]:
+    def _captured_by_index(self) -> Mapping[int, HashedSourceFeature]:
         return {item.source_feature_index: item for item in self.captured}
 
     def anchor_profile(self, source_feature_index: int) -> _SourceFeatureAnchorProfile:
@@ -140,25 +149,16 @@ def capture_source_features(record: SeqRecord, *, stamp: bool = True) -> SourceF
     or added since the record's crop or reverse complement
     (``_settle_source_location``).
     """
-    captured = []
-    unhashed = []
-    indexes = _feature_source_index_map(record.features)
-    for feature in _iter_source_features(record.features):
-        if stamp:
+    if stamp:
+        for feature in _iter_source_features(record.features):
             _settle_source_location(feature, record)
-        stable_id, parts = computed_source_feature_hash_and_parts(
-            feature, record, record_id=record.id
-        )
-        if stable_id is not None:
-            captured.append(_CapturedSourceFeature(indexes[id(feature)], stable_id, parts, feature))
-        else:
-            unhashed.append(feature)
+    captured, unhashed = hash_source_features(record)
     source_hashes = {item.source_feature_index: item.stable_feature_id for item in captured}
     if len(source_hashes) != len(captured):
         raise ValidationError(
             "Source feature catalog contains duplicate source feature indexes."
         )
-    catalog = SourceFeatureCatalog(str(record.id), source_hashes, tuple(captured))
+    catalog = SourceFeatureCatalog(str(record.id), source_hashes, captured)
     if stamp:
         identities = catalog.biological_feature_ids
         for item in captured:

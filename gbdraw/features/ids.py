@@ -22,7 +22,7 @@ from gbdraw.exceptions import ValidationError
 
 import hashlib
 import re
-from typing import Any, Iterable, NewType
+from typing import Any, Iterable, NamedTuple, NewType
 
 # Frame-tagged feature hashes. Both are plain strings at run time; the types
 # keep the two frames from being mixed (OV-412). A SOURCE hash is the hash of
@@ -341,7 +341,7 @@ def compute_feature_hash_from_location_parts(
     return _hash_feature_parts_key(feature_type, parts, record_id=record_id)
 
 
-def _indexed_feature_id(base: str, index: int | None) -> str:
+def indexed_feature_id(base: str, index: int | None) -> str:
     """The biological feature ID of one of identical features: the shared
     hash with its source feature index."""
     return f"{base}~{index}"
@@ -427,20 +427,56 @@ def biological_feature_ids(record: SeqRecord) -> Callable[[SeqFeature], str | No
 def _own_catalog_biological_feature_ids(record: SeqRecord) -> Mapping[int, str]:
     """The biological feature ID of each source feature of ``record`` (keyed by
     ``id(feature)``) that the source feature catalog of ``record`` itself gives
-    it: every source feature of the record, by the hash and the source index
-    ``capture_source_features(record, stamp=False)`` reads, named as
-    ``SourceFeatureCatalog.biological_feature_ids`` names them. It reads the
-    record here, not through the catalog, because the catalog's module imports
-    this one."""
+    it (``capture_source_features(record, stamp=False)``): the same hashes and
+    the same naming rule, read here because the catalog's module imports this
+    one."""
+
+    hashed, _ = hash_source_features(record)
+    names = name_source_features(str(record.id), hashed)
+    return {id(item.feature): names[item.source_feature_index] for item in hashed}
+
+
+class HashedSourceFeature(NamedTuple):
+    """One source feature of a record with its hash, its source index and the
+    location parts it hashes: what a source feature catalog names."""
+
+    source_feature_index: int
+    stable_feature_id: SourceFeatureHash
+    location_parts: tuple[tuple[int, int, int | None], ...]
+    feature: SeqFeature
+
+
+def hash_source_features(
+    record: SeqRecord,
+) -> tuple[tuple[HashedSourceFeature, ...], tuple[SeqFeature, ...]]:
+    """The source features of ``record`` that have a hash, and those that have
+    none, in source order. The hash is computed, not read from a stamp: only a
+    source feature catalog hashes this way (``capture_source_features``, and a
+    record no catalog stamped)."""
 
     indexes = _feature_source_index_map(record.features)
-    hashed = [
-        (feature, feature_hash, indexes[id(feature)])
-        for feature in _iter_source_features(record.features)
-        if (feature_hash := compute_source_feature_hash(feature, record, record_id=record.id))
-    ]
-    names = disambiguate_feature_ids((str(record.id), feature_hash, index) for _, feature_hash, index in hashed)
-    return {id(feature): name for (feature, _, _), name in zip(hashed, names, strict=True)}
+    hashed: list[HashedSourceFeature] = []
+    unhashed: list[SeqFeature] = []
+    for feature in _iter_source_features(record.features):
+        stable_id, parts = computed_source_feature_hash_and_parts(feature, record, record_id=record.id)
+        if stable_id is None:
+            unhashed.append(feature)
+        else:
+            hashed.append(HashedSourceFeature(indexes[id(feature)], stable_id, parts, feature))
+    return tuple(hashed), tuple(unhashed)
+
+
+def name_source_features(record_id: str, hashed: Iterable[HashedSourceFeature]) -> dict[int, str]:
+    """The biological feature ID of each hashed source feature of one source,
+    by source index: features with equal hashes are told apart by their source
+    index, over every feature of the source (never over the features a drawing
+    keeps, OV-4099)."""
+
+    items = tuple(hashed)
+    names = disambiguate_feature_ids(
+        (record_id, item.stable_feature_id, item.source_feature_index) for item in items
+    )
+    return {item.source_feature_index: name for item, name in zip(items, names, strict=True)}
 
 
 def feature_instances(record: SeqRecord) -> Callable[[SeqFeature], str | None]:
@@ -485,7 +521,7 @@ def disambiguate_feature_ids(
                 f"{description} contains duplicate biological source identity {identity!r}."
             )
     resolved = tuple(
-        _indexed_feature_id(base, index) if counts[(record_key, base)] > 1 else base
+        indexed_feature_id(base, index) if counts[(record_key, base)] > 1 else base
         for record_key, base, index in rows
     )
     if len({(row[0], value) for row, value in zip(rows, resolved)}) != len(rows):
@@ -539,10 +575,14 @@ def make_linear_rendered_feature_id(
 
 
 __all__ = [
+    "HashedSourceFeature",
     "biological_feature_ids",
     "compute_feature_hash",
     "compute_feature_hash_from_parts",
     "compute_feature_hash_from_location_parts",
+    "hash_source_features",
+    "indexed_feature_id",
+    "name_source_features",
     "compute_feature_object_hash",
     "compute_source_feature_hash",
     "exact_value_pattern",

@@ -12,11 +12,14 @@ import ast
 import random
 import re
 from pathlib import Path
+from xml.etree import ElementTree
 
 from Bio import SeqIO
 from Bio.Seq import Seq
 from Bio.SeqFeature import FeatureLocation, SeqFeature
 from Bio.SeqRecord import SeqRecord
+
+from pandas import DataFrame
 
 from gbdraw.api import (
     CircularDiagramRequest,
@@ -25,7 +28,11 @@ from gbdraw.api import (
     RecordInput,
     RenderOutputRequest,
 )
-from gbdraw.features.ids import compute_source_feature_hash
+from gbdraw.api.options import CircularDiagramOptions, ColorOptions
+from gbdraw.api.request_render import build_request_diagram
+from gbdraw.api.requests import InMemoryRecordSource
+from gbdraw.features.ids import compute_source_feature_hash, exact_value_pattern, feature_instance
+from gbdraw.features.source import capture_source_features
 from gbdraw.io.regions import RecordWindow, parse_region_spec
 from gbdraw.session import build_session_document
 from gbdraw.web_support.catalog_sequences import read_feature_sequences
@@ -119,15 +126,53 @@ def test_a_hash_rule_written_from_the_catalog_colors_a_feature_a_window_separate
     )
     assert code == 0, log
     text = svg.read_text(encoding="utf-8")
-    assert len(re.findall(r'fill="#ff0000"', text)) >= 2  # A's feature and its Legend row
+    # Window 1 draws A, window 2 draws B; both carry the colliding hash. Only A's block takes the rule's color.
+    blocks = {
+        element.get("data-gbdraw-record-index"): element.get("fill")
+        for element in ElementTree.fromstring(text).iter("{http://www.w3.org/2000/svg}path")
+        if element.get("data-gbdraw-feature-part") == "block"
+        and element.get("data-gbdraw-stable-feature-id") == row["biologicalFeatureId"].split("~")[0]
+    }
+    assert blocks == {"0": "#ff0000", "1": blocks["1"]} and blocks["1"] != "#ff0000"
+    # A's block and the two Legend swatches (horizontal and vertical); nothing else.
+    assert len(re.findall(r'fill="#ff0000"', text)) == 3
     assert ">mine<" in text
+
+
+def test_a_crop_of_a_callers_record_keeps_the_ids_its_source_catalog_gave(tmp_path: Path) -> None:
+    """A caller passes its own record with the catalog it captured unstamped; gbdraw crops its copy. The crop keeps
+    A's ID from that catalog, so a hash rule written for A colors A."""
+
+    record = SeqIO.read(_write_input(tmp_path), "genbank")
+    catalog = capture_source_features(record, stamp=False)
+    [a_index] = [
+        index for index, feature in enumerate(record.features) if feature.qualifiers.get("locus_tag") == ["T_A"]
+    ]
+    a_id = catalog.biological_feature_ids[a_index]
+    assert "~" in a_id  # A shares its hash with B
+    colors = ColorOptions(color_table=DataFrame([dict(
+        feature_type="CDS", qualifier_key="hash", value=exact_value_pattern(feature_instance(a_id, "k")),
+        color="#ff0000", caption="mine",
+    )]))
+    request = CircularDiagramRequest(
+        records=(RecordInput(
+            source=InMemoryRecordSource(record, source_features=catalog), record_key="k",
+            region=parse_region_spec("PROBE1:160001-170000"),
+        ),),
+        options=CircularDiagramOptions(colors=colors),
+    )
+    svg = build_request_diagram(request).drawing.tostring()
+    # The crop draws A alone (B and C lie outside it): the rule's color is A's.
+    assert "#ff0000" in svg and ">mine<" in svg
+    assert record.features[a_index].qualifiers == {"locus_tag": ["T_A"]}  # the caller's record is untouched
 
 
 def test_one_owner_disambiguates_biological_feature_ids() -> None:
     """Only a source names features: equal hashes become IDs over every feature of that source, never over the rows
-    a drawing carries. The sources are a loaded record (its catalog), a record no catalog stamped (its own source
-    features, all of them), and Web catalog rows that no catalog named (an SVG read without its records, or rows an
-    API caller built: those rows are their only source). Every other reader looks its ID up."""
+    a drawing carries. A record's source feature catalog names them (``name_source_features``: a loaded record, and a
+    record no catalog stamped, over its own source features), and so do Web catalog rows that no catalog named (an
+    SVG read without its records, or rows an API caller built: those rows are their only source). Every other reader
+    looks its ID up."""
 
     def is_call(node: ast.AST) -> bool:
         if not isinstance(node, ast.Call):
@@ -150,9 +195,8 @@ def test_one_owner_disambiguates_biological_feature_ids() -> None:
             if is_call(node)
         )
     assert sorted(set(callers)) == [
-        ("gbdraw/features/ids.py", "_own_catalog_biological_feature_ids"),
-        ("gbdraw/features/source.py", "biological_feature_ids"),
+        ("gbdraw/features/ids.py", "name_source_features"),
         ("gbdraw/web_support/feature_catalog.py", "_candidate_biological_feature_ids"),
     ]
     # One call in each, none at module level or in a function nested inside another.
-    assert calls == len(callers) == 3
+    assert calls == len(callers) == 2
