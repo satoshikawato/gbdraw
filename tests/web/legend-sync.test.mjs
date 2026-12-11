@@ -599,6 +599,45 @@ const mockLegendEntry = (caption, color, x) => {
 }
 
 {
+  // The order acts record whether the listed order is the user's own: Move
+  // and Sort record it, a Move back to the default order and Default order
+  // (also on a list already in the default order) clear it. The paint reset
+  // (a new drawing, Reset this drawing's slice) clears it; Settings Reset keeps
+  // the rows in their order, so it keeps the record with them.
+  const { PAINT_SLICE, resetPaintEdits } = await import(pathToFileURL(join(tempRoot, 'services', 'drawing', 'paint.js')));
+  const ref = (value) => ({ value });
+  const row = (caption) => ({ caption, originalCaption: caption, color: '#112233' });
+  const drawing = withDrawings({
+    legendEntries: ref([row('CDS'), row('tRNA'), row('rRNA')]),
+    originalLegendOrder: ref(['CDS', 'tRNA', 'rRNA'])
+  });
+  let shows = 0;
+  const sortActions = createLegendSortActions({ state: drawing, showLegendStructure: () => { shows += 1; } });
+  const listed = () => drawing.legendEntries.value.map((entry) => entry.caption);
+  const edited = () => drawing.legendOrderEdited?.value;
+  sortActions.moveLegendEntry(0, 2);
+  assert.deepEqual([listed(), edited()], [['tRNA', 'rRNA', 'CDS'], true], 'Move records the user order');
+  sortActions.moveLegendEntry(2, 0);
+  assert.deepEqual([listed(), edited()], [['CDS', 'tRNA', 'rRNA'], false], 'a Move back to the default order is no edit');
+  sortActions.sortLegendEntries('asc');
+  assert.deepEqual([listed(), edited()], [['CDS', 'rRNA', 'tRNA'], true], 'Sort A-Z records the user order');
+  sortActions.sortLegendEntriesByDefault();
+  assert.deepEqual([listed(), edited()], [['CDS', 'tRNA', 'rRNA'], false], 'Default order clears the record');
+  const before = shows;
+  PAINT_SLICE.install(drawing.slices.paint, { legendOrderEdited: true });
+  sortActions.sortLegendEntriesByDefault();
+  assert.deepEqual([listed(), edited(), shows], [['CDS', 'tRNA', 'rRNA'], false, before + 1],
+    'Default order on a list already in the default order clears the record and shows once');
+  sortActions.sortLegendEntriesByDefault();
+  assert.equal(shows, before + 1, 'Default order with nothing to change records nothing');
+  sortActions.sortLegendEntries('desc');
+  resetPaintEdits(drawing.slices.paint);
+  assert.deepEqual([listed(), edited()], [['tRNA', 'rRNA', 'CDS'], true], 'Settings Reset keeps the rows and their record');
+  PAINT_SLICE.reset(drawing.slices.paint);
+  assert.deepEqual([listed(), edited()], [[], false], 'the paint reset clears the rows and the record');
+}
+
+{
   // OV-47: each batch Result has its own generated Legend order. A draw made
   // while Result 2 is displayed does not replace the order of Result 1, which
   // is read from its Legend when it is displayed first, and each Result gets

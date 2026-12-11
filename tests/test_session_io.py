@@ -461,6 +461,20 @@ def test_web_session_with_colliding_record_instance_keys_loads() -> None:
     load_session(_COPY_CROP_SESSION)
 
 
+_LEGEND_ORDER_SESSION = (
+    Path(__file__).parent / "fixtures" / "sessions" / "HmmtDNA-legend-order-edited.v51-web.gbdraw"
+)
+
+
+def test_web_session_with_a_recorded_legend_order_loads() -> None:
+    """A Session 51 drawing records whether the user put its Legend rows in an order of
+    their own (editorState.legend.orderEdited, registry row since 51); the command line
+    and the Python API admit it."""
+    session = read_session_payload(_LEGEND_ORDER_SESSION)
+    assert session["drawings"][0]["editorState"]["legend"]["orderEdited"] is True
+    load_session(_LEGEND_ORDER_SESSION)
+
+
 def test_web_session_refuses_a_drawing_with_another_drawings_protein_entries(tmp_path: Path) -> None:
     """The refusal OV-3273's Save ran into: a drawing that holds the other drawing's
     protein entries, which its own manifest does not resolve."""

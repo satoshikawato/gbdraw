@@ -104,6 +104,10 @@ Save keep the crops, and `config.form.circular_range_fields_record` names the re
 fields hold. A Session without these keys reads as no such crops.
 These five form fields are Session 51's: a Session 46-50 that holds one in a drawing's slice is refused by the
 command line and the Python API, and the Web app loads it without that field, listed in the Load dialog.
+A Session 51 drawing records whether the user reordered its Legend (Move, Sort A-Z or Z-A) in
+`editorState.legend.orderEdited`; Default order clears it. A Session without the key reads its Legend rows as before:
+their order is the user's when it differs from the default order of the saved Legend. The key is Session 51's, like
+the five form fields above.
 A Session 51 Linear drawing keeps the raw LOSAT file names typed on the window pairs of a pair of records (a record
 drawn in several windows) in that pair's `config.linearComparisonPlan` edge, as `windowLosatFilenames`, keyed by the
 window pair. A Session without the key reads as no typed names: each window pair takes its default name, the pair's

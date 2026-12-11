@@ -1,0 +1,15 @@
+{
+  "purpose": "Positive fixture of Session 51 with a Legend in the user's own order: a Web Save Session of the Circular HmmtDNA drawing of HmmtDNA-figure-size-180mm.v51-web.gbdraw after the Legend row Genes was moved to the top. Load reads editorState.legend.orderEdited true back into the drawing, in the Web and in Python.",
+  "sourceCommit": "5166ed61b plus the uncommitted changes of branch fix/legend-order-recorded (the commit that adds this fixture)",
+  "history": "branch fix/legend-order-recorded; Session 51 is not on main yet (docs/internal/SESSION_FORMAT_HISTORY.md)",
+  "route": "the Web engine in node, as tests/web/mode-scoped-session.test.mjs runs it: Load tests/fixtures/sessions/HmmtDNA-figure-size-180mm.v51-web.gbdraw (no repair row), the Legend Move act (app/legend/sort-actions.js moveLegendEntry) moves Genes from row 3 to row 1, Save Session (services/config.js exportSession) with the loaded title; the Session file the Save returns was written as is. The stored Result is the loaded one (node draws no Legend), so only the editor state records the new order. Script: make-legend-order-fixture.mjs in the task folder figure-size-1427/s43/order1a",
+  "inputs": {
+    "tests/fixtures/sessions/HmmtDNA-figure-size-180mm.v51-web.gbdraw": "the source Session",
+    "tests/test_inputs/HmmtDNA.gbk": "7530d659e7174272372814edfecb2ece1f87a444395a861fcdf1b977c4aa5c1f"
+  },
+  "values": "drawings[0].editorState.legend.orderEdited true; drawings[0].editorState.legend.entries captions Genes, tRNA, rRNA, GC content, GC skew (+), GC skew (-); originalOrder unchanged (tRNA, rRNA, Genes, ...)",
+  "documentSha256": "f89650fb7d0e6ed544d0eb415a155bd8b8ec6387602d6eec97edd8b78960f4a6",
+  "container": "Session file (ZIP) as the Web writer returns it: gbdraw-session.json and resources/record-1-genbank",
+  "sessionVersion": 51,
+  "requestSchema": 10
+}

@@ -1268,6 +1268,59 @@ test('a v0.14.5 Session saved under a queued palette reads its reset rule by the
   }
 }));
 
+// Session 51 records whether the user put a drawing's Legend rows in an order of their own
+// (`editorState.legend.orderEdited`, written by the order acts). Save writes it and Load reads it back; a Session
+// without it reads it from its rows (whether they differ from the default order of the saved inventory); a value
+// that is no boolean reads as absent, with a row; a Session 46-50 slice, whose writers never wrote it, drops it with
+// a row (its band of the Session contract holds no such field).
+test('Session 51 keeps the record of a user Legend order; a Session without it reads it from its rows', async () => {
+  const outcomeOf = async (session) => {
+    resetDrawings();
+    const outcome = await load(session);
+    assert.equal(outcome.status, 'ok', JSON.stringify(outcome.error));
+    const drawing = state.drawingOf('circular');
+    return {
+      captions: drawing.legendEntries.value.map((entry) => entry.caption),
+      edited: drawing.legendOrderEdited?.value,
+      rows: (outcome.repairs ?? []).map(({ code, path }) => `${code}@${path}`)
+    };
+  };
+  const recorded = v51File('HmmtDNA-legend-order-edited.v51-web.gbdraw');
+  assert.equal(recorded.drawings[0].editorState.legend.orderEdited, true);
+  const moved = ['Genes', 'tRNA', 'rRNA', 'GC content', 'GC skew (+)', 'GC skew (-)'];
+  assert.deepEqual(await outcomeOf(recorded), { captions: moved, edited: true, rows: [] }, 'the fixture');
+  const resaved = await save('legend order');
+  assert.equal(savedDrawingView(resaved, 'circular').modes.circular.editorState.legend.orderEdited, true, 'Save writes it');
+  assert.deepEqual(await outcomeOf(resaved), { captions: moved, edited: true, rows: [] }, 'its Save');
+
+  // A Session without the record reads it from its rows.
+  const unrecorded = v51File('HmmtDNA-figure-size-180mm.v51-web.gbdraw');
+  assert.equal(Object.hasOwn(unrecorded.drawings[0].editorState.legend, 'orderEdited'), false);
+  assert.equal((await outcomeOf(structuredClone(unrecorded))).edited, false, 'rows in the default order');
+  const reordered = structuredClone(unrecorded);
+  const entries = reordered.drawings[0].editorState.legend.entries;
+  entries.unshift(...entries.splice(2, 1));
+  assert.deepEqual(await outcomeOf(reordered), { captions: moved, edited: true, rows: [] }, 'rows in an order of their own');
+  // A record that is no boolean reads as absent, with a row.
+  const damaged = structuredClone(recorded);
+  damaged.drawings[0].editorState.legend.orderEdited = 'yes';
+  const read = await outcomeOf(damaged);
+  assert.deepEqual([read.captions, read.edited], [moved, true], 'read from the rows');
+  assert.equal(read.rows.length, 1, JSON.stringify(read.rows));
+
+  // A Session 50 slice holding it drops it with a row, and the rows decide: here they stand in the user's order.
+  resetDrawings();
+  const current = await save('session 50 legend order');
+  const older = olderView(savedDrawingView(current, 'circular'), 50);
+  const legend = older.modes.circular.editorState?.legend;
+  assert.ok(legend, 'a Session 50 slice holds the Legend');
+  assert.equal(Object.hasOwn(legend, 'orderEdited'), false, 'no Session 50 writer wrote it');
+  legend.orderEdited = false;
+  const dropped = await outcomeOf(older);
+  assert.deepEqual([dropped.captions, dropped.edited, dropped.rows],
+    [moved, true, ['session-field-dropped@modes.circular.editorState.legend.orderEdited']]);
+});
+
 // Issue #1427: a Web Save of a Circular drawing sized 180 x 180 mm
 // (tests/fixtures/sessions/HmmtDNA-figure-size-180mm.v51-web.provenance.json) keeps both sides as typed in the
 // form and in the committed request; Load reads them back with no repair row, and its Save keeps them.

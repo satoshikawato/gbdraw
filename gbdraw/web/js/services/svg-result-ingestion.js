@@ -1455,6 +1455,8 @@ export const reconcileMountedResult = (svg, operations, { resultIndex = 0, domai
  * @property {Record<string, unknown>} featureColorOverrides Unvalidated: each a `SavedFeatureColorEdit` or anything else.
  * @property {Record<string, SavedStrokeEdit>} featureStrokeOverrides
  * @property {SavedLegendEntry[]} legendEntries
+ * @property {boolean} listedOrderEdited Whether the saved listed rows stand in an order of the user's own against
+ *   the saved inventory (`isLegendOrderEdited`): the record of a Session that holds no `orderEdited`.
  * @property {Record<string, string>} legendColorOverrides
  * @property {Record<string, SavedStrokeEdit>} legendStrokeOverrides
  * @property {Record<string, string>} originalLegendColors

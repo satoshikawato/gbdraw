@@ -312,6 +312,9 @@ _EDITOR_ROWS = (
     *_rows(
         "editorState.legend",
         ("entries", "both", "result-mode"),
+        # Whether the user put the Legend rows in an order of their own (Move, Sort); a Session without it
+        # has it read from its rows at Load.
+        ("orderEdited", "both", "result-mode", 51),
         ("deletedEntries", "both", "result-mode"),
         ("colorOverrides", "both", "result-mode"),
         ("strokeOverrides", "both", "result-mode"),

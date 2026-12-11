@@ -209,6 +209,7 @@ export const MODE_SCOPED_SETTINGS = deepFreeze({
     {"domain": "features", "key": null, "migrate": "copy", "modes": "both", "path": "labelOverrideRows", "since": 46},
     {"domain": "features", "key": null, "migrate": "copy", "modes": "both", "path": "labelTextBulkOverrides", "since": 46},
     {"domain": "editorState.legend", "key": null, "migrate": "result-mode", "modes": "both", "path": "entries", "since": 46},
+    {"domain": "editorState.legend", "key": null, "migrate": "result-mode", "modes": "both", "path": "orderEdited", "since": 51},
     {"domain": "editorState.legend", "key": null, "migrate": "result-mode", "modes": "both", "path": "deletedEntries", "since": 46},
     {"domain": "editorState.legend", "key": null, "migrate": "result-mode", "modes": "both", "path": "colorOverrides", "since": 46},
     {"domain": "editorState.legend", "key": null, "migrate": "result-mode", "modes": "both", "path": "strokeOverrides", "since": 46},

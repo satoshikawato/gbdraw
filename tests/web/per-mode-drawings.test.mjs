@@ -370,6 +370,7 @@ const WRITES = {
   },
   paint: {
     replaceLegendRows: (h, drawing) => modules.paint.replaceLegendRows(h, [drawing.legendEntries.value[1]]),
+    orderLegendRows: (h, drawing) => modules.paint.orderLegendRows(h, [drawing.legendEntries.value[1]], true),
     deleteLegendRow: (h) => modules.paint.deleteLegendRow(h, 0),
     restoreLegendRows: (h, drawing) => modules.paint.restoreLegendRows(h, new Set([0]),
       [...drawing.legendEntries.value, drawing.deletedLegendEntries.value[0]]),

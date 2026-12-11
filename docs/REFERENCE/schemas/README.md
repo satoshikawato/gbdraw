@@ -308,6 +308,7 @@ classDiagram
     +colorOverrides? any
     +deletedEntries? any
     +entries? any
+    +orderEdited? any
     +strokeOverrides? any
   }
   class FeatureOverrideDraftRow {

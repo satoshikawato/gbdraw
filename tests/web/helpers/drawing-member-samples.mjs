@@ -437,6 +437,8 @@ export const MEMBER_SAMPLES = {
   featureStrokeOverrides: { value: () => ({ 'record-1\u0000CDS_1': { strokeColor: '#654321', strokeWidth: 2 } }) },
   // Rows of Python's hold no color; the user's Legend color is in `legendColorOverrides` (V-OD22).
   legendEntries: { value: () => [{ caption: 'Renamed CDS', originalCaption: 'CDS', featureIds: [] }] },
+  // The user's own Legend order (an order act); a new drawing has none.
+  legendOrderEdited: { value: () => true },
   deletedLegendEntries: { value: () => [{ caption: 'tRNA', originalCaption: 'tRNA', featureIds: [] }] },
   dormantLegendEntries: { value: () => [{ caption: 'Coverage', originalCaption: 'depth', featureIds: [] }] },
   legendColorOverrides: { value: () => ({ CDS: '#abcdef' }) },
