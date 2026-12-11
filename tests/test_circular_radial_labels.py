@@ -398,8 +398,11 @@ def test_a_label_too_long_for_its_feature_stays_outside_in_the_two_slot_radial_f
     assert texts == [("", "AAA family ATPase")]
 
 
-# Feature id of orf-401 ("tail fiber protein", 19650..20855) in the lambda genome (NC_001416.gb).
+# Feature ids of the lambda genome (NC_001416.gb): orf-401 ("tail fiber protein", 19650..20855), the terminase
+# large subunit (plus strand) and the integrase (minus strand).
 LAMBDA_ORF401 = "f648a41c8"
+LAMBDA_TERMINASE_LARGE = "fae3217df"
+LAMBDA_INTEGRASE = "f1713d197"
 
 
 def _lambda_two_slot_texts(tmp_path: Path, font_size: str) -> str:
@@ -417,6 +420,28 @@ def test_a_label_stays_outside_where_a_feature_drawn_over_its_own_covers_it(tmp_
     texts = re.findall(rf'<text [^>]*data-label-feature-id="{LAMBDA_ORF401}"[^>]*>(<textPath[^>]*>)?([^<]*)', svg_text)
 
     assert texts == [("", "tail fiber protein")]
+
+
+def test_each_embedded_label_is_drawn_once_by_the_slot_that_placed_it(tmp_path: Path) -> None:
+    """OV-4181: with two features slots drawing the same features, every slot drew every embedded label, all on the
+    lane the label was placed in, so each was drawn twice there. Outer labels name the outer slot's features and
+    inner labels the inner slot's (``slots_label_lanes``): that slot alone draws the label."""
+
+    import xml.etree.ElementTree as ET
+
+    svg = "{http://www.w3.org/2000/svg}"
+    root = ET.fromstring(_lambda_two_slot_texts(tmp_path, "8.5"))
+    slots: dict[str, list[str]] = {}
+    for group in root.iter(f"{svg}g"):
+        if group.get("data-gbdraw-slot-renderer") != "features":
+            continue
+        for text in group.iter(f"{svg}text"):
+            if text.find(f"{svg}textPath") is not None:
+                slots.setdefault(str(text.get("data-label-feature-id")), []).append(str(group.get("data-gbdraw-slot-id")))
+
+    assert slots[LAMBDA_TERMINASE_LARGE] == ["outer"]
+    assert slots[LAMBDA_INTEGRASE] == ["features"]
+    assert {feature_id: ids for feature_id, ids in slots.items() if len(ids) != 1} == {}
 
 
 def test_label_placement_reads_feature_blocks_where_they_are_drawn(
