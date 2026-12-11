@@ -562,6 +562,32 @@ test('OV-3839: no tn() call passes its count as {count}', () => {
 // A count a template writes outside a text (a chip's `(12)`, a badge, an <i18n-text> slot) reads like every count of
 // a text: numberText writes it, so 1,234 is grouped there too. `row.length` of the window rows is already its text
 // ("1,234 bp", services/record-options.js).
+// A number a text shows is written by numberText: t(), tn(), tx() and tm() write a number value through it. A call that
+// formats its number itself (toFixed, toPrecision, toLocaleString) passes text that misses the grouping of every other
+// number ("1500.5 MB" next to "1,234 files"); pass the number, or numberText(value, digits) for fixed decimals.
+const SELF_FORMATTED_NUMBER = /\.(?:toFixed|toPrecision|toLocaleString)\(/;
+/** The text calls of one source whose arguments format a number themselves. @param {string} text @param {string} file */
+const selfFormattedNumberCalls = (text, file) => [...text.matchAll(/(?<![\w$.])(?:tn|tx|tm|t)\(/g)].flatMap((match) => {
+  let end = match.index + match[0].length - 1;
+  do end = skipExpression(text, end + 1); while (text[end] === ',');
+  return SELF_FORMATTED_NUMBER.test(text.slice(match.index, end))
+    ? [`${file}:${text.slice(0, match.index).split('\n').length}: ${text.slice(match.index, end + 1).replace(/\s+/g, ' ').slice(0, 160)}`] : [];
+});
+test('the self-formatted number guard finds toFixed, toPrecision and toLocaleString inside a text call only', () => {
+  const planted = [
+    "t('{size} MB', { size: (bytes / 1e6).toFixed(1) });",
+    "tn(n, '{count} file', '{count} files', { size: x.toLocaleString() });",
+    "t('{a}', { a: tm('{b}', { b: y.toPrecision(3) }) });",
+    "t('{size} MB', { size: numberText(bytes / 1e6, 1) });",
+    "addRow(rows, msg('Average identity'), `${identity.toFixed(2)}%`);"
+  ].join('\n');
+  assert.deepEqual(selfFormattedNumberCalls(planted, 'planted.js').map((problem) => problem.split(': ')[0]),
+    ['planted.js:1', 'planted.js:2', 'planted.js:3', 'planted.js:3']);
+});
+test('no text call formats its number itself', () => {
+  assert.deepEqual(sourceFiles().flatMap((path) => selfFormattedNumberCalls(readSource(path).text, webPath(path))), []);
+});
+
 test('index.html writes every count it shows outside a text through numberText', () => {
   const html = compiledHtml(readFileSync(join(webRoot, 'index.html'), 'utf8'));
   const raw = [...html.matchAll(/\{\{\s*([A-Za-z_$][\w$.()]*?(?:\.length|[cC]ount|[tT]otal))\s*\}\}/g)]

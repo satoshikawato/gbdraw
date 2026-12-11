@@ -9419,7 +9419,7 @@
                                             <span class="text-[10px] text-slate-500">{{ candidate.source }}</span>
                                         </div>
                                         <div class="text-[10px] text-slate-500">
-                                            {{ t('{genes} · {records} · score {score}', { genes: tn(Number(candidate.memberCount), '{count} gene', '{count} genes'), records: tn(Number(candidate.recordCoverageCount), '{count} record', '{count} records'), score: Number(candidate.score || 0).toFixed(1) }) }}
+                                            {{ t('{genes} · {records} · score {score}', { genes: tn(Number(candidate.memberCount), '{count} gene', '{count} genes'), records: tn(Number(candidate.recordCoverageCount), '{count} record', '{count} records'), score: numberText(Number(candidate.score || 0), 1) }) }}
                                         </div>
                                     </div>
                                 </div>

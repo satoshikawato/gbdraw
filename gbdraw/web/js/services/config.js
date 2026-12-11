@@ -1,7 +1,7 @@
 // @ts-check
 import { diagnosticError, normalizeCaughtError, normalizeUserFacingError } from '../utils/error-normalization.js';
 import { describeLoadRepairs, distinctLoadRepairs, loadRepair } from '../utils/load-repairs.js';
-import { msg, t } from '../utils/i18n.js';
+import { msg, numberText, t } from '../utils/i18n.js';
 import { toRaw } from '../utils/vue-raw.js';
 import { isPlainObject, shapeViolations } from '../utils/contract-shape.js';
 import { CANONICAL_REQUEST_DESCRIPTION } from '../contracts/request-shape.generated.js';
@@ -6905,7 +6905,7 @@ const downloadSessionFile = async (document, sessionFilename, { askChoice, isCur
   const largeMegabytes = largeSessionDownloadMegabytes(compressed);
   if (largeMegabytes !== null && !await askBeforeLargeDownload(askChoice, {
     title: t('Download a large Session?'),
-    description: t('The Session file is {size} MB.', { size: largeMegabytes.toFixed(1) })
+    description: t('The Session file is {size} MB.', { size: numberText(largeMegabytes, 1) })
   })) {
     recordSessionLifecycleEvent('session-save-download-canceled', {
       reason: 'large-download',
