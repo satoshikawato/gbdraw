@@ -321,6 +321,24 @@ const reasonRows = () => [
   row('smaller_definition_font', 'not_computed', { reason: { kind: 'search_bound', limit: 30 } })
 ];
 
+// A row's settings are one list in the shown language (itemListText), each number written as every number of the UI
+// (numberText): "Outer Y Offset 1,500 px, Label Mode Out" in English and every shipped language.
+test('the dialog lists a row\'s settings as the shown language lists items, with grouped numbers', async () => {
+  const settingsRow = () => row('outward_vertical', 'found', { values: { [Y_OFFSET]: 1500 }, canvasSize: { width: 12000, height: 900 },
+    settings: [{ name: 'Outer Y Offset', unit: 'px', value: 1500 }, { name: 'Label Mode', unit: '', value: 'Out' }] });
+  const { dialog } = dialogHarness();
+  await dialog.openLabelFitDialog(normalizeReport(report([settingsRow()])), { drawing });
+  assert.equal(dialog.labelFitDialog.rows[0].settingsText, 'Outer Y Offset 1,500 px, Label Mode Out');
+  await setUiLocale('de', async () => ({ default: {} }));
+  try {
+    const { dialog: german } = dialogHarness();
+    await german.openLabelFitDialog(normalizeReport(report([settingsRow()])), { drawing });
+    assert.equal(german.labelFitDialog.rows[0].settingsText, 'Outer Y Offset 1,500 px, Label Mode Out');
+  } finally {
+    await setUiLocale(SOURCE_LOCALE);
+  }
+});
+
 test('the dialog words each row reason and note from Python\'s kinds and counts (OV-3109)', async () => {
   const { dialog } = dialogHarness();
   await dialog.openLabelFitDialog(normalizeReport(report(reasonRows())), { drawing });
