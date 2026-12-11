@@ -17,7 +17,7 @@ from typing import Literal
 from Bio.SeqRecord import SeqRecord
 
 from gbdraw.core.record_metadata import _read_coord_map, _source_period
-from gbdraw.io.genome import FittedRecord, SourceFits, fit_features_to_record
+from gbdraw.io.record_fit import FittedRecord, SourceFits, fit_features_to_record
 from gbdraw.layout.record_coordinates import CirclePlace, RecordDisplayTransform
 
 DetectedTopology = Literal["circular", "linear", "unknown"]
@@ -47,7 +47,7 @@ def drawn_circular(is_circular: bool | None, topology: str) -> bool:
 
 def reads_over_origin(circle_diagram: bool, is_circular: bool | None, record: SeqRecord, source_kind: str) -> bool:
     """Whether a feature part that runs past ``record``'s end reads as a span over its origin (the ``over_origin`` of
-    ``gbdraw.io.genome.fit_features_to_record``): in a Circular diagram (``circle_diagram``), which draws every record
+    ``gbdraw.io.record_fit.fit_features_to_record``): in a Circular diagram (``circle_diagram``), which draws every record
     as a circle, or when the record is drawn circular (:func:`drawn_circular`, by its display option
     ``is_circular``, else the topology its file of ``source_kind`` states). The one rule for record planning's fit,
     the prepared-records cache key and the protein readers that take records outside record planning."""
