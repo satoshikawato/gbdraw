@@ -5,7 +5,7 @@ import copy
 import os
 import logging
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from collections import Counter
 from collections.abc import Iterator, Sequence, Set as AbstractSet
 from itertools import islice
@@ -36,8 +36,10 @@ from ..exceptions import GbdrawError, InputFileError, ParseError, ValidationErro
 
 from gbdraw.core.base_counts import NUCLEOTIDE, NUCLEOTIDE_CODES, PROTEIN, PROTEIN_CODES
 from gbdraw.core.sequence_spans import sequence_spans
+from gbdraw.analysis.windows import WINDOW_SOURCE_ANNOTATION, WindowSource
 from gbdraw.core.record_metadata import (
-    _copy_source_feature_identity, _feature_source_index_map, _read_coord_map, _source_period, location_fits_record,
+    RecordContent, _copy_source_feature_identity, _feature_source_index_map, _iter_source_features, _read_coord_map,
+    _source_feature_index, _source_period, location_fits_record,
 )
 from gbdraw.features.source import SourceFeatureCatalog, capture_source_features
 
@@ -679,8 +681,19 @@ def fit_features_to_record(record: SeqRecord, *, over_origin: bool) -> FittedRec
     the kept features are copies that carry their source identity (index, location facts and hash), as the GFF3 type
     filter's copies do, so edits and colors still find each one. The record keeps the features left out
     (``FEATURES_OUTSIDE_RECORD_ANNOTATION``), and so do its crops, so a fit of one names them too.
+
+    A crop made before drawing (``apply_region_specs``) is fitted as the record it was cut from (its
+    ``WindowSource``): the share of a feature the fit of that record leaves out is left out of the crop too, so the
+    crop draws what a window of that record draws by the same ``over_origin`` (OV-4051).
     """
 
+    stored = record.annotations.get(WINDOW_SOURCE_ANNOTATION)
+    if isinstance(stored, WindowSource) and stored.record is not record:
+        return _fit_crop(record, stored, over_origin=over_origin)
+    return _fit_record(record, over_origin=over_origin)
+
+
+def _fit_record(record: SeqRecord, *, over_origin: bool) -> FittedRecord:
     before = _features_left_out_before(record)
     length = len(record.seq)
     outside = [
@@ -709,6 +722,35 @@ def fit_features_to_record(record: SeqRecord, *, over_origin: bool) -> FittedRec
     left = before + tuple(_feature_outside_record(feature, length, over_origin=over_origin) for feature in outside)
     fitted.annotations = {**record.annotations, FEATURES_OUTSIDE_RECORD_ANNOTATION: left}
     return FittedRecord(fitted, left)
+
+
+def _fit_crop(crop: SeqRecord, stored: WindowSource, *, over_origin: bool) -> FittedRecord:
+    """The fit of ``crop`` cut from ``stored.record``: that record's fit decides each feature the crop cut from it,
+    then the crop's own fit decides the features added to it. A crop the fit of its record changes is cut from the
+    fitted record (its ``WindowSource``), as a window the planner cuts from it is, so both read one source record."""
+
+    source = stored.record
+    fitted_source = _fit_record(source, over_origin=over_origin)
+    new = fitted_source.outside[len(_features_left_out_before(source)):]
+    if not new:
+        return _fit_record(crop, over_origin=over_origin)
+    # The kept features are copies that carry their source index (``_fit_record``).
+    kept = {_source_feature_index(feature) for feature in _iter_source_features(fitted_source.record.features)}
+    removed = stored.cut_indexes.difference(kept)
+    crop_indexes = _feature_source_index_map(crop.features)
+    trimmed = copy.copy(crop)
+    trimmed.features = [feature for feature in crop.features if crop_indexes[id(feature)] not in removed]
+    trimmed.annotations = {
+        **crop.annotations, FEATURES_OUTSIDE_RECORD_ANNOTATION: _features_left_out_before(crop) + new,
+    }
+    fitted = _fit_record(trimmed, over_origin=over_origin)
+    fitted.record.annotations[WINDOW_SOURCE_ANNOTATION] = replace(
+        stored,
+        record=fitted_source.record,
+        crop_content=RecordContent(fitted.record) if stored.holds_for(crop) else None,
+        cut_indexes=stored.cut_indexes - removed,
+    )
+    return fitted
 
 
 @contextmanager
