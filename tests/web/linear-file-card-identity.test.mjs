@@ -7,12 +7,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { File } from 'node:buffer';
 import { installSessionImportWorker } from './helpers/session-import-node.mjs';
+import { makeTempDir } from './helpers/temp-dir.cjs';
 import {
   gallerySessionDocument, readSavedSession, sessionLoadEvent, sessionLoadEventOfBytes
 } from './helpers/session-documents.mjs';
@@ -228,7 +228,7 @@ test('a loaded Linear Result still matches its File card after Save and Load', a
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 /** The Session the CLI writes for `gbdraw linear --gbk <files>` (in a temporary folder, removed after). */
 const cliLinearSession = async (files) => {
-  const directory = await mkdtemp(path.join(tmpdir(), 'gbdraw-cli-file-cards-'));
+  const directory = await makeTempDir('gbdraw-cli-file-cards-');
   try {
     const output = path.join(directory, 'cli');
     execFileSync('python', ['-m', 'gbdraw.cli', 'linear', '--gbk', ...files, '-o', output, '-f', 'svg',
@@ -260,7 +260,7 @@ test('a CLI Session loads with its Result matched to its File cards, also after 
 test('two CLI files of equal bytes keep their Result matched to their two File cards, also after a Web Save and Load', async () => {
   // Two files with one name and equal bytes: the request reads one resource for each, and each row binding names
   // its own file's (OV-3708).
-  const directory = await mkdtemp(path.join(tmpdir(), 'gbdraw-equal-file-cards-'));
+  const directory = await makeTempDir('gbdraw-equal-file-cards-');
   try {
     const bytes = await readFile(FORCED_LABEL);
     const files = ['a', 'b'].map((folder) => path.join(directory, folder, 'x.gb'));
@@ -282,7 +282,7 @@ test('two CLI files of equal bytes keep their Result matched to their two File c
 test('CLI same file twice, Load, Generate: linearRecordCardIndexes [0,1], also for one name in two folders', async () => {
   // The views of both cards have the stored resource's name; each card's request file is still its own, so the
   // Result a Generate commits matches both cards (record name edits live, record lengths known).
-  const directory = await mkdtemp(path.join(tmpdir(), 'gbdraw-equal-file-cards-'));
+  const directory = await makeTempDir('gbdraw-equal-file-cards-');
   try {
     const bytes = await readFile(FORCED_LABEL);
     const folders = ['a', 'b'].map((folder) => path.join(directory, folder, 'x.gb'));
