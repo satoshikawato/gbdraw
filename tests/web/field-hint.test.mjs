@@ -53,7 +53,6 @@ globalThis.getComputedStyle = () => ({
 const appended = [];
 globalThis.window = { innerWidth: 1000 };
 globalThis.document = {
-  documentElement: { style: { setProperty() {} } },
   body: { append: (element) => { if (!(element instanceof FakeInput)) appended.push(element); } },
   createElement: (tag) => {
     if (tag === 'canvas') {

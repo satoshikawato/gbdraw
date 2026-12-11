@@ -707,7 +707,7 @@ const spilledLabels = (page) => page.evaluate(() => {
 // Python checks a new rule's pattern, so the rule is added once the Session has loaded), then with the File card's
 // names block shown (a File-level Organism set). A miss names the language, mode, field or button, and the hint's need
 // and room or the label's spill (OV-3901, OV-4010, OV-4013).
-test('every shown empty field shows its whole hint, and every shown button its whole label, in every language, in Circular and Linear', async ({ page }) => {
+test('every shown empty field shows its whole hint, and every shown button keeps its label inside its box, in every language, in Circular and Linear', async ({ page }) => {
   test.setTimeout(240_000);
   await openApp(page);
   const tags = await menu(page).locator('option').evaluateAll((options) => options.map((option) => option.value));
