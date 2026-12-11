@@ -4443,6 +4443,13 @@
                                     <label class="block"><span class="input-label text-[10px]">{{ t('Legend name') }}</span>
                                         <input v-committed-value="track.caption ?? ''" @change="setFeatureDensityTrackField(track.id, 'caption', $event.target.value)" :aria-label="t('Track {id} Legend name', { id: track.id })" :placeholder="t('Auto')" class="form-input form-input-compact" :disabled="!semanticMutationAvailable"></label>
                                 </div>
+                                <div class="flex items-center text-xs">
+                                    <label class="option-label flex items-center gap-2 text-xs text-slate-700 cursor-pointer select-none">
+                                        <input type="checkbox" :checked="featureDensityTrackLeftOutWhenEmpty(track)" @change="setFeatureDensityTrackField(track.id, 'empty', $event.target.checked)" :aria-label="t('Track {id}: leave out when no feature matches', { id: track.id })" class="form-checkbox" :disabled="!semanticMutationAvailable">
+                                        <span>{{ t('Leave out when no feature matches') }}</span>
+                                    </label>
+                                    <help-tip :id="`help-feature-density-empty-${track.id}`" :text="t('Leave this track out of a figure in which no feature of the drawn records matches its query. When one drawn record has a match, the track is drawn on every record of the figure.')"></help-tip>
+                                </div>
                             </div>
                         </div>
                     </details>

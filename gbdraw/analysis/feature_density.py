@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import math
 from array import array
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Literal, cast, get_args
 
@@ -39,8 +39,12 @@ from gbdraw.layout.record_coordinates import DisplayFragment, RecordDisplayTrans
 
 FeatureDensityMetric = Literal["count", "coverage"]
 FeatureDensityStyle = Literal["heatmap", "histogram"]
+# What a figure does with a track that no feature of its drawn records matches: draw its empty band, or leave the
+# track out of the figure (``drawn_feature_density_tracks`` in gbdraw/diagrams/feature_density.py).
+FeatureDensityEmpty = Literal["draw", "omit"]
 FEATURE_DENSITY_METRICS: tuple[str, ...] = get_args(FeatureDensityMetric)
 FEATURE_DENSITY_STYLES: tuple[str, ...] = get_args(FeatureDensityStyle)
+FEATURE_DENSITY_EMPTY: tuple[str, ...] = get_args(FeatureDensityEmpty)
 
 # The fields of one track, as the CLI's ``key=value`` words and the track table's columns name them.
 FEATURE_DENSITY_TRACK_FIELDS: tuple[str, ...] = (
@@ -56,7 +60,11 @@ FEATURE_DENSITY_TRACK_FIELDS: tuple[str, ...] = (
     "step",
     "color",
     "caption",
+    "empty",
 )
+# The fields whose words are not written when they hold this value: a track that draws when empty is written as
+# before ``empty`` existed.
+FEATURE_DENSITY_TRACK_UNWRITTEN_VALUES: dict[str, str] = {"empty": "draw"}
 _FIELD_ALIASES = {"feature_type": "type"}
 # Where each field's value lives on a track: the attribute path from FeatureDensityTrack (the query's fields under
 # ``query``). The words a track is written back as (:func:`feature_density_track_words`) and the Web's Source recipe
@@ -74,6 +82,7 @@ FEATURE_DENSITY_TRACK_FIELD_ATTRIBUTES: dict[str, tuple[str, ...]] = {
     "step": ("step",),
     "color": ("color",),
     "caption": ("caption",),
+    "empty": ("empty",),
 }
 # The color steps of a heatmap band: fewer when a count track's largest value is smaller.
 HEATMAP_LEVELS = 8
@@ -90,7 +99,9 @@ _INVALID_TRACK = {"code": "INPUT_INVALID"}
 class FeatureDensityTrack:
     """One feature density track: which features (``query``), what per window (``metric``), how it is drawn
     (``style``), and its window and step in bases (``None``: the drawing's window and step, else the Auto window
-    and step of the longest record in the diagram, which its records share; ``feature_density_windows``)."""
+    and step of the longest record in the diagram, which its records share; ``feature_density_windows``), and
+    ``empty``: whether a figure in which no feature of the drawn records matches draws the track (``draw``) or
+    leaves it out (``omit``)."""
 
     id: str
     query: FeatureQuery
@@ -100,6 +111,7 @@ class FeatureDensityTrack:
     step: int | None = None
     color: str | None = None
     caption: str | None = None
+    empty: FeatureDensityEmpty = "draw"
 
     def __post_init__(self) -> None:
         track_id = str(self.id or "").strip()
@@ -117,6 +129,11 @@ class FeatureDensityTrack:
         if self.style not in FEATURE_DENSITY_STYLES:
             raise ValidationError(
                 f"Feature density track '{track_id}': style must be one of {', '.join(FEATURE_DENSITY_STYLES)}.",
+                diagnostic=_INVALID_TRACK,
+            )
+        if self.empty not in FEATURE_DENSITY_EMPTY:
+            raise ValidationError(
+                f"Feature density track '{track_id}': empty must be one of {', '.join(FEATURE_DENSITY_EMPTY)}.",
                 diagnostic=_INVALID_TRACK,
             )
         for name in ("window", "step"):
@@ -149,12 +166,30 @@ def _optional_int(value: str | None, *, field_name: str, track: str) -> int | No
         raise ValidationError(f"Feature density track '{track}': {field_name} must be a whole number, not {text!r}.", diagnostic=_INVALID_TRACK) from error
 
 
-def feature_density_track_from_fields(fields: Mapping[str, str], *, where: str) -> FeatureDensityTrack:
-    """One track from its fields by name (:data:`FEATURE_DENSITY_TRACK_FIELDS`); ``where`` names the input."""
+def _field_keys(names: Sequence[str], *, where: str) -> tuple[str, ...]:
+    """The field each of ``names`` gives: lowercased, with :data:`_FIELD_ALIASES` resolved. Two names that give one
+    field are refused, in the words and in a table's columns alike; a blank name gives no field."""
+
+    keys = tuple(_FIELD_ALIASES.get(str(name).strip().lower(), str(name).strip().lower()) for name in names)
+    first_names: dict[str, str] = {}
+    for name, key in zip(names, keys):
+        if not key:
+            continue
+        if key in first_names:
+            first, again = first_names[key], str(name).strip()
+            as_names = f" (as '{first}' and '{again}')" if first != again else ""
+            raise ValidationError(f"{where}: '{key}' is given twice{as_names}.", diagnostic=_INVALID_TRACK)
+        first_names[key] = str(name).strip()
+    return keys
+
+
+def feature_density_track_from_fields(fields: Sequence[tuple[str, str]], *, where: str) -> FeatureDensityTrack:
+    """One track from its ``(name, value)`` fields (:data:`FEATURE_DENSITY_TRACK_FIELDS`, names as
+    :func:`_field_keys` reads them); ``where`` names the input."""
 
     normalized: dict[str, str] = {}
-    for raw_key, raw_value in fields.items():
-        key = _FIELD_ALIASES.get(str(raw_key).strip().lower(), str(raw_key).strip().lower())
+    keys = _field_keys([name for name, _value in fields], where=where)
+    for (raw_key, raw_value), key in zip(fields, keys):
         if key not in FEATURE_DENSITY_TRACK_FIELDS:
             raise ValidationError(
                 f"{where}: unknown feature density field '{raw_key}'. Use {', '.join(FEATURE_DENSITY_TRACK_FIELDS)}.",
@@ -182,41 +217,41 @@ def feature_density_track_from_fields(fields: Mapping[str, str], *, where: str) 
         step=_optional_int(normalized.get("step"), field_name="step", track=track_id),
         color=normalized.get("color") or None,
         caption=normalized.get("caption") or None,
+        empty=cast(FeatureDensityEmpty, normalized.get("empty") or "draw"),
     )
 
 
 def parse_feature_density_words(words: Sequence[str], *, where: str) -> FeatureDensityTrack:
     """One track from ``key=value`` words (``--feature_density_track id=genes type=gene``)."""
 
-    fields: dict[str, str] = {}
+    fields: list[tuple[str, str]] = []
     for word in words:
         key, separator, value = str(word).partition("=")
         if not separator:
             raise ValidationError(f"{where}: '{word}' is not a key=value word.", diagnostic=_INVALID_TRACK)
-        if key.strip().lower() in fields:
-            raise ValidationError(f"{where}: '{key}' is given twice.", diagnostic=_INVALID_TRACK)
-        fields[key.strip().lower()] = value
+        fields.append((key, value))
     return feature_density_track_from_fields(fields, where=where)
 
 
 def feature_density_track_words(track: FeatureDensityTrack) -> tuple[str, ...]:
     """The ``key=value`` words of ``--feature_density_track`` that read back as ``track``
     (:func:`parse_feature_density_words`): one word per field the track sets, in
-    :data:`FEATURE_DENSITY_TRACK_FIELDS` order."""
+    :data:`FEATURE_DENSITY_TRACK_FIELDS` order, without the values of :data:`FEATURE_DENSITY_TRACK_UNWRITTEN_VALUES`."""
 
     words = []
     for field in FEATURE_DENSITY_TRACK_FIELDS:
         value: object = track
         for attribute in FEATURE_DENSITY_TRACK_FIELD_ATTRIBUTES[field]:
             value = getattr(value, attribute)
-        if value is not None:
+        if value is not None and value != FEATURE_DENSITY_TRACK_UNWRITTEN_VALUES.get(field):
             words.append(f"{field}={value}")
     return tuple(words)
 
 
 def read_feature_density_table(path: str) -> tuple[FeatureDensityTrack, ...]:
     """The tracks of a tab-separated table whose first line names its columns
-    (:data:`FEATURE_DENSITY_TRACK_FIELDS`; ``id`` and ``type`` are required)."""
+    (:data:`FEATURE_DENSITY_TRACK_FIELDS`; ``id`` and ``type`` are required). Two columns that name one field are
+    refused, as two words are (:func:`_field_keys`), whether or not a row fills them."""
 
     try:
         lines = read_table_lines(path)
@@ -226,13 +261,14 @@ def read_feature_density_table(path: str) -> tuple[FeatureDensityTrack, ...]:
     if not rows:
         raise ValidationError(f"Feature density table '{path}' has no header line.", diagnostic=_INVALID_TRACK)
     header = [cell.strip() for cell in rows[0][1].split("\t")]
+    _field_keys(header, where=f"Feature density table '{path}'")
     tracks = []
     for number, line in rows[1:]:
         cells = line.split("\t")
         if len(cells) > len(header):
             raise ValidationError(f"Feature density table '{path}' line {number}: more cells than columns.", diagnostic=_INVALID_TRACK)
         tracks.append(
-            feature_density_track_from_fields(dict(zip(header, cells)), where=f"Feature density table '{path}' line {number}")
+            feature_density_track_from_fields(list(zip(header, cells)), where=f"Feature density table '{path}' line {number}")
         )
     return unique_feature_density_tracks(tracks)
 
@@ -295,6 +331,13 @@ def _feature_parts(
     merged_owners = merged_starts // band
     shift = merged_owners * band + length
     return merged_starts - shift, merged_ends - shift, merged_owners
+
+
+def feature_density_matches(record: SeqRecord, query: FeatureQuery) -> bool:
+    """Whether a feature of ``record`` that ``query`` matches has bases in it: a feature the track's values count."""
+
+    starts, _ends, _owners = _feature_parts(record, query, wrap=False)
+    return len(starts) > 0
 
 
 def _window_counts(
@@ -541,10 +584,13 @@ def heatmap_level_colors(color: str, levels: int) -> tuple[str, ...]:
 
 __all__ = [
     "DisplayCell",
+    "FEATURE_DENSITY_EMPTY",
     "FEATURE_DENSITY_METRICS",
     "FEATURE_DENSITY_STYLES",
     "FEATURE_DENSITY_TRACK_FIELDS",
     "FEATURE_DENSITY_TRACK_FIELD_ATTRIBUTES",
+    "FEATURE_DENSITY_TRACK_UNWRITTEN_VALUES",
+    "FeatureDensityEmpty",
     "FeatureDensityLayer",
     "FeatureDensityMetric",
     "FeatureDensityStyle",
@@ -554,6 +600,7 @@ __all__ = [
     "HEATMAP_LOW_COLOR",
     "feature_density_display_cells",
     "feature_density_layers",
+    "feature_density_matches",
     "feature_density_scale_max",
     "feature_density_track_from_fields",
     "feature_density_track_words",

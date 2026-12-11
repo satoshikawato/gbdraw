@@ -220,8 +220,10 @@ and saves them. Its track stacks take `feature_density` rows, each naming a
 track by id, and its Source recipe writes the tracks as
 `--feature_density_track` words. Use custom stack builds a stack that no
 Session saved with a row per track after the features row; it adds no row to
-a stack you changed. It has no editor for the tracks themselves yet and shows
-how many the drawing has under the track switches.
+a stack you changed. Its Feature density section edits the tracks, and the
+track switches show how many the drawing has. Each track of the request holds
+`empty` (`draw` or `omit`); a Session saved by a development build before
+`empty` existed does not load (no released version wrote these tracks).
 
 Request schema 10 also writes `diagramOptions.conservationFastaFiles` as one
 list of file references per similarity ring: the files of the ring's

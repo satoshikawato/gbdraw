@@ -462,8 +462,13 @@ read by `tests/web/run-analysis-simple-path.test.mjs`, and `tests/test_ring_geno
 Request schema 10 (not on `main` yet, so its number stays) adds the optional
 `diagramOptions.featureDensityTracks`: a list of tracks, each
 `{id, query: {featureType, qualifier, value, minLength, maxLength}, metric,
-style, window, step, color, caption}`, every key written (`null` where unset).
-`metric` is `count` or `coverage`, `style` `heatmap` or `histogram`. The writer
+style, window, step, color, caption, empty}`, every key written (`null` where unset).
+`metric` is `count` or `coverage`, `style` `heatmap` or `histogram`, `empty`
+`draw` or `omit` (whether a figure in which no feature of the drawn records
+matches the track draws it). `empty` became required before request schema 10
+reached `main`, so a development-build Session with tracks and no `empty` is
+refused with the decoder's missing-field text; no reader or migration covers it,
+and the fixture below was written again by the current writer. The writer
 is `_encode_feature_density_tracks` in `gbdraw/session_request_codec.py`, the
 typed owner `FeatureDensityTrack` (`gbdraw/analysis/feature_density.py`) and
 `FeatureQuery` (`gbdraw/features/query.py`). An absent key or `null` reads as no
