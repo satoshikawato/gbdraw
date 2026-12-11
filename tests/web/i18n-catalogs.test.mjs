@@ -562,37 +562,124 @@ test('OV-3839: no tn() call passes its count as {count}', () => {
 // A count a template writes outside a text (a chip's `(12)`, a badge, an <i18n-text> slot) reads like every count of
 // a text: numberText writes it, so 1,234 is grouped there too. `row.length` of the window rows is already its text
 // ("1,234 bp", services/record-options.js).
-// A number a text shows is written by numberText: t(), tn(), tx() and tm() write a number value through it. A call that
-// formats its number itself (toFixed, toPrecision, toLocaleString) passes text that misses the grouping of every other
-// number ("1500.5 MB" next to "1,234 files"); pass the number, or numberText(value, digits) for fixed decimals.
-const SELF_FORMATTED_NUMBER = /\.(?:toFixed|toPrecision|toLocaleString)\(/;
-/** The text calls of one source whose arguments format a number themselves. @param {string} text @param {string} file */
-const selfFormattedNumberCalls = (text, file) => [...text.matchAll(/(?<![\w$.])(?:tn|tx|tm|t)\(/g)].flatMap((match) => {
+// A number a text shows is written by numberText: t(), tn(), tx() and tm() write a number value through it, and so
+// does an error text part (`{ text, params }`, utils/error-normalization.js). A value that formats its number itself
+// passes text that misses the grouping of every other number ("1500.5 MB" next to "1,234 files"): toFixed,
+// toPrecision or toLocaleString, String(n), or a template literal that writes a value other than a numberText call
+// (`+${distance}`). Pass the number, or numberText(value, digits) for fixed decimals. The guard reads the params
+// object written at the call; a helper that formats before the call is not seen.
+const SELF_FORMATTED_NUMBER = /\.(?:toFixed|toPrecision|toLocaleString)\(|(?<![\w$.])String\(|\$\{(?!\s*numberText\()/;
+// Values written with String() or a template literal that are texts, not numbers: an id, a name, a selector, a
+// message. Each is the whole property as the source writes it (spaces folded), with its file.
+const TEXT_VALUES = new Set([
+  // Two shown file names (itemListText) and "+N" (numberText).
+  'js/components.js: names: `${firstNames}${suffix}`',
+  // The selector syntax a table row writes, with its placeholders.
+  "js/app/annotations.js: recordSelector: `record=${recordIndexSelector('<position>')}`",
+  "js/app/annotations.js: featureSelector: `feature_selector=${hashSelector('<feature hash>')}`",
+  // A feature id, a slot id, a table cell and an error message: texts the code holds as `unknown`.
+  'js/app/annotations.js: id: String(item?.target?.biologicalFeatureId)',
+  'js/app/circular-track-slots.js: id: String(candidate.id).trim()',
+  'js/app/track-slot-edits.js: id: String(id)',
+  'js/app/annotations/table-codec.js: value: String(value)',
+  "js/app/find-in-other-files/proposal.js: reason: String(failed.args.error ?? '')",
+  // An Auto value's text, already written by its formatter (formatBp, formatPx, roundDisplayNumber).
+  'js/app/auto-value-display.js: value: String(text)'
+]);
+/** The properties of the object literal whose `{` is at `open`. @param {string} text @param {number} open */
+const objectProperties = (text, open) => {
+  const properties = [];
+  let at = open;
+  do {
+    const end = skipExpression(text, at + 1);
+    if (end < 0 || end >= text.length) break;
+    properties.push(text.slice(at + 1, end).replace(/\s+/g, ' ').trim());
+    at = end;
+  } while (text[at] === ',');
+  return properties.filter(Boolean);
+};
+/** The params objects a text call or an error text part writes at `match`: their `{` offsets. @param {string} text @param {RegExpMatchArray & { index: number }} match */
+const paramsObjects = (text, match) => {
+  if (!match[0].endsWith('(')) return [match.index + match[0].length - 1];
+  const objects = [];
   let end = match.index + match[0].length - 1;
-  do end = skipExpression(text, end + 1); while (text[end] === ',');
-  return SELF_FORMATTED_NUMBER.test(text.slice(match.index, end))
-    ? [`${file}:${text.slice(0, match.index).split('\n').length}: ${text.slice(match.index, end + 1).replace(/\s+/g, ' ').slice(0, 160)}`] : [];
-});
-test('the self-formatted number guard finds toFixed, toPrecision and toLocaleString inside a text call only', () => {
+  do {
+    const start = end + 1 + (text.slice(end + 1).match(/^\s*/)?.[0].length ?? 0);
+    end = skipExpression(text, end + 1);
+    if (text[start] === '{') objects.push(start);
+  } while (text[end] === ',');
+  return objects;
+};
+/** The params of one source that format a number themselves. @param {string} text @param {string} file */
+const selfFormattedNumberCalls = (text, file) => [...text.matchAll(/(?<![\w$.])(?:tn|tx|tm|t)\(|(?<![\w$.])params:\s*\{/g)]
+  .flatMap((match) => paramsObjects(text, match).flatMap((open) => objectProperties(text, open)
+    .filter((property) => SELF_FORMATTED_NUMBER.test(property) && !TEXT_VALUES.has(`${file}: ${property}`))
+    .map((property) => `${file}:${text.slice(0, match.index).split('\n').length}: ${property.slice(0, 160)}`)));
+test('the self-formatted number guard finds a number a text call or an error text part formats itself', () => {
   const planted = [
     "t('{size} MB', { size: (bytes / 1e6).toFixed(1) });",
     "tn(n, '{count} file', '{count} files', { size: x.toLocaleString() });",
     "t('{a}', { a: tm('{b}', { b: y.toPrecision(3) }) });",
     "t('{size} MB', { size: numberText(bytes / 1e6, 1) });",
-    "addRow(rows, msg('Average identity'), `${identity.toFixed(2)}%`);"
+    "addRow(rows, msg('Average identity'), `${identity.toFixed(2)}%`);",
+    "t('{record} starts at base {start}', { record: name, start: String(record.startCoordinate) });",
+    "t('{record} moves {distance} px', { record: name, distance: distance > 0 ? `+${distance}` : String(distance) });",
+    "const part = { text: PHRASES.storageNotSaved, params: { need: (bytes / 1048576).toFixed(1) } };",
+    "t('{series}', { series: listText(rows.map((index) => `#${numberText(index + 1)}`)) });",
+    "tm(String(issue.message));",
+    "t('{id}', { id: String(id) });"
   ].join('\n');
   assert.deepEqual(selfFormattedNumberCalls(planted, 'planted.js').map((problem) => problem.split(': ')[0]),
-    ['planted.js:1', 'planted.js:2', 'planted.js:3', 'planted.js:3']);
+    ['planted.js:1', 'planted.js:2', 'planted.js:3', 'planted.js:3', 'planted.js:6', 'planted.js:7', 'planted.js:8',
+      'planted.js:11']);
+  assert.deepEqual(selfFormattedNumberCalls("t('{id}', { id: String(id) });", 'js/app/track-slot-edits.js'), [],
+    'a listed text value');
 });
 test('no text call formats its number itself', () => {
-  assert.deepEqual(sourceFiles().flatMap((path) => selfFormattedNumberCalls(readSource(path).text, webPath(path))), []);
+  const problems = sourceFiles().flatMap((path) => selfFormattedNumberCalls(readSource(path).text, webPath(path)));
+  assert.deepEqual(problems, []);
+  const listed = new Set(sourceFiles().flatMap((path) => {
+    const { text } = readSource(path);
+    return [...TEXT_VALUES].filter((entry) => entry.startsWith(`${webPath(path)}: `)
+      && text.replace(/\s+/g, ' ').includes(entry.slice(webPath(path).length + 2)));
+  }));
+  assert.deepEqual([...TEXT_VALUES].filter((entry) => !listed.has(entry)), [], 'a listed text value the source no longer writes');
+});
+
+// A count index.html shows is picked by its name (`.length`, `count`, `total`). A field with such a name that a
+// typedef of the Web declares as anything but a number (`@property {string} count`, "N windows in M files") is
+// text: numberText(text) writes "NaN". The guards below refuse both ways of showing it, numberText(field) and
+// `{{ field }}`, so such a field is renamed (`countText`) and shown as it is.
+const COUNT_NAME = /(?:\.length|[cC]ount|[tT]otal)$/;
+const FIELD_DECLARATION = /@property\s+\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}\s+\[?([A-Za-z_$][\w$]*)/g;
+/** The count-named fields some typedef declares as not a number. @param {readonly string[]} sources @returns {Set<string>} */
+const countNamedTextFields = (sources) => new Set(sources.flatMap((source) => [...source.matchAll(FIELD_DECLARATION)]
+  .filter(([, type, name]) => COUNT_NAME.test(name) && !/^\s*number\s*(?:\|\s*null\s*)?$/.test(type)).map(([, , name]) => name)));
+/** The member paths index.html passes to numberText. @param {string} html */
+const numberTextFields = (html) => [...html.matchAll(/(?<![\w$.])numberText\(\s*([A-Za-z_$][\w$.]*)\s*[,)]/g)]
+  .map(([, path]) => path);
+const webTextFields = () => countNamedTextFields(sourceFiles().filter((path) => path.endsWith('.js'))
+  .map((path) => readFileSync(path, 'utf8')));
+/** @param {string} path @param {Set<string>} text */
+const isTextField = (path, text) => text.has(path.split('.').at(-1) ?? '');
+test('a count-named field a typedef declares as text is never passed to numberText', () => {
+  const fields = countNamedTextFields(['/** @typedef {object} Planted\n * @property {string} count "N windows in M files".\n'
+    + ' * @property {number} total\n * @property {number | null} [siblingCount]\n * @property {string | number} [rowCount]\n'
+    + ' * @property {string} label\n */']);
+  assert.deepEqual([...fields], ['count', 'rowCount']);
+  assert.deepEqual(numberTextFields('{{ numberText(dialog.count) }} {{ numberText(row.total, 1) }} {{ numberText(Number(a)) }}'),
+    ['dialog.count', 'row.total']);
+  const text = webTextFields();
+  const html = compiledHtml(readFileSync(join(webRoot, 'index.html'), 'utf8'));
+  assert.deepEqual(numberTextFields(html).filter((path) => isTextField(path, text)), [],
+    'a text field named like a count: rename it (countText) and show it without numberText');
 });
 
 test('index.html writes every count it shows outside a text through numberText', () => {
   const html = compiledHtml(readFileSync(join(webRoot, 'index.html'), 'utf8'));
   const raw = [...html.matchAll(/\{\{\s*([A-Za-z_$][\w$.()]*?(?:\.length|[cC]ount|[tT]otal))\s*\}\}/g)]
     .map(([, expression]) => expression).filter((expression) => expression !== 'row.length');
-  assert.deepEqual(raw, []);
+  assert.deepEqual(raw, [], 'a count: numberText(count); a text field named like a count: rename it (countText)');
 });
 
 test('a locale shows its catalog and falls back to English', async () => {

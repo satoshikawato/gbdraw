@@ -23,7 +23,7 @@
 // row is known not to fit, it lists the same ways under the rows (NO-ROW-WAYS,
 // OV-2180).
 import {
-  labelCapacityRemedyText, labelFitRecordText, labelFitRowNoteText, labelFitRowOffered, labelFitRowRank, labelFitRowReasonText,
+  labelCapacityRemedyText, labelFitRecordText, labelFitRowNoteText, labelFitRowOffered, labelFitRowRank, labelFitRowReasonText, labelFitSettingsText,
   normalizeLabelFitRow
 } from '../services/label-fit.js';
 import { diagnosticError } from '../utils/error-normalization.js';
@@ -31,7 +31,7 @@ import { msg } from '../utils/i18n.js';
 
 /**
  * @import {
- *   LabelFitReport, LabelFitRow, LabelFitRowKind, LabelFitRowToken, ConfigPath, LabelFitSetting, LabelFitTrackOptions,
+ *   LabelFitReport, LabelFitRow, LabelFitRowKind, LabelFitRowToken, ConfigPath, LabelFitTrackOptions,
  *   LabelFitValue, LabelFitLabelKind, LabelCapacityRemedy, LabelCapacityRemedyText, LargerFigure
  * } from '../services/label-fit.js'
  */
@@ -42,7 +42,7 @@ import { msg } from '../utils/i18n.js';
  * @property {string} title
  * @property {'found' | 'found_with_notice' | 'not_found' | 'not_computed' | 'computing' | 'failed'} status
  * @property {boolean} offered Apply can choose it (`found`, or `found_with_notice`).
- * @property {readonly LabelFitSetting[]} settings
+ * @property {string} settingsText The settings it changes, as one list in the shown language (`labelFitSettingsText`).
  * @property {{ width: number, height: number } | null} canvasSize
  * @property {string | null} reason Why the row has no value, in the shown language (a failed computation: the
  *   error's summary).
@@ -112,7 +112,7 @@ const displayRow = (row) => ({
   title: row.title,
   status: row.status,
   offered: labelFitRowOffered(row.status),
-  settings: row.settings,
+  settingsText: labelFitSettingsText(row.settings),
   canvasSize: row.canvasSize,
   reason: row.reason ? labelFitRowReasonText(row.reason) : null,
   note: labelFitRowNoteText(row.remaining)

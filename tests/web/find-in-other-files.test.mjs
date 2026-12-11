@@ -270,13 +270,13 @@ test('the search runs one job per File and proposes the windows Python planned, 
   assert.deepEqual(b.notSelected.map(({ ticked, number, reason }) => [ticked, number, reason]), [
     [false, '', 'Not selected: adds no gene that the selected windows do not cover.']
   ]);
-  assert.equal(dialog.count, '3 windows in 2 files');
+  assert.equal(dialog.countText, '3 windows in 2 files');
   assert.deepEqual(dialog.notCarried, ['Linear comparisons']);
 
   // Ticking the window that was not selected adds it in the order of the reference; unticking all disables Create.
   await owner.toggleWindow(b.notSelected[0].key, true);
   assert.deepEqual(owner.dialog.proposal[1].notSelected.map((window) => [window.ticked, window.number]), [[true, '③']]);
-  assert.equal(owner.dialog.count, '4 windows in 2 files');
+  assert.equal(owner.dialog.countText, '4 windows in 2 files');
   for (const file of owner.dialog.proposal) {
     for (const window of [...file.windows, ...file.notSelected]) await owner.toggleWindow(window.key, false);
   }

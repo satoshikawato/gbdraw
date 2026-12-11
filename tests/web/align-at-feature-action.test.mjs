@@ -169,6 +169,29 @@ test('Resolve on a Session the browser cannot redraw asks for one Generate and c
   assert.equal(action.status.value, 'idle');
 });
 
+// A base and a move write their digits as every number of the UI does (numberText): grouped, the move with its sign.
+test('the preview writes a base and a move with grouped digits, a move with its sign', async () => {
+  const far = () => ({ ...reply(), records: [
+    { recordKey: 'record-1', recordId: 'NC_012920.1', status: 'aligned', startCoordinate: null, beforeX: 0, afterX: 1500.26 },
+    { recordKey: 'record-2', recordId: 'NC_002333.2', status: 'rotated', startCoordinate: 2500000, beforeX: 0, afterX: 0 }] });
+  const { action } = fixture({ helper: async () => ({ result: far() }) });
+  action.selector.value = 'gene=COX1';
+  assert.deepEqual(await action.resolve(), { status: 'reviewing' });
+  assert.deepEqual(action.previewLines.value, ['#1 NC_012920.1 moves +1,500.3 px', '#2 NC_002333.2 starts at base 2,500,000 (rotated)']);
+  const back = () => ({ ...far(), records: far().records.map((record) => ({ ...record, afterX: -record.afterX })) });
+  const { action: left } = fixture({ helper: async () => ({ result: back() }) });
+  left.selector.value = 'gene=COX1';
+  await left.resolve();
+  assert.equal(left.previewLines.value[0], '#1 NC_012920.1 moves -1,500.3 px');
+  // Right to left, the signed number with its unit is one left-to-right run: the sign stays before the digits.
+  await setUiLocale('ar', async () => ({ default: { '{record} moves {distance} px': 'ينتقل السجل {record} بمقدار {distance} px' } }));
+  try {
+    assert.ok(action.previewLines.value[0].includes('\u2066\u2068+1,500.3\u2069 px\u2069'), action.previewLines.value[0]);
+  } finally {
+    await setUiLocale(SOURCE_LOCALE);
+  }
+});
+
 test('Apply over an active Similarity alignment writes the translations and starts without the plan, in one step, and announces the clearing', async () => {
   const { page, action, undo } = fixture({ plan: true });
   action.selector.value = 'gene=COX1';
@@ -178,7 +201,7 @@ test('Apply over an active Similarity alignment writes the translations and star
   assert.equal(action.preview.value.clearsAlignment, true);
   assert.deepEqual(action.previewLines.value, [
     '#1 NC_012920.1 moves -50.8 px',
-    '#2 NC_002333.2 starts at base 6425 (rotated)'
+    '#2 NC_002333.2 starts at base 6,425 (rotated)'
   ]);
   assert.equal(page.runs.length, 0, 'nothing changes before Apply');
 
@@ -239,7 +262,7 @@ test('the notice goes after the Undo of an Apply that only rotated', async () =>
   const { page, action, undo } = fixture({ helper: async () => ({ result: rotatedReply() }), committed: committedSession(atZero, [1, null]) });
   action.selector.value = 'gene=COX1';
   await action.resolve();
-  assert.deepEqual(action.previewLines.value, ['#1 NC_012920.1 starts at base 5904 (rotated)', '#2 NC_002333.2 starts at base 6425 (rotated)']);
+  assert.deepEqual(action.previewLines.value, ['#1 NC_012920.1 starts at base 5,904 (rotated)', '#2 NC_002333.2 starts at base 6,425 (rotated)']);
   await action.apply();
   assert.deepEqual(page.runs[0].starts, [{ recordKey: 'record-1', startCoordinate: 5904 }, { recordKey: 'record-2', startCoordinate: 6425 }]);
   assert.equal(action.notice.value, 'Records aligned at gene=COX1.');
