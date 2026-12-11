@@ -1627,6 +1627,12 @@
             }
           ],
           "default": null
+        },
+        "empty": {
+          "enum": [
+            "draw",
+            "omit"
+          ]
         }
       },
       "required": [
@@ -1637,7 +1643,8 @@
         "window",
         "step",
         "color",
-        "caption"
+        "caption",
+        "empty"
       ],
       "additionalProperties": false
     },

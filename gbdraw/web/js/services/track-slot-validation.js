@@ -77,7 +77,7 @@ import { MODE_PROFILE_DATA } from '../mode-profiles.generated.js';
  * @property {unknown} [depthSourcedTrackIndexes] The Depth series that have a source; a non-array skips that check.
  * @property {unknown} [annotationSetIds] The annotation sets (ids or { id } entries); null or undefined skips the check.
  * @property {unknown} [featureDensityTracks] The drawing's feature density tracks (ids or { id } entries) a
- *   `feature_density` row may name (Python: gbdraw/tracks/parsing.py `check_feature_density_slots`); null or
+ *   `feature_density` row may name (Python: gbdraw/tracks/parsing.py `feature_density_rows`); null or
  *   undefined skips the check.
  * @property {unknown} [conservationSeries] The Comparison Series entries.
  */
@@ -291,7 +291,7 @@ export const normalizeAnnotationSlotParams = (params, at, losses = null) => {
 
 /**
  * A slot an Overlay annotation slot names by id (Python
- * `_OVERLAY_SLOT_REFERENCES`, gbdraw/tracks/parsing.py): `anchor_slot` is the
+ * `OVERLAY_SLOT_REFERENCES`, gbdraw/tracks/parsing.py): `anchor_slot` is the
  * slot it is drawn on, `to_slot` (Extend to) the slot its span reaches.
  * @typedef {'anchor_slot' | 'to_slot'} OverlaySlotReference
  */
@@ -1854,7 +1854,9 @@ const collectCustomTrackIssues = ({
     }
 
     // An annotation row names its set, and an enabled feature density row its track, by id; Python refuses a name
-    // the drawing does not have (gbdraw/tracks/parsing.py `check_feature_density_slots`).
+    // the drawing does not have (gbdraw/tracks/parsing.py `feature_density_rows`). An annotation row anchored to, or
+    // extending to, an `empty=omit` track's row is refused by Generate on every input, in Python's words
+    // (gbdraw/diagrams/feature_density.py `feature_density_figure_slots`); the Web keeps no copy of that rule (R7).
     const reference = renderer === 'annotations' && params ? namedReferenceIssue(params.set_id, annotationInventory,
       { field: 'params.set_id', slotId: id || null },
       { code: 'annotation_set_required', message: `${modeLabel} Annotation track ${slotLabel} requires an annotation set.`,

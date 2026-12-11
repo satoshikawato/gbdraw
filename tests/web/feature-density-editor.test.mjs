@@ -11,6 +11,7 @@ import { createAskingStackPorts } from '../../gbdraw/web/js/app/track-slot-edits
 import { createDefaultAdv } from '../../gbdraw/web/js/services/session-active-config-contract.js';
 import { createDefaultCircularTrackSlots } from '../../gbdraw/web/js/services/circular-track-slot-model.js';
 import { createDefaultLinearTrackSlots } from '../../gbdraw/web/js/services/linear-track-slot-model.js';
+import { featureDensityTrackLeftOutWhenEmpty, requestFeatureDensityTracks } from '../../gbdraw/web/js/services/feature-density-tracks.js';
 import { MODE_PROFILE_DATA } from '../../gbdraw/web/js/mode-profiles.generated.js';
 
 const SLOTS_KEY = { circular: 'circular_track_slots', linear: 'linear_track_slots' };
@@ -56,7 +57,8 @@ for (const mode of ['circular', 'linear']) {
     assert.deepEqual(drawing.adv.feature_density_tracks[0], {
       id: 'track',
       query: { featureType: drawing.adv.features[0], qualifier: null, value: null, minLength: null, maxLength: null },
-      metric: choices.defaultMetric, style: choices.defaultStyle, window: null, step: null, color: null, caption: null
+      metric: choices.defaultMetric, style: choices.defaultStyle, window: null, step: null, color: null, caption: null,
+      empty: choices.defaultEmpty
     });
     // A drawing that draws no feature type counts every type.
     drawing.adv.features = [];
@@ -172,6 +174,27 @@ test('a field writes the request\'s shape and leaves the value checks to Python 
   assert.deepEqual({ metric: track.metric, style: track.style, caption: track.caption },
     { metric: 'coverage', style: 'histogram', caption: 'LTR coverage' });
   assert.equal(editor.setFeatureDensityTrackField('missing', 'caption', 'x'), false);
+});
+
+// The track's checkbox "Leave out when no feature matches" writes the request's `empty`: `omit` when on,
+// `draw` when off; Generate and Save carry it, and Python decides per figure whether the track is drawn.
+test('the Leave out checkbox writes empty: omit into the request, and draw when it is off', () => {
+  const drawing = drawingOf('linear');
+  const { editor } = setup(drawing);
+  editor.addFeatureDensityTrack();
+  const [track] = drawing.adv.feature_density_tracks;
+  assert.equal(featureDensityTrackLeftOutWhenEmpty(track), false, 'a new track draws when empty (Python\'s default)');
+  assert.equal(editor.setFeatureDensityTrackField('track', 'empty', true), true);
+  assert.equal(track.empty, 'omit');
+  assert.equal(featureDensityTrackLeftOutWhenEmpty(track), true);
+  assert.equal(requestFeatureDensityTracks(drawing.adv).featureDensityTracks[0].empty, 'omit');
+  assert.equal(editor.setFeatureDensityTrackField('track', 'empty', true), false, 'unchanged');
+  assert.equal(editor.setFeatureDensityTrackField('track', 'empty', false), true);
+  assert.equal(track.empty, 'draw');
+  // A copy keeps the setting, as it keeps every field.
+  editor.setFeatureDensityTrackField('track', 'empty', true);
+  editor.duplicateFeatureDensityTrack('track');
+  assert.equal(drawing.adv.feature_density_tracks[1].empty, 'omit');
 });
 
 test('the editor has words for exactly Python\'s metric and style choices', () => {

@@ -163,6 +163,7 @@ export const removeFeatureDensityRows = (rows, axisIndex, trackId) => {
  * @property {readonly CanonicalFeatureDensityTrack['style'][]} styles
  * @property {CanonicalFeatureDensityTrack['metric']} defaultMetric
  * @property {CanonicalFeatureDensityTrack['style']} defaultStyle
+ * @property {CanonicalFeatureDensityTrack['empty']} defaultEmpty
  * @property {string} everyFeatureType The feature type that counts every type (`*`).
  */
 /** @type {FeatureDensityTrackChoices} */
@@ -170,7 +171,7 @@ export const FEATURE_DENSITY_TRACK_CHOICES = /** @type {FeatureDensityTrackChoic
 
 /**
  * A track the Web adds: the first unused id of `track`, `track_2`, ... (its stack row is `density_track`); a query of `featureType` alone; Python's
- * metric and style; Auto window and step (the records' GC content window); the track color (`color` null) and the
+ * metric, style and `empty`; Auto window and step (the records' GC content window); the track color (`color` null) and the
  * Legend name of its query (`caption` null).
  * @param {readonly CanonicalFeatureDensityTrack[]} tracks
  * @param {string} featureType
@@ -184,8 +185,18 @@ export const newFeatureDensityTrack = (tracks, featureType) => ({
   window: null,
   step: null,
   color: null,
-  caption: null
+  caption: null,
+  empty: FEATURE_DENSITY_TRACK_CHOICES.defaultEmpty
 });
+
+/**
+ * Whether the track's checkbox "Leave out when no feature matches" is on: `empty` is `omit`, so a figure in which no
+ * feature of the drawn records matches the track leaves it out (Python decides per figure,
+ * gbdraw/diagrams/feature_density.py `drawn_feature_density_tracks`).
+ * @param {CanonicalFeatureDensityTrack} track
+ * @returns {boolean}
+ */
+export const featureDensityTrackLeftOutWhenEmpty = (track) => track.empty === 'omit';
 
 /**
  * A copy of `track` under the next copy id (`nextCopyId`: `genes` -> `genes_2`).
@@ -197,7 +208,7 @@ export const copiedFeatureDensityTrack = (track, tracks) => ({ ...cloneJsonData(
 
 /**
  * A field of a track the editor writes: one of the query's, or the track's own.
- * @typedef {keyof CanonicalFeatureQuery | 'metric' | 'style' | 'window' | 'step' | 'color' | 'caption'} FeatureDensityTrackField
+ * @typedef {keyof CanonicalFeatureQuery | 'metric' | 'style' | 'window' | 'step' | 'color' | 'caption' | 'empty'} FeatureDensityTrackField
  */
 /** @type {ReadonlySet<FeatureDensityTrackField>} */
 const QUERY_FIELDS = new Set(['featureType', 'qualifier', 'value', 'minLength', 'maxLength']);
@@ -207,7 +218,8 @@ const NUMBER_FIELDS = new Set(['minLength', 'maxLength', 'window', 'step']);
 /**
  * Writes an edited field into `track` as the request holds it: a number field's blank as null and its number as that
  * number (a text that is no number changes nothing; Python checks the range, R7); a text field trimmed, its blank as
- * null; the feature type trimmed, its blank as every type; the metric and style only as one of Python's choices.
+ * null; the feature type trimmed, its blank as every type; the metric and style only as one of Python's choices;
+ * `empty` from its checkbox, `omit` when on and `draw` when off (`featureDensityTrackLeftOutWhenEmpty`).
  * Returns whether the track changed.
  * @param {CanonicalFeatureDensityTrack} track
  * @param {FeatureDensityTrackField} field
@@ -227,6 +239,10 @@ export const writeFeatureDensityTrackField = (track, field, raw) => {
     const choices = field === 'metric' ? FEATURE_DENSITY_TRACK_CHOICES.metrics : FEATURE_DENSITY_TRACK_CHOICES.styles;
     if (!choices.includes(choice)) return false;
     value = choice;
+  } else if (field === 'empty') {
+    /** @type {CanonicalFeatureDensityTrack['empty']} */
+    const empty = raw === true ? 'omit' : 'draw';
+    value = empty;
   } else {
     const text = String(raw ?? '').trim();
     value = field === 'featureType' ? text || FEATURE_DENSITY_TRACK_CHOICES.everyFeatureType : text || null;

@@ -402,6 +402,50 @@ for (const [name, { mode, rows, groups, setup, edit }] of Object.entries(SLOT_ED
   });
 }
 
+// #199 E5: a feature density track whose "Leave out when no feature matches" is on and whose query matches no feature
+// of the drawn record is left out of the figure: no track group and no Legend row on the Result or in the Legend list,
+// while the track that matches is drawn. A live Legend edit then equals the next Generate; the checkbox off draws it.
+test('A feature density track left out when no feature matches draws no track or Legend row (Linear)', async ({ page }) => {
+  test.setTimeout(240_000);
+  await open(page, { mode: 'linear', results: 'single', reflow: 'off' });
+  const tracks = await page.evaluate(() => {
+    const app = window.__GBDRAW_APP__;
+    app.addFeatureDensityTrack();
+    app.addFeatureDensityTrack();
+    const [kept, left] = app.adv.feature_density_tracks.map((track) => track.id);
+    app.setFeatureDensityTrackField(kept, 'featureType', 'CDS');
+    app.setFeatureDensityTrackField(kept, 'caption', 'CDS density');
+    app.setFeatureDensityTrackField(kept, 'empty', true);
+    app.setFeatureDensityTrackField(left, 'featureType', 'tRNA');
+    app.setFeatureDensityTrackField(left, 'caption', 'tRNA density');
+    // The checkbox's change handler.
+    app.setFeatureDensityTrackField(left, 'empty', true);
+    return app.adv.feature_density_tracks.map((track) => `${track.id}:${track.query.featureType}:${track.empty}`);
+  });
+  expect(tracks, 'the tracks').toEqual(['track:CDS:omit', 'track_2:tRNA:omit']);
+  await generate(page);
+  const drawnSlots = () => page.evaluate(() => [...window.__GBDRAW_APP__.svgContainer.querySelector('svg')
+    .querySelectorAll('[data-gbdraw-slot-renderer="feature_density"]')].map((group) => group.getAttribute('data-gbdraw-slot-id')));
+  expect(await drawnSlots(), 'drawn density tracks').toEqual(['density_track']);
+  const captions = async () => ({
+    result: (await semanticSnapshot(page)).legend.map((row) => row.caption),
+    // The Legend editor's list (a density track's gradient row is not one of its entries).
+    list: await page.evaluate(() => window.__GBDRAW_APP__.legendEntries.map((entry) => entry.caption))
+  });
+  const generated = await captions();
+  expect(generated.result, 'Result Legend rows').toContain('CDS density');
+  expect([...generated.result, ...generated.list].filter((caption) => caption === 'tRNA density'), 'rows of the left-out track').toEqual([]);
+  await colorLegendRow(page, 'CDS');
+  expect(await captions(), 'Legend rows after the live edit').toEqual(generated);
+  await expectLiveEqualsGenerate(page, { label: 'feature density track left out' });
+  expect(await drawnSlots(), 'drawn density tracks after Generate').toEqual(['density_track']);
+  // The checkbox off draws the track that matches nothing, as an empty track with its Legend row.
+  await page.evaluate(() => window.__GBDRAW_APP__.setFeatureDensityTrackField('track_2', 'empty', false));
+  await generate(page);
+  expect(await drawnSlots(), 'drawn density tracks with the checkbox off').toEqual(['density_track', 'density_track_2']);
+  expect((await captions()).result, 'Result Legend rows with the checkbox off').toContain('tRNA density');
+});
+
 // OV-3007 option A (Owner D-35, 2026-11-09): turning Use custom stack on gives each Region Annotation set the rows
 // Python's automatic placement draws it in, so the live Result and the next Generate draw the set as before.
 // The drawn figure: the whole Result SVG. Both modes name and tag every slot group from its slot, with or without a
