@@ -535,6 +535,109 @@ def test_corner_legend_clears_obstacles_outside_the_primary() -> None:
             ), (placement, primary.local_bounds, legend.local_bounds)
 
 
+# A primary whose edges are not integers, with the record box as its only
+# obstacle (a figure without labels). Just past its left and top edges, the
+# Legend's far edge rounds one ulp into the clearance (OV-4183).
+_FRACTIONAL_PRIMARY = Aabb(42.87394635142861, 42.19558856726552, 882.3421049806221, 881.6637471964591)
+
+
+def test_corner_legend_just_past_a_fractional_primary_edge_is_placed() -> None:
+    """OV-4183: the Legend goes 8 px left of the primary, top-aligned, as the base put it."""
+    plan = plan_composition(
+        CompositionRequest(
+            primary=_item("primary", _FRACTIONAL_PRIMARY),
+            legend=_item("legend", Aabb(0.0, -10.0, 291.0790767122064, 318.00895314042697)),
+            legend_placement=LegendPlacement.UPPER_LEFT,
+            overlay_obstacles=(_FRACTIONAL_PRIMARY,),
+        )
+    )
+    legend = _bounds(plan, "legend")
+    primary = _bounds(plan, "primary")
+    assert plan.overlay_resolution is OverlayResolution.CANVAS_GROWTH
+    assert plan.canvas_bounds == Aabb(0.0, 0.0, 1170.5472353414, 871.4681586291936)
+    assert legend == Aabb(16.0, 16.0, 307.0790767122064, 344.00895314042697)
+    # The record box's edge less the clearance rounds past the Legend's edge
+    # by one ulp; the Legend steps out of it.
+    assert 8.0 <= primary.min_x - legend.max_x <= 8.0 + 1e-9
+    assert not legend.intersects(plan.overlay_obstacles[0], clearance=8.0)
+
+
+def _base_column_placement(
+    primary: Aabb,
+    legend: Aabb,
+    placement: LegendPlacement,
+    clearance: float,
+) -> Aabb:
+    """Where the base put a corner Legend that fits nowhere inside the primary:
+    beside it or above or below it, aligned with its corner, whichever adds
+    less area, then less extent, then sideways first."""
+    left = placement in {LegendPlacement.UPPER_LEFT, LegendPlacement.LOWER_LEFT}
+    upper = placement in {LegendPlacement.UPPER_LEFT, LegendPlacement.UPPER_RIGHT}
+    aligned_x = primary.min_x if left else primary.max_x - legend.width
+    aligned_y = primary.min_y if upper else primary.max_y - legend.height
+    beside_x = primary.min_x - clearance - legend.width if left else primary.max_x + clearance
+    beyond_y = primary.min_y - clearance - legend.height if upper else primary.max_y + clearance
+
+    def growth(min_x: float, min_y: float) -> tuple[Aabb, float, float]:
+        bounds = legend.translated(min_x - legend.min_x, min_y - legend.min_y)
+        union = union_aabbs((primary, bounds))
+        assert union is not None
+        added_area = (union.width * union.height) - (primary.width * primary.height)
+        added_extent = (union.width - primary.width) + (union.height - primary.height)
+        return bounds, added_area, added_extent
+
+    beside = growth(beside_x, aligned_y)
+    beyond = growth(aligned_x, beyond_y)
+    return beside[0] if beside[1:] <= beyond[1:] else beyond[0]
+
+
+def test_corner_legend_without_labels_takes_the_base_column() -> None:
+    """OV-4183: with the record box as the only obstacle, every Legend is placed,
+    clear of it, where the base put it; when the base's column rounded into the
+    clearance, a few ulps outward of it (within 1e-9 px)."""
+    import random
+
+    from gbdraw.layout.composition import _place_overlay_legend
+
+    rnd = random.Random(4183)
+    exact = 0
+    for _trial in range(1500):
+        min_x = rnd.uniform(-60.0, 60.0)
+        min_y = rnd.uniform(-60.0, 60.0)
+        primary = Aabb(min_x, min_y, min_x + rnd.uniform(80.0, 1200.0), min_y + rnd.uniform(80.0, 1200.0))
+        local_x = rnd.uniform(-20.0, 20.0)
+        local_y = rnd.uniform(-20.0, 20.0)
+        legend = Aabb(
+            local_x,
+            local_y,
+            local_x + rnd.uniform(10.0, 1.3 * primary.width),
+            local_y + rnd.uniform(10.0, 1.3 * primary.height),
+        )
+        spacing = CompositionSpacing(overlay_clearance_px=rnd.choice((0.0, 3.5, 8.0, 12.25)))
+        clearance = spacing.overlay_clearance_px
+        for placement in _OVERLAY_PLACEMENTS:
+            working, _conflicts, resolution = _place_overlay_legend(
+                primary, _item("legend", legend), placement, (primary,), spacing
+            )
+            bounds = working.bounds
+            base = _base_column_placement(primary, legend, placement, clearance)
+            case = (placement, primary, legend, clearance)
+            assert resolution is OverlayResolution.CANVAS_GROWTH, case
+            assert not bounds.intersects(primary, clearance=clearance), case
+            if not base.intersects(primary, clearance=clearance):
+                assert bounds == base, case
+                exact += 1
+            else:
+                assert all(
+                    abs(value - base_value) <= 1e-9
+                    for value, base_value in zip(
+                        (bounds.min_x, bounds.min_y, bounds.max_x, bounds.max_y),
+                        (base.min_x, base.min_y, base.max_x, base.max_y),
+                    )
+                ), case
+    assert exact > 4000
+
+
 @pytest.mark.parametrize(
     ("legend_placement", "title_placement"),
     [
@@ -696,11 +799,12 @@ _OVERLAY_PLACEMENTS = (
 
 
 def test_overlay_search_keeps_the_recorded_placements() -> None:
-    """1,200 seeded cases, digest and counts recorded at the base (a86dd2d74).
+    """1,200 seeded cases, counted by resolution and hashed in two digests.
 
-    OV-3905 changed only the canvas-growth outcomes (the Legend leaves the
-    primary only as far as it needs); the anchored and shifted ones are the
-    base's, byte for byte.
+    The anchored and shifted outcomes are the base's, byte for byte: their
+    digest was recorded at the base (a86dd2d74). OV-3905 changed the
+    canvas-growth outcomes (the Legend leaves the primary only as far as it
+    needs); their digest was recorded with OV-4183.
     """
 
     import hashlib
@@ -727,13 +831,24 @@ def test_overlay_search_keeps_the_recorded_placements() -> None:
         resolution.value: sum(1 for outcome in outcomes if outcome[0] == resolution.value)
         for resolution in OverlayResolution
     }
-    digest = hashlib.sha256(repr(outcomes).encode()).hexdigest()
+    growth = OverlayResolution.CANVAS_GROWTH.value
+    digests = {
+        "inside the primary": hashlib.sha256(
+            repr([outcome for outcome in outcomes if outcome[0] != growth]).encode()
+        ).hexdigest(),
+        "canvas growth": hashlib.sha256(
+            repr([outcome for outcome in outcomes if outcome[0] == growth]).encode()
+        ).hexdigest(),
+    }
     assert counts == _RECORDED_OVERLAY_COUNTS
-    assert digest == _RECORDED_OVERLAY_DIGEST
+    assert digests == _RECORDED_OVERLAY_DIGESTS
 
 
 _RECORDED_OVERLAY_COUNTS = {"anchored": 166, "shifted": 312, "canvas_growth": 722}
-_RECORDED_OVERLAY_DIGEST = "657b20bcbbfd6597152fc1d82baad6ea2e0f0ab7b6dc83b3899958640258ebf4"
+_RECORDED_OVERLAY_DIGESTS = {
+    "inside the primary": "972d65b76ab07228de92c91ee242b8dafed1644701318432c4c60b1b9cf75099",
+    "canvas growth": "f7db9a91f10fdafd8b868b264f98acf476006d5702dc73c4a3c6f4dbf63033b4",
+}
 
 
 def test_overlay_search_tests_each_obstacle_once_per_placement(monkeypatch: pytest.MonkeyPatch) -> None:
