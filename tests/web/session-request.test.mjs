@@ -3060,6 +3060,10 @@ for (const [label, targetPatch, transformPatch, requestPatch] of [
   ]) {
     change();
     assert.equal(committedEditorIntentIsCurrent(reflow), false, `${label}: changed`);
+    // A Feature visibility table the page rejects (Generate's error) changes nothing on the figure: it reads as
+    // unchanged; every other value still counts.
+    assert.equal(committedEditorIntentIsCurrent(reflow, { visibilityRejected: true }), label.startsWith('a Feature visibility'),
+      `${label}: changed while the page rejects the visibility table`);
     restore();
     assert.equal(committedEditorIntentIsCurrent(reflow), true, `${label}: written back`);
   }

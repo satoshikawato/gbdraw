@@ -81,7 +81,8 @@ const actionState = {
     querySelector: (selector) => (selector === 'svg' ? {} : null)
   }),
   labelReflowProcessing: ref(false),
-  errorLog: ref(null)
+  errorLog: ref(null),
+  labelReflowLastError: ref(null)
 };
 const actions = createFeatureVisibilityActions({
   state: withDrawings(actionState),
@@ -323,7 +324,8 @@ assert.equal(appliedPreviewChanges.length, previewChangeCountBeforeStaleApply);
     biologicalFeatures: ref([]), svgResultIdentity: ref(null), mode: 'circular',
     svgContainer: ref({ querySelector: (selector) => (selector === 'svg' ? {} : null) }),
     labelReflowProcessing: ref(false),
-    errorLog: ref(null)
+    errorLog: ref(null),
+    labelReflowLastError: ref(null)
   };
   const productPreparation = rulePreparationFor(productState);
   const productActions = createFeatureVisibilityActions({
@@ -383,7 +385,8 @@ assert.equal(appliedPreviewChanges.length, previewChangeCountBeforeStaleApply);
     biologicalFeatures: ref([]), svgResultIdentity: ref(null), mode: 'circular',
     svgContainer: ref({ querySelector: (selector) => (selector === 'svg' ? {} : null) }),
     labelReflowProcessing: ref(false),
-    errorLog: ref(null)
+    errorLog: ref(null),
+    labelReflowLastError: ref(null)
   };
   const panel = createFeatureVisibilityActions({
     state: withDrawings(panelState),
@@ -482,7 +485,8 @@ assert.equal(appliedPreviewChanges.length, previewChangeCountBeforeStaleApply);
     biologicalFeatures: ref([]), svgResultIdentity: ref(null), mode: 'circular',
     svgContainer: ref({ querySelector: (selector) => (selector === 'svg' ? {} : null) }),
     labelReflowProcessing: ref(false),
-    errorLog: ref(null)
+    errorLog: ref(null),
+    labelReflowLastError: ref(null)
   };
   const ports = {};
   const owner = createFeatureVisibilityActions({
@@ -589,7 +593,8 @@ assert.equal(appliedPreviewChanges.length, previewChangeCountBeforeStaleApply);
     selectedResultIndex: ref(0),
     biologicalFeatures: ref([]), svgResultIdentity: ref(null), mode: 'circular',
     svgContainer: ref({ querySelector: (selector) => (selector === 'svg' ? {} : null) }),
-    errorLog: ref(null)
+    errorLog: ref(null),
+    labelReflowLastError: ref(null)
   };
   const owner = createFeatureVisibilityActions({
     state: withDrawings(rerenderState),
@@ -633,6 +638,16 @@ assert.equal(appliedPreviewChanges.length, previewChangeCountBeforeStaleApply);
   await owner.projectFeatureVisibility();
   await rejected;
   assert.deepEqual(follows, [], 'a superseded edit of a rejected table asks for nothing');
+  // OV-4001: a rerender run while the table was rejected read it and failed. A table Generate accepts again asks for
+  // it once more, though the shown Result draws its rules; with no failure shown it asks for nothing.
+  rerenderState.labelReflowProcessing.value = false;
+  await owner.setFeatureVisibilityRuleField(0, 'value', '^A$');
+  assert.deepEqual(follows, [], 'an accepted table after a rejected one, no rerender failed: nothing');
+  await owner.setFeatureVisibilityRuleField(0, 'value', '[');
+  rerenderState.labelReflowLastError.value = { code: 'REGEX_SYNTAX' };
+  follows.length = 0;
+  await owner.setFeatureVisibilityRuleField(0, 'value', '^A$');
+  assert.deepEqual(follows, [{ rerender: true }], 'an accepted table after a failed rerender asks for it again');
 }
 
 // OV-1141: with no rerender running, a Result display (`projectFeatureVisibility`
@@ -678,7 +693,8 @@ assert.equal(appliedPreviewChanges.length, previewChangeCountBeforeStaleApply);
     selectedResultIndex: ref(0),
     biologicalFeatures: ref([]), svgResultIdentity: ref(null), mode: 'circular',
     svgContainer: ref({ querySelector: (selector) => (selector === 'svg' ? {} : null) }),
-    errorLog: ref(null)
+    errorLog: ref(null),
+    labelReflowLastError: ref(null)
   };
   // Python's rule matches are evaluated over the catalog's biological features.
   displayState.biologicalFeatures = ref(resultCatalogFeatures(displayState, 'circular').biological);

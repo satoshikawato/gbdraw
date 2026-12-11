@@ -1897,6 +1897,22 @@ test('a label text edit on a Linear diagram draws the leader Generate draws, Aut
   await popupEdit(page, 'FL1', { labelText: 'alpha protein, edited live with a much longer text' });
   await expectLiveEqualsGenerate(page, { allowed: [], label: 'the edit on a Linear diagram' });
 });
+// The label text edit of FL2 from its popup, one label only.
+const editFl2LabelText = (page) => evaluateWithRetainedPromise(page, async () => {
+  const app = window.__GBDRAW_APP__;
+  await app.openFeatureEditorFromList(app.filteredFeatures.find((item) => item.locus_tag === 'FL2'), null);
+  await window.Vue.nextTick();
+  app.clickedFeature.labelText = 'beta protein, edited live';
+  await app.updateClickedFeatureLabelText();
+  if (app.labelTextScopeDialog.show) await app.handleLabelTextScopeChoice('single');
+  if (app.hiddenLabelTextDialog.show) await app.handleHiddenLabelTextChoice('show');
+  app.clickedFeature = null;
+});
+// The codes of the rule table error the page reports and of the rerender's failure notice.
+const liveFailures = (page) => page.evaluate(async () => {
+  const { state } = await import('/gbdraw/web/js/state.js');
+  return { rule: state.errorLog.value?.code ?? null, rerender: state.labelReflowLastError.value?.code ?? null };
+});
 // OV-4000: with Auto Reflow on, a label text edit asks for a rerender; an Undo
 // made while that rerender runs restores the text, and asks for none, since the
 // shown Result draws the restored text. The rerender read the edited text, so
@@ -1905,16 +1921,7 @@ test('an Undo inside the rerender of a label text edit leaves the label Generate
   test.setTimeout(300_000);
   await open(page, { mode: 'linear', results: 'single', reflow: 'on' });
   await holdNextRerender(page);
-  await evaluateWithRetainedPromise(page, async () => {
-    const app = window.__GBDRAW_APP__;
-    await app.openFeatureEditorFromList(app.filteredFeatures.find((item) => item.locus_tag === 'FL2'), null);
-    await window.Vue.nextTick();
-    app.clickedFeature.labelText = 'beta protein, edited live';
-    await app.updateClickedFeatureLabelText();
-    if (app.labelTextScopeDialog.show) await app.handleLabelTextScopeChoice('single');
-    if (app.hiddenLabelTextDialog.show) await app.handleHiddenLabelTextChoice('show');
-    app.clickedFeature = null;
-  });
+  await editFl2LabelText(page);
   await insideHeldRerender(page);
   // The rerender is held, so the Undo is not followed by a settle here.
   await page.evaluate(() => window.__GBDRAW_HISTORY__.undo());
@@ -1922,6 +1929,54 @@ test('an Undo inside the rerender of a label text edit leaves the label Generate
     .filter((row) => row.labelText).length), 'the Undo takes the label text back').toBe(0);
   await releaseRerender(page);
   await expectLiveEqualsGenerate(page, { label: 'an Undo inside the label text edit\'s rerender' });
+});
+// A visibility rule value Generate rejects (an invalid regex), typed while the
+// rerender of a label text edit runs, changes nothing on the figure: the page
+// keeps the rules it last accepted and reports Generate's error. The rerender
+// drew the edit from those rules, so its Result is kept; it does not run again
+// into the rejected table. Restoring the value then leaves the label Generate
+// draws. The verdict on the typed table comes after the rerender's reply
+// (`pending`), as when the Worker draws first, or before it (`known`).
+for (const verdict of ['pending', 'known']) {
+  test(`a rejected visibility rule value typed inside the rerender of a label text edit keeps the edit Generate draws, verdict ${verdict}, Auto Reflow on`, async ({ page }) => {
+    test.setTimeout(300_000);
+    await open(page, { mode: 'linear', results: 'single', reflow: 'on' });
+    await addVisibilityRule(page, FL1_OFF);
+    await holdNextRerender(page);
+    await editFl2LabelText(page);
+    await insideHeldRerender(page);
+    await evaluateWithRetainedPromise(page, async (known) => {
+      const typed = window.__GBDRAW_APP__.setFeatureVisibilityRuleField(0, 'value', '^(A');
+      if (known) await typed;
+      window.__RERENDER_HOLD__.release();
+      delete window.__GBDRAW_TEST_HOOKS__.beforeDiagramGenerationResponse;
+      await typed;
+    }, verdict === 'known');
+    await settleLive(page);
+    expect(await liveFailures(page), 'the page reports the rule error; the rerender did not fail').toEqual({ rule: 'REGEX_SYNTAX', rerender: null });
+    await evaluateWithRetainedPromise(page, () => window.__GBDRAW_APP__.setFeatureVisibilityRuleField(0, 'value', '^fl1$'));
+    await settleLive(page);
+    expect(await liveFailures(page), 'restoring the value clears the rule error').toEqual({ rule: null, rerender: null });
+    await expectLiveEqualsGenerate(page, { allowed: [], label: `a rejected rule value typed inside the label text edit's rerender (${verdict})` });
+  });
+}
+// OV-4001: a label text edit made while the visibility table is rejected asks
+// for a rerender that reads that table and fails, as a Generate would. Restoring
+// the value runs it again: the failure notice goes, and live draws the edit as
+// Generate does.
+test('a label text edit made while a visibility rule value is rejected is drawn once the value is restored, Auto Reflow on', async ({ page }) => {
+  test.setTimeout(300_000);
+  await open(page, { mode: 'linear', results: 'single', reflow: 'on' });
+  await addVisibilityRule(page, FL1_OFF);
+  await evaluateWithRetainedPromise(page, () => window.__GBDRAW_APP__.setFeatureVisibilityRuleField(0, 'value', '^(A'));
+  await settleLive(page);
+  await editFl2LabelText(page);
+  await settleLive(page);
+  expect(await liveFailures(page), 'the rerender read the rejected table and failed, as Generate does').toEqual({ rule: 'REGEX_SYNTAX', rerender: 'REGEX_SYNTAX' });
+  await evaluateWithRetainedPromise(page, () => window.__GBDRAW_APP__.setFeatureVisibilityRuleField(0, 'value', '^fl1$'));
+  await settleLive(page);
+  expect(await liveFailures(page), 'restoring the value runs the rerender again').toEqual({ rule: null, rerender: null });
+  await expectLiveEqualsGenerate(page, { allowed: [], label: 'a label text edit made while the rule value was rejected, value restored' });
 });
 // The random walk's allowance for an Undo covers the edited label alone: a leader
 // lost on any other label is a difference. The test removes one to show it.

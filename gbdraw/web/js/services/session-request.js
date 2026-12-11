@@ -3595,6 +3595,8 @@ export const requestLegendEditLeaves = (state, drawing) => {
   });
 };
 
+// The resource of the Feature visibility table a request writes.
+const VISIBILITY_TABLE_RESOURCE = 'feature-visibility-table-file';
 /**
  * @param {RequestTableState} state
  * @param {RequestDrawing} drawing
@@ -3613,7 +3615,7 @@ const addGeneratedTableResources = (
     const visibility = serializeFeatureVisibilityRules(drawing.featureVisibilityRules?.value || []);
     if (visibility.trim()) {
       diagramOptions.featureVisibilityTableFile = fileRef(resources.addText(
-        'feature-visibility-table-file', 'feature-visibility-table-file', 'feature-visibility.tsv', visibility
+        VISIBILITY_TABLE_RESOURCE, VISIBILITY_TABLE_RESOURCE, 'feature-visibility.tsv', visibility
       ));
     }
   }
@@ -9314,8 +9316,21 @@ const readCommittedEditorIntent = (state, drawing, records, tables) => {
   };
 };
 /**
+ * An editor intent reading as `committedEditorIntentIsCurrent` compares it: the Feature visibility table apart from
+ * the other values.
+ * @param {ReturnType<typeof readCommittedEditorIntent>} intent
+ */
+const comparedEditorIntent = ({ tableOptions, resources, ...edits }) => {
+  const { featureVisibilityTableFile = null, ...otherTables } = tableOptions;
+  const { [VISIBILITY_TABLE_RESOURCE]: visibilityResource = null, ...otherResources } = resources;
+  return {
+    others: JSON.stringify({ ...edits, tableOptions: otherTables, resources: otherResources }),
+    visibility: JSON.stringify([featureVisibilityTableFile, visibilityResource])
+  };
+};
+/**
  * Per candidate of `projectCommittedEditorIntent`: whether the page still holds the editor intent it read.
- * @type {WeakMap<object, () => boolean>}
+ * @type {WeakMap<object, (visibilityRejected: boolean) => boolean>}
  */
 const committedEditorIntentReads = new WeakMap();
 /**
@@ -9323,12 +9338,15 @@ const committedEditorIntentReads = new WeakMap();
  * a Result drawn from it shows the editor intent as a request built now would. A rerender admits its Result only
  * while this holds (OV-3845, OV-4000), whichever writer (an edit, Undo, Redo) changed a value meanwhile. The live
  * setting writes are the caller's: a change to a setting a rerender applies replaces that rerender (`runLabelReflow`).
+ * A Feature visibility table the page rejects (`visibilityRejected`: Generate rejects the one the drawing holds now)
+ * changes nothing on the figure, so it reads as unchanged: a Result drawn before it is still current.
  * @param {object} candidate A candidate `projectCommittedEditorIntent` returned.
+ * @param {{ visibilityRejected?: boolean }} [page]
  */
-export const committedEditorIntentIsCurrent = (candidate) => {
+export const committedEditorIntentIsCurrent = (candidate, { visibilityRejected = false } = {}) => {
   const isCurrent = committedEditorIntentReads.get(candidate);
   if (!isCurrent) throw new Error('The candidate was not projected from the editor intent.');
-  return isCurrent();
+  return isCurrent(visibilityRejected);
 };
 
 /**
@@ -9384,8 +9402,11 @@ export const projectCommittedEditorIntent = ({
   options.featureOverrides = intent.featureOverrides;
   Object.assign(options, intent.tableOptions);
   Object.assign(candidate.resources, intent.resources);
-  const read = JSON.stringify(intent);
-  committedEditorIntentReads.set(candidate, () => JSON.stringify(readIntent()) === read);
+  const read = comparedEditorIntent(intent);
+  committedEditorIntentReads.set(candidate, (visibilityRejected) => {
+    const now = comparedEditorIntent(readIntent());
+    return now.others === read.others && (visibilityRejected || now.visibility === read.visibility);
+  });
   projectCanonicalSessionRequest({
     renderRequest: candidate.renderRequest,
     resources: candidate.resources,

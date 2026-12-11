@@ -1707,6 +1707,8 @@ const mergeCircularRecordPositions = (records, currentPositions) => {
  * @property {string} [kind]
  * @property {((progress: any) => void) | null} [onProgress]
  * @property {() => boolean} [shouldAdmit]
+ * @property {(() => Promise<unknown> | null) | null} [settleAdmission] Before each `shouldAdmit` reads the page, the
+ *   promise of a verdict it reads that is still being reached, which the admission waits for; null: none.
  * @property {((payload: Record<string, any>, options?: { onProgress?: ((progress: any) => void) | null, held?: ReturnType<typeof selectHeldRenderState> }) => Promise<any>) | null} [generationExecutor] Test seam.
  * @property {typeof admitFeatureCatalog} [catalogAdmission]
  * @property {typeof prepareCandidateRenderCommit} [prepareCommit]
@@ -1786,7 +1788,8 @@ export const executeCanonicalRenderCandidate = async ({
   heldFeatureCatalog = null,
   heldResults = null,
   drawingId = null,
-  prepareAdmittedMatches = null
+  prepareAdmittedMatches = null,
+  settleAdmission = null
 }) => {
   if (!canonical?.renderRequest || !canonical?.resources) {
     throw new Error('Canonical candidate execution requires a request and resources.');
@@ -1804,7 +1807,12 @@ export const executeCanonicalRenderCandidate = async ({
         resources: canonical.resources
       }, { onProgress: onProgress, held, drawingId });
   const results = generationResponse.results;
-  if (!shouldAdmit()) {
+  // Each admission check reads the page once the verdicts it reads are reached.
+  const admits = async () => {
+    for (let settling = settleAdmission?.(); settling; settling = settleAdmission?.()) await settling;
+    return shouldAdmit();
+  };
+  if (!await admits()) {
     return { status: /** @type {const} */ ('superseded'), generationResponse, elapsedMs: getNow() - startedAt };
   }
   if (results?.error) {
@@ -1842,7 +1850,7 @@ export const executeCanonicalRenderCandidate = async ({
     mode
   });
   recordSessionLifecycleEvent('candidate-result-validation-end');
-  if (prepareAdmittedMatches && (!await prepareAdmittedMatches(catalogState) || !shouldAdmit())) {
+  if (prepareAdmittedMatches && (!await prepareAdmittedMatches(catalogState) || !await admits())) {
     return { status: /** @type {const} */ ('superseded'), generationResponse, elapsedMs: getNow() - startedAt };
   }
   recordSessionLifecycleEvent('result-admission-start');
@@ -3051,6 +3059,11 @@ export const createRunAnalysis = ({
     // Without `asGiven`, the preparation wrote each rule as `normalizeSpecificRule` does.
     return { rules: /** @type {readonly SpecificColorRule[]} */ (candidate.rules), shouldAdmit: () => rulePreparation.isCurrent(candidate.snapshot) && isCurrent() };
   };
+
+  // Whether Generate rejects the Feature visibility table the shown drawing holds now, as the rule owner's
+  // evaluation answered it (a promise while it runs); the projection shows nothing of such a table.
+  /** @returns {boolean | Promise<boolean>} */
+  const visibilityTableRejected = () => (rulePreparation ? rulePreparation.visibilityTableRejected() : false);
 
   // A render of the committed Session draws the drawing's live editor paint (PD-OI-102): the
   // label rerender and a committed candidate (a record rotation, an alignment Apply, OV-1083)
@@ -6463,8 +6476,15 @@ export const createRunAnalysis = ({
         // Nor is a Result whose editor intent changed while it ran (any value the request read): an Undo asks for
         // no rerender when the shown Result draws what it restores, so this one runs again (OV-3845, OV-4000). A
         // record rotation or an alignment Apply does not ask: History refuses an Undo while it runs, and an edit
-        // made meanwhile asks for its own rerender, which runs after it.
-        shouldAdmit: () => paint.shouldAdmit() && committedEditorIntentIsCurrent(canonical),
+        // made meanwhile asks for its own rerender, which runs after it. A Feature visibility table the page
+        // rejects changes nothing, as for the projection, so it does not make the Result stale; the admission
+        // waits for the verdict on a table typed meanwhile (`visibilityTableRejected`).
+        settleAdmission: () => {
+          const rejected = visibilityTableRejected();
+          return typeof rejected === 'boolean' ? null : rejected;
+        },
+        shouldAdmit: () => paint.shouldAdmit()
+          && committedEditorIntentIsCurrent(canonical, { visibilityRejected: visibilityTableRejected() === true }),
         prepareCommit: prepareReflowResultCommit,
         prepareCommitInput: {
           featureColorOverrides: drawing.featureColorOverrides,
