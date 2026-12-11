@@ -431,11 +431,13 @@ under "Cited ids without a record".
   - `tests/web/feature-color-actions.test.mjs`
   - `tests/web/feature-identity-overrides.playwright.spec.js`
   - `tests/web/legend-row-names.test.mjs`
+  - `tests/web/legend-sync.test.mjs`
   - `tests/web/legend-zero-shift.playwright.spec.js`
   - `tests/web/live-generate-parity-legend.playwright.spec.js`
   - `tests/web/mode-scoped-session.test.mjs`
   - `tests/web/preview-item-popup.test.mjs`
   - `tests/web/source-legend-reconciliation.playwright.spec.js`
+  - `tests/web/specific-color-actions.test.mjs`
   - `tests/web/svg-result-ingestion.test.mjs`
 
 - [PD-OI-062](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-062-batch-live-edits-projected-on-result-mount): Batch live edits projected on Result mount. ACCEPTED, concern `web.batch.live-edit-projection`, scenario revision 1.
