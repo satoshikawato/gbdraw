@@ -48,6 +48,7 @@ import { LEGEND_EDIT_CONFIG_PATHS } from '../services/legend-draft-rows.js';
 /** @import { LosatCacheInfoEntry } from '../services/losat-cache.js' */
 /** @import { ErrorTextPart } from '../utils/error-normalization.js' */
 /** @import { RecordPlace, RecordPlaceInput } from '../contracts/card-windows.generated.js' */
+/** @import { SessionCliInvocation } from '../contracts/session.generated.js' */
 
 /**
  * @typedef {{ path?: unknown, name?: unknown, kind?: unknown, slot?: unknown }} FileMetadataInput One file's metadata as a caller supplies it.
@@ -2708,14 +2709,10 @@ export const summarizeLosatRuntimes = (cacheInfo, cacheMap) => {
  */
 
 /**
- * @typedef {object} RunInfoInvocation The CLI invocation of a command, with its file arguments shown by visible name.
- * @property {number} schema
- * @property {'circular' | 'linear'} mode
- * @property {string[]} args
- * @property {string[]} renderFormats
- * @property {{ argIndex: number, slot: string, name: string }[]} fileBindings
- * @property {string} generatedBy
- * @property {boolean} sessionExportable
+ * @typedef {SessionCliInvocation & { mode: 'circular' | 'linear', fileBindings: { argIndex: number, slot: string, name: string }[], sessionExportable: boolean }} RunInfoInvocation The CLI invocation of a command (the Session's `cliInvocation`), with its file arguments shown by visible name.
+ */
+
+/**
  * @typedef {object} RunInfoSourceRecipe The Source recipe of a Run info, which the Run info tab shows.
  * @property {boolean} available
  * @property {string} command '' when unavailable
