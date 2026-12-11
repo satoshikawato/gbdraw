@@ -220,10 +220,13 @@ def test_the_cli_draws_skew_as_typed_else_by_the_layout_default(words: list[str]
     assert _shown_skew(args) is shown
 
 
-@pytest.mark.parametrize("form", ["depth_table", "depth_tables", "depth_files"])
-def test_a_depth_track_is_refused_on_one_circle_in_every_input_form(form: str, tmp_path) -> None:
-    # OV-3117: only the singular forms were refused; a table per record reached the first record's depth builder.
+@pytest.mark.parametrize("form", ["depth_table", "depth_tables", "depth_files", "depth_tracks"])
+def test_one_circle_draws_without_depth_in_every_input_form(form: str, tmp_path) -> None:
+    # OV-4086 (A2): one circle draws without its depth tracks instead of refusing the figure (OV-3117 had refused
+    # only the singular forms; a table per record reached the first record's depth builder).
     import pandas as pd
+
+    from gbdraw.api.options import DepthTrackInput
 
     records = [_record("alpha", 30_000), _record("beta", 20_000)]
     tables = [
@@ -235,14 +238,118 @@ def test_a_depth_track_is_refused_on_one_circle_in_every_input_form(form: str, t
         path = tmp_path / f"{record.id}.tsv"
         table.to_csv(path, sep="\t", header=False, index=False)
         files.append(str(path))
-    given = {"depth_table": tables[0], "depth_tables": tables, "depth_files": files}[form]
-    with pytest.raises(ValidationError, match="Depth tracks are not drawn") as refused:
-        build_circular_multi_diagram(
-            records,
-            options=CircularDiagramOptions(**{form: given}),
-            layout=CircularMultiRecordOptions(record_layout="one_circle"),
-        )
-    assert refused.value.diagnostic == {"code": "TRACK_INVALID", "reason": "ONE_CIRCLE_DEPTH"}
+    given = {
+        "depth_table": tables[0], "depth_tables": tables, "depth_files": files,
+        "depth_tracks": (DepthTrackInput(files, label="Cover"),),
+    }[form]
+    with_depth = build_circular_multi_diagram(
+        records,
+        options=CircularDiagramOptions(**{form: given}),
+        layout=CircularMultiRecordOptions(record_layout="one_circle"),
+    )
+    assert with_depth.tostring() == _one_circle_svg(records)
+
+
+def _one_circle_input_files(tmp_path) -> tuple[str, dict[str, list[str]]]:
+    """Two records in one GenBank file, and for each input one circle does not draw, its command words: a region
+    table, a depth table and a conservation BLAST table."""
+
+    from Bio import SeqIO
+
+    source = tmp_path / "two.gb"
+    SeqIO.write([_record("alpha", 30_000), _record("beta", 20_000)], source, "genbank")
+    regions = tmp_path / "regions.tsv"
+    regions.write_text(
+        "set_id\tid\tmark\trecord\tstart\tend\tlabel\nislands\tisland\tband\tbeta\t2000\t8000\tIsland A\n",
+        encoding="utf-8",
+    )
+    depth = tmp_path / "cover.depth.tsv"
+    depth.write_text(
+        "".join(f"{name}\t{position}\t10\n" for name, length in (("alpha", 30_000), ("beta", 20_000))
+                for position in range(1, length + 1, 100)),
+        encoding="utf-8",
+    )
+    blast = tmp_path / "ring.blast.tsv"
+    blast.write_text("alpha\tbeta\t90.0\t1000\t10\t0\t1\t1000\t1\t1000\t1e-50\t500\n", encoding="utf-8")
+    return str(source), {
+        "regions": ["--annotation_table", str(regions)],
+        "depth": ["--depth_track", str(depth)],
+        "conservation": ["--conservation_blast", str(blast)],
+    }
+
+
+# The WARNING line of each input one circle leaves out: the input, then the words of the refusal it replaced.
+_ONE_CIRCLE_WARNINGS = {
+    "regions": "Region annotation set islands: Region tracks are not drawn when several records share one circle.",
+    "depth": "cover.depth.tsv: Depth tracks are not drawn when several records share one circle.",
+    "conservation": "ring.blast.tsv: Conservation rings are not drawn when several records share one circle.",
+}
+
+
+def _one_circle_warnings(caplog) -> list[str]:
+    return [item.getMessage() for item in caplog.records if item.levelname == "WARNING" and "one circle" in item.getMessage()]
+
+
+@pytest.mark.parametrize("kind", ["regions", "depth", "conservation"])
+def test_the_cli_draws_one_circle_without_regions_depth_or_rings_and_warns_once_each(kind: str, tmp_path, caplog) -> None:
+    # OV-4086 (A2): the command drew nothing and refused; it now draws the figure without the input, which it names.
+    from gbdraw.circular import circular_main
+
+    source, words = _one_circle_input_files(tmp_path)
+    circular_main(["--gbk", source, "--one_circle", "-o", str(tmp_path / "plain"), "-f", "svg"])
+    caplog.clear()
+    with caplog.at_level("WARNING"):
+        circular_main(["--gbk", source, "--one_circle", *words[kind], "-o", str(tmp_path / "with"), "-f", "svg"])
+
+    assert (tmp_path / "with.svg").read_bytes() == (tmp_path / "plain.svg").read_bytes()
+    assert _one_circle_warnings(caplog) == [_ONE_CIRCLE_WARNINGS[kind]]
+
+
+def test_a_session_replay_of_one_circle_keeps_its_inputs_and_draws_without_them(tmp_path, caplog) -> None:
+    # OV-4086 (A2): the Session keeps the region table, the depth and the comparison as set; its replay draws the
+    # figure without them and names each once.
+    from gbdraw.cli import main
+    from gbdraw.circular import circular_main
+    from tests.utils.session_files import read_session_payload
+
+    source, words = _one_circle_input_files(tmp_path)
+    circular_main(["--gbk", source, "--one_circle", "-o", str(tmp_path / "plain"), "-f", "svg"])
+    every = [word for kind in ("regions", "depth", "conservation") for word in words[kind]]
+    circular_main(["--gbk", source, "--one_circle", *every, "-o", str(tmp_path / "one"), "-f", "svg", "--save_session"])
+    assert (tmp_path / "one.svg").read_bytes() == (tmp_path / "plain.svg").read_bytes()
+    options = read_session_payload(tmp_path / "one.gbdraw")["drawings"][0]["renderRequest"]["diagramOptions"]
+    assert options.get("annotations") and options.get("depthTracks") and options.get("conservationBlastFiles")
+
+    caplog.clear()
+    with caplog.at_level("WARNING"):
+        main(["render", "--session", str(tmp_path / "one.gbdraw"), "-o", str(tmp_path / "replay"), "-f", "svg"])
+    assert (tmp_path / "replay.svg").read_bytes() == (tmp_path / "plain.svg").read_bytes()
+    assert sorted(_one_circle_warnings(caplog)) == sorted(_ONE_CIRCLE_WARNINGS.values())
+
+
+def test_one_circle_runs_no_ring_search(tmp_path, caplog, monkeypatch) -> None:
+    # OV-4086 (A2): a ring comparison is not computed on one circle; the figure is drawn without it.
+    from gbdraw.api import request_render
+    from gbdraw.circular import circular_main
+
+    def refuse(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("a ring LOSAT search ran on one circle")
+
+    monkeypatch.setattr(request_render, "resolve_circular_conservation_losat", refuse)
+    source, _words = _one_circle_input_files(tmp_path)
+    fasta = tmp_path / "other.fna"
+    fasta.write_text(">other\n" + "ACGT" * 500 + "\n", encoding="utf-8")
+    circular_main(["--gbk", source, "--one_circle", "-o", str(tmp_path / "plain"), "-f", "svg"])
+    caplog.clear()
+    with caplog.at_level("WARNING"):
+        circular_main([
+            "--gbk", source, "--one_circle", "--losat", "losatn", "--conservation_sequence", str(fasta),
+            "-o", str(tmp_path / "with"), "-f", "svg",
+        ])
+    assert (tmp_path / "with.svg").read_bytes() == (tmp_path / "plain.svg").read_bytes()
+    assert _one_circle_warnings(caplog) == [
+        "other.fna: Conservation rings are not drawn when several records share one circle."
+    ]
 
 
 def test_the_cli_refuses_one_circle_with_the_grid_canvas() -> None:
@@ -354,24 +461,17 @@ def test_a_feature_density_track_draws_each_record_on_its_own_arc_on_one_shared_
         assert all(inside[0] - 0.5 <= angle <= inside[1] + 0.5 or angle > 359.5 for angle in angles), (index, min(angles), max(angles))
 
 
-@pytest.mark.parametrize("reason", ["ONE_CIRCLE_CONSERVATION", "ONE_CIRCLE_REGIONS"])
-def test_each_one_circle_refusal_names_a_reason_the_web_words_as_the_command(reason: str) -> None:
+@pytest.mark.parametrize("kind", ["depth", "conservation", "regions"])
+def test_each_input_one_circle_leaves_out_is_worded_as_the_web_words_its_reason(kind: str) -> None:
     from pathlib import Path
 
-    from gbdraw.api.assembly_inputs import CircularAssemblyInputs
-    from gbdraw.api.diagram import _refuse_one_circle_tables
-    from gbdraw.api.config import apply_config_overrides
-    from gbdraw.diagrams.circular.assemble import _refuse_one_circle_inputs
+    from gbdraw.mode_profiles import ONE_CIRCLE_REFUSALS
 
-    with pytest.raises(ValidationError) as refused:
-        if reason == "ONE_CIRCLE_CONSERVATION":
-            _refuse_one_circle_tables(CircularAssemblyInputs(cfg=apply_config_overrides(None, None), conservation_blast_files=["ring.tsv"]))
-        else:
-            _refuse_one_circle_inputs({"annotations": object()})
-    assert refused.value.diagnostic == {"code": "TRACK_INVALID", "reason": reason}
-    # The Web shows the reason's words (utils/error-normalization.js), the command's message.
+    refusal = ONE_CIRCLE_REFUSALS[kind]  # type: ignore[index]
+    # The Web shows the reason's words (utils/error-normalization.js) where it refuses to add the input.
     words = Path(__file__).resolve().parents[1] / "gbdraw" / "web" / "js" / "utils" / "error-normalization.js"
-    assert f"  {reason}: '{refused.value}'," in words.read_text(encoding="utf-8")
+    assert f"  {refusal.reason}: '{refusal.message}'," in words.read_text(encoding="utf-8")
+    assert _ONE_CIRCLE_WARNINGS[kind].endswith(f": {refusal.message}")
 
 
 def test_records_left_off_are_logged_and_still_counted_when_the_definition_is_hidden(caplog) -> None:
