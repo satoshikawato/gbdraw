@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Mapping, Sequence, TypedDict, TypeVar
 
-from gbdraw.api.record_planning import CLI_RECORD_KEY_PREFIX
+from gbdraw.api.record_planning import cli_input_record_key
 from gbdraw.cli_utils.common import add_dpi_arg, add_font_file_args, png_dpi, register_font_files, setup_logging
 from gbdraw.config.models.root import read_stored_font_size
 from gbdraw.core.fonts import custom_font_families
@@ -1384,7 +1384,7 @@ def _set_circular_source_slot(files: CliSessionFiles, slot: str, entry: SessionR
     index = int(index_text)
     cards = files["circularSources"]
     while len(cards) <= index:
-        cards.append(CircularSourceCard(uid=f"{CLI_RECORD_KEY_PREFIX}{len(cards) + 1}", gb=None, gff=None, fasta=None))
+        cards.append(CircularSourceCard(uid=cli_input_record_key(len(cards)), gb=None, gff=None, fasta=None))
     card = cards[index]
     if suffix == ".gb":
         card["gb"] = entry

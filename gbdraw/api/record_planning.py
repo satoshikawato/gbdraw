@@ -421,6 +421,14 @@ class ResolvedRecordCollection:
 # them (gbdraw/web/js/contracts/schema.generated.js).
 CLI_RECORD_KEY_PREFIX = "record-"
 
+
+def cli_input_record_key(index: int) -> str:
+    """The record key of record input ``index`` (from 0) when it names none, ``record-<index + 1>``: the key the
+    planner gives each record it draws (alone, or before ":<k>" for one of several records of its file), the uid of
+    the CLI's File card ``index``, and the key a request decoder gives a record that stores none (schema 1)."""
+
+    return f"{CLI_RECORD_KEY_PREFIX}{index + 1}"
+
 _SOURCE_BINDING_COLUMNS = frozenset(
     f"{role}_{name}" for role in ("query", "subject") for name in ("feature_index", "feature_svg_id")
 )
@@ -2272,7 +2280,7 @@ def resolve_record_inputs(
                 except ValueError as exc:
                     raise ValidationError(str(exc)) from exc
                 reverse = False
-            base_key = record_input.record_key or f"{CLI_RECORD_KEY_PREFIX}{input_index + 1}"
+            base_key = record_input.record_key or cli_input_record_key(input_index)
             record_key = expanded_record_key(base_key, source_record_index + 1) if expands else base_key
             item = ResolvedRecordProvenance(
                 resolved_index=len(pending),
@@ -2410,7 +2418,7 @@ def record_input_manifest_from_paths(
                 presentation=RecordPresentation(
                     reverse_complement=parse_cli_bool(reverse_values[index]),
                 ),
-                record_key=f"{CLI_RECORD_KEY_PREFIX}{index + 1}",
+                record_key=cli_input_record_key(index),
             )
         )
     return RecordInputManifest(
@@ -2463,7 +2471,7 @@ def _records_table_input(record: RecordsTableRecord, index: int) -> RecordInput:
             grid_row=first.row,
             grid_column=None if windowed else first.column,
         ),
-        record_key=f"{CLI_RECORD_KEY_PREFIX}{index + 1}",
+        record_key=cli_input_record_key(index),
     )
     # A record drawn in one window carries its orientation on the window, as every request writer writes it.
     return drawn.oriented(drawn.is_reversed) if len(drawn.windows) == 1 else drawn

@@ -6272,11 +6272,12 @@ def _bind_run_files_to_their_inputs(files: Mapping[str, object], request: object
     depth track slot of ``files`` the ID of the resource its record or track took in ``request`` (the run's canonical
     request): :func:`_attach_current_web_file_bindings` binds it to that resource by ID, never to another of equal
     name and bytes (review r5b B-1). A File card (``circularSources``) holds the files of the records keyed by its uid,
-    and Linear sequence ``i`` those of CLI input ``i`` (:func:`gbdraw.session_migration.cli_input_record_key`), by
+    and Linear sequence ``i`` those of CLI input ``i`` (:func:`gbdraw.api.record_planning.cli_input_record_key`), by
     record key, as a file of several records expands into one record each (review r6b N-1); ``c_depth[j]`` and
     ``linearSeqs[i].depth[j]`` hold the file of depth track ``j`` (of its record ``i``)."""
 
-    from .session_migration import cli_input_record_key, record_file_resource_id
+    from .api.record_planning import cli_input_record_key
+    from .session_migration import record_file_resource_id
 
     records = request.get("records") if isinstance(request, Mapping) else None
     options = request.get("diagramOptions") if isinstance(request, Mapping) else None

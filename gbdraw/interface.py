@@ -31,6 +31,7 @@ from gbdraw.analysis.protein_colinearity import (
 from gbdraw.annotations import AnnotationOptions, ResolutionWarning
 from gbdraw.api.io import load_gbks as _load_gbks, load_gff_fasta as _load_gff_fasta
 from gbdraw.api.input_summary import log_input_warnings as _log_input_warnings
+from gbdraw.api.record_planning import cli_input_record_key
 from gbdraw.io.comparison_sequences import comparison_genome, read_comparison_sequence_file
 from gbdraw.io.genome import load_fasta as _load_fasta
 from gbdraw.io.record_sequences import detached_records
@@ -1304,7 +1305,7 @@ def _record_inputs(
             source=_InMemoryRecordSource(record),
             display=display,
             record_key=str(
-                record.annotations.get("gbdraw_record_key") or f"record-{index + 1}"
+                record.annotations.get("gbdraw_record_key") or cli_input_record_key(index)
             ),
         )
         for index, (record, display) in enumerate(

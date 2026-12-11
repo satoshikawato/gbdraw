@@ -226,6 +226,7 @@ from .record_planning import (
     _source_details,
     _source_key,
     alignment_record_keys,
+    cli_input_record_key,
     comparison_record_bindings,
     decide_linear_wrap,
     effective_record_presentation,
@@ -1754,7 +1755,7 @@ def _coerce_resolved_collection(
                 source_record_id=str(record.id),
                 source_kind=source_kind,
                 source_paths=source_paths,
-                record_key=record_input.record_key or f"record-{index + 1}",
+                record_key=record_input.record_key or cli_input_record_key(index),
                 cardinality=record_input.cardinality,
                 selector=record_input.selector,
                 region=None,
@@ -3228,7 +3229,7 @@ def _request_record_instance_keys(request: DiagramRequest) -> tuple[str, ...]:
     """The record instance key of each drawn record (the Web's record keys)."""
 
     return tuple(
-        record_input.record_key or f"record-{index + 1}"
+        record_input.record_key or cli_input_record_key(index)
         for index, record_input in enumerate(request.records)
     )
 

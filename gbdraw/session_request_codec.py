@@ -84,7 +84,7 @@ from gbdraw.config.models import GbdrawConfig
 from gbdraw.config.models.objects import DEFAULT_SCALAR_AXIS_LABELS
 from gbdraw.config.models.root import read_stored_font_size, style_leaf_domain
 from gbdraw.config.toml import load_config_toml
-from gbdraw.api.record_planning import _source_details
+from gbdraw.api.record_planning import _source_details, cli_input_record_key
 from gbdraw.io.input_text import GZIP_ERRORS, is_gzip_file, open_input_text, read_input_bytes
 from gbdraw.session_legacy_values import (
     LEGACY_FEATURE_SHAPES,
@@ -1605,7 +1605,7 @@ def _encode_record(
         raise CanonicalRequestEncodingError(f"Unsupported record source at index {index}.")
 
     return {
-        "recordKey": record.record_key or f"record-{index}",
+        "recordKey": record.record_key or cli_input_record_key(index - 1),
         "cardinality": record.cardinality.value,
         "display": _encode_record_display(record.display),
         "source": source_payload,
@@ -1754,7 +1754,7 @@ def _decode_record(
         record_key=(
             _required_string(item["recordKey"], f"{path}.recordKey")
             if schema >= 2
-            else f"record-{index}"
+            else cli_input_record_key(index - 1)
         ),
     )
 

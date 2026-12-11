@@ -1140,6 +1140,57 @@ def test_cli_record_files_of_several_records_are_bound_to_the_resources_of_their
     assert record_files["record-1"] != record_files["record-2"]
 
 
+@pytest.mark.parametrize("mode", ["circular", "linear"])
+def test_the_record_key_of_a_cli_input_is_one_value_for_the_planner_the_card_the_decoder_and_the_binding(
+    tmp_path: Path, mode: str,
+) -> None:
+    """Review r7b F-2: the key of CLI input i was spelled in the planner, the CLI card uid, the request decoder's
+    schema 1 default and the Session writer's record-file binding. One input of three records and one of one: the
+    four agree, so a file binds to the records of its own input whichever of them writes or reads the key."""
+
+    from gbdraw.api.record_planning import cli_input_record_key
+    from gbdraw.api.requests import EXPANDED_RECORD_KEY_SEPARATOR, expanded_record_key
+    from gbdraw.session_migration import record_file_resource_id
+    from gbdraw.session_request_codec import _decode_record
+    from tests.utils.session_files import read_session_payload
+
+    inputs = (_INPUTS / "CAVP11_contigs_79_80_86.gbk", _HMMT)
+    main = circular_cli.circular_main if mode == "circular" else linear_cli.linear_main
+    main(["--gbk", *map(str, inputs), "-o", str(tmp_path / "cli"), "-f", "svg", "--save_session"])
+
+    (drawing,) = read_session_payload(tmp_path / "cli.gbdraw")["drawings"]
+    records = drawing["renderRequest"]["records"]
+    keys = [cli_input_record_key(index) for index in range(len(inputs))]
+    assert keys == ["record-1", "record-2"]
+    # The planner: each record of input i, alone or before ":<k>" when the input's file holds several.
+    assert [record["recordKey"] for record in records] == [
+        *(expanded_record_key(keys[0], position) for position in (1, 2, 3)), keys[1],
+    ]
+    firsts = [
+        next(record for record in records if record["recordKey"].split(EXPANDED_RECORD_KEY_SEPARATOR)[0] == key)
+        for key in keys
+    ]
+    resource_ids = [record["source"]["resourceId"] for record in firsts]
+    # The CLI card uid and the Session writer's binding of each input's file.
+    bindings = drawing["webFiles"]["bindings"]["circularSources" if mode == "circular" else "linearSeqs"]
+    if mode == "circular":
+        assert [card["uid"] for card in bindings] == keys
+    assert [record_file_resource_id(records, key, "gb") for key in keys] == resource_ids
+    assert [binding["gb"]["resourceId"] for binding in bindings] == resource_ids
+    # A schema 1 request stores no record key: the decoder and the binding key its record i as input i.
+    schema_1 = [
+        {"source": record["source"], "selector": record["selector"], "region": None,
+         "presentation": record["presentation"]}
+        for record in firsts
+    ]
+    resource_paths = dict(zip(resource_ids, inputs))
+    assert [
+        _decode_record(item, index=index, mode=mode, schema=1, resource_paths=resource_paths).record_key
+        for index, item in enumerate(schema_1, start=1)
+    ] == keys
+    assert [record_file_resource_id(schema_1, key, "gb") for key in keys] == resource_ids
+
+
 def test_a_new_file_shares_a_held_resource_only_under_a_name_load_gives_it(tmp_path: Path) -> None:
     """Review r4b M-1 (D-48): the Web stores 'サイト.bed' as '<id>-bed' with its original name, and Web Load names the
     file 'サイト.bed'. The Python writer also held the resource under 'bed', so a new file 'bed' of equal bytes, which

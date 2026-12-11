@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterator, Literal, Mapping, NamedTuple, Sequence, TypedDict, cast
 
-from gbdraw.api.record_planning import CLI_RECORD_KEY_PREFIX
+from gbdraw.api.record_planning import cli_input_record_key
 from gbdraw.api.requests import EXPANDED_RECORD_KEY_SEPARATOR
 from gbdraw.exceptions import ValidationError
 from gbdraw.session_drawings import (
@@ -240,13 +240,6 @@ def _cli_binding_names(session: Mapping[str, object]) -> dict[str, str]:
         if resource_id := record_file_resource_id(records, cli_input_record_key(index), field_name):
             names.setdefault(resource_id, binding["name"])
     return names
-
-
-def cli_input_record_key(index: int) -> str:
-    """The record key of the CLI's record input ``index`` (from 0; the uid of its File card), which each request
-    record it draws has, alone or before ":<k>" (one of several records of its file)."""
-
-    return f"{CLI_RECORD_KEY_PREFIX}{index + 1}"
 
 
 def record_file_resource_id(records: object, record_key: str, field_name: str) -> str:
@@ -1035,7 +1028,6 @@ __all__ = [
     "legacy_source_reads",
     "loaded_resource_display_names",
     "loaded_resource_names",
-    "cli_input_record_key",
     "record_file_resource_id",
     "loaded_resource_file_name",
     "log_session_draft_migration",
