@@ -81,12 +81,12 @@
       "sha256": "8c3c785add1e61361b1d27de41aee0cb6a5ea26d1099e7df0bcca9e6daa146e9"
     },
     "gallery/sessions/HmmtDNA_ATskew.gbdraw": {
-      "bytes": 48650,
-      "sha256": "119833aa3358dec7e2f1d93946d03b18ae3bd7b0d6bf91dbbbe2cbc30dd821be"
+      "bytes": 48661,
+      "sha256": "5339e305eab605c0cde2568edf1d093f8ec6165591550eff1dfd24289f8f12d2"
     },
     "gallery/sessions/HmmtDNA_basic_circular.gbdraw": {
-      "bytes": 45552,
-      "sha256": "68a104883c549e25798f83eab216e4f96af4a3f93661e641ceaf2a0471c4668d"
+      "bytes": 45564,
+      "sha256": "238b30834d9979852c6dead849e2e30107d8dc006e982357a1b0c1fc04e5b006"
     },
     "gallery/sessions/Vnig_TUMSAT-TG-2018.gbdraw": {
       "bytes": 7375597,
@@ -113,8 +113,8 @@
       "sha256": "07085a05ae9de68b92e9bf2511a84973ff3e3baf52bee18f75dd7a337f7e2b94"
     },
     "gallery/sessions/lambda_basic_linear.gbdraw": {
-      "bytes": 92593,
-      "sha256": "2b92f22483de824cead476fb7f38bf2d1ed389074fbbcb1693ae38f2974def63"
+      "bytes": 92720,
+      "sha256": "2438642a2a443244e7772624004beafa844ec7e42958bd3b64fa9182f5712dde"
     },
     "gallery/sessions/majanivirus_orthogroup.gbdraw": {
       "bytes": 4827062,
