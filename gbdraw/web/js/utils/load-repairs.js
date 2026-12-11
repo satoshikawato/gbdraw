@@ -18,6 +18,7 @@ import { limitedList, moreLine } from './limited-list.js';
  *   | 'other-result-set-dropped'
  *   | 'request-part-dropped'
  *   | 'request-reference-dropped'
+ *   | 'circular-linear-comparisons-dropped'
  *   | 'setting-replaced'
  *   | 'setting-entries-dropped'
  *   | 'file-entry-dropped'
@@ -213,6 +214,9 @@ const WORDING = {
       : t('Settings: a part ({path}) could not be read and was left out, with the settings inside it.', { path }))),
   'request-reference-dropped': (repairs) => repairs.map(({ path }) => (
     t('Settings: {path} names a file or record this Session does not hold; it is left out.', { path }))),
+  // A Session 27-50's Circular request (`readResultSetRequest` in services/config.js).
+  'circular-linear-comparisons-dropped': (repairs) => repairs.map(({ path }) => (
+    t('Comparisons: the saved Circular diagram holds Linear comparison data ({path}), which a Circular diagram does not draw; it was dropped.', { path }))),
   // Free text is named by its place only (a changed one, such as an ID made
   // unique, names neither value); a value replaced by a list or an object
   // names no value used.

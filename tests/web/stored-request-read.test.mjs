@@ -752,22 +752,44 @@ test('a request whose comparisons Load holds is promoted like any other, and the
   }
 });
 
-// A Circular request of a Session 27-50 that carries a Linear comparison keeps the Comparisons notice in the Linear
-// Comparisons card after the Load upgrades it to 49, as before (C-OD14): the Linear drawing holds the classification
-// of the stored request, and the Circular drawing stays editable (its Generate is not held by a choice only the
-// Linear card offers).
+// A Circular request of a Session 27-50 that carries Linear comparisons, which no Circular drawing draws: Load drops
+// them, as it drops them from a Session 51 (below), and its dialog lists them in one line. No drawing holds them (the
+// Linear Comparisons card shows no Replace / Clear frame), so Save writes none and the next Load lists and asks
+// nothing. Before, a Session 27-44's Linear card showed a Replace / Clear frame for them that no choice could keep
+// (Save dropped them with no question), and a Session 46-50's Load dropped them with no line.
 const linearComparison = () => clone(gallery('BGC0000708-BGC0000713').renderRequest.comparisons.slice(0, 1));
-test('a Linear comparison in a Circular request of a v44 keeps the Comparisons notice in the Linear card (C-OD14)', async () => {
-  const v44 = read('tests/fixtures/sessions/HmmtDNA_basic_circular.v44-schema8.gbdraw-session.json.gz');
-  v44.renderRequest.comparisons = linearComparison();
-  const { result } = await load(v44);
-  assert.equal(result.status, 'ok', JSON.stringify(result.error));
-  assert.equal(state.activeDrawing().mode, 'circular');
-  assert.equal(state.activeDrawing().importedComparisonIntent.disposition, 'EDITABLE');
-  const intent = modeDrawing(state, 'linear').importedComparisonIntent;
-  assert.deepEqual([intent.disposition, intent.message],
-    ['DECISION_REQUIRED', 'A Circular session contains unsupported Linear comparison data.']);
-});
+const CIRCULAR_LINEAR_COMPARISONS_DROPPED = 'Comparisons: the saved Circular diagram holds Linear comparison data (renderRequest.comparisons), which a Circular diagram does not draw; it was dropped.';
+for (const [name, path] of [
+  // A Session 27-44, which Python converts, and Sessions 46-50, which Load reads in the browser: a CLI one with one
+  // drawing and a Web one with both.
+  ['v44', 'tests/fixtures/sessions/HmmtDNA_basic_circular.v44-schema8.gbdraw-session.json.gz'],
+  ['CLI v50', 'tests/fixtures/sessions/cli-circular-three-gbk.v50-cli0145.gbdraw-session.json.gz'],
+  ['Web v50', 'tests/fixtures/sessions/web-ring-color-scheme-preserved.v50.gbdraw-session.json.gz']
+]) {
+  test(`a Linear comparison in a Circular request of a ${name} is dropped at Load with one dialog line, and no drawing holds it`, async () => {
+    const stored = read(path);
+    stored.renderRequest.comparisons = linearComparison();
+    const first = await load(stored);
+    assert.equal(first.result.status, 'ok', JSON.stringify(first.result.error));
+    assert.equal(first.dialogs.flat().filter((line) => line === CIRCULAR_LINEAR_COMPARISONS_DROPPED).length, 1,
+      JSON.stringify(first.dialogs));
+    assert.equal(state.activeDrawing().mode, 'circular');
+    for (const drawing of state.drawingList()) {
+      const intent = drawing.importedComparisonIntent;
+      assert.deepEqual([drawing.mode, intent.disposition, intent.message, intent.hasCommittedComparison],
+        [drawing.mode, 'EDITABLE', '', false]);
+    }
+    assert.deepEqual(getCommittedCanonicalSession().renderRequest.comparisons, []);
+    const saved = await exportSession('probe', { askChoice: async () => 'download' });
+    assert.equal(saved.status, 'saved', JSON.stringify(saved.error));
+    const document = await readSavedSession(saved.blob);
+    assert.ok(document.drawings.every((drawing) => (drawing.renderRequest?.comparisons ?? []).length === 0));
+    const second = await load(document);
+    assert.equal(second.result.status, 'ok', JSON.stringify(second.result.error));
+    assert.deepEqual(second.dialogs, []);
+    assert.ok(state.drawingList().every((drawing) => drawing.importedComparisonIntent.disposition === 'EDITABLE'));
+  });
+}
 
 // OV-1873, Owner PQ-F3-1 (C, 2026-10-26): in a Session 51 a Linear comparison in a Circular drawing's request is a
 // setting only the other diagram type uses, so Load drops it with no notice and holds no Generate on a choice.
