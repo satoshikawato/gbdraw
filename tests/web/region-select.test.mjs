@@ -177,6 +177,72 @@ test('a span across the origin of a circular record says so and leaves New drawi
   assert.equal('newDrawingReason' in owner.popup.value, false, 'no reason: Python draws it as one window across the origin');
 });
 
+/** The records of the one-circle vectors (mito, lambda, and a crop of mito share one circle), as the owner reads them. */
+const oneCircleRecords = () => VECTORS.find((entry) => entry.name === 'circular-one-circle').records.map((record) => ({
+  resultIndex: 0, recordIndex: record.recordIndex, recordKey: record.recordKey, recordId: record.recordKey, axis: record.axis
+}));
+/** A page whose record frames all show the circle at `scale` screen pixels per frame unit. */
+const scaledRoot = (scale) => {
+  const matrix = { a: scale, b: 0, c: 0, d: scale, e: 0, f: 0, inverse: () => ({ a: 1 / scale, b: 0, c: 0, d: 1 / scale, e: 0, f: 0 }) };
+  const scaledFrame = { contains: () => false, getScreenCTM: () => matrix, isConnected: true };
+  return { querySelectorAll: (selector) => (selector.startsWith('g[data-gbdraw-record-index') ? [scaledFrame] : []) };
+};
+/** Presses at the first position, moves through the rest, and releases at the last; returns the selection. */
+const dragThrough = (records, positions, { axis, scale = 1 }) => {
+  const { owner, opened, canvas } = setup({ ports: { readAxisRecords: () => records, shownRoot: () => scaledRoot(scale) } });
+  owner.toggle();
+  const at = (position) => {
+    const { clientX, clientY } = pointAt(axis, position);
+    return { clientX: clientX * scale, clientY: clientY * scale };
+  };
+  owner.pointerDown(press(canvas, at(positions[0])));
+  for (const position of positions.slice(1)) owner.pointerMove(press(canvas, at(position)));
+  owner.pointerUp(press(canvas, at(positions.at(-1))));
+  return opened[0]?.selection;
+};
+
+test('on one circle, a drag in one move longer than half a record selects the bases it swept, either way (OV-4088)', () => {
+  const records = oneCircleRecords();
+  for (const { recordKey, axis } of records) {
+    const length = axis.source.drawnLength;
+    const [from, to] = [Math.round(length * 0.2), Math.round(length * 0.8)];
+    for (const positions of [[from + 0.5, to + 0.5], [to + 0.5, from + 0.5]]) {
+      const selection = dragThrough(records, positions, { axis });
+      assert.equal(selection.recordKey, recordKey);
+      assert.deepEqual(selection.span, { start: from, length: to - from + 1 }, `${recordKey} ${positions}`);
+    }
+  }
+});
+
+test('on one circle, a drag round the circle crosses the origin of a circular record and stops at the end of any other', () => {
+  const records = oneCircleRecords();
+  const [mito, lambda] = records;
+  const turn = 360 / Math.abs(mito.axis.degreesPerBp);
+  const mitoLength = mito.axis.source.drawnLength;
+  // From 500 bases before mito's origin clockwise round the other records (in steps of about 10 degrees) to its base 300.
+  const [first, last] = [mitoLength - 500.5, turn + 300.5];
+  const round = Array.from({ length: 29 }, (_, index) => first + ((last - first) * index) / 28);
+  const across = dragThrough(records, round, { axis: mito.axis });
+  assert.deepEqual([across.recordKey, across.span, across.source.wrapsOrigin], ['mito', { start: mitoLength - 501, length: 802 }, true]);
+  const lambdaLength = lambda.axis.source.drawnLength;
+  const stopped = dragThrough(records, [lambdaLength - 1_000.5, lambdaLength - 10.5, lambdaLength + 2_000.5], { axis: lambda.axis });
+  assert.deepEqual([stopped.recordKey, stopped.span], ['lambda', { start: lambdaLength - 1_001, length: 1_001 }]);
+});
+
+test('on one circle, a press near where two records meet starts on the record nearer the point', () => {
+  const records = oneCircleRecords();
+  const [mito, lambda] = records;
+  const mitoLength = mito.axis.source.drawnLength;
+  for (const scale of [0.73, 0.4]) {
+    for (const base of [0.5, 10.5, 30.5, 60.5]) {
+      const selection = dragThrough(records, [base, base + 1_000], { axis: lambda.axis, scale });
+      assert.deepEqual([selection.recordKey, selection.span.start], ['lambda', Math.floor(base)], `scale ${scale}, lambda base ${base}`);
+    }
+    const last = dragThrough(records, [mitoLength - 10.5, mitoLength - 1_000.5], { axis: mito.axis, scale });
+    assert.deepEqual([last.recordKey, last.span], ['mito', { start: mitoLength - 1_001, length: 991 }], `scale ${scale}, mito`);
+  }
+});
+
 test('Esc, leaving the window, turning the tool off, and another Result shown cancel a drag: no popup, capture released', () => {
   const axis = axisOf('circular-display-start');
   const cancels = {

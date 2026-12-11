@@ -23,14 +23,47 @@ test('a point Python names shows the display index and source base Python names'
     for (const record of records) {
       for (const probe of record.probes) {
         const [x, y] = probe.point;
-        const { position, inBand } = axisPosition(record.axis, { x, y });
+        const { position, offTrack } = axisPosition(record.axis, { x, y });
         assert.equal(Math.floor(position), probe.displayIndex, `${name} ${record.recordKey} display ${probe.displayIndex}`);
         assert.equal(sourceBaseAt(record.axis.source, probe.displayIndex), probe.sourceBase, `${name} source base`);
         assert.equal(displayIndexOfRecordOffset(record.axis.source, probe.recordOffset), probe.displayIndex, `${name} record offset`);
-        if (record.axis.kind === 'circular') assert.ok(inBand, `${name}: a probe lies on the feature tracks`);
+        if (record.axis.kind === 'circular') assert.equal(offTrack, 0, `${name}: a probe lies on the feature tracks`);
       }
     }
   }
+});
+
+test('on one circle a point lies on the tracks of the record whose sector holds it, and of no other (OV-4085)', () => {
+  const records = caseRecords('circular-one-circle');
+  assert.equal(new Set(records.map(({ axis }) => axis.bandInnerPx)).size, 1, 'the records share one band');
+  for (const record of records) {
+    for (const probe of record.probes) {
+      const [x, y] = probe.point;
+      const holders = records.filter((other) => axisPosition(other.axis, { x, y }).offTrack === 0).map((other) => other.recordKey);
+      assert.deepEqual(holders, [record.recordKey], `${record.recordKey} display ${probe.displayIndex}`);
+    }
+  }
+});
+
+test('on one circle a point in the gap after a record reads as its nearer end', () => {
+  const [mito, lambda] = caseRecords('circular-one-circle');
+  const { axis } = mito;
+  const { drawnLength } = axis.source;
+  const gapBases = (lambda.axis.startAngleDeg - axis.startAngleDeg) / axis.degreesPerBp - drawnLength;
+  assert.ok(gapBases > 4, 'the records are drawn apart');
+  const at = (/** @type {number} */ bases) => {
+    const radius = (axis.bandInnerPx + axis.bandOuterPx) / 2;
+    const angle = (axis.startAngleDeg + axis.degreesPerBp * bases) * Math.PI / 180;
+    return axisPosition(axis, { x: radius * Math.cos(angle), y: radius * Math.sin(angle) });
+  };
+  // A quarter into the gap after the last base: the last base, off the tracks.
+  const late = at(drawnLength + gapBases / 4);
+  assert.equal(Math.floor(late.position), drawnLength - 1);
+  assert.ok(late.offTrack > 0);
+  // A quarter of the gap before the first base: the first base, off the tracks.
+  const early = at(-gapBases / 4);
+  assert.equal(Math.floor(early.position), 0);
+  assert.ok(early.offTrack > 0);
 });
 
 test('the reader takes the records of one Result and drops a record without an axis', () => {

@@ -537,6 +537,212 @@
    ]
   },
   {
+   "name": "circular-one-circle",
+   "records": [
+    {
+     "recordIndex": 0,
+     "recordKey": "mito",
+     "axis": {
+      "kind": "circular",
+      "radiusPx": 390.0,
+      "bandInnerPx": 349.05000000000007,
+      "bandOuterPx": 386.1,
+      "startAngleDeg": -89.49865763140137,
+      "degreesPerBp": 0.005168478026789103,
+      "source": {
+       "anchorBase": 1,
+       "recordBase": 1,
+       "step": 1,
+       "sourceLength": 16569,
+       "drawnLength": 16569,
+       "isCircular": true
+      }
+     },
+     "probes": [
+      {
+       "point": [
+        3.232846,
+        -367.560783
+       ],
+       "displayIndex": 0,
+       "sourceBase": 1,
+       "recordOffset": 0
+      },
+      {
+       "point": [
+        3.266003,
+        -367.56049
+       ],
+       "displayIndex": 1,
+       "sourceBase": 2,
+       "recordOffset": 1
+      },
+      {
+       "point": [
+        178.481187,
+        -321.334478
+       ],
+       "displayIndex": 5523,
+       "sourceBase": 5524,
+       "recordOffset": 5523
+      },
+      {
+       "point": [
+        252.181171,
+        -267.424826
+       ],
+       "displayIndex": 8284,
+       "sourceBase": 8285,
+       "recordOffset": 8284
+      },
+      {
+       "point": [
+        366.739119,
+        -24.774965
+       ],
+       "displayIndex": 16568,
+       "sourceBase": 16569,
+       "recordOffset": 16568
+      }
+     ]
+    },
+    {
+     "recordIndex": 1,
+     "recordKey": "lambda",
+     "axis": {
+      "kind": "circular",
+      "radiusPx": 390.0,
+      "bandInnerPx": 349.05000000000007,
+      "bandOuterPx": 386.1,
+      "startAngleDeg": -2.8594604683215437,
+      "degreesPerBp": 0.005168478026789103,
+      "source": {
+       "anchorBase": 1,
+       "recordBase": 1,
+       "step": 1,
+       "sourceLength": 48502,
+       "drawnLength": 48502,
+       "isCircular": false
+      }
+     },
+     "probes": [
+      {
+       "point": [
+        367.118161,
+        -18.320393
+       ],
+       "displayIndex": 0,
+       "sourceBase": 1,
+       "recordOffset": 0
+      },
+      {
+       "point": [
+        367.119812,
+        -18.287276
+       ],
+       "displayIndex": 1,
+       "sourceBase": 2,
+       "recordOffset": 1
+      },
+      {
+       "point": [
+        59.389445,
+        362.745468
+       ],
+       "displayIndex": 16167,
+       "sourceBase": 16168,
+       "recordOffset": 16167
+      },
+      {
+       "point": [
+        -197.410699,
+        310.065149
+       ],
+       "displayIndex": 24251,
+       "sourceBase": 24252,
+       "recordOffset": 24251
+      },
+      {
+       "point": [
+        -138.769132,
+        -340.374072
+       ],
+       "displayIndex": 48501,
+       "sourceBase": 48502,
+       "recordOffset": 48501
+      }
+     ]
+    },
+    {
+     "recordIndex": 2,
+     "recordKey": "crop",
+     "axis": {
+      "kind": "circular",
+      "radiusPx": 390.0,
+      "bandInnerPx": 349.05000000000007,
+      "bandOuterPx": 386.1,
+      "startAngleDeg": 248.82474552424156,
+      "degreesPerBp": 0.005168478026789103,
+      "source": {
+       "anchorBase": 2001,
+       "recordBase": 2001,
+       "step": 1,
+       "sourceLength": 16569,
+       "drawnLength": 4000,
+       "isCircular": false
+      }
+     },
+     "probes": [
+      {
+       "point": [
+        -132.760671,
+        -342.762286
+       ],
+       "displayIndex": 0,
+       "sourceBase": 2001,
+       "recordOffset": 0
+      },
+      {
+       "point": [
+        -132.729751,
+        -342.774261
+       ],
+       "displayIndex": 1,
+       "sourceBase": 2002,
+       "recordOffset": 1
+      },
+      {
+       "point": [
+        -90.685529,
+        -356.212739
+       ],
+       "displayIndex": 1333,
+       "sourceBase": 3334,
+       "recordOffset": 1333
+      },
+      {
+       "point": [
+        -69.101736,
+        -361.021233
+       ],
+       "displayIndex": 2000,
+       "sourceBase": 4001,
+       "recordOffset": 2000
+      },
+      {
+       "point": [
+        -3.232846,
+        -367.560783
+       ],
+       "displayIndex": 3999,
+       "sourceBase": 6000,
+       "recordOffset": 3999
+      }
+     ]
+    }
+   ]
+  },
+  {
    "name": "circular-linear-topology",
    "records": [
     {

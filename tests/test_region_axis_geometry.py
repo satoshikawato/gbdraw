@@ -48,12 +48,13 @@ def _linear(*records: RecordInput, overrides: dict[str, object] | None = None) -
     ).build().drawing
 
 
-def _circular_plan(*records: RecordInput, grid: bool = False) -> Any:
-    return plan_request(CircularDiagramRequest(records=records, layout=CircularMultiRecordOptions() if grid else None))
+def _circular_plan(*records: RecordInput, grid: bool = False, one_circle: bool = False) -> Any:
+    layout = CircularMultiRecordOptions(record_layout="one_circle" if one_circle else "grid")
+    return plan_request(CircularDiagramRequest(records=records, layout=layout if grid or one_circle else None))
 
 
-def _circular(*records: RecordInput, grid: bool = False) -> Any:
-    return _circular_plan(*records, grid=grid).build()
+def _circular(*records: RecordInput, grid: bool = False, one_circle: bool = False) -> Any:
+    return _circular_plan(*records, grid=grid, one_circle=one_circle).build()
 
 
 # Circular mode draws every record as a circle; only a circular record (its
@@ -101,6 +102,15 @@ def _drawings() -> dict[str, Any]:
             RecordInput(GenBankInputSource(str(MITO)), record_key="mito"),
             RecordInput(GenBankInputSource(str(LAMBDA)), record_key="lambda", display=RecordDisplayOptions(is_circular=True)),
             grid=True,
+        ),
+        # Records that share one circle: each holds a sector of it (OV-4085).
+        "circular-one-circle": _circular(
+            RecordInput(GenBankInputSource(str(MITO)), record_key="mito"),
+            RecordInput(GenBankInputSource(str(LAMBDA)), record_key="lambda"),
+            RecordInput(
+                GenBankInputSource(str(MITO)), record_key="crop", region=parse_region_spec("NC_012920.1:2001-6000")
+            ),
+            one_circle=True,
         ),
         **{name: _circular(*records) for name, records in NOT_CIRCULAR.items()},
     }

@@ -92,6 +92,11 @@ import { numberText, t } from '../utils/i18n.js';
  */
 
 /** @typedef {{ x: number, y: number }} FramePoint */
+/**
+ * Where a point lies on a record's axis: `position` in bases from display index 0, `row` the Linear row, and `offTrack`
+ * how far the point lies from the record's feature tracks, in frame units (0 on them).
+ * @typedef {{ position: number, row: number, offTrack: number }} AxisPosition
+ */
 /** @typedef {{ start: number, end: number }} RecordPart A feature part in the input file's coordinates (the catalog's `location_parts`), 0-based, end excluded. */
 
 /**
@@ -221,37 +226,72 @@ export const framePoint = (frame, clientX, clientY) => {
 const circularAngleDeg = (axis, position) => axis.startAngleDeg + axis.degreesPerBp * position;
 
 /**
- * Where a point lies along the axis, in bases from display index 0 (a fraction inside a base); `row` is the Linear
- * row. `inBand` says whether the point is on the record's feature tracks, widened by `slack` frame units.
+ * Where a point lies on a Circular record's circle: `along` is the bases turned from display index 0 to the point
+ * (modulo the circle's `turn`, the bases of a whole turn); `position` is the record's base there. A record that shares
+ * its circle with other records holds only the sector its bases span (`startAngleDeg` plus `degreesPerBp` per base);
+ * a point outside the sector reads as the sector's nearer end. `offTrack` is how far the point lies from the record's
+ * feature tracks, in frame units (0 on them).
+ * @param {CircularAxisGeometry} axis
+ * @param {FramePoint} point
+ */
+const circularPlace = (axis, point) => {
+  const { drawnLength } = axis.source;
+  const radius = Math.hypot(point.x, point.y);
+  const angle = Math.atan2(point.y, point.x) * 180 / Math.PI;
+  const turn = 360 / Math.abs(axis.degreesPerBp);
+  const along = mod((angle - axis.startAngleDeg) / axis.degreesPerBp, turn);
+  // Bases of the circle past the record's last base (and before its first): none on a record drawn whole.
+  const past = Math.max(along - drawnLength, 0);
+  const before = along > drawnLength ? turn - along : 0;
+  const arcPerBp = Math.abs(axis.degreesPerBp) * Math.PI / 180 * radius;
+  return {
+    turn,
+    along,
+    position: before < past ? 0 : Math.min(along, drawnLength - 1e-9),
+    offTrack: Math.max(axis.bandInnerPx - radius, radius - axis.bandOuterPx, Math.min(past, before) * arcPerBp, 0)
+  };
+};
+
+/**
+ * Where a point lies along the axis (a fraction inside a base). A Circular record that shares its circle holds only
+ * its own sector (`circularPlace`).
  * @param {RegionAxis} axis
  * @param {FramePoint} point
- * @param {number} [slack]
- * @returns {{ position: number, row: number, inBand: boolean }}
+ * @returns {AxisPosition}
  */
-export const axisPosition = (axis, point, slack = 0) => {
-  const { drawnLength } = axis.source;
+export const axisPosition = (axis, point) => {
   if (axis.kind === 'circular') {
-    const radius = Math.hypot(point.x, point.y);
-    const angle = Math.atan2(point.y, point.x) * 180 / Math.PI;
-    const turn = 360 / Math.abs(axis.degreesPerBp);
-    const position = mod((angle - axis.startAngleDeg) / axis.degreesPerBp, turn);
-    return {
-      position: Math.min(position, drawnLength - 1e-9),
-      row: 0,
-      inBand: radius >= axis.bandInnerPx - slack && radius <= axis.bandOuterPx + slack
-    };
+    const { position, offTrack } = circularPlace(axis, point);
+    return { position, row: 0, offTrack };
   }
   const nearest = axis.rows.reduce((best, row, index) => {
     const distance = Math.max(row.bandTopPx - point.y, point.y - row.bandBottomPx, 0);
     return distance < best.distance ? { index, distance } : best;
   }, { index: 0, distance: Infinity });
-  return { ...linearRowPosition(axis, nearest.index, point.x), inBand: nearest.distance <= slack && linearOnRow(axis, nearest.index, point.x, slack) };
+  return { ...linearRowPosition(axis, nearest.index, point.x), offTrack: Math.max(nearest.distance, linearOffRow(axis, nearest.index, point.x)) };
 };
 
-/** @param {LinearAxisGeometry} axis @param {number} row @param {number} x @param {number} slack */
-const linearOnRow = (axis, row, x, slack) => {
+/**
+ * The bases a Circular drag turns when the pointer moves from `from` to `to`: its direction is the way the pointer
+ * turned around the circle (the shorter way round the whole turn), its size the record's bases passed that way. A
+ * pass through the circle outside a shared record's sector passes no bases, so a circular record crosses its origin
+ * there.
+ * @param {CircularAxisGeometry} axis
+ * @param {FramePoint} from
+ * @param {FramePoint} to
+ */
+export const circularDragStep = (axis, from, to) => {
+  const { drawnLength } = axis.source;
+  const start = circularPlace(axis, from);
+  const end = circularPlace(axis, to);
+  const turned = mod(end.along - start.along + start.turn / 2, start.turn) - start.turn / 2;
+  return turned >= 0 ? mod(end.position - start.position, drawnLength) : -mod(start.position - end.position, drawnLength);
+};
+
+/** How far `x` lies beyond a Linear row's ends, in frame units (0 on the row). @param {LinearAxisGeometry} axis @param {number} row @param {number} x */
+const linearOffRow = (axis, row, x) => {
   const { xStartPx, xEndPx } = axis.rows[row];
-  return x >= Math.min(xStartPx, xEndPx) - slack && x <= Math.max(xStartPx, xEndPx) + slack;
+  return Math.max(Math.min(xStartPx, xEndPx) - x, x - Math.max(xStartPx, xEndPx), 0);
 };
 
 /**
