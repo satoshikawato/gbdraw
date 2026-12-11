@@ -206,8 +206,9 @@ export const recordIdentity = ({ uid, sourceIndex, recordCount }) => (
  * suffix) when every accession of both files is unique too, so a new version
  * of the same genome keeps its Depth rows (D-32; its feature edits move to
  * the new record, and each feature's edits move to the feature of the new
- * version that continues it, `continuedRecordPairs`, OV-4034), else as the
- * record with its ID;
+ * version with the same type, location, and strand when exactly one feature
+ * of each version has them, else are pruned at Generate:
+ * `continuedRecordPairs`, OV-4034), else as the record with its ID;
  * a reordered file keeps each record's rows. A record the new file has no
  * such record for leaves (D-23). Otherwise (a duplicated or missing ID in
  * either file, so no ID names a record) every record continues by place.
@@ -769,9 +770,9 @@ const requestKeysOf = (drawn) => new Map(drawn.map(({ identity, requestKey }) =>
 
 /**
  * A record of a card's file then that continues (`continuedRecordPlaces`) as a record of the card's file now under
- * another record ID, a new version of its accession (OV-4034, Owner D-42): its 0-based place in the file then
- * (`previous`) and now (`next`), and the record key its rows have in the new request (`recordKey`, the key
- * `recordKeyMoves` moves them to). Its features take new IDs, which Python names (`continuedFeatureMoves`).
+ * another record ID (a new version of its accession, or a record continued by place; OV-4034, Owner D-42, D-43):
+ * its 0-based place in the file then (`previous`) and now (`next`), and the record key its rows have in the new
+ * request (`recordKey`, the key `recordKeyMoves` moves them to). Its features take new IDs, which Python names (`continuedFeatureMoves`).
  * @typedef {{ card: string, previous: number, next: number, recordKey: string }} ContinuedRecordPair
  */
 /**
