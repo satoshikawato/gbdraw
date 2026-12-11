@@ -8,10 +8,16 @@
   is now drawn as one block across the origin. A Circular diagram with
   `--display_start_coordinate` drew a stroked seam across it at the origin.
 - Fixed: A join whose two parts touch at both ends and so cover the whole
-  circular record, such as `join(51..100,1..50)` on a 100 bp record, is now
-  drawn as one block round the circle, in the whole view and from a display
-  start, with its label inside the block in the whole view. Both views drew a
-  seam where the parts meet at the origin.
+  circular record, such as `join(51..100,1..50)` on a 100 bp record or
+  `complement(join(51..100,1..50))`, is now drawn as one block round the
+  circle, in the whole view and from every display start, with its label inside
+  the block and its arrowhead at the feature's last base as written. Both views
+  drew a seam where the parts meet at the origin, and the label stood outside
+  the circle.
+- Fixed: In a Circular diagram, a join written in order whose parts touch and
+  cover the whole circular record, such as `join(1..50,51..100)` on a 100 bp
+  record, is now drawn as one block with no seam where its parts meet; its
+  arrowhead stays at base 100. A seam was drawn between the two parts.
 - Fixed: A join over the origin that leaves base 1 out, such as
   `join(2901..3000,2..100)`, now shows its 1-base gap and connector line in the
   whole Circular view as it does from a display start, and its label stands on

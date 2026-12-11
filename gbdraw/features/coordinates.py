@@ -94,18 +94,24 @@ _P = TypeVar("_P", bound=_StrandedSpan)
 
 
 def origin_join_order(parts: Sequence[_P], origin_length: int | None) -> list[_P] | None:
-    """The two parts of a location in the order they read over the record's origin, when a view that joins blocks
-    over the origin draws them as one block there; else None.
+    """The two parts of a location in the order they are drawn as one block where they meet, when a view that joins
+    blocks over the origin draws them so; else None. The first part's 3' end meets the second part's 5' end.
 
     The one contact rule (OV-3661, OV-3659, OV-3689): on a record whose spans may cross its origin
     (``origin_length``, its length; ``spans_may_cross_origin``), two parts of one strand, one from the record's
-    first base (start 0) and the other to its last (end ``origin_length``), apart or touching (two parts that touch
-    cover the whole record, e.g. join(51..100,1..50) on 100 bp, OV-3866). The contact is exact: a part from base 2
-    leaves base 1 out, and its connector line is drawn. The parts may be written in
-    either order (a GFF3 reader sorts its rows into join(1..300,2701..3000)); the result reads over the origin
-    (the part to the end, then the part from the start, reversed on the minus strand), so no connector line runs
-    round the record between them. The Circular whole view draws the pair as one block, a display start draws it
-    as two blocks that meet at the origin, and lanes read the arc they cover (``get_feature_ends``).
+    first base (start 0) and the other to its last (end ``origin_length``). The contact is exact: a part from base 2
+    leaves base 1 out, and its connector line is drawn.
+
+    - Parts apart meet only over the origin, and are read there in either written order (a GFF3 reader sorts its
+      rows into join(1..300,2701..3000)): the part to the end, then the part from the start, reversed on the minus
+      strand, so no connector line runs round the record between them.
+    - Parts that touch cover the whole record and meet at both ends. They join only where they meet in the
+      feature's own order (Biopython's parts order, the transcript order on either strand), so the block crosses the
+      origin only where the feature does and the arrowhead stays at its written 3' end: join(51..100,1..50) over
+      the origin (OV-3866), join(1..50,51..100) at base 50|51.
+
+    The Circular whole view draws the pair as one block, a display start draws it as one block across the contact
+    (``_joined_at_origin``), and lanes read the arc they cover (``get_feature_ends``).
     """
 
     if origin_length is None or len(parts) != 2 or parts[0].strand != parts[1].strand:
@@ -113,6 +119,8 @@ def origin_join_order(parts: Sequence[_P], origin_length: int | None) -> list[_P
     low, high = sorted(parts, key=lambda part: int(part.start))
     if int(low.start) != 0 or int(high.end) != origin_length or int(low.end) > int(high.start):
         return None
+    if int(low.end) == int(high.start):
+        return list(parts)
     return [low, high] if parts[0].strand == -1 else [high, low]
 
 

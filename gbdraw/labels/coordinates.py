@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from ..features.objects import FeatureDisplayPart, FeatureObject
 from ..layout.record_coordinates import RecordDisplayTransform
+from ..svg.circular_features import end_over_origin
 
 
 @dataclass(frozen=True)
@@ -40,7 +41,7 @@ def display_label_segment(
         by_part: dict[int, list[FeatureDisplayPart]] = {}
         for part in blocks:
             by_part.setdefault(part.fragment.part_index, []).append(part)
-        # A feature that joins over the origin (``FeatureObject.joins_over_origin``) is one anchor group.
+        # A feature whose two parts are drawn as one block (``FeatureObject.joins_over_origin``) is one anchor group.
         groups = [blocks] if feature.joins_over_origin else list(by_part.values())
 
     group = min(groups, key=lambda items: (
@@ -68,8 +69,13 @@ def display_label_segment(
                          else anchor.source_end - distance)
         if circular and middle == length:
             middle = record_transform.source_boundary_to_display_offset(int(source_middle))
+    start, end = ordered[0].fragment.display_start, ordered[-1].fragment.display_end
+    if circular:
+        # A group round the whole circle ends a circle's length after it starts, as the drawer and the whole view's
+        # label candidate read it (``end_over_origin``), not where it starts.
+        end = end_over_origin(start, end, length)
     return DisplayLabelSegment(
-        ordered[0].fragment.display_start, ordered[-1].fragment.display_end,
+        start, end,
         middle, span, group[0].strand,
         (anchor.source_start, anchor.source_end), anchor.part_index, source_middle, anchor_part, anchor.row,
     )

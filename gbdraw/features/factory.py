@@ -43,7 +43,7 @@ class DrawnParts(NamedTuple):
 
     parts: Sequence[SimpleLocation]
     origin_length: int | None
-    # The same parts in the order they read over the origin when the view joins them there into one block
+    # The same parts in the order they are drawn as one block when the view joins them where they meet
     # (``origin_join_order``), else None; the feature's location is built in this order, its coordinates keep ``parts``.
     over_origin: Sequence[SimpleLocation] | None = None
 
@@ -61,8 +61,8 @@ class FeatureLayerMode:
     # Linear: a part past the end of a record whose spans may cross its origin is drawn as the join over the origin
     # (``location_over_origin``, OV-3724); Circular draws it by its angles.
     past_end_as_join: bool = False
-    # Circular: two blocks that meet over the origin of a record drawn as a circle are drawn as one block there
-    # (``origin_join_order``).
+    # Circular: two blocks that meet over the origin of a record drawn as a circle, or touch at both of its ends,
+    # are drawn as one block where they meet (``origin_join_order``).
     joins_over_origin: bool = False
 
 
@@ -216,7 +216,7 @@ class _FeatureGeometry(NamedTuple):
     drawn: DrawnParts
     # The parts the display projection draws, in drawing order; None when the record is not projected.
     projected: list[SimpleLocation] | None
-    # Its two blocks are drawn as one block over the origin in this view (``FeatureObject.joins_over_origin``).
+    # Its two blocks are drawn as one block where they meet in this view (``FeatureObject.joins_over_origin``).
     joins_over_origin: bool
 
 
@@ -233,7 +233,8 @@ def _feature_geometry(
     Linear axis and a display projection draw that join; the feature keeps its location, and Circular draws the
     part by its angles. A view that joins blocks over the origin, on a record whose drawing meets there
     (``RecordDisplayTransform.meets_at_origin``), draws the parts the contact rule joins (``origin_join_order``) in
-    the order that reads over it; the drawers and the label anchors read the decision.
+    the order it gives, the first part's 3' end meeting the second's 5' end; the drawers and the label anchors read
+    the decision.
     """
     joins = layer_mode.joins_over_origin and transform.meets_at_origin
 

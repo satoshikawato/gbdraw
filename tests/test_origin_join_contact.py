@@ -307,23 +307,60 @@ def test_a_feature_written_over_the_origin_of_a_short_record_draws_no_seam_from_
     assert _seams(feature, 100, 51) == []
 
 
+def _display_offset(base: int, total_length: int, start: int | None) -> int:
+    """The display offset of the boundary before 1-based ``base`` from display start ``start`` (None: whole view)."""
+    return (base - 1 - ((start or 1) - 1)) % total_length
+
+
+def _head_base(feature, total_length: int, start: int | None) -> int:
+    """The 1-based base the arrowhead of ``feature`` points at: the end of its last block on the plus strand, the
+    start on the minus strand, read back from display offsets."""
+    (head, _), = [(part, last) for part, last in circular_feature_parts(feature, total_length) if last]
+    offset = int(head["coord_end"]) - 1 if head["coord_strand"] == "positive" else int(head["coord_start"])
+    return (offset + (start or 1) - 1) % total_length + 1
+
+
+_STARTS = [None, 1, 26, 50, 51]
+
+
 @pytest.mark.parametrize("strand", [1, -1])
-@pytest.mark.parametrize("start", [None, 1, 50, 51])
+@pytest.mark.parametrize("start", _STARTS)
 def test_a_join_over_the_whole_record_draws_one_block_round_the_circle(strand, start):
-    # OV-3866's own case: the parts of join(51..100,1..50) touch at both ends. They join over the origin (the
-    # contact rule takes parts that touch), and the block they make covers the whole circle in every view: the
-    # whole view and display start 1 drew the merged block from base 51 to base 51, which read as 0 bp.
+    # OV-3866's own case: the parts of join(51..100,1..50) touch at both ends. They join where the feature itself
+    # crosses the origin, and the block they make covers the whole circle in every view, with no stroked edge at
+    # the origin and its arrowhead at the written 3' end: base 50 on the plus strand, base 51 for
+    # complement(join(51..100,1..50)) (review r3 HIGH 1: from display starts 1 and 51 the minus join was merged
+    # at base 50|51 and drew its arrowhead and a seam at the origin).
     parts = ((50, 100), (0, 50)) if strand == 1 else ((0, 50), (50, 100))
     feature = _features(_whole_record(100, *parts, strand=strand), "circular", start)["whole"]
     assert feature.joins_over_origin
     blocks = _drawn_blocks(feature, 100)
     assert sum(blocks) == 100
-    if start is None or start in (1, 51):
+    if start in (None, 1, 51):
         assert blocks == [100]
-    else:
-        # Display start 50 cuts the feature at the top of the circle (open edges there, as for any feature over a
-        # display start); the origin is no edge.
-        assert _seams(feature, 100, 51) == []
+    assert _seams(feature, 100, _display_offset(1, 100, start)) == []
+    assert _head_base(feature, 100, start) == (50 if strand == 1 else 51)
+
+
+@pytest.mark.parametrize(("strand", "parts", "head"), [
+    (1, ((0, 50), (50, 100)), 100), (1, ((0, 10), (10, 100)), 100), (-1, ((50, 100), (0, 50)), 1),
+])
+@pytest.mark.parametrize("start", _STARTS)
+def test_a_join_in_order_over_the_whole_record_joins_where_its_parts_meet_and_keeps_its_3_end(
+    strand, parts, head, start,
+):
+    # Review r3 MEDIUM 3: join(1..50,51..100) touches base 1 and base 100 too, but the feature does not cross the
+    # origin; it was read over it and drew its arrowhead at base 50. Its parts join where they meet in the
+    # feature's own order (base 50|51, or 10|11), with no stroked edge there, and the arrowhead stays at the
+    # written 3' end: base 100, or base 1 for complement(join(1..50,51..100)).
+    feature = _features(_whole_record(100, *parts, strand=strand), "circular", start)["whole"]
+    contact = parts[0][1] if strand == 1 else parts[0][0]
+    blocks = _drawn_blocks(feature, 100)
+    assert sum(blocks) == 100
+    if start is None or 0 in (_display_offset(1, 100, start), _display_offset(contact + 1, 100, start)):
+        assert blocks == [100]
+    assert _seams(feature, 100, _display_offset(contact + 1, 100, start)) == []
+    assert _head_base(feature, 100, start) == head
 
 
 @pytest.mark.parametrize("start", [None, 2])
@@ -345,13 +382,28 @@ def test_the_label_of_a_join_over_the_whole_record_stands_inside_the_middle_of_i
     assert labels["whole"]["is_embedded"]
 
 
-def _whole_view_labels(record: SeqRecord) -> dict:
-    """The label entries of ``record``'s whole Circular view (labels outside, ``auto`` rendering), by stable id."""
+@pytest.mark.parametrize("start", [1, 26, 50, 51])
+def test_the_label_of_a_join_over_the_whole_record_stands_inside_its_block_from_a_display_start(start):
+    # Review r3 MEDIUM 2: from display starts 1, 26 and 50 the display label segment of the block round the whole
+    # circle began and ended at one offset and read as empty, so the label stood outside the circle; the whole
+    # view and display start 51 put it inside. The segment ends a circle's length after it starts.
+    record = _whole_record(100, (50, 100), (0, 50))
+    segment = display_label_segment(_features(record, "circular", start)["whole"], 100, circular=True)
+    assert segment is not None and (segment.span, segment.end - segment.start) == (100, 100)
+    assert _whole_view_labels(record, start)["whole"]["is_embedded"]
+
+
+def _whole_view_labels(record: SeqRecord, start: int | None = None) -> dict:
+    """The label entries of ``record``'s Circular view (labels outside, ``auto`` rendering), by stable id: the
+    whole view, or from display start ``start``."""
     cfg = GbdrawConfig.from_dict(modify_config_dict(load_config_toml("gbdraw.data", "config.toml"), {
         "labels.rendering": "auto", "labels.filtering.blacklist_keywords": [], "labels.circular.scope": "outer",
     }))
-    features = _features(record, "circular")
+    features = _features(record, "circular", start)
+    transform = _plan(InMemoryRecordSource(record), start).transforms[0] if start is not None else None
     return {
         label["stable_id"]: label
-        for label in prepare_label_list(features, len(record.seq), 390, 0.19, CircularRenderProfile(cfg))
+        for label in prepare_label_list(
+            features, len(record.seq), 390, 0.19, CircularRenderProfile(cfg), record_transform=transform,
+        )
     }

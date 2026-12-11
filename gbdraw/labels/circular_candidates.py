@@ -7,7 +7,7 @@ from typing import Any
 
 from ..features.coordinates import get_strand
 from ..features.objects import FeatureObject
-from ..svg.circular_features import end_over_origin
+from ..svg.circular_features import circular_feature_parts
 from .circular_types import CircularLabelCandidate
 from .filtering import feature_label
 from .coordinates import display_label_segment
@@ -18,17 +18,14 @@ from gbdraw.layout.record_coordinates import RecordDisplayTransform
 
 def _candidate_segment(feature: FeatureObject, total_length: int) -> tuple[float, float, float, float, str]:
     if feature.joins_over_origin:
-        # One block over the origin (``FeatureObject.joins_over_origin``): the end-running block starts it.
-        right, left = sorted(
-            (coordinate for coordinate in feature.location if coordinate.kind == "block"),
-            key=lambda coordinate: int(coordinate.start), reverse=True,
-        )
-        start = float(right.start)
-        end = float(end_over_origin(int(right.start), int(left.end), total_length))
+        # The one block its two parts are drawn as (``FeatureObject.joins_over_origin``), as the drawer draws it.
+        (block, _), = circular_feature_parts(feature, total_length)
+        start = float(block["coord_start"])
+        end = float(block["coord_end"])
         span = end - start if end > start else (float(total_length) - start) + end
         middle = (start + (0.5 * span)) % float(total_length)
         # The location's parts carry the strand by name already (``Strand``).
-        return start, end, middle, span, right.strand
+        return start, end, middle, span, str(block["coord_strand"])
 
     best: tuple[float, float, float, float, str] | None = None
     for coordinate in feature.coordinates:
