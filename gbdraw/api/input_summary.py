@@ -270,7 +270,7 @@ def source_record_subject(
     identical copies are one source record, and records whose warnings differ have other identities."""
 
     if item.source_paths:
-        return (str(item.source_record_index), "", *item.source_paths)
+        return _file_record_subject(item.source_record_index, "", item.source_paths)
     return ("record in memory", _source_content(record, item.features_outside_record, digests))
 
 
@@ -378,7 +378,13 @@ def _record_subject(record: RecordInputSummary) -> tuple[str, ...]:
     region = "" if record.region is None else _region_text(record.region)
     if not record.source_paths:
         return ("drawn record", str(record.record_index), region)
-    return (str(record.source_record_index), region, *record.source_paths)
+    return _file_record_subject(record.source_record_index, region, record.source_paths)
+
+
+def _file_record_subject(source_record_index: int, region: str, source_paths: Sequence[str]) -> tuple[str, ...]:
+    """The identity of a record with a file: its place in its files and its region (``""`` for the whole record),
+    the one form of a warning's subject for it (``_record_subject``, ``source_record_subject``)."""
+    return (str(source_record_index), region, *source_paths)
 
 
 def _record_label(record: RecordInputSummary) -> str:
