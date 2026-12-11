@@ -12253,6 +12253,52 @@ Decision date: 2026-11-13
 }
 ```
 
+#### Revision #<PR>
+
+This confirmation fixes the unit word that `PD-OI-097` and every other label
+fit surface use for a size the user sets: a font size or a stroke width is in
+SVG px, and every warning, error, Web notice and fix dialog, command help
+line and document says "px" for it. The numbers do not change, the sentence
+forms and every other word do not change, and the figures do not change. It
+comes from the Product Decision Owner `satoshikawato`'s reply in the Claude
+Code conversation `gbdraw-work` to the campaign `euk-feasibility-20261108`
+(`DECISIONS.md` `D-95`, bug `OV-4125`).
+
+- D-95 (`2026-12-12`). The question page asked, for the bug `OV-4125`, whether
+  the font sizes and stroke widths that the messages, help and Web text
+  called "pt" are said in "px", with the options A to D; the selected option is
+  A (UNIT-WORD-PX). The Owner typed 「euk-feasibility-20261108 Q-C=A 確認文=承認」
+  (`2026-12-12`, 00:08 JST), approving the confirmation text below as shown.
+  The shown text's last line was the placeholder
+  `Decision date: <approval date>`. The serialized confirmation fills it with
+  the date of the approval, `2026-12-12`, and changes nothing else (shown text
+  SHA-256 `c4f24ecd72fdb3a625ece8f9bd361cedeabca35ab5631f422db0abb605bdeea7`).
+
+```text
+OWNER_CONFIRMATION
+Concern: product.circular-outer-label-fit（PD-OI-097）と、文字の大きさと線の太さを取るすべての option の単位の言い方
+Choice: A UNIT-WORD-PX
+  - 文字の大きさと線の太さを取る option（--label_font_size、--definition_font_size、--tick_label_font_size、--legend_font_size、各 stroke width、Web の Default font size と Label Font Size など）の数は、SVG の px である。数は変えない。
+  - 警告、エラー、Web の通知と修正の画面、コマンドの help、docs は、その数の単位を "px" と言う。単位の言い方だけを変える。文の形（例：「<種類> do not fit at <大きさ> px (<内訳>).」）と、ほかの語は変えない。
+  - PD-OI-097 の受領文と Reply 48 にある "pt" は、option の数の単位として書かれたものであり、px と読む。受領文は変えない。Reply 48 は、答えられたとおりの引用を残す。
+  - PDF のページの大きさの pt（PD-OI-113 の 14,400 pt）と、PD-OI-072 の 1 px = 0.75 pt は変えない。
+Owner: satoshikawato
+Decision date: 2026-12-12
+```
+
+- Confirmation SHA-256 (UTF-8, excluding the final newline):
+  `c590a0cf1acf3965506884d253813cdffdb5d266a25f88a0eefc50194f17b905`.
+- This is an Owner confirmation, not a receipt: no scenario revision is
+  added. The `PD-OI-097` receipt texts, and Reply 48 of the Revision 69 entry,
+  are unchanged and stay quoted as they were approved; their "pt" for the size
+  of an option's number is read as px, as the third line of the confirmation
+  says. The page size in pt (`PD-OI-113`) and 1 px = 0.75 pt (`PD-OI-072`) are
+  unchanged.
+- No other record is amended or retired.
+- This change is a static Product Contract co-change: the runtime, tests, and
+  documentation that implement it are in the same pull request, and the Review
+  is `REQUIRED`.
+
 ### PD-OI-098: Font of the diagram text
 
 - Concern key: `diagram-generation.diagram-font`

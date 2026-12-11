@@ -1,0 +1,1 @@
+- Fixed: Every font size and stroke width gbdraw tells you about now says "px", the unit the number is drawn in. Label-fit warnings, the Web "Labels do not fit" dialog in all 16 languages, the `--label_font_size`, `--definition_font_size` and stroke-width help, and the CLI reference no longer call these sizes "pt". The numbers and figures do not change.
