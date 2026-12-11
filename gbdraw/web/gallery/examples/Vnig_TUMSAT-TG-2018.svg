@@ -4867,7 +4867,7 @@
       var text = groupFasta(rows, sequenceKind);
       if (!text) return;
       var count = groupFastaCount(rows, sequenceKind);
-      var suffix = count &gt; 1 ? ' (' + count + ')' : '';
+      var suffix = count &gt; 1 ? ' (' + numberText(count) + ')' : '';
       var feedbackKey = sequenceCopyFeedbackKey(
         options &amp;&amp; options.feedbackContext,
         orthogroupId,
@@ -4976,7 +4976,7 @@
         '&lt;/tr&gt;';
     }).join('');
     return '&lt;div class="gfi-block"&gt;' +
-      '&lt;div class="gfi-block-title"&gt;&lt;span&gt;Similarity-group members&lt;/span&gt;&lt;span&gt;' + members.length + '&lt;/span&gt;' + copyButton(text) + '&lt;/div&gt;' +
+      '&lt;div class="gfi-block-title"&gt;&lt;span&gt;Similarity-group members&lt;/span&gt;&lt;span&gt;' + numberText(members.length) + '&lt;/span&gt;' + copyButton(text) + '&lt;/div&gt;' +
       '&lt;div class="gfi-table-wrap"&gt;&lt;table class="gfi-table gfi-og-members-table"&gt;' +
       '&lt;thead&gt;&lt;tr&gt;&lt;th&gt;Record&lt;/th&gt;&lt;th&gt;Coordinates (+/-)&lt;/th&gt;&lt;th&gt;Protein ID&lt;/th&gt;&lt;th&gt;Product / note&lt;/th&gt;&lt;th&gt;Seq&lt;/th&gt;&lt;/tr&gt;&lt;/thead&gt;' +
       '&lt;tbody&gt;' + body + '&lt;/tbody&gt;&lt;/table&gt;&lt;/div&gt;' +
