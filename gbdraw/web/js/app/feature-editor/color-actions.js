@@ -1366,8 +1366,21 @@ export const createFeatureColorActions = ({
     await commitLegendName(drawing, group);
   };
 
+  // OV-4133: a choice whose rule commit is refused closes the dialog, as
+  // Cancel does, and the refusal goes on to the Rule error banner
+  // (`colorAction`); a refused commit changed nothing.
   /** @param {DrawingState} drawing @param {string} choice */
   const handleLegendRenameChoice = async (drawing, choice) => {
+    try {
+      return await chooseLegendRename(drawing, choice);
+    } catch (error) {
+      clearLegendRenameDialog(drawing, { restoreInput: true });
+      throw error;
+    }
+  };
+
+  /** @param {DrawingState} drawing @param {string} choice */
+  const chooseLegendRename = async (drawing, choice) => {
     const sessionBusy = state.sessionOperationAvailability();
     if (sessionBusy) return sessionBusy;
     const pendingRequest = legendRenameDialog.pendingRequest;
