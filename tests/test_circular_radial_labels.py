@@ -535,18 +535,27 @@ def test_crowded_radial_inner_labels_that_do_not_fit_are_refused_with_advice(
     with "radial label packing did not converge" and no advice. The figure is refused as before, by the label fit
     check, with its report of the switches (not searched here: the search budget is set to 0). The inward search finds
     the inner radius in a bounded number of packing passes: halving its interval alone took about 460 passes here, the
-    false position search takes under 200."""
+    false position search takes under 200. The radius grows to the refusal in about as many rounds as before the
+    leaders' room was measured (8): growing by what each round asked took 22."""
 
     monkeypatch.setattr(circular_fit_module, "SWITCH_SEARCH_SECONDS", 0.0)
     passes = 0
+    rounds = 0
     pack_angles = circular_radial_module._pack_angles
+    place_radial_labels = circular_labels_module.place_radial_labels
 
     def counted_pack_angles(*args, **kwargs):
         nonlocal passes
         passes += 1
         return pack_angles(*args, **kwargs)
 
+    def counted_place_radial_labels(*args, **kwargs):
+        nonlocal rounds
+        rounds += 1
+        return place_radial_labels(*args, **kwargs)
+
     monkeypatch.setattr(circular_radial_module, "_pack_angles", counted_pack_angles)
+    monkeypatch.setattr(circular_labels_module, "place_radial_labels", counted_place_radial_labels)
     with pytest.raises(LabelsDoNotFitError, match="radial inner labels do not fit at 11 pt") as raised:
         run_circular_from_namespace(
             _get_args(
@@ -559,6 +568,29 @@ def test_crowded_radial_inner_labels_that_do_not_fit_are_refused_with_advice(
         )
     assert raised.value.report.rows
     assert passes <= 200
+    assert rounds <= 12
+
+
+def test_radius_growth_reaches_where_falling_growths_stop_in_one_step() -> None:
+    """OV-3907: growths that fall by a constant ratio are applied together, up to the first at or below the
+    tolerance; the next round is applied as asked, a ratio near one is not extrapolated, and growth that stops falling
+    twice is refused."""
+
+    steps = circular_radial_module.RadialGrowthSteps()
+    assert steps.step(474.0) == 474.0
+    assert steps.step(148.0) == 148.0
+    falling = [148.0 * 0.35**k for k in range(1, 20)]
+    assert steps.step(falling[0]) == pytest.approx(sum(g for g in falling if g > 1e-3))
+    assert steps.step(0.5) == 0.5
+    assert steps.step(1e-3) is None
+    assert not steps.refused
+
+    near_one = circular_radial_module.RadialGrowthSteps()
+    assert [near_one.step(g) for g in (5.0, 4.0, 3.8)] == [5.0, 4.0, 3.8]
+
+    stagnant = circular_radial_module.RadialGrowthSteps()
+    assert [stagnant.step(g) for g in (3.0, 3.0, 3.0)] == [3.0, 3.0, None]
+    assert stagnant.refused
 
 
 # Feature id of "AAA family ATPase" in lambda (NC_001416.gb).

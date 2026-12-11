@@ -30,6 +30,9 @@ _CONVERGENCE_LIMIT = 256
 # Radius growth at or below this is none: the assembly stops growing the
 # canvas, and an inner side waits for growth only above it (OV-694).
 RADIAL_GROWTH_TOLERANCE_PX = 1e-3
+# The highest ratio between the growths of two rounds that the assembly extrapolates (OV-3907): above it the rounds
+# to come would add more than ten times the growth, and a small error in the ratio a large error in the radius.
+_GROWTH_RATIO_EXTRAPOLATED = 0.9
 
 
 def _normalize_readable_rotation(rotation_deg: float) -> float:
@@ -598,6 +601,47 @@ class _InwardSearch:
         return min(max(crossing, low + margin), high - margin)
 
 
+class RadialGrowthSteps:
+    """How far the assembly grows the radius after each round of radial placement (OV-3907, LP-D49 ``RADIAL-JOIN``).
+
+    A round asks for the growth its inner text still lacks. Growing the radius by it makes room for the text, but the
+    leaders' room grows more slowly than the radius, so each round regains a fixed share of what the round before
+    added and the growths fall by a nearly constant ratio, down to the tolerance (a dozen rounds where the room
+    grows with two thirds of the radius). When a growth falls by more than the tolerance from the growth applied in
+    the round before it, at most to ``_GROWTH_RATIO_EXTRAPOLATED`` of it, the growths the rounds to come would ask at
+    that ratio, down to the first at or below the tolerance, are applied at once: the radius those rounds would stop
+    at, reached in one round. The round after such a step and the first round (asked before the tracks are held for
+    growth) are applied as asked. A growth that does not fall by more than the tolerance two rounds in a row means
+    growing no longer makes room: the layout is refused."""
+
+    def __init__(self) -> None:
+        self.refused = False
+        self._previous_growth: float | None = None
+        self._stagnant_rounds = 0
+        # The growth applied as asked in the round before, which a falling growth is compared with.
+        self._applied_as_asked: float | None = None
+
+    def step(self, growth: float) -> float | None:
+        """The radius growth to apply after a round that asked for ``growth``; None when growing stops."""
+        if growth <= RADIAL_GROWTH_TOLERANCE_PX:
+            return None
+        if self._previous_growth is not None and growth >= self._previous_growth - RADIAL_GROWTH_TOLERANCE_PX:
+            self._stagnant_rounds += 1
+        else:
+            self._stagnant_rounds = 0
+        if self._stagnant_rounds >= 2:
+            self.refused = True
+            return None
+        first, self._previous_growth = self._previous_growth is None, growth
+        earlier, self._applied_as_asked = self._applied_as_asked, None if first else growth
+        if earlier is None or growth > min(_GROWTH_RATIO_EXTRAPOLATED * earlier, earlier - RADIAL_GROWTH_TOLERANCE_PX):
+            return growth
+        ratio = growth / earlier
+        self._applied_as_asked = None
+        rounds = max(1, math.ceil(math.log(RADIAL_GROWTH_TOLERANCE_PX / growth) / math.log(ratio)))
+        return growth * (1.0 - ratio**rounds) / (1.0 - ratio)
+
+
 def _place_side(
     labels: Sequence[CircularLabel],
     *,
@@ -752,4 +796,4 @@ def place_radial_labels(
     )
 
 
-__all__ = ["RADIAL_GROWTH_TOLERANCE_PX", "place_radial_labels", "radial_text_orientation"]
+__all__ = ["RADIAL_GROWTH_TOLERANCE_PX", "RadialGrowthSteps", "place_radial_labels", "radial_text_orientation"]

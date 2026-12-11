@@ -87,7 +87,7 @@ from ...labels.circular import (
 from ...labels.circular_repair import make_way_for_region_labels
 from ...labels.circular_capacity import CircularLabelCapacity, CircularLabelCapacityExceeded
 from ...labels.circular_fit import CircularDefinitionFitProbe, CircularLabelFitProbe, CircularLabelLayout
-from ...labels.circular_radial import RADIAL_GROWTH_TOLERANCE_PX
+from ...labels.circular_radial import RadialGrowthSteps
 from ...labels.circular_types import CircularLabel, CircularLabelCandidate, CircularLabelCandidateCache
 from ...labels.fit import (
     DEFINITION_FONT_PATH,
@@ -3510,32 +3510,21 @@ def circular_labels(
     # Radial labels that collide once the canvas stops growing are refused (OV-694, RADIAL-JOIN).
     radial_refused = False
     if radial_growth is not None:
-        previous_growth: float | None = None
-        stagnant_passes = 0
+        growth_steps = RadialGrowthSteps()
         preflight_tracks_frozen = False
         while True:
-            required_growth = max(
+            required_growth = growth_steps.step(max(
                 (
                     float(label.get("required_radius_growth_px", 0.0))
                     for label in labels
                     if not label.get("is_embedded")
                 ),
                 default=0.0,
-            )
-            if required_growth <= RADIAL_GROWTH_TOLERANCE_PX:
+            ))
+            if required_growth is None:
+                # Growing the canvas no longer makes room when refused (LP-D49 RADIAL-JOIN).
+                radial_refused = growth_steps.refused
                 break
-            if (
-                previous_growth is not None
-                and required_growth >= previous_growth - RADIAL_GROWTH_TOLERANCE_PX
-            ):
-                stagnant_passes += 1
-            else:
-                stagnant_passes = 0
-            if stagnant_passes >= 2:
-                # Growing the canvas no longer makes room (LP-D49 RADIAL-JOIN).
-                radial_refused = True
-                break
-            previous_growth = required_growth
 
             if not preflight_tracks_frozen:
                 slots = _slots_held_for_radial_growth(slots, resolved_slots, float(geometry.radius))
