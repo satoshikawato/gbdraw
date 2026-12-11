@@ -472,6 +472,9 @@ def test_a_second_identical_generate_reads_no_comparison_table(
     second = stage.render(cache, encoded.payload)
     assert len(reads) == 1
     assert second["metrics"]["decodedResourceCacheHitCount"] >= 1
+    # The decoded table keeps one identity across renders, so the repeat
+    # Generate builds no render stage again.
+    assert second["metrics"]["renderStageBuildCount"] == 0
     # After two renders the shared frame is still the frame the parse
     # returned (no reader changed it), and the drawing is the same.
     (stored,) = [

@@ -5117,14 +5117,17 @@ def _decode_table_ref(
     text_cells: bool = False,
 ) -> DataFrame:
     ref = _resource_ref(value, path=f"resource reference {name}", representation="canonicalTsv")
-    return _read_canonical_table(
-        _resolve_resource(
-            ref["resourceId"],
-            path=f"resource reference {name}.resourceId",
-            resource_paths=resource_paths,
-        ),
-        context=name,
-        text_cells=text_cells,
+    file_path = _resolve_resource(
+        ref["resourceId"],
+        path=f"resource reference {name}.resourceId",
+        resource_paths=resource_paths,
+    )
+    from gbdraw.api.prepared import register_prepared_resource_value
+
+    return register_prepared_resource_value(
+        _read_canonical_table(file_path, context=name, text_cells=text_cells),
+        file_path,
+        ("canonical-tsv", text_cells),
     )
 
 
@@ -5161,6 +5164,9 @@ def _resource_ref(
 def _read_canonical_table(
     file_path: Path, *, context: str, text_cells: bool = False
 ) -> DataFrame:
+    # The read only: its caller registers the table under the decoder that
+    # names it (a protein comparison is read once per Worker resource), so one
+    # table has one identity in every render.
     # A text table keeps every cell as written (an empty label text stays "");
     # the numeric tables (depth, comparisons) take pandas' inferred dtypes and
     # read floats exactly, so an encoded table survives a read unchanged.
@@ -5175,9 +5181,7 @@ def _read_canonical_table(
         raise CanonicalRequestDecodingError(
             f"Could not decode canonical TSV resource for {context}."
         ) from exc
-    from gbdraw.api.prepared import register_prepared_resource_value
-
-    return register_prepared_resource_value(table, file_path, ("canonical-tsv", text_cells))
+    return table
 
 
 def _typed_json_resource(
