@@ -336,11 +336,11 @@ const twoRecordsWithDepth = async (marks) => {
 };
 const depthNames = (drawing) => drawing.files.c_depth?.map((row) => row.map((ref) => ref?.name ?? null)) ?? null;
 
-test('after a Load, whose marks have no record count, the Replace still asks before it removes a Depth file', async () => {
+test('after a Load, whose marks hold no record IDs, the Replace still asks before it removes a Depth file', async () => {
   const { settledCircularCardMarks } = await import('../../gbdraw/web/js/services/record-discovery.js');
   const { markCircularDepthRows } = await import('../../gbdraw/web/js/services/drawing/inputs.js');
   const { unbind } = await twoRecordsWithDepth(null);
-  // As Load writes them (config.js): the cards as loaded, their record counts not read. The first settled read of
+  // As Load writes them (config.js): the cards as loaded, their record IDs not read. The first settled read of
   // the same cards keeps them.
   markCircularDepthRows(circular.slices.inputs, settledCircularCardMarks(circular).map((mark) => ({ ...mark, recordIds: null })));
   const [card] = circular.circularSources.map((source) => source.uid);
@@ -639,12 +639,6 @@ test('a History step of another setting while a Replace reads its new file leave
   unbind();
 });
 
-// OV-2869, OV-2903: a Session 46-50 whose cards drew one combined source kept
-// each `#N` it named as the N-th record of all its cards' records, in card
-// order. The first settled read places it: the Record select, the OFF records
-// and the Record Order name that record's identity (a `#N` past the cards
-// still held as loaded is dropped), and a Record select value that names one
-// record by its record ID becomes that record's identity.
 // OV-3846 (D-05): a Replace in the same card continues each record by its
 // record ID when every ID of both files is unique, else by place (D-20), so a
 // file with the same records in another order keeps each Depth row with its
@@ -728,6 +722,12 @@ test('a reordered Replace in every drawing keeps each drawing\'s Depth rows with
   unbind();
 });
 
+// OV-2869, OV-2903: a Session 46-50 whose cards drew one combined source kept
+// each `#N` it named as the N-th record of all its cards' records, in card
+// order. The first settled read places it: the Record select, the OFF records
+// and the Record Order name that record's identity (a `#N` past the cards
+// still held as loaded is dropped), and a Record select value that names one
+// record by its record ID becomes that record's identity.
 test('the first settled read places a Session\'s flat #N and a record ID Record select at their records', async () => {
   const { INPUTS_SLICE, installBoundInputs } = await import('../../gbdraw/web/js/services/drawing/inputs.js');
   const { circularSourceInputs } = await import('../../gbdraw/web/js/services/input-types.js');

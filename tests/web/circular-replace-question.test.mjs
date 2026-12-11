@@ -5,10 +5,11 @@
 // a file or the series' removal (OV-3954, D-26); the last Depth file leaving
 // turns Show Depth off, so nothing is asked; a row that reaches a row that
 // leaves turns off too. The answer runs that Depth source change after the
-// card files are written, in the same step, inside the Legend retirement of
-// its drawing that Remove Depth file runs (gbdraw/web/CLAUDE.md R2): a Legend
-// row whose Depth data leaves retires its paint, and the row of a track turned
-// off leaves the list.
+// card files are written, in the same step (one Undo: the last-file case of
+// replace-follows-record-id.playwright.spec.js), inside the Legend retirement
+// of its drawing that Remove Depth file runs (gbdraw/web/CLAUDE.md R2): a
+// Legend row whose Depth data leaves retires its paint, and the row of a track
+// turned off leaves the list.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -25,8 +26,8 @@ globalThis.document = { body: { appendChild: () => {} }, createElement: () => ({
 const { createCircularSourceReplacementQuestion } = await import('../../gbdraw/web/js/app/circular-record-controls.js');
 const { readCircularSourceRecords } = await import('../../gbdraw/web/js/services/record-discovery.js');
 const { circularSourceInputs } = await import('../../gbdraw/web/js/services/input-types.js');
-const { activeDepthTrackIndices, depthSourceLoss } = await import('../../gbdraw/web/js/services/depth-track-state.js');
-const { draftDrawsDepth } = await import('../../gbdraw/web/js/services/track-legend-rows.js');
+const { createCircularTrackSlotEditor } = await import('../../gbdraw/web/js/app/circular-track-slots.js');
+const { createSliceHandle } = await import('../../gbdraw/web/js/services/drawing/slice-handle.js');
 
 const genbankA = readFileSync('tests/test_inputs/BGC0000708.gbk', 'utf8');
 const genbankB = readFileSync('tests/test_inputs/BGC0000709.gbk', 'utf8');
@@ -41,7 +42,8 @@ const drawingWith = async (file, depth, { showDepth = true, id = 'drawing-1', sl
   const card = { uid: 'card-1', gb: file, gff: null, fasta: null };
   const inputs = circularSourceInputs('gb', [card]);
   const [{ records }] = await readCircularSourceRecords(inputs, (value) => value);
-  return {
+  /** @type {Record<string, unknown>} */
+  const drawing = {
     id,
     inputType: { value: 'gb' },
     circularSources: [card],
@@ -55,31 +57,41 @@ const drawingWith = async (file, depth, { showDepth = true, id = 'drawing-1', sl
     adv: { circular_track_slots_enabled: slots.length > 0, circular_track_slots: slots },
     committed: new Map([[card.uid, records.map((record) => record.record_id)]])
   };
+  // The inputs slice writes the drawing's own members (`files.c_depth`, `files.c_depth_rows`).
+  drawing.slices = { inputs: createSliceHandle('inputs', drawing) };
+  return drawing;
 };
 
 /**
  * The dialog a Replace of the card file of `drawings` (the first one shown) with `value` opens, or null when it
  * opens none, with the Depth source changes its answer runs (`changes`: the drawing and the change of each, and the
- * drawing whose Legend retirement it ran inside, `retiredIn`, or null).
- * The stack's loss is the track editor's (`circularDepthSourceLoss`: the series with a file before and after).
+ * drawing whose Legend retirement it ran inside, `retiredIn`, or null). Each change runs the writes it is given (the
+ * Depth matrix, the cards' marks, the rows turned off); the stack's reconcile and Show Depth are the track editor's
+ * and stay out, so a case reads what the answer itself writes.
+ * The stack's loss is the track editor's own (`circularDepthSourceLoss`).
  */
 const askedOnReplace = async (drawings, value) => {
   const list = [drawings].flat();
   /** @type {unknown[]} */
   const asked = [];
   const changes = [];
+  const trackEditor = createCircularTrackSlotEditor({ state: { activeDrawing: () => list[0] } });
   /** @type {string | null} */
   let retiring = null;
   const ask = createCircularSourceReplacementQuestion({
-    state: { drawingOf: (id) => list.find((drawing) => drawing.id === id), drawingList: () => list, inputFiles: { fileOf: () => null } },
+    state: {
+      drawingOf: (id) => list.find((drawing) => drawing.id === id), drawingList: () => list,
+      inputFiles: { fileOf: () => null, registerFile: (file) => file }
+    },
     askChoice: async (request) => { asked.push(request); return 'replace'; },
     showNotice: () => {},
     barTabs: () => list.map((drawing, index) => ({ kind: 'drawing', id: drawing.id, label: `Drawing ${index + 1}` })),
     committedCardRecords: async (drawing) => drawing.committed,
-    circularDepthSourceLoss: (drawing, next) => depthSourceLoss(drawing.adv.circular_track_slots,
-      activeDepthTrackIndices(drawing.files.c_depth), activeDepthTrackIndices(next),
-      (rows) => draftDrawsDepth('circular', { form: drawing.form, adv: { ...drawing.adv, circular_track_slots: rows } })),
-    changeCircularDepthSources: (drawing, _mutate, change) => { changes.push({ drawing: drawing.id, change, retiredIn: retiring }); },
+    circularDepthSourceLoss: trackEditor.circularDepthSourceLoss,
+    changeCircularDepthSources: (drawing, mutate, change) => {
+      changes.push({ drawing: drawing.id, change, retiredIn: retiring });
+      mutate();
+    },
     retireLegendStylesOfUnnamedCaptions: (drawing, change) => {
       retiring = drawing.id;
       try { return change(); } finally { retiring = null; }
@@ -127,22 +139,33 @@ const reachingStack = () => {
 };
 
 test('OV-3955: a Replace that removes a Depth row another row reaches names that row, which turns off too', async () => {
-  const asked = await askedOnReplace(
-    await drawingWith(genbank('a.gbk', genbankA), [['sample-a.tsv']], { slots: reachingStack() }), genbank('b.gbk', genbankB));
+  const drawing = await drawingWith(genbank('a.gbk', genbankA), [['sample-a.tsv']], { slots: reachingStack() });
+  const asked = await askedOnReplace(drawing, genbank('b.gbk', genbankB));
   assert.deepEqual(asked.items, ['#1 BGC0000708: sample-a.tsv', 'Track row 3 (mark)']);
   assert.equal(asked.description, `${LEAVING} This row starts at or extends to a track that this change removes or turns off. It is turned off too, as it cannot be drawn without that track.`);
+  // The answer's change writes the Depth matrix the read after the Replace places (the record that stays holds no
+  // file), the cards' marks naming it, and turns the reaching row off (review r1b MEDIUM 1).
+  assert.deepEqual(asked.changes, [{ drawing: 'drawing-1', change: SAME_SERIES, retiredIn: 'drawing-1' }]);
+  assert.deepEqual(drawing.files.c_depth, [[]]);
+  assert.deepEqual(drawing.files.c_depth_rows,
+    [{ uid: 'card-1', primaryFile: drawing.circularSources[0].gb, pairedFile: null, recordIds: ['BGC0000709'] }]);
+  assert.deepEqual(drawing.adv.circular_track_slots.map(({ id, enabled }) => ({ id, enabled })),
+    [{ id: 'features', enabled: true }, { id: 'depth', enabled: true }, { id: 'mark', enabled: false }]);
 });
 
 test('D-39: a Replace in several drawings names each row that turns off with its drawing', async () => {
-  const asked = await askedOnReplace([
+  const drawings = [
     await drawingWith(genbank('a.gbk', genbankA), [['sample-a.tsv']], { slots: reachingStack() }),
     await drawingWith(genbank('a.gbk', genbankA), [['sample-a.tsv']], { id: 'drawing-2', slots: reachingStack() })
-  ], genbank('b.gbk', genbankB));
+  ];
+  const asked = await askedOnReplace(drawings, genbank('b.gbk', genbankB));
   assert.deepEqual(asked.items, [
     '#1 BGC0000708 in Drawing 1: sample-a.tsv', '#1 BGC0000708 in Drawing 2: sample-a.tsv',
     'Track row 3 (mark) in Drawing 1', 'Track row 3 (mark) in Drawing 2'
   ]);
   assert.equal(asked.description, `${LEAVING} These rows start at or extend to a track that this change removes or turns off. They are turned off too, as they cannot be drawn without that track.`);
+  // Each drawing's answer turns its own row off.
+  assert.deepEqual(drawings.map((drawing) => drawing.adv.circular_track_slots.find((row) => row.id === 'mark').enabled), [false, false]);
 });
 
 test('OV-3954: a Replace that leaves every Depth series a file, or a drawing that draws no Depth, adds no sentence', async () => {
@@ -153,11 +176,14 @@ test('OV-3954: a Replace that leaves every Depth series a file, or a drawing tha
   assert.deepEqual(kept.items, ['#2 BGC0000709: sample-b.tsv']);
   assert.equal(kept.description, LEAVING);
 
-  // Show Depth off: Generate draws no Depth, so it asks for no file.
+  // Show Depth off: Generate draws no Depth, so it asks for no file even for a series left with no file while
+  // another keeps one (the case OV-3954 above, drawn).
   const hidden = await askedOnReplace(
-    await drawingWith(genbank('a.gbk', genbankA), [['sample-a.tsv']], { showDepth: false }),
-    genbank('b.gbk', genbankB)
+    await drawingWith(genbank('ab.gbk', genbankA, genbankB), [['sample-a.tsv', null], ['sample-b.tsv', 'sample-b2.tsv']],
+      { showDepth: false }),
+    genbank('a.gbk', genbankA)
   );
+  assert.deepEqual(hidden.items, ['#2 BGC0000709: sample-b.tsv and sample-b2.tsv']);
   assert.equal(hidden.description, LEAVING);
 });
 
