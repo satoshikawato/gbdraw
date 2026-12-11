@@ -9,6 +9,7 @@ import pytest
 
 import gbdraw.labels.circular as circular_labels_module
 import gbdraw.labels.circular_fit as circular_fit_module
+import gbdraw.labels.circular_radial as circular_radial_module
 from gbdraw.api.config import apply_config_overrides, load_default_config
 from gbdraw.circular import _get_args, run_circular_from_namespace
 from gbdraw.exceptions import LabelsDoNotFitError, ValidationError
@@ -532,9 +533,20 @@ def test_crowded_radial_inner_labels_that_do_not_fit_are_refused_with_advice(
     """OV-3907: in NC_005859.1 with radial labels on both sides at 11 pt, the inner labels moved inward to their
     leaders' room by ever smaller steps, as packing moved the room with them, until the pass limit stopped the figure
     with "radial label packing did not converge" and no advice. The figure is refused as before, by the label fit
-    check, with its report of the switches (not searched here: the search budget is set to 0)."""
+    check, with its report of the switches (not searched here: the search budget is set to 0). The inward search finds
+    the inner radius in a bounded number of packing passes: halving its interval alone took about 460 passes here, the
+    false position search takes under 200."""
 
     monkeypatch.setattr(circular_fit_module, "SWITCH_SEARCH_SECONDS", 0.0)
+    passes = 0
+    pack_angles = circular_radial_module._pack_angles
+
+    def counted_pack_angles(*args, **kwargs):
+        nonlocal passes
+        passes += 1
+        return pack_angles(*args, **kwargs)
+
+    monkeypatch.setattr(circular_radial_module, "_pack_angles", counted_pack_angles)
     with pytest.raises(LabelsDoNotFitError, match="radial inner labels do not fit at 11 pt") as raised:
         run_circular_from_namespace(
             _get_args(
@@ -546,6 +558,7 @@ def test_crowded_radial_inner_labels_that_do_not_fit_are_refused_with_advice(
             )
         )
     assert raised.value.report.rows
+    assert passes <= 200
 
 
 # Feature id of "AAA family ATPase" in lambda (NC_001416.gb).

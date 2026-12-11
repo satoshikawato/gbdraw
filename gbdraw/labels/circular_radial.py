@@ -523,36 +523,67 @@ def _content_bounds(labels: Sequence[CircularLabel]) -> tuple[float, float, floa
 
 class _InwardSearch:
     """Where the inner text moves inward to its leaders' room (OV-3841). The room moves too, as packing changes with
-    the radius. Each move goes to the room of the radius it leaves; once a move recovers less than half of the
-    shortfall, the radius is found by halving the interval between the lowest radius whose room was short and
-    ``minimum_radius``, whose room never is (OV-3907: a crowded side moved inward by ever smaller steps until the
-    pass limit stopped it, and the figure was refused without the label fit check's advice)."""
+    the radius. A radius is short when it lies more than the tolerance above its room. Each move goes to the room of
+    the radius it leaves; once a move recovers less than half of the shortfall, the highest radius that is not short
+    is searched, to the tolerance, in the interval between the lowest radius found short and the highest found not
+    short, at first ``minimum_radius``, whose room is never below it. The next radius is where the excess (the
+    shortfall less the tolerance), drawn as a straight line through the interval's ends, meets zero (false position:
+    an end kept twice in a row counts half its excess), moved half the tolerance past it, away from the end the last
+    move replaced, so that the interval closes from both sides; the interval's middle when it did not halve in three
+    moves. A short radius whose room lies at or below the interval's low end sends the text to that end, as the room
+    only falls as the text moves inward (OV-3907: a crowded side moved inward by ever smaller steps until the pass
+    limit stopped it; halving alone took about 20 passes a side)."""
 
     def __init__(self, minimum_radius: float) -> None:
-        self.minimum_radius = minimum_radius
         self.previous_shortfall: float | None = None
-        self.bracket: tuple[float, float] | None = None
+        # The interval's ends as (radius, excess); the room of ``minimum_radius`` is at most it (an excess of minus
+        # the tolerance or less).
+        self.low = (minimum_radius, -_LEADER_ROOM_TOLERANCE_PX)
+        self.high: tuple[float, float] | None = None
+        # Moves in a row that replaced the same end: positive for the high end, negative for the low end.
+        self.same_end_moves = 0
+        self.width_before = math.inf
+        self.moves_since_halved = 0
 
     def next_radius(self, radius: float, room_radius: float) -> float | None:
         """The radius the text moves to from ``radius``, whose room is at ``room_radius``; None when it stays."""
-        short = radius > room_radius + _LEADER_ROOM_TOLERANCE_PX
-        if self.bracket is not None:
-            if self.bracket[1] - self.bracket[0] <= _LEADER_ROOM_TOLERANCE_PX:
-                return None
-            low, high = (self.bracket[0], radius) if short else (radius, self.bracket[1])
-            self.bracket = (low, high)
-            step = 0.5 * (low + high) if high - low > _LEADER_ROOM_TOLERANCE_PX else low
-            return None if step == radius else step
-        if not short:
-            return None
         shortfall = radius - room_radius
-        if self.previous_shortfall is not None and shortfall > 0.5 * self.previous_shortfall:
-            self.bracket = (self.minimum_radius, radius)
-            step = 0.5 * (self.minimum_radius + radius)
+        excess = shortfall - _LEADER_ROOM_TOLERANCE_PX
+        if self.high is None:
+            previous, self.previous_shortfall = self.previous_shortfall, shortfall
+            if excess <= 0.0:
+                return None
+            if previous is None or shortfall <= 0.5 * previous or room_radius <= self.low[0]:
+                return room_radius
+            self.high, self.same_end_moves = (radius, excess), 1
+        elif self.high[0] - self.low[0] <= _LEADER_ROOM_TOLERANCE_PX:
+            return None
+        elif excess > 0.0 and room_radius <= self.low[0]:
+            self.high = self.low
+            return self.low[0]
+        elif excess > 0.0:
+            self.high = (radius, excess)
+            self.same_end_moves = max(self.same_end_moves, 0) + 1
         else:
-            step = room_radius
-        self.previous_shortfall = shortfall
-        return step
+            self.low = (radius, excess)
+            self.same_end_moves = min(self.same_end_moves, 0) - 1
+        (low, low_excess), (high, high_excess) = self.low, self.high
+        if high - low <= _LEADER_ROOM_TOLERANCE_PX:
+            return None if radius == low else low
+        if high - low <= 0.5 * self.width_before:
+            self.width_before, self.moves_since_halved = high - low, 0
+        else:
+            self.moves_since_halved += 1
+        if self.moves_since_halved >= 3:
+            return 0.5 * (low + high)
+        if self.same_end_moves > 1:
+            low_excess *= 0.5 ** (self.same_end_moves - 1)
+        elif self.same_end_moves < -1:
+            high_excess *= 0.5 ** (-self.same_end_moves - 1)
+        crossing = high - high_excess * (high - low) / (high_excess - low_excess)
+        crossing += 0.5 * _LEADER_ROOM_TOLERANCE_PX * (-1.0 if self.same_end_moves > 0 else 1.0)
+        margin = 0.5 * _LEADER_ROOM_TOLERANCE_PX
+        return min(max(crossing, low + margin), high - margin)
 
 
 def _place_side(
