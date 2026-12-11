@@ -35,3 +35,7 @@
   strand, in the whole view as from a display start. From a display start, the
   label of a two-part join that covers both ends of a circular record with
   parts that overlap each other stands on the middle of its longer part.
+- Changed: From a display start, the label of a feature with a part over the
+  whole circular record stands inside its block, as in the whole view. Two such
+  features in one lane now stop with the message that their labels overlap, as
+  the whole view did; add `--resolve_overlaps` to draw them in their own lanes.

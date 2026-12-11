@@ -393,6 +393,18 @@ def test_the_label_of_a_join_over_the_whole_record_stands_inside_its_block_from_
     assert _whole_view_labels(record, start)["whole"]["is_embedded"]
 
 
+
+@pytest.mark.parametrize("start", [1, 2, 26, 50])
+def test_a_part_over_the_whole_record_holds_its_label_from_a_display_start_as_in_the_whole_view(start):
+    # One representation of a segment round the whole circle (``end_over_origin``): a part over the whole record
+    # that the feature does not join (its parts overlap) reads as the whole circle from a display start too.
+    record = _whole_record(100, (0, 100), (90, 100))
+    segment = display_label_segment(_features(record, "circular", start)["whole"], 100, circular=True)
+    assert segment is not None and (segment.span, segment.end - segment.start) == (100, 100)
+    assert _whole_view_labels(record)["whole"]["is_embedded"]
+    assert _whole_view_labels(record, start)["whole"]["is_embedded"]
+
+
 def _whole_view_labels(record: SeqRecord, start: int | None = None) -> dict:
     """The label entries of ``record``'s Circular view (labels outside, ``auto`` rendering), by stable id: the
     whole view, or from display start ``start``."""
