@@ -124,9 +124,11 @@ class _CircularTrackSlotRecordFields(TypedDict):
 
 class CircularTrackSlotRecord(_CircularTrackSlotRecordFields, total=False):
     """One drawn Circular record's track-slot geometry. ``featurePlacementTargets`` is present only when the
-    drawing has a feature slot (``attach_feature_placement_targets`` writes it)."""
+    drawing has a feature slot (``attach_feature_placement_targets`` writes it); ``definitionFontSizePx`` only
+    when an Auto centre definition is drawn smaller than the config's size (the size it is drawn at)."""
 
     featurePlacementTargets: list[dict[str, object]]
+    definitionFontSizePx: float
 
 
 @dataclass(frozen=True)

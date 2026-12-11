@@ -46,6 +46,7 @@ from gbdraw.api.options import (
 from gbdraw.api.prepared import ResolvedFeatureInputs
 from gbdraw.api.requests import RecordPresentation
 from gbdraw.config.models import GbdrawConfig
+from gbdraw.diagrams.circular.parts import CircularDefinitionFont
 from gbdraw.features.placement import ResolvedRecordFeatureInputs
 from gbdraw.labels.linear import FeatureLabelRows
 from gbdraw.layout.record_coordinates import RecordDisplayTransform
@@ -127,6 +128,8 @@ class CircularAssemblyInputs(DiagramAssemblyInputs):
     strain: Optional[str] = None
     plot_title_position: Literal["none", "top", "bottom"] = CIRCULAR_DEFAULT_PLOT_TITLE_POSITION
     keep_full_definition_with_plot_title: bool = False
+    # Set (the default) or Auto: ``build_circular_diagram`` asks for Auto when no surface set the size.
+    definition_font: CircularDefinitionFont = CircularDefinitionFont()
     center_reserved_radius: float | None = None
     circular_track_slots: Sequence[str | CircularTrackSlot] | None = None
     # True when ``circular_track_slots`` is the stack a grid built for its records because the reader gave none.

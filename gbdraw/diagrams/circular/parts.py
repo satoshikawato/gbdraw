@@ -10,7 +10,7 @@ requested slots.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Mapping, NamedTuple, Sequence
+from typing import TYPE_CHECKING, Callable, Mapping, NamedTuple, Sequence
 
 from Bio.SeqRecord import SeqRecord
 from pandas import DataFrame
@@ -114,6 +114,30 @@ class CircularPlannedTracks(NamedTuple):
 
 
 @dataclass(frozen=True, slots=True)
+class CircularDefinitionFont:
+    """The Circular definition font a figure asks for: a set size (the default) or Auto.
+
+    A set size is drawn as the config gives it. With ``auto`` no surface set
+    it: the config's size is the Auto start, and when the definition at that
+    size meets a drawn track the record draws it at the first size of the font
+    grid at which no line meets one, with the tracks and labels as at the start
+    size (AUTO-DEFINITION-FONT-SHRINK). ``figure_px`` is the size a
+    multi-record canvas chose for all of its records.
+    """
+
+    auto: bool = False
+    figure_px: float | None = None
+
+
+class CircularDefinitionFontFit(NamedTuple):
+    """An Auto definition as one record drew it: the drawn size, and whether its text at another size meets no
+    track, with the tracks and labels as drawn. A multi-record canvas reads it to draw one size on every record."""
+
+    drawn_px: float
+    clears: Callable[[float], bool]
+
+
+@dataclass(frozen=True, slots=True)
 class CircularPresentationInputs:
     """How the record is shown: its names, its definition, its centre and its display transform.
 
@@ -133,5 +157,6 @@ class CircularPresentationInputs:
     definition_group_id: str | None = None
     definition_record_count: int = 1
     center_reserved_radius: float | None = None
+    definition_font: CircularDefinitionFont = CircularDefinitionFont()
     record_transform: RecordDisplayTransform | None = None
     record_presentation: RecordPresentation | None = None

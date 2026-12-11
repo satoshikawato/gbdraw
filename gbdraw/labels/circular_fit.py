@@ -274,7 +274,10 @@ def _offset_grid(current: float) -> list[float]:
     return grid
 
 
-def _font_grid(current: float) -> list[float]:
+def font_grid(current: float) -> list[float]:
+    """The font sizes below ``current`` a search tries, largest first: ``FONT_STEP_PT`` apart down to
+    ``FONT_LIMIT_PT``. The label fit rows and the Auto Circular definition font both walk it."""
+
     grid: list[float] = []
     step = 1
     while True:
@@ -637,7 +640,7 @@ class CircularLabelFitSearch:
         """
 
         notice: LabelFitRow | None = None
-        grid = _font_grid(self._font_size)
+        grid = font_grid(self._font_size)
         for index, value in enumerate(grid):
             values = _font_values(value)
             row = verified_row(
@@ -658,7 +661,7 @@ class CircularLabelFitSearch:
         full assembly verifies it, stepping down until it fits. Only a drawn figure offers this row.
         """
 
-        grid = _font_grid(self._definition_font_size)
+        grid = font_grid(self._definition_font_size)
         probes = [
             layout.definition_probe for layout in self.layouts if "circular_definition" in layout.failing_kinds
         ]
@@ -730,7 +733,7 @@ class CircularLabelFitSearch:
             )
         if kind == "smaller_font":
             return _Lever(
-                _font_grid(self._font_size),
+                font_grid(self._font_size),
                 _font_values,
                 _FONT_LIMIT_REASON,
                 limit_first=False,
@@ -748,7 +751,7 @@ class CircularLabelFitSearch:
             # The font row is still walking: its value decides this row's font, so this row waits (D-118).
             raise _RowDeferred
         drop = max(FONT_STEP_PT, _round_half_pt((self._font_size - (font_value or FONT_LIMIT_PT)) / 2.0))
-        # Rounded as `_font_grid` rounds: the value the row sets and its reason state (OV-3516).
+        # Rounded as `font_grid` rounds: the value the row sets and its reason state (OV-3516).
         combined_font = round(max(FONT_LIMIT_PT, self._font_size - drop), 3)
 
         def combined_values(value: float) -> dict[str, LabelFitValue]:
@@ -946,5 +949,6 @@ __all__ = [
     "CircularLabelPlacement",
     "check_circular_label_fit",
     "circular_label_outcome",
+    "font_grid",
     "labels_not_placed",
 ]

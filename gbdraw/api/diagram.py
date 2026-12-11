@@ -159,6 +159,8 @@ from gbdraw.diagrams.circular.assemble import (
 )
 from gbdraw.diagrams.circular.parts import (
     CircularCircleUnit,
+    CircularDefinitionFont,
+    CircularDefinitionFontFit,
     CircularOneCircle,
     CircularPresentationInputs,
     CircularRecordData,
@@ -192,6 +194,7 @@ from gbdraw.labels.circular_fit import (
     CircularLabelLayout,
     check_circular_label_fit,
     circular_label_outcome,
+    font_grid,
     labels_not_placed,
 )
 from gbdraw.labels.filtering import (
@@ -201,6 +204,7 @@ from gbdraw.labels.filtering import (
     read_qualifier_priority_file,
 )
 from gbdraw.labels.fit import (
+    DEFINITION_FONT_PATH,
     FITS,
     WARN_SEARCH_SECONDS,
     LabelFitReport,
@@ -275,6 +279,7 @@ from gbdraw.linear_comparison import (
 from gbdraw.mode_profiles import (
     DEFAULT_FEATURE_TYPES,
     ComparisonThresholds,
+    circular_definition_auto_start_px,
 )
 from gbdraw.render.document import bind_export_size, drawing_size
 from gbdraw.render.export_limits import bind_export_wrap
@@ -464,6 +469,20 @@ def _set_config_paths(options: CircularDiagramOptions | LinearDiagramOptions) ->
     """The config paths the caller's ``config_overrides`` set, which a label-fit row keeps."""
 
     return frozenset(path for path, value in (options.config_overrides or {}).items() if value is not None)
+
+
+def _requested_definition_font(
+    options: CircularDiagramOptions, cfg: GbdrawConfig, row_overrides: Mapping[str, object]
+) -> CircularDefinitionFont:
+    """The Circular definition font the figure asks for: set when the caller's config overrides (the CLI's
+    ``--definition_font_size``, the Web field, a Session's value) or a label-fit row set it, or when the config's
+    size is not the packaged start size (a full config that holds a set size); Auto otherwise."""
+
+    set_paths = _set_config_paths(options) | frozenset(row_overrides)
+    return CircularDefinitionFont(
+        auto=DEFINITION_FONT_PATH not in set_paths
+        and float(cfg.objects.definition.circular.font_size) == circular_definition_auto_start_px()
+    )
 
 
 def _resolve_diagram_options_config(
@@ -3423,6 +3442,7 @@ def _compose_circular_record(
             ),
             definition_group_id=context.definition_group_id,
             center_reserved_radius=inputs.center_reserved_radius,
+            definition_font=inputs.definition_font,
             record_transform=context.record_transform,
             record_presentation=context.record_presentation,
         ),
@@ -4585,6 +4605,7 @@ def build_circular_diagram(
             ),
             plot_title_font_size=options.plot_title_font_size,
             keep_full_definition_with_plot_title=options.keep_full_definition_with_plot_title,
+            definition_font=_requested_definition_font(options, drawn_cfg, config_overrides),
             # The "narrow the inside tracks" row sets the radius (PD-OI-097).
             center_reserved_radius=(
                 row_center_reserved_radius
@@ -5023,6 +5044,7 @@ def build_circular_multi_diagram(
             ),
             plot_title_font_size=options.plot_title_font_size,
             keep_full_definition_with_plot_title=options.keep_full_definition_with_plot_title,
+            definition_font=_requested_definition_font(options, drawn_cfg, config_overrides),
             # The "narrow the inside tracks" row sets the radius (PD-OI-097).
             center_reserved_radius=(
                 row_center_reserved_radius

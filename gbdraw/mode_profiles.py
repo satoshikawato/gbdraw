@@ -271,6 +271,17 @@ def effective_linear_track_leaves(
 
 
 @lru_cache(maxsize=1)
+def circular_definition_auto_start_px() -> float:
+    """The packaged Circular definition font size: where an Auto definition starts (AUTO-DEFINITION-FONT-SHRINK).
+
+    A full config whose size differs from it was given a size (an older CLI Session wrote ``--definition_font_size``
+    into its config)."""
+
+    raw = load_config_toml("gbdraw.data", "config.toml")
+    return float(raw["objects"]["definition"]["circular"]["font_size"])
+
+
+@lru_cache(maxsize=1)
 def _packaged_axis_ruler_leaves() -> dict[str, object]:
     raw = load_config_toml("gbdraw.data", "config.toml")
     return {
@@ -283,6 +294,7 @@ def _packaged_axis_ruler_leaves() -> dict[str, object]:
 __all__ = [
     "LINEAR_WRAP_DEFAULT_TRACK_LAYOUT",
     "CIRCULAR_MODE_PROFILE",
+    "circular_definition_auto_start_px",
     "COMPARISON_THRESHOLD_DOMAINS",
     "ComparisonThresholdDomain",
     "ComparisonThresholds",
