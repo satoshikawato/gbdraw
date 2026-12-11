@@ -146,7 +146,7 @@ test('UX-B01: a collinear block leads with one summary and lists gene pairs by g
     'data-collinearity-color-mode': 'orientation_identity',
     'data-collinearity-block-score': '8448',
     'data-collinearity-anchor-index': '1',
-    'data-collinearity-anchor-count': '15',
+    'data-collinearity-anchor-count': '1015',
     'data-alignment-length': '5831',
     'data-identity': '76.0591457726',
     'data-orthogroup-id': 'og_2',
@@ -177,8 +177,8 @@ test('UX-B01: a collinear block leads with one summary and lists gene pairs by g
     'Color mode': 'Orientation + identity',
     'Average identity': '76.06%',
     'Aligned length': '5,831 aa',
-    'Block score': '8448',
-    Anchors: '15'
+    'Block score': '8,448',
+    Anchors: '1,015'
   });
   assert.match(tm(block.note), /^Block envelopes may include/);
   assert.equal(block.pairsCopyText.split('\n').length, 2);
