@@ -1055,6 +1055,31 @@ test('a Legend color changed and changed back leaves the Result as Python drew i
   assert.equal(serializeNode(mounted), python);
 });
 
+// OV-3951: the executor compares as paint, as Load's writer does (one
+// comparison): a stroke set back to a width or color Python drew in another
+// spelling ("2" for "2.0", a hex for its name) keeps no record and gets
+// Python's spelling back, so the Result is the one Python drew.
+test('a stroke set back to Python\'s width and color in another spelling leaves the Result as Python drew it', () => {
+  const { admission } = currentFixture();
+  const mounted = buildSvgRoot();
+  const part = mounted.querySelector('[data-gbdraw-feature-id]');
+  part.setAttribute('stroke', 'gray');
+  part.setAttribute('stroke-width', '2.0');
+  const python = serializeNode(mounted);
+  /** @param {string} strokeColor @param {number} strokeWidth */
+  const stroke = (strokeColor, strokeWidth) => compileDirectEditorMutationPlan({
+    catalogAdmission: admission,
+    featureStrokeOverrides: { [biologicalFeatureKey('record-a', 'feature-a')]: { strokeColor, strokeWidth } }
+  }).operationsByResult[0];
+  // The width and the color Python drew, spelled as the editor spells them: no change.
+  reconcileMountedResult(mounted, stroke('#808080', 2));
+  assert.equal(serializeNode(mounted), python);
+  reconcileMountedResult(mounted, stroke('#123456', 3));
+  assert.match(serializeNode(mounted), /stroke="#123456" stroke-width="3" data-gbdraw-base-stroke="gray" data-gbdraw-base-stroke-width="2.0"/);
+  reconcileMountedResult(mounted, stroke('gray', 2));
+  assert.equal(serializeNode(mounted), python);
+});
+
 test('a reconcile returns only the listed paint domains to Python and applies every operation', () => {
   const { admission } = currentFixture();
   const mounted = buildSvgRoot();

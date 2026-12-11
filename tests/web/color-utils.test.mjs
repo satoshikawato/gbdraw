@@ -9,6 +9,7 @@ import {
   normalizePaletteColors,
   resolveCollinearMatchColor,
   resolvePairwiseLegendGradientColorKeys,
+  samePaint,
   toNativeColorInputValue
 } from '../../gbdraw/web/js/utils/color-utils.js';
 
@@ -21,6 +22,15 @@ assert.equal(toNativeColorInputValue(null, '#aabbcc'), '#aabbcc');
 assert.equal(toNativeColorInputValue('none', '#aabbcc'), '#aabbcc');
 assert.equal(toNativeColorInputValue('#AbC'), '#aabbcc');
 assert.equal(toNativeColorInputValue('invalid', 'invalid'), '#000000');
+
+// OV-3951: two spellings of one color are the same paint: a name and its hex,
+// any letter case, #RGB and #RRGGBB.
+assert.equal(samePaint('gray', '#808080'), true);
+assert.equal(samePaint('#FFF', '#ffffff'), true);
+assert.equal(samePaint(' Black ', '#000'), true);
+assert.equal(samePaint('none', 'NONE'), true);
+assert.equal(samePaint('#fff', '#fffffe'), false);
+assert.equal(samePaint('none', '#000000'), false);
 
 // OV-1386: a color of none shows an empty swatch and None, never a stale fill or a
 // black picker; its picker starts at the fallback. Any other color shows itself.

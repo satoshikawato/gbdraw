@@ -47,6 +47,7 @@ import { LEGEND_ORDER_RECORD, RESULT_BASE_SELECTOR, resultBaseAttribute } from '
 import { serializeCleanSvg } from './svg-serialization.js';
 import { LABEL_EDITABLE_ATTRIBUTE, recordLabelSourceTexts } from './preview-affordances.js';
 import { ownEntry } from '../utils/own-entry.js';
+import { samePaint } from '../utils/color-utils.js';
 import { collectRenderedFeatureIdentitiesFromSvgRoot } from './session-feature-metadata.js';
 import { overrideKeyTargets } from './feature-identity.js';
 import { normalizeSvgResultIds } from './svg-result-normalization.js';
@@ -857,10 +858,23 @@ const keepPaintAttribute = (index, element, name) => {
   index.painted.set(element, (index.painted.get(element) || new Set()).add(name));
 };
 
+// Two values of one attribute that draw the same: a color in any spelling of
+// it (`samePaint`), a stroke width as a number ("2" and Python's "2.0"), any
+// other attribute (a Legend key, `display`) as written. The one comparison of
+// both writers of the records of Python's values: the executor and Load.
+/** @param {string} name @param {unknown} left @param {unknown} right */
+const sameAttributeValue = (name, left, right) => {
+  const a = text(left);
+  const b = text(right);
+  if (name === 'stroke-width' && a && b) return Number(a) === Number(b);
+  return name === 'fill' || name === 'stroke' ? samePaint(a, b) : a === b;
+};
+
 // A paint attribute the executor changes keeps Python's value beside it
-// (`resultBaseAttribute`), recorded on the first change and dropped when a
-// change sets it back to that value, so an element at Python's value holds no
-// record, as Python drew it (OV-3951). The index notes each attribute an
+// (`resultBaseAttribute`), recorded on the first change. A change to a value
+// that draws the same changes nothing, and one back to the recorded value
+// writes Python's spelling and drops the record, so an element at Python's
+// value is as Python drew it (OV-3951). The index notes each attribute an
 // operation sets, so a reconcile leaves it alone, and whether the pass changed
 // the Result.
 /**
@@ -872,12 +886,15 @@ const keepPaintAttribute = (index, element, name) => {
 const setPaintAttribute = (index, element, name, value) => {
   keepPaintAttribute(index, element, name);
   const current = element.getAttribute(name);
-  const next = value === null ? null : String(value);
-  if (current === next) return false;
+  let next = value === null ? null : String(value);
+  if (current === null || next === null ? current === next : sameAttributeValue(name, current, next)) return false;
   const base = resultBaseAttribute(name);
   const recorded = element.getAttribute(base);
   if (recorded === null) element.setAttribute(base, current ?? '');
-  else if (recorded === '' ? next === null : recorded === next) element.removeAttribute(base);
+  else if (recorded === '' ? next === null : next !== null && sameAttributeValue(name, recorded, next)) {
+    next = recorded || null;
+    element.removeAttribute(base);
+  }
   if (next === null) element.removeAttribute(name);
   else element.setAttribute(name, next);
   index.changed = true;
@@ -1475,14 +1492,6 @@ export const reconcileMountedResult = (svg, operations, { resultIndex = 0, domai
  *   `createSavedResultPlan`'s `labelSources`).
  */
 
-/** @param {string} name @param {unknown} left @param {unknown} right */
-const samePaint = (name, left, right) => {
-  const a = text(left).toLowerCase();
-  const b = text(right).toLowerCase();
-  if (name !== 'stroke-width' || !a || !b) return a === b;
-  return Number(a) === Number(b);
-};
-
 // Python strokes the feature parts of one kind alike within one size class
 // (a Circular record; a whole Linear canvas): a block and its outline with
 // the block stroke, a block drawn under an outline (one that does not show
@@ -1528,8 +1537,8 @@ const recordSavedEditBases = (svg, { resultIndex, catalogAdmission, edits }) => 
     if (name === 'fill' && !text(original)) return;
     // A value read from the drawing returns as written; one the Session kept
     // as a number is as good as any spelling of it.
-    const drawn = typeof original === 'number' ? samePaint(name, current, original) : text(current) === text(original);
-    if (drawn || !samePaint(name, current, edited) || element.hasAttribute(resultBaseAttribute(name))) return;
+    const drawn = typeof original === 'number' ? sameAttributeValue(name, current, original) : text(current) === text(original);
+    if (drawn || !sameAttributeValue(name, current, edited) || element.hasAttribute(resultBaseAttribute(name))) return;
     element.setAttribute(resultBaseAttribute(name), text(original));
     recorded = true;
   };
@@ -1605,7 +1614,7 @@ const recordSavedEditBases = (svg, { resultIndex, catalogAdmission, edits }) => 
       const drawn = { color: element.getAttribute('stroke'), width: element.getAttribute('stroke-width') };
       const known = drawnStrokes.get(kind);
       if (known === undefined) drawnStrokes.set(kind, drawn);
-      else if (known && !(samePaint('stroke', known.color, drawn.color) && samePaint('stroke-width', known.width, drawn.width))) {
+      else if (known && !(sameAttributeValue('stroke', known.color, drawn.color) && sameAttributeValue('stroke-width', known.width, drawn.width))) {
         drawnStrokes.set(kind, null);
       }
     });

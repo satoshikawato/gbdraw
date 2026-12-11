@@ -133,11 +133,15 @@ export const estimateColorFactor = (currentColor, minColor, maxColor) => {
   return Math.max(0, Math.min(1, currentDist / totalDist));
 };
 
-// Two paints that resolve to one color (a name and its hex, any letter case).
+// Two paints that resolve to one color (a name and its hex, any letter case,
+// #RGB and #RRGGBB). A paint that is no such color compares as written,
+// in any letter case.
 /** @param {unknown} left @param {unknown} right */
-export const samePaint = (left, right) => (
-  String(resolveColorToHex(String(left ?? '').trim())).trim().toLowerCase() === String(resolveColorToHex(String(right ?? '').trim())).trim().toLowerCase()
-);
+export const samePaint = (left, right) => {
+  /** @param {unknown} value */
+  const color = (value) => normalizeOptionalHexColor(value) ?? String(resolveColorToHex(String(value ?? '').trim())).trim().toLowerCase();
+  return color(left) === color(right);
+};
 
 // A CSS color name resolves through the table Python shares (OV-160), so
 // Load, the Session split and Python agree with or without a browser; a name
