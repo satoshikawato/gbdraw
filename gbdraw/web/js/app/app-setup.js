@@ -241,7 +241,7 @@ import {
 import { createRightDrawerController } from './right-drawer.js';
 import { createCircularTrackSlotEditor } from './circular-track-slots.js';
 import { createLinearTrackSlotEditor } from './linear-track-slots.js';
-import { askTrackSourceRemoval, askingAnnotationTrackAdd, createAskingStackPorts } from './track-slot-edits.js';
+import { askTrackSourceRemoval, askingAnnotationTrackAdd, createAskingStackPorts, depthSeriesOrdinal } from './track-slot-edits.js';
 import { createFeatureDensityTrackEditor } from './feature-density-tracks.js';
 import { createAnnotationEditor } from './annotations.js';
 import { createDrawingLegendRetirement, trackDataLegendCaptions } from './legend/track-data-styles.js';
@@ -3761,6 +3761,7 @@ export const createAppSetup = () => {
     depthTrackCountLabel,
     depthSeriesDefaultName,
     depthSeriesName,
+    depthSeriesOrdinal,
     normalizeDepthSlotTrackIndex,
     getDepthTrackLabel,
     setDepthTrackLabel,

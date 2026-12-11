@@ -2991,7 +2991,7 @@
                                 </div>
                                 <div v-for="track in circularDepthTrackRows" :key="`c-depth-${track.key}`" class="rounded border border-slate-200 bg-slate-50 p-2 space-y-1">
                                     <div class="flex items-center justify-between gap-2">
-                                        <div class="text-[10px] font-bold text-slate-500 truncate">#{{ track.index + 1 }} {{ depthSeriesName(track.index) }}</div>
+                                        <div class="text-[10px] font-bold text-slate-500 truncate">{{ depthSeriesOrdinal(track.index) }} {{ depthSeriesName(track.index) }}</div>
                                         <button type="button" @click="removeCircularDepthTrack(track.index)" class="text-[10px] text-red-600 hover:text-red-700 flex items-center gap-1" :disabled="!semanticMutationAvailable">
                                             <i class="ph ph-trash" aria-hidden="true"></i> {{ t('Remove series') }}
                                         </button>
@@ -3185,7 +3185,7 @@
                                         :data-linear-source-depth-series="track.index"
                                     >
                                         <div class="flex min-w-0 items-center justify-between gap-2 text-[9px]">
-                                            <span class="min-w-0 truncate font-bold text-slate-500">#{{ track.index + 1 }} {{ depthSeriesName(track.index) }}</span>
+                                            <span class="min-w-0 truncate font-bold text-slate-500">{{ depthSeriesOrdinal(track.index) }} {{ depthSeriesName(track.index) }}</span>
                                             <span
                                                 class="shrink-0"
                                                 :class="track.status.state === 'mixed' ? 'text-amber-700' : 'text-slate-500'"
@@ -3521,7 +3521,7 @@
                                 <div v-for="track in linearDepthTrackRows()" :key="`linear-depth-settings-${track.key}`" class="rounded border border-slate-200 bg-slate-50 p-2 space-y-1">
                                     <div class="flex items-center justify-between gap-2">
                                         <div class="min-w-0">
-                                            <div class="text-[10px] font-bold text-slate-500 truncate">#{{ track.index + 1 }} {{ depthSeriesName(track.index) }}</div>
+                                            <div class="text-[10px] font-bold text-slate-500 truncate">{{ depthSeriesOrdinal(track.index) }} {{ depthSeriesName(track.index) }}</div>
                                             <div class="text-[9px] text-slate-500">{{ linearDepthTrackCoverageLabel(track.index) }}</div>
                                         </div>
                                         <button type="button" @click="removeLinearDepthTrack(track.index)" class="text-[10px] text-red-600 hover:text-red-700 flex items-center gap-1" :disabled="!semanticMutationAvailable">

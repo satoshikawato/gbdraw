@@ -371,13 +371,16 @@ export const depthLossOutcome = (stack, mode, loss, nameRow = trackRowItem) => {
   };
 };
 /**
- * A Depth series as a question names it, the one owner of its ordinal: "#1,000" (numberText), or "#1,000 in Drawing 2"
- * in a question that names several drawings. Remove Depth file (`askTrackSourceRemoval`) and a File card's Replace
- * (`createCircularSourceReplacementQuestion`) name the series a removal leaves with no file through it.
+ * The ordinal of a Depth series as the page shows it, its one owner: "#1,000" (numberText), or "#1,000 in Drawing 2"
+ * in a question that names several drawings. The Depth panels' series headings (index.html, beside the series' name,
+ * depth-tracks.js `depthSeriesName`), Remove Depth file (`askTrackSourceRemoval`) and a File card's Replace
+ * (`createCircularSourceReplacementQuestion`) show it. Generate's refusal of a series with no file
+ * (run-analysis.js) writes "#n" ungrouped on purpose: error-normalization.js reads that message as data and shows
+ * it as "Depth series {series}", a translated sentence that groups the number.
  * @param {number} index The series' index. @param {string} [drawing] Its drawing's name as its tab shows it.
  * @returns {string}
  */
-export const depthSeriesName = (index, drawing) => {
+export const depthSeriesOrdinal = (index, drawing) => {
   const n = index + 1;
   return drawing === undefined ? `#${numberText(n)}` : t('#{n} in {drawing}', { n, drawing });
 };
@@ -453,7 +456,7 @@ export const askTrackSourceRemoval = ({ askChoice, runUndoable, busy, rows, mode
     alsoOff,
     question: (numbers) => ({
       ...trackSourceRemovalTexts(kind, numbers.length, { rows: trackRowNumbers(numbers), series: series + 1, id: track }),
-      description: joinSentences(...depthLossSentences(emptySeries.map((index) => depthSeriesName(index)), staying)),
+      description: joinSentences(...depthLossSentences(emptySeries.map((index) => depthSeriesOrdinal(index)), staying)),
       keep: t('Cancel')
     }),
     label,

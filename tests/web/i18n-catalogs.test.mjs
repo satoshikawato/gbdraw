@@ -1065,6 +1065,18 @@ test('OV-1446: a Depth legend-name placeholder is the English default name of th
   }
 });
 
+// The Depth panels head each series with its ordinal from the one owner the questions read (depthSeriesOrdinal in
+// app/track-slot-edits.js, which groups it: "#1,000"), never with a number the template writes itself ("#1000").
+test('the Depth panels write a series ordinal through depthSeriesOrdinal, as the questions do', () => {
+  const html = readFileSync(join(webRoot, 'index.html'), 'utf8');
+  assert.deepEqual([...html.matchAll(/#\{\{\s*track\.index\b[^}]*\}\}/g)].map((match) => match[0]), []);
+  // The Circular series cards, the Linear File cards' series rows, then the Linear series settings.
+  assert.equal([...html.matchAll(/\{\{ depthSeriesOrdinal\(track\.index\) \}\} \{\{ depthSeriesName\(track\.index\) \}\}/g)].length, 3);
+  const setup = readFileSync(join(webRoot, 'js', 'app', 'app-setup.js'), 'utf8');
+  assert.match(setup, /import \{[^}]*\bdepthSeriesOrdinal\b[^}]*\} from '\.\/track-slot-edits\.js';/);
+  assert.match(setup, /^ {4}depthSeriesOrdinal,$/m, 'the template reads it from the setup return');
+});
+
 // OV-1506: a rail name too wide for its entry has a rail key of its own.
 test('OV-1506: Layout, Labels and Features have rail keys of their own', async () => {
   const rail = [...(await sourceKeys()).keys.values()].filter(({ context }) => context === 'rail');

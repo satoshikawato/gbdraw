@@ -1028,6 +1028,10 @@ test('a Depth series without a file says to attach a TSV or remove the series (T
     assert.deepEqual([model.code, model.context], ['DEPTH_INVALID', { reason: 'DEPTH_SERIES_SOURCE', seriesIndex: 1 }]);
     assert.equal(model.summary, expected);
   }
+  // Generate writes the ordinal as data ("#1000", run-analysis.js), and the summary groups it as every shown number.
+  const thousandth = roundtrip(new Error('Depth series #1000 (logical track index 999) has no TSV source in any record. Add a TSV or remove the series.'));
+  assert.deepEqual([thousandth.code, thousandth.context], ['DEPTH_INVALID', { reason: 'DEPTH_SERIES_SOURCE', seriesIndex: 999 }]);
+  assert.match(thousandth.summary, / Depth series 1,000\. /);
 });
 
 test('a drawing with every record OFF names the fix (record selection)', () => {
