@@ -371,6 +371,17 @@ export const depthLossOutcome = (stack, mode, loss, nameRow = trackRowItem) => {
   };
 };
 /**
+ * A Depth series as a question names it, the one owner of its ordinal: "#1,000" (numberText), or "#1,000 in Drawing 2"
+ * in a question that names several drawings. Remove Depth file (`askTrackSourceRemoval`) and a File card's Replace
+ * (`createCircularSourceReplacementQuestion`) name the series a removal leaves with no file through it.
+ * @param {number} index The series' index. @param {string} [drawing] Its drawing's name as its tab shows it.
+ * @returns {string}
+ */
+export const depthSeriesName = (index, drawing) => {
+  const n = index + 1;
+  return drawing === undefined ? `#${numberText(n)}` : t('#{n} in {drawing}', { n, drawing });
+};
+/**
  * The sentences of a question whose answer removes Depth files (`depthLossOutcome`): the Depth series it leaves with
  * no file (`emptySeries`, each as the question names it) and the Depth rows that stay turned off (`staying`).
  * @param {readonly string[]} emptySeries @param {readonly string[]} staying
@@ -442,7 +453,7 @@ export const askTrackSourceRemoval = ({ askChoice, runUndoable, busy, rows, mode
     alsoOff,
     question: (numbers) => ({
       ...trackSourceRemovalTexts(kind, numbers.length, { rows: trackRowNumbers(numbers), series: series + 1, id: track }),
-      description: joinSentences(...depthLossSentences(emptySeries.map((index) => `#${numberText(index + 1)}`), staying)),
+      description: joinSentences(...depthLossSentences(emptySeries.map((index) => depthSeriesName(index)), staying)),
       keep: t('Cancel')
     }),
     label,
