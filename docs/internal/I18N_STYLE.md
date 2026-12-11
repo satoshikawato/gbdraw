@@ -3112,8 +3112,8 @@ Arabic science or software has no word in use, the English word stays in Latin l
   {lower}; النطاق المتاح: من {inner} إلى {outer} px), because a dash between two isolated values shows end–start in a
   right-to-left line; a compact label too: {start} إلى {end} · {length} bp.
 - **Arrow**: → meaning "then" or "becomes" points against the reading order inside Arabic: write ← (U+2190) in
-  logical order (الحالي ← المستعاد; {setting}: {explicit} ← {auto}) or words (ثم, إلى): من {start} إلى {recordEnd}
-  ثم من 1 إلى {end}. → stays only as a picture of a physical direction on the left-to-right figure (يمين →, يسار ←)
+  logical order (الحالي ← المستعاد) or words (ثم, إلى). Where the code writes the relation into a placeholder, the key
+  holds only the frame: {setting}: {change}, الإحداثيات {path}: {length} bp عبر نقطة الأصل. → stays only as a picture of a physical direction on the left-to-right figure (يمين →, يسار ←)
   and inside code.
 - **Left and right**: Move left / Move right of the drawing menu are earlier / later in the drawing order: نقل إلى
   موضع سابق / نقل إلى موضع لاحق. Every other left / right in the keys is a side of the figure or of
@@ -3146,7 +3146,7 @@ Arabic science or software has no word in use, the English word stays in Latin l
   {record}, التسمية "{label}", بالمسار {track}) or use a colon (الصفوف: {count}).
 - **Plural shape** (D-09): `Intl.PluralRules('ar')` gives zero (0), one (1), two (2), few (n % 100 in 3..10), many
   (n % 100 in 11..99) and other (100-102, 200, fractions). The `one` key is the text for exactly 1, a string with the
-  English one's placeholders. The `other` key is the object {zero, two, few, many, other}; every form holds {count}.
+  English one's placeholders. The `other` key is the object {zero, two, few, many, other}; every form holds {count} when the English has one.
   Microsoft 4.1.12 writes 0, 1 and 2 without digits; the catalog must show the number, so one and two are {count} +
   singular, as CLDR ar writes a unit whose number must show (two "{0} متر"), never {count} + dual (2 سجلان); few is
   {count} + plural (genitive); many is {count} + singular accusative (tamyiz: سجلاً, ملفاً; a noun in ة is unchanged:
