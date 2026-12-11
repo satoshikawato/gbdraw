@@ -1079,3 +1079,75 @@ def test_a_join_over_the_origin_is_open_at_the_two_ends_of_the_linear_axis(stran
     assert sorted(blocks) == [(0, 0, 200, True, False, strand == 1), (0, 1800, 2000, False, True, strand == -1)]
     one_part = _linear_blocks(_feature_record(2000, SimpleLocation(1900, 2000, strand=strand), "circular"), 1951, None)
     assert sorted(block[3:5] for block in one_part) == [(False, True), (True, False)]
+
+
+def _feature_and_underlay(record: SeqRecord, mode: str, start: int | None, wrap: int | None, monkeypatch):
+    """``record``'s one feature (a repeat_region, drawn as an underlay) as the ``mode`` drawing from display start
+    ``start`` (wrapped at ``wrap`` bp in Linear) builds it, and the underlay it resolves for it
+    (``merge_feature_underlays``)."""
+    import gbdraw.diagrams.circular.assemble as circular_assemble
+    import gbdraw.diagrams.linear.assemble as linear_assemble
+
+    module = circular_assemble if mode == "circular" else linear_assemble
+    merge = module.merge_feature_underlays
+    captured = []
+
+    def capture(bundle, features_by_record, records, **kwargs):
+        result = merge(bundle, features_by_record, records, **kwargs)
+        captured.append((features_by_record, result))
+        return result
+
+    monkeypatch.setattr(module, "merge_feature_underlays", capture)
+    for feature in record.features:
+        feature.type = "repeat_region"
+    plan = _plan(InMemoryRecordSource(record), start) if mode == "circular" else _linear_plan(record, start, wrap)
+    plan.build()
+    ((feature,),), (bundle, set_id) = captured[-1]
+    (underlay,) = [annotation for annotation in bundle.annotations if annotation.set_id == set_id]
+    return feature, underlay
+
+
+def _open_blocks(record: SeqRecord, mode: str, start: int | None, wrap: int | None, monkeypatch):
+    """The blocks the feature draws and the parts its underlay draws (``mark_parts``), each as (row, start, length,
+    open at the start, open at the end) on the display axis, sorted."""
+    from gbdraw.annotations.models import mark_parts
+    from gbdraw.features.objects import feature_runs, run_location
+
+    feature, underlay = _feature_and_underlay(record, mode, start, wrap, monkeypatch)
+    length = len(record.seq)
+    circle = length if mode == "circular" else None
+    blocks = []
+    for run in feature_runs(feature, circle):
+        part = run_location(run, circle)
+        if part.kind == "block":
+            span = (int(part.end) - int(part.start)) % length or length if circle else int(part.end) - int(part.start)
+            blocks.append((run[0].row, int(part.start) % length, span, part.open_start, part.open_end))
+    parts = [
+        (part.row, part.start % length, part.end - part.start, not part.capped_start, not part.capped_end)
+        for part in mark_parts(underlay, join_origin=mode == "circular")
+    ]
+    return sorted(blocks), sorted(parts)
+
+
+_ORIGIN_JOIN = (2000, "circular", ((1800, 2000), (0, 200)))
+
+
+@pytest.mark.parametrize("strand", [1, -1])
+@pytest.mark.parametrize(("mode", "length", "topology", "parts", "start", "wrap"), [
+    *(
+        pytest.param("linear", length, topology, parts, start, wrap, id=f"linear {name}")
+        for name, (length, topology, parts, _single, start, wrap) in sorted(_CUT_CONTACTS.items())
+    ),
+    pytest.param("circular", 100, "circular", ((20, 50), (50, 100)), 51, None, id="circular display cut"),
+    *(
+        pytest.param(mode, *_ORIGIN_JOIN, start, None, id=f"{mode} origin join start {start}")
+        for mode in ("circular", "linear") for start in (None, 1, 1001)
+    ),
+])
+def test_an_underlay_is_open_where_its_feature_is(mode, length, topology, parts, start, wrap, strand, monkeypatch):
+    # The underlay shades the region its feature covers; where the feature goes on past a cut of the drawing (a
+    # row break, the display cut, the origin at the ends of a Linear axis) both are open there, by the one rule
+    # (``going_on_ends``), and where the drawing joins the parts both draw one piece.
+    record = _feature_record(length, _cut_join(parts, strand), topology)
+    blocks, underlay = _open_blocks(record, mode, start, wrap, monkeypatch)
+    assert underlay == blocks
