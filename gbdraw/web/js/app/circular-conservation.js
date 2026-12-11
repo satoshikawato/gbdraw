@@ -81,6 +81,7 @@ const { computed } = window.Vue;
 const DURING_RUN_REFUSED = /** @type {const} */ ('not-during-run');
 /** @typedef {(drawingMode: DiagramMode) => DrawingState | null} ShownDrawingOfMode The shown drawing when it is of that mode. */
 /** @typedef {(drawing: DrawingState) => void} DrawingRingStep A ring transition of one drawing. */
+/** @typedef {string} RingRowKey A ring row's identity in the ring list (`ringRowKeys`). */
 /**
  * The series a change of the comparison sources leaves and how it moves the rings' keys (`RingKeyChanges`).
  * @typedef {{ series: readonly RawConservationSeriesEntry[], keyChanges: RingKeyChanges }} RingSeriesChange
@@ -207,6 +208,29 @@ const isDerivedCircularConservationReplay = (drawing) => (
 const ringRowFiles = (drawing) => {
   const { lists, places } = ringGenomePlaces(drawing);
   return places.map((place) => (place === null ? [] : [...(lists[place] || [])]));
+};
+/**
+ * The identity of each ring row, in series order, by which the ring list keys its rows (OV-4032): the ring's place
+ * among the drawing's ring sources (`ringGenomePlaces`), which a ring keeps while it is that ring. The place does not
+ * move when the ring is moved in the list, when its files, label or colour are edited, or when a Generate's adoption
+ * names it by its searched table: the table sits at its ring's place, and the adoption carries each ring's stack row
+ * and values by that place (`adoptedRingKeyChanges`); only the removal of a ring before it moves it one place down,
+ * and its row is built again. The ring's file ids and source key do not last that long: the adoption binds the genome
+ * files the run's request held (new file ids) and names the ring by its table. A ring whose
+ * files a Session did not hold has no place and is named by the key its entry stores; a second row of one identity
+ * counts its occurrence.
+ * @param {DrawingState} drawing
+ * @returns {RingRowKey[]}
+ */
+const ringRowKeys = (drawing) => {
+  /** @type {Map<string, number>} */
+  const seen = new Map();
+  return ringGenomePlaces(drawing).places.map((place, index) => {
+    const identity = place === null ? `key:${String(drawing.circularConservation.series[index].sourceKey || '')}` : `place:${place}`;
+    const count = seen.get(identity) ?? 0;
+    seen.set(identity, count + 1);
+    return count === 0 ? identity : `${identity}#${count}`;
+  });
 };
 /**
  * The source index a series entry names (its place among the sources), else its place in the series.
@@ -609,8 +633,11 @@ export const createCircularConservationSeriesPanel = ({
   const circularConservationSeriesRows = computed(() => {
     const drawing = state.activeDrawing();
     const rowFiles = ringRowFiles(drawing);
+    const keys = ringRowKeys(drawing);
     return (Array.isArray(drawing.circularConservation.series) ? drawing.circularConservation.series : []).map((/** @type {RawConservationSeriesEntry} */ entry, /** @type {number} */ index) => ({
       index,
+      // The row's identity, its `v-for` key: a row keeps its fields (and their focus) while the ring is the same ring.
+      key: keys[index],
       filename: String(entry?.fileName || `source_${Number(index) + 1}`).trim(),
       sourceLabel: isCircularConservationUploadSource(drawing)
         ? t('BLAST {n}', { n: Number(index) + 1 })

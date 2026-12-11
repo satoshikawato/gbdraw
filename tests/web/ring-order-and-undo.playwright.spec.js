@@ -258,11 +258,8 @@ test.describe('a ring label typed across the commit of a Generate', () => {
   test('has its own Undo step, and the Undo of both gives back the label it had', async ({ browser }) => {
     const page = await loadRings(browser);
     const label = () => page.evaluate(async () => (await import('./js/state.js')).state.activeDrawing().circularConservation.series[1].label);
-    // A first Generate gives the rings their searched tables, so the ring list keeps its rows (and the field its focus)
-    // through the second Generate's commit; the first Generate's commit re-creates them.
-    await holdSearch(page);
-    await startHeldGenerate(page);
-    await finishHeldGenerate(page);
+    // The rings' first Generate: its adoption names each ring by its searched table, and the ring list keeps its rows
+    // (and the field its focus) through the commit, as its rows are keyed by the rings' identity (OV-4032).
     const original = await label();
     const start = await undoCount(page);
     await holdSearch(page);
