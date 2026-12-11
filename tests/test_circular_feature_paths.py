@@ -12,6 +12,7 @@ from gbdraw.layout.circular import calculate_feature_position_factors_circular
 from gbdraw.render.drawers.circular.features import FeatureDrawer
 from tests.utils.svg_compare import PATH_ROUNDING
 from gbdraw.render.drawers.circular.features import FeaturePathGenerator
+from gbdraw.svg.circular_features import circular_feature_parts
 from gbdraw.svg.circular_features import generate_circular_arrowhead_path
 from gbdraw.svg.circular_features import generate_circular_arrow_path
 from gbdraw.svg.circular_features import generate_circular_arrow_path_with_radii
@@ -52,7 +53,9 @@ def _make_feature(
         type="D-loop",
         qualifiers={},
     )
-    # The feature factory decides it (``origin_join_order``) and builds no connector line for such a feature.
+    # The feature factory decides it (``origin_join_order``) and builds no connector line for such a feature; its
+    # location runs in the order that reads over the origin: the block to the end first on the plus strand, the
+    # block from base 1 first on the minus strand (complement(join(16024..16569,1..576))).
     feature.joins_over_origin = joins_over_origin
     return feature
 
@@ -79,8 +82,8 @@ def _make_generator(
 def test_origin_spanning_non_directional_two_blocks_are_drawn_as_single_block() -> None:
     feature = _make_feature(
         [
-            FeatureLocationPart("block", "001", "negative", 16023, 16569, False),
-            FeatureLocationPart("block", "002", "negative", 0, 576, True),
+            FeatureLocationPart("block", "001", "negative", 0, 576, False),
+            FeatureLocationPart("block", "002", "negative", 16023, 16569, True),
         ],
         is_directional=False,
         joins_over_origin=True,
@@ -88,6 +91,9 @@ def test_origin_spanning_non_directional_two_blocks_are_drawn_as_single_block() 
 
     paths = _make_generator(total_length=16569).generate_circular_gene_path(feature)
 
+    assert [(part["coord_start"], part["coord_end"]) for part, _ in circular_feature_parts(feature, 16569)] == [
+        (16023, 576)
+    ]
     assert len(paths) == 1
     assert paths[0][0] == "block"
 
@@ -95,8 +101,8 @@ def test_origin_spanning_non_directional_two_blocks_are_drawn_as_single_block() 
 def test_origin_spanning_directional_two_blocks_are_drawn_as_single_block() -> None:
     feature = _make_feature(
         [
-            FeatureLocationPart("block", "001", "negative", 16023, 16569, False),
-            FeatureLocationPart("block", "002", "negative", 0, 576, True),
+            FeatureLocationPart("block", "001", "negative", 0, 576, False),
+            FeatureLocationPart("block", "002", "negative", 16023, 16569, True),
         ],
         is_directional=True,
         joins_over_origin=True,
@@ -104,6 +110,9 @@ def test_origin_spanning_directional_two_blocks_are_drawn_as_single_block() -> N
 
     paths = _make_generator(total_length=16569).generate_circular_gene_path(feature)
 
+    assert [(part["coord_start"], part["coord_end"]) for part, _ in circular_feature_parts(feature, 16569)] == [
+        (16023, 576)
+    ]
     assert len(paths) == 1
     assert [path[0] for path in paths] == ["block"]
 
@@ -482,8 +491,13 @@ def test_origin_spanning_narrow_arrow_is_coalesced_with_reduced_shaft(
     feature = FeatureObject(
         feature_id="feature_000000001",
         location=[
-            FeatureLocationPart("block", "001", strand, 900, 1000, False),
-            FeatureLocationPart("block", "002", strand, 0, 100, True),
+            *(
+                (FeatureLocationPart("block", "001", strand, 900, 1000, False),
+                 FeatureLocationPart("block", "002", strand, 0, 100, True))
+                if strand == "positive"
+                else (FeatureLocationPart("block", "001", strand, 0, 100, False),
+                      FeatureLocationPart("block", "002", strand, 900, 1000, True))
+            ),
         ],
         is_directional=None,
         color="#d3d3d3",
