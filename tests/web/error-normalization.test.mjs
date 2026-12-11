@@ -74,6 +74,12 @@ assert.match(saveStorage.summary, /^The Session was not saved: it needs up to 70
 assert.match(sessionLimit({ storageNeedBytes: 1, largestInputs: [`${'n'.repeat(116)}.tsv`] }, 'session-save').summary,
   new RegExp(`Largest inputs: ${'n'.repeat(116)}\\.tsv\\.`), 'a 120-character name shows in full');
 assert.deepEqual(saveStorage.actions, ['select-input']);
+// Round 3 (review A, L1): every context list reads in the Diagnostics as the summary writes it, "and" or none, and one
+// place decides which (`contextList`), not a key test in the detail.
+assert.match(saveStorage.summary, /Largest inputs: depth-a\.tsv, depth b\.tsv, x{200}\./);
+assert.match(saveStorage.details[0].text, new RegExp(`\nlargestInputs: depth-a\\.tsv, depth b\\.tsv, x{200}(\n|$)`));
+assert.doesNotMatch(readFileSync(new URL('../../gbdraw/web/js/utils/error-normalization.js', import.meta.url), 'utf8'),
+  /key === 'readSessionVersions'/, 'the detail decides a list\'s "and" where the summary does');
 assert.equal(sessionLimit({ storageNeedBytes: 700 * 1024 * 1024, largestInputs: ['genome.gbk'] }, 'session-save').summary,
   'The Session was not saved: the browser has no room for it (up to 700.0 MB). Largest inputs: genome.gbk. '
   + 'Free up disk space, or close private windows, then save again.');

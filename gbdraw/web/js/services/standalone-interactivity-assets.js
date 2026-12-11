@@ -4656,8 +4656,8 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
     var rows = [
       ['Similarity group ID', feature && feature.orthogroup_id || ''],
       ['Similarity group name', group && (group.display_name || group.name) || ''],
-      ['Members', Number.isFinite(memberCount) && memberCount > 0 ? String(memberCount) : (group && group.member_count ? String(group.member_count) : '')],
-      ['Record coverage', Number.isFinite(recordCoverage) && recordCoverage > 0 ? String(recordCoverage) : (group && group.record_coverage_count ? String(group.record_coverage_count) : '')],
+      ['Members', matchNumberText(Number.isFinite(memberCount) && memberCount > 0 ? memberCount : (group && group.member_count) || '')],
+      ['Record coverage', matchNumberText(Number.isFinite(recordCoverage) && recordCoverage > 0 ? recordCoverage : (group && group.record_coverage_count) || '')],
       ['Protein ID', proteinId]
     ];
     return rows.filter(function (row) {
@@ -5387,7 +5387,7 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
     addMaterializedMatchRow(summaryRows, 'Orientation', match.orientation);
     if (kind === 'homology') {
       addMaterializedMatchRow(summaryRows, 'Ring label', match.track_label);
-      addMaterializedMatchRow(summaryRows, 'Source index', Number.isFinite(Number(match.source_index)) ? String(Number(match.source_index) + 1) : '');
+      addMaterializedMatchRow(summaryRows, 'Source index', Number.isFinite(Number(match.source_index)) ? matchNumberText(Number(match.source_index) + 1) : '');
       addMaterializedMatchRow(summaryRows, 'Reference side', match.reference_side);
       addMaterializedMatchRow(summaryRows, 'Reference record', match.reference_record_id);
     }
@@ -5403,17 +5403,21 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
     addMaterializedMatchRow(orthogroupRows, 'Similarity group ID', orthogroupId);
     addMaterializedMatchRow(orthogroupRows, 'Display name', displayName);
     addMaterializedMatchRow(orthogroupRows, 'Description', group && group.description);
-    addMaterializedMatchRow(orthogroupRows, 'Members', matchNumberText(group && (group.member_count || group.memberCount)));
-    addMaterializedMatchRow(orthogroupRows, 'Record coverage', matchNumberText(group && (group.record_coverage_count || group.recordCoverage)));
+    var memberCount = group && (group.member_count || group.memberCount);
+    var recordCoverage = group && (group.record_coverage_count || group.recordCoverage);
+    addMaterializedMatchRow(orthogroupRows, 'Members', matchNumberText(memberCount));
+    addMaterializedMatchRow(orthogroupRows, 'Record coverage', matchNumberText(recordCoverage));
+    // The group's counts as Python wrote them, for the count line of its head (the rows show them grouped).
+    var groupCounts = { member_count: memberCount || '', record_coverage: recordCoverage || '' };
     var sections = [];
     if (kind === 'orthogroup') {
       // The popup of a similarity-group ribbon is titled with the group already.
-      sections.push({ title: 'Summary', rows: orthogroupRows, member_rows: memberRows, group_titled: true });
+      sections.push(Object.assign({ title: 'Summary', rows: orthogroupRows, member_rows: memberRows, group_titled: true }, groupCounts));
     } else {
       sections.push({ title: 'Summary', rows: summaryRows });
       if (kind !== 'collinear') sections.push({ title: 'Alignment', rows: alignmentRows });
       if (kind !== 'collinear' && orthogroupRows.length) {
-        sections.push({ title: 'Similarity group', rows: orthogroupRows, member_rows: memberRows });
+        sections.push(Object.assign({ title: 'Similarity group', rows: orthogroupRows, member_rows: memberRows }, groupCounts));
       }
       if (kind === 'collinear') {
         sections.push({
@@ -5641,8 +5645,8 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
       return '<tr class="gfi-block-og-row' + (isSelected ? ' is-active' : '') + '" data-block-og-id="' + escapeHtml(group.id) + '">' +
         '<td class="gfi-mono">' + escapeHtml(group.id) + '</td>' +
         '<td>' + escapeHtml(group.displayName) + '</td>' +
-        '<td class="gfi-mono">' + escapeHtml(group.memberCount) + '</td>' +
-        '<td class="gfi-mono">' + escapeHtml(group.recordCoverage) + '</td>' +
+        '<td class="gfi-mono">' + escapeHtml(matchNumberText(group.memberCount)) + '</td>' +
+        '<td class="gfi-mono">' + escapeHtml(matchNumberText(group.recordCoverage)) + '</td>' +
         '<td class="gfi-mono">' + escapeHtml(group.queryMember) + '</td>' +
         '<td class="gfi-mono">' + escapeHtml(group.subjectMember) + '</td>' +
         '</tr>';
@@ -5712,10 +5716,11 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
 
   // A similarity group as the app popup shows it: the name and member count,
   // the member table, then the identifiers in a Technical details disclosure.
+  // The count line as the app writes it (groupCountText in pairwise-match-popup.js): "1,234 genes in 12 records".
   function groupCountText(memberCount, recordCoverage) {
     function plural(value, noun) {
       var count = Number(String(value == null ? '' : value).trim());
-      return Math.floor(count) === count && count > 0 ? count + ' ' + noun + (count === 1 ? '' : 's') : '';
+      return Math.floor(count) === count && count > 0 ? numberText(count) + ' ' + noun + (count === 1 ? '' : 's') : '';
     }
     var genes = plural(memberCount, 'gene');
     var records = plural(recordCoverage, 'record');
@@ -5739,7 +5744,7 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
         (id && name !== id ? '<span class="gfi-badge">' + escapeHtml(id) + '</span>' : '') + '</div>') +
       (description ? '<div class="gfi-group-description">' + escapeHtml(description) + '</div>' : '') +
       '<div class="gfi-group-count" data-gfi-group-count="true">' +
-      escapeHtml(groupCountText(value('Members') || memberRows.length, value('Record coverage'))) + '</div>' +
+      escapeHtml(groupCountText((section && section.member_count) || memberRows.length, section && section.record_coverage)) + '</div>' +
       '</div>' +
       renderMatchMemberTable(section, memberRows, feedbackContext) +
       (technicalRows.length
@@ -5752,7 +5757,7 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
     var bundle = match && (match.sequence_bundle || match.sequenceBundle);
     if (!bundle || !Array.isArray(bundle.entries)) return '';
     var entries = bundle.entries.map(function (entry) {
-      var coordinates = String(entry.recordId || '') + ' · ' + entry.start + '..' + entry.end + ' · ' + entry.orientation +
+      var coordinates = String(entry.recordId || '') + ' · ' + matchIntervalText(entry.start + '..' + entry.end) + ' · ' + entry.orientation +
         (entry.available ? ' · ' + numberText(Number(entry.length || 0)) + ' bp' : '');
       var actions = entry.available
         ? copyButton(entry.fasta, 'Copy') + downloadButton(entry.filename, entry.fasta, 'FASTA')
