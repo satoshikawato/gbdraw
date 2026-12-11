@@ -28,7 +28,6 @@ from gbdraw.io.input_text import GZIP_ERRORS, open_input_text
 from gbdraw.io.record_select import RecordSelector, drawn_record_units, parse_record_selector, select_record_units
 from .ids import (
     SourceFeatureHash,
-    compute_feature_hash_from_location_parts,
     computed_source_feature_hash_and_parts,
     disambiguate_feature_ids,
 )
@@ -117,6 +116,10 @@ class SourceFeatureCatalog:
         return _source_feature_anchor_profile(self._captured_by_index[source_feature_index].feature)
 
 
+# A feature's type and location parts (start, end, strand): its key without the record ID.
+ContinuationKey = tuple[str, tuple[tuple[int, int, int | None], ...]]
+
+
 def continued_feature_ids(previous: SourceFeatureCatalog, current: SourceFeatureCatalog) -> dict[str, str]:
     """The biological feature ID each feature of ``previous`` has in ``current``, a later version of its record.
 
@@ -129,11 +132,10 @@ def continued_feature_ids(previous: SourceFeatureCatalog, current: SourceFeature
     Only IDs that change are listed.
     """
 
-    def unique_keys(catalog: SourceFeatureCatalog) -> dict[str, str]:
-        ids_by_key: dict[str, list[str]] = defaultdict(list)
+    def unique_keys(catalog: SourceFeatureCatalog) -> dict[ContinuationKey, str]:
+        ids_by_key: dict[ContinuationKey, list[str]] = defaultdict(list)
         for entry in catalog.entries:
-            key = compute_feature_hash_from_location_parts(entry.feature_type, entry.location_parts)
-            ids_by_key[key].append(entry.biological_feature_id)
+            ids_by_key[(entry.feature_type, entry.location_parts)].append(entry.biological_feature_id)
         return {key: ids[0] for key, ids in ids_by_key.items() if len(ids) == 1}
 
     after = unique_keys(current)
