@@ -367,6 +367,37 @@ def _inside(point: tuple[float, float], polygon: list[tuple[float, float]]) -> b
     return inside
 
 
+def _lambda_two_slot_argv(font_size: str, output: Path) -> list[str]:
+    return [
+        "--gbk", str(Path(__file__).parents[1] / "tests/test_inputs/NC_001416.gb"),
+        "--labels", "both",
+        "--label_placement", "radial",
+        "--label_font_size", font_size,
+        "--circular_track_slot", "outer:features@side=outside,lane_direction=outside",
+        "--circular_track_slot", "ticks:ticks",
+        "--circular_track_slot", "features:features",
+        "--format", "svg",
+        "--output", str(output),
+    ]
+
+
+LAMBDA_AAA_ATPASE = "f53e02f57"
+
+
+def test_a_label_too_long_for_its_feature_stays_outside_in_the_two_slot_radial_figure(tmp_path: Path) -> None:
+    """OV-3646 and OV-3649: in the Owner's lambda figure (two features slots, radial labels on both sides, 8.5 pt),
+    "AAA family ATPase" is longer than its feature can hold, at any position along it: it stays outside."""
+
+    output = tmp_path / "radial"
+    run_circular_from_namespace(_get_args(_lambda_two_slot_argv("8.5", output)))
+
+    svg_text = output.with_suffix(".svg").read_text(encoding="utf-8")
+    texts = re.findall(
+        rf'<text [^>]*data-label-feature-id="{LAMBDA_AAA_ATPASE}"[^>]*>(<textPath[^>]*>)?([^<]*)', svg_text
+    )
+    assert texts == [("", "AAA family ATPase")]
+
+
 def test_label_placement_reads_feature_blocks_where_they_are_drawn(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
