@@ -43,7 +43,10 @@ SOURCE_SHA = "f2e922c26561d37a8d3b410ba972526c709cad5635f598bbdcfc234f02642c92"
 # the references that follow them, and the features group's added slot tags changed (16305735... before).
 # OV-3300 (Circular tick labels inside the scale stand as close to their ticks as outside) moved it again: the tick
 # labels and the tracks inside them moved, with the ids hashed from their paths (cb9037a6... before).
-OUTPUT_SHA = "9dcef4d8e16eb2549b73b5a2263697b4c6af08fba49b88525fd5719ff8375686"
+# Circular labels now embed when they fit inside the drawn outline of their feature: "NADH dehydrogenase subunit 4"
+# moved from an outside label with a leader into its feature, so its leader is gone, the canvas is narrower, every
+# group shifts with it, and the label paths of the other embedded labels and their ids changed (9dcef4d8... before).
+OUTPUT_SHA = "2bc6396402f7d04b30b09d9e82f703a46008f95ee87761a98650c1c3ac39f414"
 # The replay before the feature label style (dev d84352d8a, hash
 # 76e2e0a1250b90d63fcd55ef3a96119c8ab3fafc5c890594033fa27aa94379d0), with only
 # the overlayObstacles array of the composition removed. The leader width went
@@ -54,9 +57,10 @@ OUTPUT_SHA = "9dcef4d8e16eb2549b73b5a2263697b4c6af08fba49b88525fd5719ff8375686"
 # (bcdd87d3... before), and since OV-2863 and OV-2870 with the new GC content and skew paths (8d5f0207... before),
 # and since OV-2799 with the GC content path over A/C/G/T only (428cb45b... before), and since OV-3084 with the slot
 # group ids (123694e1... before), and since OV-3300 with the tick labels inside the scale closer to their ticks
-# (d93a6549... before).
+# (d93a6549... before), and since the outline embed with "NADH dehydrogenase subunit 4" inside its feature
+# (d3637cfa... before).
 PRE_FEATURE_LABEL_STYLE_COMPARABLE_SHA = (
-    "d3637cfafd9c8dcc212df8117d912eca860e96d6bbb1d9db65545018372cda8e"
+    "a660342448263db250471cb41267435b9def33c459ed1e4544f7f771cd269a9c"
 )
 
 
