@@ -1,3 +1,3 @@
 CDS	product	wsv.*-like protein	#89d1fa	WSSV-like proteins
-CDS	product	baculoviral IAP repeat-containing protein	yellow	BIRP
-CDS	product	tyrosine recombinase	red	tyrosine recombinase
+CDS	product	baculoviral IAP repeat-containing protein	#ffff00	BIRP
+CDS	product	tyrosine recombinase	#ff0000	tyrosine recombinase
