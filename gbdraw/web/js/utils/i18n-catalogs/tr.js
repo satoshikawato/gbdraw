@@ -2676,6 +2676,7 @@ export default Object.freeze({
   "endpoints only": "yalnızca uç noktalar",
   "feature placements and feature edits require each input file to hold exactly one record or to have exactly one selected.": "özellik yerleşimleri ve özellik düzenlemeleri için her girdi dosyasında tam olarak bir kayıt bulunması veya tam olarak bir kaydın seçili olması gerekir.",
   "feature strand {before} → {after}": "özellik ipliği {before} → {after}",
+  "field hint\u0004Search features": "Özellik ara",
   "file": "dosya",
   "follows {anchor}": "şunu izler: {anchor}",
   "follows {anchor} → {target}": "şunu izler: {anchor} → {target}",
