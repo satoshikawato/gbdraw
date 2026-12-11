@@ -135,7 +135,10 @@ const geneList = (ids, names) => itemListText(ids.map((id) => names[id] ?? id));
  */
 const emptyText = (file, counts) => {
   const failed = file.warnings.find((warning) => warning.code === 'FILE_SEARCH_FAILED');
-  if (failed) return t('The search of this file failed: {reason}', { reason: String(failed.args.error ?? '') });
+  // Python writes the reason as text (`str(error)`, comparisons/locate.py); the contract types every warning argument
+  // as text or a number.
+  const reason = failed?.args.error;
+  if (failed) return t('The search of this file failed: {reason}', { reason: typeof reason === 'string' ? reason : '' });
   if (file.windows.length || file.candidates.length) return '';
   return tn(counts.alignmentsRemoved, 'No window found. The thresholds removed {count} alignment.',
     'No window found. The thresholds removed {count} alignments.');
