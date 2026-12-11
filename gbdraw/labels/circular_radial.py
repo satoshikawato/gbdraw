@@ -18,7 +18,7 @@ from ..layout.text_geometry import (
 )
 from ..svg.circular_arcs import position_turn_angle, position_turn_rad
 from .circular_leaders import leader_crossing_count, leader_segments
-from .fit import overlapping_pairs
+from .fit import overlapping_pairs, polylines_cross
 from .circular_types import CircularLabel, CircularLabelLayoutResult, LeaderObstacle
 
 _TAU = 2.0 * math.pi
@@ -240,11 +240,13 @@ def _leader_ends_in_order(placed: Sequence[CircularLabel], angles: Sequence[floa
 
     A leader ends at the point of its feature's facing edge nearest its elbow (``_leader_anchor``). On the slanted
     edges of two overlapping arrowheads the nearest points are their tips, which lie in the opposite order of the
-    labels: the two leaders crossed, and no larger circle uncrossed them, so packing never converged (OV-3841). The
-    labels come in their packed order with their unwrapped ``angles``. Where a leader's end lies before the end of
-    the leader before it, the two ends are chosen again from their edge points: in order, after the end before
-    them, and nearest their elbows in sum. Leaders of features that do not overlap end in order already and keep
-    their ends."""
+    labels: the two leaders crossed, and no larger circle uncrossed them, so packing never converged (OV-3841). Ends
+    in order still cross where a leader from an inner lane passes the end of a feature of an outer lane on its way
+    to a label beyond that feature's: the circle had to grow until the slant fell (OV-4180). The labels come in their
+    packed order with their unwrapped ``angles``. Where a leader's end lies before the end of the leader before it,
+    or the two leaders cross, the two ends are chosen again from their edge points: in order, after the end before
+    them, the two leaders apart, and nearest their elbows in sum. Leaders that neither cross nor end out of order
+    keep their ends."""
 
     ordered = [label.copy() for label in placed]
     ends: list[float | None] = []
@@ -259,6 +261,14 @@ def _leader_ends_in_order(placed: Sequence[CircularLabel], angles: Sequence[floa
     def elbow_of(label: CircularLabel) -> tuple[float, float]:
         return float(label["middle_x"]), float(label["middle_y"])
 
+    def leaders_cross(
+        first: CircularLabel, first_end: tuple[float, float], second: CircularLabel, second_end: tuple[float, float]
+    ) -> bool:
+        return polylines_cross(
+            (first_end, elbow_of(first), (float(first["leader_start_x"]), float(first["leader_start_y"]))),
+            (second_end, elbow_of(second), (float(second["leader_start_x"]), float(second["leader_start_y"]))),
+        )
+
     for index, (label, angle) in enumerate(zip(ordered, angles, strict=True)):
         points = label.get("feature_edge_points")
         if not points:
@@ -266,7 +276,10 @@ def _leader_ends_in_order(placed: Sequence[CircularLabel], angles: Sequence[floa
             continue
         end = unwrapped(anchor_of(label), angle)
         before = ends[index - 1] if index else None
-        if before is not None and end < before - _ANGLE_EPSILON:
+        if before is not None and (
+            end < before - _ANGLE_EPSILON
+            or leaders_cross(ordered[index - 1], anchor_of(ordered[index - 1]), label, anchor_of(label))
+        ):
             previous, previous_angle = ordered[index - 1], angles[index - 1]
             earlier = ends[index - 2] if index > 1 else None
             floor = -math.inf if earlier is None else earlier
@@ -277,6 +290,7 @@ def _leader_ends_in_order(placed: Sequence[CircularLabel], angles: Sequence[floa
                 if unwrapped(first, previous_angle) >= floor - _ANGLE_EPSILON
                 for second, second_end in seconds
                 if second_end >= unwrapped(first, previous_angle) - _ANGLE_EPSILON
+                and not leaders_cross(previous, first, label, second)
             ]
             if pairs:
                 _total, first, second = min(pairs, key=lambda pair: pair[0])

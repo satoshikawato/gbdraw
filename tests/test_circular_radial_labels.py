@@ -481,6 +481,42 @@ def test_leaders_of_overlapping_arrowheads_end_in_the_order_of_their_labels(
     assert crossing_pairs([leader_polyline(first), leader_polyline(second)]) == []
 
 
+# AP027078.gb with separate strands, tuckin: tRNA-Asn of the inner lane lies under the clockwise end of the outer
+# lane's "potassium transporter Trk", whose label comes after the tRNA's.
+AP027078_LANE_NEIGHBOURS = ("f94d75e04", "fc089f3f3")
+
+
+def test_leaders_ending_in_order_in_two_lanes_do_not_cross(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """OV-4180: the tRNA's leader leaves its lane past the end of the outer lane's Trk and slants on to its label, so
+    it crossed Trk's leader, which ended on Trk's arrowhead before the point the tRNA's leader passes, though the two
+    ends lay in the order of their labels. Packing grew the label circle by 74 steps (from 1236 to 2372 px) until the
+    slant fell. The two leaders now end apart from the first packing on."""
+
+    packed = []
+    original = circular_radial_module._leader_ends_in_order
+
+    def captured(placed, angles):
+        result = original(placed, angles)
+        packed.append({label["feature_id"]: label for label in result})
+        return result
+
+    monkeypatch.setattr(circular_radial_module, "_leader_ends_in_order", captured)
+    run_circular_from_namespace(
+        _get_args(
+            [
+                "--gbk", str(Path(__file__).parents[1] / "tests/test_inputs/AP027078.gb"),
+                "--separate_strands", "--track_type", "tuckin", "--labels", "out", "--legend", "right",
+                "--label_placement", "radial", "--label_font_size", "9.0",
+                "--format", "svg", "--output", str(tmp_path / "ap027078"),
+            ]
+        )
+    )
+
+    first, second = (packed[0][feature_id] for feature_id in AP027078_LANE_NEIGHBOURS)
+    assert crossing_pairs([leader_polyline(first), leader_polyline(second)]) == []
+    assert len(packed) <= 14
+
+
 # Two neighbouring features of one lane in the M16-5 genome (M16-5.gb): "hypothetical protein" and the tip of
 # "Large ribosomal subunit protein uL10", which points at it.
 M16_5_NEIGHBOURS = ("fd3da9502", "fd1c87198")
