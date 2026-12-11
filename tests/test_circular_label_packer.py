@@ -42,6 +42,7 @@ from gbdraw.labels.circular import (
     _packer_side_rules,
     calculate_coordinates,
     PlacedCircularLabels,
+    circular_label_defects,
     circular_label_fits,
 )
 from gbdraw.labels.circular_fit import CircularLabelLayout
@@ -647,17 +648,44 @@ def test_a_packed_figure_keeps_the_requested_width(tmp_path: Path, looks: list[t
     assert ("pole", True) in looks and 'width="1700px"' in svg
 
 
-def test_the_repair_takes_the_callers_defect_count() -> None:
+def _plasmid37_f14() -> tuple[list[CircularLabel], int, tuple[Aabb, ...]]:
+    """The repair fixture with one crossing between two horizontal labels (23 and 24)."""
+
     data = json.loads((TEST_INPUTS / "label_repair" / "o_plasmid37_f14.json").read_text())
     # Recorded before a label carried its font style (as in test_circular_label_repair.py); drawn upright.
-    labels = [{"font_style": "normal", **label} for label in data["labels"]]
-    total_length = int(data["total_length"])
-    definition = tuple(Aabb(*box) for box in data["definition_text"])
+    labels = [cast(CircularLabel, {"font_style": "normal", **label}) for label in data["labels"]]
+    return labels, int(data["total_length"]), tuple(Aabb(*box) for box in data["definition_text"])
+
+
+def test_the_repair_takes_the_callers_defect_count() -> None:
+    labels, total_length, definition = _plasmid37_f14()
     defects = record_defects(labels, total_length, definition)
     assert defects == (1, False)
     assert repair_circular_labels(labels, total_length, definition_text=definition, defects=defects) == (
         repair_circular_labels(labels, total_length, definition_text=definition)
     )
+
+
+def test_the_defects_name_their_labels_past_labels_too_small_to_draw() -> None:
+    """OV-2039: an embedded label whose feature centre lies within half its height draws nothing and has no defect,
+    but it keeps its place in the labels: the defects name labels by their own indices. Counted by the drawn shapes
+    instead, the crossing of the two horizontal labels read as one between two embedded labels, ``unmovable``, and the
+    record was left unrepaired."""
+
+    labels, total_length, definition = _plasmid37_f14()
+    too_small = {key: value for key, value in labels[0].items() if key not in ("leader_points", "oriented_corners")}
+    too_small.update(is_embedded=True, feature_center_radius_px=1.0)
+    padded = [cast(CircularLabel, dict(too_small)) for _ in labels] + labels
+    shift = len(labels)
+
+    assert circular_label_defects(padded, total_length, definition_text=definition) == tuple(
+        defect._replace(first=defect.first + shift, second=defect.second + shift)
+        for defect in circular_label_defects(labels, total_length, definition_text=definition)
+    )
+    assert record_defects(padded, total_length, definition) == (1, False)
+    repaired = repair_circular_labels(padded, total_length, definition_text=definition)
+    assert repaired is not None
+    assert repaired[shift:] == repair_circular_labels(labels, total_length, definition_text=definition)
 
 
 @pytest.mark.circular

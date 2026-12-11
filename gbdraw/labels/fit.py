@@ -154,7 +154,8 @@ class LabelShape:
     """One drawn label as the fit count sees it.
 
     ``parts`` are convex polygons in the record's drawing coordinates whose
-    union is the label (its margins included); ``leader`` is the drawn leader
+    union is the label (its margins included), none for a label too small to
+    draw (which has no leader either); ``leader`` is the drawn leader
     polyline, empty when the label has none.
     """
 
@@ -477,10 +478,15 @@ def label_defects(
     definition_text: Sequence[Aabb] = (),
 ) -> tuple[LabelDefect, ...]:
     """The defects of one record's labels that ``label_fits_by_kind`` counts: overlapping pairs, crossing pairs
-    and labels with a leader over the ``definition_text`` boxes."""
+    and labels with a leader over the ``definition_text`` boxes. ``shapes`` are one per label, so the defects name the
+    labels by their indices; a shape without parts (a label too small to draw) has none (OV-2039)."""
 
+    drawn = [at for at, shape in enumerate(shapes) if shape.parts]
     return (
-        *(LabelDefect("overlap", left, right) for left, right in overlapping_pairs([shape.parts for shape in shapes], touching=touching)),
+        *(
+            LabelDefect("overlap", drawn[left], drawn[right])
+            for left, right in overlapping_pairs([shapes[at].parts for at in drawn], touching=touching)
+        ),
         *(LabelDefect("crossing", left, right) for left, right in crossing_pairs([shape.leader for shape in shapes])),
         *(LabelDefect("definition", at, at) for at, shape in enumerate(shapes) if covers_definition_text(shape, definition_text)),
     )
@@ -497,12 +503,13 @@ def label_fits_by_kind(
     A pair of labels of two kinds counts once, for the kind that comes first
     in inner, outer, embedded, Linear order. Labels with a leader are tested
     against the ``definition_text`` boxes (embedded labels sit on their
-    features). Every kind present has an entry.
+    features). Every kind drawn (a shape with parts) has an entry.
     """
 
     counts: dict[LabelKind, list[int]] = {}
     for shape in shapes:
-        counts.setdefault(shape.kind, [0, 0, 0])
+        if shape.parts:
+            counts.setdefault(shape.kind, [0, 0, 0])
     for defect in label_defects(shapes, touching=touching, definition_text=definition_text):
         kinds = (shapes[defect.first].kind, shapes[defect.second].kind)
         counts[next(kind for kind in _KIND_ORDER if kind in kinds)][_DEFECT_COLUMN[defect.kind]] += 1

@@ -95,8 +95,8 @@ DrawnLabelPass: TypeAlias = Literal["todays", "packed"]
 
 
 class PlacedCircularLabels(NamedTuple):
-    """A record's placed labels, and whether a "todays" placement left defects it did not try the packer on: with
-    "packed" the same placement might have packed them. Otherwise "packed" places the same labels."""
+    """A record's placed labels, and whether a "todays" placement left defects that "packed" would try the packer on:
+    with "packed" the same placement might have packed them. Otherwise "packed" places the same labels."""
 
     labels: list[CircularLabel]
     packer_skipped: bool = False
@@ -482,14 +482,14 @@ def _embedded_label_parts(label: CircularLabel, total_length: int) -> tuple[Poly
 
 
 def circular_label_shapes(labels: Sequence[CircularLabel], total_length: int) -> list[LabelShape]:
-    """The drawn labels of one record as the fit count sees them.
+    """One record's labels as the fit count sees them, one shape per label in the labels' order.
 
     Horizontal labels are their boxes, radial labels their rotated text boxes,
-    and embedded labels the sector of their text path; outer and inner labels
-    carry the leader the label drawer draws.
+    and embedded labels the sector of their text path (no parts when too small
+    to draw); outer and inner labels carry the leader the label drawer draws.
     """
 
-    return [shape for shape in (circular_label_shape(label, total_length) for label in labels) if shape.parts]
+    return [circular_label_shape(label, total_length) for label in labels]
 
 
 def circular_label_shape(label: CircularLabel, total_length: int) -> LabelShape:
@@ -531,7 +531,7 @@ def circular_label_defects(
     *,
     definition_text: Sequence[Aabb] = (),
 ) -> tuple[LabelDefect, ...]:
-    """The defects ``circular_label_fits`` counts, by the labels' indices."""
+    """The defects ``circular_label_fits`` counts, by the labels' indices (a label too small to draw has none)."""
 
     return label_defects(
         circular_label_shapes(labels, total_length), touching=_touching(labels), definition_text=definition_text

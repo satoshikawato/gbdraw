@@ -3149,7 +3149,8 @@ def _default_outer_label_arena(
 class _PlacementReport(NamedTuple):
     """What a record's drawn placement reports besides its labels: radial labels refused for want of room
     (OV-694, RADIAL-JOIN), the sides whose labels need much more room than the map has and were not placed
-    (CAPACITY-STOP), and whether today's placement left defects it did not try the packer on (CP-D11)."""
+    (CAPACITY-STOP), and whether today's placement left defects that the packed placement would try the packer on
+    (CP-D11)."""
 
     radial_refused: bool = False
     capacity: tuple[CircularLabelCapacity, ...] = ()
