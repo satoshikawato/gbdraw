@@ -228,6 +228,16 @@ const drawsRow = (row, rule) => hasRuleSwatch(row, rule.color)
  *   and color draw a row.
  * @property {(key: string) => string | null} otherRowType The drawn type whose "other" row (a row the drawing
  *   names, of its features of no rule) `key` is; null when `key` is no such row.
+ * @property {() => FeatureLegendRowEntry[]} rows THE order in which the Legend adds the feature rows: for each
+ *   drawn type, in `present` order, the captioned rules of the type that its features take, in table order (a
+ *   rule for every type once per type), then its renderer row; each renderer row once. Rows of one name and one
+ *   swatch are one row, under the first one's key (Python's `FeatureLegendRows.rows` and `LegendTable`).
+ */
+
+/**
+ * A feature row in the Legend's order (`FeatureLegendRows.rows`): a rule row as its rule, a renderer row (a type's
+ * own or "other" row) as its key.
+ * @typedef {SpecificColorRule | PythonLegendKey} FeatureLegendRowEntry
  */
 
 // The drawn state of a context that reads no drawn feature: no feature, so no type color.
@@ -319,7 +329,16 @@ export const featureLegendRows = (rules, drawn, palette) => {
       return Boolean(group.cap)
         && [...present].some((type) => used.has(typeUse(type, group)) && typeRules(type).some((each) => use(each) === use(group)));
     },
-    otherRowType: (key) => [...present].find((type) => key !== type && typeRow(type) === key) ?? null
+    otherRowType: (key) => [...present].find((type) => key !== type && typeRow(type) === key) ?? null,
+    rows: () => {
+      const rendererRows = new Set([...present].map(typeRow));
+      /** @type {Set<string>} */
+      const placed = new Set();
+      return [...present].flatMap((type) => [
+        ...typeRules(type).filter((rule) => used.has(typeUse(type, rule))),
+        ...[captionRowKey(type), otherFeatureRowKey(type)].filter((key) => rendererRows.has(key) && !placed.has(key) && placed.add(key))
+      ]);
+    }
   };
 };
 
