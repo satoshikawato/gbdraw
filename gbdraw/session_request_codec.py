@@ -926,14 +926,14 @@ def decode_canonical_request(
     return request
 
 
-def _decode_canonical_request(
+def _decode_request_header(
     payload: Mapping[str, Any],
-    *,
-    resource_paths: Mapping[str, str | Path],
-    output_directory: str | Path,
-    resource_names: Mapping[str, str] | None,
-) -> DiagramRequest:
-    """Decode a supported schema using caller-owned materialized resources."""
+) -> tuple[Mapping[str, Any], int, Literal["circular", "linear"]]:
+    """The request object with its schema and mode, after the checks every schema shares.
+
+    The schema is a supported integer, the request holds exactly that schema's top-level fields, and the mode is
+    Circular or Linear.
+    """
 
     top = _object(
         payload,
@@ -962,6 +962,19 @@ def _decode_canonical_request(
         raise CanonicalRequestDecodingError(
             f"Unsupported canonical request mode: {mode!r}."
         )
+    return top, schema, mode
+
+
+def _decode_canonical_request(
+    payload: Mapping[str, Any],
+    *,
+    resource_paths: Mapping[str, str | Path],
+    output_directory: str | Path,
+    resource_names: Mapping[str, str] | None,
+) -> DiagramRequest:
+    """Decode a supported schema using caller-owned materialized resources."""
+
+    top, schema, mode = _decode_request_header(payload)
     if output_directory is None or not isinstance(output_directory, (str, Path)):
         raise CanonicalRequestDecodingError(
             "A replay output directory must be supplied by the caller."
@@ -4647,6 +4660,55 @@ def _stored_protein_matches(item: Mapping[str, object], table: DataFrame, *, sch
     return "proteinMatches" not in item
 
 
+def _decode_blast_edge(
+    item: Mapping[str, Any],
+    *,
+    path: str,
+    resource_path: Path,
+    resource_names: Mapping[str, str],
+) -> LinearComparison:
+    """One stored nucleotide BLAST edge (schema 2 and later): its record pair, table and source name.
+
+    The table is read once per resource and registered under its decoder; a file that cannot be read is refused with
+    the reader's diagnostic and the record pair the Web names (CI-04).
+    """
+
+    query_index = _non_negative_index(
+        item["queryRecordIndex"], f"{path}.queryRecordIndex"
+    )
+    subject_index = _non_negative_index(
+        item["subjectRecordIndex"], f"{path}.subjectRecordIndex"
+    )
+    from gbdraw.api.prepared import (
+        get_or_build_decoded_resource,
+        register_prepared_resource_value,
+    )
+
+    edge_decoder = ("nucleotide-blast-edge-v2",)
+    try:
+        text, stored, table = get_or_build_decoded_resource(
+            resource_path,
+            edge_decoder,
+            partial(_read_blast_edge, resource_path, f"BLAST resource {item['resourceId']!r}"),
+        )
+    except (OSError, UnicodeError, ValidationError, *GZIP_ERRORS) as exc:
+        cause = getattr(exc, "diagnostic", None) or (
+            None if isinstance(exc, ValidationError) else {"code": "INPUT_UNREADABLE", "field": "comparison"}
+        )
+        raise CanonicalRequestDecodingError(
+            f"Could not decode {path}: {exc}",
+            diagnostic=cause and {**cause, "queryRecordIndex": query_index, "subjectRecordIndex": subject_index},
+        ) from exc
+    return LinearComparison(
+        query_index,
+        subject_index,
+        register_prepared_resource_value(table, resource_path, (*edge_decoder, "table")),
+        search_frame_text=text,
+        search_frame_gzip=stored,
+        source_name=stored_comparison_name(item, resource_names[item["resourceId"]]),
+    )
+
+
 def _decode_comparisons(
     value: object,
     *,
@@ -4682,42 +4744,8 @@ def _decode_comparisons(
                 resource_paths=resource_paths,
             )
             if schema >= 2:
-                query_index = _non_negative_index(
-                    item["queryRecordIndex"], f"{path}.queryRecordIndex"
-                )
-                subject_index = _non_negative_index(
-                    item["subjectRecordIndex"], f"{path}.subjectRecordIndex"
-                )
-                from gbdraw.api.prepared import (
-                    get_or_build_decoded_resource,
-                    register_prepared_resource_value,
-                )
-
-                edge_decoder = ("nucleotide-blast-edge-v2",)
-                try:
-                    text, stored, table = get_or_build_decoded_resource(
-                        resource_path,
-                        edge_decoder,
-                        partial(_read_blast_edge, resource_path, f"BLAST resource {item['resourceId']!r}"),
-                    )
-                except (OSError, UnicodeError, ValidationError, *GZIP_ERRORS) as exc:
-                    # The reader's diagnostic plus the record pair the Web names (CI-04).
-                    cause = getattr(exc, "diagnostic", None) or (
-                        None if isinstance(exc, ValidationError) else {"code": "INPUT_UNREADABLE", "field": "comparison"}
-                    )
-                    raise CanonicalRequestDecodingError(
-                        f"Could not decode {path}: {exc}",
-                        diagnostic=cause and {**cause, "queryRecordIndex": query_index, "subjectRecordIndex": subject_index},
-                    ) from exc
                 explicit_comparisons.append(
-                    LinearComparison(
-                        query_index,
-                        subject_index,
-                        register_prepared_resource_value(table, resource_path, (*edge_decoder, "table")),
-                        search_frame_text=text,
-                        search_frame_gzip=stored,
-                        source_name=stored_comparison_name(item, resource_names[item["resourceId"]]),
-                    )
+                    _decode_blast_edge(item, path=path, resource_path=resource_path, resource_names=resource_names)
                 )
             else:
                 blast_files.append(str(resource_path))
@@ -6260,6 +6288,18 @@ def describe_legacy_request_tables() -> dict[str, Any]:
     }
 
 
+def _option_decoder_refuses_null(name: str, mode: Literal["circular", "linear"]) -> bool:
+    """Whether the current schema's decoder refuses null for the diagram option ``name`` in ``mode``."""
+
+    try:
+        _decode_option_value(
+            name, None, mode=mode, schema=CANONICAL_REQUEST_SCHEMA, resource_paths={}, resource_names={}
+        )
+    except CanonicalRequestDecodingError:
+        return True
+    return False
+
+
 def _describe_feature_density(data: Callable[..., Shape], of: Callable[[object], Shape], color: Shape) -> None:
     """Describe a feature query and a density track with ``data``, bounding the fields their ``__post_init__`` bounds.
 
@@ -6511,13 +6551,7 @@ def describe_canonical_request() -> dict[str, Any]:
         """The hint's shape, without null where the option's decoder refuses null."""
 
         shape = (resource if name in option_files else of)(hint)
-        try:
-            _decode_option_value(
-                name, None, mode=mode, schema=CANONICAL_REQUEST_SCHEMA, resource_paths={}, resource_names={}
-            )
-        except CanonicalRequestDecodingError:
-            return non_null(shape)
-        return shape
+        return non_null(shape) if _option_decoder_refuses_null(name, mode) else shape
 
     _describe_feature_density(data, of, color)
     diagram_options: dict[str, Shape] = {}
