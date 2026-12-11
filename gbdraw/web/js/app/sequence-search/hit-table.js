@@ -53,8 +53,8 @@ export const createSearchHitTable = (panel, { activeDrawing, shownRoot }) => {
   const programs = computed(() => new Map((shownOutcome.value?.queries ?? []).map(({ name, program }) => [name, program])));
   /** @param {SearchHit} hit */
   const hitLengthText = (hit) => (programs.value.get(hit.query) === 'tblastn'
-    ? t('{length} aa', { length: String(hit.alignmentLength) })
-    : String(hit.alignmentLength));
+    ? t('{length} aa', { length: hit.alignmentLength })
+    : numberText(hit.alignmentLength));
   const chips = computed(() => (shownOutcome.value?.queries ?? []).map(({ name }) => ({
     name, count: (shownOutcome.value?.hits ?? []).filter((hit) => hit.query === name).length
   })));

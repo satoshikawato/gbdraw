@@ -174,12 +174,12 @@ test('the hit table writes "aa" after the length of a protein query\'s hit; a nu
     chip: '', selectedHit: '',
     outcome: {
       drawingId: 'linear', setId: null, rowsLeftOut: 0, recordIds: {}, rawText: '',
-      hits: [hit('n1', 1234), hit('p1', 237)],
+      hits: [hit('n1', 1234), hit('p1', 237), hit('p1', 1500)],
       queries: [{ ...nucleotide, color: '#000' }, { ...protein, color: '#111' }]
     }
   };
   const table = createSearchHitTable(panel, { activeDrawing: () => ({ id: 'linear', annotationSets: [] }), shownRoot: () => null });
-  assert.deepEqual(table.hitRows.value.map((row) => table.hitLengthText(row)), ['1234', '237 aa']);
+  assert.deepEqual(table.hitRows.value.map((row) => table.hitLengthText(row)), ['1,234', '237 aa', '1,500 aa'], 'a length reads like every other number: numberText writes it');
 });
 
 // OV-2947, PD-OI-116: a query FASTA file chosen in the panel is read through the page's one reader of input files
