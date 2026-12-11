@@ -1020,18 +1020,13 @@ def _resource_original_names(fields: Mapping[str, object]) -> Mapping[str, objec
 
 def _loaded_file_names(drawing: SessionDrawingParts) -> dict[str, str]:
     """The name Web Load gives each file of ``drawing``, by resource ID
-    (:func:`gbdraw.session_migration.loaded_resource_names`): the replay's input summary names the file by it, and the
-    request decoder reads the file's name rules from it (a depth file named .bed, OV-3889), as the Web Worker reads
+    (:func:`gbdraw.session_migration.drawing_loaded_resource_names`): the replay's input summary names the file by it,
+    and the request decoder reads the file's name rules from it (a depth file named .bed, OV-3889), as the Web Worker reads
     them from the name of the file Web Load made, never from the name of the copy the replay reads (review r4a R-2)."""
 
-    from gbdraw.session_migration import loaded_resource_names
+    from gbdraw.session_migration import drawing_loaded_resource_names
 
-    fields = drawing.artifacts.fields
-    version = fields.get("version")
-    # A Session 31-45 is read as Web Load reads Python's move of it to the current writer (OV-3660).
-    return loaded_resource_names(
-        fields, cli_file_bindings=isinstance(version, int) and version < MODE_SCOPED_SESSION_MIN_VERSION,
-    )
+    return drawing_loaded_resource_names(drawing.artifacts.fields)
 
 
 def _with_stored_file_names(
@@ -1239,7 +1234,9 @@ def _build_session_document_from_drawings(
         _enveloped(view, DRAWINGS_SESSION_MIN_VERSION, timestamp, encoded.resources)
         for view in encoded.views
     ]
-    _finish_views(views, encoded.sources, title=title, web_file_inventory=web_file_inventory)
+    _finish_views(
+        dict(zip(encoded.ids, views, strict=True)), encoded.sources, title=title, web_file_inventory=web_file_inventory,
+    )
     if resources:
         from gbdraw.session_resources import drawing_resource_ids
 
@@ -1341,7 +1338,8 @@ def _encoded_drawings(
 ) -> _EncodedDrawings:
     """The one-drawing view of each drawing, its request encoded through one
     resource table that starts from ``resources``, which answer to the names
-    the Sessions ``named_by`` give them (D-46). New drawings (``allocate``)
+    the Sessions ``named_by`` give that drawing's references to them (D-46,
+    D-53). New drawings (``allocate``)
     get their IDs and names from their modes; drawings saved again keep
     theirs."""
 
@@ -1388,7 +1386,7 @@ def _encoded_drawings(
             encoded = (
                 encode_canonical_request(
                     project_legacy_similarity_alignment_for_current_write(drawing.request),
-                    table=table,
+                    table=table.for_drawing(drawing_id),
                 )
                 if drawing.request is not None
                 else None
@@ -1485,20 +1483,23 @@ def _enveloped(
 
 
 def _finish_views(
-    views: Sequence[dict[str, object]],
+    views: Mapping[str, dict[str, object]],
     sources: dict[str, SessionResourceSource],
     *,
     title: str | None,
     web_file_inventory: Mapping[str, object] | None,
     named_by: Sequence[Mapping[str, object]] = (),
 ) -> None:
-    """Bind each view's Web files (their bytes' sources go to ``sources``;
-    held resources answer to the names the Sessions ``named_by`` give them),
-    set the Session title and normalize its artifacts."""
+    """Bind the Web files of each view (by drawing ID; their bytes' sources go
+    to ``sources``; held resources answer to the names the Sessions
+    ``named_by`` give that drawing's references to them), set the Session
+    title and normalize its artifacts."""
 
-    for view in views:
+    for drawing_id, view in views.items():
         if web_file_inventory is not None:
-            _attach_current_web_file_bindings(view, web_file_inventory, sources, named_by=named_by)
+            _attach_current_web_file_bindings(
+                view, web_file_inventory, sources, named_by=named_by, drawing_id=drawing_id,
+            )
         if title is not None:
             view["title"] = str(title)
         normalize_current_session_artifacts(view)
@@ -1545,7 +1546,7 @@ def _drawings_session_document(
     for view in views.values():
         view["resources"] = shared
     _finish_views(
-        list(views.values()), encoded.sources, title=title, web_file_inventory=web_file_inventory,
+        views, encoded.sources, title=title, web_file_inventory=web_file_inventory,
         named_by=(base._data,),
     )
     kept = [drawing.artifacts.fields for drawing in base._drawings if drawing.id not in views]
@@ -1713,7 +1714,11 @@ def replace_drawing_request(
     feature edits, ``ui``, editor state); the other drawings, the title and
     the resources stay. Its saved Result drew the old request, so it is
     dropped, unless ``keep_result`` (the request draws the same figure).
-    Equal file bytes keep their resource IDs.
+    A file the request reads, under the name Web Load gives this drawing's
+    reference to a held resource of equal bytes (its own Web file binding
+    name, else its original or stored name, or the name of the copy a replay
+    reads), keeps that resource's ID; a file under another name takes a
+    resource of its own (D-53).
     """
 
     if document.version < DRAWINGS_SESSION_MIN_VERSION:

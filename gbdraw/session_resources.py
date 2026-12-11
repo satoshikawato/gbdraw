@@ -8,7 +8,9 @@ re-save of a Session, and the Web file bindings.
 
 from __future__ import annotations
 
+import copy
 import hashlib
+import itertools
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable, Collection, Mapping, Sequence
@@ -85,9 +87,9 @@ class _HeldResource:
 
     size: int
     name: str
-    # The names Web Load gives a request's reference to this resource (held_resource_names), which the reader rules
-    # read (a depth file named .bed): a file of one of them shares it (D-44, D-47, D-48, D-51). A Web file binding's
-    # name is not one of them: the binding keeps its resource by ID (bind_resource). A value gbdraw encodes itself
+    # The name of the file this table added the resource for, which a file of that name shares. A resource the
+    # Session held answers instead to the name Web Load gives the reference to it of the drawing being written
+    # (SessionResourceTable.for_drawing, held_resource_names; D-44, D-47, D-48, D-53). A value gbdraw encodes itself
     # answers to no file name.
     names: frozenset[str]
     # For a resource the Session held, the name of the copy a replay reads (its safe stored name), which a file of
@@ -112,13 +114,15 @@ class SessionResourceTable:
     gbdraw encodes itself (a canonical table, a typed JSON value, comparison
     rows) is read by no name and shares a held resource of equal bytes
     whatever its names, as the Web keeps a resource for a value it came from.
-    A held resource's names are exactly the names Web Load gives a request's
-    reference to it in the Sessions ``named_by``
-    (:func:`gbdraw.session_migration.held_resource_names`: its
-    ``resourceOriginalNames`` entry, else its stored name without the "<ID>-"
-    prefix the Web writer gives it), and the name of the copy a replay reads
-    (its safe stored name); a Web file binding keeps the resource it is known
-    to be by its ID (:meth:`bind_resource`), not by its name. Equal
+    A held resource's names are exactly the name Web Load gives the reference
+    to it of the drawing being written (``drawing_id``, :meth:`for_drawing`) in
+    the Sessions ``named_by``
+    (:func:`gbdraw.session_migration.held_resource_names`: that drawing's own
+    Web file binding name, else its ``resourceOriginalNames`` entry, else its
+    stored name without the "<ID>-" prefix the Web writer gives it), and the
+    name of the copy a replay reads (its safe stored name); a Web file binding
+    keeps the resource it is known to be by its ID (:meth:`bind_resource`),
+    not by its name. Equal
     bytes under a name that two resources answer to take the one whose Load
     name it is. A new resource takes its
     preferred ID while it is free,
@@ -131,18 +135,32 @@ class SessionResourceTable:
     """
 
     def __init__(
-        self, resources: SessionResources | None = None, named_by: Sequence[Mapping[str, object]] = (),
+        self,
+        resources: SessionResources | None = None,
+        named_by: Sequence[Mapping[str, object]] = (),
+        *,
+        drawing_id: str | None = None,
     ) -> None:
         self._held: dict[str, _HeldResource] = {}
         self._names: set[str] = set()
-        self._next_number = 1
+        self._numbers = itertools.count(1)
+        self._seed = {} if resources is None else dict(resources.descriptors)
+        self._named_by = tuple(named_by)
+        self._load_names = held_resource_names(self._seed, *self._named_by, drawing_id=drawing_id)
         if resources is not None:
-            load_names = held_resource_names(resources.descriptors, *named_by)
             for resource_id, descriptor in resources.descriptors.items():
                 self._hold_descriptor(
-                    resource_id, descriptor, resources.source(resource_id), names=load_names[resource_id],
+                    resource_id, descriptor, resources.source(resource_id), names=(),
                     copy_name=safe_embedded_filename(descriptor.get("name"), fallback=f"{resource_id}.dat"),
                 )
+
+    def for_drawing(self, drawing_id: str | None) -> SessionResourceTable:
+        """This table, whose held resources answer to the names Web Load gives the drawing ``drawing_id``'s
+        references to them: the resources it holds and adds are this table's."""
+
+        table = copy.copy(self)
+        table._load_names = held_resource_names(self._seed, *self._named_by, drawing_id=drawing_id)
+        return table
 
     def request(self) -> RequestResources:
         """Allocate the resources of one canonical request."""
@@ -218,8 +236,7 @@ class SessionResourceTable:
             resource_id, stored_name = preferred_id, safe_name
         else:
             while True:
-                resource_id = f"resource-{self._next_number:04d}"
-                self._next_number += 1
+                resource_id = f"resource-{next(self._numbers):04d}"
                 stored_name = f"{resource_id}-{safe_name}"
                 if resource_id not in self._held and stored_name not in self._names:
                     break
@@ -267,20 +284,25 @@ class SessionResourceTable:
         candidates = [
             resource_id for resource_id, held in self._held.items()
             if held.size == size and resource_id not in exclude
-            and (name is None or name in held.names or name == held.copy_name)
+            and (name is None or name in self._answers_to(resource_id) or name == held.copy_name)
         ]
         if not candidates:
             return None
         wanted = digest()
         candidates.sort(key=lambda resource_id: (
             resource_id != preferred_id,
-            name is not None and name not in self._held[resource_id].names,
+            name is not None and name not in self._answers_to(resource_id),
             self._held[resource_id].name != stored_name,
         ))
         return next(
             (resource_id for resource_id in candidates if self._digest(resource_id) == wanted),
             None,
         )
+
+    def _answers_to(self, resource_id: str) -> frozenset[str]:
+        """The names a file shares the held resource ``resource_id`` under, besides its copy's name."""
+
+        return self._held[resource_id].names | self._load_names.get(resource_id, frozenset())
 
     def _digest(self, resource_id: str) -> str:
         held = self._held[resource_id]
@@ -328,9 +350,10 @@ class RequestResources:
     alone: the planner reads each source file as one genome
     (``losat_source_ids``), so two inputs never become one file. An input
     takes a held resource with equal bytes that no other input of the request
-    took (its preferred ID first, then one whose Load names hold the file's
-    name, then its stored name), else a new resource; a file read by its name
-    takes one only under one of its names.
+    took (its preferred ID first, then one that answers to the file's name:
+    the name Web Load gives the reference to it of the drawing written, then
+    its stored name), else a new resource; a file read by its name takes one
+    only under one of the names it answers to.
     """
 
     def __init__(self, table: SessionResourceTable) -> None:

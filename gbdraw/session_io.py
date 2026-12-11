@@ -6058,8 +6058,9 @@ def _attach_current_web_file_bindings(
     sources: dict[str, SessionResourceSource],
     *,
     named_by: Sequence[Mapping[str, object]] = (),
+    drawing_id: str | None = None,
 ) -> None:
-    """Bind the Web files ``files`` to resources of ``payload``.
+    """Bind the Web files ``files`` to resources of ``payload``, the view of the drawing ``drawing_id``.
 
     ``sources`` holds the bytes' source of each resource of ``payload``; the
     sources of the resources the bindings add go to it. A file whose entry
@@ -6067,10 +6068,11 @@ def _attach_current_web_file_bindings(
     resource its own record or track took in a CLI run) keeps that resource
     by its ID while the bytes are equal, whatever its name
     (:meth:`gbdraw.session_resources.SessionResourceTable.bind_resource`).
-    Else it shares a resource of equal bytes only under a name Web Load gives
-    a request's reference to it in ``payload`` and the Sessions ``named_by``
-    (a Session saved again) (:func:`gbdraw.session_migration.held_resource_names`,
-    D-44, D-48, D-51), or its copy's name after those.
+    Else it shares a resource of equal bytes only under the name Web Load
+    gives that drawing's reference to it in ``payload`` and the Sessions
+    ``named_by`` (a Session saved again)
+    (:func:`gbdraw.session_migration.held_resource_names`, D-44, D-48, D-53),
+    or its copy's name after those.
     """
 
     from .session_resources import SessionResourceTable
@@ -6082,7 +6084,7 @@ def _attach_current_web_file_bindings(
     for resource_id in resources:
         if not isinstance(resource_id, str) or resource_id != resource_id.strip() or not resource_id:
             raise ValidationError("Canonical resource IDs must be unique non-empty strings.")
-    table = SessionResourceTable(SessionResources(resources, sources), (payload, *named_by))
+    table = SessionResourceTable(SessionResources(resources, sources), (payload, *named_by), drawing_id=drawing_id)
 
     def metadata_of(resource_id: str, metadata: Mapping[str, object]) -> BoundWebFile:
         return {
@@ -6269,10 +6271,12 @@ def _bind_run_files_to_their_inputs(files: Mapping[str, object], request: object
     """Give each input file of a CLI run (:func:`file_resource_entry`, no ``resourceId`` yet) in a record slot or a
     depth track slot of ``files`` the ID of the resource its record or track took in ``request`` (the run's canonical
     request): :func:`_attach_current_web_file_bindings` binds it to that resource by ID, never to another of equal
-    name and bytes (review r5b B-1). Card ``i`` (``circularSources[i]``) and Linear sequence ``i`` hold the files of
-    record ``i``; ``c_depth[j]`` and ``linearSeqs[i].depth[j]`` the file of depth track ``j`` (of its record ``i``)."""
+    name and bytes (review r5b B-1). A File card (``circularSources``) holds the files of the records keyed by its uid,
+    and Linear sequence ``i`` those of CLI input ``i`` (:func:`gbdraw.session_migration.cli_input_record_key`), by
+    record key, as a file of several records expands into one record each (review r6b N-1); ``c_depth[j]`` and
+    ``linearSeqs[i].depth[j]`` hold the file of depth track ``j`` (of its record ``i``)."""
 
-    from .session_migration import record_file_resource_id
+    from .session_migration import cli_input_record_key, record_file_resource_id
 
     records = request.get("records") if isinstance(request, Mapping) else None
     options = request.get("diagramOptions") if isinstance(request, Mapping) else None
@@ -6294,16 +6298,18 @@ def _bind_run_files_to_their_inputs(files: Mapping[str, object], request: object
     def entries(value: object) -> list[object]:
         return value if isinstance(value, list) else []
 
-    for index, card in enumerate(entries(files.get("circularSources"))):
+    for card in entries(files.get("circularSources")):
+        if not isinstance(card, Mapping) or not isinstance(card.get("uid"), str):
+            continue
         for key in ("gb", "gff", "fasta"):
-            take(card.get(key) if isinstance(card, Mapping) else None, record_file_resource_id(records, index, key))
+            take(card.get(key), record_file_resource_id(records, card["uid"], key))
     for track_index, entry in enumerate(entries(files.get("c_depth"))):
         take(entry, track_file(track_index, 0))
     for index, sequence in enumerate(entries(files.get("linearSeqs"))):
         if not isinstance(sequence, Mapping):
             continue
         for key in ("gb", "gff", "fasta"):
-            take(sequence.get(key), record_file_resource_id(records, index, key))
+            take(sequence.get(key), record_file_resource_id(records, cli_input_record_key(index), key))
         for track_index, entry in enumerate(entries(sequence.get("depth"))):
             take(entry, track_file(track_index, index))
 

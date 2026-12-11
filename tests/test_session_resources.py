@@ -171,6 +171,14 @@ def _named_by(**web_files: object) -> tuple[dict[str, object], ...]:
     return ({"webFiles": web_files},)
 
 
+def _in_drawings(**web_files: object) -> tuple[dict[str, object], ...]:
+    """One Session 51 whose drawings (by ID) have the ``webFiles`` ``web_files``."""
+
+    return ({"drawings": [
+        {"id": drawing_id, "mode": "circular", "webFiles": files} for drawing_id, files in web_files.items()
+    ]},)
+
+
 _BINDING = {"schema": 2, "d_color": {"resourceId": "ring-1", "name": "ring.tsv", "type": "", "lastModified": 0}}
 
 
@@ -179,12 +187,17 @@ _BINDING = {"schema": 2, "d_color": {"resourceId": "ring-1", "name": "ring.tsv",
     [
         # The name Web Load gives a request's reference to the file: its original name, apart from its stored name.
         ("resource-0001-first.tsv", _named_by(resourceOriginalNames={"ring-1": "ring.tsv"}), True),
-        # Review r5b B-2: not a Web file binding's name, which names the file of the binding's own drawing only.
-        ("resource-0001-first.tsv", _named_by(bindings=_BINDING), False),
+        # D-53: the Web file binding name of the drawing written (a one-drawing view's, or its own in a Session 51).
+        ("resource-0001-first.tsv", _named_by(bindings=_BINDING), True),
+        ("resource-0001-first.tsv", _in_drawings(d={"bindings": _BINDING}), True),
+        # Review r5b B-2: not another drawing's binding name, which names the file of that drawing only.
+        ("resource-0001-first.tsv", _in_drawings(other={"bindings": _BINDING}), False),
         # The stored name without the "<ID>-" prefix of the Web writer: the name Web Load gives a request's reference
         # to a file that stores no original name.
         ("ring-1-ring.tsv", (), True),
-        ("ring-1-ring.tsv", _named_by(bindings={**_BINDING, "d_color": {**_BINDING["d_color"], "name": "x.tsv"}}), True),
+        ("ring-1-ring.tsv", _in_drawings(other={"bindings": _BINDING}), True),
+        # D-53: not where the drawing's own binding gives it another name, which Web Load gives it instead.
+        ("ring-1-ring.tsv", _named_by(bindings={**_BINDING, "d_color": {**_BINDING["d_color"], "name": "x.tsv"}}), False),
         # Review r4b M-1: not where the Session stores another original name, which Web Load gives it instead.
         ("ring-1-ring.tsv", _named_by(resourceOriginalNames={"ring-1": "リング.tsv"}), False),
         # The name of the copy a replay reads (its safe stored name).
@@ -196,7 +209,8 @@ def test_equal_bytes_share_a_held_resource_only_under_a_name_load_gives_it(
 ) -> None:
     # A replay reads the copy 'ring_.tsv' of 'ring .tsv'.
     ring = _ring(tmp_path, "ring_.tsv" if stored == "ring .tsv" else "ring.tsv")
-    table = SessionResourceTable(_held({"ring-1": _descriptor(stored, ring.read_bytes())}), named_by)
+    # The request is the drawing 'd''s.
+    table = SessionResourceTable(_held({"ring-1": _descriptor(stored, ring.read_bytes())}), named_by).for_drawing("d")
 
     encoded = encode_canonical_request(_request(ring), table=table)
 
@@ -262,11 +276,16 @@ def test_a_web_file_binding_keeps_its_own_resource_by_id_under_any_name() -> Non
     assert table.bind(_descriptor("Default colors file.tsv", content)) == "resource-0002"
 
 
-def test_a_new_file_named_like_a_web_file_binding_keeps_a_resource_of_its_own(tmp_path: Path) -> None:
-    """D-46, D-51 (review r5b B-2): a drawing's binding names its card file 'Default colors file.tsv', which the
-    Session stores as 'resource-0001-Default_colors_file.tsv' with no resourceOriginalNames entry. A request that
-    names a new file of that name and bytes keeps a resource of its own, as on the Web, which names a request's
-    reference to resource-0001 'Default_colors_file.tsv'; the binding keeps resource-0001 by its ID."""
+@pytest.mark.parametrize(("selector", "shared"), [("circular", True), ("circular-2", False)])
+def test_a_new_file_shares_a_resource_only_under_the_binding_name_of_its_own_drawing(
+    tmp_path: Path, selector: str, shared: bool,
+) -> None:
+    """D-53 (review r6b N-2, r5b B-2): the drawing 'circular' binds its card file 'Default colors file.tsv' to
+    resource-0001, stored as 'resource-0001-Default_colors_file.tsv' with no resourceOriginalNames entry; the drawing
+    'circular-2' binds none. Web Load gives 'circular''s reference to resource-0001 its binding's name, and
+    'circular-2''s reference the stored name without its prefix, 'Default_colors_file.tsv'. A new file of equal bytes
+    named 'Default colors file.tsv' written for 'circular' shares resource-0001; written for 'circular-2' it keeps a
+    resource of its own, since another drawing's binding name is not that drawing's."""
 
     from gbdraw.session import replace_drawing_request
 
@@ -280,14 +299,19 @@ def test_a_new_file_named_like_a_web_file_binding_keeps_a_resource_of_its_own(tm
         output=request.output,
     )
 
-    replaced = replace_drawing_request(document, "circular", request).document.to_dict()
+    replaced = replace_drawing_request(document, selector, request).document.to_dict()
 
-    (drawing, _other) = replaced["drawings"]
-    references = json.dumps(drawing["renderRequest"])
-    assert '"resource-0001"' not in references
-    (added,) = set(replaced["resources"]) - set(document.resources.descriptors) - {"record-1-genbank"}
-    assert f'"{added}"' in references
-    assert drawing["webFiles"]["bindings"]["d_color"]["resourceId"] == "resource-0001"
+    drawings = {drawing["id"]: drawing for drawing in replaced["drawings"]}
+    references = json.dumps(drawings[selector]["renderRequest"])
+    added = set(replaced["resources"]) - set(document.resources.descriptors) - {"record-1-genbank"}
+    if shared:
+        assert '"resource-0001"' in references
+        assert not added
+    else:
+        assert '"resource-0001"' not in references
+        (own,) = added
+        assert f'"{own}"' in references
+    assert drawings["circular"]["webFiles"]["bindings"]["d_color"]["resourceId"] == "resource-0001"
 
 
 def test_the_python_writer_stores_the_own_names_of_record_files(tmp_path: Path) -> None:

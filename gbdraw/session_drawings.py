@@ -326,27 +326,20 @@ def _drawing_view(project: Mapping[str, Any], drawing: Mapping[str, Any]) -> dic
     return view
 
 
-class SessionFileSetNames(TypedDict):
-    """What one file set's ``webFiles`` stores that names its resources, as stored (None where it stores nothing):
-    its Web file bindings and its ``resourceOriginalNames``. Its readers check each value."""
-
-    bindings: object
-    resourceOriginalNames: object
-
-
-def session_web_files(data: Mapping[str, object]) -> tuple[SessionFileSetNames, ...]:
-    """What names the resources in each file set of a Session or of one drawing's view: the top level's ``webFiles``
-    (a Session 51 keeps ``resourceOriginalNames`` there) and each Session 51 drawing's own (its bindings)."""
+def drawing_names_view(data: Mapping[str, Any], drawing_id: str | None) -> Mapping[str, Any]:
+    """What names the files of the drawing ``drawing_id`` of the Session ``data``: a Session 51's one-drawing view of
+    that drawing (its project with its own Web files), or, for a drawing it does not hold, its project with the
+    project's ``webFiles`` only; a Session 31-50 or a one-drawing view is that drawing itself."""
 
     drawings = data.get("drawings")
-    sets = (data, *(drawings if isinstance(drawings, list) else ()))
-    found: list[SessionFileSetNames] = []
-    for fields in sets:
-        web_files = _mapping(fields.get("webFiles") if isinstance(fields, Mapping) else None)
-        found.append({
-            "bindings": web_files.get("bindings"), "resourceOriginalNames": web_files.get("resourceOriginalNames"),
-        })
-    return tuple(found)
+    if not isinstance(drawings, list):
+        return data
+    for drawing in drawings:
+        if isinstance(drawing, Mapping) and drawing.get("id") == drawing_id:
+            return _drawing_view(data, drawing)
+    view = _only(data, PROJECT_FIELDS)
+    _with_key(view, "webFiles", _mapping(data.get("webFiles")), False)
+    return view
 
 
 def read_session_drawings(data: Mapping[str, Any]) -> tuple[SessionDrawingParts, ...]:
@@ -1311,13 +1304,12 @@ __all__ = [
     "checked_drawing_views",
     "describe_session_drawings_layout",
     "drawing_draft_config",
+    "drawing_names_view",
     "circular_sources_of_mode_scoped",
     "drawings_document_from_mode_scoped",
     "other_mode_fields",
     "read_session_drawings",
     "replace_session_drawings",
-    "SessionFileSetNames",
-    "session_web_files",
     "session_with_stored_settings_replaced",
     "write_session_drawings",
 ]

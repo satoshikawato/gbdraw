@@ -1028,6 +1028,82 @@ def test_a_file_shares_a_held_resource_only_under_a_name_load_gives_a_request_re
     assert _axis_labels(tmp_path / "replay.svg") == _axis_labels(tmp_path / "direct.svg") == ["[0–9x]"]
 
 
+@pytest.mark.parametrize("name", ["x.bed~", "サイト.bed"])
+@pytest.mark.parametrize("flow", ["api", "cli"])
+def test_a_cli_session_saved_again_from_its_own_request_keeps_its_resources(
+    tmp_path: Path, name: str, flow: str,
+) -> None:
+    """Review r6b N-2, r6a M-2: a CLI Session stores 'x.bed~' as 'x.bed', and its Web file binding names the file
+    'x.bed~'. The replay reads the drawing's file by that binding name, but the writer held the resource only under
+    'x.bed', so the drawing's own request saved again added the file as a second resource; the API flow, written
+    after its materialization closed, failed with "Could not write session sidecar". A file written for a drawing
+    shares a held resource under the name Load gives that drawing's reference to it."""
+
+    from gbdraw.session import (
+        _write_session_document, materialize_session, replace_drawing_request, session_to_request,
+        upgrade_session_document,
+    )
+    from tests.utils.session_files import read_session_payload
+
+    (tmp_path / "in").mkdir()
+    depth = _bed3(tmp_path / "in" / name)
+    circular_cli.circular_main([
+        "--gbk", str(_HMMT), "-o", str(tmp_path / "cli"), "-f", "svg", "--depth_track", str(depth), "--save_session",
+    ])
+    if flow == "api":
+        document = upgrade_session_document(tmp_path / "cli.gbdraw").document
+        (drawing,) = document.drawings
+        with materialize_session(document, output_directory=tmp_path / "materialized") as materialized:
+            request = session_to_request(materialized, drawing=drawing.id)
+            document = replace_drawing_request(document, drawing.id, request, keep_result=True).document
+        _write_session_document(tmp_path / "resaved.gbdraw", document, overwrite=True)
+    else:
+        circular_cli.circular_main([
+            "--session", str(tmp_path / "cli.gbdraw"), "-o", str(tmp_path / "resaved"), "-f", "svg", "--save_session",
+        ])
+    circular_cli.circular_main(["--session", str(tmp_path / "resaved.gbdraw"), "-o", str(tmp_path / "replay"), "-f", "svg"])
+
+    saved, resaved = (read_session_payload(tmp_path / f"{stem}.gbdraw") for stem in ("cli", "resaved"))
+    assert resaved["resources"] == saved["resources"]
+    (drawing_payload,) = resaved["drawings"]
+    (track,) = drawing_payload["renderRequest"]["diagramOptions"]["depthTracks"]
+    (binding,) = drawing_payload["webFiles"]["bindings"]["c_depth"]
+    assert track["source"]["resourceId"] == binding["resourceId"]
+    assert _axis_labels(tmp_path / "replay.svg") == _axis_labels(tmp_path / "cli.svg")
+
+
+@pytest.mark.parametrize("mode", ["circular", "linear"])
+def test_cli_record_files_of_several_records_are_bound_to_the_resources_of_their_own_records(
+    tmp_path: Path, mode: str,
+) -> None:
+    """Review r6b N-1: two equal copies of a file of three records expand into six request records. The CLI Session
+    bound card i to request record i, so the second file was bound to the first file's resource and the second
+    file's resource was bound by nothing. Each file is bound to the resource of the records its own card drew."""
+
+    import shutil
+
+    from gbdraw.api.requests import EXPANDED_RECORD_KEY_SEPARATOR
+    from tests.utils.session_files import read_session_payload
+
+    files = []
+    for folder, name in (("a", "x.gbk"), ("b", "y.gbk")):
+        (tmp_path / folder).mkdir()
+        files.append(tmp_path / folder / name)
+        shutil.copyfile(_INPUTS / "CAVP11_contigs_79_80_86.gbk", files[-1])
+    main = circular_cli.circular_main if mode == "circular" else linear_cli.linear_main
+    main(["--gbk", *map(str, files), "-o", str(tmp_path / "cli"), "-f", "svg", "--save_session"])
+
+    (drawing,) = read_session_payload(tmp_path / "cli.gbdraw")["drawings"]
+    records = drawing["renderRequest"]["records"]
+    assert len(records) == 6
+    record_files = {}
+    for record in records:
+        record_files.setdefault(record["recordKey"].split(EXPANDED_RECORD_KEY_SEPARATOR)[0], record["source"]["resourceId"])
+    bindings = drawing["webFiles"]["bindings"]["circularSources" if mode == "circular" else "linearSeqs"]
+    assert [binding["gb"]["resourceId"] for binding in bindings] == [record_files["record-1"], record_files["record-2"]]
+    assert record_files["record-1"] != record_files["record-2"]
+
+
 def test_a_new_file_shares_a_held_resource_only_under_a_name_load_gives_it(tmp_path: Path) -> None:
     """Review r4b M-1 (D-48): the Web stores 'サイト.bed' as '<id>-bed' with its original name, and Web Load names the
     file 'サイト.bed'. The Python writer also held the resource under 'bed', so a new file 'bed' of equal bytes, which

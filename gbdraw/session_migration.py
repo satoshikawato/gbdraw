@@ -14,8 +14,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterator, Literal, Mapping, NamedTuple, Sequence, TypedDict, cast
 
+from gbdraw.api.record_planning import CLI_RECORD_KEY_PREFIX
+from gbdraw.api.requests import EXPANDED_RECORD_KEY_SEPARATOR
 from gbdraw.exceptions import ValidationError
-from gbdraw.session_drawings import DraftConfig, session_web_files, session_with_stored_settings_replaced
+from gbdraw.session_drawings import (
+    DraftConfig, drawing_names_view, session_with_stored_settings_replaced,
+)
 from gbdraw.session_request_codec import StoredRecordWindow, stored_record_windows
 from gbdraw.session_io import (
     SEQUENCE_FEATURE_CATALOG_SCHEMA,
@@ -214,8 +218,8 @@ def _binding_names(value: object, names: dict[str, str]) -> None:
 
 def _cli_binding_names(session: Mapping[str, object]) -> dict[str, str]:
     """The record files a CLI file binding of the Session names by its slot (written by first-parent ``main``
-    10d3a3d28, be13a5c03, 6b89c7814 for Sessions 31-33, and the CLI writer of Sessions 40-44): the slot's record
-    is the request record of that position, the Circular one the first."""
+    10d3a3d28, be13a5c03, 6b89c7814 for Sessions 31-33, and the CLI writer of Sessions 40-44): the slot's input
+    is the CLI input of that position (:func:`cli_input_record_key`), the Circular one the first."""
 
     invocation, request = session.get("cliInvocation"), session.get("renderRequest")
     bindings = invocation.get("fileBindings") if isinstance(invocation, Mapping) else None
@@ -233,16 +237,30 @@ def _cli_binding_names(session: Mapping[str, object]) -> dict[str, str]:
             index, field_name = int(circular.group(2) or 0), circular.group(1)
         else:
             continue
-        if resource_id := record_file_resource_id(records, index, field_name):
+        if resource_id := record_file_resource_id(records, cli_input_record_key(index), field_name):
             names.setdefault(resource_id, binding["name"])
     return names
 
 
-def record_file_resource_id(records: object, index: int, field_name: str) -> str:
-    """The resource ID of the file ``field_name`` ("gb", "gff" or "fasta": the file of a File card or of a CLI file
-    slot) of the record ``index`` of a canonical request's ``records``; "" where that record has no such file."""
+def cli_input_record_key(index: int) -> str:
+    """The record key of the CLI's record input ``index`` (from 0; the uid of its File card), which each request
+    record it draws has, alone or before ":<k>" (one of several records of its file)."""
 
-    record = records[index] if isinstance(records, list) and 0 <= index < len(records) else None
+    return f"{CLI_RECORD_KEY_PREFIX}{index + 1}"
+
+
+def record_file_resource_id(records: object, record_key: str, field_name: str) -> str:
+    """The resource ID of the file ``field_name`` ("gb", "gff" or "fasta": the file of a File card or of a CLI file
+    slot) of the input ``record_key`` (a File card's uid) in a canonical request's ``records``: the first record
+    keyed ``record_key`` or "<record_key>:<k>" (an input expands into one record per record of its file, review r6b
+    N-1); "" where no such record has such a file. A record of a request that stores no record key (schema 1) has
+    the key the request decoder gives it, that of the CLI input of its position."""
+
+    record = next((
+        item for position, item in enumerate(records if isinstance(records, list) else ())
+        if isinstance(item, Mapping) and isinstance(key := item.get("recordKey", cli_input_record_key(position)), str)
+        and (key == record_key or key.startswith(f"{record_key}{EXPANDED_RECORD_KEY_SEPARATOR}"))
+    ), None)
     source = record.get("source") if isinstance(record, Mapping) else None
     if not isinstance(source, Mapping):
         return ""
@@ -275,31 +293,40 @@ def loaded_resource_file_name(resource_id: str, stored_name: str, original: obje
 
 
 def held_resource_names(
-    resources: Mapping[str, Mapping[str, object]], *sessions: Mapping[str, object],
+    resources: Mapping[str, Mapping[str, object]], *sessions: Mapping[str, object], drawing_id: str | None,
 ) -> dict[str, frozenset[str]]:
-    """The names Web Load gives a request's reference to each resource of ``resources`` (descriptors, by resource ID)
-    in the Sessions ``sessions`` (documents or one drawing's views): :func:`loaded_resource_file_name` with each
-    ``webFiles.resourceOriginalNames`` entry, else its stored name without the "<resource ID>-" prefix. A file a
-    reader reads by name shares a held resource only under one of them
-    (:class:`gbdraw.session_resources.SessionResourceTable`, D-44, D-48, D-51), as on the Web (``committedFileNames``
-    in ``services/session-resources.js``). A Web file binding's name is not one of them: it names the file of its own
-    drawing only, and the binding keeps its resource by its ID (review r5b B-2); a Session 51 keeps the original names
-    in each drawing (:func:`gbdraw.session_drawings.session_web_files`)."""
+    """The name Web Load gives the drawing ``drawing_id``'s reference to each resource of ``resources`` (descriptors,
+    by resource ID) in the Sessions ``sessions`` (documents or one drawing's views):
+    :func:`drawing_loaded_resource_names` of each one's view of that drawing (:func:`gbdraw.session_drawings.drawing_names_view`), so that drawing's own
+    Web file binding name first, else the name Load gives a request's reference. A file written for that drawing
+    shares a held resource only under one of them (:class:`gbdraw.session_resources.SessionResourceTable`, D-44,
+    D-48, D-53): the file a replay of the drawing reads under that name is the resource's own (review r6b N-2).
+    Another drawing's binding names a file of that drawing only (review r5b B-2). Each Session names the resources
+    ``resources``, held there or not; with no Sessions, a resource is named by its stored name without the
+    "<resource ID>-" prefix its writer gave it."""
 
-    originals: dict[str, set[str]] = {}
+    names: dict[str, set[str]] = {resource_id: set() for resource_id in resources}
     for session in sessions:
-        for web_files in session_web_files(session):
-            original = web_files["resourceOriginalNames"]
-            for resource_id, name in original.items() if isinstance(original, Mapping) else ():
-                if isinstance(resource_id, str) and isinstance(name, str) and name:
-                    originals.setdefault(resource_id, set()).add(name)
+        # The Session names these resources, whether or not it holds their descriptors itself.
+        view = {**drawing_names_view(session, drawing_id), "resources": resources}
+        for resource_id, name in drawing_loaded_resource_names(view).items():
+            names[resource_id].add(name)
     return {
-        resource_id: frozenset({
-            loaded_resource_file_name(resource_id, str(descriptor.get("name") or ""), original)
-            for original in sorted(originals.get(resource_id, ())) or (None,)
-        } - {""})
+        resource_id: frozenset(
+            names[resource_id] or {loaded_resource_file_name(resource_id, str(descriptor.get("name") or ""))},
+        ) - {""}
         for resource_id, descriptor in resources.items()
     }
+
+
+def drawing_loaded_resource_names(view: Mapping[str, object]) -> dict[str, str]:
+    """:func:`loaded_resource_names` of one drawing's view (of a Session 51, or a Session 31-50): a Session 31-45 is
+    read as Web Load reads Python's move of it to the current writer (OV-3660), with its CLI file bindings."""
+
+    version = view.get("version")
+    return loaded_resource_names(
+        view, cli_file_bindings=isinstance(version, int) and version < MODE_SCOPED_SESSION_MIN_VERSION,
+    )
 
 
 def loaded_resource_names(session: Mapping[str, object], *, cli_file_bindings: bool) -> dict[str, str]:
@@ -1003,10 +1030,12 @@ __all__ = [
     "DraftMigrationRepair",
     "DraftMigrationReport",
     "LegacySourceRead",
+    "drawing_loaded_resource_names",
     "held_resource_names",
     "legacy_source_reads",
     "loaded_resource_display_names",
     "loaded_resource_names",
+    "cli_input_record_key",
     "record_file_resource_id",
     "loaded_resource_file_name",
     "log_session_draft_migration",
