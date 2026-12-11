@@ -59,10 +59,12 @@ const pageShots = async (page, name) => {
 // LP-D52 (E-ROW): SARS-CoV-2 with labels Out overprints two embedded labels.
 // With the Web's default Separate Strands, "separate overlapping features"
 // removes the overlap, and the packer lays the outer labels out without
-// crossing leaders (PD-OI-097, PACK-IF-UNFIT): the row is offered with no note
-// and draws without the notice bar. With today's placement its leaders still
-// cross (LP-D57, OV-724); tests/test_web_label_fit.py pins that row, and
-// tests/web/label-fit.test.mjs its note.
+// crossing leaders (PD-OI-097, PACK-IF-UNFIT): the row is offered with no note.
+// Its own value (Resolve Overlaps) puts one definition line over a track, so
+// the figure draws with that notice only (OV-2040, open: the row does not say
+// so yet). With today's placement its leaders still cross (LP-D57, OV-724);
+// tests/test_web_label_fit.py pins that row, and tests/web/label-fit.test.mjs
+// its note.
 test('overlapping labels: the dialog shows every row; Cancel writes nothing; Apply is one step that draws; Undo restores', async ({ page }) => {
   test.setTimeout(600000);
   await openWithOuterLabels(page, { name: 'SARS-CoV-2.gbk', text: SARS() });
@@ -111,11 +113,14 @@ test('overlapping labels: the dialog shows every row; Cancel writes nothing; App
     return { key: state.resultGenerationKey.value, processing: state.processing.value, error: state.errorLog.value };
   }), { timeout: 300000 }).toEqual({ key: key + 1, processing: false, error: null });
   expect(await page.evaluate(() => window.__GBDRAW_APP__.results.length)).toBe(1);
-  // No overlap and no crossing leader. The notice bar names only the record's definition text over a track
-  // (DEF-TRACK-WARN), which this row does not touch.
+  // No overlap and no crossing leader. The notice bar names only the definition text over a track
+  // (DEF-TRACK-WARN), which this row's own value adds (Resolve Overlaps; OV-2040, open: the row does not say so).
   const notice = page.getByTestId('label-fit-notice');
   await expect(notice).toContainText('The definition text overlaps a track (1 line).');
-  await expect(notice).not.toContainText('Leader lines cross');
+  expect(await page.evaluate(async () => {
+    const { state } = await import('./js/state.js');
+    return state.labelFitReports.value[0].report.notice;
+  })).toEqual([{ field: 'definition_track_overlaps', count: 1 }]);
   // The row's settings are one step (PD-OI-088); the Generate that follows is its own.
   expect(await undoCount(page)).toBe(before.undo + 2);
   expect(await page.evaluate(() => window.__GBDRAW_HISTORY__.timeline().undo[0]?.label)).toBe('Generate diagram');
@@ -155,9 +160,11 @@ test('crossing leaders: the notice bar opens the dialog, which computes the rows
   await expect(dialog.getByRole('heading')).toHaveText('Labels do not fit');
   await expect(dialog).toContainText('The figure is drawn.');
   // The rows are computed one after another and show as they arrive. A row whose search reached the Web's bound
-  // (LP-D60; T5's outward, both directions takes about 18 s natively) says so and stays not computed.
+  // (LP-D60; T5's outward, both directions takes about 18 s natively) says so and stays not computed; no other
+  // reason (a row a newer render released, say) counts as settled.
   await expect.poll(() => page.evaluate(() => window.__GBDRAW_APP__.labelFitDialog.rows.every((row) => (
-    row.status === 'found' || row.status === 'not_found' || (row.status === 'not_computed' && Boolean(row.reason))
+    row.status === 'found' || row.status === 'not_found'
+      || (row.status === 'not_computed' && /^No value found within \d+ seconds?\.$/.test(row.reason ?? ''))
   ))), { timeout: 420000 }).toBe(true);
   expect((await rowStatuses(dialog)).map(([kind]) => kind)).toEqual(ROW_KINDS);
   await shot(dialog.getByRole('dialog'), 'label-fit-dialog-crossing.png');
