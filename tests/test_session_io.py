@@ -2528,6 +2528,24 @@ def test_gui_session_replays_a_text_that_starts_with_a_dash(tmp_path: Path) -> N
     assert [Path(spec.args[binding.argIndex]).name.endswith(binding.name) for binding in spec.file_bindings] == [True, True]
 
 
+def test_gui_session_stored_invocation_reads_a_file_name_that_starts_with_a_dash(tmp_path: Path) -> None:
+    # OV-4120 in the stored invocation of a Session 27-30 replay: a file name and a region that start with "-" were
+    # tokens of their own, which argparse reads as options.
+    from gbdraw.linear import _get_args as linear_args
+
+    linear = _minimal_session(
+        {"linearSeqs": [
+            {"gb": _file_entry("-a.gb", b"LOCUS       A\n"), "region_start": "1", "region_end": "5"},
+            {"gb": _file_entry("b.gb", b"LOCUS       B\n")},
+        ]},
+        mode="linear",
+    )
+    spec = session_to_cli_args(linear, mode="linear", temp_dir=tmp_path, output_override=None, format_override=None)
+    args = linear_args(list(spec.cli_invocation_args), _legacy_session=True)
+    assert (args.gbk, args.region) == (["./-a.gb", "b.gb"], ["-a.gb:#1:1-5"])
+    assert [binding.name for binding in spec.file_bindings] == ["-a.gb", "b.gb"]
+
+
 def test_gui_session_replays_arrow_shape_and_geometry_flags(tmp_path: Path) -> None:
     session = _minimal_session({"c_gb": _file_entry("input.gb", b"LOCUS       A\n")})
     session["config"]["adv"].update(

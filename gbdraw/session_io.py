@@ -7732,7 +7732,7 @@ def _append_linear_gui_sequence_options(
             _append_pair(run_args, invocation_args, "--reverse_complement", "1" if flag else "0")
     for run_spec, shown_spec in region_specs:
         run_args.extend(["--region", run_spec])
-        invocation_args.extend(["--region", shown_spec])
+        invocation_args.extend(_pair_tokens("--region", shown_spec))
 
 
 def _card_window_span(index: int, window: Mapping[str, object]) -> str:
@@ -7926,7 +7926,7 @@ def _append_materialized_value(
     arg_index = len(run_args)
     name = safe_embedded_filename(entry.get("name") if isinstance(entry, Mapping) else "")
     run_args.append(str(path))
-    invocation_args.append(name)
+    invocation_args.append(_shown_file_token(name))
     bindings.append(SessionFileBinding(argIndex=arg_index, slot=slot, name=name))
 
 
@@ -7944,10 +7944,22 @@ def _append_pair(
     """``option`` with its one ``value``. argparse reads a token that starts with "-" as an option, so such a value
     is written as one token ``option=value`` (OV-4121), as Run Info writes it; every caller gives one value."""
 
-    text = str(value)
-    tokens = [f"{option}={text}"] if text.startswith("-") else [str(option), text]
+    tokens = _pair_tokens(option, str(value))
     run_args.extend(tokens)
     invocation_args.extend(tokens)
+
+
+def _pair_tokens(option: str, text: str) -> list[str]:
+    """``option`` and its one value ``text``: one token ``option=text`` when ``text`` starts with "-"."""
+
+    return [f"{option}={text}"] if text.startswith("-") else [option, text]
+
+
+def _shown_file_token(name: str) -> str:
+    """A file name as the stored invocation shows it: ``./name`` when it starts with "-", which argparse would read
+    as an option (OV-4120), as Run Info writes it."""
+
+    return f"./{name}" if name.startswith("-") else name
 
 
 def _append_value(run_args: list[str], invocation_args: list[str], value: object) -> None:
