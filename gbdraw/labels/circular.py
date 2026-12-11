@@ -10,7 +10,7 @@ import math
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cached_property, lru_cache, partial
-from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypeAlias, get_args
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypeAlias, cast, get_args
 
 from .filtering import label_filter_maps
 from .circular_candidates import build_circular_label_candidates
@@ -48,6 +48,7 @@ from ..layout.circular import (
     NO_LABEL_LANES,
     calculate_feature_position_factors_circular,
     feature_block_intervals,
+    feature_radii_for_object,
     feature_radius_intervals,
 )
 from ..layout.spatial import (
@@ -55,6 +56,9 @@ from ..layout.spatial import (
     bounding_aabb,
     candidate_aabb_partners,
     grid_bucket_size,
+    Interval,
+    IntervalIndex,
+    split_circular_interval,
     TouchingAabbIndex,
     touching_aabb_indices,
     touching_aabb_pairs,
@@ -2160,28 +2164,13 @@ def _build_feature_radius_intervals(
     )
     cds_ratio, offset = calculate_cds_ratio(track_ratio, length_param, track_ratio_factor)
     track_type = _normalize_circular_track_preset(track_preset or cfg.canvas.circular.track_type)
-    strandedness = profile.strandedness
-
-    intervals: list[tuple[float, float, float, float]] = []
-
-    for feature_object in feature_dict.values():
-        track_id = int(getattr(feature_object, "feature_track_id", 0))
-        for block, start, end in feature_block_intervals(feature_object, total_length):
-            factors = calculate_feature_position_factors_circular(
-                total_length,
-                block.strand,
-                track_ratio,
-                cds_ratio,
-                offset,
-                track_type,
-                strandedness,
-                track_id,
-            )
-            factor_inner = min(float(factors[0]), float(factors[2]))
-            factor_outer = max(float(factors[0]), float(factors[2]))
-            intervals.append((start, end, float(radius) * factor_inner, float(radius) * factor_outer))
-
-    return intervals
+    lanes = _FeatureLanes(None, radius, total_length, track_ratio, cds_ratio, offset, track_type, profile.strandedness)
+    return [
+        (start, end, inner, outer)
+        for feature_object in feature_dict.values()
+        for block, start, end in feature_block_intervals(feature_object, total_length)
+        for inner, _center, outer in (lanes.radii(feature_object, block.strand),)
+    ]
 
 
 def _build_outer_feature_radius_intervals(
@@ -5959,19 +5948,21 @@ class _FeatureLanes(NamedTuple):
     track_type: str
     strandedness: bool
 
-    def radii(self, track_id: int, strand: str) -> tuple[float, float, float]:
-        if self.layout is None:
-            factors = calculate_feature_position_factors_circular(
-                self.total_length, strand, self.track_ratio, self.cds_ratio, self.offset, self.track_type,
-                self.strandedness, track_id,
-            )
-            return (
-                self.radius * min(float(factors[0]), float(factors[2])),
-                self.radius * float(factors[1]),
-                self.radius * max(float(factors[0]), float(factors[2])),
-            )
-        lane = self.layout.lane_for_track_id(int(track_id))
-        return float(lane.inner_px), float(lane.center_px), float(lane.outer_px)
+    def radii(self, feature_object: FeatureObject, strand: str) -> tuple[float, float, float]:
+        """The lane of ``feature_object``'s track (``feature_radii_for_object``); without lanes, of its part on
+        ``strand``."""
+
+        if self.layout is not None:
+            return feature_radii_for_object(feature_object, self.layout)
+        factors = calculate_feature_position_factors_circular(
+            self.total_length, strand, self.track_ratio, self.cds_ratio, self.offset, self.track_type,
+            self.strandedness, int(getattr(feature_object, "feature_track_id", 0)),
+        )
+        return (
+            self.radius * min(float(factors[0]), float(factors[2])),
+            self.radius * float(factors[1]),
+            self.radius * max(float(factors[0]), float(factors[2])),
+        )
 
 
 class _FeatureOutlines(NamedTuple):
@@ -6005,48 +5996,42 @@ class _DrawnOver:
 
     def __init__(self, features: Sequence[FeatureObject], total_length: int) -> None:
         self._features = features
-        self._length = float(total_length)
-        self._bins: list[list[tuple[int, FeatureLocationPart, float, float]]] | None = None
+        self._length = int(total_length)
+        self._blocks: list[tuple[int, FeatureLocationPart, float, float]] | None = None
+        self._index = IntervalIndex(max(1.0, self._length / DRAWN_BLOCK_INDEX_BINS))
 
-    def _index(self) -> list[list[tuple[int, FeatureLocationPart, float, float]]]:
-        if self._bins is None:
-            self._bins = [[] for _ in range(DRAWN_BLOCK_INDEX_BINS)]
+    def _indexed(self) -> list[tuple[int, FeatureLocationPart, float, float]]:
+        if self._blocks is None:
+            self._blocks = []
             for index, feature_object in enumerate(self._features):
-                for block, start, end in feature_block_intervals(feature_object, int(self._length)):
-                    for bin_index in self._bins_of(start, end):
-                        self._bins[bin_index].append((index, block, start, end))
-        return self._bins
-
-    def _bins_of(self, start: float, end: float) -> range:
-        size = self._length / DRAWN_BLOCK_INDEX_BINS
-        return range(min(int(start / size), DRAWN_BLOCK_INDEX_BINS - 1), min(int(end / size), DRAWN_BLOCK_INDEX_BINS - 1) + 1)
+                for block, start, end in feature_block_intervals(feature_object, self._length):
+                    self._index.insert(len(self._blocks), Interval(start, end))
+                    self._blocks.append((index, block, start, end))
+        return self._blocks
 
     def over(
-        self, index: int, block_bp: tuple[float, float]
+        self, index: int, block_bp: tuple[int, int]
     ) -> list[tuple[FeatureObject, FeatureLocationPart, float, float]]:
         """The drawn blocks of the features drawn after feature ``index`` that meet the interval ``block_bp``
         (clockwise, maybe over the origin), as ``(feature, block, start, end)`` in drawing order."""
 
-        start, end = float(block_bp[0]) % self._length, float(block_bp[1]) % self._length
-        pieces = [(start, end)] if start <= end else [(start, self._length), (0.0, end)]
-        bins = self._index()
-        found = {
-            (later, piece_start): (later, block, piece_start, piece_end)
-            for low, high in pieces
-            for bin_index in self._bins_of(low, high)
-            for later, block, piece_start, piece_end in bins[bin_index]
-            if later > index and piece_start <= high and piece_end >= low
-        }
+        blocks = self._indexed()
+        found: set[int] = set()
+        for piece in split_circular_interval(block_bp[0] % self._length, block_bp[1] % self._length, self._length):
+            for item in self._index.query(piece):
+                later, _block, start, end = blocks[number := cast(int, item)]  # only int ids are inserted
+                if later > index and start <= piece.end and end >= piece.start:
+                    found.add(number)
         return [
-            (self._features[later], block, piece_start, piece_end)
-            for later, block, piece_start, piece_end in sorted(found.values(), key=lambda entry: (entry[0], entry[2]))
+            (self._features[later], block, start, end)
+            for later, block, start, end in sorted((blocks[number] for number in found), key=lambda entry: entry[0::2])
         ]
 
 
 def _embedded_obstacles(
     drawn_over: _DrawnOver,
     index: int,
-    block_bp: tuple[float, float],
+    block_bp: tuple[int, int],
     lanes: _FeatureLanes,
     outlines: _FeatureOutlines,
 ) -> tuple[EmbeddedObstacle, ...]:
@@ -6059,7 +6044,7 @@ def _embedded_obstacles(
             end,
             outlines.outline(
                 feature_object,
-                lanes.radii(int(getattr(feature_object, "feature_track_id", 0)), str(block.strand)),
+                lanes.radii(feature_object, str(block.strand)),
             ),
         )
         for feature_object, block, start, end in drawn_over.over(index, block_bp)
@@ -6233,7 +6218,7 @@ def prepare_label_list(
             ):
                 is_outer_label = assignment.side == "outward"
             feature_lanes = lanes_by_side[is_outer_label]
-            feature_radii = feature_lanes.radii(track_id, coordinate_strand)
+            feature_radii = feature_lanes.radii(feature_object, coordinate_strand)
             feature_inner_radius, feature_center_radius, feature_outer_radius = feature_radii
             # The text path of an embedded label: 1.1 times its laid-out box at the lane centre it is drawn on
             # (``feature_center_radius_px``), longer than its text, so no glyph falls off the path's end. Whether the
