@@ -131,11 +131,19 @@ def part_contacts(parts: Sequence[_P], origin_length: int | None) -> frozenset[i
         return end == start or (origin_length is not None and end % origin_length == start % origin_length)
 
     contacts: set[int] = set()
+    # The bases the block that ends with ``before`` covers. Parts that meet over the origin but would take the block
+    # round past its own start (join(91..100,1..100) on 100 bp) cover a base twice: they overlap, and do not touch.
+    covered = int(parts[0].end) - int(parts[0].start) if parts else 0
     for index, (before, after) in enumerate(zip(parts, parts[1:])):
-        if before.strand != after.strand:
-            continue
-        if meets(int(after.end), int(before.start)) if before.strand == -1 else meets(int(before.end), int(after.start)):
+        length = int(after.end) - int(after.start)
+        touch = before.strand == after.strand and (
+            meets(int(after.end), int(before.start)) if before.strand == -1 else meets(int(before.end), int(after.start))
+        )
+        if touch and (origin_length is None or covered + length <= origin_length):
             contacts.add(index)
+            covered += length
+        else:
+            covered = length
     return frozenset(contacts)
 
 

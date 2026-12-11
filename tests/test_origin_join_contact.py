@@ -847,6 +847,21 @@ def test_overlapping_or_gapped_parts_stay_two_blocks(parts, blocks, start, monke
     ) == sorted(blocks)
 
 
+@pytest.mark.parametrize(("strand", "parts", "blocks"), [
+    # join(91..100,1..100): the parts meet over the origin, but the second covers the whole record again. Drawn as
+    # one block, the 110 bases read 10 along the circle (the 1..100 ring vanished; s30 D-202, Gallery input
+    # s22 whole.gb "w2"). They stay two blocks, as the parts of any overlapping join do.
+    (1, ((90, 100), (0, 100)), [10, 100]),
+    (-1, ((0, 100), (90, 100)), [10, 100]),
+    # Three parts: the first two meet over the origin and are one block; the third overlaps the first.
+    (1, ((80, 100), (0, 50), (50, 90)), [70, 40]),
+])
+@pytest.mark.parametrize("start", [None, 26])
+def test_parts_that_meet_over_the_origin_but_cover_a_base_twice_are_not_one_block(strand, parts, blocks, start):
+    feature = _features(_whole_record(100, *parts, strand=strand), "circular", start)["whole"]
+    assert sorted(_drawn_blocks(feature, 100)) == sorted(blocks)
+
+
 def _between_record(location) -> SeqRecord:
     """A 2,000 bp circular record with CDS 101..400 and a misc_feature at ``location``."""
     record = SeqRecord(Seq(_SEQUENCE[:2000]), id="rec", name="rec", annotations={
