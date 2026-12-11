@@ -210,6 +210,15 @@ def _biological_selector_values(
     return selector, stable_feature_id, drawn_selector
 
 
+def feature_selector_values(
+    feature: SeqFeature, record: SeqRecord
+) -> tuple[dict[str, object], str, dict[str, str | None]]:
+    """The selector values the extractor writes for ``feature`` of the drawn
+    record ``record`` (:func:`_biological_selector_values`): its source
+    values, its source hash ("" without one), and its drawn values."""
+
+    return _biological_selector_values(feature, record=record, coord_step=_read_record_coord_map(record)[1])
+
 
 def _format_location_parts(
     location: Any,

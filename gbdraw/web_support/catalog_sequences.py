@@ -13,6 +13,10 @@ Copy FASTA of Select region (``record_spans.py``). Python resolves the records a
   export encoding (``embed_catalog_item``); ``read_embed_catalog_part`` reads one part of it (the rows of some records
   and the whole-record sources they own, ``embed_catalog_part``), which the Web export reads in parts of bounded size, as
   the export's text (``read_embed_sequences_json``).
+- ``evaluate_catalog_rules``: the color, visibility or label rules each feature of the drawn records matches, over
+  every source feature of the request, drawn or not (``rule_matching.evaluate_rules``, the one matcher), answered
+  by identity; ``synthesize_catalog_color_rules``: the next color rule table of an edit of features named by
+  identity (``rule_matching.synthesize_color_rules``).
 
 Nothing is found by caption, label or display text.
 """
@@ -26,7 +30,9 @@ from typing import Literal, TypedDict, cast, final
 from gbdraw.api.record_planning import ResolvedRecordCollection
 from gbdraw.api.request_render import load_comparison_sequence_records, resolve_request_records
 from gbdraw.api.requests import DiagramRequest, LinearDiagramRequest
+from gbdraw.core.record_metadata import _iter_source_features
 from gbdraw.exceptions import ValidationError
+from gbdraw.features.ids import biological_feature_ids
 from gbdraw.features.source import FeatureIdentity, resolve_feature_identities
 from gbdraw.render.interactive_svg import CatalogSequenceRecords
 from gbdraw.session_request_codec import decode_canonical_request
@@ -47,7 +53,21 @@ from gbdraw.web_support.feature_catalog import (
     registered_match_sources,
     span_reason,
 )
-from gbdraw.web_support.feature_metadata import feature_sequence_payload
+from gbdraw.web_support.feature_metadata import feature_selector_values, feature_sequence_payload
+from gbdraw.web_support.rule_matching import (
+    ColorRuleCondition,
+    ColorRuleRow,
+    JoinedLegendRow,
+    LabelRuleRow,
+    MatchFeature,
+    RuleFeatureSelector,
+    SynthesizedColorRules,
+    VisibilityRuleRow,
+    color_edit,
+    evaluate_rules,
+    match_feature,
+    synthesize_color_rules,
+)
 
 
 @final
@@ -358,6 +378,198 @@ def read_embed_catalog_part(
     )
 
 
+RuleKind = Literal["color", "visibility", "label"]
+# A row of the drawn records, by identity: its record key and its biological feature ID.
+RowIdentity = tuple[str, str]
+
+
+@final
+class CatalogRuleLabel(TypedDict):
+    """The label text a drawn feature shows (its record key and biological feature ID): what a label rule reads."""
+
+    recordKey: str
+    biologicalFeatureId: str
+    text: str
+
+
+class RecordRuleMatches(TypedDict):
+    """The rule matches of the rows of one record (``recordKey``, the catalog's): for each rule, by its index in the
+    rules asked, the biological feature IDs, sorted, of the rows it matches (``matches``: color and visibility), the
+    rank of each of those color matches (``priorities``, aligned with ``matches``), and the rows it decides
+    (``winners``: the first color rule a row matches, the label rule that gives a row its label). A list the kind
+    does not answer is empty."""
+
+    recordKey: str
+    matches: list[list[str]]
+    priorities: list[list[int]]
+    winners: list[list[str]]
+
+
+class CatalogRuleMatches(TypedDict):
+    """Every record of the drawing, in drawn order, with its rows' rule matches."""
+
+    records: list[RecordRuleMatches]
+
+
+@final
+class CatalogColorEdit(TypedDict):
+    """A color edit (``rule_matching.ColorEdit``) of rows of the drawn records named by identity: ``selected`` and
+    ``drawn`` name them as :class:`FeatureSequenceInput` does; ``labels`` holds the label texts each selected
+    feature shows, in the same order."""
+
+    scope: Literal["group", "row", "features", "reset"]
+    selected: list[FeatureSequenceInput]
+    labels: list[list[str]]
+    rules: list[ColorRuleRow]
+    color: str
+    caption: str
+    joins: JoinedLegendRow | None
+    drawn: list[FeatureSequenceInput] | None
+    palette: dict[str, str]
+
+
+def _rule_rows(collection: ResolvedRecordCollection) -> dict[RowIdentity, MatchFeature]:
+    """Every source feature of the drawn records, drawn or not, by identity, as Generate's matchers read it: its
+    qualifiers and source hash as the extractor writes them, and the location values of its drawn record
+    (``feature_selector_values``). A feature that several windows of its record draw is one row, from its first
+    unit (OV-2717). A feature without a biological feature ID (no source location) has no identity and no row."""
+
+    rows: dict[RowIdentity, MatchFeature] = {}
+    for record, provenance in zip(collection.records, collection.provenance, strict=True):
+        record_key = provenance.record_identity_key
+        biological_id_of = biological_feature_ids(record)
+        for feature in _iter_source_features(record.features):
+            biological_id = biological_id_of(feature)
+            if biological_id is None or (record_key, biological_id) in rows:
+                continue
+            selector, source_hash, drawn = feature_selector_values(feature, record)
+            rows[(record_key, biological_id)] = match_feature(
+                str(feature.type), str(record.id or ""), cast("dict[str, list[str]]", selector["qualifiers"]),
+                RuleFeatureSelector(hash=source_hash or None, record_key=record_key, feature_id=biological_id,
+                                    location=drawn["location"], record_location=drawn["recordLocation"]),
+            )
+    return rows
+
+
+def _identity_of(item: object, what: str) -> RowIdentity:
+    if not (
+        isinstance(item, Mapping)
+        and {"recordKey", "biologicalFeatureId"} <= set(item)
+        and all(isinstance(item[key], str) and item[key] for key in ("recordKey", "biologicalFeatureId"))
+    ):
+        raise _protocol_error(f"{what} needs a record key and a biological feature ID.")
+    return item["recordKey"], item["biologicalFeatureId"]
+
+
+def _row_index(rows: Mapping[RowIdentity, int], identity: RowIdentity) -> int:
+    if identity not in rows:
+        raise ValidationError(
+            f"The drawing has no feature {identity[1]!r} in {identity[0]!r}.", diagnostic={"code": "FEATURE_IDENTITY"}
+        )
+    return rows[identity]
+
+
+def _label_texts(value: object) -> dict[RowIdentity, str]:
+    if not isinstance(value, list):
+        raise _protocol_error("A label rule read needs the label texts of the drawn features.")
+    texts: dict[RowIdentity, str] = {}
+    for item in value:
+        identity = _identity_of(item, "A label")
+        if set(cast("Mapping[str, object]", item)) != {"recordKey", "biologicalFeatureId", "text"} or not isinstance(
+                cast("Mapping[str, object]", item)["text"], str):
+            raise _protocol_error("A label names its feature and its text.")
+        if identity in texts:
+            raise _protocol_error("A label rule read names each feature once.")
+        texts[identity] = cast("CatalogRuleLabel", item)["text"]
+    return texts
+
+
+def evaluate_catalog_rules(
+    request_payload: Mapping[str, object],
+    resource_paths: Mapping[str, str],
+    output_directory: str,
+    rules: Sequence[ColorRuleCondition] | Sequence[VisibilityRuleRow] | Sequence[LabelRuleRow],
+    kind: RuleKind,
+    labels: Sequence[CatalogRuleLabel] | None = None,
+) -> CatalogRuleMatches:
+    """The ``rules`` of one ``kind``, in table order, that each source feature of the records the canonical request
+    ``request_payload`` draws matches, drawn or not, as Generate matches them (``rule_matching.evaluate_rules``),
+    by identity. Label rules read the label text each feature shows: they are matched over the features ``labels``
+    names, with those texts."""
+
+    if kind not in ("color", "visibility", "label"):
+        raise _protocol_error("Unknown rule kind.")
+    if (labels is None) != (kind != "label"):
+        raise _protocol_error("Label texts go with label rules only.")
+    _request, collection = _committed_records(request_payload, resource_paths, output_directory)
+    rows = _rule_rows(collection)
+    if kind == "label":
+        texts = _label_texts(list(cast("Sequence[CatalogRuleLabel]", labels)))
+        position = {identity: index for index, identity in enumerate(rows)}
+        identities = sorted(texts, key=lambda identity: _row_index(position, identity))
+        features = [MatchFeature(type=rows[identity]["type"], record=rows[identity]["record"],
+                                 qualifiers=rows[identity]["qualifiers"], selector=rows[identity]["selector"],
+                                 label=texts[identity]) for identity in identities]
+    else:
+        identities, features = list(rows), list(rows.values())
+    result = evaluate_rules(features, list(rules), kind)
+    count = len(rules)
+    by_record: dict[str, RecordRuleMatches] = {}
+    for provenance in collection.provenance:
+        key = provenance.record_identity_key
+        by_record.setdefault(key, RecordRuleMatches(
+            recordKey=key,
+            matches=[[] for _ in range(count)] if kind != "label" else [],
+            priorities=[[] for _ in range(count)] if kind == "color" else [],
+            winners=[[] for _ in range(count)] if kind != "visibility" else [],
+        ))
+    for index, (record_key, biological_id) in enumerate(identities):
+        record = by_record[record_key]
+        if kind != "label":
+            ranks = result["priorities"][index] if kind == "color" else []
+            for at, rule in enumerate(result["matches"][index]):
+                record["matches"][rule].append(biological_id)
+                if kind == "color":
+                    record["priorities"][rule].append(ranks[at])
+        if kind != "visibility" and result["winners"][index] >= 0:
+            record["winners"][result["winners"][index]].append(biological_id)
+    for record in by_record.values():
+        for rule, ids in enumerate(record["matches"]):
+            order = sorted(range(len(ids)), key=ids.__getitem__)
+            record["matches"][rule] = [ids[at] for at in order]
+            if kind == "color":
+                record["priorities"][rule] = [record["priorities"][rule][at] for at in order]
+        record["winners"] = [sorted(ids) for ids in record["winners"]]
+    return {"records": list(by_record.values())}
+
+
+def synthesize_catalog_color_rules(
+    request_payload: Mapping[str, object],
+    resource_paths: Mapping[str, str],
+    output_directory: str,
+    edit: CatalogColorEdit,
+) -> SynthesizedColorRules:
+    """The next color rule table of ``edit`` (``rule_matching.synthesize_color_rules``) over every source feature of
+    the records the canonical request ``request_payload`` draws, drawn or not (the rows :func:`evaluate_catalog_rules`
+    matches): the table leaves the rule that colors any other of them as it was."""
+
+    if not isinstance(edit, Mapping):
+        raise _protocol_error("A color edit names its features by identity.")
+    _request, collection = _committed_records(request_payload, resource_paths, output_directory)
+    rows = _rule_rows(collection)
+    position = {identity: index for index, identity in enumerate(rows)}
+    selected, drawn = edit.get("selected"), edit.get("drawn")
+    if not isinstance(selected, list) or not (drawn is None or isinstance(drawn, list)):
+        raise _protocol_error("A color edit names its selected and drawn features by identity.")
+    indexed = {
+        **edit,
+        "selected": [_row_index(position, _identity_of(item, "A selected feature")) for item in selected],
+        "drawn": None if drawn is None else [_row_index(position, _identity_of(item, "A drawn feature")) for item in drawn],
+    }
+    features = list(rows.values())
+    return synthesize_color_rules(color_edit(indexed, features), features)
+
+
 def read_feature_sequences_json(
     request_json: str, resource_paths_json: str, output_directory: str, features_json: str
 ) -> str:
@@ -402,7 +614,33 @@ def read_embed_sequences_json(
     return embed_json_text(reply)
 
 
+def evaluate_catalog_rules_json(
+    request_json: str, resource_paths_json: str, output_directory: str, rules_json: str, kind: str,
+    labels_json: str = "null",
+) -> str:
+    """JSON boundary of the diagram Worker (:func:`evaluate_catalog_rules`)."""
+
+    return json.dumps(evaluate_catalog_rules(
+        json.loads(str(request_json)), json.loads(str(resource_paths_json)), str(output_directory),
+        json.loads(str(rules_json)), cast("RuleKind", str(kind)), json.loads(str(labels_json)),
+    ))
+
+
+def synthesize_catalog_color_rules_json(
+    request_json: str, resource_paths_json: str, output_directory: str, edit_json: str
+) -> str:
+    """JSON boundary of the diagram Worker (:func:`synthesize_catalog_color_rules`)."""
+
+    return json.dumps(synthesize_catalog_color_rules(
+        json.loads(str(request_json)), json.loads(str(resource_paths_json)), str(output_directory),
+        json.loads(str(edit_json)),
+    ))
+
+
 __all__ = [
+    "CatalogColorEdit",
+    "CatalogRuleLabel",
+    "CatalogRuleMatches",
     "ComparisonMatchSpan",
     "EmbedPartInput",
     "EmbedPartText",
@@ -413,7 +651,10 @@ __all__ = [
     "MatchSequencesReply",
     "MatchSpanSequence",
     "RecordMatchSpan",
+    "RecordRuleMatches",
     "ReferenceMatchSpan",
+    "evaluate_catalog_rules",
+    "evaluate_catalog_rules_json",
     "read_embed_catalog_item",
     "read_embed_catalog_part",
     "read_embed_sequences_json",
@@ -421,4 +662,6 @@ __all__ = [
     "read_feature_sequences_json",
     "read_match_sequences",
     "read_match_sequences_json",
+    "synthesize_catalog_color_rules",
+    "synthesize_catalog_color_rules_json",
 ]
