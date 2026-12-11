@@ -1241,8 +1241,9 @@ def test_two_records_in_memory_alike_but_for_their_bases_each_warn_about_their_l
     tmp_path: Path, caplog: pytest.LogCaptureFixture, regions: tuple[str, ...]
 ) -> None:
     """Two records read into memory from two files, with one ID, length and left-out feature but other bases, are
-    two inputs: each warns (review r3 of OV-3867: they shared one warning). A whole record is known by its place in
-    the drawing, a crop by the record it was cut from, so two crops of one record still warn once (above)."""
+    two inputs: each warns (review r3 of OV-3867: they shared one warning). A record in memory is known by the
+    content of its source record (a crop's is the record it was cut from), so two crops of one record still warn once
+    (above)."""
     import logging
 
     from gbdraw.api import apply_region_specs, parse_region_specs
@@ -1260,6 +1261,88 @@ def test_two_records_in_memory_alike_but_for_their_bases_each_warn_about_their_l
 
     assert [record.getMessage() for record in caplog.records if "left out 1 feature" in record.getMessage()] == [
         "Record rec (in-memory record): left out 1 feature that does not fit in the record's 100 bp: CDS 81..110 (past)."
+    ] * 2
+
+
+@pytest.mark.parametrize("copies", [1, 2])
+def test_a_record_in_memory_drawn_whole_and_cropped_warns_once_about_its_left_out_feature(
+    caplog: pytest.LogCaptureFixture, copies: int
+) -> None:
+    """A whole record in memory and its crops are one source record: its left-out feature warns once, as a file's
+    whole row and window rows do in the CLI records table (review r4 of OV-3867: the API warned twice). Two
+    identical copies of one record are one source record too; their warnings would read the same."""
+    import logging
+
+    from gbdraw.api import apply_region_specs, parse_region_specs
+
+    record = _api_record("linear", "past")
+    records = [record] * copies + apply_region_specs([record], parse_region_specs(["rec:1-30", "rec:51-100"]))
+
+    with caplog.at_level(logging.WARNING):
+        gbdraw.draw_linear(records)
+
+    assert [record.getMessage() for record in caplog.records if "left out" in record.getMessage()] == [
+        "Record rec (in-memory record): left out 1 feature that does not fit in the record's 100 bp: CDS 81..110 (x)."
+    ]
+
+
+# A 100 bp record with a CDS that fits and one that starts in the record and is longer than it: read over the
+# origin (a circular record, or any record in Circular), it covers 61..100 and 1..70, so it does not fit.
+LONGER_THAN_RECORD = (("41..50", 'locus_tag="in"'), ("61..170", 'locus_tag="longer"'))
+
+
+@pytest.mark.parametrize(("mode", "topology"), [
+    ("linear", "circular"), ("circular", "circular"), ("circular", "linear"), ("linear", "linear"),
+])
+def test_a_window_over_the_wrapped_part_of_a_left_out_feature_says_it_does_not_fit(
+    tmp_path: Path, mode: str, topology: str
+) -> None:
+    """Where the record is read over the origin, a left-out part past its end runs on through the record's start:
+    a window there holds part of it and says that its feature does not fit (review r4 of OV-3867: the window
+    1..30 said that its region holds no feature of a type drawn). A linear record in Linear has no origin to cross:
+    1..30 holds none of the feature, and the reason of the record without it is true."""
+    (tmp_path / "rec.gb").write_text(_genbank_text("rec", topology, LONGER_THAN_RECORD), encoding="utf-8")
+    (tmp_path / "rec.tsv").write_text("gbk\tregion\nrec.gb\t1-30\nrec.gb\t71-90\n", encoding="utf-8")
+
+    run = _gbdraw(mode, "--records_table", "rec.tsv", "-o", "rec", "-f", "svg", cwd=tmp_path)
+
+    assert run.returncode == 0, run.stderr
+    wraps = mode == "circular" or topology == "circular"
+    # Circular draws each window as its own figure, so its lines come in another order.
+    assert sorted(line for line in _lines(run) if line.startswith("WARNING: Record rec")) == sorted([
+        "WARNING: Record rec (rec.gb) has no feature to draw: "
+        + ("its 1 feature does not fit in the record." if wraps else "its 1 source feature is of a type not drawn; "
+           "add a type to the feature types to draw (-k/--features) to draw it."),
+        "WARNING: Record rec (rec.gb) has no feature to draw: its 1 feature does not fit in the record.",
+        "WARNING: Record rec (rec.gb): left out 1 feature that does not fit in the record's 100 bp: "
+        "CDS 61..170 (longer).",
+    ])
+
+
+@pytest.mark.parametrize("draw", ["draw_linear", "draw_circular"])
+def test_a_crop_over_the_wrapped_part_of_a_left_out_feature_says_it_does_not_fit(
+    caplog: pytest.LogCaptureFixture, draw: str
+) -> None:
+    """The same in the Python API: a crop by ``apply_region_specs`` of a circular record, at 1..30, holds the part
+    of the left-out feature that runs over the origin."""
+    import logging
+
+    from Bio.Seq import Seq
+    from Bio.SeqFeature import FeatureLocation, SeqFeature
+
+    from gbdraw.api import apply_region_specs, parse_region_specs
+
+    record = SeqRecord(Seq("acgtgcatgc" * 10), id="rec", name="rec",
+                       annotations={"topology": "circular", "molecule_type": "DNA"})
+    record.features = [
+        SeqFeature(FeatureLocation(40, 50, 1), type="CDS", qualifiers={"locus_tag": ["in"]}),
+        SeqFeature(FeatureLocation(60, 170, 1), type="CDS", qualifiers={"locus_tag": ["longer"]}),
+    ]
+    with caplog.at_level(logging.WARNING):
+        getattr(gbdraw, draw)(apply_region_specs([record], parse_region_specs(["rec:1-30", "rec:71-90"])))
+
+    assert [record.getMessage() for record in caplog.records if "has no feature to draw" in record.getMessage()] == [
+        "Record rec (in-memory record) has no feature to draw: its 1 feature does not fit in the record."
     ] * 2
 
 

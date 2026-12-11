@@ -621,17 +621,28 @@ class FeatureOutsideRecord:
     name: str | None
     # Its location as a GenBank file writes it: strands, partial ends and fuzzy positions included.
     location: str
-    # The bases of each of its parts as written, 1-based and inclusive (a part may run past the record's end), in the
-    # coordinates of the record it was left out of. That record is never a crop: a crop keeps only what lies in it.
+    # The bases of its parts as the record reads them, 1-based and inclusive, in the coordinates of the record it was
+    # left out of. Where that record is read over the origin, a part that starts in it and runs past its end gives two
+    # spans, to the end and on from base 1 (at most the whole record); any other part is as written, and may lie past
+    # the end. That record is never a crop: a crop keeps only what lies in it.
     spans: tuple[tuple[int, int], ...]
 
 
-def _feature_outside_record(feature: SeqFeature, length: int) -> FeatureOutsideRecord:
+def _spans_as_read(start: int, end: int, length: int, *, over_origin: bool) -> tuple[tuple[int, int], ...]:
+    if over_origin and start <= length < end:
+        return (start, length), (1, min(end - length, length))
+    return ((start, end),)
+
+
+def _feature_outside_record(feature: SeqFeature, length: int, *, over_origin: bool) -> FeatureOutsideRecord:
     qualifiers = feature.qualifiers or {}
     names = (str(value) for key in _FEATURE_NAME_QUALIFIERS for value in qualifiers.get(key, ())[:1])
     return FeatureOutsideRecord(
         str(feature.type), next(names, None), _insdc_location_string(feature.location, length),
-        tuple((int(part.start) + 1, int(part.end)) for part in feature.location.parts),
+        tuple(
+            span for part in feature.location.parts
+            for span in _spans_as_read(int(part.start) + 1, int(part.end), length, over_origin=over_origin)
+        ),
     )
 
 
@@ -695,7 +706,7 @@ def fit_features_to_record(record: SeqRecord, *, over_origin: bool) -> FittedRec
 
     fitted = copy.copy(record)
     fitted.features = [carried(feature) for feature in record.features if id(feature) not in left_out]
-    left = before + tuple(_feature_outside_record(feature, length) for feature in outside)
+    left = before + tuple(_feature_outside_record(feature, length, over_origin=over_origin) for feature in outside)
     fitted.annotations = {**record.annotations, FEATURES_OUTSIDE_RECORD_ANNOTATION: left}
     return FittedRecord(fitted, left)
 

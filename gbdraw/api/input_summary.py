@@ -24,7 +24,7 @@ from typing import Literal, TypedDict
 
 from Bio.SeqRecord import SeqRecord
 
-from gbdraw.analysis.windows import WINDOW_SOURCE_ANNOTATION, WindowSource
+from gbdraw.analysis.windows import window_source
 from gbdraw.auto_sizes import DrawnExtent
 from gbdraw.config.models.canvas import LinearWrapLength
 from gbdraw.core.record_metadata import RecordContent, _drawn_source_span
@@ -115,9 +115,10 @@ class RecordInputSummary:
     left_off_circle_under_bp: int | None = None
     # The features left out because they do not fit in the source record (``fit_features_to_record``).
     features_outside_record: tuple[FeatureOutsideRecord, ...] = ()
-    # For a crop with no file that leaves features out, the record it was cut from (its ``WindowSource``), by the
-    # digest of its content: the identity its crops share, so they warn once about those features.
-    cut_from: str | None = None
+    # For a record with no file that leaves features out, its source record by the digest of its content: the record
+    # a crop was cut from (its ``WindowSource``), else the record itself, which is the record ``apply_region_specs``
+    # cuts its crops from. The identity the whole record and its crops share, so they warn once about those features.
+    source_content: str | None = None
 
     @property
     def drawn_features(self) -> int:
@@ -131,9 +132,9 @@ class InputWarning:
     code: InputWarningCode
     message: str
     # The input it concerns, by identity: a record's place in its files (in the drawing when it has no file; for the
-    # features left out of a crop with no file, the record it was cut from), a comparison table's place among the
-    # Result's comparisons, a region annotation set's ID, a comparison sequence file's path. A Result and a run each
-    # give one warning of a code per input.
+    # features left out of a record with no file, the content of its source record), a comparison table's place
+    # among the Result's comparisons, a region annotation set's ID, a comparison sequence file's path. A Result and a
+    # run each give one warning of a code per input.
     subject: tuple[str, ...]
 
 
@@ -237,15 +238,13 @@ def _record_feature_tallies(
     )
 
 
-def _cut_from(record: SeqRecord, digests: dict[int, str]) -> str | None:
-    """The digest of the record ``record`` was cut from, if it is a crop; each source record is read once."""
+def _source_content(record: SeqRecord, digests: dict[int, str]) -> str:
+    """The digest of ``record``'s source record: the record a crop was cut from, else ``record``; each is read once."""
 
-    stored = record.annotations.get(WINDOW_SOURCE_ANNOTATION)
-    if not isinstance(stored, WindowSource):
-        return None
-    if id(stored.record) not in digests:
-        digests[id(stored.record)] = RecordContent(stored.record).digest
-    return digests[id(stored.record)]
+    source = window_source(record).record
+    if id(source) not in digests:
+        digests[id(source)] = RecordContent(source).digest
+    return digests[id(source)]
 
 
 def _drawn_region(record: SeqRecord, source_length: int) -> tuple[int, int] | None:
@@ -310,9 +309,9 @@ def summarize_inputs(
             features_track=draws_features,
             left_off_circle_under_bp=under_bp,
             features_outside_record=item.features_outside_record,
-            # A record with a file is known by it; only a crop that leaves features out reads its source's bases.
-            cut_from=(
-                _cut_from(record, digests) if item.features_outside_record and not item.source_paths else None
+            # A record with a file is known by it; only a record in memory that leaves features out reads its bases.
+            source_content=(
+                _source_content(record, digests) if item.features_outside_record and not item.source_paths else None
             ),
         ))
     return InputSummary(
@@ -437,8 +436,8 @@ def _features_are(counts: Sequence[tuple[str, int]]) -> str:
 
 def _left_out_of_drawn_part(record: RecordInputSummary) -> int:
     """How many of the features left out of the record the drawn part would hold: all for a whole record, for a
-    region those with a part, as written, that meets it (a region whose start is after its end runs across the
-    origin)."""
+    region those with a span that meets it (``FeatureOutsideRecord.spans``, as the record reads them; a region whose
+    start is after its end runs across the origin)."""
 
     if record.region is None:
         return len(record.features_outside_record)
@@ -486,10 +485,10 @@ def _features_outside_record_warning(record: RecordInputSummary) -> InputWarning
     if len(features) > len(named):
         named.append(f"and {len(features) - len(named):,} more")
     verb = "does" if len(features) == 1 else "do"
-    # The source record's identity, so its windows warn once: its place in its files, or for a crop with no file (one
-    # ``apply_region_specs`` made in memory) the record it was cut from. A whole record with no file has its place.
+    # The source record's identity, so the whole record and its windows warn once: its place in its files, or for a
+    # record in memory its content (two identical copies are one source record; their warnings read the same).
     subject = (
-        ("crop of the record in memory", record.cut_from) if record.cut_from is not None
+        ("record in memory", record.source_content) if record.source_content is not None
         else _record_subject(replace(record, region=None))
     )
     return InputWarning(
