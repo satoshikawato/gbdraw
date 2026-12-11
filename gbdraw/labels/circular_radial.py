@@ -711,18 +711,6 @@ def _place_side(
             ordered = _seam_order(ordered, total_length)
             base_anchors = side_base_anchors()
         angles = _pack_angles(ordered, total_length, collision_radius, spacing_px)
-        placed = _leader_ends_in_order(
-            [
-                _make_placed_label(
-                    label,
-                    total_length=total_length,
-                    placed_angle_rad=angle,
-                    text_anchor_radius_px=anchor_radius,
-                )
-                for label, angle in zip(ordered, angles, strict=True)
-            ],
-            angles,
-        )
         # The leaders' room at the packed angles (OV-3841): inner text moves inward to it while it may, else the
         # radius must grow; outer text moves outward to it.
         room = [
@@ -742,6 +730,19 @@ def _place_side(
             collision_radius += max(room) - anchor_radius
             anchor_radius = max(room)
             continue
+        # Labels are placed only for a pass that keeps its radius.
+        placed = _leader_ends_in_order(
+            [
+                _make_placed_label(
+                    label,
+                    total_length=total_length,
+                    placed_angle_rad=angle,
+                    text_anchor_radius_px=anchor_radius,
+                )
+                for label, angle in zip(ordered, angles, strict=True)
+            ],
+            angles,
+        )
         collisions = _text_collision_pairs(placed, spacing_px)
         leader_text_collisions = _leader_text_collision_count(placed)
         leader_crossings = leader_crossing_count(placed)
