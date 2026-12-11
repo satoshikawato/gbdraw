@@ -595,7 +595,7 @@ export const ruleCommitLegendRows = (context, current, candidate) => {
   const after = tableLegendRows(context, candidate, otherRows);
   const ruleRows = after.rows.filter((row) => row.rule !== null);
   const rendererFirst = new Set(after.rows.filter((row) => row.rule === null).map((row) => row.key));
-  const rekeyed = new Map([...rekeyedRuleRows(current, candidate, after.rendererRows)].filter(([, to]) => !rendererFirst.has(to)));
+  const rekeyed = new Map([...rekeyedRuleRows(current, candidate, before.rendererRows, after.rendererRows)].filter(([, to]) => !rendererFirst.has(to)));
   for (const row of ruleRows) {
     for (const key of row.rendererKeys) {
       const from = before.rows.find((each) => each.rendererKeys.includes(key))?.key;
@@ -773,19 +773,24 @@ export const createRuleLegendCaptions = (rules = [], rendererRows = []) => {
 
 // The rule rows a change of the rule table re-keys (OV-645): a group of one
 // caption and one fill that both tables hold is one Legend row, and its key
-// changes when its caption starts or stops being written in several colors.
-// Old key to new key; the Legend owner keeps such a row in its place.
+// changes when its caption starts or stops being written in several colors,
+// or when a renderer row of its caption appears or goes (OV-4043: a rule
+// takes, or gives back, every feature of a type). Each table's keys are
+// allocated against that table's own renderer rows, as Python's
+// `rule_legend_keys` reads them. Old key to new key; the Legend owner keeps
+// such a row in its place.
 /**
  * @param {readonly Partial<SpecificColorRule>[]} before
  * @param {readonly Partial<SpecificColorRule>[]} after
- * @param {RendererLegendRow[]} [rendererRows]
+ * @param {RendererLegendRow[]} [beforeRows] The renderer rows Generate draws beside the `before` table.
+ * @param {RendererLegendRow[]} [afterRows] The renderer rows Generate draws beside the `after` table.
  * @returns {Map<PythonLegendKey, PythonLegendKey>}
  */
-export const rekeyedRuleRows = (before, after, rendererRows = []) => {
+export const rekeyedRuleRows = (before, after, beforeRows = [], afterRows = beforeRows) => {
   const kept = new Set(after.map((rule) => legendGroupKey(normalizeSpecificRule(rule))));
   const groups = before.map((rule) => normalizeSpecificRule(rule)).filter((group) => kept.has(legendGroupKey(group)));
   return changedRowKeys(groups.map((group) => [group, group]),
-    createRuleLegendCaptions([...before], rendererRows), createRuleLegendCaptions([...after], rendererRows));
+    createRuleLegendCaptions([...before], beforeRows), createRuleLegendCaptions([...after], afterRows));
 };
 
 // The Legend rows a take-back of rules removes from a drawing (Delete

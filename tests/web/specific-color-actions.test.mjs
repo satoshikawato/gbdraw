@@ -785,17 +785,19 @@ const fb = { type: 'CDS', svg_id: 'b', fill_color: '#54bcf8', qualifiers: { gene
 const ruleA = { feat: 'CDS', qual: 'gene', val: '^a$', color: '#ff0000', cap: 'tRNA' };
 const ruleB = { ...ruleA, val: '^b$', color: '#e6194b' };
 const STROKE = { strokeColor: '#111111', strokeWidth: 3 };
-const typeRowCommit = async ({ rows, features, rules, edit, strokeOn }) => {
+const typeRowCommit = async ({ rows, features, rules, edit, strokeOn, strokes = {} }) => {
   const s = setup();
   const ref = (value) => ({ value });
   s.state.extractedFeatures.value = features;
   Object.assign(s.state, {
     appliedPaletteColors: ref({ CDS: '#54bcf8', tRNA: '#e6194b' }),
     originalLegendOrder: ref(rows.map(([key]) => key)), deletedLegendEntries: ref([]), dormantLegendEntries: ref([]),
-    originalLegendColors: ref(Object.fromEntries(rows)), legendStrokeOverrides: { [strokeOn]: { ...STROKE } },
+    originalLegendColors: ref(Object.fromEntries(rows)), legendStrokeOverrides: { ...strokes, [strokeOn]: { ...STROKE } },
     legendColorOverrides: {}, adv: {}, selectedResultIndex: ref(0), svgContainer: mounted(rows), svgContent: ref('<svg/>')
   });
   s.state.manualSpecificRules.push(...rules.map((rule) => ({ ...rule })));
+  // The displayed Result was drawn from the current rules, so their matches are known.
+  assert.equal(await s.preparation.prepare(s.state.manualSpecificRules), true);
   s.state.legendEntries.value = rows.map(([key]) => ({ caption: key, originalCaption: key }));
   const legend = createLegendManager({
     state: s.view, commitLegendRowRules: () => true, readLegendRowColors: (drawing) => displayedLegendRowColors(s.view, drawing, [])
@@ -808,7 +810,10 @@ const typeRowCommit = async ({ rows, features, rules, edit, strokeOn }) => {
     const prepared = await legend.prepareFileLegendEntries(intents, { ownedKeys: s.ownedKeys(), rekeyed: s.rekeyed(), defaultRowOf: s.defaultRowOf() });
     prepared.apply();
     const drawing = s.view.activeDrawing();
-    live = { keys: drawing.legendEntries.value.map(legendEntryKey), strokes: { ...drawing.legendStrokeOverrides } };
+    live = {
+      keys: drawing.legendEntries.value.map(legendEntryKey), strokes: { ...drawing.legendStrokeOverrides },
+      rekeyed: [...s.rekeyed()], owned: [...s.ownedKeys()]
+    };
   });
   assert.equal(await s.actions.commitSpecificRules(edit), true);
   return live;
@@ -858,6 +863,33 @@ test('recoloring the rule that joined a type row gives it a key of its new color
   });
   assert.deepEqual(live.keys.filter((key) => key !== 'tRNA'), ['tRNA [#ff0000]', 'tRNA [#00aa00]'], 'the Legend keys of `gbdraw circular`, without the row the rerender brings back');
   assert.deepEqual({ ...live.strokes['tRNA [#ff0000]'] }, STROKE);
+});
+// OV-4043: rule H takes every tRNA feature, so the candidate table draws no tRNA type row while the current one does
+// (or the converse). Python allocates each table's rule keys against that table's own type rows: rule G is
+// "tRNA [#ff0000]" beside the type row "tRNA" and "tRNA" without it.
+const ruleH = { feat: 'tRNA', qual: 'gene', val: '^t$', color: '#00aa00', cap: 'x' };
+test('deleting the rule that took a type row\'s features moves another rule\'s records to its key beside that row (OV-4043)', async () => {
+  const live = await typeRowCommit({
+    rows: [['tRNA', '#ff0000'], ['other proteins', '#54bcf8'], ['x', '#00aa00']], features: [fa, fb, { ...ft, fill_color: '#00aa00' }],
+    rules: [ruleA, ruleH], edit: (current) => current.filter((rule) => rule.cap !== 'x'), strokeOn: 'tRNA'
+  });
+  // `gbdraw circular` draws "tRNA [#ff0000]", "other proteins" and "tRNA"; the last two return with the automatic rerender.
+  const keys = live.keys.filter((key) => key !== 'other proteins');
+  assert.equal(keys.includes('tRNA [#ff0000]'), true, 'rule G\'s row by the key of `gbdraw circular`');
+  assert.equal(keys.includes('tRNA'), false, 'the type row is no rule row');
+  assert.deepEqual({ ...live.strokes['tRNA [#ff0000]'] }, STROKE, 'rule G\'s stroke record follows its row');
+  assert.equal(Object.hasOwn(live.strokes, 'tRNA'), false, 'and does not stay on the type row');
+});
+// Case B's live Legend (keys "tRNA", "other proteins", "x"; rule G's stroke on "tRNA", the type row's records gone)
+// needs the Legend owner to replace a listed row the commit takes with a re-keyed row of the same key; the commit
+// hands it that pair.
+test('adding a rule that takes a type row\'s features re-keys another rule\'s row to that row\'s key (OV-4043)', async () => {
+  const live = await typeRowCommit({
+    rows: [['tRNA [#ff0000]', '#ff0000'], ['other proteins', '#54bcf8'], ['tRNA', '#e6194b']], features: [fa, fb, ft],
+    rules: [ruleA], edit: (current) => [...current, ruleH], strokeOn: 'tRNA [#ff0000]'
+  });
+  assert.deepEqual(live.rekeyed, [['tRNA [#ff0000]', 'tRNA']], 'rule G\'s row takes the key `gbdraw circular` draws it under');
+  assert.equal(live.owned.includes('tRNA'), true, 'the type row it replaces is the commit\'s');
 });
 
 // OV-344: the rows a rule commit draws are those of the displayed Result. A
