@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from gbdraw.layout.record_coordinates import DisplayFragment, RecordDisplayTransform
+from gbdraw.layout.record_coordinates import DisplayFragment, RecordDisplayTransform, SourceInterval
 
 from dataclasses import dataclass, field, replace
 from math import isfinite
@@ -14,6 +14,7 @@ from pandas import DataFrame
 from gbdraw.core.color import HEX_COLOR_DIGITS, normalize_hex_color
 from gbdraw.core.numeric import ascii_float
 from gbdraw.exceptions import ValidationError
+from gbdraw.features.objects import FeatureLocationPart, RunPiece, runs
 from gbdraw.io.colors import COLOR_NAMES, resolve_color_to_hex
 from gbdraw.io.record_select import RecordSelector
 
@@ -636,6 +637,20 @@ class RegionDisplayParts:
             shares_circle=transform.circle is not None,
         )
 
+    @classmethod
+    def of_segments(
+        cls, segments: Sequence[tuple[int, int]], transform: RecordDisplayTransform
+    ) -> RegionDisplayParts | None:
+        """A region's record-local ``segments`` as ``transform`` projects them, each segment its own part
+        (``part_index``: its index in ``segments``), or ``None`` where it projects nothing (the region is drawn on
+        its record's own axis)."""
+
+        if not transform.projects:
+            return None
+        parts = transform.project_local_parts(tuple(SourceInterval(start, end) for start, end in segments))
+        # A projecting transform makes project_local_parts return DisplayFragments.
+        return cls.projected(cast("Sequence[DisplayFragment]", parts), transform)
+
 
 @dataclass(frozen=True)
 class ResolvedRegionAnnotation:
@@ -810,13 +825,20 @@ def origin_sides(bounds: Sequence[tuple[int, int]]) -> tuple[int, int]:
 def region_run(segments: Sequence[tuple[int, int]], *, crosses_origin: bool) -> tuple[tuple[int, int], ...]:
     """A span's segments in the order the region runs (PD-OI-119): ascending, or across the origin from its side
     that ends at the record's end over the origin into its side that starts at 0 (``origin_sides``), then its
-    other segments in ascending order. Its midpoint, its gradient and its start and end labels read this run."""
+    other segments in ascending order. Its midpoint, its gradient, its start and end labels and the parts its
+    mark draws (``mark_parts``) read this run."""
 
-    ordered = tuple(sorted(segments))
+    return tuple(segments[index] for index in _region_run_order(segments, crosses_origin=crosses_origin))
+
+
+def _region_run_order(segments: Sequence[tuple[int, int]], *, crosses_origin: bool) -> tuple[int, ...]:
+    """The indices of ``segments`` in the order the region runs (``region_run``)."""
+
+    order = sorted(range(len(segments)), key=lambda index: segments[index])
     if not crosses_origin:
-        return ordered
-    before, after = origin_sides(ordered)
-    return (ordered[before], ordered[after], *(item for index, item in enumerate(ordered) if index not in {before, after}))
+        return tuple(order)
+    before, after = (order[side] for side in origin_sides([segments[index] for index in order]))
+    return (before, after, *(index for index in order if index not in {before, after}))
 
 
 def _joined(head: MarkPart, tail: MarkPart) -> MarkPart:
@@ -825,62 +847,86 @@ def _joined(head: MarkPart, tail: MarkPart) -> MarkPart:
     return replace(head, end=head.end + tail.end - tail.start, capped_end=tail.capped_end)
 
 
+def _segment_ranks(annotation: ResolvedRegionAnnotation) -> list[int]:
+    """Each segment's place (by its index in ``segments``) in the order the region runs (``region_run``)."""
+
+    ranks = [0] * len(annotation.segments)
+    for rank, index in enumerate(_region_run_order(annotation.segments, crosses_origin=annotation.crosses_origin)):
+        ranks[index] = rank
+    return ranks
+
+
 def mark_parts(annotation: ResolvedRegionAnnotation, *, join_origin: bool) -> tuple[MarkPart, ...]:
     """The parts a mark draws, in the order of its geometry segments: the one owner of where a mark is cut, which
     its drawing and its label read.
 
-    A record that closes its own circle (``join_origin``, a Circular drawing, and not ``RegionDisplayParts.shares_circle``) has no end
-    at its display cut, the start of a rotated Circular drawing: a part that ends there goes on into the part that
-    starts there with its next record-local base, as one part. A Linear record ends at its display cut, and so does
-    a record that shares one circle with other records (the gap to the next record starts there), so their parts
-    stay cut there.
-
-    A span across the origin (``crosses_origin``) has two sides there: its part that ends at the record's end and
-    its part that starts at 0. They become one part where they meet in the drawing: always on a record that closes
-    its own circle, else where one ends on the row where the other starts (a record drawn from a display start).
-    Where they do not meet, they leave those ends open.
+    Its drawn pieces (its segments, or their display fragments) become one part where the run rule of drawn
+    pieces (``features.objects.runs``, the rule the feature blocks read) says they go on from each other: pieces
+    of one segment, and across the origin (``crosses_origin``) the segment that ends at the record's end into the
+    one that starts at 0, where one starts where the other ends in the drawing. A record that closes its own
+    circle (``join_origin``, a Circular drawing, and not ``RegionDisplayParts.shares_circle``) reads its axis as
+    a circle, so the pieces meet over its end: at its display cut, the start of a rotated Circular drawing, and
+    over the origin. A Linear record ends at its display cut, and so does a record that shares one circle with
+    other records (the gap to the next record starts there), so their pieces stay cut there; the two sides of a
+    span across the origin that do not meet leave those ends open.
     """
 
     display = annotation.display_parts
-    fragments = None if display is None else display.fragments
     closes_circle = join_origin and not (display is not None and display.shares_circle)
-    parts = [
-        MarkPart(start, end, True, True, start)
-        for start, end in annotation.segments
-    ] if fragments is None else [
-        MarkPart(
-            part.display_start, part.display_end, not part.artificial_start, not part.artificial_end, part.local_start,
+    drawn: list[tuple[int, MarkPart]] = [
+        (index, MarkPart(start, end, True, True, start))
+        for index, (start, end) in enumerate(annotation.segments)
+    ] if display is None else [
+        (
+            part.part_index,
+            MarkPart(
+                part.display_start, part.display_end, not part.artificial_start, not part.artificial_end,
+                part.local_start, part.row,
+            ),
+        )
+        for part in display.fragments
+    ]
+    ranks = _segment_ranks(annotation)
+
+    def read(position: int) -> RunPiece:
+        index, part = drawn[position]
+        # A region runs along its axis (``region_run``); its segments are the parts in that order.
+        return RunPiece(
+            FeatureLocationPart("block", str(ranks[index] + 1).zfill(3), "positive", part.start, part.end, False),
+            1,
             part.row,
         )
-        for part in fragments
-    ]
-    if closes_circle and fragments is not None:
-        # On a circle every artificial seam is the display cut (no rows): join each part cut there to the part of
-        # the same segment (``part_index``) that the cut starts, where its next base lies.
-        tails = {
-            head: next(
-                index for index, other in enumerate(fragments)
-                if other.artificial_start and other.part_index == fragment.part_index
-                and other.local_start == fragment.local_end
-            )
-            for head, fragment in enumerate(fragments)
-            if fragment.artificial_end
-        }
-        parts = [
-            _joined(part, parts[tails[index]]) if index in tails else part
-            for index, part in enumerate(parts)
-            if index not in tails.values()
-        ]
+
+    # The pieces in the order the region runs: by segment, each segment's fragments in their drawing order.
+    pieces = sorted(range(len(drawn)), key=lambda position: ranks[drawn[position][0]])
+    # On a circle the only pieces that go on over the end of the axis start from a piece that ends there, so the
+    # highest end of the pieces is the length of that circle.
+    circle = max((part.end for _index, part in drawn), default=None) if closes_circle else None
+    contacts = frozenset({0}) if annotation.crosses_origin else frozenset()
+    # The parts in the order of the segments: each run where its first piece is drawn.
+    grouped = sorted(runs(pieces, read, contacts, circle), key=lambda run: run[0])
+    parts = [_run_part([drawn[position][1] for position in run]) for run in grouped]
     if not annotation.crosses_origin:
         return tuple(parts)
-    before, after = origin_sides([(part.local_start, part.local_start + part.end - part.start) for part in parts])
-    if closes_circle or (parts[before].row == parts[after].row and parts[before].end == parts[after].start):
-        parts[before] = _joined(parts[before], parts[after])
-        del parts[after]
-        return tuple(parts)
-    parts[before] = replace(parts[before], capped_end=False)
-    parts[after] = replace(parts[after], capped_start=False)
+    # The piece of the side that ends at the record's end that holds that end, and the first piece of the side
+    # that starts at 0: where they are not one part, those ends are open.
+    before = max(position for position, (index, _part) in enumerate(drawn) if ranks[index] == 0)
+    after = min(position for position, (index, _part) in enumerate(drawn) if ranks[index] == 1)
+    for number, run in enumerate(grouped):
+        if run[-1] == before and after not in run:
+            parts[number] = replace(parts[number], capped_end=False)
+        if run[0] == after and before not in run:
+            parts[number] = replace(parts[number], capped_start=False)
     return tuple(parts)
+
+
+def _run_part(run: Sequence[MarkPart]) -> MarkPart:
+    """The pieces of one run (``runs``) as the one part the mark draws."""
+
+    part = run[0]
+    for tail in run[1:]:
+        part = _joined(part, tail)
+    return part
 
 
 # Why a region annotation is not drawn whole; a Session stores it in ``runMetadata.annotationWarnings``.
