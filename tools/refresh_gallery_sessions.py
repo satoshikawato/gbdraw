@@ -1892,12 +1892,13 @@ def _embed_reader_files(document: dict[str, Any], gallery_id: str) -> int:
 def _read_gallery_source(session_path: Path, *, declared_command: bool) -> dict[str, Any]:
     """The Session a refresh publishes, with the reader's files embedded (:func:`_embed_reader_files`).
 
-    A declared command reads its inputs in ``command_dir``, and a test input
-    has no tutorial, so their Sessions are read as they are.
+    Only a Session in the Gallery's ``sessions`` folder has a tutorial. A
+    declared command reads its inputs in ``command_dir``; a test input or any
+    other Session has no tutorial. Those are read as they are.
     """
 
     document = _read_session_file(session_path)
-    if not declared_command and not _is_test_input_session(session_path):
+    if not declared_command and session_path.parent == SESSION_ROOT:
         _embed_reader_files(document, _gallery_id(session_path))
     return document
 
