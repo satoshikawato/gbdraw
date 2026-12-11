@@ -8,5 +8,8 @@
   connector line over the record's origin, between the two parts of a join
   such as `join(91..95,6..10)` on a 100 bp record, is now one line in the
   whole view and from every display start instead of two pieces meeting at
-  the origin. On one circle shared with other records, a record's own display
-  start still cuts its features at the two ends of its arc.
+  the origin. A zero-length part (a between position such as `500^501`) no
+  longer vanishes from a display start or at a Linear row break: it is drawn
+  with its label as in the whole view, a 0 bp stroke. On one circle shared
+  with other records, a record's own display start still cuts its features at
+  the two ends of its arc.
