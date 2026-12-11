@@ -123,8 +123,14 @@ test.describe('OV-2445: Undo across a Generate that searched the rings', () => {
   }
 });
 
-// Hold the next Generate in its LOSAT search until `window.__RELEASE_SEARCH__()`.
-const holdSearch = (page) => page.evaluate(() => {
+// Hold the next Generate in its LOSAT search until `window.__RELEASE_SEARCH__()`. OV-4033: a Generate after a
+// Generate of the same rings reads their searches from the LOSAT cache and calls no search, so the cache is emptied,
+// and the resolver of an earlier Generate is dropped: `startHeldGenerate` then returns only once this Generate holds
+// in its search, inside its History step. Without both it returned while the run went on unheld, and keys typed then
+// could straddle the begin of the Generate's step, which commits the open edit as a step of its own (R11).
+const holdSearch = (page) => page.evaluate(async () => {
+  (await import('./js/state.js')).state.losatCache.value.clear();
+  window.__RELEASE_SEARCH__ = null;
   const search = window.__GBDRAW_LOSAT_EXECUTOR__;
   window.__GBDRAW_LOSAT_EXECUTOR__ = async (jobs) => {
     await new Promise((resolve) => { window.__RELEASE_SEARCH__ = resolve; });
