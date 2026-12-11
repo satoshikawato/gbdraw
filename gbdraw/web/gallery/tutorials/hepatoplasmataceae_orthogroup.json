@@ -36,10 +36,11 @@
     },
     {
       "label": "NZ_CP006932",
-      "source": "NCBI Nucleotide",
-      "accession": "NZ_CP006932",
+      "source": "NCBI Nucleotide revision",
+      "accession": "NZ_CP006932.1",
       "targetName": "NZ_CP006932.gb",
-      "note": "Download the complete record as a GenBank flat file."
+      "note": "Download the revision this example uses as a GenBank flat file; the current RefSeq record may carry newer annotation.",
+      "href": "https://www.ncbi.nlm.nih.gov/sviewer/viewer.cgi?tool=portal&save=file&db=nuccore&report=gbwithparts&id=NZ_CP006932.1&sat=60&satkey=39275474"
     }
   ],
   "manualSteps": [
