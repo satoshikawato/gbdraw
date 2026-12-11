@@ -1006,7 +1006,7 @@ test('the dialog over a capacity stop lists the remedies in Python\'s order, no 
     ['Draw a Linear map.', {}]
   ]);
   assert.deepEqual(state.rows, []);
-  assert.deepEqual(state.records.map((record) => [record.recordId, record.line]),
+  assert.deepEqual(state.records.map((record) => [record.recordId, record.line()]),
     [['AP027078.1', '{record}: 562 outer labels at 8 px need about 2.5 times the room around the map']]);
   assert.equal(state.selectedKind, '');
   await dialog.resolveLabelFitChoice('cancel');
