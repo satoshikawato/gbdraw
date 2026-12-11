@@ -23,11 +23,11 @@ test('a point Python names shows the display index and source base Python names'
     for (const record of records) {
       for (const probe of record.probes) {
         const [x, y] = probe.point;
-        const { position, inBand } = axisPosition(record.axis, { x, y });
+        const { position, offTrack } = axisPosition(record.axis, { x, y });
         assert.equal(Math.floor(position), probe.displayIndex, `${name} ${record.recordKey} display ${probe.displayIndex}`);
         assert.equal(sourceBaseAt(record.axis.source, probe.displayIndex), probe.sourceBase, `${name} source base`);
         assert.equal(displayIndexOfRecordOffset(record.axis.source, probe.recordOffset), probe.displayIndex, `${name} record offset`);
-        if (record.axis.kind === 'circular') assert.ok(inBand, `${name}: a probe lies on the feature tracks`);
+        if (record.axis.kind === 'circular') assert.equal(offTrack, 0, `${name}: a probe lies on the feature tracks`);
       }
     }
   }
@@ -39,7 +39,7 @@ test('on one circle a point lies on the tracks of the record whose sector holds 
   for (const record of records) {
     for (const probe of record.probes) {
       const [x, y] = probe.point;
-      const holders = records.filter((other) => axisPosition(other.axis, { x, y }).inBand).map((other) => other.recordKey);
+      const holders = records.filter((other) => axisPosition(other.axis, { x, y }).offTrack === 0).map((other) => other.recordKey);
       assert.deepEqual(holders, [record.recordKey], `${record.recordKey} display ${probe.displayIndex}`);
     }
   }
@@ -59,11 +59,11 @@ test('on one circle a point in the gap after a record reads as its nearer end', 
   // A quarter into the gap after the last base: the last base, off the tracks.
   const late = at(drawnLength + gapBases / 4);
   assert.equal(Math.floor(late.position), drawnLength - 1);
-  assert.equal(late.inBand, false);
+  assert.ok(late.offTrack > 0);
   // A quarter of the gap before the first base: the first base, off the tracks.
   const early = at(-gapBases / 4);
   assert.equal(Math.floor(early.position), 0);
-  assert.equal(early.inBand, false);
+  assert.ok(early.offTrack > 0);
 });
 
 test('the reader takes the records of one Result and drops a record without an axis', () => {

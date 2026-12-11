@@ -6,12 +6,12 @@
 // (the one Result popup, PD-OI-105), so it is no History step, is not saved,
 // and is not exported.
 /**
- * @import { DisplaySpan, RegionAxis, RegionAxisRecord, RegionFeatureRow, RegionSelection } from '../services/region-axis.js'
+ * @import { AxisPosition, DisplaySpan, FramePoint, RegionAxis, RegionAxisRecord, RegionFeatureRow, RegionSelection } from '../services/region-axis.js'
  * @import { PopupBounds } from '../utils/popup-bounds.js'
  */
 import { FEATURE_LABEL_SELECTOR, LEGEND_GROUP_SELECTOR, RECORD_DEFINITION_SELECTOR } from '../services/drawn-groups.js';
 import {
-  axisPosition, circularDragSpan, featureParts, framePoint, linearDragSpan, linearRowPosition, partsInsideSpan,
+  axisPosition, circularDragSpan, circularDragStep, featureParts, framePoint, linearDragSpan, linearRowPosition, partsInsideSpan,
   regionAxisFrame, regionBandPath, regionSpanText, sourceSpanOf
 } from '../services/region-axis.js';
 import { copyPendingTextToClipboard } from '../utils/clipboard.js';
@@ -150,28 +150,32 @@ export const createRegionSelect = ({
   /**
    * The drag in progress: its record, where it started along the axis, and the span so far.
    * @type {{ pointerId: number, startX: number, startY: number, moved: boolean, record: RegionAxisRecord,
-   *   frame: SVGGraphicsElement, start: number, previous: number, sweep: number, row: number, span: DisplaySpan,
+   *   frame: SVGGraphicsElement, start: number, previous: FramePoint, sweep: number, row: number, span: DisplaySpan,
    *   clientX: number, clientY: number, owner: Element } | null}
    */
   let pending = null;
   const drag = reactive({ active: false, recordIndex: -1, span: /** @type {DisplaySpan} */ ({ start: 0, length: 0 }), x: 0, y: 0 });
 
   /**
-   * The record whose feature tracks are under a screen point.
+   * The record whose feature tracks are under a screen point, within `BAND_SLACK_PX`: the nearest one where the slack
+   * of two records meets (records that share a circle), the first in order on a tie.
    * @param {number} clientX
    * @param {number} clientY
    */
   const recordAt = (clientX, clientY) => {
     const root = shownRoot();
     if (!root) return null;
+    /** @type {{ record: RegionAxisRecord, frame: SVGGraphicsElement, point: FramePoint, position: AxisPosition, off: number } | null} */
+    let nearest = null;
     for (const record of readAxisRecords()) {
       const frame = regionAxisFrame(root, record.recordIndex);
       const mapped = frame && framePoint(frame, clientX, clientY);
       if (!frame || !mapped) continue;
-      const position = axisPosition(record.axis, mapped.point, BAND_SLACK_PX / mapped.scale);
-      if (position.inBand) return { record, frame, position };
+      const position = axisPosition(record.axis, mapped.point);
+      const off = position.offTrack * mapped.scale;
+      if (off <= BAND_SLACK_PX && (!nearest || off < nearest.off)) nearest = { record, frame, point: mapped.point, position, off };
     }
-    return null;
+    return nearest;
   };
 
   /** Ends the hold a drag takes on the pointer: on text selection from the press, and its capture once it moves. */
@@ -201,7 +205,7 @@ export const createRegionSelect = ({
     event.preventDefault();
     pending = {
       pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, moved: false,
-      record: hit.record, frame: hit.frame, start: hit.position.position, previous: hit.position.position, sweep: 0,
+      record: hit.record, frame: hit.frame, start: hit.position.position, previous: hit.point, sweep: 0,
       row: hit.position.row, span: { start: Math.floor(hit.position.position), length: 1 },
       clientX: event.clientX, clientY: event.clientY, owner: event.currentTarget
     };
@@ -235,10 +239,8 @@ export const createRegionSelect = ({
     if (axis.kind === 'circular') {
       current = axisPosition(axis, mapped.point).position;
       // The sweep follows the pointer around the circle, so a drag passes the origin.
-      const turn = axis.source.drawnLength;
-      const step = ((current - pending.previous + turn * 1.5) % turn) - turn / 2;
-      pending.sweep += step;
-      pending.previous = current;
+      pending.sweep += circularDragStep(axis, pending.previous, mapped.point);
+      pending.previous = mapped.point;
     } else {
       current = linearRowPosition(axis, pending.row, mapped.point.x).position;
     }
