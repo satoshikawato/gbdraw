@@ -1647,14 +1647,14 @@ const buildGroupView = ({
   addRow(technicalRows, msg('Description'), userDescription ? '' : group?.description);
   addRow(technicalRows, msg('Scope'), () => tm(groupMetadataScopeLabel(normalizeGroupMetadataScope(groupScopeValue(group) || groupScope))));
   addRow(technicalRows, msg('RBH seeds'), Array.isArray(group?.rbhOrthogroupIds) ? group.rbhOrthogroupIds.join('; ') : '');
-  addRow(technicalRows, msg('Group paths'), firstText(
+  addRow(technicalRows, msg('Group paths'), shownNumberText(firstText(
     group?.orthologPathCount,
     Array.isArray(group?.orthologPaths) ? String(group.orthologPaths.length) : ''
-  ));
-  addRow(technicalRows, msg('Related edges'), firstText(
+  )));
+  addRow(technicalRows, msg('Related edges'), shownNumberText(firstText(
     group?.relatedEdgeCount,
     Array.isArray(group?.relatedEdges) ? String(group.relatedEdges.length) : ''
-  ));
+  )));
   const id = normalizeText(orthogroupId);
   const name = normalizeText(displayName);
   return {
@@ -2033,7 +2033,9 @@ const buildMatchSpans = (element, matchKind) => {
  * that it cannot be read, with the reason).
  * @typedef {object} MatchSpanEntry
  * @property {{ role: 'query' | 'subject', recordId: string, start: number | string, end: number | string, displayRole: string }} span
- *   `displayRole` is the English role (a `msg` key), shown with `tm`.
+ *   `displayRole` is the English role (a `msg` key), shown with `tm`. `start` and `end` go into the FASTA header and the
+ *   file name as written.
+ * @property {string} intervalText The span as its line shows it: the interval as the Interval rows write it.
  * @property {'+' | '-'} orientation
  * @property {number} sequenceLength The bases the span names; 0 when a coordinate is not a whole number.
  * @property {MatchSpanInput | null} read
@@ -2120,6 +2122,7 @@ const buildSequenceBundleForMatch = (element, matchKind, matchId, records) => {
     /** @type {MatchSpanEntry} */
     const entry = {
       span: { role, recordId: span.recordId, start: coords.start, end: coords.end, displayRole: span.displayRole },
+      intervalText: shownIntervalText(`${coords.start}..${coords.end}`),
       orientation: (source ? source.start <= source.end : shown <= shownEnd) ? '+' : '-',
       sequenceLength: whole ? Math.abs(end - start) + 1 : 0,
       read,
@@ -2180,7 +2183,7 @@ const matchSummaryRows = (element, descriptor) => {
   if (descriptor.matchKind === 'homology') {
     addRow(summaryRows, msg('Ring label'), attr(element, 'data-track-label'));
     const rawSourceIndex = integerAttr(element, 'data-source-index');
-    addRow(summaryRows, msg('Source index'), rawSourceIndex !== null ? String(rawSourceIndex + 1) : '');
+    addRow(summaryRows, msg('Source index'), rawSourceIndex !== null ? shownNumberText(rawSourceIndex + 1) : '');
     addRow(summaryRows, msg('Reference side'), attr(element, 'data-reference-side'));
     addRow(summaryRows, msg('Reference record'), attr(element, 'data-reference-record-id'));
   }
