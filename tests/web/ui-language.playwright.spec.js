@@ -640,6 +640,7 @@ test('a Linear definition line Style row holds its hints and Color state in ever
   await expect.soft(size, 'the field has no title').not.toHaveAttribute('title');
   const [field, shown] = [await size.boundingBox(), (await tip.count()) ? await tip.boundingBox() : null];
   expect.soft(shown && field && (shown.y + shown.height <= field.y || shown.y >= field.y + field.height), 'the tooltip sits above or below the field').toBe(true);
+  expect.soft(shown && field && shown.x < field.x + field.width && shown.x + shown.width > field.x, 'the tooltip spans the field, not a control beside it').toBe(true);
   await size.focus();
   await page.keyboard.type('1');
   await expect.soft(tip, 'OV-3902: a value typed with the pointer resting hides the tooltip').toHaveCount(0);
@@ -657,6 +658,18 @@ test('a Linear definition line Style row holds its hints and Color state in ever
   await expect.soft(tip, 'OV-3903: keyboard focus on the cut field shows its whole hint').toHaveText('Standard');
   await page.keyboard.press('Escape');
   await expect.soft(tip, 'Escape hides the tooltip').toHaveCount(0);
+  // With the pointer resting on the cut field and the focus in the History list, one Escape closes the list and hides
+  // the tooltip.
+  await size.evaluate((input) => input.blur());
+  await size.hover();
+  await expect.soft(tip, 'the pointer on the cut field shows its whole hint again').toHaveText('Standard');
+  await page.locator('[data-history-list-toggle]:visible').first().focus();
+  await page.keyboard.press('Enter');
+  const historyList = page.locator('.history-list');
+  await expect(historyList).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect.soft(historyList, 'an Escape pressed outside the cut field closes the History list').toHaveCount(0);
+  await expect.soft(tip, 'and hides the tooltip').toHaveCount(0);
   await size.evaluate((input) => { input.previousElementSibling.style.display = ''; input.parentElement.style.width = ''; input.blur(); });
   await size.hover();
   await size.focus();

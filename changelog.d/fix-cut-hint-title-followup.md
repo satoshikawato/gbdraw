@@ -1,5 +1,3 @@
-- Fixed: A field's hint that is cut with an ellipsis now shows whole in a
-  tooltip while you point at the field or move to it with the keyboard
-  (before, only pointing showed it, as the field's title). The tooltip goes
-  as soon as you type a value and comes back when you clear it, and Escape
-  hides it.
+- Fixed: A short help tip near the left or right side of the window now sits
+  over its question mark instead of beside it, and one near the right side
+  keeps its full width instead of wrapping into a narrow column.

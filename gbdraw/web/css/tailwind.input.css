@@ -125,8 +125,9 @@
        a field's hint (a Thai Default at the 12px floor in the definition line's Size field). */
     select, input:placeholder-shown { text-overflow: ellipsis; }
     /* The house tooltip: a help tip's text (HelpTip, components.js) and the whole hint of a cut field
-       (app/field-hint.js), placed by utils/tooltip-placement.js. */
-    .ui-tooltip { @apply fixed z-[9999] px-3 py-2 bg-slate-800 text-white text-xs rounded-md shadow-lg max-w-[250px] pointer-events-none transition-opacity text-start leading-relaxed; }
+       (app/field-hint.js), placed by utils/tooltip-placement.js from its shown width. That width is its text's, up to
+       250px, wherever it sits (w-max): near the right side of the window it would otherwise shrink. */
+    .ui-tooltip { @apply fixed z-[9999] px-3 py-2 bg-slate-800 text-white text-xs rounded-md shadow-lg w-max max-w-[250px] pointer-events-none transition-opacity text-start leading-relaxed; }
     .form-checkbox { @apply h-4 w-4 rounded border-gray-300 bg-gray-100 text-blue-600 focus:ring-2 focus:ring-blue-500; }
 
     /* Not text-base: its 24 px line height would survive a per-element text size. */

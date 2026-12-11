@@ -1,15 +1,18 @@
 // A cut field hint is shown whole in a tooltip (app/field-hint.js) only while the
 // hint is wider than the room for it. The room is the field's border box less its
-// borders, padding and spin buttons, whichever way the browser counts `clientWidth`
-// for an input: Chromium 156 counts the padding in it, Chromium 159 leaves it out.
-// Both browsers then judge the same field alike.
+// borders, padding and buttons (a number field's spin buttons, a search field's
+// clear button), whichever way the browser counts `clientWidth` for an input:
+// Chromium 156 counts the padding in it, Chromium 159 leaves it out. Both browsers
+// then judge the same field alike. Escape hides the tooltip; it goes no further
+// only when it was pressed in the tooltip's field.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
 // A character of the stub font is 5 px wide, so "Standard" is 40 px.
 const CHARACTER_WIDTH = 5;
-// A 40-digit value scrolls 15 px further in a number field than in a text field.
-const SPIN = 15;
+// A 40-digit value scrolls further in a number field (its spin buttons, 15 px) and
+// in a search field (its clear button, 12 px) than in a text field.
+const BUTTONS = { number: 15, search: 12 };
 
 class FakeInput {
   /** @param {{ type: string, offsetWidth: number, paddingInClientWidth: boolean }} options */
@@ -26,8 +29,8 @@ class FakeInput {
   }
   // Borders 1 px each, padding 4 px each.
   get clientWidth() { return this.offsetWidth - 2 - (this.paddingInClientWidth ? 0 : 8); }
-  // Only the spin-width probes read it: their 40-digit value overflows a 64 px box.
-  get scrollWidth() { return 160 + (this.type === 'number' ? SPIN : 0); }
+  // Only the button-room probes read it: their 40-digit value overflows a 64 px box.
+  get scrollWidth() { return 160 + (BUTTONS[this.type] ?? 0); }
   hasAttribute(name) { return this.attributes.has(name); }
   getAttribute(name) { return this.attributes.get(name) ?? null; }
   setAttribute(name, value) { this.attributes.set(name, value); }
@@ -41,15 +44,15 @@ class FakeInput {
 
 globalThis.HTMLInputElement = FakeInput;
 globalThis.getComputedStyle = () => ({
-  fontStyle: 'normal', fontWeight: '500', fontSize: '10px', fontFamily: 'sans-serif',
+  font: '500 10px sans-serif', fontStyle: 'normal', fontWeight: '500', fontSize: '10px', fontFamily: 'sans-serif',
   borderLeftWidth: '1px', borderRightWidth: '1px', paddingLeft: '4px', paddingRight: '4px',
 });
-/** What `document.body.append` received: the tooltip elements shown so far. */
+/** The tooltip elements shown so far (`document.body.append` also receives the button-room probes). */
 const appended = [];
 globalThis.window = { innerWidth: 1000 };
 globalThis.document = {
   documentElement: { style: { setProperty() {} } },
-  body: { append: (element) => { appended.push(element); } },
+  body: { append: (element) => { if (!(element instanceof FakeInput)) appended.push(element); } },
   createElement: (tag) => {
     if (tag === 'canvas') {
       return { getContext: () => ({ font: '', measureText: (text) => ({ width: text.length * CHARACTER_WIDTH }) }) };
@@ -94,3 +97,39 @@ for (const paddingInClientWidth of [true, false]) {
     assert.equal(focusTooltip(new FakeInput({ type: 'text', offsetWidth: 49, paddingInClientWidth })), 'Standard');
   });
 }
+
+test("a search field's hint is judged without its clear button's room", () => {
+  // Room 62 - 2 - 8 - 12 = 40 px: fits; 61 px leaves 39 px: cut.
+  assert.equal(focusTooltip(new FakeInput({ type: 'search', offsetWidth: 62, paddingInClientWidth: false })), null);
+  assert.equal(focusTooltip(new FakeInput({ type: 'search', offsetWidth: 61, paddingInClientWidth: false })), 'Standard');
+});
+
+/** A keydown of Escape sent to `target`; `stopped` says whether a listener stopped it. */
+const escapeTo = (target) => {
+  const event = { key: 'Escape', isComposing: false, target, stopped: false, stopPropagation() { this.stopped = true; } };
+  listener('keydown')(/** @type {Event} */ (/** @type {unknown} */ (event)));
+  return event.stopped;
+};
+
+test('Escape hides the tooltip, and goes no further only when it was pressed in the tooltip\'s field', () => {
+  const field = new FakeInput({ type: 'text', offsetWidth: 49, paddingInClientWidth: false });
+  const point = () => {
+    listener('pointerover')(/** @type {Event} */ (/** @type {unknown} */ ({ target: field, pointerType: 'mouse' })));
+    return appended[appended.length - 1];
+  };
+  const leave = () => listener('pointerout')(/** @type {Event} */ (/** @type {unknown} */ ({ target: field })));
+  // The pointer rests on the cut field while the focus is in a popup: Escape hides the
+  // tooltip and goes on to the popup.
+  let tooltip = point();
+  assert.equal(tooltip.removed, false);
+  assert.equal(escapeTo({}), false);
+  assert.equal(tooltip.removed, true);
+  leave();
+  // Pressed in the field itself, Escape hides the tooltip and goes no further.
+  tooltip = point();
+  listener('focusin')(/** @type {Event} */ (/** @type {unknown} */ ({ target: field })));
+  assert.equal(escapeTo(field), true);
+  assert.equal(tooltip.removed, true);
+  listener('focusout')(/** @type {Event} */ (/** @type {unknown} */ ({ target: field })));
+  leave();
+});
