@@ -912,6 +912,68 @@ def test_cli_files_of_equal_bytes_keep_their_own_names_in_the_session(tmp_path: 
     assert [binding["resourceId"] for binding in bindings] == [track["source"]["resourceId"] for track in tracks]
 
 
+@pytest.mark.parametrize("names", [("peaks.bed~", "peaks.bed"), ("サイト.bedファイル", "_.bed")])
+def test_cli_files_whose_stored_names_meet_keep_resources_of_their_own(tmp_path: Path, names: tuple[str, str]) -> None:
+    """Review r4b M-2 (D-48): two files of equal bytes, the first stored under the second's own name ('peaks.bed~' is
+    stored 'peaks.bed'). The CLI Session bound the second file to the first file's resource through that stored
+    name, and wrote the second file's resource unbound."""
+
+    from tests.utils.session_files import read_session_payload
+
+    files = []
+    for folder, name in zip(("a", "b"), names):
+        (tmp_path / folder).mkdir()
+        files.append(_bed3(tmp_path / folder / name))
+    circular_cli.circular_main([
+        "--gbk", str(_HMMT), "-o", str(tmp_path / "cli"), "-f", "svg",
+        *[argument for path in files for argument in ("--depth_track", str(path))], "--save_session",
+    ])
+
+    (drawing,) = read_session_payload(tmp_path / "cli.gbdraw")["drawings"]
+    tracks = drawing["renderRequest"]["diagramOptions"]["depthTracks"]
+    bindings = drawing["webFiles"]["bindings"]["c_depth"]
+    assert [binding["name"] for binding in bindings] == list(names)
+    assert [binding["resourceId"] for binding in bindings] == [track["source"]["resourceId"] for track in tracks]
+
+
+def test_a_new_file_shares_a_held_resource_only_under_a_name_load_gives_it(tmp_path: Path) -> None:
+    """Review r4b M-1 (D-48): the Web stores 'サイト.bed' as '<id>-bed' with its original name, and Web Load names the
+    file 'サイト.bed'. The Python writer also held the resource under 'bed', so a new file 'bed' of equal bytes, which
+    gbdraw reads by its columns, shared it, and the re-saved Session replayed it as BED."""
+
+    from gbdraw.session import _write_session_document, load_session_document, replace_drawing_request
+    from tests.utils.session_files import read_session_payload, write_session_file
+
+    bed = _bed3(tmp_path / "サイト.bed")
+    circular_cli.circular_main([
+        "--gbk", str(_HMMT), "-o", str(tmp_path / "cli"), "-f", "svg", "--depth_track", str(bed), "--save_session",
+    ])
+    payload = read_session_payload(tmp_path / "cli.gbdraw")
+    (track,) = payload["drawings"][0]["renderRequest"]["diagramOptions"]["depthTracks"]
+    resource_id = track["source"]["resourceId"]
+    # As the Web writer stores it: the safe name with the resource ID before it, and the file the user chose.
+    payload["resources"][resource_id]["name"] = f"{resource_id}-bed"
+    payload["webFiles"] = {**payload.get("webFiles", {}), "resourceOriginalNames": {resource_id: "サイト.bed"}}
+    write_session_file(tmp_path / "web.gbdraw", payload)
+    (tmp_path / "new").mkdir()
+    columns = _bed3(tmp_path / "new" / "bed")
+
+    replaced = replace_drawing_request(
+        load_session_document(tmp_path / "web.gbdraw"), "circular", _request(DepthTrackInput(source=columns)),
+    ).document
+    _write_session_document(tmp_path / "resaved.gbdraw", replaced, overwrite=True)
+    circular_cli.circular_main(["--session", str(tmp_path / "resaved.gbdraw"), "-o", str(tmp_path / "replay"), "-f", "svg"])
+    circular_cli.circular_main([
+        "--gbk", str(_HMMT), "-o", str(tmp_path / "direct"), "-f", "svg", "--depth_track", str(columns),
+    ])
+
+    (resaved,) = read_session_payload(tmp_path / "resaved.gbdraw")["drawings"][0]["renderRequest"]["diagramOptions"][
+        "depthTracks"
+    ]
+    assert resaved["source"]["resourceId"] != resource_id
+    assert _axis_labels(tmp_path / "replay.svg") == _axis_labels(tmp_path / "direct.svg") == ["[0–9x]"]
+
+
 def test_a_decoded_series_reads_the_format_its_file_names_give_whatever_the_copy_is_named(tmp_path: Path) -> None:
     """Review r3 M-1: the decoder gave auto for the name 'peaks.bed~'; the series then read the format again from the
     path of the copy it reads ('<id>-peaks.bed'), and the Worker's '0001.bin' and a replay's copy disagreed."""

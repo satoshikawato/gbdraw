@@ -6063,13 +6063,13 @@ def _attach_current_web_file_bindings(
 
     ``sources`` holds the bytes' source of each resource of ``payload``; the
     sources of the resources the bindings add go to it. A file shares a
-    resource of equal bytes only under one of its names (D-44): the names
-    ``payload`` and the Sessions ``named_by`` (a Session saved again) give it
-    (:func:`gbdraw.session_migration.held_resource_names`), else its stored
-    name.
+    resource of equal bytes only under its own name (D-44, D-48): a name Web
+    Load gives the resource's file in ``payload`` and the Sessions
+    ``named_by`` (a Session saved again)
+    (:func:`gbdraw.session_migration.held_resource_names`), or its copy's
+    name after those.
     """
 
-    from .session_migration import held_resource_names
     from .session_resources import SessionResourceTable
 
     resources_value = payload.get("resources")
@@ -6079,7 +6079,7 @@ def _attach_current_web_file_bindings(
     for resource_id in resources:
         if not isinstance(resource_id, str) or resource_id != resource_id.strip() or not resource_id:
             raise ValidationError("Canonical resource IDs must be unique non-empty strings.")
-    table = SessionResourceTable(SessionResources(resources, sources), held_resource_names(payload, *named_by))
+    table = SessionResourceTable(SessionResources(resources, sources), (payload, *named_by))
 
     def metadata_of(resource_id: str, metadata: Mapping[str, object]) -> BoundWebFile:
         return {

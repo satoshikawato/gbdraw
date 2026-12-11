@@ -11,14 +11,14 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Callable, Collection, Mapping
+from typing import Callable, Collection, Mapping, Sequence
 
 from gbdraw import session_io
 from gbdraw.session_io import SessionResourceDescriptor, SessionResources
 from gbdraw.io.filenames import safe_embedded_filename, unique_filename
 from gbdraw.session_container import BytesResourceSource, FileResourceSource, SessionResourceSource
 from gbdraw.session_contract import SESSION_ID_RE, SessionContainerResource
-from gbdraw.session_migration import _without_resource_id_prefix
+from gbdraw.session_migration import held_resource_names
 from gbdraw.session_request_codec import (
     CanonicalRequestEncodingError,
     CanonicalRequestResource,
@@ -85,10 +85,12 @@ class _HeldResource:
 
     size: int
     name: str
-    # The names a file sharing this resource may have (D-44, D-47): the names Web Load gives the file, which the
-    # reader rules read (a depth file named .bed), and for a resource the Session held, the name of its copy. A value
-    # gbdraw encodes itself answers to no file name.
+    # The names Web Load gives the file of this resource, which the reader rules read (a depth file named .bed): a
+    # file of one of them shares it (D-44, D-47, D-48). A value gbdraw encodes itself answers to no file name.
     names: frozenset[str]
+    # For a resource the Session held, the name of the copy a replay reads (its safe stored name), which a file of
+    # that name also shares (D-45) after the resources whose Load names name it.
+    copy_name: str = ""
     descriptor: SessionContainerResource | None = None
     source: SessionResourceSource | None = None
     resource: CanonicalRequestResource | None = None
@@ -107,11 +109,13 @@ class SessionResourceTable:
     gbdraw encodes itself (a canonical table, a typed JSON value, comparison
     rows) is read by no name and shares a held resource of equal bytes
     whatever its names, as the Web keeps a resource for a value it came from.
-    A held resource's names are the names its Session gives it
-    (``file_names``: its Web file bindings and ``resourceOriginalNames``,
-    :func:`gbdraw.session_migration.held_resource_names`), its stored name,
-    also without the "<ID>-" prefix the Web writer gives it, and the name of
-    the copy a replay reads (its safe stored name). A new resource takes its
+    A held resource's names are exactly the names Web Load gives its file in
+    the Sessions ``named_by`` (:func:`gbdraw.session_migration.held_resource_names`:
+    each Web file binding's name, and its ``resourceOriginalNames`` entry,
+    else its stored name without the "<ID>-" prefix the Web writer gives it),
+    and the name of the copy a replay reads (its safe stored name). Equal
+    bytes under a name that two resources answer to take the one whose Load
+    name it is. A new resource takes its
     preferred ID while it is free,
     else ``<id>-2``, ``<id>-3``, ... A Session materializes its resources side
     by side by sanitized name, so a new name used before (``a/X.fna`` and
@@ -122,19 +126,18 @@ class SessionResourceTable:
     """
 
     def __init__(
-        self, resources: SessionResources | None = None, file_names: Mapping[str, frozenset[str]] | None = None,
+        self, resources: SessionResources | None = None, named_by: Sequence[Mapping[str, object]] = (),
     ) -> None:
         self._held: dict[str, _HeldResource] = {}
         self._names: set[str] = set()
         self._next_number = 1
         if resources is not None:
+            load_names = held_resource_names(resources.descriptors, *named_by)
             for resource_id, descriptor in resources.descriptors.items():
-                stored = str(descriptor.get("name") or "")
-                self._hold_descriptor(resource_id, descriptor, resources.source(resource_id), names={
-                    stored, _without_resource_id_prefix(resource_id, stored),
-                    safe_embedded_filename(stored, fallback=f"{resource_id}.dat"),
-                    *(file_names or {}).get(resource_id, ()),
-                })
+                self._hold_descriptor(
+                    resource_id, descriptor, resources.source(resource_id), names=load_names[resource_id],
+                    copy_name=safe_embedded_filename(descriptor.get("name"), fallback=f"{resource_id}.dat"),
+                )
 
     def request(self) -> RequestResources:
         """Allocate the resources of one canonical request."""
@@ -246,17 +249,21 @@ class SessionResourceTable:
         exclude: Collection[str] = (),
     ) -> str | None:
         """A held resource with these bytes and, unless ``name`` is None (a value read by no name), the name
-        ``name`` among its names: ``preferred_id``, then one stored as ``stored_name``, then the first."""
+        ``name`` among its names or as its copy's: ``preferred_id``, then one whose Load name ``name`` is, then one
+        stored as ``stored_name``, then the first."""
 
         candidates = [
             resource_id for resource_id, held in self._held.items()
-            if held.size == size and (name is None or name in held.names) and resource_id not in exclude
+            if held.size == size and resource_id not in exclude
+            and (name is None or name in held.names or name == held.copy_name)
         ]
         if not candidates:
             return None
         wanted = digest()
         candidates.sort(key=lambda resource_id: (
-            resource_id != preferred_id, self._held[resource_id].name != stored_name,
+            resource_id != preferred_id,
+            name is not None and name not in self._held[resource_id].names,
+            self._held[resource_id].name != stored_name,
         ))
         return next(
             (resource_id for resource_id in candidates if self._digest(resource_id) == wanted),
@@ -285,13 +292,14 @@ class SessionResourceTable:
         descriptor: SessionContainerResource,
         source: SessionResourceSource,
         *,
-        names: set[str],
+        names: Collection[str],
+        copy_name: str = "",
         digest: str | None = None,
     ) -> None:
         name = safe_embedded_filename(descriptor.get("name"))
         self._held[resource_id] = _HeldResource(
-            size=descriptor["size"], name=name, names=frozenset(names), descriptor=descriptor, source=source,
-            digest=digest,
+            size=descriptor["size"], name=name, names=frozenset(names), copy_name=copy_name, descriptor=descriptor,
+            source=source, digest=digest,
         )
         self._names.add(name)
 
@@ -329,7 +337,7 @@ class RequestResources:
             raise CanonicalRequestEncodingError(
                 f"Canonical request resource is not a file: {path}."
             )
-        added = self._add(
+        return self._add(
             CanonicalRequestResource(
                 resource_id=resource_id,
                 kind=kind,
@@ -338,8 +346,6 @@ class RequestResources:
             ),
             file_name=path.name,
         )
-        self._file_names[added] = path.name
-        return added
 
     def add_bytes(
         self,
@@ -369,7 +375,8 @@ class RequestResources:
         return tuple(self._added)
 
     def file_names(self) -> dict[str, str]:
-        """The name of the file each path input of this request was given as, by the ID of the resource it took."""
+        """The name of the file each input read by its name (a path input, a record file) was given as, by the ID of
+        the resource it took."""
 
         return dict(self._file_names)
 
@@ -397,6 +404,8 @@ class RequestResources:
             table._hold_resource(resource, size=size, names=frozenset(() if file_name is None else (file_name,)))
             self._added.append(resource)
         self._taken.add(resource_id)
+        if file_name is not None:
+            self._file_names[resource_id] = file_name
         return resource_id
 
 

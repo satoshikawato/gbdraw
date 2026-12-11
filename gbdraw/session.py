@@ -1350,13 +1350,12 @@ def _encoded_drawings(
         CanonicalRequestCodecError,
         encode_canonical_request,
     )
-    from gbdraw.session_migration import held_resource_names
     from gbdraw.session_resources import SessionResourceTable
     from gbdraw.api.session_compat import (
         project_legacy_similarity_alignment_for_current_write,
     )
 
-    table = SessionResourceTable(resources, held_resource_names(*named_by))
+    table = SessionResourceTable(resources, named_by)
     views: list[dict[str, Any]] = []
     taken_ids: list[str] = []
     names: list[str] = []

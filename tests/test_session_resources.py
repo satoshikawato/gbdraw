@@ -165,28 +165,56 @@ def test_equal_bytes_under_another_name_take_a_resource_of_their_own_and_pin_rin
     assert encoded.payload["diagramOptions"]["conservationLabels"] == ["ring"]
 
 
+def _named_by(**web_files: object) -> tuple[dict[str, object], ...]:
+    """One Session whose ``webFiles`` are ``web_files``."""
+
+    return ({"webFiles": web_files},)
+
+
+_BINDING = {"schema": 2, "d_color": {"resourceId": "ring-1", "name": "ring.tsv", "type": "", "lastModified": 0}}
+
+
 @pytest.mark.parametrize(
-    ("stored", "file_names"),
+    ("stored", "named_by", "shared"),
     [
-        # A name its Session gives the file (a binding or resourceOriginalNames), apart from its stored name.
-        ("resource-0001-first.tsv", {"ring-1": frozenset({"ring.tsv"})}),
-        # The stored name without the "<ID>-" prefix of the Web writer: the name Web Load gives it.
-        ("ring-1-ring.tsv", {}),
+        # A name Web Load gives the file: its original name or its binding's, apart from its stored name.
+        ("resource-0001-first.tsv", _named_by(resourceOriginalNames={"ring-1": "ring.tsv"}), True),
+        ("resource-0001-first.tsv", _named_by(bindings=_BINDING), True),
+        # The stored name without the "<ID>-" prefix of the Web writer: the name Web Load gives a request's reference
+        # to a file that stores no original name.
+        ("ring-1-ring.tsv", (), True),
+        ("ring-1-ring.tsv", _named_by(bindings={**_BINDING, "d_color": {**_BINDING["d_color"], "name": "x.tsv"}}), True),
+        # Review r4b M-1: not where the Session stores another original name, which Web Load gives it instead.
+        ("ring-1-ring.tsv", _named_by(resourceOriginalNames={"ring-1": "リング.tsv"}), False),
         # The name of the copy a replay reads (its safe stored name).
-        ("ring .tsv", {"ring-1": frozenset({"ring~.tsv"})}),
+        ("ring .tsv", _named_by(resourceOriginalNames={"ring-1": "ring~.tsv"}), True),
     ],
 )
-def test_equal_bytes_share_a_held_resource_under_one_of_its_names(
-    tmp_path: Path, stored: str, file_names: dict[str, frozenset[str]],
+def test_equal_bytes_share_a_held_resource_only_under_a_name_load_gives_it(
+    tmp_path: Path, stored: str, named_by: tuple[dict[str, object], ...], shared: bool,
 ) -> None:
     # A replay reads the copy 'ring_.tsv' of 'ring .tsv'.
     ring = _ring(tmp_path, "ring_.tsv" if stored == "ring .tsv" else "ring.tsv")
-    table = SessionResourceTable(_held({"ring-1": _descriptor(stored, ring.read_bytes())}), file_names)
+    table = SessionResourceTable(_held({"ring-1": _descriptor(stored, ring.read_bytes())}), named_by)
 
     encoded = encode_canonical_request(_request(ring), table=table)
 
-    assert _rings(encoded.payload) == ["ring-1"]
-    assert "conservation-blast-files-1" not in table.resources().descriptors
+    assert _rings(encoded.payload) == ["ring-1" if shared else "conservation-blast-files-1"]
+    assert ("conservation-blast-files-1" in table.resources().descriptors) is not shared
+
+
+def test_equal_bytes_under_a_name_two_resources_answer_to_take_the_one_load_names_so(tmp_path: Path) -> None:
+    """Review r4b M-2: 'peaks.bed~' is stored 'peaks.bed', so its copy is named like the file 'peaks.bed' whose own
+    resource holds equal bytes; a file 'peaks.bed' takes the resource Web Load names 'peaks.bed'."""
+
+    ring = _ring(tmp_path, "peaks.bed")
+    content = ring.read_bytes()
+    table = SessionResourceTable(_held({
+        "ring-1": _descriptor("peaks.bed", content), "ring-2": _descriptor("peaks.2.bed", content),
+    }), _named_by(resourceOriginalNames={"ring-1": "peaks.bed~", "ring-2": "peaks.bed"}))
+
+    assert table.bind(_descriptor("peaks.bed", content)) == "ring-2"
+    assert table.bind(_descriptor("peaks.bed~", content)) == "ring-1"
 
 
 def test_inputs_of_one_request_keep_resources_of_their_own(tmp_path: Path) -> None:
@@ -245,6 +273,31 @@ def test_a_held_resource_answers_to_the_names_its_own_web_file_bindings_give_it(
     assert '"resource-0001"' in references
     assert set(replaced["resources"]) == set(document.resources.descriptors) | {"record-1-genbank"}
     assert drawing["webFiles"]["bindings"]["d_color"]["resourceId"] == "resource-0001"
+
+
+def test_the_python_writer_stores_the_own_names_of_record_files(tmp_path: Path) -> None:
+    """Review r4a N-1: the Python writer stored the record files 'a/genome.gbk' and 'b/genome.gbk' as 'genome.gbk'
+    and 'genome.2.gbk', and 'my genome.gb' as 'my_genome.gb', with no original names, so Web Load and the replay's
+    input summary named them by their stored names. The Web writer stores each file's own name."""
+
+    records = []
+    for folder, name, source in (("a", "genome.gbk", GENBANK), ("b", "genome.gbk", GENBANK.parent / "MERS-CoV.gbk"),
+                                 ("c", "my genome.gb", GENBANK.parent / "SARS-CoV-1.gbk")):
+        (tmp_path / folder).mkdir()
+        records.append(tmp_path / folder / name)
+        shutil.copyfile(source, records[-1])
+
+    session = build_session_document(drawings=[
+        CircularDiagramRequest(records=(RecordInput(source=GenBankInputSource(path)),)) for path in records
+    ]).to_dict()
+
+    stored = {resource_id: descriptor["name"] for resource_id, descriptor in session["resources"].items()}
+    references = [drawing["renderRequest"]["records"][0]["source"]["resourceId"] for drawing in session["drawings"]]
+    assert [stored[resource_id] for resource_id in references] == ["genome.gbk", "genome.2.gbk", "my_genome.gb"]
+    original = session["webFiles"]["resourceOriginalNames"]
+    assert {resource_id: original[resource_id] for resource_id in references[1:]} == {
+        references[1]: "genome.gbk", references[2]: "my genome.gb",
+    }
 
 
 def test_a_resave_drops_the_resources_nothing_names() -> None:

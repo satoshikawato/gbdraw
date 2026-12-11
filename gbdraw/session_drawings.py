@@ -326,13 +326,27 @@ def _drawing_view(project: Mapping[str, Any], drawing: Mapping[str, Any]) -> dic
     return view
 
 
-def session_web_files(data: Mapping[str, Any]) -> tuple[Mapping[str, Any], ...]:
-    """The ``webFiles`` of each file set of a Session or of one drawing's view: the top level's (a Session 51 keeps
-    ``resourceOriginalNames`` there) and each Session 51 drawing's own (its bindings)."""
+class SessionFileSetNames(TypedDict):
+    """What one file set's ``webFiles`` stores that names its resources, as stored (None where it stores nothing):
+    its Web file bindings and its ``resourceOriginalNames``. Its readers check each value."""
+
+    bindings: object
+    resourceOriginalNames: object
+
+
+def session_web_files(data: Mapping[str, object]) -> tuple[SessionFileSetNames, ...]:
+    """What names the resources in each file set of a Session or of one drawing's view: the top level's ``webFiles``
+    (a Session 51 keeps ``resourceOriginalNames`` there) and each Session 51 drawing's own (its bindings)."""
 
     drawings = data.get("drawings")
     sets = (data, *(drawings if isinstance(drawings, list) else ()))
-    return tuple(_mapping(fields.get("webFiles")) for fields in sets if isinstance(fields, Mapping))
+    found: list[SessionFileSetNames] = []
+    for fields in sets:
+        web_files = _mapping(fields.get("webFiles") if isinstance(fields, Mapping) else None)
+        found.append({
+            "bindings": web_files.get("bindings"), "resourceOriginalNames": web_files.get("resourceOriginalNames"),
+        })
+    return tuple(found)
 
 
 def read_session_drawings(data: Mapping[str, Any]) -> tuple[SessionDrawingParts, ...]:
@@ -1302,6 +1316,7 @@ __all__ = [
     "other_mode_fields",
     "read_session_drawings",
     "replace_session_drawings",
+    "SessionFileSetNames",
     "session_web_files",
     "session_with_stored_settings_replaced",
     "write_session_drawings",
