@@ -639,7 +639,8 @@ class FittedRecord:
 
 
 # The features a fit left out of a record (``FittedRecord.outside``), carried by the record and by every crop of it,
-# so a later fit of a crop made before drawing (``apply_region_specs``) still names them (OV-3867).
+# so a later fit of a crop made before drawing (``apply_region_specs``) still names them (OV-3867). It lives only in
+# memory: no writer saves it, and the planned records returned to the caller carry it.
 FEATURES_OUTSIDE_RECORD_ANNOTATION = "gbdraw_features_outside_record"
 
 

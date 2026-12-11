@@ -413,8 +413,9 @@ def input_summary_lines(summary: InputSummary) -> tuple[str, ...]:
 def _no_feature_reason(record: RecordInputSummary) -> str:
     hidden = [(item.feature_type, item.hidden) for item in record.features if item.hidden]
     not_drawn = _types_not_drawn(record)
-    if outside := len(record.features_outside_record):
-        # The features that did not fit are the reason; adding a type would draw none of them.
+    # The features that did not fit are the reason for a whole record; adding a type would draw none of them. A window
+    # draws a part of its record, which the features left out of the record need not touch: its warning names them.
+    if record.region is None and (outside := len(record.features_outside_record)):
         reasons = [f"its {_count(outside, 'feature')} {'does' if outside == 1 else 'do'} not fit in the record"]
         if hidden:
             reasons.append(f"its {_type_counts(hidden)} features are hidden by a visibility rule or a feature edit")
@@ -446,7 +447,13 @@ def _features_outside_record_warning(record: RecordInputSummary) -> InputWarning
     if len(features) > len(named):
         named.append(f"and {len(features) - len(named):,} more")
     verb = "does" if len(features) == 1 else "do"
-    subject = _record_subject(replace(record, region=None))
+    # The source record's identity, so its windows warn once. A record with no file (a crop ``apply_region_specs``
+    # made in memory) is known by its ID, its length and the features left out of it, which its crops share.
+    subject = (
+        _record_subject(replace(record, region=None)) if record.source_paths
+        else ("record in memory", record.record_id, str(record.source_length),
+              *(_feature_outside_record_text(feature) for feature in features))
+    )
     return InputWarning(
         FEATURE_OUTSIDE_RECORD,
         f"{_record_label(record)}: left out {_count(len(features), 'feature')} that {verb} not fit in the record's "
