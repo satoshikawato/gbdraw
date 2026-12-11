@@ -1360,8 +1360,8 @@ def test_a_non_losatp_search_tries_no_legacy_candidate() -> None:
 
     from gbdraw.api.session_compat import _legacy_candidate_attempt_pairs
 
-    request = SimpleNamespace(options=SimpleNamespace(losat_search=SimpleNamespace(program="losatn")))
-    assert _legacy_candidate_attempt_pairs(request, "orthogroup") == ()  # type: ignore[arg-type]
+    plan = SimpleNamespace(request=SimpleNamespace(options=SimpleNamespace(losat_search=SimpleNamespace(program="losatn"))))
+    assert _legacy_candidate_attempt_pairs(plan, "orthogroup") == ()  # type: ignore[arg-type]
 
 
 # Record 5 (BGC0000713) is drawn reversed. The 0.12-0.13 Web hashed its proteins in the search frame, the 0.13.0 CLI

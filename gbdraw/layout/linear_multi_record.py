@@ -287,6 +287,31 @@ def grid_display_pairs(rows_by_record: Sequence[int]) -> tuple[tuple[int, int], 
     return record_pairs_between_adjacent_rows(rows_by_record)
 
 
+def linear_search_edges(
+    mode: str,
+    *,
+    listed_pairs: Sequence[tuple[int, int]] | None,
+    rows_by_record: Sequence[int],
+) -> tuple[tuple[int, int], ...] | None:
+    """The comparison edges a Linear search in ``mode`` searches, which the job plan
+    (``gbdraw.comparisons.losat_jobs.losatp_job_specs``) reads as its ``pairs``; None for the consecutive records.
+
+    Pairwise (a LOSATP Pairwise search and every nucleotide search) searches the listed pairs, else, on rows that do
+    not stand one record each in record order, every pair of records in adjacent rows read from the upper-row record
+    (OV-3728, OV-3870). LOSATP Similarity groups and Collinear search around the pairs the drawing displays
+    (:func:`grid_display_pairs`). The one owner for the LOSATP run, the nucleotide run, and the legacy candidates a
+    Session load tries on the LOSATP run's searches (OV-3883)."""
+
+    display_pairs = grid_display_pairs(rows_by_record)
+    if mode != "pairwise":
+        return display_pairs
+    if listed_pairs is not None:
+        return tuple((int(query), int(subject)) for query, subject in listed_pairs)
+    if display_pairs is None:
+        return None
+    return record_pairs_between_adjacent_rows(rows_by_record, order="rows")
+
+
 def drawn_unit_rows(grid_rows: Sequence[int | None], unit_records: Sequence[object]) -> tuple[int, ...]:
     """The zero-based row of each drawn unit of a Linear request that names no row positions, in unit order: its
     grid row when the request places its records (the rows close up), else the row of its record, one row per record
@@ -728,6 +753,7 @@ __all__ = [
     "drawn_unit_rows",
     "grid_display_pairs",
     "linear_comparison_frame",
+    "linear_search_edges",
     "place_record_vertically",
     "resolve_record_row_positions",
     "solve_linear_horizontal_layout",
