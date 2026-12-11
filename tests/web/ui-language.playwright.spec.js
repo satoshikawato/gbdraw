@@ -472,10 +472,11 @@ test('French and Korean show their catalogs and plural forms, and French changes
 
 // The visible texts under a size: each element outside the figure that shows a
 // text of its own (a text node, a field's value or hint, a select's choice), as
-// "tag.class size", once each. It reads the sizes once the running CSS transitions end: a field's size moves to the
-// floor over the 150 ms transition of .form-input after a language change, and a read inside it saw a size between.
-const textsUnder = (page, floor) => page.evaluate(async (floor) => {
-  await Promise.all(document.getAnimations().filter((animation) => animation instanceof CSSTransition).map((animation) => animation.finished.catch(() => null)));
+// "tag.class size", once each. It reads the sizes after finishing the running CSS transitions: a field's size moves to
+// the floor over the 150 ms transition of .form-input after a language change, and a read inside it saw a size between.
+// They are finished, not awaited: with a trace recording, as on a CI retry, they never end.
+const textsUnder = (page, floor) => page.evaluate((floor) => {
+  document.getAnimations().filter((animation) => animation instanceof CSSTransition).forEach((animation) => animation.finish());
   const field = 'input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file], [type=hidden]), textarea';
   const ownText = (element) => [...element.childNodes].some((node) => node.nodeType === 3 && node.data.trim())
     || (element.matches(field) && Boolean(element.value || element.placeholder)) || element.matches('select');
@@ -551,8 +552,10 @@ test('Thai shows its catalog in the header and the rail, in a Thai font and at 1
 // beside the Color state) and the Color state's word (Auto) each fit inside their box, measured in the box's own font,
 // and every field lies inside its Style block. Returns the misfits as "<part> cut <text>" or "<part> outside" (part:
 // size, weight, state, fill), once each, and the number of rows.
-const definitionStyleFit = (page) => page.evaluate(async () => {
-  await Promise.all(document.getAnimations().filter((animation) => animation instanceof CSSTransition).map((animation) => animation.finished.catch(() => null)));
+// A language change can start CSS transitions (Thai's text floor changes the font size of every field); they are
+// finished at once, not awaited: with a trace recording, as on a CI retry, they never end and the test timed out.
+const definitionStyleFit = (page) => page.evaluate(() => {
+  document.getAnimations().filter((animation) => animation instanceof CSSTransition).forEach((animation) => animation.finish());
   // The width a field needs for its hint: a text copy of it, beside it, sized to its content (the hint, padding and
   // border), plus, for a number field, its spin buttons: the scroll width a long value gains in a number field over a
   // text field of the same width.
