@@ -298,3 +298,133 @@ def test_a_render_with_the_same_leaders_tests_no_leader_against_the_numbers_agai
     assert warm_tests == 0
     assert warm.get("renderStageBuild:ticks_content", 0) == 0
     assert same == backed
+
+
+def _painted_outer_radius(svg: str, slot_id: str) -> float:
+    """The farthest point from the centre that the paths of track slot ``slot_id`` draw (their M and L points)."""
+
+    _tag, body = _group(svg, f'data-gbdraw-slot-id="{slot_id}"')
+    radii = [
+        math.hypot(float(x), float(y))
+        for d in re.findall(r' d="([^"]+)"', body)
+        for x, y in re.findall(r"[ML]\s*([-\d.]+)[ ,]([-\d.]+)", d)
+    ]
+    assert radii
+    return max(radii)
+
+
+def _nearest_radius(start: tuple[float, float], end: tuple[float, float]) -> float:
+    steps = max(2, int(math.hypot(end[0] - start[0], end[1] - start[1]) * 4))
+    return min(
+        math.hypot(start[0] + (end[0] - start[0]) * i / steps, start[1] + (end[1] - start[1]) * i / steps)
+        for i in range(steps + 1)
+    )
+
+
+@pytest.mark.circular
+@pytest.mark.parametrize(
+    ("gbk", "order"),
+    [
+        (ZEBRAFISH, "gc_content,features,ticks,gc_skew"),
+        (HUMAN, "gc_content,features,ticks,gc_skew"),
+        (ZEBRAFISH, "gc_skew,gc_content,features,ticks"),
+    ],
+    ids=["zebrafish-gc-content-outside", "human-gc-content-outside", "zebrafish-two-rings-outside"],
+)
+def test_outer_labels_and_their_elbows_keep_clear_of_a_ring_outside_the_features(tmp_path, gbk, order) -> None:
+    """OV-3320: a plot ring standing outside the features holds the outer labels off as a scale there does
+    (OV-3301): every label's letters and every leader's run from its elbow to its label stay past what the ring
+    paints. The leader's radial part from the feature to the elbow crosses the ring, as it crosses a scale."""
+
+    svg = _draw(
+        tmp_path, gbk, "--circular_track_order", order, "--circular_track_axis_index", "1",
+        "--labels", "out", "--label_font_size", "10",
+    )
+    rings = [slot for slot in order.split(",")[: order.split(",").index("features")]]
+    ring_outer = max(_painted_outer_radius(svg, slot) for slot in rings)
+    on_ring = sorted(
+        label
+        for label, (x0, y0, x1, y1) in _label_boxes(svg)
+        if min(math.hypot(x0 + (x1 - x0) * i / 12, y0 + (y1 - y0) * j / 4) for i in range(13) for j in range(5))
+        <= ring_outer
+    )
+    runs_on_ring = sum(_nearest_radius(start, end) <= ring_outer for start, end in _leaders(svg)[::2])
+
+    assert on_ring == []
+    assert runs_on_ring == 0
+
+
+@pytest.mark.circular
+@pytest.mark.parametrize(
+    ("slots", "floor_slot"),
+    [
+        (("regions", "features", "ticks", "gc_content"), None),
+        (("regions", "gc_content", "features", "ticks"), "gc_content"),
+        (("space", "features", "ticks", "gc_content"), None),
+        (("space", "gc_content", "features", "ticks"), "gc_content"),
+        (("gc_content", "features", "ticks", "regions_on_ring"), "gc_content"),
+    ],
+    ids=[
+        "band-alone-outside",
+        "band-and-ring-outside",
+        "spacer-alone-outside",
+        "spacer-and-ring-outside",
+        "band-on-ring-outside",
+    ],
+)
+def test_a_region_band_or_spacer_outside_the_features_does_not_hold_the_outer_labels_off(
+    tmp_path, monkeypatch, slots, floor_slot
+) -> None:
+    """A region annotation slot outside the features is not a track the outer labels keep past: its labels share
+    the outer label space with the feature labels, which make way for them (CIR-RGN-YIELD). Counting its band
+    (with its labels' room) pushed every outer label past the region labels and refused figures that fit. A
+    spacer draws nothing, so no label lands on ink there; counting it moved the labels of figures that had no
+    defect. The floor still keeps past a plot ring outside the features (OV-3320), at the ring's own edge: a region
+    band drawn over that ring reserves its labels' room past the ring's band, and that room is not the ring's ink."""
+
+    import gbdraw.diagrams.circular.assemble as assemble_module
+
+    seen = []
+    radii_of = assemble_module.circular_label_radii
+
+    def recording(radial_layout):
+        seen.append((radial_layout, radii_of(radial_layout)))
+        return seen[-1][1]
+
+    monkeypatch.setattr(assemble_module, "circular_label_radii", recording)
+    band = tmp_path / "band.tsv"
+    band.write_text("set_id\tid\tmark\tstart\tend\tlabel\ns\ta\tband\t2000\t4000\tcontrol region\n", encoding="utf-8")
+    specs = {
+        "regions": "regions:annotations@set_id=s,side=outside",
+        "regions_on_ring": "regions:annotations@side=overlay,set_id=s,anchor_slot=gc_content,cover_anchor=true,z=5",
+        "features": "features:features",
+        "ticks": "ticks:ticks",
+        "gc_content": "gc_content:dinucleotide_content",
+        "space": "space:spacer@w=20px",
+    }
+    _draw(
+        tmp_path, HUMAN, *(arg for slot in slots for arg in ("--circular_track_slot", specs[slot])),
+        "--circular_track_axis_index", str(slots.index("features")),
+        *(("--annotation_table", str(band)) if {"regions", "regions_on_ring"} & set(slots) else ()),
+        "--labels", "out", "--label_font_size", "10",
+    )
+
+    radial_layout, radii = seen[-1]
+    features = radial_layout.label_lanes.outer
+    assert features is not None
+    left_out = [slot for slot in radial_layout.slots if slot.id in {"regions", "space"} and slot.side != "overlay"]
+    assert all(
+        slot.renderer in {"annotations", "spacer"}
+        and slot.reserved_band_px is not None
+        and float(slot.reserved_band_px.inner_px) >= float(features.all_band_px.outer_px) - 1e-6
+        for slot in left_out
+    )
+    expected = 0.0
+    if floor_slot is not None:
+        ring = next(slot for slot in radial_layout.slots if slot.id == floor_slot)
+        own_band = ring.own_reserved_band_px
+        assert own_band is not None
+        expected = float(own_band.outer_px)
+        # The band drawn over the ring reserves its labels' room past the ring's own band.
+        assert ("regions_on_ring" in slots) == (ring.span_label_room_px > 0.0)
+    assert radii.outer_floor_px == pytest.approx(expected)
