@@ -9,7 +9,7 @@ import { compileDirectEditorMutationPlan, displayedLegendRowColors } from '../..
 import { readFileSync } from 'node:fs';
 import {
   colorRuleLegendGroups, createRuleLegendCaptions, diffLegendIntents, joinedRuleColor, legendRowRules, listedRuleRowRemoval,
-  prepareSpecificColorImport, rekeyedRuleRows, revisesWholeRuleRows, ruleCommitLegendRows, ruleLegendCaptions, savedResetTypeColors,
+  prepareSpecificColorImport, rekeyedRuleRows, reviseLegendRowRules, revisesWholeRuleRows, ruleCommitLegendRows, ruleLegendCaptions, savedResetTypeColors,
   savedRuleCaption, savedRuleRowRekeys, savedSpecificRules, specificRuleHasQualifier, captionedRuleRows
 } from '../../gbdraw/web/js/services/specific-color-rules.js';
 import { isTypeColorValue } from '../../gbdraw/web/js/utils/color-utils.js';
@@ -1034,6 +1034,59 @@ test('the Legend editor recolors the rule of a suffixed row, and only that row',
   assert.equal(legend.updateLegendEntryColor(0, '#123456'), true, 'the generated CDS row is no rule row');
   assert.equal(committed.length, 1);
   assert.deepEqual(state.legendColorOverrides, { CDS: '#123456' }, 'a Legend-only color');
+});
+
+// Q5 (i) (Owner 2026-11-19): a Legend color of one type's row that a named `*` rule of the type color value draws
+// writes, just before the `*` rule, a rule for that type only in the new color; the `*` rule stays as written, so the
+// tRNA row and feature keep the type color. The row's type is read from the Legend state (its drawn features and
+// type colors), by the row's key.
+test('the Legend editor recolors one type\'s row of a named `*` rule of the type color value with a rule for that type (Q5 (i))', () => {
+  const ref = (value) => ({ value });
+  const star = { feat: '*', qual: 'product', val: 'tRNA|COX', color: TYPE_COLOR_VALUE, cap: 'Highlighted' };
+  const features = [
+    { id: 't1', svg_id: 't1', type: 'tRNA', qualifiers: { product: ['tRNA-Leu'] } },
+    { id: 'h1', svg_id: 'h1', type: 'CDS', qualifiers: { product: ['COX1'] } }
+  ];
+  const keys = ['Highlighted [#e8b441]', 'Highlighted [#54bcf8]'];
+  const state = {
+    manualSpecificRules: [star], svgContainer: mounted([[keys[0], '#e8b441'], [keys[1], '#54bcf8']]),
+    displayedResultMetadata: () => null, legendKeyIsStale: () => false, extractedFeatures: ref(features),
+    appliedPaletteColors: ref({ tRNA: '#e8b441', CDS: '#54bcf8' }), results: ref([]), selectedResultIndex: ref(0),
+    legendEntries: ref(keys.map((key, index) => ({ caption: 'Highlighted', originalCaption: key, color: ['#e8b441', '#54bcf8'][index] }))),
+    originalLegendOrder: ref([...keys]), deletedLegendEntries: ref([]), originalLegendColors: ref({}),
+    legendStrokeOverrides: {}, legendColorOverrides: {}, adv: {}
+  };
+  const view = withDrawings(state);
+  const committed = [];
+  const legend = createLegendManager({ state: view, commitLegendRowRules: (build, label) => {
+    const drawing = view.activeDrawing();
+    committed.push({ rules: build(drawing.manualSpecificRules, (row, patch) => ({ ...row, ...patch }), () => [],
+      () => displayedLegendRowContext(view, drawing)), label });
+    return true;
+  }, readLegendRowColors: (drawing) => displayedLegendRowColors(NO_DISPLAYED_RESULT, drawing, []) });
+  assert.equal(legend.updateLegendEntryColor(1, '#ff0000'), true);
+  assert.deepEqual(committed, [{ rules: [{ ...star, feat: 'CDS', color: '#ff0000' }, star], label: 'Change legend color' }]);
+  assert.equal(committed[0].rules[1], star, 'the `*` rule is the same row');
+});
+
+// Q5 (i) leaves every other rule of an edited row to its revision: a named `*` rule of a literal color, an unnamed
+// `*` rule of the type color value (it draws no row of its own), a rule for one type, and an edit for no row.
+test('only a named `*` rule of the type color value gives an edited row\'s type a rule of its own (Q5 (i))', () => {
+  const context = { rules: [], features: [{ type: 'tRNA' }, { type: 'CDS' }], palette: { tRNA: '#e8b441', CDS: '#54bcf8' } };
+  const revise = (row, patch) => ({ ...row, ...patch, revised: true });
+  for (const rule of [
+    { feat: '*', qual: 'product', val: 'COX', color: '#54BCF8', cap: 'Highlighted' },
+    { feat: '*', qual: 'product', val: 'COX', color: TYPE_COLOR_VALUE, cap: '' },
+    { feat: 'CDS', qual: 'product', val: 'COX', color: TYPE_COLOR_VALUE, cap: 'Highlighted' }
+  ]) {
+    const rows = [rule];
+    const read = () => ({ ...context, rules: rows });
+    assert.deepEqual(reviseLegendRowRules(rows, rows, ['Highlighted', 'Highlighted [#54bcf8]'], read, { color: '#ff0000' }, revise),
+      [{ ...rule, color: '#ff0000', revised: true }], JSON.stringify(rule));
+  }
+  const star = { feat: '*', qual: 'product', val: 'COX', color: TYPE_COLOR_VALUE, cap: 'Highlighted' };
+  assert.deepEqual(reviseLegendRowRules([star], [star], [], () => assert.fail('no Legend state read without a row'), { cap: 'X' }, revise),
+    [{ ...star, cap: 'X', revised: true }], 'the rule scope: the rule whole');
 });
 
 // D-35: a Legend color edit of a row that merges a rule's row (one name, one

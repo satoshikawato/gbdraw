@@ -16,7 +16,7 @@ import { isCardRow, serializeSpecificRules, withoutImportedRows } from '../../se
 import { formatFeatureRange, getFeatureColorRuleHash } from '../../services/feature-utils.js';
 import {
   buildLegendIntents, createRuleLegendCaptions, drawnRuleMatches, legendColorCopies, legendRowRules, listedRuleRowRemoval,
-  prepareSpecificColorImport, revisesWholeRuleRows, ruleCommitLegendRows, ruleFillsOf, ruleLegendCaptions, ruleRowColors,
+  prepareSpecificColorImport, reviseLegendRowRules, revisesWholeRuleRows, ruleCommitLegendRows, ruleFillsOf, ruleLegendCaptions, ruleRowColors,
   rulesInFills, specificRuleHasQualifier
 } from '../../services/specific-color-rules.js';
 import { downloadTextFile } from '../../services/text-download.js';
@@ -1173,11 +1173,14 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
    * @param {boolean} [keepsColors] The edit keeps the row's color (a rename): each rule takes only the caption and
    *   keeps its own color, so a rule of the type color value stays one (OV-3806). Rules Python writes for a revision
    *   that splits rows take `patch.color`.
+   * @param {readonly PythonLegendKey[]} [keys] The Legend rows `rows` draw that the edit is for: a named rule for every
+   *   type of the type color value keeps its other types' rows, and a copy for the types of these rows takes `patch`
+   *   (`reviseLegendRowRules`, Q5 (i)). A join keeps its own revision of the rules (none). The rule scope has none.
    * @returns {SpecificRuleBuild}
    */
-  const reviseColorRules = (rows, patch, joins, keepsColors = false) => async (current, revise, drawnFeatures, legendRows) => {
+  const reviseColorRules = (rows, patch, joins, keepsColors = false, keys = []) => async (current, revise, drawnFeatures, legendRows) => {
     const own = keepsColors ? { cap: patch.cap } : patch;
-    const next = current.map((rule) => (rows.includes(rule) ? revise(rule, own) : rule));
+    const next = reviseLegendRowRules(current, rows, joins === null ? keys : [], legendRows, own, revise);
     const joined = joins === null ? null : joinedLegendRow(legendRowRules(joins, legendRows()), current, rows);
     if (!joined && revisesWholeRuleRows(current, next, rows, ruleFillsOf(legendRows()))) return next;
     const { table, legend } = await synthesizeGroupRules({

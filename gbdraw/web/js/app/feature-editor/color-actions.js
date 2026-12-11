@@ -32,7 +32,7 @@ import {
   setLegendStroke
 } from '../../services/drawing/paint.js';
 import { displayedLegendRowContext, displayedRuleFills } from '../../services/feature-visibility.js';
-import { colorRuleGroupTakes, colorRuleLegendGroups, drawnFeatureRowKeys, groupLegendRowKeys, joinedRuleColor, otherFeatureRowKey } from '../../services/specific-color-rules.js';
+import { colorRuleGroupTakes, colorRuleLegendGroups, drawnFeatureRowKeys, groupLegendRowKeys, joinedRuleColor, otherFeatureRowKey, reviseLegendRowRules } from '../../services/specific-color-rules.js';
 import { drawnBlockStrokeElement, featureStrokeElements } from '../../services/feature-dom.js';
 import { pythonDrawnAttribute } from '../../services/result-paint-bases.js';
 import {
@@ -126,9 +126,10 @@ import { msg } from '../../utils/i18n.js';
 /**
  * The next rule table of a rename of a row's rules: `rows` take `patch`, each in its row, unless they join the
  * listed row of key `joins`, which keeps its place (OV-2193). `keepsColors`: the rename keeps the row's color, so each
- * rule keeps its own color (OV-3806).
+ * rule keeps its own color (OV-3806). `keys`: the rows the edit is for, whose types a named rule for every type of the
+ * type color value gives a rule of their own (Q5 (i)).
  * @typedef {(rows: readonly ColorRule[], patch: { cap: string, color: string }, joins: PythonLegendKey | null,
- *   keepsColors?: boolean) => SpecificRuleBuild} ReviseColorRulesPort
+ *   keepsColors?: boolean, keys?: readonly PythonLegendKey[]) => SpecificRuleBuild} ReviseColorRulesPort
  */
 /**
  * Runs an action once the color rule matches of `rules` are prepared: the rule owner prepares the rules it builds.
@@ -959,7 +960,7 @@ export const createFeatureColorActions = ({
       const retireOld = Boolean(oldEntry) && features.length > 0 && takesWholeRow(request.sourceKey, features);
       const joins = request.joins ?? null;
       const rules = request.sourceScope === 'group' && sourceRules.length
-        ? reviseColorRules(sourceRules, { cap: caption, color: written }, joins, keepsColor)
+        ? reviseColorRules(sourceRules, { cap: caption, color: written }, joins, keepsColor, [request.sourceKey])
         : groupColorRules(features, written, caption, retireOld && !joins ? 'row' : 'group', joins);
       return commitRuleWrite(rules, msg('Rename legend item'), {
         drawing,
@@ -1288,8 +1289,8 @@ export const createFeatureColorActions = ({
       /** @type {ColorFeature[]} */ (extractedFeatures.value).filter(feature => specificMatches.matchesAny(feature) === true)
     );
     const rowRuleSet = new Set(rowRules);
-    return commitRuleWrite((current, revise) => current.filter(rule => !(rowRuleSet.has(rule) && coveredExactly(rule)))
-      .map(rule => (rowRuleSet.has(rule) ? revise(rule, { color }) : rule)), msg('Change legend color'),
+    return commitRuleWrite((current, revise, _drawn, legendRows) => reviseLegendRowRules(
+      current.filter(rule => !(rowRuleSet.has(rule) && coveredExactly(rule))), rowRules, keys, legendRows, { color }, revise), msg('Change legend color'),
     { drawing, afterCommit: () => { if (legendOnly.length) writeLegendRowColor(drawing, legendOnly, color); } });
   };
 

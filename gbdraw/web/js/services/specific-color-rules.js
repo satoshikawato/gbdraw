@@ -1269,10 +1269,49 @@ export const buildLegendIntents = (rules, fills, rendererRows = []) => {
 export const legendRowRules = (key, context) => {
   const target = normalizeText(key);
   if (!target) return [];
-  const rules = context.rules || [];
   const fills = ruleFillsOf(context);
-  const legendCaption = createRuleLegendCaptions(rules, fills, rendererRowsOf(pythonRowsOf(context).compared, context));
-  return rules.filter((rule) => ruleRowFills(rule, fills).some((each) => legendCaption(each) === target));
+  const keyOf = legendRowKeyOf(context, fills);
+  return (context.rules || []).filter((rule) => ruleRowFills(rule, fills).some((each) => keyOf(each) === target));
+};
+// The key of the Legend row a rule draws in the Legend state `context` (its rules, Python's rows, its fills).
+/** @param {LegendRowContext} context @param {RuleFills} fills */
+const legendRowKeyOf = (context, fills) => createRuleLegendCaptions(context.rules || [], fills, rendererRowsOf(pythonRowsOf(context).compared, context));
+
+// The table after the rules `rows` of the Legend rows of `keys` take `patch` (a Legend color or name), each in its
+// row (Q5 (i), Owner 2026-11-19). A named rule for every type of the type color value draws one row per type
+// (`typedRowFills`): it stays as written, and a copy of it for each type whose row of `keys` it draws (`feat` that
+// type, then `patch`) goes just before it. Python and the Web take the first matching rule, so the copy draws that
+// type's row and the other types' rows and features keep the rule. Any other rule of `rows` takes `patch`. The rows'
+// types come from the Legend state the build reads (`legendRows`, by the row keys), never from a caption.
+/**
+ * @param {readonly SpecificColorRule[]} current
+ * @param {readonly Partial<SpecificColorRule>[]} rows
+ * @param {readonly PythonLegendKey[]} keys
+ * @param {() => LegendRowContext} legendRows The Legend state, read only when `rows` hold such a rule.
+ * @param {Partial<SpecificColorRule>} patch
+ * @param {(row: SpecificColorRule, patch: Partial<SpecificColorRule>) => SpecificColorRule} revise
+ * @returns {SpecificColorRule[]}
+ */
+export const reviseLegendRowRules = (current, rows, keys, legendRows, patch, revise) => {
+  /** @type {((rule: SpecificColorRule) => string[]) | null} */
+  let editedTypes = null;
+  /** @param {SpecificColorRule} rule */
+  const typesOf = (rule) => {
+    if (!editedTypes) {
+      const context = legendRows();
+      const fills = ruleFillsOf(context);
+      const keyOf = legendRowKeyOf(context, fills);
+      const edited = new Set(keys.map(normalizeText));
+      editedTypes = (each) => typedRowFills(each, fills).filter(({ row }) => edited.has(keyOf(row))).map(({ type }) => type);
+    }
+    return editedTypes(rule);
+  };
+  return current.flatMap((rule) => {
+    if (!rows.includes(rule)) return [rule];
+    const normalized = normalizeSpecificRule(rule);
+    const types = keys.length && normalized.feat === '*' && isTypeColorValue(normalized.color) && normalized.cap ? typesOf(normalized) : [];
+    return types.length ? [...types.map((type) => ({ ...normalized, feat: type, ...patch })), rule] : [revise(rule, patch)];
+  });
 };
 
 /** @typedef {Record<string, any> & { caption: string, color: string }} DiffEntry A Legend entry with its caption and color normalized; its other fields are kept. */
