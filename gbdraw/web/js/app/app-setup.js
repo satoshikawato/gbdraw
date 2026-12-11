@@ -146,7 +146,7 @@ import {
 } from '../services/main-session-comparison-frame.js';
 import { setLegacySessionUpgrader } from '../services/legacy-session-upgrade.js';
 import { fetchGalleryExampleSession, readGalleryExamples } from '../services/gallery-examples.js';
-import { createHistoryRouter } from '../services/history.js';
+import { applyIntentPatch, buildIntentPatch, createHistoryRouter } from '../services/history.js';
 import { bindDrawingInputFileTree, createLinearSeq, retainHistoryAndBoundFiles, boundInputFileIds } from '../services/drawing/inputs.js';
 import { createHistorySnapshotService } from '../services/history-snapshot.js';
 import {
@@ -1806,7 +1806,7 @@ export const createAppSetup = () => {
     installAdoptedRings, askRingSourceRemoval, reconcileCircularConservation, rederiveCircularConservation, reconcileLoadedCircularConservation,
     refreshCircularConservationSlots
   } = createCircularConservationSources({
-    state, editLosatRows: historySnapshots.editLosatRows, askingStackPorts,
+    state, editLosatRows: historySnapshots.editLosatRows, askingStackPorts, buildIntentPatch, applyIntentPatch,
     syncCircularConservationSlots: circularTrackSlotEditor.syncCircularConservationSlots,
     rekeyCircularConservationRows: circularTrackSlotEditor.rekeyCircularConservationRows,
     circularConservationRowsLeaving: circularTrackSlotEditor.circularConservationRowsLeaving

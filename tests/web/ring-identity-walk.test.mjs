@@ -64,8 +64,9 @@ const askingStackPorts = () => ({
   askChoice: async () => null, runUndoable: (_label, fn) => fn(), busy: () => false, rows: () => [], mode: 'circular'
 });
 const editor = createCircularTrackSlotEditor({ state });
+const { applyIntentPatch, buildIntentPatch } = await import('../../gbdraw/web/js/services/history.js');
 const sources = createCircularConservationSources({
-  state, editLosatRows: () => {}, askingStackPorts,
+  state, buildIntentPatch, applyIntentPatch, editLosatRows: () => {}, askingStackPorts,
   syncCircularConservationSlots: (drawing) => editor.syncCircularConservationSlots(drawing),
   rekeyCircularConservationRows: (drawing, keyChanges) => editor.rekeyCircularConservationRows(drawing, keyChanges),
   circularConservationRowsLeaving: (drawing, entries, keyChanges) => editor.circularConservationRowsLeaving(drawing, entries, keyChanges)

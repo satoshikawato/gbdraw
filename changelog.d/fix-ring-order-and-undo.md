@@ -4,8 +4,9 @@
   Track stack and layout edits made while that Generate ran (OV-2445).
 - Fixed: Web app: while **Generate Diagram** runs, the comparison-ring controls (the ring source,
   **Add comparison sequence**, the ring files, **Move series**, **Remove series**, and the colour
-  re-assignment) and the moves of a ring's Track stack row refuse with the run's message instead of changing the
-  rings under the run (OV-2317).
+  re-assignment), the moves of a ring's Track stack row, and **Use custom stack** refuse with the run's message
+  instead of changing the rings under the run; before, turning **Use custom stack** on during a ring search could
+  drop every ring row of the stack when that Generate finished (OV-2317).
 - Fixed: Web app: a Linear protein comparison (LOSATP) that the Web app of another LOSAT build searched, such
   as gbdraw 0.14.5's, is searched again at the first **Generate Diagram** after a Session load, as it is when
   any setting changes, instead of being drawn from the stored result with nothing changed.

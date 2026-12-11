@@ -252,13 +252,19 @@ test.describe('a ring label typed across the commit of a Generate', () => {
   test('has its own Undo step, and the Undo of both gives back the label it had', async ({ browser }) => {
     const page = await loadRings(browser);
     const label = () => page.evaluate(async () => (await import('./js/state.js')).state.activeDrawing().circularConservation.series[1].label);
+    // A first Generate gives the rings their searched tables, so the ring list keeps its rows (and the field its focus)
+    // through the second Generate's commit; the first Generate's commit re-creates them.
+    await holdSearch(page);
+    await startHeldGenerate(page);
+    await finishHeldGenerate(page);
     const original = await label();
     const start = await undoCount(page);
     await holdSearch(page);
     await startHeldGenerate(page);
     const input = page.getByLabel('Comparison ring label 2', { exact: true });
     await reveal(input);
-    await input.click();
+    // The run's processing overlay takes the pointer; the field is reached from the keyboard.
+    await input.focus();
     await input.pressSequentially(' typed');
     await finishHeldGenerate(page);
     await expect(input).toBeFocused();
@@ -266,7 +272,8 @@ test.describe('a ring label typed across the commit of a Generate', () => {
     await page.evaluate(() => window.__GBDRAW_HISTORY__.settlePendingIntent());
     expect(await label()).toBe(`${original} typed`);
     expect((await rings(page)).rowsOnSeries).toBe(true);
-    expect(await undoCount(page)).toBe(start + 2);
+    const steps = await page.evaluate(() => window.__GBDRAW_HISTORY__.timeline().undo.map((step) => [step.sequence, step.label, step.detail]));
+    expect(await undoCount(page), JSON.stringify(steps)).toBe(start + 2);
     await clickHistory(page, /^Undo/);
     await clickHistory(page, /^Undo/);
     expect(await label(), 'the Undo of the label and of the Generate').toBe(original);

@@ -42,7 +42,6 @@ import { shownAfterSourceChange } from '../services/depth-track-state.js';
 import { restoreTrackLayout, saveTrackLayout } from './feature-editor/placement-actions.js';
 import { SETTINGS_SLICE } from '../services/drawing/settings.js';
 import { cloneJsonData } from '../services/json-clone.js';
-import { applyIntentPatch, buildIntentPatch } from '../services/history.js';
 import { msg, t } from '../utils/i18n.js';
 import { askTrackSourceRemoval } from './track-slot-edits.js';
 import { ringRowsSwapCrossesAxis } from './circular-track-slots.js';
@@ -53,7 +52,7 @@ import { searchedRingSources } from '../services/circular-conservation-keys.js';
 /** @import { ConservationSlotEntry } from './circular-track-slots.js' */
 /** @import { FileLike } from '../services/session-resource-backing.js' */
 /** @import { InputFileRef } from '../services/history-files.js' */
-/** @import { HistoryIntentChange } from '../services/history.js' */
+/** @import { HistoryIntent, HistoryIntentChange } from '../services/history.js' */
 /**
  * @import {
  *   ConservationFile, ConservationSeriesEntry, ConservationSourceDescriptor, ConservationSourcePlace, RawConservationSeriesEntry,
@@ -368,6 +367,10 @@ const seriesOfReplayTables = (drawing, keyChanges) => {
  * @property {(drawing: DrawingState, entries: readonly ConservationSlotEntry[], keyChanges: RingKeyChanges) => Set<string>}
  *   circularConservationRowsLeaving The slot ids of the managed ring rows a change of the sources takes out of the stack.
  * @property {(slotsKey: 'circular_track_slots') => AskingStackPorts<SwitchedTrackRow>} askingStackPorts
+ * @property {(before: unknown, after: unknown) => HistoryIntentChange[]} buildIntentPatch History's patch of the changes
+ *   from `before` to `after`, with which a Generate's ring adoption records what it changed.
+ * @property {(source: HistoryIntent, changes: readonly HistoryIntentChange[], direction: 'undo' | 'redo') => HistoryIntent}
+ *   applyIntentPatch History's application of such a patch, with which `installAdoptedRings` puts one side back.
  */
 
 /**
@@ -378,7 +381,7 @@ const seriesOfReplayTables = (drawing, keyChanges) => {
  */
 export const createCircularConservationSources = ({
   state, editLosatRows, syncCircularConservationSlots, rekeyCircularConservationRows, circularConservationRowsLeaving,
-  askingStackPorts
+  askingStackPorts, buildIntentPatch, applyIntentPatch
 }) => {
   /** @param {DrawingState} drawing */
   const clearDerivedCircularConservationBlasts = (drawing) => {

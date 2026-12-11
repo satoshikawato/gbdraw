@@ -1100,8 +1100,9 @@ const { createCircularTrackSlotEditor } = await import('../../gbdraw/web/js/app/
 const { createCircularConservationSources, createCircularConservationComparisonFiles } = await import('../../gbdraw/web/js/app/circular-conservation.js');
 const ringKeyHelpers = await import('../../gbdraw/web/js/services/circular-conservation-keys.js');
 const ringStackEditor = createCircularTrackSlotEditor({ state });
+const { applyIntentPatch, buildIntentPatch } = await import('../../gbdraw/web/js/services/history.js');
 const ringSources = createCircularConservationSources({
-  state,
+  state, buildIntentPatch, applyIntentPatch,
   editLosatRows: () => {},
   syncCircularConservationSlots: ringStackEditor.syncCircularConservationSlots,
   rekeyCircularConservationRows: ringStackEditor.rekeyCircularConservationRows,
