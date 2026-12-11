@@ -492,8 +492,9 @@ test('match popup span rows use the input-file coordinates of the Interval rows 
   );
   const rows = Object.fromEntries(payload.sections.flatMap((section) => section.rows).map((row) => [row.id, row.value()]));
   const spans = payload.sequenceBundle.entries.map(({ span }) => `${span.start}..${span.end}`);
-  assert.deepEqual(spans, [rows['Query interval'], rows['Subject interval']]);
   assert.deepEqual(spans, ['3000..3003', '11997..12000']);
+  // The rows show the same intervals as the UI writes numbers (OV-4046).
+  assert.deepEqual([rows['Query interval'], rows['Subject interval']], ['3,000..3,003', '11,997..12,000']);
   // Python reads the span on the displayed record (D5); the FASTA header names the input-file coordinates.
   assert.deepEqual(payload.sequenceBundle.entries.map(({ read }) => read), [
     { kind: 'record', recordKey: 'rec-0', recordId: 'Q', start: 1, end: 4 }, { kind: 'record', recordKey: 'rec-1', recordId: 'S', start: 4, end: 1 }
