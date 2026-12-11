@@ -18,11 +18,15 @@
 // each count by its field name.
 import { diagnosticError, isFigureLengthText } from '../utils/error-normalization.js';
 import { joinSentences, listText, msg, numberText, t, tn } from '../utils/i18n.js';
+import { MODE_PROFILE_DATA } from '../mode-profiles.generated.js';
 import {
   LABEL_FIT_FIELDS, LABEL_FIT_LABEL_KINDS, LABEL_FIT_LIMIT_REASON_KINDS, LABEL_FIT_NOTE_FIELDS, LABEL_FIT_NOTICE_FIELDS, LABEL_FIT_REFUSED_LABEL_KINDS,
   LABEL_FIT_OFFERED_ROW_STATUSES, LABEL_FIT_PLAIN_REASON_KINDS, LABEL_FIT_REGION_WARNING_FIELDS
 } from '../contracts/schema.generated.js';
 /** @import { CanonicalCircularTrackOptions } from '../contracts/request.generated.js' */
+
+/** The unit word of a font size or a label spacing, Python's `SVG_SIZE_UNIT`, which fills the strings' `{unit}`. */
+const SIZE_UNIT = MODE_PROFILE_DATA.figureLength.svgSizeUnit;
 
 /**
  * @typedef {'found' | 'found_with_notice' | 'not_found' | 'not_computed'} LabelFitRowStatus
@@ -237,23 +241,23 @@ const LABEL_CAPACITY_KIND_WORDS = Object.freeze({
   circular_outer: {
     /** @param {number} count @param {Record<string, string | number>} params */
     line: (count, params) => tn(count,
-      '{record}: {count} outer label at {size} px needs about {ratio} times the room around the map',
-      '{record}: {count} outer labels at {size} px need about {ratio} times the room around the map', params),
+      '{record}: {count} outer label at {size} {unit} needs about {ratio} times the room around the map',
+      '{record}: {count} outer labels at {size} {unit} need about {ratio} times the room around the map', params),
     /** @param {number} count @param {Record<string, string | number>} params */
     notice: (count, params) => tn(count,
-      '{record}: {count} outer label at {size} px needs about {ratio} times the room around the map, so it may not fit. Placing it can take minutes.',
-      '{record}: {count} outer labels at {size} px need about {ratio} times the room around the map, so they may not fit. Placing them can take minutes.',
+      '{record}: {count} outer label at {size} {unit} needs about {ratio} times the room around the map, so it may not fit. Placing it can take minutes.',
+      '{record}: {count} outer labels at {size} {unit} need about {ratio} times the room around the map, so they may not fit. Placing them can take minutes.',
       params)
   },
   circular_inner: {
     /** @param {number} count @param {Record<string, string | number>} params */
     line: (count, params) => tn(count,
-      '{record}: {count} inner label at {size} px needs about {ratio} times the room around the map',
-      '{record}: {count} inner labels at {size} px need about {ratio} times the room around the map', params),
+      '{record}: {count} inner label at {size} {unit} needs about {ratio} times the room around the map',
+      '{record}: {count} inner labels at {size} {unit} need about {ratio} times the room around the map', params),
     /** @param {number} count @param {Record<string, string | number>} params */
     notice: (count, params) => tn(count,
-      '{record}: {count} inner label at {size} px needs about {ratio} times the room around the map, so it may not fit. Placing it can take minutes.',
-      '{record}: {count} inner labels at {size} px need about {ratio} times the room around the map, so they may not fit. Placing them can take minutes.',
+      '{record}: {count} inner label at {size} {unit} needs about {ratio} times the room around the map, so it may not fit. Placing it can take minutes.',
+      '{record}: {count} inner labels at {size} {unit} need about {ratio} times the room around the map, so they may not fit. Placing them can take minutes.',
       params)
   }
 });
@@ -280,7 +284,7 @@ const isCapacityKind = (value) => typeof value === 'string' && Object.hasOwn(LAB
  * @returns {string}
  */
 export const labelCapacityText = ({ labelKind, labelCount, fontSize, capacityRatio }) => (
-  LABEL_CAPACITY_KIND_WORDS[labelKind].line(labelCount, { size: fontSize, ratio: capacityRatio })
+  LABEL_CAPACITY_KIND_WORDS[labelKind].line(labelCount, { size: fontSize, unit: SIZE_UNIT, ratio: capacityRatio })
 );
 
 /**
@@ -289,7 +293,7 @@ export const labelCapacityText = ({ labelKind, labelCount, fontSize, capacityRat
  * @returns {string}
  */
 export const labelCapacityNoticeText = ({ recordId, labelKind, labelCount, fontSize, capacityRatio }) => (
-  LABEL_CAPACITY_KIND_WORDS[labelKind].notice(labelCount, { record: recordId, size: fontSize, ratio: capacityRatio })
+  LABEL_CAPACITY_KIND_WORDS[labelKind].notice(labelCount, { record: recordId, size: fontSize, unit: SIZE_UNIT, ratio: capacityRatio })
 );
 
 /**
@@ -360,12 +364,12 @@ export const labelFitRowReasonText = (reason) => {
     case 'y_offset_limit': return t('Does not fit up to Y offset {limit}', { limit: numberText(reason.limit) });
     case 'x_offset_limit': return t('Does not fit up to X offset {limit}', { limit: numberText(reason.limit) });
     case 'xy_offset_limit': return t('Does not fit up to X and Y offset {limit}', { limit: numberText(reason.limit) });
-    case 'font_limit': return t('Does not fit down to {size} px', { size: numberText(reason.limit) });
-    case 'spacing_limit': return t('Does not fit down to {spacing} px label spacing', { spacing: numberText(reason.limit) });
+    case 'font_limit': return t('Does not fit down to {size} {unit}', { size: numberText(reason.limit), unit: SIZE_UNIT });
+    case 'spacing_limit': return t('Does not fit down to {spacing} {unit} label spacing', { spacing: numberText(reason.limit), unit: SIZE_UNIT });
     case 'search_bound': return tn(reason.limit, 'No value found within {count} second.',
       'No value found within {count} seconds.', { count: numberText(reason.limit) });
-    case 'combination_limit': return t('Does not fit at {size} px up to Y offset {limit}',
-      { size: numberText(reason.fontSize), limit: numberText(reason.limit) });
+    case 'combination_limit': return t('Does not fit at {size} {unit} up to Y offset {limit}',
+      { size: numberText(reason.fontSize), unit: SIZE_UNIT, limit: numberText(reason.limit) });
     case 'labels_do_not_fit': return reason.counts.length
       ? t('Labels still do not fit ({counts})',
         { counts: listText(reason.counts.map(({ field, count }) => LABEL_FIT_COUNT_WORDS[field](count))) })
@@ -384,20 +388,20 @@ export const labelFitRowReasonText = (reason) => {
  * @type {Readonly<Record<LabelFitLabelKind, (count: number, params: Record<string, string>) => string>>}
  */
 const LABEL_FIT_RECORD_WORDS = Object.freeze({
-  circular_outer: (count, params) => tn(count, '{record}: {count} outer label at {size} px ({counts})',
-    '{record}: {count} outer labels at {size} px ({counts})', params),
-  circular_inner: (count, params) => tn(count, '{record}: {count} inner label at {size} px ({counts})',
-    '{record}: {count} inner labels at {size} px ({counts})', params),
-  circular_embedded: (count, params) => tn(count, '{record}: {count} embedded label at {size} px ({counts})',
-    '{record}: {count} embedded labels at {size} px ({counts})', params),
-  circular_region: (count, params) => tn(count, '{record}: {count} region label at {size} px ({counts})',
-    '{record}: {count} region labels at {size} px ({counts})', params),
-  circular_definition: (count, params) => tn(count, '{record}: {count} definition line at {size} px ({counts})',
-    '{record}: {count} definition lines at {size} px ({counts})', params),
-  linear: (count, params) => tn(count, '{record}: {count} Linear label at {size} px ({counts})',
-    '{record}: {count} Linear labels at {size} px ({counts})', params),
-  linear_region: (count, params) => tn(count, '{record}: {count} region label at {size} px ({counts})',
-    '{record}: {count} region labels at {size} px ({counts})', params)
+  circular_outer: (count, params) => tn(count, '{record}: {count} outer label at {size} {unit} ({counts})',
+    '{record}: {count} outer labels at {size} {unit} ({counts})', params),
+  circular_inner: (count, params) => tn(count, '{record}: {count} inner label at {size} {unit} ({counts})',
+    '{record}: {count} inner labels at {size} {unit} ({counts})', params),
+  circular_embedded: (count, params) => tn(count, '{record}: {count} embedded label at {size} {unit} ({counts})',
+    '{record}: {count} embedded labels at {size} {unit} ({counts})', params),
+  circular_region: (count, params) => tn(count, '{record}: {count} region label at {size} {unit} ({counts})',
+    '{record}: {count} region labels at {size} {unit} ({counts})', params),
+  circular_definition: (count, params) => tn(count, '{record}: {count} definition line at {size} {unit} ({counts})',
+    '{record}: {count} definition lines at {size} {unit} ({counts})', params),
+  linear: (count, params) => tn(count, '{record}: {count} Linear label at {size} {unit} ({counts})',
+    '{record}: {count} Linear labels at {size} {unit} ({counts})', params),
+  linear_region: (count, params) => tn(count, '{record}: {count} region label at {size} {unit} ({counts})',
+    '{record}: {count} region labels at {size} {unit} ({counts})', params)
 });
 /**
  * The line for radial labels that need more room than the circular tracks leave (OV-699), by the kinds Python refuses
@@ -406,14 +410,14 @@ const LABEL_FIT_RECORD_WORDS = Object.freeze({
  */
 const LABEL_FIT_REFUSED_WORDS = Object.freeze({
   circular_outer: (count, params) => tn(count,
-    '{record}: {count} radial outer label at {size} px (it needs more room than the circular tracks leave)',
-    '{record}: {count} radial outer labels at {size} px (they need more room than the circular tracks leave)', params),
+    '{record}: {count} radial outer label at {size} {unit} (it needs more room than the circular tracks leave)',
+    '{record}: {count} radial outer labels at {size} {unit} (they need more room than the circular tracks leave)', params),
   circular_inner: (count, params) => tn(count,
-    '{record}: {count} radial inner label at {size} px (it needs more room than the circular tracks leave)',
-    '{record}: {count} radial inner labels at {size} px (they need more room than the circular tracks leave)', params),
+    '{record}: {count} radial inner label at {size} {unit} (it needs more room than the circular tracks leave)',
+    '{record}: {count} radial inner labels at {size} {unit} (they need more room than the circular tracks leave)', params),
   circular_embedded: (count, params) => tn(count,
-    '{record}: {count} radial embedded label at {size} px (it needs more room than the circular tracks leave)',
-    '{record}: {count} radial embedded labels at {size} px (they need more room than the circular tracks leave)', params)
+    '{record}: {count} radial embedded label at {size} {unit} (it needs more room than the circular tracks leave)',
+    '{record}: {count} radial embedded labels at {size} {unit} (they need more room than the circular tracks leave)', params)
 });
 /** @type {ReadonlySet<string>} */
 const REFUSED_KINDS = new Set(LABEL_FIT_REFUSED_LABEL_KINDS);
@@ -429,9 +433,9 @@ const isRefusedKind = (kind) => REFUSED_KINDS.has(kind);
 export const labelFitRecordText = ({ labelKind, labelCount, fontSize, refused, capacity, counts }) => {
   if (capacity) return labelCapacityText(capacity);
   const size = numberText(fontSize);
-  if (refused && isRefusedKind(labelKind)) return LABEL_FIT_REFUSED_WORDS[labelKind](labelCount, { size });
+  if (refused && isRefusedKind(labelKind)) return LABEL_FIT_REFUSED_WORDS[labelKind](labelCount, { size, unit: SIZE_UNIT });
   return LABEL_FIT_RECORD_WORDS[labelKind](labelCount,
-    { size, counts: listText(counts.map(({ field, count }) => LABEL_FIT_COUNT_WORDS[field](count))) });
+    { size, unit: SIZE_UNIT, counts: listText(counts.map(({ field, count }) => LABEL_FIT_COUNT_WORDS[field](count))) });
 };
 
 /**

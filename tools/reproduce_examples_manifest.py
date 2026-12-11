@@ -836,7 +836,7 @@ def _docs_and_readme_figures() -> dict[str, FigureSpec]:
                             "--label_font_size",
                             label_font_size,
                             "--plot_title",
-                            f"{label_font_size} pt labels",
+                            f"{label_font_size} px labels",
                             "--plot_title_position",
                             "top",
                             "--plot_title_font_size",

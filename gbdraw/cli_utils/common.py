@@ -269,7 +269,7 @@ def _add_figure_size_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         '--canvas_padding',
         help=(
-            'Room around the figure, outside its edge padding, in px: TOP,RIGHT,BOTTOM,LEFT (for example 0,40,0,0). '
+            f'Room around the figure, outside its edge padding, in {SVG_SIZE_UNIT}: TOP,RIGHT,BOTTOM,LEFT (for example 0,40,0,0). '
             'With --figure_width or --figure_height the figure fits inside the requested size with the padding. '
             'Default: 0,0,0,0.'
         ),
@@ -288,7 +288,7 @@ def argparse_canvas_padding(text: str) -> list[float]:
         return list(canvas_padding_from_config(sides))
     except (TypeError, ValueError, ValidationError) as exc:
         raise argparse.ArgumentTypeError(
-            f"expected four px numbers TOP,RIGHT,BOTTOM,LEFT, each 0 or more (for example 0,40,0,0); got {text!r}"
+            f"expected four {SVG_SIZE_UNIT} numbers TOP,RIGHT,BOTTOM,LEFT, each 0 or more (for example 0,40,0,0); got {text!r}"
         ) from exc
 
 

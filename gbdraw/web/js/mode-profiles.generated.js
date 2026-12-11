@@ -429,6 +429,7 @@ export const MODE_PROFILE_DATA = deepFreeze({
       "mm": 3.7795275590551185,
       "px": 1.0
     },
+    "svgSizeUnit": "px",
     "units": [
       "mm",
       "cm",

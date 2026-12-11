@@ -357,7 +357,7 @@ test('the dialog words each row reason and note from Python\'s kinds and counts 
 
 test('the row reasons and notes follow the shown language and its plural forms (OV-3109)', async () => {
   const japanese = {
-    'Does not fit down to {size} px': '{size} px まで小さくしても収まりません',
+    'Does not fit down to {size} {unit}': '{size} {unit} まで小さくしても収まりません',
     '{count} leader pair still crosses.': '引き出し線 {count} 組がまだ交差しています。',
     '{count} leader pairs still cross.': '引き出し線 {count} 組がまだ交差しています。',
     '{count} region label overlap': '領域ラベルの重なり {count} 件',
@@ -444,14 +444,14 @@ const wordedReport = () => ({
 test('the record lines and the notice sentences are worded from Python\'s counts in the shown language (OV-3515)', async () => {
   const { labelFitNoticeText } = await import('../../gbdraw/web/js/services/label-fit.js');
   const japanese = {
-    '{record}: {count} embedded label at {size} px ({counts})': '{record}：埋め込みラベル {count} 個（{size} px、{counts}）',
-    '{record}: {count} embedded labels at {size} px ({counts})': '{record}：埋め込みラベル {count} 個（{size} px、{counts}）',
-    '{record}: {count} definition line at {size} px ({counts})': '{record}：定義の行 {count} 行（{size} px、{counts}）',
-    '{record}: {count} definition lines at {size} px ({counts})': '{record}：定義の行 {count} 行（{size} px、{counts}）',
-    '{record}: {count} radial inner label at {size} px (it needs more room than the circular tracks leave)':
-      '{record}：放射状の内側ラベル {count} 個（{size} px）は円形トラックの残す余白に収まりません',
-    '{record}: {count} radial inner labels at {size} px (they need more room than the circular tracks leave)':
-      '{record}：放射状の内側ラベル {count} 個（{size} px）は円形トラックの残す余白に収まりません',
+    '{record}: {count} embedded label at {size} {unit} ({counts})': '{record}：埋め込みラベル {count} 個（{size} {unit}、{counts}）',
+    '{record}: {count} embedded labels at {size} {unit} ({counts})': '{record}：埋め込みラベル {count} 個（{size} {unit}、{counts}）',
+    '{record}: {count} definition line at {size} {unit} ({counts})': '{record}：定義の行 {count} 行（{size} {unit}、{counts}）',
+    '{record}: {count} definition lines at {size} {unit} ({counts})': '{record}：定義の行 {count} 行（{size} {unit}、{counts}）',
+    '{record}: {count} radial inner label at {size} {unit} (it needs more room than the circular tracks leave)':
+      '{record}：放射状の内側ラベル {count} 個（{size} {unit}）は円形トラックの残す余白に収まりません',
+    '{record}: {count} radial inner labels at {size} {unit} (they need more room than the circular tracks leave)':
+      '{record}：放射状の内側ラベル {count} 個（{size} {unit}）は円形トラックの残す余白に収まりません',
     '{count} label pair overlaps': 'ラベル {count} 組が重なっています',
     '{count} label pairs overlap': 'ラベル {count} 組が重なっています',
     '{count} leader pair crosses': '引き出し線 {count} 組が交差しています',
@@ -1116,14 +1116,17 @@ test('an exported interactive SVG opens the annotation of a region label drawn i
   assert.equal(closestAnnotation(element({}, stray)), null);
 });
 
-test('every label fit string that shows a size names the unit word Python owns', async () => {
-  // The strings are catalog keys, so the word is written in their text: a twin of SVG_SIZE_UNIT
-  // (gbdraw/core/figure_length.py), which tools/generate_web_contracts.py carries here (OV-4125).
+test('every label fit string that shows a size takes the unit word from Python', async () => {
+  // The unit word is SVG_SIZE_UNIT (gbdraw/core/figure_length.py), which tools/generate_mode_profiles.py carries into
+  // MODE_PROFILE_DATA.figureLength.svgSizeUnit; the strings hold a `{unit}` placeholder for it and write no unit word
+  // themselves, so no catalog key or translation copies it (OV-4125).
   const { readFile } = await import('node:fs/promises');
-  const { SVG_SIZE_UNIT } = await import('../../tools/i18n/label-fit-words.generated.mjs');
+  const { MODE_PROFILE_DATA } = await import('../../gbdraw/web/js/mode-profiles.generated.js');
   const source = await readFile(new URL('../../gbdraw/web/js/services/label-fit.js', import.meta.url), 'utf8');
-  const units = [...source.matchAll(/\{size\}(\s*)([^\s'(),.]*)/g)].map((match) => `${match[1]}${match[2]}`);
-  assert.equal(units.length, 30);
-  assert.deepEqual([...new Set(units)], [` ${SVG_SIZE_UNIT}`]);
+  const after = [...source.matchAll(/\{(size|spacing)\}(\s*)([^\s'(),.]*)/g)].map((match) => `${match[2]}${match[3]}`);
+  assert.equal(after.length, 31);
+  assert.deepEqual([...new Set(after)], [' {unit}']);
   assert.doesNotMatch(source, /\bpt\b/);
+  assert.equal(MODE_PROFILE_DATA.figureLength.svgSizeUnit, 'px');
+  assert.equal(labelFitRowReasonText({ kind: 'spacing_limit', limit: 2 }), 'Does not fit down to 2 px label spacing');
 });

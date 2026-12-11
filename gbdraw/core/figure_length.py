@@ -5,8 +5,9 @@ A length is a positive decimal number and a unit, ``mm``, ``cm``, ``in`` or ``px
 A bare number is refused: every other gbdraw size is in px, while journals give column widths in mm, so a bare
 ``180`` would be misread either way. A px is a CSS px, 96 per inch.
 
-``SVG_SIZE_UNIT`` is the one owner of the word for that unit: every message, help line and Web setting that gives a
-font size, a stroke width or another SVG length names it with this word.
+``SVG_SIZE_UNIT`` is the word for that unit. The label fit sentences, the units of the Web's label fit settings, the
+Web's label fit strings (through ``figure_length_unit_table``), the CLI help lines that write the unit as "px" and the
+``--canvas_padding`` and Linear record gap refusals take it from here; help lines that say "pixels" keep that word.
 """
 
 from __future__ import annotations
@@ -23,7 +24,8 @@ from gbdraw.exceptions import ValidationError
 FigureLengthUnit: TypeAlias = Literal["mm", "cm", "in", "px"]
 FIGURE_LENGTH_UNITS: tuple[FigureLengthUnit, ...] = get_args(FigureLengthUnit)
 # The unit of every gbdraw size that is not a figure length: font sizes, stroke widths, radii and track widths are
-# written into the SVG as bare numbers, so they are SVG px (1 px = 0.75 pt only when the figure is printed).
+# written into the SVG as bare numbers, so they are SVG px (1 px = 0.75 pt only when the figure is printed). The
+# module docstring lists which texts name the unit with this word.
 SVG_SIZE_UNIT: FigureLengthUnit = "px"
 CSS_PX_PER_INCH = 96.0
 _PX_PER_UNIT: dict[FigureLengthUnit, float] = {
@@ -94,20 +96,23 @@ class FigureLength:
 
 class FigureLengthUnitTable(TypedDict):
     """The units a figure length takes, as the Web reads them (``gbdraw/mode_profiles.py`` ``figureLength``): each
-    unit in the order the Web lists it, its CSS px, and the decimals a message writes it with."""
+    unit in the order the Web lists it, its CSS px, and the decimals a message writes it with; and the word of every
+    other gbdraw size (``SVG_SIZE_UNIT``), which the Web's label fit strings fill in."""
 
     units: list[FigureLengthUnit]
     pxPerUnit: dict[FigureLengthUnit, float]
     messageDecimals: dict[FigureLengthUnit, int]
+    svgSizeUnit: FigureLengthUnit
 
 
 def figure_length_unit_table() -> FigureLengthUnitTable:
-    """The unit table of a figure length, the one source of the Web's units, px per unit, and decimals."""
+    """The unit table of a figure length, the one source of the Web's units, px per unit, decimals and size unit word."""
 
     return {
         "units": list(FIGURE_LENGTH_UNITS),
         "pxPerUnit": dict(_PX_PER_UNIT),
         "messageDecimals": dict(_MESSAGE_DECIMALS),
+        "svgSizeUnit": SVG_SIZE_UNIT,
     }
 
 

@@ -20,7 +20,7 @@ export const FIGURE_HEIGHT_PATH = 'canvas.figure_height';
 /**
  * Python's unit table (`figure_length_unit_table` in gbdraw/core/figure_length.py).
  * @typedef {{ units: readonly FigureLengthUnit[], pxPerUnit: Readonly<Record<FigureLengthUnit, number>>,
- *   messageDecimals: Readonly<Record<FigureLengthUnit, number>> }} FigureLengthUnitTable
+ *   messageDecimals: Readonly<Record<FigureLengthUnit, number>>, svgSizeUnit: FigureLengthUnit }} FigureLengthUnitTable
  */
 const UNIT_TABLE = /** @type {FigureLengthUnitTable} */ (MODE_PROFILE_DATA.figureLength);
 /** The units of the field's unit selects, in Python's order. */

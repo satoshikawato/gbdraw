@@ -445,7 +445,7 @@ def _add_circular_center_args(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         '--center_reserved_radius',
-        help='Override the center-label reserved radius for circular track packing (in px; must be >= 0).',
+        help=f'Override the center-label reserved radius for circular track packing (in {SVG_SIZE_UNIT}; must be >= 0).',
         type=argparse_float)
     parser.add_argument(
         '--no_track_narrowing',
@@ -460,7 +460,7 @@ def _add_circular_center_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         '--track_narrowing_min_px',
         help=(
-            'The narrowest width (px; must be >= 0) an inside track with an Auto width takes when it is narrowed for '
+            f'The narrowest width ({SVG_SIZE_UNIT}; must be >= 0) an inside track with an Auto width takes when it is narrowed for '
             'the center definition (default: 30). A narrower track, or a typed width, is not narrowed.'
         ),
         type=argparse_float)
@@ -501,11 +501,11 @@ def _add_conservation_ring_args(parser: argparse.ArgumentParser) -> None:
         default=None)
     parser.add_argument(
         '--conservation_ring_width',
-        help='Similarity ring width for circular mode (in px; must be > 0).',
+        help=f'Similarity ring width for circular mode (in {SVG_SIZE_UNIT}; must be > 0).',
         type=argparse_float)
     parser.add_argument(
         '--conservation_ring_gap',
-        help='Similarity ring gap for circular mode (in px; must be > 0).',
+        help=f'Similarity ring gap for circular mode (in {SVG_SIZE_UNIT}; must be > 0).',
         type=argparse_float)
 
 
@@ -677,11 +677,11 @@ def _add_circular_scale_args(parser: argparse.ArgumentParser) -> None:
         type=argparse_float)
     parser.add_argument(
         '--circular_label_spacing',
-        help='Circular label-to-label vertical spacing in px (optional; float; must be > 0).',
+        help=f'Circular label-to-label vertical spacing in {SVG_SIZE_UNIT} (optional; float; must be > 0).',
         type=argparse_float)
     parser.add_argument(
         '--feature_width',
-        help='Feature track width for circular mode (in px; must be > 0).',
+        help=f'Feature track width for circular mode (in {SVG_SIZE_UNIT}; must be > 0).',
         type=argparse_float)
 
 
@@ -714,7 +714,7 @@ def _add_gc_track_size_args(parser: argparse.ArgumentParser) -> None:
 
     parser.add_argument(
         '--gc_content_width',
-        help='GC content track width for circular mode (in px; must be > 0).',
+        help=f'GC content track width for circular mode (in {SVG_SIZE_UNIT}; must be > 0).',
         type=argparse_float)
     parser.add_argument(
         '--gc_content_radius',
@@ -723,7 +723,7 @@ def _add_gc_track_size_args(parser: argparse.ArgumentParser) -> None:
     _add_gc_content_axis_args(parser)
     parser.add_argument(
         '--gc_skew_width',
-        help='GC skew track width for circular mode (in px; must be > 0).',
+        help=f'GC skew track width for circular mode (in {SVG_SIZE_UNIT}; must be > 0).',
         type=argparse_float)
     parser.add_argument(
         '--gc_skew_radius',
@@ -775,7 +775,7 @@ def _circular_parser() -> argparse.ArgumentParser:
     _add_depth_color_arg(parser)
     parser.add_argument(
         '--depth_width',
-        help='Depth track width for circular mode (in px; must be > 0).',
+        help=f'Depth track width for circular mode (in {SVG_SIZE_UNIT}; must be > 0).',
         type=argparse_float)
     _add_depth_axis_args(parser)
     parser.add_argument(

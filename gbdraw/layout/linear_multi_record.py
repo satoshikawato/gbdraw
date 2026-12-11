@@ -8,6 +8,7 @@ from typing import Literal, Mapping, NewType, Sequence
 
 from Bio.SeqRecord import SeqRecord
 
+from gbdraw.core.figure_length import SVG_SIZE_UNIT
 from gbdraw.core.numeric import compensated_sum
 from gbdraw.exceptions import ValidationError
 from gbdraw.layout.linear import AxisGapResolution, CollisionBand, resolve_axis_gap
@@ -451,11 +452,12 @@ def _row_refusal(
         advice = f"The marks between the windows of the row need more width than the figure has: {others}"
     else:
         limit, auto_fits = _figure_gap_advice(marks_by_row, width)
-        smaller = f"a record gap smaller than {limit:g} px" if limit > 0 else "the record gap to 0 px"
+        smaller = f"a record gap smaller than {limit:g}" if limit > 0 else "the record gap to 0"
+        smaller = f"{smaller} {SVG_SIZE_UNIT}"
         reason = "ROW_AUTO_GAPS" if auto_gap else "ROW_WIDTH"
         advice = (
-            f"The Auto record gap of {record_gaps[row]:g} px, with the marks between the windows of the row, needs "
-            f"more width than the figure has: set {smaller}, {others}"
+            f"The Auto record gap of {record_gaps[row]:g} {SVG_SIZE_UNIT}, with the marks between the windows of the "
+            f"row, needs more width than the figure has: set {smaller}, {others}"
             if auto_gap
             else f"Set {smaller}" + (" or leave it unset (Auto)" if auto_fits else "") + f", {others}"
         )
