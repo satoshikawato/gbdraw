@@ -575,3 +575,81 @@ test('the ring list keeps each ring in its own row through Move series, a Genera
       ...drawing.adv.circular_track_slots.filter((slot) => !isManagedConservationSlot(slot)));
   }
 });
+
+// OV-4032 (review r2): a drawing whose rings no reconcile has named yet, a Duplicate's copy (and the legacy configuration
+// Load's, the same copy), lists each ring in a row keyed by its ring key; its first reconcile keeps each ring in that row.
+// A Generate names every ring by its searched table, and a Remove of the first of two copies of one file moves the
+// second copy's key.
+test("a duplicated drawing's first Generate and first Remove keep each ring in its own row", async () => {
+  const drawing = circular();
+  drawing.circularSources.splice(0, drawing.circularSources.length,
+    { uid: 'record-1', gb: state.inputFiles.registerFile(textFile('reference.gb', REFERENCE_GENBANK)), gff: null, fasta: null });
+  drawing.circularRecordList.value = [{ uid: 'record-1', k: 1, identity: 'record-1', selector: '#1', record_id: 'REFERENCE',
+    record_length: 8, detectedTopology: 'linear' }];
+  drawing.circularConservation.enabled = true;
+  for (const [name, same] of [['A', false], ['P', true], ['Q', true]]) {
+    await files.addCircularConservationComparisonFile({ target: { files: [genomeFile(same)], value: 'x' } });
+    drawing.circularConservation.series[drawing.circularConservation.series.length - 1].label = name;
+  }
+  // The ring controls of the shown drawing (the copy).
+  const shownFiles = createCircularConservationComparisonFiles({
+    state, shownAction: (_mode, action) => action(state.activeDrawing()), editLosatRows: () => {}, runUndoable: async () => undefined,
+    setRingGenomeLists: sources.setRingGenomeLists,
+    setCircularConservationSourceFiles: sources.setCircularConservationSourceFiles,
+    reconcileCircularConservation: sources.reconcileCircularConservation,
+    refreshCircularConservationSlots: sources.refreshCircularConservationSlots,
+    askRingSourceRemoval: sources.askRingSourceRemoval
+  });
+  /** Each ring's row key in the shown drawing's ring list, in series order, by the ring's label. */
+  const rows = () => panel.circularConservationSeriesRows.value.map((row) => [state.activeDrawing().circularConservation.series[row.index].label, row.key]);
+  const duplicate = (copyId) => {
+    const copy = sessionConfig.duplicateDrawingState(drawing, copyId);
+    state.addDrawing(copy, 'Copy', 1);
+    sessionConfig.installShownDrawing(copyId);
+    return copy;
+  };
+  const dropShown = () => {
+    const id = state.activeDrawing().id;
+    sessionConfig.installShownDrawing('circular');
+    state.removeDrawing(id, { takeSlot: () => null });
+  };
+
+  const copy = duplicate('circular-2');
+  const listed = new Map(rows());
+  assert.deepEqual([...listed.keys()], ['A', 'P', 'Q'], 'the copy lists the three rings');
+  assert.equal(new Set(listed.values()).size, 3, 'three rows of their own in the copy');
+  const searched = searchedRingSources(copy);
+  const filesData = await sessionConfig.serializeActiveRenderFiles(state, copy);
+  const tables = searched.map((ring, index) => ({
+    name: `${ring.fileName.replace(/\.[^.]+$/, '')}.circular_conservation.losatn.tsv`,
+    text: `q\ts\t100\t8\t0\t0\t1\t8\t1\t8\t1e-9\t2${index}\n`
+  }));
+  const canonical = buildCanonicalRenderRequest({ state, drawing: copy, filesData,
+    resolvedCircularConservation: losatRequestRings(searched, tables, ringGenomeFileLists(filesData.c_conservation_fastas)) });
+  sources.adoptCircularRingResult(copy, (installRings) => sessionConfig.adoptCanonicalRenderArtifacts(canonical, {
+    adoptOwnedRequest: true, drawing: copy, conservationPairs: NO_CONSERVATION_PAIRS, installRings }), { searched });
+  assert.equal(copy.files.c_conservation_blasts_source, 'losat-cache', "the copy's Generate adopted its LOSAT-cache result");
+  assert.deepEqual(rows(), [...listed], "the copy's first Generate keeps each ring in its row");
+  dropShown();
+
+  duplicate('circular-2');
+  const copied = new Map(rows());
+  shownFiles.removeCircularConservationSource(1);
+  assert.deepEqual(rows(), [['A', copied.get('A')], ['Q', copied.get('Q')]], "Remove P in the copy keeps A and Q in their rows");
+  dropShown();
+
+  // Add file on P's row, listed after Q: the change of P's files gives P a key of its own and Q the first copy's key,
+  // then the series' reconcile names them; each ring keeps its row through both moves of its key.
+  panel.moveCircularConservationSeries(1, 1);
+  duplicate('circular-2');
+  const before = rows();
+  assert.deepEqual(before.map(([label]) => label), ['A', 'Q', 'P'], 'the copy lists P after Q');
+  shownFiles.addRingRowFiles(2, { target: { files: [genomeFile(false)], value: 'x' } });
+  const [, qKey, pKey] = drawing.circularConservation.series.map(({ sourceKey }) => sourceKey);
+  const [, qAfter, pAfter] = state.activeDrawing().circularConservation.series.map(({ sourceKey }) => sourceKey);
+  assert.deepEqual([qAfter, pAfter !== pKey && pAfter !== qKey], [pKey, true], "Q takes P's key, P a key of its own");
+  assert.deepEqual(rows(), before, "Add file on P's row in the copy keeps each ring in its row");
+  dropShown();
+  while (drawing.circularConservation.series.length > 0) files.removeCircularConservationSource(0);
+  bindDrawingInputFileTree(state.inputFiles, drawing.slices.inputs, 'c_conservation_fastas', []);
+});
