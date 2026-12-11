@@ -1924,7 +1924,7 @@ test('an Undo inside the rerender of a label text edit leaves the label Generate
   await editFl2LabelText(page);
   await insideHeldRerender(page);
   // The rerender is held, so the Undo is not followed by a settle here.
-  await page.evaluate(() => window.__GBDRAW_HISTORY__.undo());
+  await evaluateWithRetainedPromise(page, () => window.__GBDRAW_HISTORY__.undo());
   expect(await page.evaluate(() => Object.values(window.__GBDRAW_APP__.featureOverrides)
     .filter((row) => row.labelText).length), 'the Undo takes the label text back').toBe(0);
   await releaseRerender(page);

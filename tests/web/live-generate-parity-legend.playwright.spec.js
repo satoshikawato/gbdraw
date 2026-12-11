@@ -2633,7 +2633,7 @@ test('an Undo inside the rerender of a visibility rule removal leaves the Legend
       .findIndex((entry) => (entry.originalCaption || entry.caption) === 'repeat_region'));
   });
   // The rerender is held, so the Undo is not followed by a settle here.
-  await page.evaluate(() => window.__GBDRAW_HISTORY__.undo());
+  await evaluateWithRetainedPromise(page, () => window.__GBDRAW_HISTORY__.undo());
   expect(await page.evaluate(async () => (await import('/gbdraw/web/js/state.js')).state.activeDrawing()
     .featureVisibilityManualRules.length), 'the Undo brings the rule back').toBe(1);
   await releaseRerender(page);
