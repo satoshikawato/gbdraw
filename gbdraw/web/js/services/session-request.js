@@ -5464,7 +5464,9 @@ const generationResourceIdentity = (resource) => {
   const owner = /** @type {UnvalidatedFields<'arrayBuffer' | 'data' | 'encoding'>} */ (getResourcePayloadOwner(resource));
   const backing = /** @type {SessionResourceSource | null} */ (getSessionResourceSource(owner));
   if (backing?.descriptor) return { bindings: [backing.descriptor] };
-  if (typeof owner?.arrayBuffer === 'function'
+  // A File, or a Session resource that holds its payload: a Session file's entry (what Load commits, named by its
+  // reader as a view's source is) or encoded text.
+  if (typeof owner?.arrayBuffer === 'function' || fileBackedReaderOf(owner)
     || (typeof owner?.data === 'string' && owner?.encoding)) {
     return { bindings: [owner] };
   }
