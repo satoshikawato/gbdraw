@@ -710,6 +710,44 @@ test('a Legend rename between rows of different feature types offers no Merge', 
   await expectLiveEqualsGenerate(page, { label: 'repeat_region row renamed onto a CDS row with Keep both' });
 });
 
+// OV-4132 (PD-OI-061 scenario revision 5): the Legend item popup gives the
+// type tRNA another default color, then the rule row beta (CDS, in tRNA's old
+// palette color) is renamed "tRNA" before any Generate. Keep both keeps the
+// typed name and numbers both rows in Legend order, live and at Generate, in
+// one History step; the dialog said those names (OV-4135).
+test('Keep both onto a type row given another default color numbers both rows, live = Generate (OV-4132)', async ({ page }) => {
+  test.setTimeout(240_000);
+  await openWithGenBank(page, 'tests/test_inputs/HmmtDNA.gbk');
+  await generate(page);
+  const oldColor = await page.evaluate(() => String(window.__GBDRAW_APP__.appliedPaletteColors.tRNA).toLowerCase());
+  await addColorRule(page, { feat: 'CDS', qual: 'gene', val: '^ND1$', color: oldColor, cap: 'beta' });
+  await generate(page);
+  await evaluateWithRetainedPromise(page, async () => {
+    const app = window.__GBDRAW_APP__;
+    await app.updateLegendEntryColorInPopup(app.legendEntries.findIndex((entry) => entry.caption === 'tRNA'), '#123456');
+  });
+  await settleLive(page);
+  const rows = async () => (await semanticSnapshot(page)).legend
+    .filter((row) => ['tRNA', 'beta'].some((name) => row.caption.startsWith(name))).map((row) => [row.caption, row.fill.toLowerCase()]);
+  const before = await rows();
+  expect(before, 'the popup set the type\'s default color').toEqual([['tRNA', '#123456'], ['beta', oldColor]]);
+  await renameRow(page, 'beta', 'tRNA');
+  await conflictAsked(page);
+  await expect(keepBothButton(page)).toHaveText('Keep both: name it "tRNA (2)"');
+  await expect(page.locator('#legend-rename-description p', { hasText: /The existing "/ }))
+    .toHaveText('The existing "tRNA" becomes "tRNA (1)".');
+  await chooseKeepBoth(page);
+  expect(await page.evaluate(() => window.__GBDRAW_APP__.legendRenameDialog.show), 'the dialog closed').toBe(false);
+  const kept = [['tRNA (1)', '#123456'], ['tRNA (2)', oldColor]];
+  expect(await rows(), 'two rows, numbered in Legend order').toEqual(kept);
+  await history(page, 'undo');
+  expect(await rows(), 'one Undo restores beta').toEqual(before);
+  await history(page, 'redo');
+  expect(await rows(), 'Redo keeps both again').toEqual(kept);
+  await expectLiveEqualsGenerate(page, { label: 'beta renamed onto the recolored tRNA type row with Keep both' });
+  expect(await rows(), 'Generate keeps both rows').toEqual(kept);
+});
+
 // PD-OI-061 revision 4 (OV-582): two color-rule rows of one feature type. The
 // rename asks as for any other row, Merge leaves one row in the target's
 // color, and Generate agrees.

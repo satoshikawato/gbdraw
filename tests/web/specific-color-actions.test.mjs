@@ -790,11 +790,11 @@ const STROKE = { strokeColor: '#111111', strokeWidth: 3 };
 // `deleted`: the rows the user deleted, [key, color]; the displayed Result's inventory has them after `rows`, and
 // the Result draws them hidden, as Python draws a deleted row.
 // The displayed Result and the Legend of `s`, and the Legend owner over them.
-const typeRowState = async (s, { rows, features, rules, strokeOn, strokes = {}, colors = {}, deleted = [], listed = rows.map(([key]) => key) }) => {
+const typeRowState = async (s, { rows, features, rules, strokeOn, strokes = {}, colors = {}, deleted = [], listed = rows.map(([key]) => key), palette = { CDS: '#54bcf8', tRNA: '#e6194b' } }) => {
   const ref = (value) => ({ value });
   s.state.extractedFeatures.value = features;
   Object.assign(s.state, {
-    appliedPaletteColors: ref({ CDS: '#54bcf8', tRNA: '#e6194b' }),
+    appliedPaletteColors: ref({ ...palette }),
     originalLegendOrder: ref([...rows, ...deleted].map(([key]) => key)),
     deletedLegendEntries: ref(deleted.map(([key, color]) => ({ caption: key, originalCaption: key, color }))), dormantLegendEntries: ref([]),
     originalLegendColors: ref(Object.fromEntries([...rows, ...deleted])), legendStrokeOverrides: { ...strokes, [strokeOn]: { ...STROKE } },
@@ -999,6 +999,28 @@ test('a rename that joins another listed row keeps that row and its records (OV-
   assert.deepEqual(live.keys, ['delta', 'alpha'], 'the joined row keeps its place');
   assert.deepEqual({ ...live.strokes.alpha }, alphaStroke, 'the joined row keeps its stroke record');
   assert.deepEqual(live.colors, { alpha: '#123456' }, 'and its Legend color');
+});
+
+// OV-4132 (PD-OI-061 scenario revision 5): Keep both renames rule row "beta" (CDS, in the palette's old tRNA color)
+// to "tRNA" after the Legend item popup gave the type tRNA the default color #123456 (the applied palette colors),
+// before any Generate: the displayed Result still draws both rows in #e6194b. The tRNA feature is first, as in the
+// app. `gbdraw circular` draws two rows, the type row "tRNA" and "tRNA [#e6194b]" in beta's place; the Legend
+// numbers them "tRNA (1)" and "tRNA (2)". The commit is the one Keep both makes for a row renamed whole
+// (color-actions.js); the defect refused it with LEGEND_ROW_CONFLICT.
+test('Keep both onto a type row given another default color draws two rows (OV-4132)', async () => {
+  const live = await typeRowCommit({
+    rows: [['tRNA', '#e6194b'], ['beta', '#e6194b'], ['other proteins', '#54bcf8']],
+    features: [ft, { ...fa, fill_color: '#e6194b' }, fb],
+    rules: [{ ...ruleB, val: '^a$', cap: 'beta' }], edit: (current) => [{ ...current[0], cap: 'tRNA' }], strokeOn: 'beta',
+    palette: { CDS: '#54bcf8', tRNA: '#123456' },
+    commit: ['rename', {
+      previousLegendIntents: [{ caption: 'beta', color: '#e6194b' }],
+      legendPlacement: { name: 'tRNA', color: '#e6194b', at: 'beta', replaces: true }
+    }]
+  });
+  assert.deepEqual(live.keys, ['tRNA', 'tRNA [#e6194b]', 'other proteins'], 'the Legend keys of `gbdraw circular`, beta\'s row in its place');
+  assert.deepEqual({ ...live.strokes['tRNA [#e6194b]'] }, STROKE, 'beta\'s stroke record follows its row');
+  assert.deepEqual(live.takenOver, [], 'the type row stays a row of its own');
 });
 
 // OV-344: the rows a rule commit draws are those of the displayed Result. A
