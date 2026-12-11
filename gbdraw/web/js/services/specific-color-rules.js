@@ -580,6 +580,9 @@ const tableLegendRows = (context, rules, otherRows) => {
  *   rule's, never a type's row a rule joins.
  * @property {Map<PythonLegendKey, PythonLegendKey>} rekeyed The rows both tables draw under another key, old key to
  *   new key: a rule group re-allocated (`rekeyedRuleRows`), or a type's row a rule row now draws first.
+ * @property {Set<PythonLegendKey>} typeRowsTakenOver The keys of the type rows the current table draws that a
+ *   re-keyed rule row takes in the candidate table (a rule that takes every feature of the type gives another rule's
+ *   row the type row's key): the only rows a re-keyed row replaces. A rule row both tables draw is none of them.
  */
 
 // The rows a commit of the `candidate` rule table reads, from the rows Generate draws for the `current` and the
@@ -608,6 +611,7 @@ export const ruleCommitLegendRows = (context, current, candidate) => {
       if (from !== undefined && from !== row.key) rekeyed.set(from, row.key);
     }
   }
+  const currentTypeKeys = new Set(before.rows.filter((row) => row.rule === null).map((row) => row.key));
   const drawnKeys = new Set(after.rows.map((row) => row.key));
   const dropped = before.known && after.known
     ? before.rows.filter((row) => row.rule === null && !drawnKeys.has(row.key)).map((row) => row.key) : [];
@@ -618,7 +622,8 @@ export const ruleCommitLegendRows = (context, current, candidate) => {
       const { cap, color } = /** @type {SpecificColorRule} */ (rule);
       return { caption: key, color, ...(cap === key ? {} : { name: cap }) };
     }),
-    rekeyed
+    rekeyed,
+    typeRowsTakenOver: new Set([...rekeyed.values()].filter((key) => currentTypeKeys.has(key)))
   };
 };
 

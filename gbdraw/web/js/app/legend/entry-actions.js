@@ -219,6 +219,8 @@ const dormantAfterDraw = (drawing, { previous, dormant, drawn }) => {
 const NO_DEFAULT_ROW = () => null;
 /** @type {ReadonlySet<PythonLegendKey>} A preparation that names no owned rows: the rules own no listed row. */
 const NO_OWNED_KEYS = Object.freeze(new Set());
+/** @type {ReadonlySet<PythonLegendKey>} A commit whose re-keyed rule rows take over no type row. */
+const NO_TYPE_ROWS_TAKEN_OVER = Object.freeze(new Set());
 /**
  * The type whose row a listed row is before a rule commit: K for K's own row and for K's "other" row (the rule owner's
  * `featureLegendRows(...).otherRowType` of the current rule table), else the row's key.
@@ -262,17 +264,20 @@ const outside = (keys) => (key) => !keys.has(key);
 const recordOutside = (record, keys) => Object.fromEntries(Object.entries(record).filter(([key]) => !keys.has(key)));
 
 // The rows a rule commit moves to their new keys (`rekeyed`, old key to new key): a row it removes whose new key it
-// adds, or whose new key is a listed row it owns and keeps (`replaced`): a rule that takes every feature of a type
-// gives another rule's row the type row's key, so that row replaces the type row (OV-4043).
+// adds, or whose new key is a listed type row it owns and keeps that the rule owner says a re-keyed rule row takes
+// over (`typeRowsTakenOver`: a rule that takes every feature of a type gives another rule's row the type row's key,
+// OV-4043); that row replaces the type row (`replaced`). Any other listed row a pair names, such as the row a
+// rename joins (OV-2193), stays with its records.
 /**
  * @param {ReadonlyMap<PythonLegendKey, PythonLegendKey>} rekeyed @param {ReadonlySet<string>} removed
  * @param {ReadonlyMap<string, unknown>} added @param {readonly { caption: PythonLegendKey }[]} owned
+ * @param {ReadonlySet<PythonLegendKey>} typeRowsTakenOver
  * @returns {{ moves: Map<PythonLegendKey, PythonLegendKey>, replaced: Set<PythonLegendKey> }}
  */
-const rekeyedRowMoves = (rekeyed, removed, added, owned) => {
+const rekeyedRowMoves = (rekeyed, removed, added, owned, typeRowsTakenOver) => {
   const ownedKeys = new Set(owned.map(({ caption }) => caption));
   const replaced = new Set([...rekeyed].filter(([from, to]) => (
-    removed.has(from) && !added.has(to) && !removed.has(to) && ownedKeys.has(to)
+    removed.has(from) && !added.has(to) && !removed.has(to) && ownedKeys.has(to) && typeRowsTakenOver.has(to)
   )).map(([, to]) => to));
   return { moves: new Map([...rekeyed].filter(([from, to]) => removed.has(from) && (added.has(to) || replaced.has(to)))), replaced };
 };
@@ -571,11 +576,12 @@ export const createLegendEntryActions = ({
    * @param {(EntryRecord & { name?: string })[]} intents
    * @param {{ drawing?: DrawingState, ownedKeys?: ReadonlySet<PythonLegendKey>, isCurrent?: () => boolean,
    *   placement?: LegendRowPlacement | null, rekeyed?: ReadonlyMap<PythonLegendKey, PythonLegendKey>,
+   *   typeRowsTakenOver?: ReadonlySet<PythonLegendKey>,
    *   legendOrder?: readonly PythonLegendKey[] | null, defaultRowOf?: DefaultRowOf, rowTypeOf?: RowTypeOf }} [options]
    */
   const prepareFileLegendEntries = async (intents, {
     drawing = state.activeDrawing(), ownedKeys = NO_OWNED_KEYS, isCurrent = () => true, placement = null, rekeyed = new Map(),
-    legendOrder = null, defaultRowOf = NO_DEFAULT_ROW, rowTypeOf = OWN_ROW_TYPE
+    typeRowsTakenOver = NO_TYPE_ROWS_TAKEN_OVER, legendOrder = null, defaultRowOf = NO_DEFAULT_ROW, rowTypeOf = OWN_ROW_TYPE
   } = {}) => {
     const mountedSvg = svgContainer.value?.querySelector('svg');
     if (getAllFeatureLegendGroups(mountedSvg).length === 0) {
@@ -635,11 +641,11 @@ export const createLegendEntryActions = ({
         // its new key: the row and every record stored under its key move to
         // the new key in place (OV-660), so it keeps its place, its rank in
         // the inventory, and its edits; the Result shows it before the row it
-        // replaces. A row re-keyed to the key of a listed row the commit owns
-        // and keeps (`replaced`: a rule that takes every feature of a type
-        // gives another rule's row the type row's key, OV-4043) replaces that
-        // row, whose records go.
-        const { moves, replaced } = rekeyedRowMoves(rekeyed, removed, added, owned);
+        // replaces. A row re-keyed to the key of a listed type row it takes
+        // over (`replaced`: a rule that takes every feature of a type gives
+        // another rule's row the type row's key, OV-4043) replaces that row,
+        // whose records go.
+        const { moves, replaced } = rekeyedRowMoves(rekeyed, removed, added, owned, typeRowsTakenOver);
         /** @type {Map<string, string>} A row the commit adds, and the row it is shown before. */
         const before = new Map([...moves].map(([from, to]) => [to, from]));
         if (moves.size > 0) {

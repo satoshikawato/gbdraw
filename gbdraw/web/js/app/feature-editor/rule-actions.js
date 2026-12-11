@@ -101,7 +101,8 @@ import {
  * the listed rows the current rules own, which the commit may change or remove.
  * @typedef {(intents: RuleLegendIntent[], options?: { drawing?: DrawingState, ownedKeys?: ReadonlySet<PythonLegendKey>,
  *   isCurrent?: () => boolean, placement?: import('../legend/entry-actions.js').LegendRowPlacement | null,
- *   rekeyed?: ReadonlyMap<PythonLegendKey, PythonLegendKey>, legendOrder?: readonly PythonLegendKey[] | null,
+ *   rekeyed?: ReadonlyMap<PythonLegendKey, PythonLegendKey>, typeRowsTakenOver?: ReadonlySet<PythonLegendKey>,
+ *   legendOrder?: readonly PythonLegendKey[] | null,
  *   defaultRowOf?: import('../legend/entry-actions.js').DefaultRowOf, rowTypeOf?: import('../legend/entry-actions.js').RowTypeOf
  * }) => Promise<PreparedFileLegend | false>} PrepareFileLegendEntriesPort
  */
@@ -263,7 +264,8 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
   // rows the rules leave in the Legend editor's record of added rows
   // (`addedLegendCaptions`). `removedRuleRows` are
   // the rows of current rules that no candidate rule names, drawn or not;
-  // `rekeyed` are the rows both rule tables hold under another key (OV-645).
+  // `rekeyed` are the rows both rule tables hold under another key (OV-645),
+  // and `typeRowsTakenOver` the type rows a re-keyed rule row takes (OV-4043).
   /**
    * @param {DrawingState} drawing
    * @param {readonly Partial<SpecificColorRule>[]} candidateRules
@@ -271,7 +273,7 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
    */
   const candidateLegendIntents = (drawing, candidateRules, retiredLegendIntents) => {
     const displayed = displayedLegendRowContext(state, drawing);
-    const { rendererRows, takenKeys, intents, rekeyed } = ruleCommitLegendRows({
+    const { rendererRows, takenKeys, intents, rekeyed, typeRowsTakenOver } = ruleCommitLegendRows({
       ...displayed,
       rules: [...drawing.manualSpecificRules, ...candidateRules,
         ...retiredLegendIntents.map(intent => ({ cap: intent.caption, color: intent.color }))]
@@ -305,6 +307,7 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
       ownedCaptions,
       removedRuleRows: ruleRows.filter(row => !candidateCaptions.has(row.caption)),
       rekeyed,
+      typeRowsTakenOver,
       rendererRows,
       defaultRowOf: nextDefaultRowOf({ rules: candidateRules, features: displayed.features, palette: displayed.palette }),
       rowTypeOf: currentRowTypeOf(currentMatches)
@@ -580,7 +583,7 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
     const current = () => !state.sessionOperationAvailability() && isCurrent()
       && isRuleInputCurrent(candidate.snapshot);
     if (!current()) return false;
-    const { intents, ownedKeys, ownedCaptions, removedRuleRows, rekeyed, rendererRows, defaultRowOf, rowTypeOf } = candidateLegendIntents(drawing, candidate.rules, previousLegendIntents);
+    const { intents, ownedKeys, ownedCaptions, removedRuleRows, rekeyed, typeRowsTakenOver, rendererRows, defaultRowOf, rowTypeOf } = candidateLegendIntents(drawing, candidate.rules, previousLegendIntents);
     // OV-2194, OV-2247, OV-2248 (Owner 2026-10-29): Python's answer is where
     // Generate draws each row from the next table; its rule rows are keyed as
     // the commit keys them. A row Keep both places stays where it goes (D-29).
@@ -606,6 +609,7 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
       isCurrent: current,
       placement,
       rekeyed: inPlace,
+      typeRowsTakenOver,
       legendOrder: order,
       defaultRowOf,
       rowTypeOf

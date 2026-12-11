@@ -70,6 +70,7 @@ const setup = (evaluate = evaluatePythonRules, { createHistory = null, linear = 
   /** @type {ReadonlySet<string>} */
   let ownedKeys = new Set();
   let lastRekeyed = null;
+  let lastTypeRowsTakenOver = null;
   let lastDefaultRowOf = null;
   let openTransaction = null;
   const legendApplies = [];
@@ -87,9 +88,10 @@ const setup = (evaluate = evaluatePythonRules, { createHistory = null, linear = 
   const actions = createFeatureRuleActions({ref:value=>({value}),computed:get=>({get value(){return get();}}),state: view, ...ruleOwnerPorts(preparation),
     runUndoableCheckpoint: history?.runUndoableCheckpoint || transact('checkpoint'),
     runUndoable: history?.runUndoable || transact('intent'),
-    prepareFileLegendEntries: async (intents, {isCurrent,ownedKeys: owned,rekeyed,defaultRowOf}) => {
+    prepareFileLegendEntries: async (intents, {isCurrent,ownedKeys: owned,rekeyed,typeRowsTakenOver,defaultRowOf}) => {
     ownedKeys=owned;
     lastRekeyed=rekeyed;
+    lastTypeRowsTakenOver=typeRowsTakenOver;
     lastDefaultRowOf=defaultRowOf;
     await prepareLegend(intents);
     if (!isCurrent()) return false;
@@ -103,7 +105,7 @@ const setup = (evaluate = evaluatePythonRules, { createHistory = null, linear = 
   // `state` already has its drawing store, which a test may have made per mode.
   moveLegendRecords: (...args) => createLegendManager({ state, commitLegendRowRules: () => true }).moveLegendRecords(...args),
   projectPaletteAndRules:()=>true, ports:{requestAutomaticRerender:()=>{rerenders+=1;return true;}}, nextTick:async()=>{}, watch, ...options});
-  return {state,view,actions,history,preparation,transactions,transactionScopes,legendApplies, setLegendPreparation: fn => {prepareLegend=fn;}, ownedKeys:()=>ownedKeys, rekeyed:()=>lastRekeyed, defaultRowOf:()=>lastDefaultRowOf, rerenders:()=>rerenders, setRerendering};
+  return {state,view,actions,history,preparation,transactions,transactionScopes,legendApplies, setLegendPreparation: fn => {prepareLegend=fn;}, ownedKeys:()=>ownedKeys, rekeyed:()=>lastRekeyed, typeRowsTakenOver:()=>lastTypeRowsTakenOver, defaultRowOf:()=>lastDefaultRowOf, rerenders:()=>rerenders, setRerendering};
 };
 // Waits until a held Legend preparation has started (`ready`). A commit that
 // ends or throws before its Legend step fails the test at once instead of
@@ -785,7 +787,7 @@ const fb = { type: 'CDS', svg_id: 'b', fill_color: '#54bcf8', qualifiers: { gene
 const ruleA = { feat: 'CDS', qual: 'gene', val: '^a$', color: '#ff0000', cap: 'tRNA' };
 const ruleB = { ...ruleA, val: '^b$', color: '#e6194b' };
 const STROKE = { strokeColor: '#111111', strokeWidth: 3 };
-const typeRowCommit = async ({ rows, features, rules, edit, strokeOn, strokes = {} }) => {
+const typeRowCommit = async ({ rows, features, rules, edit, strokeOn, strokes = {}, colors = {}, commit = [] }) => {
   const s = setup();
   const ref = (value) => ({ value });
   s.state.extractedFeatures.value = features;
@@ -793,7 +795,7 @@ const typeRowCommit = async ({ rows, features, rules, edit, strokeOn, strokes = 
     appliedPaletteColors: ref({ CDS: '#54bcf8', tRNA: '#e6194b' }),
     originalLegendOrder: ref(rows.map(([key]) => key)), deletedLegendEntries: ref([]), dormantLegendEntries: ref([]),
     originalLegendColors: ref(Object.fromEntries(rows)), legendStrokeOverrides: { ...strokes, [strokeOn]: { ...STROKE } },
-    legendColorOverrides: {}, adv: {}, selectedResultIndex: ref(0), svgContainer: mounted(rows), svgContent: ref('<svg/>')
+    legendColorOverrides: { ...colors }, adv: {}, selectedResultIndex: ref(0), svgContainer: mounted(rows), svgContent: ref('<svg/>')
   });
   s.state.manualSpecificRules.push(...rules.map((rule) => ({ ...rule })));
   // The displayed Result was drawn from the current rules, so their matches are known.
@@ -807,15 +809,16 @@ const typeRowCommit = async ({ rows, features, rules, edit, strokeOn, strokes = 
   // makes the commit prepare once more, and that second answer is not the one to read.
   s.setLegendPreparation(async (intents) => {
     if (live) return;
-    const prepared = await legend.prepareFileLegendEntries(intents, { ownedKeys: s.ownedKeys(), rekeyed: s.rekeyed(), defaultRowOf: s.defaultRowOf() });
+    const prepared = await legend.prepareFileLegendEntries(intents, { ownedKeys: s.ownedKeys(), rekeyed: s.rekeyed(), typeRowsTakenOver: s.typeRowsTakenOver(), defaultRowOf: s.defaultRowOf() });
     prepared.apply();
     const drawing = s.view.activeDrawing();
     live = {
       keys: drawing.legendEntries.value.map(legendEntryKey), strokes: { ...drawing.legendStrokeOverrides },
-      rekeyed: [...s.rekeyed()], owned: [...s.ownedKeys()]
+      colors: { ...drawing.legendColorOverrides }, rekeyed: [...s.rekeyed()], owned: [...s.ownedKeys()],
+      takenOver: [...(s.typeRowsTakenOver() || [])]
     };
   });
-  assert.equal(await s.actions.commitSpecificRules(edit), true);
+  assert.equal(await s.actions.commitSpecificRules(edit, ...commit), true);
   return live;
 };
 const BEFORE_A = [['other proteins', '#54bcf8'], ['tRNA [#ff0000]', '#ff0000'], ['tRNA', '#e6194b']];
@@ -873,10 +876,9 @@ test('deleting the rule that took a type row\'s features moves another rule\'s r
     rows: [['tRNA', '#ff0000'], ['other proteins', '#54bcf8'], ['x', '#00aa00']], features: [fa, fb, { ...ft, fill_color: '#00aa00' }],
     rules: [ruleA, ruleH], edit: (current) => current.filter((rule) => rule.cap !== 'x'), strokeOn: 'tRNA'
   });
-  // `gbdraw circular` draws "tRNA [#ff0000]", "other proteins" and "tRNA"; the last two return with the automatic rerender.
-  const keys = live.keys.filter((key) => key !== 'other proteins');
-  assert.equal(keys.includes('tRNA [#ff0000]'), true, 'rule G\'s row by the key of `gbdraw circular`');
-  assert.equal(keys.includes('tRNA'), false, 'the type row is no rule row');
+  // `gbdraw circular` draws "tRNA [#ff0000]", "other proteins" and "tRNA"; the type row "tRNA" returns with the
+  // automatic rerender, and rule H's row "x" goes.
+  assert.deepEqual(live.keys, ['tRNA [#ff0000]', 'other proteins'], 'rule G\'s row by the key of `gbdraw circular`, in its order');
   assert.deepEqual({ ...live.strokes['tRNA [#ff0000]'] }, STROKE, 'rule G\'s stroke record follows its row');
   assert.equal(Object.hasOwn(live.strokes, 'tRNA'), false, 'and does not stay on the type row');
 });
@@ -890,9 +892,36 @@ test('adding a rule that takes a type row\'s features re-keys another rule\'s ro
   });
   assert.deepEqual(live.rekeyed, [['tRNA [#ff0000]', 'tRNA']], 'rule G\'s row takes the key `gbdraw circular` draws it under');
   assert.equal(live.owned.includes('tRNA'), true, 'the type row it replaces is the commit\'s');
+  assert.deepEqual(live.takenOver, ['tRNA'], 'and the rule owner names it as the type row rule G\'s row takes over');
   assert.deepEqual(live.keys, ['tRNA', 'other proteins', 'x'], 'the Legend keys of `gbdraw circular`, in its order');
   assert.deepEqual({ ...live.strokes.tRNA }, STROKE, 'rule G\'s stroke record follows its row; the type row\'s goes');
   assert.equal(Object.hasOwn(live.strokes, 'tRNA [#ff0000]'), false, 'and does not stay on the old key');
+});
+// OV-2193: renaming a whole row into another listed rule row of its color joins the two rows. The joined row is no
+// type row a re-keyed rule row takes over, so it keeps its place and its records, and the renamed row's records do
+// not move onto it.
+test('a rename that joins another listed row keeps that row and its records (OV-2193)', async () => {
+  const fbeta = { type: 'CDS', svg_id: 'b1', fill_color: '#2a9d8f', qualifiers: { gene: ['b1'] } };
+  const fdelta = { type: 'CDS', svg_id: 'd', fill_color: '#e9c46a', qualifiers: { gene: ['d'] } };
+  const falpha = { type: 'CDS', svg_id: 'al', fill_color: '#2a9d8f', qualifiers: { gene: ['al'] } };
+  const beta = { feat: 'CDS', qual: 'gene', val: '^b1$', color: '#2a9d8f', cap: 'beta' };
+  const delta = { feat: 'CDS', qual: 'gene', val: '^d$', color: '#e9c46a', cap: 'delta' };
+  const alpha = { feat: 'CDS', qual: 'gene', val: '^al$', color: '#2a9d8f', cap: 'alpha' };
+  const alphaStroke = { strokeColor: '#0000aa', strokeWidth: 5 };
+  const live = await typeRowCommit({
+    rows: [['beta', '#2a9d8f'], ['delta', '#e9c46a'], ['alpha', '#2a9d8f']], features: [fbeta, fdelta, falpha],
+    rules: [beta, delta, alpha], edit: (current) => [current[1], { ...current[0], cap: 'alpha' }, current[2]],
+    strokeOn: 'beta', strokes: { alpha: alphaStroke }, colors: { alpha: '#123456' },
+    // What the Legend name edit of a whole row passes (color-actions.js).
+    commit: ['rename', {
+      previousLegendIntents: [{ caption: 'beta', color: '#2a9d8f' }],
+      legendPlacement: { name: 'alpha', color: '#2a9d8f', at: 'beta', replaces: true }
+    }]
+  });
+  assert.deepEqual(live.takenOver, [], 'the joined row is no type row a re-keyed rule row takes over');
+  assert.deepEqual(live.keys, ['delta', 'alpha'], 'the joined row keeps its place');
+  assert.deepEqual({ ...live.strokes.alpha }, alphaStroke, 'the joined row keeps its stroke record');
+  assert.deepEqual(live.colors, { alpha: '#123456' }, 'and its Legend color');
 });
 
 // OV-344: the rows a rule commit draws are those of the displayed Result. A
@@ -1993,7 +2022,7 @@ test('a rule commit keeps a shown rule row while another rule\'s match is not kn
   let live = null;
   s.setLegendPreparation(async (intents) => {
     if (live) return;
-    const prepared = await legend.prepareFileLegendEntries(intents, { ownedKeys: s.ownedKeys(), rekeyed: s.rekeyed(), defaultRowOf: s.defaultRowOf() });
+    const prepared = await legend.prepareFileLegendEntries(intents, { ownedKeys: s.ownedKeys(), rekeyed: s.rekeyed(), typeRowsTakenOver: s.typeRowsTakenOver(), defaultRowOf: s.defaultRowOf() });
     prepared.apply();
     const drawing = s.view.activeDrawing();
     live = {
