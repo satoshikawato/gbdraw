@@ -1484,12 +1484,15 @@ def _build_linear_record_vertical_plans(
 def _row_caption_floors(
     rows_by_record: Sequence[int],
     feature_geometries: Sequence[LinearFeatureLaneGeometry],
-    nominal_feature_lanes: LinearFeatureLaneGeometry,
+    nominal_feature_lanes: LinearFeatureLaneGeometry | None,
 ) -> list[float | None]:
     """Where each record's caption stands at least above, in its feature lanes' frame (OV-3727): the top of one lane
     of features on each strand that some record of its row draws a feature on, as the records' measured lanes place
-    them. ``None`` where no record of the row draws a feature."""
+    them. ``None`` where no record of the row draws a feature, and for every record when no row holds several
+    records (no nominal lanes were measured: no record caption stands over a row of one record)."""
 
+    if nominal_feature_lanes is None:
+        return [None] * len(rows_by_record)
     strand_pools_by_row: dict[int, set[str]] = {}
     for row, geometry in zip(rows_by_record, feature_geometries, strict=True):
         strand_pools_by_row.setdefault(row, set()).update(lane.strand_pool for lane in geometry.lanes)
@@ -2557,8 +2560,9 @@ class _LinearTrackPlan:
     resolved_depth_heights_by_index: dict[int, float]
     primary_depth_track_index: int
     record_feature_lane_geometries: list[LinearFeatureLaneGeometry]
-    # The lanes of a record with no lane feature, as a features track draws them for underlays.
-    nominal_feature_lanes: LinearFeatureLaneGeometry
+    # The lanes of a record with no lane feature, as a features track draws them for underlays. Measured only when a
+    # row holds several records, the one place record captions stand above them (``_row_caption_floors``).
+    nominal_feature_lanes: LinearFeatureLaneGeometry | None
     # Each record's feature density layers by track id.
     record_feature_density: Sequence[Mapping[str, FeatureDensityLayer]]
 
@@ -2681,7 +2685,7 @@ def _linear_track_plan(
         resolved_depth_heights_by_index=resolved_depth_heights_by_index,
         primary_depth_track_index=min(resolved_depth_heights_by_index, default=0),
         record_feature_lane_geometries=record_feature_lane_geometries,
-        nominal_feature_lanes=feature_lanes({}, True),
+        nominal_feature_lanes=feature_lanes({}, True) if frame.multi_record_enabled else None,
         # The records share one window and one scale per track.
         record_feature_density=feature_density_record_layers(
             records,
