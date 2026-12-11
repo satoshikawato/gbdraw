@@ -37,7 +37,7 @@ from ..config.models import (
     CircularRenderProfile,
     GbdrawConfig,
 )
-from ..core.text import drawn_text_box
+from ..core.text import drawn_text_box, text_ink
 from ..diagrams.circular.presets import CircularTrackPreset, circular_feature_lane_direction_for_preset
 from ..auto_sizes import determine_length_parameter
 from ..layout.common import calculate_cds_ratio
@@ -66,12 +66,12 @@ from ..svg.arrows import (
 )
 from ..layout.text_geometry import annular_sector_parts
 from ..svg.circular_arcs import circle_point, circle_point_rad, position_angle, position_angle_rad, position_turn_angle
-from ..svg.circular_features import circular_feature_edge_radii_at
+from ..svg.circular_features import circular_feature_edge_radii, circular_feature_edge_radii_at
 from ..svg.ids import instance_svg_id
 from ..tracks.circular import NUMERIC_CIRCULAR_TRACK_RENDERERS
 
 # Keep dense large-font labels from being pushed excessively far from features.
-from gbdraw.layout.record_coordinates import RecordDisplayTransform
+from gbdraw.layout.record_coordinates import RecordDisplayTransform, span_over_origin
 
 MIN_BBOX_GAP_RATIO = 0.01
 MIN_BBOX_GAP_FLOOR_PX = 1.2
@@ -5670,30 +5670,182 @@ def rearrange_labels_fc(
     return _assign_leader_start_points(best_labels, total_length)
 
 
-def _is_label_embedded_in_segment(
-    label_start: float,
-    label_end: float,
-    segment_start: int,
-    segment_end: int,
+# Where an embedded label's glyphs are tested against its feature's drawn outline: the ink's two ends and the points
+# that cut the text into this many equal parts between them.
+EMBEDDED_OUTLINE_SAMPLE_PARTS = 4
+
+
+@dataclass(frozen=True)
+class EmbeddedTextPath:
+    """The circle an embedded label's text runs on (its baseline) and the way it runs.
+
+    The baseline lies a quarter of the label's line box from the lane centre, the same offset for every label of one
+    face and size (OV-1743): inside the centre in the upper half, where the text runs clockwise with its glyphs
+    pointing outward, and outside it in the lower half, where the text runs anticlockwise (``reverse``) with its
+    glyphs pointing inward, so it stays upright. ``LabelDrawer.embed_label`` draws this path and the embed test
+    reads it.
+    """
+
+    baseline_radius_px: float
+    reverse: bool
+
+
+def embedded_text_path(
+    center_radius_px: float, line_height_px: float, middle_bp: float, total_length: int
+) -> EmbeddedTextPath:
+    """The text path of an embedded label centred on ``middle_bp`` in a lane centred at ``center_radius_px``."""
+
+    reverse = 90 <= position_turn_angle(middle_bp, total_length) < 270
+    offset = float(line_height_px) / 4
+    return EmbeddedTextPath(float(center_radius_px) + offset if reverse else float(center_radius_px) - offset, reverse)
+
+
+class EmbeddedGlyphBox(NamedTuple):
+    """Where an embedded label's glyphs are painted, in px: along the text from the middle of its advance (the point
+    ``text-anchor="middle"`` puts on the path's middle) and across it from the baseline, positive toward the glyphs'
+    tops."""
+
+    along_start_px: float
+    along_end_px: float
+    bottom_px: float
+    top_px: float
+
+
+def embedded_glyph_box(
+    text: str, font_family: str, font_size: float, font_style: LabelFontStyle, box_width_px: float, line_height_px: float
+) -> EmbeddedGlyphBox:
+    """The painted glyphs of ``text`` (``text_ink``); without a readable font, the laid-out box less its gap
+    (``CIRCULAR_LABEL_GAP_EM``) along the text and the line box centred on the lane across it."""
+
+    size = float(font_size)
+    ink = text_ink(text, font_family, "normal", font_style)
+    if ink is not None:
+        middle = 0.5 * ink.advance
+        return EmbeddedGlyphBox((ink.left - middle) * size, (ink.right - middle) * size, ink.bottom * size, ink.top * size)
+    half_width = 0.5 * max(0.0, float(box_width_px) - CIRCULAR_LABEL_GAP_EM * size)
+    return EmbeddedGlyphBox(-half_width, half_width, -0.25 * float(line_height_px), 0.75 * float(line_height_px))
+
+
+def embedded_glyphs_outline_margin_px(
+    path: EmbeddedTextPath,
+    glyphs: EmbeddedGlyphBox,
+    middle_bp: float,
     total_length: int,
-) -> bool:
-    """Return True when label interval is strictly contained in the target segment, read round the circle from
-    ``segment_start``: a segment over the origin ends before it starts, and one round the whole circle ends a
-    circle's length after it (``end_over_origin``)."""
-    label_span = float(label_end) - float(label_start)
-    if label_span <= 0.0 or total_length <= 0:
-        return False
+    outline_radii_at: Callable[[float], tuple[float, float]],
+    block_bp: tuple[float, float],
+) -> float:
+    """The least distance from an embedded label's glyphs to its feature's drawn outline; negative where the glyphs
+    cross it.
 
-    feature_span = float(segment_end) - float(segment_start)
-    if segment_start > segment_end:
-        feature_span += float(total_length)
-    if feature_span <= 0.0:
-        return False
+    ``outline_radii_at`` gives the outline's inner and outer radius at a position (``circular_feature_edge_radii_at``):
+    beside an arrowhead or on a narrowed shaft it lies inside the lane's edges. The glyphs are read at their two ends
+    and at points between them (``EMBEDDED_OUTLINE_SAMPLE_PARTS``), each across the band from their bottom to their
+    top at the baseline of ``path``. The gap along the ray from the centre is taken across the edge: an arrowhead's
+    slanted edge comes nearer the glyphs than the ray shows. Along the text, the glyphs' two ends stay inside the
+    block they are drawn on (``block_bp``, its start and end, clockwise), whose ends are radial edges; the gap there
+    is read at the band's inner radius, where it is least.
+    """
 
-    start_offset = (float(label_start) - float(segment_start)) % float(total_length)
-    end_offset = start_offset + label_span
-    eps = 1e-9
-    return (start_offset > eps) and (end_offset < (feature_span - eps))
+    baseline = path.baseline_radius_px
+    if baseline <= 0.0:
+        return -math.inf
+    if path.reverse:
+        band = (baseline - glyphs.top_px, baseline - glyphs.bottom_px)
+        along_bp = (-glyphs.along_start_px, -glyphs.along_end_px)
+    else:
+        band = (baseline + glyphs.bottom_px, baseline + glyphs.top_px)
+        along_bp = (glyphs.along_start_px, glyphs.along_end_px)
+    bp_per_px = float(total_length) / (2 * math.pi * baseline)
+    # Half a pixel of arc on each side of a sample, where the edge's slope is read.
+    step_bp = 0.5 * bp_per_px
+    step_rad = 2 * math.pi * (2 * step_bp) / float(total_length)
+    margin = math.inf
+    for part in range(EMBEDDED_OUTLINE_SAMPLE_PARTS + 1):
+        share = part / EMBEDDED_OUTLINE_SAMPLE_PARTS
+        position = float(middle_bp) + (along_bp[0] + (along_bp[1] - along_bp[0]) * share) * bp_per_px
+        inner_px, outer_px = outline_radii_at(position)
+        before = outline_radii_at(position - step_bp)
+        after = outline_radii_at(position + step_bp)
+        for gap, edge_px, slope in (
+            (band[0] - inner_px, inner_px, (after[0] - before[0]) / step_rad),
+            (outer_px - band[1], outer_px, (after[1] - before[1]) / step_rad),
+        ):
+            margin = min(margin, gap / math.hypot(1.0, slope / edge_px) if edge_px > 0.0 else gap)
+    block_start = float(block_bp[0])
+    block_span = span_over_origin(block_start, float(block_bp[1]), total_length)
+    px_per_bp_inner = 2 * math.pi * band[0] / float(total_length)
+    for along in along_bp:
+        offset = (float(middle_bp) + along * bp_per_px - block_start) % float(total_length)
+        if offset <= block_span:
+            gap_bp = min(offset, block_span - offset)
+        else:
+            gap_bp = -min(offset - block_span, float(total_length) - offset)
+        margin = min(margin, gap_bp * px_per_bp_inner)
+    return margin
+
+
+# How finely an embedded label's position is searched along its feature when its centred glyphs cross the outline:
+# this many steps over the block, then halving the step that crossed into the clear positions this many times.
+EMBEDDED_SLIDE_STEPS = 128
+EMBEDDED_SLIDE_REFINEMENTS = 12
+# A slid label stops where its glyphs clear the outline by this much more than the clearance: the search ends on
+# the edge of the clear positions, where the drawn arcs, read as chords, would come a thousandth of a pixel short.
+EMBEDDED_SLIDE_SPARE_PX = 0.1
+
+
+def embedded_label_middle(
+    glyphs: EmbeddedGlyphBox,
+    center_radius_px: float,
+    line_height_px: float,
+    middle_bp: float,
+    total_length: int,
+    outline_radii_at: Callable[[float], tuple[float, float]],
+    block_bp: tuple[float, float],
+    clearance_px: float,
+) -> float | None:
+    """Where an embedded label is drawn: centred on ``middle_bp`` when its glyphs clear its feature's drawn outline by
+    ``clearance_px``, else the nearest position along the block ``block_bp`` where they do; ``None`` when none does,
+    and the label goes outside (OV-3649).
+
+    Centred, the glyphs of a label near its feature's arrowhead can cross the narrowing outline while the rest of the
+    block holds them: the label slides toward the block's other end. The positions step over the block
+    (``EMBEDDED_SLIDE_STEPS``), and the first clear one moves back toward the centre while it stays clear
+    (``EMBEDDED_SLIDE_REFINEMENTS``), keeping ``EMBEDDED_SLIDE_SPARE_PX`` to spare.
+    """
+
+    def clear(position_bp: float, spare_px: float = EMBEDDED_SLIDE_SPARE_PX) -> bool:
+        return embedded_glyphs_outline_margin_px(
+            embedded_text_path(center_radius_px, line_height_px, position_bp, total_length),
+            glyphs,
+            position_bp,
+            total_length,
+            outline_radii_at,
+            block_bp,
+        ) >= clearance_px + spare_px
+
+    if clear(middle_bp, 0.0):
+        return float(middle_bp)
+    span_bp = span_over_origin(float(block_bp[0]), float(block_bp[1]), total_length)
+    span_px = 2 * math.pi * float(center_radius_px) * span_bp / float(total_length)
+    if glyphs.along_end_px - glyphs.along_start_px + 2 * clearance_px >= span_px:
+        return None
+    start_offset = ((float(block_bp[0]) - float(middle_bp) + 0.5 * total_length) % total_length) - 0.5 * total_length
+    step_bp = span_bp / EMBEDDED_SLIDE_STEPS
+    offsets = sorted(
+        (start_offset + step_bp * step for step in range(EMBEDDED_SLIDE_STEPS + 1)), key=lambda offset: (abs(offset), offset)
+    )
+    for offset in offsets:
+        if offset == 0.0 or not clear(float(middle_bp) + offset):
+            continue
+        near, far = offset - math.copysign(min(step_bp, abs(offset)), offset), offset
+        for _ in range(EMBEDDED_SLIDE_REFINEMENTS):
+            between = 0.5 * (near + far)
+            if clear(float(middle_bp) + between):
+                far = between
+            else:
+                near = between
+        return float(middle_bp) + far
+    return None
 
 
 def prepare_label_list(
@@ -5803,6 +5955,8 @@ def prepare_label_list(
     automatic_circular_arrow_length_bp = calculate_circular_arrow_length(total_length)
     arrow_head_length_ratio = cfg.objects.features.arrow_geometry.head_length_ratio
     arrow_shaft_width_ratio = cfg.objects.features.arrow_geometry.shaft_width_ratio
+    # An embedded label's glyphs keep clear of the inner edge of its feature's stroke.
+    outline_clearance_px = 0.5 * float(cfg.objects.features.block_stroke_width.for_length_param(length_param))
 
     cached_candidates = (
         _candidate_cache.get("candidates")
@@ -5864,20 +6018,13 @@ def prepare_label_list(
                 feature_inner_radius = float(lane.inner_px)
                 feature_center_radius = float(lane.center_px)
                 feature_outer_radius = float(lane.outer_px)
-            # The laid-out box, ``CIRCULAR_LABEL_GAP_EM`` included: the 1.1x embed test reads the same width as
-            # the placer and the fit count, so the gap is part of deciding which labels go inside their feature.
-            # It holds at the lane centre the label is drawn on (``feature_center_radius_px``): measured at the
-            # axis alone, a label on a lane well inside the axis ran past its feature (OV-3646). It also holds at
-            # the axis radius, where the 1.1x margin was set: the margin leaves no room for an arrowhead, and the
-            # longer arc of a lane outside the axis would put labels into their heads (OV-3649).
+            # The text path of an embedded label: 1.1 times its laid-out box at the lane centre it is drawn on
+            # (``feature_center_radius_px``), longer than its text, so no glyph falls off the path's end. Whether the
+            # label goes inside its feature is decided by its glyphs against the drawn outline, below (OV-3649).
             bbox_width_px = candidate.width_px
             bbox_height_px = candidate.height_px
             label_middle = longeset_segment_middle
-            label_as_feature_length = (
-                total_length * (1.1 * bbox_width_px) / (2 * math.pi * min(float(radius), feature_center_radius))
-            )
-            label_start = label_middle - (label_as_feature_length / 2)
-            label_end = label_middle + (label_as_feature_length / 2)
+            label_as_feature_length = total_length * (1.1 * bbox_width_px) / (2 * math.pi * feature_center_radius)
             feature_angle_deg = position_angle(label_middle, total_length)
             feature_middle_x, feature_middle_y = circle_point(feature_center_radius, feature_angle_deg)
             feature_anchor_x: float = feature_middle_x
@@ -5924,17 +6071,30 @@ def prepare_label_list(
                     # do not cross over raised feature bodies.
                     feature_anchor_x, feature_anchor_y = circle_point(ink_inner_radius, feature_angle_deg)
                 middle_x, middle_y = circle_point(inner_radius_factor * radius, feature_angle_deg)
-            is_embedded = _is_label_embedded_in_segment(
-                label_start,
-                label_end,
-                longest_segment_start,
-                longest_segment_end,
+            embedded_middle = None if label_rendering == "external_only" else embedded_label_middle(
+                embedded_glyph_box(
+                    feature_label_text, font_family, font_size, candidate.font_style, bbox_width_px, bbox_height_px
+                ),
+                feature_center_radius,
+                bbox_height_px,
+                label_middle,
                 total_length,
+                circular_feature_edge_radii(
+                    feature_object,
+                    total_length,
+                    circular_arrow_length_bp,
+                    (feature_inner_radius, feature_center_radius, feature_outer_radius),
+                    arrow_shaft_width_ratio,
+                ),
+                (longest_segment_start, longest_segment_end),
+                outline_clearance_px,
             )
-            if label_rendering == "external_only":
-                is_embedded = False
-            elif label_rendering == "embedded_only" and not is_embedded:
+            is_embedded = embedded_middle is not None
+            if label_rendering == "embedded_only" and not is_embedded:
                 continue
+            label_middle = label_middle if embedded_middle is None else embedded_middle
+            label_start = label_middle - (label_as_feature_length / 2)
+            label_end = label_middle + (label_as_feature_length / 2)
             feature_id = feature_ids[stable_id]
             label_entry: CircularLabel = {
                 "track_id": track_id,
