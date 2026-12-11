@@ -6,6 +6,8 @@
 //   busy answer, as their disabled controls show, and change no ring.
 // - OV-3852 (Owner's choice A, 2026-11-18): with Use custom stack on, Move series and a move of a ring's Track stack
 //   row change one ring order: the list, the stack rows and the drawn rings agree, and each move is one Undo step.
+// - OV-4032: a ring label field keeps its focus and its ring across the commit of a Generate, the rings' first or a
+//   later one, also after Move series.
 const { test, expect } = require('@playwright/test');
 const path = require('node:path');
 const { evaluateWithRetainedPromise, reveal } = require('./helpers/app-lifecycle.cjs');
@@ -255,38 +257,78 @@ test.describe('OV-2445: edits made while a Generate searches', () => {
 // after the Generate commits, is one History step that opened before the adoption and closes after it. The Generate's
 // step gives back only what its adoption changed, so after the Undo of both the label is the one before the Generate.
 test.describe('a ring label typed across the commit of a Generate', () => {
-  test('has its own Undo step, and the Undo of both gives back the label it had', async ({ browser }) => {
-    const page = await loadRings(browser);
-    const label = () => page.evaluate(async () => (await import('./js/state.js')).state.activeDrawing().circularConservation.series[1].label);
-    // The rings' first Generate: its adoption names each ring by its searched table, and the ring list keeps its rows
-    // (and the field its focus) through the commit, as its rows are keyed by the rings' identity (OV-4032).
-    const original = await label();
-    const start = await undoCount(page);
-    await holdSearch(page);
-    await startHeldGenerate(page);
-    const input = page.getByLabel('Comparison ring label 2', { exact: true });
-    await reveal(input);
-    // The run's processing overlay takes the pointer; the field is reached from the keyboard.
-    await input.focus();
-    await input.pressSequentially(' typed');
-    await finishHeldGenerate(page);
-    await expect(input).toBeFocused();
-    await input.press('Tab');
-    await page.evaluate(() => window.__GBDRAW_HISTORY__.settlePendingIntent());
-    expect(await label()).toBe(`${original} typed`);
-    expect((await rings(page)).rowsOnSeries).toBe(true);
-    const steps = await page.evaluate(() => window.__GBDRAW_HISTORY__.timeline().undo.map((step) => [step.sequence, step.label, step.detail]));
-    expect(await undoCount(page), JSON.stringify(steps)).toBe(start + 2);
-    await clickHistory(page, /^Undo/);
-    await clickHistory(page, /^Undo/);
-    expect(await label(), 'the Undo of the label and of the Generate').toBe(original);
-    expect((await rings(page)).rowsOnSeries).toBe(true);
-    await clickHistory(page, /^Redo/);
-    await clickHistory(page, /^Redo/);
-    expect(await label(), 'the Redo of both').toBe(`${original} typed`);
-    expect((await rings(page)).rowsOnSeries).toBe(true);
-    await page.context().close();
-  });
+  // The rings' first Generate names each ring by its searched table; a later one replays those tables. The ring list
+  // keeps its rows (and the field its focus) through either commit, as each row stays its ring's (OV-4032).
+  for (const which of ['first', 'later']) {
+    test(`has its own Undo step, and the Undo of both gives back the label it had (the ${which} Generate)`, async ({ browser }) => {
+      const page = await loadRings(browser);
+      const label = () => page.evaluate(async () => (await import('./js/state.js')).state.activeDrawing().circularConservation.series[1].label);
+      if (which === 'later') {
+        await holdSearch(page);
+        await startHeldGenerate(page);
+        await finishHeldGenerate(page);
+      }
+      const original = await label();
+      const start = await undoCount(page);
+      await holdSearch(page);
+      await startHeldGenerate(page);
+      const input = page.getByLabel('Comparison ring label 2', { exact: true });
+      await reveal(input);
+      // The run's processing overlay takes the pointer; the field is reached from the keyboard.
+      await input.focus();
+      await input.pressSequentially(' typed');
+      await finishHeldGenerate(page);
+      await expect(input).toBeFocused();
+      await input.press('Tab');
+      await page.evaluate(() => window.__GBDRAW_HISTORY__.settlePendingIntent());
+      expect(await label()).toBe(`${original} typed`);
+      expect((await rings(page)).rowsOnSeries).toBe(true);
+      const steps = await page.evaluate(() => window.__GBDRAW_HISTORY__.timeline().undo.map((step) => [step.sequence, step.label, step.detail]));
+      expect(await undoCount(page), JSON.stringify(steps)).toBe(start + 2);
+      await clickHistory(page, /^Undo/);
+      await clickHistory(page, /^Undo/);
+      expect(await label(), 'the Undo of the label and of the Generate').toBe(original);
+      expect((await rings(page)).rowsOnSeries).toBe(true);
+      await clickHistory(page, /^Redo/);
+      await clickHistory(page, /^Redo/);
+      expect(await label(), 'the Redo of both').toBe(`${original} typed`);
+      expect((await rings(page)).rowsOnSeries).toBe(true);
+      await page.context().close();
+    });
+  }
+});
+
+// OV-4032, review r1: Move series changes the rings' order but not their rows. A Generate after it, the rings' first or
+// a later one, keeps each ring in its own row: the label field focused during the search stays the moved ring's, and
+// the text typed before and after the commit goes to that ring (Use custom stack off, as a new drawing has it).
+test.describe('OV-4032: a ring label field after Move series', () => {
+  for (const which of ['first', 'later']) {
+    test(`stays its ring's across the commit of the ${which} Generate`, async ({ browser }) => {
+      const page = await load(browser, HMMT);
+      await stubLosat(page);
+      for (const name of ['ringa', 'ringb']) await addRing(page, name);
+      const labels = () => page.evaluate(async () => (await import('./js/state.js')).state.activeDrawing().circularConservation.series
+        .map((entry) => String(entry.label || '')));
+      if (which === 'later') expect(await generate(page)).toEqual({ generated: true, error: null });
+      const [a, b] = await labels();
+      await click(page, 'Move series inward');
+      expect(await labels()).toEqual([b, a]);
+      await holdSearch(page);
+      await startHeldGenerate(page);
+      const input = page.getByLabel('Comparison ring label 1', { exact: true });
+      await reveal(input);
+      await input.focus();
+      await input.pressSequentially(' x');
+      await finishHeldGenerate(page);
+      await expect(input).toBeFocused();
+      await expect(input).toHaveValue(`${b} x`);
+      await input.pressSequentially('yz');
+      await input.press('Tab');
+      await page.evaluate(() => window.__GBDRAW_HISTORY__.settlePendingIntent());
+      expect(await labels()).toEqual([`${b} xyz`, a]);
+      await page.context().close();
+    });
+  }
 });
 
 test.describe('OV-2317: ring handlers during a running Generate', () => {
