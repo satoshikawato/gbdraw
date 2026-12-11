@@ -495,16 +495,29 @@ def evaluate_catalog_rules(
     labels: Sequence[CatalogRuleLabel] | None = None,
 ) -> CatalogRuleMatches:
     """The ``rules`` of one ``kind``, in table order, that each source feature of the records the canonical request
-    ``request_payload`` draws matches, drawn or not, as Generate matches them (``rule_matching.evaluate_rules``),
-    by identity. Label rules read the label text each feature shows: they are matched over the features ``labels``
+    ``request_payload`` draws matches, drawn or not (:func:`match_rule_rows` over :func:`_rule_rows`)."""
+
+    _request, collection = _committed_records(request_payload, resource_paths, output_directory)
+    record_keys = [provenance.record_identity_key for provenance in collection.provenance]
+    return match_rule_rows(_rule_rows(collection), record_keys, rules, kind, labels)
+
+
+def match_rule_rows(
+    rows: Mapping[RowIdentity, MatchFeature],
+    record_keys: Sequence[str],
+    rules: Sequence[ColorRuleCondition] | Sequence[VisibilityRuleRow] | Sequence[LabelRuleRow],
+    kind: RuleKind,
+    labels: Sequence[CatalogRuleLabel] | None = None,
+) -> CatalogRuleMatches:
+    """The ``rules`` of one ``kind``, in table order, that each rule row ``rows`` (by identity, in source order) of the
+    records ``record_keys`` (in drawn order) matches, as Generate matches them (``rule_matching.evaluate_rules``), by
+    identity. Label rules read the label text each feature shows: they are matched over the features ``labels``
     names, with those texts."""
 
     if kind not in ("color", "visibility", "label"):
         raise _protocol_error("Unknown rule kind.")
     if (labels is None) != (kind != "label"):
         raise _protocol_error("Label texts go with label rules only.")
-    _request, collection = _committed_records(request_payload, resource_paths, output_directory)
-    rows = _rule_rows(collection)
     if kind == "label":
         texts = _label_texts(list(cast("Sequence[CatalogRuleLabel]", labels)))
         position = {identity: index for index, identity in enumerate(rows)}
@@ -517,8 +530,7 @@ def evaluate_catalog_rules(
     result = evaluate_rules(features, list(rules), kind)
     count = len(rules)
     by_record: dict[str, RecordRuleMatches] = {}
-    for provenance in collection.provenance:
-        key = provenance.record_identity_key
+    for key in record_keys:
         by_record.setdefault(key, RecordRuleMatches(
             recordKey=key,
             matches=[[] for _ in range(count)] if kind != "label" else [],
@@ -551,14 +563,20 @@ def synthesize_catalog_color_rules(
     output_directory: str,
     edit: CatalogColorEdit,
 ) -> SynthesizedColorRules:
-    """The next color rule table of ``edit`` (``rule_matching.synthesize_color_rules``) over every source feature of
-    the records the canonical request ``request_payload`` draws, drawn or not (the rows :func:`evaluate_catalog_rules`
-    matches): the table leaves the rule that colors any other of them as it was."""
+    """The next color rule table of ``edit`` over every source feature of the records the canonical request
+    ``request_payload`` draws, drawn or not (:func:`synthesize_rule_rows` over :func:`_rule_rows`)."""
+
+    _request, collection = _committed_records(request_payload, resource_paths, output_directory)
+    return synthesize_rule_rows(_rule_rows(collection), edit)
+
+
+def synthesize_rule_rows(rows: Mapping[RowIdentity, MatchFeature], edit: CatalogColorEdit) -> SynthesizedColorRules:
+    """The next color rule table of ``edit`` (``rule_matching.synthesize_color_rules``) over the rule rows ``rows``
+    (by identity, in source order; the rows :func:`match_rule_rows` matches): the table leaves the rule that colors
+    any other of them as it was."""
 
     if not isinstance(edit, Mapping):
         raise _protocol_error("A color edit names its features by identity.")
-    _request, collection = _committed_records(request_payload, resource_paths, output_directory)
-    rows = _rule_rows(collection)
     position = {identity: index for index, identity in enumerate(rows)}
     selected, drawn = edit.get("selected"), edit.get("drawn")
     if not isinstance(selected, list) or not (drawn is None or isinstance(drawn, list)):
@@ -574,9 +592,10 @@ def synthesize_catalog_color_rules(
 
 def describe_catalog_rule_helpers() -> dict[str, dict[str, Shape]]:
     """The rule helpers' shapes (``rule_matching.describe_rule_helpers``) with the answer of
-    :func:`evaluate_catalog_rules_json` and the label texts it reads (tools/generate_web_contracts.py)."""
+    :func:`evaluate_catalog_rules_json`, the label texts it reads, and the color edit
+    :func:`synthesize_catalog_color_rules_json` reads (tools/generate_web_contracts.py)."""
 
-    return describe_rule_helpers(CatalogRuleMatches, CatalogRuleLabel)
+    return describe_rule_helpers(CatalogRuleMatches, CatalogRuleLabel, CatalogColorEdit)
 
 
 def read_feature_sequences_json(
@@ -665,6 +684,7 @@ __all__ = [
     "describe_catalog_rule_helpers",
     "evaluate_catalog_rules",
     "evaluate_catalog_rules_json",
+    "match_rule_rows",
     "read_embed_catalog_item",
     "read_embed_catalog_part",
     "read_embed_sequences_json",
@@ -674,4 +694,5 @@ __all__ = [
     "read_match_sequences_json",
     "synthesize_catalog_color_rules",
     "synthesize_catalog_color_rules_json",
+    "synthesize_rule_rows",
 ]

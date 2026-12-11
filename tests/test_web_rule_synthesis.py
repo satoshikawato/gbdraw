@@ -14,7 +14,8 @@ from Bio.SeqFeature import SeqFeature, SimpleLocation
 
 from gbdraw.features.ids import feature_instance
 from gbdraw.features.selector_values import build_feature_selector_values
-from gbdraw.web_support.rule_matching import evaluate_rules_json, exact_value_pattern, synthesize_color_rules_json
+from gbdraw.web_support.rule_matching import exact_value_pattern
+from tests.utils.rule_rows import evaluate_fixture_rules_json, synthesize_fixture_rules_json
 
 REPO = Path(__file__).resolve().parents[1]
 COLOR = "#ff0000"
@@ -63,7 +64,7 @@ def _synthesize(features: list[dict], selected: list[int], rules: list[dict] | N
     request = dict(scope=scope, features=features, selected=selected, labels=labels or [[] for _ in selected],
                    rules=[{key: rule[key] for key in ("feat", "qual", "val", "color", "cap")} for rule in rules or []],
                    color=color, caption=caption, joins=joins, drawn=drawn, palette={"default": PALETTE_DEFAULT})
-    return json.loads(synthesize_color_rules_json(json.dumps(request)))
+    return json.loads(synthesize_fixture_rules_json(json.dumps(request)))
 
 
 def _next_table(answer: dict, current: list[dict]) -> list[dict]:
@@ -73,7 +74,7 @@ def _next_table(answer: dict, current: list[dict]) -> list[dict]:
 
 
 def _winners(features: list[dict], table: list[dict]) -> list[int]:
-    return json.loads(evaluate_rules_json(json.dumps(features), json.dumps(table)))["winners"]
+    return json.loads(evaluate_fixture_rules_json(json.dumps(features), json.dumps(table)))["winners"]
 
 
 def _colors(features: list[dict], table: list[dict]) -> list[str | None]:
@@ -398,13 +399,13 @@ def test_a_feature_without_hash_or_condition_is_declined():
 
 def test_a_malformed_request_is_refused():
     with pytest.raises(ValueError, match="selected"):
-        synthesize_color_rules_json(json.dumps(dict(scope="group", features=[], labels=[], rules=[], color=COLOR, caption="x",
+        synthesize_fixture_rules_json(json.dumps(dict(scope="group", features=[], labels=[], rules=[], color=COLOR, caption="x",
                                                     joins=None, drawn=None)))
     with pytest.raises(ValueError, match="joined row"):
-        synthesize_color_rules_json(json.dumps(dict(scope="group", features=[], selected=[], labels=[], rules=[],
+        synthesize_fixture_rules_json(json.dumps(dict(scope="group", features=[], selected=[], labels=[], rules=[],
                                                     color=COLOR, caption="x", joins=dict(at=0, rows=[]), drawn=None, palette={})))
     with pytest.raises(ValueError, match="drawn feature"):
-        synthesize_color_rules_json(json.dumps(dict(scope="group", features=[], selected=[], labels=[], rules=[],
+        synthesize_fixture_rules_json(json.dumps(dict(scope="group", features=[], selected=[], labels=[], rules=[],
                                                     color=COLOR, caption="x", joins=None, drawn=[0], palette={})))
 
 

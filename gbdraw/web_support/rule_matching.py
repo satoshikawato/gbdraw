@@ -1,7 +1,6 @@
 """Evaluate browser rule drafts through the renderer's Python rule owners."""
 from __future__ import annotations
 
-import json
 from collections import defaultdict
 from typing import Callable, Literal, Sequence, TypedDict, cast, is_typeddict
 
@@ -43,7 +42,7 @@ class LabelRuleRow(TypedDict):
 
 
 class RuleEvaluationResult(TypedDict):
-    """The answer of :func:`evaluate_rules_json`, per feature in payload order:
+    """The answer of :func:`evaluate_rules`, per feature in the order given:
     `matches` holds the indexes of the color or visibility rules it matches
     (color rules in precedence order), `priorities` the rank of each color
     match (aligned with `matches`), and `winners` the index of the color or
@@ -86,16 +85,6 @@ class RuleFeatureSelector(TypedDict):
     record_location: str | None
 
 
-class RuleFeaturePayload(TypedDict):
-    """A feature as Python's rule evaluation reads it (gbdraw/web/js/app/rule-matching.js `ruleFeaturePayload`)."""
-
-    type: str
-    record: str
-    qualifiers: dict[str, list[str]]
-    selector: RuleFeatureSelector
-    label: str
-
-
 class _MatchSelector(TypedDict):
     """The selector the renderer's matchers read (``iter_specific_color_rules``)."""
 
@@ -106,7 +95,7 @@ class _MatchSelector(TypedDict):
 
 
 class MatchFeature(TypedDict):
-    """A payload feature with the selector the renderer's matchers read."""
+    """A rule row: a source feature with the selector the renderer's matchers read (``match_feature``)."""
 
     type: str
     record: str
@@ -127,14 +116,6 @@ def match_feature(
         type=feature_type, record=record, qualifiers=qualifiers, label=label,
         selector=_MatchSelector(hash=feature_hash, instance=instance, location=selector.get("location"),
                                 record_location=selector.get("record_location")))
-
-
-def _match_feature(item: RuleFeaturePayload) -> MatchFeature:
-    """A page payload as Generate's matcher reads it (`match_feature`). Like the
-    matchers, it reads a selector value the payload leaves out as None: the
-    payloads are not checked one by one (`synthesize_color_rules_json`)."""
-    return match_feature(item["type"], item.get("record", ""), item["qualifiers"], item["selector"],
-                         item.get("label", ""))
 
 
 class ColorRuleCondition(TypedDict):
@@ -197,39 +178,6 @@ class ColorEdit(TypedDict):
     palette: dict[str, str]
 
 
-class SynthesizeColorRulesRequest(TypedDict):
-    """A :class:`ColorEdit` over the page's rule payloads `features` (the Web's diagram helper `synthesizeColorRules`;
-    it goes with the page's payload builder, the edit then names its features by identity:
-    ``catalog_sequences.synthesize_catalog_color_rules``)."""
-
-    scope: Literal["group", "row", "features", "reset"]
-    features: list[RuleFeaturePayload]
-    selected: list[int]
-    labels: list[list[str]]
-    rules: list[ColorRuleRow]
-    color: str
-    caption: str
-    joins: JoinedLegendRow | None
-    drawn: list[int] | None
-    palette: dict[str, str]
-
-
-class SynthesisQualifiersRequest(TypedDict):
-    """The selected features of one color edit, as whole payloads, the label texts each shows (as `labels` of
-    :class:`SynthesizeColorRulesRequest`), and the edit's `scope`."""
-
-    scope: Literal["group", "row", "features", "reset"]
-    features: list[RuleFeaturePayload]
-    labels: list[list[str]]
-
-
-class SynthesisQualifiers(TypedDict):
-    """The qualifier keys, lowercased and sorted, that the edit's candidate conditions read: with the keys its rules
-    read, all the synthesis reads of any feature's qualifiers, so the Web sends no other value (D5)."""
-
-    qualifiers: list[str]
-
-
 class RetargetedColorRule(TypedDict):
     """A copy of the request's row `row` with the pattern `val`."""
 
@@ -253,12 +201,11 @@ class SynthesizedColorRules(TypedDict):
 
 
 def describe_rule_helpers(*replies: type) -> dict[str, dict[str, Shape]]:
-    """What the two rule helpers read and answer, as named shapes of
-    :mod:`gbdraw.contract_shapes` (tools/generate_web_contracts.py): the request
-    and the answer of :func:`synthesize_color_rules_json`, and the rule rows of
-    each kind and the answer of :func:`evaluate_rules_json` (its features are
-    `RuleFeaturePayload`); then the TypedDicts ``replies`` of the helpers that
-    match the same rule rows over the drawn records
+    """What the rule helpers read and answer, as named shapes of
+    :mod:`gbdraw.contract_shapes` (tools/generate_web_contracts.py): a color edit
+    and the next table :func:`synthesize_color_rules` answers, and the rule rows
+    of each kind; then the TypedDicts ``replies`` of the helpers that match and
+    synthesize them over the drawn records
     (:func:`gbdraw.web_support.catalog_sequences.describe_catalog_rule_helpers`)."""
 
     types_: dict[str, Shape] = {}
@@ -271,8 +218,7 @@ def describe_rule_helpers(*replies: type) -> dict[str, dict[str, Shape]]:
             return ref(hint.__name__)
         return None
 
-    for root in (SynthesizeColorRulesRequest, SynthesizedColorRules, SynthesisQualifiersRequest, SynthesisQualifiers,
-                 ColorRuleCondition, VisibilityRuleRow, LabelRuleRow, RuleEvaluationResult, *replies):
+    for root in (ColorEdit, SynthesizedColorRules, ColorRuleCondition, VisibilityRuleRow, LabelRuleRow, *replies):
         special(root)
     return {"types": types_}
 
@@ -303,12 +249,6 @@ def _color_rule_ranks(item: MatchFeature, color_rules: IndexedColorRules) -> dic
 def _winners(features: Sequence[MatchFeature], rules: Sequence[ColorRuleCondition]) -> list[int]:
     color_rules = _indexed_color_rules(rules)
     return [next(iter(_color_rule_ranks(item, color_rules)), -1) for item in features]
-
-
-def evaluate_rules_json(features_json: str, rules_json: str, kind: str = "color") -> str:
-    """:func:`evaluate_rules` over the page's feature payloads, for the Web's diagram helper `evaluateRules`."""
-    features = [_match_feature(item) for item in cast(list[RuleFeaturePayload], json.loads(features_json))]
-    return json.dumps(evaluate_rules(features, json.loads(rules_json), kind))
 
 
 def evaluate_rules(features: Sequence[MatchFeature], rules: object, kind: str = "color") -> RuleEvaluationResult:
@@ -711,34 +651,12 @@ def _colored_table(request: ColorEdit, features: list[MatchFeature]) -> ColoredT
     return [*table], winners
 
 
-def synthesis_qualifiers(request: SynthesisQualifiersRequest) -> SynthesisQualifiers:
-    """The keys the candidate conditions of a color edit of `request["features"]` read (:func:`_candidate_conditions`;
-    none for a scope that writes no condition)."""
-    if request["scope"] not in ("group", "row"):
-        return {"qualifiers": []}
-    conditions = _candidate_conditions(ColorEdit(
-        scope=request["scope"], selected=list(range(len(request["features"]))),
-        labels=request["labels"], rules=[], color="", caption="", joins=None, drawn=None, palette={}),
-        [_match_feature(item) for item in request["features"]])
-    return {"qualifiers": sorted({qualifier for _type, qualifier, _pattern in conditions})}
-
-
-def synthesis_qualifiers_json(request_json: str) -> str:
-    """:func:`synthesis_qualifiers` for the Web's diagram helper `synthesisQualifiers`."""
-    request = json.loads(request_json)
-    problems = violations(request, ref("SynthesisQualifiersRequest"), _REQUEST_DESCRIPTION["types"], "request")
-    if problems or len(request["labels"]) != len(request["features"]):
-        raise ValueError("Unreadable rule synthesis request: " + "; ".join(problems[:3] or ["labels do not match the features"]))
-    return json.dumps(synthesis_qualifiers(request))
-
-
 def color_edit(request: object, features: list[MatchFeature]) -> ColorEdit:
     """``request`` checked as a :class:`ColorEdit` of the rule rows ``features`` (its `selected` and `drawn` are
     indexes of ``features``); an edit it cannot read raises ``ValueError``."""
     if not isinstance(request, dict):
         raise ValueError("Unreadable rule synthesis request: the request is not an object.")
-    problems = violations({**request, "features": []}, ref("SynthesizeColorRulesRequest"),
-                          _REQUEST_DESCRIPTION["types"], "request")
+    problems = violations(request, ref("ColorEdit"), _REQUEST_DESCRIPTION["types"], "request")
     if problems:
         raise ValueError("Unreadable rule synthesis request: " + "; ".join(problems[:3]))
     if len(request["labels"]) != len(request["selected"]) or not all(
@@ -752,17 +670,3 @@ def color_edit(request: object, features: list[MatchFeature]) -> ColorEdit:
     return ColorEdit(scope=request["scope"], selected=request["selected"], labels=request["labels"],
                      rules=request["rules"], color=request["color"], caption=request["caption"], joins=joins,
                      drawn=request["drawn"], palette=request["palette"])
-
-
-def synthesize_color_rules_json(request_json: str) -> str:
-    """:func:`synthesize_color_rules` over the page's rule payloads, for the Web's diagram helper
-    `synthesizeColorRules` (it goes with the page's payload builder; the edit by identity is
-    ``catalog_sequences.synthesize_catalog_color_rules``)."""
-    request = json.loads(request_json)
-    # The feature payloads are read as `evaluate_rules_json` reads them; checking
-    # each one's shape would cost as much as the synthesis on a large genome.
-    payloads = request.get("features") if isinstance(request, dict) else None
-    if not isinstance(payloads, list):
-        raise ValueError("Unreadable rule synthesis request: request.features is not a list.")
-    features = [_match_feature(item) for item in payloads]
-    return json.dumps(synthesize_color_rules(color_edit(request, features), features))
