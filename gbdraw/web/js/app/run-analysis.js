@@ -2266,7 +2266,7 @@ export const createRunAnalysis = ({
     );
     if (totalChars > 50 * 1024 * 1024 && !await askBeforeLargeDownload(askChoice, {
       title: t('Download large reproducibility files?'),
-      description: t('The ZIP holds about {size} MB of input and helper files.', { size: (totalChars / (1024 * 1024)).toFixed(1) })
+      description: t('The ZIP holds about {size} MB of input and helper files.', { size: numberText(totalChars / (1024 * 1024), 1) })
     })) return;
     downloadBlob(createZipBlob(materializedFiles), latestCliHelperArchiveName);
   };
@@ -6525,7 +6525,7 @@ export const createRunAnalysis = ({
 
     if (losatExportBytesExceedLimit(totalBytes) && !await askBeforeLargeDownload(askChoice, {
       title: t('Download large LOSAT tables?'),
-      description: t('The raw LOSAT TSV files total about {size} MB.', { size: (totalBytes / (1024 * 1024)).toFixed(1) })
+      description: t('The raw LOSAT TSV files total about {size} MB.', { size: numberText(totalBytes / (1024 * 1024), 1) })
     })) return;
 
     for (const { entry, idx, hydrated } of hydratedEntries) {

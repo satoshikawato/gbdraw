@@ -16,7 +16,7 @@ import {
 } from '../services/linear-track-slot-model.js';
 import { countGenBankRecords } from '../services/genbank-header.js';
 import { identityScalePathForMode } from '../mode-profiles.js';
-import { msg, t, tn } from '../utils/i18n.js';
+import { msg, numberText, t, tn } from '../utils/i18n.js';
 import { errorText, errorValueText } from '../utils/error-text.js';
 import { hashSelector, recordIndexSelector } from '../utils/selector-syntax.js';
 import { encodeAnnotationTable } from './annotations/table-codec.js';
@@ -2513,10 +2513,10 @@ export const formatElapsedMs = (elapsedMs) => {
   const ms = Number(elapsedMs);
   if (!Number.isFinite(ms) || ms < 0) return t('n/a');
   if (ms < 1000) return t('{value} ms', { value: Math.round(ms) });
-  if (ms < 60_000) return t('{value} s', { value: (ms / 1000).toFixed(ms < 10_000 ? 2 : 1) });
+  if (ms < 60_000) return t('{value} s', { value: numberText(ms / 1000, ms < 10_000 ? 2 : 1) });
   const minutes = Math.floor(ms / 60_000);
   const seconds = (ms - minutes * 60_000) / 1000;
-  return t('{minutes} min {seconds} s', { minutes, seconds: seconds.toFixed(1) });
+  return t('{minutes} min {seconds} s', { minutes, seconds: numberText(seconds, 1) });
 };
 
 /** @param {unknown} level */
