@@ -168,10 +168,10 @@ def test_cli_draws_mers_cov_with_the_warning_and_the_suggested_font_clears_it(
     """OV-1606, DF-D16, DF-D25, OV-1836, DF-D36: MERS-CoV's taxon line is drawn on one line (never wrapped) and
     warns. Its band (the farthest corner of the bold line's ink, OV-1854) is not cleared by narrowing the inside
     tracks to the floor, so they keep their widths, and no center_reserved_radius fits either: the warning offers
-    the font at which the line clears the tracks (17.5 pt, where the floor clears the smaller band) and a shorter
-    Species or Strain. With ``--no_track_narrowing`` the font must clear the tracks at their widths (14.5 pt). Both
+    the font at which the line clears the tracks (17.5 px, where the floor clears the smaller band) and a shorter
+    Species or Strain. With ``--no_track_narrowing`` the font must clear the tracks at their widths (14.5 px). Both
     sizes rose by half a point when labels inside the scale came to stand closer to the ticks and the inside tracks
-    moved outward (OV-3300; 17 and 14 pt before; 13 pt before the GC skew windows were centred, OV-2870)."""
+    moved outward (OV-3300; 17 and 14 px before; 13 px before the GC skew windows were centred, OV-2870)."""
 
     from gbdraw import cli
 
@@ -265,7 +265,7 @@ def test_python_warns_with_the_report_and_a_figure_without_the_overlap_does_not(
 def test_the_probe_picks_the_first_step_to_verify_and_a_milder_verified_step_wins(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The probe (tracks before the labels) says 15.5 pt; the full figure fits from 16.5 pt, which is offered."""
+    """The probe (tracks before the labels) says 15.5 px; the full figure fits from 16.5 px, which is offered."""
 
     monkeypatch.setattr(circular_fit_module.time, "monotonic", lambda: 0.0)
     probed: list[float] = []
@@ -291,9 +291,9 @@ def test_a_verified_definition_row_survives_the_deadline_and_a_later_ask_walks_o
 ) -> None:
     """Review F2: the walk to a milder step stops at the deadline; the step already verified is the row.
 
-    The probe says 16.5 pt and each full redraw takes 2 s of a 5 s budget: 16.5 and 17 are verified, 17.5 would
-    overrun. The row is 17 pt, not ``not_computed``, and is not kept: asked again without a deadline, it walks on to
-    the mildest step (17.5 pt).
+    The probe says 16.5 px and each full redraw takes 2 s of a 5 s budget: 16.5 and 17 are verified, 17.5 would
+    overrun. The row is 17 px, not ``not_computed``, and is not kept: asked again without a deadline, it walks on to
+    the mildest step (17.5 px).
     """
 
     clock = [0.0]
@@ -647,7 +647,7 @@ def test_a_box_narrower_than_one_ray_step_inside_paint_meets_it(radius: float) -
 @pytest.mark.circular
 def test_the_row_keeps_a_set_interval_equal_to_the_one_the_font_derives() -> None:
     """Review of 1f079028: an interval set in ``config_overrides`` (as the Web field sends it) to the value the
-    font derives (20 at 18 pt) is the user's and is kept while the row is checked, so the row fits when drawn
+    font derives (20 at 18 px) is the user's and is kept while the row is checked, so the row fits when drawn
     again with that interval."""
 
     from gbdraw.api.diagram import build_circular_diagram, label_fit_row

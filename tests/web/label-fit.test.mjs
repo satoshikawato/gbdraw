@@ -328,9 +328,9 @@ test('the dialog words each row reason and note from Python\'s kinds and counts 
     'Does not fit up to X and Y offset 2',
     'Does not fit up to Y offset 2',
     'Does not fit up to X offset 2',
-    'Does not fit down to 6 pt',
+    'Does not fit down to 6 px',
     'Does not fit down to 0.1 px label spacing',
-    'Does not fit at 13.5 pt up to Y offset 2',
+    'Does not fit at 13.5 px up to Y offset 2',
     'Labels still do not fit (0 label pairs overlap and 1 leader pair crosses)',
     'The labels cannot be placed with this setting',
     '1 leader pair still crosses. 2 labels still cover the definition text. The figure is drawn with 1 region '
@@ -349,7 +349,7 @@ test('the dialog words each row reason and note from Python\'s kinds and counts 
   assert.equal(words({ kind: 'stale' }), 'Generate again to compute this choice.');
   assert.equal(labelFitRowNoteText([]), null);
   const invalid = (error) => error.code === 'RESULT_INVALID';
-  for (const reason of ['Does not fit down to 6 pt', { kind: 'font_limit' }, { kind: 'font_limit', limit: '6' },
+  for (const reason of ['Does not fit down to 6 px', { kind: 'font_limit' }, { kind: 'font_limit', limit: '6' },
     { kind: 'combination_limit', limit: 2 }, { kind: 'labels_do_not_fit' }, { kind: 'sideways' }, undefined]) {
     assert.throws(() => normalizeLabelFitRow(row('radial', 'not_found', { reason })), invalid, JSON.stringify(reason));
   }
@@ -357,7 +357,7 @@ test('the dialog words each row reason and note from Python\'s kinds and counts 
 
 test('the row reasons and notes follow the shown language and its plural forms (OV-3109)', async () => {
   const japanese = {
-    'Does not fit down to {size} pt': '{size} pt まで小さくしても収まりません',
+    'Does not fit down to {size} px': '{size} px まで小さくしても収まりません',
     '{count} leader pair still crosses.': '引き出し線 {count} 組がまだ交差しています。',
     '{count} leader pairs still cross.': '引き出し線 {count} 組がまだ交差しています。',
     '{count} region label overlap': '領域ラベルの重なり {count} 件',
@@ -384,7 +384,7 @@ test('the row reasons and notes follow the shown language and its plural forms (
       row('radial', 'found_with_notice', { values: { 'labels.circular.placement': 'radial' },
         canvasSize: { width: 900, height: 900 },
         remaining: [{ field: 'crossing_pairs', count: 3 }, { field: 'region_overlaps', count: 1 }] })
-    ]), ['6 pt まで小さくしても収まりません', '引き出し線 3 組がまだ交差しています。図は領域ラベルの重なり 1 件のまま描かれます。']);
+    ]), ['6 px まで小さくしても収まりません', '引き出し線 3 組がまだ交差しています。図は領域ラベルの重なり 1 件のまま描かれます。']);
     // French takes the singular for 0 and 1, the plural from 2.
     assert.deepEqual(await shown('fr', french, [crossing(0), crossing(1), crossing(2)]), [
       '0 paire de lignes de rappel se croise encore.', '1 paire de lignes de rappel se croise encore.',
@@ -444,14 +444,14 @@ const wordedReport = () => ({
 test('the record lines and the notice sentences are worded from Python\'s counts in the shown language (OV-3515)', async () => {
   const { labelFitNoticeText } = await import('../../gbdraw/web/js/services/label-fit.js');
   const japanese = {
-    '{record}: {count} embedded label at {size} pt ({counts})': '{record}：埋め込みラベル {count} 個（{size} pt、{counts}）',
-    '{record}: {count} embedded labels at {size} pt ({counts})': '{record}：埋め込みラベル {count} 個（{size} pt、{counts}）',
-    '{record}: {count} definition line at {size} pt ({counts})': '{record}：定義の行 {count} 行（{size} pt、{counts}）',
-    '{record}: {count} definition lines at {size} pt ({counts})': '{record}：定義の行 {count} 行（{size} pt、{counts}）',
-    '{record}: {count} radial inner label at {size} pt (it needs more room than the circular tracks leave)':
-      '{record}：放射状の内側ラベル {count} 個（{size} pt）は円形トラックの残す余白に収まりません',
-    '{record}: {count} radial inner labels at {size} pt (they need more room than the circular tracks leave)':
-      '{record}：放射状の内側ラベル {count} 個（{size} pt）は円形トラックの残す余白に収まりません',
+    '{record}: {count} embedded label at {size} px ({counts})': '{record}：埋め込みラベル {count} 個（{size} px、{counts}）',
+    '{record}: {count} embedded labels at {size} px ({counts})': '{record}：埋め込みラベル {count} 個（{size} px、{counts}）',
+    '{record}: {count} definition line at {size} px ({counts})': '{record}：定義の行 {count} 行（{size} px、{counts}）',
+    '{record}: {count} definition lines at {size} px ({counts})': '{record}：定義の行 {count} 行（{size} px、{counts}）',
+    '{record}: {count} radial inner label at {size} px (it needs more room than the circular tracks leave)':
+      '{record}：放射状の内側ラベル {count} 個（{size} px）は円形トラックの残す余白に収まりません',
+    '{record}: {count} radial inner labels at {size} px (they need more room than the circular tracks leave)':
+      '{record}：放射状の内側ラベル {count} 個（{size} px）は円形トラックの残す余白に収まりません',
     '{count} label pair overlaps': 'ラベル {count} 組が重なっています',
     '{count} label pairs overlap': 'ラベル {count} 組が重なっています',
     '{count} leader pair crosses': '引き出し線 {count} 組が交差しています',
@@ -471,9 +471,9 @@ test('the record lines and the notice sentences are worded from Python\'s counts
   };
   assert.deepEqual(await shown(), {
     lines: [
-      '{record}: 3 embedded labels at 14 pt (1 label pair overlaps and 0 leader pairs cross)',
-      '{record}: 1 definition line at 18 pt (1 line overlaps a track)',
-      '{record}: 2 radial inner labels at 10.5 pt (they need more room than the circular tracks leave)'
+      '{record}: 3 embedded labels at 14 px (1 label pair overlaps and 0 leader pairs cross)',
+      '{record}: 1 definition line at 18 px (1 line overlaps a track)',
+      '{record}: 2 radial inner labels at 10.5 px (they need more room than the circular tracks leave)'
     ],
     notice: ['Leader lines cross (5 pairs).', 'The definition text overlaps a track (1 line).']
   });
@@ -483,9 +483,9 @@ test('the record lines and the notice sentences are worded from Python\'s counts
     await setUiLocale('ja', async () => ({ default: japanese }));
     assert.deepEqual(await shown(), {
       lines: [
-        '{record}：埋め込みラベル 3 個（14 pt、ラベル 1 組が重なっています、引き出し線 0 組が交差しています）',
-        '{record}：定義の行 1 行（18 pt、1 行がトラックに重なっています）',
-        '{record}：放射状の内側ラベル 2 個（10.5 pt）は円形トラックの残す余白に収まりません'
+        '{record}：埋め込みラベル 3 個（14 px、ラベル 1 組が重なっています、引き出し線 0 組が交差しています）',
+        '{record}：定義の行 1 行（18 px、1 行がトラックに重なっています）',
+        '{record}：放射状の内側ラベル 2 個（10.5 px）は円形トラックの残す余白に収まりません'
       ],
       notice: ['引き出し線が交差しています（5 組）。', '定義のテキストがトラックに重なっています（1 行）。']
     });
@@ -506,8 +506,8 @@ test('each record line names its label kind as the CLI does, and a record of ano
   for (const { kind, words } of kindWords) {
     const noun = kind === 'circular_definition' ? 'line' : 'label';
     const [parsed] = normalizeReport({ ...wordedReport(), records: [wordedRecord(kind, 2, 8, counts)] }).records;
-    assert.equal(labelFitRecordText(parsed), `{record}: 2 ${words} ${noun}s at 8 pt (1 label pair overlaps)`, kind);
-    assert.equal(labelFitRecordText({ ...parsed, labelCount: 1 }), `{record}: 1 ${words} ${noun} at 8 pt (1 label pair overlaps)`, kind);
+    assert.equal(labelFitRecordText(parsed), `{record}: 2 ${words} ${noun}s at 8 px (1 label pair overlaps)`, kind);
+    assert.equal(labelFitRecordText({ ...parsed, labelCount: 1 }), `{record}: 1 ${words} ${noun} at 8 px (1 label pair overlaps)`, kind);
   }
   const invalid = (error) => error.code === 'RESULT_INVALID';
   for (const record of [wordedRecord('circular_side', 1, 8, counts), wordedRecord('circular_outer', 1, 8, '1 label pair overlaps'),
@@ -556,11 +556,11 @@ test('the dialog shows each report record\'s display fields in order, and one de
   await dialog.openLabelFitDialog(parsed, { mode: 'circular' });
   assert.deepEqual(dialog.labelFitDialog.records, [
     { recordId: 'NC_1', recordIndex: 0, labelKind: 'circular_outer',
-      line: '{record}: 80 outer labels at 18 pt need about 2.5 times the room around the map' },
+      line: '{record}: 80 outer labels at 18 px need about 2.5 times the room around the map' },
     { recordId: 'NC_2', recordIndex: 1, labelKind: 'circular_definition',
-      line: '{record}: 1 definition line at 18 pt (1 line overlaps a track)' },
+      line: '{record}: 1 definition line at 18 px (1 line overlaps a track)' },
     { recordId: 'NC_3', recordIndex: 1, labelKind: 'circular_definition',
-      line: '{record}: 1 definition line at 18 pt (1 line overlaps a track)' }
+      line: '{record}: 1 definition line at 18 px (1 line overlaps a track)' }
   ]);
   // The first record drawn at an index keeps its button.
   assert.deepEqual(dialog.labelFitDialog.definitionRecords, [{ recordIndex: 1, recordId: 'NC_2' }]);
@@ -854,14 +854,14 @@ test('a capacity stop carries each record\'s ratio and Python\'s remedies; an un
 test('the room labels need reads in the UI language, from Python\'s values', async () => {
   const outer = { labelKind: 'circular_outer', labelCount: 562, fontSize: 8, capacityRatio: 2.5 };
   // `{record}` is the dialog's slot for the record ID in bold.
-  assert.equal(labelCapacityText(outer), '{record}: 562 outer labels at 8 pt need about 2.5 times the room around the map');
+  assert.equal(labelCapacityText(outer), '{record}: 562 outer labels at 8 px need about 2.5 times the room around the map');
   assert.equal(labelCapacityText({ ...outer, labelKind: 'circular_inner', labelCount: 1, fontSize: 7.5 }),
-    '{record}: 1 inner label at 7.5 pt needs about 2.5 times the room around the map');
+    '{record}: 1 inner label at 7.5 px needs about 2.5 times the room around the map');
   const notice = normalizeLabelCapacityNotice(JSON.stringify({ recordId: 'AP027078.1', ...outer, fontSize: 6,
     capacityRatio: 1.8 }));
   assert.ok(Object.isFrozen(notice));
   assert.equal(labelCapacityNoticeText(/** @type {NonNullable<typeof notice>} */ (notice)), 'AP027078.1: 562 outer labels'
-    + ' at 6 pt need about 1.8 times the room around the map, so they may not fit. Placing them can take minutes.');
+    + ' at 6 px need about 1.8 times the room around the map, so they may not fit. Placing them can take minutes.');
   const { default: ja } = await import('../../gbdraw/web/js/utils/i18n-catalogs/ja.js');
   // This file's stand-in document has no element to take the page language.
   const page = globalThis.document;
@@ -936,7 +936,7 @@ test('the dialog over a capacity stop lists the remedies in Python\'s order, no 
   ]);
   assert.deepEqual(state.rows, []);
   assert.deepEqual(state.records.map((record) => [record.recordId, record.line]),
-    [['AP027078.1', '{record}: 562 outer labels at 8 pt need about 2.5 times the room around the map']]);
+    [['AP027078.1', '{record}: 562 outer labels at 8 px need about 2.5 times the room around the map']]);
   assert.equal(state.selectedKind, '');
   await dialog.resolveLabelFitChoice('cancel');
   assert.equal(state.show, false);
@@ -946,7 +946,7 @@ test('the dialog over a capacity stop lists the remedies in Python\'s order, no 
   assert.equal(state.capacity, false);
   assert.deepEqual(state.remedies, []);
   assert.deepEqual(state.records.map((record) => record.line),
-    ['{record}: 80 outer labels at 18 pt (3 label pairs overlap and 5 leader pairs cross)']);
+    ['{record}: 80 outer labels at 18 px (3 label pairs overlap and 5 leader pairs cross)']);
 
   const html = await readFile(new URL('../../gbdraw/web/index.html', import.meta.url), 'utf8');
   const start = html.indexOf('<choice-dialog v-if="labelFitDialog.show"');
@@ -1114,4 +1114,16 @@ test('an exported interactive SVG opens the annotation of a region label drawn i
   assert.equal(closestAnnotation(frontText), annotationGroup);
   assert.equal(closestAnnotation(element({}, annotationGroup)), annotationGroup);
   assert.equal(closestAnnotation(element({}, stray)), null);
+});
+
+test('every label fit string that shows a size names the unit word Python owns', async () => {
+  // The strings are catalog keys, so the word is written in their text: a twin of SVG_SIZE_UNIT
+  // (gbdraw/core/figure_length.py), which tools/generate_web_contracts.py carries here (OV-4125).
+  const { readFile } = await import('node:fs/promises');
+  const { SVG_SIZE_UNIT } = await import('../../tools/i18n/label-fit-words.generated.mjs');
+  const source = await readFile(new URL('../../gbdraw/web/js/services/label-fit.js', import.meta.url), 'utf8');
+  const units = [...source.matchAll(/\{size\}(\s*)([^\s'(),.]*)/g)].map((match) => `${match[1]}${match[2]}`);
+  assert.equal(units.length, 30);
+  assert.deepEqual([...new Set(units)], [` ${SVG_SIZE_UNIT}`]);
+  assert.doesNotMatch(source, /\bpt\b/);
 });

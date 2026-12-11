@@ -69,9 +69,9 @@ def test_radial_labels_that_collide_after_the_growth_stops_are_not_drawn(tmp_pat
 
 @pytest.mark.circular
 def test_inner_labels_over_the_definition_text_draw_and_warn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """DEF-WARN (OV-696): lambda at 10 pt prints two inner labels over its definition text (with the repair off).
+    """DEF-WARN (OV-696): lambda at 10 px prints two inner labels over its definition text (with the repair off).
 
-    9 pt did while labels were laid out in point-mode boxes; in their drawn boxes it covers it with one (OV-165)."""
+    9 px did while labels were laid out in point-mode boxes; in their drawn boxes it covers it with one (OV-165)."""
 
     monkeypatch.setattr(circular_repair_module, "MAX_DEFECTS", 0)
     with pytest.warns(LabelLeadersCrossWarning) as caught:
@@ -95,7 +95,7 @@ def test_inner_labels_over_the_definition_text_draw_and_warn(tmp_path: Path, mon
 @pytest.mark.circular
 @pytest.mark.slow
 def test_overlapping_inner_labels_are_not_drawn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """SAME-RULES: tobacco at 14 pt with inner labels has 47 overlapping inner label pairs."""
+    """SAME-RULES: tobacco at 14 px with inner labels has 47 overlapping inner label pairs."""
 
     # The search budget has its own test; here every row is left for later and one is
     # computed on demand from the error.
@@ -119,9 +119,9 @@ def test_overlapping_inner_labels_are_not_drawn(tmp_path: Path, monkeypatch: pyt
 @pytest.mark.circular
 @pytest.mark.slow
 def test_inner_font_row_is_the_largest_font_that_fits(tmp_path: Path) -> None:
-    """INNER-3: P1 at 15 pt; with the local repair (LP-D57) the largest font that fits is 14 pt (inner labels stay in cyclic order since OV-1366).
+    """INNER-3: P1 at 15 px; with the local repair (LP-D57) the largest font that fits is 14 px (inner labels stay in cyclic order since OV-1366).
 
-    One point smaller (14 and 13 pt) while labels were laid out in point-mode boxes (OV-165)."""
+    One px smaller (14 and 13 px) while labels were laid out in point-mode boxes (OV-165)."""
 
     with pytest.raises(LabelsDoNotFitError) as raised:
         _draw(tmp_path, _both_args("NC_005856.1.gb", "--label_font_size", "15"))
