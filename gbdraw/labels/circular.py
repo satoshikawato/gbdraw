@@ -65,6 +65,7 @@ from ..layout.text_geometry import annular_sector_parts
 from ..svg.circular_arcs import circle_point, circle_point_rad, position_angle, position_angle_rad, position_turn_angle
 from ..svg.circular_features import circular_feature_edge_radii_at
 from ..svg.ids import instance_svg_id
+from ..tracks.circular import NUMERIC_CIRCULAR_TRACK_RENDERERS
 
 # Keep dense large-font labels from being pushed excessively far from features.
 from gbdraw.layout.record_coordinates import RecordDisplayTransform
@@ -141,26 +142,29 @@ def radial_label_inner_reserve_px(radial_layout: CircularRadialLayout) -> float:
 
 
 def outer_label_scale_floor_px(radial_layout: CircularRadialLayout) -> float:
-    """The radius outer horizontal labels and their leader elbows keep past: the outer edge of every track that
+    """The radius outer horizontal labels and their leader elbows keep past: the outer edge of every ring that
     stands outside the lanes the outer labels name (``CircularRadialLayout.label_lanes``, the outermost features
-    slot), between the features and their labels: a scale (OV-3301) or a plot ring such as GC content (OV-3320).
-    Each band is the slot's own reserved band (what it draws and its tick or axis labels, from the radial layout);
-    0 when no track stands there. Feature and feature-label slots are the labels' own lanes, not tracks they
-    keep past (as in ``radial_label_inner_reserve_px``); a region annotation slot's labels share the outer label
-    space, where the feature labels make way for them (CIR-RGN-YIELD), so its band is not one either; a spacer
-    draws nothing there, so no label lands on ink and its band is not one."""
+    slot), between the features and their labels: a scale (OV-3301) or a plot ring such as GC content (OV-3320);
+    0 when no ring stands there. Each edge is the ring's own band (``own_reserved_band_px``: what it draws and its
+    tick or axis labels), without the room of a region band's labels drawn over it, which share the outer label
+    space as the labels of a region slot outside the features do (CIR-RGN-YIELD). Only scales and plot rings
+    count: feature and feature-label slots are the labels' own lanes, region labels share their space, and a
+    spacer draws nothing there."""
 
     features = radial_layout.label_lanes.outer
     if features is None:
         return 0.0
     feature_outer = float(features.all_band_px.outer_px)
+    ring_bands = (
+        slot.own_reserved_band_px
+        for slot in radial_layout.slots
+        if slot.renderer == "ticks" or slot.renderer in NUMERIC_CIRCULAR_TRACK_RENDERERS
+    )
     return max(
         (
-            float(slot.reserved_band_px.outer_px)
-            for slot in radial_layout.slots
-            if slot.renderer not in {"features", "feature_labels", "annotations", "spacer"}
-            and slot.reserved_band_px is not None
-            and float(slot.reserved_band_px.inner_px) >= feature_outer - 1e-6
+            float(band.outer_px)
+            for band in ring_bands
+            if band is not None and float(band.inner_px) >= feature_outer - 1e-6
         ),
         default=0.0,
     )

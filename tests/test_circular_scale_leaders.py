@@ -362,8 +362,15 @@ def test_outer_labels_and_their_elbows_keep_clear_of_a_ring_outside_the_features
         (("regions", "gc_content", "features", "ticks"), "gc_content"),
         (("space", "features", "ticks", "gc_content"), None),
         (("space", "gc_content", "features", "ticks"), "gc_content"),
+        (("gc_content", "features", "ticks", "regions_on_ring"), "gc_content"),
     ],
-    ids=["band-alone-outside", "band-and-ring-outside", "spacer-alone-outside", "spacer-and-ring-outside"],
+    ids=[
+        "band-alone-outside",
+        "band-and-ring-outside",
+        "spacer-alone-outside",
+        "spacer-and-ring-outside",
+        "band-on-ring-outside",
+    ],
 )
 def test_a_region_band_or_spacer_outside_the_features_does_not_hold_the_outer_labels_off(
     tmp_path, monkeypatch, slots, floor_slot
@@ -372,7 +379,8 @@ def test_a_region_band_or_spacer_outside_the_features_does_not_hold_the_outer_la
     the outer label space with the feature labels, which make way for them (CIR-RGN-YIELD). Counting its band
     (with its labels' room) pushed every outer label past the region labels and refused figures that fit. A
     spacer draws nothing, so no label lands on ink there; counting it moved the labels of figures that had no
-    defect. The floor still keeps past a plot ring outside the features (OV-3320)."""
+    defect. The floor still keeps past a plot ring outside the features (OV-3320), at the ring's own edge: a region
+    band drawn over that ring reserves its labels' room past the ring's band, and that room is not the ring's ink."""
 
     import gbdraw.diagrams.circular.assemble as assemble_module
 
@@ -388,6 +396,7 @@ def test_a_region_band_or_spacer_outside_the_features_does_not_hold_the_outer_la
     band.write_text("set_id\tid\tmark\tstart\tend\tlabel\ns\ta\tband\t2000\t4000\tcontrol region\n", encoding="utf-8")
     specs = {
         "regions": "regions:annotations@set_id=s,side=outside",
+        "regions_on_ring": "regions:annotations@side=overlay,set_id=s,anchor_slot=gc_content,cover_anchor=true,z=5",
         "features": "features:features",
         "ticks": "ticks:ticks",
         "gc_content": "gc_content:dinucleotide_content",
@@ -396,15 +405,15 @@ def test_a_region_band_or_spacer_outside_the_features_does_not_hold_the_outer_la
     _draw(
         tmp_path, HUMAN, *(arg for slot in slots for arg in ("--circular_track_slot", specs[slot])),
         "--circular_track_axis_index", str(slots.index("features")),
-        *(("--annotation_table", str(band)) if "regions" in slots else ()),
+        *(("--annotation_table", str(band)) if {"regions", "regions_on_ring"} & set(slots) else ()),
         "--labels", "out", "--label_font_size", "10",
     )
 
     radial_layout, radii = seen[-1]
     features = radial_layout.label_lanes.outer
     assert features is not None
-    left_out = [slot for slot in radial_layout.slots if slot.id == slots[0]]
-    assert left_out and all(
+    left_out = [slot for slot in radial_layout.slots if slot.id in {"regions", "space"} and slot.side != "overlay"]
+    assert all(
         slot.renderer in {"annotations", "spacer"}
         and slot.reserved_band_px is not None
         and float(slot.reserved_band_px.inner_px) >= float(features.all_band_px.outer_px) - 1e-6
@@ -413,6 +422,9 @@ def test_a_region_band_or_spacer_outside_the_features_does_not_hold_the_outer_la
     expected = 0.0
     if floor_slot is not None:
         ring = next(slot for slot in radial_layout.slots if slot.id == floor_slot)
-        assert ring.reserved_band_px is not None
-        expected = float(ring.reserved_band_px.outer_px)
+        own_band = ring.own_reserved_band_px
+        assert own_band is not None
+        expected = float(own_band.outer_px)
+        # The band drawn over the ring reserves its labels' room past the ring's own band.
+        assert ("regions_on_ring" in slots) == (ring.span_label_room_px > 0.0)
     assert radii.outer_floor_px == pytest.approx(expected)

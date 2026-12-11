@@ -290,7 +290,8 @@ def block_path_with_open_caps(
     """
     if not open_tail and end_cap is None:
         return ["block", path]
-    # No separator is left at the end (OV-3296): the outline's bytes are its commands, as the Web writes them.
+    # No separator is left at the end (OV-3296): this is the one producer of the outline, and the SVG carries it
+    # as written here (the Web's sanitizer only trimmed the space when it read the SVG).
     outline = path.rstrip().removesuffix("z").rstrip()
     if not open_tail:
         if tail_cap is None:
