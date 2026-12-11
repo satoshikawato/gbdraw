@@ -1615,7 +1615,16 @@ const ROW_EDITS = [
   ['linear', 'the features row\'s Show labels', (opened) => templateWrite(opened, 'linear', 'features', (row) => { row.params = { ...row.params, show_labels: false }; }),
     (opened) => rowOf(opened, 'features')?.params?.show_labels, false],
   ['linear', 'the features row\'s ID', (opened) => templateWrite(opened, 'linear', 'features', (row) => { row.id = 'genes'; }),
-    (opened) => rowOf(opened, 'features')?.id, 'genes']
+    (opened) => rowOf(opened, 'features')?.id, 'genes'],
+  // A size field is the row's only change from the stack a new drawing holds (OV-4065).
+  ['circular', 'the features row\'s Width', (opened) => opened.editor.updateCircularTrackSlotMeasure(rowOf(opened, 'features'), 'width', 30),
+    (opened) => rowOf(opened, 'features')?.width, 30],
+  ['circular', 'the GC content row\'s Inner gap', (opened) => opened.editor.updateCircularTrackSlotGap(rowOf(opened, 'dinucleotide_content'), 'inner_gap_px', '4'),
+    (opened) => rowOf(opened, 'dinucleotide_content')?.inner_gap_px, '4'],
+  ['linear', 'the features row\'s Height', (opened) => opened.editor.setLinearTrackSlotHeight(rowOf(opened, 'features'), '30'),
+    (opened) => rowOf(opened, 'features')?.height, '30'],
+  ['linear', 'the features row\'s Spacing', (opened) => templateWrite(opened, 'linear', 'features', (row) => { row.spacing = '6'; }),
+    (opened) => rowOf(opened, 'features')?.spacing, '6']
 ];
 for (const [mode, field, edit, read, expected] of ROW_EDITS) {
   test(`${mode}: an edit of ${field} while Use custom stack is off places the stack, and Use custom stack keeps it (OV-3926)`, () => {
