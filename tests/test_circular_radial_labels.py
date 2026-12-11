@@ -752,7 +752,7 @@ def test_radial_leader_ends_leave_out_positions_under_another_lane() -> None:
     def ends(blocks, *, outer=True, clearance=0.0):
         side = _RadialLeaderBlocks(
             blocks, total_length=10_000, clearance_px=clearance,
-            block_outline=lambda block, _position: (block.inner_px, block.outer_px),
+            block_outline=lambda block: lambda _position: (block.inner_px, block.outer_px),
         )
         return _radial_leader_ends(own, (1000.0, 2000.0), 0.0, radii, 1.0, outer=outer, blocks=side)
 

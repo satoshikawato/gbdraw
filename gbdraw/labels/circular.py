@@ -69,7 +69,7 @@ from ..svg.arrows import (
 )
 from ..layout.text_geometry import annular_sector_parts
 from ..svg.circular_arcs import circle_point, circle_point_rad, position_angle, position_angle_rad, position_turn_angle
-from ..svg.circular_features import circular_feature_edge_radii_at
+from ..svg.circular_features import circular_feature_edge_radii, circular_feature_edge_radii_at
 from ..svg.ids import instance_svg_id
 from ..tracks.circular import NUMERIC_CIRCULAR_TRACK_RENDERERS
 
@@ -5834,8 +5834,9 @@ class RadialLeaderEnds(NamedTuple):
 
 class _RadialLeaderBlocks:
     """One side's feature blocks that radial leaders can meet, for one placement round (OV-3907): grouped by lane
-    once, and each block's outline (``block_outline``, grown by the leaders' ``clearance_px``) made an obstacle once,
-    when a leader first meets it, for every label of the round."""
+    once, and each block's outline (``block_outline``: the block's inner and outer radius as a function of the
+    position, grown by the leaders' ``clearance_px``) made an obstacle once, when a leader first meets it, for every
+    label of the round."""
 
     def __init__(
         self,
@@ -5843,7 +5844,7 @@ class _RadialLeaderBlocks:
         *,
         total_length: int,
         clearance_px: float,
-        block_outline: Callable[[FeatureRadiusBlock, float], tuple[float, float]],
+        block_outline: Callable[[FeatureRadiusBlock], Callable[[float], tuple[float, float]]],
     ) -> None:
         self.total_length = total_length
         self.clearance_px = clearance_px
@@ -5869,7 +5870,8 @@ class _RadialLeaderBlocks:
             block.start - margin + (block.end - block.start + 2.0 * margin) * step / _FEATURE_EDGE_SAMPLES
             for step in range(_FEATURE_EDGE_SAMPLES + 1)
         ]
-        radii = [self._block_outline(block, position_bp) for position_bp in along]
+        radii_at = self._block_outline(block)
+        radii = [radii_at(position_bp) for position_bp in along]
         return tuple(
             circle_point(outer_px + clearance_px, position_angle(position_bp, total_length))
             for position_bp, (_inner_px, outer_px) in zip(along, radii, strict=True)
@@ -5927,13 +5929,10 @@ def _radial_leader_ends(
     covered = [[block for block in beyond if block.start <= position_bp < block.end] for position_bp in positions]
     clear = [position_bp for position_bp, hits in zip(positions, covered, strict=True) if not hits]
 
+    radii_at = circular_feature_edge_radii(feature_object, total_length, head_length_bp, radii_px, shaft_width_ratio)
+
     def edge_point(position_bp: float) -> tuple[float, float]:
-        return circle_point(
-            circular_feature_edge_radii_at(
-                feature_object, position_bp, total_length, head_length_bp, radii_px, shaft_width_ratio
-            )[1 if outer else 0],
-            position_angle(position_bp, total_length),
-        )
+        return circle_point(radii_at(position_bp)[1 if outer else 0], position_angle(position_bp, total_length))
 
     middle_bp = start_bp + 0.5 * span_bp
 
@@ -5980,19 +5979,18 @@ def _radial_leader_ends(
 
 def _block_outline_radii(
     block: FeatureRadiusBlock,
-    position_bp: float,
     *,
     total_length: int,
     head_length_ratio: ArrowHeadLengthRatio,
     automatic_head_length_bp: float,
     shaft_width_ratio: float,
-) -> tuple[float, float]:
-    """The inner and outer radius of the outline ``block``'s feature is drawn with at a position, with the arrowhead
-    its lane gives it (the head length the feature drawer resolves from the lane's width and centre)."""
+) -> Callable[[float], tuple[float, float]]:
+    """The inner and outer radius of the outline ``block``'s feature is drawn with, as a function of the position,
+    with the arrowhead its lane gives it (the head length the feature drawer resolves from the lane's width and
+    centre, once per block)."""
     center_px = 0.5 * (block.inner_px + block.outer_px)
-    return circular_feature_edge_radii_at(
+    return circular_feature_edge_radii(
         block.feature,
-        position_bp,
         total_length,
         resolve_circular_arrow_head_length_bp(
             head_length_ratio, block.outer_px - block.inner_px, automatic_head_length_bp, total_length, center_px,
@@ -6267,13 +6265,12 @@ def prepare_label_list(
                 bbox_height_px,
                 label_middle,
                 total_length,
-                partial(
-                    circular_feature_edge_radii_at,
+                circular_feature_edge_radii(
                     feature_object,
-                    total_length=total_length,
-                    head_length_bp=circular_arrow_length_bp,
-                    radii_px=(feature_inner_radius, feature_center_radius, feature_outer_radius),
-                    shaft_width_ratio=arrow_shaft_width_ratio,
+                    total_length,
+                    circular_arrow_length_bp,
+                    (feature_inner_radius, feature_center_radius, feature_outer_radius),
+                    arrow_shaft_width_ratio,
                 ),
                 (longest_segment_start, longest_segment_end),
                 outline_clearance_px,

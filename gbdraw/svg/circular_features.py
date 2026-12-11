@@ -10,7 +10,7 @@ explicit-radii functions.
 """
 
 import math
-from typing import TYPE_CHECKING, Dict, Union
+from typing import TYPE_CHECKING, Callable, Dict, Union
 
 from .arrows import (
     LinearBlockGlyph,
@@ -300,6 +300,42 @@ def circular_block_edge_radii_at(
     )
 
 
+def circular_feature_edge_radii(
+    feature_object: "FeatureObject",
+    total_length: int,
+    head_length_bp: float,
+    radii_px: tuple[float, float, float],
+    shaft_width_ratio: float,
+) -> Callable[[float], tuple[float, float]]:
+    """``circular_feature_edge_radii_at`` of one feature in one lane, as a function of the position, with the
+    feature's drawn blocks and their glyphs read once: for a caller that reads many positions of the same feature."""
+    blocks = [
+        (
+            coord_dict,
+            _span_bp(coord_dict, total_length),
+            linear_block_glyph(feature_object.glyph_kind, str(coord_dict["coord_strand"]), is_last, shaft_width_ratio),
+        )
+        for coord_dict, is_last in circular_feature_parts(feature_object, total_length)
+        if coord_dict["coord_type"] == "block"
+    ]
+
+    def radii_at(position_bp: float) -> tuple[float, float]:
+        best: tuple[float, CircularCoordDict, LinearBlockGlyph] | None = None
+        for coord_dict, span_bp, glyph in blocks:
+            offset_bp = (float(position_bp) - int(coord_dict["coord_start"])) % total_length
+            miss_bp = 0.0 if offset_bp <= span_bp else min(offset_bp - span_bp, total_length - offset_bp)
+            if best is None or miss_bp < best[0]:
+                best = (miss_bp, coord_dict, glyph)
+        if best is None:
+            return radii_px[0], radii_px[2]
+        _, coord_dict, glyph = best
+        return circular_block_edge_radii_at(
+            coord_dict, glyph, position_bp, total_length, head_length_bp, *radii_px, shaft_width_ratio
+        )
+
+    return radii_at
+
+
 def circular_feature_edge_radii_at(
     feature_object: "FeatureObject",
     position_bp: float,
@@ -311,21 +347,8 @@ def circular_feature_edge_radii_at(
     """The inner and outer radius of the outline ``feature_object`` is drawn with at ``position_bp``, in its lane of
     ``radii_px`` (inner, centre, outer): read on the drawn block that holds the position, or the nearest one. A
     leader that starts there starts on the feature's ink, also beside an arrowhead that narrows toward its tip."""
-    best: tuple[float, CircularCoordDict, bool] | None = None
-    for coord_dict, is_last in circular_feature_parts(feature_object, total_length):
-        if coord_dict["coord_type"] != "block":
-            continue
-        span_bp = _span_bp(coord_dict, total_length)
-        offset_bp = (float(position_bp) - int(coord_dict["coord_start"])) % total_length
-        miss_bp = 0.0 if offset_bp <= span_bp else min(offset_bp - span_bp, total_length - offset_bp)
-        if best is None or miss_bp < best[0]:
-            best = (miss_bp, coord_dict, is_last)
-    if best is None:
-        return radii_px[0], radii_px[2]
-    _, coord_dict, is_last = best
-    glyph = linear_block_glyph(feature_object.glyph_kind, str(coord_dict["coord_strand"]), is_last, shaft_width_ratio)
-    return circular_block_edge_radii_at(
-        coord_dict, glyph, position_bp, total_length, head_length_bp, *radii_px, shaft_width_ratio
+    return circular_feature_edge_radii(feature_object, total_length, head_length_bp, radii_px, shaft_width_ratio)(
+        position_bp
     )
 
 
@@ -480,6 +503,7 @@ def generate_circular_arrowhead_path(
 __all__ = [
     "CircularCoordDict",
     "circular_block_edge_radii_at",
+    "circular_feature_edge_radii",
     "circular_feature_edge_radii_at",
     "circular_feature_parts",
     "generate_circular_arrow_path",
