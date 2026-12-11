@@ -204,8 +204,9 @@ _INITIAL: dict[str, str] = {
     "font-family": "", "font-size": "16", "font-weight": "normal", "font-style": "normal", "text-anchor": "start",
     "dominant-baseline": "auto", "visibility": "visible",
 }
-# Properties that draw something the reader does not read (a marker's or mask's content); markers inherit.
-_UNREAD_PROPERTIES = ("marker", "marker-start", "marker-mid", "marker-end", "mask")
+# Properties that draw something the reader does not read (a marker's or mask's content, a filter's result);
+# markers inherit.
+_UNREAD_PROPERTIES = ("marker", "marker-start", "marker-mid", "marker-end", "mask", "filter")
 
 Affine = tuple[float, float, float, float, float, float]
 _IDENTITY: Affine = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
@@ -810,6 +811,8 @@ class _Reader:
 
     def walk(self, element: ET.Element, matrix: Affine, properties: dict[str, str], scope: _Scope) -> None:
         tag = _local(element.tag)
+        if tag == "style" and (element.text or "").strip():
+            raise ValueError(f"cannot apply a style sheet: {_describe(element)}")
         if tag in _NOT_DRAWN or _hidden(element):
             return
         if tag == "svg" and element in self.parents:
@@ -818,6 +821,8 @@ class _Reader:
             value = _own(element, name)
             if value is not None and value.strip() != "none":
                 raise ValueError(f"cannot read {name}={value!r} of {_describe(element)}")
+        if "transform" in _style(element):
+            raise ValueError(f"cannot read a transform given in style: {_describe(element)}")
         matrix = _compose(matrix, _transform(element))
         properties = _inherit(element, properties)
         scope = self.enter(element, scope)
