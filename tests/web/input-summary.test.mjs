@@ -13,6 +13,7 @@ const summary = (overrides = {}) => ({
   warnings: [{ code: 'no_drawable_features', message: 'Record EMPTY001.1 (empty.gb) has no feature to draw: it has no features.' }],
   records: [{ sourceLength: 1000, region: null }],
   linearWrap: null,
+  oneCircleOmitted: [],
   ...overrides
 });
 // gbdraw/api/input_summary.py `LinearWrapPayload` of phage lambda at Auto (tests/test_web_wrap_diagnostics.py).
@@ -45,6 +46,13 @@ test('a summary keeps the rows its wrapped Result drew, as Python sent them', ()
   }
 });
 
+// gbdraw/api/input_summary.py `OneCircleOmissionPayload`: what records on one circle do not draw, by kind (OV-4086).
+test('a summary keeps the inputs its Result on one circle did not draw, as Python sent them', () => {
+  const oneCircleOmitted = [{ kind: 'regions', name: 'islands' }, { kind: 'depth', name: 'cover.depth.tsv' },
+    { kind: 'conservation', name: 'conservation table 1' }];
+  assert.deepEqual(validateInputSummaries([summary({ oneCircleOmitted })], results)[0].oneCircleOmitted, oneCircleOmitted);
+});
+
 test('a summary that does not name its Result, or has another shape, refuses the reply', () => {
   for (const bad of [
     null,
@@ -58,6 +66,10 @@ test('a summary that does not name its Result, or has another shape, refuses the
     [{ ...summary(), extra: true }],
     [(({ linearWrap, ...rest }) => rest)(summary())],
     [(({ records, ...rest }) => rest)(summary())],
+    [(({ oneCircleOmitted, ...rest }) => rest)(summary())],
+    [summary({ oneCircleOmitted: [{ kind: 'features', name: 'a.gb' }] })],
+    [summary({ oneCircleOmitted: [{ kind: 'depth', name: '' }] })],
+    [summary({ oneCircleOmitted: [{ kind: 'depth', name: 'a.tsv', extra: 1 }] })],
     [{ ...summary(), recordLengths: [1000] }],
     [summary({ records: [] })],
     [summary({ records: [{ sourceLength: 0, region: null }] })],

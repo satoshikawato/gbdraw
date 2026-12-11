@@ -70,7 +70,6 @@ from ...features.factory import FeatureBuildResult, FeatureLayerMode, create_fea
 from ...features.objects import FeatureObject
 from ...labels.label_ink import circular_label_ink
 from ...labels.label_style import FeatureLabelStyle, label_leader_width_px
-from ...mode_profiles import one_circle_refusal
 from ...render.drawers.label_backing import feature_label_drawn_parts
 from ...labels.circular import (
     CircularLabelProbeStopped,
@@ -3674,7 +3673,6 @@ class _CircleDrawing(NamedTuple):
         if one_circle is None:
             facts = definition_record_facts(record.gb_record, gc_percent=definition_shown)
             return cls(units, len(record.gb_record.seq), facts, definition_shown)
-        _refuse_one_circle_inputs(planned.annotation_track_layouts)
         facts = one_circle_definition_facts(one_circle, definition_shown=definition_shown)
         return cls(units, one_circle.display_length, facts, definition_shown or facts.summary_only)
 
@@ -3845,14 +3843,6 @@ def _add_record_band(
         font_family=str(cfg.objects.text.font_family),
         font_size=_record_band_font_size(cfg),
     ), canvas_config))
-
-
-def _refuse_one_circle_inputs(annotation_track_layouts: Mapping[str, object]) -> None:
-    """Refuse the region tracks several records on one circle do not draw yet (``_refuse_one_circle_tables`` in
-    ``gbdraw/api/diagram.py`` refuses depth and conservation before they are read)."""
-
-    if annotation_track_layouts:
-        raise one_circle_refusal("regions")
 
 
 def _merged_feature_layers(layers: Sequence[FeatureBuildResult]) -> tuple[FeatureBuildResult, tuple[tuple[str, ...], ...]]:

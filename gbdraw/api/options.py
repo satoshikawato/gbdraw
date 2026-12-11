@@ -63,6 +63,8 @@ from gbdraw.mode_profiles import (
     linear_wrap_default_overrides,
     ComparisonThresholds,
     DiagramMode,
+    OneCircleOmission,
+    OneCircleRefusedInput,
     get_mode_profile,
     resolve_mode_profile_overrides,
     validate_dinucleotide,
@@ -76,7 +78,8 @@ from gbdraw.tracks import (
     parse_linear_track_slots,
 )
 from gbdraw.annotations import AnnotationOptions
-from gbdraw.annotations.models import FeatureSelector, parse_feature_selector
+from gbdraw.annotations.models import FeatureSelector, ResolvedAnnotationBundle, parse_feature_selector
+from gbdraw.annotations.planning import annotation_sets_with_annotations
 
 
 # Paths not listed here are shared by both renderers.
@@ -1788,6 +1791,127 @@ def resolve_circular_diagram_options(
         CircularDiagramOptions,
         _resolve_options_for_mode(options, mode="circular", one_circle=one_circle),
     )
+
+
+def without_depth_inputs(options: CircularDiagramOptions) -> CircularDiagramOptions:
+    """``options`` without depth sources: a batch plan normalized them once, or one circle does not draw them."""
+
+    return replace(
+        options,
+        depth_tracks=None,
+        depth_table=None,
+        depth_file=None,
+        depth_tables=None,
+        depth_files=None,
+        depth_track_tables=None,
+        depth_track_files=None,
+        depth_track_labels=None,
+        depth_track_colors=None,
+        depth_track_large_tick_intervals=None,
+        depth_track_small_tick_intervals=None,
+        depth_track_tick_font_sizes=None,
+    )
+
+
+# The slot renderer that draws each input several records on one circle do not draw (``ONE_CIRCLE_REFUSALS``).
+_ONE_CIRCLE_LEFT_OUT_RENDERERS: Mapping[str, OneCircleRefusedInput] = MappingProxyType({
+    "depth": "depth", "sequence_conservation": "conservation", "annotations": "regions",
+})
+
+
+def _one_circle_drawn_tracks(tracks: CircularRequestTrackOptions | None) -> CircularRequestTrackOptions | None:
+    """``tracks`` without the slots one circle does not draw, the Axis kept between the same slots."""
+
+    if tracks is None or tracks.circular_track_slots is None:
+        return tracks
+    given = list(tracks.circular_track_slots)
+    left_out = [
+        slot.renderer in _ONE_CIRCLE_LEFT_OUT_RENDERERS for slot in parse_circular_track_slots(given)
+    ]
+    if not any(left_out):
+        return tracks
+    axis = tracks.circular_track_axis_index
+    return replace(
+        tracks,
+        circular_track_slots=[slot for slot, out in zip(given, left_out, strict=True) if not out],
+        circular_track_axis_index=None if axis is None else axis - sum(left_out[:axis]),
+    )
+
+
+def drawn_on_one_circle(options: CircularDiagramOptions) -> CircularDiagramOptions:
+    """What several records on one circle draw of ``options``: no depth, conservation ring or region annotation, nor
+    the slots that would draw them. :func:`one_circle_omissions` names what this leaves out."""
+
+    return replace(
+        without_depth_inputs(options),
+        annotations=None,
+        conservation_blast_files=None,
+        conservation_sequence_files=None,
+        conservation_dataframes=None,
+        conservation_labels=None,
+        conservation_colors=None,
+        conservation_table_file=None,
+        losat_search=None,
+        conservation_losat_gencodes=None,
+        conservation_search_results=None,
+        tracks=_one_circle_drawn_tracks(options.tracks),
+    )
+
+
+def _named_sources(sources: Sequence[object], table_noun: str) -> list[str]:
+    """The name of each source: a file's name, or ``"<table_noun> N"`` for the Nth table given in memory."""
+
+    names: list[str] = []
+    tables = 0
+    for source in sources:
+        if isinstance(source, DataFrame):
+            tables += 1
+            names.append(f"{table_noun} {tables}")
+        elif source is not None:
+            names.append(Path(str(source)).name)
+    return names
+
+
+def _depth_sources(options: CircularDiagramOptions) -> list[object]:
+    """Every depth source of ``options``, in every form, in order."""
+
+    sources: list[object] = []
+    for track in options.depth_tracks or ():
+        given = track.source
+        is_many = isinstance(given, Sequence) and not isinstance(given, (str, bytes, DataFrame))
+        sources.extend(cast(Sequence[object], given) if is_many else (given,))
+    sources.extend((options.depth_table, options.depth_file))
+    sources.extend((*(options.depth_tables or ()), *(options.depth_files or ())))
+    for row in (*(options.depth_track_tables or ()), *(options.depth_track_files or ())):
+        sources.extend(row)
+    return sources
+
+
+def _conservation_sources(options: CircularDiagramOptions) -> list[object]:
+    """Every conservation ring source of ``options``: tables, comparison sequences and search results."""
+
+    sources: list[object] = [*(options.conservation_blast_files or ()), *(options.conservation_dataframes or ())]
+    for ring in options.conservation_sequence_files or ():
+        sources.extend((ring,) if ring is None or isinstance(ring, str) else ring)
+    sources.append(options.conservation_table_file)
+    sources.extend(result.name for result in options.conservation_search_results or ())
+    return sources
+
+
+def one_circle_omissions(
+    options: CircularDiagramOptions, annotations: ResolvedAnnotationBundle | None
+) -> tuple[OneCircleOmission, ...]:
+    """The inputs of ``options`` that several records on one circle do not draw (:func:`drawn_on_one_circle`): each
+    region annotation set of ``annotations`` that holds annotations, and each depth and conservation source, once."""
+
+    named: dict[tuple[OneCircleRefusedInput, str], None] = {}
+    for set_id in annotation_sets_with_annotations(annotations) if annotations is not None else ():
+        named[("regions", set_id)] = None
+    for name in _named_sources(_depth_sources(options), "depth table"):
+        named[("depth", name)] = None
+    for name in _named_sources(_conservation_sources(options), "conservation table"):
+        named[("conservation", name)] = None
+    return tuple(OneCircleOmission(kind, name) for kind, name in named)
 
 
 def resolve_linear_diagram_options(

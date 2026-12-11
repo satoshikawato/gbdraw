@@ -201,14 +201,16 @@ ONE_CIRCLE_CONFIG_OVERRIDES: Mapping[str, object] = MappingProxyType(
 
 
 class OneCircleRefusal(NamedTuple):
-    """Why a request whose records share one circle is refused: its diagnostic reason and its message."""
+    """Why several records on one circle do not draw an input: the reason the Web refuses to add it, and the
+    sentence that says so."""
 
     reason: str
     message: str
 
 
-# The inputs several records on one circle do not draw yet. A request with one is refused (``one_circle_refusal``);
-# the Web reads the reasons (``oneCircleRefusals`` of the generated mode profiles) to refuse them before they are added.
+# The inputs several records on one circle do not draw yet. A request with one draws without it and names it
+# (``OneCircleOmission``, one WARNING line each, in its sentence); the Web reads the reasons
+# (``oneCircleRefusals`` of the generated mode profiles) to refuse them before they are added.
 OneCircleRefusedInput = Literal["depth", "conservation", "regions"]
 ONE_CIRCLE_REFUSALS: Mapping[OneCircleRefusedInput, OneCircleRefusal] = MappingProxyType({
     "depth": OneCircleRefusal("ONE_CIRCLE_DEPTH", "Depth tracks are not drawn when several records share one circle."),
@@ -219,11 +221,20 @@ ONE_CIRCLE_REFUSALS: Mapping[OneCircleRefusedInput, OneCircleRefusal] = MappingP
 })
 
 
-def one_circle_refusal(kind: OneCircleRefusedInput) -> ValidationError:
-    """The refusal of a one-circle request that has an input of ``kind`` (``ONE_CIRCLE_REFUSALS``)."""
+@dataclass(frozen=True)
+class OneCircleOmission:
+    """One input a request whose records share one circle does not draw: its kind and its name (a region
+    annotation set's ID, a file's name, or ``"depth table 2"`` for a table given in memory)."""
 
-    refusal = ONE_CIRCLE_REFUSALS[kind]
-    return ValidationError(refusal.message, diagnostic={"code": "TRACK_INVALID", "reason": refusal.reason})
+    kind: OneCircleRefusedInput
+    name: str
+
+    @property
+    def message(self) -> str:
+        """The WARNING line that names it: the input, then the sentence of its kind (``ONE_CIRCLE_REFUSALS``)."""
+
+        subject = f"Region annotation set {self.name}" if self.kind == "regions" else self.name
+        return f"{subject}: {ONE_CIRCLE_REFUSALS[self.kind].message}"
 
 
 def resolve_mode_profile_overrides(
@@ -321,8 +332,8 @@ __all__ = [
     "ONE_CIRCLE_CONFIG_OVERRIDES",
     "ONE_CIRCLE_REFUSALS",
     "OneCircleRefusal",
+    "OneCircleOmission",
     "OneCircleRefusedInput",
-    "one_circle_refusal",
     "effective_linear_track_leaves",
     "get_mode_profile",
     "linear_wrap_default_overrides",

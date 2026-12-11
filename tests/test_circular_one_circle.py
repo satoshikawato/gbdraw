@@ -250,6 +250,34 @@ def test_one_circle_draws_without_depth_in_every_input_form(form: str, tmp_path)
     assert with_depth.tostring() == _one_circle_svg(records)
 
 
+def test_one_circle_leaves_out_the_slots_of_what_it_does_not_draw_and_keeps_the_axis_between_the_same_slots(
+    tmp_path,
+) -> None:
+    # OV-4086 (A2): a depth slot on one circle refused the figure even with its depth left out ("A circular depth
+    # track slot requires ..."); a region slot drew an empty band. One circle draws neither, nor a ring slot.
+    from gbdraw.api.options import CircularRequestTrackOptions, DepthTrackInput, drawn_on_one_circle
+
+    records = [_record("alpha", 30_000), _record("beta", 20_000)]
+    depth = tmp_path / "cover.tsv"
+    depth.write_text("".join(f"alpha\t{position}\t10\n" for position in range(1, 30_001, 100)), encoding="utf-8")
+
+    def tracks(*slots: str, axis: int) -> CircularRequestTrackOptions:
+        return CircularRequestTrackOptions(circular_track_slots=list(slots), circular_track_axis_index=axis)
+
+    given = tracks(
+        "regions:annotations@set_id=islands", "features:features", "cover:depth", "ticks:ticks", "ring:conservation",
+        axis=3,
+    )
+    drawn = drawn_on_one_circle(CircularDiagramOptions(tracks=given, depth_tracks=(DepthTrackInput(str(depth)),)))
+    assert drawn.tracks == tracks("features:features", "ticks:ticks", axis=1)
+    layout = CircularMultiRecordOptions(record_layout="one_circle")
+    with_slots = build_circular_multi_diagram(
+        records, options=CircularDiagramOptions(tracks=given, depth_tracks=(DepthTrackInput(str(depth)),)), layout=layout
+    )
+    plain = build_circular_multi_diagram(records, options=CircularDiagramOptions(tracks=drawn.tracks), layout=layout)
+    assert with_slots.tostring() == plain.tostring()
+
+
 def _one_circle_input_files(tmp_path) -> tuple[str, dict[str, list[str]]]:
     """Two records in one GenBank file, and for each input one circle does not draw, its command words: a region
     table, a depth table and a conservation BLAST table."""
@@ -308,7 +336,6 @@ def test_the_cli_draws_one_circle_without_regions_depth_or_rings_and_warns_once_
 def test_a_session_replay_of_one_circle_keeps_its_inputs_and_draws_without_them(tmp_path, caplog) -> None:
     # OV-4086 (A2): the Session keeps the region table, the depth and the comparison as set; its replay draws the
     # figure without them and names each once.
-    from gbdraw.cli import main
     from gbdraw.circular import circular_main
     from tests.utils.session_files import read_session_payload
 
@@ -322,9 +349,26 @@ def test_a_session_replay_of_one_circle_keeps_its_inputs_and_draws_without_them(
 
     caplog.clear()
     with caplog.at_level("WARNING"):
-        main(["render", "--session", str(tmp_path / "one.gbdraw"), "-o", str(tmp_path / "replay"), "-f", "svg"])
+        circular_main(["--session", str(tmp_path / "one.gbdraw"), "-o", str(tmp_path / "replay"), "-f", "svg"])
     assert (tmp_path / "replay.svg").read_bytes() == (tmp_path / "plain.svg").read_bytes()
     assert sorted(_one_circle_warnings(caplog)) == sorted(_ONE_CIRCLE_WARNINGS.values())
+
+    # The Web's Generate of the same drawing: its Result names each input (for the notice above it) and warns once.
+    from gbdraw.web_support.request_render import render_embedded_canonical_web_request
+
+    payload = read_session_payload(tmp_path / "one.gbdraw")
+    reply = render_embedded_canonical_web_request(
+        payload["drawings"][0]["renderRequest"], resources=payload["resources"], workspace=tmp_path / "web"
+    )
+    [summary] = reply["metadata"]["inputSummaries"]
+    assert summary["oneCircleOmitted"] == [
+        {"kind": "regions", "name": "islands"},
+        {"kind": "depth", "name": "cover.depth.tsv"},
+        {"kind": "conservation", "name": "ring.blast.tsv"},
+    ]
+    assert [item["message"] for item in summary["warnings"] if item["code"] == "one_circle_input_not_drawn"] == [
+        _ONE_CIRCLE_WARNINGS[kind] for kind in ("regions", "depth", "conservation")
+    ]
 
 
 def test_one_circle_runs_no_ring_search(tmp_path, caplog, monkeypatch) -> None:

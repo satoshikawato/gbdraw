@@ -12,6 +12,7 @@
 // app/result-paint-record.js); while the drawing's differs, the page says the
 // summary describes the last render and keeps its warnings back.
 import { INPUT_WARNINGS_OF_DRAWN_INPUT } from '../contracts/schema.generated.js';
+import { ONE_CIRCLE_REFUSALS } from '../mode-profiles.js';
 import { diagnosticError } from '../utils/error-normalization.js';
 
 /**
@@ -38,6 +39,12 @@ import { diagnosticError } from '../utils/error-normalization.js';
  *   both ends included, as asked: the end may run past the record); null when it asked for none.
  */
 /**
+ * An input records on one circle do not draw (gbdraw/api/input_summary.py `OneCircleOmissionPayload`).
+ * @typedef {object} OneCircleOmission
+ * @property {import('../mode-profiles.js').OneCircleRefusedInput} kind
+ * @property {string} name A region annotation set's ID, a file's name, or a table's place (`depth table 2`).
+ */
+/**
  * @typedef {object} InputSummary
  * @property {number} resultIndex
  * @property {string} resultName
@@ -45,6 +52,8 @@ import { diagnosticError } from '../utils/error-normalization.js';
  * @property {readonly InputWarning[]} warnings
  * @property {readonly RecordSummary[]} records Each drawn record, in drawing order.
  * @property {LinearWrapSummary | null} linearWrap `null` when the Result cut no record.
+ * @property {readonly OneCircleOmission[]} oneCircleOmitted The inputs the Result's records on one circle do not
+ *   draw; empty for any other Result.
  */
 /**
  * The warnings the preview notice shows in one group: `left-out` says part of the input was not drawn, `drawn-in`
@@ -56,7 +65,8 @@ import { diagnosticError } from '../utils/error-normalization.js';
  *   A Result's summary with its warnings in the groups the notice shows, each with warnings, left-out first.
  */
 
-const SUMMARY_FIELDS = ['resultIndex', 'resultName', 'lines', 'warnings', 'records', 'linearWrap'];
+const SUMMARY_FIELDS = ['resultIndex', 'resultName', 'lines', 'warnings', 'records', 'linearWrap', 'oneCircleOmitted'];
+const OMISSION_FIELDS = ['kind', 'name'];
 const WARNING_FIELDS = ['code', 'message'];
 const RECORD_FIELDS = ['sourceLength', 'region'];
 const REGION_FIELDS = ['start', 'end'];
@@ -89,6 +99,10 @@ const isRecord = (value) => hasExactly(value, RECORD_FIELDS) && isCount(value.so
 /** @param {unknown} value @returns {value is readonly RecordSummary[]} */
 const isRecords = (value) => Array.isArray(value) && value.length > 0 && value.every(isRecord);
 
+/** @param {unknown} value @returns {value is OneCircleOmission} */
+const isOmission = (value) => hasExactly(value, OMISSION_FIELDS)
+  && Object.prototype.hasOwnProperty.call(ONE_CIRCLE_REFUSALS, String(value.kind)) && isText(value.name);
+
 /**
  * @param {unknown} value
  * @param {readonly RecordSummary[]} records The summary's records: a wrapped Result names the rows of each.
@@ -115,6 +129,7 @@ export const validateInputSummaries = (value, results) => {
     || !Array.isArray(entry.lines) || !entry.lines.every(isText)
     || !Array.isArray(entry.warnings) || !entry.warnings.every(isWarning)
     || !isRecords(entry.records) || !isLinearWrap(entry.linearWrap, entry.records)
+    || !Array.isArray(entry.oneCircleOmitted) || !entry.oneCircleOmitted.every(isOmission)
   ))) throw diagnosticError('RESULT_INVALID', { field: 'inputSummaries' }, { stage: 'result-admission', operation: 'validateInputSummaries' });
   return Object.freeze(/** @type {InputSummary[]} */ (value));
 };

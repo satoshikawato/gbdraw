@@ -199,6 +199,8 @@ from .options import (
     LOSATP_NO_SEARCH_MODE,
     LosatSearchOptions,
     losatp_analysis_mode,
+    one_circle_omissions,
+    without_depth_inputs,
 )
 from .prepared import (
     RECORD_IDENTITY_TAG,
@@ -949,26 +951,6 @@ class CircularRequestPlan:
         )
 
 
-def _without_depth_inputs(options: CircularDiagramOptions) -> CircularDiagramOptions:
-    """Strip depth sources after a batch plan has normalized them once."""
-
-    return replace(
-        options,
-        depth_tracks=None,
-        depth_table=None,
-        depth_file=None,
-        depth_tables=None,
-        depth_files=None,
-        depth_track_tables=None,
-        depth_track_files=None,
-        depth_track_labels=None,
-        depth_track_colors=None,
-        depth_track_large_tick_intervals=None,
-        depth_track_small_tick_intervals=None,
-        depth_track_tick_font_sizes=None,
-    )
-
-
 @dataclass(frozen=True)
 class CircularBatchRequestPlan:
     """Normalized records and one single-diagram plan per Circular batch item."""
@@ -1031,7 +1013,7 @@ class CircularBatchRequestPlan:
             depth_track_tick_font_sizes=options.depth_track_tick_font_sizes,
         )
         logical_depth_count = depth_track_count(normalized_depth)
-        item_options = _without_depth_inputs(options) if normalized_depth is not None else options
+        item_options = without_depth_inputs(options) if normalized_depth is not None else options
         for index, (record, output) in enumerate(
             zip(self.records, self.request.outputs, strict=True)
         ):
@@ -1298,6 +1280,16 @@ def _linear_request_uses_comparisons(request: LinearDiagramRequest) -> bool:
     )
 
 
+def _draws_one_circle(request: DiagramRequest) -> bool:
+    """Whether ``request`` draws its records one after another on one circle."""
+
+    return (
+        isinstance(request, CircularDiagramRequest)
+        and request.layout is not None
+        and request.layout.record_layout == "one_circle"
+    )
+
+
 def _prepare_diagram_inputs(request: DiagramRequest) -> PreparedDiagramInputs:
     if not isinstance(
         request,
@@ -1328,6 +1320,8 @@ def _prepare_diagram_inputs(request: DiagramRequest) -> PreparedDiagramInputs:
         _ComparisonSequenceSources(options.conservation_genome_files)
         if isinstance(options, CircularDiagramOptions)
         and options.conservation_sequence_files
+        # One circle draws no conservation ring: its comparison sequences are not read.
+        and not _draws_one_circle(request)
         else None
     )
     return PreparedDiagramInputs(
@@ -2131,13 +2125,15 @@ def plan_circular_request(
             and resolved_layout == unresolved_request.layout
             else projected_request
         )
-        ring_options, losat_cache_entries = _resolve_ring_losat(
+        # One circle draws no conservation ring, so it runs no ring search; the request keeps the search as set.
+        one_circle = _draws_one_circle(materialized_request)
+        ring_options, losat_cache_entries = (materialized_request.options, ()) if one_circle else _resolve_ring_losat(
             materialized_request.options, unresolved_request.records, parsed_sources, inputs, records
         )
         if ring_options is not materialized_request.options:
             materialized_request = replace(materialized_request, options=ring_options)
         # Records on one circle are drawn as arcs of it: a linear record is what that layout is for.
-        if materialized_request.layout is None or materialized_request.layout.record_layout != "one_circle":
+        if not one_circle:
             _warn_circular_topologies(collection)
     return CircularRequestPlan(
         request=materialized_request,
@@ -3626,11 +3622,17 @@ def _plan_input_summary(
     Linear drawing recorded: the rows its comparison tables kept and the record captions its rows left out."""
 
     slots = _plan_track_slots(plan)
-    left_out = annotation_sets_left_out(cast(ResolvedAnnotationBundle, plan.resolved_annotations), slots)
+    bundle = cast(ResolvedAnnotationBundle, plan.resolved_annotations)
+    one_circle = _draws_one_circle(plan.request)
+    # One circle names each input it does not draw (``one_circle_omissions``): a set it leaves out is not for a slot.
+    left_out = () if one_circle else annotation_sets_left_out(bundle, slots)
+    omitted = one_circle_omissions(cast(CircularDiagramOptions, plan.request.options), bundle) if one_circle else ()
     comparisons = linear_metadata.comparison_tallies if linear_metadata is not None else ()
     captions_left_out = linear_metadata.record_captions_left_out if linear_metadata is not None else ()
     if not plan.provenance:  # A plan built without record planning has no sources to name.
-        return InputSummary((), tuple(comparisons), left_out, record_captions_left_out=captions_left_out)
+        return InputSummary(
+            (), tuple(comparisons), left_out, record_captions_left_out=captions_left_out, one_circle_omitted=omitted
+        )
     inputs = plan.inputs
     summary = summarize_inputs(
         plan.records,
@@ -3644,7 +3646,7 @@ def _plan_input_summary(
         annotation_sets_left_out=left_out,
         left_off_circle=_plan_records_left_off_circle(plan),
     )
-    return replace(summary, record_captions_left_out=captions_left_out)
+    return replace(summary, record_captions_left_out=captions_left_out, one_circle_omitted=omitted)
 
 
 def _plan_records_left_off_circle(plan: CircularRequestPlan | LinearRequestPlan) -> dict[int, int]:
