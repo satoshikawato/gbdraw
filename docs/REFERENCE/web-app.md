@@ -1762,11 +1762,11 @@ share an accession, with its record ID. A new version of the same record
 (the same accession, `NC_000913.3` replaced by `NC_000913.4`) keeps its Depth
 files and its edits: at the next Generate, each feature's edits go to the
 feature of the new version with the same type, location, and strand. Feature
-edits follow a new version this way after a Replace in a Linear File card too. When the new version has no
-such feature, or more than one, or the old version had more than one, Generate
-removes that feature's edits as it removes those of features the new record
-lacks. A record the new file has no such
-record for keeps neither: the question before the Replace names its Depth
+edits follow a new version this way after a Replace in a Linear File card too.
+When the new version has no such feature, or more than one, or the old version
+had more than one, Generate removes that feature's edits as it removes those of
+features the new record lacks. A record the new file has no such record for
+keeps neither: the question before the Replace names its Depth
 files, and its edits are not
 moved. Replacing the file removes those Depth files as **Remove Depth TSV**
 does: a Depth row with no width, spacing, or ID you set leaves with its

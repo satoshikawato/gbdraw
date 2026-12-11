@@ -387,4 +387,20 @@ test('a Replace with a new version of the record keeps its label and color edits
   expect(shown.livSFill).toEqual(['#d62728']);
   // Neither twin draws the dropped label (labels are off but for the edited ones).
   expect(shown.livC).toEqual(['', '']);
+
+  // The drawing took the moved edits with that Generate: its label-text row names the new version's livE, and a
+  // second Generate, with nothing left to move, draws the same edits.
+  const labelRows = await page.evaluate(async () => {
+    const { state } = await import('/gbdraw/web/js/state.js');
+    const livE = window.__GBDRAW_APP__.extractedFeatures.filter((item) => item.type === 'CDS' && item.gene === 'livE');
+    return {
+      livE: livE.map((item) => item.biologicalFeatureId),
+      rows: Object.values(state.activeDrawing().featureOverrides).filter((row) => row.labelText)
+        .map((row) => [row.biologicalFeatureId, row.labelText])
+    };
+  });
+  expect(labelRows.livE).toHaveLength(1);
+  expect(labelRows.rows).toEqual([[labelRows.livE[0], 'my gene']]);
+  expect(await evaluateWithRetainedPromise(page, () => window.__GBDRAW_APP__.runAnalysis())).toEqual({ status: 'ok' });
+  expect(await drawnEdits(page, 'v2-second-generate')).toEqual({ recordIds: ['BGC0000708.2'], livE: ['my gene'], livC: ['', ''], livSFill: ['#d62728'] });
 });
