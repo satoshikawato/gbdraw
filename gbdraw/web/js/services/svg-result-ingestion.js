@@ -857,9 +857,11 @@ const keepPaintAttribute = (index, element, name) => {
 };
 
 // A paint attribute the executor changes keeps Python's value beside it
-// (`resultBaseAttribute`), recorded on the first change. The index notes
-// each attribute an operation sets, so a reconcile leaves it alone, and
-// whether the pass changed the Result.
+// (`resultBaseAttribute`), recorded on the first change and dropped when a
+// change sets it back to that value, so an element at Python's value holds no
+// record, as Python drew it (OV-3951). The index notes each attribute an
+// operation sets, so a reconcile leaves it alone, and whether the pass changed
+// the Result.
 /**
  * @param {{ painted: Map<Element, Set<string>>, changed: boolean }} index
  * @param {Element} element
@@ -872,7 +874,9 @@ const setPaintAttribute = (index, element, name, value) => {
   const next = value === null ? null : String(value);
   if (current === next) return false;
   const base = resultBaseAttribute(name);
-  if (!element.hasAttribute(base)) element.setAttribute(base, current ?? '');
+  const recorded = element.getAttribute(base);
+  if (recorded === null) element.setAttribute(base, current ?? '');
+  else if (recorded === '' ? next === null : recorded === next) element.removeAttribute(base);
   if (next === null) element.removeAttribute(name);
   else element.setAttribute(name, next);
   index.changed = true;

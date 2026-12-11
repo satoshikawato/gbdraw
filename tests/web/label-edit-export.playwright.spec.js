@@ -238,8 +238,6 @@ test('a loaded Result whose labels name no feature records the renamed label sou
     }
   }
   expect(sourceTextRecords(saves[0])).toEqual(['alpha protein']);
-  // A color changed and back keeps the record of Python's swatch fill (`data-gbdraw-base-fill`, OV-3951), which
-  // this case does not judge.
-  const withoutPaintBases = (svgs) => svgs.map((svg) => svg.replace(/ data-gbdraw-base-[a-z-]+="[^"]*"/g, ''));
-  expect(withoutPaintBases(saves[0])).toEqual(withoutPaintBases(saves[1]));
+  // A color changed and back leaves no record of Python's swatch fill (OV-3951): the Results are the same bytes.
+  expect(saves[0]).toEqual(saves[1]);
 });

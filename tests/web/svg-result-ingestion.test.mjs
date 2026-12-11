@@ -1036,6 +1036,25 @@ test('a mounted Result shown again after its edits were removed returns to what 
   assert.equal(serializeNode(mounted), python);
 });
 
+// OV-3951: an attribute set back to Python's value keeps no record, so a Result
+// whose color changed and changed back is the Result Python drew, byte for byte.
+test('a Legend color changed and changed back leaves the Result as Python drew it', () => {
+  const { admission } = currentFixture();
+  const mounted = buildSvgRoot();
+  const python = serializeNode(mounted);
+  /** @param {string} color */
+  const legendColor = (color) => compileDirectEditorMutationPlan({
+    catalogAdmission: admission,
+    legendEntries: [{ caption: 'CDS', originalCaption: 'CDS', color }],
+    legendColorOverrides: { CDS: color },
+    originalLegendOrder: ['CDS']
+  }).operationsByResult[0];
+  reconcileMountedResult(mounted, legendColor('#334455'));
+  assert.match(serializeNode(mounted), /<path fill="#334455" data-gbdraw-base-fill="#aaaaaa"><\/path>/);
+  reconcileMountedResult(mounted, legendColor('#aaaaaa'));
+  assert.equal(serializeNode(mounted), python);
+});
+
 test('a reconcile returns only the listed paint domains to Python and applies every operation', () => {
   const { admission } = currentFixture();
   const mounted = buildSvgRoot();
