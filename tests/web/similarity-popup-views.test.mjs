@@ -111,6 +111,25 @@ test('UX-B02: the count line names genes and records once', () => {
   assert.equal(groupCountText('', ''), '');
 });
 
+// The length of a block side is a number of the UI: numberText writes it, grouped like the interval beside it.
+test('a collinear block side writes its length through numberText', () => {
+  const payload = buildMatchPopupPayload(elementFrom({
+    'data-gbdraw-match-id': 'comparison1_match4',
+    'data-match-kind': 'collinear',
+    'data-collinearity-block-id': 'block_0001',
+    'data-identity': '99.5',
+    'data-query-record-id': 'AP027133.1',
+    'data-subject-record-id': 'AP027132.1',
+    'data-qstart': '1',
+    'data-qend': '1234567',
+    'data-sstart': '1',
+    'data-send': '999',
+    ...featureAttributes
+  }), { featureLookup: featurePair('AP027133.1', 'AP027132.1'), orthogroups: [] });
+  assert.equal(payload.block.query.text, 'AP027133.1 1..1,234,567 (1,234.6 kb)');
+  assert.equal(payload.block.subject.text, 'AP027132.1 1..999 (999 bp)');
+});
+
 test('UX-B01: a collinear block leads with one summary and lists gene pairs by group', () => {
   const groups = [
     { id: 'og_2', displayName: 'rsmA', members: [

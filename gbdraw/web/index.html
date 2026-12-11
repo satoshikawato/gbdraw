@@ -4506,7 +4506,7 @@
                                                 <td class="w-full max-w-0 pe-0.5"><span dir="ltr" class="block font-mono truncate" data-cut-text>{{ hit.query }}</span><span class="block text-slate-500 truncate" data-cut-text>{{ sequenceSearch.recordOf(hit) }}</span></td>
                                                 <td class="pe-0.5"><span dir="ltr">{{ numberText(hit.start) }}–{{ numberText(hit.end) }}</span></td>
                                                 <td class="pe-0.5 text-center">{{ hit.strand }}</td>
-                                                <td class="pe-0.5 text-end" :title="String(hit.identity)">{{ hit.identity.toFixed(1) }}</td>
+                                                <td class="pe-0.5 text-end" :title="numberText(hit.identity)">{{ numberText(hit.identity, 1) }}</td>
                                                 <td class="pe-0.5 text-end whitespace-nowrap">{{ sequenceSearch.hitLengthText(hit) }}</td>
                                                 <td class="pe-0.5 text-end whitespace-nowrap">{{ hit.evalue }}</td>
                                                 <td class="text-end">{{ hit.bitscore }}</td>
