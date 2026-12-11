@@ -103,6 +103,7 @@ class CircularLabel(_CircularLabelRequired, total=False):
     keys below are optional for every kind:
 
     - side of an external label: ``is_inner``;
+    - the features slot that placed an embedded label and draws it: ``slot_id``;
     - feature clearance of a displaced lane: ``min_outer_start_radius_px``,
       ``max_inner_start_radius_px``, ``max_inner_middle_radius_px``,
       ``min_outer_middle_radius_px``;
@@ -123,6 +124,7 @@ class CircularLabel(_CircularLabelRequired, total=False):
     """
 
     is_inner: bool
+    slot_id: str
     min_outer_start_radius_px: float
     max_inner_start_radius_px: float
     max_inner_middle_radius_px: float

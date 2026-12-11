@@ -284,11 +284,15 @@ class CircularLabelLanes:
     label never reaches its feature across another copy of it (OV-3626); with one features slot both are its lanes.
     ``outer_past_axis``: the outer labels' lanes lie wholly outside the axis circle, in the room the outer labels
     would take, so the labels keep clear of each feature's own lane there (OV-3627).
+    ``outer_slot_id`` / ``inner_slot_id``: the slots those lanes belong to; an embedded label is drawn by the slot it
+    was placed on, so two slots drawing the same features do not both draw it (OV-4181).
     """
 
     outer: CircularFeatureLayout | None
     inner: CircularFeatureLayout | None
     outer_past_axis: bool = False
+    outer_slot_id: str | None = None
+    inner_slot_id: str | None = None
 
 
 # The lanes of a record without a features slot: the labels read the configured preset's lane radii.
@@ -298,13 +302,17 @@ NO_LABEL_LANES = CircularLabelLanes(None, None)
 def slots_label_lanes(slots: Sequence[CircularResolvedSlot], axis_radius_px: float) -> CircularLabelLanes:
     """The lanes the labels of ``slots`` read (``CircularLabelLanes``), around an axis of ``axis_radius_px``."""
 
-    lanes = [slot.feature_layout for slot in slots if slot.renderer == "features" and slot.feature_layout is not None]
+    lanes = [
+        (slot.id, slot.feature_layout)
+        for slot in slots
+        if slot.renderer == "features" and slot.feature_layout is not None
+    ]
     if not lanes:
         return NO_LABEL_LANES
-    outer = max(lanes, key=lambda layout: float(layout.all_band_px.outer_px))
-    inner = min(lanes, key=lambda layout: float(layout.all_band_px.inner_px))
+    outer_id, outer = max(lanes, key=lambda lane: float(lane[1].all_band_px.outer_px))
+    inner_id, inner = min(lanes, key=lambda lane: float(lane[1].all_band_px.inner_px))
     past_axis = float(outer.all_band_px.inner_px) >= float(axis_radius_px) - LAYOUT_EPSILON
-    return CircularLabelLanes(outer, inner, past_axis)
+    return CircularLabelLanes(outer, inner, past_axis, outer_id, inner_id)
 
 
 @dataclass(frozen=True)
