@@ -14750,6 +14750,22 @@ Decision date: 2026-11-09
 }
 ```
 
+#### Revision #2173
+
+For a row of whole records, the preservation terms
+「複数 record の行で、全 record がそのまま描かれ region のない行は、各 record の文字を今まで通り record の上に描くこと（リボンに重ならないよう間を空けること以外）」
+and 「window のない図は今と同じ図になること（reference outputs と Gallery の図、Single-record の行）」
+of the scenario revision `2` receipt above, and the sentence "A row of whole
+records, or of one record without windows, keeps the text of each record
+above it as before" of its Choice, follow `PD-OI-2173` (concern
+`diagram-generation.linear-row-record-captions`): a record caption that would
+overlap another caption of its row is left out, longer records keep theirs
+first, the run says once per row how many it left out, and a record caption
+stands at least as high as it would above features in one lane on each
+strand a record of the row draws, as that record's receipt says. The receipts above keep
+their text and their SHA-256; their other terms are unchanged. The approval
+is quoted in the Revision #2173 entry of `PD-OI-2173`.
+
 ### PD-OI-123: Find in other files
 
 - Concern key: `diagram-generation.locate-homologs`
@@ -15168,6 +15184,92 @@ Owner `satoshikawato`'s replies to the campaign `ci-review-20261110/D`
 - The receipt's SHA-256 is `bada1af0d14c613a9eac0ce8ec1ca45add85cff0c072eb0da44b61f6fdcdab14`. It narrows one preservation term of
   `PD-OI-088`, as the Revision #2108 entry of that record says. No other record
   is amended or retired.
+- This change is a static Product Contract co-change: the runtime and tests
+  that implement it are in the same pull request, and the Review is
+  `REQUIRED`.
+
+### PD-OI-2173: Record captions that would overlap in a Linear row
+
+- Concern key: `diagram-generation.linear-row-record-captions`
+- Scenario revision: `1`
+- Supersedes: none. It narrows one sentence of the Choice and two
+  preservation terms of `PD-OI-122` (a row of whole records keeps the text of
+  each record above it as before; a figure without windows stays the same
+  figure) as its receipt's May retire says; the Revision #2173 entry of
+  `PD-OI-122` records this.
+- Status: `ACCEPTED`
+- Selected outcome: `C / LEAVE_OUT_OVERLAPPING_CAPTIONS`
+- Normative outcome: exactly the complete approved `PRODUCT_DECISION` receipt
+  and its nine-field JSON representation below.
+- Decision source: its Revision #2173 entry below. The receipt and JSON below
+  reproduce all nine fields of the approved receipt without translation or
+  additional terms. The runtime that implements it merges with it (static
+  Product Contract co-change); this record supplies no runtime acceptance
+  evidence.
+- Receipt SHA-256 (UTF-8, excluding the final newline):
+  `155533fc026a1fbf7254ba09ef6dcd05416ea18cee3e44c52fe02f7d1cfb4bc0`.
+
+```text
+PRODUCT_DECISION
+Concern: diagram-generation.linear-row-record-captions
+Scenario revision: 1
+Choice: C / LEAVE_OUT_OVERLAPPING_CAPTIONS. In a Linear row of whole records, a record caption that would overlap another is left out; longer records keep theirs first; the run says so once for each such row.
+  - A record caption is the text that a row of several whole records (a row without windows) draws above each record: its replicon, accession and length lines that are shown, and its name or subtitle when they are not the row's name.
+  - Two captions of a row overlap when, along the row, they would touch, cross, or stand less than half the caption font size apart, whatever height each stands at.
+  - The row keeps the caption of its longest record first, then the captions of shorter records (records of equal length from the left), each only where it overlaps no caption the row kept. A record whose caption is left out draws no text above it; its features stay as before. When the captions left out were the tallest of the row, the row's text above the records becomes lower and the rows below move up.
+  - The run says once per such row how many captions it left out: "N of M record captions in row R were left out because they overlap; to name the row once instead, give it a name (record_label) and hide Accession and Length." R counts the drawn rows from 1 at the top. The command line and the Python API write it as one WARNING; the Web app shows the same text in its notice beside the preview, under "Part of the input was not drawn."
+  - Each record caption stands at least as high as it would above features in one lane on each strand a record of the row draws. The caption of a record with no drawn feature, or with features only on the lower strand when strands are drawn apart, stands level with the caption of a record whose features fill one lane on each of those strands with no labels above them. Where that raises the row's text, the row and the rows below move down.
+  - A row whose captions do not overlap draws as before, unless one of its captions stood lower than the bullet above places it. The command line, the Python API, a Session replay and the Web app draw the same captions from the same rule.
+Rationale: Linear の 1 つの行に region のない record が多く並ぶと、短い record の accession と長さが重なり、読めない帯になる。重なる文字を省いて残りを読めるようにし、長い record の文字を残し、省いたことを行ごとに 1 回知らせる。feature を描かない record や、strand を分けたとき下の strand だけに feature を描く record の文字を、行の record が feature を描く strand ごとにラベルのない feature を 1 段ずつ描く record の文字と同じ高さに描く。コマンドラインと Web は同じ規則で同じ図を描く。
+Must preserve: 文字が重ならず、文字の大きさの半分以上離れている行の図が今と同じであること（feature を描かない record や、strand を分けたとき下の strand だけに feature を描く record を含む行を除く。reference outputs、examples、Gallery の図）。window のある行の名前と番号と一覧（PD-OI-122）。行の名前（records table の record_label、Web の Record label）。Definition の表示規則（PD-OI-024、PD-OI-067）と、Accession と Length の Auto・Show・Hide（PD-OI-036）。record ごとの描く／描かない（PD-OI-091）。行の文字が比較のリボンに重ならないよう行の間を空けること（PD-OI-122）。
+May retire: 複数 record の行で、全 record がそのまま描かれ region のない行の各 record の文字を、ほかの文字に重なるときも record の上に描くこと。そのような行で、feature を描かない record や、strand を分けたとき下の strand だけに feature を描く record の文字が、行の record が feature を描く strand ごとにラベルのない feature を 1 段ずつ描く record の文字より低く描かれること。PD-OI-122 の Choice の「A row of whole records, or of one record without windows, keeps the text of each record above it as before.」と、Must preserve の「複数 record の行で、全 record がそのまま描かれ region のない行は、各 record の文字を今まで通り record の上に描くこと（リボンに重ならないよう間を空けること以外）」と「window のない図は今と同じ図になること（reference outputs と Gallery の図、Single-record の行）」は、この範囲でこの決定に従う。
+Accepted residual risk: 小さな contig が密に並ぶ所では、残した文字が隣の record の文字と読まれることがある。省いた record の accession と長さは図に出ない。Accession と Length を隠すと record ごとの accession と長さは描かれず、行の名前（records table の record_label、Web の Record label）で行に 1 つの名前を付けられる。
+Owner: satoshikawato
+Decision date: 2026-11-19
+```
+
+```json
+{
+  "concern": "diagram-generation.linear-row-record-captions",
+  "scenarioRevision": 1,
+  "choice": "C / LEAVE_OUT_OVERLAPPING_CAPTIONS. In a Linear row of whole records, a record caption that would overlap another is left out; longer records keep theirs first; the run says so once for each such row.\n  - A record caption is the text that a row of several whole records (a row without windows) draws above each record: its replicon, accession and length lines that are shown, and its name or subtitle when they are not the row's name.\n  - Two captions of a row overlap when, along the row, they would touch, cross, or stand less than half the caption font size apart, whatever height each stands at.\n  - The row keeps the caption of its longest record first, then the captions of shorter records (records of equal length from the left), each only where it overlaps no caption the row kept. A record whose caption is left out draws no text above it; its features stay as before. When the captions left out were the tallest of the row, the row's text above the records becomes lower and the rows below move up.\n  - The run says once per such row how many captions it left out: \"N of M record captions in row R were left out because they overlap; to name the row once instead, give it a name (record_label) and hide Accession and Length.\" R counts the drawn rows from 1 at the top. The command line and the Python API write it as one WARNING; the Web app shows the same text in its notice beside the preview, under \"Part of the input was not drawn.\"\n  - Each record caption stands at least as high as it would above features in one lane on each strand a record of the row draws. The caption of a record with no drawn feature, or with features only on the lower strand when strands are drawn apart, stands level with the caption of a record whose features fill one lane on each of those strands with no labels above them. Where that raises the row's text, the row and the rows below move down.\n  - A row whose captions do not overlap draws as before, unless one of its captions stood lower than the bullet above places it. The command line, the Python API, a Session replay and the Web app draw the same captions from the same rule.",
+  "rationale": "Linear の 1 つの行に region のない record が多く並ぶと、短い record の accession と長さが重なり、読めない帯になる。重なる文字を省いて残りを読めるようにし、長い record の文字を残し、省いたことを行ごとに 1 回知らせる。feature を描かない record や、strand を分けたとき下の strand だけに feature を描く record の文字を、行の record が feature を描く strand ごとにラベルのない feature を 1 段ずつ描く record の文字と同じ高さに描く。コマンドラインと Web は同じ規則で同じ図を描く。",
+  "mustPreserve": "文字が重ならず、文字の大きさの半分以上離れている行の図が今と同じであること（feature を描かない record や、strand を分けたとき下の strand だけに feature を描く record を含む行を除く。reference outputs、examples、Gallery の図）。window のある行の名前と番号と一覧（PD-OI-122）。行の名前（records table の record_label、Web の Record label）。Definition の表示規則（PD-OI-024、PD-OI-067）と、Accession と Length の Auto・Show・Hide（PD-OI-036）。record ごとの描く／描かない（PD-OI-091）。行の文字が比較のリボンに重ならないよう行の間を空けること（PD-OI-122）。",
+  "mayRetire": "複数 record の行で、全 record がそのまま描かれ region のない行の各 record の文字を、ほかの文字に重なるときも record の上に描くこと。そのような行で、feature を描かない record や、strand を分けたとき下の strand だけに feature を描く record の文字が、行の record が feature を描く strand ごとにラベルのない feature を 1 段ずつ描く record の文字より低く描かれること。PD-OI-122 の Choice の「A row of whole records, or of one record without windows, keeps the text of each record above it as before.」と、Must preserve の「複数 record の行で、全 record がそのまま描かれ region のない行は、各 record の文字を今まで通り record の上に描くこと（リボンに重ならないよう間を空けること以外）」と「window のない図は今と同じ図になること（reference outputs と Gallery の図、Single-record の行）」は、この範囲でこの決定に従う。",
+  "acceptedResidualRisk": "小さな contig が密に並ぶ所では、残した文字が隣の record の文字と読まれることがある。省いた record の accession と長さは図に出ない。Accession と Length を隠すと record ごとの accession と長さは描かれず、行の名前（records table の record_label、Web の Record label）で行に 1 つの名前を付けられる。",
+  "owner": "satoshikawato",
+  "decisionDate": "2026-11-19"
+}
+```
+
+#### Revision #2173
+
+`PD-OI-2173` is added (`C / LEAVE_OUT_OVERLAPPING_CAPTIONS`, concern
+`diagram-generation.linear-row-record-captions`). It comes from the Product
+Decision Owner `satoshikawato`'s replies to the campaign
+`multi-contig-locus-20261108` (`DECISIONS.md` `D-198` and `D-215`).
+
+- Q-OV3521 (`2026-11-16`, `2026-11-17`). The Claude Code session
+  `f485ae4d` asked
+  「Q-OV3521: CLI で多数レコードを 1 行に並べると、キャプションが重なります。Contract はこの重なりについて決めていません。比較画像は /home/kawato/gbdraw-baselines/multi-contig-locus-20261108/logs/s19-ov3521/ov3521-options.png です。A: CLI の既定を Web に合わせ、行名を 1 つにします。B: キャプションを段に積みます。行が約 411 px 高くなります。C（推奨）: 重なるキャプションは長いレコードを優先し、残りは省いて警告を 1 回出します。この例では 74 件中 15 件を残し、既存の図は変わりません。」 (23:51 JST on 2026-11-16) and restated it
+  「Q-OV3521：C を推奨します。重なるキャプションは長いレコードを優先して残し、警告を 1 回出します。」
+  (23:59 JST). The Owner answered 「推奨通り」 (session board
+  message `294bebf2-5ff7-434f-ae92-cb1880fa006d`, 00:23 JST on 2026-11-17,
+  relayed by another session), which chose C; the campaign folded OV-3727 into
+  it (the caption of a record with no drawn feature, or with features only on the lower strand when strands are drawn apart, stood lower than the others of its row).
+- Receipt (`2026-11-19`). The Claude Code session `c6b93fb6`
+  showed the complete text of the receipt below, with
+  `Decision date: <approval date>`, on a page of questions, as
+  「Q2 Linear の 1 行で重なる record 名を省く変更（OV-3521）の受領文」 with the
+  recommended answer 「承認」 (「下の全文をそのまま Contract に記録し、同じ PR に入れます。」).
+  The Owner answered
+  「Q1=B Q2=承認 Q3=A Q4=A Q5=A Q6=承認 Q7=承認 Q8=i Q9=A Q10=OK Q11=OK Q12=A Q13=A Q14=A」
+  in that session (20:04 JST), which approved it; its Decision date is the
+  date of that answer.
+- The receipt's SHA-256 is `155533fc026a1fbf7254ba09ef6dcd05416ea18cee3e44c52fe02f7d1cfb4bc0`. It narrows one sentence of the
+  Choice and two preservation terms of `PD-OI-122`, as the Revision #2173
+  entry of that record says. No other
+  record is amended or retired.
 - This change is a static Product Contract co-change: the runtime and tests
   that implement it are in the same pull request, and the Review is
   `REQUIRED`.

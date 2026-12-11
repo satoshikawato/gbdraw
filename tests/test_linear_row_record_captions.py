@@ -1,4 +1,4 @@
-"""The record captions of a Linear row of whole records (OV-3521, OV-3727).
+"""The record captions of a Linear row of whole records (OV-3521, OV-3727; Product Contract PD-OI-2173).
 
 In a row of several whole records each record's accession and length stand above it. Where two of them would overlap,
 the row leaves out the caption of the shorter record (the longer record keeps its caption first; two kept captions stay
