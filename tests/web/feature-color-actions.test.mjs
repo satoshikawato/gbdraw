@@ -28,6 +28,7 @@ const { createFeatureColorActions } = await import(
 );
 const { getFeatureColorRuleHash } = await import(pathToFileURL(join(tempDir, 'services', 'feature-utils.js')));
 const { colorRuleLegendGroups, legendRowRules, ruleCommitLegendRows } = await import(pathToFileURL(join(tempDir, 'services', 'specific-color-rules.js')));
+const { diagnosticError } = await import(pathToFileURL(join(tempDir, 'utils', 'error-normalization.js')));
 
 assert.doesNotMatch(colorActionsSource, /serializeCleanSvg|results\.value\[[^\]]+\]\s*=/);
 
@@ -1773,6 +1774,42 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
       .filter((operation) => [operation?.caption, operation?.from].includes(target))
       .map((operation) => [kind, operation]));
     assert.deepEqual(touchingTarget, [], `${name}: no operation reaches ${target}`);
+  }
+
+  // OV-4133 (PD-OI-061): a Legend Name Conflict choice whose rule commit is
+  // refused closes the dialog and leaves the rows as before the choice; the
+  // refusal shows in the Rule error banner (`errorLog`), never behind the
+  // dialog. Keep both onto a type row of another type, and Merge onto a rule
+  // row of the same type in another color.
+  const nd1 = { id: 'n1', svg_id: 'n1', type: 'CDS', product: 'ND1', qualifiers: { gene: ['ND1'] }, start: 100, end: 900 };
+  const refusedCommit = { commitSpecificRules: async () => {
+    throw diagnosticError('LEGEND_ROW_CONFLICT', {}, { stage: 'rule-validation', operation: 'evaluateRules' });
+  } };
+  const betaRule = { feat: 'CDS', qual: 'gene', val: '^ND1$', color: '#e8b441', cap: 'beta' };
+  const refusedChoices = {
+    'keep-both': () => build({
+      entries: [{ caption: 'tRNA', color: '#123456', featureIds: ['t1'] }, { caption: 'beta', color: '#e8b441', featureIds: ['n1'] }],
+      order: ['tRNA', 'beta'], rules: [betaRule], features: [trna, nd1], findLegendRowNamed: rowsNamed('tRNA'), ruleOverrides: refusedCommit
+    }),
+    merge: () => build({
+      entries: [{ caption: 'tRNA', color: '#123456', featureIds: ['n2'] }, { caption: 'beta', color: '#e8b441', featureIds: ['n1'] }],
+      order: ['tRNA', 'beta'], rules: [betaRule, { ...betaRule, val: '^ND2$', color: '#123456', cap: 'tRNA' }],
+      features: [{ ...nd1, id: 'n2', svg_id: 'n2', product: 'ND2', qualifiers: { gene: ['ND2'] }, legendCaption: 'tRNA' }, { ...nd1, legendCaption: 'beta' }],
+      findLegendRowNamed: rowsNamed('tRNA'), ruleOverrides: refusedCommit
+    })
+  };
+  for (const [choice, make] of Object.entries(refusedChoices)) {
+    const refusal = make();
+    const rowsBefore = refusal.stateLegendEntries.value.map(({ caption, originalCaption }) => [caption, originalCaption]);
+    await refusal.renameActions.renameLegendEntry(1, 'tRNA');
+    assert.deepEqual([refusal.legendRenameDialog.show, refusal.legendRenameDialog.mode, refusal.legendRenameDialog.mergeAvailable],
+      [true, 'target', choice === 'merge'], `${choice}: the rename asks`);
+    await refusal.renameActions.handleLegendRenameChoice(choice);
+    assert.equal(refusal.legendRenameDialog.show, false, `${choice}: a refused commit closes the dialog`);
+    assert.equal(refusal.legendRenameDialog.pendingRequest, null, `${choice}: no choice stays pending`);
+    assert.deepEqual(refusal.stateLegendEntries.value.map(({ caption, originalCaption }) => [caption, originalCaption]), rowsBefore,
+      `${choice}: the rows are as before the choice`);
+    assert.equal(refusal.errorLog.value?.code, 'LEGEND_ROW_CONFLICT', `${choice}: the refusal shows in the Rule error banner`);
   }
 
   // PD-OI-061 revision 4 (OV-580 to OV-582): the name of a color rule is a

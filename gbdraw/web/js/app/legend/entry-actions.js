@@ -495,9 +495,13 @@ export const createLegendEntryActions = ({
   // right after the target row (D-29), drawn in `color` with the Result's
   // block stroke, as Python draws a color rule's row. A deleted target
   // (`deletedKey`) is restored first when the two would be one row (D-28):
-  // the swatch its hidden row holds is the renamed row's (review L-1).
+  // the swatch its hidden row holds is the renamed row's (review L-1). The
+  // swatches are those the Result shows now: a palette recolor changes them
+  // and no Legend row, so the names read at the last row change may hold
+  // older ones (OV-4135).
   /** @type {import('../feature-editor/color-actions.js').KeepBothNamesPort} */
   const keepBothNamesOf = ({ name, renamedKey, targetKey, color, deletedKey = null }) => {
+    readLegendRowNames();
     const rows = [...legendRowNames.value].filter(([, names]) => names.shown)
       .map(([key, names]) => ({ key, name: names.name, swatch: names.swatch }));
     const renamed = rows.find((row) => row.key === renamedKey);

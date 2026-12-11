@@ -1415,6 +1415,35 @@ const mockLegendEntry = (caption, color, x) => {
   assert.deepEqual(keepBoth(), { keepBothName: 'Beta', targetNameAfter: null, restores: true }, 'one swatch: one row, restored');
 }
 
+// OV-4135 (PD-OI-061 scenario revision 5): Keep both names the rows by the
+// swatches the displayed Result shows when the dialog asks. A type's default
+// color set from the Legend item popup recolors the Result's swatch without
+// a Legend row change; the names read before it are not the rows' swatches.
+{
+  const ref = (value) => ({ value });
+  const svg = new MockElement('svg');
+  const legend = new MockElement('g', { id: 'legend' });
+  const featureLegend = new MockElement('g', { id: 'feature_legend' });
+  const typeRow = mockLegendEntry('tRNA', '#e8b441', 0);
+  featureLegend.appendChild(typeRow);
+  featureLegend.appendChild(mockLegendEntry('beta', '#e8b441', 70));
+  legend.appendChild(featureLegend);
+  svg.appendChild(legend);
+  const state = {
+    results: ref([]), selectedResultIndex: ref(0), svgContainer: ref({ querySelector: () => svg }), adv: {},
+    displayedResultMetadata: () => null, legendKeyIsStale: () => false, extractedFeatures: ref([]),
+    legendEntries: ref(['tRNA', 'beta'].map((caption) => ({ caption, originalCaption: caption, color: '#e8b441', featureIds: [] }))),
+    deletedLegendEntries: ref([]), dormantLegendEntries: ref([]), originalLegendOrder: ref(['tRNA', 'beta']), originalLegendColors: ref({}),
+    legendStrokeOverrides: {}, legendColorOverrides: {}, manualSpecificRules: [], skipCaptureBaseConfig: ref(false)
+  };
+  const actions = createLegendEntryActions({ state: withDrawings(state), readLegendRowColors: (drawing) => displayedLegendRowColors(NO_DISPLAYED_RESULT, drawing, []) });
+  actions.readLegendRowNames();
+  typeRow.querySelector('path').setAttribute('fill', '#123456');
+  assert.deepEqual(actions.keepBothNamesOf({ name: 'tRNA', renamedKey: 'beta', targetKey: 'tRNA', color: '#e8b441' }),
+    { keepBothName: 'tRNA (2)', targetNameAfter: 'tRNA (1)', restores: false },
+    'two swatches: two rows, numbered in Legend order');
+}
+
 {
   // GT review 1 M1: a live redraw keeps in the inventory only the rows of a
   // drawn track the draft hides (and those an earlier live redraw kept); a
