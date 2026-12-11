@@ -76,6 +76,7 @@ from .cli_utils.losat_output import (
 from .comparisons.identity_scale import CIRCULAR_IDENTITY_SCALE_PATH
 from .comparisons.losat_jobs import unique_losat_filenames
 from .comparisons.losat_runtime import COMPARISON_LOSAT_PROGRAMS, LOSAT_GENETIC_CODE_TEXT
+from .core.figure_length import SVG_SIZE_UNIT
 from .core.numeric import argparse_float, argparse_integer, argparse_scale_interval
 from .render.output_paths import preflight_output_paths
 from .cli_utils.common import (
@@ -386,7 +387,7 @@ def _add_circular_stroke_args(parser: argparse.ArgumentParser) -> None:
         type=str)
     parser.add_argument(
         '--axis_stroke_width',
-        help='Axis stroke width (optional; float; default: 3 pt for genomes < 75 kb, 1 pt for genomes >= 75 kb)',
+        help=f'Axis stroke width (optional; float; default: 3 {SVG_SIZE_UNIT} for genomes < 75 kb, 1 {SVG_SIZE_UNIT} for genomes >= 75 kb)',
         type=argparse_float)
     parser.add_argument(
         '--line_stroke_color',
@@ -394,7 +395,7 @@ def _add_circular_stroke_args(parser: argparse.ArgumentParser) -> None:
         type=str)
     parser.add_argument(
         '--line_stroke_width',
-        help='Line stroke width (optional; float; default: 5 pt for genomes < 75 kb, 1 pt for genomes >= 75 kb)',
+        help=f'Line stroke width (optional; float; default: 5 {SVG_SIZE_UNIT} for genomes < 75 kb, 1 {SVG_SIZE_UNIT} for genomes >= 75 kb)',
         type=argparse_float)
 
 
@@ -403,7 +404,7 @@ def _add_circular_title_args(parser: argparse.ArgumentParser) -> None:
 
     parser.add_argument(
         '--definition_font_size',
-        help='Definition font size (optional; default: 18)',
+        help=f'Definition font size in {SVG_SIZE_UNIT} (optional; default: 18)',
         type=argparse_float)
     parser.add_argument(
         '--hide_definition',
@@ -418,7 +419,7 @@ def _add_circular_title_args(parser: argparse.ArgumentParser) -> None:
         type=str)
     parser.add_argument(
         '--plot_title_font_size',
-        help='Plot title font size for circular top/bottom title layout (optional; default: 32).',
+        help=f'Plot title font size in {SVG_SIZE_UNIT} for circular top/bottom title layout (optional; default: 32).',
         type=argparse_float)
     parser.add_argument(
         '--keep_full_definition_with_plot_title',
@@ -672,7 +673,7 @@ def _add_circular_scale_args(parser: argparse.ArgumentParser) -> None:
         action='store_true')
     parser.add_argument(
         '--tick_label_font_size',
-        help='Tick label font size for circular mode (optional; float; default: 14 (pt)).',
+        help=f'Tick label font size for circular mode (optional; float; default: 14 ({SVG_SIZE_UNIT})).',
         type=argparse_float)
     parser.add_argument(
         '--circular_label_spacing',
@@ -753,7 +754,7 @@ def _circular_parser() -> argparse.ArgumentParser:
     _add_circular_center_args(parser)
     parser.add_argument(
         '--label_font_size',
-        help='Label font size (optional; default: 14 (pt) for genomes < 75 kb, 8 for genomes >= 75 kb)',
+        help=f'Label font size (optional; default: 14 ({SVG_SIZE_UNIT}) for genomes < 75 kb, 8 ({SVG_SIZE_UNIT}) for genomes >= 75 kb)',
         type=argparse_float)
     _add_format_arg(parser)
     _add_figure_size_args(parser)

@@ -36,7 +36,7 @@ from gbdraw.config.models.objects import (
     legend_row_keys_from_config,
     legend_row_names_from_config,
 )
-from gbdraw.core.figure_length import argparse_figure_length
+from gbdraw.core.figure_length import SVG_SIZE_UNIT, argparse_figure_length
 from gbdraw.core.numeric import JS_WHITESPACE, argparse_float, argparse_integer, ascii_int, parse_ascii_finite_float
 from gbdraw.core.fonts import RegisteredFont, complete_font_family, font_family_list_for, register_font_file_faces
 from gbdraw.exceptions import ValidationError
@@ -225,7 +225,7 @@ def _add_block_stroke_args(parser: argparse.ArgumentParser) -> None:
         type=str)
     parser.add_argument(
         '--block_stroke_width',
-        help='Block stroke width (optional; float; default: 2 pt for genomes shorter than the short/long boundary (75 kb circular, 100 kb linear), 0 pt otherwise)',
+        help=f'Block stroke width (optional; float; default: 2 {SVG_SIZE_UNIT} for genomes shorter than the short/long boundary (75 kb circular, 100 kb linear), 0 {SVG_SIZE_UNIT} otherwise)',
         type=argparse_float)
 
 
@@ -527,7 +527,7 @@ def _add_depth_track_tick_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         '--depth_track_tick_font_size',
         metavar='VALUE',
-        help='Depth track tick font size(s). Provide one value or one per --depth_track.',
+        help=f'Depth track tick font size(s) in {SVG_SIZE_UNIT}. Provide one value or one per --depth_track.',
         type=str,
         nargs='+')
 
@@ -603,7 +603,7 @@ def _add_depth_axis_args(parser: argparse.ArgumentParser) -> None:
         type=argparse_float)
     parser.add_argument(
         '--depth_tick_font_size',
-        help='Depth coverage tick label font size (optional; must be > 0).',
+        help=f'Depth coverage tick label font size in {SVG_SIZE_UNIT} (optional; must be > 0).',
         type=argparse_float)
 
 
@@ -748,7 +748,7 @@ def _add_gc_content_axis_args(parser: argparse.ArgumentParser) -> None:
         type=argparse_float)
     parser.add_argument(
         '--gc_content_tick_font_size',
-        help='GC content percent-mode tick label font size (optional; must be > 0).',
+        help=f'GC content percent-mode tick label font size in {SVG_SIZE_UNIT} (optional; must be > 0).',
         type=argparse_float)
     parser.add_argument(
         '--show_gc_content_axis',
@@ -827,7 +827,7 @@ def _add_legend_size_args(parser: argparse.ArgumentParser) -> None:
         type=argparse_float)
     parser.add_argument(
         '--legend_font_size',
-        help='Legend font size (optional; float; default: 20 (pt) for genomes shorter than the short/long boundary (75 kb circular, 100 kb linear), 16 otherwise).',
+        help=f'Legend font size (optional; float; default: 20 ({SVG_SIZE_UNIT}) for genomes shorter than the short/long boundary (75 kb circular, 100 kb linear), 16 ({SVG_SIZE_UNIT}) otherwise).',
         type=argparse_float)
 
 

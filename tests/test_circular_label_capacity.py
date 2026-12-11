@@ -130,8 +130,8 @@ def test_a_capacity_stop_lists_every_failing_record_and_searches_no_row() -> Non
     assert caught.value.row_search is None and report.rows == () and not report.drawn
     assert [(record.record_id, record.capacity) for record in report.records] == [("A.1", capacity), ("B.1", None)]
     assert str(caught.value).splitlines() == [
-        "A.1: 562 outer labels at 8 pt need about 2.5 times the room around the map, so they were not placed.",
-        "B.1: 40 outer labels do not fit at 8 pt (3 label pairs overlap, 1 leader pair crosses). Nothing was drawn.",
+        "A.1: 562 outer labels at 8 px need about 2.5 times the room around the map, so they were not placed.",
+        "B.1: 40 outer labels do not fit at 8 px (3 label pairs overlap, 1 leader pair crosses). Nothing was drawn.",
         "To make room:",
         "  - label fewer features with --label_blacklist or --label_whitelist;",
         "  - shorten the label text with --qualifier_priority (for example gene names only);",
@@ -223,7 +223,7 @@ def test_t5_warns_before_placement_and_is_then_placed(
     (warning,) = [item.message for item in caught if isinstance(item.message, LabelsMayNotFitWarning)]
     assert warning.record_id == "NC_005859.1" and warning.capacity == capacity.record
     assert str(warning) == (
-        f"NC_005859.1: 195 outer labels at {font} pt need about {capacity.record.ratio:.1f} times the room around the "
+        f"NC_005859.1: 195 outer labels at {font} px need about {capacity.record.ratio:.1f} times the room around the "
         "map, so they may not fit. Placing them can take minutes."
     )
     assert reached
@@ -325,7 +325,7 @@ def test_cli_prints_the_stop_and_its_remedies(
 
     assert exited.value.code == 1
     assert capsys.readouterr().err.splitlines()[-6:] == [
-        "ERROR: AP027078.1: 562 outer labels at 8 pt need about 2.5 times the room around the map, so they were not "
+        "ERROR: AP027078.1: 562 outer labels at 8 px need about 2.5 times the room around the map, so they were not "
         "placed. Nothing was drawn.",
         "To make room:",
         "  - label fewer features with --label_blacklist or --label_whitelist;",
@@ -352,7 +352,7 @@ def test_cli_prints_the_warning_before_placement(
 
     err = capsys.readouterr().err.splitlines()
     assert err[-2:] == [
-        "WARNING: NC_005859.1: 195 outer labels at 14 pt need about 1.4 times the room around the map, so they may "
+        "WARNING: NC_005859.1: 195 outer labels at 14 px need about 1.4 times the room around the map, so they may "
         "not fit. Placing them can take minutes.",
         "ERROR: placement reached",
     ]

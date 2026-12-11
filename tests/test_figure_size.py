@@ -950,7 +950,7 @@ def test_no_fitting_row_at_a_requested_size_offers_a_larger_figure_without_an_es
     )
     auto = LabelFitReport(records=(record,), rows=rows, drawn=False)
     assert format_label_fit_report(auto) == "\n".join([
-        "AP027078.1: 562 outer labels do not fit at 6 pt (30 label pairs overlap, 2 leader pairs cross). "
+        "AP027078.1: 562 outer labels do not fit at 6 px (30 label pairs overlap, 2 leader pairs cross). "
         "Nothing was drawn.",
         "No single change of the label settings fits this map.",
         "To make room:",
