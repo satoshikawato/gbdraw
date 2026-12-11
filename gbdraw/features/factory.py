@@ -20,7 +20,7 @@ from .overrides import feature_override_lookup
 from .visibility import should_render_feature
 from ..labels.filtering import get_label_text
 from .colors import get_color, get_color_with_info
-from .coordinates import get_exon_and_intron_coordinates, origin_join_order, project_feature_parts
+from .coordinates import get_exon_and_intron_coordinates, origin_join_order, part_contacts, project_feature_parts
 from ..layout.record_coordinates import RecordDisplayTransform
 from ..layout.record_transform import spans_may_cross_origin, unset_record_transform
 from .shapes import (
@@ -216,8 +216,8 @@ class _FeatureGeometry(NamedTuple):
     drawn: DrawnParts
     # The parts the display projection draws, in drawing order; None when the record is not projected.
     projected: list[SimpleLocation] | None
-    # Its two blocks are drawn as one block where they meet in this view (``FeatureObject.joins_over_origin``).
-    joins_over_origin: bool
+    # Where the parts it draws in this view touch in the feature's own order (``FeatureObject.part_contacts``).
+    part_contacts: frozenset[int]
 
 
 def _feature_geometry(
@@ -233,8 +233,8 @@ def _feature_geometry(
     Linear axis and a display projection draw that join; the feature keeps its location, and Circular draws the
     part by its angles. A view that joins blocks over the origin, on a record whose drawing meets there
     (``RecordDisplayTransform.meets_at_origin``), draws the parts the contact rule joins (``origin_join_order``) in
-    the order it gives, the first part's 3' end meeting the second's 5' end; the drawers and the label anchors read
-    the decision.
+    the order it gives, the first part's 3' end meeting the second's 5' end. Where the parts it draws touch in that
+    order (``part_contacts``) the drawers draw one block and the label anchors read it.
     """
     joins = layer_mode.joins_over_origin and transform.meets_at_origin
 
@@ -245,14 +245,11 @@ def _feature_geometry(
     parts = joined_parts if joined_parts is not None and layer_mode.past_end_as_join else feature.location.parts
     drawn = DrawnParts(parts, origin_length, over_origin(parts))
     if not transform.projects:
-        return _FeatureGeometry(drawn, None, drawn.over_origin is not None)
+        return _FeatureGeometry(drawn, None, part_contacts(drawn.in_drawing_order, origin_length))
     projected = joined_parts if joined_parts is not None else feature.location.parts
     projected_over_origin = over_origin(projected)
-    return _FeatureGeometry(
-        drawn,
-        projected_over_origin if projected_over_origin is not None else list(projected),
-        projected_over_origin is not None,
-    )
+    in_order = projected_over_origin if projected_over_origin is not None else list(projected)
+    return _FeatureGeometry(drawn, in_order, part_contacts(in_order, origin_length))
 
 
 def _record_origin(
@@ -398,7 +395,7 @@ def _build_feature_layers(
                 origin_length=origin_length,
                 is_trans_spliced="trans_splicing" in feature.qualifiers,
             )
-        feature_object.joins_over_origin = geometry.joins_over_origin
+        feature_object.part_contacts = geometry.part_contacts
         if rendering == "underlay":
             underlay_features.append(feature_object)
         else:

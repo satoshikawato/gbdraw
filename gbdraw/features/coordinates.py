@@ -94,35 +94,49 @@ _P = TypeVar("_P", bound=_StrandedSpan)
 
 
 def origin_join_order(parts: Sequence[_P], origin_length: int | None) -> list[_P] | None:
-    """The two parts of a location in the order they are drawn as one block where they meet, when a view that joins
-    blocks over the origin draws them so; else None. The first part's 3' end meets the second part's 5' end.
+    """The two parts of a location in the order they are drawn as one block over the origin, when a view that joins
+    blocks over the origin draws them so; else None. The first part's 3' end meets the second part's 5' end there.
 
-    The one contact rule (OV-3661, OV-3659, OV-3689): on a record whose spans may cross its origin
-    (``origin_length``, its length; ``spans_may_cross_origin``), two parts of one strand, one from the record's
-    first base (start 0) and the other to its last (end ``origin_length``). The contact is exact: a part from base 2
-    leaves base 1 out, and its connector line is drawn.
+    On a record whose spans may cross its origin (``origin_length``, its length; ``spans_may_cross_origin``), two
+    parts of one strand apart from each other, one from the record's first base (start 0) and the other to its last
+    (end ``origin_length``), meet only over the origin, and are read there in either written order (a GFF3 reader
+    sorts its rows into join(1..300,2701..3000), OV-3661): the part to the end, then the part from the start,
+    reversed on the minus strand, so no connector line runs round the record between them. The contact is exact: a
+    part from base 2 leaves base 1 out, and its connector line is drawn (OV-3659).
 
-    - Parts apart meet only over the origin, and are read there in either written order (a GFF3 reader sorts its
-      rows into join(1..300,2701..3000)): the part to the end, then the part from the start, reversed on the minus
-      strand, so no connector line runs round the record between them.
-    - Parts that touch cover the whole record and meet at both ends. They join only where the feature's own order
-      (Biopython's parts order, the transcript order on either strand) crosses the origin: on the plus strand the
-      part to the record's end comes first, on the minus strand the part from base 1. So join(51..100,1..50) is one
-      block over the origin (OV-3866), with its arrowhead at its written 3' end, while join(1..50,51..100) does not
-      cross the origin and is drawn as written, like any other join whose parts touch: two blocks, None.
-
-    The Circular whole view draws the pair as one block, a display start draws it as one block across the contact
-    (``circular_runs``), and lanes read the arc they cover (``get_feature_ends``).
+    Parts that touch or overlap are drawn in the order they are written: touching consecutive parts are one block
+    where the feature's own order meets (``part_contacts``), over the origin or not (OV-3866, OV-4050).
     """
 
     if origin_length is None or len(parts) != 2 or parts[0].strand != parts[1].strand:
         return None
     low, high = sorted(parts, key=lambda part: int(part.start))
-    if int(low.start) != 0 or int(high.end) != origin_length or int(low.end) > int(high.start):
+    if int(low.start) != 0 or int(high.end) != origin_length or int(low.end) >= int(high.start):
         return None
-    order = [low, high] if parts[0].strand == -1 else [high, low]
-    touching = int(low.end) == int(high.start)
-    return None if touching and int(parts[0].start) != int(order[0].start) else order
+    return [low, high] if parts[0].strand == -1 else [high, low]
+
+
+def part_contacts(parts: Sequence[_P], origin_length: int | None) -> frozenset[int]:
+    """Where consecutive parts of a location, in the order they are drawn, touch in the feature's own order: the
+    indexes ``i`` whose part ``i`` ends where part ``i + 1`` starts, read along their strand (plus: ``i``'s end is
+    ``i + 1``'s start; minus: ``i + 1``'s end is ``i``'s start). On a record whose spans may cross its origin
+    (``origin_length``) the record's end meets its first base, so a part to the end touches the next part from base 1.
+
+    The one contact rule of a feature's parts (D-232): the drawers draw the parts it links as one block where the
+    drawing meets them (``feature_runs``), in Circular and Linear and from any display start, and the label stands
+    on that block. Parts that overlap or leave a gap do not touch, nor parts of two strands.
+    """
+
+    def meets(end: int, start: int) -> bool:
+        return end == start or (origin_length is not None and end % origin_length == start % origin_length)
+
+    contacts: set[int] = set()
+    for index, (before, after) in enumerate(zip(parts, parts[1:])):
+        if before.strand != after.strand:
+            continue
+        if meets(int(after.end), int(before.start)) if before.strand == -1 else meets(int(before.end), int(after.start)):
+            contacts.add(index)
+    return frozenset(contacts)
 
 
 def origin_crossing(parts: Sequence[_Span], origin_length: int | None) -> OriginCrossing | None:
@@ -333,6 +347,7 @@ __all__ = [
     "connector_gaps",
     "origin_crossing",
     "origin_join_order",
+    "part_contacts",
     "uncovered_gap",
     "get_coordinate",
     "get_exon_and_intron_coordinates",

@@ -19,7 +19,8 @@ Core feature data models.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, List, Literal, NamedTuple, Optional, cast
+from collections.abc import Callable, Sequence, Set
+from typing import TYPE_CHECKING, Any, List, Literal, NamedTuple, Optional, TypeVar, cast
 
 from .shapes import FeatureGlyph
 from ..svg.arrows import in_drawing_order
@@ -128,10 +129,10 @@ class FeatureObject:
         )
         self.coordinates = coordinates
         self.display_parts: tuple[FeatureDisplayPart, ...] | None = None
-        # Its two blocks meet over the record's origin in the feature's order and are drawn as one block there, in
-        # the view it was built for (``origin_join_order``; set by the feature factory). The Circular drawer and
-        # label anchors read it.
-        self.joins_over_origin: bool = False
+        # Where its parts, in the order it draws them in the view it was built for, touch in the feature's own
+        # order (``part_contacts``; set by the feature factory): the drawers draw them as one block where the
+        # drawing meets them (``feature_runs``), and the label anchors read that block.
+        self.part_contacts: frozenset[int] = frozenset()
         self.color: str = color
         self.note: str = note
         self.label_text: str = label_text
@@ -300,14 +301,139 @@ class LinearDrawnPart(NamedTuple):
     row: int
 
 
-def linear_drawn_parts(feature: FeatureObject) -> list[LinearDrawnPart]:
-    """The parts a Linear feature draws, in drawing order (``in_drawing_order``: lines under blocks): its
-    projected display parts when it has them, else its location."""
+class RunPiece(NamedTuple):
+    """One drawn piece of a feature as the run rule (``feature_runs``) reads it: its kind, location part
+    (``segment_id``) and bounds (``location``), the direction the feature runs along the axis there
+    (``orientation``, 1 or -1), and the wrap row it is drawn in."""
+
+    location: FeatureLocationPart
+    orientation: int
+    row: int = 0
+
+    @property
+    def part(self) -> int:
+        """The index of its location part in the order the feature draws its parts (``part_contacts``)."""
+
+        return int(self.location.segment_id) - 1
+
+
+_Piece = TypeVar("_Piece")
+
+
+def display_run_piece(part: FeatureDisplayPart) -> RunPiece:
+    """A display fragment of a projected feature as the run rule reads it: its location part is its
+    ``part_index``, its direction the fragment's ``orientation``."""
+
+    return RunPiece(part.location, part.fragment.orientation, part.fragment.row)
+
+
+def location_run_piece(part: FeatureLocationPart) -> RunPiece:
+    """A location part of a feature drawn without a display projection as the run rule reads it: the feature
+    runs along its strand."""
+
+    return RunPiece(part, -1 if part.strand == "negative" else 1)
+
+
+def feature_pieces(feature: FeatureObject) -> list[RunPiece]:
+    """The pieces a feature draws, in its traversal order: its display fragments when it is projected, else its
+    location parts."""
 
     if feature.display_parts is None:
-        parts = [LinearDrawnPart(part, 0) for part in feature.location]
-    else:
-        parts = [LinearDrawnPart(part.location, part.fragment.row) for part in feature.display_parts]
+        return [location_run_piece(part) for part in feature.location]
+    return [display_run_piece(part) for part in feature.display_parts]
+
+
+def runs(
+    pieces: Sequence[_Piece], read: Callable[[_Piece], RunPiece], contacts: Set[int], circle_length: int | None
+) -> list[list[_Piece]]:
+    """``pieces`` (in the feature's traversal order, each read by ``read``) in the runs that are drawn as one piece:
+    the one rule of which drawn pieces of a feature are one (D-232).
+
+    A piece goes on from the run before it where it is of the same kind, in the same wrap row, of the same location
+    part or of the next one that its part touches in the feature's own order (``contacts``, ``part_contacts``), and
+    starts where that run ends, read in the feature's direction. On a circle (``circle_length``) it may start there
+    over the end of the axis: a part that a display start cuts at the axis end (OV-4053), a connector over the
+    record's origin in two pieces (``connector_gaps``), parts that touch over the origin (OV-3866). A Linear axis
+    (``circle_length`` None) has two ends, and a wrap row break cuts a run. A record on a circle it shares with other
+    records is cut at the two ends of its arc, next to the gaps to the other records: the pieces there do not meet
+    and stay apart."""
+
+    result: list[list[_Piece]] = []
+    for piece in pieces:
+        if result and _continues(read(result[-1][-1]), read(piece), contacts, circle_length):
+            result[-1].append(piece)
+        else:
+            result.append([piece])
+    return result
+
+
+def _continues(last: RunPiece, piece: RunPiece, contacts: Set[int], circle_length: int | None) -> bool:
+    """Whether ``piece`` goes on from ``last`` as one drawn piece (``runs``)."""
+
+    before, after = last.location, piece.location
+    if before.kind != after.kind or last.row != piece.row:
+        return False
+    if before.segment_id != after.segment_id and not (piece.part == last.part + 1 and last.part in contacts):
+        return False
+    gap = after.start - before.end if last.orientation == 1 else before.start - after.end
+    return gap == 0 if circle_length is None else gap % circle_length == 0
+
+
+def feature_runs(feature: FeatureObject, circle_length: int | None) -> list[list[RunPiece]]:
+    """The pieces a feature draws (``feature_pieces``) in the runs drawn as one piece (``runs``): on a circle of
+    ``circle_length`` in Circular, on a Linear axis when None."""
+
+    return runs(feature_pieces(feature), _as_read, feature.part_contacts, circle_length)
+
+
+def _as_read(piece: RunPiece) -> RunPiece:
+    return piece
+
+
+def end_over_origin(start: int, end: int, total_length: int) -> int:
+    """The end of one block from ``start`` to ``end`` over the origin: ``end``, or ``start`` plus the circle's length
+    when the block closes the circle (its two parts touch at both ends, OV-3866), which ``_span_bp`` and the label
+    embed check read as the whole circle instead of 0 bp."""
+    return end if (end - start) % total_length else start + total_length
+
+
+def run_ends(run: Sequence[RunPiece]) -> tuple[RunPiece, RunPiece]:
+    """The pieces at the low and the high end of a run (``runs``) on the display axis."""
+
+    return (run[0], run[-1]) if run[0].orientation == 1 else (run[-1], run[0])
+
+
+def run_span(run: Sequence[RunPiece], circle_length: int | None) -> tuple[int, int]:
+    """Where a run (``runs``) starts and ends: at the start of its low end piece and the end of its high one; on a
+    circle (``circle_length``) an end before the start for a run over the end of the axis, one circle after the
+    start for a run round the whole circle (``end_over_origin``)."""
+
+    low, high = run_ends(run)
+    start = low.location.start
+    end = high.location.end
+    return start, end if circle_length is None else end_over_origin(start, end, circle_length)
+
+
+def run_location(run: Sequence[RunPiece], circle_length: int | None) -> FeatureLocationPart:
+    """One run (``runs``) as the one piece it is drawn as (``run_span``): open where its end pieces are, last where
+    one of its pieces is (so the arrowhead stays at the feature's 3' end)."""
+
+    low, high = run_ends(run)
+    if len(run) == 1:
+        return low.location
+    start, end = run_span(run, circle_length)
+    return low.location._replace(
+        start=start, end=end, is_last=any(piece.location.is_last for piece in run),
+        open_start=low.location.open_start, open_end=high.location.open_end,
+    )
+
+
+def linear_drawn_parts(feature: FeatureObject) -> list[LinearDrawnPart]:
+    """The parts a Linear feature draws, in drawing order (``in_drawing_order``: lines under blocks): its pieces
+    (``feature_pieces``), each run of them (``feature_runs``: touching parts in the feature's own order, on one row)
+    as one part."""
+
+    parts = [LinearDrawnPart(run_location(run, None), run[0].row) for run in feature_runs(feature, None)]
     return in_drawing_order(parts, lambda part: part.location.kind)
 
 
@@ -319,6 +445,16 @@ __all__ = [
     "GeneObject",
     "LinearDrawnPart",
     "RepeatObject",
+    "RunPiece",
     "Strand",
+    "display_run_piece",
+    "end_over_origin",
+    "feature_pieces",
+    "feature_runs",
     "linear_drawn_parts",
+    "location_run_piece",
+    "run_ends",
+    "run_location",
+    "run_span",
+    "runs",
 ]
