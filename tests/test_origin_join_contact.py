@@ -838,22 +838,81 @@ def _between_record(location) -> SeqRecord:
     return record
 
 
-@pytest.mark.parametrize(("location", "spans"), [
-    # 500^501, which Biopython reads as a part with no length; and join(1..3,5^6,8..10).
-    (SimpleLocation(500, 500, strand=1), [0]),
-    (CompoundLocation([SimpleLocation(0, 3, 1), SimpleLocation(5, 5, 1), SimpleLocation(7, 10, 1)]), [3, 0, 3]),
-])
-@pytest.mark.parametrize("start", [None, 1001])
-def test_a_part_with_no_length_is_not_drawn_round_the_whole_circle(location, spans, start):
-    # OV-4053 review r2 NEW-1: a one-piece run read its end as one circle after its start (``end_over_origin``), so
-    # a between position was a ring over the whole feature track that hid CDS 101..400. A run of one piece keeps
-    # its own bounds: the part is a 0 bp block, as on dev, and from a display start as in the whole view (OV-4058).
-    record = _between_record(location)
-    plan = _plan(InMemoryRecordSource(record), start)
+def _between(*parts: tuple[int, int]):
+    locations = [SimpleLocation(start, end, strand=1) for start, end in parts]
+    return locations[0] if len(locations) == 1 else CompoundLocation(locations)
+
+
+def _between_features(record: SeqRecord, mode: str, start: int | None):
+    """The feature objects of a ``_between_record`` as a ``mode`` ("circular" or "linear") diagram builds them."""
+    if mode == "circular":
+        plan = _plan(InMemoryRecordSource(record), start)
+        layer_mode = FeatureLayerMode(joins_over_origin=True)
+    else:
+        from gbdraw.api.options import LinearDiagramOptions
+        from gbdraw.api.requests import LinearDiagramRequest
+
+        display = RecordDisplayOptions(is_circular=True, start_coordinate=start) if start else RecordDisplayOptions()
+        plan = plan_request(LinearDiagramRequest(
+            records=(RecordInput(InMemoryRecordSource(record), display=display),),
+            options=LinearDiagramOptions(config=apply_config_overrides(None, {
+                "labels.linear.scope": "all", "canvas.show_gc": False, "canvas.show_skew": False,
+            })),
+        ))
+        layer_mode = FeatureLayerMode(past_end_as_join=True)
     result = create_feature_layers(
         plan.records[0], {}, ["CDS", "misc_feature"], {"CDS": "gray", "misc_feature": "gray"}, False, True, {},
-        layer_mode=FeatureLayerMode(joins_over_origin=True), record_transform=plan.transforms[0],
+        layer_mode=layer_mode, record_transform=plan.transforms[0],
     )
-    features = {feature.qualifiers["locus_tag"][0]: feature for feature in result.foreground_features.values()}
-    assert sorted(_drawn_blocks(features["between"], 2000)) == sorted(spans)
-    assert _drawn_blocks(features["cds"], 2000) == [300]
+    return {feature.qualifiers["locus_tag"][0]: feature for feature in result.foreground_features.values()}
+
+
+@pytest.mark.parametrize("blocks", [
+    # 500^501, which Biopython reads as a part with no length; join(1..3,5^6,8..10); 500^501 twice, alone and
+    # after the exon 101..400; and join(1..5,5^6,6..10), whose between position touches both its neighbours.
+    ((500, 500),),
+    ((0, 3), (5, 5), (7, 10)),
+    ((500, 500), (500, 500)),
+    ((100, 400), (500, 500), (500, 500)),
+    ((0, 5), (5, 5), (5, 10)),
+])
+@pytest.mark.parametrize("mode", ["circular", "linear"])
+@pytest.mark.parametrize("start", [None, 1001])
+def test_a_part_with_no_length_is_not_drawn_round_the_whole_circle(blocks, mode, start):
+    # OV-4053 review r2 NEW-1: a one-piece run read its end as one circle after its start (``end_over_origin``), so
+    # a between position was a ring over the whole feature track that hid CDS 101..400. OV-4050 review r1 MEDIUM 1:
+    # two between positions at one place made a run that ended where it started, the same ring, and a between
+    # position merged its neighbours into one block. A part with no length touches nothing: it is a 0 bp block at
+    # its own place, as on dev, in both modes and from a display start as in the whole view (OV-4058, D-236).
+    record = _between_record(_between(*blocks))
+    features = _between_features(record, mode, start)
+
+    def shown(position: int) -> int:
+        return (position - (start or 1) + 1) % 2000
+
+    expected = sorted((shown(low), shown(high)) for low, high in blocks)
+    between = features["between"]
+    if mode == "circular":
+        drawn = sorted(
+            (int(part["coord_start"]), int(part["coord_end"]))
+            for part, _ in circular_feature_parts(between, 2000) if part["coord_type"] == "block"
+        )
+        assert _drawn_blocks(features["cds"], 2000) == [300]
+    else:
+        drawn = sorted(
+            (int(part.location.start), int(part.location.end))
+            for part in linear_drawn_parts(between) if part.location.kind == "block"
+        )
+    assert drawn == expected
+    assert not between.part_contacts
+    # The label stands on the longest of those blocks.
+    if mode == "circular" and start is None:
+        label = _candidate_segment(between, 2000)[:2]
+    elif start is not None:
+        segment = display_label_segment(between, 2000, circular=mode == "circular")
+        assert segment is not None
+        label = (segment.start, segment.end)
+    else:
+        return
+    longest = max(high - low for low, high in expected)
+    assert label in [(low, high) for low, high in expected if high - low == longest]

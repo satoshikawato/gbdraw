@@ -124,7 +124,9 @@ def part_contacts(parts: Sequence[_P], origin_length: int | None) -> frozenset[i
 
     The one contact rule of a feature's parts (D-232): the drawers draw the parts it links as one block where the
     drawing meets them (``feature_runs``), in Circular and Linear and from any display start, and the label stands
-    on that block. Parts that overlap or leave a gap do not touch, nor parts of two strands.
+    on that block. Parts that overlap or leave a gap do not touch, nor parts of two strands, nor a part with no
+    length (an INSDC between position, ``5^6``): it is a point at its own place, never merged into a neighbour nor,
+    with another at the same place, read round the whole circle (OV-4050 review r1).
     """
 
     def meets(end: int, start: int) -> bool:
@@ -136,7 +138,7 @@ def part_contacts(parts: Sequence[_P], origin_length: int | None) -> frozenset[i
     covered = int(parts[0].end) - int(parts[0].start) if parts else 0
     for index, (before, after) in enumerate(zip(parts, parts[1:])):
         length = int(after.end) - int(after.start)
-        touch = before.strand == after.strand and (
+        touch = before.strand == after.strand and int(before.end) > int(before.start) and length > 0 and (
             meets(int(after.end), int(before.start)) if before.strand == -1 else meets(int(before.end), int(after.start))
         )
         if touch and (origin_length is None or covered + length <= origin_length):
