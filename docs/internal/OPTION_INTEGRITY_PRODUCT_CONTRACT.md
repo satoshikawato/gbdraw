@@ -12305,7 +12305,7 @@ of the circle that holds its feature; if that does not fit, it moves the run
 of labels at 12 or 6 o'clock to the other side. Records whose labels fit
 today are drawn as before. It comes from the Product Decision Owner
 `satoshikawato`'s replies to the campaign `circular-label-packer-20261027`
-(`DECISIONS.md` `CP-D04`, `CP-D05`, `CP-D08`, and `CP-D16`).
+(`DECISIONS.md` `CP-D04`, `CP-D05`, `CP-D08`, `CP-D16`, and `CP-D19`).
 
 - CP-D04 and CP-D05 (`2026-10-28`). A private page showed today's and the
   packed figures of P1 (`NC_005856.1`) at 13 and 14 pt and of the tobacco
@@ -12335,6 +12335,12 @@ today are drawn as before. It comes from the Product Decision Owner
   with the date of the approval, `2026-11-18`, and changes nothing else
   (shown text SHA-256
   `86bc56ddb5249790384bca78061b5de30682f2c8fbb7b127c052641128be5267`).
+- CP-D19 (`2026-12-11`). Because the replies of `CP-D16` came through the
+  session board, the Claude Code session `ece1d81d` showed the complete
+  receipt below again on a private page, byte for byte, as question Q3, with
+  the options 承認 (recommended: write this text into the Contract and mark
+  this pull request ready when CI is green) and 修正. The Owner typed
+  「すべて推奨通り」 in that conversation, which answers Q3 with 承認.
 - The receipt and JSON reproduce the approved fields without translation or
   additional terms. The `PD-OI-097` scenario revision `7` to `29` receipts and
   JSON are kept as they were approved.
