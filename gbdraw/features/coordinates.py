@@ -191,8 +191,6 @@ def project_feature_parts(
     result: list[FeatureDisplayPart] = []
     previous_index = None
     for index, part in enumerate(parts):
-        if part.start == part.end:
-            continue
         if previous_index is not None and not is_trans_spliced:
             previous = parts[previous_index]
             gaps = connector_gaps(previous, part, exons[previous_index].strand, exons[index].strand, crossing)
