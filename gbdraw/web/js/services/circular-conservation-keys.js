@@ -110,9 +110,8 @@ export const searchedRingSources = (drawing) => (
 );
 /**
  * Generate's own rings, which its adoption of the result reads (`adoptCircularRingResult`): the rings it searched
- * (`searchedRingSources`, request ring k is `searched[k]`), and whether the draft's rings at the adoption are still
- * those (`builtFromDraft`; a change from outside the ring controls may have changed them while it ran).
- * @typedef {{ searched: readonly OrderedConservationSource<InputFileRef>[], builtFromDraft: boolean }} SearchedRingAdoption
+ * (`searchedRingSources`, request ring k is `searched[k]`), none when it searched no ring.
+ * @typedef {{ searched: readonly OrderedConservationSource<InputFileRef>[] }} SearchedRingAdoption
  */
 /**
  * One ring of a LOSAT Generate's request: its search result (`name`, `text`), the label and colour Generate searched

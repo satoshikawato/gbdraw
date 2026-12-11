@@ -806,14 +806,17 @@ export const createAppSetup = () => {
   /**
    * A mode panel's mutating handler: the session operation's busy result
    * first, then nothing when the shown drawing is not of `drawingMode`, else
-   * `action` on the shown drawing. One owner of the admission order.
+   * `action` on the shown drawing. One owner of the admission order. A control
+   * disabled while a run processes passes `'not-during-run'`, the predicate its
+   * `:disabled` reads, so its handler refuses then too (OV-2317).
    * @template T
    * @param {DiagramMode} drawingMode
    * @param {(drawing: DrawingState) => T} action
+   * @param {'mutation' | 'not-during-run'} [operation]
    * @returns {T | import('../state.js').SessionBusy | undefined}
    */
-  const shownAction = (drawingMode, action) => {
-    const busy = sessionOperationAvailability();
+  const shownAction = (drawingMode, action, operation = 'mutation') => {
+    const busy = sessionOperationAvailability(operation);
     if (busy) return busy;
     const drawing = shownDrawingOfMode(drawingMode);
     return drawing ? action(drawing) : undefined;
@@ -1800,7 +1803,7 @@ export const createAppSetup = () => {
   });
   const {
     setRingGenomeLists, setCircularConservationSourceFiles, replaceCircularConservationBlasts, adoptCircularRingResult,
-    askRingSourceRemoval, reconcileCircularConservation, rederiveCircularConservation, reconcileLoadedCircularConservation,
+    installAdoptedRings, askRingSourceRemoval, reconcileCircularConservation, rederiveCircularConservation, reconcileLoadedCircularConservation,
     refreshCircularConservationSlots
   } = createCircularConservationSources({
     state, editLosatRows: historySnapshots.editLosatRows, askingStackPorts,
@@ -1954,11 +1957,13 @@ export const createAppSetup = () => {
     showNotice,
     // Only a Generate that searched its drawing's rings installs them, and the
     // rings' reconcile pairs them with the rings it searched
-    // (`adoptCircularRingResult`); a Linear Generate, a Generate that searched no
-    // ring and a candidate of the committed request leave them.
+    // (`adoptCircularRingResult`, which answers the rings before and after it
+    // wrote); a Linear Generate, a Generate that searched no ring and a
+    // candidate of the committed request leave them.
     adoptCanonicalRenderArtifacts: (canonical, { ringAdoption = null, ...options }) => adoptCircularRingResult(
       options.drawing, (installRings) => adoptCanonicalRenderArtifacts(canonical, { ...options, installRings }), ringAdoption
     ),
+    installAdoptedRings,
     getCommittedCanonicalSession,
     readCommittedCanonicalRevision,
     commitLiveSettingValues,
@@ -3927,6 +3932,7 @@ export const createAppSetup = () => {
     moveCircularTrackSlotOutside: circularTrackSlotEditor.moveCircularTrackSlotOutside,
     moveCircularTrackSlotInside: circularTrackSlotEditor.moveCircularTrackSlotInside,
     moveCircularTrackSlotToAxis: circularTrackSlotEditor.moveCircularTrackSlotToAxis,
+    circularTrackSlotMoveAvailability: circularTrackSlotEditor.circularTrackSlotMoveAvailability,
     canMoveCircularTrackSlotOutside: circularTrackSlotEditor.canMoveCircularTrackSlotOutside,
     canMoveCircularTrackSlotInside: circularTrackSlotEditor.canMoveCircularTrackSlotInside,
     canMoveCircularTrackSlotToAxis: circularTrackSlotEditor.canMoveCircularTrackSlotToAxis,

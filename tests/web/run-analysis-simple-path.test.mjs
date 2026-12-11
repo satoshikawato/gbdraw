@@ -430,6 +430,8 @@ const generatedArtifactHandleOptions = {
   closeLabelTextScopeDialog: () => {},
   clearLabelBuildNotices: () => {},
   startLegendFactsDraw: () => () => {},
+  // The ring owner's install (OV-2445); these tests search no comparison ring.
+  installAdoptedRings: () => {},
   nextTick: window.Vue.nextTick,
   waitForAfterPaint: async () => {}
 };

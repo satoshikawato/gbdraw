@@ -342,7 +342,7 @@ const runWalk = async (seed, steps) => {
         });
         // Production searches only when a ring has genome files (run-analysis.js), and hands the adoption the rings it
         // searched; a Generate that searched none hands none, and the draft's rings stay as they are (OV-3199).
-        const ringAdoption = searched.length > 0 ? { searched, builtFromDraft: true } : null;
+        const ringAdoption = searched.length > 0 ? { searched } : null;
         const before = draftRings(drawing);
         sources.adoptCircularRingResult(drawing, (installRings) => sessionConfig.adoptCanonicalRenderArtifacts(canonical, {
           adoptOwnedRequest: true, drawing, conservationPairs: NO_CONSERVATION_PAIRS, installRings
