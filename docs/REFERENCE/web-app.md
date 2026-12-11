@@ -1755,10 +1755,11 @@ one of them) moves the rule, the label, visibility, and stroke edits, the
 Feature placements, and the annotation targets of that record to its new key,
 and a record that the Generate does not draw keeps them until it is drawn
 again. A Generate that also replaces or removes the record's file moves none of
-its edits, except after a Replace in the same Circular File card: there each
-record's edits and Depth files go to the record of the new file with its
-accession (its record ID without the version) or, when two records of a file
-share an accession, with its record ID. A new version of the same record
+its edits, except after a Replace in the same File card, Circular or Linear:
+there each record's edits, and in a Circular File card its Depth files, go to
+the record of the new file with its accession (its record ID without the
+version) or, when two records of a file share an accession, with its record
+ID. A new version of the same record
 (the same accession, `NC_000913.3` replaced by `NC_000913.4`) keeps its Depth
 files and its edits: at the next Generate, each feature's edits go to the
 feature of the new version with the same type, location, and strand. Feature
