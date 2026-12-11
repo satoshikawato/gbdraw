@@ -911,7 +911,7 @@ test('the popup\'s Legend item scope recolors and restrokes every row a merged r
     const popup = createFeatureColorActions({
       state: withDrawings(state), readDrawnTracks: () => [], getFeatureElements: () => [], getFeatureFillElements: () => [],
       readUserDefaultColor: () => null, setDefaultColor: (_drawing, type, color) => { defaults.push([type, color]); },
-      writeLegendRowColor: legend.writeLegendRowColor,
+      writeLegendRowColor: legend.writeLegendRowColor, findLegendRowNamed: legend.findLegendRowNamed,
       commitSpecificRules: async (build, label, options = {}) => {
         state.manualSpecificRules = build(state.manualSpecificRules, (row, patch) => ({ ...row, ...patch }));
         committed.push(label);
@@ -1421,7 +1421,7 @@ const popupFor=(s,ports={})=>{
     originalLegendColors:{value:{}},deletedLegendEntries:{value:[]},legendStrokeOverrides:{},featureStrokeOverrides:{},
     selectedResultIndex:{value:0},appliedPaletteColors:{value:{CDS:'#cccccc'}}});
   return createFeatureColorActions({state:s.state,...colorRulePorts(s.actions),getFeatureElements:()=>[],getFeatureFillElements:()=>[],
-    readUserDefaultColor:()=>null,setDefaultColor:()=>{},writeLegendRowColor:recordLegendRowColor,...ports});
+    readUserDefaultColor:()=>null,setDefaultColor:()=>{},writeLegendRowColor:recordLegendRowColor,findLegendRowNamed:()=>null,...ports});
 };
 test('a popup recolor of a rule made while an Add is pending applies after it (OV-444)', () => withDocument(async () => {
   const {s,held,table}=queuedRuleWrites();

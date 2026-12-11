@@ -10,6 +10,10 @@ import { makeTempDir } from './helpers/temp-dir.cjs';
 const legendRowColorWrites = [];
 /** @param {unknown[]} write */
 const recordLegendRowColor = (...write) => { legendRowColorWrites.push(write); };
+// The Legend owner's lookup of a row by a typed name, where a test names no row: none.
+const noRowNamed = () => null;
+// The same lookup for a table whose row keys are their names: it names the rows a case lists.
+const rowsNamed = (...keys) => (/** @type {string} */ typed) => (keys.includes(typed) ? typed : null);
 
 const repoRoot = process.cwd();
 const sourceDir = join(repoRoot, 'gbdraw', 'web', 'js');
@@ -140,7 +144,9 @@ let matchingRegexRule = specificRule;
 const preparedRuleSets = [];
 const actionsPreparation = createRulePreparation({ state: withDrawings(preparationState), evaluate: evaluatePythonRules, synthesize: synthesizePythonColorRules, synthesisQualifiers: synthesisPythonQualifiers });
 const runWithRuleMatchesForActions = runWithRuleMatchesOf(actionsPreparation, preparationState);
-const actions = createFeatureColorActions({ readDrawnTracks: () => [], writeLegendRowColor: recordLegendRowColor,
+// The key of the row `single feature` holds in `#123456`, as the case sets that Legend table.
+let singleFeatureRowKey = 'single feature';
+const actions = createFeatureColorActions({ readDrawnTracks: () => [], writeLegendRowColor: recordLegendRowColor, findLegendRowNamed: (typed, color) => (typed === 'single feature' && color === '#123456' ? singleFeatureRowKey : ({ Core: 'Core' })[typed] ?? null),
   state: withDrawings({
     results: ref([]),
     svgContent: ref(null),
@@ -453,12 +459,14 @@ assert.equal(previewFillApplyCount, noOpFillCount);
 // Review L-3 (D-37): the row a name names is found through the Legend owner's
 // key port (the row of that name in the color first), never by reading the
 // name as a key: a row whose key is the name in another color is not it.
+singleFeatureRowKey = 'single feature [#123456]';
 legendEntries.value = [
   { caption: 'single feature', originalCaption: 'single feature', color: '#ff0000', featureIds: [] },
   { caption: 'single feature', originalCaption: 'single feature [#123456]', color: '#123456', featureIds: ['f11111111_record_1'] }
 ];
 assert.equal(await actions.setFeatureColor(labelFeatureA, '#123456', 'single feature'), false, 'the same color again is no edit');
 assert.equal(previewFillApplyCount, noOpFillCount);
+singleFeatureRowKey = 'single feature';
 legendEntries.value = [{ caption: 'single feature', color: '#123456', featureIds: ['f11111111_record_1'] }];
 
 const compoundFillCount = previewFillApplyCount;
@@ -917,7 +925,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
     synthesize: synthesizePythonColorRules,
     synthesisQualifiers: synthesisPythonQualifiers
   });
-  const resetActions = createFeatureColorActions({ readDrawnTracks: () => [], writeLegendRowColor: recordLegendRowColor,
+  const resetActions = createFeatureColorActions({ readDrawnTracks: () => [], writeLegendRowColor: recordLegendRowColor, findLegendRowNamed: noRowNamed,
     state: withDrawings({
       results: ref([]),
       svgContent: ref(null),
@@ -1037,7 +1045,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
     };
   };
   const build = ({ entries, order, rules = [], features = [], legendColorOverrides = {}, deleted = [], scopeDialog = {}, clicked = null, legendRowIsNamed,
-    legendRowName, legendEntryName, findLegendRowNamed, keepBothNamesOf, ruleOverrides = {}, otherRows = {}, featureColorOverrides = {}, dormant = [] }) => {
+    legendRowName, legendEntryName, findLegendRowNamed = noRowNamed, keepBothNamesOf, ruleOverrides = {}, otherRows = {}, featureColorOverrides = {}, dormant = [] }) => {
     // Each derivation of the Legend row colors reads the displayed Result once.
     const derivations = { count: 0 };
     const groupEntries = new Map(entries.map((entry) => [entry.caption, fakeEntry(entry.caption)]));
@@ -1229,7 +1237,8 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   const otherRow = () => build({
     entries: [{ caption: 'ND1', color: '#e63946' }, { caption: 'other proteins', color: '#54bcf8' }], order: ['ND1', 'other proteins'],
     rules: [nd1Rule], features: [cds('n1', 'ND1', 'ND1'), cds('c1', 'COX1', 'other proteins'), cds('c2', 'COX2', 'other proteins')],
-    otherRows: { 'other proteins': 'CDS' }
+    otherRows: { 'other proteins': 'CDS' },
+    findLegendRowNamed: (typed) => ({ ND1: 'ND1', 'other proteins': 'other proteins' })[typed] ?? null
   });
   const renamedOther = otherRow();
   await renamedOther.renameActions.renameLegendEntry(1, 'other CDS');
@@ -1506,7 +1515,8 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   const collide = () => build({
     entries: [{ caption: 'Leu A', color: '#e8b441', featureIds: ['t1'] }, { caption: 'Leu B', color: '#71ee7d', featureIds: ['t2'] }],
     order: ['Leu A', 'Leu B'],
-    features: [{ ...trna, legendCaption: 'Leu A' }, { ...trna, id: 't2', svg_id: 't2', legendCaption: 'Leu B' }]
+    features: [{ ...trna, legendCaption: 'Leu A' }, { ...trna, id: 't2', svg_id: 't2', legendCaption: 'Leu B' }],
+    findLegendRowNamed: (typed) => ({ 'Leu A': 'Leu A', 'Leu B': 'Leu B' })[typed] ?? null
   });
   const merge = collide();
   await merge.renameActions.renameLegendEntry(0, 'Leu B');
@@ -1608,6 +1618,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
       entries: [{ caption: 'beta', color: '#2a9d8f', featureIds: ['t1'] }, { caption: 'delta', color: '#e9c46a', featureIds: ['t3'] },
         { caption: 'alpha', color: '#2a9d8f', featureIds: ['t4'] }, { caption: 'tRNA', color: '#e8b441', featureIds: ['t2'] }],
       order: ['beta', 'delta', 'alpha', 'tRNA'], rules: [betaRule, deltaRule, alphaRule], features: [tagged, twin, delta, alpha],
+      findLegendRowNamed: (typed) => ({ alpha: 'alpha' })[typed] ?? null,
       clicked: { svg_id: 't1', feat: tagged, color: '#2a9d8f', legendName: 'alpha', appliedLegendName: 'beta' } });
     await fixture.renameActions.handleLegendNameCommit();
     assert.equal(fixture.errorLog.value, null);
@@ -1632,7 +1643,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
     const joinRows = (rules, features, legendName = 'alpha') => build({
       entries: [{ caption: 'beta', color: '#2a9d8f', featureIds: features.filter((f) => f.legendCaption === 'beta').map((f) => f.id) },
         { caption: 'delta', color: '#e9c46a', featureIds: ['t3'] }, { caption: 'alpha', color: '#2a9d8f', featureIds: ['t4'] }],
-      order: ['beta', 'delta', 'alpha'], rules, features,
+      order: ['beta', 'delta', 'alpha'], rules, features, findLegendRowNamed: (typed) => ({ alpha: 'alpha' })[typed] ?? null,
       clicked: { svg_id: 't1', feat: features[0], color: '#2a9d8f', legendName, appliedLegendName: 'beta' } });
     const only = [feature('t1', 'dup alpha', 'beta', 1), feature('t3', 'delta', 'delta', 201), feature('t4', 'alpha', 'alpha', 301)];
     const popup = joinRows([tealRule('^dup alpha$', 'beta'), deltaRule, tealRule('^alpha$', 'alpha')], only);
@@ -1670,7 +1681,8 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
     return { keepBothName: 'Leu B (1)', targetNameAfter: 'Leu B (2)', restores: false };
   };
   const whole = build({ ...{ entries: [{ caption: 'Leu A', color: '#e8b441', featureIds: ['t1'] }, { caption: 'Leu B', color: '#71ee7d', featureIds: ['t2'] }],
-    order: ['Leu A', 'Leu B'], features: [{ ...trna, legendCaption: 'Leu A' }, { ...trna, id: 't2', svg_id: 't2', legendCaption: 'Leu B' }] }, keepBothNamesOf });
+    order: ['Leu A', 'Leu B'], features: [{ ...trna, legendCaption: 'Leu A' }, { ...trna, id: 't2', svg_id: 't2', legendCaption: 'Leu B' }] }, keepBothNamesOf,
+    findLegendRowNamed: (typed) => ({ 'Leu B': 'Leu B' })[typed] ?? null });
   await whole.renameActions.renameLegendEntry(0, 'Leu B');
   assert.deepEqual(names.at(-1), { name: 'Leu B', renamedKey: 'Leu A', targetKey: 'Leu B', color: '#e8b441', deletedKey: null });
   assert.deepEqual([whole.legendRenameDialog.keepBothName, whole.legendRenameDialog.targetNameAfter], ['Leu B (1)', 'Leu B (2)']);
@@ -1680,7 +1692,8 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   const leuA2 = { ...trna, id: 't3', svg_id: 't3', legendCaption: 'Leu A' };
   const split = build({ entries: [{ caption: 'Leu A', color: '#e8b441', featureIds: ['t1', 't3'] }, { caption: 'Leu B', color: '#71ee7d', featureIds: ['t2'] }],
     order: ['Leu A', 'Leu B'], features: [{ ...trna, legendCaption: 'Leu A' }, leuA2, { ...trna, id: 't2', svg_id: 't2', legendCaption: 'Leu B' }],
-    clicked: { svg_id: 't1', feat: { ...trna, legendCaption: 'Leu A' }, legendName: 'Leu B', appliedLegendName: 'Leu A' }, keepBothNamesOf });
+    clicked: { svg_id: 't1', feat: { ...trna, legendCaption: 'Leu A' }, legendName: 'Leu B', appliedLegendName: 'Leu A' }, keepBothNamesOf,
+    findLegendRowNamed: (typed) => ({ 'Leu B': 'Leu B' })[typed] ?? null });
   await split.renameActions.handleLegendNameCommit();
   await split.renameActions.handleLegendRenameChoice('single');
   assert.equal(split.legendRenameDialog.mode, 'target');
@@ -1695,24 +1708,28 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
     entries: [{ caption: 'CDS', color: '#54bcf8', featureIds: ['t1'] },
       { caption: 'GC skew (+)', color: '#6dded3' }, { caption: 'GC skew (-)', color }],
     order: ['CDS', 'GC skew (+)', 'GC skew (-)'],
-    features: [{ ...trna, type: 'CDS', legendCaption: 'CDS' }]
+    features: [{ ...trna, type: 'CDS', legendCaption: 'CDS' }],
+    findLegendRowNamed: rowsNamed('GC skew (-)')
   });
   const noMerge = {
     differentTypes: { source: 0, target: 'rRNA', make: () => build({
       entries: [{ caption: 'tRNA', color: '#e8b441', featureIds: ['t1'] }, { caption: 'rRNA', color: '#71ee7d', featureIds: ['r1'] }],
       order: ['tRNA', 'rRNA'],
-      features: [trna, { ...trna, id: 'r1', svg_id: 'r1', type: 'rRNA' }]
+      features: [trna, { ...trna, id: 'r1', svg_id: 'r1', type: 'rRNA' }],
+      findLegendRowNamed: rowsNamed('rRNA')
     }) },
     // The colors match: the row still asks, as a silent rename would draw two rows of one caption.
     differentTypesSameColor: { source: 0, target: 'rRNA', make: () => build({
       entries: [{ caption: 'tRNA', color: '#e8b441', featureIds: ['t1'] }, { caption: 'rRNA', color: '#e8b441', featureIds: ['r1'] }],
       order: ['tRNA', 'rRNA'],
-      features: [trna, { ...trna, id: 'r1', svg_id: 'r1', type: 'rRNA' }]
+      features: [trna, { ...trna, id: 'r1', svg_id: 'r1', type: 'rRNA' }],
+      findLegendRowNamed: rowsNamed('rRNA')
     }) },
     featureless: { source: 1, target: 'tRNA', make: () => build({
       entries: [{ caption: 'tRNA', color: '#e8b441', featureIds: ['t1'] }, { caption: 'GC content', color: '#a1a1a1' }],
       order: ['tRNA', 'GC content'],
-      features: [trna]
+      features: [trna],
+      findLegendRowNamed: rowsNamed('tRNA')
     }) },
     // OV-151 (GUI audit FL-04, PD-OI-061 revision 2): two rows without features
     // on one track, GC skew (+) onto GC skew (-), with other and with equal colors.
@@ -1788,6 +1805,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
     rules: [specialRule, connectorRule, cdsRule],
     features: [t1, t2],
     clicked: { svg_id: 't1', feat: t1, legendName: 'tRNA', appliedLegendName: 'tRNA' },
+    findLegendRowNamed: rowsNamed('tRNA', 'Special'),
     ...options
   });
   // A feature's own rule names its instance (`^<id>@record-1$`); read it by the feature's id.
@@ -1953,6 +1971,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
     order: ['tRNA'],
     // A feature's Legend item is its row's key: the deleted row's is `tRNA`.
     features: [{ ...trna, legendCaption: 'Leu A' }, { ...trna, id: 't2', svg_id: 't2', legendCaption: 'tRNA' }],
+    findLegendRowNamed: (typed) => ({ 'Leu B': 'tRNA' })[typed] ?? null,
     keepBothNamesOf: (rename) => {
       asks.push(rename.deletedKey);
       return { keepBothName: rename.name, targetNameAfter: null, restores: deletedColor === '#e8b441' };
@@ -1993,7 +2012,8 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
     deleted: [{ caption: 'Special', originalCaption: 'Special', color: '#ff0000', featureIds: ['t2'] }],
     order: ['tRNA', 'Special'],
     rules: [{ feat: 'tRNA', qual: 'product', val: '^NOMATCH$', color: '#ff0000', cap: 'Special' }],
-    features: [{ ...trna, legendCaption: 'tRNA' }, { ...trna, id: 't2', svg_id: 't2', legendCaption: 'Special' }]
+    features: [{ ...trna, legendCaption: 'tRNA' }, { ...trna, id: 't2', svg_id: 't2', legendCaption: 'Special' }],
+    findLegendRowNamed: rowsNamed('Special')
   });
   await ruleOwnedDeleted.renameActions.renameLegendEntry(0, 'Special');
   assert.equal(ruleOwnedDeleted.legendRenameDialog.show, true, 'a rule-owned deleted caption asks');
@@ -2019,7 +2039,8 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
     entries: [{ caption: 'CDS', color: '#54bcf8', featureIds: ['t1'] }, { caption: 'GC skew (+)', color: '#6dded3' }],
     deleted: [{ caption: 'GC skew (-)', originalCaption: 'GC skew (-)', color: '#ad72e3' }],
     order: ['CDS', 'GC skew (+)', 'GC skew (-)'],
-    features: [{ ...trna, type: 'CDS', legendCaption: 'CDS' }]
+    features: [{ ...trna, type: 'CDS', legendCaption: 'CDS' }],
+    findLegendRowNamed: rowsNamed('GC skew (-)')
   });
   const gcAsked = gcOntoDeleted();
   await gcAsked.renameActions.renameLegendEntry(1, 'GC skew (-)');
@@ -2049,7 +2070,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   const fl1Features = ref([fl1]);
   const fl1Rules = [];
   const fl1State = { ...preparationMembers(), extractedFeatures: fl1Features, biologicalFeatures: fl1Features, manualSpecificRules: fl1Rules };
-  const fl1Actions = createFeatureColorActions({ readDrawnTracks: () => [], writeLegendRowColor: recordLegendRowColor,
+  const fl1Actions = createFeatureColorActions({ readDrawnTracks: () => [], writeLegendRowColor: recordLegendRowColor, findLegendRowNamed: noRowNamed,
     state: withDrawings({
       results: ref([]), svgContent: ref(null), selectedResultIndex: ref(0), appliedPaletteColors: ref({ CDS: '#cccccc' }),
       manualSpecificRules: fl1Rules, extractedFeatures: fl1Features, biologicalFeatures: fl1Features,

@@ -102,7 +102,7 @@ const setup = ({
   const dialogChoice = createDialogChoice({ mutationPending: history.mutationPending, runUndoable: history.runUndoable, ref });
   // app-setup.js: the palette owner's ports (D-15).
   const palette = createResultsManager({ state, closeAfterDialogChoice: dialogChoice.closeAfterChoice });
-  const actions = createFeatureColorActions({ readDrawnTracks: () => [],
+  const actions = createFeatureColorActions({ readDrawnTracks: () => [], findLegendRowNamed: () => null,
     state, nextTick: async () => {}, onLegendGeometryChanged: () => {}, extractLegendEntries: () => {},
     getFeatureElements: () => [], getFeatureFillElements: () => [],
     closeAfterDialogChoice: dialogChoice.closeAfterChoice,
