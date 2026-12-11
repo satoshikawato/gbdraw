@@ -1142,14 +1142,14 @@ def test_a_part_past_the_end_of_a_record_not_drawn_circular_is_left_out_in_linea
     assert any("drew 2 features (2 CDS)" in line for line in _lines(circular))
 
 
-@pytest.mark.parametrize("regions", [("1-30",), ("1-100",), ("1-30", "41-70")])
+@pytest.mark.parametrize("regions", [("1-30",), ("1-100",), ("1-30", "41-70"), ("1-30", "71-100")])
 def test_a_linear_crop_leaves_out_a_part_past_the_end_of_a_linear_record_with_the_warning(
     tmp_path: Path, regions: tuple[str, ...]
 ) -> None:
     """Linear leaves the part past the end of a linear record out of a crop with the warning, as out of the whole
-    record (OV-3724), never cut at the end (OV-3867). Two crops of the record warn once, and the one that holds no
-    feature gives the reason a crop of the record without that feature gives, not that its feature does not fit
-    (review r2 of OV-3867)."""
+    record (OV-3724), never cut at the end (OV-3867). Two crops of the record warn once. A crop that holds no
+    feature and no part of the left-out one gives the reason a crop of the record without that feature gives (review
+    r2 of OV-3867); one that holds part of it says that its feature does not fit (review r3)."""
     features = (("21..40", 'locus_tag="in"'), ("81..110", 'locus_tag="past"'))
     (tmp_path / "rec.gb").write_text(_genbank_text("rec", "linear", features), encoding="utf-8")
     (tmp_path / "fits.gb").write_text(_genbank_text("rec", "linear", features[:1]), encoding="utf-8")
@@ -1162,8 +1162,12 @@ def test_a_linear_crop_leaves_out_a_part_past_the_end_of_a_linear_record_with_th
         assert any("drew 1 feature (1 CDS)" in line for line in _lines(run))
         return [line.replace(f"({name}.gb)", "(FILE)") for line in _lines(run) if line.startswith("WARNING: Record rec")]
 
+    empty = warnings("fits")
+    if "71-100" in regions:
+        assert len(empty) == 1
+        empty = ["WARNING: Record rec (FILE) has no feature to draw: its 1 feature does not fit in the record."]
     assert warnings("rec") == [
-        *warnings("fits"),
+        *empty,
         "WARNING: Record rec (FILE): left out 1 feature that does not fit in the record's 100 bp: CDS 81..110 (past).",
     ]
 
@@ -1187,15 +1191,16 @@ def _api_record(topology: str, location: str | None) -> SeqRecord:
 
 @pytest.mark.parametrize("draw", ["draw_linear", "draw_circular"])
 @pytest.mark.parametrize("topology", ["linear", "circular"])
-@pytest.mark.parametrize("regions", [("1-30",), ("1-100",), ("rec:1-30", "rec:41-70")])
+@pytest.mark.parametrize("regions", [("1-30",), ("1-100",), ("rec:1-30", "rec:41-70"), ("rec:1-30", "rec:71-100")])
 def test_a_crop_by_apply_region_specs_reads_a_part_past_the_end_by_the_record_topology(
     caplog: pytest.LogCaptureFixture, draw: str, topology: str, regions: tuple[str, ...]
 ) -> None:
     """``apply_region_specs`` crops before any drawing, so it fits each record by its own topology first: a linear
     record's part past its end is left out with the warning, in both modes, as Linear leaves it out of the whole
     record; a circular record's crop draws its share of the span over the origin, as of ``join(81..100,1..10)``
-    (OV-3867: the crop cut the part at the end with no warning). Two windows of one record warn once about it, and
-    the window that holds no feature says so, not that its feature does not fit (review r2 of OV-3867)."""
+    (OV-3867: the crop cut the part at the end with no warning). Two windows of one record warn once about it. The
+    window that holds no feature and no part of the left-out one says so, not that its feature does not fit (review
+    r2 of OV-3867); the window that holds part of it says that it does not fit (review r3)."""
     import logging
     import re
 
@@ -1221,8 +1226,68 @@ def test_a_crop_by_apply_region_specs_reads_a_part_past_the_end_by_the_record_to
 
     assert past == expected
     assert len(warned) == (1 if topology == "linear" else 0)
-    assert past_empty == expected_empty
-    assert len(past_empty) == (1 if len(regions) == 2 else 0)
+    if topology == "linear" and "rec:71-100" in regions:
+        assert len(expected_empty) == 1
+        assert past_empty == [
+            "Record rec (in-memory record) has no feature to draw: its 1 feature does not fit in the record."
+        ]
+    else:
+        assert past_empty == expected_empty
+        assert len(past_empty) == (1 if "rec:41-70" in regions else 0)
+
+
+@pytest.mark.parametrize("regions", [(), ("#1:1-30", "#2:1-30")])
+def test_two_records_in_memory_alike_but_for_their_bases_each_warn_about_their_left_out_feature(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, regions: tuple[str, ...]
+) -> None:
+    """Two records read into memory from two files, with one ID, length and left-out feature but other bases, are
+    two inputs: each warns (review r3 of OV-3867: they shared one warning). A whole record is known by its place in
+    the drawing, a crop by the record it was cut from, so two crops of one record still warn once (above)."""
+    import logging
+
+    from gbdraw.api import apply_region_specs, parse_region_specs
+
+    features = (("21..40", 'locus_tag="in"'), ("81..110", 'locus_tag="past"'))
+    text = _genbank_text("rec", "linear", features)
+    (tmp_path / "a.gb").write_text(text, encoding="utf-8")
+    (tmp_path / "b.gb").write_text(text.replace("acgtgcatgc", "ttgtgcatgc", 1), encoding="utf-8")
+    records = [*gbdraw.read_genbank(tmp_path / "a.gb"), *gbdraw.read_genbank(tmp_path / "b.gb")]
+    if regions:
+        records = apply_region_specs(records, parse_region_specs(list(regions)))
+
+    with caplog.at_level(logging.WARNING):
+        gbdraw.draw_linear(records)
+
+    assert [record.getMessage() for record in caplog.records if "left out 1 feature" in record.getMessage()] == [
+        "Record rec (in-memory record): left out 1 feature that does not fit in the record's 100 bp: CDS 81..110 (past)."
+    ] * 2
+
+
+def test_the_reason_for_one_feature_of_a_type_not_drawn_is_in_the_singular(tmp_path: Path) -> None:
+    """OV-4057: the reason read "its 1 source features are of types not drawn" (and "its 1 CDS features are
+    hidden")."""
+    from gbdraw.api.input_summary import FeatureTypeTally, RecordInputSummary
+
+    def reason(tally: FeatureTypeTally) -> str:
+        record = RecordInputSummary(0, "rec", "a.gb", ("a.gb",), 0, 1, 100, 100, None, (tally,))
+        return input_warnings(InputSummary((record,)))[0].message
+
+    assert reason(FeatureTypeTally("CDS", 0, 0, 1, 0)) == (
+        "Record rec (a.gb) has no feature to draw: its 1 CDS feature is hidden by a visibility rule or a feature edit."
+    )
+    assert reason(FeatureTypeTally("CDS", 0, 2, 0, 0)) == (
+        "Record rec (a.gb) has no feature to draw: its 2 CDS features are of a type not drawn; add a type to the "
+        "feature types to draw (-k/--features) to draw it."
+    )
+    (tmp_path / "rec.gb").write_text(_genbank_text("rec", "linear", ()), encoding="utf-8")
+
+    run = _gbdraw("linear", "--gbk", "rec.gb", "-o", "rec", "-f", "svg", cwd=tmp_path)
+
+    assert run.returncode == 0, run.stderr
+    assert [line for line in _lines(run) if line.startswith("WARNING")] == [
+        "WARNING: Record rec (rec.gb) has no feature to draw: its 1 source feature is of a type not drawn; add a type "
+        "to the feature types to draw (-k/--features) to draw it."
+    ]
 
 
 def test_setting_a_gff3_record_circular_draws_a_part_past_its_end_over_the_origin(tmp_path: Path) -> None:

@@ -24,9 +24,10 @@ from typing import Literal, TypedDict
 
 from Bio.SeqRecord import SeqRecord
 
+from gbdraw.analysis.windows import WINDOW_SOURCE_ANNOTATION, WindowSource
 from gbdraw.auto_sizes import DrawnExtent
 from gbdraw.config.models.canvas import LinearWrapLength
-from gbdraw.core.record_metadata import _drawn_source_span
+from gbdraw.core.record_metadata import RecordContent, _drawn_source_span
 from gbdraw.features.ids import feature_instances
 from gbdraw.features.overrides import feature_override_lookup
 from gbdraw.features.placement import ResolvedRecordFeatureInputs
@@ -114,6 +115,9 @@ class RecordInputSummary:
     left_off_circle_under_bp: int | None = None
     # The features left out because they do not fit in the source record (``fit_features_to_record``).
     features_outside_record: tuple[FeatureOutsideRecord, ...] = ()
+    # For a crop with no file that leaves features out, the record it was cut from (its ``WindowSource``), by the
+    # digest of its content: the identity its crops share, so they warn once about those features.
+    cut_from: str | None = None
 
     @property
     def drawn_features(self) -> int:
@@ -126,9 +130,10 @@ class InputWarning:
 
     code: InputWarningCode
     message: str
-    # The input it concerns, by identity: a record's place in its files (in the drawing when it has no file), a
-    # comparison table's place among the Result's comparisons, a region annotation set's ID, a comparison sequence
-    # file's path. A Result and a run each give one warning of a code per input.
+    # The input it concerns, by identity: a record's place in its files (in the drawing when it has no file; for the
+    # features left out of a crop with no file, the record it was cut from), a comparison table's place among the
+    # Result's comparisons, a region annotation set's ID, a comparison sequence file's path. A Result and a run each
+    # give one warning of a code per input.
     subject: tuple[str, ...]
 
 
@@ -232,6 +237,17 @@ def _record_feature_tallies(
     )
 
 
+def _cut_from(record: SeqRecord, digests: dict[int, str]) -> str | None:
+    """The digest of the record ``record`` was cut from, if it is a crop; each source record is read once."""
+
+    stored = record.annotations.get(WINDOW_SOURCE_ANNOTATION)
+    if not isinstance(stored, WindowSource):
+        return None
+    if id(stored.record) not in digests:
+        digests[id(stored.record)] = RecordContent(stored.record).digest
+    return digests[id(stored.record)]
+
+
 def _drawn_region(record: SeqRecord, source_length: int) -> tuple[int, int] | None:
     return None if len(record.seq) >= source_length else _drawn_source_span(record)
 
@@ -268,6 +284,7 @@ def summarize_inputs(
 
     summaries = []
     left_off = left_off_circle or {}
+    digests: dict[int, str] = {}
     for index, (record, item) in enumerate(zip(records, provenance, strict=True)):
         source_length = item.source_length if item.source_length is not None else len(record.seq)
         under_bp = left_off.get(index)
@@ -293,6 +310,10 @@ def summarize_inputs(
             features_track=draws_features,
             left_off_circle_under_bp=under_bp,
             features_outside_record=item.features_outside_record,
+            # A record with a file is known by it; only a crop that leaves features out reads its source's bases.
+            cut_from=(
+                _cut_from(record, digests) if item.features_outside_record and not item.source_paths else None
+            ),
         ))
     return InputSummary(
         records=tuple(summaries),
@@ -410,28 +431,46 @@ def input_summary_lines(summary: InputSummary) -> tuple[str, ...]:
     )
 
 
+def _features_are(counts: Sequence[tuple[str, int]]) -> str:
+    return f"its {_type_counts(counts)} {'feature is' if sum(value for _, value in counts) == 1 else 'features are'}"
+
+
+def _left_out_of_drawn_part(record: RecordInputSummary) -> int:
+    """How many of the features left out of the record the drawn part would hold: all for a whole record, for a
+    region those with a part, as written, that meets it (a region whose start is after its end runs across the
+    origin)."""
+
+    if record.region is None:
+        return len(record.features_outside_record)
+    start, end = record.region
+    bases = ((start, end),) if start <= end else ((start, record.source_length), (1, end))
+    return sum(
+        any(first <= high and low <= last for first, last in feature.spans for low, high in bases)
+        for feature in record.features_outside_record
+    )
+
+
 def _no_feature_reason(record: RecordInputSummary) -> str:
     hidden = [(item.feature_type, item.hidden) for item in record.features if item.hidden]
     not_drawn = _types_not_drawn(record)
-    # The features that did not fit are the reason for a whole record; adding a type would draw none of them. A window
-    # draws a part of its record, which the features left out of the record need not touch: its warning names them.
-    if record.region is None and (outside := len(record.features_outside_record)):
+    # The features that did not fit are the reason where the drawn part would hold them; adding a type would draw
+    # none of them. A region that holds no part of them has the reason of the record without them; the warning about
+    # the features left out names them.
+    if outside := _left_out_of_drawn_part(record):
         reasons = [f"its {_count(outside, 'feature')} {'does' if outside == 1 else 'do'} not fit in the record"]
-        if hidden:
-            reasons.append(f"its {_type_counts(hidden)} features are hidden by a visibility rule or a feature edit")
-        return "; ".join(reasons)
-    if record.region is not None and not hidden and not not_drawn:
+    elif record.region is not None and not hidden and not not_drawn:
         return f"its region {_region_text(record.region)} holds no feature of a type drawn"
-    if not record.features:
+    elif not record.features:
         return "it has no features"
-    reasons = []
-    if not_drawn:
-        reasons.append(
-            f"its {_type_counts(not_drawn)} features are of types not drawn; add a type to the "
-            "feature types to draw (-k/--features) to draw it"
-        )
+    elif not_drawn:
+        reasons = [
+            f"{_features_are(not_drawn)} of {'a type' if len(not_drawn) == 1 else 'types'} not drawn; add a type to "
+            "the feature types to draw (-k/--features) to draw it"
+        ]
+    else:
+        reasons = []
     if hidden:
-        reasons.append(f"its {_type_counts(hidden)} features are hidden by a visibility rule or a feature edit")
+        reasons.append(f"{_features_are(hidden)} hidden by a visibility rule or a feature edit")
     return "; ".join(reasons)
 
 
@@ -447,12 +486,11 @@ def _features_outside_record_warning(record: RecordInputSummary) -> InputWarning
     if len(features) > len(named):
         named.append(f"and {len(features) - len(named):,} more")
     verb = "does" if len(features) == 1 else "do"
-    # The source record's identity, so its windows warn once. A record with no file (a crop ``apply_region_specs``
-    # made in memory) is known by its ID, its length and the features left out of it, which its crops share.
+    # The source record's identity, so its windows warn once: its place in its files, or for a crop with no file (one
+    # ``apply_region_specs`` made in memory) the record it was cut from. A whole record with no file has its place.
     subject = (
-        _record_subject(replace(record, region=None)) if record.source_paths
-        else ("record in memory", record.record_id, str(record.source_length),
-              *(_feature_outside_record_text(feature) for feature in features))
+        ("crop of the record in memory", record.cut_from) if record.cut_from is not None
+        else _record_subject(replace(record, region=None))
     )
     return InputWarning(
         FEATURE_OUTSIDE_RECORD,

@@ -621,12 +621,18 @@ class FeatureOutsideRecord:
     name: str | None
     # Its location as a GenBank file writes it: strands, partial ends and fuzzy positions included.
     location: str
+    # The bases of each of its parts as written, 1-based and inclusive (a part may run past the record's end), in the
+    # coordinates of the record it was left out of. That record is never a crop: a crop keeps only what lies in it.
+    spans: tuple[tuple[int, int], ...]
 
 
 def _feature_outside_record(feature: SeqFeature, length: int) -> FeatureOutsideRecord:
     qualifiers = feature.qualifiers or {}
     names = (str(value) for key in _FEATURE_NAME_QUALIFIERS for value in qualifiers.get(key, ())[:1])
-    return FeatureOutsideRecord(str(feature.type), next(names, None), _insdc_location_string(feature.location, length))
+    return FeatureOutsideRecord(
+        str(feature.type), next(names, None), _insdc_location_string(feature.location, length),
+        tuple((int(part.start) + 1, int(part.end)) for part in feature.location.parts),
+    )
 
 
 @dataclass(frozen=True)
