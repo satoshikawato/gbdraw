@@ -111,8 +111,11 @@ test('overlapping labels: the dialog shows every row; Cancel writes nothing; App
     return { key: state.resultGenerationKey.value, processing: state.processing.value, error: state.errorLog.value };
   }), { timeout: 300000 }).toEqual({ key: key + 1, processing: false, error: null });
   expect(await page.evaluate(() => window.__GBDRAW_APP__.results.length)).toBe(1);
-  // No overlap and no crossing leader: no notice bar.
-  await expect(page.getByTestId('label-fit-notice')).toHaveCount(0);
+  // No overlap and no crossing leader. The notice bar names only the record's definition text over a track
+  // (DEF-TRACK-WARN), which this row does not touch.
+  const notice = page.getByTestId('label-fit-notice');
+  await expect(notice).toContainText('The definition text overlaps a track (1 line).');
+  await expect(notice).not.toContainText('Leader lines cross');
   // The row's settings are one step (PD-OI-088); the Generate that follows is its own.
   expect(await undoCount(page)).toBe(before.undo + 2);
   expect(await page.evaluate(() => window.__GBDRAW_HISTORY__.timeline().undo[0]?.label)).toBe('Generate diagram');
