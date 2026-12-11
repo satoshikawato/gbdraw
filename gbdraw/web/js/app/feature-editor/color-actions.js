@@ -297,6 +297,24 @@ const typeDefaultRowRename = ({ listed, dormant }, row, type, name, keepDormant)
   return /** @type {LegendCaption} */ (namesType ? key : name);
 };
 
+// OV-4133: a Legend Name Conflict choice whose rule commit is refused closes the dialog, as
+// Cancel does (`closeDialog` restores the name field), and the refusal goes on to the caller,
+// whose `colorAction` shows it in the Rule error banner; a refused commit changed nothing.
+/**
+ * @template T
+ * @param {(drawing: DrawingState, choice: string) => Promise<T>} choose
+ * @param {(drawing: DrawingState, options: { restoreInput: boolean }) => unknown} closeDialog
+ * @returns {(drawing: DrawingState, choice: string) => Promise<T>}
+ */
+const closingDialogOnRefusal = (choose, closeDialog) => async (drawing, choice) => {
+  try {
+    return await choose(drawing, choice);
+  } catch (error) {
+    closeDialog(drawing, { restoreInput: true });
+    throw error;
+  }
+};
+
 // Without History (a test of this owner, a rename in its caller's step), a step's function runs alone.
 /** @param {string} _label @param {() => unknown} fn */
 const WITHOUT_HISTORY = (_label, fn) => fn();
@@ -1366,19 +1384,6 @@ export const createFeatureColorActions = ({
     await commitLegendName(drawing, group);
   };
 
-  // OV-4133: a choice whose rule commit is refused closes the dialog, as
-  // Cancel does, and the refusal goes on to the Rule error banner
-  // (`colorAction`); a refused commit changed nothing.
-  /** @param {DrawingState} drawing @param {string} choice */
-  const handleLegendRenameChoice = async (drawing, choice) => {
-    try {
-      return await chooseLegendRename(drawing, choice);
-    } catch (error) {
-      clearLegendRenameDialog(drawing, { restoreInput: true });
-      throw error;
-    }
-  };
-
   /** @param {DrawingState} drawing @param {string} choice */
   const chooseLegendRename = async (drawing, choice) => {
     const sessionBusy = state.sessionOperationAvailability();
@@ -1924,7 +1929,7 @@ export const createFeatureColorActions = ({
     /** @param {[choice: string]} args */
     handleFeatureStyleScopeChoice: (...args) => (featureStyleScopeDialog.kind === 'stroke' ? strokeScopeChoice : colorScopeChoice)(...args),
     handleLegendNameCommit: colorAction((drawing) => commitLegendName(drawing), { targetRules: false }),
-    handleLegendRenameChoice: colorAction(handleLegendRenameChoice),
+    handleLegendRenameChoice: colorAction(closingDialogOnRefusal(chooseLegendRename, clearLegendRenameDialog)),
     renameLegendEntry: colorAction(renameLegendEntry),
     requestFeatureColorChange: colorAction(requestFeatureColorChange, { targetRules: false }),
     joinLegendGroup: colorAction(joinLegendGroup, { targetRules: false }),
