@@ -1054,7 +1054,6 @@
         .preview-feature-search .gfs-input,
         .preview-feature-search .gfs-select {
             height: 26px;
-            min-width: 0;
             border: 1px solid #cbd5e1;
             border-radius: 6px;
             background: #ffffff;
@@ -1064,15 +1063,19 @@
         .preview-feature-search .gfs-input {
             padding: 0 7px;
         }
-        .preview-feature-search .gfs-query {
-            flex: 1 1 110px;
+        /* The search field starts at its hint's width (its .hint-width-field cell) and grows to fill the row, so the
+           row gives it its remaining room and wraps only when the field could not show its whole hint (T-10). */
+        .preview-feature-search .hint-width-field {
+            flex: 1 1 auto;
         }
         .preview-feature-search .gfs-select {
             flex: 0 0 104px;
+            min-width: 0;
             padding: 0 5px;
         }
         .preview-feature-search .gfs-qualifier {
             flex: 1 1 104px;
+            min-width: 0;
         }
         .preview-feature-search .gfs-toggle {
             display: inline-flex;
@@ -7033,13 +7036,15 @@
                          @mouseup.stop
                          @wheel.stop>
                         <div class="gfs-row">
-                            <input type="search"
+                            <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span><input type="search"
                                    v-model="previewFeatureSearchInput"
+                                   v-hint-width
                                    data-history-ignore
+                                   data-preview-search-query
                                    @keydown.enter.prevent="applyPreviewFeatureSearch"
                                    class="gfs-input gfs-query"
                                    :placeholder="tx('field hint', 'Search features')"
-                                   :aria-label="t('Search features')">
+                                   :aria-label="t('Search features')"></span>
                             <select v-model="previewFeatureSearchField"
                                     data-history-ignore
                                     class="gfs-select"

@@ -2,18 +2,19 @@
 // A field's hint (its placeholder): the one owner of the room it takes and of
 // showing it whole.
 // - `v-hint-width` on the input of a `.hint-width-field` writes the input's
-//   hint, its classes (so its padding, border and font) and its kind (number
-//   or text) into the hidden copy beside it (`[data-hint-width]`), whose width
-//   the field takes (css/tailwind.input.css). The template writes the hint
-//   once, in `:placeholder`, and the classes once, on the input.
+//   hint, its classes (so its padding, border and font) and the room its
+//   buttons take (`--hint-button-room`) into the hidden copy beside it
+//   (`[data-hint-width]`), whose width the field takes
+//   (css/tailwind.input.css). The template writes the hint once, in
+//   `:placeholder`, and the classes once, on the input. The copy takes the
+//   input's classes, so code that looks for the input finds it by its own
+//   attribute, not by a class.
 // - A number field's spin buttons and a search field's clear button take room
 //   from its text (Chromium keeps the clear button's room while the field is
-//   empty, OV-4010). That room is measured once per kind and font. The spin
-//   width is also published as `--number-spin-width` on the root element, which the
-//   hidden copy of a number field's hint reads; the cut check below reads the
-//   measured value itself. `hintFit` is the one judge of a cut hint: the
-//   tooltip uses it, and a browser check can import this module from the page
-//   to read the same judgement.
+//   empty, OV-4010). That room is measured once per kind and font; the hidden
+//   copy reserves it and the cut check below subtracts it. `hintFit` is the
+//   one judge of a cut hint: the tooltip uses it, and a browser check can
+//   import this module from the page to read the same judgement.
 // - A hint wider than its field ends with an ellipsis (`input:placeholder-shown`
 //   in css/tailwind.input.css). While such a hint is shown and the field is
 //   under a hovering pointer or holds the focus, one house tooltip
@@ -25,8 +26,8 @@
 
 import { placeTooltip } from '../utils/tooltip-placement.js';
 
-/** The custom property that holds the spin buttons' width. */
-export const NUMBER_SPIN_WIDTH_PROPERTY = '--number-spin-width';
+/** The custom property, on a hint's hidden copy, that holds the room its field's buttons take. */
+const HINT_BUTTON_ROOM_PROPERTY = '--hint-button-room';
 
 /**
  * The room a field with buttons loses to them, once measured, by its kind and
@@ -44,8 +45,7 @@ let context = null;
  * width a long value gains in a field of that kind over a text field of the
  * same width and font (0 where the browser takes none). The probes take the
  * field's classes and its computed font, which may come from where the field
- * sits (`font: inherit`). Measured once per kind and font; the spin width is
- * published on the root element.
+ * sits (`font: inherit`). Measured once per kind and font.
  * @param {HTMLInputElement} field
  * @returns {number}
  */
@@ -69,22 +69,20 @@ const buttonRoom = (field) => {
   });
   const room = Math.max(0, widths[0] - widths[1]);
   buttonRooms.set(key, room);
-  if (kind === 'number') document.documentElement.style.setProperty(NUMBER_SPIN_WIDTH_PROPERTY, `${room}px`);
   return room;
 };
 
 /**
- * Write the field's hint, classes and kind into its hidden copy, where they
- * differ.
+ * Write the field's hint, classes and buttons' room into its hidden copy,
+ * where they differ.
  * @param {HTMLInputElement} field
  */
 const writeHintCopy = (field) => {
   const cell = field.parentElement;
   const copy = cell && cell.classList.contains('hint-width-field') ? cell.querySelector(':scope > [data-hint-width]') : null;
   if (!(copy instanceof HTMLElement)) throw new Error('v-hint-width needs its field in a .hint-width-field beside a [data-hint-width] copy.');
-  const kind = field.type === 'number' ? 'number' : 'text';
-  if (kind === 'number') buttonRoom(field);
-  if (copy.dataset.hintWidth !== kind) copy.dataset.hintWidth = kind;
+  const room = `${buttonRoom(field)}px`;
+  if (copy.style.getPropertyValue(HINT_BUTTON_ROOM_PROPERTY) !== room) copy.style.setProperty(HINT_BUTTON_ROOM_PROPERTY, room);
   if (copy.className !== field.className) copy.className = field.className;
   if (copy.textContent !== field.placeholder) copy.textContent = field.placeholder;
 };

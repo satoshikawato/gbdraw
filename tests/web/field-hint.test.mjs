@@ -43,6 +43,8 @@ class FakeInput {
 }
 
 globalThis.HTMLInputElement = FakeInput;
+// The hidden hint copies below are plain objects.
+globalThis.HTMLElement = Object;
 globalThis.getComputedStyle = () => ({
   font: '500 10px sans-serif', fontStyle: 'normal', fontWeight: '500', fontSize: '10px', fontFamily: 'sans-serif',
   borderLeftWidth: '1px', borderRightWidth: '1px', paddingLeft: '4px', paddingRight: '4px',
@@ -67,7 +69,7 @@ globalThis.document = {
   },
 };
 
-const { FIELD_HINT_LISTENERS } = await import('../../gbdraw/web/js/app/field-hint.js');
+const { FIELD_HINT_LISTENERS, hintWidth } = await import('../../gbdraw/web/js/app/field-hint.js');
 const listener = (type) => FIELD_HINT_LISTENERS.find(([name]) => name === type)[1];
 
 /** The text of the tooltip a focus on the field shows, or null; the focus then leaves. */
@@ -102,6 +104,32 @@ test("a search field's hint is judged without its clear button's room", () => {
   // Room 62 - 2 - 8 - 12 = 40 px: fits; 61 px leaves 39 px: cut.
   assert.equal(focusTooltip(new FakeInput({ type: 'search', offsetWidth: 62, paddingInClientWidth: false })), null);
   assert.equal(focusTooltip(new FakeInput({ type: 'search', offsetWidth: 61, paddingInClientWidth: false })), 'Standard');
+});
+
+/**
+ * The hidden copy `v-hint-width` writes for a field: its classes, its hint, and the
+ * room its buttons take, which the copy reserves (`--hint-button-room`).
+ */
+const hintCopyOf = (field) => {
+  /** @type {Map<string, string>} */
+  const properties = new Map();
+  const copy = {
+    dataset: {}, className: '', textContent: '',
+    style: { getPropertyValue: (name) => properties.get(name) ?? '', setProperty: (name, value) => { properties.set(name, value); } }
+  };
+  field.parentElement = { classList: { contains: (name) => name === 'hint-width-field' }, querySelector: () => copy };
+  field.className = 'gfs-input gfs-query';
+  hintWidth.mounted(field);
+  return { className: copy.className, hint: copy.textContent, buttonRoom: properties.get('--hint-button-room') };
+};
+
+test("a field's hidden hint copy reserves the room of the field's buttons, whatever its kind", () => {
+  // The search field's copy reserves its clear button's room as a number field's copy
+  // reserves its spin buttons, so a search field that takes its hint's width shows it whole.
+  for (const [type, room] of [['search', '12px'], ['number', '15px'], ['text', '0px']]) {
+    assert.deepEqual(hintCopyOf(new FakeInput({ type, offsetWidth: 64, paddingInClientWidth: false })),
+      { className: 'gfs-input gfs-query', hint: 'Standard', buttonRoom: room }, type);
+  }
 });
 
 /** A keydown of Escape sent to `target`; `stopped` says whether a listener stopped it. */
