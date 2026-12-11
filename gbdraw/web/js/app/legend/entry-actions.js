@@ -221,6 +221,8 @@ const NO_DEFAULT_ROW = () => null;
 const NO_OWNED_KEYS = Object.freeze(new Set());
 /** @type {ReadonlySet<PythonLegendKey>} A commit whose re-keyed rule rows take over no type row. */
 const NO_TYPE_ROWS_TAKEN_OVER = Object.freeze(new Set());
+/** @type {ReadonlyMap<PythonLegendKey, ReadonlySet<PythonLegendKey>>} A commit that names no row's sources. */
+const NO_ROW_SOURCES = Object.freeze(new Map());
 /**
  * The type whose row a listed row is before a rule commit: K for K's own row and for K's "other" row (the rule owner's
  * `featureLegendRows(...).otherRowType` of the current rule table), else the row's key.
@@ -269,23 +271,31 @@ const recordOutside = (record, keys) => Object.fromEntries(Object.entries(record
  */
 
 // A deletion hides a row by its key (OV-4130). What a rule commit does to the deletions, from the rule owner's
-// `rekeyed` (old key to new key) and `typeRowsTakenOver` (the type rows a re-keyed rule row takes over, OV-4043),
-// before the commit's rows are diffed: a deleted row the commit re-keys stays deleted under its new key (`moves`),
-// unless that key is another listed row it keeps; the type row of a key a re-keyed row takes over, listed and owned
-// or deleted, goes with every record (`replaced`), so its deletion no longer hides the rule row that takes its key.
-// `deletedKeys` are the keys deleted after the commit, which the commit lists no row of.
+// `rekeyed` (old key to new key), `typeRowsTakenOver` (the type rows a re-keyed rule row takes over, OV-4043) and
+// `rowSources` (the rows whose features each row of the commit draws), before the commit's rows are diffed: a deleted
+// row the commit re-keys stays deleted under its new key (`moves`) when every row whose features that key draws is
+// deleted and the key is no other listed row the commit keeps; otherwise it joins a row the user did not delete, and
+// goes with every record (`replaced`), so its deletion hides none of that row. The type row of a key a moved deleted
+// row, or a listed re-keyed row, takes over, listed and owned or deleted, goes with every record (`replaced`), so its
+// deletion no longer hides the rule row that takes its key. `deletedKeys` are the keys deleted after the commit, which
+// the commit lists no row of.
 /**
  * @param {ReadonlyMap<PythonLegendKey, PythonLegendKey>} rekeyed
  * @param {{ deleted: ReadonlySet<PythonLegendKey>, listed: ReadonlySet<PythonLegendKey>, owned: ReadonlySet<PythonLegendKey> }} rows
  * @param {ReadonlySet<PythonLegendKey>} typeRowsTakenOver
+ * @param {ReadonlyMap<PythonLegendKey, ReadonlySet<PythonLegendKey>>} rowSources
  * @returns {RowMoves & { deletedKeys: Set<PythonLegendKey> }}
  */
-const deletionHandover = (rekeyed, { deleted, listed, owned }, typeRowsTakenOver) => {
+const deletionHandover = (rekeyed, { deleted, listed, owned }, typeRowsTakenOver, rowSources) => {
   /** @param {PythonLegendKey} to */
   const takesOver = (to) => typeRowsTakenOver.has(to) && (deleted.has(to) || owned.has(to));
-  const moves = new Map([...rekeyed].filter(([from, to]) => deleted.has(from) && (takesOver(to) || !listed.has(to))));
-  const replaced = new Set([...rekeyed].filter(([from, to]) => (deleted.has(from) ? moves.has(from) : deleted.has(to)) && takesOver(to))
-    .map(([, to]) => to));
+  /** @param {PythonLegendKey} to */
+  const staysDeleted = (to) => (takesOver(to) || !listed.has(to)) && [...(rowSources.get(to) ?? [])].every((key) => deleted.has(key));
+  const deletedRows = [...rekeyed].filter(([from]) => deleted.has(from));
+  const moves = new Map(deletedRows.filter(([, to]) => staysDeleted(to)));
+  const joined = deletedRows.filter(([from]) => !moves.has(from)).map(([from]) => from);
+  const replaced = new Set([...[...rekeyed].filter(([from, to]) => (deleted.has(from) ? moves.has(from) : deleted.has(to)) && takesOver(to))
+    .map(([, to]) => to), ...joined]);
   const kept = [...deleted].filter((key) => !moves.has(key) && !replaced.has(key));
   return { moves, replaced, deletedKeys: new Set([...kept, ...moves.values()]) };
 };
@@ -297,13 +307,13 @@ const deletionHandover = (rekeyed, { deleted, listed, owned }, typeRowsTakenOver
  * @param {readonly Intent[]} ruleIntents @param {readonly { caption: PythonLegendKey, color: string }[]} listed
  * @param {ReadonlySet<PythonLegendKey>} deleted The keys of the drawing's deleted rows.
  * @param {{ ownedKeys: ReadonlySet<PythonLegendKey>, rekeyed: ReadonlyMap<PythonLegendKey, PythonLegendKey>,
- *   typeRowsTakenOver: ReadonlySet<PythonLegendKey> }} commit
+ *   typeRowsTakenOver: ReadonlySet<PythonLegendKey>, rowSources: ReadonlyMap<PythonLegendKey, ReadonlySet<PythonLegendKey>> }} commit
  */
-const ruleCommitRows = (ruleIntents, listed, deleted, { ownedKeys, rekeyed, typeRowsTakenOver }) => {
+const ruleCommitRows = (ruleIntents, listed, deleted, { ownedKeys, rekeyed, typeRowsTakenOver, rowSources }) => {
   const owned = listed.filter((entry) => ownedKeys.has(entry.caption));
   const handover = deletionHandover(rekeyed, {
     deleted, listed: new Set(listed.map(({ caption }) => caption)), owned: new Set(owned.map(({ caption }) => caption))
-  }, typeRowsTakenOver);
+  }, typeRowsTakenOver, rowSources);
   return { owned, handover, intents: ruleIntents.filter((intent) => !handover.deletedKeys.has(legendEntryKey(intent))) };
 };
 
@@ -626,12 +636,13 @@ export const createLegendEntryActions = ({
    * @param {(EntryRecord & { name?: string })[]} ruleIntents
    * @param {{ drawing?: DrawingState, ownedKeys?: ReadonlySet<PythonLegendKey>, isCurrent?: () => boolean,
    *   placement?: LegendRowPlacement | null, rekeyed?: ReadonlyMap<PythonLegendKey, PythonLegendKey>,
-   *   typeRowsTakenOver?: ReadonlySet<PythonLegendKey>,
+   *   typeRowsTakenOver?: ReadonlySet<PythonLegendKey>, rowSources?: ReadonlyMap<PythonLegendKey, ReadonlySet<PythonLegendKey>>,
    *   legendOrder?: readonly PythonLegendKey[] | null, defaultRowOf?: DefaultRowOf, rowTypeOf?: RowTypeOf }} [options]
    */
   const prepareFileLegendEntries = async (ruleIntents, {
     drawing = state.activeDrawing(), ownedKeys = NO_OWNED_KEYS, isCurrent = () => true, placement = null, rekeyed = new Map(),
-    typeRowsTakenOver = NO_TYPE_ROWS_TAKEN_OVER, legendOrder = null, defaultRowOf = NO_DEFAULT_ROW, rowTypeOf = OWN_ROW_TYPE
+    typeRowsTakenOver = NO_TYPE_ROWS_TAKEN_OVER, rowSources = NO_ROW_SOURCES, legendOrder = null, defaultRowOf = NO_DEFAULT_ROW,
+    rowTypeOf = OWN_ROW_TYPE
   } = {}) => {
     const mountedSvg = svgContainer.value?.querySelector('svg');
     if (getAllFeatureLegendGroups(mountedSvg).length === 0) {
@@ -644,7 +655,7 @@ export const createLegendEntryActions = ({
     const listed = drawing.legendEntries.value
       .map((/** @type {EntryRecord} */ entry) => ({ caption: legendEntryKey(entry), color: normalizedColor(shown.listed(entry)) }));
     const { owned, handover, intents } = ruleCommitRows(ruleIntents, listed, new Set(drawing.deletedLegendEntries.value.map(legendEntryKey)), {
-      ownedKeys, rekeyed, typeRowsTakenOver
+      ownedKeys, rekeyed, typeRowsTakenOver, rowSources
     });
     const desiredByCaption = new Map(intents.map((intent) => [intent.caption, normalizedColor(intent.color)]));
     for (const intent of intents) {
@@ -696,11 +707,12 @@ export const createLegendEntryActions = ({
         // replaces. A row re-keyed to the key of a listed type row it takes
         // over (`replaced`: a rule that takes every feature of a type gives
         // another rule's row the type row's key, OV-4043) replaces that row,
-        // whose records go.
+        // whose records go; so does a deleted row whose rules join a row the
+        // user did not delete (`deletionHandover`).
         const { moves, replaced } = rekeyedRowMoves(rekeyed, removed, added, owned, typeRowsTakenOver, handover);
         /** @type {Map<string, string>} A row the commit adds, and the row it is shown before. */
         const before = new Map([...moves].map(([from, to]) => [to, from]));
-        if (moves.size > 0) {
+        if (moves.size > 0 || replaced.size > 0) {
           // The moved row is the added one: it shows the name of its rules.
           const movedTo = new Set(moves.values());
           entries = moveLegendRecords(drawing, entries, moves, null, replaced).map((entry) => (

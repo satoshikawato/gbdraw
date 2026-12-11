@@ -71,6 +71,7 @@ const setup = (evaluate = evaluatePythonRules, { createHistory = null, linear = 
   let ownedKeys = new Set();
   let lastRekeyed = null;
   let lastTypeRowsTakenOver = null;
+  let lastRowSources = null;
   let lastDefaultRowOf = null;
   let openTransaction = null;
   const legendApplies = [];
@@ -88,10 +89,11 @@ const setup = (evaluate = evaluatePythonRules, { createHistory = null, linear = 
   const actions = createFeatureRuleActions({ref:value=>({value}),computed:get=>({get value(){return get();}}),state: view, ...ruleOwnerPorts(preparation),
     runUndoableCheckpoint: history?.runUndoableCheckpoint || transact('checkpoint'),
     runUndoable: history?.runUndoable || transact('intent'),
-    prepareFileLegendEntries: async (intents, {isCurrent,ownedKeys: owned,rekeyed,typeRowsTakenOver,defaultRowOf}) => {
+    prepareFileLegendEntries: async (intents, {isCurrent,ownedKeys: owned,rekeyed,typeRowsTakenOver,rowSources,defaultRowOf}) => {
     ownedKeys=owned;
     lastRekeyed=rekeyed;
     lastTypeRowsTakenOver=typeRowsTakenOver;
+    lastRowSources=rowSources;
     lastDefaultRowOf=defaultRowOf;
     await prepareLegend(intents);
     if (!isCurrent()) return false;
@@ -105,7 +107,7 @@ const setup = (evaluate = evaluatePythonRules, { createHistory = null, linear = 
   // `state` already has its drawing store, which a test may have made per mode.
   moveLegendRecords: (...args) => createLegendManager({ state, commitLegendRowRules: () => true }).moveLegendRecords(...args),
   projectPaletteAndRules:()=>true, ports:{requestAutomaticRerender:()=>{rerenders+=1;return true;}}, nextTick:async()=>{}, watch, ...options});
-  return {state,view,actions,history,preparation,transactions,transactionScopes,legendApplies, setLegendPreparation: fn => {prepareLegend=fn;}, ownedKeys:()=>ownedKeys, rekeyed:()=>lastRekeyed, typeRowsTakenOver:()=>lastTypeRowsTakenOver, defaultRowOf:()=>lastDefaultRowOf, rerenders:()=>rerenders, setRerendering};
+  return {state,view,actions,history,preparation,transactions,transactionScopes,legendApplies, setLegendPreparation: fn => {prepareLegend=fn;}, ownedKeys:()=>ownedKeys, rekeyed:()=>lastRekeyed, typeRowsTakenOver:()=>lastTypeRowsTakenOver, rowSources:()=>lastRowSources, defaultRowOf:()=>lastDefaultRowOf, rerenders:()=>rerenders, setRerendering};
 };
 // Waits until a held Legend preparation has started (`ready`). A commit that
 // ends or throws before its Legend step fails the test at once instead of
@@ -816,7 +818,7 @@ const typeRowCommit = async ({ edit, commit = [], ...result }) => {
   // makes the commit prepare once more, and that second answer is not the one to read.
   s.setLegendPreparation(async (intents) => {
     if (live) return;
-    const prepared = await legend.prepareFileLegendEntries(intents, { ownedKeys: s.ownedKeys(), rekeyed: s.rekeyed(), typeRowsTakenOver: s.typeRowsTakenOver(), defaultRowOf: s.defaultRowOf() });
+    const prepared = await legend.prepareFileLegendEntries(intents, { ownedKeys: s.ownedKeys(), rekeyed: s.rekeyed(), typeRowsTakenOver: s.typeRowsTakenOver(), rowSources: s.rowSources(), defaultRowOf: s.defaultRowOf() });
     prepared.apply();
     const drawing = s.view.activeDrawing();
     live = {
@@ -975,6 +977,63 @@ test('Undo of a commit that drops a deleted type row\'s deletion deletes that ro
   assert.deepEqual(s.state.legendEntries.value.map(legendEntryKey), ['tRNA [#ff0000]', 'other proteins']);
   assert.deepEqual(s.state.deletedLegendEntries.value.map(legendEntryKey), ['tRNA'], 'Undo deletes the type row again');
 }));
+// A deleted rule row whose rules join a listed rule row under one key: the row of that key draws features the user
+// did not delete, so the deletion goes instead of hiding them. Rules a ("alpha" red, its row deleted) and b ("alpha"
+// blue, listed); recoloring b to red makes one row "alpha" of both.
+const alphaRed = { feat: 'CDS', qual: 'gene', val: '^a$', color: '#ff0000', cap: 'alpha' };
+const alphaBlue = { ...alphaRed, val: '^b$', color: '#0000ff' };
+const ALPHA_JOIN = {
+  rows: [['alpha [#0000ff]', '#0000ff'], ['tRNA', '#e6194b']], deleted: [['alpha [#ff0000]', '#ff0000']],
+  features: [fa, fb, ft], rules: [alphaRed, alphaBlue], strokeOn: 'alpha [#0000ff]'
+};
+/** @param {readonly Record<string, string>[]} current */
+const recolorBlueRed = (current) => current.map((rule) => (rule.color === '#0000ff' ? { ...rule, color: '#ff0000' } : rule));
+test('a rule edit that joins a deleted rule row and a listed one keeps the joined row listed', async () => {
+  const live = await typeRowCommit({ ...ALPHA_JOIN, edit: recolorBlueRed });
+  assert.deepEqual(live.rekeyed, [['alpha [#ff0000]', 'alpha']], 'the deleted row\'s rules are drawn under "alpha"');
+  assert.deepEqual(live.keys, ['tRNA', 'alpha'], 'the Legend keys of `gbdraw circular`: the joined row is listed');
+  assert.deepEqual(live.deleted, [], 'and the deletion of the row it joined goes');
+});
+test('Undo of a rule edit that joins a deleted rule row and a listed one deletes the row again', () => withDocument(async () => {
+  let legend = null;
+  /** @param {Record<string, any>} state */
+  const snapshot = (state) => () => structuredClone({
+    rules: state.manualSpecificRules, entries: state.legendEntries.value, deleted: state.deletedLegendEntries.value
+  });
+  /** @param {Record<string, any>} state */
+  const restore = (state) => ({ rules, entries, deleted }) => {
+    state.manualSpecificRules.splice(0, Infinity, ...structuredClone(rules));
+    state.legendEntries.value = structuredClone(entries);
+    state.deletedLegendEntries.value = structuredClone(deleted);
+  };
+  const s = setup(undefined, {
+    createHistory: (state) => createHistoryManager({
+      buildIntent: snapshot(state), applyIntent: restore(state), buildCheckpoint: snapshot(state), applyCheckpoint: restore(state)
+    }),
+    prepareFileLegendEntries: (...args) => legend.prepareFileLegendEntries(...args)
+  });
+  legend = await typeRowState(s, ALPHA_JOIN);
+  await s.history.initializeIntentBaseline();
+  assert.equal(await s.actions.commitSpecificRules(recolorBlueRed), true);
+  assert.deepEqual(s.state.legendEntries.value.map(legendEntryKey), ['tRNA', 'alpha']);
+  assert.deepEqual(s.state.deletedLegendEntries.value.map(legendEntryKey), []);
+  await s.history.undo();
+  assert.deepEqual(s.state.manualSpecificRules.map((rule) => rule.color), ['#ff0000', '#0000ff']);
+  assert.deepEqual(s.state.legendEntries.value.map(legendEntryKey), ['alpha [#0000ff]', 'tRNA']);
+  assert.deepEqual(s.state.deletedLegendEntries.value.map(legendEntryKey), ['alpha [#ff0000]'], 'Undo deletes the row again');
+}));
+// The same join onto the key of a type row a rule takes over: rule G's row "tRNA [#ff0000]" is deleted, rule G2's
+// "tRNA [#0000ff]" is listed; adding rule H and recoloring G2 to red draws one row "tRNA" of both rules.
+test('a rule edit that joins a deleted rule row and a listed one on a taken-over type row\'s key keeps the row listed', async () => {
+  const ruleG2 = { ...ruleA, val: '^b$', color: '#0000ff' };
+  const live = await typeRowCommit({
+    rows: [['tRNA [#0000ff]', '#0000ff'], ['tRNA', '#e6194b']], deleted: [['tRNA [#ff0000]', '#ff0000']], features: [fa, fb, ft],
+    rules: [ruleA, ruleG2], edit: (current) => [...recolorBlueRed(current), ruleH], strokeOn: 'tRNA [#0000ff]'
+  });
+  assert.deepEqual(live.rekeyed, [['tRNA [#ff0000]', 'tRNA']]);
+  assert.deepEqual(live.keys, ['tRNA', 'x'], 'the Legend keys of `gbdraw circular`: the joined row is listed in the type row\'s place');
+  assert.deepEqual(live.deleted, [], 'and no deletion hides it');
+});
 // OV-2193: renaming a whole row into another listed rule row of its color joins the two rows. The joined row is no
 // type row a re-keyed rule row takes over, so it keeps its place and its records, and the renamed row's records do
 // not move onto it.
@@ -2122,7 +2181,7 @@ test('a rule commit keeps a shown rule row while another rule\'s match is not kn
   let live = null;
   s.setLegendPreparation(async (intents) => {
     if (live) return;
-    const prepared = await legend.prepareFileLegendEntries(intents, { ownedKeys: s.ownedKeys(), rekeyed: s.rekeyed(), typeRowsTakenOver: s.typeRowsTakenOver(), defaultRowOf: s.defaultRowOf() });
+    const prepared = await legend.prepareFileLegendEntries(intents, { ownedKeys: s.ownedKeys(), rekeyed: s.rekeyed(), typeRowsTakenOver: s.typeRowsTakenOver(), rowSources: s.rowSources(), defaultRowOf: s.defaultRowOf() });
     prepared.apply();
     const drawing = s.view.activeDrawing();
     live = {

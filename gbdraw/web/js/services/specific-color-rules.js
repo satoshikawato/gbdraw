@@ -200,6 +200,7 @@ const drawsRow = (row, rule) => hasRuleSwatch(row, rule.color)
  *   match read as `options.unknownMatch` says.
  * @property {(feature: LegendRowFeature) => SpecificRuleInput | null | undefined} winnerOf The rule a feature
  *   takes as its first rule: null for none, undefined while its match is not known.
+ * @property {readonly LegendRowUse[]} uses The drawn features as `rows` read them, in `features` order.
  */
 
 /**
@@ -378,7 +379,7 @@ export const drawnRuleMatches = ({ rules = [], features = [], palette }, { unkno
     if (colored) colored.push(feature);
     else takenBy.set(rule, [feature]);
   }
-  return { known, takenBy, rows: featureLegendRows(rules, drawn, palette), winnerOf };
+  return { known, takenBy, rows: featureLegendRows(rules, drawn, palette), winnerOf, uses: drawn };
 };
 
 /**
@@ -519,6 +520,8 @@ const rendererRowsOf = (rows, { originalLegendOrder = [], rules = [] }) => {
  * @property {RendererLegendRow[]} rendererRows The renderer rows the table's rule keys are allocated against
  *   (Python's `rule_legend_keys` reads the rows of the same table): its types' own and "other" rows, and the others.
  * @property {TableLegendJoinRow[]} rows In Legend order.
+ * @property {(PythonLegendKey | null)[]} featureKeys The key of the row each drawn feature is in, in
+ *   `context.features` order: the key of the row it joins; null for none.
  * @property {readonly string[]} types The drawn feature types (`FeatureLegendRows.present`).
  * @property {boolean} known Whether every drawn feature's match is known.
  */
@@ -559,6 +562,8 @@ const tableLegendRows = (context, rules, otherRows) => {
   const typeRowOf = new Map(typeRows.map((row) => [row.caption, row]));
   /** @type {TableLegendJoinRow[]} */
   const joined = [];
+  /** @type {Map<PythonLegendKey, PythonLegendKey>} Each row's key, and the key of the row it joins. */
+  const joinedKey = new Map();
   for (const entry of matches.rows.rows()) {
     const row = typeof entry === 'string' ? typeRowOf.get(entry) : undefined;
     const source = typeof entry === 'string'
@@ -567,8 +572,14 @@ const tableLegendRows = (context, rules, otherRows) => {
     const into = source.swatch ? joined.find((each) => each.name === source.name && each.swatch === source.swatch) : undefined;
     if (!into) joined.push({ ...source, rendererKeys: source.rule ? [] : [source.key] });
     else if (!source.rule) into.rendererKeys.push(source.key);
+    joinedKey.set(source.key, into ? into.key : source.key);
   }
-  return { rendererRows, rows: joined, types: matches.rows.present, known: matches.known };
+  const featureKeys = matches.uses.map(({ type, winner }) => {
+    const row = matches.rows.rowOf(type, winner);
+    const key = row === null || typeof row === 'string' ? row : keyOf(row);
+    return key === null ? null : joinedKey.get(key) ?? key;
+  });
+  return { rendererRows, rows: joined, featureKeys, types: matches.rows.present, known: matches.known };
 };
 
 /**
@@ -584,6 +595,8 @@ const tableLegendRows = (context, rules, otherRows) => {
  * @property {Set<PythonLegendKey>} typeRowsTakenOver The keys of the type rows the current table draws that a
  *   re-keyed rule row takes in the candidate table (a rule that takes every feature of the type gives another rule's
  *   row the type row's key): the only rows a re-keyed row replaces. A rule row both tables draw is none of them.
+ * @property {Map<PythonLegendKey, Set<PythonLegendKey>>} rowSources The keys of the current table's rows whose drawn
+ *   features each row of the candidate table draws, by that row's key: the rows a candidate row joins.
  */
 
 // The rows a commit of the `candidate` rule table reads, from the rows Generate draws for the `current` and the
@@ -617,6 +630,12 @@ export const ruleCommitLegendRows = (context, current, candidate) => {
     }
   }
   const currentTypeKeys = new Set(before.rows.filter((row) => row.rule === null).map((row) => row.key));
+  /** @type {Map<PythonLegendKey, Set<PythonLegendKey>>} */
+  const rowSources = new Map();
+  after.featureKeys.forEach((to, index) => {
+    const from = before.featureKeys[index];
+    if (to !== null && from !== null) rowSources.set(to, (rowSources.get(to) ?? new Set()).add(from));
+  });
   const drawnKeys = new Set(after.rows.map((row) => row.key));
   const rowTypes = new Set(after.rows.filter((row) => row.rule === null)
     .flatMap((row) => row.rendererKeys).map((key) => legendRowType(key, after.types)));
@@ -630,7 +649,8 @@ export const ruleCommitLegendRows = (context, current, candidate) => {
       return { caption: key, color, ...(cap === key ? {} : { name: cap }) };
     }),
     rekeyed,
-    typeRowsTakenOver: new Set([...rekeyed.values()].filter((key) => currentTypeKeys.has(key)))
+    typeRowsTakenOver: new Set([...rekeyed.values()].filter((key) => currentTypeKeys.has(key))),
+    rowSources
   };
 };
 
