@@ -94,7 +94,7 @@ def generate_circular_intron_path_with_radii(
     raw_end = int(coord_dict["coord_end"])
     arc_start = raw_start % total_length
     # A connector spans a half-open gap between two parts (``connector_gaps``), start < end.
-    coord_len_bp = (raw_end % total_length - arc_start) % total_length
+    coord_len_bp = span_over_origin(arc_start, raw_end % total_length, total_length)
     # Introns follow the axis direction (clockwise in this coordinate system).
     feature_path = (
         f"M {_point(center_radius_px, arc_start, total_length)} "

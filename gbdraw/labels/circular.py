@@ -5908,7 +5908,8 @@ def _radial_leader_ends(
     """
     total_length = blocks.total_length
     start_bp, end_bp = segment_bp
-    span_bp = (end_bp - start_bp) % total_length
+    # A segment round the whole circle ends a circle's length after it starts and reaches the whole circle (OV-3909).
+    span_bp = span_over_origin(start_bp, end_bp, total_length)
     positions = [
         (start_bp + span_bp * step / _FEATURE_EDGE_SAMPLES) % total_length for step in range(_FEATURE_EDGE_SAMPLES + 1)
     ]

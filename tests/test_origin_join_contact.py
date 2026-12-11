@@ -582,11 +582,12 @@ def test_a_part_over_the_whole_record_holds_its_label_from_a_display_start_as_in
     assert _whole_view_labels(record, start)["whole"]["is_embedded"]
 
 
-def _whole_view_labels(record: SeqRecord, start: int | None = None) -> dict:
-    """The label entries of ``record``'s Circular view (labels outside, ``auto`` rendering), by stable id: the
-    whole view, or from display start ``start``."""
+def _whole_view_labels(record: SeqRecord, start: int | None = None, **settings: str) -> dict:
+    """The label entries of ``record``'s Circular view (labels outside, ``auto`` rendering unless ``settings`` say
+    otherwise), by stable id: the whole view, or from display start ``start``."""
     cfg = GbdrawConfig.from_dict(modify_config_dict(load_config_toml("gbdraw.data", "config.toml"), {
         "labels.rendering": "auto", "labels.filtering.blacklist_keywords": [], "labels.circular.scope": "outer",
+        **settings,
     }))
     features = _features(record, "circular", start)
     transform = _plan(InMemoryRecordSource(record), start).transforms[0] if start is not None else None
@@ -625,6 +626,35 @@ def test_label_placement_keeps_clear_of_the_blocks_a_join_over_the_origin_is_dra
         for part, _ in circular_feature_parts(feature, length) if part["coord_type"] == "block"
     ]
     assert _placed_blocks(feature, length) == drawn
+
+
+def _edge_point_angles(label: dict) -> list[float]:
+    """The angles (degrees, clockwise from the top) of a radial label's leader ends, rounded, each once."""
+    return sorted({
+        round((math.degrees(math.atan2(y, x)) + 90.0) % 360.0, 6) % 360.0 for x, y in label["feature_edge_points"]
+    })
+
+
+@pytest.mark.parametrize(("location", "start"), [
+    (_join((50, 100), (0, 50)), None), (_join((50, 100), (0, 50)), 26),
+    (SimpleLocation(0, 100, strand=1), None), (SimpleLocation(0, 100, strand=1), 26),
+])
+def test_the_leader_of_a_label_outside_a_block_round_the_whole_circle_may_end_anywhere_along_its_edge(
+    location, start,
+):
+    # OV-3909: the leader ends of a radial label read the reach of its segment as ``(end - start) % length``; a
+    # block round the whole circle ends a circle's length after it starts, so the reach read 0 bp, every leader end
+    # fell on the block's start and the leader ran there, wherever the label stood. The segment reaches the whole
+    # circle (``span_over_origin``): its 33 ends lie every 1/32 of the circle along the facing edge.
+    record = _whole_record(100, (50, 100), (0, 50))
+    record.features[0].location = location
+    label = _whole_view_labels(
+        record, start, **{"labels.rendering": "external_only", "labels.circular.placement": "radial"},
+    )["whole"]
+    assert not label["is_embedded"] and len(label["feature_edge_points"]) == 33
+    angles = _edge_point_angles(label)
+    assert len(angles) == 32
+    assert max(b - a for a, b in zip(angles, angles[1:] + [angles[0] + 360.0])) == pytest.approx(11.25)
 
 
 def test_a_label_round_the_whole_circle_slides_off_its_arrowhead_inside_its_block():
