@@ -2585,7 +2585,10 @@ const projectInvocation = ({ mode, args, fileMetadata, generatedBy }) => {
     if (meta.kind === 'generated') {
       helperFiles.push({ path: meta.path, name: displayName, slot: meta.slot || '' });
     }
-    return displayName;
+    // OV-4120: argparse reads a token that starts with "-" as an option, so such a file is written "./<name>":
+    // the same file, in an option that takes one file or several, with the suffix the BED name rule reads.
+    // The files the recipe lists keep their names.
+    return displayName.startsWith('-') ? `./${displayName}` : displayName;
   });
   /** @type {Map<string, number[]>} */
   const bindingArgIndexesByName = new Map();
@@ -2601,7 +2604,7 @@ const projectInvocation = ({ mode, args, fileMetadata, generatedBy }) => {
     const meta = metadata.get(String(arg ?? ''));
     if (!meta?.slot) return;
     const displayName = meta.name || fallbackNameFromPath(meta.path);
-    const indexes = bindingArgIndexesByName.get(displayName) || [];
+    const indexes = bindingArgIndexesByName.get(displayArgs[originalIndex]) || [];
     const argIndex = indexes.shift();
     if (!Number.isInteger(argIndex)) return;
     const key = `${argIndex}:${meta.slot}`;

@@ -1688,6 +1688,49 @@ test('a text that starts with "-" is written as --option=value, or makes the rec
   assert.deepEqual((await readBack(labelledRecipe, 'linear', ['record_label'])).args, { record_label: ['-alpha', 'beta'] });
 });
 
+test('a recipe file whose name starts with "-" is written ./<name>, and the file list keeps the name (OV-4120)', async () => {
+  // OV-4120: the visible name filled the file's place as a token of its own, which argparse reads as an option.
+  const readBack = async (info, mode, fields) => evaluatePython([
+    'import contextlib, io',
+    `from gbdraw.${mode} import _get_args`,
+    'stderr = io.StringIO()',
+    'try:',
+    '    with contextlib.redirect_stderr(stderr):',
+    '        args = _get_args(payload["args"])',
+    'except SystemExit:',
+    '    result = {"error": stderr.getvalue()}',
+    'else:',
+    '    result = {name: getattr(args, name) for name in payload["fields"]}',
+    '    if getattr(args, "depth_track", None):',
+    '        from gbdraw.analysis.depth import depth_file_format_of_names',
+    '        result["format"] = depth_file_format_of_names("auto", args.depth_track[0])'
+  ].join('\n'), { args: info.sourceRecipe.commandArgs.slice(2), fields });
+  const saved = (info) => info.sourceRecipe.invocation.fileBindings.map(({ name }) => name);
+
+  const depth = structuredClone(circularCanonical);
+  depth.renderRequest.diagramOptions.configOverrides['canvas.show_depth'] = true;
+  depth.renderRequest.diagramOptions.depthTracks = [{
+    source: { resourceId: 'depth-0', representation: 'file' }, label: 'S1', color: '#112233', height: null,
+    largeTickInterval: null, smallTickInterval: null, tickFontSize: null, unit: null
+  }];
+  depth.resources['depth-0'] = resource('depth-track-file', '-x.bed', 'input\t0\t10\t1\n');
+  const depthRecipe = await buildSourceRecipe(depth);
+  assert.equal(depthRecipe.available, true, depthRecipe.unavailableReason);
+  const depthInfo = buildRunInfo({ mode: 'circular', sourceRecipe: depthRecipe });
+  // The .bed suffix still states the format; the file is the one saved as "-x.bed".
+  assert.deepEqual(await readBack(depthInfo, 'circular', ['depth_track']),
+    { depth_track: [['./-x.bed']], format: 'bed' });
+  assert.ok(saved(depthInfo).includes('-x.bed'), JSON.stringify(saved(depthInfo)));
+
+  const records = structuredClone(linearCanonical);
+  records.webFiles.resourceOriginalNames['record-1-genbank'] = '-a.gb';
+  const recordsRecipe = await buildSourceRecipe(records);
+  assert.equal(recordsRecipe.available, true, recordsRecipe.unavailableReason);
+  const recordsInfo = buildRunInfo({ mode: 'linear', sourceRecipe: recordsRecipe });
+  assert.deepEqual(await readBack(recordsInfo, 'linear', ['gbk']), { gbk: ['./-a.gb', 'beta.gbk'] });
+  assert.deepEqual(saved(recordsInfo).slice(0, 2), ['-a.gb', 'beta.gbk']);
+});
+
 test('a Linear scale font without a ruler-label font is not a lossless recipe (GE-03)', async () => {
   const session = structuredClone(linearGallerySession);
   Object.assign(session.renderRequest.diagramOptions.configOverrides, {
