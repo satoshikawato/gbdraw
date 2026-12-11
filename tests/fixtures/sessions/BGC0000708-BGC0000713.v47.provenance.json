@@ -48,7 +48,7 @@
   "requestSchema": 9,
   "replay": {
     "svg": "BGC0000708-BGC0000713.v47.replay.svg",
-    "code": "fix/feature-block-first-base (OV-3527, blocks and connector lines from a part's own bounds; on #2027 610fa9cc5)",
+    "code": "fix/circular-text-off-rings (OV-3296, an open outline's path data ends without a trailing space)",
     "command": "python -c 'from gbdraw.cli import main; main()' linear --session BGC0000708-BGC0000713.v47.gbdraw-session.json.gz -o BGC0000708-BGC0000713.v47.replay -f svg",
     "sha256": "90a5f8337d04284b0c46684f8d374722ff5640b91115d510fc59e8432049a0f3",
     "mainReplaySha256": "0243daa566ac01c917e73662c16d3c23c21152c3929655bef2aa410c6a6a2f9f",
