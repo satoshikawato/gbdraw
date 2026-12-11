@@ -5,6 +5,9 @@ const { showDrawing, showPhonePane, newDrawingFromMenu, drawingTab, shownDrawing
 const { savedDrawing, shownSavedDrawing } = require('./helpers/saved-session.cjs');
 const { gallerySessionBytes, readSessionFile } = require('./helpers/session-file.cjs');
 const sessionDocuments = () => import(require('node:url').pathToFileURL(require('node:path').join(__dirname, 'helpers/session-documents.mjs')).href);
+const catalogOf = async (tag) => (await import(require('node:url').pathToFileURL(
+  join(__dirname, '../../gbdraw/web/js/utils/i18n-catalogs', `${tag}.js`)
+).href)).default;
 const {
   CURRENT_SESSION_VERSION,
   assertDiagramWorkerIdle,
@@ -3106,13 +3109,21 @@ test('HmmtDNA middle overlap layout keeps feature, GC, and skew bands disjoint',
       }
     };
   });
-  // Without a Source recipe the tab has no Source recipe section (ui-copy-diet rows 91, 93).
-  await expect(page.locator('.run-info-panel')).not.toContainText(
-    'multiple uploaded inputs use the visible filename "genome.gbk"'
+  // Without a Source recipe the tab has no Source recipe section; in its place it shows why, as one muted line
+  // in the UI language (the Owner's choice of 2026-11-19, which replaces ui-copy-diet rows 91 and 93 for this line).
+  const unavailableLine = page.locator('.run-info-panel [data-run-info-source-recipe-unavailable]');
+  await expect(unavailableLine).toHaveText(
+    'Source recipe unavailable: multiple uploaded inputs use the visible filename "genome.gbk".'
   );
   await expect(page.locator('.run-info-panel').getByText('Source recipe', { exact: true })).toHaveCount(0);
   await expect(page.locator('.run-info-panel').getByTitle('Copy command')).toHaveCount(0);
   await expect(page.locator('.run-info-panel').getByTitle('Copy exact replay command')).toBeVisible();
+  const ja = await catalogOf('ja');
+  await page.locator('header select[data-ui-language]').selectOption('ja');
+  await expect.poll(() => page.evaluate(() => document.documentElement.lang)).toBe('ja');
+  await expect(unavailableLine).toHaveText(ja['Source recipe unavailable: {reason}'].replace(
+    '{reason}', ja['multiple uploaded inputs use the visible filename "{name}".'].replace('{name}', 'genome.gbk')
+  ));
   for (const bands of [geometry.client, geometry.bbox]) {
     for (const band of Object.values(bands)) {
       expect(Number.isFinite(band.top)).toBe(true);

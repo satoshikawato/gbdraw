@@ -48,6 +48,7 @@ import { LEGEND_EDIT_CONFIG_PATHS } from '../services/legend-draft-rows.js';
 /** @import { LosatCacheInfoEntry } from '../services/losat-cache.js' */
 /** @import { ErrorTextPart } from '../utils/error-normalization.js' */
 /** @import { RecordPlace, RecordPlaceInput } from '../contracts/card-windows.generated.js' */
+/** @import { SessionCliInvocation } from '../contracts/session.generated.js' */
 
 /**
  * @typedef {{ path?: unknown, name?: unknown, kind?: unknown, slot?: unknown }} FileMetadataInput One file's metadata as a caller supplies it.
@@ -2185,7 +2186,7 @@ const appendComparisonOptions = (args, request, files, units) => {
     }
     // A search of every adjacent pair lists no pairs, and a comparisons table with BLAST rows needs them listed.
     if (losatRows.length === 0 && comparisons.length > 0) {
-      throw recipeUnavailable(msg('the command line lists no pairs of a protein search of every adjacent pair beside a BLAST table.'));
+      throw recipeUnavailable(msg('the command line takes a BLAST table beside a protein search only when the search lists its pairs, and this search compares every adjacent pair.'));
     }
     args.push(...proteinSearchArgs(search));
     if (losatRows.length === 0) return;
@@ -2707,7 +2708,43 @@ export const summarizeLosatRuntimes = (cacheInfo, cacheMap) => {
  * @property {any[]} [featureIdentityNotices]
  */
 
-/** @param {RunInfoOptions} [options] */
+/**
+ * @typedef {SessionCliInvocation & { mode: 'circular' | 'linear', fileBindings: { argIndex: number, slot: string, name: string }[], sessionExportable: boolean }} RunInfoInvocation The CLI invocation of a command (the Session's `cliInvocation`), with its file arguments shown by visible name.
+ */
+
+/**
+ * @typedef {object} RunInfoSourceRecipe The Source recipe of a Run info, which the Run info tab shows.
+ * @property {boolean} available
+ * @property {string} command '' when unavailable
+ * @property {string[]} commandArgs
+ * @property {RunInfoInvocation | null} invocation
+ * @property {RecipeHelperFile[]} helperFiles
+ * @property {{ status: 'unavailable' | 'requires-generated-helper-files' | 'ready-with-original-files' }} reproducibility
+ * @property {string} unavailableReason the English reason; '' when available
+ * @property {ErrorTextPart[]} unavailableReasonParts the parts `unavailableReason` is made of, never empty when
+ *   `available` is false (the Run info tab shows them in the UI language); empty when available
+ * @typedef {object} RunInfo What `buildRunInfo` records of one Generate.
+ * @property {number} schema
+ * @property {'circular' | 'linear'} mode
+ * @property {string} startedAtIso
+ * @property {number} elapsedMs
+ * @property {number} resultCount
+ * @property {LosatRuntimeLine[]} losatRuntimes
+ * @property {string} command
+ * @property {string[]} commandArgs
+ * @property {string} sessionCommand
+ * @property {RunInfoInvocation | null} invocation
+ * @property {RunInfoSourceRecipe} sourceRecipe
+ * @property {{ available: boolean, command: string, commandArgs: string[], helperFiles: RecipeHelperFile[], reproducibility: { status: 'available' | 'unavailable' } }} exactReplay
+ * @property {RecipeHelperFile[]} helperFiles
+ * @property {{ available: boolean, sourceRecipeFiles: RecipeHelperFile[], exactReplayFiles: RecipeHelperFile[], description: string, descriptionParts: ErrorTextPart[] }} downloadBundle
+ * @property {{ level: string, notes: string[], noteParts: ErrorTextPart[] }} reproducibility
+ */
+
+/**
+ * @param {RunInfoOptions} [options]
+ * @returns {RunInfo}
+ */
 export const buildRunInfo = ({
   mode,
   args,
