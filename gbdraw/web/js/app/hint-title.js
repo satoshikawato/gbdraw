@@ -41,7 +41,11 @@ const numberSpinWidth = (field) => {
 };
 
 /**
- * Whether an empty field's hint is wider than the room for its text.
+ * Whether an empty field's hint is wider than the room for its text: the
+ * field's border box less its borders, its padding and its spin buttons. The
+ * room starts from the border box (`offsetWidth`), not from `clientWidth`,
+ * which browsers count differently for a field: with its padding (Chromium
+ * 156) or without it (Chromium 159).
  * @param {HTMLInputElement} field
  * @returns {boolean}
  */
@@ -50,7 +54,9 @@ const hintOverflows = (field) => {
   if (!context) return false;
   const style = getComputedStyle(field);
   context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-  const room = field.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+  const room = field.offsetWidth
+    - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth)
+    - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
     - (field.type === 'number' ? numberSpinWidth(field) : 0);
   return context.measureText(field.placeholder).width > room + 0.5;
 };
