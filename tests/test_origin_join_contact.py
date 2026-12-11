@@ -655,7 +655,7 @@ def _whole_view_labels(record: SeqRecord, start: int | None = None) -> dict:
         label["stable_id"]: label
         for label in prepare_label_list(
             features, len(record.seq), 390, 0.19, CircularRenderProfile(cfg), record_transform=transform,
-        )
+        ).labels
     }
 
 

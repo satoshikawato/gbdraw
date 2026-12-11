@@ -339,8 +339,11 @@ def test_the_same_run_draws_the_same_bytes(tmp_path: Path, lambda_14_svg: Path) 
 
 
 @pytest.mark.circular
+@pytest.mark.usefixtures("todays_label_placement_only")
 def test_fit_probes_do_not_repair(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Q7: the fit search's probes place labels without the repair; the drawn placement repairs."""
+    """Q7: the fit search's probes place labels without the repair; the drawn placement repairs.
+
+    The packer is off: it would draw P1 at 14 pt and repair its own placements."""
 
     import gbdraw.labels.circular as circular_labels
 
@@ -348,11 +351,11 @@ def test_fit_probes_do_not_repair(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     original = circular_labels.prepare_label_list
     calls: list[int] = []
 
-    def counting(*args, probe: bool = False, **kwargs):
-        probes.append(probe)
-        return original(*args, probe=probe, **kwargs)
+    def counting(*args, label_pass="packed", **kwargs):
+        probes.append(label_pass == "probe")
+        return original(*args, label_pass=label_pass, **kwargs)
 
-    def repair(labels, total_length, *, definition_text=()):
+    def repair(labels, total_length, *, definition_text=(), defects=None):
         calls.append(len(labels))
         return None
 

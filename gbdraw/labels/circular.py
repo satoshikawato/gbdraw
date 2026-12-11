@@ -15,12 +15,15 @@ from typing import Any, Literal, NamedTuple, TypeAlias, get_args
 from .filtering import label_filter_maps
 from .circular_candidates import build_circular_label_candidates
 from .circular_leaders import chosen_contact_end, leader_polyline
+from .circular_packer import PACKER_LOOKS, BoxOffsets, PackerLook, SideRules, pack_side
 from .circular_radial import place_radial_labels
 from .circular_capacity import (
+    CircularLabelCapacity,
     LabelArc,
     check_label_capacity,
     circular_label_capacity,
     label_capacity_checked,
+    sides_packable,
 )
 from .circular_types import (
     LABEL_FIT_X_MARGIN_PX,
@@ -80,6 +83,23 @@ LEGACY_PLACEMENT_LABEL_THRESHOLD = 50
 # Smallest row gap of the dense legacy packer: the y margin of the overlap count.
 LEGACY_MIN_ROW_GAP_PX = 0.1
 DenseOuterRows: TypeAlias = Literal["spaced", "legacy"]
+# The outer and the inner side as the order-preserving packer placed them (CP-D04).
+PackedSides: TypeAlias = tuple[list[CircularLabel], list[CircularLabel]]
+
+
+# How far a record's horizontal placement goes. A fit probe ("probe") may stop at the first overlap and is never
+# repaired; a drawn placement repairs slight defects (LP-D57) and, with "packed", then tries the packer (CP-D04). A
+# figure-size search draws its passes with "todays" first (CP-D11).
+CircularLabelPass: TypeAlias = Literal["probe", "todays", "packed"]
+DrawnLabelPass: TypeAlias = Literal["todays", "packed"]
+
+
+class PlacedCircularLabels(NamedTuple):
+    """A record's placed labels, and whether a "todays" placement left defects that "packed" would try the packer on:
+    with "packed" the same placement might have packed them. Otherwise "packed" places the same labels."""
+
+    labels: list[CircularLabel]
+    packer_skipped: bool = False
 
 
 class CircularLabelProbeStopped(Exception):
@@ -292,6 +312,7 @@ class _PairGaps:
         self._labels = labels
         self._base_margin_px = base_margin_px
         spacings = {_resolve_label_spacing_px(label, base_margin_px=base_margin_px) for label in labels}
+        self._largest_spacing_px = max(spacings, default=0.0)
         self._parts: list[float] | None = None
         if len(spacings) <= 1:
             spacing_px = next(iter(spacings), 0.0)
@@ -311,6 +332,19 @@ class _PairGaps:
             return max(self._parts)
         return max(self.gap(idx, jdx) for idx in range(count) for jdx in range(idx + 1, count))
 
+    @cached_property
+    def bound(self) -> float:
+        """An upper bound of every pair's gap in one pass over the labels (0.0 for fewer than two labels).
+
+        A pair resolves one of its labels' spacings, and a label's part grows with the spacing, so
+        each label's part at the largest spacing bounds its pairs. With one spacing it is `largest`.
+        """
+        if len(self._labels) < 2:
+            return 0.0
+        if self._parts is not None:
+            return max(self._parts)
+        return max(_label_gap_part_px(label, self._largest_spacing_px) for label in self._labels)
+
     def gap(self, idx: int, jdx: int) -> float:
         """The gap of labels ``idx`` and ``jdx`` (either order)."""
         parts = self._parts
@@ -324,12 +358,6 @@ class _PairGaps:
 
 def _all_label_pairs(label_count: int) -> Iterator[tuple[int, int]]:
     return ((idx, jdx) for idx in range(label_count) for jdx in range(idx + 1, label_count))
-
-
-def _label_pair_index_padding(labels: list[CircularLabel], *, use_min_gap: bool) -> float:
-    if not use_min_gap:
-        return 1.0
-    return max((minimum_bbox_gap_px(label, label) for label in labels), default=0.0)
 
 
 def _candidate_label_pairs(
@@ -406,26 +434,24 @@ def _overlapping_label_pairs(
 
 
 def _count_label_overlaps(labels: list[CircularLabel], total_length: int, use_min_gap: bool) -> int:
-    """Count the label pairs that `_labels_overlap` finds overlapping, at their min gap or at the plain margins."""
+    """Count the label pairs that `_labels_overlap` finds overlapping, at their min gap or at the plain margins.
+
+    The broad phase is padded by a bound of every pair's gap (OV-730): a pair's gap can exceed every
+    label's own, when one label's spacing applies to the other.
+    """
     if use_min_gap:
         gaps = _PairGaps(labels)
+        padding = gaps.bound
 
         def margins(idx: int, jdx: int) -> OverlapMargins:
             return _min_gap_margins(gaps.gap(idx, jdx))
     else:
+        padding = 1.0
 
         def margins(idx: int, jdx: int) -> OverlapMargins:
             return PLAIN_OVERLAP_MARGINS
 
-    return sum(
-        1
-        for _ in _overlapping_label_pairs(
-            labels,
-            total_length,
-            padding=_label_pair_index_padding(labels, use_min_gap=use_min_gap),
-            margins=margins,
-        )
-    )
+    return sum(1 for _ in _overlapping_label_pairs(labels, total_length, padding=padding, margins=margins))
 
 
 def circular_label_font_size(cfg: GbdrawConfig, total_length: int) -> float:
@@ -456,14 +482,14 @@ def _embedded_label_parts(label: CircularLabel, total_length: int) -> tuple[Poly
 
 
 def circular_label_shapes(labels: Sequence[CircularLabel], total_length: int) -> list[LabelShape]:
-    """The drawn labels of one record as the fit count sees them.
+    """One record's labels as the fit count sees them, one shape per label in the labels' order.
 
     Horizontal labels are their boxes, radial labels their rotated text boxes,
-    and embedded labels the sector of their text path; outer and inner labels
-    carry the leader the label drawer draws.
+    and embedded labels the sector of their text path (no parts when too small
+    to draw); outer and inner labels carry the leader the label drawer draws.
     """
 
-    return [shape for shape in (circular_label_shape(label, total_length) for label in labels) if shape.parts]
+    return [circular_label_shape(label, total_length) for label in labels]
 
 
 def circular_label_shape(label: CircularLabel, total_length: int) -> LabelShape:
@@ -505,7 +531,7 @@ def circular_label_defects(
     *,
     definition_text: Sequence[Aabb] = (),
 ) -> tuple[LabelDefect, ...]:
-    """The defects ``circular_label_fits`` counts, by the labels' indices."""
+    """The defects ``circular_label_fits`` counts, by the labels' indices (a label too small to draw has none)."""
 
     return label_defects(
         circular_label_shapes(labels, total_length), touching=_touching(labels), definition_text=definition_text
@@ -922,6 +948,41 @@ def _assign_leader_start_points(labels: list[CircularLabel], total_length: int) 
 def assign_leader_start_points(labels: list[CircularLabel], total_length: int) -> list[CircularLabel]:
     """Public wrapper to (re)compute leader start anchors after label motion."""
     return _assign_leader_start_points(labels, total_length)
+
+
+def _packer_side_rules(total_length: int, spacing_px: float, *, is_outer: bool, max_crossings: int) -> SideRules:
+    """This placement's rules for the order-preserving packer (CP-D04) on one side.
+
+    The boxes are `_label_y_offsets` and the text side of `_label_x_offsets` with no margin, the leader
+    starts `_assign_leader_start_points`, and the row gaps the circular label spacing, then the 0.1 px of
+    the dense rows (LP-D45 order).
+    """
+
+    def box_offsets(label: CircularLabel) -> BoxOffsets:
+        top, _, bottom, _ = _label_y_offsets(float(label["middle"]), total_length, float(label["height_px"]), 0.0, is_outer)
+        right_text, left_text = _label_x_offsets(float(label["width_px"]), 0.0, is_outer)
+        return (top, bottom), (right_text[0], right_text[2]), (left_text[0], left_text[2])
+
+    return SideRules(
+        total_length=total_length,
+        row_gaps=tuple(sorted({max(float(spacing_px), LEGACY_MIN_ROW_GAP_PX), LEGACY_MIN_ROW_GAP_PX}, reverse=True)),
+        max_crossings=max_crossings,
+        box_offsets=box_offsets,
+        leader_starts=partial(_assign_leader_start_points, total_length=total_length),
+        arc_point=_arc_point,
+    )
+
+
+def _arc_point(arc: LabelArc) -> Callable[[float], tuple[float, float]]:
+    """The point at an angle on ``arc`` for the packer (radians from 12 o'clock, clockwise): where today's placement
+    puts a start at that angle less 90 degrees (``_LabelEllipse.start_at``)."""
+
+    ellipse = _LabelEllipse.on_arc(arc, 0)
+
+    def point(psi: float) -> tuple[float, float]:
+        return ellipse.start_at(math.degrees(psi) - 90.0, 0.0)
+
+    return point
 
 
 def _leader_length_px(label: CircularLabel, total_length: int | None = None) -> float:
@@ -5651,17 +5712,18 @@ def prepare_label_list(
     label_font_size: float | None = None,
     _candidate_cache: CircularLabelCandidateCache | None = None,
     record_transform: RecordDisplayTransform | None = None,
-    probe: bool = False,
+    label_pass: CircularLabelPass = "packed",
     definition_text: Sequence[Aabb] = (),
     label_filtering: Mapping[str, Any] | None = None,
     record_id: str | None = None,
-) -> list[CircularLabel]:
+) -> PlacedCircularLabels:
     """Return the record's drawn label list: embedded labels, then external labels.
 
-    With ``probe`` (a fit search), horizontal placement raises
+    With ``label_pass`` "probe" (a fit search), horizontal placement raises
     :class:`CircularLabelProbeStopped` as soon as the dense outer candidate
     overlaps, because such a layout does not fit. Otherwise slight defects of
-    the final horizontal layout are repaired locally (LP-D57); ``definition_text``
+    the final horizontal layout are repaired locally (LP-D57), and with "packed" the packer may place them
+    (``_drawn_placement``); ``definition_text``
     is the centre definition's lines, in the labels' coordinates.
     ``room`` (``circular_label_radii``): radial labels keep past its outer
     content radius and outside its inner reserve; horizontal outer labels and
@@ -5676,6 +5738,7 @@ def prepare_label_list(
     raise ``CircularLabelCapacityExceeded`` or warn before they are placed.
     """
     cfg = profile.config
+    probe = label_pass == "probe"
     embedded_labels: list[CircularLabel] = []
     outer_labels: list[CircularLabel] = []
     inner_labels: list[CircularLabel] = []
@@ -5961,32 +6024,32 @@ def prepare_label_list(
                 radial_result.leader_crossing_count,
                 radial_result.order_violation_count,
             )
-        return embedded_labels + external_labels
+        return PlacedCircularLabels(embedded_labels + external_labels)
 
+    # The ellipses and the capacity value, derived once: the capacity check and the packer read them (CP-D04).
+    outer_arc = label_arc(
+        radius, length_param, cfg, strands, True, float(outer_arena[1]) if outer_arena is not None else None, track_type
+    )
+    inner_arc = label_arc(radius, length_param, cfg, strands, False, None, track_type)
+    capacities: tuple[CircularLabelCapacity, ...] = () if probe else circular_label_capacity(
+        outer_labels,
+        inner_labels if inner_labels_enabled else (),
+        outer_arc=outer_arc,
+        inner_arc=inner_arc,
+        outer_offsets=(
+            float(cfg.labels.unified_adjustment.outer_labels.x_radius_offset),
+            float(cfg.labels.unified_adjustment.outer_labels.y_radius_offset),
+        ),
+        font_size=font_size,
+    )
     if record_id is not None and not probe and label_capacity_checked():
-        outer_offsets = cfg.labels.unified_adjustment.outer_labels
-        check_label_capacity(
-            record_id,
-            circular_label_capacity(
-                outer_labels,
-                inner_labels if inner_labels_enabled else (),
-                outer_arc=label_arc(
-                    radius,
-                    length_param,
-                    cfg,
-                    strands,
-                    True,
-                    float(outer_arena[1]) if outer_arena is not None else None,
-                    track_type,
-                ),
-                inner_arc=label_arc(radius, length_param, cfg, strands, False, None, track_type),
-                outer_offsets=(float(outer_offsets.x_radius_offset), float(outer_offsets.y_radius_offset)),
-                font_size=font_size,
-            ),
-        )
+        check_label_capacity(record_id, capacities)
 
-    def place_external_labels(dense_outer_rows: DenseOuterRows) -> list[CircularLabel]:
-        outer_labels_rearranged = rearrange_labels_fc(
+    def place_external_labels(
+        dense_outer_rows: DenseOuterRows, packed: PackedSides | None = None
+    ) -> list[CircularLabel]:
+        """The external labels placed as today, or from the packer's sides (``packed``, CP-D04)."""
+        outer_labels_rearranged = packed[0] if packed is not None else rearrange_labels_fc(
             [label.copy() for label in outer_labels],
             radius,
             total_length,
@@ -6056,9 +6119,9 @@ def prepare_label_list(
             outer_labels_rearranged = _resolve_outer_label_overlaps_with_fixed_radii(outer_labels_rearranged, total_length)
             outer_labels_rearranged = clear_text(outer_labels_rearranged)
             outer_labels_rearranged = clear_elbows(outer_labels_rearranged)
-        inner_labels_rearranged = []
+        inner_labels_rearranged: list[CircularLabel] = []
         if inner_labels_enabled:
-            inner_labels_rearranged = rearrange_labels_fc(
+            inner_labels_rearranged = packed[1] if packed is not None else rearrange_labels_fc(
                 [label.copy() for label in inner_labels],
                 radius,
                 total_length,
@@ -6089,15 +6152,16 @@ def prepare_label_list(
             # Collision optimization assumes angularly ordered neighbors.
             external_labels_sorted = sorted(external_labels, key=lambda label: float(label["middle"]))
             assign_leader_start_points(external_labels_sorted, total_length)
-            _resolve_label_leader_line_collisions(
-                external_labels_sorted,
-                total_length,
-                margin_px=LEADER_LABEL_COLLISION_MARGIN_PX,
-                step_deg=LEADER_LABEL_SHIFT_STEP_DEG,
-                max_shift_deg=LEADER_LABEL_MAX_SHIFT_DEG,
-                max_passes=LEADER_LABEL_MAX_PASSES,
-                min_order_gap_deg=LABEL_MIN_ORDER_GAP_DEG,
-            )
+            if packed is None:  # a packed side keeps its order and its leaders as packed
+                _resolve_label_leader_line_collisions(
+                    external_labels_sorted,
+                    total_length,
+                    margin_px=LEADER_LABEL_COLLISION_MARGIN_PX,
+                    step_deg=LEADER_LABEL_SHIFT_STEP_DEG,
+                    max_shift_deg=LEADER_LABEL_MAX_SHIFT_DEG,
+                    max_passes=LEADER_LABEL_MAX_PASSES,
+                    min_order_gap_deg=LABEL_MIN_ORDER_GAP_DEG,
+                )
             reanchor_required = False
             if feature_outer_radius_intervals is not None and outer_labels_rearranged:
                 outer_labels_rearranged = clear_text(outer_labels_rearranged)
@@ -6151,12 +6215,83 @@ def prepare_label_list(
             if dense_outer_rows == "legacy":
                 final_labels = embedded_labels + attempt_labels
     if probe:
-        return final_labels
-    # LP-D57: repair slight defects of the final layout (Q7: not in probes; Q2: not the spaced attempt).
-    from .circular_repair import repair_circular_labels
+        return PlacedCircularLabels(final_labels)
+    # LP-D57 repair (Q7: not in probes; Q2: not the spaced attempt), then the packer (CP-D04).
+    return _drawn_placement(
+        final_labels,
+        total_length,
+        definition_text,
+        capacities,
+        pack=partial(
+            _pack_sides,
+            sides=((outer_labels, outer_arc, True), (inner_labels if inner_labels_enabled else [], inner_arc, False)),
+            total_length=total_length,
+            spacing_px=label_spacing_px,
+        ),
+        place=lambda packed: embedded_labels + place_external_labels("legacy", packed),
+        packer=label_pass == "packed",
+    )
 
-    repaired = repair_circular_labels(final_labels, total_length, definition_text=definition_text)
-    return final_labels if repaired is None else repaired
+
+def _pack_sides(
+    look: PackerLook,
+    max_crossings: int,
+    *,
+    sides: tuple[tuple[Sequence[CircularLabel], LabelArc, bool], tuple[Sequence[CircularLabel], LabelArc, bool]],
+    total_length: int,
+    spacing_px: float,
+) -> PackedSides | None:
+    """The outer and the inner side packed in ``look``, or None when a side has no packing."""
+    packed = [
+        pack_side(labels, arc, look, _packer_side_rules(total_length, spacing_px, is_outer=is_outer, max_crossings=max_crossings))
+        for labels, arc, is_outer in sides
+    ]
+    outer, inner = packed
+    return None if outer is None or inner is None else (outer, inner)
+
+
+def _drawn_placement(
+    labels: list[CircularLabel],
+    total_length: int,
+    definition_text: Sequence[Aabb],
+    capacities: Sequence[CircularLabelCapacity],
+    *,
+    pack: Callable[[PackerLook, int], PackedSides | None],
+    place: Callable[[PackedSides], list[CircularLabel]],
+    packer: bool,
+) -> PlacedCircularLabels:
+    """A record's drawn labels: ``labels`` with their slight defects repaired (LP-D57), or packed (CP-D04).
+
+    The defects are counted once. When the repair cannot clear them, none of them lies among embedded labels only
+    (`RecordDefects.unmovable`: the packer and the repair move only the horizontal labels, so no look could clear
+    it, OV-2038), and every side may fit on its ellipse (`sides_packable`), each packer look in turn (CP-D05:
+    "half" first) packs the sides (``pack``) and the placement places them (``place``); a look's placement is drawn
+    only when the fit check then finds no defect, or the repair clears them; both count a packed pair on one text
+    line closer than its line gap as a defect (`defect_count`, OV-2037). Otherwise ``labels`` are drawn as placed, with their warning. Without
+    ``packer`` (today's placement, CP-D11) no look is tried, and the result says that the packer was skipped.
+    """
+    from .circular_repair import MAX_DEFECTS, record_defects, repair_circular_labels
+
+    defects = record_defects(labels, total_length, definition_text)
+    repaired = repair_circular_labels(labels, total_length, definition_text=definition_text, defects=defects)
+    if not defects.total or defects.unmovable or repaired is not None or not sides_packable(capacities):
+        return PlacedCircularLabels(labels if repaired is None else repaired)
+    if not packer:
+        return PlacedCircularLabels(labels, packer_skipped=True)
+    for look in PACKER_LOOKS:
+        packed_sides = pack(look, MAX_DEFECTS)
+        if packed_sides is None:
+            continue
+        packed = place(packed_sides)
+        packed_defects = record_defects(packed, total_length, definition_text)
+        if not packed_defects.total:
+            return PlacedCircularLabels(packed)
+        packed_repaired = repair_circular_labels(
+            packed, total_length, definition_text=definition_text, defects=packed_defects
+        )
+        if packed_repaired is not None:
+            return PlacedCircularLabels(packed_repaired)
+    return PlacedCircularLabels(labels)
 
 
 __all__ = [
@@ -6179,6 +6314,9 @@ __all__ = [
     "normalize_angle_near_reference",
     "euclidean_distance",
     "improved_label_placement_fc",
+    "CircularLabelPass",
+    "DrawnLabelPass",
+    "PlacedCircularLabels",
     "label_arc",
     "place_labels_on_arc_fc",
     "assign_leader_start_points",
