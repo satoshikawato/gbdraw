@@ -30,7 +30,7 @@ from gbdraw.analysis.protein_colinearity import (
 from gbdraw.core.record_metadata import _feature_source_index_map, _iter_source_features
 from gbdraw.exceptions import ValidationError
 from gbdraw.features.ids import compute_feature_hash
-from gbdraw.layout.linear_multi_record import losatp_search_edges
+from gbdraw.layout.linear_multi_record import linear_search_edges
 from gbdraw.layout.record_placement import resolve_record_row_positions
 from gbdraw.layout.similarity_alignment import (
     AlignmentAnchorIdentity,
@@ -381,7 +381,7 @@ def _legacy_candidate_attempt_pairs(
     """The directed record pairs whose legacy candidates this drawing's protein run tries.
 
     They are the searches of the LOSATP run of the plan's request, around the
-    edges the run reads (``losatp_search_edges`` on the plan's rows). A request
+    edges the run reads (``linear_search_edges`` on the plan's rows). A request
     that stores its protein results (mode ``"none"``) is computed again in
     ``stored_result_mode``, the Web draft's mode, else the stored result's, as
     the next Web Generate does. A request without a LOSATP search tries none.
@@ -403,7 +403,7 @@ def _legacy_candidate_attempt_pairs(
         plan.records, plan.layout.multi_record_positions if plan.layout is not None else None
     )[1]
     return _request_losatp_job_specs(
-        request, mode, losatp_search_edges(mode, listed_pairs=search.pairs, rows_by_record=rows)
+        request, mode, linear_search_edges(mode, listed_pairs=search.pairs, rows_by_record=rows)
     )
 
 

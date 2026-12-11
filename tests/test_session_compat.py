@@ -47,7 +47,7 @@ from gbdraw.api.session_compat import (
     rewrite_protein_artifact_references,
 )
 from gbdraw.exceptions import ValidationError
-from tests.utils.session_drawing_view import build_mode_scoped_session_document, build_mode_scoped_session_json, drawing_view, session_view
+from tests.utils.session_drawing_view import build_mode_scoped_session_document, drawing_view, session_view
 from tests.test_session_request_codec import _windows_as_region
 from gbdraw.session import (
     SessionConversionError,
@@ -1071,49 +1071,81 @@ def test_released_schema_v2_typed_alignment_survives_protein_artifact_promotion(
     assert adapted.migration_report.protein_id_map
 
 
-# Rows (zero-based) of records 1-5: record 3 stands above records 1 and 2, which share a row.
-_OUT_OF_ORDER_ROWS = (1, 1, 0, 2, 3)
-_SELF_SEARCHES = {(f"record-{index}", f"record-{index}") for index in range(1, 6)}
-_GRID_PAIRS = {("record-1", "record-3"), ("record-2", "record-3"), ("record-1", "record-4"), ("record-2", "record-4"),
-               ("record-4", "record-5")}
+# Rows (zero-based) of records 1-5, out of record order and with two records in a row: records 2 and 3 share the top
+# row, records 1 and 4 the next. A Session 33 writer could save them: its stored comparisons (#1-#2, #3-#4, #4-#5; the
+# fixture's #2-#3 is dropped, as two records of one row have none) each join two adjacent rows.
+_ROWS_OUT_OF_RECORD_ORDER = (1, 0, 0, 1, 2)
 
 
-@pytest.mark.parametrize(
-    ("mode", "searched"),
-    [
-        # Each pair of adjacent rows, read from the upper-row record (OV-3870).
-        ("pairwise", {("record-3", "record-1"), ("record-3", "record-2"), ("record-1", "record-4"),
-                      ("record-2", "record-4"), ("record-4", "record-5")}),
-        # The pairs the grid displays, in both directions, and each record against itself.
-        ("collinear", _SELF_SEARCHES | _GRID_PAIRS | {(subject, query) for query, subject in _GRID_PAIRS}),
-    ],
-)
+class _StopBeforeSearch(Exception):
+    pass
+
+
+@pytest.mark.parametrize("mode", ["pairwise", "collinear"])
 def test_legacy_losatp_candidates_are_tried_on_the_row_pairs_the_run_searches(
-    tmp_path: Path, mode: str, searched: set[tuple[str, str]]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
 ) -> None:
-    """OV-3883: the released Session 33 (every directed record pair has a legacy candidate) with its rows out of
-    record order, in the Linear layout shape the Session 33 writer wrote (``recordGapPx`` and
-    ``multiRecordPositions``, ``_encode_layout`` of 6b89c7814 on main, #307). The candidates promote on the pairs the
-    next run searches, not on the consecutive records, so the run reads them instead of searching again."""
+    """OV-3883: the released Session 33 (every directed record pair has a legacy candidate) with rows that do not
+    hold one record each in record order, in the Linear layout shape the Session 33 writer wrote (``recordGapPx`` and
+    ``multiRecordPositions``, ``_encode_layout`` of 6b89c7814 on main, #307). The candidates promote on exactly the
+    searches a LOSATP run in the Session's mode plans on these rows, not on the consecutive records, so the next run
+    reads them instead of searching again. The Session still renders."""
+
+    import gbdraw.analysis.collinearity as collinearity_module
+    import gbdraw.analysis.protein_colinearity as protein_module
+    from gbdraw.api import LinearDiagramOptions, LosatSearchOptions
+    from gbdraw.api.request_render import build_request_plan_diagram, plan_request
+
+    planned: list[tuple[int, int]] = []
+
+    def stop_before_search(
+        _records: object, _extraction: object, specs: tuple[tuple[int, int], ...], **_kwargs: object
+    ) -> None:
+        planned.extend((int(query), int(subject)) for query, subject in specs)
+        raise _StopBeforeSearch
+
+    monkeypatch.setattr(protein_module, "_search_losatp_record_pairs", stop_before_search)
+    monkeypatch.setattr(collinearity_module, "_search_losatp_record_pairs", stop_before_search)
 
     session = read_session_payload(_RELEASED_SCHEMA_V2_SESSION)
     session["config"]["losat"]["blastp"]["mode"] = mode
+    session["renderRequest"]["comparisons"] = [
+        comparison
+        for comparison in session["renderRequest"]["comparisons"]
+        if (comparison.get("queryRecordIndex"), comparison.get("subjectRecordIndex")) != (1, 2)
+    ]
     session["renderRequest"]["layout"] = {
         "recordGapPx": 24.0,
-        "multiRecordPositions": [f"#{index + 1}@{row + 1}" for index, row in enumerate(_OUT_OF_ORDER_ROWS)],
+        "multiRecordPositions": [f"#{index + 1}@{row + 1}" for index, row in enumerate(_ROWS_OUT_OF_RECORD_ORDER)],
     }
     path = tmp_path / "rows.gbdraw"
     write_unchecked_session_file(path, session)
     document = load_session_document(path)
     with materialize_session(document, output_directory=tmp_path) as materialized:
         adapted = adapt_session_request(session_to_request(materialized), session_drawing_artifacts(document))
+        replayed = adapted.request
+        assert isinstance(replayed, LinearDiagramRequest)
+        run = LinearDiagramRequest(
+            records=replayed.records,
+            options=LinearDiagramOptions(
+                losat_search=LosatSearchOptions(program="losatp", losatp_mode=mode),
+                collinear_infer_orthogroups=replayed.options.collinear_infer_orthogroups,
+                collinearity_search_scope=replayed.options.collinearity_search_scope,
+            ),
+            layout=replayed.layout,
+        )
+        with pytest.raises(_StopBeforeSearch):
+            build_request_plan_diagram(plan_request(run))
+        render_session(materialized)
 
     promoted = {
         (entry["queryRecordInstanceKey"], entry["subjectRecordInstanceKey"])
         for entry in adapted.artifacts.losat_cache_entries
         if entry.get("identityKind") == "protein"
     }
-    assert promoted == searched
+    assert promoted == {(f"record-{query + 1}", f"record-{subject + 1}") for query, subject in planned}
+    # The rows are not the record order: the run searches pairs of records that are not consecutive.
+    assert any(abs(query - subject) > 1 for query, subject in planned)
 
 
 def test_released_schema_v2_fixture_cli_sidecar_is_current_and_rerenders(

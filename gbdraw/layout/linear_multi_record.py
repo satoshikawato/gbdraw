@@ -287,19 +287,20 @@ def grid_display_pairs(rows_by_record: Sequence[int]) -> tuple[tuple[int, int], 
     return record_pairs_between_adjacent_rows(rows_by_record)
 
 
-def losatp_search_edges(
+def linear_search_edges(
     mode: str,
     *,
     listed_pairs: Sequence[tuple[int, int]] | None,
     rows_by_record: Sequence[int],
 ) -> tuple[tuple[int, int], ...] | None:
-    """The comparison edges a Linear LOSATP run in ``mode`` searches, which the job plan
+    """The comparison edges a Linear search in ``mode`` searches, which the job plan
     (``gbdraw.comparisons.losat_jobs.losatp_job_specs``) reads as its ``pairs``; None for the consecutive records.
 
-    Pairwise searches the listed pairs, else, on rows that do not stand one record each in record order, every pair
-    of records in adjacent rows read from the upper-row record (OV-3728, OV-3870). Similarity groups and Collinear
-    search around the pairs the drawing displays (:func:`grid_display_pairs`). The one owner for the run and for the
-    legacy candidates a Session load tries on that run's searches (OV-3883)."""
+    Pairwise (a LOSATP Pairwise search and every nucleotide search) searches the listed pairs, else, on rows that do
+    not stand one record each in record order, every pair of records in adjacent rows read from the upper-row record
+    (OV-3728, OV-3870). LOSATP Similarity groups and Collinear search around the pairs the drawing displays
+    (:func:`grid_display_pairs`). The one owner for the LOSATP run, the nucleotide run, and the legacy candidates a
+    Session load tries on the LOSATP run's searches (OV-3883)."""
 
     display_pairs = grid_display_pairs(rows_by_record)
     if mode != "pairwise":
@@ -751,8 +752,8 @@ __all__ = [
     "comparison_frame_px",
     "drawn_unit_rows",
     "grid_display_pairs",
-    "losatp_search_edges",
     "linear_comparison_frame",
+    "linear_search_edges",
     "place_record_vertically",
     "resolve_record_row_positions",
     "solve_linear_horizontal_layout",

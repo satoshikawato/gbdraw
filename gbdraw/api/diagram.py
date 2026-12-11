@@ -238,7 +238,7 @@ from gbdraw.layout.figure_size import (
 )
 from gbdraw.layout.linear_multi_record import (
     grid_display_pairs,
-    losatp_search_edges,
+    linear_search_edges,
     record_key_at,
     stable_record_keys,
 )
@@ -2378,8 +2378,9 @@ class _LinearComparisonModes(NamedTuple):
     collinearity_search_scope: CollinearitySearchScope
     collinearity_color_mode: CollinearityColorMode
     orthogroup_membership_mode: OrthogroupMembershipMode
-    # The displayed pairs of a computed protein analysis when a row holds
-    # several records: every pair across adjacent rows (OV-2297, OV-2371, OV-3248).
+    # The displayed pairs of a Similarity groups or Collinear analysis (searched
+    # or given as blocks) when a row holds several records: every pair across
+    # adjacent rows (OV-2297, OV-2371, OV-3248); Pairwise reads protein_pairs.
     row_comparison_pairs: tuple[tuple[int, int], ...] | None
 
 
@@ -2552,20 +2553,25 @@ def _linear_comparison_modes(
     protein_pairs = _linear_protein_pairs(records, inputs, layout)
     rows = resolve_record_row_positions(records, layout.multi_record_positions if layout is not None else None)[1]
     searched_pairs = protein_pairs
-    if protein_blastp_mode == LOSATP_MODE_WIRE["pairwise"]:
-        protein_pairs = losatp_search_edges(protein_blastp_mode, listed_pairs=protein_pairs, rows_by_record=rows)
-        searched_pairs = losatp_job_specs(
-            protein_blastp_mode, record_count=len(records), pairs=protein_pairs, infer_orthogroups=False
-        )
+    row_comparison_pairs: tuple[tuple[int, int], ...] | None = None
+    if protein_blastp_mode != LOSATP_NO_SEARCH_MODE:
+        # The searched edges come from the owner the Session loader reads too (OV-3883).
+        search_edges = linear_search_edges(protein_blastp_mode, listed_pairs=protein_pairs, rows_by_record=rows)
+        if protein_blastp_mode == LOSATP_MODE_WIRE["pairwise"]:
+            protein_pairs = search_edges
+            searched_pairs = losatp_job_specs(
+                protein_blastp_mode, record_count=len(records), pairs=protein_pairs, infer_orthogroups=False
+            )
+        else:
+            row_comparison_pairs = search_edges
+    if inputs.collinearity_blocks is not None:
+        row_comparison_pairs = grid_display_pairs(rows)
     _refuse_pairs_of_two_sources(searched_pairs, inputs.linear_comparisons)
     pairwise_match_style = normalize_pairwise_match_style(inputs.pairwise_match_style)
     anchor_mode = normalize_collinearity_anchor_mode(str(inputs.collinearity_anchor_mode))
     search_scope = normalize_collinearity_search_scope(str(inputs.collinearity_search_scope))
     color_mode = normalize_collinearity_color_mode(str(inputs.collinearity_color_mode))
     membership_mode = normalize_orthogroup_membership_mode(str(inputs.orthogroup_membership_mode))
-    row_comparison_pairs: tuple[tuple[int, int], ...] | None = None
-    if protein_blastp_mode != LOSATP_NO_SEARCH_MODE or inputs.collinearity_blocks is not None:
-        row_comparison_pairs = grid_display_pairs(rows)
     return _LinearComparisonModes(
         protein_blastp_mode, protein_pairs, pairwise_match_style, anchor_mode, search_scope, color_mode,
         membership_mode, row_comparison_pairs,
