@@ -39,7 +39,7 @@ import json
 import re
 from typing import Any, Callable, Literal, Mapping, Sequence, TypeAlias, TypedDict, cast, get_args
 
-from gbdraw.api.record_planning import CLI_RECORD_KEY_PREFIX
+from gbdraw.api.record_planning import CLI_RECORD_KEY_PREFIX, cli_input_record_key
 from gbdraw.api.requests import EXPANDED_RECORD_KEY_SEPARATOR
 from gbdraw.exceptions import ValidationError
 from gbdraw.io.record_select import record_selector_number
@@ -1040,7 +1040,7 @@ def _card_uids(files: Sequence[object], records: Sequence[object]) -> list[str]:
         bases.append(base if _CLI_RECORD_KEY.fullmatch(base) else "")
     if all(bases) and len(set(bases)) == len(bases):
         return bases
-    return ["record-1" if len(files) == 1 else f"source-{index + 1}" for index in range(len(files))]
+    return [cli_input_record_key(0) if len(files) == 1 else f"source-{index + 1}" for index in range(len(files))]
 
 
 def circular_sources_of_mode_scoped(data: Mapping[str, object]) -> dict[str, object]:
