@@ -7,7 +7,7 @@
 // History step, like Similarity alignment Apply. The page computes no start, no
 // translation, and no reference record.
 import { diagnosticError, normalizeUserFacingError } from '../utils/error-normalization.js';
-import { msg, t } from '../utils/i18n.js';
+import { msg, numberText, t } from '../utils/i18n.js';
 import { canonicalRecordReverseComplement } from '../services/record-display-model.js';
 import { recordKeyExpansion } from '../services/record-draw-selection.js';
 import { recordKeyBelongsToRequest } from '../services/feature-placement.js';
@@ -149,13 +149,15 @@ export const validateFeatureAnchorReply = (value, requestRecords) => {
  */
 const previewLine = (record, index) => {
   const name = `#${index + 1} ${record.recordId}`;
-  if (record.status === 'rotated') return t('{record} starts at base {start} (rotated)', { record: name, start: String(record.startCoordinate) });
+  if (record.status === 'rotated') return t('{record} starts at base {start} (rotated)', { record: name, start: Number(record.startCoordinate) });
   if (record.status === 'reference') return t('{record} keeps its place (first record with the feature)', { record: name });
   if (record.status === 'unmatched') return t('{record} keeps its place (no matching feature)', { record: name });
+  // A move keeps its sign, `+1,500.3` or `-1,500.3`; a right-to-left text keeps the signed number and its unit
+  // one left-to-right run, so the sign stays before the digits there too.
   const distance = Math.round((record.afterX - record.beforeX) * 10) / 10;
   return distance === 0
     ? t('{record} is already aligned', { record: name })
-    : t('{record} moves {distance} px', { record: name, distance: distance > 0 ? `+${distance}` : String(distance) });
+    : t('{record} moves {distance} px', { record: name, distance: distance > 0 ? `+${numberText(distance)}` : distance });
 };
 
 /** @param {FeatureAnchorPorts} ports */

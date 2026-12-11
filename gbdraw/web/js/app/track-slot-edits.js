@@ -9,7 +9,7 @@
 /** @import { AnnotationSetRow } from '../services/drawing/annotation-sets.js' */
 /** @import { DrawingState } from '../state.js' */
 import { annotationRowSetId, annotationSetForNewRow, annotationSetIdsOf, overlayRowsReaching } from '../services/track-slot-validation.js';
-import { joinSentences, listText, msg, t, tn } from '../utils/i18n.js';
+import { joinSentences, listText, msg, numberText, t, tn } from '../utils/i18n.js';
 
 /**
  * The edited checkbox, select, or button, with the members the placement owner reads; it names the
@@ -442,7 +442,7 @@ export const askTrackSourceRemoval = ({ askChoice, runUndoable, busy, rows, mode
     alsoOff,
     question: (numbers) => ({
       ...trackSourceRemovalTexts(kind, numbers.length, { rows: trackRowNumbers(numbers), series: series + 1, id: track }),
-      description: joinSentences(...depthLossSentences(emptySeries.map((index) => `#${index + 1}`), staying)),
+      description: joinSentences(...depthLossSentences(emptySeries.map((index) => `#${numberText(index + 1)}`), staying)),
       keep: t('Cancel')
     }),
     label,
