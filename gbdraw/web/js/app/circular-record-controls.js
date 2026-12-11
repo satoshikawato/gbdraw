@@ -33,7 +33,7 @@ import { depthLossOutcome, depthLossSentences, reachingRowsText, trackRowInDrawi
 /** @import { CircularListRecord } from '../services/record-discovery.js' */
 /** @import { FileLike } from '../services/session-resource-backing.js' */
 /** @import { AskChoice, ShowNotice } from './app-messages.js' */
-/** @import { ChangeDepthSources } from './depth-tracks.js' */
+/** @import { ChangeDepthSources, RetireLegendStyles } from './depth-tracks.js' */
 /** @import { DepthSourceLoss } from '../services/depth-track-state.js' */
 /** @import { DrawingBarOffer, DrawingBarTab, DrawingInputSite, ReplacementAnswer } from './drawing-list.js' */
 /** @import { RevealSetting } from './settings-pane.js' */
@@ -285,21 +285,24 @@ const circularStackRows = (drawing) => (Array.isArray(drawing.adv.circular_track
  * The answer of a Replace question in one drawing, after its card files are written (OV-3955): the Depth matrix the
  * read after the Replace places (`after.matrix`), with the cards' marks naming their files now, so that read finds
  * the rows placed and keeps them, and the rows `turnedOff` off, through the Depth source change a Depth file removal
- * runs (`changeCircularDepthSources`).
- * @param {WebState} state @param {ChangeDepthSources} changeCircularDepthSources
+ * runs (`changeCircularDepthSources`), inside the drawing's Legend retirement that removal runs too
+ * (`retireLegendStylesOfUnnamedCaptions`, R2): the Legend paint of a Depth caption that leaves retires, and the rows
+ * of a track turned off leave the Legend list, in the answer's step.
+ * @param {WebState} state
+ * @param {{ changeCircularDepthSources: ChangeDepthSources, retireLegendStylesOfUnnamedCaptions: RetireLegendStyles }} ports
  * @param {{ drawing: DrawingState, turnedOff: ReadonlySet<string>,
  *   after: { matrix: (InputFileRef | null)[][], cards: import('../services/record-draw-selection.js').CardRecords[] } }} outcome
  */
-const writeReplacedDepth = (state, changeCircularDepthSources, { drawing, after, turnedOff }) => {
+const writeReplacedDepth = (state, { changeCircularDepthSources, retireLegendStylesOfUnnamedCaptions }, { drawing, after, turnedOff }) => {
   const recordIds = new Map(after.cards.map((card) => [card.uid, card.recordIds]));
   const marks = circularSourceInputs(drawing.inputType.value, drawing.circularSources).map(({ uid, primaryFile, pairedFile }) => ({
     uid, primaryFile, pairedFile, recordIds: recordIds.get(uid) ?? null
   }));
-  changeCircularDepthSources(drawing, () => {
+  retireLegendStylesOfUnnamedCaptions(drawing, () => changeCircularDepthSources(drawing, () => {
     bindDrawingInputFileTree(state.inputFiles, drawing.slices.inputs, 'c_depth', after.matrix);
     markCircularDepthRows(drawing.slices.inputs, marks);
     circularStackRows(drawing).forEach((row) => { if (turnedOff.has(String(row.id))) row.enabled = false; });
-  }, { setsFile: false, series: 'same' });
+  }, { setsFile: false, series: 'same' }));
 };
 
 /**
@@ -307,15 +310,17 @@ const writeReplacedDepth = (state, changeCircularDepthSources, { drawing, after,
  * @param {{ state: WebState, askChoice: AskChoice, showNotice: ShowNotice, barTabs: () => Array<DrawingBarTab | DrawingBarOffer>,
  *   committedCardRecords: (drawing: DrawingState) => Promise<CommittedCardRecords>,
  *   circularDepthSourceLoss: (drawing: DrawingState, nextDepth: DrawingState['files']['c_depth']) => DepthSourceLoss,
- *   changeCircularDepthSources: ChangeDepthSources }} ports
+ *   changeCircularDepthSources: ChangeDepthSources, retireLegendStylesOfUnnamedCaptions: RetireLegendStyles }} ports
  *   `barTabs`: the drawing bar's tabs, named as they show. `committedCardRecords`: the record IDs of each card's file as
  *   the drawing's committed request drew it (the runner's `committedCardRecordsOf`). `circularDepthSourceLoss` and
  *   `changeCircularDepthSources`: what a Depth file removal does to the stack and Show Depth, and its one writer
- *   (the track editor's), which Remove Depth file runs too.
+ *   (the track editor's), which Remove Depth file runs too. `retireLegendStylesOfUnnamedCaptions`: the Legend port of
+ *   every drawing that Remove Depth file runs that change in.
  * @returns {(sites: readonly DrawingInputSite[], value: File, pickHolds: () => boolean) => Promise<ReplacementAnswer> | null}
  */
 export const createCircularSourceReplacementQuestion = ({
-  state, askChoice, showNotice, barTabs, committedCardRecords, circularDepthSourceLoss, changeCircularDepthSources
+  state, askChoice, showNotice, barTabs, committedCardRecords, circularDepthSourceLoss, changeCircularDepthSources,
+  retireLegendStylesOfUnnamedCaptions
 }) => {
   /** @param {ReplacementFile | null} file */
   const fileOf = (file) => /** @type {FileLike | null} */ (isInputFileRef(file) ? state.inputFiles.fileOf(file) : file);
@@ -426,7 +431,7 @@ export const createCircularSourceReplacementQuestion = ({
         actions: [{ id: 'replace', label: t('Replace file'), tone: 'danger' }]
       });
       if (!(answer === 'replace' && cardsHold() && stillShown() && sameEntries(asked, depthNow()))) return false;
-      return () => outcomes.forEach((outcome) => writeReplacedDepth(state, changeCircularDepthSources, outcome));
+      return () => outcomes.forEach((outcome) => writeReplacedDepth(state, { changeCircularDepthSources, retireLegendStylesOfUnnamedCaptions }, outcome));
     })();
   };
   return askCircularSourceReplacement;

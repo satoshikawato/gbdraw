@@ -3404,7 +3404,7 @@ export const createAppSetup = () => {
     askCircularSourceReplacement: createCircularSourceReplacementQuestion({
       state, askChoice, showNotice, barTabs: drawingBar.tabs, committedCardRecords: committedCardRecordsOf,
       circularDepthSourceLoss: circularTrackSlotEditor.circularDepthSourceLoss,
-      changeCircularDepthSources: circularTrackSlotEditor.changeCircularDepthSources
+      changeCircularDepthSources: circularTrackSlotEditor.changeCircularDepthSources, retireLegendStylesOfUnnamedCaptions
     }),
     replaceCircularDepthFile, replaceLinearSourceFile, setLinearDepthFiles, setLinearSourceDepthFile,
     linearComparisonPairForEdgeKey, setLinearComparisonCardFile

@@ -5,7 +5,10 @@
 // a file or the series' removal (OV-3954, D-26); the last Depth file leaving
 // turns Show Depth off, so nothing is asked; a row that reaches a row that
 // leaves turns off too. The answer runs that Depth source change after the
-// card files are written, in the same step.
+// card files are written, in the same step, inside the Legend retirement of
+// its drawing that Remove Depth file runs (gbdraw/web/CLAUDE.md R2): a Legend
+// row whose Depth data leaves retires its paint, and the row of a track turned
+// off leaves the list.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -56,7 +59,8 @@ const drawingWith = async (file, depth, { showDepth = true, id = 'drawing-1', sl
 
 /**
  * The dialog a Replace of the card file of `drawings` (the first one shown) with `value` opens, or null when it
- * opens none, with the Depth source changes its answer runs (`changes`: the drawing and the change of each).
+ * opens none, with the Depth source changes its answer runs (`changes`: the drawing and the change of each, and the
+ * drawing whose Legend retirement it ran inside, `retiredIn`, or null).
  * The stack's loss is the track editor's (`circularDepthSourceLoss`: the series with a file before and after).
  */
 const askedOnReplace = async (drawings, value) => {
@@ -64,6 +68,8 @@ const askedOnReplace = async (drawings, value) => {
   /** @type {unknown[]} */
   const asked = [];
   const changes = [];
+  /** @type {string | null} */
+  let retiring = null;
   const ask = createCircularSourceReplacementQuestion({
     state: { drawingOf: (id) => list.find((drawing) => drawing.id === id), drawingList: () => list, inputFiles: { fileOf: () => null } },
     askChoice: async (request) => { asked.push(request); return 'replace'; },
@@ -73,7 +79,11 @@ const askedOnReplace = async (drawings, value) => {
     circularDepthSourceLoss: (drawing, next) => depthSourceLoss(drawing.adv.circular_track_slots,
       activeDepthTrackIndices(drawing.files.c_depth), activeDepthTrackIndices(next),
       (rows) => draftDrawsDepth('circular', { form: drawing.form, adv: { ...drawing.adv, circular_track_slots: rows } })),
-    changeCircularDepthSources: (drawing, _mutate, change) => { changes.push({ drawing: drawing.id, change }); }
+    changeCircularDepthSources: (drawing, _mutate, change) => { changes.push({ drawing: drawing.id, change, retiredIn: retiring }); },
+    retireLegendStylesOfUnnamedCaptions: (drawing, change) => {
+      retiring = drawing.id;
+      try { return change(); } finally { retiring = null; }
+    }
   });
   const answer = await ask(list.map((drawing) => ({ drawingId: drawing.id, slot: 'source.gb', rowUid: 'card-1' })), value, () => true);
   assert.equal(typeof answer, 'function', 'the answer writes after the card files');
@@ -91,7 +101,8 @@ test('OV-3955: a Replace that removes the last Depth file runs the Depth source 
   const single = await askedOnReplace(await drawingWith(genbank('a.gbk', genbankA), [['sample-a.tsv']]), genbank('b.gbk', genbankB));
   assert.deepEqual(single.items, ['#1 BGC0000708: sample-a.tsv']);
   assert.equal(single.description, LEAVING);
-  assert.deepEqual(single.changes, [{ drawing: 'drawing-1', change: SAME_SERIES }]);
+  // Inside the drawing's Legend retirement, as Remove Depth file: its Legend row retires (review r1 MEDIUM 1).
+  assert.deepEqual(single.changes, [{ drawing: 'drawing-1', change: SAME_SERIES, retiredIn: 'drawing-1' }]);
 });
 
 test('OV-3954: a Replace that leaves a Depth series with no file says Generate will ask for one', async () => {
@@ -103,7 +114,7 @@ test('OV-3954: a Replace that leaves a Depth series with no file says Generate w
   // A record's files are one list, joined by the shown language's list pattern (`listText`).
   assert.deepEqual(two.items, ['#2 BGC0000709: sample-b.tsv and sample-b2.tsv']);
   assert.equal(two.description, `${LEAVING} Depth series #2 stays empty, and Generate will ask for a file or its removal.`);
-  assert.deepEqual(two.changes, [{ drawing: 'drawing-1', change: SAME_SERIES }]);
+  assert.deepEqual(two.changes, [{ drawing: 'drawing-1', change: SAME_SERIES, retiredIn: 'drawing-1' }]);
 });
 
 const reachingStack = () => {
@@ -159,5 +170,8 @@ test('OV-3954: a Replace in several drawings names each series left with no file
   assert.deepEqual(asked.items, ['#2 BGC0000709 in Drawing 1: sample-b.tsv and sample-b2.tsv', '#2 BGC0000709 in Drawing 2: sample-b.tsv and sample-b2.tsv']);
   assert.equal(asked.description,
     `${LEAVING} Depth series #2 in Drawing 1 and #2 in Drawing 2 stay empty, and Generate will ask for a file or their removal.`);
-  assert.deepEqual(asked.changes, [{ drawing: 'drawing-1', change: SAME_SERIES }, { drawing: 'drawing-2', change: SAME_SERIES }]);
+  // Each drawing's change runs inside that drawing's Legend retirement.
+  assert.deepEqual(asked.changes, [
+    { drawing: 'drawing-1', change: SAME_SERIES, retiredIn: 'drawing-1' }, { drawing: 'drawing-2', change: SAME_SERIES, retiredIn: 'drawing-2' }
+  ]);
 });

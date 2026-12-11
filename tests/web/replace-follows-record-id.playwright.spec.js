@@ -188,10 +188,13 @@ const depthState = (page) => page.evaluate(async () => {
     depth: drawing.files.c_depth.map((row) => row.map((ref) => ref?.name ?? null))
   };
 });
-/** One Circular File card of `text` with the Depth files `depth` (one row per record), drawn with the stack on. */
-const drawWithDepth = async (page, text, depth) => {
+/**
+ * One Circular File card of `text` with the Depth files `depth` (one row per record), drawn with the stack on, with
+ * the form values `form` over the defaults (no Legend).
+ */
+const drawWithDepth = async (page, text, depth, form = {}) => {
   await openApp(page, { waitForPalette: false });
-  await page.evaluate(async ({ text, depth }) => {
+  await page.evaluate(async ({ text, depth, form }) => {
     const inputs = await import('./js/services/drawing/inputs.js');
     const { state } = await import('./js/state.js');
     const app = window.__GBDRAW_APP__;
@@ -200,12 +203,12 @@ const drawWithDepth = async (page, text, depth) => {
     await app.addCircularSourceFiles([new File([text], 'first.gbk', { type: 'text/plain', lastModified: 1 })]);
     app.files.c_depth = inputs.registerInputFileTree(state.inputFiles, depth.map((row) => row.map((entry) => (entry
       ? new File([entry.text], entry.name, { type: 'text/tab-separated-values', lastModified: 2 }) : null))));
-    Object.assign(app.form, { multi_record_canvas: depth.length > 1, show_depth: true, suppress_gc: true, suppress_skew: true, legend: 'none' });
+    Object.assign(app.form, { multi_record_canvas: depth.length > 1, show_depth: true, suppress_gc: true, suppress_skew: true, legend: 'none', ...form });
     app.adv.depth_tracks.splice(0, app.adv.depth_tracks.length, ...depth[0].map((_, index) => (
       { label: `Sample ${index + 1}`, color: '#1f77b4', large_tick_interval: null, small_tick_interval: null, tick_font_size: null })));
     app.resetCircularTrackSlotsFromSimpleControls();
     app.setCircularTrackSlotsEnabled(true);
-  }, { text, depth });
+  }, { text, depth, form });
   expect(await evaluateWithRetainedPromise(page, () => window.__GBDRAW_APP__.runAnalysis())).toEqual({ status: 'ok' });
 };
 const LEAVING = 'The new file has no record for these records of the File card. Replacing the file removes their Depth files.';
@@ -256,4 +259,53 @@ test('a Replace that leaves a Depth series with no file while another keeps one 
   expect(generated.status).toBe('error');
   expect(generated.error.code).toBe('DEPTH_INVALID');
   expect(generated.error.context).toEqual(expect.objectContaining({ reason: 'DEPTH_SERIES_SOURCE', seriesIndex: 1 }));
+});
+
+// The shown drawing's Legend as the Legend editor holds it: the rows listed, the renamed rows waiting while their
+// track is hidden (`dormant`), and the colours set on rows.
+const legendState = (page) => page.evaluate(async () => {
+  const { state } = await import('./js/state.js');
+  const drawing = state.activeDrawing();
+  const rows = (entries) => ((entries && 'value' in entries ? entries.value : entries) || [])
+    .map((entry) => `${entry.originalCaption}=>${entry.caption}`);
+  return {
+    listed: rows(drawing.legendEntries),
+    dormant: rows(drawing.dormantLegendEntries),
+    colors: { ...drawing.legendColorOverrides }
+  };
+});
+
+// Review r1 (MEDIUM 1): the answer removes the Depth files inside the Legend retirement Remove Depth TSV runs
+// (gbdraw/web/CLAUDE.md R2), in its one History step. On the same state Remove Depth TSV gives
+// { listed: ['CDS=>CDS'], dormant: [], colors: {} }: the caption the Depth data no longer names retires its rename and
+// colour, and the row leaves the list with Show Depth.
+test('a Replace that removes the last Depth file retires its Legend row as Remove Depth TSV does, and one Undo restores it', async ({ page }) => {
+  test.setTimeout(600_000);
+  const sampleA = { name: 'sample-a.tsv', text: depthTsv('BGC0000708', 40579, 10) };
+  await drawWithDepth(page, genbankA, [[sampleA]], { legend: 'right' });
+  await evaluateWithRetainedPromise(page, async () => {
+    const app = window.__GBDRAW_APP__;
+    const index = app.legendEntries.findIndex((entry) => entry.originalCaption === 'Sample 1');
+    if (index < 0) throw new Error(`no Depth Legend row: ${app.legendEntries.map((entry) => entry.originalCaption).join(', ')}`);
+    app.updateLegendEntryColor(index, '#aa3377');
+    await app.renameLegendEntry(index, 'Coverage A');
+  });
+  const edited = { listed: ['CDS=>CDS', 'Sample 1=>Coverage A'], dormant: [], colors: { 'Sample 1': '#aa3377' } };
+  expect(await legendState(page)).toEqual(edited);
+
+  await replaceCardFile(page, 'b.gbk', genbankB);
+  const prompt = page.locator('[data-choice-prompt]');
+  await expect(prompt).toBeVisible({ timeout: 60_000 });
+  await prompt.getByRole('button', { name: 'Replace file' }).click();
+  await recordOrder(page, ['BGC0000709']);
+  expect(await depthState(page)).toEqual({ recordIds: ['BGC0000709'], showDepth: false, rows: [], depth: [[]] });
+  const retired = { listed: ['CDS=>CDS'], dormant: [], colors: {} };
+  expect(await legendState(page)).toEqual(retired);
+
+  await evaluateWithRetainedPromise(page, () => window.__GBDRAW_APP__.undoHistory());
+  await recordOrder(page, ['BGC0000708']);
+  expect(await legendState(page)).toEqual(edited);
+  await evaluateWithRetainedPromise(page, () => window.__GBDRAW_APP__.redoHistory());
+  await recordOrder(page, ['BGC0000709']);
+  expect(await legendState(page)).toEqual(retired);
 });
