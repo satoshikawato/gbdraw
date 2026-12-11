@@ -119,6 +119,7 @@ from gbdraw.auto_sizes import (
 )
 from gbdraw.canvas import CircularCanvasConfigurator, LinearCanvasConfigurator
 from gbdraw.comparisons.losat_runtime import AUTOMATIC_LOSAT_BIN, LosatCacheWrite
+from gbdraw.comparisons.losat_jobs import losatp_job_specs
 from gbdraw.config.models import (
     CircularRenderProfile,
     GbdrawConfig,
@@ -237,8 +238,8 @@ from gbdraw.layout.figure_size import (
 )
 from gbdraw.layout.linear_multi_record import (
     grid_display_pairs,
+    losatp_search_edges,
     record_key_at,
-    record_pairs_between_adjacent_rows,
     stable_record_keys,
 )
 from gbdraw.layout.linear_wrap import (
@@ -2549,14 +2550,13 @@ def _linear_comparison_modes(
 
     protein_blastp_mode = losatp_analysis_mode(inputs.losat_search)
     protein_pairs = _linear_protein_pairs(records, inputs, layout)
+    rows = resolve_record_row_positions(records, layout.multi_record_positions if layout is not None else None)[1]
     searched_pairs = protein_pairs
-    if searched_pairs is None and protein_blastp_mode == LOSATP_MODE_WIRE["pairwise"]:
-        # Pairwise without listed pairs searches each record of a row against each record of the next row
-        # (OV-3728), the upper-row record as the query, as nucleotide searches read them (OV-3870).
-        rows = resolve_record_row_positions(records, layout.multi_record_positions if layout is not None else None)[1]
-        searched_pairs = record_pairs_between_adjacent_rows(rows, order="rows")
-        if grid_display_pairs(rows) is not None:
-            protein_pairs = searched_pairs
+    if protein_blastp_mode == LOSATP_MODE_WIRE["pairwise"]:
+        protein_pairs = losatp_search_edges(protein_blastp_mode, listed_pairs=protein_pairs, rows_by_record=rows)
+        searched_pairs = losatp_job_specs(
+            protein_blastp_mode, record_count=len(records), pairs=protein_pairs, infer_orthogroups=False
+        )
     _refuse_pairs_of_two_sources(searched_pairs, inputs.linear_comparisons)
     pairwise_match_style = normalize_pairwise_match_style(inputs.pairwise_match_style)
     anchor_mode = normalize_collinearity_anchor_mode(str(inputs.collinearity_anchor_mode))
@@ -2564,12 +2564,8 @@ def _linear_comparison_modes(
     color_mode = normalize_collinearity_color_mode(str(inputs.collinearity_color_mode))
     membership_mode = normalize_orthogroup_membership_mode(str(inputs.orthogroup_membership_mode))
     row_comparison_pairs: tuple[tuple[int, int], ...] | None = None
-    if (
-        (protein_blastp_mode != LOSATP_NO_SEARCH_MODE or inputs.collinearity_blocks is not None)
-        and layout is not None
-    ):
-        _ordered_indices, analysis_rows = resolve_record_row_positions(records, layout.multi_record_positions)
-        row_comparison_pairs = grid_display_pairs(analysis_rows)
+    if protein_blastp_mode != LOSATP_NO_SEARCH_MODE or inputs.collinearity_blocks is not None:
+        row_comparison_pairs = grid_display_pairs(rows)
     return _LinearComparisonModes(
         protein_blastp_mode, protein_pairs, pairwise_match_style, anchor_mode, search_scope, color_mode,
         membership_mode, row_comparison_pairs,

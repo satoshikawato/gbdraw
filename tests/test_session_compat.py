@@ -73,7 +73,13 @@ from gbdraw.session_io import (
     migrate_session_hash_rules,
     source_hash_selector_value,
 )
-from tests.utils.session_files import embedded_session, load_session_mapping, read_session_payload, write_session_file
+from tests.utils.session_files import (
+    embedded_session,
+    load_session_mapping,
+    read_session_payload,
+    write_session_file,
+    write_unchecked_session_file,
+)
 from gbdraw.session_request_codec import (
     CANONICAL_REQUEST_SCHEMA,
     CanonicalRequestEncodingError,
@@ -1063,6 +1069,51 @@ def test_released_schema_v2_typed_alignment_survives_protein_artifact_promotion(
     assert adapted_options.orthogroups is not None
     assert adapted_options.linear_comparisons
     assert adapted.migration_report.protein_id_map
+
+
+# Rows (zero-based) of records 1-5: record 3 stands above records 1 and 2, which share a row.
+_OUT_OF_ORDER_ROWS = (1, 1, 0, 2, 3)
+_SELF_SEARCHES = {(f"record-{index}", f"record-{index}") for index in range(1, 6)}
+_GRID_PAIRS = {("record-1", "record-3"), ("record-2", "record-3"), ("record-1", "record-4"), ("record-2", "record-4"),
+               ("record-4", "record-5")}
+
+
+@pytest.mark.parametrize(
+    ("mode", "searched"),
+    [
+        # Each pair of adjacent rows, read from the upper-row record (OV-3870).
+        ("pairwise", {("record-3", "record-1"), ("record-3", "record-2"), ("record-1", "record-4"),
+                      ("record-2", "record-4"), ("record-4", "record-5")}),
+        # The pairs the grid displays, in both directions, and each record against itself.
+        ("collinear", _SELF_SEARCHES | _GRID_PAIRS | {(subject, query) for query, subject in _GRID_PAIRS}),
+    ],
+)
+def test_legacy_losatp_candidates_are_tried_on_the_row_pairs_the_run_searches(
+    tmp_path: Path, mode: str, searched: set[tuple[str, str]]
+) -> None:
+    """OV-3883: the released Session 33 (every directed record pair has a legacy candidate) with its rows out of
+    record order, in the Linear layout shape the Session 33 writer wrote (``recordGapPx`` and
+    ``multiRecordPositions``, ``_encode_layout`` of 6b89c7814 on main, #307). The candidates promote on the pairs the
+    next run searches, not on the consecutive records, so the run reads them instead of searching again."""
+
+    session = read_session_payload(_RELEASED_SCHEMA_V2_SESSION)
+    session["config"]["losat"]["blastp"]["mode"] = mode
+    session["renderRequest"]["layout"] = {
+        "recordGapPx": 24.0,
+        "multiRecordPositions": [f"#{index + 1}@{row + 1}" for index, row in enumerate(_OUT_OF_ORDER_ROWS)],
+    }
+    path = tmp_path / "rows.gbdraw"
+    write_unchecked_session_file(path, session)
+    document = load_session_document(path)
+    with materialize_session(document, output_directory=tmp_path) as materialized:
+        adapted = adapt_session_request(session_to_request(materialized), session_drawing_artifacts(document))
+
+    promoted = {
+        (entry["queryRecordInstanceKey"], entry["subjectRecordInstanceKey"])
+        for entry in adapted.artifacts.losat_cache_entries
+        if entry.get("identityKind") == "protein"
+    }
+    assert promoted == searched
 
 
 def test_released_schema_v2_fixture_cli_sidecar_is_current_and_rerenders(
