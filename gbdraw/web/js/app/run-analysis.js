@@ -368,7 +368,7 @@ const forcedLabelFeatureIds = (operations, { features, diagramOptions }) => {
 
 const getNow = () => (typeof globalThis.performance?.now === 'function' ? performance.now() : Date.now());
 /** @param {number} ms */
-const formatDuration = (ms) => `${(ms / 1000).toFixed(2)}s`;
+const formatDuration = (ms) => `${numberText(ms / 1000, 2)}s`;
 /**
  * One record's FASTA text as the LOSAT search reads it: the browser or Worker extraction, and for a protein
  * search the Worker's protein map and identity fields.

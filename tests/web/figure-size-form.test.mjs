@@ -80,13 +80,13 @@ test('the request leaves are read from the override, else from a CLI request\'s 
 
 test('the size line names the requested unit first, else px then mm', () => {
   assert.deepEqual(shownFigureSize({ widthPx: 1400, heightPx: 1450, requested: { width: null, height: null } }),
-    { first: '1400 × 1450 px', second: '370.4 × 383.6 mm' });
+    { first: '1,400 × 1,450 px', second: '370.4 × 383.6 mm' });
   assert.deepEqual(shownFigureSize({ widthPx: 180 * 96 / 25.4, heightPx: 541.2, requested: { width: '180mm', height: null } }),
     { first: '180 × 143.2 mm', second: '680 × 541 px' });
   assert.deepEqual(shownFigureSize({ widthPx: 720, heightPx: 480, requested: { width: null, height: '5in' } }),
     { first: '7.5 × 5 in', second: '720 × 480 px' });
   assert.deepEqual(shownFigureSize({ widthPx: 1000, heightPx: 500, requested: { width: '1000px', height: null } }),
-    { first: '1000 × 500 px', second: '264.6 × 132.3 mm' });
+    { first: '1,000 × 500 px', second: '264.6 × 132.3 mm' });
 });
 
 test('the root size is read in px: a root in a requested unit reads its px viewBox (OV-2511)', () => {

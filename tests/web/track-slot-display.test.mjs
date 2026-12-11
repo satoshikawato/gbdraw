@@ -56,7 +56,7 @@ for (const leaf of ['depth-track-state.js', 'track-slot-display.js', 'track-slot
   );
 }
 
-const { findTrackSlotGeometry, formatRadiusFactorAuto, tickAnchorRadiusFactor } = await import(
+const { findTrackSlotGeometry, formatPxAuto, formatRadiusFactorAuto, tickAnchorRadiusFactor } = await import(
   pathToFileURL(join(tempRoot, 'services', 'track-slot-display.js'))
 );
 const { createLinearTrackSlotEditor } = await import(
@@ -505,6 +505,15 @@ test('a ticks row note converts the band centre to the anchor that r pins (GX-18
     [0.7599999999999999, '0.76 R (auto)'], [1.0125, '1.02 R (auto)'], [1.01, '1.01 R (auto)'], [1, '1 R (auto)']]) {
     assert.equal(formatRadiusFactorAuto(anchor, { awayFromAxis: true }), text, String(anchor));
   }
+});
+
+// An Auto size is a number of the UI: numberText writes it, grouped like every other number (1,500.3 px).
+test('an Auto size note writes its number through numberText', () => {
+  assert.equal(formatPxAuto(1500.25), '1,500.3 px (auto)');
+  assert.equal(formatPxAuto(12.04), '12 px (auto)');
+  assert.equal(formatPxAuto(2048, { estimate: true }), '≈ 2,048 px (estimate)');
+  assert.equal(formatRadiusFactorAuto(1234.5), '1,234.5 R (auto)');
+  assert.equal(formatPxAuto(Number.NaN), '');
 });
 
 const circularNoteEditor = (geometry) => {

@@ -155,7 +155,7 @@ export const createAnnotationEditor = ({
   /** @param {AnnotationItem | null | undefined} item */
   const featureTargetCaption = (item) => {
     const feature = catalogFeature(item?.target);
-    return feature ? getFeatureCaption(feature) : t('{id} (not in the current diagram)', { id: String(item?.target?.biologicalFeatureId) });
+    return feature ? getFeatureCaption(feature) : t('{id} (not in the current diagram)', { id: item?.target?.biologicalFeatureId ?? '' });
   };
   // Design Q4 6.4: the drawn record position and the feature hash of a
   // selected feature, which a `hash` selector matches (OV-401).

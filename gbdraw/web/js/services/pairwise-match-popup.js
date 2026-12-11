@@ -1746,7 +1746,7 @@ const blockSpanView = (recordId, interval, tableInterval) => {
   const start = match ? Number(match[1]) : 0;
   const end = match ? Number(match[2]) : 0;
   const length = match ? Math.abs(end - start) + 1 : 0;
-  const lengthText = length >= 1000 ? `${(length / 1000).toFixed(1)} kb` : (length ? `${length} bp` : '');
+  const lengthText = length >= 1000 ? `${numberText(length / 1000, 1)} kb` : (length ? `${numberText(length)} bp` : '');
   const intervalText = match ? `${numberText(start)}..${numberText(end)}` : normalizeText(interval);
   return {
     recordId: normalizeText(recordId),
@@ -1773,7 +1773,7 @@ const collinearDetailRows = (element, descriptor) => {
   addRow(rows, msg('Orientation'), () => shownMatchValue(COLLINEAR_ORIENTATION_TEXT, attr(element, 'data-collinearity-orientation')));
   addRow(rows, msg('Color mode'), () => shownMatchValue(COLLINEAR_COLOR_MODE_TEXT, attr(element, 'data-collinearity-color-mode')));
   if (descriptor.matchKind === 'collinear') {
-    addRow(rows, msg('Average identity'), identity === null ? descriptor.identity : `${identity.toFixed(2)}%`);
+    addRow(rows, msg('Average identity'), identity === null ? descriptor.identity : `${numberText(identity, 2)}%`);
     // LOSATP anchors: the summed protein alignment length.
     addRow(rows, msg('Aligned length'), alignedLength === null ? '' : `${numberText(alignedLength)} aa`);
   }

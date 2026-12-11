@@ -66,8 +66,8 @@ export const featureSlotEdits = (changeTrackLayout, actions) => /** @type {Actio
 ));
 
 /**
- * A stack row as a hide reads and turns it off: its slot id and its switch.
- * @typedef {{ id?: unknown, enabled?: unknown }} SwitchedTrackRow
+ * A stack row as a hide reads and turns it off: its slot id (a normalized row's, always text) and its switch.
+ * @typedef {{ id: string, enabled?: unknown }} SwitchedTrackRow
  */
 /**
  * The texts of a question: its title and action, one whole sentence each, say
@@ -124,15 +124,15 @@ export const askTrackHide = ({ askChoice, runUndoable }, { rows, mode, hiding, a
   const stack = [...rows()];
   const reaching = overlayRowsReaching(stack, mode, hiding);
   if (!asksAlone && reaching.length === 0) return null;
-  const reachingIds = new Set(reaching.map((index) => String(stack[index].id)));
+  const reachingIds = new Set(reaching.map((index) => stack[index].id));
   const ids = new Set([...reachingIds, ...alsoOff]);
   const asked = () => {
     const now = rows();
     const reachingNow = overlayRowsReaching(now, mode, hiding);
     return sameEntries(stack, now)
-      && reachingNow.length === reachingIds.size && reachingNow.every((index) => reachingIds.has(String(now[index].id)));
+      && reachingNow.length === reachingIds.size && reachingNow.every((index) => reachingIds.has(now[index].id));
   };
-  const own = question(stack.flatMap((row, index) => (ids.has(String(row.id)) ? [index + 1] : [])), ids);
+  const own = question(stack.flatMap((row, index) => (ids.has(row.id) ? [index + 1] : [])), ids);
   const reach = reaching.length === 0 ? '' : tn(reaching.length,
     'This row starts at or extends to a track that this change removes or turns off. It is turned off too, as it cannot be drawn without that track.',
     'These rows start at or extend to a track that this change removes or turns off. They are turned off too, as they cannot be drawn without that track.');
@@ -143,7 +143,7 @@ export const askTrackHide = ({ askChoice, runUndoable }, { rows, mode, hiding, a
     actions: [{ id: 'hide', label: own.action, tone: 'primary' }],
     cancelLabel: own.keep
   }).then((choice) => (choice === 'hide' && asked() && unchanged()
-    ? runUndoable(label, () => apply(() => rows().forEach((row) => { if (ids.has(String(row.id))) row.enabled = false; })))
+    ? runUndoable(label, () => apply(() => rows().forEach((row) => { if (ids.has(row.id)) row.enabled = false; })))
     : false));
 };
 
@@ -231,7 +231,7 @@ export const askingTrackRowRemoval = ({ askChoice, runUndoable, busy, rows, mode
   const asked = row && !busy() ? askTrackHide({ askChoice, runUndoable }, {
     rows,
     mode,
-    hiding: new Set([String(row.id)]),
+    hiding: new Set([row.id]),
     question: (numbers) => {
       const texts = { row: Number(index) + 1, rows: trackRowNumbers(numbers) };
       return {
@@ -247,10 +247,10 @@ export const askingTrackRowRemoval = ({ askChoice, runUndoable, busy, rows, mode
   return asked ?? removeRow(index, event);
 };
 
-/** @param {number} index A row's index in its stack. @param {unknown} id Its slot id. */
-const trackRowItem = (index, id) => t('{row} ({id})', { row: trackRowName(index), id: String(id) });
+/** @param {number} index A row's index in its stack. @param {string} id Its slot id. */
+const trackRowItem = (index, id) => t('{row} ({id})', { row: trackRowName(index), id });
 
-/** A stack row as Add track reads it: its slot id, switch, renderer and params. @typedef {{ id?: unknown, enabled?: unknown, renderer?: unknown, params?: unknown }} AnnotationAddRow */
+/** A stack row as Add track reads it: its slot id, switch, renderer and params. @typedef {{ id: string, enabled?: unknown, renderer?: unknown, params?: unknown }} AnnotationAddRow */
 /** The action id of the choice that adds a row drawing the set of this id again. */
 const AGAIN_PREFIX = 'again:';
 /**
@@ -378,7 +378,7 @@ export const askTrackSourceRemoval = ({ askChoice, runUndoable, busy, rows, mode
     hiding: new Set([...loss.leaving, ...alsoOff]),
     alsoOff,
     question: (numbers, turnedOff) => {
-      const staying = stack.flatMap((row, index) => (alsoOff.has(String(row.id)) ? [trackRowItem(index, row.id)] : []));
+      const staying = stack.flatMap((row, index) => (alsoOff.has(row.id) ? [trackRowItem(index, row.id)] : []));
       const emptySeries = loss.emptySeries(turnedOff);
       return {
         ...trackSourceRemovalTexts(kind, numbers.length, { rows: trackRowNumbers(numbers), series: series + 1, id: track }),
