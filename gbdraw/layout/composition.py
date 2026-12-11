@@ -459,21 +459,29 @@ def _overlay_axis_range(
     return minimum, maximum
 
 
-def _overlay_axis_reach(
+def _overlay_outward_value(
     *,
-    quadrant: tuple[float, float] | None,
-    anchor: float,
-    item_size: float,
+    limit: float,
+    local_min: float,
+    local_max: float,
     near_min: bool,
-    outermost_edge: float,
-    clearance: float,
-) -> tuple[float, float]:
-    """The range of a corner Legend's minimum edge on one axis: its quadrant of
-    the primary, widened outward to where it clears ``outermost_edge`` (the
-    primary's or an obstacle's edge farthest out on its side)."""
+) -> float:
+    """The minimum edge of a Legend just outward of ``limit`` on one axis.
+
+    The Legend's edge that faces ``limit``, computed as ``_align_min`` and
+    ``Aabb.translated`` compute it, does not cross ``limit``: the plain
+    difference can round one ulp past it (OV-4183), so the value steps
+    outward until the edge clears.
+    """
     if near_min:
-        return outermost_edge - clearance - item_size, quadrant[1] if quadrant is not None else anchor
-    return quadrant[0] if quadrant is not None else anchor, outermost_edge + clearance
+        value = limit - (local_max - local_min)
+        while local_max + (value - local_min) > limit:
+            value = math.nextafter(value, -math.inf)
+        return value
+    value = limit
+    while local_min + (value - local_min) < limit:
+        value = math.nextafter(value, math.inf)
+    return value
 
 
 def _overlay_candidate_axis_values(
@@ -484,7 +492,7 @@ def _overlay_candidate_axis_values(
     obstacles: tuple[Aabb, ...],
     clearance: float,
     axis: str,
-    fixed: tuple[float, ...],
+    fixed: tuple[float, ...] = (),
 ) -> tuple[float, ...]:
     values = {minimum, maximum, *fixed}
     for obstacle in obstacles:
@@ -495,6 +503,64 @@ def _overlay_candidate_axis_values(
             values.add(obstacle.min_y - clearance - item_size)
             values.add(obstacle.max_y + clearance)
     return tuple(sorted(value for value in values if minimum <= value <= maximum))
+
+
+def _overlay_outward_axis_values(
+    *,
+    quadrant: tuple[float, float] | None,
+    anchor: float,
+    primary_min: float,
+    primary_max: float,
+    local_min: float,
+    local_max: float,
+    near_min: bool,
+    obstacles: tuple[Aabb, ...],
+    clearance: float,
+    axis: str,
+) -> tuple[tuple[float, ...], float]:
+    """A corner Legend's candidate minimum edges on one axis, from its quadrant
+    (or its corner) outward: at every obstacle edge, just past the primary's
+    edge, and out to where the Legend clears every obstacle; and that last
+    value."""
+    size = local_max - local_min
+    if near_min:
+        beside = primary_min - clearance - size
+        clear = _overlay_outward_value(
+            limit=min(
+                (obstacle.min_x if axis == "x" else obstacle.min_y for obstacle in obstacles),
+                default=primary_min,
+            )
+            - clearance,
+            local_min=local_min,
+            local_max=local_max,
+            near_min=True,
+        )
+        minimum = min(beside, clear)
+        maximum = anchor if quadrant is None else quadrant[1]
+    else:
+        beside = primary_max + clearance
+        clear = _overlay_outward_value(
+            limit=max(
+                (obstacle.max_x if axis == "x" else obstacle.max_y for obstacle in obstacles),
+                default=primary_max,
+            )
+            + clearance,
+            local_min=local_min,
+            local_max=local_max,
+            near_min=False,
+        )
+        minimum = anchor if quadrant is None else quadrant[0]
+        maximum = max(beside, clear)
+    values = _overlay_candidate_axis_values(
+        minimum=minimum,
+        maximum=maximum,
+        item_size=size,
+        obstacles=obstacles,
+        clearance=clearance,
+        axis=axis,
+        fixed=(anchor, beside, clear),
+    )
+    return values, clear
 
 
 def _conflict_indices(
@@ -519,17 +585,18 @@ def _place_overlay_legend(
     """Place a corner Legend clear of ``obstacles``: at its corner, else at the
     nearest free spot in its quadrant, else where it grows the canvas least.
 
-    One search covers all three: every candidate edge lies in the Legend's
-    quadrant or outward of it, up to where it clears every obstacle, and the
-    candidates are tried by the canvas growth they cause, then by their
-    distance from the corner. A Legend that does not fit inside the primary
-    leaves it only as far as the obstacles need (OV-3905).
+    The quadrant's candidates are tried by their distance from the corner.
+    Past them, the candidates reach outward of the quadrant up to where the
+    Legend clears every obstacle, and are tried by the canvas growth they
+    cause, then by their distance from the corner: a Legend that does not fit
+    inside the primary leaves it only as far as the obstacles need (OV-3905).
     """
     clearance = spacing.overlay_clearance_px
     left = placement in {LegendPlacement.UPPER_LEFT, LegendPlacement.LOWER_LEFT}
     upper = placement in {LegendPlacement.UPPER_LEFT, LegendPlacement.UPPER_RIGHT}
-    width = legend.local_bounds.width
-    height = legend.local_bounds.height
+    local = legend.local_bounds
+    width = local.width
+    height = local.height
     anchor_x = primary.min_x if left else primary.max_x - width
     anchor_y = primary.min_y if upper else primary.max_y - height
     anchor = _align_min(legend, min_x=anchor_x, min_y=anchor_y)
@@ -551,116 +618,10 @@ def _place_overlay_legend(
     if x_quadrant is not None and y_quadrant is not None and not initial_conflicts:
         return anchor, (), OverlayResolution.ANCHORED
 
-    x_reach = _overlay_axis_reach(
-        quadrant=x_quadrant,
-        anchor=anchor_x,
-        item_size=width,
-        near_min=left,
-        outermost_edge=(
-            min((primary.min_x, *(obstacle.min_x for obstacle in obstacles)))
-            if left
-            else max((primary.max_x, *(obstacle.max_x for obstacle in obstacles)))
-        ),
-        clearance=clearance,
-    )
-    y_reach = _overlay_axis_reach(
-        quadrant=y_quadrant,
-        anchor=anchor_y,
-        item_size=height,
-        near_min=upper,
-        outermost_edge=(
-            min((primary.min_y, *(obstacle.min_y for obstacle in obstacles)))
-            if upper
-            else max((primary.max_y, *(obstacle.max_y for obstacle in obstacles)))
-        ),
-        clearance=clearance,
-    )
-    x_values = _overlay_candidate_axis_values(
-        minimum=x_reach[0],
-        maximum=x_reach[1],
-        item_size=width,
-        obstacles=obstacles,
-        clearance=clearance,
-        axis="x",
-        # The corner, and just past the primary's edge as if it were an obstacle.
-        fixed=(anchor_x, primary.min_x - clearance - width if left else primary.max_x + clearance),
-    )
-    y_values = _overlay_candidate_axis_values(
-        minimum=y_reach[0],
-        maximum=y_reach[1],
-        item_size=height,
-        obstacles=obstacles,
-        clearance=clearance,
-        axis="y",
-        fixed=(anchor_y, primary.min_y - clearance - height if upper else primary.max_y + clearance),
-    )
-
-    # Each axis's part of a candidate's score: the primary's extent once the
-    # Legend joins it (unchanged inside the quadrant), and the candidate's
-    # distance from the corner.
-    def axis_terms(
-        value: float,
-        size: float,
-        low: float,
-        high: float,
-        quadrant: tuple[float, float] | None,
-        anchor_value: float,
-        near_min: bool,
-    ) -> tuple[float, float, float]:
-        if quadrant is not None and quadrant[0] <= value <= quadrant[1]:
-            extent = high - low
-        else:
-            extent = max(high, value + size) - min(low, value)
-        return extent, abs(value - anchor_value), value if near_min else -value
-
-    x_terms = {
-        x: axis_terms(x, width, primary.min_x, primary.max_x, x_quadrant, anchor_x, left) for x in x_values
-    }
-    y_terms = {
-        y: axis_terms(y, height, primary.min_y, primary.max_y, y_quadrant, anchor_y, upper) for y in y_values
-    }
-    primary_width = primary.width
-    primary_height = primary.height
-    primary_area = primary_width * primary_height
-    growth_rank = {name: rank for rank, name in enumerate(OVERLAY_CANVAS_GROWTH_CANDIDATE_ORDER)}
-    # The side the canvas grows on, by (grows sideways, grows up or down), in
-    # the policy's order; none first, both last.
-    growth_side = {
-        (False, False): -1,
-        (True, False): growth_rank["horizontal"],
-        (False, True): growth_rank["vertical"],
-        (True, True): len(growth_rank),
-    }
-
-    def candidate_score(coordinate: tuple[float, float]) -> tuple[float, ...]:
-        union_width, x_distance, near_edge_x = x_terms[coordinate[0]]
-        union_height, y_distance, near_edge_y = y_terms[coordinate[1]]
-        return cast(
-            tuple[float, ...],
-            _overlay_canvas_growth_score(
-                (
-                    (union_width * union_height) - primary_area,
-                    (union_width - primary_width) + (union_height - primary_height),
-                    growth_side[union_width > primary_width, union_height > primary_height],
-                )
-            ),
-        ) + cast(
-            tuple[float, ...],
-            _overlay_candidate_score(
-                (
-                    x_distance + y_distance,
-                    x_distance,
-                    y_distance,
-                    near_edge_x,
-                    near_edge_y,
-                )
-            ),
-        )
-
-    coordinates = sorted(product(x_values, y_values), key=candidate_score)
     # Aabb.intersects with the clearance applied to each obstacle once, and
     # the candidate's bounds computed as _align_min and Aabb.translated do,
-    # so every comparison is the one the boxes would make.
+    # so every comparison is the one the boxes would make. The obstacles that
+    # overlap a candidate's columns are listed once per column.
     padding = _validate_padding(clearance)
     padded = tuple(
         (
@@ -671,30 +632,157 @@ def _place_overlay_legend(
         )
         for obstacle in obstacles
     )
-    local = legend.local_bounds
-    for min_x, min_y in coordinates:
-        dx = float(min_x) - local.min_x
-        dy = float(min_y) - local.min_y
-        left_edge = local.min_x + dx
-        right_edge = local.max_x + dx
-        top_edge = local.min_y + dy
-        bottom_edge = local.max_y + dy
-        for right_limit, left_limit, bottom_limit, top_limit in padded:
-            if (
-                left_edge < right_limit
-                and right_edge > left_limit
-                and top_edge < bottom_limit
-                and bottom_edge > top_limit
-            ):
-                break
-        else:
-            grows = x_terms[min_x][0] > primary_width or y_terms[min_y][0] > primary_height
-            return (
-                _align_min(legend, min_x=min_x, min_y=min_y),
-                initial_conflicts,
-                OverlayResolution.CANVAS_GROWTH if grows else OverlayResolution.SHIFTED,
+    column_obstacles: dict[float, tuple[tuple[float, float], ...]] = {}
+
+    def first_free(coordinates: list[tuple[float, float]]) -> tuple[float, float] | None:
+        for min_x, min_y in coordinates:
+            column = column_obstacles.get(min_x)
+            if column is None:
+                dx = float(min_x) - local.min_x
+                left_edge = local.min_x + dx
+                right_edge = local.max_x + dx
+                column = column_obstacles[min_x] = tuple(
+                    (bottom_limit, top_limit)
+                    for right_limit, left_limit, bottom_limit, top_limit in padded
+                    if left_edge < right_limit and right_edge > left_limit
+                )
+            dy = float(min_y) - local.min_y
+            top_edge = local.min_y + dy
+            bottom_edge = local.max_y + dy
+            for bottom_limit, top_limit in column:
+                if top_edge < bottom_limit and bottom_edge > top_limit:
+                    break
+            else:
+                return min_x, min_y
+        return None
+
+    def quadrant_terms(
+        quadrant: tuple[float, float] | None,
+        size: float,
+        axis: str,
+        anchor_value: float,
+        near_min: bool,
+    ) -> dict[float, tuple[float, float]]:
+        """The quadrant's values on one axis, each with its distance from the
+        corner and its near-edge order."""
+        if quadrant is None:
+            return {}
+        return {
+            value: (abs(value - anchor_value), value if near_min else -value)
+            for value in _overlay_candidate_axis_values(
+                minimum=quadrant[0],
+                maximum=quadrant[1],
+                item_size=size,
+                obstacles=obstacles,
+                clearance=clearance,
+                axis=axis,
             )
-    raise RuntimeError("a corner Legend past every obstacle conflicts with one")  # pragma: no cover
+        }
+
+    x_near = quadrant_terms(x_quadrant, width, "x", anchor_x, left)
+    y_near = quadrant_terms(y_quadrant, height, "y", anchor_y, upper)
+    if x_quadrant is not None and y_quadrant is not None:
+
+        def quadrant_score(coordinate: tuple[float, float]) -> tuple[float, ...]:
+            x_distance, near_edge_x = x_near[coordinate[0]]
+            y_distance, near_edge_y = y_near[coordinate[1]]
+            return _overlay_candidate_score(
+                (x_distance + y_distance, x_distance, y_distance, near_edge_x, near_edge_y)
+            )
+
+        found = first_free(sorted(product(x_near, y_near), key=quadrant_score))
+        if found is not None:
+            return (
+                _align_min(legend, min_x=found[0], min_y=found[1]),
+                initial_conflicts,
+                OverlayResolution.SHIFTED,
+            )
+
+    x_values, x_clear = _overlay_outward_axis_values(
+        quadrant=x_quadrant,
+        anchor=anchor_x,
+        primary_min=primary.min_x,
+        primary_max=primary.max_x,
+        local_min=local.min_x,
+        local_max=local.max_x,
+        near_min=left,
+        obstacles=obstacles,
+        clearance=clearance,
+        axis="x",
+    )
+    y_values, _y_clear = _overlay_outward_axis_values(
+        quadrant=y_quadrant,
+        anchor=anchor_y,
+        primary_min=primary.min_y,
+        primary_max=primary.max_y,
+        local_min=local.min_y,
+        local_max=local.max_y,
+        near_min=upper,
+        obstacles=obstacles,
+        clearance=clearance,
+        axis="y",
+    )
+
+    # Each axis's part of a candidate's score: the primary's extent once the
+    # Legend joins it (unchanged inside the quadrant), and the candidate's
+    # distance from the corner.
+    def axis_terms(
+        value: float,
+        size: float,
+        low: float,
+        high: float,
+        near: dict[float, tuple[float, float]],
+        anchor_value: float,
+        near_min: bool,
+    ) -> tuple[float, float, float]:
+        if value in near:
+            return high - low, *near[value]
+        return max(high, value + size) - min(low, value), abs(value - anchor_value), value if near_min else -value
+
+    x_terms = {x: axis_terms(x, width, primary.min_x, primary.max_x, x_near, anchor_x, left) for x in x_values}
+    y_terms = {y: axis_terms(y, height, primary.min_y, primary.max_y, y_near, anchor_y, upper) for y in y_values}
+    primary_width = primary.width
+    primary_height = primary.height
+    primary_area = primary_width * primary_height
+    growth_rank = {name: rank for rank, name in enumerate(OVERLAY_CANVAS_GROWTH_CANDIDATE_ORDER)}
+    # The side the canvas grows on, by (grows sideways, grows up or down), in
+    # the policy's order; both last.
+    growth_side = {
+        (False, False): -1,
+        (True, False): growth_rank["horizontal"],
+        (False, True): growth_rank["vertical"],
+        (True, True): len(growth_rank),
+    }
+
+    def growth_score(coordinate: tuple[float, float]) -> tuple[float, ...]:
+        union_width, x_distance, near_edge_x = x_terms[coordinate[0]]
+        union_height, y_distance, near_edge_y = y_terms[coordinate[1]]
+        return _overlay_canvas_growth_score(
+            (
+                (union_width * union_height) - primary_area,
+                (union_width - primary_width) + (union_height - primary_height),
+                growth_side[union_width > primary_width, union_height > primary_height],
+            )
+        ) + _overlay_candidate_score(
+            (x_distance + y_distance, x_distance, y_distance, near_edge_x, near_edge_y)
+        )
+
+    found = first_free(
+        sorted(
+            # The quadrant's candidates were tried above.
+            ((x, y) for x in x_values for y in y_values if x not in x_near or y not in y_near),
+            key=growth_score,
+        )
+    )
+    # The outward column clears every obstacle by construction, so the search
+    # always finds a candidate; naming the column spares the function an error
+    # path (OV-4183).
+    min_x, min_y = found if found is not None else (x_clear, anchor_y)
+    return (
+        _align_min(legend, min_x=min_x, min_y=min_y),
+        initial_conflicts,
+        OverlayResolution.CANVAS_GROWTH,
+    )
 
 
 def _place_title(
