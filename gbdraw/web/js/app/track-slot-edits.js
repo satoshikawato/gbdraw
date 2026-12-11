@@ -66,6 +66,25 @@ export const featureSlotEdits = (changeTrackLayout, actions) => /** @type {Actio
 ));
 
 /**
+ * The row setters of a track stack editor that write one row without normalizing the stack (a row's color, Legend
+ * label, sizes, annotation fields; OV-3926). Each takes the row first; when it changed the row, `rowEdited` places
+ * the stack (`trackStackPlacedByRowEdit`), so Use custom stack turned on keeps the edit. A setter that wrote nothing
+ * (a Session operation runs, the same value) places nothing.
+ * @template {Record<string, (slot: never, ...args: never[]) => unknown>} Setters
+ * @param {() => void} rowEdited The editor's hook for an edit of a row of its stack.
+ * @param {Setters} setters
+ * @returns {Setters} The same names and signatures.
+ */
+export const placingRowSetters = (rowEdited, setters) => /** @type {Setters} */ (/** @type {unknown} */ (Object.fromEntries(
+  Object.entries(setters).map(([name, setter]) => [name, (/** @type {unknown} */ slot, /** @type {unknown[]} */ ...args) => {
+    const before = JSON.stringify(slot ?? null);
+    const outcome = /** @type {(slot: unknown, ...args: unknown[]) => unknown} */ (setter)(slot, ...args);
+    if (JSON.stringify(slot ?? null) !== before) rowEdited();
+    return outcome;
+  }])
+)));
+
+/**
  * A stack row as a hide reads and turns it off: its slot id and its switch.
  * @typedef {{ id?: unknown, enabled?: unknown }} SwitchedTrackRow
  */
