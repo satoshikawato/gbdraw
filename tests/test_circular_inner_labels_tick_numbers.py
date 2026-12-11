@@ -7,8 +7,8 @@ numbers the drawn tick groups have (``TickSlotLayout.numbers``) and what the dat
 with ``data_paint``). Whether a label is over a number is the placement's own test
 (``labels_over_tick_numbers``). The inner labels are held inside the numbers whatever paint they land on, and under
 the default protection (``auto``) every inner label whose letters lie on a data track's paint gets the white box of
-``--label_protection box``; the tests find those labels on their own (each label's letters' box against the paint,
-``box_meets_ink``) and the boxes in the SVG by their label. The paint is read after the ``circular_labels`` render
+``--label_protection box``; the tests find those labels on their own (each label's letters' box, turned with them,
+against the paint, ``polygon_meets_ink``) and the boxes in the SVG by their label. The paint is read after the ``circular_labels`` render
 stage, so a Worker transaction still reuses the labels.
 """
 
@@ -29,7 +29,7 @@ from gbdraw.labels.circular import labels_over_tick_numbers
 from gbdraw.labels.circular_types import CircularLabel
 from gbdraw.labels.label_ink import circular_label_ink
 from gbdraw.labels.label_style import FeatureLabelStyle
-from gbdraw.layout.circular_ink import CircularInk, CircularInkRing, box_meets_ink
+from gbdraw.layout.circular_ink import CircularInk, CircularInkPolygon, CircularInkRing, polygon_meets_ink
 from gbdraw.layout.spatial import Aabb, bounding_aabb
 from gbdraw.render.drawers.label_backing import feature_label_backing
 from tests.utils.render_stage_equivalence import EquivalenceHarness
@@ -95,17 +95,17 @@ class _Drawn:
         return [str(label["label_text"]) for label in labels_over_tick_numbers(self.inner_labels, self.numbers, self.total_length)]
 
     def on_data_paint(self) -> set[str]:
-        """The feature ids of the inner labels whose letters' box (turned with the letters) meets the data paint."""
+        """The feature ids of the inner labels whose letters (their box turned with them) meet the data paint."""
 
         style = FeatureLabelStyle("none", "none", False)
         on_paint: set[str] = set()
         for label in self.inner_labels:
             ink = circular_label_ink(label, self.total_length, style)
-            box = bounding_aabb(tuple(ink.from_label_frame(corner) for corner in (
+            letters = CircularInkPolygon(tuple(ink.from_label_frame(corner) for corner in (
                 (ink.ink.min_x, ink.ink.min_y), (ink.ink.max_x, ink.ink.min_y),
                 (ink.ink.max_x, ink.ink.max_y), (ink.ink.min_x, ink.ink.max_y),
             )))
-            if box is not None and box_meets_ink(box, self.data_paint, threshold_px=0.0):
+            if polygon_meets_ink(letters, self.data_paint):
                 on_paint.add(str(label["feature_id"]))
         return on_paint
 
@@ -328,6 +328,52 @@ def test_a_label_on_an_annotation_fill_gets_no_box_one_across_its_outline_does(
     for order in ((False, True), (True, False)):
         with assemble.kept_annotation_measures(assemble.CircularAnnotationMeasures()):
             assert [painted(data_paint) for data_paint in order] == [alone[data_paint] for data_paint in order]
+
+
+@pytest.mark.circular
+def test_a_turned_label_is_boxed_by_its_letters_not_by_the_box_around_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Lambda's inner labels turned along the radius (``--label_placement radial``) over a pale highlight whose end
+    lines cross them where they lie aslant, so a turned label's upright bounding box is far wider than its letters:
+    the labels whose letters cross an end line gain a box, and a label whose upright bounding box reaches an end line
+    while its letters stay clear of it gains none."""
+
+    table = tmp_path / "tint.tsv"
+    start_bp, end_bp = 30700, 33400
+    table.write_text(
+        "set_id\tid\tmark\tstart\tend\tfill\tfill_opacity\tstroke\tstroke_width\n"
+        f"tint\tdiagonal\thighlight\t{start_bp}\t{end_bp}\t#7b68b5\t0.18\t#000000\t2\n",
+        encoding="utf-8",
+    )
+    tracks = (*TINT_TRACKS, "--label_placement", "radial")
+    plain, _ = _draw(tmp_path / "plain", monkeypatch, LAMBDA, tracks)
+    tinted, drawn = _draw(tmp_path / "tint", monkeypatch, LAMBDA, ("--annotation_table", str(table), *tracks))
+    ends = (start_bp / drawn.total_length, end_bp / drawn.total_length)
+    style = FeatureLabelStyle("none", "none", False)
+
+    def straddles(points: Sequence[tuple[float, float]]) -> bool:
+        turns = [math.atan2(x, -y) / (2.0 * math.pi) % 1.0 for x, y in points]
+        return any(min(turns) < end < max(turns) for end in ends)
+
+    across_ends: set[str] = set()
+    upright_only: set[str] = set()
+    for label in drawn.inner_labels:
+        ink = circular_label_ink(label, drawn.total_length, style)
+        letters = [ink.from_label_frame(corner) for corner in (
+            (ink.ink.min_x, ink.ink.min_y), (ink.ink.max_x, ink.ink.min_y),
+            (ink.ink.max_x, ink.ink.max_y), (ink.ink.min_x, ink.ink.max_y),
+        )]
+        upright = bounding_aabb(letters)
+        assert upright is not None
+        if straddles(letters):
+            across_ends.add(str(label["feature_id"]))
+        elif straddles([(x, y) for x in (upright.min_x, upright.max_x) for y in (upright.min_y, upright.max_y)]):
+            upright_only.add(str(label["feature_id"]))
+    added = _boxed(tinted) - _boxed(plain)
+
+    assert upright_only - _boxed(plain), "no turned label whose upright box alone reaches an end line"
+    assert added and added <= across_ends
 
 
 V0145_WEB_CIRCULAR_SESSION = (

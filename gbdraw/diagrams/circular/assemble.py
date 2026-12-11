@@ -130,7 +130,14 @@ from ...layout.circular import (
     slots_label_lanes,
 )
 from ...layout.circular_depth_axis import CircularScalarAxes, DepthSlotWidth
-from ...layout.circular_ink import CircularInk, CircularInkRing, box_meets_ink, stroke_pad_px
+from ...layout.circular_ink import (
+    CircularInk,
+    CircularInkPolygon,
+    CircularInkRing,
+    box_meets_ink,
+    polygon_meets_ink,
+    stroke_pad_px,
+)
 from ...layout.composition import (
     CompositionInputs,
     CompositionItem,
@@ -1636,8 +1643,8 @@ def _labels_on_data_paint(
     track_ink_sources: Callable[[], Sequence[CircularTrackInkSources]],
     tick_numbers: Callable[[], Sequence[TickNumber]],
 ) -> list[CircularLabel]:
-    """Copies of the drawn ``labels``; under the ``auto`` protection, each inner label whose letters' box (turned
-    with its letters) meets the paint of the data tracks (``_record_track_ink`` with ``data_paint`` on
+    """Copies of the drawn ``labels``; under the ``auto`` protection, each inner label whose letters (their box
+    turned with them, ``polygon_meets_ink``; not the upright box around a turned label) meet the paint of the data tracks (``_record_track_ink`` with ``data_paint`` on
     ``layout``, from each record's ``track_ink_sources``, as the definition-over-track check reads it, without the
     region labels' letters, which are text and not paint; built only when there is an inner label) is marked
     ``on_data_paint``, and its box is drawn (``FeatureLabelStyle.draws_box``), cut away over the letters of the
@@ -1656,8 +1663,7 @@ def _labels_on_data_paint(
     ) if inner else ()
     boxed = []
     for label in inner:
-        box = bounding_aabb(_turned_letters(circular_label_ink(label, total_length, style)))
-        if box is not None and box_meets_ink(box, paint, threshold_px=0.0):
+        if polygon_meets_ink(CircularInkPolygon(_turned_letters(circular_label_ink(label, total_length, style))), paint):
             label["on_data_paint"] = True
             boxed.append(label)
     other_text = (

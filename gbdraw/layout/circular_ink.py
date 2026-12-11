@@ -3,7 +3,8 @@
 A track's owner describes its paint: a ring between two radii over an arc (a feature block, the axis circle, a
 conservation hit, an annotation band), the area between a circle and a line drawn through samples (GC content, GC
 skew, depth), or a convex polygon (a tick mark, an axis tick label, an annotation label). ``box_meets_ink``
-casts rays from the centre through a box and asks whether any ray meets the box and the paint at the same radius.
+and ``polygon_meets_ink`` cast rays from the centre through an upright box or a convex polygon (a stroke, a turned
+label's letters) and ask whether any ray meets it and the paint at the same radius.
 The centre definition text warns only when one of its line boxes meets a track's paint (D-18).
 """
 
@@ -244,23 +245,40 @@ def _ray_box(box: Aabb, turns: NDArray[np.float64]) -> tuple[NDArray[np.float64]
     return np.where(missed, np.inf, entry), np.where(missed, -np.inf, exit_)
 
 
-def stroke_meets_ink(start: tuple[float, float], end: tuple[float, float], half_width: float, ink: CircularInk) -> bool:
-    """Whether a straight stroke from ``start`` to ``end`` (butt caps, ``half_width`` to each side) meets ``ink``:
-    rays from the centre through the stroke, at most ``_RAY_STEP_TURNS`` apart and through each corner of both,
-    each asked whether the stroke and the paint share a radius on it."""
+def polygon_meets_ink(polygon: CircularInkPolygon, inks: Sequence[CircularInk]) -> bool:
+    """Whether the convex ``polygon`` (a stroke, a turned label's letters) meets any of ``inks``: rays from the
+    centre through the polygon, at most ``_RAY_STEP_TURNS`` apart and through each corner of the paint, each asked
+    whether the polygon and the paint share a radius on it."""
 
-    stroke = CircularInkPolygon.segment(start, end, half_width)
-    corners = stroke.ray_turns()
-    middle = float(_turns_of(np.array([math.atan2(0.5 * (start[1] + end[1]), 0.5 * (start[0] + end[0]))]))[0])
-    relative = np.mod(corners - middle + 0.5, 1.0) - 0.5
-    low, high = middle + float(relative.min()), middle + float(relative.max())
-    # The end rays meet the stroke only at its corners: rays strictly between them carry the comparison.
+    # Only paint that comes nearer the centre than the polygon's farthest corner can meet it.
+    reach = max(math.hypot(x, y) for x, y in polygon.points)
+    inks = [ink for ink in inks if ink.nearest_px <= reach]
+    if not inks:
+        return False
+    if polygon.nearest_px == 0.0:
+        low, high = 0.0, 1.0
+    else:
+        x, y = np.asarray(polygon.points, dtype=float).mean(axis=0)
+        middle = float(_turns_of(np.array([math.atan2(y, x)]))[0])
+        relative = np.mod(polygon.ray_turns() - middle + 0.5, 1.0) - 0.5
+        low, high = middle + float(relative.min()), middle + float(relative.max())
+    # The end rays meet the polygon only at its corners: rays strictly between them carry the comparison.
     turns = np.linspace(low, high, max(2, int(math.ceil((high - low) / _RAY_STEP_TURNS)) + 1) + 2)[1:-1]
-    edges = np.mod(ink.ray_turns() - low, 1.0) + low
+    edges = np.mod(np.concatenate([ink.ray_turns() for ink in inks]) - low, 1.0) + low
     turns = np.mod(np.concatenate([turns, edges[edges <= high]]), 1.0)
-    stroke_inner, stroke_outer = stroke.spans(turns)
-    ink_inner, ink_outer = ink.spans(turns)
-    return bool(np.any(np.maximum(stroke_inner, ink_inner) <= np.minimum(stroke_outer, ink_outer)))
+    inner, outer = polygon.spans(turns)
+    for ink in inks:
+        ink_inner, ink_outer = ink.spans(turns)
+        if bool(np.any(np.maximum(inner, ink_inner) <= np.minimum(outer, ink_outer))):
+            return True
+    return False
+
+
+def stroke_meets_ink(start: tuple[float, float], end: tuple[float, float], half_width: float, ink: CircularInk) -> bool:
+    """Whether a straight stroke from ``start`` to ``end`` (butt caps, ``half_width`` to each side) meets ``ink``
+    (``polygon_meets_ink``)."""
+
+    return polygon_meets_ink(CircularInkPolygon.segment(start, end, half_width), (ink,))
 
 
 def box_meets_ink(box: Aabb, inks: Sequence[CircularInk], *, threshold_px: float) -> bool:
@@ -292,6 +310,7 @@ __all__ = [
     "CircularInkRing",
     "box_meets_ink",
     "paint_shows",
+    "polygon_meets_ink",
     "stroke_meets_ink",
     "stroke_pad_px",
 ]
