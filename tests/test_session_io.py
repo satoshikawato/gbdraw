@@ -2545,6 +2545,21 @@ def test_gui_session_stored_invocation_reads_a_file_name_that_starts_with_a_dash
     assert (args.gbk, args.region) == (["./-a.gb", "b.gb"], ["-a.gb:#1:1-5"])
     assert [binding.name for binding in spec.file_bindings] == ["-a.gb", "b.gb"]
 
+    # Two cards of one such name: the second is renamed apart, and its new name starts with "-" too.
+    twins = _minimal_session(
+        {"linearSeqs": [
+            {"gb": _file_entry("-a.gb", b"LOCUS       A\n")},
+            {"gb": _file_entry("-a.gb", b"LOCUS       B\n")},
+        ]},
+        mode="linear",
+    )
+    spec = session_to_cli_args(
+        twins, mode="linear", temp_dir=tmp_path / "twins", output_override=None, format_override=None,
+    )
+    args = linear_args(list(spec.cli_invocation_args), _legacy_session=True)
+    assert args.gbk == ["./-a.gb", "./-a.2.gb"]
+    assert [binding.name for binding in spec.file_bindings] == ["-a.gb", "-a.2.gb"]
+
 
 def test_gui_session_replays_arrow_shape_and_geometry_flags(tmp_path: Path) -> None:
     session = _minimal_session({"c_gb": _file_entry("input.gb", b"LOCUS       A\n")})

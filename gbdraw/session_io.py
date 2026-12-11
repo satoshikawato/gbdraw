@@ -7617,7 +7617,7 @@ def _name_record_files_apart(
         zip(record_files, unique_filenames([binding.name for binding in record_files])), start=first
     ):
         if name != binding.name:
-            invocation_args[binding.argIndex] = name
+            invocation_args[binding.argIndex] = _shown_file_token(name)
             bindings[at] = SessionFileBinding(argIndex=binding.argIndex, slot=binding.slot, name=name)
 
 
