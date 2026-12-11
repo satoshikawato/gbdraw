@@ -84,7 +84,7 @@ const parsePositiveNumber = (value) => {
   return Number.isFinite(numeric) && numeric > 0 ? numeric : null;
 };
 
-/** A length in bp as the Auto texts show it (`10 kbp`). @param {unknown} value */
+/** A length in bp as the Auto texts show it (`10 kbp`, `1,500 bp`). @param {unknown} value @returns {string} */
 export const formatBp = (value) => {
   const numeric = Number(value);
   if (!Number.isFinite(numeric)) return '';
@@ -97,8 +97,8 @@ export const formatBp = (value) => {
   return `${roundDisplayNumber(numeric, 0)} bp`;
 };
 
-/** @param {unknown} text */
-const withAuto = (text) => (String(text || '').trim() ? t('{value} (auto)', { value: String(text) }) : '');
+/** An Auto value's text (`formatBp`, `formatPx`, `roundDisplayNumber`) marked as Auto; empty for none. @param {string} text */
+const withAuto = (text) => (text.trim() ? t('{value} (auto)', { value: text }) : '');
 
 // An Auto value that depends on genome size shows the value for the
 // current genome; before its length is known, it says so instead of listing

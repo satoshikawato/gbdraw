@@ -13,6 +13,7 @@ import { figureGrowth, requestFigureSizeLeaves, requestedLengthText, shownFigure
 import { effectiveLinearSlotPlacement } from '../services/linear-track-slot-model.js';
 import { movesARecordSideways } from '../services/record-draw-selection.js';
 import { getSvgDimensions } from '../services/svg-dimensions.js';
+import { numberText } from '../utils/i18n.js';
 import { draftFeatureSlot } from './feature-editor/placement-actions.js';
 import { requestedCanvasOf } from './legend-layout/composition-actions.js';
 
@@ -70,7 +71,7 @@ export const createFigureSizeReaders = ({
       ...shownFigureSize({ widthPx: root.px.width, heightPx: root.px.height, requested }),
       fitting: Boolean(root.sized) && labelReflowProcessing.value,
       larger: growth ? {
-        sides: growth.sides.map((side) => ({ side, length: requestedLengthText(requested[side]) ?? `${Math.round(root.px[side])} px` })),
+        sides: growth.sides.map((side) => ({ side, length: requestedLengthText(requested[side]) ?? `${numberText(Math.round(root.px[side]))} px` })),
         causes: growth.causes
       } : null
     };

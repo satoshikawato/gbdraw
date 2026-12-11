@@ -8,6 +8,7 @@
 /** @import { StoredLeafReadings } from './stored-leaf-readings.js' */
 import { MODE_PROFILE_DATA } from '../mode-profiles.generated.js';
 import { NO_STORED_READINGS, storedLeafKey } from './stored-leaf-readings.js';
+import { numberText } from '../utils/i18n.js';
 
 /** The request leaves of the figure size (config override paths). */
 export const FIGURE_WIDTH_PATH = 'canvas.figure_width';
@@ -142,7 +143,7 @@ export const figureLengthAmountText = (value) => splitFigureLength(value)?.amoun
  * @param {number} px
  * @param {FigureLengthUnit} unit
  */
-const lengthText = (px, unit) => String(Number((px / UNIT_TABLE.pxPerUnit[unit]).toFixed(UNIT_TABLE.messageDecimals[unit])));
+const lengthText = (px, unit) => numberText(Number((px / UNIT_TABLE.pxPerUnit[unit]).toFixed(UNIT_TABLE.messageDecimals[unit])));
 
 /**
  * The size of a shown Result, as the line under the field shows it: first in the unit its committed request asked

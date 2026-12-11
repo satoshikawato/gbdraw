@@ -380,7 +380,7 @@ const forcedLabelFeatureIds = (operations, { features, diagramOptions }) => {
 
 const getNow = () => (typeof globalThis.performance?.now === 'function' ? performance.now() : Date.now());
 /** @param {number} ms */
-const formatDuration = (ms) => `${(ms / 1000).toFixed(2)}s`;
+const formatDuration = (ms) => `${numberText(ms / 1000, 2)}s`;
 
 /** @param {DrawingState} drawing @param {WebState['featureEditRemovalCount']} removalCount @returns {GenerateDraftIntent} */
 const captureGenerateIntent = (drawing, removalCount) => ({

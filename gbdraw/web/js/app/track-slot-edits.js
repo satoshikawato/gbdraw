@@ -66,8 +66,8 @@ export const featureSlotEdits = (changeTrackLayout, actions) => /** @type {Actio
 ));
 
 /**
- * A stack row as a hide reads and turns it off: its slot id and its switch.
- * @typedef {{ id?: unknown, enabled?: unknown }} SwitchedTrackRow
+ * A stack row as a hide reads and turns it off: its slot id (a normalized row's, always text) and its switch.
+ * @typedef {{ id: string, enabled?: unknown }} SwitchedTrackRow
  */
 /**
  * The texts of a question: its title and action, one whole sentence each, say
@@ -133,15 +133,15 @@ export const askTrackHide = ({ askChoice, runUndoable }, { rows, mode, hiding, a
   const stack = [...rows()];
   const reaching = overlayRowsReaching(stack, mode, hiding);
   if (!asksAlone && reaching.length === 0) return null;
-  const reachingIds = new Set(reaching.map((index) => String(stack[index].id)));
+  const reachingIds = new Set(reaching.map((index) => stack[index].id));
   const ids = new Set([...reachingIds, ...alsoOff]);
   const asked = () => {
     const now = rows();
     const reachingNow = overlayRowsReaching(now, mode, hiding);
     return sameEntries(stack, now)
-      && reachingNow.length === reachingIds.size && reachingNow.every((index) => reachingIds.has(String(now[index].id)));
+      && reachingNow.length === reachingIds.size && reachingNow.every((index) => reachingIds.has(now[index].id));
   };
-  const own = question(stack.flatMap((row, index) => (ids.has(String(row.id)) ? [index + 1] : [])), ids);
+  const own = question(stack.flatMap((row, index) => (ids.has(row.id) ? [index + 1] : [])), ids);
   const reach = reaching.length === 0 ? '' : reachingRowsText(reaching.length);
   return askChoice({
     title: own.title,
@@ -150,7 +150,7 @@ export const askTrackHide = ({ askChoice, runUndoable }, { rows, mode, hiding, a
     actions: [{ id: 'hide', label: own.action, tone: 'primary' }],
     cancelLabel: own.keep
   }).then((choice) => (choice === 'hide' && asked() && unchanged()
-    ? runUndoable(label, () => apply(() => rows().forEach((row) => { if (ids.has(String(row.id))) row.enabled = false; })))
+    ? runUndoable(label, () => apply(() => rows().forEach((row) => { if (ids.has(row.id)) row.enabled = false; })))
     : false));
 };
 
@@ -238,7 +238,7 @@ export const askingTrackRowRemoval = ({ askChoice, runUndoable, busy, rows, mode
   const asked = row && !busy() ? askTrackHide({ askChoice, runUndoable }, {
     rows,
     mode,
-    hiding: new Set([String(row.id)]),
+    hiding: new Set([row.id]),
     question: (numbers) => {
       const texts = { row: Number(index) + 1, rows: trackRowNumbers(numbers) };
       return {
@@ -254,16 +254,16 @@ export const askingTrackRowRemoval = ({ askChoice, runUndoable, busy, rows, mode
   return asked ?? removeRow(index, event);
 };
 
-/** @param {number} index A row's index in its stack. @param {unknown} id Its slot id. */
-export const trackRowItem = (index, id) => t('{row} ({id})', { row: trackRowName(index), id: String(id) });
+/** @param {number} index A row's index in its stack. @param {string} id Its slot id. */
+export const trackRowItem = (index, id) => t('{row} ({id})', { row: trackRowName(index), id });
 /**
  * A row as a question that names several drawings names it: `trackRowItem` in its drawing (D-39).
  * @param {string} drawing The drawing's name as its tab shows it.
- * @returns {(index: number, id: unknown) => string}
+ * @returns {(index: number, id: string) => string}
  */
 export const trackRowInDrawingItem = (drawing) => (index, id) => t('{row} in {drawing}', { row: trackRowItem(index, id), drawing });
 
-/** A stack row as Add track reads it: its slot id, switch, renderer and params. @typedef {{ id?: unknown, enabled?: unknown, renderer?: unknown, params?: unknown }} AnnotationAddRow */
+/** A stack row as Add track reads it: its slot id, switch, renderer and params. @typedef {{ id: string, enabled?: unknown, renderer?: unknown, params?: unknown }} AnnotationAddRow */
 /** The action id of the choice that adds a row drawing the set of this id again. */
 const AGAIN_PREFIX = 'again:';
 /**
@@ -355,7 +355,7 @@ export const emptyDepthSeriesText = (series) => tn(series.length,
  * (`askTrackSourceRemoval`) and a File card's Replace that removes Depth files
  * (`createCircularSourceReplacementQuestion`) read it; `depthLossSentences` says it.
  * @param {readonly SwitchedTrackRow[]} stack @param {'circular' | 'linear'} mode @param {DepthSourceLoss} loss
- * @param {(index: number, id: unknown) => string} [nameRow]
+ * @param {(index: number, id: string) => string} [nameRow]
  * @returns {{ alsoOff: Set<string>, reaching: number[], reachingItems: string[], turnedOff: Set<string>,
  *   emptySeries: readonly number[], staying: string[] }}
  */

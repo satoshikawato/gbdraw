@@ -1,7 +1,7 @@
 // @ts-check
 import { diagnosticError, normalizeCaughtError, normalizeUserFacingError } from '../utils/error-normalization.js';
 import { errorText } from '../utils/error-text.js';
-import { t } from '../utils/i18n.js';
+import { numberText, t } from '../utils/i18n.js';
 import { LOSAT_THREADED_WASM_URL, WASI_SHIM_URL } from '../config.js';
 import { resolveLosatThreadPlan } from './losat-thread-plan.js';
 import { losatSearchTask } from './losat-cache.js';
@@ -193,7 +193,7 @@ const resolveThreadedWorkerUrl = () => new URL('../workers/losat-threaded-worker
 // `performance` may be absent outside a browser, so the check reads a possibly missing `now`.
 const getNow = () => ((/** @type {Performance | undefined} */ (globalThis.performance))?.now ? performance.now() : Date.now());
 /** @param {number} startedAt */
-const formatDuration = (startedAt) => `${((getNow() - startedAt) / 1000).toFixed(2)}s`;
+const formatDuration = (startedAt) => `${numberText((getNow() - startedAt) / 1000, 2)}s`;
 
 const createAbortError = () => {
   const error = /** @type {LosatAbortError} */ (new Error('LOSAT run was canceled.'));

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { createAutoValueDisplay } from '../../gbdraw/web/js/app/auto-value-display.js';
+import { createAutoValueDisplay, formatBp } from '../../gbdraw/web/js/app/auto-value-display.js';
 import { createCircularTrackSlotEditor } from '../../gbdraw/web/js/app/circular-track-slots.js';
 import {
   circularDrawingRegionNote, circularDrawingWindowRows, circularEstimateLengths, circularFormCrop, circularRequestDiagrams, linearCardRegion,
@@ -381,11 +381,20 @@ test('OV-519: the track preview estimates the shown Result by its record, not it
   assert.equal(featureWidthEstimate(three, firstOff, { ...batch, mode: 'linear' }, 1), '≈ 18.5 px (estimate)');
 });
 
-/** @param {string} text "500 kbp (auto)" -> 500000 */
+// A length of an Auto text is a number of the UI: numberText writes it, grouped like every other number.
+test('an Auto length writes its number through numberText', () => {
+  assert.equal(formatBp(1500), '1,500 bp');
+  assert.equal(formatBp(2_500_000), '2,500 kbp');
+  assert.equal(formatBp(1_500_000_000), '1,500 Mbp');
+  assert.equal(formatBp(10_000), '10 kbp');
+  assert.equal(formatBp(Number.NaN), '');
+});
+
+/** @param {string} text "500 kbp (auto)" -> 500000, "1,500 bp (auto)" -> 1500 */
 const shownBp = (text) => {
-  const match = /^([\d.]+) (Mbp|kbp|bp)/.exec(text);
+  const match = /^([\d.,]+) (Mbp|kbp|bp)/.exec(text);
   assert.ok(match, text);
-  return Number(match[1]) * { Mbp: 1_000_000, kbp: 1000, bp: 1 }[/** @type {'Mbp' | 'kbp' | 'bp'} */ (match[2])];
+  return Number(match[1].replaceAll(',', '')) * { Mbp: 1_000_000, kbp: 1000, bp: 1 }[/** @type {'Mbp' | 'kbp' | 'bp'} */ (match[2])];
 };
 
 // Python's tiers reach the Web hints through mode-profiles.generated.js; every
@@ -467,8 +476,8 @@ test('a Depth series field without its own tick shows the drawing\'s tick as its
     }), { circularDiagrams: () => [diagramOf([16_569])], linearRecordLengths: () => [16_569] });
     const series = { index: 1, config: { height: null } };
     const own = display({ depth_large_tick_interval: 5000, depth_small_tick_interval: 1000, depth_tick_font_size: 9 });
-    assert.equal(own.autoValueText('depthLargeTick'), '5000 (auto)', mode);
-    assert.equal(own.autoValueText('depthSmallTick'), '1000 (auto)', mode);
+    assert.equal(own.autoValueText('depthLargeTick'), '5,000 (auto)', mode);
+    assert.equal(own.autoValueText('depthSmallTick'), '1,000 (auto)', mode);
     assert.equal(own.autoValueText('depthTickFont', series), '9 px (auto)', mode);
     const none = display({});
     assert.equal(none.autoValueText('depthLargeTick'), 'endpoints only', mode);

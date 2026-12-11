@@ -937,8 +937,8 @@ export const createCircularTrackSlotEditor = ({
         (key !== 'to_slot' || String(candidate.id).trim() !== String(slot?.params?.anchor_slot || '').trim())
       ))
       .map((/** @type {CircularTrackSlot} */ candidate) => ({
-        id: String(candidate.id).trim(),
-        label: t('{id} · {renderer}', { id: String(candidate.id).trim(), renderer: circularTrackRendererLabel(candidate.renderer) })
+        id: candidate.id.trim(),
+        label: t('{id} · {renderer}', { id: candidate.id.trim(), renderer: circularTrackRendererLabel(candidate.renderer) })
       }))
   );
 
