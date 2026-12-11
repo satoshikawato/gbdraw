@@ -85,8 +85,10 @@ class _HeldResource:
 
     size: int
     name: str
-    # The names Web Load gives the file of this resource, which the reader rules read (a depth file named .bed): a
-    # file of one of them shares it (D-44, D-47, D-48). A value gbdraw encodes itself answers to no file name.
+    # The names Web Load gives a request's reference to this resource (held_resource_names), which the reader rules
+    # read (a depth file named .bed): a file of one of them shares it (D-44, D-47, D-48, D-51). A Web file binding's
+    # name is not one of them: the binding keeps its resource by ID (bind_resource). A value gbdraw encodes itself
+    # answers to no file name.
     names: frozenset[str]
     # For a resource the Session held, the name of the copy a replay reads (its safe stored name), which a file of
     # that name also shares (D-45) after the resources whose Load names name it.
@@ -103,9 +105,10 @@ class SessionResourceTable:
     Bytes equal to a held resource (equal size, then SHA-256) take that
     resource's ID and file name, so a re-saved Session keeps the IDs of its
     unchanged inputs. A file that a reader reads by its name (a record file,
-    a path input, a Web file binding) shares a held resource only under one
-    of its names (D-44, D-47): Web Load gives each file of a resource a
-    name, and the reader rules read it (a depth file named .bed). A value
+    a path input, a Web file binding without a resource it is known to be)
+    shares a held resource only under one of its names (D-44, D-47): Web
+    Load gives each file of a resource a name, and the reader rules read it
+    (a depth file named .bed). A value
     gbdraw encodes itself (a canonical table, a typed JSON value, comparison
     rows) is read by no name and shares a held resource of equal bytes
     whatever its names, as the Web keeps a resource for a value it came from.

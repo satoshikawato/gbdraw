@@ -6062,12 +6062,15 @@ def _attach_current_web_file_bindings(
     """Bind the Web files ``files`` to resources of ``payload``.
 
     ``sources`` holds the bytes' source of each resource of ``payload``; the
-    sources of the resources the bindings add go to it. A file shares a
-    resource of equal bytes only under its own name (D-44, D-48): a name Web
-    Load gives the resource's file in ``payload`` and the Sessions
-    ``named_by`` (a Session saved again)
-    (:func:`gbdraw.session_migration.held_resource_names`), or its copy's
-    name after those.
+    sources of the resources the bindings add go to it. A file whose entry
+    names a resource (``resourceId``: the binding it was read from, or the
+    resource its own record or track took in a CLI run) keeps that resource
+    by its ID while the bytes are equal, whatever its name
+    (:meth:`gbdraw.session_resources.SessionResourceTable.bind_resource`).
+    Else it shares a resource of equal bytes only under a name Web Load gives
+    a request's reference to it in ``payload`` and the Sessions ``named_by``
+    (a Session saved again) (:func:`gbdraw.session_migration.held_resource_names`,
+    D-44, D-48, D-51), or its copy's name after those.
     """
 
     from .session_resources import SessionResourceTable
