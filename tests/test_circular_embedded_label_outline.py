@@ -240,3 +240,81 @@ def test_a_label_whose_centred_glyphs_cross_its_arrowhead_slides_along_its_featu
 
     assert P1_GP23 in gaps
     assert min(gaps.values()) > 0.0
+
+
+
+def _middle_beside(
+    obstacle_bp: tuple[float, float],
+    obstacle_radii: tuple[float, float],
+    head_bp: tuple[float, float] | None = None,
+) -> float | None:
+    """Where a label 300 bp wide, centred on 500 in the block 0..1000 of a 10 kbp record (glyph band 99..101 px, its
+    lane wider), is drawn when one block of a feature drawn over its own covers ``obstacle_bp`` between
+    ``obstacle_radii``; with ``head_bp`` (shoulder, tip), that block is an arrowhead wider than its shaft: across the
+    whole lane at the shoulder, narrowing to ``obstacle_radii`` at the tip. None when the label goes outside."""
+
+    from gbdraw.labels.circular import EmbeddedGlyphBox, EmbeddedObstacle, embedded_label_middle
+    from gbdraw.svg.circular_features import CircularOutline
+
+    total_length = 10_000
+
+    def radii_at(position: float) -> tuple[float, float]:
+        if head_bp is None or position < head_bp[0]:
+            return obstacle_radii
+        share = min(1.0, (position - head_bp[0]) / (head_bp[1] - head_bp[0]))
+        return 0.0, 1000.0 + (obstacle_radii[1] - 1000.0) * share
+
+    half_px = 0.5 * 300 * 2 * math.pi * 100.0 / total_length
+    steps = () if head_bp is None else (head_bp[0],)
+    obstacle = EmbeddedObstacle(*obstacle_bp, CircularOutline(radii_at, steps))
+    return embedded_label_middle(
+        EmbeddedGlyphBox(-half_px, half_px, -1.0, 1.0), 100.0, 0.0, 500.0, total_length,
+        lambda _position: (0.0, 1000.0), (0.0, 1000.0), 0.5, (obstacle,),
+    )
+
+
+# Half a stroke (0.5 px) along the band's inner radius (99 px) of the 10 kbp record of ``_middle_beside``, in bp.
+HALF_STROKE_BP = 0.5 * 10_000 / (2 * math.pi * 99.0)
+
+
+def test_an_embedded_label_slides_to_the_part_of_its_feature_no_other_feature_covers() -> None:
+    """OV-4182: a feature drawn over the middle of the label's own hides the letters there; the label slides to the
+    nearest uncovered stretch that holds it, clear of the other block's stroke."""
+
+    middle = _middle_beside((400.0, 700.0), (0.0, 1000.0))
+
+    assert middle is not None
+    assert 235.0 < middle <= 250.0 - HALF_STROKE_BP
+
+
+def test_an_embedded_label_goes_outside_when_no_uncovered_stretch_holds_it() -> None:
+    """OV-4182: covered from 200 to 900, neither end of the block holds the 300 bp label."""
+
+    assert _middle_beside((200.0, 900.0), (0.0, 1000.0)) is None
+
+
+def test_an_embedded_label_stays_centred_beside_a_shape_that_does_not_reach_its_letters() -> None:
+    """OV-4182: a shape drawn over the block but below the glyph band (here a narrow shaft) leaves the letters in
+    view."""
+
+    assert _middle_beside((300.0, 700.0), (0.0, 97.0)) == 500.0
+
+
+def test_an_embedded_label_keeps_clear_of_the_shoulder_of_an_arrowhead_beside_it() -> None:
+    """OV-4182: beside a narrow shaft the letters stay in view up to the arrowhead's shoulder, where the shape
+    widens across the lane; they end half a stroke before it."""
+
+    middle = _middle_beside((300.0, 700.0), (0.0, 97.0), head_bp=(450.0, 700.0))
+
+    assert middle is not None
+    assert 285.0 < middle <= 300.0 - HALF_STROKE_BP
+
+
+def test_an_embedded_label_keeps_clear_of_an_arrowhead_its_letters_pass_over() -> None:
+    """OV-4182: letters from the narrow shaft to past the tip of a short arrowhead have both ends in view while the
+    shoulder between them crosses them: read at the shoulder, the label slides on past the tip."""
+
+    middle = _middle_beside((300.0, 520.0), (0.0, 97.0), head_bp=(450.0, 520.0))
+
+    assert middle is not None
+    assert 520.0 + HALF_STROKE_BP <= middle - 150.0 < 535.0

@@ -10,7 +10,7 @@ explicit-radii functions.
 """
 
 import math
-from typing import TYPE_CHECKING, Callable, Dict, Union
+from typing import TYPE_CHECKING, Callable, Dict, NamedTuple, Union
 
 from .arrows import (
     LinearBlockGlyph,
@@ -254,6 +254,16 @@ def _ray_radius_on_chord(angle_deg: float, start: tuple[float, float], end: tupl
     return (start[0] * dy - start[1] * dx) / across
 
 
+class CircularOutline(NamedTuple):
+    """The outline a Circular block or feature is drawn with: its inner and outer radius as a function of the
+    position (``radii_at``), and the positions where those radii step, at an arrowhead's shoulder (``steps_bp``).
+    Between the steps and the blocks' ends each radius changes one way only, so over an interval its widest extent
+    lies at the interval's ends or at a step within it."""
+
+    radii_at: Callable[[float], tuple[float, float]]
+    steps_bp: tuple[float, ...]
+
+
 def circular_block_edge_radii(
     coord_dict: CircularCoordDict,
     glyph: LinearBlockGlyph,
@@ -263,13 +273,13 @@ def circular_block_edge_radii(
     center_radius_px: float,
     outer_radius_px: float,
     shaft_width_ratio: float,
-) -> Callable[[float], tuple[float, float]]:
-    """The inner and outer radius, as a function of the position (held to the block), of the outline the block's
-    path draws as ``glyph`` (``generate_circular_*_path_with_radii``): the lane's edges on a rectangle, the shaft's
-    on a narrowed shaft, and in an arrowhead the straight edges from the shoulder's corners to the tip on the centre
-    radius. The shaft, head and corners are measured once."""
+) -> CircularOutline:
+    """The outline the block's path draws as ``glyph`` (``generate_circular_*_path_with_radii``), its radii held to
+    the block: the lane's edges on a rectangle, the shaft's on a narrowed shaft, and in an arrowhead the straight
+    edges from the shoulder's corners to the tip on the centre radius, a step at the shoulder when the head is wider
+    than the shaft. The shaft, head and corners are measured once."""
     if glyph == "rectangle":
-        return lambda _position_bp: (inner_radius_px, outer_radius_px)
+        return CircularOutline(lambda _position_bp: (inner_radius_px, outer_radius_px), ())
     full_width = float(shaft_width_ratio) == 1.0
     shaft_inner_px, shaft_outer_px = (
         (inner_radius_px, outer_radius_px)
@@ -277,7 +287,7 @@ def circular_block_edge_radii(
         else calculate_arrow_shaft_bounds(inner_radius_px, center_radius_px, outer_radius_px, shaft_width_ratio)
     )
     if glyph == "shaft":
-        return lambda _position_bp: (shaft_inner_px, shaft_outer_px)
+        return CircularOutline(lambda _position_bp: (shaft_inner_px, shaft_outer_px), ())
     _coord_strand, tail, tip, direction, coord_len_bp = _arrow_span(coord_dict, total_length)
     if full_width:
         head_bp, triangle = float(head_length_bp), is_legacy_arrow_short(coord_len_bp, head_length_bp)
@@ -285,7 +295,8 @@ def circular_block_edge_radii(
         head_bp = cap_arrow_head_length(coord_len_bp, head_length_bp)
         triangle = not has_arrow_shaft(coord_len_bp, head_bp)
     shoulder_from_tail_bp = 0.0 if triangle else coord_len_bp - head_bp
-    shoulder_angle = position_angle(tail + direction * shoulder_from_tail_bp, total_length)
+    shoulder_bp = (tail + direction * shoulder_from_tail_bp) % total_length
+    shoulder_angle = position_angle(shoulder_bp, total_length)
     tip_point = circle_point(center_radius_px, position_angle(tip, total_length))
     inner_corner = circle_point(inner_radius_px, shoulder_angle)
     outer_corner = circle_point(outer_radius_px, shoulder_angle)
@@ -303,7 +314,7 @@ def circular_block_edge_radii(
             _ray_radius_on_chord(angle, outer_corner, tip_point),
         )
 
-    return radii_at
+    return CircularOutline(radii_at, () if triangle or full_width else (shoulder_bp,))
 
 
 def circular_feature_edge_radii(
@@ -312,10 +323,10 @@ def circular_feature_edge_radii(
     head_length_bp: float,
     radii_px: tuple[float, float, float],
     shaft_width_ratio: float,
-) -> Callable[[float], tuple[float, float]]:
-    """``circular_feature_edge_radii_at`` of one feature in one lane, as a function of the position, with the
-    feature's drawn blocks, their glyphs and their outlines (``circular_block_edge_radii``) read once: for a caller
-    that reads many positions of the same feature."""
+) -> CircularOutline:
+    """The outline of one feature in one lane (``circular_feature_edge_radii_at`` as a function of the position),
+    with the feature's drawn blocks, their glyphs and their outlines (``circular_block_edge_radii``) read once: for a
+    caller that reads many positions of the same feature."""
     blocks = [
         (
             int(coord_dict["coord_start"]),
@@ -337,16 +348,16 @@ def circular_feature_edge_radii(
 
     def radii_at(position_bp: float) -> tuple[float, float]:
         best: tuple[float, Callable[[float], tuple[float, float]]] | None = None
-        for start_bp, span_bp, block_radii_at in blocks:
+        for start_bp, span_bp, block_outline in blocks:
             offset_bp = (float(position_bp) - start_bp) % total_length
             miss_bp = 0.0 if offset_bp <= span_bp else min(offset_bp - span_bp, total_length - offset_bp)
             if best is None or miss_bp < best[0]:
-                best = (miss_bp, block_radii_at)
+                best = (miss_bp, block_outline.radii_at)
         if best is None:
             return radii_px[0], radii_px[2]
         return best[1](position_bp)
 
-    return radii_at
+    return CircularOutline(radii_at, tuple(step for _start, _span, outline in blocks for step in outline.steps_bp))
 
 
 def circular_feature_edge_radii_at(
@@ -360,7 +371,7 @@ def circular_feature_edge_radii_at(
     """The inner and outer radius of the outline ``feature_object`` is drawn with at ``position_bp``, in its lane of
     ``radii_px`` (inner, centre, outer): read on the drawn block that holds the position, or the nearest one. A
     leader that starts there starts on the feature's ink, also beside an arrowhead that narrows toward its tip."""
-    return circular_feature_edge_radii(feature_object, total_length, head_length_bp, radii_px, shaft_width_ratio)(
+    return circular_feature_edge_radii(feature_object, total_length, head_length_bp, radii_px, shaft_width_ratio).radii_at(
         position_bp
     )
 
@@ -515,6 +526,7 @@ def generate_circular_arrowhead_path(
 
 __all__ = [
     "CircularCoordDict",
+    "CircularOutline",
     "circular_block_edge_radii",
     "circular_feature_edge_radii",
     "circular_feature_edge_radii_at",

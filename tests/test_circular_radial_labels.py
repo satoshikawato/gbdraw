@@ -398,6 +398,27 @@ def test_a_label_too_long_for_its_feature_stays_outside_in_the_two_slot_radial_f
     assert texts == [("", "AAA family ATPase")]
 
 
+# Feature id of orf-401 ("tail fiber protein", 19650..20855) in the lambda genome (NC_001416.gb).
+LAMBDA_ORF401 = "f648a41c8"
+
+
+def _lambda_two_slot_texts(tmp_path: Path, font_size: str) -> str:
+    output = tmp_path / "radial"
+    run_circular_from_namespace(_get_args(_lambda_two_slot_argv(font_size, output)))
+    return output.with_suffix(".svg").read_text(encoding="utf-8")
+
+
+def test_a_label_stays_outside_where_a_feature_drawn_over_its_own_covers_it(tmp_path: Path) -> None:
+    """OV-4182: orf206b (complement(20147..20767)) lies in orf-401's lane and is drawn over it. Its letters fit
+    orf-401's own outline, but there they crossed orf206b's outline; the uncovered ends of orf-401 cannot hold them,
+    so the label stays outside, as on dev."""
+
+    svg_text = _lambda_two_slot_texts(tmp_path, "8.5")
+    texts = re.findall(rf'<text [^>]*data-label-feature-id="{LAMBDA_ORF401}"[^>]*>(<textPath[^>]*>)?([^<]*)', svg_text)
+
+    assert texts == [("", "tail fiber protein")]
+
+
 def test_label_placement_reads_feature_blocks_where_they_are_drawn(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
