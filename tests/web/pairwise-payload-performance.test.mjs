@@ -909,8 +909,8 @@ const EXACT_BASELINES = {
     hoverRows: [
       { id: 'Kind', label: 'Kind', value: 'Collinear block' },
       { id: 'Identity', label: 'Identity', value: '43.9684414414' },
-      { id: 'Query', label: 'Query', value: '61879..78669' },
-      { id: 'Subject', label: 'Subject', value: '19161..35565' },
+      { id: 'Query', label: 'Query', value: '61,879..78,669' },
+      { id: 'Subject', label: 'Subject', value: '19,161..35,565' },
       { id: 'Collinear groups', label: 'Collinear groups', value: '15' },
       { id: 'Block', label: 'Block', value: 'block_0024' }
     ],
@@ -936,8 +936,8 @@ const EXACT_BASELINES = {
     hoverRows: [
       { id: 'Kind', label: 'Kind', value: 'Collinear block' },
       { id: 'Identity', label: 'Identity', value: '64.1326369725' },
-      { id: 'Query', label: 'Query', value: '484749..494272' },
-      { id: 'Subject', label: 'Subject', value: '586163..595833' },
+      { id: 'Query', label: 'Query', value: '484,749..494,272' },
+      { id: 'Subject', label: 'Subject', value: '586,163..595,833' },
       { id: 'Collinear groups', label: 'Collinear groups', value: '20' },
       { id: 'Block', label: 'Block', value: 'block_0155' }
     ],
