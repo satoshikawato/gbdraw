@@ -789,10 +789,9 @@ for (const adopted of [false, true]) {
   const reloaded = await buildSessionDrawingResources({ inputFiles: cardStore }, [{ drawing: card, committed: unnamed }]);
   assert.equal(Object.keys(reloaded.resources).length, 1, 'the card file shares the committed resource');
 
-  // Review r4b L-1: Load names the file a binding names by the binding's name, so a file of that name shares the
-  // resource, as Python's writer counts binding names; for a request Save re-allocates, and for one Load adopted,
-  // whose resources Save keeps. A stored name without its "<ID>-" prefix is a name Load gives only when the Session
-  // stores no original name.
+  // The Web holds a committed resource under the name Load gives its file, and only that name: a new file named
+  // like a binding name, not like the resource's Load name, gets its own resource (no figure differs), while a file
+  // of the Load name keeps the resource. For a request Save re-allocates, and for one Load adopted.
   for (const adopted of [false, true]) {
     const loaded = (storedName, webFiles, newName) => {
       const request = committed('a.bed');
@@ -806,7 +805,9 @@ for (const adopted of [false, true]) {
     };
     const binding = { resourceId: 'record-1-depth', name: 'my peaks.tsv', type: 'text/plain', lastModified: 0 };
     const bound = await loaded('record-1-depth-my_peaks.tsv', { bindings: { schema: 2, c_depth: [binding] } }, 'my peaks.tsv');
-    assert.equal(Object.keys(bound.resources).length, 1, `a file named by the binding shares it (adopted ${adopted})`);
+    assert.equal(Object.keys(bound.resources).length, 2, `a new file named like a binding name gets its own resource (adopted ${adopted})`);
+    const loadName = await loaded('record-1-depth-my_peaks.tsv', { bindings: { schema: 2, c_depth: [binding] } }, 'my_peaks.tsv');
+    assert.equal(Object.keys(loadName.resources).length, 1, `a file of the name Load gives keeps the resource (adopted ${adopted})`);
     const renamed = await loaded('record-1-depth-bed', { resourceOriginalNames: { 'record-1-depth': 'サイト.bed' } }, 'bed');
     assert.equal(Object.keys(renamed.resources).length, 2,
       `the stored name without its prefix is not Load's name here (adopted ${adopted})`);
