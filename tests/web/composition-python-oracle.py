@@ -139,6 +139,16 @@ def main() -> None:
             ),
         ),
         _case(
+            # The corner Legend leaves the primary only as far as the record box needs (OV-3905).
+            "canvas_growth_partial",
+            CompositionRequest(
+                primary=CompositionItem("primary", Aabb(0.0, 0.0, 200.0, 120.0)),
+                legend=CompositionItem("legend", Aabb(0.0, 0.0, 50.0, 30.0)),
+                legend_placement=LegendPlacement.UPPER_RIGHT,
+                overlay_obstacles=(Aabb(40.0, 25.0, 160.0, 95.0), Aabb(150.0, 0.0, 170.0, 10.0)),
+            ),
+        ),
+        _case(
             # The corner Legend grows the canvas upward, onto the title's side.
             "canvas_growth_title",
             CompositionRequest(

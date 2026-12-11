@@ -134,6 +134,7 @@ from ...layout.composition import (
     CompositionRequest,
     DEFAULT_COMPOSITION_SPACING,
     LegendPlacement,
+    OverlayResolution,
     plan_composition,
 )
 from ...layout.spatial import Aabb, BoxedLetters, bounding_aabb, union_aabbs
@@ -1781,13 +1782,15 @@ def _overlay_legend_bounds_for_collision(
     primary_bounds: Aabb,
     placement: LegendPlacement,
     record_obstacles: Sequence[Aabb],
-) -> Aabb:
-    """Return where the composer puts a corner legend before label adjustment.
+) -> Aabb | None:
+    """Return where the composer puts a corner legend before label adjustment,
+    or None when it does not fit beside the record and grows the canvas.
 
     ``record_obstacles`` are the obstacles of the final plan that labels cannot
     clear (the record and its tracks), so the predicted corner is one the final
     plan can take; labels are left out because they move off the prediction
-    (OV-1609).
+    (OV-1609). A Legend that grows the canvas moves no label: the final plan
+    takes it out only as far as the labels as drawn need (OV-3905).
     """
     if not placement.is_overlay:
         raise ValueError("collision bounds require an overlay legend placement")
@@ -1805,6 +1808,8 @@ def _overlay_legend_bounds_for_collision(
     legend = plan.placement_for("legend")
     if primary is None or legend is None:  # pragma: no cover - request has both items
         raise RuntimeError("overlay collision plan is incomplete")
+    if plan.overlay_resolution is OverlayResolution.CANVAS_GROWTH:
+        return None
     return legend.final_bounds.translated(-primary.dx, -primary.dy)
 
 
@@ -4375,7 +4380,7 @@ def add_record_on_circular_canvas(
             placement=legend_placement,
             record_obstacles=(record_obstacle(),),
         )
-        if precalculated_labels:
+        if precalculated_labels and legend_collision_bounds is not None:
             _resolve_label_legend_collisions(
                 precalculated_labels,
                 display_length,

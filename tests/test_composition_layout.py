@@ -467,6 +467,74 @@ def test_overlay_canvas_growth_fallback_is_exact_and_deterministic() -> None:
     assert first.primary_bounds.min_x - _bounds(first, "legend").max_x == 8.0
 
 
+# A record box that leaves a 40 px strip left and right of it and a 25 px strip
+# above and below it: a 50 x 30 Legend fits in no corner.
+_TIGHT_PRIMARY = Aabb(0, 0, 200, 120)
+_TIGHT_RECORD = Aabb(40, 25, 160, 95)
+
+
+@pytest.mark.parametrize(
+    ("placement", "expected_legend"),
+    [
+        (LegendPlacement.UPPER_LEFT, Aabb(16, 16, 66, 46)),
+        (LegendPlacement.UPPER_RIGHT, Aabb(184, 16, 234, 46)),
+        (LegendPlacement.LOWER_LEFT, Aabb(16, 106, 66, 136)),
+        (LegendPlacement.LOWER_RIGHT, Aabb(184, 106, 234, 136)),
+    ],
+)
+def test_corner_legend_grows_the_canvas_only_by_what_it_needs(
+    placement: LegendPlacement,
+    expected_legend: Aabb,
+) -> None:
+    """OV-3905: the Legend leaves the primary only as far as the record box needs, 8 px from it."""
+    plan = plan_composition(
+        CompositionRequest(
+            primary=_item("primary", _TIGHT_PRIMARY),
+            legend=_item("legend", Aabb(0, 0, 50, 30)),
+            legend_placement=placement,
+            overlay_obstacles=(_TIGHT_RECORD,),
+        )
+    )
+    legend = _bounds(plan, "legend")
+    record = plan.overlay_obstacles[0]
+    assert plan.overlay_resolution is OverlayResolution.CANVAS_GROWTH
+    # 18 px wider than the primary and its edge padding: the Legend's 50 px less the 40 px strip, plus 8 px.
+    assert plan.canvas_bounds == Aabb(0, 0, 250, 152)
+    assert legend == expected_legend
+    assert min(abs(legend.max_x - record.min_x), abs(record.max_x - legend.min_x)) == 8.0
+    assert not legend.intersects(record, clearance=8)
+
+
+def test_corner_legend_grows_along_the_side_that_adds_less_area() -> None:
+    """Upward costs 13 px of a 60 px-wide primary, sideways 58 px of a 220 px-tall one."""
+    plan = plan_composition(
+        CompositionRequest(
+            primary=_item("primary", Aabb(0, 0, 60, 220)),
+            legend=_item("legend", Aabb(0, 0, 50, 30)),
+            legend_placement=LegendPlacement.UPPER_LEFT,
+            overlay_obstacles=(Aabb(0, 25, 60, 195),),
+        )
+    )
+    assert plan.overlay_resolution is OverlayResolution.CANVAS_GROWTH
+    assert plan.canvas_bounds == Aabb(0, 0, 92, 265)
+    assert _bounds(plan, "legend") == Aabb(16, 16, 66, 46)
+
+
+def test_corner_legend_clears_obstacles_outside_the_primary() -> None:
+    """Every placement keeps the clearance from every obstacle, also one past the primary's edge."""
+    from gbdraw.layout.composition import _place_overlay_legend
+
+    for primary, legend, obstacles, spacing in _overlay_fuzz_cases():
+        for placement in _OVERLAY_PLACEMENTS:
+            working, _conflicts, _resolution = _place_overlay_legend(
+                primary.local_bounds, legend, placement, obstacles, spacing
+            )
+            assert not any(
+                working.bounds.intersects(obstacle, clearance=spacing.overlay_clearance_px)
+                for obstacle in obstacles
+            ), (placement, primary.local_bounds, legend.local_bounds)
+
+
 @pytest.mark.parametrize(
     ("legend_placement", "title_placement"),
     [
@@ -628,7 +696,12 @@ _OVERLAY_PLACEMENTS = (
 
 
 def test_overlay_search_keeps_the_recorded_placements() -> None:
-    """1,200 seeded cases, digest and counts recorded at the base (a86dd2d74)."""
+    """1,200 seeded cases, digest and counts recorded at the base (a86dd2d74).
+
+    OV-3905 changed only the canvas-growth outcomes (the Legend leaves the
+    primary only as far as it needs); the anchored and shifted ones are the
+    base's, byte for byte.
+    """
 
     import hashlib
 
@@ -660,7 +733,7 @@ def test_overlay_search_keeps_the_recorded_placements() -> None:
 
 
 _RECORDED_OVERLAY_COUNTS = {"anchored": 166, "shifted": 312, "canvas_growth": 722}
-_RECORDED_OVERLAY_DIGEST = "cd380979bdce475bc26eff992fd51e9fea8e92cfc133916fd54ccec5b767b672"
+_RECORDED_OVERLAY_DIGEST = "657b20bcbbfd6597152fc1d82baad6ea2e0f0ab7b6dc83b3899958640258ebf4"
 
 
 def test_overlay_search_tests_each_obstacle_once_per_placement(monkeypatch: pytest.MonkeyPatch) -> None:
