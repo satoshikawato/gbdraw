@@ -24,6 +24,10 @@ from .spatial import Aabb
 
 # Rays through a box are this far apart at most, in turns of the circle (0.25 degrees).
 _RAY_STEP_TURNS = 0.25 / 360.0
+# A stroke and a paint that the bounds of ``_stroke_apart`` set further apart than these never meet on a ray: far
+# beyond the rounding of the ray test.
+_APART_PX = 1e-6
+_APART_TURNS = 1e-9
 
 
 @dataclass(frozen=True, eq=False)
@@ -244,12 +248,43 @@ def _ray_box(box: Aabb, turns: NDArray[np.float64]) -> tuple[NDArray[np.float64]
     return np.where(missed, np.inf, entry), np.where(missed, -np.inf, exit_)
 
 
+def _stroke_apart(
+    stroke: CircularInkPolygon, start: tuple[float, float], end: tuple[float, float], ink: CircularInk
+) -> bool:
+    """Whether ``stroke`` lies clear of ``ink`` by its distances from the centre or, against a ring over an arc, by
+    the turns its rays run through: plain-float bounds of the ray test in ``stroke_meets_ink``, passing over only
+    pairs it finds apart, as a tick number is asked about every leader (``backed_tick_numbers``)."""
+
+    if max(math.hypot(x, y) for x, y in stroke.points) < ink.nearest_px - _APART_PX:
+        return True
+    if not isinstance(ink, CircularInkRing):
+        return False
+    if stroke.nearest_px > ink.band.outer_px + _APART_PX:
+        return True
+    if ink.end_turn - ink.start_turn >= 1.0:
+        return False
+    # The turns the ray test runs through, from ``low`` to ``high``, and the ring's arc ``ahead`` of ``low``.
+    middle = _turn_of(0.5 * (start[0] + end[0]), 0.5 * (start[1] + end[1]))
+    relative = [(_turn_of(x, y) - middle + 0.5) % 1.0 - 0.5 for x, y in stroke.points]
+    low, high = middle + min(relative), middle + max(relative)
+    ahead = (ink.start_turn - low) % 1.0
+    return ahead > high - low + _APART_TURNS and ahead + (ink.end_turn - ink.start_turn) % 1.0 < 1.0 - _APART_TURNS
+
+
+def _turn_of(x: float, y: float) -> float:
+    """``_turns_of`` for one point."""
+
+    return ((math.atan2(y, x) + 0.5 * math.pi) / (2.0 * math.pi)) % 1.0
+
+
 def stroke_meets_ink(start: tuple[float, float], end: tuple[float, float], half_width: float, ink: CircularInk) -> bool:
     """Whether a straight stroke from ``start`` to ``end`` (butt caps, ``half_width`` to each side) meets ``ink``:
     rays from the centre through the stroke, at most ``_RAY_STEP_TURNS`` apart and through each corner of both,
     each asked whether the stroke and the paint share a radius on it."""
 
     stroke = CircularInkPolygon.segment(start, end, half_width)
+    if _stroke_apart(stroke, start, end, ink):
+        return False
     corners = stroke.ray_turns()
     middle = float(_turns_of(np.array([math.atan2(0.5 * (start[1] + end[1]), 0.5 * (start[0] + end[0]))]))[0])
     relative = np.mod(corners - middle + 0.5, 1.0) - 0.5

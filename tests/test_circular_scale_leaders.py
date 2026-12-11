@@ -218,6 +218,35 @@ def test_inner_leaders_through_the_default_scale_pass_behind_backed_numbers(tmp_
     assert measured["on_numbers"] == []
 
 
+@pytest.mark.parametrize(
+    ("turn", "inner_px", "outer_px", "start_turn", "end_turn", "meets"),
+    [
+        (0.11, 109.99, 120.0, 0.10, 0.12, True),  # 0.01 px into the letters' outer radius
+        (0.11, 110.01, 120.0, 0.10, 0.12, False),  # 0.01 px outside it
+        (0.11, 90.0, 99.99, 0.10, 0.12, False),  # inside their inner radius
+        (0.11, 90.0, 100.01, 0.10, 0.12, True),
+        (0.13, 90.0, 120.0, 0.10, 0.12, False),  # past the end of their arc
+        (0.002, 90.0, 120.0, 0.995, 0.005, True),  # an arc across the top
+        (0.993, 90.0, 120.0, 0.995, 0.005, False),
+        (0.5, 90.0, 120.0, 0.0, 1.0, True),  # the whole circle
+    ],
+)
+def test_a_leader_meets_a_number_only_where_it_reaches_its_letters(
+    turn: float, inner_px: float, outer_px: float, start_turn: float, end_turn: float, meets: bool
+) -> None:
+    """``stroke_meets_ink`` passes over a stroke clear of a number's radii or arc before it casts rays: a radial
+    leader 0.01 px into the letters still meets them, on either radius, and across the top of the circle."""
+
+    from gbdraw.layout.circular import RadialBand
+    from gbdraw.layout.circular_ink import CircularInkRing, stroke_meets_ink
+
+    angle = 2.0 * math.pi * turn - 0.5 * math.pi
+    start, end = ((radius * math.cos(angle), radius * math.sin(angle)) for radius in (inner_px, outer_px))
+    letters = CircularInkRing(RadialBand(100.0, 110.0), start_turn, end_turn)
+
+    assert stroke_meets_ink(start, end, 0.5, letters) is meets
+
+
 def _tick_group_renders(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """The tick group of NC_002333.2 (``--labels both``) as the Circular assembler asked for it, its leaders, and a
     render of it with other leaders in one prepared-input cache. Each render returns its stage metrics, its children
