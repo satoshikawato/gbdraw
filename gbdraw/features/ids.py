@@ -402,20 +402,15 @@ def biological_feature_ids(record: SeqRecord) -> Callable[[SeqFeature], str | No
     cached = getattr(record, _BIOLOGICAL_FEATURE_IDS_ATTR, None)
     # Valid for the same feature objects: a copy of the record (its features are new objects) reads its own.
     if cached is None or cached[0] != identity:
-        own: tuple[dict[int, int], Mapping[int, str]] | None = None
+        own: Mapping[int, str] | None = None
         # Each entry holds its feature, so no other object can take its id.
         by_feature: dict[int, tuple[SeqFeature, str]] = {}
         for feature in _iter_source_features(features):
             biological_id = _stamped_biological_feature_id(feature, record.id)
             if biological_id is None:
                 if own is None:
-                    from .source import capture_source_features
-
-                    own = (
-                        _feature_source_index_map(features),
-                        capture_source_features(record, stamp=False).biological_feature_ids,
-                    )
-                biological_id = own[1].get(own[0][id(feature)])
+                    own = _own_catalog_biological_feature_ids(record)
+                biological_id = own.get(id(feature))
             if biological_id is not None:
                 by_feature[id(feature)] = (feature, biological_id)
         cached = (identity, by_feature)
@@ -427,6 +422,25 @@ def biological_feature_ids(record: SeqRecord) -> Callable[[SeqFeature], str | No
         return entry[1] if entry is not None and entry[0] is feature else None
 
     return biological_id_of
+
+
+def _own_catalog_biological_feature_ids(record: SeqRecord) -> Mapping[int, str]:
+    """The biological feature ID of each source feature of ``record`` (keyed by
+    ``id(feature)``) that the source feature catalog of ``record`` itself gives
+    it: every source feature of the record, by the hash and the source index
+    ``capture_source_features(record, stamp=False)`` reads, named as
+    ``SourceFeatureCatalog.biological_feature_ids`` names them. It reads the
+    record here, not through the catalog, because the catalog's module imports
+    this one."""
+
+    indexes = _feature_source_index_map(record.features)
+    hashed = [
+        (feature, feature_hash, indexes[id(feature)])
+        for feature in _iter_source_features(record.features)
+        if (feature_hash := compute_source_feature_hash(feature, record, record_id=record.id))
+    ]
+    names = disambiguate_feature_ids((str(record.id), feature_hash, index) for _, feature_hash, index in hashed)
+    return {id(feature): name for (feature, _, _), name in zip(hashed, names, strict=True)}
 
 
 def feature_instances(record: SeqRecord) -> Callable[[SeqFeature], str | None]:

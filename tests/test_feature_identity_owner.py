@@ -124,14 +124,35 @@ def test_a_hash_rule_written_from_the_catalog_colors_a_feature_a_window_separate
 
 
 def test_one_owner_disambiguates_biological_feature_ids() -> None:
-    """Only the source feature catalog turns equal hashes into IDs; every other reader looks its ID up."""
+    """Only a source names features: equal hashes become IDs over every feature of that source, never over the rows
+    a drawing carries. The sources are a loaded record (its catalog), a record no catalog stamped (its own source
+    features, all of them), and Web catalog rows that no catalog named (an SVG read without its records, or rows an
+    API caller built: those rows are their only source). Every other reader looks its ID up."""
+
+    def is_call(node: ast.AST) -> bool:
+        if not isinstance(node, ast.Call):
+            return False
+        func = node.func
+        return (func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else "") == (
+            "disambiguate_feature_ids"
+        )
 
     callers = []
+    calls = 0
     for path in sorted((REPO / "gbdraw").rglob("*.py")):
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if isinstance(node, ast.Call):
-                func = node.func
-                name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else ""
-                if name == "disambiguate_feature_ids":
-                    callers.append(path.relative_to(REPO).as_posix())
-    assert callers == ["gbdraw/features/source.py"]
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        calls += sum(map(is_call, ast.walk(tree)))
+        callers.extend(
+            (path.relative_to(REPO).as_posix(), scope.name)
+            for scope in ast.walk(tree)
+            if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef))
+            for node in ast.walk(scope)
+            if is_call(node)
+        )
+    assert sorted(set(callers)) == [
+        ("gbdraw/features/ids.py", "_own_catalog_biological_feature_ids"),
+        ("gbdraw/features/source.py", "biological_feature_ids"),
+        ("gbdraw/web_support/feature_catalog.py", "_candidate_biological_feature_ids"),
+    ]
+    # One call in each, none at module level or in a function nested inside another.
+    assert calls == len(callers) == 3
