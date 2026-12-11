@@ -1221,6 +1221,28 @@ for (const mode of ['circular', 'linear']) {
   });
 }
 
+// Remove Depth file names the series it leaves with no file through the one owner of the ordinal (depthSeriesOrdinal),
+// grouped as every shown number is: "#1,000", as a File card's Replace names it (circular-replace-question.test.mjs).
+for (const mode of ['circular', 'linear']) {
+  test(`${mode}: Remove Depth file that leaves Depth series 1,000 with no file says "Depth series #1,000 stays empty"`, async () => {
+    const files = Array.from({ length: 1000 }, (_, index) => ({ ...depthFile, name: `${index + 1}.depth.tsv` }));
+    const rows = REACH_ROWS[mode]();
+    rows.find((row) => row.id === 'depth').params.track_index = 999;
+    const harness = MODES[mode](rows, { showDepth: true, depthFiles: files });
+    const drawing = harness.state.activeDrawing();
+    drawing.adv[`${mode}_track_slots_enabled`] = false;
+    const kept = [...files.slice(0, 999), null];
+    const loss = mode === 'circular'
+      ? harness.editor.circularDepthSourceLoss(drawing, kept)
+      : harness.editor.linearDepthSourceLoss(drawing, [kept]);
+    const questions = [];
+    assert.equal(await askTrackSourceRemoval(depthRemovalPorts(harness, mode, async (request) => { questions.push(request); return 'cancel'; }), {
+      kind: 'depth-file', loss, sources: () => [], label: 'Label', apply: () => assert.fail('no write')
+    }), false);
+    assert.ok(questions[0].description.startsWith('Depth series #1,000 stays empty, and Generate will ask for a file or its removal.'), questions[0].description);
+  });
+}
+
 test('circular: the managed ring rows a comparison change takes out, read by the question and the sync, only while the stack is in use', () => {
   const ring = (id, key) => ({ id, renderer: 'sequence_conservation', enabled: true, side: 'inside', params: { managed: 'circular_conservation', series_key: key } });
   const rows = [...REACH_ROWS.circular(), ring('ring_a', 'a'), ring('ring_b', 'b'), ring('ring_dup', 'a')];
