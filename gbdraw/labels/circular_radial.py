@@ -161,6 +161,10 @@ def _outline_meeting(
         if segments_intersect(segment, (outline[index], outline[(index + 1) % len(outline)]), touching=True):
             return index
     x_coord, y_coord = segment[0]
+    # A start outside the outline's box (beyond the tolerance across) is not inside: every edge it could cross to
+    # its right, it crosses, and those come in pairs; none lies above or below it.
+    if not (left - GEOMETRY_EPSILON < x_coord < right + GEOMETRY_EPSILON and top <= y_coord <= bottom):
+        return None
     inside = False
     for (x1, y1), (x2, y2) in zip(outline, [*outline[1:], outline[0]], strict=True):
         if (y1 > y_coord) != (y2 > y_coord) and x_coord < x1 + (y_coord - y1) * (x2 - x1) / (y2 - y1):
