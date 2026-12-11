@@ -1580,7 +1580,7 @@ test('the depth series settings have their CLI flags in the Source recipe and re
   const cliFormats = await evaluatePython([
     'from gbdraw.circular import _get_args',
     'from gbdraw.cli_utils.common import depth_track_inputs_from_args',
-    'result = [track.format for track in depth_track_inputs_from_args(_get_args(payload["args"]))]'
+    'result = [track.read_format for track in depth_track_inputs_from_args(_get_args(payload["args"]))]'
   ].join('\n'), { args: bedRecipe.args.map((token) => bedRecipe.fileMetadata.get(token)?.name || token) });
   // The Worker stages each resource under a name of its own and names it by its File, else its descriptor.
   const decodedFormats = await evaluatePython([
@@ -1594,7 +1594,7 @@ test('the depth series settings have their CLI flags in the Source recipe and re
     '    paths[resource_id] = str(path)',
     'request = decode_canonical_request(payload["request"], resource_paths=paths, output_directory=str(root / "out"),',
     '                                   resource_names=payload["names"])',
-    'result = [track.format for track in request.options.depth_tracks]'
+    'result = [track.read_format for track in request.options.depth_tracks]'
   ].join('\n'), {
     request: named.renderRequest,
     resources: named.resources,
@@ -1616,7 +1616,7 @@ test('the depth series settings have their CLI flags in the Source recipe and re
   const twinFormats = await evaluatePython([
     'from gbdraw.circular import _get_args',
     'from gbdraw.cli_utils.common import depth_track_inputs_from_args',
-    'result = [track.format for track in depth_track_inputs_from_args(_get_args(payload["args"]))]'
+    'result = [track.read_format for track in depth_track_inputs_from_args(_get_args(payload["args"]))]'
   ].join('\n'), { args: twinArgs });
   assert.deepEqual(twinFormats, ['bed', 'bed'], JSON.stringify(twinArgs));
   assert.deepEqual(twinRecipe.generatedFiles.map(({ name }) => name), ['peaks.bed.gz', 'Peaks-2.bed.gz']);
