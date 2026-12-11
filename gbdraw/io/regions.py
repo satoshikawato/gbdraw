@@ -26,7 +26,8 @@ from ..core.record_metadata import (
 )
 from ..exceptions import ValidationError
 from ..crop_genbank import check_start_end_coords, crop_and_shift_features
-from ..layout.record_transform import detected_topology, drawn_circular
+from ..layout.record_transform import detected_topology, drawn_circular, reads_over_origin
+from .genome import fit_features_to_record
 from .record_select import RecordSelector, record_index_number, reverse_records
 from .record_sequences import sequence_view, two_turns
 
@@ -449,8 +450,9 @@ def _crop_record_to_region(
         coord_base=coord_base,
         coord_step=coord_step,
         period=_source_period(record),
-        # Only a record drawn circular reads a feature part past its end as the span over its origin it is (OV-3724).
-        record_length=len(source.seq) if circular else None,
+        # A part past the record's end is one the fit kept as a span over the origin (``fit_features_to_record``,
+        # OV-3724): the crop draws its share of that span, as the whole record does (OV-3867).
+        record_length=len(source.seq),
     )
     cropped_base = _wrap_source_base(coord_base + (coord_step * start_0), period)
     cropped_step = coord_step
@@ -599,6 +601,10 @@ def crop_record_to_region(
 
     A spec whose start is after its end runs across the origin; ``circular``
     says whether the record is drawn as circular, which such a spec requires.
+    A feature part past the record's end is read as the span over its origin
+    it is (``location_over_origin``), whatever ``circular`` says: the record's
+    fit (``fit_features_to_record``), the one owner of whether such a part
+    fits, has kept it only where the drawing reads it so (OV-3867).
     """
 
     log = log or logger
@@ -618,12 +624,25 @@ def apply_region_specs(
     *,
     log: logging.Logger | None = None,
 ) -> list[SeqRecord]:
-    """Crop each record to the specs that select it; a record with several specs gives one record per window."""
+    """Crop each record to the specs that select it; a record with several specs gives one record per window.
+
+    A crop is made before any drawing, so each record it cuts is first fitted as its own topology reads it
+    (``fit_features_to_record`` with ``reads_over_origin``): a feature part that runs past the end of a linear
+    record does not fit it and is left out, and the drawing of the crop warns about it in both modes. To draw such a
+    part over the origin, as the GFF3 way of writing a span over it, set the record's ``topology`` annotation to
+    ``"circular"`` before cropping.
+    """
 
     if not specs:
         return list(records)
+    cut = assign_region_specs(records, specs)
+    fitted = [
+        fit_features_to_record(record, over_origin=reads_over_origin(False, None, record, "memory")).record
+        if index in cut else record
+        for index, record in enumerate(records)
+    ]
     windows, _cropped = crop_then_reverse_records(
-        records, specs, [False] * len(records), is_circular=None, source_kind="memory", log=log
+        fitted, specs, [False] * len(records), is_circular=None, source_kind="memory", log=log
     )
     return [unit for units in windows for unit in units]
 
