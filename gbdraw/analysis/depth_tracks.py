@@ -446,14 +446,24 @@ def _singular_plural_track(given: DepthInputs, *, record_count: int) -> DepthTra
     if singular is not None:
         return DepthTrackInput(source=singular)
     sources = tuple(plural or ())
-    if not sources:
-        raise ValidationError("depth_tables/depth_files must include at least one source.")
-    if len(sources) not in {1, record_count}:
-        raise ValidationError(
-            "depth_tables/depth_files must contain one shared source or one "
-            f"source per displayed record ({record_count}); got {len(sources)}."
-        )
+    _check_record_rows(
+        sources,
+        field_name="depth_tables" if given.depth_tables is not None else "depth_files",
+        record_count=record_count,
+    )
     return DepthTrackInput(source=sources[0] if len(sources) == 1 else sources)
+
+
+def _check_record_rows(rows: Sequence[object], *, field_name: str, record_count: int) -> None:
+    """Refuse the rows of the record-major ``field_name`` unless there is one shared row or one row per record, an
+    empty input as empty; each message names the field the caller gave."""
+
+    if not rows:
+        raise ValidationError(f"{field_name} must include at least one logical depth track.")
+    if len(rows) not in {1, record_count}:
+        raise ValidationError(
+            f"{field_name} must contain one record row or one row per record ({record_count}); got {len(rows)}."
+        )
 
 
 def _matrix_tracks(
@@ -476,11 +486,7 @@ def _matrix_tracks(
     if not all(_is_nested_row(row) for row in raw_rows):
         raise ValidationError(f"{field_name} must be a record-major nested sequence.")
     rows = [tuple(row) for row in raw_rows]
-    if len(rows) not in {1, record_count}:
-        raise ValidationError(
-            f"{field_name} must contain one shared row or one row per displayed record ({record_count}); "
-            f"got {len(rows)}."
-        )
+    _check_record_rows(rows, field_name=field_name, record_count=record_count)
     track_count = max((len(row) for row in rows), default=0)
     if track_count <= 0:
         raise ValidationError(f"{field_name} must include at least one logical depth track.")

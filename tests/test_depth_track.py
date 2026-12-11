@@ -287,6 +287,36 @@ def test_canonical_depth_tracks_reject_wrong_per_record_cardinality() -> None:
         )
 
 
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ({"depth_files": ()}, "depth_files must include at least one logical depth track."),
+        ({"depth_tables": ()}, "depth_tables must include at least one logical depth track."),
+        (
+            {"depth_files": ("a.tsv", "a.tsv", "a.tsv")},
+            "depth_files must contain one record row or one row per record (2); got 3.",
+        ),
+        ({"depth_track_files": ()}, "depth_track_files must include at least one logical depth track."),
+        (
+            {"depth_track_files": (("a.tsv",), ("a.tsv",), ("a.tsv",))},
+            "depth_track_files must contain one record row or one row per record (2); got 3.",
+        ),
+    ],
+)
+def test_an_invalid_compatibility_depth_input_is_refused_in_the_words_of_the_field_given(
+    options: dict[str, object], message: str
+) -> None:
+    """Review r8a L-1: since the compatibility inputs read through one projection, an empty or miscounted plural or
+    matrix input was refused in the projection's words, which named a field the user did not give, or counted an
+    empty input as "got 0". Each keeps the message it had: the field given, an empty input reported as empty."""
+
+    records = [_make_record("rec1"), _make_record("rec2")]
+
+    with pytest.raises(ValidationError) as excinfo:
+        normalize_depth_tracks(records, LinearDiagramOptions(**options))
+    assert str(excinfo.value) == message
+
+
 def test_typed_options_reject_canonical_and_compatibility_depth_inputs() -> None:
     track = DepthTrackInput(source=_depth_table())
 

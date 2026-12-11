@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Iterable, Literal, TypedDict, TypeVar, ca
 
 from svgwrite import Drawing
 
+from gbdraw.api.record_planning import cli_input_record_key
 from gbdraw.core.numeric import JS_MAX_SAFE_INTEGER, ascii_float, parse_ascii_nonnegative_integer
 from gbdraw.render.document import DocumentParts
 from gbdraw.render.drawers.annotation_marks import ANNOTATION_ID_ATTRIBUTE, ANNOTATION_SET_ID_ATTRIBUTE
@@ -1107,10 +1108,7 @@ def _record_keys(context: InteractiveSvgContext) -> list[str]:
             raise GbdrawError(
                 "Feature catalog source record indexes must be contiguous from zero."
             )
-        keys = [
-            f"record-{record_index + 1}"
-            for record_index in range(record_count)
-        ]
+        keys = [cli_input_record_key(record_index) for record_index in range(record_count)]
     if any(not key for key in keys) or len(set(keys)) != len(keys):
         raise GbdrawError("Feature catalog record keys must be non-empty and unique.")
     return keys
