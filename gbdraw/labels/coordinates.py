@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ..features.objects import FeatureDisplayPart, FeatureObject
-from ..layout.record_coordinates import DisplayFragment, RecordDisplayTransform
+from ..layout.record_coordinates import RecordDisplayTransform
 
 
 @dataclass(frozen=True)
@@ -21,30 +21,38 @@ class DisplayLabelSegment:
     row: int = 0
 
 
-def _run_holding(
-    anchor: DisplayFragment, fragments: list[DisplayFragment], first_start: int, length: int,
-) -> tuple[int, int]:
-    """The stretch of the circle a label at ``anchor`` may stand on: the fragments of its group that meet there.
+def _size(part: FeatureDisplayPart) -> int:
+    return part.fragment.display_end - part.fragment.display_start
 
-    A group's fragments meet where one ends at the next one's start, also over the origin of a ``length`` circle.
-    A run over that origin ends before it starts; a run round the whole circle starts at the group's first base,
-    ``first_start``, and ends ``length`` after it (``end_over_origin``). The fragments of a record on a circle it
-    shares with other records meet only inside the record's arc, so its run never leaves the arc.
+
+def _longest_run(group: list[FeatureDisplayPart], length: int) -> list[FeatureDisplayPart]:
+    """The stretch of ``group`` a label stands on: its longest run, the first of equal ones in traversal order.
+
+    ``group`` is in the feature's traversal order. A fragment continues the run before it where it starts at the
+    point that run ended, read in the feature's direction, also over the origin of a ``length`` circle. The
+    fragments of a record on a circle it shares with other records meet only inside the record's arc, so a group
+    that the record's display cut splits is two runs, and its label stands on the longer one, away from the cut.
     """
-    runs: list[list[int]] = []
-    for fragment in sorted(fragments, key=lambda item: item.display_start):
-        if runs and fragment.display_start <= runs[-1][1]:
-            runs[-1][1] = max(runs[-1][1], fragment.display_end)
+    forward = group[0].fragment.orientation == 1
+    runs: list[list[FeatureDisplayPart]] = []
+    for part in group:
+        last = runs[-1][-1].fragment if runs else None
+        if last is not None and (
+            (part.fragment.display_start - last.display_end if forward
+             else last.display_start - part.fragment.display_end) % length == 0
+        ):
+            runs[-1].append(part)
         else:
-            runs.append([fragment.display_start, fragment.display_end])
-    if runs[-1][1] % length == runs[0][0] % length:
-        if len(runs) == 1:
-            return first_start, first_start + length
-        runs[0][0] = runs.pop()[0]
-    return next(
-        (run_start, run_end) for run_start, run_end in runs
-        if (anchor.display_start - run_start) % length < (run_end - run_start) % length
-    )
+            runs.append([part])
+    return max(runs, key=lambda run: sum(_size(part) for part in run))
+
+
+def _run_bounds(run: list[FeatureDisplayPart], length: int) -> tuple[int, int]:
+    """Where ``run`` starts and ends on the circle: a run over the origin of a ``length`` circle ends before it
+    starts, and a run round the whole circle ends ``length`` after it starts (``end_over_origin``)."""
+    ordered = run if run[0].fragment.orientation == 1 else run[::-1]
+    start, end = ordered[0].fragment.display_start, ordered[-1].fragment.display_end
+    return (start, start + length) if end % length == start % length else (start, end)
 
 
 def display_label_segment(
@@ -70,23 +78,21 @@ def display_label_segment(
         groups = [blocks] if feature.joins_over_origin else list(by_part.values())
 
     group = min(groups, key=lambda items: (
-        -sum(p.fragment.display_end - p.fragment.display_start for p in items),
+        -sum(_size(p) for p in items),
         (0, 0) if circular else min((p.fragment.row, p.fragment.display_start) for p in items),
         items[0].fragment.part_index,
     ))
-    span = sum(p.fragment.display_end - p.fragment.display_start for p in group)
+    run = _longest_run(group, length)
+    span = sum(_size(part) for part in run)
     remaining = span / 2.0
-    anchor_part = group[-1]
-    for anchor_part in group:
-        size = anchor_part.fragment.display_end - anchor_part.fragment.display_start
-        if remaining <= size:
+    anchor_part = run[-1]
+    for anchor_part in run:
+        if remaining <= _size(anchor_part):
             break
-        remaining -= size
+        remaining -= _size(anchor_part)
     anchor = anchor_part.fragment
     middle = (anchor.display_start + remaining if anchor.orientation == 1
               else anchor.display_end - remaining)
-    local_forward = anchor.orientation == 1
-    ordered = group if local_forward else list(reversed(group))
     source_middle = None
     if record_transform is not None:
         distance = middle - anchor.display_start
@@ -94,7 +100,7 @@ def display_label_segment(
                          else anchor.source_end - distance)
         if circular and middle == length:
             middle = record_transform.source_boundary_to_display_offset(int(source_middle))
-    start, end = _run_holding(anchor, [part.fragment for part in group], ordered[0].fragment.display_start, length)
+    start, end = _run_bounds(run, length)
     return DisplayLabelSegment(
         start, end,
         middle, span, group[0].strand,

@@ -5,6 +5,8 @@ the Circular drawer, the label anchors and lane placement read that decision or 
 """
 from __future__ import annotations
 
+import math
+import re
 from collections import Counter
 from xml.etree import ElementTree as ET
 
@@ -255,35 +257,42 @@ def _embeds_a_short_label(segment, total_length: int) -> bool:
     )
 
 
-@pytest.mark.parametrize("start", [1001, 2001, 2501])
-@pytest.mark.parametrize("location", _ROUND_THE_RECORD)
-def test_a_label_group_round_the_whole_record_on_a_shared_circle_is_the_record_arc_and_holds_its_middle(location, start):
-    # Review r4 NEW 2, r5 finding 1: from a display start the group round the record's whole arc ([100, 3100) here)
-    # read past the arc's end (2100..7300, then 2100..5100) and its middle fell outside, so a short label that fits
-    # was refused and drawn outside the circle with a leader.
+@pytest.mark.parametrize(("location", "start", "piece"), [
+    (_ROUND_THE_RECORD[0], 1001, (100, 2100)), (_ROUND_THE_RECORD[0], 2001, (1100, 3100)),
+    (_ROUND_THE_RECORD[0], 2501, (600, 3100)), (_ROUND_THE_RECORD[1], 1001, (600, 3100)),
+    (_ROUND_THE_RECORD[1], 2001, (100, 2600)), (_ROUND_THE_RECORD[1], 2501, (100, 2100)),
+])
+def test_a_label_group_round_the_whole_record_on_a_shared_circle_is_its_longest_piece_on_the_record_arc(
+    location, start, piece,
+):
+    # Review r4 NEW 2, r5 finding 1, r6 finding 1: from a display start the record's display cut splits the group
+    # round the record's whole arc ([100, 3100) here) into two pieces that meet only over the cut. The segment read
+    # past the arc's end (2100..7300, then 2100..5100), then held the group's traversal middle, which can lie at
+    # the cut; it is the longer piece, with the label at its middle.
     feature = _on_a_shared_circle(_record(location), start)[location[0]]
     segment = display_label_segment(feature, 5200, circular=True)
-    assert segment is not None and (segment.start, segment.end) == (100, 3100)
-    assert segment.start < segment.middle < segment.end
+    assert segment is not None and (segment.start, segment.end) == piece
+    assert (segment.span, segment.middle) == (piece[1] - piece[0], (piece[0] + piece[1]) / 2)
     # A short label embeds as in the whole view.
     whole = display_label_segment(_on_a_shared_circle(_record(location), None)[location[0]], 5200, circular=True)
     assert whole is not None and _embeds_a_short_label(whole, 5200)
     assert _embeds_a_short_label(segment, 5200)
 
 
-def test_a_label_group_split_at_its_record_display_cut_on_a_shared_circle_is_the_run_under_its_middle():
+def test_a_label_group_split_at_its_record_display_cut_on_a_shared_circle_is_its_longest_piece():
     # OV-4055: from display start 1001 the first part of join(1..1500,1501..3000) runs from 2100 to the record arc's
     # end at 3100 and goes on from its start at 100. The segment read 2100..600 over the circle's origin, through the
-    # other records' arcs, so a label wider than the room left before 3100 embedded past the record's end.
+    # other records' arcs, so a label wider than the room left before 3100 embedded past the record's end. The part
+    # is two pieces, 1,000 bp at the arc's end and 500 bp at its start; the label stands in the longer one.
     feature = _on_a_shared_circle(_record(("inord", _join((0, 1500), (1500, 3000)))), 1001)["inord"]
     segment = display_label_segment(feature, 5200, circular=True)
-    assert segment is not None and (segment.start, segment.end, segment.middle) == (2100, 3100, 2850)
-    assert not _is_label_embedded_in_segment(segment.middle - 351, segment.middle + 351, 2100, 3100, 5200)
+    assert segment is not None and (segment.start, segment.end, segment.middle) == (2100, 3100, 2600)
+    assert _is_label_embedded_in_segment(segment.middle - 351, segment.middle + 351, 2100, 3100, 5200)
+    assert not _is_label_embedded_in_segment(segment.middle - 501, segment.middle + 501, 2100, 3100, 5200)
 
 
-def _label_kinds(record: SeqRecord, start: int | None) -> dict[str, str]:
-    """Each feature label of a one-circle drawing of ``record`` (display start ``start``) and a 2,000 bp record:
-    "inside" for a label along its block (a text path), "outside" for one at the end of a leader."""
+def _one_circle_drawing(record: SeqRecord, start: int | None) -> ET.Element:
+    """The one-circle drawing of ``record`` (display start ``start``) and a 2,000 bp record, labels outside."""
     other = SeqRecord(Seq(_SEQUENCE[:2000]), id="other", name="other", annotations={
         "topology": "circular", "molecule_type": "DNA",
     })
@@ -296,14 +305,57 @@ def _label_kinds(record: SeqRecord, start: int | None) -> dict[str, str]:
         options=CircularDiagramOptions(config=apply_config_overrides(None, {"labels.circular.scope": "outer"})),
         layout=CircularMultiRecordOptions(record_layout="one_circle"),
     )).build()
-    svg = ET.fromstring(drawing.tostring())
+    return ET.fromstring(drawing.tostring())
+
+
+_SVG = "{http://www.w3.org/2000/svg}"
+
+
+def _label_kinds(record: SeqRecord, start: int | None) -> dict[str, str]:
+    """Each feature label of ``_one_circle_drawing``: "inside" for a label along its block (a text path),
+    "outside" for one at the end of a leader."""
     kinds = {}
-    for node in svg.iter("{http://www.w3.org/2000/svg}text"):
+    for node in _one_circle_drawing(record, start).iter(f"{_SVG}text"):
         if node.get("data-label-feature-id"):
-            kinds["".join(node.itertext())] = (
-                "inside" if node.find("{http://www.w3.org/2000/svg}textPath") is not None else "outside"
-            )
+            kinds["".join(node.itertext())] = "inside" if node.find(f"{_SVG}textPath") is not None else "outside"
     return kinds
+
+
+def _path_points(d: str) -> list[tuple[float, float]]:
+    """The end points of the commands of an SVG path of M, L and A commands."""
+    points = []
+    for _, arguments in re.findall(r"([MLA])\s*([^MLAz]+)", d):
+        x, y = arguments.split()[-1].split(",")
+        points.append((float(x), float(y)))
+    return points
+
+
+def _turn(point: tuple[float, float], around: float) -> float:
+    """The clockwise angle of ``point`` from the top of the circle, in degrees from ``around`` (-180..180)."""
+    return (math.degrees(math.atan2(point[0], -point[1])) - around + 180.0) % 360.0 - 180.0
+
+
+def _inside_label_stands_in_one_block(record: SeqRecord, start: int | None, text: str) -> bool:
+    """Whether the label ``text`` of ``_one_circle_drawing`` is drawn inside, along an arc that lies within one
+    drawn block of its feature (so it never reaches past its record's arc)."""
+    svg = _one_circle_drawing(record, start)
+    paths = {node.get("id"): node for node in svg.iter(f"{_SVG}path")}
+    (label,) = [node for node in svg.iter(f"{_SVG}text") if "".join(node.itertext()) == text]
+    text_path = label.find(f"{_SVG}textPath")
+    if text_path is None:
+        return False
+    reference = text_path.get("{http://www.w3.org/1999/xlink}href") or text_path.get("href") or ""
+    ends = _path_points(paths[reference.lstrip("#")].get("d", ""))
+    for block in paths.values():
+        if (block.get("data-gbdraw-feature-id") == label.get("data-label-feature-id")
+                and block.get("data-gbdraw-feature-part") == "block"):
+            # Angles read from the block's first point: a block shorter than half the circle does not wrap.
+            points = _path_points(block.get("d", ""))
+            around = math.degrees(math.atan2(points[0][0], -points[0][1]))
+            turns = [_turn(point, around) for point in points]
+            if all(min(turns) <= _turn(point, around) <= max(turns) for point in ends):
+                return True
+    return False
 
 
 @pytest.mark.parametrize("start", [None, 2001, 2501])
@@ -313,11 +365,28 @@ def test_a_short_label_of_a_join_over_the_record_origin_stands_inside_its_block_
     assert _label_kinds(record, start)["a1"] == "inside"
 
 
-def test_a_long_label_of_a_join_split_at_its_record_display_cut_goes_outside_on_a_shared_circle():
-    # OV-4055: the label stood inside past the record arc's end, over the gap to the next record.
+def test_a_long_label_of_a_join_split_at_its_record_display_cut_stays_on_its_record_arc_on_a_shared_circle():
+    # OV-4055: the label stood inside past the record arc's end, over the gap to the next record. It now stands in
+    # the part's 1,000 bp piece, which it fits.
     record = _record(("a1", _join((0, 1500), (1500, 3000))))
     record.features[0].qualifiers["product"] = ["replication initiator protein RepA of the plasmid"]
-    assert _label_kinds(record, 1001)["replication initiator protein RepA of the plasmid"] == "outside"
+    assert _inside_label_stands_in_one_block(record, 1001, "replication initiator protein RepA of the plasmid")
+
+
+_OVER_HALVES = _join((1500, 3000), (0, 1500))
+_OVER_HALVES_MINUS = _join((0, 1500), (1500, 3000), strand=-1)
+
+
+@pytest.mark.parametrize(("location", "start"), [
+    (_OVER_HALVES, 10), (_OVER_HALVES, 2990), (_OVER_HALVES_MINUS, 10), (_OVER_HALVES_MINUS, 2990),
+    (_OVER[1], 3000), (SimpleLocation(0, _LENGTH, strand=1), 1501),
+])
+def test_a_short_label_of_a_group_cut_at_its_record_display_cut_stands_inside_its_longest_piece(location, start):
+    # Review r6 finding 1: from these display starts the group's traversal middle lies next to the record's display
+    # cut, at the end of the piece under it, so "rpoB" did not fit there and went outside on a leader. dev drew it
+    # inside the longer piece; the label stands at the middle of the group's longest piece. The single CDS from
+    # display start 1501 (two 1,500 bp pieces) has it in the first piece of its traversal (dev: outside).
+    assert _inside_label_stands_in_one_block(_record(("rpoB", location)), start, "rpoB")
 
 
 def test_a_one_circle_drawing_keeps_the_connector_of_a_join_in_order_inside_the_record_arc():
