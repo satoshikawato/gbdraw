@@ -430,11 +430,12 @@ def test_a_join_over_the_origin_draws_no_seam_there_from_a_display_start(strand)
 
 
 def _whole_record(length: int, *parts: tuple[int, int], strand: int = 1) -> SeqRecord:
-    """A ``length`` bp circular record with one CDS "whole" of ``parts``."""
+    """A ``length`` bp circular record with one CDS "whole" of ``parts`` (one part: a simple location)."""
     record = SeqRecord(Seq(_SEQUENCE[:length]), id="short", name="short", annotations={
         "topology": "circular", "molecule_type": "DNA",
     })
-    record.features = [SeqFeature(_join(*parts, strand=strand), type="CDS", qualifiers={"locus_tag": ["whole"]})]
+    location = _join(*parts, strand=strand) if len(parts) > 1 else SimpleLocation(*parts[0], strand=strand)
+    record.features = [SeqFeature(location, type="CDS", qualifiers={"locus_tag": ["whole"]})]
     return record
 
 
@@ -481,12 +482,66 @@ def test_a_join_over_the_whole_record_draws_one_block_round_the_circle(strand, s
     parts = ((50, 100), (0, 50)) if strand == 1 else ((0, 50), (50, 100))
     feature = _features(_whole_record(100, *parts, strand=strand), "circular", start)["whole"]
     assert feature.joins_over_origin
-    blocks = _drawn_blocks(feature, 100)
-    assert sum(blocks) == 100
-    if start in (None, 1, 51):
-        assert blocks == [100]
+    # From display starts 26 and 50 the display axis also cut the ring; it is one block there too (OV-4053).
+    assert _drawn_blocks(feature, 100) == [100]
     assert _seams(feature, 100, _display_offset(1, 100, start)) == []
     assert _head_base(feature, 100, start) == (50 if strand == 1 else 51)
+
+
+def _open_ends(feature, total_length: int) -> list[tuple[int, int]]:
+    """The drawn blocks of ``feature`` left open at an end (no edge stroked there: a cut the drawing goes on past)."""
+    return [
+        (int(part["coord_start"]), int(part["coord_end"]))
+        for part, _ in circular_feature_parts(feature, total_length)
+        if part["coord_type"] == "block" and (part["open_start"] or part["open_end"])
+    ]
+
+
+@pytest.mark.parametrize("strand", [1, -1])
+@pytest.mark.parametrize("start", [None, 1, 41, 50, 60])
+def test_a_feature_across_the_display_axis_end_draws_one_block(strand, start):
+    # OV-4053: from display start 50, 41..60 on a 100 bp record runs over the display axis end (base 49|50). It was
+    # drawn as two fills with open ends there, and a faint light hairline showed between them. It is one block, as
+    # in the whole view, with its arrowhead at the written 3' end (base 60; base 41 on the minus strand).
+    record = _whole_record(100, (40, 60), strand=strand)
+    feature = _features(record, "circular", start)["whole"]
+    assert _drawn_blocks(feature, 100) == [20]
+    assert _open_ends(feature, 100) == []
+    assert _head_base(feature, 100, start) == (60 if strand == 1 else 41)
+    assert _drawn_parts(InMemoryRecordSource(record), start)["block"] == 1
+
+
+@pytest.mark.parametrize(("strand", "parts", "start"), [
+    # The display axis cuts the part with the arrowhead: 1..20 from display start 10, 81..100 (minus) from 95.
+    (1, ((80, 100), (0, 20)), 10), (-1, ((0, 20), (80, 100)), 95),
+    # ... or the part before the origin: 81..100 from display start 95, 1..20 (minus) from 10.
+    (1, ((80, 100), (0, 20)), 95), (-1, ((0, 20), (80, 100)), 10),
+])
+def test_a_join_over_the_origin_cut_by_the_display_axis_draws_one_block(strand, parts, start):
+    # OV-4053: the origin contact was joined, but the piece cut at the display axis end stayed a block of its own.
+    feature = _features(_whole_record(100, *parts, strand=strand), "circular", start)["whole"]
+    assert feature.joins_over_origin
+    assert _drawn_blocks(feature, 100) == [40]
+    assert _open_ends(feature, 100) == []
+    assert _head_base(feature, 100, start) == (20 if strand == 1 else 81)
+
+
+def test_a_connector_across_the_display_axis_end_draws_one_line():
+    # OV-4053: the connector line of join(31..40,61..70) over the display axis end from display start 50 was two
+    # stroked pieces meeting there.
+    record = _whole_record(100, (30, 40), (60, 70))
+    lines = [part for part, _ in circular_feature_parts(_features(record, "circular", 50)["whole"], 100)
+             if part["coord_type"] == "line"]
+    assert [(int(line["coord_start"]), int(line["coord_end"]) % 100) for line in lines] == [(91, 11)]
+    assert _drawn_parts(InMemoryRecordSource(record), 50) == Counter({"block": 2, "connector": 1})
+
+
+def test_a_feature_across_its_record_display_cut_on_a_shared_circle_stays_two_pieces():
+    # On a circle shared with other records the record's display cut stands at the two ends of its arc ([100, 3100)
+    # on a 5,200 bp circle), next to the gaps to the other records: the pieces it cuts do not meet and stay apart,
+    # each open at the cut.
+    feature = _on_a_shared_circle(_record(("x", SimpleLocation(800, 1200, strand=1))), 1001)["x"]
+    assert sorted(_open_ends(feature, 5200)) == [(100, 300), (2900, 3100)]
 
 
 @pytest.mark.parametrize(("strand", "parts", "head"), [

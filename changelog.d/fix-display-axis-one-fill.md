@@ -1,0 +1,9 @@
+- Fixed: In a Circular diagram drawn from a display start
+  (`--display_start_coordinate`), a feature that runs over the 12 o'clock
+  position where the display starts, such as `41..60` from display start 50 on
+  a 100 bp record, is now drawn as one block, as in the whole view. It was
+  drawn as two blocks with open ends meeting there, and a faint light line
+  showed between them in PNG and PDF output. The same holds for a connector
+  line between two parts and for a feature joined over the origin. On one
+  circle shared with other records, a record's own display start still cuts
+  its features at the two ends of its arc.
