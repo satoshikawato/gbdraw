@@ -1100,7 +1100,7 @@ const regionArgs = async (records, readCount) => {
   let readBefore = 0;
   for (const [index, record] of records.entries()) {
     const selector = selectorText(record.selector) || `#${readBefore + 1}`;
-    record.windows.forEach((window) => args.push('--region', `${selector}:${regionText(window)}`));
+    record.windows.forEach((window) => args.push(...optionTokens('--region', [`${selector}:${regionText(window)}`])));
     if (placed.slice(index + 1).some(Boolean)) readBefore += await readCount(index);
   }
   return args;
@@ -1330,11 +1330,11 @@ const appendInputArgs = async (args, request, files, planRecordPlaces) => {
   if (request.mode !== 'linear') return { recordsTableUsed: false, cliPositions };
   // A record drawn in a window names its record in its `--region`.
   const selectors = records.map((record) => (record.windows.length ? '' : selectorText(record.selector)));
-  if (selectors.some(Boolean)) args.push(...selectors.flatMap((value) => ['--record_id', value]));
+  if (selectors.some(Boolean)) args.push(...selectors.flatMap((value) => optionTokens('--record_id', [value])));
   const labels = records.map((record) => String(record.presentation?.label || ''));
-  if (labels.some(Boolean)) args.push(...labels.flatMap((value) => ['--record_label', value]));
+  if (labels.some(Boolean)) args.push(...labels.flatMap((value) => optionTokens('--record_label', [value])));
   const subtitles = records.map((record) => String(record.presentation?.subtitle || ''));
-  if (subtitles.some(Boolean)) args.push(...subtitles.flatMap((value) => ['--record_subtitle', value]));
+  if (subtitles.some(Boolean)) args.push(...subtitles.flatMap((value) => optionTokens('--record_subtitle', [value])));
   const reverseFlags = records.map((record) => Boolean(record.presentation?.reverseComplement));
   if (reverseFlags.some(Boolean)) {
     args.push(...reverseFlags.flatMap((value) => ['--reverse_complement', value ? '1' : '0']));
@@ -1367,13 +1367,28 @@ const cliToken = (value) => {
 };
 
 /**
+ * An option and its values as CLI tokens: the one owner of how Run Info writes a value. argparse reads a token that
+ * starts with "-" as an option unless it looks like a negative number, so a text that starts with "-" is written
+ * `--option=value` when it is the option's only value; among several values of a list option argparse cannot read
+ * it, and the Source recipe is unavailable. A number keeps `cliToken`'s rule.
+ * @param {string} option
+ * @param {readonly unknown[]} values
+ * @returns {string[]}
+ */
+const optionTokens = (option, values) => {
+  if (!values.some((value) => typeof value === 'string' && value.startsWith('-'))) return [option, ...values.map(cliToken)];
+  if (values.length === 1) return [`${option}=${values[0]}`];
+  throw recipeUnavailable(msg('{option} has several values and one of them starts with "-", which the CLI reads as an option.'), { option });
+};
+
+/**
  * @param {string[]} args
  * @param {string} option
  * @param {unknown} value
  */
 const appendOption = (args, option, value) => {
   if (value === null || value === undefined || value === '') return;
-  args.push(option, cliToken(value));
+  args.push(...optionTokens(option, [value]));
 };
 
 /**
@@ -1753,12 +1768,10 @@ const appendDepthOptions = (args, options, files) => {
    */
   const appendTrackValues = (option, field) => {
     if (tracks.length === 0) return;
-    const values = tracks.map((track) => {
+    args.push(...optionTokens(option, tracks.map((track) => {
       const value = track?.[field];
-      return value === null || value === undefined || value === '' ? 'auto' : String(value);
-    });
-    appendOption(args, option, values[0]);
-    if (values.length > 1) args.push(...values.slice(1));
+      return value === null || value === undefined || value === '' ? 'auto' : value;
+    })));
   };
   appendTrackValues('--depth_track_label', 'label');
   appendTrackValues('--depth_track_color', 'color');
@@ -1770,15 +1783,14 @@ const appendDepthOptions = (args, options, files) => {
   // a series without one the token the CLI reads as the default (`depth_track_inputs_from_cli`).
   SERIES_SETTINGS.forEach(([, key]) => {
     if (!tracks.some((track) => Object.hasOwn(track, key))) return;
-    args.push(DEPTH_SERIES_FLAGS[key], ...tracks.map((track) => depthSeriesToken(
-      Object.hasOwn(track, key) ? track[key] : DEPTH_SERIES_DEFAULTS[key]
-    )));
+    // Unset (null) is '', which the CLI reads as unset (a range bound then takes --depth_min/--depth_max, a negative
+    // color the series color).
+    args.push(...optionTokens(DEPTH_SERIES_FLAGS[key], tracks.map((track) => {
+      const value = Object.hasOwn(track, key) ? track[key] : DEPTH_SERIES_DEFAULTS[key];
+      return value === null ? '' : value;
+    })));
   });
 };
-// A series setting as its CLI token: a word, a number (`cliToken`) or a text as it is; unset (null) as '', which the
-// CLI reads as unset (a range bound then takes --depth_min/--depth_max, a negative color the series color).
-/** @param {unknown} value */
-const depthSeriesToken = (value) => (value === null ? '' : cliToken(value));
 
 /**
  * @param {unknown} value
@@ -2171,7 +2183,7 @@ const appendComparisonOptions = (args, request, files, units) => {
     } else if (genomes.some((paths) => paths.length > 0)) {
       args.push('--conservation_sequence', ...genomes.map((paths) => paths[0] || ''));
     }
-    if (labels.length > 0) args.push('--conservation_labels', ...labels.map(String));
+    if (labels.length > 0) args.push(...optionTokens('--conservation_labels', labels.map(String)));
     // A ring without a color of its own ('') is `auto` (gbdraw/circular.py conservation_colors_from_cli);
     // with no ring colored the flag is left out.
     if (colors.some((color) => String(color) !== '')) {
@@ -2297,7 +2309,7 @@ const appendDiagramOptions = (args, request, files, colorTablePath, units) => {
       throw recipeUnavailable(msg('selected features must contain only non-empty strings.'));
     }
     if (options.selectedFeaturesSet.length > 0) {
-      args.push('-k', options.selectedFeaturesSet.join(','));
+      args.push(...optionTokens('-k', [options.selectedFeaturesSet.join(',')]));
     }
   }
   Object.entries(isPlainObject(options.featureShapes) ? options.featureShapes : {})

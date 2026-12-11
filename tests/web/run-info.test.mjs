@@ -1637,6 +1637,57 @@ test('a negative number with an exponent is written in Run Info as digits the CL
   assert.deepEqual(tinyBack, [-1e-7, -2.5e-8, -1e-21, -3e-7]);
 });
 
+test('a text that starts with "-" is written as --option=value, or makes the recipe unavailable among several values (OV-3888)', async () => {
+  // OV-3888: a text value that starts with "-" was written as a token of its own, which argparse reads as an option.
+  const readBack = async (recipe, mode, fields) => evaluatePython([
+    `from gbdraw.${mode} import _get_args`,
+    'from gbdraw.cli_utils.common import depth_track_inputs_from_args',
+    'args = _get_args(payload["args"])',
+    'tracks = depth_track_inputs_from_args(args) if getattr(args, "depth_track", None) else []',
+    'result = {"args": {name: getattr(args, name) for name in payload["fields"]}, "units": [track.unit for track in tracks],',
+    '          "labels": [track.label for track in tracks]}'
+  ].join('\n'), { args: recipe.args.map((token) => recipe.fileMetadata.get(token)?.name || token), fields });
+
+  const titled = structuredClone(circularCanonical);
+  titled.renderRequest.diagramOptions.plotTitle = '-omics';
+  const titledRecipe = await buildSourceRecipe(titled);
+  assert.equal(titledRecipe.available, true, titledRecipe.unavailableReason);
+  assert.ok(titledRecipe.args.includes('--plot_title=-omics'), JSON.stringify(titledRecipe.args));
+  await assertCliParserAccepts(titledRecipe);
+  assert.deepEqual((await readBack(titledRecipe, 'circular', ['plot_title'])).args, { plot_title: '-omics' });
+
+  const withUnits = (units, firstLabel = 'S1') => {
+    const session = structuredClone(circularCanonical);
+    session.renderRequest.diagramOptions.configOverrides['canvas.show_depth'] = true;
+    session.renderRequest.diagramOptions.depthTracks = units.map((unit, index) => ({
+      source: { resourceId: `depth-${index}`, representation: 'file' }, label: index === 0 ? firstLabel : `S${index + 1}`,
+      color: '#112233', height: null, largeTickInterval: null, smallTickInterval: null, tickFontSize: null, unit
+    }));
+    units.forEach((_, index) => { session.resources[`depth-${index}`] = resource('depth-track-file', `s${index}.bedgraph`, 'input\t0\t10\t1\n'); });
+    return session;
+  };
+  const one = await buildSourceRecipe(withUnits(['-fold'], '-S1'));
+  assert.equal(one.available, true, one.unavailableReason);
+  assert.ok(one.args.includes('--depth_track_unit=-fold') && one.args.includes('--depth_track_label=-S1'), JSON.stringify(one.args));
+  await assertCliParserAccepts(one);
+  const oneBack = await readBack(one, 'circular', []);
+  assert.deepEqual([oneBack.units, oneBack.labels], [['-fold'], ['-S1']]);
+
+  // argparse cannot read such a text among several values of a list option.
+  const several = await buildSourceRecipe(withUnits(['x', '-fold']));
+  assert.equal(several.available, false);
+  assert.match(several.unavailableReason, /--depth_track_unit/);
+
+  // A Linear record label is one value of its own option each time it is given.
+  const labelled = structuredClone(linearCanonical);
+  labelled.renderRequest.records[0].presentation.label = '-alpha';
+  labelled.renderRequest.records[1].presentation.label = 'beta';
+  const labelledRecipe = await buildSourceRecipe(labelled);
+  assert.equal(labelledRecipe.available, true, labelledRecipe.unavailableReason);
+  await assertCliParserAccepts(labelledRecipe);
+  assert.deepEqual((await readBack(labelledRecipe, 'linear', ['record_label'])).args, { record_label: ['-alpha', 'beta'] });
+});
+
 test('a Linear scale font without a ruler-label font is not a lossless recipe (GE-03)', async () => {
   const session = structuredClone(linearGallerySession);
   Object.assign(session.renderRequest.diagramOptions.configOverrides, {
