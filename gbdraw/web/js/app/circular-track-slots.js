@@ -1293,8 +1293,9 @@ export const createCircularTrackSlotEditor = ({
     const drawing = state.activeDrawing();
     const sessionBusy = state.sessionOperationAvailability?.('not-during-run');
     if (sessionBusy) return sessionBusy;
-    // Turned off, a stack the request drew stays placed (OV-3926).
-    if (!enabled) return void Object.assign(drawing.adv, turnedOffTrackStack(drawing.adv, 'circular', currentAxisIndex(drawing, drawing.adv.circular_track_slots)));
+    // Turned off, a stack the request drew stays placed about the index Generate placed it about (OV-3926).
+    if (!enabled) return void Object.assign(drawing.adv, turnedOffTrackStack(drawing.adv, 'circular', circularTrackAxisIndexOf(
+      drawing.adv.circular_track_slots, drawing.adv.circular_track_slots_axis_index, drawing.form.track_type)));
     const rebuild = buildsTrackStackFromSimpleControls(drawing.adv, 'circular',
       circularStacksNoSessionSaved(drawing.adv.nt, drawing.form.track_type));
     drawing.adv.circular_track_slots_enabled = true;
