@@ -4874,7 +4874,7 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
       var text = groupFasta(rows, sequenceKind);
       if (!text) return;
       var count = groupFastaCount(rows, sequenceKind);
-      var suffix = count > 1 ? ' (' + count + ')' : '';
+      var suffix = count > 1 ? ' (' + numberText(count) + ')' : '';
       var feedbackKey = sequenceCopyFeedbackKey(
         options && options.feedbackContext,
         orthogroupId,
@@ -4983,7 +4983,7 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
         '</tr>';
     }).join('');
     return '<div class="gfi-block">' +
-      '<div class="gfi-block-title"><span>Similarity-group members</span><span>' + members.length + '</span>' + copyButton(text) + '</div>' +
+      '<div class="gfi-block-title"><span>Similarity-group members</span><span>' + numberText(members.length) + '</span>' + copyButton(text) + '</div>' +
       '<div class="gfi-table-wrap"><table class="gfi-table gfi-og-members-table">' +
       '<thead><tr><th>Record</th><th>Coordinates (+/-)</th><th>Protein ID</th><th>Product / note</th><th>Seq</th></tr></thead>' +
       '<tbody>' + body + '</tbody></table></div>' +
