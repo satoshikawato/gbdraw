@@ -102,7 +102,6 @@ const setup = (evaluate = evaluatePythonRules, { createHistory = null, linear = 
   // The Legend owner's writer, which the take-back of a drawing not shown calls (OV-1280, AUTH-ORIGIN-1);
   // `state` already has its drawing store, which a test may have made per mode.
   moveLegendRecords: (...args) => createLegendManager({ state, commitLegendRowRules: () => true }).moveLegendRecords(...args),
-  // app-setup.js: the root's color of each Legend row as it shows (OV-282, D-26).
   projectPaletteAndRules:()=>true, ports:{requestAutomaticRerender:()=>{rerenders+=1;return true;}}, nextTick:async()=>{}, watch, ...options});
   return {state,view,actions,history,preparation,transactions,transactionScopes,legendApplies, setLegendPreparation: fn => {prepareLegend=fn;}, ownedKeys:()=>ownedKeys, rekeyed:()=>lastRekeyed, defaultRowOf:()=>lastDefaultRowOf, rerenders:()=>rerenders, setRerendering};
 };
@@ -750,17 +749,31 @@ test('a rule named like a palette row and recolored to its color retires the row
   assert.deepEqual(rows('remove'), [['tRNA [#ff0000]', '#ff0000']]);
   assert.deepEqual(rows('unchanged'), [['tRNA', '#e6194b']], 'the palette row is the rule\'s row now');
 });
-// A second rule of that caption in the palette row's color joins that row:
-// the commit owns the first rule's row by the key it is drawn in, never the
-// palette row the new rule shares.
-test('a rule added in a palette row\'s color beside a rule named like that row keeps the palette row', async () => {
+// Another rule takes the features of the palette's tRNA row, so Generate
+// draws the rule named like that row under the row's own key, "tRNA": the
+// live commit retires the row the rule drew as "tRNA [#ff0000]".
+test('a rule that takes the palette row named like another rule retires the row that rule drew (PD-OI-066)', async () => {
+  const s = setup();
+  const { rows } = paletteNamedRule(s, [['CDS', '#54bcf8'], ['tRNA [#ff0000]', '#ff0000'], ['tRNA', '#e6194b']]);
+  const marker = { feat: 'tRNA', qual: 'gene', val: '.', color: '#00aa00', cap: 'Marker' };
+  assert.equal(await s.actions.commitSpecificRules((current) => [...current, marker]), true);
+  assert.equal(s.ownedKeys().has('tRNA [#ff0000]'), true, 'the row the rule draws, by the key the Result draws it in');
+  assert.deepEqual(rows('remove').filter(([key]) => key.startsWith('tRNA')), [['tRNA [#ff0000]', '#ff0000']]);
+  assert.deepEqual(rows('update'), [['tRNA', '#ff0000']]);
+  assert.deepEqual(rows('add'), [['Marker', '#00aa00']]);
+});
+// A candidate rule of the same caption must not change the key of the row a
+// current rule draws: the commit owns it as "tRNA [#ff0000]", the key the
+// displayed Result draws it in, and keeps it. (Generate also re-keys the
+// palette tRNA row, which the new rule joins in its color, to
+// "tRNA [<its color>]"; the live commit does not yet, OV-4040.)
+test('a rule added in a palette row\'s color beside a rule named like that row keeps the key of that rule\'s row', async () => {
   const s = setup();
   const { rows } = paletteNamedRule(s, [['CDS', '#54bcf8'], ['tRNA [#ff0000]', '#ff0000'], ['tRNA', '#e6194b']]);
   const added = { feat: 'CDS', qual: 'gene', val: '^b$', color: '#e6194b', cap: 'tRNA' };
   assert.equal(await s.actions.commitSpecificRules((current) => [...current, added]), true);
-  assert.equal(s.ownedKeys().has('tRNA'), false, 'the palette row is not the rules\' own');
-  assert.equal(s.ownedKeys().has('tRNA [#ff0000]'), true);
-  assert.deepEqual(rows('remove').filter(([key]) => key.startsWith('tRNA')), []);
+  assert.equal(s.ownedKeys().has('tRNA [#ff0000]'), true, 'the row the rule draws, by the key the Result draws it in');
+  assert.deepEqual(rows('unchanged'), [['tRNA [#ff0000]', '#ff0000']]);
 });
 
 // OV-344: the rows a rule commit draws are those of the displayed Result. A
