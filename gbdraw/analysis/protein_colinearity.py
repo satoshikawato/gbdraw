@@ -3791,6 +3791,14 @@ def _sort_hits_for_query_best(hits: DataFrame, protein_map: Mapping[str, _Locate
     return hits.iloc[order]
 
 
+def _distinct_query_best_hits(hits: DataFrame, protein_map: Mapping[str, _LocatedProtein]) -> DataFrame:
+    """Each query's hits from best to worst, keeping the best hit of each query and subject pair."""
+
+    return _sort_hits_for_query_best(_coerce_outfmt6_numeric_columns(hits), protein_map).drop_duplicates(
+        ["query", "subject"], keep="first"
+    )
+
+
 def select_top_hits_per_query(
     hits: DataFrame,
     *,
@@ -3804,8 +3812,7 @@ def select_top_hits_per_query(
         return hits.copy()
     _validate_comparison_columns(hits)
 
-    sorted_hits = _sort_hits_for_query_best(_coerce_outfmt6_numeric_columns(hits), protein_map)
-    sorted_hits = sorted_hits.drop_duplicates(["query", "subject"], keep="first")
+    sorted_hits = _distinct_query_best_hits(hits, protein_map)
     return (
         sorted_hits.groupby("query", group_keys=False, sort=False)
         .head(int(max_hits))
@@ -6638,13 +6645,18 @@ def _display_pair_orthogroup_id(
     subject_id: str,
     orthogroups: OrthogroupResult | OrthogroupGraphResult,
 ) -> str | None:
+    """The orthogroup both proteins of a display pair belong to, unless it is record-local."""
+
     query_member = orthogroups.member_by_protein_id.get(str(query_id))
     subject_member = orthogroups.member_by_protein_id.get(str(subject_id))
     if query_member is None or subject_member is None:
         return None
     if query_member.orthogroup_id != subject_member.orthogroup_id:
         return None
-    return str(query_member.orthogroup_id)
+    orthogroup_id = str(query_member.orthogroup_id)
+    if _orthogroup_scope(orthogroups, orthogroup_id) == "record_local":
+        return None
+    return orthogroup_id
 
 
 def _comparison_row_from_ortholog_edge_for_pair(
@@ -6789,21 +6801,231 @@ def _orthogroup_display_table(
 
     rows: list[dict[str, object]] = []
     for row in table.itertuples(index=False):
-        query_id = str(row.query)
-        subject_id = str(row.subject)
-        orthogroup_id = _display_pair_orthogroup_id(
-            query_id,
-            subject_id,
-            orthogroups,
-        )
-        if orthogroup_id is None:
-            continue
-        if _orthogroup_scope(orthogroups, orthogroup_id) == "record_local":
+        if _display_pair_orthogroup_id(str(row.query), str(row.subject), orthogroups) is None:
             continue
         rows.append(_comparison_row_from_hit_row(row))
     if not rows:
         return _empty_comparison_hits()
     return pd.DataFrame.from_records(rows, columns=COMPARISON_COLUMNS)
+
+
+_RankedDisplayRow = tuple[tuple[object, ...], dict[str, object]]
+
+
+def _secondary_display_edges_by_group(
+    orthogroups: OrthogroupResult | OrthogroupGraphResult,
+) -> dict[str, tuple[OrthologEdge, ...]]:
+    """Each cross-record orthogroup's display edges, its ortholog edges before its related ones."""
+
+    return {
+        orthogroup_id: tuple(
+            edge
+            for edge in (
+                *orthogroups.ortholog_edges_by_orthogroup_id.get(orthogroup_id, ()),
+                *orthogroups.related_edges_by_orthogroup_id.get(orthogroup_id, ()),
+            )
+            if edge.render_role == "display_edge"
+        )
+        for orthogroup_id in orthogroups.orthogroups
+        if _orthogroup_scope(orthogroups, orthogroup_id) != "record_local"
+    }
+
+
+def _covered_endpoints_by_group(
+    anchor_table: DataFrame,
+    orthogroups: OrthogroupResult | OrthogroupGraphResult,
+) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
+    """The query and the subject proteins that a pair's anchor rows draw, per cross-record orthogroup."""
+
+    covered_query_by_group: dict[str, set[str]] = {}
+    covered_subject_by_group: dict[str, set[str]] = {}
+    for row in anchor_table.itertuples(index=False):
+        query_id = str(row.query)
+        subject_id = str(row.subject)
+        orthogroup_id = _display_pair_orthogroup_id(query_id, subject_id, orthogroups)
+        if orthogroup_id is None:
+            continue
+        covered_query_by_group.setdefault(orthogroup_id, set()).add(query_id)
+        covered_subject_by_group.setdefault(orthogroup_id, set()).add(subject_id)
+    return covered_query_by_group, covered_subject_by_group
+
+
+def _direct_display_candidates_by_group(
+    candidate_table: DataFrame | None,
+    orthogroups: OrthogroupResult | OrthogroupGraphResult,
+) -> dict[str, list[_RankedDisplayRow]]:
+    """A pair's direct hits, the best of each protein pair, ranked as co-ortholog links of their orthogroup."""
+
+    candidates_by_group: dict[str, list[_RankedDisplayRow]] = {}
+    if candidate_table is None or candidate_table.empty:
+        return candidates_by_group
+    direct_rows = _distinct_query_best_hits(
+        candidate_table.loc[:, list(COMPARISON_COLUMNS)],
+        orthogroups.member_by_protein_id,
+    )
+    for row in direct_rows.itertuples(index=False):
+        orthogroup_id = _display_pair_orthogroup_id(str(row.query), str(row.subject), orthogroups)
+        if orthogroup_id is None:
+            continue
+        row_record = _comparison_row_from_hit_row(row)
+        candidates_by_group.setdefault(orthogroup_id, []).append(
+            (
+                _comparison_row_display_rank(
+                    row_record,
+                    orthogroups,
+                    edge_kind_rank=ORTHOLOG_DISPLAY_EDGE_KIND_RANK["coortholog"],
+                ),
+                row_record,
+            )
+        )
+    return candidates_by_group
+
+
+def _group_display_candidates(
+    orthogroup_id: str,
+    pair: tuple[int, int],
+    *,
+    direct_candidates: list[_RankedDisplayRow],
+    secondary_edges: tuple[OrthologEdge, ...],
+    existing_pairs: set[tuple[str, str]],
+    orthogroups: OrthogroupResult | OrthogroupGraphResult,
+) -> list[_RankedDisplayRow]:
+    """One orthogroup's ranked candidates for a pair: its direct hits, then its display edges between the pair's records that no row draws yet."""
+
+    candidates = list(direct_candidates)
+    for edge in secondary_edges:
+        row = _comparison_row_from_ortholog_edge_for_pair(edge, pair)
+        if row is None:
+            continue
+        row_key = (str(row["query"]), str(row["subject"]))
+        if _display_pair_orthogroup_id(row_key[0], row_key[1], orthogroups) != orthogroup_id:
+            continue
+        if row_key in existing_pairs or (row_key[1], row_key[0]) in existing_pairs:
+            continue
+        candidates.append((_ortholog_edge_display_rank(edge, orthogroups), row))
+    return candidates
+
+
+def _select_group_display_rows(
+    candidates: list[_RankedDisplayRow],
+    *,
+    cap: int,
+    existing_pairs: set[tuple[str, str]],
+    covered_queries: set[str],
+    covered_subjects: set[str],
+    added_rows: list[dict[str, object]],
+) -> None:
+    """Add at most ``cap`` of one orthogroup's candidates, best first, to a pair's added rows."""
+
+    added_for_group = 0
+    sorted_candidates = sorted(candidates, key=lambda item: item[0])
+    candidate_subjects_by_query: dict[str, set[str]] = {}
+    candidate_queries_by_subject: dict[str, set[str]] = {}
+    candidate_kind_rank_by_pair: dict[tuple[str, str], int] = {}
+    for rank, row in sorted_candidates:
+        query_id, subject_id = _comparison_row_key(row)
+        candidate_subjects_by_query.setdefault(query_id, set()).add(subject_id)
+        candidate_queries_by_subject.setdefault(subject_id, set()).add(query_id)
+        candidate_kind_rank_by_pair[(query_id, subject_id)] = int(cast(int, rank[0]))
+
+    # Display selection is stricter than membership expansion: prefer
+    # same-quality links that introduce new endpoints on both records.
+    for require_both_uncovered in (True, False):
+        for rank, row in sorted_candidates:
+            if added_for_group >= cap:
+                break
+            row_key = _comparison_row_key(row)
+            if row_key in existing_pairs or (row_key[1], row_key[0]) in existing_pairs:
+                continue
+            query_covered = row_key[0] in covered_queries
+            subject_covered = row_key[1] in covered_subjects
+            if query_covered and subject_covered:
+                continue
+            if require_both_uncovered:
+                if query_covered or subject_covered:
+                    continue
+            else:
+                if not (query_covered or subject_covered):
+                    continue
+                if _has_uncovered_display_alternative(
+                    row_key,
+                    current_kind_rank=int(cast(int, rank[0])),
+                    candidate_subjects_by_query=candidate_subjects_by_query,
+                    candidate_queries_by_subject=candidate_queries_by_subject,
+                    candidate_kind_rank_by_pair=candidate_kind_rank_by_pair,
+                    covered_queries=covered_queries,
+                    covered_subjects=covered_subjects,
+                    existing_pairs=existing_pairs,
+                ):
+                    continue
+            _add_display_row(
+                row,
+                existing_pairs=existing_pairs,
+                covered_queries=covered_queries,
+                covered_subjects=covered_subjects,
+                added_rows=added_rows,
+            )
+            added_for_group += 1
+        if added_for_group >= cap:
+            break
+
+
+def _pair_display_rows(
+    pair: tuple[int, int],
+    anchor_table: DataFrame,
+    *,
+    orthogroups: OrthogroupResult | OrthogroupGraphResult,
+    secondary_edges_by_group: Mapping[str, tuple[OrthologEdge, ...]],
+    candidate_edges_by_pair: Mapping[tuple[int, int], DataFrame] | None,
+    cap: int,
+) -> list[dict[str, object]]:
+    """The rows a pair's display adds to its anchor rows, orthogroup by orthogroup in ID order."""
+
+    existing_pairs = {
+        (str(row.query), str(row.subject))
+        for row in anchor_table.itertuples(index=False)
+    }
+    existing_pairs.update((subject_id, query_id) for query_id, subject_id in list(existing_pairs))
+    # Secondary edges should reveal extra paralog endpoints, not redraw
+    # cross-links between endpoints already covered by stronger edges.
+    covered_query_by_group, covered_subject_by_group = _covered_endpoints_by_group(anchor_table, orthogroups)
+    added_rows: list[dict[str, object]] = []
+    direct_candidates_by_group = _direct_display_candidates_by_group(
+        candidate_edges_by_pair.get(pair) if candidate_edges_by_pair is not None else None,
+        orthogroups,
+    )
+    for orthogroup_id in sorted(set(secondary_edges_by_group).union(direct_candidates_by_group)):
+        _select_group_display_rows(
+            _group_display_candidates(
+                orthogroup_id,
+                pair,
+                direct_candidates=direct_candidates_by_group.get(orthogroup_id, []),
+                secondary_edges=secondary_edges_by_group[orthogroup_id],
+                existing_pairs=existing_pairs,
+                orthogroups=orthogroups,
+            ),
+            cap=cap,
+            existing_pairs=existing_pairs,
+            covered_queries=covered_query_by_group.setdefault(orthogroup_id, set()),
+            covered_subjects=covered_subject_by_group.setdefault(orthogroup_id, set()),
+            added_rows=added_rows,
+        )
+    return added_rows
+
+
+def _overlay_display_rows(anchor_table: DataFrame, added_rows: list[dict[str, object]]) -> DataFrame:
+    """A pair's anchor rows followed by the rows its display adds, numbered from 0."""
+
+    added_frame = pd.DataFrame.from_records(added_rows, columns=COMPARISON_COLUMNS)
+    if anchor_table.empty:
+        return added_frame.reset_index(drop=True)
+    return pd.concat(
+        [
+            anchor_table.loc[:, list(COMPARISON_COLUMNS)],
+            added_frame,
+        ],
+        ignore_index=True,
+    )
 
 
 def _build_adjacent_display_edges_by_pair(
@@ -6823,167 +7045,18 @@ def _build_adjacent_display_edges_by_pair(
         (int(pair[0]), int(pair[1])): _orthogroup_display_table(table, orthogroups)
         for pair, table in adjacent_anchor_edges_by_pair.items()
     }
-
-    all_secondary_edges_by_group = {
-        orthogroup_id: tuple(
-            edge
-            for edge in (
-                *orthogroups.ortholog_edges_by_orthogroup_id.get(orthogroup_id, ()),
-                *orthogroups.related_edges_by_orthogroup_id.get(orthogroup_id, ()),
-            )
-            if edge.render_role == "display_edge"
-        )
-        for orthogroup_id in orthogroups.orthogroups
-        if _orthogroup_scope(orthogroups, orthogroup_id) != "record_local"
-    }
-
+    secondary_edges_by_group = _secondary_display_edges_by_group(orthogroups)
     for pair, anchor_table in list(display_edges_by_pair.items()):
-        existing_pairs = {
-            (str(row.query), str(row.subject))
-            for row in anchor_table.itertuples(index=False)
-        }
-        existing_pairs.update((subject_id, query_id) for query_id, subject_id in list(existing_pairs))
-        # Secondary edges should reveal extra paralog endpoints, not redraw
-        # cross-links between endpoints already covered by stronger edges.
-        covered_query_by_group: dict[str, set[str]] = {}
-        covered_subject_by_group: dict[str, set[str]] = {}
-        for row in anchor_table.itertuples(index=False):
-            query_id = str(row.query)
-            subject_id = str(row.subject)
-            orthogroup_id = _display_pair_orthogroup_id(
-                query_id,
-                subject_id,
-                orthogroups,
-            )
-            if orthogroup_id is None:
-                continue
-            if _orthogroup_scope(orthogroups, orthogroup_id) == "record_local":
-                continue
-            covered_query_by_group.setdefault(orthogroup_id, set()).add(query_id)
-            covered_subject_by_group.setdefault(orthogroup_id, set()).add(subject_id)
-        added_rows: list[dict[str, object]] = []
-        direct_candidates_by_group: dict[str, list[tuple[tuple[object, ...], dict[str, object]]]] = {}
-        direct_candidate_table = (
-            adjacent_candidate_edges_by_pair.get(pair)
-            if adjacent_candidate_edges_by_pair is not None
-            else None
+        added_rows = _pair_display_rows(
+            pair,
+            anchor_table,
+            orthogroups=orthogroups,
+            secondary_edges_by_group=secondary_edges_by_group,
+            candidate_edges_by_pair=adjacent_candidate_edges_by_pair,
+            cap=cap,
         )
-        if direct_candidate_table is not None and not direct_candidate_table.empty:
-            direct_rows = _sort_hits_for_query_best(
-                _coerce_outfmt6_numeric_columns(
-                    direct_candidate_table.loc[:, list(COMPARISON_COLUMNS)]
-                ),
-                orthogroups.member_by_protein_id,
-            ).drop_duplicates(["query", "subject"], keep="first")
-            for row in direct_rows.itertuples(index=False):
-                query_id = str(row.query)
-                subject_id = str(row.subject)
-                orthogroup_id = _display_pair_orthogroup_id(
-                    query_id,
-                    subject_id,
-                    orthogroups,
-                )
-                if orthogroup_id is None:
-                    continue
-                if _orthogroup_scope(orthogroups, orthogroup_id) == "record_local":
-                    continue
-                row_record = _comparison_row_from_hit_row(row)
-                direct_candidates_by_group.setdefault(orthogroup_id, []).append(
-                    (
-                        _comparison_row_display_rank(
-                            row_record,
-                            orthogroups,
-                            edge_kind_rank=ORTHOLOG_DISPLAY_EDGE_KIND_RANK["coortholog"],
-                        ),
-                        row_record,
-                    )
-                )
-
-        for orthogroup_id in sorted(set(all_secondary_edges_by_group).union(direct_candidates_by_group)):
-            if _orthogroup_scope(orthogroups, orthogroup_id) == "record_local":
-                continue
-            candidates: list[tuple[tuple[object, ...], dict[str, object]]] = []
-            candidates.extend(direct_candidates_by_group.get(orthogroup_id, []))
-            for edge in all_secondary_edges_by_group[orthogroup_id]:
-                row = _comparison_row_from_ortholog_edge_for_pair(edge, pair)
-                if row is None:
-                    continue
-                row_key = (str(row["query"]), str(row["subject"]))
-                row_orthogroup_id = _display_pair_orthogroup_id(
-                    row_key[0],
-                    row_key[1],
-                    orthogroups,
-                )
-                if row_orthogroup_id != orthogroup_id:
-                    continue
-                if row_key in existing_pairs or (row_key[1], row_key[0]) in existing_pairs:
-                    continue
-                candidates.append((_ortholog_edge_display_rank(edge, orthogroups), row))
-            added_for_group = 0
-            covered_queries = covered_query_by_group.setdefault(orthogroup_id, set())
-            covered_subjects = covered_subject_by_group.setdefault(orthogroup_id, set())
-            sorted_candidates = sorted(candidates, key=lambda item: item[0])
-            candidate_subjects_by_query: dict[str, set[str]] = {}
-            candidate_queries_by_subject: dict[str, set[str]] = {}
-            candidate_kind_rank_by_pair: dict[tuple[str, str], int] = {}
-            for rank, row in sorted_candidates:
-                query_id, subject_id = _comparison_row_key(row)
-                candidate_subjects_by_query.setdefault(query_id, set()).add(subject_id)
-                candidate_queries_by_subject.setdefault(subject_id, set()).add(query_id)
-                candidate_kind_rank_by_pair[(query_id, subject_id)] = int(cast(int, rank[0]))
-
-            # Display selection is stricter than membership expansion: prefer
-            # same-quality links that introduce new endpoints on both records.
-            for require_both_uncovered in (True, False):
-                for rank, row in sorted_candidates:
-                    if added_for_group >= cap:
-                        break
-                    row_key = _comparison_row_key(row)
-                    if row_key in existing_pairs or (row_key[1], row_key[0]) in existing_pairs:
-                        continue
-                    query_covered = row_key[0] in covered_queries
-                    subject_covered = row_key[1] in covered_subjects
-                    if query_covered and subject_covered:
-                        continue
-                    if require_both_uncovered:
-                        if query_covered or subject_covered:
-                            continue
-                    else:
-                        if not (query_covered or subject_covered):
-                            continue
-                        if _has_uncovered_display_alternative(
-                            row_key,
-                            current_kind_rank=int(cast(int, rank[0])),
-                            candidate_subjects_by_query=candidate_subjects_by_query,
-                            candidate_queries_by_subject=candidate_queries_by_subject,
-                            candidate_kind_rank_by_pair=candidate_kind_rank_by_pair,
-                            covered_queries=covered_queries,
-                            covered_subjects=covered_subjects,
-                            existing_pairs=existing_pairs,
-                        ):
-                            continue
-                    _add_display_row(
-                        row,
-                        existing_pairs=existing_pairs,
-                        covered_queries=covered_queries,
-                        covered_subjects=covered_subjects,
-                        added_rows=added_rows,
-                    )
-                    added_for_group += 1
-                if added_for_group >= cap:
-                    break
         if added_rows:
-            added_frame = pd.DataFrame.from_records(added_rows, columns=COMPARISON_COLUMNS)
-            if anchor_table.empty:
-                display_edges_by_pair[pair] = added_frame.reset_index(drop=True)
-            else:
-                display_edges_by_pair[pair] = pd.concat(
-                    [
-                        anchor_table.loc[:, list(COMPARISON_COLUMNS)],
-                        added_frame,
-                    ],
-                    ignore_index=True,
-                )
+            display_edges_by_pair[pair] = _overlay_display_rows(anchor_table, added_rows)
     return display_edges_by_pair
 
 
