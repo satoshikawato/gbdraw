@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal, TypeAlias, TypedDict, cast
+from typing import Literal, NamedTuple, TypeAlias, TypedDict, cast
 
 from ..exceptions import ValidationError
-from ..layout.text_geometry import AabbTuple, Point
+from ..layout.text_geometry import AabbTuple, Point, aabb_from_points
 from .label_style import LabelFontStyle
 
 CircularLabelPlacement: TypeAlias = Literal["horizontal", "radial"]
@@ -30,6 +30,21 @@ def normalize_circular_label_placement(value: object) -> CircularLabelPlacement:
         )
     return cast(CircularLabelPlacement, placement)
 
+
+
+class LeaderObstacle(NamedTuple):
+    """The outline of a feature a radial leader must pass (OV-3841): a simple polygon, not always convex, with the
+    boxes (min x, min y, max x, max y) of the polygon and of each edge, from a point to the next, measured once."""
+
+    outline: tuple[Point, ...]
+    box: AabbTuple
+    edge_boxes: tuple[AabbTuple, ...]
+
+
+def leader_obstacle(outline: tuple[Point, ...]) -> LeaderObstacle:
+    """The obstacle of a feature outline, with its boxes measured."""
+    edges = zip(outline, (*outline[1:], outline[0]), strict=True)
+    return LeaderObstacle(outline, aabb_from_points(outline), tuple(aabb_from_points(edge) for edge in edges))
 
 @dataclass(frozen=True)
 class CircularLabelCandidate:
@@ -134,6 +149,9 @@ class CircularLabel(_CircularLabelRequired, total=False):
     leader_start_x: float
     leader_start_y: float
     leader_contact: tuple[float, float]
+    feature_edge_points: tuple[tuple[float, float], ...]
+    leader_obstacles: tuple[LeaderObstacle, ...]
+    leader_aim_offsets_bp: tuple[float, float]
     placement: Literal["radial"]
     placed_angle_deg: float
     text_x: float

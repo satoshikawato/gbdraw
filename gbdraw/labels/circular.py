@@ -27,25 +27,30 @@ from .circular_types import (
     LABEL_FIT_Y_MARGIN_PX,
     CircularLabel,
     CircularLabelCandidateCache,
+    LeaderObstacle,
+    leader_obstacle,
 )
 from .fit import FITS, LabelDefect, LabelFit, LabelKind, LabelShape, Polygon, label_defects, label_fits_by_kind
-from .label_style import CIRCULAR_LABEL_GAP_EM, LabelFontStyle
+from .label_style import CIRCULAR_LABEL_GAP_EM, LabelFontStyle, leader_width_px
 from ..config.models import (
     CircularRenderProfile,
     GbdrawConfig,
 )
-from ..core.text import drawn_text_box
+from ..core.text import drawn_text_box, text_ink
 from ..diagrams.circular.presets import CircularTrackPreset, circular_feature_lane_direction_for_preset
 from ..auto_sizes import determine_length_parameter
 from ..layout.common import calculate_cds_ratio
+from ..features.objects import FeatureObject
 from ..layout.circular import (
+    LAYOUT_EPSILON,
     CircularFeatureLayout,
     CircularLabelLanes,
     CircularRadialLayout,
     NO_LABEL_LANES,
     calculate_feature_position_factors_circular,
+    FeatureRadiusBlock,
     feature_block_intervals,
-    feature_radius_intervals,
+    feature_radius_blocks,
 )
 from ..layout.spatial import (
     Aabb,
@@ -58,17 +63,18 @@ from ..layout.spatial import (
     union_aabbs,
 )
 from ..svg.arrows import (
+    ArrowHeadLengthRatio,
     calculate_circular_arrow_length,
     resolve_circular_arrow_head_length_bp,
 )
 from ..layout.text_geometry import annular_sector_parts
 from ..svg.circular_arcs import circle_point, circle_point_rad, position_angle, position_angle_rad, position_turn_angle
-from ..svg.circular_features import circular_feature_edge_radii_at
+from ..svg.circular_features import circular_feature_edge_radii, circular_feature_edge_radii_at
 from ..svg.ids import instance_svg_id
 from ..tracks.circular import NUMERIC_CIRCULAR_TRACK_RENDERERS
 
 # Keep dense large-font labels from being pushed excessively far from features.
-from gbdraw.layout.record_coordinates import RecordDisplayTransform
+from gbdraw.layout.record_coordinates import RecordDisplayTransform, span_over_origin
 
 MIN_BBOX_GAP_RATIO = 0.01
 MIN_BBOX_GAP_FLOOR_PX = 1.2
@@ -113,6 +119,8 @@ LEADER_LABEL_MAX_PASSES = 6
 # by up to twice its own height (enough to clear the elbow of a neighbour's leader one row up).
 LEADER_LABEL_RADIAL_STEP_PX = 1.0
 LEADER_LABEL_MAX_RADIAL_SHIFT_HEIGHTS = 2.0
+# OV-3841: points of a radial label's feature outline its leader may end on.
+_FEATURE_EDGE_SAMPLES = 32
 
 
 def radial_label_inner_reserve_px(radial_layout: CircularRadialLayout) -> float:
@@ -2081,11 +2089,33 @@ def _build_feature_radius_intervals(
     track_preset: str | None = None,
 ) -> list[tuple[float, float, float, float]]:
     """Build local genome intervals as (start, end, inner_radius_px, outer_radius_px)."""
+    return [
+        block.interval
+        for block in _build_feature_radius_blocks(
+            feature_dict, total_length, radius, track_ratio, profile,
+            feature_track_ratio_factor_override=feature_track_ratio_factor_override,
+            feature_layout=feature_layout, track_preset=track_preset,
+        )
+    ]
+
+
+def _build_feature_radius_blocks(
+    feature_dict: dict,
+    total_length: int,
+    radius: float,
+    track_ratio: float,
+    profile: CircularRenderProfile,
+    *,
+    feature_track_ratio_factor_override: float | None = None,
+    feature_layout: CircularFeatureLayout | None = None,
+    track_preset: str | None = None,
+) -> list[FeatureRadiusBlock]:
+    """Every drawn block of the features in its lane's radii, with its feature."""
     cfg = profile.config
     if total_length <= 0:
         return []
     if feature_layout is not None:
-        return feature_radius_intervals(feature_dict, total_length, feature_layout)
+        return feature_radius_blocks(feature_dict, total_length, feature_layout)
 
     length_param = determine_length_parameter(total_length, cfg.labels.length_threshold.circular)
     track_ratio_factor = (
@@ -2097,7 +2127,7 @@ def _build_feature_radius_intervals(
     track_type = _normalize_circular_track_preset(track_preset or cfg.canvas.circular.track_type)
     strandedness = profile.strandedness
 
-    intervals: list[tuple[float, float, float, float]] = []
+    blocks: list[FeatureRadiusBlock] = []
 
     for feature_object in feature_dict.values():
         track_id = int(getattr(feature_object, "feature_track_id", 0))
@@ -2114,9 +2144,13 @@ def _build_feature_radius_intervals(
             )
             factor_inner = min(float(factors[0]), float(factors[2]))
             factor_outer = max(float(factors[0]), float(factors[2]))
-            intervals.append((start, end, float(radius) * factor_inner, float(radius) * factor_outer))
+            blocks.append(
+                FeatureRadiusBlock(
+                    feature_object, start, end, float(radius) * factor_inner, float(radius) * factor_outer
+                )
+            )
 
-    return intervals
+    return blocks
 
 
 def _build_outer_feature_radius_intervals(
@@ -5609,30 +5643,373 @@ def rearrange_labels_fc(
     return _assign_leader_start_points(best_labels, total_length)
 
 
-def _is_label_embedded_in_segment(
-    label_start: float,
-    label_end: float,
-    segment_start: int,
-    segment_end: int,
+# Where an embedded label's glyphs are tested against its feature's drawn outline: the ink's two ends and the points
+# that cut the text into this many equal parts between them.
+EMBEDDED_OUTLINE_SAMPLE_PARTS = 4
+
+
+@dataclass(frozen=True)
+class EmbeddedTextPath:
+    """The circle an embedded label's text runs on (its baseline) and the way it runs.
+
+    The baseline lies a quarter of the label's line box from the lane centre, the same offset for every label of one
+    face and size (OV-1743): inside the centre in the upper half, where the text runs clockwise with its glyphs
+    pointing outward, and outside it in the lower half, where the text runs anticlockwise (``reverse``) with its
+    glyphs pointing inward, so it stays upright. ``LabelDrawer.embed_label`` draws this path and the embed test
+    reads it.
+    """
+
+    baseline_radius_px: float
+    reverse: bool
+
+
+def embedded_text_path(
+    center_radius_px: float, line_height_px: float, middle_bp: float, total_length: int
+) -> EmbeddedTextPath:
+    """The text path of an embedded label centred on ``middle_bp`` in a lane centred at ``center_radius_px``."""
+
+    reverse = 90 <= position_turn_angle(middle_bp, total_length) < 270
+    offset = float(line_height_px) / 4
+    return EmbeddedTextPath(float(center_radius_px) + offset if reverse else float(center_radius_px) - offset, reverse)
+
+
+class EmbeddedGlyphBox(NamedTuple):
+    """Where an embedded label's glyphs are painted, in px: along the text from the middle of its advance (the point
+    ``text-anchor="middle"`` puts on the path's middle) and across it from the baseline, positive toward the glyphs'
+    tops."""
+
+    along_start_px: float
+    along_end_px: float
+    bottom_px: float
+    top_px: float
+
+
+def embedded_glyph_box(
+    text: str, font_family: str, font_size: float, font_style: LabelFontStyle, box_width_px: float, line_height_px: float
+) -> EmbeddedGlyphBox:
+    """The painted glyphs of ``text`` (``text_ink``); without a readable font, the laid-out box less its gap
+    (``CIRCULAR_LABEL_GAP_EM``) along the text and the line box centred on the lane across it."""
+
+    size = float(font_size)
+    ink = text_ink(text, font_family, "normal", font_style)
+    if ink is not None:
+        middle = 0.5 * ink.advance
+        return EmbeddedGlyphBox((ink.left - middle) * size, (ink.right - middle) * size, ink.bottom * size, ink.top * size)
+    half_width = 0.5 * max(0.0, float(box_width_px) - CIRCULAR_LABEL_GAP_EM * size)
+    return EmbeddedGlyphBox(-half_width, half_width, -0.25 * float(line_height_px), 0.75 * float(line_height_px))
+
+
+def embedded_glyphs_outline_margin_px(
+    path: EmbeddedTextPath,
+    glyphs: EmbeddedGlyphBox,
+    middle_bp: float,
     total_length: int,
-) -> bool:
-    """Return True when label interval is strictly contained in the target segment, read round the circle from
-    ``segment_start``: a segment over the origin ends before it starts, and one round the whole circle ends a
-    circle's length after it (``end_over_origin``)."""
-    label_span = float(label_end) - float(label_start)
-    if label_span <= 0.0 or total_length <= 0:
-        return False
+    outline_radii_at: Callable[[float], tuple[float, float]],
+    block_bp: tuple[float, float],
+) -> float:
+    """The least distance from an embedded label's glyphs to its feature's drawn outline; negative where the glyphs
+    cross it.
 
-    feature_span = float(segment_end) - float(segment_start)
-    if segment_start > segment_end:
-        feature_span += float(total_length)
-    if feature_span <= 0.0:
-        return False
+    ``outline_radii_at`` gives the outline's inner and outer radius at a position (``circular_feature_edge_radii_at``):
+    beside an arrowhead or on a narrowed shaft it lies inside the lane's edges. The glyphs are read at their two ends
+    and at points between them (``EMBEDDED_OUTLINE_SAMPLE_PARTS``), each across the band from their bottom to their
+    top at the baseline of ``path``. The gap along the ray from the centre is taken across the edge: an arrowhead's
+    slanted edge comes nearer the glyphs than the ray shows. Along the text, the glyphs' two ends stay inside the
+    block they are drawn on (``block_bp``, its start and end, clockwise), whose ends are radial edges; the gap there
+    is read at the band's inner radius, where it is least.
+    """
 
-    start_offset = (float(label_start) - float(segment_start)) % float(total_length)
-    end_offset = start_offset + label_span
-    eps = 1e-9
-    return (start_offset > eps) and (end_offset < (feature_span - eps))
+    baseline = path.baseline_radius_px
+    if baseline <= 0.0:
+        return -math.inf
+    if path.reverse:
+        band = (baseline - glyphs.top_px, baseline - glyphs.bottom_px)
+        along_bp = (-glyphs.along_start_px, -glyphs.along_end_px)
+    else:
+        band = (baseline + glyphs.bottom_px, baseline + glyphs.top_px)
+        along_bp = (glyphs.along_start_px, glyphs.along_end_px)
+    bp_per_px = float(total_length) / (2 * math.pi * baseline)
+    # Half a pixel of arc on each side of a sample, where the edge's slope is read.
+    step_bp = 0.5 * bp_per_px
+    step_rad = 2 * math.pi * (2 * step_bp) / float(total_length)
+    margin = math.inf
+    for part in range(EMBEDDED_OUTLINE_SAMPLE_PARTS + 1):
+        share = part / EMBEDDED_OUTLINE_SAMPLE_PARTS
+        position = float(middle_bp) + (along_bp[0] + (along_bp[1] - along_bp[0]) * share) * bp_per_px
+        inner_px, outer_px = outline_radii_at(position)
+        before = outline_radii_at(position - step_bp)
+        after = outline_radii_at(position + step_bp)
+        for gap, edge_px, slope in (
+            (band[0] - inner_px, inner_px, (after[0] - before[0]) / step_rad),
+            (outer_px - band[1], outer_px, (after[1] - before[1]) / step_rad),
+        ):
+            margin = min(margin, gap / math.hypot(1.0, slope / edge_px) if edge_px > 0.0 else gap)
+    block_start = float(block_bp[0])
+    block_span = span_over_origin(block_start, float(block_bp[1]), total_length)
+    px_per_bp_inner = 2 * math.pi * band[0] / float(total_length)
+    for along in along_bp:
+        offset = (float(middle_bp) + along * bp_per_px - block_start) % float(total_length)
+        if offset <= block_span:
+            gap_bp = min(offset, block_span - offset)
+        else:
+            gap_bp = -min(offset - block_span, float(total_length) - offset)
+        margin = min(margin, gap_bp * px_per_bp_inner)
+    return margin
+
+
+# How finely an embedded label's position is searched along its feature when its centred glyphs cross the outline:
+# this many steps over the block, then halving the step that crossed into the clear positions this many times.
+EMBEDDED_SLIDE_STEPS = 128
+EMBEDDED_SLIDE_REFINEMENTS = 12
+# A slid label stops where its glyphs clear the outline by this much more than the clearance: the search ends on
+# the edge of the clear positions, where the drawn arcs, read as chords, would come a thousandth of a pixel short.
+EMBEDDED_SLIDE_SPARE_PX = 0.1
+
+
+def embedded_label_middle(
+    glyphs: EmbeddedGlyphBox,
+    center_radius_px: float,
+    line_height_px: float,
+    middle_bp: float,
+    total_length: int,
+    outline_radii_at: Callable[[float], tuple[float, float]],
+    block_bp: tuple[float, float],
+    clearance_px: float,
+) -> float | None:
+    """Where an embedded label is drawn: centred on ``middle_bp`` when its glyphs clear its feature's drawn outline by
+    ``clearance_px``, else the nearest position along the block ``block_bp`` where they do; ``None`` when none does,
+    and the label goes outside (OV-3649).
+
+    Centred, the glyphs of a label near its feature's arrowhead can cross the narrowing outline while the rest of the
+    block holds them: the label slides toward the block's other end. The positions step over the block
+    (``EMBEDDED_SLIDE_STEPS``), and the first clear one moves back toward the centre while it stays clear
+    (``EMBEDDED_SLIDE_REFINEMENTS``), keeping ``EMBEDDED_SLIDE_SPARE_PX`` to spare.
+    """
+
+    def clear(position_bp: float, spare_px: float = EMBEDDED_SLIDE_SPARE_PX) -> bool:
+        return embedded_glyphs_outline_margin_px(
+            embedded_text_path(center_radius_px, line_height_px, position_bp, total_length),
+            glyphs,
+            position_bp,
+            total_length,
+            outline_radii_at,
+            block_bp,
+        ) >= clearance_px + spare_px
+
+    if clear(middle_bp, 0.0):
+        return float(middle_bp)
+    span_bp = span_over_origin(float(block_bp[0]), float(block_bp[1]), total_length)
+    span_px = 2 * math.pi * float(center_radius_px) * span_bp / float(total_length)
+    if glyphs.along_end_px - glyphs.along_start_px + 2 * clearance_px >= span_px:
+        return None
+    start_offset = ((float(block_bp[0]) - float(middle_bp) + 0.5 * total_length) % total_length) - 0.5 * total_length
+    step_bp = span_bp / EMBEDDED_SLIDE_STEPS
+    offsets = sorted(
+        (start_offset + step_bp * step for step in range(EMBEDDED_SLIDE_STEPS + 1)), key=lambda offset: (abs(offset), offset)
+    )
+    for offset in offsets:
+        if offset == 0.0 or not clear(float(middle_bp) + offset):
+            continue
+        near, far = offset - math.copysign(min(step_bp, abs(offset)), offset), offset
+        for _ in range(EMBEDDED_SLIDE_REFINEMENTS):
+            between = 0.5 * (near + far)
+            if clear(float(middle_bp) + between):
+                far = between
+            else:
+                near = between
+        return float(middle_bp) + far
+    return None
+
+
+class RadialLeaderEnds(NamedTuple):
+    """Where a radial label's leader may end, and the features it must pass (OV-3841): the outlines of the other
+    features its leader can reach, grown by the leader's clearance, as polygons. ``aim_offsets_bp`` is set when its
+    feature's facing edge lies wholly under other features: how far from its middle (bp, before and after) the label
+    may be aimed to pass them."""
+
+    points: tuple[tuple[float, float], ...]
+    obstacles: tuple[LeaderObstacle, ...] = ()
+    aim_offsets_bp: tuple[float, float] | None = None
+
+
+class _RadialLeaderBlocks:
+    """One side's feature blocks that radial leaders can meet, for one placement round (OV-3907): grouped by lane
+    once, and each block's outline (``block_outline``: the block's inner and outer radius as a function of the
+    position, grown by the leaders' ``clearance_px``) made an obstacle once, when a leader first meets it, for every
+    label of the round."""
+
+    def __init__(
+        self,
+        blocks: Sequence[FeatureRadiusBlock],
+        *,
+        total_length: int,
+        clearance_px: float,
+        block_outline: Callable[[FeatureRadiusBlock], Callable[[float], tuple[float, float]]],
+    ) -> None:
+        self.total_length = total_length
+        self.clearance_px = clearance_px
+        self._block_outline = block_outline
+        lanes: dict[tuple[float, float], list[FeatureRadiusBlock]] = {}
+        for block in blocks:
+            lanes.setdefault((block.inner_px, block.outer_px), []).append(block)
+        # Each lane as (inner radius, outer radius, its blocks in their order).
+        self.lanes = tuple((inner_px, outer_px, tuple(lane)) for (inner_px, outer_px), lane in lanes.items())
+        self._obstacles: dict[int, LeaderObstacle] = {}
+
+    def obstacle(self, block: FeatureRadiusBlock) -> LeaderObstacle:
+        """The outline of ``block``, grown by the leaders' clearance, as an obstacle."""
+        found = self._obstacles.get(id(block))
+        if found is None:
+            found = self._obstacles[id(block)] = leader_obstacle(self._outline(block))
+        return found
+
+    def _outline(self, block: FeatureRadiusBlock) -> tuple[tuple[float, float], ...]:
+        total_length, clearance_px = self.total_length, self.clearance_px
+        margin = clearance_px * total_length / (2.0 * math.pi * max(block.outer_px, LAYOUT_EPSILON))
+        along = [
+            block.start - margin + (block.end - block.start + 2.0 * margin) * step / _FEATURE_EDGE_SAMPLES
+            for step in range(_FEATURE_EDGE_SAMPLES + 1)
+        ]
+        radii_at = self._block_outline(block)
+        radii = [radii_at(position_bp) for position_bp in along]
+        return tuple(
+            circle_point(outer_px + clearance_px, position_angle(position_bp, total_length))
+            for position_bp, (_inner_px, outer_px) in zip(along, radii, strict=True)
+        ) + tuple(
+            circle_point(max(0.0, inner_px - clearance_px), position_angle(position_bp, total_length))
+            for position_bp, (inner_px, _outer_px) in reversed(list(zip(along, radii, strict=True)))
+        )
+
+
+def _radial_leader_ends(
+    feature_object: FeatureObject,
+    segment_bp: tuple[float, float],
+    head_length_bp: float,
+    radii_px: tuple[float, float, float],
+    shaft_width_ratio: float,
+    *,
+    outer: bool,
+    blocks: _RadialLeaderBlocks,
+) -> RadialLeaderEnds:
+    """Where a radial label's leader may end: points of its feature's drawn outline edge that faces the label (the
+    outer edge for an ``outer`` label), along the labelled segment ``segment_bp`` in its lane ``radii_px`` (inner,
+    centre, outer) (OV-3841).
+
+    Leaders are drawn below the features, so the points leave out the positions where a block of another feature
+    (``blocks``: every feature's blocks on the label's side) lies beyond the facing edge: a leader that ended there
+    ran under that feature. When such blocks cover the whole segment, no leader rising from the facing edge clears
+    them: every point stays, and the placer aims the label where its leader passes them.
+
+    The result also holds the obstacles (``blocks.obstacle``) of the other blocks a leader to these points can meet,
+    for the placer, which ends each leader at a point whose leader passes them: in every lane at or beyond the
+    facing edge, the blocks over the segment and the nearest block before and after it. A leader to an arrowhead's
+    tip that came in along the band ran under the neighbour of the same lane there (M16-5); a leader that passes the
+    nearest block of a lane passes the blocks further along it, nearer the band's edge.
+    """
+    total_length = blocks.total_length
+    start_bp, end_bp = segment_bp
+    # A segment round the whole circle ends a circle's length after it starts and reaches the whole circle (OV-3909).
+    span_bp = span_over_origin(start_bp, end_bp, total_length)
+    positions = [
+        (start_bp + span_bp * step / _FEATURE_EDGE_SAMPLES) % total_length for step in range(_FEATURE_EDGE_SAMPLES + 1)
+    ]
+    edge_px = radii_px[2] if outer else radii_px[0]
+    # The lanes reaching the facing edge, with whether they lie wholly beyond it, without the label's own blocks.
+    lanes = [
+        (
+            inner_px >= edge_px - LAYOUT_EPSILON if outer else outer_px <= edge_px + LAYOUT_EPSILON,
+            [block for block in lane if block.feature is not feature_object],
+        )
+        for inner_px, outer_px, lane in blocks.lanes
+        if (outer_px >= edge_px - LAYOUT_EPSILON if outer else inner_px <= edge_px + LAYOUT_EPSILON)
+    ]
+    low_bp, high_bp = min(positions), max(positions)
+    beyond = [
+        block for is_beyond, lane in lanes if is_beyond for block in lane if block.start <= high_bp and block.end > low_bp
+    ]
+    covered = [[block for block in beyond if block.start <= position_bp < block.end] for position_bp in positions]
+    clear = [position_bp for position_bp, hits in zip(positions, covered, strict=True) if not hits]
+
+    radii_at = circular_feature_edge_radii(feature_object, total_length, head_length_bp, radii_px, shaft_width_ratio)
+
+    def edge_point(position_bp: float) -> tuple[float, float]:
+        return circle_point(radii_at(position_bp)[1 if outer else 0], position_angle(position_bp, total_length))
+
+    middle_bp = start_bp + 0.5 * span_bp
+
+    def offset(position_bp: float) -> float:
+        return ((position_bp - middle_bp + 0.5 * total_length) % total_length) - 0.5 * total_length
+
+    half_span = 0.5 * span_bp
+    met: dict[int, FeatureRadiusBlock] = {}
+    for _is_beyond, lane in lanes:
+        before: tuple[float, FeatureRadiusBlock] | None = None
+        after: tuple[float, FeatureRadiusBlock] | None = None
+        for block in lane:
+            start_offset, end_offset = offset(block.start), offset(block.end)
+            if -half_span < end_offset and start_offset < half_span:
+                met[id(block)] = block
+            if end_offset <= -half_span and (before is None or end_offset > before[0]):
+                before = (end_offset, block)
+            if start_offset >= half_span and (after is None or start_offset < after[0]):
+                after = (start_offset, block)
+        for nearest in (before, after):
+            if nearest is not None:
+                met[id(nearest[1])] = nearest[1]
+    if clear:
+        return RadialLeaderEnds(
+            tuple(edge_point(position_bp) for position_bp in clear), tuple(blocks.obstacle(block) for block in met.values())
+        )
+    over = {id(block): block for hits in covered for block in hits}.values()
+    run_low = min(offset(block.start) for block in over)
+    run_high = max(offset(block.end) for block in over)
+    # The label may move past the covering features by as far again as they extend.
+    aim_low, aim_high = 2.0 * run_low - run_high, 2.0 * run_high - run_low
+    met.update(
+        (id(block), block)
+        for _is_beyond, lane in lanes
+        for block in lane
+        if not (offset(block.end) < aim_low or offset(block.start) > aim_high)
+    )
+    return RadialLeaderEnds(
+        tuple(edge_point(position_bp) for position_bp in positions),
+        tuple(blocks.obstacle(block) for block in met.values()),
+        (aim_low, aim_high),
+    )
+
+
+def _block_outline_radii(
+    block: FeatureRadiusBlock,
+    *,
+    total_length: int,
+    head_length_ratio: ArrowHeadLengthRatio,
+    automatic_head_length_bp: float,
+    shaft_width_ratio: float,
+) -> Callable[[float], tuple[float, float]]:
+    """The inner and outer radius of the outline ``block``'s feature is drawn with, as a function of the position,
+    with the arrowhead its lane gives it (the head length the feature drawer resolves from the lane's width and
+    centre, once per block)."""
+    center_px = 0.5 * (block.inner_px + block.outer_px)
+    return circular_feature_edge_radii(
+        block.feature,
+        total_length,
+        resolve_circular_arrow_head_length_bp(
+            head_length_ratio, block.outer_px - block.inner_px, automatic_head_length_bp, total_length, center_px,
+            shaft_width_ratio,
+        ),
+        (block.inner_px, center_px, block.outer_px),
+        shaft_width_ratio,
+    )
+
+
+def _set_radial_leader_ends(label: CircularLabel, ends: RadialLeaderEnds) -> None:
+    """Write a radial label's leader ends, the features its leader must pass, and how far it may be aimed past
+    them when its facing edge lies wholly under them."""
+    label["feature_edge_points"] = ends.points
+    if ends.obstacles:
+        label["leader_obstacles"] = ends.obstacles
+    if ends.aim_offsets_bp is not None:
+        label["leader_aim_offsets_bp"] = ends.aim_offsets_bp
 
 
 def prepare_label_list(
@@ -5740,6 +6117,8 @@ def prepare_label_list(
     automatic_circular_arrow_length_bp = calculate_circular_arrow_length(total_length)
     arrow_head_length_ratio = cfg.objects.features.arrow_geometry.head_length_ratio
     arrow_shaft_width_ratio = cfg.objects.features.arrow_geometry.shaft_width_ratio
+    # An embedded label's glyphs keep clear of the inner edge of its feature's stroke.
+    outline_clearance_px = 0.5 * float(cfg.objects.features.block_stroke_width.for_length_param(length_param))
 
     cached_candidates = (
         _candidate_cache.get("candidates")
@@ -5766,6 +6145,32 @@ def prepare_label_list(
     feature_ids = {
         key: feature.feature_hash for key, feature in feature_dict.items()
     }
+
+    # The blocks of each side's features, for the leader ends of radial labels (outer, inner).
+    radial_blocks = (
+        tuple(
+            _RadialLeaderBlocks(
+                _build_feature_radius_blocks(
+                    feature_dict, total_length, radius, track_ratio, profile,
+                    feature_track_ratio_factor_override=feature_track_ratio_factor_override,
+                    feature_layout=layout, track_preset=track_type,
+                ),
+                total_length=total_length,
+                # A leader that must pass other features keeps its stroke off their outline strokes.
+                clearance_px=outline_clearance_px + 0.5 * leader_width_px(float(font_size)),
+                block_outline=partial(
+                    _block_outline_radii,
+                    total_length=total_length,
+                    head_length_ratio=arrow_head_length_ratio,
+                    automatic_head_length_bp=automatic_circular_arrow_length_bp,
+                    shaft_width_ratio=arrow_shaft_width_ratio,
+                ),
+            )
+            for layout in (label_lanes.outer, label_lanes.inner)
+        )
+        if profile.label_placement == "radial"
+        else None
+    )
 
     for input_order, (stable_id, feature_object) in enumerate(feature_dict.items()):
         candidate = candidates_by_id.get(str(stable_id))
@@ -5801,20 +6206,13 @@ def prepare_label_list(
                 feature_inner_radius = float(lane.inner_px)
                 feature_center_radius = float(lane.center_px)
                 feature_outer_radius = float(lane.outer_px)
-            # The laid-out box, ``CIRCULAR_LABEL_GAP_EM`` included: the 1.1x embed test reads the same width as
-            # the placer and the fit count, so the gap is part of deciding which labels go inside their feature.
-            # It holds at the lane centre the label is drawn on (``feature_center_radius_px``): measured at the
-            # axis alone, a label on a lane well inside the axis ran past its feature (OV-3646). It also holds at
-            # the axis radius, where the 1.1x margin was set: the margin leaves no room for an arrowhead, and the
-            # longer arc of a lane outside the axis would put labels into their heads (OV-3649).
+            # The text path of an embedded label: 1.1 times its laid-out box at the lane centre it is drawn on
+            # (``feature_center_radius_px``), longer than its text, so no glyph falls off the path's end. Whether the
+            # label goes inside its feature is decided by its glyphs against the drawn outline, below (OV-3649).
             bbox_width_px = candidate.width_px
             bbox_height_px = candidate.height_px
             label_middle = longeset_segment_middle
-            label_as_feature_length = (
-                total_length * (1.1 * bbox_width_px) / (2 * math.pi * min(float(radius), feature_center_radius))
-            )
-            label_start = label_middle - (label_as_feature_length / 2)
-            label_end = label_middle + (label_as_feature_length / 2)
+            label_as_feature_length = total_length * (1.1 * bbox_width_px) / (2 * math.pi * feature_center_radius)
             feature_angle_deg = position_angle(label_middle, total_length)
             feature_middle_x, feature_middle_y = circle_point(feature_center_radius, feature_angle_deg)
             feature_anchor_x: float = feature_middle_x
@@ -5836,11 +6234,14 @@ def prepare_label_list(
                 (feature_inner_radius, feature_center_radius, feature_outer_radius),
                 arrow_shaft_width_ratio,
             )
+            # A leader ends on the outline edge that faces its label when the label keeps clear of its feature's
+            # lane, and always when it is radial: the slanted part of a radial leader runs outside the band, so
+            # from the lane centre it ran under the feature and its neighbours (OV-3841).
+            if profile.label_placement == "radial" or (outer_lane_clearance if is_outer_label else lane_clearance):
+                feature_anchor_x, feature_anchor_y = circle_point(
+                    ink_outer_radius if is_outer_label else ink_inner_radius, feature_angle_deg
+                )
             if is_outer_label:
-                if outer_lane_clearance:
-                    # Raised feature tracks look disconnected when leaders target the track center.
-                    # Anchor to the outer edge so feature-to-label distance reads more naturally.
-                    feature_anchor_x, feature_anchor_y = circle_point(ink_outer_radius, feature_angle_deg)
                 # With an arena, its inner edge is the "anchor" radius for leader lines.
                 middle_radius = (
                     float(outer_arena[0]) if outer_arena is not None else radius_factor * radius
@@ -5856,22 +6257,31 @@ def prepare_label_list(
                     )
                 middle_x, middle_y = circle_point(middle_radius, feature_angle_deg)
             else:
-                if lane_clearance:
-                    # For displaced inner features, anchor leaders on the inner edge so lines
-                    # do not cross over raised feature bodies.
-                    feature_anchor_x, feature_anchor_y = circle_point(ink_inner_radius, feature_angle_deg)
                 middle_x, middle_y = circle_point(inner_radius_factor * radius, feature_angle_deg)
-            is_embedded = _is_label_embedded_in_segment(
-                label_start,
-                label_end,
-                longest_segment_start,
-                longest_segment_end,
+            embedded_middle = None if label_rendering == "external_only" else embedded_label_middle(
+                embedded_glyph_box(
+                    feature_label_text, font_family, font_size, candidate.font_style, bbox_width_px, bbox_height_px
+                ),
+                feature_center_radius,
+                bbox_height_px,
+                label_middle,
                 total_length,
+                circular_feature_edge_radii(
+                    feature_object,
+                    total_length,
+                    circular_arrow_length_bp,
+                    (feature_inner_radius, feature_center_radius, feature_outer_radius),
+                    arrow_shaft_width_ratio,
+                ),
+                (longest_segment_start, longest_segment_end),
+                outline_clearance_px,
             )
-            if label_rendering == "external_only":
-                is_embedded = False
-            elif label_rendering == "embedded_only" and not is_embedded:
+            is_embedded = embedded_middle is not None
+            if label_rendering == "embedded_only" and not is_embedded:
                 continue
+            label_middle = label_middle if embedded_middle is None else embedded_middle
+            label_start = label_middle - (label_as_feature_length / 2)
+            label_end = label_middle + (label_as_feature_length / 2)
             feature_id = feature_ids[stable_id]
             label_entry: CircularLabel = {
                 "track_id": track_id,
@@ -5925,6 +6335,19 @@ def prepare_label_list(
                     feature_inner_radius
                     - effective_anchor_clearance_px
                     - OUTER_LABEL_FEATURE_CLEARANCE_SAFETY_PX,
+                )
+            if radial_blocks is not None and not is_embedded:
+                _set_radial_leader_ends(
+                    label_entry,
+                    _radial_leader_ends(
+                        feature_object,
+                        (longest_segment_start, longest_segment_end),
+                        circular_arrow_length_bp,
+                        (feature_inner_radius, feature_center_radius, feature_outer_radius),
+                        arrow_shaft_width_ratio,
+                        outer=is_outer_label,
+                        blocks=radial_blocks[0 if is_outer_label else 1],
+                    ),
                 )
 
             if is_embedded:

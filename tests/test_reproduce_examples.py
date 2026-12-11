@@ -516,9 +516,29 @@ def reproduced_arrow_geometry_variants(
         reproducer.close()
 
 
+_XLINK_HREF = "{http://www.w3.org/1999/xlink}href"
+# ND3 of HmmtDNA: centred, its glyphs would cross the Circular variant's narrower head (OV-3649).
+_SLID_LABEL_FEATURE_IDS = {"f9b1f5604"}
+
+
+def _label_text_path_owners(root: ElementTree.Element) -> dict[str, str]:
+    """The feature id of the embedded label drawn on each text path, by the path's id."""
+
+    owners = {}
+    for text in root.iter("{http://www.w3.org/2000/svg}text"):
+        for text_path in text.iter("{http://www.w3.org/2000/svg}textPath"):
+            owners[(text_path.get(_XLINK_HREF) or text_path.get("href", "")).lstrip("#")] = text.get(
+                "data-label-feature-id", ""
+            )
+    return owners
+
+
 def test_gallery_session_arrow_geometry_variants_only_change_feature_paths(
     reproduced_arrow_geometry_variants: dict[str, Path],
 ) -> None:
+    """The variants change feature paths and nothing else, but for the Circular labels that slide along their
+    features to clear the narrower outline: their text paths move (OV-3649)."""
+
     pairs = (
         (
             reproduced_arrow_geometry_variants[
@@ -528,6 +548,7 @@ def test_gallery_session_arrow_geometry_variants_only_change_feature_paths(
                 "tutorial_9_arrow_geometry_circular"
             ],
             15,
+            _SLID_LABEL_FEATURE_IDS,
         ),
         (
             reproduced_arrow_geometry_variants[
@@ -542,14 +563,19 @@ def test_gallery_session_arrow_geometry_variants_only_change_feature_paths(
             # CDS with a partial end add an outline path each, and the three of them
             # short enough for a head only are a shaft instead.
             126,
+            set(),
         ),
     )
-    for source_path, variant_path, expected_changed_paths in pairs:
-        source_elements = list(ElementTree.parse(source_path).getroot().iter())
-        variant_elements = list(ElementTree.parse(variant_path).getroot().iter())
+    for source_path, variant_path, expected_changed_paths, expected_slid_labels in pairs:
+        source_root = ElementTree.parse(source_path).getroot()
+        variant_root = ElementTree.parse(variant_path).getroot()
+        source_owners, variant_owners = _label_text_path_owners(source_root), _label_text_path_owners(variant_root)
+        source_elements = list(source_root.iter())
+        variant_elements = list(variant_root.iter())
         assert len(source_elements) == len(variant_elements)
 
         changed_paths = 0
+        slid_labels = set()
         for source, variant in zip(source_elements, variant_elements, strict=True):
             assert source.tag == variant.tag
             assert source.text == variant.text
@@ -558,12 +584,24 @@ def test_gallery_session_arrow_geometry_variants_only_change_feature_paths(
             variant_attributes = dict(variant.attrib)
             source_path_data = source_attributes.pop("d", None)
             variant_path_data = variant_attributes.pop("d", None)
+            # A slid label's text path has new path data, so a new id, and its text refers to that id.
+            label_path_id = source_attributes.get("id", "")
+            slid = label_path_id in source_owners and source_path_data != variant_path_data
+            if slid:
+                assert variant_owners[variant_attributes.pop("id")] == source_owners[label_path_id]
+                slid_labels.add(source_owners[source_attributes.pop("id")])
+            for href in (_XLINK_HREF, "href"):
+                if source_attributes.get(href, "").lstrip("#") in source_owners:
+                    assert source_owners[source_attributes.pop(href).lstrip("#")] == variant_owners[
+                        variant_attributes.pop(href).lstrip("#")
+                    ]
             assert source_attributes == variant_attributes
-            if source_path_data != variant_path_data:
+            if source_path_data != variant_path_data and not slid:
                 assert source.tag.endswith("path")
                 changed_paths += 1
 
         assert changed_paths == expected_changed_paths
+        assert slid_labels == expected_slid_labels
 
 
 def _check_run(

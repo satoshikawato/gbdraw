@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ..features.objects import FeatureDisplayPart, FeatureObject
-from ..layout.record_coordinates import RecordDisplayTransform
+from ..layout.record_coordinates import RecordDisplayTransform, end_over_origin
 
 
 @dataclass(frozen=True)
@@ -52,7 +52,7 @@ def _run_bounds(run: list[FeatureDisplayPart], length: int) -> tuple[int, int]:
     starts, and a run round the whole circle ends ``length`` after it starts (``end_over_origin``)."""
     ordered = run if run[0].fragment.orientation == 1 else run[::-1]
     start, end = ordered[0].fragment.display_start, ordered[-1].fragment.display_end
-    return (start, start + length) if end % length == start % length else (start, end)
+    return start, end_over_origin(start, end, length)
 
 
 def display_label_segment(

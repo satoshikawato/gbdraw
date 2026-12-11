@@ -71,7 +71,9 @@ def test_radial_labels_that_collide_after_the_growth_stops_are_not_drawn(tmp_pat
 def test_inner_labels_over_the_definition_text_draw_and_warn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """DEF-WARN (OV-696): lambda at 10 pt prints two inner labels over its definition text (with the repair off).
 
-    9 pt did while labels were laid out in point-mode boxes; in their drawn boxes it covers it with one (OV-165)."""
+    9 pt did while labels were laid out in point-mode boxes; in their drawn boxes it covers it with one (OV-165).
+    24 of its inner labels do not fit since OV-3649: "integrase" slides along its feature clear of its arrowhead
+    and is drawn inside."""
 
     monkeypatch.setattr(circular_repair_module, "MAX_DEFECTS", 0)
     with pytest.warns(LabelLeadersCrossWarning) as caught:
@@ -87,7 +89,7 @@ def test_inner_labels_over_the_definition_text_draw_and_warn(tmp_path: Path, mon
     assert record.fit.definition_overlaps == 2
     assert [row.kind for row in report.rows] == ["smaller_font", "labels_out", "radial"]
     assert str(warning).startswith(
-        "NC_001416.1: 25 inner labels do not fit at 10 pt (0 label pairs overlap, 0 leader pairs cross, "
+        "NC_001416.1: 24 inner labels do not fit at 10 pt (0 label pairs overlap, 0 leader pairs cross, "
         "2 labels cover the definition text). The figure is drawn."
     )
 

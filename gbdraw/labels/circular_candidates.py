@@ -14,7 +14,7 @@ from .coordinates import display_label_segment
 from .label_style import FeatureLabelStyle, LabelFontStyle
 
 
-from gbdraw.layout.record_coordinates import RecordDisplayTransform
+from gbdraw.layout.record_coordinates import RecordDisplayTransform, span_over_origin
 
 def _candidate_segment(feature: FeatureObject, total_length: int) -> tuple[float, float, float, float, str]:
     if feature.joins_over_origin:
@@ -22,7 +22,7 @@ def _candidate_segment(feature: FeatureObject, total_length: int) -> tuple[float
         (block, _), = circular_feature_parts(feature, total_length)
         start = float(block["coord_start"])
         end = float(block["coord_end"])
-        span = end - start if end > start else (float(total_length) - start) + end
+        span = span_over_origin(start, end, total_length)
         middle = (start + (0.5 * span)) % float(total_length)
         # The location's parts carry the strand by name already (``Strand``).
         return start, end, middle, span, str(block["coord_strand"])

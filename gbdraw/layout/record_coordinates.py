@@ -66,6 +66,20 @@ def strand_ordered(first: bool, second: bool, strand: int | None) -> tuple[bool,
     return (second, first) if strand == -1 else (first, second)
 
 
+def end_over_origin(start: int, end: int, length: int) -> int:
+    """The end of one run from ``start`` to ``end`` on a circle of ``length``: ``end``, before ``start`` for a run over
+    the origin, or ``start`` plus ``length`` when the run closes the circle (its ends meet, OV-3866), so that it reads
+    as the whole circle instead of nothing (``span_over_origin``)."""
+    return end if (end - start) % length else start + length
+
+
+def span_over_origin(start: _Coordinate, end: _Coordinate, length: int) -> _Coordinate:
+    """How far a run from ``start`` to ``end`` on a circle of ``length`` reaches: ``end - start``, plus ``length`` for a
+    run over the origin (it ends before it starts). A run round the whole circle ends ``length`` after it starts
+    (``end_over_origin``) and reaches ``length``."""
+    return end - start if end >= start else end - start + length
+
+
 @dataclass(frozen=True)
 class SourceInterval:
     """Ascending half-open boundaries, with a direction of biological traversal.
