@@ -9,12 +9,17 @@ import { sha256Hex, textToBytes } from './byte-utils.js';
 import { diagnosticError } from '../utils/error-normalization.js';
 import { readRingScales } from './linear-units.js';
 import {
-  circularInputComplete, circularSourceInputs, inputTypeOfSourceKind, inputTypeSpec, storedRecordSourceResourceIds
+  circularInputComplete, circularSourceInputs, inputSourceFiles, inputTypeOfSourceKind, inputTypeSpec, storedRecordSourceResourceIds
 } from './input-types.js';
-import { recordIdentity, recordSelectorNumber, resliceCardRows } from './record-draw-selection.js';
+import {
+  drawnRecordIdentities, recordIdentity, recordSelectorNumber, requestRecordCard, resliceCardRows
+} from './record-draw-selection.js';
 import { storedOneRecordIdKey, storedRecordIdOf } from './stored-leaf-readings.js';
-import { recordOrderSelector } from './record-options.js';
-import { sessionResourceReadOwner } from './session-resource-backing.js';
+import { buildDisambiguatedRecordEntries, recordOrderSelector } from './record-options.js';
+import {
+  adoptCurrentSessionResources, adoptedSessionResourceDescriptor, createSessionResourceFileView,
+  matchesSessionResourceDescriptor, sessionResourceReadOwner, sessionResourceSource
+} from './session-resource-backing.js';
 import { isRecordMajorDepthFileMatrix } from './depth-track-state.js';
 import {
   bytesToText,
@@ -25,7 +30,9 @@ import {
 } from './file-content-cache.js';
 
 import { isInputExpansionRefusal } from './session-resource-backing.js';
-/** @import { FileLike, RawSessionResourceDescriptor } from './session-resource-backing.js' */
+import { recordStructuralMetric } from './runtime-test-hooks.js';
+/** @import { FileLike, RawSessionResourceDescriptor, SessionResourceTable } from './session-resource-backing.js' */
+/** @import { IdentityRequestRecord, RecordIdentitySources, RecordSourceEntry } from './record-draw-selection.js' */
 /** @import { GenerationPayload } from './diagram-generation.js' */
 /** @import { CanonicalRecord } from '../contracts/request.generated.js' */
 /** @import { RingGenomeFileLengths, RingGenomeInput, RingGenomeScales } from '../contracts/card-windows.generated.js' */
@@ -1250,98 +1257,222 @@ export const readStoredTokenRecordIds = async (requests, fileOf, known = new Map
   return recordIds;
 };
 
+/**
+ * The Session resource table of each committed request's resources, adopted once, with the record lists read from it
+ * by the resources they name (`committedRecordIdentitySources`): a committed Session's resources never change, so each
+ * file is listed once per committed Session, however many Generates and card edits read it.
+ * @type {WeakMap<object, { table: SessionResourceTable, lists: Map<string, Promise<RecordSourceEntry[]>> }>}
+ */
+const committedRecordLists = new WeakMap();
+
+/** @param {Readonly<Record<string, unknown>>} resources a committed request's */
+const committedReadsOf = (resources) => {
+  const held = committedRecordLists.get(resources)
+    ?? { table: adoptCurrentSessionResources(/** @type {Record<string, unknown>} */ (resources)), lists: new Map() };
+  committedRecordLists.set(resources, held);
+  return held;
+};
+
+/**
+ * The record lists a committed request's records were drawn from (`committedRecordIdentitySources`), with the cards
+ * whose request file could not be read (`unread`), which keep their list now.
+ * @typedef {RecordIdentitySources & { unread: ReadonlySet<string> }} CommittedRecordSources
+ */
+
+/**
+ * The records of the file a committed request names by `ids`, listed once per committed Session
+ * (`committedRecordLists`); a failed read is not kept, so a later reading tries again.
+ * @param {ReturnType<typeof committedReadsOf>} held @param {readonly string[]} ids @param {unknown} kind
+ * @returns {Promise<RecordSourceEntry[]>}
+ */
+const listCommittedRecords = ({ table, lists }, ids, kind) => {
+  const key = JSON.stringify([kind, ...ids]);
+  const listed = lists.get(key);
+  if (listed) return listed;
+  const started = (async () => {
+    const [primaryFile, pairedFile] = ids.map((id) => createSessionResourceFileView(table, id));
+    return buildDisambiguatedRecordEntries(await discoverInputRecords(inputTypeSpec(inputTypeOfSourceKind(kind)), primaryFile, pairedFile ?? null));
+  })();
+  lists.set(key, started);
+  started.catch(() => { if (lists.get(key) === started) lists.delete(key); });
+  return started;
+};
+
+/**
+ * The record lists the records of a committed request were drawn from, for its identities when none are kept with it
+ * (a Session Load; `drawnRecordIdentities`): each card a record of the request names lists the records of the file the
+ * request names for it. That is the card's list now (`sources`) while the card holds that file, else the records of the
+ * request's own file, read from the Session resource the request names (`listCommittedRecords`). So a Replace made
+ * before a Save and Load moves the feature edits and the Depth rows of each record from the records that request drew
+ * (`recordKeyMoves`, `circularDepthRowsAfterRead`, D-05), as a Replace in one sitting does. A card whose request file
+ * cannot be read keeps its list now and is named in `unread`, and the read failure is reported
+ * (`committedRecordReadFailureCount`): the Generate moves none of its records' feature edits, and its Depth rows cannot
+ * be placed (`committedCardRecords`), so both stay where they are.
+ * @param {{ records: readonly (IdentityRequestRecord & { source?: Readonly<Record<string, unknown>> | null })[],
+ *   resources: Readonly<Record<string, unknown>>, sources: RecordIdentitySources,
+ *   cards: readonly (Readonly<Partial<Record<import('./input-types.js').InputSlot, InputFileRef | null>>> & { uid: unknown })[],
+ *   inputType: unknown, inputFiles: Pick<import('./history-files.js').InputFileStore, 'fileOf'> }} committed
+ *   `records` and `resources`: the committed request's; `cards`: the drawing's cards now (its Circular source cards
+ *   or Linear cards), whose files `inputType` reads.
+ * @returns {Promise<CommittedRecordSources>}
+ */
+export const committedRecordIdentitySources = async ({ records, resources, sources, cards: drawingCards, inputType, inputFiles }) => {
+  /** @param {string} uid the files the card holds now, in the order its input type reads them */
+  const filesOf = (uid) => {
+    const card = drawingCards.find((entry) => String(entry.uid) === uid);
+    const { primaryFile, pairedFile } = inputSourceFiles(inputType, card ?? {});
+    return [primaryFile, pairedFile].map((ref) => inputFiles.fileOf(ref));
+  };
+  const cards = new Map(sources.cards);
+  const read = new Set();
+  /** @type {Set<string>} */
+  const unread = new Set();
+  for (const record of records) {
+    const uid = requestRecordCard(String(record.recordKey), sources.cards);
+    if (uid === undefined || read.has(uid)) continue;
+    read.add(uid);
+    const ids = storedRecordSourceResourceIds(record.source);
+    const held = filesOf(uid);
+    if (ids.length === 0) continue;
+    const reads = committedReadsOf(resources);
+    if (ids.every((id, index) => sessionResourceSource(held[index]) !== null
+      && matchesSessionResourceDescriptor(held[index], adoptedSessionResourceDescriptor(reads.table, id)))) continue;
+    let listed;
+    try {
+      listed = await listCommittedRecords(reads, ids, record.source?.kind);
+    } catch (error) {
+      // The request's file cannot be read: the card keeps its list now, for the feature edits and the Depth rows.
+      recordStructuralMetric('committedRecordReadFailureCount', 1, { card: uid, error: String(error) });
+      unread.add(uid);
+      continue;
+    }
+    cards.set(uid, listed);
+  }
+  return { ...sources, cards, unread };
+};
+
+/**
+ * The identities of a committed request's records, with the cards whose request file could not be read.
+ * @typedef {{ identities: readonly import('./record-draw-selection.js').DrawnRecordIdentity[],
+ *   unread: ReadonlySet<string> }} CommittedIdentities
+ */
+
+/**
+ * The identities of the records a committed request drew (OV-1949, OV-3846): those its Generate kept with it
+ * (`kept`), else (a Session Load) read from the files it was drawn from (`committedRecordIdentitySources`). None for a
+ * request of no records (or of the other mode: its caller passes none).
+ * @param {Parameters<typeof committedRecordIdentitySources>[0]
+ *   & { kept: readonly import('./record-draw-selection.js').DrawnRecordIdentity[] | undefined }} committed
+ * @returns {Promise<CommittedIdentities>}
+ */
+export const committedRequestIdentities = async ({ kept, ...committed }) => {
+  if (committed.records.length === 0) return { identities: [], unread: new Set() };
+  if (kept) return { identities: kept, unread: new Set() };
+  const sources = await committedRecordIdentitySources(committed);
+  return { identities: drawnRecordIdentities(committed.records, sources), unread: sources.unread };
+};
+
 /** @param {Readonly<InputTypeSpec>} spec The helper operation a failed read of this input names. */
 export const inputRecordsOperation = (spec) => INPUT_RECORD_READERS[spec.sourceKind].operation;
 
 /**
- * The drawing's cards with the record count of each, when its read of these
+ * The drawing's cards with the record IDs of each, when its read of these
  * cards settled (`ready`, current); null while a read runs, failed or waits.
  * A card edit marks the cards a record-major Depth matrix stands for with
  * them (`c_depth_rows`).
  * @template Entry
- * @param {CircularDiscoveryDrawing<Entry & { uid: string }>} drawing
+ * @param {CircularDiscoveryDrawing<Entry & { uid: string, record_id: string }>} drawing
  * @returns {CircularCardMark[] | null}
  */
 export const settledCircularCardMarks = (drawing) => {
   const discovery = circularDiscoveryForInput(drawing);
   if (!discovery.current || discovery.status !== 'ready') return null;
   return /** @type {CircularCardMark[]} */ (discovery.inputs.map(({ uid, primaryFile, pairedFile }) => ({
-    uid, primaryFile, pairedFile, recordCount: discovery.records.filter((record) => record.uid === uid).length
+    uid, primaryFile, pairedFile, recordIds: discovery.records.filter((record) => record.uid === uid).map((record) => record.record_id)
   })));
 };
 
 /**
- * A Circular File card at one moment, with the record count of its files when it is known (`CircularCardMark`).
+ * A Circular File card at one moment, with the record IDs of its files when they are known (`CircularCardMark`).
  * @template F
- * @typedef {{ uid: string, primaryFile: F | null, pairedFile: F | null, recordCount: number | null }} CardRecordCount
+ * @typedef {{ uid: string, primaryFile: F | null, pairedFile: F | null, recordIds: readonly string[] | null }} CardRecordIds
  */
 /**
- * The record count a card read now gives a mark: that card's, while it holds
+ * The record IDs a card read now gives a mark: that card's, while it holds
  * the mark's files; else null.
  * @template F
- * @param {readonly CardRecordCount<F>[]} now @param {CardRecordCount<F>} mark
+ * @param {readonly CardRecordIds<F>[]} now @param {CardRecordIds<F>} mark
  */
-const heldRecordCount = (now, mark) => now.find((card) => card.uid === mark.uid && card.primaryFile === mark.primaryFile
-  && card.pairedFile === mark.pairedFile)?.recordCount ?? null;
+const heldRecordIds = (now, mark) => now.find((card) => card.uid === mark.uid && card.primaryFile === mark.primaryFile
+  && card.pairedFile === mark.pairedFile)?.recordIds ?? null;
 
 /**
- * The record count of each of `marks`, in their order: the mark's own, else
- * (a Load) the count read now of the card that holds the same files (`now`),
- * else the count of its own files, read again. Null when a mark's files
- * cannot be read. The one count of the records a record-major Depth matrix's
- * rows stand for: the read after a card edit (`circularDepthRowsAfterRead`)
- * and the question before a Replace read it here.
+ * The record IDs of each of `marks`, in their order: the mark's own, else
+ * (a Load) those read now of the card that holds the same files (`now`),
+ * else those of its own files, read again. Null when a mark's files cannot
+ * be read. The one reading of the records a record-major Depth matrix's rows
+ * stand for: the read after a card edit (`circularDepthRowsAfterRead`) and
+ * the question before a Replace read it here.
  * @template F
- * @param {{ marks: readonly CardRecordCount<F>[], now: readonly CardRecordCount<F>[],
+ * @param {{ marks: readonly CardRecordIds<F>[], now: readonly CardRecordIds<F>[],
  *   inputs: readonly import('./input-types.js').CircularSourceInput<F>[],
  *   fileOf: (file: F | null) => FileLike | null | undefined }} read
  *   `inputs`: the drawing's cards, whose input type reads a mark's files.
- * @returns {Promise<{ uid: string, recordCount: number }[] | null>}
+ * @returns {Promise<import('./record-draw-selection.js').CardRecords[] | null>}
  */
-export const circularMarkRecordCounts = async ({ marks, now, inputs, fileOf }) => {
-  /** @type {{ uid: string, recordCount: number }[]} */
+export const circularMarkRecords = async ({ marks, now, inputs, fileOf }) => {
+  /** @type {import('./record-draw-selection.js').CardRecords[]} */
   const marked = [];
   for (const mark of marks) {
-    let recordCount = mark.recordCount ?? heldRecordCount(now, mark);
-    if (recordCount === null && inputs.length > 0) {
+    let recordIds = mark.recordIds ?? heldRecordIds(now, mark);
+    if (recordIds === null && inputs.length > 0) {
       // The same input type reads the files a card held then.
       const [own] = await readCircularSourceRecords([{ ...inputs[0], uid: mark.uid, primaryFile: mark.primaryFile, pairedFile: mark.pairedFile }], fileOf);
-      recordCount = own.error === null ? own.records.length : null;
+      recordIds = own.error === null ? own.records.map((record) => record.record_id) : null;
     }
-    if (recordCount === null) return null;
-    marked.push({ uid: mark.uid, recordCount });
+    if (recordIds === null) return null;
+    marked.push({ uid: mark.uid, recordIds });
   }
   return marked;
 };
+
+/** @param {readonly string[] | null} left @param {readonly string[]} right */
+const sameRecordIds = (left, right) => left !== null && left.length === right.length && left.every((id, index) => id === right[index]);
 
 /**
  * OV-2868: what a settled read of a drawing's cards makes of its record-major
  * Depth matrix. The rows stand for the records of `marks` (`c_depth_rows`, in
  * row order); after a card edit they follow their records to the cards read
- * now (`resliceCardRows`). A mark's record count is `circularMarkRecordCounts`'s.
+ * now (`resliceCardRows`), from the records the drawing's committed request
+ * drew (`committed`, read only when the cards changed), as the next Generate
+ * moves the records' feature edits. A mark's record IDs are `circularMarkRecords`'s.
  * A settled read ends the marks: its caller clears them whenever this gives a
  * result, since marks null read as the cards as last read, the one form of
  * "the rows stand for the cards read" (OV-3706). Marks stay only while a read
  * is pending. Rows null: the rows stay as they are, because the cards did not
- * change or the rows cannot be placed (a file no longer readable, or a matrix
+ * change or the rows cannot be placed (a file no longer readable, a committed file that cannot be read, or a matrix
  * whose rows are not those of its marks), and then Generate reports the
  * matrix. Null: nothing changes (no matrix, or no marks).
  * @param {{ matrix: DrawingInputFiles['c_depth'], marks: readonly CircularCardMark[] | null,
- *   inputs: readonly import('./input-types.js').CircularSourceInput<InputFileRef>[], counts: readonly number[],
- *   fileOf: (file: InputFileRef | null) => FileLike | null | undefined }} read
- *   `counts`: the records read now of each card of `inputs`.
+ *   inputs: readonly import('./input-types.js').CircularSourceInput<InputFileRef>[],
+ *   records: readonly (readonly Pick<CircularListRecord, 'record_id'>[])[],
+ *   fileOf: (file: InputFileRef | null) => FileLike | null | undefined,
+ *   committed: () => Promise<import('./record-draw-selection.js').CommittedCardRecords> }} read
+ *   `records`: the records read now of each card of `inputs`.
  * @returns {Promise<{ rows: (InputFileRef | null)[][] | null } | null>}
  */
-export const circularDepthRowsAfterRead = async ({ matrix, marks, inputs, counts, fileOf }) => {
+export const circularDepthRowsAfterRead = async ({ matrix, marks, inputs, records, fileOf, committed }) => {
   if (!marks || !isRecordMajorDepthFileMatrix(matrix)) return null;
-  const now = inputs.map(({ uid, primaryFile, pairedFile }, index) => ({ uid, primaryFile, pairedFile, recordCount: counts[index] }));
+  const now = inputs.map(({ uid, primaryFile, pairedFile }, index) => ({
+    uid, primaryFile, pairedFile, recordIds: records[index].map((record) => record.record_id)
+  }));
   const unchanged = marks.length === now.length && marks.every((mark, index) => mark.uid === now[index].uid
-    && heldRecordCount(now, mark) !== null && (mark.recordCount === null || mark.recordCount === now[index].recordCount));
+    && heldRecordIds(now, mark) !== null && (mark.recordIds === null || sameRecordIds(mark.recordIds, now[index].recordIds)));
   if (unchanged) return { rows: null };
-  const marked = await circularMarkRecordCounts({ marks, now, inputs, fileOf });
+  const marked = await circularMarkRecords({ marks, now, inputs, fileOf });
   const rows = /** @type {(InputFileRef | null)[][]} */ (matrix);
-  if (marked === null || marked.reduce((sum, card) => sum + card.recordCount, 0) !== rows.length) return { rows: null };
-  return { rows: resliceCardRows(rows, marked, now, () => /** @type {(InputFileRef | null)[]} */ ([])) };
+  if (marked === null || marked.reduce((sum, card) => sum + card.recordIds.length, 0) !== rows.length) return { rows: null };
+  return { rows: resliceCardRows(rows, marked, now, await committed(), () => /** @type {(InputFileRef | null)[]} */ ([])) };
 };
 
 /**
