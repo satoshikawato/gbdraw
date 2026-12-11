@@ -883,7 +883,7 @@ const mockLegendEntry = (caption, color, x) => {
   const listed = () => state.legendEntries.value.map(({ caption, color }) => [caption, color]);
   const drawnRows = shownRows();
   const renamed = await actions.prepareFileLegendEntries([{ caption: 'New', color: '#aa0000' }], {
-    previousFileIntents: [{ caption: 'Old', color: '#aa0000' }],
+    ownedKeys: new Set(['Old']),
     rekeyed: new Map([['Old', 'New']])
   });
   assert.deepEqual(renamed.diff, {
@@ -895,7 +895,7 @@ const mockLegendEntry = (caption, color, x) => {
   // D-29: a row split off goes right after the row of its name, before the
   // row that followed it.
   const split = await actions.prepareFileLegendEntries([{ caption: 'New', color: '#aa0000' }, { caption: 'CDS [#00aa00]', name: 'CDS', color: '#00aa00' }], {
-    previousFileIntents: [{ caption: 'New', color: '#aa0000' }],
+    ownedKeys: new Set(['New']),
     placement: { caption: 'CDS [#00aa00]', after: 'CDS' }
   });
   assert.deepEqual(split.apply(), { add: [{ caption: 'CDS [#00aa00]', name: 'CDS', color: '#00aa00', before: 'New' }], retire: [] });
@@ -922,7 +922,7 @@ const mockLegendEntry = (caption, color, x) => {
     state.legendEntries.value = listedRows;
     state.originalLegendOrder.value = [...inventory.slice(0, 1), 'Gone', ...inventory.slice(1)];
     const placed = await actions.prepareFileLegendEntries(twoNews, {
-      previousFileIntents: [{ caption: 'New', color: '#aa0000' }], legendOrder: order
+      ownedKeys: new Set(['New']), legendOrder: order
     });
     assert.equal(placed.reorders, moves, name);
     assert.deepEqual(placed.apply(), {
@@ -937,7 +937,7 @@ const mockLegendEntry = (caption, color, x) => {
   state.originalLegendOrder.value = [...inventory];
   state.legendEntries.value = [listedRows[2], listedRows[0], listedRows[1]];
   const edited = await actions.prepareFileLegendEntries(twoNews, {
-    previousFileIntents: [{ caption: 'New', color: '#aa0000' }], legendOrder: ['CDS', 'Newer', 'New', 'tRNA']
+    ownedKeys: new Set(['New']), legendOrder: ['CDS', 'Newer', 'New', 'tRNA']
   });
   assert.deepEqual(edited.apply(), { add: [{ caption: 'Newer', color: '#aa0000', before: 'tRNA' }], retire: [] });
   assert.deepEqual(listed().map(([caption]) => caption), ['Newer', 'tRNA', 'CDS', 'New']);
@@ -946,7 +946,7 @@ const mockLegendEntry = (caption, color, x) => {
   // A rule color change draws no row; a listed row the rules do not own keeps
   // its color or stops the commit.
   const recolored = await actions.prepareFileLegendEntries([{ caption: 'New', color: '#00aa00' }], {
-    previousFileIntents: [{ caption: 'New', color: '#aa0000' }]
+    ownedKeys: new Set(['New'])
   });
   assert.deepEqual(recolored.diff.update, [{ caption: 'New', color: '#00aa00' }]);
   assert.equal(recolored.apply(), null);
@@ -1003,7 +1003,7 @@ const mockLegendEntry = (caption, color, x) => {
       readLegendRowColors: (drawing) => displayedLegendRowColors(NO_DISPLAYED_RESULT, drawing, [])
     });
     const prepared = await actions.prepareFileLegendEntries([{ caption: 'Marker', color: '#e63946' }], {
-      previousFileIntents: [{ caption: 'CDS', color: '#112233' }], ...(defaultRowOf ? { defaultRowOf } : {})
+      ownedKeys: new Set(['CDS']), ...(defaultRowOf ? { defaultRowOf } : {})
     });
     assert.deepEqual(prepared.diff.remove, [{ caption: 'CDS', color: '#112233' }]);
     prepared.apply();
@@ -1053,7 +1053,7 @@ const mockLegendEntry = (caption, color, x) => {
       readLegendRowColors: (drawing) => displayedLegendRowColors(NO_DISPLAYED_RESULT, drawing, [])
     });
     const prepared = await actions.prepareFileLegendEntries([{ caption: 'Marker', color: '#e63946' }], {
-      previousFileIntents: [{ caption: 'Marker', color: '#e63946' }, { caption: 'other proteins', color: '#54bcf8' }],
+      ownedKeys: new Set(['Marker', 'other proteins']),
       rowTypeOf: (key) => (key === 'other proteins' ? 'CDS' : key), defaultRowOf
     });
     assert.deepEqual(prepared.diff.remove, [{ caption: 'other proteins', color: '#54bcf8' }]);
@@ -1142,7 +1142,7 @@ const mockLegendEntry = (caption, color, x) => {
     [{ caption: 'alpha', color: '#e63946' }, { caption: 'gamma', color: '#2a9d8f' }],
     // The renamed row replaces the teal row (OV-158), as a re-key of its records. The previous
     // intents name each row in the color it shows: the red row's Legend color (OV-2265, OV-282).
-    { previousFileIntents: [{ caption: RED, color: '#ff0000' }, sharedRows[1]], rekeyed: new Map([[RED, 'alpha'], [TEAL, 'gamma']]) }
+    { ownedKeys: new Set([RED, sharedRows[1].caption]), rekeyed: new Map([[RED, 'alpha'], [TEAL, 'gamma']]) }
   );
   assert.deepEqual(unshared.apply(), {
     add: [{ caption: 'alpha', color: '#e63946', before: RED }, { caption: 'gamma', color: '#2a9d8f', before: TEAL }],
@@ -1162,7 +1162,7 @@ const mockLegendEntry = (caption, color, x) => {
   const inventoryBefore = starts.state.originalLegendOrder.value;
   starts.state.legendStrokeOverrides.alpha = { strokeColor: '#111111', strokeWidth: 3 };
   const nowShared = await starts.actions.prepareFileLegendEntries(shared, {
-    previousFileIntents: [{ caption: 'alpha', color: '#e63946' }, { caption: 'beta', color: '#2a9d8f' }],
+    ownedKeys: new Set(['alpha', 'beta']),
     rekeyed: new Map([['alpha', RED]])
   });
   assert.deepEqual(nowShared.apply(), {
@@ -1179,7 +1179,7 @@ const mockLegendEntry = (caption, color, x) => {
   const moved = setup({ listed: ['tRNA', RED, 'CDS', TEAL], inventory: generated });
   assert.equal(moved.edited(), true);
   const kept = await moved.actions.prepareFileLegendEntries([{ caption: 'alpha', color: '#e63946' }], {
-    previousFileIntents: sharedRows, rekeyed: new Map([[RED, 'alpha']])
+    ownedKeys: new Set(sharedRows.map((row) => row.caption)), rekeyed: new Map([[RED, 'alpha']])
   });
   kept.apply();
   assert.deepEqual(moved.listed(), ['tRNA', 'alpha', 'CDS']);
@@ -1189,7 +1189,7 @@ const mockLegendEntry = (caption, color, x) => {
   // stays (another rule still draws it), or the new key is already listed.
   const other = setup({ listed: generated, inventory: generated });
   const stays = await other.actions.prepareFileLegendEntries([...shared, { caption: 'beta', color: '#2a9d8f' }], {
-    previousFileIntents: sharedRows, rekeyed: new Map([[RED, 'beta']])
+    ownedKeys: new Set(sharedRows.map((row) => row.caption)), rekeyed: new Map([[RED, 'beta']])
   });
   assert.deepEqual(stays.apply(), { add: [{ caption: 'beta', color: '#2a9d8f' }], retire: [] });
   assert.deepEqual(other.listed(), [...generated, 'beta']);

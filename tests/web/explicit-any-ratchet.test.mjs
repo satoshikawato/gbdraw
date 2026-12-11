@@ -33,9 +33,9 @@ import { compareCountBaseline, reportLowerable, typescriptApi } from './helpers/
 const EXPLICIT_ANY_BASELINE = {
   'app/annotations.js': 3,
   'app/annotations/record-catalog.js': 2,
-  'app/app-setup.js': 7,
+  'app/app-setup.js': 5,
   'app/circular-track-slots.js': 4,
-  'app/feature-editor.js': 16,
+  'app/feature-editor.js': 14,
   'app/feature-editor/feature-edit-table.js': 6,
   'app/feature-editor/placement-actions.js': 9,
   'app/feature-editor/rule-actions.js': 4,
