@@ -1001,11 +1001,10 @@
         "repositoryAddedOn": "2024-01-22",
         "repositoryAddedCommit": "d230a5f4",
         "licenseNote": "Repository-maintained tutorial rule distributed under the gbdraw repository license.",
-        "filenameNormalization": "Copied byte-for-byte from gbdraw/web/gallery/files/modified_default_colors.tsv."
+        "filenameNormalization": "Copied byte-for-byte from gbdraw/web/gallery/files/modified_default_colors.tsv at d230a5f4; that Gallery file now holds the majanivirus tutorial's own table."
       },
       "derivation": null,
-      "scenarioIds": ["T-GUI-05", "H-GUI-10", "H-CLI-02", "H-CLI-10", "H-PY-03"],
-      "replaces": ["gbdraw/web/gallery/files/modified_default_colors.tsv"]
+      "scenarioIds": ["T-GUI-05", "H-GUI-10", "H-CLI-02", "H-CLI-10", "H-PY-03"]
     },
     "tobacco-plastome-qualifier-priority": {
       "fixtureId": "tobacco-plastome-regions",
