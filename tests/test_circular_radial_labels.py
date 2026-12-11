@@ -736,7 +736,7 @@ def test_radial_leader_ends_leave_out_positions_under_another_lane() -> None:
     """
 
     from gbdraw.features.objects import FeatureLocationPart, FeatureObject
-    from gbdraw.labels.circular import _radial_leader_ends
+    from gbdraw.labels.circular import _radial_leader_ends, _RadialLeaderBlocks
     from gbdraw.layout.circular import FeatureRadiusBlock
 
     def feature(name: str) -> FeatureObject:
@@ -750,10 +750,11 @@ def test_radial_leader_ends_leave_out_positions_under_another_lane() -> None:
     lower_lane = FeatureRadiusBlock(feature("lower"), 0.0, 10_000.0, 70.0, 90.0)
 
     def ends(blocks, *, outer=True, clearance=0.0):
-        return _radial_leader_ends(
-            own, (1000.0, 2000.0), 10_000, 0.0, radii, 1.0, outer=outer, blocks=blocks, clearance_px=clearance,
+        side = _RadialLeaderBlocks(
+            blocks, total_length=10_000, clearance_px=clearance,
             block_outline=lambda block, _position: (block.inner_px, block.outer_px),
         )
+        return _radial_leader_ends(own, (1000.0, 2000.0), 0.0, radii, 1.0, outer=outer, blocks=side)
 
     def angles(blocks, **kwargs):
         points = ends(blocks, **kwargs).points

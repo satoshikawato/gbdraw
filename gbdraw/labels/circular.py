@@ -5836,18 +5836,62 @@ class RadialLeaderEnds(NamedTuple):
     aim_offsets_bp: tuple[float, float] | None = None
 
 
+class _RadialLeaderBlocks:
+    """One side's feature blocks that radial leaders can meet, for one placement round (OV-3907): grouped by lane
+    once, and each block's outline (``block_outline``, grown by the leaders' ``clearance_px``) made an obstacle once,
+    when a leader first meets it, for every label of the round."""
+
+    def __init__(
+        self,
+        blocks: Sequence[FeatureRadiusBlock],
+        *,
+        total_length: int,
+        clearance_px: float,
+        block_outline: Callable[[FeatureRadiusBlock, float], tuple[float, float]],
+    ) -> None:
+        self.total_length = total_length
+        self.clearance_px = clearance_px
+        self._block_outline = block_outline
+        lanes: dict[tuple[float, float], list[FeatureRadiusBlock]] = {}
+        for block in blocks:
+            lanes.setdefault((block.inner_px, block.outer_px), []).append(block)
+        # Each lane as (inner radius, outer radius, its blocks in their order).
+        self.lanes = tuple((inner_px, outer_px, tuple(lane)) for (inner_px, outer_px), lane in lanes.items())
+        self._obstacles: dict[int, LeaderObstacle] = {}
+
+    def obstacle(self, block: FeatureRadiusBlock) -> LeaderObstacle:
+        """The outline of ``block``, grown by the leaders' clearance, as an obstacle."""
+        found = self._obstacles.get(id(block))
+        if found is None:
+            found = self._obstacles[id(block)] = leader_obstacle(self._outline(block))
+        return found
+
+    def _outline(self, block: FeatureRadiusBlock) -> tuple[tuple[float, float], ...]:
+        total_length, clearance_px = self.total_length, self.clearance_px
+        margin = clearance_px * total_length / (2.0 * math.pi * max(block.outer_px, LAYOUT_EPSILON))
+        along = [
+            block.start - margin + (block.end - block.start + 2.0 * margin) * step / _FEATURE_EDGE_SAMPLES
+            for step in range(_FEATURE_EDGE_SAMPLES + 1)
+        ]
+        radii = [self._block_outline(block, position_bp) for position_bp in along]
+        return tuple(
+            circle_point(outer_px + clearance_px, position_angle(position_bp, total_length))
+            for position_bp, (_inner_px, outer_px) in zip(along, radii, strict=True)
+        ) + tuple(
+            circle_point(max(0.0, inner_px - clearance_px), position_angle(position_bp, total_length))
+            for position_bp, (inner_px, _outer_px) in reversed(list(zip(along, radii, strict=True)))
+        )
+
+
 def _radial_leader_ends(
     feature_object: FeatureObject,
     segment_bp: tuple[float, float],
-    total_length: int,
     head_length_bp: float,
     radii_px: tuple[float, float, float],
     shaft_width_ratio: float,
     *,
     outer: bool,
-    blocks: Sequence[FeatureRadiusBlock],
-    clearance_px: float,
-    block_outline: Callable[[FeatureRadiusBlock, float], tuple[float, float]],
+    blocks: _RadialLeaderBlocks,
 ) -> RadialLeaderEnds:
     """Where a radial label's leader may end: points of its feature's drawn outline edge that faces the label (the
     outer edge for an ``outer`` label), along the labelled segment ``segment_bp`` in its lane ``radii_px`` (inner,
@@ -5858,35 +5902,33 @@ def _radial_leader_ends(
     ran under that feature. When such blocks cover the whole segment, no leader rising from the facing edge clears
     them: every point stays, and the placer aims the label where its leader passes them.
 
-    The result also holds the outlines (``block_outline``, grown by ``clearance_px``) of the other blocks a leader
-    to these points can meet, for the placer, which ends each leader at a point whose leader passes them: in every
-    lane at or beyond the facing edge, the blocks over the segment and the nearest block before and after it. A
-    leader to an arrowhead's tip that came in along the band ran under the neighbour of the same lane there (M16-5);
-    a leader that passes the nearest block of a lane passes the blocks further along it, nearer the band's edge.
+    The result also holds the obstacles (``blocks.obstacle``) of the other blocks a leader to these points can meet,
+    for the placer, which ends each leader at a point whose leader passes them: in every lane at or beyond the
+    facing edge, the blocks over the segment and the nearest block before and after it. A leader to an arrowhead's
+    tip that came in along the band ran under the neighbour of the same lane there (M16-5); a leader that passes the
+    nearest block of a lane passes the blocks further along it, nearer the band's edge.
     """
+    total_length = blocks.total_length
     start_bp, end_bp = segment_bp
     span_bp = (end_bp - start_bp) % total_length
     positions = [
         (start_bp + span_bp * step / _FEATURE_EDGE_SAMPLES) % total_length for step in range(_FEATURE_EDGE_SAMPLES + 1)
     ]
     edge_px = radii_px[2] if outer else radii_px[0]
-    reaching = [
-        block for block in blocks
-        if block.feature is not feature_object
-        and (block.outer_px >= edge_px - LAYOUT_EPSILON if outer else block.inner_px <= edge_px + LAYOUT_EPSILON)
+    # The lanes reaching the facing edge, with whether they lie wholly beyond it, without the label's own blocks.
+    lanes = [
+        (
+            inner_px >= edge_px - LAYOUT_EPSILON if outer else outer_px <= edge_px + LAYOUT_EPSILON,
+            [block for block in lane if block.feature is not feature_object],
+        )
+        for inner_px, outer_px, lane in blocks.lanes
+        if (outer_px >= edge_px - LAYOUT_EPSILON if outer else inner_px <= edge_px + LAYOUT_EPSILON)
     ]
-
-    def clearance_bp(radius_px: float) -> float:
-        return float(clearance_px) * total_length / (2.0 * math.pi * max(radius_px, LAYOUT_EPSILON))
-
-    def covering(position_bp: float) -> list[FeatureRadiusBlock]:
-        return [
-            block for block in reaching
-            if block.start <= position_bp < block.end
-            and (block.inner_px >= edge_px - LAYOUT_EPSILON if outer else block.outer_px <= edge_px + LAYOUT_EPSILON)
-        ]
-
-    covered = [covering(position_bp) for position_bp in positions]
+    low_bp, high_bp = min(positions), max(positions)
+    beyond = [
+        block for is_beyond, lane in lanes if is_beyond for block in lane if block.start <= high_bp and block.end > low_bp
+    ]
+    covered = [[block for block in beyond if block.start <= position_bp < block.end] for position_bp in positions]
     clear = [position_bp for position_bp, hits in zip(positions, covered, strict=True) if not hits]
 
     def edge_point(position_bp: float) -> tuple[float, float]:
@@ -5902,41 +5944,25 @@ def _radial_leader_ends(
     def offset(position_bp: float) -> float:
         return ((position_bp - middle_bp + 0.5 * total_length) % total_length) - 0.5 * total_length
 
-    def outline(block: FeatureRadiusBlock) -> tuple[tuple[float, float], ...]:
-        margin = clearance_bp(block.outer_px)
-        along = [
-            block.start - margin + (block.end - block.start + 2.0 * margin) * step / _FEATURE_EDGE_SAMPLES
-            for step in range(_FEATURE_EDGE_SAMPLES + 1)
-        ]
-        radii = [block_outline(block, position_bp) for position_bp in along]
-        return tuple(
-            circle_point(outer_px + clearance_px, position_angle(position_bp, total_length))
-            for position_bp, (_inner_px, outer_px) in zip(along, radii, strict=True)
-        ) + tuple(
-            circle_point(max(0.0, inner_px - clearance_px), position_angle(position_bp, total_length))
-            for position_bp, (inner_px, _outer_px) in reversed(list(zip(along, radii, strict=True)))
-        )
-
     half_span = 0.5 * span_bp
     met: dict[int, FeatureRadiusBlock] = {}
-    lanes: dict[tuple[float, float], list[FeatureRadiusBlock]] = {}
-    for block in reaching:
-        lanes.setdefault((block.inner_px, block.outer_px), []).append(block)
-    for lane_blocks in lanes.values():
-        before = [block for block in lane_blocks if offset(block.end) <= -half_span]
-        after = [block for block in lane_blocks if offset(block.start) >= half_span]
-        met.update(
-            (id(block), block) for block in lane_blocks if -half_span < offset(block.end) and offset(block.start) < half_span
-        )
-        if before:
-            nearest = max(before, key=lambda block: offset(block.end))
-            met[id(nearest)] = nearest
-        if after:
-            nearest = min(after, key=lambda block: offset(block.start))
-            met[id(nearest)] = nearest
+    for _is_beyond, lane in lanes:
+        before: tuple[float, FeatureRadiusBlock] | None = None
+        after: tuple[float, FeatureRadiusBlock] | None = None
+        for block in lane:
+            start_offset, end_offset = offset(block.start), offset(block.end)
+            if -half_span < end_offset and start_offset < half_span:
+                met[id(block)] = block
+            if end_offset <= -half_span and (before is None or end_offset > before[0]):
+                before = (end_offset, block)
+            if start_offset >= half_span and (after is None or start_offset < after[0]):
+                after = (start_offset, block)
+        for nearest in (before, after):
+            if nearest is not None:
+                met[id(nearest[1])] = nearest[1]
     if clear:
         return RadialLeaderEnds(
-            tuple(edge_point(position_bp) for position_bp in clear), tuple(leader_obstacle(outline(block)) for block in met.values())
+            tuple(edge_point(position_bp) for position_bp in clear), tuple(blocks.obstacle(block) for block in met.values())
         )
     over = {id(block): block for hits in covered for block in hits}.values()
     run_low = min(offset(block.start) for block in over)
@@ -5944,11 +5970,14 @@ def _radial_leader_ends(
     # The label may move past the covering features by as far again as they extend.
     aim_low, aim_high = 2.0 * run_low - run_high, 2.0 * run_high - run_low
     met.update(
-        (id(block), block) for block in reaching if not (offset(block.end) < aim_low or offset(block.start) > aim_high)
+        (id(block), block)
+        for _is_beyond, lane in lanes
+        for block in lane
+        if not (offset(block.end) < aim_low or offset(block.start) > aim_high)
     )
     return RadialLeaderEnds(
         tuple(edge_point(position_bp) for position_bp in positions),
-        tuple(leader_obstacle(outline(block)) for block in met.values()),
+        tuple(blocks.obstacle(block) for block in met.values()),
         (aim_low, aim_high),
     )
 
@@ -6125,10 +6154,22 @@ def prepare_label_list(
     # The blocks of each side's features, for the leader ends of radial labels (outer, inner).
     radial_blocks = (
         tuple(
-            _build_feature_radius_blocks(
-                feature_dict, total_length, radius, track_ratio, profile,
-                feature_track_ratio_factor_override=feature_track_ratio_factor_override,
-                feature_layout=layout, track_preset=track_type,
+            _RadialLeaderBlocks(
+                _build_feature_radius_blocks(
+                    feature_dict, total_length, radius, track_ratio, profile,
+                    feature_track_ratio_factor_override=feature_track_ratio_factor_override,
+                    feature_layout=layout, track_preset=track_type,
+                ),
+                total_length=total_length,
+                # A leader that must pass other features keeps its stroke off their outline strokes.
+                clearance_px=outline_clearance_px + 0.5 * leader_width_px(float(font_size)),
+                block_outline=partial(
+                    _block_outline_radii,
+                    total_length=total_length,
+                    head_length_ratio=arrow_head_length_ratio,
+                    automatic_head_length_bp=automatic_circular_arrow_length_bp,
+                    shaft_width_ratio=arrow_shaft_width_ratio,
+                ),
             )
             for layout in (label_lanes.outer, label_lanes.inner)
         )
@@ -6302,26 +6343,16 @@ def prepare_label_list(
                     - OUTER_LABEL_FEATURE_CLEARANCE_SAFETY_PX,
                 )
             if radial_blocks is not None and not is_embedded:
-                # A leader that must pass other features keeps its stroke off their outline strokes.
                 _set_radial_leader_ends(
                     label_entry,
                     _radial_leader_ends(
                         feature_object,
                         (longest_segment_start, longest_segment_end),
-                        total_length,
                         circular_arrow_length_bp,
                         (feature_inner_radius, feature_center_radius, feature_outer_radius),
                         arrow_shaft_width_ratio,
                         outer=is_outer_label,
                         blocks=radial_blocks[0 if is_outer_label else 1],
-                        clearance_px=outline_clearance_px + 0.5 * leader_width_px(float(font_size)),
-                        block_outline=partial(
-                            _block_outline_radii,
-                            total_length=total_length,
-                            head_length_ratio=arrow_head_length_ratio,
-                            automatic_head_length_bp=automatic_circular_arrow_length_bp,
-                            shaft_width_ratio=arrow_shaft_width_ratio,
-                        ),
                     ),
                 )
 
