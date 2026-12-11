@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ..features.objects import FeatureDisplayPart, FeatureObject
-from ..layout.record_coordinates import RecordDisplayTransform
+from ..layout.record_coordinates import DisplayFragment, RecordDisplayTransform
 
 
 @dataclass(frozen=True)
@@ -19,6 +19,32 @@ class DisplayLabelSegment:
     source_middle: float | None
     anchor_part: FeatureDisplayPart
     row: int = 0
+
+
+def _run_holding(
+    anchor: DisplayFragment, fragments: list[DisplayFragment], first_start: int, length: int,
+) -> tuple[int, int]:
+    """The stretch of the circle a label at ``anchor`` may stand on: the fragments of its group that meet there.
+
+    A group's fragments meet where one ends at the next one's start, also over the origin of a ``length`` circle.
+    A run over that origin ends before it starts; a run round the whole circle starts at the group's first base,
+    ``first_start``, and ends ``length`` after it (``end_over_origin``). The fragments of a record on a circle it
+    shares with other records meet only inside the record's arc, so its run never leaves the arc.
+    """
+    runs: list[list[int]] = []
+    for fragment in sorted(fragments, key=lambda item: item.display_start):
+        if runs and fragment.display_start <= runs[-1][1]:
+            runs[-1][1] = max(runs[-1][1], fragment.display_end)
+        else:
+            runs.append([fragment.display_start, fragment.display_end])
+    if runs[-1][1] % length == runs[0][0] % length:
+        if len(runs) == 1:
+            return first_start, first_start + length
+        runs[0][0] = runs.pop()[0]
+    return next(
+        (run_start, run_end) for run_start, run_end in runs
+        if (anchor.display_start - run_start) % length < (run_end - run_start) % length
+    )
 
 
 def display_label_segment(
@@ -68,12 +94,7 @@ def display_label_segment(
                          else anchor.source_end - distance)
         if circular and middle == length:
             middle = record_transform.source_boundary_to_display_offset(int(source_middle))
-    start, end = ordered[0].fragment.display_start, ordered[-1].fragment.display_end
-    if circular and (end - start) % length == 0:
-        # A group that ends where it starts runs round the whole arc of its record: it ends its own length after it
-        # starts, as the drawer and the whole view's label candidate read a block round the whole circle
-        # (``end_over_origin``). On a circle the record shares with others its arc is shorter than the circle.
-        end = start + span
+    start, end = _run_holding(anchor, [part.fragment for part in group], ordered[0].fragment.display_start, length)
     return DisplayLabelSegment(
         start, end,
         middle, span, group[0].strand,

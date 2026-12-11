@@ -26,7 +26,7 @@ from gbdraw.config.models import CircularRenderProfile, GbdrawConfig
 from gbdraw.config.modify import modify_config_dict
 from gbdraw.config.toml import load_config_toml
 from gbdraw.features.factory import FeatureLayerMode, create_feature_layers
-from gbdraw.labels.circular import prepare_label_list
+from gbdraw.labels.circular import _is_label_embedded_in_segment, prepare_label_list
 from gbdraw.labels.circular_candidates import _candidate_segment
 from gbdraw.labels.coordinates import display_label_segment
 from gbdraw.svg.circular_features import _span_bp, circular_feature_parts
@@ -245,15 +245,79 @@ def test_a_display_start_inside_a_record_on_a_shared_circle_joins_over_the_origi
     assert [part["coord_type"] for part, _ in circular_feature_parts(feature, 5200)] == ["block"]
 
 
-@pytest.mark.parametrize("location", [
-    ("single", SimpleLocation(0, _LENGTH, strand=1)), ("over", _join((1500, 3000), (0, 1500))),
-])
-def test_a_label_group_round_the_whole_record_on_a_shared_circle_ends_a_record_length_after_it_starts(location):
-    # Review r4 NEW 2: from display start 1001 the group round the record's whole arc read as a group round the
-    # whole 5200 bp circle (segment 2100..7300 for 3000 bp), past the record's arc into the other records.
-    feature = _on_a_shared_circle(_record(location), 1001)[location[0]]
+_ROUND_THE_RECORD = [("single", SimpleLocation(0, _LENGTH, strand=1)), ("over", _join((1500, 3000), (0, 1500)))]
+
+
+def _embeds_a_short_label(segment, total_length: int) -> bool:
+    """Whether the embed check takes a 40 bp label at the middle of ``segment`` inside it."""
+    return _is_label_embedded_in_segment(
+        segment.middle - 20, segment.middle + 20, int(segment.start), int(segment.end), total_length,
+    )
+
+
+@pytest.mark.parametrize("start", [1001, 2001, 2501])
+@pytest.mark.parametrize("location", _ROUND_THE_RECORD)
+def test_a_label_group_round_the_whole_record_on_a_shared_circle_is_the_record_arc_and_holds_its_middle(location, start):
+    # Review r4 NEW 2, r5 finding 1: from a display start the group round the record's whole arc ([100, 3100) here)
+    # read past the arc's end (2100..7300, then 2100..5100) and its middle fell outside, so a short label that fits
+    # was refused and drawn outside the circle with a leader.
+    feature = _on_a_shared_circle(_record(location), start)[location[0]]
     segment = display_label_segment(feature, 5200, circular=True)
-    assert segment is not None and (segment.span, segment.end - segment.start) == (_LENGTH, _LENGTH)
+    assert segment is not None and (segment.start, segment.end) == (100, 3100)
+    assert segment.start < segment.middle < segment.end
+    # A short label embeds as in the whole view.
+    whole = display_label_segment(_on_a_shared_circle(_record(location), None)[location[0]], 5200, circular=True)
+    assert whole is not None and _embeds_a_short_label(whole, 5200)
+    assert _embeds_a_short_label(segment, 5200)
+
+
+def test_a_label_group_split_at_its_record_display_cut_on_a_shared_circle_is_the_run_under_its_middle():
+    # OV-4055: from display start 1001 the first part of join(1..1500,1501..3000) runs from 2100 to the record arc's
+    # end at 3100 and goes on from its start at 100. The segment read 2100..600 over the circle's origin, through the
+    # other records' arcs, so a label wider than the room left before 3100 embedded past the record's end.
+    feature = _on_a_shared_circle(_record(("inord", _join((0, 1500), (1500, 3000)))), 1001)["inord"]
+    segment = display_label_segment(feature, 5200, circular=True)
+    assert segment is not None and (segment.start, segment.end, segment.middle) == (2100, 3100, 2850)
+    assert not _is_label_embedded_in_segment(segment.middle - 351, segment.middle + 351, 2100, 3100, 5200)
+
+
+def _label_kinds(record: SeqRecord, start: int | None) -> dict[str, str]:
+    """Each feature label of a one-circle drawing of ``record`` (display start ``start``) and a 2,000 bp record:
+    "inside" for a label along its block (a text path), "outside" for one at the end of a leader."""
+    other = SeqRecord(Seq(_SEQUENCE[:2000]), id="other", name="other", annotations={
+        "topology": "circular", "molecule_type": "DNA",
+    })
+    other.features = [SeqFeature(SimpleLocation(200, 1800, strand=-1), type="CDS", qualifiers={"locus_tag": ["b1"]})]
+    drawing = plan_request(CircularDiagramRequest(
+        records=(
+            RecordInput(InMemoryRecordSource(record), display=RecordDisplayOptions(start_coordinate=start)),
+            RecordInput(InMemoryRecordSource(other)),
+        ),
+        options=CircularDiagramOptions(config=apply_config_overrides(None, {"labels.circular.scope": "outer"})),
+        layout=CircularMultiRecordOptions(record_layout="one_circle"),
+    )).build()
+    svg = ET.fromstring(drawing.tostring())
+    kinds = {}
+    for node in svg.iter("{http://www.w3.org/2000/svg}text"):
+        if node.get("data-label-feature-id"):
+            kinds["".join(node.itertext())] = (
+                "inside" if node.find("{http://www.w3.org/2000/svg}textPath") is not None else "outside"
+            )
+    return kinds
+
+
+@pytest.mark.parametrize("start", [None, 2001, 2501])
+def test_a_short_label_of_a_join_over_the_record_origin_stands_inside_its_block_on_a_shared_circle(start):
+    # Review r5 finding 1: dev and the whole view draw "a1" inside its block; head 0d0a2e1c5 drew it outside.
+    record = _record(("a1", _join((1500, 3000), (0, 1500))))
+    assert _label_kinds(record, start)["a1"] == "inside"
+
+
+def test_a_long_label_of_a_join_split_at_its_record_display_cut_goes_outside_on_a_shared_circle():
+    # OV-4055: the label stood inside past the record arc's end, over the gap to the next record.
+    record = _record(("a1", _join((0, 1500), (1500, 3000))))
+    record.features[0].qualifiers["product"] = ["replication initiator protein RepA of the plasmid"]
+    assert _label_kinds(record, 1001)["replication initiator protein RepA of the plasmid"] == "outside"
 
 
 def test_a_one_circle_drawing_keeps_the_connector_of_a_join_in_order_inside_the_record_arc():

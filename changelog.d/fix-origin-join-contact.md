@@ -21,6 +21,12 @@
   on a 100 bp record, now stands inside one of its two blocks at its middle, as
   for any join drawn as two blocks. It stood outside the circle at the origin,
   or across the place where the two parts meet.
+- Fixed: In a Circular diagram with several records on one circle, the label
+  of a feature in a record drawn from its own display start no longer stands
+  past the end of the record's arc. When the display start splits the part
+  under a label at the record's ends, a label longer than the stretch under it
+  goes outside the circle with a leader; it was drawn inside, its first letters
+  over the gap to the next record.
 - Fixed: A join over the origin that leaves base 1 out, such as
   `join(2901..3000,2..100)`, now shows its 1-base gap and connector line in the
   whole Circular view as it does from a display start, and its label stands on
