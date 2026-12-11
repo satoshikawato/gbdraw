@@ -10,7 +10,9 @@ from collections.abc import Callable
 import pytest
 
 from gbdraw import circular, linear
+from gbdraw.cli_utils import common
 from gbdraw.core.figure_length import SVG_SIZE_UNIT
+from gbdraw.exceptions import ValidationError
 from gbdraw.labels.fit import (
     LabelCapacityRecord,
     LabelFit,
@@ -19,6 +21,7 @@ from gbdraw.labels.fit import (
     format_label_fit_report,
     label_capacity_sentence,
 )
+from gbdraw.layout import linear_multi_record
 from gbdraw.web_support.label_fit import (
     CENTER_RESERVED_RADIUS_PATH,
     DEFINITION_FONT_PATH,
@@ -85,3 +88,50 @@ def test_every_label_fit_sentence_names_the_size_unit(line: str) -> None:
 def test_the_web_rows_name_the_size_unit_of_each_size_setting() -> None:
     for path in (*FONT_SIZE_PATHS, DEFINITION_FONT_PATH, SPACING_PATH, CENTER_RESERVED_RADIUS_PATH):
         assert _SETTING_NAMES[path][1] == SVG_SIZE_UNIT, path
+
+
+# The figure length options list the units a figure length takes (``FIGURE_LENGTH_UNITS``), px among them: a different
+# value from the unit word of a size.
+_FIGURE_LENGTH_OPTIONS = {"figure_width", "figure_height"}
+
+
+@pytest.mark.parametrize("parser", [circular._circular_parser, linear._linear_parser], ids=["circular", "linear"])
+def test_every_help_line_that_says_px_takes_the_word_from_its_owner(
+    parser: Callable[[], argparse.ArgumentParser], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # With the owner's word swapped, no help line still writes px by hand.
+    for module in (circular, linear, common):
+        monkeypatch.setattr(module, "SVG_SIZE_UNIT", "zz")
+    written = [
+        (action.dest, action.help)
+        for action in parser()._actions
+        if action.help and action.dest not in _FIGURE_LENGTH_OPTIONS and re.search(r"\bpx\b", action.help)
+    ]
+    assert written == []
+
+
+def test_the_canvas_padding_refusal_takes_the_word_from_its_owner(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(common, "SVG_SIZE_UNIT", "zz")
+    with pytest.raises(argparse.ArgumentTypeError, match=r"expected four zz numbers"):
+        common.argparse_canvas_padding("1,2")
+
+
+@pytest.mark.parametrize("record_gap_px", (None, 5.0))
+def test_the_linear_record_gap_refusal_takes_the_word_from_its_owner(
+    monkeypatch: pytest.MonkeyPatch, record_gap_px: float | None
+) -> None:
+    """The Auto gap refusal and the set gap refusal name the gap and the gap that fits in the owner's word."""
+    monkeypatch.setattr(linear_multi_record, "SVG_SIZE_UNIT", "zz", raising=False)
+    measurements = tuple(
+        linear_multi_record.LinearRecordMeasurement(
+            index, linear_multi_record.RecordKey(f"key-{index}"), 10, left_inset=0.0, right_inset=inset
+        )
+        for index, inset in enumerate((45.0, 0.0, 0.0))
+    )
+    with pytest.raises(ValidationError) as refused:
+        linear_multi_record.solve_linear_horizontal_layout(
+            measurements, (0, 0, 0), available_width=50.0, record_gap_px=record_gap_px
+        )
+    message = str(refused.value)
+    assert "record gap smaller than 5 zz" in message, message
+    assert re.search(r"\d px\b", message) is None, message
