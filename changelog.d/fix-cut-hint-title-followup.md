@@ -1,3 +1,8 @@
 - Fixed: A short help tip near the left or right side of the window now sits
   over its question mark instead of beside it, and one near the right side
   keeps its full width instead of wrapping into a narrow column.
+- Fixed: Field hints that some UI languages cut short now show whole at the
+  default window size: the region Start and End fields and a color rule's
+  Legend name field widen to show their hint, and the record subtitle,
+  Species, and Preview feature search hints are shorter in some languages
+  (for example "Buscar" in Spanish).
