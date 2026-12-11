@@ -128,6 +128,7 @@ import {
 import { windowLosatFilenamesOf } from '../services/linear-comparison-retained.js';
 import { catalogUnitPlaces, generateUnitSearch, perFileWarningNotice, readGenomeScales, searchUnitPlaces } from '../services/linear-units.js';
 import {
+  editsNameFeatures,
   movedIdentityValues,
   movedRecordEdits,
   pruneUnmatchedFeatureOverrides,
@@ -3410,16 +3411,24 @@ export const createRunAnalysis = ({
       }) : null;
       if (identitySources && nextRecordPlan) {
         // A committed request without kept identities (a Session Load) reads them again: the records it was drawn from
-        // are its own files' where a card no longer holds them (OV-3846).
-        if (previousRequestRecords.length > 0 && !committedRecordIdentities.has(previousCommitted?.resources ?? {})) {
-          recordStructuralMetric('recordIdentityFallbackCount');
-        }
-        // OV-4034 (Owner D-42): the features of a record that continues under another record ID (a new version) take
-        // new IDs; their edits move to them where Python names one feature on each side.
+        // are its own files' where a card no longer holds them (OV-3846). OV-4034 (Owner D-42, D-44): the features of
+        // a record that continues as a new version take new IDs; their edits move to them where Python names one
+        // feature on each side.
         editMoves = await generateEditMoves({
           ...committedReadOf(previousCommitted, drawing, identitySources),
-          next: drawnRecordIdentities(nextRecordPlan, identitySources), unbound: replacedRecordKeys
+          next: drawnRecordIdentities(nextRecordPlan, identitySources), unbound: replacedRecordKeys,
+          featureEdited: editsNameFeatures({
+            featureOverrides: drawing.featureOverrides,
+            featurePlacementOverrides: drawing.featurePlacementOverrides || {},
+            featureStrokeOverrides: drawing.featureStrokeOverrides,
+            featureColorOverrides: drawing.featureColorOverrides,
+            annotationSets: drawing.annotationSets,
+            rules: candidateRules,
+            labelTextBulkOverrides: drawing.labelTextBulkOverrides || {}
+          })
         });
+        throwIfGenerationCanceled();
+        if (generationToken !== latestGenerationToken) return { status: 'stale' };
       }
       const { recordMoves, featureMoves } = editMoves;
       if (recordMoves.size + featureMoves.size > 0) {

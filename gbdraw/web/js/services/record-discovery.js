@@ -1400,12 +1400,12 @@ const isContinuedFeatureIdsReply = (reply, count) => {
 
 /**
  * The feature IDs a Generate moves feature edits between (OV-4034, Owner D-42): for each record that continues a
- * committed record under another record ID (`continuedRecordPairs`), by the record key its rows move to, each feature
- * ID of the committed record with the ID of the same feature in the new record. Python reads the file the committed
- * request drew (its Session resource, `committedReadsOf`) and the card's file now with the render's loader, and names
- * a feature only when its type and location name one feature in each record (`continued_feature_ids`); the edits of
- * any other feature are pruned at the Generate, as before. A card whose files cannot be read moves no feature edit and
- * is counted (`continuedFeatureReadFailureCount`).
+ * committed record as a new version of its accession (`continuedRecordPairs`), by the record key its rows move to, each
+ * feature ID of the committed record with the ID of the same feature in the new record. Python reads the file the
+ * committed request drew (its Session resource, `committedReadsOf`) and the card's file now with the render's loader,
+ * and names a feature only when its type and location name one feature in each record (`continued_feature_ids`); the
+ * edits of any other feature are pruned at the Generate, as before. A card whose files cannot be read moves no feature
+ * edit and is counted (`continuedFeatureReadFailureCount`).
  * @param {Omit<Parameters<typeof committedRecordIdentitySources>[0], 'sources'> & {
  *   pairs: readonly import('./record-draw-selection.js').ContinuedRecordPair[],
  *   sources: Pick<RecordIdentitySources, 'cards'>,
@@ -1445,18 +1445,21 @@ export const continuedFeatureMoves = async ({ pairs, records, resources, sources
 /**
  * Where one Generate moves the per-feature edits (OV-1949, OV-4034): the record key moves (`recordKeyMoves`) from the
  * records the committed request drew (`committedRequestIdentities`) to those it draws (`next`), and the feature ID
- * moves of the records among them that continue under another record ID (`continuedRecordPairs`,
- * `continuedFeatureMoves`). Every edit kind applies both (`movedRecordEdits`, `moveInstanceRuleRecords`,
- * `pruneUnmatchedFeatureOverrides`).
+ * moves of the records among them that continue as a new version of their accession (`continuedRecordPairs`,
+ * `continuedFeatureMoves`), asked only when the drawing holds an edit of one feature (`featureEdited`,
+ * `editsNameFeatures`). Every edit kind applies both (`movedRecordEdits`, `moveInstanceRuleRecords`,
+ * `pruneUnmatchedFeatureOverrides`). A committed request whose identities the Generate did not keep (a Session Load)
+ * reads them again and is counted (`recordIdentityFallbackCount`, OV-3846).
  * @param {Parameters<typeof committedRequestIdentities>[0] & {
  *   next: readonly import('./record-draw-selection.js').DrawnRecordIdentity[], unbound: ReadonlySet<string>,
- *   runHelperOperation?: Parameters<typeof continuedFeatureMoves>[0]['runHelperOperation']
+ *   featureEdited: boolean, runHelperOperation?: Parameters<typeof continuedFeatureMoves>[0]['runHelperOperation']
  * }} generate `unbound`: the keys whose source the Generate replaces.
  * @returns {Promise<import('./record-draw-selection.js').EditMoves>}
  */
-export const generateEditMoves = async ({ next, unbound, runHelperOperation, kept, ...committed }) => {
+export const generateEditMoves = async ({ next, unbound, featureEdited, runHelperOperation, kept, ...committed }) => {
+  if (!kept && committed.records.length > 0) recordStructuralMetric('recordIdentityFallbackCount');
   const { identities } = await committedRequestIdentities({ ...committed, kept });
-  const pairs = continuedRecordPairs(identities, next);
+  const pairs = featureEdited ? continuedRecordPairs(identities, next) : [];
   return {
     recordMoves: recordKeyMoves(identities, next, unbound),
     featureMoves: pairs.length > 0 ? await continuedFeatureMoves({ ...committed, pairs, runHelperOperation }) : new Map()

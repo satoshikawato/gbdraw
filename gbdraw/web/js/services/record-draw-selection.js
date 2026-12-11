@@ -197,23 +197,32 @@ export const recordIdentity = ({ uid, sourceIndex, recordCount }) => (
 );
 
 /**
+ * A record's accession: its record ID without a `.<version>` suffix (`BGC0000708.2` -> `BGC0000708`).
+ * @param {string} id a record ID (`cleanKey`)
+ * @returns {string}
+ */
+export const recordAccession = (id) => id.replace(/\.\d+$/, '');
+
+/**
  * Which record of a card's new file continues each record of its file then,
  * after a Replace in the same card (D-05, refining D-20): the one rule for
  * every row a record holds (feature edits, color rule instances, annotations,
  * strokes: `recordKeyMoves`; a record-major Depth matrix: `resliceCardRows`).
  * When every record ID of both files is unique, a record continues as the
- * record of the new file with its accession (its ID without a `.<version>`
- * suffix) when every accession of both files is unique too, so a new version
- * of the same genome keeps its Depth rows (D-32; its feature edits move to
- * the new record, and each feature's edits move to the feature of the new
- * version with the same type, location, and strand when exactly one feature
- * of each version has them, else are pruned at Generate:
- * `continuedRecordPairs`, OV-4034), else as the record with its ID;
+ * record of the new file with its accession (`recordAccession`) when every
+ * accession of both files is unique too, so a new version of the same genome
+ * keeps its Depth rows (D-32; its feature edits move to the new record), else
+ * as the record with its ID;
  * a reordered file keeps each record's rows. A record the new file has no
  * such record for leaves (D-23). Otherwise (a duplicated or missing ID in
  * either file, so no ID names a record) every record continues by place.
  * A matching ID is the same in every pair of files, so the rule composes over
- * several Replaces where IDs name records. -1: the record leaves.
+ * several Replaces where IDs name records. -1: the record leaves. Only a
+ * record that continues as a new version of its accession (the same
+ * `recordAccession`, by ID or by place; D-44) also moves each feature's edits
+ * to the feature of the new version with the same type, location, and strand
+ * when exactly one feature of each version has them (`continuedRecordPairs`,
+ * OV-4034); other edits of features whose ID changed are pruned at Generate.
  * @param {readonly unknown[]} previous the record IDs of the file then, in file order
  * @param {readonly unknown[]} next the record IDs of the new file, in file order
  * @returns {number[]} for each record then, the 0-based place of its record in the new file, or -1
@@ -223,7 +232,7 @@ export const continuedRecordPlaces = (previous, next) => {
   const [before, after] = [ids(previous), ids(next)];
   const unique = (/** @type {string[]} */ list) => list.every(Boolean) && new Set(list).size === list.length;
   if (!unique(before) || !unique(after)) return before.map((_id, place) => (place < after.length ? place : -1));
-  const accession = (/** @type {string[]} */ list) => list.map((id) => id.replace(/\.\d+$/, ''));
+  const accession = (/** @type {string[]} */ list) => list.map(recordAccession);
   const [from, to] = unique(accession(before)) && unique(accession(after)) ? [accession(before), accession(after)] : [before, after];
   return from.map((id) => to.indexOf(id));
 };
@@ -736,8 +745,9 @@ export const drawnRecordIdentities = (records, sources) => {
  * requests (a Replace in the same card): `then`, each record's identity then
  * with the identity of the record it continues as now (null: it leaves), by
  * `continuedRecordPlaces`; `now`, the identities of those cards' records now;
- * `renamed`, each record that continues under another record ID, by its place
- * in the card's file then (`previous`) and now (`next`), with its identity now.
+ * `renamed`, each record that continues as a new version of its accession
+ * (another record ID, the same `recordAccession`; D-44), by its place in the
+ * card's file then (`previous`) and now (`next`), with its identity now.
  * @param {readonly DrawnRecordIdentity[]} previousDrawn
  * @param {readonly DrawnRecordIdentity[]} nextDrawn
  */
@@ -758,7 +768,8 @@ const continuedCardRecords = (previousDrawn, nextDrawn) => {
       const next = places[place];
       const identity = next < 0 ? null : recordIdentity({ uid, sourceIndex: next, recordCount: after.length });
       then.set(recordIdentity({ uid, sourceIndex: place, recordCount: ids.length }), identity);
-      if (identity !== null && after[next] !== id) renamed.push({ card: uid, previous: place, next, now: identity });
+      const version = identity !== null && after[next] !== id && recordAccession(after[next]) === recordAccession(id);
+      if (version) renamed.push({ card: uid, previous: place, next, now: identity });
     });
     after.forEach((_id, place) => now.add(recordIdentity({ uid, sourceIndex: place, recordCount: after.length })));
   });
@@ -770,7 +781,7 @@ const requestKeysOf = (drawn) => new Map(drawn.map(({ identity, requestKey }) =>
 
 /**
  * A record of a card's file then that continues (`continuedRecordPlaces`) as a record of the card's file now under
- * another record ID (a new version of its accession, or a record continued by place; OV-4034, Owner D-42, D-43):
+ * another record ID with the same accession (`recordAccession`), a new version of it (OV-4034, Owner D-42, D-44):
  * its 0-based place in the file then (`previous`) and now (`next`), and the record key its rows have in the new
  * request (`recordKey`, the key `recordKeyMoves` moves them to). Its features take new IDs, which Python names (`continuedFeatureMoves`).
  * @typedef {{ card: string, previous: number, next: number, recordKey: string }} ContinuedRecordPair

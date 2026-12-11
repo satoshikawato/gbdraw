@@ -1758,10 +1758,11 @@ again. A Generate that also replaces or removes the record's file moves none of
 its edits, except after a Replace in the same Circular File card: there each
 record's edits and Depth files go to the record of the new file with its
 accession (its record ID without the version) or, when two records of a file
-share an accession, with its record ID. A new version of a record
-(`NC_000913.3` replaced by `NC_000913.4`) keeps its Depth files and its
-edits: at the next Generate, each feature's edits go to the feature of the new
-version with the same type, location, and strand. When the new version has no
+share an accession, with its record ID. A new version of the same record
+(the same accession, `NC_000913.3` replaced by `NC_000913.4`) keeps its Depth
+files and its edits: at the next Generate, each feature's edits go to the
+feature of the new version with the same type, location, and strand. Feature
+edits follow a new version this way after a Replace in a Linear File card too. When the new version has no
 such feature, or more than one, or the old version had more than one, Generate
 removes that feature's edits as it removes those of features the new record
 lacks. A record the new file has no such
@@ -1777,9 +1778,11 @@ series keeps a file, the question also says that the series stays empty and
 that Generate will ask for a file or its removal. One **Undo** restores the
 file, the Depth files, **Show Depth**, the track rows, and the Legend name and
 color. When record IDs repeat or are missing in either file, every record's
-edits and Depth files go to the record at its place in the file, and each
-feature's edits go to its feature there as they do for a new version. Edits of
-features the new record lacks are removed. Several Replaces before one
+edits and Depth files go to the record at its place in the file. When the
+record there is a new version of the same record (the same accession), each
+feature's edits go to its feature there as they do for a new version; when it
+has another accession, the edits of features whose ID changed are removed.
+Edits of features the new record lacks are removed. Several Replaces before one
 Generate move the edits and the Depth files alike, from the records the last
 Generate drew. **Undo** of that Generate puts them back. Edits made on an "all
 records" card of a gbdraw 0.13.0 Session do not follow its records after the
