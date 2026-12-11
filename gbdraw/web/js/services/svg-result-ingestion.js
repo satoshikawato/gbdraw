@@ -871,12 +871,12 @@ const sameAttributeValue = (name, left, right) => {
 };
 
 // A paint attribute the executor changes keeps Python's value beside it
-// (`resultBaseAttribute`), recorded on the first change. A change to a value
-// that draws the same changes nothing, and one back to the recorded value
-// writes Python's spelling and drops the record, so an element at Python's
-// value is as Python drew it (OV-3951). The index notes each attribute an
-// operation sets, so a reconcile leaves it alone, and whether the pass changed
-// the Result.
+// (`resultBaseAttribute`), recorded on the first change. A value back at the
+// recorded one, in any spelling, writes Python's spelling and drops the
+// record, so an element at Python's value is as Python drew it (OV-3951); any
+// other value that draws as the element does changes nothing. The index notes
+// each attribute an operation sets, so a reconcile leaves it alone, and
+// whether the pass changed the Result.
 /**
  * @param {{ painted: Map<Element, Set<string>>, changed: boolean }} index
  * @param {Element} element
@@ -885,16 +885,18 @@ const sameAttributeValue = (name, left, right) => {
  */
 const setPaintAttribute = (index, element, name, value) => {
   keepPaintAttribute(index, element, name);
-  const current = element.getAttribute(name);
-  let next = value === null ? null : String(value);
-  if (current === null || next === null ? current === next : sameAttributeValue(name, current, next)) return false;
   const base = resultBaseAttribute(name);
   const recorded = element.getAttribute(base);
-  if (recorded === null) element.setAttribute(base, current ?? '');
-  else if (recorded === '' ? next === null : next !== null && sameAttributeValue(name, recorded, next)) {
-    next = recorded || null;
-    element.removeAttribute(base);
-  }
+  const current = element.getAttribute(name);
+  const requested = value === null ? null : String(value);
+  // '' records that Python drew no attribute.
+  const back = recorded !== null && (recorded === '' || requested === null
+    ? (recorded || null) === requested
+    : sameAttributeValue(name, recorded, requested));
+  const next = back ? recorded || null : requested;
+  if (!back && (current === null || next === null ? current === next : sameAttributeValue(name, current, next))) return false;
+  if (back) element.removeAttribute(base);
+  else if (recorded === null) element.setAttribute(base, current ?? '');
   if (next === null) element.removeAttribute(name);
   else element.setAttribute(name, next);
   index.changed = true;

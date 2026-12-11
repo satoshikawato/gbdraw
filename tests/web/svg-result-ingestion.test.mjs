@@ -1078,6 +1078,11 @@ test('a stroke set back to Python\'s width and color in another spelling leaves 
   assert.match(serializeNode(mounted), /stroke="#123456" stroke-width="3" data-gbdraw-base-stroke="gray" data-gbdraw-base-stroke-width="2.0"/);
   reconcileMountedResult(mounted, stroke('gray', 2));
   assert.equal(serializeNode(mounted), python);
+  // A Result saved with the record beside a value back at it (as dev wrote) returns to Python's bytes.
+  part.setAttribute('stroke-width', '2');
+  part.setAttribute('data-gbdraw-base-stroke-width', '2.0');
+  reconcileMountedResult(mounted, stroke('#808080', 2));
+  assert.equal(serializeNode(mounted), python);
 });
 
 test('a reconcile returns only the listed paint domains to Python and applies every operation', () => {
