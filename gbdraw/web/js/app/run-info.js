@@ -202,7 +202,10 @@ const filenameCollisionKey = (name) => String(name || '')
  * @param {number} suffix
  */
 const suffixedFilename = (name, suffix) => {
-  const dot = name.lastIndexOf('.');
+  // A compressed file keeps its whole extension (x.bed.gz -> x-2.bed.gz): the CLI reads a `.bed`/`.bed.gz` name
+  // under Auto as BED, as the request's decoder reads the resource's name.
+  const compressedDot = /\.gz$/i.test(name) ? name.lastIndexOf('.', name.length - 4) : -1;
+  const dot = compressedDot > 0 ? compressedDot : name.lastIndexOf('.');
   return dot > 0
     ? `${name.slice(0, dot)}-${suffix}${name.slice(dot)}`
     : `${name}-${suffix}`;

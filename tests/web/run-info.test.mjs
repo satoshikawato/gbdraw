@@ -1601,6 +1601,25 @@ test('the depth series settings have their CLI flags in the Source recipe and re
     names: Object.fromEntries(Object.entries(named.resources).map(([id, descriptor]) => [id, originalNames[id] || descriptor.name]))
   });
   assert.deepEqual({ cli: cliFormats, decoded: decodedFormats }, { cli: ['bed', 'auto', 'bed'], decoded: ['bed', 'auto', 'bed'] });
+  // Two files whose names differ only in letter case get a numbered name in the recipe; the number goes before a
+  // compressed file's whole extension, so `.bed.gz` still says BED (x-2.bed.gz, not x.bed-2.gz).
+  const twins = withTracks([{}, {}]);
+  twins.resources['depth-0'] = resource('depth-track-file', 'peaks.bed.gz', 'input\t0\t10\n');
+  twins.resources['depth-1'] = resource('depth-track-file', 'Peaks.bed.gz', 'input\t0\t10\n');
+  const twinNames = { ...twins.webFiles?.resourceOriginalNames };
+  delete twinNames['depth-0'];
+  delete twinNames['depth-1'];
+  twins.webFiles = { ...twins.webFiles, resourceOriginalNames: twinNames };
+  const twinRecipe = await buildSourceRecipe(twins);
+  assert.equal(twinRecipe.available, true, twinRecipe.unavailableReason);
+  const twinArgs = buildRunInfo({ mode: 'circular', sourceRecipe: twinRecipe }).sourceRecipe.commandArgs.slice(2);
+  const twinFormats = await evaluatePython([
+    'from gbdraw.circular import _get_args',
+    'from gbdraw.cli_utils.common import depth_track_inputs_from_args',
+    'result = [track.format for track in depth_track_inputs_from_args(_get_args(payload["args"]))]'
+  ].join('\n'), { args: twinArgs });
+  assert.deepEqual(twinFormats, ['bed', 'bed'], JSON.stringify(twinArgs));
+  assert.deepEqual(twinRecipe.generatedFiles.map(({ name }) => name), ['peaks.bed.gz', 'Peaks-2.bed.gz']);
   const auto = withTracks([{}]);
   auto.resources['depth-0'] = resource('depth-track-file', 'sites.bed', 'input\t0\t10\n');
   auto.webFiles = { ...auto.webFiles, resourceOriginalNames: { ...auto.webFiles?.resourceOriginalNames, 'depth-0': 'sites.bed' } };
