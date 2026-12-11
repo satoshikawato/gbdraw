@@ -12,11 +12,9 @@ whatever letters they have (OV-1743).
 from __future__ import annotations
 
 import inspect
-import math
 import re
 import subprocess
 import sys
-import xml.etree.ElementTree as ET
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -32,7 +30,7 @@ from gbdraw.config.models import CircularRenderProfile, GbdrawConfig, LinearRend
 from gbdraw.config.modify import modify_config_dict
 from gbdraw.config.toml import load_config_toml
 from gbdraw.core import text as core_text
-from gbdraw.core.text import drawn_text_box, get_font_vertical_metrics, text_ink, text_ink_offsets
+from gbdraw.core.text import drawn_text_box, get_font_vertical_metrics, text_ink
 from gbdraw.diagrams.linear.assemble import _axis_ruler_extents
 from gbdraw.features.objects import FeatureLocationPart, FeatureObject
 from gbdraw.labels.circular import prepare_label_list
@@ -42,6 +40,7 @@ from gbdraw.render.drawers.circular.labels import LabelDrawer as CircularLabelDr
 from gbdraw.render.groups.linear.definition import DefinitionGroup, LinearDefinitionStyle
 from gbdraw.render.groups.linear.length_bar import RULER_LABEL_OFFSET, RULER_TICK_LENGTH, LengthBarGroup
 from gbdraw.svg.circular_ticks import resolve_circular_tick_label_geometry
+from tests.utils.svg_figure import overlap_depth, read_figure
 
 # The must-pass cases (OV-165 PR-2 survey): an inward radial ``multipart enzyme`` lane, HmmtDNA's embedded
 # sRNA, and a centre name line that stays one line (rule L never wraps it). They pass with the point-mode reserve and keep passing.
@@ -339,85 +338,6 @@ def test_every_label_and_tick_layout_width_holds_the_drawn_ink() -> None:
 
 
 # 11: the drawn labels of Gallery-quality figures neither overlap nor go missing.
-_NUM = r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?"
-_SVG = "{http://www.w3.org/2000/svg}"
-Affine = tuple[float, float, float, float, float, float]
-
-
-def _compose(a: Affine, b: Affine) -> Affine:
-    return (
-        a[0] * b[0] + a[2] * b[1],
-        a[1] * b[0] + a[3] * b[1],
-        a[0] * b[2] + a[2] * b[3],
-        a[1] * b[2] + a[3] * b[3],
-        a[0] * b[4] + a[2] * b[5] + a[4],
-        a[1] * b[4] + a[3] * b[5] + a[5],
-    )
-
-
-def _transform(text: str | None) -> Affine:
-    matrix: Affine = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
-    for name, args in re.findall(r"(\w+)\s*\(([^)]*)\)", text or ""):
-        values = [float(value) for value in re.findall(_NUM, args)]
-        if name == "translate":
-            step: Affine = (1.0, 0.0, 0.0, 1.0, values[0], values[1] if len(values) > 1 else 0.0)
-        elif name == "rotate":
-            cos, sin = math.cos(math.radians(values[0])), math.sin(math.radians(values[0]))
-            cx, cy = (values[1], values[2]) if len(values) == 3 else (0.0, 0.0)
-            step = (cos, sin, -sin, cos, cx - cos * cx + sin * cy, cy - sin * cx - cos * cy)
-        else:
-            raise AssertionError(f"unexpected transform {name}")
-        matrix = _compose(matrix, step)
-    return matrix
-
-
-def _drawn_label_quads(svg: Path) -> list[list[tuple[float, float]]]:
-    """The ink of every drawn external feature label (not on a text path), as a quadrilateral on the canvas."""
-    quads: list[list[tuple[float, float]]] = []
-
-    def walk(element: ET.Element, matrix: Affine) -> None:
-        if element.tag == f"{_SVG}defs":
-            return
-        matrix = _compose(matrix, _transform(element.get("transform")))
-        if (
-            element.tag == f"{_SVG}text"
-            and element.get("data-label-feature-id")
-            and not any(child.tag == f"{_SVG}textPath" for child in element.iter())
-        ):
-            offsets = text_ink_offsets(
-                "".join(element.itertext()),
-                element.get("font-family", ""),
-                float(re.findall(_NUM, element.get("font-size", "12"))[0]),
-                dominant_baseline=element.get("dominant-baseline", "auto"),
-                text_anchor=element.get("text-anchor", "start"),
-            )
-            assert offsets is not None
-            left, right, top, bottom = offsets
-            x, y = float(element.get("x", 0.0)), float(element.get("y", 0.0))
-            quads.append([
-                (matrix[0] * px + matrix[2] * py + matrix[4], matrix[1] * px + matrix[3] * py + matrix[5])
-                for px, py in ((x + left, y + top), (x + right, y + top), (x + right, y + bottom), (x + left, y + bottom))
-            ])
-        for child in element:
-            walk(child, matrix)
-
-    walk(ET.parse(svg).getroot(), (1.0, 0.0, 0.0, 1.0, 0.0, 0.0))
-    return quads
-
-
-def _overlap_depth(p: list[tuple[float, float]], q: list[tuple[float, float]]) -> float:
-    """How deep two convex quadrilaterals overlap along their separating axes (<= 0: apart)."""
-    depth = math.inf
-    for quad in (p, q):
-        for (x1, y1), (x2, y2) in zip(quad, quad[1:] + quad[:1]):
-            norm = math.hypot(x2 - x1, y2 - y1) or 1.0
-            axis = (-(y2 - y1) / norm, (x2 - x1) / norm)
-            pp = [axis[0] * x + axis[1] * y for x, y in p]
-            qq = [axis[0] * x + axis[1] * y for x, y in q]
-            depth = min(depth, min(max(pp), max(qq)) - max(min(pp), min(qq)))
-    return depth
-
-
 GALLERY_CASES = {
     "tobacco": (["--session", str(SESSIONS / "tobacco-chloroplast.gbdraw")], 118),
     "hmmtdna-serif": (
@@ -441,9 +361,12 @@ def test_gallery_labels_keep_their_count_and_do_not_overlap(case: str, tmp_path:
         [sys.executable, "-m", "gbdraw.cli", "circular", *args, "-f", "svg", "--overwrite", "-o", str(output)],
         cwd=REPO_ROOT, check=True, capture_output=True, text=True,
     )
-    quads = _drawn_label_quads(output.with_suffix(".svg"))
+    # The ink of every drawn external feature label (not on a text path): one convex part each.
+    quads = [
+        label.parts[0] for label in read_figure(output.with_suffix(".svg")).texts_of("feature-label") if not label.on_path
+    ]
     overlaps = [
-        (i, j) for i in range(len(quads)) for j in range(i + 1, len(quads)) if _overlap_depth(quads[i], quads[j]) > 1e-3
+        (i, j) for i in range(len(quads)) for j in range(i + 1, len(quads)) if overlap_depth(quads[i], quads[j]) > 1e-3
     ]
     assert (len(quads), overlaps) == (expected_count, [])
 
