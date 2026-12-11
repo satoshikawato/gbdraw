@@ -2051,7 +2051,7 @@ def _assert_feature_presentation(
         or cox1_id in rendered
         or nd1_id not in rendered
         or atp6_id not in rendered
-        or len(underlays) != 2
+        or len(underlays) != 1
         or {element.attrib["data-gbdraw-feature-id"] for element in underlays}
         != {compute_feature_hash(next(feature for feature in record.features if feature.type == "D-loop"), record_id=record.id)}
     ):
