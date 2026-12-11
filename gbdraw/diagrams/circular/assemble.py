@@ -1470,11 +1470,13 @@ def _record_track_ink(
     slots: Sequence[CircularResolvedSlot],
     sources: CircularTrackInkSources,
     annotation_labels: Mapping[str, Sequence[CircularAnnotationLabel]],
-    renderers: frozenset[str] | None = None,
+    *,
+    data_paint: bool = False,
 ) -> tuple[CircularInk, ...]:
     """What the record's tracks paint, from the owners that draw them (D-18), read with the same slot sources
-    the drawing reads (``_draw_resolved_circular_slot``); with ``renderers``, only the slots of those renderers
-    (``DATA_TRACK_RENDERERS``) and not the axis circle.
+    the drawing reads (``_draw_resolved_circular_slot``); with ``data_paint``, only what the ``auto`` protection
+    boxes an inner label on: the slots of ``DATA_TRACK_RENDERERS``, not the axis circle, and an annotation mark by
+    its outline and lines, not its fill.
 
     It reads the radial layout's axis and resolved slots only, not the centre band or the outer content radius
     (OV-2111).
@@ -1492,10 +1494,10 @@ def _record_track_ink(
     record_transform = (
         sources.record_transform if sources.record_transform is not None else unset_record_transform(gb_record)
     )
-    inks: list[CircularInk] = [] if renderers is not None else [CircularInkRing(axis.paint_band_px)]
+    inks: list[CircularInk] = [] if data_paint else [CircularInkRing(axis.paint_band_px)]
     for slot in slots:
         renderer = str(slot.renderer)
-        if slot.draw_band_px is None or (renderers is not None and renderer not in renderers):
+        if slot.draw_band_px is None or (data_paint and renderer not in DATA_TRACK_RENDERERS):
             continue
         norm_factor = _slot_norm_factor(slot, canvas_radius)
         slot_data = sources.slot_data.get(str(slot.id))
@@ -1537,7 +1539,7 @@ def _record_track_ink(
                 painted: tuple[CircularInk, ...] = _kept_measure(
                     lambda measures: measures.inks,
                     (slot.id, sources.annotation_record_index, record_length),
-                    (annotation_layout, ring, params, labels),
+                    (annotation_layout, ring, params, labels, data_paint),
                     partial(
                         circular_annotation_track_ink,
                         annotation_layout,
@@ -1546,6 +1548,7 @@ def _record_track_ink(
                         ring=ring,
                         params=params,
                         labels=labels,
+                        fills=not data_paint,
                     ),
                 )
                 inks.extend(painted)
@@ -1617,7 +1620,8 @@ def _definition_lines_on_tracks(inks: Sequence[CircularInk], definition_text: Se
 
 
 # The renderers that draw a record's data (``_record_track_ink``): the ``auto`` protection boxes an inner label whose
-# letters lie on their paint. Feature blocks, the scale, the axis circle and spacers are not data.
+# letters lie on their paint; of an annotation mark, on its outline and lines, not on its fill, whose letters stay
+# legible. Feature blocks, the scale, the axis circle and spacers are not data.
 DATA_TRACK_RENDERERS: frozenset[str] = frozenset(
     {"dinucleotide_content", "dinucleotide_skew", "depth", "feature_density", "sequence_conservation", "annotations"}
 )
@@ -1633,7 +1637,7 @@ def _labels_on_data_paint(
     tick_numbers: Callable[[], Sequence[TickNumber]],
 ) -> list[CircularLabel]:
     """Copies of the drawn ``labels``; under the ``auto`` protection, each inner label whose letters' box (turned
-    with its letters) meets the paint of the data tracks (``_record_track_ink`` of ``DATA_TRACK_RENDERERS`` on
+    with its letters) meets the paint of the data tracks (``_record_track_ink`` with ``data_paint`` on
     ``layout``, from each record's ``track_ink_sources``, as the definition-over-track check reads it, without the
     region labels' letters, which are text and not paint; built only when there is an inner label) is marked
     ``on_data_paint``, and its box is drawn (``FeatureLabelStyle.draws_box``), cut away over the letters of the
@@ -1648,7 +1652,7 @@ def _labels_on_data_paint(
     paint = tuple(
         ink
         for sources in track_ink_sources()
-        for ink in _record_track_ink(layout.axis, layout.slots, sources, {}, DATA_TRACK_RENDERERS)
+        for ink in _record_track_ink(layout.axis, layout.slots, sources, {}, data_paint=True)
     ) if inner else ()
     boxed = []
     for label in inner:

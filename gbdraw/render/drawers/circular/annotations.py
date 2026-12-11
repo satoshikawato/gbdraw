@@ -1407,9 +1407,10 @@ def _mark_ink(
     record_length: int,
     ring: AnnotationRing,
     params: AnnotationTrackParams,
+    fills: bool = True,
 ) -> list[CircularInk]:
     """What ``circular_annotation_track_content`` paints for one placement's mark: its band or highlight (its area
-    when filled, else its outline), or its line with its end caps."""
+    when filled and ``fills``, else its outline), or its line with its end caps."""
 
     annotation = placement.annotation
     inks: list[CircularInk] = []
@@ -1423,7 +1424,7 @@ def _mark_ink(
             start_turn, end_turn = _turn(start, record_length), _turn(end, record_length)
             ends = _piece_ends(start, end, part)
             if annotation.mark in {"band", "highlight"}:
-                if _band_fill(annotation.mark, style) != "none":
+                if fills and _band_fill(annotation.mark, style) != "none":
                     inks.append(CircularInkRing(RadialBand(lane_inner - pad, lane_outer + pad), start_turn, end_turn))
                 elif pad > 0:
                     inks.extend(
@@ -1467,9 +1468,12 @@ def circular_annotation_track_ink(
     ring: AnnotationRing,
     params: AnnotationTrackParams,
     labels: Sequence[CircularAnnotationLabel] = (),
+    fills: bool = True,
 ) -> tuple[CircularInk, ...]:
     """What ``circular_annotation_track_content`` paints with the same arguments: each band or highlight (its
-    area when filled, else its outline), each line with its end caps, and the labels' letters."""
+    area when filled, else its outline), each line with its end caps, and the labels' letters. Without ``fills``, a
+    filled band or highlight counts by its outline only (its stroke), as the white box of an inner feature label reads
+    the track (``_labels_on_data_paint``): a label that only lies on a mark's fill is legible without it."""
 
     if record_length <= 0:
         return ()
@@ -1483,7 +1487,10 @@ def circular_annotation_track_ink(
     for placement in placements:
         annotation = placement.annotation
         inks.extend(
-            _mark_ink(track, placement, slot_lane_width, strand_lanes, record_length=record_length, ring=ring, params=params)
+            _mark_ink(
+                track, placement, slot_lane_width, strand_lanes, record_length=record_length, ring=ring, params=params,
+                fills=fills,
+            )
         )
         label = labels_by_id.get(annotation.id)
         if label is not None:

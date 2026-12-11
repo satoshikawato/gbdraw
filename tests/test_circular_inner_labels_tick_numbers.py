@@ -4,7 +4,7 @@ With a ticks slot between the feature track and the inner labels (``--separate_s
 inner labels were drawn over the numbers ("SimC" and "PmgC-like head morphogenesis" over "50 kbp" of NC_005856.1).
 The figures are drawn by the command line; the tests read the labels the label drawer is given, the letters of the
 numbers the drawn tick groups have (``TickSlotLayout.numbers``) and what the data tracks paint (``_record_track_ink``
-of ``DATA_TRACK_RENDERERS``). Whether a label is over a number is the placement's own test
+with ``data_paint``). Whether a label is over a number is the placement's own test
 (``labels_over_tick_numbers``). The inner labels are held inside the numbers whatever paint they land on, and under
 the default protection (``auto``) every inner label whose letters lie on a data track's paint gets the white box of
 ``--label_protection box``; the tests find those labels on their own (each label's letters' box against the paint,
@@ -84,6 +84,8 @@ class _Drawn:
         self.inner_labels: list[CircularLabel] = []
         self.total_length = 0
         self.data_paint: tuple[CircularInk, ...] = ()
+        # The axis, slots and paint sources each read of the data paint was given.
+        self.data_paint_inputs: list[tuple[Any, Sequence[Any], Any]] = []
         # The convex parts of the drawn region labels' letters.
         self.region_letters: list[tuple[tuple[float, float], ...]] = []
 
@@ -124,10 +126,11 @@ def _draw(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, gbk: Path, args: tupl
         drawn.numbers.extend(number.letters for number in layout.numbers)
         return layout
 
-    def paint(axis: Any, slots: Sequence[Any], sources: Any, annotation_labels: Any, *renderers: Any) -> tuple[CircularInk, ...]:
-        inks = track_ink(axis, slots, sources, annotation_labels, *renderers)
-        if renderers and renderers[0] is not None:
+    def paint(axis: Any, slots: Sequence[Any], sources: Any, annotation_labels: Any, **kwargs: Any) -> tuple[CircularInk, ...]:
+        inks = track_ink(axis, slots, sources, annotation_labels, **kwargs)
+        if kwargs.get("data_paint"):
             drawn.data_paint += inks
+            drawn.data_paint_inputs.append((axis, slots, sources))
         return inks
 
     def labels(canvas: Any, gb_record: Any, canvas_config: Any, **kwargs: Any) -> Any:
@@ -260,6 +263,71 @@ def test_a_warm_render_reuses_the_labels_held_off_the_numbers(tmp_path: Path, tr
         for stages in (first, again, window)
     ]
     assert counts == [(1, 0, 0), (0, 1, 0), (0, 1, 0)]
+
+
+# A pale highlight under lambda's inner labels from the features to the GC content (as Gallery's tobacco tints its
+# regions), between these positions; its outline as the table gives it.
+TINT_START, TINT_END = 22000, 36000
+TINT_TRACKS = (
+    "--labels", "both",
+    "--circular_track_slot", "features:features",
+    "--circular_track_slot",
+    "tint:annotations@set_id=tint,side=overlay,anchor_slot=features,layer=underlay,to_slot=gc_content,"
+    "marks=highlight,padding_px=0,show_labels=false,z=-1",
+    "--circular_track_slot", "gc_content:dinucleotide_content@side=inside,r=0.56,w=0.08",
+)
+
+
+def _letter_turns(label: CircularLabel, total_length: int) -> tuple[float, float]:
+    """The least and greatest turn (from the top, clockwise) of a label's letters' box corners."""
+
+    ink = circular_label_ink(label, total_length, FeatureLabelStyle("none", "none", False))
+    corners = [ink.from_label_frame(corner) for corner in (
+        (ink.ink.min_x, ink.ink.min_y), (ink.ink.max_x, ink.ink.min_y),
+        (ink.ink.max_x, ink.ink.max_y), (ink.ink.min_x, ink.ink.max_y),
+    )]
+    turns = [math.atan2(x, -y) / (2.0 * math.pi) % 1.0 for x, y in corners]
+    return min(turns), max(turns)
+
+
+@pytest.mark.circular
+def test_a_label_on_an_annotation_fill_gets_no_box_one_across_its_outline_does(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Lambda's inner labels over a pale highlight with a black outline, and the GC content: a label whose letters
+    lie only on the highlight's fill is legible and gets no box; the GC paint boxes the labels it boxes without the
+    highlight; and the labels whose letters cross the highlight's end lines are boxed too, and no other. The box's
+    paint (no fill) and the whole paint the definition-over-track check reads (with the fill) are measured apart
+    when one assembly keeps its annotation measures for both, in either order."""
+
+    table = tmp_path / "tint.tsv"
+    table.write_text(
+        "set_id\tid\tmark\tstart\tend\tfill\tfill_opacity\tstroke\tstroke_width\n"
+        f"tint\tlate\thighlight\t{TINT_START}\t{TINT_END}\t#7b68b5\t0.18\t#000000\t2\n",
+        encoding="utf-8",
+    )
+    plain, _ = _draw(tmp_path / "plain", monkeypatch, LAMBDA, TINT_TRACKS)
+    tinted, drawn = _draw(tmp_path / "tint", monkeypatch, LAMBDA, ("--annotation_table", str(table), *TINT_TRACKS))
+    start, end = TINT_START / drawn.total_length, TINT_END / drawn.total_length
+    turns = [(str(label["feature_id"]), _letter_turns(label, drawn.total_length)) for label in drawn.inner_labels]
+    across_ends = {feature_id for feature_id, (low, high) in turns if low < start < high or low < end < high}
+    on_fill = {feature_id for feature_id, (low, high) in turns if start < low and high < end} - across_ends
+    added = _boxed(tinted) - _boxed(plain)
+
+    assert _boxed(plain) and len(on_fill - _boxed(plain)) >= 3
+    assert not (on_fill & added)
+    assert added and added <= across_ends
+
+    axis, slots, sources = drawn.data_paint_inputs[0]
+
+    def painted(data_paint: bool) -> list[str]:
+        return [repr(ink) for ink in assemble._record_track_ink(axis, slots, sources, {}, data_paint=data_paint)]
+
+    alone = {data_paint: painted(data_paint) for data_paint in (False, True)}
+    assert alone[False] != alone[True]
+    for order in ((False, True), (True, False)):
+        with assemble.kept_annotation_measures(assemble.CircularAnnotationMeasures()):
+            assert [painted(data_paint) for data_paint in order] == [alone[data_paint] for data_paint in order]
 
 
 V0145_WEB_CIRCULAR_SESSION = (
