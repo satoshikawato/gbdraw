@@ -298,3 +298,57 @@ def test_a_render_with_the_same_leaders_tests_no_leader_against_the_numbers_agai
     assert warm_tests == 0
     assert warm.get("renderStageBuild:ticks_content", 0) == 0
     assert same == backed
+
+
+def _painted_outer_radius(svg: str, slot_id: str) -> float:
+    """The farthest point from the centre that the paths of track slot ``slot_id`` draw (their M and L points)."""
+
+    _tag, body = _group(svg, f'data-gbdraw-slot-id="{slot_id}"')
+    radii = [
+        math.hypot(float(x), float(y))
+        for d in re.findall(r' d="([^"]+)"', body)
+        for x, y in re.findall(r"[ML]\s*([-\d.]+)[ ,]([-\d.]+)", d)
+    ]
+    assert radii
+    return max(radii)
+
+
+def _nearest_radius(start: tuple[float, float], end: tuple[float, float]) -> float:
+    steps = max(2, int(math.hypot(end[0] - start[0], end[1] - start[1]) * 4))
+    return min(
+        math.hypot(start[0] + (end[0] - start[0]) * i / steps, start[1] + (end[1] - start[1]) * i / steps)
+        for i in range(steps + 1)
+    )
+
+
+@pytest.mark.circular
+@pytest.mark.parametrize(
+    ("gbk", "order"),
+    [
+        (ZEBRAFISH, "gc_content,features,ticks,gc_skew"),
+        (HUMAN, "gc_content,features,ticks,gc_skew"),
+        (ZEBRAFISH, "gc_skew,gc_content,features,ticks"),
+    ],
+    ids=["zebrafish-gc-content-outside", "human-gc-content-outside", "zebrafish-two-rings-outside"],
+)
+def test_outer_labels_and_their_elbows_keep_clear_of_a_ring_outside_the_features(tmp_path, gbk, order) -> None:
+    """OV-3320: a plot ring standing outside the features holds the outer labels off as a scale there does
+    (OV-3301): every label's letters and every leader's run from its elbow to its label stay past what the ring
+    paints. The leader's radial part from the feature to the elbow crosses the ring, as it crosses a scale."""
+
+    svg = _draw(
+        tmp_path, gbk, "--circular_track_order", order, "--circular_track_axis_index", "1",
+        "--labels", "out", "--label_font_size", "10",
+    )
+    rings = [slot for slot in order.split(",")[: order.split(",").index("features")]]
+    ring_outer = max(_painted_outer_radius(svg, slot) for slot in rings)
+    on_ring = sorted(
+        label
+        for label, (x0, y0, x1, y1) in _label_boxes(svg)
+        if min(math.hypot(x0 + (x1 - x0) * i / 12, y0 + (y1 - y0) * j / 4) for i in range(13) for j in range(5))
+        <= ring_outer
+    )
+    runs_on_ring = sum(_nearest_radius(start, end) <= ring_outer for start, end in _leaders(svg)[::2])
+
+    assert on_ring == []
+    assert runs_on_ring == 0

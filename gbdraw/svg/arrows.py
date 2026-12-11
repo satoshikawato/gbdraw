@@ -290,11 +290,12 @@ def block_path_with_open_caps(
     """
     if not open_tail and end_cap is None:
         return ["block", path]
-    outline = path.rstrip().removesuffix("z")
+    # No separator is left at the end (OV-3296): the outline's bytes are its commands, as the Web writes them.
+    outline = path.rstrip().removesuffix("z").rstrip()
     if not open_tail:
         if tail_cap is None:
             raise ValueError("An open head requires the authored tail-cap command")
-        outline += tail_cap
+        outline += " " + tail_cap
     if end_cap is not None:
         # The cap is a whole command: its last number must not continue (``L 200,-1`` is not ``L 200,-12``).
         cap = re.search(re.escape(end_cap) + r"(?![\d.eE])", outline)

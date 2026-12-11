@@ -384,3 +384,18 @@ def test_an_outline_with_one_open_end_is_one_joined_stroke():
     assert [point for segment in _segments(outline) for point in segment[1:]] == [
         (10, 5), (0, 5), (0, 5), (0, 0), (0, 0), (10, 0),
     ]
+
+
+@pytest.mark.parametrize("mode", ["linear", "circular"])
+@pytest.mark.parametrize("shaft", [1.0, 0.5])
+@pytest.mark.parametrize(
+    "case", sorted(name for name, (_location, blocks) in CASES.items() if any(b.open_low or b.open_high for b in blocks))
+)
+def test_an_open_outline_has_no_trailing_separator(case, shaft, mode):
+    # OV-3296: an outline whose tail is open kept the space before the fill's closing "z" ("... 247.203,-296.587 ");
+    # the Web wrote the same path without it, so a CLI and a Web render of one Session differed in that attribute.
+    location, _expected = CASES[case]
+    root = _svg(mode, _record(location), shaft=shaft)
+    paths = [node.get("d", "") for node in root.iter() if node.get("data-gbdraw-feature-part") == "block"]
+    assert any(node.get("id", "").endswith("__outline") for node in root.iter())
+    assert [d for d in paths if d != d.strip()] == []
