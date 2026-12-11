@@ -787,23 +787,30 @@ const fb = { type: 'CDS', svg_id: 'b', fill_color: '#54bcf8', qualifiers: { gene
 const ruleA = { feat: 'CDS', qual: 'gene', val: '^a$', color: '#ff0000', cap: 'tRNA' };
 const ruleB = { ...ruleA, val: '^b$', color: '#e6194b' };
 const STROKE = { strokeColor: '#111111', strokeWidth: 3 };
-const typeRowCommit = async ({ rows, listed = rows.map(([key]) => key), features, rules, edit, strokeOn, strokes = {}, colors = {}, commit = [] }) => {
-  const s = setup();
+// `deleted`: the rows the user deleted, [key, color]; the displayed Result's inventory has them after `rows`, and
+// the Result draws them hidden, as Python draws a deleted row.
+// The displayed Result and the Legend of `s`, and the Legend owner over them.
+const typeRowState = async (s, { rows, features, rules, strokeOn, strokes = {}, colors = {}, deleted = [], listed = rows.map(([key]) => key) }) => {
   const ref = (value) => ({ value });
   s.state.extractedFeatures.value = features;
   Object.assign(s.state, {
     appliedPaletteColors: ref({ CDS: '#54bcf8', tRNA: '#e6194b' }),
-    originalLegendOrder: ref(rows.map(([key]) => key)), deletedLegendEntries: ref([]), dormantLegendEntries: ref([]),
-    originalLegendColors: ref(Object.fromEntries(rows)), legendStrokeOverrides: { ...strokes, [strokeOn]: { ...STROKE } },
-    legendColorOverrides: { ...colors }, adv: {}, selectedResultIndex: ref(0), svgContainer: mounted(rows), svgContent: ref('<svg/>')
+    originalLegendOrder: ref([...rows, ...deleted].map(([key]) => key)),
+    deletedLegendEntries: ref(deleted.map(([key, color]) => ({ caption: key, originalCaption: key, color }))), dormantLegendEntries: ref([]),
+    originalLegendColors: ref(Object.fromEntries([...rows, ...deleted])), legendStrokeOverrides: { ...strokes, [strokeOn]: { ...STROKE } },
+    legendColorOverrides: { ...colors }, adv: {}, selectedResultIndex: ref(0), svgContainer: mounted([...rows, ...deleted.map(([key, color]) => [key, color, { display: 'none' }])]), svgContent: ref('<svg/>')
   });
   s.state.manualSpecificRules.push(...rules.map((rule) => ({ ...rule })));
   // The displayed Result was drawn from the current rules, so their matches are known.
   assert.equal(await s.preparation.prepare(s.state.manualSpecificRules), true);
   s.state.legendEntries.value = listed.map((key) => ({ caption: key, originalCaption: key }));
-  const legend = createLegendManager({
+  return createLegendManager({
     state: s.view, commitLegendRowRules: () => true, readLegendRowColors: (drawing) => displayedLegendRowColors(s.view, drawing, [])
   });
+};
+const typeRowCommit = async ({ edit, commit = [], ...result }) => {
+  const s = setup();
+  const legend = await typeRowState(s, result);
   let live = null;
   // The first preparation is the commit's; applying it changes the Legend rows the commit's input reads, which
   // makes the commit prepare once more, and that second answer is not the one to read.
@@ -815,7 +822,7 @@ const typeRowCommit = async ({ rows, listed = rows.map(([key]) => key), features
     live = {
       keys: drawing.legendEntries.value.map(legendEntryKey), strokes: { ...drawing.legendStrokeOverrides },
       colors: { ...drawing.legendColorOverrides }, rekeyed: [...s.rekeyed()], owned: [...s.ownedKeys()],
-      takenOver: [...(s.typeRowsTakenOver() || [])]
+      takenOver: [...(s.typeRowsTakenOver() || [])], deleted: drawing.deletedLegendEntries.value.map(legendEntryKey)
     };
   });
   assert.equal(await s.actions.commitSpecificRules(edit, ...commit), true);
@@ -910,6 +917,63 @@ test('removing a rule keeps the place of the type row it gives back in a sorted 
   assert.deepEqual(live.keys, ['tRNA', 'other proteins'], 'the CDS type\'s row keeps its place in the sorted order');
   assert.deepEqual({ ...live.strokes['other proteins'] }, STROKE, 'and its records');
 });
+// OV-4130: a deletion hides a row by its key. With the type row "tRNA" deleted, adding rule H gives rule G's row
+// (listed as "tRNA [#ff0000]") the key "tRNA" of the deleted row, which Generate no longer draws: the commit drops
+// that deletion with the row's other records, so G's row, which the user never deleted, stays listed.
+test('adding a rule that takes a deleted type row\'s features keeps the rule row that takes its key listed (OV-4130)', async () => {
+  const live = await typeRowCommit({
+    rows: [['tRNA [#ff0000]', '#ff0000'], ['other proteins', '#54bcf8']], deleted: [['tRNA', '#e6194b']], features: [fa, fb, ft],
+    rules: [ruleA], edit: (current) => [...current, ruleH], strokeOn: 'tRNA [#ff0000]'
+  });
+  assert.deepEqual(live.rekeyed, [['tRNA [#ff0000]', 'tRNA']], 'rule G\'s row takes the key `gbdraw circular` draws it under');
+  assert.deepEqual(live.keys, ['tRNA', 'other proteins', 'x'], 'rule G\'s row stays listed under that key');
+  assert.deepEqual({ ...live.strokes.tRNA }, STROKE, 'with its stroke record');
+  assert.deepEqual(live.deleted, [], 'and the deleted type row\'s deletion goes, as its other records do');
+});
+// A deleted rule row that a commit re-keys stays deleted under its new key.
+test('adding a rule that takes a type row\'s features keeps a deleted rule row deleted under its new key (OV-4130)', async () => {
+  const live = await typeRowCommit({
+    rows: [['other proteins', '#54bcf8'], ['tRNA', '#e6194b']], deleted: [['tRNA [#ff0000]', '#ff0000']], features: [fa, fb, ft],
+    rules: [ruleA], edit: (current) => [...current, ruleH], strokeOn: 'tRNA [#ff0000]'
+  });
+  assert.deepEqual(live.rekeyed, [['tRNA [#ff0000]', 'tRNA']]);
+  assert.deepEqual(live.deleted, ['tRNA'], 'the deletion follows rule G\'s row to its new key');
+  assert.deepEqual(live.keys, ['other proteins', 'x'], 'rule G\'s row is not listed, and the type row it takes over goes');
+  assert.deepEqual({ ...live.strokes.tRNA }, STROKE, 'rule G\'s stroke record follows its row');
+});
+// The commit writes the deletions in its History step: Undo deletes the type row again and lists rule G's row under
+// its old key.
+test('Undo of a commit that drops a deleted type row\'s deletion deletes that row again (OV-4130)', () => withDocument(async () => {
+  let legend = null;
+  /** @param {Record<string, any>} state */
+  const snapshot = (state) => () => structuredClone({
+    rules: state.manualSpecificRules, entries: state.legendEntries.value, deleted: state.deletedLegendEntries.value
+  });
+  /** @param {Record<string, any>} state */
+  const restore = (state) => ({ rules, entries, deleted }) => {
+    state.manualSpecificRules.splice(0, Infinity, ...structuredClone(rules));
+    state.legendEntries.value = structuredClone(entries);
+    state.deletedLegendEntries.value = structuredClone(deleted);
+  };
+  const s = setup(undefined, {
+    createHistory: (state) => createHistoryManager({
+      buildIntent: snapshot(state), applyIntent: restore(state), buildCheckpoint: snapshot(state), applyCheckpoint: restore(state)
+    }),
+    prepareFileLegendEntries: (...args) => legend.prepareFileLegendEntries(...args)
+  });
+  legend = await typeRowState(s, {
+    rows: [['tRNA [#ff0000]', '#ff0000'], ['other proteins', '#54bcf8']], deleted: [['tRNA', '#e6194b']], features: [fa, fb, ft],
+    rules: [ruleA], strokeOn: 'tRNA [#ff0000]'
+  });
+  await s.history.initializeIntentBaseline();
+  assert.equal(await s.actions.commitSpecificRules((current) => [...current, ruleH]), true);
+  assert.deepEqual(s.state.legendEntries.value.map(legendEntryKey), ['tRNA', 'other proteins', 'x']);
+  assert.deepEqual(s.state.deletedLegendEntries.value.map(legendEntryKey), [], 'the commit drops the deletion');
+  await s.history.undo();
+  assert.deepEqual(s.state.manualSpecificRules.map((rule) => rule.cap), ['tRNA']);
+  assert.deepEqual(s.state.legendEntries.value.map(legendEntryKey), ['tRNA [#ff0000]', 'other proteins']);
+  assert.deepEqual(s.state.deletedLegendEntries.value.map(legendEntryKey), ['tRNA'], 'Undo deletes the type row again');
+}));
 // OV-2193: renaming a whole row into another listed rule row of its color joins the two rows. The joined row is no
 // type row a re-keyed rule row takes over, so it keeps its place and its records, and the renamed row's records do
 // not move onto it.

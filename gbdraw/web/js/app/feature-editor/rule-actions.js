@@ -1,6 +1,6 @@
 // @ts-check
 /** @import { DrawingState, WebState } from '../../state.js' */
-/** @import { KeptLegendRow, LegendRow } from '../../services/drawing/paint.js' */
+/** @import { LegendRow } from '../../services/drawing/paint.js' */
 /** @import { PythonLegendKey } from '../../services/legend-svg.js' */
 /** @import { FeatureLegendRows, RuleLegendIntent, RuleRowColor, SpecificColorRule, SpecificRuleBuild } from '../../services/specific-color-rules.js' */
 /** @import { AskChoice, NoticeRequest, ShowNotice } from '../app-messages.js' */
@@ -602,8 +602,8 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
       : { caption: placedKey, after: legendPlacement.at };
     const order = !legendOrder || placement ? null : legendOrder.map((row) => (
       typeof row === 'number' ? commitKey(candidate.rules[row]) : /** @type {PythonLegendKey} */ (row)));
-    const legend = await prepareFileLegendEntries(intents.filter(intent => !drawing.deletedLegendEntries.value
-      .some((/** @type {KeptLegendRow} */ entry) => (entry.originalCaption || entry.caption) === intent.caption)), {
+    // The Legend owner leaves out the rows deleted after the commit (OV-4130).
+    const legend = await prepareFileLegendEntries(intents, {
       drawing,
       ownedKeys,
       isCurrent: current,
