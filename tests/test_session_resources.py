@@ -31,6 +31,7 @@ from gbdraw.session import (
     session_to_request,
 )
 from gbdraw.session_request_codec import CanonicalRequestResource, encode_canonical_request
+from gbdraw.io.filenames import safe_embedded_filename
 from gbdraw.session_io import SessionResources, split_resource_bytes
 from gbdraw.session_resources import SessionResourceTable, _resource_descriptor, canonical_resource_ids
 from tests.utils.session_files import embedded_session, read_session_text
@@ -78,6 +79,32 @@ def _ring(directory: Path, name: str = "ring.tsv", row: str = RING_ROW) -> Path:
 
 def _rings(payload: dict[str, Any]) -> list[str]:
     return [ref["resourceId"] for ref in payload["diagramOptions"]["conservationBlastFiles"]]
+
+
+@pytest.mark.parametrize(
+    ("name", "stored"),
+    [
+        # A stem with no safe character keeps its extension behind "_" (OV-3889): a reader may read the format
+        # from the extension (a depth file named .bed reads as BED, D-36).
+        ("サイト.bed", "_.bed"),
+        ("サイト.bed.gz", "_.bed.gz"),
+        ("data/サ イト.tsv", "_.tsv"),
+        ("_.bed", "_.bed"),
+        # A name that kept a stem is stored as before.
+        ("a サイト.bed", "a_.bed"),
+        ("_x.bed", "x.bed"),
+        ("サx.bed", "x.bed"),
+        ("sites.bed", "sites.bed"),
+        (".bed", "bed"),
+        ("._bed", "bed"),
+        # A name with no safe character at all takes the fallback.
+        ("サイト", "resource.dat"),
+        ("サイト.", "resource.dat"),
+        ("", "resource.dat"),
+    ],
+)
+def test_a_stored_name_keeps_the_extension_of_a_stem_without_a_safe_character(name: str, stored: str) -> None:
+    assert safe_embedded_filename(name, fallback="resource.dat") == stored
 
 
 def test_equal_bytes_and_name_take_the_held_resource() -> None:

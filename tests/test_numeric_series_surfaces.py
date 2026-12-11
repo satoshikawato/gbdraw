@@ -672,6 +672,28 @@ def test_a_stored_request_reads_a_resource_named_as_bed_as_bed_under_auto(tmp_pa
     assert re.findall(r">(\[[^<]*\])<", svg) == ["[0–2x]"]
 
 
+def test_a_resource_named_as_bed_without_a_safe_stem_reads_as_bed_after_a_session_round_trip(tmp_path: Path) -> None:
+    """OV-3889: the stored name of 'サイト.bed' dropped its extension ('bed'), so a request that records no format (as
+    the Web does) read the file by its columns on Session replay while the drawing that saved it read BED."""
+
+    from tests.utils.session_files import read_session_payload, write_session_file
+
+    bed = _bed3(tmp_path / "サイト.bed")
+    circular_cli.circular_main([
+        "--gbk", str(_HMMT), "-o", str(tmp_path / "cli"), "-f", "svg", "--depth_track", str(bed), "--save_session",
+    ])
+    payload = read_session_payload(tmp_path / "cli.gbdraw")
+    (track,) = payload["drawings"][0]["renderRequest"]["diagramOptions"]["depthTracks"]
+    assert payload["resources"][track["source"]["resourceId"]]["name"] == "_.bed"
+    del track["format"]
+    write_session_file(tmp_path / "auto.gbdraw", payload)
+
+    circular_cli.circular_main(["--session", str(tmp_path / "auto.gbdraw"), "-o", str(tmp_path / "replay"), "-f", "svg"])
+
+    svg = (tmp_path / "replay.svg").read_text(encoding="utf-8")
+    assert re.findall(r">(\[[^<]*\])<", svg) == ["[0–2x]"]
+
+
 # --- Circular figure bounds ------------------------------------------------------------------------------------------
 
 
