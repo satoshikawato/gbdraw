@@ -265,7 +265,8 @@ def test_plan_labels_select_projected_coverage_and_connect_leaders(mode, placeme
             (False, "ordinary"): 8500, (True, "ordinary"): 1501,
             (False, "cut"): 1500, (True, "cut"): 8500.5,
             (False, "multipart"): 3000, (True, "multipart"): 7001,
-            (False, "origin"): 5500, (True, "origin"): 3501,
+            # "origin" touches over the record's origin: one block 5000..7000 with its label in the middle (D-232).
+            (False, "origin"): 6000, (True, "origin"): 4001,
             (False, "tie"): 1000, (True, "tie"): 1000.5,
             (False, "empty"): 0, (True, "empty"): 1,
         }[reverse, shape]

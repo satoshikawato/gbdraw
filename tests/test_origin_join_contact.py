@@ -666,42 +666,6 @@ def _whole_view_labels(record: SeqRecord, start: int | None = None) -> dict:
     }
 
 
-def _between_record() -> SeqRecord:
-    """A 2,000 bp circular record: CDS 101..400, misc_feature 500^501 (a between position) and CDS
-    complement(901..1500)."""
-    record = SeqRecord(Seq(("ACGTTGCA" * 250)[:2000]), id="zl", name="zl", annotations={
-        "topology": "circular", "molecule_type": "DNA",
-    })
-    record.features = [
-        SeqFeature(SimpleLocation(100, 400, strand=1), type="CDS", qualifiers={"locus_tag": ["a"]}),
-        SeqFeature(SimpleLocation(500, 500, strand=1), type="misc_feature", qualifiers={"locus_tag": ["between"]}),
-        SeqFeature(SimpleLocation(900, 1500, strand=-1), type="CDS", qualifiers={"locus_tag": ["b"]}),
-    ]
-    return record
-
-
-@pytest.mark.parametrize(("location", "spans"), [
-    (SimpleLocation(500, 500, strand=1), [0]),
-    (_join((0, 3), (5, 5), (7, 10)), [3, 0, 3]),
-])
-def test_a_between_position_is_a_0_bp_block_in_the_whole_view_as_on_dev(location, spans):
-    # Review r2 NEW-1: a zero-length part (500^501) became a block round the whole circle in the whole view
-    # (``end_over_origin`` read start == end as the whole circle), a ring over the feature track that hid the other
-    # features. A run of one piece keeps its own bounds: a 0 bp block, as on dev.
-    record = _between_record()
-    record.features[1] = SeqFeature(location, type="misc_feature", qualifiers={"locus_tag": ["between"]})
-    plan = _plan(InMemoryRecordSource(record), None)
-    feature = next(
-        feature for feature in create_feature_layers(
-            plan.records[0], {}, ["CDS", "misc_feature"], {"CDS": "gray", "misc_feature": "gray"}, False, True, {},
-            layer_mode=FeatureLayerMode(joins_over_origin=True), record_transform=plan.transforms[0],
-        ).foreground_features.values()
-        if feature.qualifiers["locus_tag"][0] == "between"
-    )
-    blocks = [part for part, _ in circular_feature_parts(feature, 2000) if part["coord_type"] == "block"]
-    assert [_span_bp(block, 2000) for block in blocks] == spans
-
-
 # D-232 (OV-4050): touching parts of a join in the feature's own order are one block without a seam in Circular
 # and Linear, wherever they meet, with the arrowhead at the written 3' end and the label on the whole block.
 _IN_ORDER_2K = {
@@ -874,16 +838,16 @@ def _between_record(location) -> SeqRecord:
     return record
 
 
-@pytest.mark.parametrize("location", [
+@pytest.mark.parametrize(("location", "spans"), [
     # 500^501, which Biopython reads as a part with no length; and join(1..3,5^6,8..10).
-    SimpleLocation(500, 500, strand=1),
-    CompoundLocation([SimpleLocation(0, 3, 1), SimpleLocation(5, 5, 1), SimpleLocation(7, 10, 1)]),
+    (SimpleLocation(500, 500, strand=1), [0]),
+    (CompoundLocation([SimpleLocation(0, 3, 1), SimpleLocation(5, 5, 1), SimpleLocation(7, 10, 1)]), [3, 0, 3]),
 ])
 @pytest.mark.parametrize("start", [None, 1001])
-def test_a_part_with_no_length_is_not_drawn_round_the_whole_circle(location, start):
+def test_a_part_with_no_length_is_not_drawn_round_the_whole_circle(location, spans, start):
     # OV-4053 review r2 NEW-1: a one-piece run read its end as one circle after its start (``end_over_origin``), so
     # a between position was a ring over the whole feature track that hid CDS 101..400. A run of one piece keeps
-    # its own bounds: the part draws no length, as on dev.
+    # its own bounds: the part is a 0 bp block, as on dev, and from a display start as in the whole view (OV-4058).
     record = _between_record(location)
     plan = _plan(InMemoryRecordSource(record), start)
     result = create_feature_layers(
@@ -891,6 +855,5 @@ def test_a_part_with_no_length_is_not_drawn_round_the_whole_circle(location, sta
         layer_mode=FeatureLayerMode(joins_over_origin=True), record_transform=plan.transforms[0],
     )
     features = {feature.qualifiers["locus_tag"][0]: feature for feature in result.foreground_features.values()}
-    assert 0 in _drawn_blocks(features["between"], 2000) or start is not None
-    assert max(_drawn_blocks(features["between"], 2000), default=0) <= 3
+    assert sorted(_drawn_blocks(features["between"], 2000)) == sorted(spans)
     assert _drawn_blocks(features["cds"], 2000) == [300]
