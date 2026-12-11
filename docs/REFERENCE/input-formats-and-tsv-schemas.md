@@ -171,11 +171,14 @@ of columns in the first row:
 
 A three-column BED file has the columns of a `samtools depth` file, so `auto`
 reads one named otherwise (for example `sites.txt`) as samtools depth: give it
-the format `bed`. The name rule applies where a file is given: the command line,
-the Python `gbdraw.DepthTrackOptions`, and the web app, where attaching such a
-file sets the series' **Format** to **BED** (you can change it). A saved Session
-or request records the format, and a typed `gbdraw.api.DepthTrackInput` reads
-its `format` as given.
+the format `bed`. The name rule is the same everywhere: on the command line, in
+the Python `gbdraw.DepthTrackOptions` and `gbdraw.api.DepthTrackInput`, in the
+web app, and when a saved Session or request is drawn again, which reads the
+file names stored with it. In a series of several files the first name that
+states a format decides. Giving `auto` is the same as giving no format; to read
+a file named `.bed` by its columns, give its format. In the web app the series'
+**Format** stays at **Auto** when such a file is attached, and the figure is
+the BED one.
 
 A bedGraph row gives its value to the positions `start + 1` to `end`, as
 `bedtools genomecov -bg` or `-bga` writes them. The rows of a reference come

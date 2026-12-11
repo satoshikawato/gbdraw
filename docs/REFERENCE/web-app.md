@@ -599,15 +599,18 @@ are `--depth_axis_labels` and `--gc_content_axis_labels`.
 
 Each series in **Numeric series tracks** (Circular) and **Depth track settings**
 (Linear) has, under **Per-track settings**, the settings of how its file is read
-and drawn. **Format** is how the file is read: **Auto** tells samtools depth,
-bedGraph, and position and value files apart by their columns; choose **BED**
-for a BED file and **samtools depth** for a samtools depth file of several
-samples (its first sample is drawn). **Window value** is the value of each
+and drawn. **Format** is how the file is read: **Auto** reads a file named
+`.bed` or `.bed.gz` as BED and tells samtools depth, bedGraph, and position and
+value files apart by their columns; choose **BED** for a BED file named
+otherwise and **samtools depth** for a samtools depth file of several samples
+(its first sample is drawn). **Window value** is the value of each
 window: **Mean**, **Max**, or **Sum**. **Style** draws the series as an
 **Area** or a **Line**. **Baseline** is the value the series is drawn from:
 **Auto** (0, or the bottom of a range above 0), **Mean**, or **Value**, a
-number you enter. **Min** and **Max** set the series' value range; blank takes
-**Depth Min** and **Depth Max**. **Negative color** is the color below the
+number you enter. **Min** and **Max** set the bottom and top of the series'
+value range: **Shared** takes **Depth Min** or **Depth Max**, **Auto** the
+series' own smallest or largest value (0 when none is below or above 0), and
+**Value** the number you enter. **Negative color** is the color below the
 baseline; its clear button returns it to the series color. **Unit** is the text
 after each axis number (`x` by default; blank for none). The settings apply on
 Generate and are saved with the drawing. On the command line they are the
