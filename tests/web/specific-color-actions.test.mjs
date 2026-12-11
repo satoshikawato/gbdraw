@@ -880,16 +880,19 @@ test('deleting the rule that took a type row\'s features moves another rule\'s r
   assert.deepEqual({ ...live.strokes['tRNA [#ff0000]'] }, STROKE, 'rule G\'s stroke record follows its row');
   assert.equal(Object.hasOwn(live.strokes, 'tRNA'), false, 'and does not stay on the type row');
 });
-// Case B's live Legend (keys "tRNA", "other proteins", "x"; rule G's stroke on "tRNA", the type row's records gone)
-// needs the Legend owner to replace a listed row the commit takes with a re-keyed row of the same key; the commit
-// hands it that pair.
+// The commit hands the Legend owner rule G's re-keyed row and the type row of that key as its own; the Legend owner
+// replaces the type row, with its records, by rule G's row, which keeps its place and its records.
 test('adding a rule that takes a type row\'s features re-keys another rule\'s row to that row\'s key (OV-4043)', async () => {
+  const typeRowStroke = { strokeColor: '#222222', strokeWidth: 1 };
   const live = await typeRowCommit({
     rows: [['tRNA [#ff0000]', '#ff0000'], ['other proteins', '#54bcf8'], ['tRNA', '#e6194b']], features: [fa, fb, ft],
-    rules: [ruleA], edit: (current) => [...current, ruleH], strokeOn: 'tRNA [#ff0000]'
+    rules: [ruleA], edit: (current) => [...current, ruleH], strokeOn: 'tRNA [#ff0000]', strokes: { tRNA: typeRowStroke }
   });
   assert.deepEqual(live.rekeyed, [['tRNA [#ff0000]', 'tRNA']], 'rule G\'s row takes the key `gbdraw circular` draws it under');
   assert.equal(live.owned.includes('tRNA'), true, 'the type row it replaces is the commit\'s');
+  assert.deepEqual(live.keys, ['tRNA', 'other proteins', 'x'], 'the Legend keys of `gbdraw circular`, in its order');
+  assert.deepEqual({ ...live.strokes.tRNA }, STROKE, 'rule G\'s stroke record follows its row; the type row\'s goes');
+  assert.equal(Object.hasOwn(live.strokes, 'tRNA [#ff0000]'), false, 'and does not stay on the old key');
 });
 
 // OV-344: the rows a rule commit draws are those of the displayed Result. A

@@ -252,6 +252,31 @@ const withoutRemovedRows = (drawing, entries, removed, { defaultRowOf, rowTypeOf
   return kept;
 };
 
+/** @param {ReadonlySet<string>} keys @returns {(key: string) => boolean} Whether a key is none of `keys`. */
+const outside = (keys) => (key) => !keys.has(key);
+/**
+ * @template T
+ * @param {Readonly<Record<string, T>>} record @param {ReadonlySet<string>} keys
+ * @returns {Record<string, T>} The record without the values stored under `keys`.
+ */
+const recordOutside = (record, keys) => Object.fromEntries(Object.entries(record).filter(([key]) => !keys.has(key)));
+
+// The rows a rule commit moves to their new keys (`rekeyed`, old key to new key): a row it removes whose new key it
+// adds, or whose new key is a listed row it owns and keeps (`replaced`): a rule that takes every feature of a type
+// gives another rule's row the type row's key, so that row replaces the type row (OV-4043).
+/**
+ * @param {ReadonlyMap<PythonLegendKey, PythonLegendKey>} rekeyed @param {ReadonlySet<string>} removed
+ * @param {ReadonlyMap<string, unknown>} added @param {readonly { caption: PythonLegendKey }[]} owned
+ * @returns {{ moves: Map<PythonLegendKey, PythonLegendKey>, replaced: Set<PythonLegendKey> }}
+ */
+const rekeyedRowMoves = (rekeyed, removed, added, owned) => {
+  const ownedKeys = new Set(owned.map(({ caption }) => caption));
+  const replaced = new Set([...rekeyed].filter(([from, to]) => (
+    removed.has(from) && !added.has(to) && !removed.has(to) && ownedKeys.has(to)
+  )).map(([, to]) => to));
+  return { moves: new Map([...rekeyed].filter(([from, to]) => removed.has(from) && (added.has(to) || replaced.has(to)))), replaced };
+};
+
 // OV-2194, OV-2247, OV-2248 (Owner 2026-10-29): `items` (listed rows, or the
 // keys of an inventory) where Generate draws them from the next rule table,
 // by Python's answer (`legendOrder`, the keys of its feature rows in Legend
@@ -610,15 +635,17 @@ export const createLegendEntryActions = ({
         // its new key: the row and every record stored under its key move to
         // the new key in place (OV-660), so it keeps its place, its rank in
         // the inventory, and its edits; the Result shows it before the row it
-        // replaces.
-        /** @type {Map<PythonLegendKey, PythonLegendKey>} */
-        const moves = new Map([...rekeyed].filter(([from, to]) => removed.has(from) && added.has(to)));
+        // replaces. A row re-keyed to the key of a listed row the commit owns
+        // and keeps (`replaced`: a rule that takes every feature of a type
+        // gives another rule's row the type row's key, OV-4043) replaces that
+        // row, whose records go.
+        const { moves, replaced } = rekeyedRowMoves(rekeyed, removed, added, owned);
         /** @type {Map<string, string>} A row the commit adds, and the row it is shown before. */
         const before = new Map([...moves].map(([from, to]) => [to, from]));
         if (moves.size > 0) {
           // The moved row is the added one: it shows the name of its rules.
           const movedTo = new Set(moves.values());
-          entries = moveLegendRecords(drawing, entries, moves).map((entry) => (
+          entries = moveLegendRecords(drawing, entries, moves, null, replaced).map((entry) => (
             movedTo.has(legendEntryKey(entry)) ? { ...entry, caption: legendEntryKey(entry) } : entry
           ));
           moves.forEach((to) => added.delete(to));
@@ -676,8 +703,10 @@ export const createLegendEntryActions = ({
 
   // Moves the drawing's Legend records, the generated inventory and colors, the open Stroke options, and the list
   // identity (`rekeyLegendRowIds`) of each re-keyed row to its new key (`rekeyLegendRecords`, OV-660); returns
-  // `entries`, the list being written, moved. With `takenBack` (Delete settings takes back the rule rows that name a
-  // feature instance of a turned-off record, which no Result draws), the records of the `removed` rows go too, with
+  // `entries`, the list being written, moved. The rows of the `replaced` keys, which re-keyed rows replace (OV-4043),
+  // go first with every record stored under their keys, so the moved records take those keys. With `takenBack` (Delete
+  // settings takes back the rule rows that name a feature instance of a turned-off record, which no Result draws), the
+  // records of the `removed` rows go too, with
   // the Legend colors that copy them (`legendColorCopies`), the moved list is written here, and the inventory, colors,
   // and Stroke options, which are the Result's, stay.
   /**
@@ -685,14 +714,15 @@ export const createLegendEntryActions = ({
    * @param {readonly EntryRecord[]} entries
    * @param {ReadonlyMap<PythonLegendKey, PythonLegendKey>} moves
    * @param {{ removed: readonly RuleRowColor[] } | null} [takenBack] The removed rule rows.
+   * @param {ReadonlySet<string>} [replaced] The keys of the rows re-keyed rows replace.
    * @returns {EntryRecord[]}
    */
-  const moveLegendRecords = (drawing, entries, moves, takenBack = null) => {
+  const moveLegendRecords = (drawing, entries, moves, takenBack = null, replaced = NO_OWNED_KEYS) => {
     /** @type {Set<string>} */
-    const removed = new Set(takenBack ? takenBack.removed.map(({ caption }) => caption) : []);
+    const removed = new Set([...(takenBack ? takenBack.removed.map(({ caption }) => caption) : []), ...replaced]);
     /** @param {readonly EntryRecord[]} list @returns {EntryRecord[]} */
-    const kept = (list) => (takenBack ? list.filter((entry) => !removed.has(legendEntryKey(entry))) : [...list]);
-    const colorOverrides = { ...drawing.legendColorOverrides };
+    const kept = (list) => list.filter((entry) => !removed.has(legendEntryKey(entry)));
+    const colorOverrides = recordOutside(drawing.legendColorOverrides, replaced);
     if (takenBack) legendColorCopies(colorOverrides, takenBack.removed).forEach((key) => { delete colorOverrides[key]; });
     const strokeOptionsOpen = state.legendStrokeOptionsOpen || new Set();
     rekeyLegendRowIds(moves);
@@ -701,11 +731,11 @@ export const createLegendEntryActions = ({
       deletedEntries: kept(drawing.deletedLegendEntries.value),
       dormantEntries: kept(drawing.dormantLegendEntries.value),
       colorOverrides,
-      strokeOverrides: { ...drawing.legendStrokeOverrides },
+      strokeOverrides: recordOutside(drawing.legendStrokeOverrides, replaced),
       addedCaptions: [...drawing.addedLegendCaptions.value].filter((caption) => !removed.has(caption)),
-      originalOrder: takenBack ? [] : originalLegendOrder.value,
-      originalColors: takenBack ? {} : originalLegendColors.value,
-      strokeOptionsOpen: takenBack ? [] : [...strokeOptionsOpen]
+      originalOrder: takenBack ? [] : originalLegendOrder.value.filter(outside(replaced)),
+      originalColors: takenBack ? {} : recordOutside(originalLegendColors.value, replaced),
+      strokeOptionsOpen: takenBack ? [] : [...strokeOptionsOpen].filter(outside(replaced))
     }, moves);
     rekeyLegendPaint(drawing.slices.paint, {
       ...moved, deletedEntries: keptRowsOf(moved.deletedEntries), dormantEntries: keptRowsOf(moved.dormantEntries)
