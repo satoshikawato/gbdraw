@@ -912,11 +912,16 @@ def test_cli_files_of_equal_bytes_keep_their_own_names_in_the_session(tmp_path: 
     assert [binding["resourceId"] for binding in bindings] == [track["source"]["resourceId"] for track in tracks]
 
 
-@pytest.mark.parametrize("names", [("peaks.bed~", "peaks.bed"), ("サイト.bedファイル", "_.bed")])
+@pytest.mark.parametrize("names", [
+    ("peaks.bed~", "peaks.bed"), ("サイト.bedファイル", "_.bed"),
+    # Review r5b B-1: two files of one name, stored 'x.bed' and 'x.2.bed'; both bindings took the first resource, and
+    # the replay read the unbound second one by its stored name, as BED.
+    ("x.bed~", "x.bed~"), ("peaks.bed", "peaks.bed"),
+])
 def test_cli_files_whose_stored_names_meet_keep_resources_of_their_own(tmp_path: Path, names: tuple[str, str]) -> None:
     """Review r4b M-2 (D-48): two files of equal bytes, the first stored under the second's own name ('peaks.bed~' is
     stored 'peaks.bed'). The CLI Session bound the second file to the first file's resource through that stored
-    name, and wrote the second file's resource unbound."""
+    name, and wrote the second file's resource unbound. Each file is bound to the resource its own track took."""
 
     from tests.utils.session_files import read_session_payload
 
@@ -934,6 +939,93 @@ def test_cli_files_whose_stored_names_meet_keep_resources_of_their_own(tmp_path:
     bindings = drawing["webFiles"]["bindings"]["c_depth"]
     assert [binding["name"] for binding in bindings] == list(names)
     assert [binding["resourceId"] for binding in bindings] == [track["source"]["resourceId"] for track in tracks]
+    circular_cli.circular_main(["--session", str(tmp_path / "cli.gbdraw"), "-o", str(tmp_path / "replay"), "-f", "svg"])
+    assert _axis_labels(tmp_path / "replay.svg") == _axis_labels(tmp_path / "cli.svg")
+
+
+def test_linear_cli_files_of_one_name_keep_the_resources_of_their_own_records_and_tracks(tmp_path: Path) -> None:
+    """Review r5b B-1, Linear: each record file and each depth file of a run is bound to the resource its own record
+    or track took, also where two of them have one name and equal bytes."""
+
+    import shutil
+
+    from tests.utils.session_files import read_session_payload
+
+    for folder in ("a", "b"):
+        (tmp_path / folder).mkdir()
+        shutil.copyfile(_HMMT, tmp_path / folder / "H.gbk")
+        _bed3(tmp_path / folder / "x.bed~")
+    linear_cli.linear_main([
+        "--gbk", str(tmp_path / "a" / "H.gbk"), str(tmp_path / "b" / "H.gbk"),
+        "--depth_track", str(tmp_path / "a" / "x.bed~"), str(tmp_path / "b" / "x.bed~"),
+        "-o", str(tmp_path / "cli"), "-f", "svg", "--save_session",
+    ])
+
+    (drawing,) = read_session_payload(tmp_path / "cli.gbdraw")["drawings"]
+    request, sequences = drawing["renderRequest"], drawing["webFiles"]["bindings"]["linearSeqs"]
+    (track,) = request["diagramOptions"]["depthTracks"]
+    assert [sequence["gb"]["resourceId"] for sequence in sequences] == [
+        record["source"]["resourceId"] for record in request["records"]
+    ]
+    assert [sequence["depth"][0]["resourceId"] for sequence in sequences] == [
+        source["resourceId"] for source in track["source"]
+    ]
+
+
+def test_a_file_shares_a_held_resource_only_under_a_name_load_gives_a_request_reference(tmp_path: Path) -> None:
+    """Review r5b B-2: drawing 1's Web file binding names its depth file 'peaks.bed~', which the Session stores as
+    'peaks.bed' with no original name. Python held that resource under the binding name for every drawing, so a new
+    file 'peaks.bed~' of equal bytes in drawing 2 shared it; Load names drawing 2's reference to it 'peaks.bed', and
+    the re-saved drawing read the file as BED. Web Load names a request reference by its original name, else by its
+    stored name without the "<ID>-" prefix: the new file keeps a resource of its own, as on the Web."""
+
+    from gbdraw.api import save_session_document
+    from gbdraw.session import _write_session_document, load_session_document, replace_drawing_request
+    from tests.utils.session_files import read_session_payload, write_session_file
+
+    for folder in ("a", "b", "c"):
+        (tmp_path / folder).mkdir()
+    held, new = _bed3(tmp_path / "a" / "peaks.bed~"), tmp_path / "b" / "peaks.bed~"
+    new.write_bytes(held.read_bytes())
+    other = tmp_path / "c" / "other.txt"
+    other.write_text("NC_012920.1\t1\t50\t7\n", encoding="utf-8")
+    save_session_document(tmp_path / "py.gbdraw", drawings=[
+        _request(DepthTrackInput(source=held)), _request(DepthTrackInput(source=other)),
+    ])
+    payload = read_session_payload(tmp_path / "py.gbdraw")
+    first, second = payload["drawings"]
+    (track,) = first["renderRequest"]["diagramOptions"]["depthTracks"]
+    resource_id = track["source"]["resourceId"]
+    assert payload["resources"][resource_id]["name"] == "peaks.bed"
+    # As a CLI sidecar names it: the binding names the file, and no original name is stored.
+    for web_files in (payload.get("webFiles"), first.get("webFiles"), second.get("webFiles")):
+        if isinstance(web_files, dict):
+            web_files.get("resourceOriginalNames", {}).pop(resource_id, None)
+    record = first["renderRequest"]["records"][0]["source"]["resourceId"]
+    first["webFiles"] = {**first.get("webFiles", {}), "bindings": {
+        "schema": 2,
+        "circularSources": [{"uid": "record-1", "gff": None, "fasta": None, "gb": {
+            "resourceId": record, "name": "HmmtDNA.gbk", "type": "application/octet-stream", "lastModified": 0,
+        }}],
+        "c_depth": [{"resourceId": resource_id, "name": "peaks.bed~", "type": "application/octet-stream",
+                     "lastModified": 0}],
+    }}
+    write_session_file(tmp_path / "two.gbdraw", payload)
+
+    replaced = replace_drawing_request(
+        load_session_document(tmp_path / "two.gbdraw"), second["id"], _request(DepthTrackInput(source=new)),
+    ).document
+    _write_session_document(tmp_path / "resaved.gbdraw", replaced, overwrite=True)
+    circular_cli.circular_main([
+        "--session", str(tmp_path / "resaved.gbdraw"), "--drawing", second["id"], "-o", str(tmp_path / "replay"),
+        "-f", "svg",
+    ])
+    circular_cli.circular_main(["--gbk", str(_HMMT), "-o", str(tmp_path / "direct"), "-f", "svg", "--depth_track", str(new)])
+
+    drawings = read_session_payload(tmp_path / "resaved.gbdraw")["drawings"]
+    (resaved,) = drawings[1]["renderRequest"]["diagramOptions"]["depthTracks"]
+    assert resaved["source"]["resourceId"] != resource_id
+    assert _axis_labels(tmp_path / "replay.svg") == _axis_labels(tmp_path / "direct.svg") == ["[0–9x]"]
 
 
 def test_a_new_file_shares_a_held_resource_only_under_a_name_load_gives_it(tmp_path: Path) -> None:

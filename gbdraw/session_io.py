@@ -6262,6 +6262,49 @@ def _canonical_session_document(
     return document.to_dict(), dict(document.resources.sources)
 
 
+def _bind_run_files_to_their_inputs(files: Mapping[str, object], request: object) -> None:
+    """Give each input file of a CLI run (:func:`file_resource_entry`, no ``resourceId`` yet) in a record slot or a
+    depth track slot of ``files`` the ID of the resource its record or track took in ``request`` (the run's canonical
+    request): :func:`_attach_current_web_file_bindings` binds it to that resource by ID, never to another of equal
+    name and bytes (review r5b B-1). Card ``i`` (``circularSources[i]``) and Linear sequence ``i`` hold the files of
+    record ``i``; ``c_depth[j]`` and ``linearSeqs[i].depth[j]`` the file of depth track ``j`` (of its record ``i``)."""
+
+    from .session_migration import record_file_resource_id
+
+    records = request.get("records") if isinstance(request, Mapping) else None
+    options = request.get("diagramOptions") if isinstance(request, Mapping) else None
+    tracks_value = options.get("depthTracks") if isinstance(options, Mapping) else None
+    tracks = tracks_value if isinstance(tracks_value, list) else []
+
+    def track_file(track_index: int, record_index: int) -> str:
+        track = tracks[track_index] if track_index < len(tracks) else None
+        source = track.get("source") if isinstance(track, Mapping) else None
+        if isinstance(source, list):
+            source = source[record_index] if record_index < len(source) else None
+        resource_id = source.get("resourceId") if isinstance(source, Mapping) else None
+        return resource_id if isinstance(resource_id, str) else ""
+
+    def take(entry: object, resource_id: str) -> None:
+        if isinstance(entry, dict) and "descriptor" in entry and entry.get("resourceId") == "" and resource_id:
+            entry["resourceId"] = resource_id
+
+    def entries(value: object) -> list[object]:
+        return value if isinstance(value, list) else []
+
+    for index, card in enumerate(entries(files.get("circularSources"))):
+        for key in ("gb", "gff", "fasta"):
+            take(card.get(key) if isinstance(card, Mapping) else None, record_file_resource_id(records, index, key))
+    for track_index, entry in enumerate(entries(files.get("c_depth"))):
+        take(entry, track_file(track_index, 0))
+    for index, sequence in enumerate(entries(files.get("linearSeqs"))):
+        if not isinstance(sequence, Mapping):
+            continue
+        for key in ("gb", "gff", "fasta"):
+            take(sequence.get(key), record_file_resource_id(records, index, key))
+        for track_index, entry in enumerate(entries(sequence.get("depth"))):
+            take(entry, track_file(track_index, index))
+
+
 def build_session_json(
     context: SessionBuildContext,
     *,
@@ -6409,6 +6452,7 @@ def build_session_json(
     if source_version is not None and source_version < ROW_KEYED_LEGEND_SESSION_MIN_VERSION:
         payload, _outcomes = session_legend_edits_by_row_key(payload)
     # The names the run's files were given as, where they are stored under others; the bindings name the files.
+    _bind_run_files_to_their_inputs(files_for_web, canonical["renderRequest"])
     _attach_current_web_file_bindings(payload, files_for_web, sources, named_by=(canonical,))
     payload.pop("files", None)
     normalize_current_session_artifacts(

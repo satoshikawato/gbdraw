@@ -109,11 +109,13 @@ class SessionResourceTable:
     gbdraw encodes itself (a canonical table, a typed JSON value, comparison
     rows) is read by no name and shares a held resource of equal bytes
     whatever its names, as the Web keeps a resource for a value it came from.
-    A held resource's names are exactly the names Web Load gives its file in
-    the Sessions ``named_by`` (:func:`gbdraw.session_migration.held_resource_names`:
-    each Web file binding's name, and its ``resourceOriginalNames`` entry,
-    else its stored name without the "<ID>-" prefix the Web writer gives it),
-    and the name of the copy a replay reads (its safe stored name). Equal
+    A held resource's names are exactly the names Web Load gives a request's
+    reference to it in the Sessions ``named_by``
+    (:func:`gbdraw.session_migration.held_resource_names`: its
+    ``resourceOriginalNames`` entry, else its stored name without the "<ID>-"
+    prefix the Web writer gives it), and the name of the copy a replay reads
+    (its safe stored name); a Web file binding keeps the resource it is known
+    to be by its ID (:meth:`bind_resource`), not by its name. Equal
     bytes under a name that two resources answer to take the one whose Load
     name it is. A new resource takes its
     preferred ID while it is free,
@@ -173,16 +175,18 @@ class SessionResourceTable:
     ) -> str:
         """The resource ID of one Web file's bytes; ``name`` is the file's own name (its Web file binding's).
 
-        A held resource with equal bytes and one of its names is shared. A new resource keeps
+        ``preferred_id`` is the resource the file is known to be: the resource
+        its binding named in the Session it was read from, or the resource its
+        own track or record took in a CLI run. The file keeps that resource
+        while it holds equal bytes, whatever names Load gives it, as a Web file
+        keeps the resource it was loaded from (review r5b B-1, B-2). Else a
+        held resource with equal bytes and one of its names is shared. A new resource keeps
         ``preferred_id`` and the descriptor's name when both are free and safe;
         otherwise it is ``resource-NNNN``, named ``resource-NNNN-<name>``, as the
         Web writer names it (``services/session-resources.js``). The file's own
         name stays in the caller's Web file binding, not in the resource name.
         """
 
-        held = self._held.get(preferred_id)
-        if held is not None and held.source is source and held.size == descriptor["size"]:
-            return preferred_id
         content: list[bytes] = []
 
         def read() -> bytes:
@@ -197,7 +201,12 @@ class SessionResourceTable:
                 digest.append(hashlib.sha256(read()).hexdigest())
             return digest[0]
 
-        shared = self._find_equal(descriptor["size"], entry_digest, name=name, preferred_id=preferred_id)
+        held = self._held.get(preferred_id)
+        if held is not None and held.size == descriptor["size"] and (
+            held.source is source or self._digest(preferred_id) == entry_digest()
+        ):
+            return preferred_id
+        shared = self._find_equal(descriptor["size"], entry_digest, name=name)
         if shared is not None:
             return shared
         safe_name = safe_embedded_filename(descriptor.get("name"), fallback="resource.dat")
