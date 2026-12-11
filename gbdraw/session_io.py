@@ -7941,8 +7941,13 @@ def _append_pair(
     option: str,
     value: object,
 ) -> None:
-    run_args.extend([str(option), str(value)])
-    invocation_args.extend([str(option), str(value)])
+    """``option`` with its one ``value``. argparse reads a token that starts with "-" as an option, so such a value
+    is written as one token ``option=value`` (OV-4121), as Run Info writes it; every caller gives one value."""
+
+    text = str(value)
+    tokens = [f"{option}={text}"] if text.startswith("-") else [str(option), text]
+    run_args.extend(tokens)
+    invocation_args.extend(tokens)
 
 
 def _append_value(run_args: list[str], invocation_args: list[str], value: object) -> None:
