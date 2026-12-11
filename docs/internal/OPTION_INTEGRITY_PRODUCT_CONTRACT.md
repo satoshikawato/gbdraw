@@ -14994,6 +14994,15 @@ Decision date: 2026-11-10
 }
 ```
 
+#### Revision #2194
+
+`PD-OI-2194` (concern `diagram-generation.feature-density-empty-track`)
+adds to each track of the Feature density section the checkbox "Leave out
+when no feature matches" (the track's `empty` field: `omit` when on, `draw`
+when off). The list of fields in this record's Choice reads with that
+checkbox added; every other term of this record stays, and none is retired.
+The approval is quoted in the Revision #2194 entry of `PD-OI-2194`.
+
 ### PD-OI-127: Session file container
 
 - Concern key: `session.file-container`
@@ -15270,6 +15279,89 @@ Decision Owner `satoshikawato`'s replies to the campaign
   Choice and two preservation terms of `PD-OI-122`, as the Revision #2173
   entry of that record says. No other
   record is amended or retired.
+- This change is a static Product Contract co-change: the runtime and tests
+  that implement it are in the same pull request, and the Review is
+  `REQUIRED`.
+
+### PD-OI-2194: Leave out a feature density track that no feature matches
+
+- Concern key: `diagram-generation.feature-density-empty-track`
+- Scenario revision: `1`
+- Supersedes: none. It adds one control to the Feature density section that
+  `PD-OI-126` decides, as the Revision #2194 entry of that record says; every
+  term of `PD-OI-126` stays.
+- Status: `ACCEPTED`
+- Selected outcome: `B / EMPTY-OMIT-FIELD`
+- Normative outcome: exactly the complete approved `PRODUCT_DECISION` receipt
+  and its nine-field JSON representation below.
+- Decision source: its Revision #2194 entry below. The receipt and JSON below
+  reproduce all nine fields of the approved receipt without translation or
+  additional terms. The runtime that implements it merges with it (static
+  Product Contract co-change); this record supplies no runtime acceptance
+  evidence.
+- Receipt SHA-256 (UTF-8, excluding the final newline):
+  `69790015d35a2bd0f73922f1da7d6318c9b4581a78e2fa0f2eaed56b3d28b586`.
+
+```text
+PRODUCT_DECISION
+Concern: diagram-generation.feature-density-empty-track（当てはまる feature が 1 つもない図で、フィーチャー密度トラックを描かないこと）
+Scenario revision: 1
+Choice: B / EMPTY-OMIT-FIELD
+  - フィーチャー密度トラックに設定を 1 つ加える。名前は empty、値は draw（既定、今と同じ）と omit。コマンドラインでは --feature_density_track の語 empty=omit と --feature_density_table の列 empty、Python では FeatureDensityTrack の empty、Session ではトラックの empty、Web では Feature density の節のトラックごとのチェックボックス "Leave out when no feature matches"（On が omit）。Run info のコマンドは empty=omit を示す。
+  - omit のトラックは、1 つの図が描く record（region を選んだときはその範囲）に、そのトラックの条件に当てはまる feature が 1 つもないとき、その図に描かない。track stack のそのトラックの行も Legend の行も描かず、図はその行のない track stack の図と同じになる。
+  - 当てはまる feature が 1 つでもあれば描く（数の下限は設けない）。1 つの図に複数の record を描くとき（One circle、Multi-Record Canvas、Linear の図）は、どれか 1 つの record に当てはまればすべての record にそのトラックを描き、当てはまらない record の部分は空になる。record ごとに別の図を描くときは図ごとに決める。入力の差し替え、record の選択、region の切り出し、別の入力での Session の描き直しのあとも、描くときの record で同じように決める。
+  - トラックを描かなかった図ごとに、コマンドラインと Python は INFO を 1 行書く："Feature density track '<id>' is left out: no feature in the drawn records matches it (empty=omit)."
+  - draw は今と同じで、当てはまる feature がなくても空のトラックと Legend の目盛りを描く。
+  - empty の値は draw か omit で、ほかの値は Python の文（トラックの id を含む）で断る。空欄は draw。1 つのトラックに empty を 2 回書くと断る（ほかの欄と同じ）。
+  - track stack の行がそのトラックを名指ししていても、トラックを描かない図では行ごと描かない（断らない）。Region Annotation の行が omit のトラックの行から始まる、またはその行まで伸びる設定は、入力によらず、描く前に Python の文（両方の行の名前を含む）で断る。
+  - Web のチェックボックスの変更は、Feature density の節のほかの欄と同じく 1 回の Undo で戻る 1 つの操作で、Generate で図に反映され、欄の横にそう示す。drawing の複製はこの設定を写し、Reset Settings はトラックとともに取り除き、Save Session は書く。
+  - 新しい英語の語と文は英語で加え、ほかの言語へは翻訳の一括作業で訳す。
+Rationale: 染色体規模の概観（D-33、2026-11-09）は repeat_region の被覆率を repeat_region のある図にだけ描くと決めた。今のフィーチャー密度トラックは当てはまる feature がなくても描かれ、大腸菌のように repeat_region のない入力では、空の輪と 0〜1% の目盛りが残る。描くかどうかを図を描くときに決めれば、入力を差し替えても、record を選んでも、region を切り出しても、Session を別の入力で描き直しても、コマンドラインと Web が同じ規則で同じ図を描く。概観に限らず、利用者が加えたトラックにも使える。
+Must preserve: empty を書かないトラック（draw）の図が今と同じであること（reference outputs、examples、Gallery の図）。Feature density の節とその規則（PD-OI-126）。ほかの行が届く行を取り除く前の確認（PD-OI-104 scenario revision 6、7）。drawing の複製がすべての設定を写すこと（PD-OI-090）。設定は live の証拠の規則を満たすまで Generate で反映すること（PD-OI-103）。Generate が断られても直前の Result、request、draft、History が残ること（PD-OI-016）。
+May retire: なし
+Accepted residual risk: omit のトラックは図ごとに描かれたり描かれなかったりするので、record ごとの別の図を並べると、輪や行の位置が図によって違うことがある。1 つの図の中では、当てはまる feature のない record にも空のトラックが描かれる（例：酵母の図のミトコンドリア）。リリース前の開発版で保存し、フィーチャー密度トラックを含む Session は、empty の欄がないため読み込めない（リリースした版にフィーチャー密度トラックはない）。
+Owner: satoshikawato
+Decision date: 2026-12-11
+```
+
+```json
+{
+  "concern": "diagram-generation.feature-density-empty-track（当てはまる feature が 1 つもない図で、フィーチャー密度トラックを描かないこと）",
+  "scenarioRevision": 1,
+  "choice": "B / EMPTY-OMIT-FIELD\n  - フィーチャー密度トラックに設定を 1 つ加える。名前は empty、値は draw（既定、今と同じ）と omit。コマンドラインでは --feature_density_track の語 empty=omit と --feature_density_table の列 empty、Python では FeatureDensityTrack の empty、Session ではトラックの empty、Web では Feature density の節のトラックごとのチェックボックス \"Leave out when no feature matches\"（On が omit）。Run info のコマンドは empty=omit を示す。\n  - omit のトラックは、1 つの図が描く record（region を選んだときはその範囲）に、そのトラックの条件に当てはまる feature が 1 つもないとき、その図に描かない。track stack のそのトラックの行も Legend の行も描かず、図はその行のない track stack の図と同じになる。\n  - 当てはまる feature が 1 つでもあれば描く（数の下限は設けない）。1 つの図に複数の record を描くとき（One circle、Multi-Record Canvas、Linear の図）は、どれか 1 つの record に当てはまればすべての record にそのトラックを描き、当てはまらない record の部分は空になる。record ごとに別の図を描くときは図ごとに決める。入力の差し替え、record の選択、region の切り出し、別の入力での Session の描き直しのあとも、描くときの record で同じように決める。\n  - トラックを描かなかった図ごとに、コマンドラインと Python は INFO を 1 行書く：\"Feature density track '<id>' is left out: no feature in the drawn records matches it (empty=omit).\"\n  - draw は今と同じで、当てはまる feature がなくても空のトラックと Legend の目盛りを描く。\n  - empty の値は draw か omit で、ほかの値は Python の文（トラックの id を含む）で断る。空欄は draw。1 つのトラックに empty を 2 回書くと断る（ほかの欄と同じ）。\n  - track stack の行がそのトラックを名指ししていても、トラックを描かない図では行ごと描かない（断らない）。Region Annotation の行が omit のトラックの行から始まる、またはその行まで伸びる設定は、入力によらず、描く前に Python の文（両方の行の名前を含む）で断る。\n  - Web のチェックボックスの変更は、Feature density の節のほかの欄と同じく 1 回の Undo で戻る 1 つの操作で、Generate で図に反映され、欄の横にそう示す。drawing の複製はこの設定を写し、Reset Settings はトラックとともに取り除き、Save Session は書く。\n  - 新しい英語の語と文は英語で加え、ほかの言語へは翻訳の一括作業で訳す。",
+  "rationale": "染色体規模の概観（D-33、2026-11-09）は repeat_region の被覆率を repeat_region のある図にだけ描くと決めた。今のフィーチャー密度トラックは当てはまる feature がなくても描かれ、大腸菌のように repeat_region のない入力では、空の輪と 0〜1% の目盛りが残る。描くかどうかを図を描くときに決めれば、入力を差し替えても、record を選んでも、region を切り出しても、Session を別の入力で描き直しても、コマンドラインと Web が同じ規則で同じ図を描く。概観に限らず、利用者が加えたトラックにも使える。",
+  "mustPreserve": "empty を書かないトラック（draw）の図が今と同じであること（reference outputs、examples、Gallery の図）。Feature density の節とその規則（PD-OI-126）。ほかの行が届く行を取り除く前の確認（PD-OI-104 scenario revision 6、7）。drawing の複製がすべての設定を写すこと（PD-OI-090）。設定は live の証拠の規則を満たすまで Generate で反映すること（PD-OI-103）。Generate が断られても直前の Result、request、draft、History が残ること（PD-OI-016）。",
+  "mayRetire": "なし",
+  "acceptedResidualRisk": "omit のトラックは図ごとに描かれたり描かれなかったりするので、record ごとの別の図を並べると、輪や行の位置が図によって違うことがある。1 つの図の中では、当てはまる feature のない record にも空のトラックが描かれる（例：酵母の図のミトコンドリア）。リリース前の開発版で保存し、フィーチャー密度トラックを含む Session は、empty の欄がないため読み込めない（リリースした版にフィーチャー密度トラックはない）。",
+  "owner": "satoshikawato",
+  "decisionDate": "2026-12-11"
+}
+```
+
+#### Revision #2194
+
+`PD-OI-2194` is added (`B / EMPTY-OMIT-FIELD`, concern
+`diagram-generation.feature-density-empty-track`). It comes from the Product
+Decision Owner `satoshikawato`'s replies to the campaign
+`euk-feasibility-20261108` (`DECISIONS.md` `D-33` and `D-89`).
+
+- Q-b (`2026-12-11`). The Claude Code session `13196519` asked, on a page of
+  questions, 「Q3 Overview の「repeat_region があるときだけ描く」を、どの仕組みで決めるか（E5）」 with the situation
+  「D-33 で、repeat_region（反復配列の領域）の被覆率の輪は「あるときだけ」描くと決めていただきました。1 つでもあれば「ある」とし、しきい値は設けません。repeat_region のない入力（大腸菌など）にそのまま描くと、中身のない白い輪と、意味のない「repeat_region, % of 10 kbp 0–1%」の Legend 行が残ります。」
+  and three options, of which it recommended B:
+  「B: フィーチャー密度トラックに「当てはまる feature が 1 つもない図では描かない」設定（empty=omit）を加え、Overview の repeat_region のトラックで有効にする。描くたびにその図の record で決まるので、入力が変わっても追従し、コマンドラインと Web が同じ Python の 1 か所で決めます。既定は今のまま（描く）なので、ほかの図は 1 枚も変わりません。設定が 1 つ増え（コマンドライン、表の列、Session、Web のチェックボックス "Leave out when no feature matches"）、Overview の前に PR が 1 本（約 900 行）増えます。開発版で保存した、フィーチャー密度トラックを含む Session は読めなくなります（リリース版にはこのトラックがないので、利用者のファイルには影響しません）。」
+  The Owner answered 「すべて推奨通り」 in that session (by 22:37 JST), to the
+  page's answer template
+  「Q1=B2 Q2=A Q3=B 受領文1=承認 受領文2=承認 Q4=A Q5=A Q6=A 受領文3=承認」,
+  which chose B.
+- Receipt (`2026-12-11`). The same session showed, on the same page, the
+  complete text of the receipt above, with `Decision date: <approval date>`,
+  as 「受領文 1：フィーチャー密度トラックの empty=omit（Q3=B の中身）」 with the recommended answer 「承認」
+  (「下の全文を承認していただくと、1 文字も変えずに Contract に載せます。」). The same answer, 「すべて推奨通り」, approved it; its
+  Decision date is the date of that answer.
+- The receipt's SHA-256 is `69790015d35a2bd0f73922f1da7d6318c9b4581a78e2fa0f2eaed56b3d28b586`. It adds one control to the Feature
+  density section of `PD-OI-126`, as the Revision #2194 entry of that record
+  says. No other record is amended or retired.
 - This change is a static Product Contract co-change: the runtime and tests
   that implement it are in the same pull request, and the Review is
   `REQUIRED`.
