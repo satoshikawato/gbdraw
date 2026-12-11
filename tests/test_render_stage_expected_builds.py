@@ -786,13 +786,21 @@ def test_a_species_change_on_a_multi_record_circular_canvas_builds_no_catalog_sn
     parts, whose snapshots rebuild with the new fills (no stale hit).
 
     The species change is also OV-2109's full-definition case: kept in full, the
-    definitions draw the species and rebuild (no stale hit).
+    definitions draw the species and rebuild (no stale hit). The definition
+    font is set to 18: at Auto these definitions meet a track, so the canvas
+    draws one smaller size and assembles again the records drawn at another
+    (OV-3323), which adds builds this test does not count.
     """
 
     case = CASES["C2"]
     placeholders = Placeholders(tables)
     harness = EquivalenceHarness(case.mode, tmp_path / "C2")
-    base = [*placeholders.expand(case, case.base), "--keep_full_definition_with_plot_title"]
+    base = [
+        *placeholders.expand(case, case.base),
+        "--keep_full_definition_with_plot_title",
+        "--definition_font_size",
+        "18",
+    ]
     before = harness.warm([*base, "--species", "<i>Homo sapiens</i>"])
     assert before.error is None
     species = harness.warm([*base, "--species", "<i>Homo sapiens</i> X"])
