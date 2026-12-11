@@ -1375,9 +1375,11 @@ export const axisIndexAfterReconcile = (stored, placed, readsAs) => (isUnsetValu
 
 /**
  * Whether a stored stack is one the Web holds when a Session saved none (`unsaved`, the mode's stacks for that case):
- * row for row the same ids, renderers, switches, sides and params as one of them. Use custom stack builds such a stack
- * again from the simple controls with every track (`buildsTrackStackFromSimpleControls`).
- * @typedef {{ id: string, renderer: string, enabled?: boolean, side?: string | null, params?: Record<string, unknown> }} StoredStackRow
+ * row for row the same value in every field as one of them (id, renderer, switch, side, sizes, gaps, z, params, and any
+ * other field a row holds), an empty field ('', null or none) reading as any other empty one. So a stack that differs
+ * from it only in a size field the user typed is no such stack (OV-4065). Use custom stack builds such a stack again
+ * from the simple controls with every track (`buildsTrackStackFromSimpleControls`).
+ * @typedef {Readonly<Record<string, unknown>>} StoredStackRow
  */
 /**
  * @param {readonly StoredStackRow[]} rows
@@ -1385,7 +1387,8 @@ export const axisIndexAfterReconcile = (stored, placed, readsAs) => (isUnsetValu
  * @returns {boolean}
  */
 const isUnsavedDefaultStack = (rows, unsaved) => {
-  const key = (/** @type {readonly StoredStackRow[]} */ list) => JSON.stringify(list.map(({ id, renderer, enabled, side, params }) => [id, renderer, enabled, side, params]));
+  const key = (/** @type {readonly StoredStackRow[]} */ list) => JSON.stringify(list.map((row) => (
+    Object.entries(row).filter(([, value]) => !isUnsetValue(value)).sort(([a], [b]) => (a < b ? -1 : 1)))));
   return unsaved.some((stack) => key(stack) === key(rows));
 };
 
