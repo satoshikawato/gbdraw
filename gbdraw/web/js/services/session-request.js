@@ -3595,6 +3595,8 @@ export const requestLegendEditLeaves = (state, drawing) => {
   });
 };
 
+// The resource of the Feature visibility table a request writes.
+const VISIBILITY_TABLE_RESOURCE = 'feature-visibility-table-file';
 /**
  * @param {RequestTableState} state
  * @param {RequestDrawing} drawing
@@ -3613,7 +3615,7 @@ const addGeneratedTableResources = (
     const visibility = serializeFeatureVisibilityRules(drawing.featureVisibilityRules?.value || []);
     if (visibility.trim()) {
       diagramOptions.featureVisibilityTableFile = fileRef(resources.addText(
-        'feature-visibility-table-file', 'feature-visibility-table-file', 'feature-visibility.tsv', visibility
+        VISIBILITY_TABLE_RESOURCE, VISIBILITY_TABLE_RESOURCE, 'feature-visibility.tsv', visibility
       ));
     }
   }
@@ -9293,6 +9295,61 @@ const referencedResourceIds = (value, ids = new Set()) => {
 };
 
 /**
+ * The live editor intent a redraw of the committed Session reads from the page: the Legend row edits and canvas
+ * padding, the per-feature edits (design Q4), and the editor tables `tables` names, with the resources they write.
+ * @param {RequestTableState} state
+ * @param {RequestDrawing} drawing
+ * @param {CanonicalRecord[]} records The request's records, which per-feature edits name.
+ * @param {Readonly<Record<string, boolean>>} tables
+ */
+const readCommittedEditorIntent = (state, drawing, records, tables) => {
+  const labelProjection = requestLabelProjection(state, drawing);
+  /** @type {RequestTableOptions} */
+  const tableOptions = {};
+  const resources = createResourceBuilder();
+  addGeneratedTableResources(state, drawing, resources, tableOptions, tables, labelProjection);
+  return {
+    legendLeaves: requestLegendEditLeaves(state, drawing),
+    featureOverrides: requestFeatureOverrides(drawing.featureOverrides, records, { bulkLabelText: labelProjection.bulkLabelText }),
+    tableOptions,
+    resources: resources.resources
+  };
+};
+/**
+ * An editor intent reading as `committedEditorIntentIsCurrent` compares it: the Feature visibility table apart from
+ * the other values.
+ * @param {ReturnType<typeof readCommittedEditorIntent>} intent
+ */
+const comparedEditorIntent = ({ tableOptions, resources, ...edits }) => {
+  const { featureVisibilityTableFile = null, ...otherTables } = tableOptions;
+  const { [VISIBILITY_TABLE_RESOURCE]: visibilityResource = null, ...otherResources } = resources;
+  return {
+    others: JSON.stringify({ ...edits, tableOptions: otherTables, resources: otherResources }),
+    visibility: JSON.stringify([featureVisibilityTableFile, visibilityResource])
+  };
+};
+/**
+ * Per candidate of `projectCommittedEditorIntent`: whether the page still holds the editor intent it read.
+ * @type {WeakMap<object, (visibilityRejected: boolean) => boolean>}
+ */
+const committedEditorIntentReads = new WeakMap();
+/**
+ * Whether the page still holds every editor intent value that `projectCommittedEditorIntent` read for this candidate:
+ * a Result drawn from it shows the editor intent as a request built now would. A rerender admits its Result only
+ * while this holds (OV-3845, OV-4000), whichever writer (an edit, Undo, Redo) changed a value meanwhile. The live
+ * setting writes are the caller's: a change to a setting a rerender applies replaces that rerender (`runLabelReflow`).
+ * A Feature visibility table the page rejects (`visibilityRejected`: Generate rejects the one the drawing holds now)
+ * changes nothing on the figure, so it reads as unchanged: a Result drawn before it is still current.
+ * @param {object} candidate A candidate `projectCommittedEditorIntent` returned.
+ * @param {{ visibilityRejected?: boolean }} [page]
+ */
+export const committedEditorIntentIsCurrent = (candidate, { visibilityRejected = false } = {}) => {
+  const isCurrent = committedEditorIntentReads.get(candidate);
+  if (!isCurrent) throw new Error('The candidate was not projected from the editor intent.');
+  return isCurrent(visibilityRejected);
+};
+
+/**
  * Clone the last committed canonical Session and replace only the tables of
  * live editor intent: feature colors (rules and the applied palette), feature
  * visibility, and label overrides, plus the writes of the live setting values
@@ -9300,7 +9357,8 @@ const referencedResourceIds = (value, ids = new Set()) => {
  * automatic rerender renders this request, so no other draft setting reaches
  * the Result before Generate (R1(c), N-16). Every redraw of the committed
  * Session renders this request, so it refuses a request that runs a LOSATP
- * search (`requireRedrawableCommittedSession`, OV-3541).
+ * search (`requireRedrawableCommittedSession`, OV-3541). It keeps what it read
+ * from the page, for `committedEditorIntentIsCurrent`.
  * @param {{ committed: CommittedCanonicalSession & { config?: Record<string, unknown> | null }, state: Record<string, any>, drawing: RequestDrawing, liveSettingWrites?: readonly LiveSettingWrite[] }} input
  */
 export const projectCommittedEditorIntent = ({
@@ -9336,19 +9394,19 @@ export const projectCommittedEditorIntent = ({
   retired.forEach((resourceId) => {
     if (!stillReferenced.has(resourceId)) delete candidate.resources[resourceId];
   });
-  replaceLegendEditLeaves(options, requestLegendEditLeaves(/** @type {RequestTableState} */ (state), drawing));
-  const resources = createResourceBuilder();
-  const labelProjection = requestLabelProjection(state, drawing);
-  // Per-feature edits are live editor intent too (design Q4).
-  options.featureOverrides = requestFeatureOverrides(
-    drawing.featureOverrides, candidate.renderRequest.records,
-    { bulkLabelText: labelProjection.bulkLabelText }
-  );
+  const records = candidate.renderRequest.records;
   // `state` is the app state (state.js), which holds the refs the tables read.
-  addGeneratedTableResources(
-    /** @type {RequestTableState} */ (state), drawing, resources, options, tables, labelProjection
-  );
-  Object.assign(candidate.resources, resources.resources);
+  const readIntent = () => readCommittedEditorIntent(/** @type {RequestTableState} */ (state), drawing, records, tables);
+  const intent = readIntent();
+  replaceLegendEditLeaves(options, intent.legendLeaves);
+  options.featureOverrides = intent.featureOverrides;
+  Object.assign(options, intent.tableOptions);
+  Object.assign(candidate.resources, intent.resources);
+  const read = comparedEditorIntent(intent);
+  committedEditorIntentReads.set(candidate, (visibilityRejected) => {
+    const now = comparedEditorIntent(readIntent());
+    return now.others === read.others && (visibilityRejected || now.visibility === read.visibility);
+  });
   projectCanonicalSessionRequest({
     renderRequest: candidate.renderRequest,
     resources: candidate.resources,

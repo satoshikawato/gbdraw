@@ -89,10 +89,20 @@ test('resolveFeatureDrawn is unknown until Python has matched the rule it reache
   assert.equal(calls, 1);
   // A rule Generate rejects leaves its matches unknown, and the preparation
   // resolves to Generate's error, which names the table row (OV-19).
+  assert.equal(preparation.visibilityTableRejected(), false, 'an accepted table');
   state.featureVisibilityManualRules.push(offRule('product', '('));
-  const rejected = await preparation.prepareDrawn();
+  assert.equal(preparation.visibilityTableRejected(), false, 'a table no evaluation read: it evaluates nothing');
+  const drawn = preparation.prepareDrawn();
+  // While the evaluation runs, the verdict is its promise; once it settles, a value read at once.
+  const verdict = preparation.visibilityTableRejected();
+  assert.ok(verdict instanceof Promise);
+  const rejected = await drawn;
   assert.match(String(rejected.error?.message), /Invalid regex in feature visibility table at row 2:/);
+  assert.equal(await verdict, true);
+  assert.equal(preparation.visibilityTableRejected(), true, 'the verdict on the table the drawing holds');
+  assert.equal(calls, 2, 'reading the verdict evaluates nothing');
   state.featureVisibilityManualRules.reverse();
+  assert.equal(preparation.visibilityTableRejected(), false, 'another table: no evaluation read it');
   assert.equal(resolveFeatureDrawn(feature, contextFor(state)), null);
 });
 
