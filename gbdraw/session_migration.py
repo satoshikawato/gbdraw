@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, Literal, Mapping, NamedTuple, Sequence, TypedDict, cast
 
 from gbdraw.exceptions import ValidationError
-from gbdraw.session_drawings import DraftConfig, session_with_stored_settings_replaced
+from gbdraw.session_drawings import DraftConfig, session_web_files, session_with_stored_settings_replaced
 from gbdraw.session_request_codec import StoredRecordWindow, stored_record_windows
 from gbdraw.session_io import (
     SEQUENCE_FEATURE_CATALOG_SCHEMA,
@@ -247,6 +247,25 @@ def _without_resource_id_prefix(resource_id: str, name: str) -> str:
     while name.startswith(prefix) and len(name) > len(prefix):
         name = name[len(prefix):]
     return name
+
+
+def held_resource_names(*sessions: Mapping[str, object]) -> dict[str, frozenset[str]]:
+    """The names each resource of ``sessions`` (documents or one drawing's views) is given beside its stored name: in
+    each file set, the name its Web file bindings give it first (as Web Load names it) and its
+    ``webFiles.resourceOriginalNames`` entry. A file a reader reads by name shares a held resource under one of them
+    (:class:`gbdraw.session_resources.SessionResourceTable`, D-44, D-46); a Session 51 keeps the bindings in each
+    drawing (:func:`gbdraw.session_drawings.session_web_files`)."""
+
+    names: dict[str, set[str]] = {}
+    for session in sessions:
+        for web_files in session_web_files(session):
+            bound: dict[str, str] = {}
+            _binding_names(web_files.get("bindings"), bound)
+            original = web_files.get("resourceOriginalNames")
+            for resource_id, name in (*bound.items(), *(original.items() if isinstance(original, Mapping) else ())):
+                if isinstance(resource_id, str) and isinstance(name, str) and name:
+                    names.setdefault(resource_id, set()).add(name)
+    return {resource_id: frozenset(held) for resource_id, held in names.items()}
 
 
 def loaded_resource_display_names(session: Mapping[str, object], *, cli_file_bindings: bool) -> dict[str, object]:
@@ -926,6 +945,7 @@ __all__ = [
     "DraftMigrationRepair",
     "DraftMigrationReport",
     "LegacySourceRead",
+    "held_resource_names",
     "legacy_source_reads",
     "loaded_resource_display_names",
     "log_session_draft_migration",

@@ -856,6 +856,62 @@ def test_a_web_saved_file_not_named_as_bed_replays_by_its_columns(tmp_path: Path
     assert _axis_labels(tmp_path / "replay.svg") == _axis_labels(tmp_path / "cli.svg") == ["[0–9x]"]
 
 
+def test_files_of_equal_bytes_share_a_session_resource_only_under_one_name(tmp_path: Path) -> None:
+    """OV-4123 (D-44): the Python Session writer shared one resource between two drawings' files of equal bytes
+    named 'a.bed' and 'b.txt', stored as 'a.bed', so drawing 2, which read 'b.txt' by its columns, replayed as BED. A
+    resource is shared only by files of one name: 'a.bed' in another folder still shares it."""
+
+    from gbdraw.api import save_session_document
+    from tests.utils.session_files import read_session_payload
+
+    for folder in ("one", "two"):
+        (tmp_path / folder).mkdir()
+    bed, columns, again = _bed3(tmp_path / "one" / "a.bed"), tmp_path / "b.txt", tmp_path / "two" / "a.bed"
+    columns.write_bytes(bed.read_bytes())
+    again.write_bytes(bed.read_bytes())
+    save_session_document(tmp_path / "s.gbdraw", drawings=[
+        _request(DepthTrackInput(source=bed)), _request(DepthTrackInput(source=columns)),
+        _request(DepthTrackInput(source=again)),
+    ])
+    payload = read_session_payload(tmp_path / "s.gbdraw")
+
+    labels = []
+    for index, drawing in enumerate(payload["drawings"]):
+        circular_cli.circular_main([
+            "--session", str(tmp_path / "s.gbdraw"), "--drawing", drawing["id"],
+            "-o", str(tmp_path / f"replay{index}"), "-f", "svg",
+        ])
+        labels.append(_axis_labels(tmp_path / f"replay{index}.svg"))
+    assert labels == [["[0–2x]"], ["[0–9x]"], ["[0–2x]"]]
+    resource_ids = [
+        drawing["renderRequest"]["diagramOptions"]["depthTracks"][0]["source"]["resourceId"]
+        for drawing in payload["drawings"]
+    ]
+    assert resource_ids[0] != resource_ids[1]
+    assert resource_ids[0] == resource_ids[2]
+
+
+def test_cli_files_of_equal_bytes_keep_their_own_names_in_the_session(tmp_path: Path) -> None:
+    """OV-4123 (D-44), the CLI Session: its Web file bindings shared the resource of 'a.bed' with 'b.txt' of equal
+    bytes, so Web Load and the replay named both files of that resource by one name."""
+
+    from tests.utils.session_files import read_session_payload
+
+    bed, columns = _bed3(tmp_path / "a.bed"), tmp_path / "b.txt"
+    columns.write_bytes(bed.read_bytes())
+    circular_cli.circular_main([
+        "--gbk", str(_HMMT), "-o", str(tmp_path / "cli"), "-f", "svg",
+        "--depth_track", str(bed), "--depth_track", str(columns), "--save_session",
+    ])
+    circular_cli.circular_main(["--session", str(tmp_path / "cli.gbdraw"), "-o", str(tmp_path / "replay"), "-f", "svg"])
+
+    assert _axis_labels(tmp_path / "cli.svg") == _axis_labels(tmp_path / "replay.svg") == ["[0–2x]", "[0–9x]"]
+    (drawing,) = read_session_payload(tmp_path / "cli.gbdraw")["drawings"]
+    tracks = drawing["renderRequest"]["diagramOptions"]["depthTracks"]
+    bindings = drawing["webFiles"]["bindings"]["c_depth"]
+    assert [binding["resourceId"] for binding in bindings] == [track["source"]["resourceId"] for track in tracks]
+
+
 def test_a_decoded_series_reads_the_format_its_file_names_give_whatever_the_copy_is_named(tmp_path: Path) -> None:
     """Review r3 M-1: the decoder gave auto for the name 'peaks.bed~'; the series then read the format again from the
     path of the copy it reads ('<id>-peaks.bed'), and the Worker's '0001.bin' and a replay's copy disagreed."""

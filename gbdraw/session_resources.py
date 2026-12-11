@@ -18,6 +18,7 @@ from gbdraw.session_io import SessionResourceDescriptor, SessionResources
 from gbdraw.io.filenames import safe_embedded_filename, unique_filename
 from gbdraw.session_container import BytesResourceSource, FileResourceSource, SessionResourceSource
 from gbdraw.session_contract import SESSION_ID_RE, SessionContainerResource
+from gbdraw.session_migration import _without_resource_id_prefix
 from gbdraw.session_request_codec import (
     CanonicalRequestEncodingError,
     CanonicalRequestResource,
@@ -84,6 +85,10 @@ class _HeldResource:
 
     size: int
     name: str
+    # The names a file sharing this resource may have (D-44, D-47): the names Web Load gives the file, which the
+    # reader rules read (a depth file named .bed), and for a resource the Session held, the name of its copy. A value
+    # gbdraw encodes itself answers to no file name.
+    names: frozenset[str]
     descriptor: SessionContainerResource | None = None
     source: SessionResourceSource | None = None
     resource: CanonicalRequestResource | None = None
@@ -95,7 +100,19 @@ class SessionResourceTable:
 
     Bytes equal to a held resource (equal size, then SHA-256) take that
     resource's ID and file name, so a re-saved Session keeps the IDs of its
-    unchanged inputs. A new resource takes its preferred ID while it is free,
+    unchanged inputs. A file that a reader reads by its name (a record file,
+    a path input, a Web file binding) shares a held resource only under one
+    of its names (D-44, D-47): Web Load gives every file of a resource one
+    name, and the reader rules read it (a depth file named .bed). A value
+    gbdraw encodes itself (a canonical table, a typed JSON value, comparison
+    rows) is read by no name and shares a held resource of equal bytes
+    whatever its names, as the Web keeps a resource for a value it came from.
+    A held resource's names are the names its Session gives it
+    (``file_names``: its Web file bindings and ``resourceOriginalNames``,
+    :func:`gbdraw.session_migration.held_resource_names`), its stored name,
+    also without the "<ID>-" prefix the Web writer gives it, and the name of
+    the copy a replay reads (its safe stored name). A new resource takes its
+    preferred ID while it is free,
     else ``<id>-2``, ``<id>-3``, ... A Session materializes its resources side
     by side by sanitized name, so a new name used before (``a/X.fna`` and
     ``b/X.fna``) takes the next number, ``X.2.fna``, the ``--losat_output_dir``
@@ -104,13 +121,20 @@ class SessionResourceTable:
     and its bytes' source, by ID.
     """
 
-    def __init__(self, resources: SessionResources | None = None) -> None:
+    def __init__(
+        self, resources: SessionResources | None = None, file_names: Mapping[str, frozenset[str]] | None = None,
+    ) -> None:
         self._held: dict[str, _HeldResource] = {}
         self._names: set[str] = set()
         self._next_number = 1
         if resources is not None:
             for resource_id, descriptor in resources.descriptors.items():
-                self._hold_descriptor(resource_id, descriptor, resources.source(resource_id))
+                stored = str(descriptor.get("name") or "")
+                self._hold_descriptor(resource_id, descriptor, resources.source(resource_id), names={
+                    stored, _without_resource_id_prefix(resource_id, stored),
+                    safe_embedded_filename(stored, fallback=f"{resource_id}.dat"),
+                    *(file_names or {}).get(resource_id, ()),
+                })
 
     def request(self) -> RequestResources:
         """Allocate the resources of one canonical request."""
@@ -132,18 +156,21 @@ class SessionResourceTable:
             "size": len(content),
             "lastModified": int(entry.get("lastModified") or 0),
         }
-        return self.bind_resource(descriptor, BytesResourceSource(content), preferred_id=preferred_id)
+        return self.bind_resource(
+            descriptor, BytesResourceSource(content), preferred_id=preferred_id, name=descriptor["name"],
+        )
 
     def bind_resource(
         self,
         descriptor: SessionContainerResource,
         source: SessionResourceSource,
         *,
+        name: str,
         preferred_id: str = "",
     ) -> str:
-        """The resource ID of one Web file's bytes.
+        """The resource ID of one Web file's bytes; ``name`` is the file's own name (its Web file binding's).
 
-        A held resource with equal bytes is shared. A new resource keeps
+        A held resource with equal bytes and one of its names is shared. A new resource keeps
         ``preferred_id`` and the descriptor's name when both are free and safe;
         otherwise it is ``resource-NNNN``, named ``resource-NNNN-<name>``, as the
         Web writer names it (``services/session-resources.js``). The file's own
@@ -167,28 +194,29 @@ class SessionResourceTable:
                 digest.append(hashlib.sha256(read()).hexdigest())
             return digest[0]
 
-        shared = self._find_equal(descriptor["size"], entry_digest, preferred_id=preferred_id)
+        shared = self._find_equal(descriptor["size"], entry_digest, name=name, preferred_id=preferred_id)
         if shared is not None:
             return shared
         safe_name = safe_embedded_filename(descriptor.get("name"), fallback="resource.dat")
         if (SESSION_ID_RE.fullmatch(preferred_id) and preferred_id not in self._held
                 and safe_name == descriptor.get("name") and safe_name not in self._names):
-            resource_id, name = preferred_id, safe_name
+            resource_id, stored_name = preferred_id, safe_name
         else:
             while True:
                 resource_id = f"resource-{self._next_number:04d}"
                 self._next_number += 1
-                name = f"{resource_id}-{safe_name}"
-                if resource_id not in self._held and name not in self._names:
+                stored_name = f"{resource_id}-{safe_name}"
+                if resource_id not in self._held and stored_name not in self._names:
                     break
         self._hold_descriptor(
             resource_id,
             {
-                "kind": descriptor["kind"] or "web-file", "name": name,
+                "kind": descriptor["kind"] or "web-file", "name": stored_name,
                 "type": descriptor["type"] or session_io.INPUT_FILE_MEDIA_TYPE,
                 "size": descriptor["size"], "lastModified": descriptor["lastModified"],
             },
             source,
+            names={name},
             digest=digest[0] if digest else None,
         )
         return resource_id
@@ -212,21 +240,23 @@ class SessionResourceTable:
         size: object,
         digest: Callable[[], str],
         *,
+        name: str | None,
         preferred_id: str = "",
-        name: str | None = None,
+        stored_name: str = "",
         exclude: Collection[str] = (),
     ) -> str | None:
-        """A held resource with these bytes: ``preferred_id``, then ``name``, then the first."""
+        """A held resource with these bytes and, unless ``name`` is None (a value read by no name), the name
+        ``name`` among its names: ``preferred_id``, then one stored as ``stored_name``, then the first."""
 
         candidates = [
             resource_id for resource_id, held in self._held.items()
-            if held.size == size and resource_id not in exclude
+            if held.size == size and (name is None or name in held.names) and resource_id not in exclude
         ]
         if not candidates:
             return None
         wanted = digest()
         candidates.sort(key=lambda resource_id: (
-            resource_id != preferred_id, self._held[resource_id].name != name,
+            resource_id != preferred_id, self._held[resource_id].name != stored_name,
         ))
         return next(
             (resource_id for resource_id in candidates if self._digest(resource_id) == wanted),
@@ -255,17 +285,19 @@ class SessionResourceTable:
         descriptor: SessionContainerResource,
         source: SessionResourceSource,
         *,
+        names: set[str],
         digest: str | None = None,
     ) -> None:
         name = safe_embedded_filename(descriptor.get("name"))
         self._held[resource_id] = _HeldResource(
-            size=descriptor["size"], name=name, descriptor=descriptor, source=source, digest=digest,
+            size=descriptor["size"], name=name, names=frozenset(names), descriptor=descriptor, source=source,
+            digest=digest,
         )
         self._names.add(name)
 
-    def _hold_resource(self, resource: CanonicalRequestResource, *, size: int) -> None:
+    def _hold_resource(self, resource: CanonicalRequestResource, *, size: int, names: frozenset[str]) -> None:
         name = safe_embedded_filename(resource.name)
-        self._held[resource.resource_id] = _HeldResource(size=size, name=name, resource=resource)
+        self._held[resource.resource_id] = _HeldResource(size=size, name=name, names=names, resource=resource)
         self._names.add(name)
 
 
@@ -276,7 +308,8 @@ class RequestResources:
     alone: the planner reads each source file as one genome
     (``losat_source_ids``), so two inputs never become one file. An input
     takes a held resource with equal bytes that no other input of the request
-    took (its preferred ID first, then its file name), else a new resource.
+    took (its preferred ID first, then its stored name), else a new resource;
+    a file read by its name takes one only under one of its names.
     """
 
     def __init__(self, table: SessionResourceTable) -> None:
@@ -302,7 +335,8 @@ class RequestResources:
                 kind=kind,
                 name=path.name,
                 source_path=path,
-            )
+            ),
+            file_name=path.name,
         )
         self._file_names[added] = path.name
         return added
@@ -314,14 +348,19 @@ class RequestResources:
         kind: str,
         name: str,
         content: bytes,
+        file_name: str | None = None,
     ) -> str:
+        """``file_name`` is the name of the file whose own bytes ``content`` is, which a reader reads (a record
+        file); it is None for a value gbdraw encodes itself, which no reader reads by name (D-47)."""
+
         return self._add(
             CanonicalRequestResource(
                 resource_id=resource_id,
                 kind=kind,
                 name=name,
                 content=content,
-            )
+            ),
+            file_name=file_name,
         )
 
     def added(self) -> tuple[CanonicalRequestResource, ...]:
@@ -334,20 +373,20 @@ class RequestResources:
 
         return dict(self._file_names)
 
-    def _add(self, resource: CanonicalRequestResource) -> str:
+    def _add(self, resource: CanonicalRequestResource, *, file_name: str | None) -> str:
         if resource.resource_id in self._requested:
             raise CanonicalRequestEncodingError(
                 f"Duplicate canonical resource ID: {resource.resource_id}."
             )
         self._requested.add(resource.resource_id)
         table = self._table
-        name = safe_embedded_filename(resource.name)
         size = _resource_size(resource)
         resource_id = table._find_equal(
             size,
             lambda: hashlib.sha256(_resource_bytes(resource)).hexdigest(),
+            name=file_name,
             preferred_id=resource.resource_id,
-            name=name,
+            stored_name=safe_embedded_filename(resource.name),
             exclude=self._taken,
         )
         if resource_id is None:
@@ -355,7 +394,7 @@ class RequestResources:
             unique_name = unique_filename(resource.name, table._names, key=safe_embedded_filename)
             if (resource_id, unique_name) != (resource.resource_id, resource.name):
                 resource = replace(resource, resource_id=resource_id, name=unique_name)
-            table._hold_resource(resource, size=size)
+            table._hold_resource(resource, size=size, names=frozenset(() if file_name is None else (file_name,)))
             self._added.append(resource)
         self._taken.add(resource_id)
         return resource_id

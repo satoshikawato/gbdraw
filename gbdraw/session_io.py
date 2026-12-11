@@ -6056,13 +6056,20 @@ def _attach_current_web_file_bindings(
     payload: dict[str, object],
     files: Mapping[str, object],
     sources: dict[str, SessionResourceSource],
+    *,
+    named_by: Sequence[Mapping[str, object]] = (),
 ) -> None:
     """Bind the Web files ``files`` to resources of ``payload``.
 
     ``sources`` holds the bytes' source of each resource of ``payload``; the
-    sources of the resources the bindings add go to it.
+    sources of the resources the bindings add go to it. A file shares a
+    resource of equal bytes only under one of its names (D-44): the names
+    ``payload`` and the Sessions ``named_by`` (a Session saved again) give it
+    (:func:`gbdraw.session_migration.held_resource_names`), else its stored
+    name.
     """
 
+    from .session_migration import held_resource_names
     from .session_resources import SessionResourceTable
 
     resources_value = payload.get("resources")
@@ -6072,7 +6079,7 @@ def _attach_current_web_file_bindings(
     for resource_id in resources:
         if not isinstance(resource_id, str) or resource_id != resource_id.strip() or not resource_id:
             raise ValidationError("Canonical resource IDs must be unique non-empty strings.")
-    table = SessionResourceTable(SessionResources(resources, sources))
+    table = SessionResourceTable(SessionResources(resources, sources), held_resource_names(payload, *named_by))
 
     def metadata_of(resource_id: str, metadata: Mapping[str, object]) -> BoundWebFile:
         return {
@@ -6099,7 +6106,9 @@ def _attach_current_web_file_bindings(
             # The descriptor of a checked document (:func:`_project_web_file_binding`).
             descriptor = cast(SessionContainerResource, value["descriptor"])
             return metadata_of(
-                table.bind_resource(descriptor, value["source"], preferred_id=value["resourceId"]),
+                table.bind_resource(
+                    descriptor, value["source"], preferred_id=value["resourceId"], name=str(value["name"]),
+                ),
                 value,
             )
         if "resourceId" in value:
@@ -6399,7 +6408,8 @@ def build_session_json(
         )
     if source_version is not None and source_version < ROW_KEYED_LEGEND_SESSION_MIN_VERSION:
         payload, _outcomes = session_legend_edits_by_row_key(payload)
-    _attach_current_web_file_bindings(payload, files_for_web, sources)
+    # The names the run's files were given as, where they are stored under others; the bindings name the files.
+    _attach_current_web_file_bindings(payload, files_for_web, sources, named_by=(canonical,))
     payload.pop("files", None)
     normalize_current_session_artifacts(
         payload,

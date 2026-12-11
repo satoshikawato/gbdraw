@@ -1237,8 +1237,11 @@ const normalizeResourceName = (resourceId, name) => {
   return `${prefix}${leaf || 'resource.dat'}`;
 };
 
-/** @param {unknown} name */
-const normalizeOriginalResourceName = (name) => {
+/**
+ * A file name as Load shows it: its base name without control characters, at most 1024 characters.
+ * @param {unknown} name
+ */
+export const normalizeOriginalResourceName = (name) => {
   // split() always returns at least one element, so pop() is a string.
   const basename = /** @type {string} */ (String(name || '')
     .replace(/\\/g, '/')
@@ -1266,6 +1269,19 @@ export const withoutResourceIdPrefix = (resourceId, name) => {
   while (shown.startsWith(prefix) && shown.length > prefix.length) shown = shown.slice(prefix.length);
   return shown;
 };
+
+/**
+ * The name Load gives the file of a Session resource that no binding names: its original name, else its stored name
+ * without the "<resource ID>-" prefix. The Save allocator compares a committed resource by it (OV-4123).
+ * @param {Readonly<Record<string, unknown>>} originalNames `webFiles.resourceOriginalNames`.
+ * @param {string} resourceId
+ * @param {unknown} storedName The descriptor's `name`.
+ * @returns {string}
+ */
+export const loadedResourceFileName = (originalNames, resourceId, storedName) => (
+  normalizeOriginalResourceName(Object.hasOwn(originalNames, resourceId) ? originalNames[resourceId] : '')
+  || withoutResourceIdPrefix(resourceId, normalizeOriginalResourceName(storedName))
+);
 
 /**
  * The text or JSON value of each descriptor the request writer generated, keyed by that descriptor.
@@ -7178,8 +7194,7 @@ export const projectCanonicalSessionRequest = ({
         );
         // `String` is the property key the read used before: an id is text or a JSON value.
         const displayName = normalizeOriginalResourceName(metadata.name)
-          || normalizeOriginalResourceName(originalNameHints[String(resourceId)])
-          || withoutResourceIdPrefix(String(resourceId), normalizeOriginalResourceName(descriptor.name));
+          || loadedResourceFileName(originalNameHints, String(resourceId), descriptor.name);
         return createSessionResourceFileView(
           sessionResourceTable,
           resourceId,

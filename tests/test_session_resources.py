@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from gbdraw.api.options import CircularDiagramOptions
+from gbdraw.api.options import CircularDiagramOptions, ColorOptions
 from gbdraw.api.request_render import resolve_request
 from gbdraw.api.requests import (
     CircularDiagramRequest,
@@ -152,14 +152,41 @@ def test_a_held_name_with_other_bytes_numbers_the_name_and_pins_ring_labels(
     assert encoded.payload["diagramOptions"]["conservationLabels"] == ["ring"]
 
 
-def test_equal_bytes_under_another_name_pin_ring_labels(tmp_path: Path) -> None:
+def test_equal_bytes_under_another_name_take_a_resource_of_their_own_and_pin_ring_labels(tmp_path: Path) -> None:
+    """D-44: Web Load gives every file of a resource one name, which the reader rules read, so a file shares a held
+    resource only under one of its names."""
+
     ring = _ring(tmp_path)
     table = SessionResourceTable(_held({"ring-1": _descriptor("first-upload.tsv", ring.read_bytes())}))
 
     encoded = encode_canonical_request(_request(ring), table=table)
 
-    assert _rings(encoded.payload) == ["ring-1"]
+    assert _rings(encoded.payload) == ["conservation-blast-files-1"]
     assert encoded.payload["diagramOptions"]["conservationLabels"] == ["ring"]
+
+
+@pytest.mark.parametrize(
+    ("stored", "file_names"),
+    [
+        # A name its Session gives the file (a binding or resourceOriginalNames), apart from its stored name.
+        ("resource-0001-first.tsv", {"ring-1": frozenset({"ring.tsv"})}),
+        # The stored name without the "<ID>-" prefix of the Web writer: the name Web Load gives it.
+        ("ring-1-ring.tsv", {}),
+        # The name of the copy a replay reads (its safe stored name).
+        ("ring .tsv", {"ring-1": frozenset({"ring~.tsv"})}),
+    ],
+)
+def test_equal_bytes_share_a_held_resource_under_one_of_its_names(
+    tmp_path: Path, stored: str, file_names: dict[str, frozenset[str]],
+) -> None:
+    # A replay reads the copy 'ring_.tsv' of 'ring .tsv'.
+    ring = _ring(tmp_path, "ring_.tsv" if stored == "ring .tsv" else "ring.tsv")
+    table = SessionResourceTable(_held({"ring-1": _descriptor(stored, ring.read_bytes())}), file_names)
+
+    encoded = encode_canonical_request(_request(ring), table=table)
+
+    assert _rings(encoded.payload) == ["ring-1"]
+    assert "conservation-blast-files-1" not in table.resources().descriptors
 
 
 def test_inputs_of_one_request_keep_resources_of_their_own(tmp_path: Path) -> None:
@@ -178,7 +205,7 @@ def test_inputs_of_one_request_keep_resources_of_their_own(tmp_path: Path) -> No
     ]
 
 
-def test_a_web_binding_shares_any_resource_with_equal_bytes() -> None:
+def test_a_web_binding_shares_a_resource_of_equal_bytes_only_under_its_name() -> None:
     table = SessionResourceTable(_held({
         "record-1-genbank": _descriptor("record-1-genbank-HmmtDNA.gbk", b"LOCUS same\n", kind="genbank"),
     }))
@@ -189,6 +216,35 @@ def test_a_web_binding_shares_any_resource_with_equal_bytes() -> None:
     )
     assert table.bind(_descriptor("new.gb", b"LOCUS new\n")) == "resource-0001"
     assert table.resources().descriptors["resource-0001"]["name"] == "resource-0001-new.gb"
+    # D-44: equal bytes under another name are another file to Web Load.
+    assert table.bind(_descriptor("other.gbk", b"LOCUS same\n")) == "resource-0002"
+    assert table.bind(_descriptor("other.gbk", b"LOCUS same\n")) == "resource-0002"
+
+
+def test_a_held_resource_answers_to_the_names_its_own_web_file_bindings_give_it(tmp_path: Path) -> None:
+    """D-46: a drawing's binding names its card file 'Default colors file.tsv', which the Session stores as
+    'resource-0001-Default_colors_file.tsv' with no resourceOriginalNames entry; Web Load names the file by its
+    binding. A Python re-save whose request names that file by the same name and bytes gave it a second resource."""
+
+    from gbdraw.session import replace_drawing_request
+
+    document = load_session_document(FIXTURES / "drawings-per-drawing-cards.v51.gbdraw")
+    colors = tmp_path / "Default colors file.tsv"
+    colors.write_bytes(document.resources.read("resource-0001"))
+    request = _request()
+    request = CircularDiagramRequest(
+        records=request.records,
+        options=CircularDiagramOptions(colors=ColorOptions(default_colors_file=str(colors))),
+        output=request.output,
+    )
+
+    replaced = replace_drawing_request(document, "circular", request).document.to_dict()
+
+    (drawing, _other) = replaced["drawings"]
+    references = json.dumps(drawing["renderRequest"])
+    assert '"resource-0001"' in references
+    assert set(replaced["resources"]) == set(document.resources.descriptors) | {"record-1-genbank"}
+    assert drawing["webFiles"]["bindings"]["d_color"]["resourceId"] == "resource-0001"
 
 
 def test_a_resave_drops_the_resources_nothing_names() -> None:

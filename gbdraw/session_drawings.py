@@ -326,6 +326,15 @@ def _drawing_view(project: Mapping[str, Any], drawing: Mapping[str, Any]) -> dic
     return view
 
 
+def session_web_files(data: Mapping[str, Any]) -> tuple[Mapping[str, Any], ...]:
+    """The ``webFiles`` of each file set of a Session or of one drawing's view: the top level's (a Session 51 keeps
+    ``resourceOriginalNames`` there) and each Session 51 drawing's own (its bindings)."""
+
+    drawings = data.get("drawings")
+    sets = (data, *(drawings if isinstance(drawings, list) else ()))
+    return tuple(_mapping(fields.get("webFiles")) for fields in sets if isinstance(fields, Mapping))
+
+
 def read_session_drawings(data: Mapping[str, Any]) -> tuple[SessionDrawingParts, ...]:
     """The drawings of a validated Session, in document order."""
 
@@ -1293,6 +1302,7 @@ __all__ = [
     "other_mode_fields",
     "read_session_drawings",
     "replace_session_drawings",
+    "session_web_files",
     "session_with_stored_settings_replaced",
     "write_session_drawings",
 ]

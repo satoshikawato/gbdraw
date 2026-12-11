@@ -1218,7 +1218,9 @@ def _build_session_document_from_drawings(
                 + ", ".join(other)
                 + "; give that mode a drawing of its own."
             )
-    encoded = _encoded_drawings(drawings, allocate=base is None, resources=resources)
+    encoded = _encoded_drawings(
+        drawings, allocate=base is None, resources=resources, named_by=() if base is None else (base._data,),
+    )
     active = _active_drawing_index(encoded, active_drawing)
     if base is not None:
         if base.version < DRAWINGS_SESSION_MIN_VERSION:
@@ -1258,12 +1260,13 @@ def _mode_scoped_document(
     created_at: datetime | None = None,
     web_file_inventory: Mapping[str, object] | None = None,
     resources: SessionResources | None = None,
+    source: Mapping[str, object] | None = None,
 ) -> SessionDocument:
     """The checked mode-scoped (Session 48) document of one drawing upgraded
-    from a Session 31-45, before its move to drawings."""
+    from a Session 31-45 (``source``), before its move to drawings."""
 
     data, sources = _mode_scoped_data(
-        drawing, created_at=created_at, web_file_inventory=web_file_inventory, resources=resources,
+        drawing, created_at=created_at, web_file_inventory=web_file_inventory, resources=resources, source=source,
     )
     return SessionDocument._built(data, sources)
 
@@ -1291,13 +1294,16 @@ def _mode_scoped_data(
     created_at: datetime | None = None,
     web_file_inventory: Mapping[str, object] | None = None,
     resources: SessionResources | None = None,
+    source: Mapping[str, object] | None = None,
 ) -> tuple[dict[str, object], dict[str, SessionResourceSource]]:
     """The mode-scoped (Session 48) data of one drawing of an older Session,
     not yet checked, and the sources of its resources' bytes; the move to
     drawings (:func:`gbdraw.session_drawings.drawings_document_from_mode_scoped`)
-    reads its ``modes`` and ``ui.mode``. ``resources`` are the source's."""
+    reads its ``modes`` and ``ui.mode``. ``resources`` are the source's, and
+    answer to the names the ``source`` Session gives them."""
 
-    encoded = _encoded_drawings((drawing,), allocate=True, resources=resources)
+    named_by = () if source is None else (source,)
+    encoded = _encoded_drawings((drawing,), allocate=True, resources=resources, named_by=named_by)
     (view,) = encoded.views
     data = _enveloped(
         view, MODE_SCOPED_SESSION_MAX_VERSION, created_at or datetime.now(timezone.utc), encoded.resources,
@@ -1308,7 +1314,7 @@ def _mode_scoped_data(
             mode: mode_slice_of_version(slice_, MODE_SCOPED_SESSION_MAX_VERSION) for mode, slice_ in data["modes"].items()
         }
     if web_file_inventory is not None:
-        _attach_current_web_file_bindings(data, web_file_inventory, encoded.sources)
+        _attach_current_web_file_bindings(data, web_file_inventory, encoded.sources, named_by=named_by)
     if resources:
         _drop_unreferenced_resources(data, resources.descriptors)
     normalize_current_session_artifacts(data)
@@ -1332,21 +1338,25 @@ def _encoded_drawings(
     *,
     allocate: bool,
     resources: SessionResources | None,
+    named_by: Sequence[Mapping[str, object]] = (),
 ) -> _EncodedDrawings:
     """The one-drawing view of each drawing, its request encoded through one
-    resource table that starts from ``resources``. New drawings (``allocate``)
-    get their IDs and names from their modes; drawings saved again keep theirs."""
+    resource table that starts from ``resources``, which answer to the names
+    the Sessions ``named_by`` give them (D-46). New drawings (``allocate``)
+    get their IDs and names from their modes; drawings saved again keep
+    theirs."""
 
     from gbdraw.session_request_codec import (
         CanonicalRequestCodecError,
         encode_canonical_request,
     )
+    from gbdraw.session_migration import held_resource_names
     from gbdraw.session_resources import SessionResourceTable
     from gbdraw.api.session_compat import (
         project_legacy_similarity_alignment_for_current_write,
     )
 
-    table = SessionResourceTable(resources)
+    table = SessionResourceTable(resources, held_resource_names(*named_by))
     views: list[dict[str, Any]] = []
     taken_ids: list[str] = []
     names: list[str] = []
@@ -1482,13 +1492,15 @@ def _finish_views(
     *,
     title: str | None,
     web_file_inventory: Mapping[str, object] | None,
+    named_by: Sequence[Mapping[str, object]] = (),
 ) -> None:
-    """Bind each view's Web files (their bytes' sources go to ``sources``),
+    """Bind each view's Web files (their bytes' sources go to ``sources``;
+    held resources answer to the names the Sessions ``named_by`` give them),
     set the Session title and normalize its artifacts."""
 
     for view in views:
         if web_file_inventory is not None:
-            _attach_current_web_file_bindings(view, web_file_inventory, sources)
+            _attach_current_web_file_bindings(view, web_file_inventory, sources, named_by=named_by)
         if title is not None:
             view["title"] = str(title)
         normalize_current_session_artifacts(view)
@@ -1534,7 +1546,10 @@ def _drawings_session_document(
     shared = dict(encoded.resources)
     for view in views.values():
         view["resources"] = shared
-    _finish_views(list(views.values()), encoded.sources, title=title, web_file_inventory=web_file_inventory)
+    _finish_views(
+        list(views.values()), encoded.sources, title=title, web_file_inventory=web_file_inventory,
+        named_by=(base._data,),
+    )
     kept = [drawing.artifacts.fields for drawing in base._drawings if drawing.id not in views]
     referenced = set().union(*(drawing_resource_ids(fields) for fields in (*views.values(), *kept)))
     for view in views.values():
@@ -2244,6 +2259,7 @@ def _request_less_data(
         _DrawingBuild(mode=mode, request=None, state=state),
         web_file_inventory=web_file_inventory,
         resources=loaded.resources,
+        source=loaded._data,
     )
 
 
@@ -2370,7 +2386,7 @@ def mode_scoped_saved_protein_results(
         if not written:
             return SavedProteinResults({}, SessionResources({}, {}))
         # One table seeded with the Session's resources: unchanged inputs keep their IDs.
-        encoded = _encoded_drawings(written, allocate=False, resources=loaded.resources)
+        encoded = _encoded_drawings(written, allocate=False, resources=loaded.resources, named_by=(loaded._data,))
     added = {
         resource_id: descriptor
         for resource_id, descriptor in encoded.resources.items()
@@ -2529,6 +2545,7 @@ def _upgrade_to_current(
             ),
             web_file_inventory=web_file_inventory,
             resources=resources,
+            source=loaded._data,
         )
         upgraded = _with_loaded_resource_names(upgraded)
         _hold_temporary_sources(upgraded, materialized.temp_directory)

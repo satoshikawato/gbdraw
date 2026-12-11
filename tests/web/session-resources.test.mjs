@@ -65,9 +65,10 @@ activeFile.stream = () => {
   activeStreams += 1;
   return originalStream();
 };
+// Equal bytes share a resource only under one file name (OV-4123, D-44), as Generate names the committed record.
 const separatelyConstructedDuplicate = makeFile(
   activeText,
-  'linear-display.gb',
+  'circular-display.gb',
   { type: 'application/genbank', lastModified: 202 }
 );
 const sameMetadataDifferentA = makeFile('different-A', 'same.tsv', {
@@ -157,7 +158,7 @@ const committed = {
   },
   webFiles: {
     resourceOriginalNames: {
-      'record-source': 'original-active.gb',
+      'record-source': 'circular-display.gb',
       'removed-inactive-resource': 'removed-inactive.txt'
     },
     conservationLosatFastaSources: [['removed-inactive-resource']]
@@ -239,7 +240,7 @@ assert.equal(
 assert.equal(
   bindings.circularSources[0].gb.resourceId,
   bindings.linearSeqs[0].gb.resourceId,
-  'separate byte-identical File objects share payload bytes'
+  'separate byte-identical File objects of one name share payload bytes'
 );
 assert.notEqual(
   bindings.circularSources[0].gff.resourceId,
@@ -254,7 +255,7 @@ assert.deepEqual(bindings.circularSources[0].gb, {
 });
 assert.deepEqual(bindings.linearSeqs[0].gb, {
   resourceId: bindings.circularSources[0].gb.resourceId,
-  name: 'linear-display.gb',
+  name: 'circular-display.gb',
   type: 'application/genbank',
   lastModified: 202
 });
@@ -420,7 +421,8 @@ for (const adopted of [false, true]) {
   const cardsOf = (gbs, fasta = null) => gbs.map((gb, index) => ({
     uid: `record-${index + 1}`, gb, gff: null, fasta: index === 0 ? fasta : null
   }));
-  const state = boundState({ circularSources: cardsOf(views, makeFile('A\n', 'independent.fa')) });
+  // An independent File of the views' bytes and name shares their resource (one name per resource, OV-4123).
+  const state = boundState({ circularSources: cardsOf(views, makeFile('A\n', 'same.gb')) });
   const canonical = adopted ? authority.adoptRuntimeCanonicalSession(committed) : committed;
   const first = await buildSessionResources(state, canonical, bindingDrawings(state));
   const cards = first.webFiles.bindings.circularSources;
@@ -645,7 +647,8 @@ for (const adopted of [false, true]) {
     'depth-tracks-1-source-record-2': 'same.tsv', 'depth-tracks-2-source-record-2': 'same.tsv'
   } };
   const table = backing.adoptCurrentSessionResources(resources);
-  const view = (id) => backing.createSessionResourceFileView(table, id);
+  // Each file under the name Load gives it (OV-4123: equal bytes share a resource under one name).
+  const view = (id) => backing.createSessionResourceFileView(table, id, { name: webFiles.resourceOriginalNames[id] });
   const draft = boundState({
     files: {},
     linearSeqs: [1, 2].map((n) => ({ uid: `uid-${n}`, gb: view(`record-${n}-genbank`),
@@ -738,4 +741,51 @@ for (const adopted of [false, true]) {
     'a loaded copy and a new pick of the same file merge');
   assert.deepEqual((await save({ a: picked('a', 'SAME\n'), b: picked('b', 'DIFF\n') })).ids, ['a', 'b'],
     'equal names, different bytes: two');
+}
+
+// OV-4123 (D-44): equal bytes share a resource only under one file name, as
+// Load gives every file of a resource one name and the reader rules read it
+// (a Depth file named .bed reads as BED). Files chosen in three drawings, and
+// two committed requests whose resource IDs collide, keep a 'b.txt' apart from
+// an 'a.bed' of the same bytes; the two 'a.bed' files still share.
+{
+  const store = createInputFileStore();
+  const depthFile = (name) => store.registerFile(makeFile('chr\t0\t10\t2\n', name));
+  const drawings = ['a.bed', 'b.txt', 'a.bed'].map((name) => ({
+    mode: 'circular', files: { c_depth: [depthFile(name)] }, linearSeqs: [], circularSources: []
+  }));
+  const built = await buildSessionDrawingResources({ inputFiles: store }, drawings.map((drawing) => ({ drawing, committed: null })));
+  const ids = built.written.map(({ webFiles }) => webFiles.bindings.c_depth[0].resourceId);
+  assert.equal(ids[0], ids[2], 'two files named a.bed share one resource');
+  assert.notEqual(ids[0], ids[1], 'b.txt of equal bytes gets its own resource');
+  assert.equal(Object.keys(built.resources).length, 2);
+
+  const committed = (originalName) => ({
+    renderRequest: {
+      schema: CANONICAL_REQUEST_SCHEMA, mode: 'circular', layout: {}, comparisons: [], records: [],
+      diagramOptions: { depthTracks: [{ id: 't0', source: { resourceId: 'record-1-depth' } }] },
+      output: { prefix: 'x', formats: ['svg'], overwrite: false }
+    },
+    resources: { 'record-1-depth': { kind: 'depth-track-file', name: 'record-1-depth.dat', type: 'text/plain',
+      size: 5, lastModified: 0, encoding: 'base64', data: base64('SAME\n') } },
+    webFiles: { resourceOriginalNames: { 'record-1-depth': originalName } }
+  });
+  const named = await buildSessionDrawingResources(
+    boundState({ files: {}, linearSeqs: [], linearComparisonPlan: { edges: [] } }),
+    [{ drawing: null, committed: committed('a.bed') }, { drawing: null, committed: committed('b.txt') }]
+  );
+  const committedIds = named.written.map((drawing) => drawing.renderRequest.diagramOptions.depthTracks[0].source.resourceId);
+  assert.notEqual(committedIds[0], committedIds[1], 'committed files of equal bytes under two names stay two');
+  assert.deepEqual(named.written.map((drawing, index) => drawing.webFiles.resourceOriginalNames[committedIds[index]]), ['a.bed', 'b.txt']);
+
+  // A committed resource that stores no original name answers to the name Load gives its file (its stored name
+  // without the "<ID>-" prefix), so the card file Load made of it shares it again at the next Save.
+  const unnamed = committed('a.bed');
+  unnamed.resources['record-1-depth'].name = 'record-1-depth-a.bed';
+  unnamed.webFiles = {};
+  const cardStore = createInputFileStore();
+  const card = { mode: 'circular', files: { c_depth: [cardStore.registerFile(makeFile('SAME\n', 'a.bed'))] },
+    linearSeqs: [], circularSources: [] };
+  const reloaded = await buildSessionDrawingResources({ inputFiles: cardStore }, [{ drawing: card, committed: unnamed }]);
+  assert.equal(Object.keys(reloaded.resources).length, 1, 'the card file shares the committed resource');
 }

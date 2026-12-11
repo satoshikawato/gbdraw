@@ -1411,6 +1411,8 @@ def _encode_records(
                     name=Path(path).name,
                     # As the file holds them: a gzip input stays gzip in the Session file.
                     content=Path(path).read_bytes(),
+                    # The file's own bytes, read by its name (D-47).
+                    file_name=Path(path).name,
                 )
             ids = [origins[position].source_record_id for position in members]
             record_indexes = [origins[position].source_record_index for position in members]
