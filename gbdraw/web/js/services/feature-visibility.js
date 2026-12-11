@@ -1,5 +1,5 @@
 // @ts-check
-import { exactRegexValue } from './feature-selector.js';
+import { exactRegexValue, namedFeatureInstance } from './feature-selector.js';
 import { ruleMatcher, visibilityRuleMatchesFeature } from './rule-matchers.js';
 import { resultCatalogFeatures, stableFeatureOverrideKey as stableKeyOf } from './feature-catalog.js';
 import {
@@ -579,6 +579,25 @@ export const movedRecordEdits = (edits, moves, featureMoves = new Map()) => ({
     })
   }))
 });
+
+/**
+ * Whether a drawing holds an edit of one feature, whose feature ID a Generate may move (OV-4034, D-46): a row of a
+ * per-feature edit map (`movedRecordEdits`), an annotation on a selected feature, a `hash` rule that names one feature
+ * instance (`namedFeatureInstance`), or a bulk label text (`movedIdentityValues`). Without one, a Generate asks for no
+ * feature ID moves (`generateEditMoves`).
+ * @param {{ featureOverrides: Readonly<Record<string, unknown>>,
+ *   featurePlacementOverrides: Readonly<Record<string, unknown>>,
+ *   featureStrokeOverrides: Readonly<Record<string, unknown>>, featureColorOverrides: Readonly<Record<string, unknown>>,
+ *   annotationSets: readonly AnnotationSetRow[], rules: readonly { qual?: unknown, val?: unknown }[],
+ *   labelTextBulkOverrides: Readonly<Record<string, unknown>> }} edits
+ * @returns {boolean}
+ */
+export const editsNameFeatures = (edits) => [
+  edits.featureOverrides, edits.featurePlacementOverrides, edits.featureStrokeOverrides, edits.featureColorOverrides,
+  edits.labelTextBulkOverrides
+].some((rows) => Object.keys(rows).length > 0)
+  || edits.annotationSets.some((set) => set.annotations.some((item) => item.target.kind === 'featureIdentity'))
+  || edits.rules.some((rule) => namedFeatureInstance(rule) !== null);
 
 /**
  * A selected-feature annotation target under its record's moved key and its

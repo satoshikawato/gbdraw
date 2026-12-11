@@ -16,7 +16,7 @@ import {
 } from '../../gbdraw/web/js/services/record-draw-selection.js';
 import { buildDisambiguatedRecordEntries } from '../../gbdraw/web/js/services/record-options.js';
 import { moveInstanceRuleRecords, namedFeatureInstance as named } from '../../gbdraw/web/js/services/feature-selector.js';
-import { movedIdentityValues, movedRecordEdits } from '../../gbdraw/web/js/services/feature-visibility.js';
+import { editsNameFeatures, movedIdentityValues, movedRecordEdits } from '../../gbdraw/web/js/services/feature-visibility.js';
 import { requestFeatureOverrides, requestFeaturePlacements } from '../../gbdraw/web/js/services/feature-placement.js';
 import { annotationOptionsPayload } from '../../gbdraw/web/js/services/annotation-state.js';
 
@@ -462,6 +462,39 @@ test('continuedRecordPairs names the records that continue under another record 
   assert.deepEqual(continuedRecordPairs(all({ U: ['A', 'B'] }), all({ U: ['B', 'A'] })), []);
   assert.deepEqual(continuedRecordPairs(all({ U: ['A.1'] }), all({ U: ['B.1'] })), []);
   assert.deepEqual(continuedRecordPairs(all({ U: ['A.1'] }), all({ U: ['A.1'] })), []);
+});
+
+test('a record continued by place pairs only with a new version of its accession (D-44)', async () => {
+  const { continuedRecordPairs } = await import('../../gbdraw/web/js/services/record-draw-selection.js');
+  const all = (cards) => drawnRecordIdentities(Object.keys(cards).map((recordKey) => ({ recordKey, cardinality: 'all', windows: [] })), circular(cards));
+  // A duplicated ID continues every record by place; another accession there is another genome: no pair, its
+  // features' edits are pruned as before.
+  assert.deepEqual(continuedRecordPairs(all({ U: ['unnamed', 'unnamed'] }), all({ U: ['unnamed', 'X.1'] })), []);
+  // By place under the same accession, a new version: both pair.
+  assert.deepEqual(continuedRecordPairs(all({ U: ['A.1', 'A.1'] }), all({ U: ['A.2', 'A.2'] })),
+    [{ card: 'U', previous: 0, next: 0, recordKey: 'U:1' }, { card: 'U', previous: 1, next: 1, recordKey: 'U:2' }]);
+});
+
+test('a Linear card replaced by a new version of its record continues the record under the new ID', async () => {
+  const { continuedRecordPairs } = await import('../../gbdraw/web/js/services/record-draw-selection.js');
+  const all = (cards) => drawnRecordIdentities(Object.keys(cards).map((recordKey) => ({ recordKey, cardinality: 'all', windows: [] })), linear(cards));
+  assert.deepEqual(continuedRecordPairs(all({ L: ['BGC.1'], M: ['m'] }), all({ L: ['BGC.2'], M: ['m'] })),
+    [{ card: 'L', previous: 0, next: 0, recordKey: 'L' }]);
+  assert.deepEqual(continuedRecordPairs(all({ L: ['A.1', 'B.1'] }), all({ L: ['B.1', 'A.2'] })),
+    [{ card: 'L', previous: 0, next: 1, recordKey: 'L:2' }]);
+});
+
+test('a drawing names features when it holds an edit of one feature of any kind (D-46)', () => {
+  const none = { featureOverrides: {}, featurePlacementOverrides: {}, featureStrokeOverrides: {}, featureColorOverrides: {},
+    annotationSets: [{ annotations: [{ target: { kind: 'region', recordKey: 'U' } }] }],
+    rules: [{ qual: 'product', val: 'kinase' }, { qual: 'hash', val: 'abc123' }], labelTextBulkOverrides: {} };
+  assert.equal(editsNameFeatures(none), false);
+  const one = { f: { recordKey: 'U', biologicalFeatureId: 'f1' } };
+  for (const field of ['featureOverrides', 'featurePlacementOverrides', 'featureStrokeOverrides', 'featureColorOverrides', 'labelTextBulkOverrides']) {
+    assert.equal(editsNameFeatures({ ...none, [field]: one }), true, field);
+  }
+  assert.equal(editsNameFeatures({ ...none, annotationSets: [{ annotations: [{ target: { kind: 'featureIdentity', recordKey: 'U', biologicalFeatureId: 'f1' } }] }] }), true);
+  assert.equal(editsNameFeatures({ ...none, rules: [{ qual: 'hash', val: '^f1@U$' }] }), true);
 });
 
 test('one feature ID map moves the edits of every kind to the feature of the new version', () => {

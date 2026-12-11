@@ -305,8 +305,16 @@ test('a new version of a record moves its feature edits by the IDs Python names 
   const { generateEditMoves } = await import('../../gbdraw/web/js/services/record-discovery.js');
   for (const kept of [committed, undefined]) {
     const edits = await generateEditMoves({ records, kept, resources, sources: now, ...cardsNow, next: drawnRecordIdentities(records, now),
-      unbound: new Set(), runHelperOperation: answering({ maps: [{ f1: 'g1' }] }) });
+      unbound: new Set(), featureEdited: true, runHelperOperation: answering({ maps: [{ f1: 'g1' }] }) });
     assert.deepEqual(Object.fromEntries(edits.recordMoves), { 'card:1': 'card:2', 'card:2': 'card:1' });
     assert.deepEqual([...edits.featureMoves].map(([key, ids]) => [key, Object.fromEntries(ids)]), [['card:2', { f1: 'g1' }]]);
   }
+  // A drawing with no edit of one feature (`editsNameFeatures`, D-46) asks Python nothing; the record keys still move.
+  const asked = [];
+  const unasked = await generateEditMoves({ records, kept: committed, resources, sources: now, ...cardsNow,
+    next: drawnRecordIdentities(records, now), unbound: new Set(), featureEdited: false,
+    runHelperOperation: async (operation) => { asked.push(operation); return { result: { maps: [{ f1: 'g1' }] } }; } });
+  assert.deepEqual(asked, []);
+  assert.deepEqual(Object.fromEntries(unasked.recordMoves), { 'card:1': 'card:2', 'card:2': 'card:1' });
+  assert.equal(unasked.featureMoves.size, 0);
 });
