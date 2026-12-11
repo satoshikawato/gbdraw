@@ -5927,15 +5927,15 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
   // A number in every language as the Web app writes it (numberText in utils/i18n.js, which this script cannot
   // import): English digits, decimal point and grouping by thousands, every fraction digit kept.
   function numberText(value) {
-    return value.toLocaleString('en-US', { maximumFractionDigits: 20 });
+    return new Intl.NumberFormat('en-US', { maximumFractionDigits: 20 }).format(value);
   }
 
   // A number Python wrote into a match, as the Web popup writes it (shownNumberText in pairwise-match-popup.js):
-  // numberText of a finite number, any other text as written; an interval ("586,163..595,833") end by end.
+  // numberText of a finite number's own text (every digit, also past 2**53), any other text as written; an interval
+  // ("586,163..595,833") end by end.
   function matchNumberText(value) {
     var text = String(value == null ? '' : value).trim();
-    var number = Number(text);
-    return text && Number.isFinite(number) ? numberText(number) : text;
+    return text && Number.isFinite(Number(text)) ? numberText(text) : text;
   }
 
   function matchIntervalText(interval) {

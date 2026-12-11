@@ -508,11 +508,12 @@ const fixedNumberTexts = new Map();
  * A number as the UI writes it in every language (PD-OI-106: "Numbers keep the
  * English decimal point and digit grouping in every language"): `4,641,652`,
  * `0.25`, never the browser's or the shown locale's digits and grouping. Every
- * fraction digit is kept, or exactly `fractionDigits` of them. The one owner of
- * number text; the exported interactive file's viewer keeps a copy
- * (`numberText` in services/standalone-interactivity-assets.js), pinned to this
- * one by tests/web/feature-search-scope.test.mjs.
- * @param {number} value
+ * fraction digit is kept, or exactly `fractionDigits` of them. A decimal text
+ * ("18014398509481985", a count Python wrote) keeps every digit, also past
+ * 2**53. The one owner of number text; the exported interactive file's viewer
+ * keeps a copy (`numberText` in services/standalone-interactivity-assets.js),
+ * pinned to this one by tests/web/feature-search-scope.test.mjs.
+ * @param {number | `${number}`} value
  * @param {number} [fractionDigits]
  * @returns {string}
  */
