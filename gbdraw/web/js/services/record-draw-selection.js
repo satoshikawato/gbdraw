@@ -204,7 +204,9 @@ export const recordIdentity = ({ uid, sourceIndex, recordCount }) => (
  * When every record ID of both files is unique, a record continues as the
  * record of the new file with its accession (its ID without a `.<version>`
  * suffix) when every accession of both files is unique too, so a new version
- * of the same genome keeps its rows (D-32), else as the record with its ID;
+ * of the same genome keeps its Depth rows (D-32; its feature edits move to
+ * the new record but are pruned at Generate, OV-4034, open), else as the
+ * record with its ID;
  * a reordered file keeps each record's rows. A record the new file has no
  * such record for leaves (D-23). Otherwise (a duplicated or missing ID in
  * either file, so no ID names a record) every record continues by place.
