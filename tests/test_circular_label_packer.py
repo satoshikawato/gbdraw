@@ -687,6 +687,14 @@ def test_the_defects_name_their_labels_past_labels_too_small_to_draw() -> None:
     assert repaired is not None
     assert repaired[shift:] == repair_circular_labels(labels, total_length, definition_text=definition)
 
+    # An overlap is found among the drawn shapes only; it too names its labels past the ones too small to draw.
+    def box(left: float, right: float) -> tuple[tuple[float, float], ...]:
+        return ((left, 0.0), (right, 0.0), (right, 5.0), (left, 5.0))
+
+    nothing = fit_module.LabelShape("circular_embedded", ())
+    overlapping = [fit_module.LabelShape("circular_outer", (box(0.0, 10.0),)), fit_module.LabelShape("circular_outer", (box(8.0, 18.0),))]
+    assert fit_module.label_defects([nothing, nothing, *overlapping]) == (fit_module.LabelDefect("overlap", 2, 3),)
+
 
 @pytest.mark.circular
 def test_the_web_render_draws_p1_at_13pt_packed_without_a_fit_report(
