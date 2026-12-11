@@ -1736,6 +1736,18 @@ const finiteNumber = (value) => {
 };
 
 /**
+ * A number Python wrote into an attribute, as the UI writes numbers ("8,448", OV-4045); a text that is not a number
+ * shows as written.
+ * @param {Element} element
+ * @param {string} name
+ */
+const attrNumberText = (element, name) => {
+  const text = attr(element, name);
+  const number = finiteNumber(text);
+  return number === null ? text : numberText(number);
+};
+
+/**
  * "AP027133.1 10,124..28,017 (17.9 kb)" for one side of a block.
  * @param {string} recordId
  * @param {string} interval
@@ -1777,9 +1789,9 @@ const collinearDetailRows = (element, descriptor) => {
     // LOSATP anchors: the summed protein alignment length.
     addRow(rows, msg('Aligned length'), alignedLength === null ? '' : `${numberText(alignedLength)} aa`);
   }
-  addRow(rows, msg('Block score'), attr(element, 'data-collinearity-block-score'));
+  addRow(rows, msg('Block score'), attrNumberText(element, 'data-collinearity-block-score'));
   // The count only: every block row has anchor index 1 (OV-2302).
-  addRow(rows, msg('Anchors'), attr(element, 'data-collinearity-anchor-count'));
+  addRow(rows, msg('Anchors'), attrNumberText(element, 'data-collinearity-anchor-count'));
   return rows;
 };
 
