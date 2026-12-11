@@ -576,51 +576,68 @@ export const RECORD_SOURCE_FILES = Object.freeze({
 export const FEATURE_DENSITY_TRACK_WORDS = Object.freeze([
   Object.freeze({
     word: 'id',
-    path: Object.freeze(['id'])
+    path: Object.freeze(['id']),
+    unwritten: null
   }),
   Object.freeze({
     word: 'type',
-    path: Object.freeze(['query', 'featureType'])
+    path: Object.freeze(['query', 'featureType']),
+    unwritten: null
   }),
   Object.freeze({
     word: 'qualifier',
-    path: Object.freeze(['query', 'qualifier'])
+    path: Object.freeze(['query', 'qualifier']),
+    unwritten: null
   }),
   Object.freeze({
     word: 'value',
-    path: Object.freeze(['query', 'value'])
+    path: Object.freeze(['query', 'value']),
+    unwritten: null
   }),
   Object.freeze({
     word: 'min_length',
-    path: Object.freeze(['query', 'minLength'])
+    path: Object.freeze(['query', 'minLength']),
+    unwritten: null
   }),
   Object.freeze({
     word: 'max_length',
-    path: Object.freeze(['query', 'maxLength'])
+    path: Object.freeze(['query', 'maxLength']),
+    unwritten: null
   }),
   Object.freeze({
     word: 'metric',
-    path: Object.freeze(['metric'])
+    path: Object.freeze(['metric']),
+    unwritten: null
   }),
   Object.freeze({
     word: 'style',
-    path: Object.freeze(['style'])
+    path: Object.freeze(['style']),
+    unwritten: null
   }),
   Object.freeze({
     word: 'window',
-    path: Object.freeze(['window'])
+    path: Object.freeze(['window']),
+    unwritten: null
   }),
   Object.freeze({
     word: 'step',
-    path: Object.freeze(['step'])
+    path: Object.freeze(['step']),
+    unwritten: null
   }),
   Object.freeze({
     word: 'color',
-    path: Object.freeze(['color'])
+    path: Object.freeze(['color']),
+    unwritten: null
   }),
   Object.freeze({
     word: 'caption',
-    path: Object.freeze(['caption'])
+    path: Object.freeze(['caption']),
+    unwritten: null
+  }),
+  Object.freeze({
+    word: 'empty',
+    path: Object.freeze(['empty']),
+    unwritten: 'draw'
   })
 ]);
 

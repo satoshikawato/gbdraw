@@ -1058,8 +1058,10 @@ def add_feature_density_args(parser: argparse.ArgumentParser) -> None:
         metavar='KEY=VALUE',
         help='A feature density track, as key=value words: id=<name> type=<feature type, or * for every type> '
         '[qualifier=<name> [value=<regex>]] [min_length=<bp>] [max_length=<bp>] [metric=count|coverage] '
-        '[style=heatmap|histogram] [window=<bp>] [step=<bp>] [color=<color>] [caption=<text>]. '
+        '[style=heatmap|histogram] [window=<bp>] [step=<bp>] [color=<color>] [caption=<text>] [empty=draw|omit]. '
         'count: the features in each window; coverage: the percentage of each window the features cover. '
+        'empty=omit leaves the track out of a figure in which no feature of the drawn records matches it '
+        '(default: draw, an empty track). '
         'Window and step default to --window and --step, else to the automatic window and step of the longest '
         'record in the figure (with --one_circle, of all the bases the circle draws). Repeat the option for more '
         'tracks.',
@@ -1069,7 +1071,7 @@ def add_feature_density_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         '--feature_density_table',
         help='Path to a TSV file of feature density tracks: a header line naming the columns (id, type, qualifier, '
-        'value, min_length, max_length, metric, style, window, step, color, caption) and one track per line '
+        'value, min_length, max_length, metric, style, window, step, color, caption, empty) and one track per line '
         '(optional)',
         type=str,
         default='')

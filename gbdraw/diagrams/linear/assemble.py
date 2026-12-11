@@ -192,12 +192,13 @@ from ...tracks.parsing import (
     slot_dinucleotide,
     slot_legend_label,
     slots_draw_features,
-    check_feature_density_slots,
     feature_density_slot_id,
     with_feature_density_slots,
 )
-from ...analysis.feature_density import FeatureDensityLayer
+from ...analysis.feature_density import FeatureDensityLayer, FeatureDensityTrack
 from ..feature_density import (
+    drawn_feature_density_tracks,
+    feature_density_figure_slots,
     feature_density_record_layers,
     feature_density_color,
     feature_density_histogram_source,
@@ -2392,6 +2393,10 @@ class _LinearSlotPlan:
     annotation_track_layouts: dict[str, ResolvedAnnotationTrack]
     auto_annotation_slot_ids: frozenset[str]
     normalized_linear_track_slots: list[NormalizedLinearTrackSlot]
+    # The feature density tracks the figure draws (``drawn_feature_density_tracks`` of its records).
+    feature_density_tracks: tuple[FeatureDensityTrack, ...]
+    # The stack's axis index after the rows the figure leaves out (``feature_density_figure_slots``).
+    axis_index: int | None
 
 
 def _linear_slot_plan(
@@ -2434,20 +2439,19 @@ def _linear_slot_plan(
             dinucleotide=str(configurators.gc.dinucleotide),
             track_layout=profile.track_layout,
         )
-    density_ids = tuple(track.id for track in track_inputs.feature_density_tracks)
+    drawn_density_tracks = drawn_feature_density_tracks(records, track_inputs.feature_density_tracks)
     if track_inputs.linear_track_slots is None:
         linear_track_slots = with_feature_density_slots(
             linear_track_slots,
-            density_ids,
+            tuple(track.id for track in drawn_density_tracks),
             lambda track_id: LinearTrackSlot(
                 id=feature_density_slot_id(track_id), renderer="feature_density", side="below", params={"track": track_id}
             ),
         )
-    check_feature_density_slots(linear_track_slots, density_ids)
-    normalized_linear_track_slots = normalize_linear_track_slots_with_axis(
-        linear_track_slots,
-        track_inputs.linear_track_axis_index,
+    linear_track_slots, axis_index = feature_density_figure_slots(
+        linear_track_slots, track_inputs.feature_density_tracks, drawn_density_tracks, track_inputs.linear_track_axis_index
     )
+    normalized_linear_track_slots = normalize_linear_track_slots_with_axis(linear_track_slots, axis_index)
     normalized_linear_track_slots = _apply_depth_track_heights_to_linear_slots(
         normalized_linear_track_slots,
         record_depth_tracks,
@@ -2458,6 +2462,8 @@ def _linear_slot_plan(
         annotation_track_layouts=annotation_track_layouts,
         auto_annotation_slot_ids=auto_annotation_slot_ids,
         normalized_linear_track_slots=normalized_linear_track_slots,
+        feature_density_tracks=drawn_density_tracks,
+        axis_index=axis_index,
     )
 
 
@@ -2625,9 +2631,7 @@ def _linear_track_plan(
         record_transforms=record_transforms,
     )
     effective_linear_track_axis_index = (
-        track_inputs.linear_track_axis_index + private_underlay_prefix_count
-        if track_inputs.linear_track_axis_index is not None
-        else None
+        slot_plan.axis_index + private_underlay_prefix_count if slot_plan.axis_index is not None else None
     )
     normalized_linear_track_slots = normalize_linear_track_slots_with_axis(
         linear_track_slots,
@@ -2689,7 +2693,7 @@ def _linear_track_plan(
         # The records share one window and one scale per track.
         record_feature_density=feature_density_record_layers(
             records,
-            track_inputs.feature_density_tracks,
+            slot_plan.feature_density_tracks,
             windows=track_inputs.feature_density_windows,
             transforms=bind_record_transforms(records, record_transforms),
         ),

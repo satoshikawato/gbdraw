@@ -99,10 +99,12 @@ def feature_density_slot_track_id(slot_id: str, params: Mapping[str, object]) ->
 _Slot = TypeVar("_Slot", bound="SlotView")
 
 
-def check_feature_density_slots(slots: Sequence[SlotView] | None, track_ids: Collection[str]) -> None:
-    """Refuse an enabled ``feature_density`` slot that names no defined feature density track."""
+def feature_density_rows(slots: Sequence[SlotView], track_ids: Collection[str]) -> dict[str, str]:
+    """The track each enabled ``feature_density`` slot of a stack draws, by slot id, in either mode. Refuses a slot
+    that names no defined feature density track (``track_ids``)."""
 
-    for slot in slots or ():
+    rows: dict[str, str] = {}
+    for slot in slots:
         if not slot.enabled or slot.renderer != "feature_density":
             continue
         track = feature_density_slot_track_id(slot.id, slot.params)
@@ -113,6 +115,8 @@ def check_feature_density_slots(slots: Sequence[SlotView] | None, track_ids: Col
                 f"track (defined: {known})",
                 diagnostic={"code": "INPUT_INVALID"},
             )
+        rows[str(slot.id)] = track
+    return rows
 
 
 # The id of the slot that draws a feature density track in a stack the reader did not write: the prefix and the
@@ -146,7 +150,7 @@ def depth_slot_track_index(slot_id: str, params: Mapping[str, object]) -> int:
 
 
 # An overlay annotation slot refers to other slots by id: parameter name, and its role in messages.
-_OVERLAY_SLOT_REFERENCES = (("anchor_slot", "anchor"), ("to_slot", "to_slot"))
+OVERLAY_SLOT_REFERENCES = (("anchor_slot", "anchor"), ("to_slot", "to_slot"))
 
 
 def validate_annotation_slot_side(slot_id: str, side: str, annotation: AnnotationTrackParams) -> None:
@@ -156,7 +160,7 @@ def validate_annotation_slot_side(slot_id: str, side: str, annotation: Annotatio
         if annotation.anchor_slot is None:
             raise ValueError(f"annotation slot '{slot_id}' with side=overlay requires anchor_slot")
         return
-    for name, _role in _OVERLAY_SLOT_REFERENCES:
+    for name, _role in OVERLAY_SLOT_REFERENCES:
         if getattr(annotation, name) is not None:
             raise ValueError(f"annotation slot '{slot_id}' uses {name} without side=overlay")
 
@@ -185,7 +189,7 @@ def validate_overlay_annotation_anchors(
                 f"annotation slot '{slot.id}' to_slot must name a slot other than "
                 f"its anchor_slot '{annotation.anchor_slot}'"
             )
-        for name, role in _OVERLAY_SLOT_REFERENCES:
+        for name, role in OVERLAY_SLOT_REFERENCES:
             reference = getattr(annotation, name)
             if reference is None:
                 continue
@@ -265,7 +269,7 @@ def reject_unread_slot_params(
     unknown = sorted(str(key) for key in params if str(key) not in read and str(key) not in CARRIED_SLOT_PARAM_KEYS)
     if not unknown:
         return
-    references = [name for name, _role in _OVERLAY_SLOT_REFERENCES if name in unknown]
+    references = [name for name, _role in OVERLAY_SLOT_REFERENCES if name in unknown]
     if references:
         raise ValueError(
             f"{mode} track slot '{slot_id}' ({renderer}) cannot use {', '.join(sorted(references))}: "
@@ -399,7 +403,8 @@ __all__ = [
     "SlotView",
     "SlotWithParams",
     "depth_slot_track_index",
-    "check_feature_density_slots",
+    "feature_density_rows",
+    "OVERLAY_SLOT_REFERENCES",
     "feature_density_slot_track_id",
     "with_feature_density_slots",
     "normalize_dinucleotide_params",

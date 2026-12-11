@@ -397,9 +397,12 @@ options:
                         [qualifier=<name> [value=<regex>]] [min_length=<bp>]
                         [max_length=<bp>] [metric=count|coverage]
                         [style=heatmap|histogram] [window=<bp>] [step=<bp>]
-                        [color=<color>] [caption=<text>]. count: the features
-                        in each window; coverage: the percentage of each
-                        window the features cover. Window and step default to
+                        [color=<color>] [caption=<text>] [empty=draw|omit].
+                        count: the features in each window; coverage: the
+                        percentage of each window the features cover.
+                        empty=omit leaves the track out of a figure in which
+                        no feature of the drawn records matches it (default:
+                        draw, an empty track). Window and step default to
                         --window and --step, else to the automatic window and
                         step of the longest record in the figure (with
                         --one_circle, of all the bases the circle draws).
@@ -408,7 +411,8 @@ options:
                         Path to a TSV file of feature density tracks: a header
                         line naming the columns (id, type, qualifier, value,
                         min_length, max_length, metric, style, window, step,
-                        color, caption) and one track per line (optional)
+                        color, caption, empty) and one track per line
+                        (optional)
   --conservation_blast BLAST [BLAST ...]
                         Precomputed BLAST outfmt 6/7 file(s) for circular
                         similarity rings.
@@ -1092,6 +1096,7 @@ A feature density track shows, in each window along a record, how many features 
 | `window`, `step` | optional | Window and step in bp. Empty cells take `--window` and `--step`, or, when those are not given, the automatic window and step of the longest record in the figure (with `--one_circle`, of all the bases the circle draws), so that the records of one figure share one window. |
 | `color` | optional | SVG color name or `#RRGGBB`: the heatmap's top color or the histogram's fill (default: the depth fill color). |
 | `caption` | optional | The Legend row's text; by default it states the query and the window, for example `gene per 20 kbp`. |
+| `empty` | optional | `draw` (default): the track is drawn even when no feature matches it. `omit`: a figure in which no feature of the drawn records (or of the selected region) matches the track leaves it out, with its slot and its Legend row, and the run writes one INFO line for that figure. When one record of a figure matches, the track is drawn on every record of that figure; records drawn as separate figures decide one by one. An annotation slot whose `anchor_slot` or `to_slot` names an `omit` track's slot is refused. |
 
 Windows wrap round the origin of a circular record and stop at the ends of a linear record or a crop. The tracks of one figure share one scale per track. Without `--circular_track_slot` or `--linear_track_slot`, each track is drawn next to the features as slot `density_<id>`; with explicit slots, only the tracks a slot names are drawn.
 
@@ -1641,9 +1646,12 @@ options:
                         [qualifier=<name> [value=<regex>]] [min_length=<bp>]
                         [max_length=<bp>] [metric=count|coverage]
                         [style=heatmap|histogram] [window=<bp>] [step=<bp>]
-                        [color=<color>] [caption=<text>]. count: the features
-                        in each window; coverage: the percentage of each
-                        window the features cover. Window and step default to
+                        [color=<color>] [caption=<text>] [empty=draw|omit].
+                        count: the features in each window; coverage: the
+                        percentage of each window the features cover.
+                        empty=omit leaves the track out of a figure in which
+                        no feature of the drawn records matches it (default:
+                        draw, an empty track). Window and step default to
                         --window and --step, else to the automatic window and
                         step of the longest record in the figure (with
                         --one_circle, of all the bases the circle draws).
@@ -1652,7 +1660,8 @@ options:
                         Path to a TSV file of feature density tracks: a header
                         line naming the columns (id, type, qualifier, value,
                         min_length, max_length, metric, style, window, step,
-                        color, caption) and one track per line (optional)
+                        color, caption, empty) and one track per line
+                        (optional)
   --depth_color DEPTH_COLOR
                         Depth track fill color (optional; default: #4A90E2).
   --depth_height DEPTH_HEIGHT

@@ -61,6 +61,8 @@ from gbdraw.analysis.conservation import _default_label as _default_conservation
 from gbdraw.analysis.feature_density import (
     FEATURE_DENSITY_TRACK_FIELD_ATTRIBUTES,
     FEATURE_DENSITY_TRACK_FIELDS,
+    FEATURE_DENSITY_TRACK_UNWRITTEN_VALUES,
+    FeatureDensityEmpty,
     FeatureDensityMetric,
     FeatureDensityStyle,
     FeatureDensityTrack,
@@ -3291,6 +3293,8 @@ def _decode_feature_density_tracks(value: object) -> tuple[FeatureDensityTrack, 
                 step=_optional_integer(track["step"], f"{item_path}.step"),
                 color=_optional_string(track["color"], f"{item_path}.color"),
                 caption=_optional_string(track["caption"], f"{item_path}.caption"),
+                # FeatureDensityTrack.__post_init__ refuses an empty value outside its names.
+                empty=cast("FeatureDensityEmpty", _string(track["empty"], f"{item_path}.empty")),
             ))
         except (ParseError, ValidationError) as error:
             raise CanonicalRequestDecodingError(f"{item_path}: {error}", diagnostic=_REQUEST_FIELDS_INVALID) from error
@@ -6302,15 +6306,22 @@ class FeatureDensityTrackWord(TypedDict):
 
     word: str
     path: list[str]
+    # The value whose word is not written (``FEATURE_DENSITY_TRACK_UNWRITTEN_VALUES``), or None.
+    unwritten: str | None
 
 
 def describe_feature_density_track_words() -> list[FeatureDensityTrackWord]:
     """The words of ``--feature_density_track`` in the order Python writes them
     (``feature_density_track_words``), each with the path of its value in a request's
-    ``featureDensityTracks`` entry (wire names). The Web's Source recipe writes a track's words from it."""
+    ``featureDensityTracks`` entry (wire names) and the value it is not written with. The Web's Source recipe
+    writes a track's words from it."""
 
     return [
-        {"word": field, "path": [_camel(attribute) for attribute in FEATURE_DENSITY_TRACK_FIELD_ATTRIBUTES[field]]}
+        {
+            "word": field,
+            "path": [_camel(attribute) for attribute in FEATURE_DENSITY_TRACK_FIELD_ATTRIBUTES[field]],
+            "unwritten": FEATURE_DENSITY_TRACK_UNWRITTEN_VALUES.get(field),
+        }
         for field in FEATURE_DENSITY_TRACK_FIELDS
     ]
 
