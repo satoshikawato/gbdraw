@@ -283,6 +283,34 @@ test('a close while the records are read keeps the dialog closed', async () => {
   assert.deepEqual(owner.dialog.rows, []);
 });
 
+// Only Close ends an open: a choice made while the records are read (enabled while they load) used to cancel the open
+// and leave the dialog with no rows, 'idle', and the region lost.
+test('a choice while the records are read keeps the open', async () => {
+  let release = () => {};
+  const derived = [];
+  const owner = createRegionDrawing({
+    shownDrawingId: () => 'circular',
+    projectShownRequest,
+    deriveRegion: async (payload) => { derived.push(payload); return { result: derivedReply(payload.adaptSizes) }; },
+    newDrawingFromRegion: async () => ({ status: 'ok', drawingId: 'linear' }),
+    readRecordSources: () => new Promise((resolve) => { release = () => resolve(readRecordSources()); }),
+    pasteTargets: sharedPasteTargets,
+    resultFeatures
+  });
+  const opening = owner.openWithRegion({ recordKey: 'record-1', start: 10, end: 500 });
+  const choosing = owner.setChoice({ settings: 'defaults' });
+  release();
+  await Promise.all([opening, choosing]);
+  assert.deepEqual(owner.dialog.rows.map((row) => row.recordKey), ['record-1', 'record-2'], 'the rows load');
+  assert.deepEqual([owner.dialog.rows[0].checked, owner.dialog.rows[0].start, owner.dialog.rows[0].end], [true, '10', '500'],
+    'the region is kept');
+  assert.equal(owner.dialog.settings, 'defaults', 'the choice is kept');
+  assert.equal(owner.dialog.status, 'derived');
+  assert.equal(derived.length, 1);
+  assert.deepEqual(derived[0].regions, [{ recordKey: 'record-1', start: 10, end: 500 }]);
+  assert.equal(derived[0].copy.settings, 'defaults');
+});
+
 test('without a Result the records come from the request and discovery, with no feature choice', () => {
   // A Multi-Record Canvas of one card of three discovered records, the third of unknown length, the second OFF.
   const sources = {
