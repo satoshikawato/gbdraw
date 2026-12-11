@@ -738,7 +738,7 @@ def test_radial_leader_ends_leave_out_positions_under_another_lane() -> None:
     covering = FeatureRadiusBlock(feature("cover"), 0.0, 10_000.0, 125.0, 145.0)
     covered = ends([own_lane, covering, lower_lane], clearance=2.0)
     assert len(covered.points) == 33 and len(covered.obstacles) == 1
-    assert min(math.hypot(*point) for point in covered.obstacles[0]) == pytest.approx(123.0)
+    assert min(math.hypot(*point) for point in covered.obstacles[0].outline) == pytest.approx(123.0)
     # An inner label's leader comes from inside: the lane above never blocks it, a lane below over half does.
     assert len(angles([own_lane, upper_half], outer=False)) == 33
     lower_half = FeatureRadiusBlock(feature("lower-half"), 1000.0, 1500.0, 70.0, 90.0)

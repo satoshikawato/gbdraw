@@ -9,6 +9,7 @@ from typing import cast
 from ..exceptions import LabelLayoutError, ValidationError
 from ..layout.spatial import Aabb, AabbIndex
 from ..layout.text_geometry import (
+    GEOMETRY_EPSILON,
     OrientedTextBox,
     oriented_text_box,
     segment_intersects_polygon,
@@ -17,7 +18,7 @@ from ..layout.text_geometry import (
 from ..svg.circular_arcs import position_turn_angle, position_turn_rad
 from .circular_leaders import leader_crossing_count, leader_segments
 from .fit import overlapping_pairs
-from .circular_types import CircularLabel, CircularLabelLayoutResult
+from .circular_types import CircularLabel, CircularLabelLayoutResult, LeaderObstacle
 
 _TAU = 2.0 * math.pi
 _ANGLE_EPSILON = 1e-9
@@ -83,7 +84,7 @@ def _leader_ends(label: CircularLabel, elbow: tuple[float, float]) -> list[tuple
     points = sorted(label["feature_edge_points"], key=lambda point: math.dist(point, elbow))
     obstacles = label.get("leader_obstacles", ())
     passing = [
-        point for point in points if not any(_meets_outline((point, elbow), outline) for outline in obstacles)
+        point for point in points if not any(_meets_outline((point, elbow), obstacle) for obstacle in obstacles)
     ]
     return passing or points
 
@@ -92,7 +93,7 @@ def _leader_passing_end(label: CircularLabel, elbow: tuple[float, float]) -> tup
     """The point of the facing edge nearest ``elbow`` whose leader passes ``leader_obstacles``; None when none does."""
     obstacles = label.get("leader_obstacles", ())
     for point in sorted(label["feature_edge_points"], key=lambda point: math.dist(point, elbow)):
-        if not any(_meets_outline((point, elbow), outline) for outline in obstacles):
+        if not any(_meets_outline((point, elbow), obstacle) for obstacle in obstacles):
             return point
     return None
 
@@ -108,18 +109,28 @@ def _leader_anchor(label: CircularLabel, elbow: tuple[float, float]) -> tuple[fl
     return min(label["feature_edge_points"], key=lambda point: math.dist(point, elbow))
 
 
-def _meets_outline(segment: tuple[tuple[float, float], tuple[float, float]], outline: Sequence[tuple[float, float]]) -> bool:
+def _meets_outline(segment: tuple[tuple[float, float], tuple[float, float]], obstacle: LeaderObstacle) -> bool:
     """Whether a leader segment crosses or lies inside a feature outline (a simple polygon, not always convex)."""
     (x1, y1), (x2, y2) = segment
-    xs = [point[0] for point in outline]
-    ys = [point[1] for point in outline]
-    if max(x1, x2) < min(xs) or min(x1, x2) > max(xs) or max(y1, y2) < min(ys) or min(y1, y2) > max(ys):
+    left, top, right, bottom = obstacle.box
+    low_x, high_x = min(x1, x2), max(x1, x2)
+    low_y, high_y = min(y1, y2), max(y1, y2)
+    if high_x < left or low_x > right or high_y < top or low_y > bottom:
         return False
-    if any(
-        segments_intersect(segment, (outline[index], outline[(index + 1) % len(outline)]), touching=True)
-        for index in range(len(outline))
-    ):
-        return True
+    outline = obstacle.outline
+    # An edge whose box lies apart from the segment's, beyond the touch tolerance, is passed over as
+    # ``segments_intersect`` passes it, without the call.
+    reach_x, reach_y = low_x - GEOMETRY_EPSILON, low_y - GEOMETRY_EPSILON
+    for index, (edge_left, edge_top, edge_right, edge_bottom) in enumerate(obstacle.edge_boxes):
+        if (
+            high_x < edge_left - GEOMETRY_EPSILON
+            or edge_right < reach_x
+            or high_y < edge_top - GEOMETRY_EPSILON
+            or edge_bottom < reach_y
+        ):
+            continue
+        if segments_intersect(segment, (outline[index], outline[(index + 1) % len(outline)]), touching=True):
+            return True
     x_coord, y_coord = segment[0]
     inside = False
     for (x1, y1), (x2, y2) in zip(outline, [*outline[1:], outline[0]], strict=True):
@@ -226,12 +237,13 @@ def _leader_ends_in_order(placed: Sequence[CircularLabel], angles: Sequence[floa
             previous, previous_angle = ordered[index - 1], angles[index - 1]
             earlier = ends[index - 2] if index > 1 else None
             floor = -math.inf if earlier is None else earlier
+            seconds = [(second, unwrapped(second, angle)) for second in _leader_ends(label, elbow_of(label))]
             pairs = [
                 (math.dist(first, elbow_of(previous)) + math.dist(second, elbow_of(label)), first, second)
                 for first in _leader_ends(previous, elbow_of(previous))
                 if unwrapped(first, previous_angle) >= floor - _ANGLE_EPSILON
-                for second in _leader_ends(label, elbow_of(label))
-                if unwrapped(second, angle) >= unwrapped(first, previous_angle) - _ANGLE_EPSILON
+                for second, second_end in seconds
+                if second_end >= unwrapped(first, previous_angle) - _ANGLE_EPSILON
             ]
             if pairs:
                 _total, first, second = min(pairs, key=lambda pair: pair[0])

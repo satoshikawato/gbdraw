@@ -27,6 +27,8 @@ from .circular_types import (
     LABEL_FIT_Y_MARGIN_PX,
     CircularLabel,
     CircularLabelCandidateCache,
+    LeaderObstacle,
+    leader_obstacle,
 )
 from .fit import FITS, LabelDefect, LabelFit, LabelKind, LabelShape, Polygon, label_defects, label_fits_by_kind
 from .label_style import CIRCULAR_LABEL_GAP_EM, LabelFontStyle, leader_width_px
@@ -5830,7 +5832,7 @@ class RadialLeaderEnds(NamedTuple):
     may be aimed to pass them."""
 
     points: tuple[tuple[float, float], ...]
-    obstacles: tuple[tuple[tuple[float, float], ...], ...] = ()
+    obstacles: tuple[LeaderObstacle, ...] = ()
     aim_offsets_bp: tuple[float, float] | None = None
 
 
@@ -5934,7 +5936,7 @@ def _radial_leader_ends(
             met[id(nearest)] = nearest
     if clear:
         return RadialLeaderEnds(
-            tuple(edge_point(position_bp) for position_bp in clear), tuple(outline(block) for block in met.values())
+            tuple(edge_point(position_bp) for position_bp in clear), tuple(leader_obstacle(outline(block)) for block in met.values())
         )
     over = {id(block): block for hits in covered for block in hits}.values()
     run_low = min(offset(block.start) for block in over)
@@ -5946,7 +5948,7 @@ def _radial_leader_ends(
     )
     return RadialLeaderEnds(
         tuple(edge_point(position_bp) for position_bp in positions),
-        tuple(outline(block) for block in met.values()),
+        tuple(leader_obstacle(outline(block)) for block in met.values()),
         (aim_low, aim_high),
     )
 
