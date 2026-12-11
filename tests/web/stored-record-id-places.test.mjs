@@ -264,3 +264,49 @@ test('after a Load, a committed file that cannot be read keeps a Replace\'s Dept
   });
   assert.deepEqual(depth, { rows: null }, 'first\'s Depth file stays at place 1');
 });
+
+// OV-4034 (Owner D-42): a Replace with a new version of a record (first.1 -> first.2), reordered. The record continues
+// by its accession, under another record ID, so its features take new IDs; the Generate asks Python which, sending the
+// file the committed request drew (its Session resource) and the card's file now, with the record's places in each
+// (`continuedRecordPairs`). The answer is keyed by the record key the record's rows move to. A read that fails moves
+// no feature edit (they are pruned as before) and is reported.
+test('a new version of a record moves its feature edits by the IDs Python names from the committed file and the file now', async () => {
+  const { continuedFeatureMoves } = await import('../../gbdraw/web/js/services/record-discovery.js');
+  const { continuedRecordPairs } = await import('../../gbdraw/web/js/services/record-draw-selection.js');
+  const resources = { then: descriptor(genbankOf(['first.1', 'second']), 'v1.gb') };
+  const records = [requestRecord('card:1', { kind: 'recordIndex', index: 0 }, 'then'), requestRecord('card:2', { kind: 'recordIndex', index: 1 }, 'then')];
+  const now = { mode: 'circular', cards: new Map([['card', buildDisambiguatedRecordEntries([{ recordId: 'second' }, { recordId: 'first.2' }])]]) };
+  const picked = new File([genbankOf(['second', 'first.2'])], 'v2.gb', { type: 'text/plain' });
+  const cardsNow = { cards: [{ uid: 'card', gb: { fileId: 'picked' } }], inputType: 'gb', inputFiles: { fileOf: (ref) => (ref ? picked : null) } };
+  const committed = drawnRecordIdentities(records, await committedRecordIdentitySources({ records, resources, sources: now, ...cardsNow }));
+  const pairs = continuedRecordPairs(committed, drawnRecordIdentities(records, now));
+  assert.deepEqual(pairs, [{ card: 'card', previous: 0, next: 1, recordKey: 'card:2' }]);
+  const calls = [];
+  const answering = (result) => async (operation, payload) => { calls.push({ operation, payload }); return { result }; };
+  const read = (runHelperOperation) => continuedFeatureMoves({ pairs, records, resources, sources: now, ...cardsNow, runHelperOperation });
+  const moves = await read(answering({ maps: [{ f1: 'g1' }] }));
+  assert.deepEqual([...moves].map(([key, ids]) => [key, Object.fromEntries(ids)]), [['card:2', { f1: 'g1' }]]);
+  assert.equal(calls.length, 1);
+  const [{ operation, payload }] = calls;
+  assert.equal(operation, 'continuedFeatureIds');
+  assert.deepEqual({ previousKind: payload.previousKind, nextKind: payload.nextKind, pairs: payload.pairs },
+    { previousKind: 'genbank', nextKind: 'genbank', pairs: [[0, 1]] });
+  assert.deepEqual(payload.files.map(({ role, name }) => [role, name]), [['previous', 'v1.gb'], ['next', 'v2.gb']]);
+  assert.equal(await payload.files[0].blob.text(), genbankOf(['first.1', 'second']));
+  // A failed read or a malformed answer moves nothing and is reported per card.
+  const failures = () => metrics.filter(({ name }) => name === 'continuedFeatureReadFailureCount').map(({ card }) => card);
+  const failed = failures().length;
+  assert.deepEqual([...await read(async () => { throw new Error('unreadable'); })], []);
+  assert.deepEqual([...await read(answering({ maps: [] }))], []);
+  assert.deepEqual([...await read(answering({ maps: [{ f1: 7 }] }))], []);
+  assert.deepEqual(failures().slice(failed), ['card', 'card', 'card']);
+  // A Generate asks once (`generateEditMoves`), from the identities its committed request kept or, after a Load, read
+  // again: the record keys swap and first's features move under its new key.
+  const { generateEditMoves } = await import('../../gbdraw/web/js/services/record-discovery.js');
+  for (const kept of [committed, undefined]) {
+    const edits = await generateEditMoves({ records, kept, resources, sources: now, ...cardsNow, next: drawnRecordIdentities(records, now),
+      unbound: new Set(), runHelperOperation: answering({ maps: [{ f1: 'g1' }] }) });
+    assert.deepEqual(Object.fromEntries(edits.recordMoves), { 'card:1': 'card:2', 'card:2': 'card:1' });
+    assert.deepEqual([...edits.featureMoves].map(([key, ids]) => [key, Object.fromEntries(ids)]), [['card:2', { f1: 'g1' }]]);
+  }
+});

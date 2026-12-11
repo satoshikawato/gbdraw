@@ -29,6 +29,7 @@ from gbdraw.web_support.feature_override_table import read_feature_override_tabl
 from gbdraw.web_support.region_drawing import derive_web_region_drawing_json
 from gbdraw.web_support.locate import locate_web_json
 from gbdraw.web_support.record_spans import read_record_span_sequences_json
+from gbdraw.web_support.continued_features import continued_feature_ids_json
 from gbdraw.web_support.catalog_sequences import (
     read_embed_sequences_json,
     read_feature_sequences_json,
@@ -1894,6 +1895,8 @@ _WEB_JSON_HELPERS = {
     "plan_card_windows_json": (plan_card_windows_json, "planCardWindows"),
     # The columns a Source recipe's records table gives a placed file drawn whole, one per record (OV-3072).
     "plan_record_places_json": (plan_record_places_json, "planRecordPlaces"),
+    # The feature IDs a record keeps in a new version of its file, which a Generate moves feature edits to (OV-4034).
+    "continued_feature_ids_json": (continued_feature_ids_json, "continuedFeatureIds"),
     # Sequence search: the queries, and one search's rows as an annotation set (PD-OI-117).
     "read_search_queries_json": (read_search_queries_json, "readSearchQueries"),
     "sequence_search_annotation_set_json": (sequence_search_annotation_set_json, "searchHitAnnotationSet"),
