@@ -58,7 +58,6 @@ from gbdraw.analysis.collinearity import (
 )
 from gbdraw.analysis.collinearity_units import _COLLINEARITY_UNIT_MODES, COLLINEARITY_UNIT_MODE_SPELLINGS
 from gbdraw.analysis.conservation import _default_label as _default_conservation_label
-from gbdraw.analysis.depth import depth_file_format_of_names
 from gbdraw.analysis.depth_tracks import depth_track_number
 from gbdraw.analysis.feature_density import (
     FEATURE_DENSITY_TRACK_FIELD_ATTRIBUTES,
@@ -740,10 +739,12 @@ class CanonicalRequestResource:
 
 @dataclass(frozen=True)
 class EncodedCanonicalRequest:
-    """JSON-compatible request payload plus the resources it added."""
+    """JSON-compatible request payload plus the resources it added, and the name of the file each path input was
+    given as, by resource ID (a Session stores the file under its safe name; the writer keeps this one with it)."""
 
     payload: dict[str, Any]
     resources: tuple[CanonicalRequestResource, ...]
+    file_names: Mapping[str, str]
 
 
 def encode_canonical_request(
@@ -881,7 +882,7 @@ def _encode_canonical_request(
             else _encode_output(request.output)
         ),
     }
-    return EncodedCanonicalRequest(payload=payload, resources=resources.added())
+    return EncodedCanonicalRequest(payload=payload, resources=resources.added(), file_names=resources.file_names())
 
 
 def decode_canonical_request(
@@ -3264,11 +3265,12 @@ def _decode_depth_tracks(
                 large_tick_interval=track["largeTickInterval"],
                 small_tick_interval=track["smallTickInterval"],
                 tick_font_size=track["tickFontSize"],
-                # A series' format by its files' names (D-36): the staged copies the reader sees are named otherwise.
-                format=depth_file_format_of_names(series["format"], (
+                format=series["format"],
+                # The names the series' files were given as (D-36): the copies the reader sees are named otherwise.
+                file_names=[
                     resource_names[ref["resourceId"]] for ref in refs
                     if ref is not None and ref["representation"] == "file"
-                )),
+                ],
                 agg=series["agg"],
                 style=series["style"],
                 negative_color=_optional_string(series["negative_color"], f"{path}.negativeColor"),

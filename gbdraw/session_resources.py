@@ -284,6 +284,7 @@ class RequestResources:
         self._requested: set[str] = set()
         self._taken: set[str] = set()
         self._added: list[CanonicalRequestResource] = []
+        self._file_names: dict[str, str] = {}
 
     def add_path(self, resource_id: str, *, kind: str, value: object) -> str:
         if not isinstance(value, (str, Path)) or not str(value).strip():
@@ -295,7 +296,7 @@ class RequestResources:
             raise CanonicalRequestEncodingError(
                 f"Canonical request resource is not a file: {path}."
             )
-        return self._add(
+        added = self._add(
             CanonicalRequestResource(
                 resource_id=resource_id,
                 kind=kind,
@@ -303,6 +304,8 @@ class RequestResources:
                 source_path=path,
             )
         )
+        self._file_names[added] = path.name
+        return added
 
     def add_bytes(
         self,
@@ -325,6 +328,11 @@ class RequestResources:
         """The new resources of this request, in the order it added them."""
 
         return tuple(self._added)
+
+    def file_names(self) -> dict[str, str]:
+        """The name of the file each path input of this request was given as, by the ID of the resource it took."""
+
+        return dict(self._file_names)
 
     def _add(self, resource: CanonicalRequestResource) -> str:
         if resource.resource_id in self._requested:

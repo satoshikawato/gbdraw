@@ -1350,6 +1350,7 @@ def _encoded_drawings(
     views: list[dict[str, Any]] = []
     taken_ids: list[str] = []
     names: list[str] = []
+    file_names: dict[str, str] = {}
     for drawing in drawings:
         if allocate:
             try:
@@ -1376,16 +1377,22 @@ def _encoded_drawings(
                 + "."
             )
         try:
-            payload = (
+            encoded = (
                 encode_canonical_request(
                     project_legacy_similarity_alignment_for_current_write(drawing.request),
                     table=table,
-                ).payload
+                )
                 if drawing.request is not None
                 else None
             )
         except (CanonicalRequestCodecError, ValidationError) as exc:
             raise SessionConversionError(str(exc)) from exc
+        payload = encoded.payload if encoded is not None else None
+        if encoded is not None:
+            for resource_id, file_name in encoded.file_names.items():
+                # A resource of the Session saved again is read from a copy; its own Session names it.
+                if resources is None or resource_id not in resources.descriptors:
+                    file_names.setdefault(resource_id, file_name)
         view: dict[str, Any] = {
             "renderRequest": payload,
             "results": [],
@@ -1404,7 +1411,36 @@ def _encoded_drawings(
         held = table.resources()
     except (CanonicalRequestCodecError, ValidationError) as exc:
         raise SessionConversionError(str(exc)) from exc
+    _store_original_names(views, file_names, held.descriptors)
     return _EncodedDrawings(views, taken_ids, names, dict(held.descriptors), dict(held.sources))
+
+
+def _store_original_names(
+    views: Sequence[dict[str, object]],
+    file_names: Mapping[str, str],
+    descriptors: Mapping[str, SessionContainerResource],
+) -> None:
+    """Store in each view's ``webFiles.resourceOriginalNames`` the name each file was given as, where the Session
+    stores it under another (a safe or numbered name), as the Web writer does: Web Load names the file by it, and a
+    replay reads the file's name rules from it (a depth file named .bed, D-36). A name the view holds stays, and the
+    others follow it; every view gets the same names, as the project holds one map. (The CLI sidecar names its files
+    by their Web file bindings, which Web Load and the replay read first.)"""
+
+    original = {
+        resource_id: name
+        for resource_id, name in file_names.items()
+        if resource_id in descriptors and name != descriptors[resource_id]["name"]
+    }
+    if not original:
+        return
+    for view in views:
+        stored = view.get("webFiles")
+        web_files = dict(stored) if isinstance(stored, Mapping) else {}
+        held = dict(_resource_original_names(view))
+        web_files["resourceOriginalNames"] = {
+            **held, **{resource_id: name for resource_id, name in original.items() if resource_id not in held},
+        }
+        view["webFiles"] = web_files
 
 
 def _active_drawing_index(encoded: _EncodedDrawings, active_drawing: str | None) -> int | None:

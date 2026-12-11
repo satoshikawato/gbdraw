@@ -174,7 +174,7 @@ reads one named otherwise (for example `sites.txt`) as samtools depth: give it
 the format `bed`. The name rule is the same everywhere: on the command line, in
 the Python `gbdraw.DepthTrackOptions` and `gbdraw.api.DepthTrackInput`, in the
 web app, and when a saved Session or request is drawn again, which reads the
-file names stored with it. In a series of several files the first name that
+name each file had when it was saved, not the name of the copy it reads. In a series of several files the first name that
 states a format decides. Giving `auto` is the same as giving no format; to read
 a file named `.bed` by its columns, give its format. In the web app the series'
 **Format** stays at **Auto** when such a file is attached, and the figure is

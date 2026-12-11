@@ -39,7 +39,8 @@ DepthFileFormat = Literal["auto", "samtools", "bedgraph", "bed", "position_value
 DEPTH_FILE_FORMATS: tuple[DepthFileFormat, ...] = get_args(DepthFileFormat)
 # The ends of a file name (without case) that state the file's format: a BED file of three columns reads as samtools
 # depth by its columns, so a series whose format is ``auto`` reads a file named so as BED (``depth_file_format_of_names``:
-# ``DepthTrackInput`` applies it to its paths, the request decoder to its resources' names; the Web keeps no copy).
+# ``DepthTrackInput`` applies it once, to the file names the request decoder gives it (its resources' names), else to
+# its paths; the Web keeps no copy).
 DEPTH_FILE_NAME_FORMATS: Mapping[str, DepthFileFormat] = {".bed": "bed", ".bed.gz": "bed"}
 # The value of a window: the mean of the bases it counts, their largest value, or their sum.
 DepthAggregation = Literal["mean", "max", "sum"]

@@ -720,6 +720,162 @@ def test_a_web_saved_bed_file_reads_as_bed_on_session_replay_by_its_original_nam
     assert re.findall(r">(\[[^<]*\])<", svg) == ["[0–2x]"]
 
 
+def _axis_labels(svg: Path) -> list[str]:
+    return re.findall(r">(\[[^<]*\])<", svg.read_text(encoding="utf-8"))
+
+
+# Names that do not end in .bed whose stored name does: the Session's safe name drops a trailing "~" or "." and
+# keeps '.bed' of a stem with no safe character ('_.bed').
+_NAMES_STORED_AS_BED = ["peaks.bed~", "sites.bed.", "サイト.bedファイル"]
+
+
+@pytest.mark.parametrize("name", _NAMES_STORED_AS_BED)
+def test_a_file_not_named_as_bed_reads_by_its_columns_after_a_cli_session_round_trip(tmp_path: Path, name: str) -> None:
+    """Review r3 M-1: the decoder read the file's own name from its Web file binding (auto), then the series read the
+    format again from the name of the copy the replay wrote ('peaks.bed'), so a file the run read by its columns read
+    as BED."""
+
+    from tests.utils.session_files import read_session_payload
+
+    data = _bed3(tmp_path / name)
+    circular_cli.circular_main([
+        "--gbk", str(_HMMT), "-o", str(tmp_path / "cli"), "-f", "svg", "--depth_track", str(data), "--save_session",
+    ])
+    circular_cli.circular_main(["--session", str(tmp_path / "cli.gbdraw"), "-o", str(tmp_path / "replay"), "-f", "svg"])
+
+    assert _axis_labels(tmp_path / "cli.svg") == ["[0–9x]"]
+    assert _axis_labels(tmp_path / "replay.svg") == ["[0–9x]"]
+    payload = read_session_payload(tmp_path / "cli.gbdraw")
+    (drawing,) = payload["drawings"]
+    resource_id = drawing["renderRequest"]["diagramOptions"]["depthTracks"][0]["source"]["resourceId"]
+    assert payload["resources"][resource_id]["name"].endswith(".bed")
+
+
+@pytest.mark.parametrize("name", _NAMES_STORED_AS_BED)
+def test_a_file_not_named_as_bed_reads_by_its_columns_after_a_python_session_round_trip(
+    tmp_path: Path, name: str,
+) -> None:
+    """Review r3 M-1: the Python Session writer stored only the safe name ('peaks.bed'), which the replay and Web Load
+    read, so a file the drawing read by its columns read as BED. It stores the file's own name, as the Web writer
+    does."""
+
+    from gbdraw.api import save_session_document
+    from tests.utils.session_files import read_session_payload
+
+    data = _bed3(tmp_path / name)
+    save_session_document(tmp_path / "api.gbdraw", request=_request(DepthTrackInput(source=data)))
+
+    circular_cli.circular_main(["--session", str(tmp_path / "api.gbdraw"), "-o", str(tmp_path / "replay"), "-f", "svg"])
+
+    assert _axis_labels(tmp_path / "replay.svg") == ["[0–9x]"]
+    payload = read_session_payload(tmp_path / "api.gbdraw")
+    (track,) = payload["drawings"][0]["renderRequest"]["diagramOptions"]["depthTracks"]
+    resource_id = track["source"]["resourceId"]
+    assert payload["resources"][resource_id]["name"].endswith(".bed")
+    assert payload["webFiles"]["resourceOriginalNames"] == {resource_id: name}
+
+
+def test_a_session_saved_again_names_no_file_it_already_held_by_the_name_of_its_copy(tmp_path: Path) -> None:
+    """Review r3 M-1: the Python writer stores the name a new file was given as. A file the Session already holds is
+    read from a copy under its safe name ('peaks bed.txt' -> 'peaks_bed.txt'); that is no name the user gave it, so
+    saving the Session again stores none for it."""
+
+    from gbdraw.api import build_session_document, load_session_document
+    from gbdraw.session import replace_drawing_request
+    from gbdraw.session_io import SessionResources
+
+    data = _bed3(tmp_path / "peaks.txt")
+    document = build_session_document(_request(DepthTrackInput(source=data)))
+    fields = document.to_dict()
+    (resource_id,) = [rid for rid in fields["resources"] if rid.startswith("depth")]
+    fields["resources"][resource_id] = {**fields["resources"][resource_id], "name": "peaks bed.txt"}
+    held = load_session_document(fields, resources=SessionResources(fields["resources"], document.resources.sources))
+    copy = tmp_path / "copy" / "peaks_bed.txt"
+    copy.parent.mkdir()
+    copy.write_bytes(data.read_bytes())
+
+    saved = replace_drawing_request(held, "circular", _request(DepthTrackInput(source=copy))).document.to_dict()
+
+    assert saved["resources"][resource_id]["name"] == "peaks bed.txt"
+    assert "webFiles" not in saved
+
+
+def test_a_second_bed_file_of_the_same_name_reads_as_bed_after_a_session_round_trip(tmp_path: Path) -> None:
+    """Review r3 M-1, the same defect by another stored name: the Python writer stores the second of two files named
+    'x.bed.gz' as 'x.bed.2.gz', which states no format, so a request that records none (as the Web's) read it by its
+    columns on replay. The writer stores 'x.bed.gz' as its original name."""
+
+    import gzip
+
+    from gbdraw.api import save_session_document
+    from tests.utils.session_files import read_session_payload, write_session_file
+
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    first = _bed3(tmp_path / "a" / "x.bed.gz")
+    second = tmp_path / "b" / "x.bed.gz"
+    second.write_bytes(gzip.compress(b"NC_012920.1\t200\t500\nNC_012920.1\t300\t600\n"))
+    save_session_document(
+        tmp_path / "api.gbdraw", request=_request(DepthTrackInput(source=first), DepthTrackInput(source=second)),
+    )
+    payload = read_session_payload(tmp_path / "api.gbdraw")
+    tracks = payload["drawings"][0]["renderRequest"]["diagramOptions"]["depthTracks"]
+    for track in tracks:
+        del track["format"]
+    write_session_file(tmp_path / "auto.gbdraw", payload)
+
+    circular_cli.circular_main(["--session", str(tmp_path / "auto.gbdraw"), "-o", str(tmp_path / "replay"), "-f", "svg"])
+
+    assert _axis_labels(tmp_path / "replay.svg") == ["[0–2x]", "[0–2x]"]
+    resource_ids = [track["source"]["resourceId"] for track in tracks]
+    assert [payload["resources"][rid]["name"] for rid in resource_ids] == ["x.bed.gz", "x.bed.2.gz"]
+    assert payload["webFiles"]["resourceOriginalNames"] == {resource_ids[1]: "x.bed.gz"}
+
+
+@pytest.mark.parametrize("mode", ["circular", "linear"])
+def test_a_web_saved_file_not_named_as_bed_replays_by_its_columns(tmp_path: Path, mode: str) -> None:
+    """Review r3 M-1: a Session the Web saves stores 'peaks.bed~' as '<id>-peaks.bed' with its original name; the
+    decoder read the original name (auto), then the series read the format again from the copy's name (BED)."""
+
+    from tests.utils.session_files import read_session_payload, write_session_file
+
+    main = circular_cli.circular_main if mode == "circular" else linear_cli.linear_main
+    data = _bed3(tmp_path / "peaks.bed~")
+    main(["--gbk", str(_HMMT), "-o", str(tmp_path / "cli"), "-f", "svg", "--depth_track", str(data), "--save_session"])
+    payload = read_session_payload(tmp_path / "cli.gbdraw")
+    (track,) = payload["drawings"][0]["renderRequest"]["diagramOptions"]["depthTracks"]
+    resource_id = track["source"]["resourceId"]
+    assert "format" not in track
+    # As the Web writer stores it: the safe name with the resource ID before it, and the file the user chose.
+    payload["resources"][resource_id]["name"] = f"{resource_id}-peaks.bed"
+    payload["webFiles"] = {**payload.get("webFiles", {}), "resourceOriginalNames": {resource_id: "peaks.bed~"}}
+    write_session_file(tmp_path / "web.gbdraw", payload)
+
+    main(["--session", str(tmp_path / "web.gbdraw"), "-o", str(tmp_path / "replay"), "-f", "svg"])
+
+    assert _axis_labels(tmp_path / "replay.svg") == _axis_labels(tmp_path / "cli.svg") == ["[0–9x]"]
+
+
+def test_a_decoded_series_reads_the_format_its_file_names_give_whatever_the_copy_is_named(tmp_path: Path) -> None:
+    """Review r3 M-1: the decoder gave auto for the name 'peaks.bed~'; the series then read the format again from the
+    path of the copy it reads ('<id>-peaks.bed'), and the Worker's '0001.bin' and a replay's copy disagreed."""
+
+    data = _bed3(tmp_path / "peaks.bed~")
+    encoded = encode_canonical_request(_request(DepthTrackInput(source=data)))
+    (track,) = encoded.payload["diagramOptions"]["depthTracks"]
+    resource_id = track["source"]["resourceId"]
+    paths = {item.resource_id: item.source_path for item in encoded.resources if item.source_path is not None}
+    formats = []
+    for copy in ("0001.bin", f"{resource_id}-peaks.bed"):
+        (tmp_path / copy).write_bytes(data.read_bytes())
+        request = decode_canonical_request(
+            encoded.payload, resource_paths={**paths, resource_id: tmp_path / copy}, output_directory=tmp_path / "out",
+            resource_names={resource_id: "peaks.bed~"},
+        )
+        formats.append(request.options.depth_tracks[0].format)
+    assert formats == ["auto", "auto"]
+
+
 # --- Circular figure bounds ------------------------------------------------------------------------------------------
 
 

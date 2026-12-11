@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from dataclasses import InitVar, dataclass, field, replace
 import math
 from numbers import Integral, Real
 from pathlib import Path
@@ -231,13 +231,17 @@ DEPTH_TRACK_POSITIVE_FIELDS: tuple[str, ...] = (
 class DepthTrackInput:
     """Data and styling for one logical depth track (a numeric series) in a typed request.
 
-    ``format`` is how its files are read (``DEPTH_FILE_FORMATS``; ``auto`` reads a path named ``.bed`` or ``.bed.gz``
+    ``format`` is how its files are read (``DEPTH_FILE_FORMATS``; ``auto`` reads a file named ``.bed`` or ``.bed.gz``
     as ``bed``, which it then holds, and tells the other forms apart by their columns),
     ``agg`` the value of a window (``DEPTH_AGGREGATIONS``), ``style`` how it draws (``SERIES_STYLES``),
     ``negative_color`` the colour below its baseline (None: its colour), ``baseline`` the value it is drawn from
     (``auto``, ``mean`` or a number), ``min_value``/``max_value`` its value range (a number or ``auto``; None: the
     global depth range) and ``unit`` the text after each axis number (empty for none). Every default draws as a
     depth track drew before these fields existed.
+
+    ``file_names`` (given only when the track is made) are the names its files were given as, when ``source`` holds
+    copies named otherwise (the request decoder passes them for a Session replay's or the Web's copies); the name
+    rule of ``auto`` reads them instead of the paths, so a copy's name never decides the format.
     """
 
     source: _DepthTrackSource | Sequence[_DepthTrackSource | None]
@@ -255,8 +259,9 @@ class DepthTrackInput:
     min_value: SeriesBound = None
     max_value: SeriesBound = None
     unit: str = DEPTH_UNIT
+    file_names: InitVar[Sequence[str] | None] = None
 
-    def __post_init__(self) -> None:
+    def __post_init__(self, file_names: Sequence[str] | None) -> None:
         source = self.source
         if isinstance(source, DataFrame):
             pass
@@ -311,11 +316,13 @@ class DepthTrackInput:
                 ),
             )
         self._check_series_settings()
-        object.__setattr__(
-            self,
-            "format",
-            depth_file_format_of_names(self.format, self.source if isinstance(self.source, tuple) else (self.source,)),
-        )
+        if file_names is not None and (
+            isinstance(file_names, str) or not all(isinstance(name, str) for name in file_names)
+        ):
+            raise ValidationError("DepthTrackInput.file_names must be a sequence of file names.")
+        named = (self.source if isinstance(self.source, tuple) else (self.source,)) if file_names is None else file_names
+        # The one place the name rule applies: every surface makes the track with the names it has (D-36).
+        object.__setattr__(self, "format", depth_file_format_of_names(self.format, named))
 
     def _check_series_settings(self) -> None:
         """Refuse a format, aggregate or style that is not one of its kind, a baseline or range bound that is not
