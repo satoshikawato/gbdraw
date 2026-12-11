@@ -459,8 +459,10 @@ def test_schema_7_protein_marker_round_trips_wire_names(fixture, tmp_path):
         # The Gallery Session stores its collinear result (mode "none").
         (GALLERY_SESSIONS / "vibrio-harveyi-group-collinear.gbdraw",
          "none", 16),
+        # A fresh Web upload: its stored result with the default runtime and
+        # member limit, which the request holds as no search options.
         (GALLERY_SESSIONS / "hepatoplasmataceae_orthogroup.gbdraw",
-         "none", 32),
+         None, None),
     ),
 )
 def test_protein_marker_settings_round_trip_through_typed_options(
@@ -469,8 +471,11 @@ def test_protein_marker_settings_round_trip_through_typed_options(
     session, request, payload = _round_trip(session_path, tmp_path)
 
     search = request.options.losat_search
-    assert search.program == "losatp"
-    assert search.losatp_mode == mode
-    assert search.runtime.threads == threads
+    if mode is None:
+        assert search is None
+    else:
+        assert search.program == "losatp"
+        assert search.losatp_mode == mode
+        assert search.runtime.threads == threads
     before = _as_written(copy.deepcopy(_protein_marker(session["renderRequest"])))
     assert _protein_marker(payload) == before
