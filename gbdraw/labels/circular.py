@@ -146,7 +146,8 @@ def outer_label_scale_floor_px(radial_layout: CircularRadialLayout) -> float:
     slot), between the features and their labels: a scale (OV-3301) or a plot ring such as GC content (OV-3320).
     Each band is the slot's own reserved band (what it draws and its tick or axis labels, from the radial layout);
     0 when no track stands there. Feature and feature-label slots are the labels' own lanes, not tracks they
-    keep past (as in ``radial_label_inner_reserve_px``)."""
+    keep past (as in ``radial_label_inner_reserve_px``); a region annotation slot's labels share the outer label
+    space, where the feature labels make way for them (CIR-RGN-YIELD), so its band is not one either."""
 
     features = radial_layout.label_lanes.outer
     if features is None:
@@ -156,7 +157,7 @@ def outer_label_scale_floor_px(radial_layout: CircularRadialLayout) -> float:
         (
             float(slot.reserved_band_px.outer_px)
             for slot in radial_layout.slots
-            if slot.renderer not in {"features", "feature_labels"}
+            if slot.renderer not in {"features", "feature_labels", "annotations"}
             and slot.reserved_band_px is not None
             and float(slot.reserved_band_px.inner_px) >= feature_outer - 1e-6
         ),

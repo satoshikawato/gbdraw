@@ -352,3 +352,61 @@ def test_outer_labels_and_their_elbows_keep_clear_of_a_ring_outside_the_features
 
     assert on_ring == []
     assert runs_on_ring == 0
+
+
+@pytest.mark.circular
+@pytest.mark.parametrize(
+    ("slots", "floor_slot"),
+    [
+        (("regions", "features", "ticks", "gc_content"), None),
+        (("regions", "gc_content", "features", "ticks"), "gc_content"),
+    ],
+    ids=["band-alone-outside", "band-and-ring-outside"],
+)
+def test_a_region_band_outside_the_features_does_not_hold_the_outer_labels_off(
+    tmp_path, monkeypatch, slots, floor_slot
+) -> None:
+    """A region annotation slot outside the features is not a track the outer labels keep past: its labels share
+    the outer label space with the feature labels, which make way for them (CIR-RGN-YIELD). Counting its band
+    (with its labels' room) pushed every outer label past the region labels and refused figures that fit. The
+    floor still keeps past a plot ring outside the features (OV-3320)."""
+
+    import gbdraw.diagrams.circular.assemble as assemble_module
+
+    seen = []
+    radii_of = assemble_module.circular_label_radii
+
+    def recording(radial_layout):
+        seen.append((radial_layout, radii_of(radial_layout)))
+        return seen[-1][1]
+
+    monkeypatch.setattr(assemble_module, "circular_label_radii", recording)
+    band = tmp_path / "band.tsv"
+    band.write_text("set_id\tid\tmark\tstart\tend\tlabel\ns\ta\tband\t2000\t4000\tcontrol region\n", encoding="utf-8")
+    specs = {
+        "regions": "regions:annotations@set_id=s,side=outside",
+        "features": "features:features",
+        "ticks": "ticks:ticks",
+        "gc_content": "gc_content:dinucleotide_content",
+    }
+    _draw(
+        tmp_path, HUMAN, *(arg for slot in slots for arg in ("--circular_track_slot", specs[slot])),
+        "--circular_track_axis_index", str(slots.index("features")),
+        "--annotation_table", str(band), "--labels", "out", "--label_font_size", "10",
+    )
+
+    radial_layout, radii = seen[-1]
+    features = radial_layout.label_lanes.outer
+    assert features is not None
+    annotation_slots = [slot for slot in radial_layout.slots if slot.renderer == "annotations"]
+    assert annotation_slots and all(
+        slot.reserved_band_px is not None
+        and float(slot.reserved_band_px.inner_px) >= float(features.all_band_px.outer_px) - 1e-6
+        for slot in annotation_slots
+    )
+    expected = 0.0
+    if floor_slot is not None:
+        ring = next(slot for slot in radial_layout.slots if slot.id == floor_slot)
+        assert ring.reserved_band_px is not None
+        expected = float(ring.reserved_band_px.outer_px)
+    assert radii.outer_floor_px == pytest.approx(expected)
