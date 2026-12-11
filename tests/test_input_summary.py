@@ -1272,6 +1272,44 @@ def test_a_feature_added_to_a_crop_after_its_share_of_a_left_out_feature_is_remo
     )
 
 
+@pytest.mark.parametrize("draw", ["draw_linear", "draw_circular"])
+@pytest.mark.parametrize(("region", "start"), [("rec:1-30", 2), ("rec:71-100", 82)])
+def test_a_crop_s_share_of_a_left_out_feature_moved_since_the_cut_is_drawn_at_its_place(
+    caplog: pytest.LogCaptureFixture, draw: str, region: str, start: int
+) -> None:
+    """A crop's share of a feature that the fit of its record leaves out (CDS ``81..110`` of a 100 bp linear record),
+    moved by the caller since the cut, is a feature of the crop at its new place: it is drawn there, as the record
+    with the feature moved draws it (the Session of the edited crop writes it so, D-84), and no warning names the
+    feature (OV-4051 review r1 L3: Linear left it out and named ``81..110``, a place the crop no longer has). A crop
+    that does not start at base 1 reads the moved share's source facts from its new place before the fit
+    (``_settle_source_location``)."""
+    import logging
+    import re
+
+    from Bio.SeqFeature import FeatureLocation, SeqFeature
+
+    from gbdraw.api import apply_region_specs, parse_region_specs
+
+    def drawn(record: SeqRecord, move: bool) -> list[str]:
+        [crop] = apply_region_specs([record], parse_region_specs([region]))
+        offset = int(region.split(":")[1].split("-")[0]) - 1
+        for feature in crop.features:
+            if move and feature.qualifiers.get("locus_tag") == ["x"]:
+                feature.location = FeatureLocation(start - offset, start - offset + 6, 1)
+        return re.findall(r' d="([^"]*)"', getattr(gbdraw, draw)([crop]).to_svg())
+
+    moved = _api_record("linear", None)
+    moved.features.append(SeqFeature(FeatureLocation(start, start + 6, 1), type="CDS", qualifiers={"locus_tag": ["x"]}))
+    with caplog.at_level(logging.WARNING):
+        past = drawn(_api_record("linear", "past"), move=True)
+        warned = [record.getMessage() for record in caplog.records if "left out" in record.getMessage()]
+        expected = drawn(moved, move=False)
+
+    assert past == expected
+    assert expected != drawn(_api_record("linear", None), move=False)
+    assert warned == []
+
+
 @pytest.mark.parametrize("mode", ["circular", "linear"])
 def test_a_crop_in_memory_draws_what_a_window_of_its_record_draws_on_every_surface(
     tmp_path: Path, caplog: pytest.LogCaptureFixture, mode: str

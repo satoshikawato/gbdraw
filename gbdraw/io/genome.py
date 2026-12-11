@@ -39,7 +39,7 @@ from gbdraw.core.sequence_spans import sequence_spans
 from gbdraw.analysis.windows import WINDOW_SOURCE_ANNOTATION, WindowSource
 from gbdraw.core.record_metadata import (
     RecordContent, _copy_source_feature_identity, _feature_source_index_map, _iter_source_features, _read_coord_map,
-    _source_feature_index, _source_period, location_fits_record,
+    _source_feature_index, _source_location_parts, _source_period, location_fits_record,
 )
 from gbdraw.features.source import SourceFeatureCatalog, capture_source_features
 
@@ -671,11 +671,13 @@ def _features_left_out_before(record: SeqRecord) -> tuple[FeatureOutsideRecord, 
 
 
 class _SourceFit(NamedTuple):
-    """The fit of a record crops were cut from, and the source feature indexes it keeps (none read when it keeps
-    the record as it is)."""
+    """The fit of a record crops were cut from, the source feature indexes it keeps (none read when it keeps the
+    record as it is), and the source feature index and source parts (``_source_location_parts``) of each feature it
+    leaves out, in the order of the features it adds to ``fitted.outside``."""
 
     fitted: FittedRecord
     kept: frozenset[int]
+    left_out: tuple[tuple[int, tuple[tuple[int, int, int | None], ...]], ...]
 
 
 class SourceFits:
@@ -691,14 +693,27 @@ class SourceFits:
         key = (id(record), over_origin)
         held = self._fits.get(key)
         if held is None:
-            fitted = _fit_record(record, over_origin=over_origin)
-            # The kept features are copies that carry their source index (``_fit_record``).
-            kept: frozenset[int] = frozenset() if fitted.record is record else frozenset(
-                index for feature in _iter_source_features(fitted.record.features)
-                if (index := _source_feature_index(feature)) is not None
-            )
-            held = self._fits[key] = (record, _SourceFit(fitted, kept))
+            held = self._fits[key] = (record, _source_fit(record, over_origin=over_origin))
         return held[1]
+
+
+def _source_fit(record: SeqRecord, *, over_origin: bool) -> _SourceFit:
+    fitted = _fit_record(record, over_origin=over_origin)
+    if fitted.record is record:
+        return _SourceFit(fitted, frozenset(), ())
+    # The kept features are copies that carry their source index (``_fit_record``); the others are left out, in the
+    # record's order, as ``_fit_record`` lists them.
+    kept = frozenset(
+        index for feature in _iter_source_features(fitted.record.features)
+        if (index := _source_feature_index(feature)) is not None
+    )
+    indexes = _feature_source_index_map(record.features)
+    base, step = _read_coord_map(record)
+    period = _source_period(record)
+    return _SourceFit(fitted, kept, tuple(
+        (index, _source_location_parts(feature, coord_base=base, coord_step=step, period=period))
+        for feature in record.features if (index := indexes[id(feature)]) not in kept
+    ))
 
 
 def fit_features_to_record(
@@ -763,7 +778,13 @@ def _fit_crop(crop: SeqRecord, stored: WindowSource, source: _SourceFit, *, over
     """The fit of ``crop`` cut from ``stored.record`` (whose fit is ``source``): that record's fit decides each
     feature the crop cut from it, then the crop's own fit decides the features added to it. A crop the fit of its
     record changes is cut from the fitted record (its ``WindowSource``), as a window the planner cuts from it is, so
-    both read one source record."""
+    both read one source record.
+
+    The crop's share of a source feature that fit leaves out is left out with it, and named, only while it is that
+    feature's cut as cut: it carries the feature's index as its own (an added feature carries none, or an index an
+    earlier feature holds) and the feature's source parts (``_source_location_parts``), which a share moved since
+    no longer carries. A share moved since is the crop's own feature at its new place, as the Session of the edited
+    crop writes it (D-84): the crop's own fit decides it, and no warning names its source feature."""
 
     fitted_source = source.fitted
     new = fitted_source.outside[len(_features_left_out_before(stored.record)):]
@@ -771,16 +792,23 @@ def _fit_crop(crop: SeqRecord, stored: WindowSource, source: _SourceFit, *, over
         return _fit_record(crop, over_origin=over_origin)
     removed = stored.cut_indexes.difference(source.kept)
     crop_indexes = _feature_source_index_map(crop.features)
-
-    def cut_and_left_out(feature: SeqFeature) -> bool:
-        # A feature that carries no index, or whose carried index an earlier feature holds, is added to the crop.
-        index = crop_indexes[id(feature)]
-        return index in removed and _source_feature_index(feature) == index
-
+    parts = dict(source.left_out)
+    base, step = _read_coord_map(crop)
+    period = _source_period(crop)
+    shares = {
+        index: feature for feature in crop.features
+        if (index := crop_indexes[id(feature)]) in removed and _source_feature_index(feature) == index
+    }
+    moved = {
+        index for index, feature in shares.items()
+        if _source_location_parts(feature, coord_base=base, coord_step=step, period=period) != parts[index]
+    }
+    left_out = {id(feature) for index, feature in shares.items() if index not in moved}
     trimmed = copy.copy(crop)
-    trimmed.features = [feature for feature in crop.features if not cut_and_left_out(feature)]
+    trimmed.features = [feature for feature in crop.features if id(feature) not in left_out]
+    named = tuple(feature for (index, _), feature in zip(source.left_out, new, strict=True) if index not in moved)
     trimmed.annotations = {
-        **crop.annotations, FEATURES_OUTSIDE_RECORD_ANNOTATION: _features_left_out_before(crop) + new,
+        **crop.annotations, FEATURES_OUTSIDE_RECORD_ANNOTATION: _features_left_out_before(crop) + named,
     }
     fitted = _fit_record(trimmed, over_origin=over_origin)
     fitted.record.annotations[WINDOW_SOURCE_ANNOTATION] = replace(
