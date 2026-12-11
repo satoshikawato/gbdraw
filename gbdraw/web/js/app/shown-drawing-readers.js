@@ -225,10 +225,10 @@ export const createShownDrawingReaders = ({
   const shownRecordIds = (drawing) => (showsOwnResult(drawing) ? recordIdsOfResult(
     getCommittedCanonicalRenderRequest(), state.trackSlotResolvedGeometry.value, results.value.length
   ) : new Map());
-  // The size the Result a drawing shows drew its Auto Circular definition at, when Python drew it smaller than the
-  // start size (PD-OI-078); null while the drawing shows no Result of its own. The field's Auto text reads it.
-  /** @param {{ id: string }} drawing @returns {number | null} */
-  const shownDefinitionFontPx = (drawing) => (showsOwnResult(drawing) ? drawnDefinitionFontPx({
+  // The size the Result the active drawing shows drew its Auto Circular definition at, when Python drew it smaller
+  // than the start size (PD-OI-078); null while that drawing shows no Result of its own. The field's Auto text reads it.
+  /** @returns {number | null} */
+  const shownDefinitionFontPx = () => (showsOwnResult(state.activeDrawing()) ? drawnDefinitionFontPx({
     geometry: state.trackSlotResolvedGeometry.value, resultIndex: Number(selectedResultIndex.value) || 0
   }) : null);
   // Wrap Rows as the shown Result drew it (PD-OI-113), from Python's input

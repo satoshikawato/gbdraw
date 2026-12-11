@@ -1640,7 +1640,7 @@ export const createAppSetup = () => {
       if (reading.kind === 'off' || reading.kind === 'one-row') return undefined;
       return reading.kind === 'rows' ? reading.drawnAxisLength : null;
     },
-    circularDefinitionDrawnPx: () => shownDefinitionFontPx(state.activeDrawing())
+    circularDefinitionDrawnPx: shownDefinitionFontPx
   });
   const {
     hasCircularDepthFiles, canShowDepthTrack, circularDepthTrackRows, linearDepthTrackRows, linearSourceDepthRows,
