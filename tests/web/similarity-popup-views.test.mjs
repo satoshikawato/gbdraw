@@ -433,11 +433,16 @@ test('every similarity group scope name is a source key of the UI catalogs', asy
   }
 });
 
-// OV-4046: every number Python writes into a match attribute shows as the UI writes numbers (numberText, PD-OI-106:
-// "1,234,567"), in the Web popup, its hover rows and the exported file's viewer. Python's renderer names the attributes
-// (pairwise_match.py) and its collinear row writer says which hold a number: a probe block whose text fields hold words.
-// Attributes the probe block does not reach are written as words by the other row writers (group scope and kind,
-// member role, confidence and assignment reason in protein_colinearity.py); a new one fails here until it is placed.
+// OV-4046: every number Python writes into a match attribute of a pairwise, collinear or similarity-group match
+// (pairwise_match.py) or of a conservation-ring hit (the homology match of the circular conservation drawer) shows as
+// the UI writes numbers (numberText, PD-OI-106: "1,234,567") in the Web popup with its Matched sequences lines, its
+// hover rows, and the exported file's viewer with its span lines. Python's writers say which attributes hold a number:
+// pairwise_match.py names its attributes and its collinear row writer fills a probe block whose text fields hold words;
+// the conservation drawer draws one hit of a probe table through the normalizer that feeds it, and its attributes are
+// read off the drawn path. Attributes the probe block does not reach are written as words by the other row writers
+// (group scope and kind, member role, confidence and assignment reason in protein_colinearity.py); a new one fails here
+// until it is placed. Group counts the popups read from the similarity groups, not from a match attribute, have their
+// own cases above and below.
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
 const PYTHON_MATCH_ATTRIBUTES = JSON.parse(execFileSync('python', ['-c', `
 import dataclasses, json, typing
@@ -445,6 +450,14 @@ from gbdraw.analysis.collinearity import (CollinearityAnchor, CollinearityBlock,
     convert_collinearity_blocks_to_pair_comparisons)
 from gbdraw.render.groups.linear import pairwise_match
 from gbdraw.web_support.feature_catalog import _MATCH_ATTRIBUTES
+from Bio.Seq import Seq
+from Bio.SeqRecord import SeqRecord
+from pandas import DataFrame
+from gbdraw.analysis import conservation
+from gbdraw.comparisons.identity_scale import IdentityColorDomain
+from gbdraw.io.comparisons import COMPARISON_COLUMNS
+from gbdraw.render.drawers.circular.conservation import ConservationDrawer
+from gbdraw.svg.elements import Group
 
 def sample(hint, name):
     args = [arg for arg in typing.get_args(hint) if arg is not type(None)]
@@ -470,11 +483,33 @@ for attribute, column in [*pairwise_match._REQUIRED_ROW_ATTRIBUTES, *((a, c) for
         numeric.append(attribute)
     except ValueError:
         pass
+
+def is_number(text):
+    try:
+        float(text)
+        return True
+    except ValueError:
+        return False
+
+record = SeqRecord(Seq('A' * 40), id='word_record')
+table = DataFrame([{**{column: 7 for column in COMPARISON_COLUMNS}, 'query': record.id, 'subject': 'word_subject',
+                    'qstart': 2, 'qend': 30, 'source_hit_index': 0}])
+hits = conservation._normalize_source_hits_for_record(
+    conservation.ConservationSource(source_index=0, label='word label', color=None, dataframe=table),
+    track_index=0, reference_side='query', record=record)
+(hit,) = ConservationDrawer(identity_domain=IdentityColorDomain(0.0, 100.0), min_color='#000000', max_color='#ffffff',
+                            fill_opacity=1.0, stroke_color='none', stroke_width=0.0).draw_hits(
+    Group(), hits, total_length=40, inner_radius_px=10.0, outer_radius_px=20.0).elements
+numeric += [attribute for attribute, value in hit.attribs.items()
+            if attribute.startswith('data-') and attribute not in numeric and is_number(value)]
 print(json.dumps({'numeric': numeric, 'unreached': unreached, 'viewerKeys': _MATCH_ATTRIBUTES}))
 `], { encoding: 'utf8', cwd: REPO, env: { ...process.env, PYTHONPATH: REPO } }));
 // Shown as written: an E-value ("1e-50" is no grouped number) and the identity Python computed.
 const NUMBERS_SHOWN_AS_WRITTEN = new Set(['data-evalue', 'data-identity']);
 const PROBE_NUMBER = '1234567';
+// Python's number shows ungrouped when a text holds four digits or more in a row that are no fraction digits: the probe
+// as written, or a number computed from it (Source index shows the probe + 1).
+const UNGROUPED_NUMBER = /(?:^|[^\d.,])\d{4,}/;
 const MATCH_KINDS = ['pairwise', 'collinear', 'homology', 'orthogroup'];
 
 const probeAttributes = (kind, attribute) => ({
@@ -499,7 +534,9 @@ const webShownTexts = (element) => {
     ...payload.sections.flatMap((section) => section.rows.filter((row) => row.id !== 'Location').map((row) => row.value())),
     ...(block ? [block.query.text, block.subject.text, block.summaryText(), ...block.detailRows.map((row) => row.value())] : []),
     ...buildPairwiseMatchHoverRows(payload).map((row) => row.value),
-    ...buildPairwiseMatchHoverSummary(element).rows.map((row) => row.value)
+    ...buildPairwiseMatchHoverSummary(element).rows.map((row) => row.value),
+    // The Matched sequences line of each span (index.html shows `entry.intervalText`).
+    ...(payload.sequenceBundle ? payload.sequenceBundle.entries.map((entry) => entry.intervalText) : [])
   ];
 };
 
@@ -514,10 +551,9 @@ const embeddedFunction = (name) => {
   }
   return assert.fail(`unterminated embedded function ${name}`);
 };
-// The viewer's match rows, with the helpers that name features, groups and sequences left out (they show no match
-// attribute as a number).
-const viewerMaterialize = new Function(`
-  var orthogroupsById = new Map();
+// The viewer's match rows, with the helpers that name features, group members and sequences left out (they show no
+// match attribute as a number); the similarity groups are the argument.
+const viewerMaterializeWith = new Function('orthogroupsById', `
   function getOrthogroupIds(value) { return String(value || '').split(';').map(function (id) { return id.trim(); }).filter(Boolean); }
   function firstDisplayText() { for (var i = 0; i < arguments.length; i += 1) { var text = String(arguments[i] == null ? '' : arguments[i]).trim(); if (text) return text; } return ''; }
   function orthogroupMemberTableRows() { return []; }
@@ -530,13 +566,36 @@ const viewerMaterialize = new Function(`
   ${embeddedFunction('addMaterializedMatchRow')}
   ${embeddedFunction('materializeCompactMatch')}
   return materializeCompactMatch;
+`);
+const viewerMaterialize = viewerMaterializeWith(new Map());
+// The viewer's Matched sequences block of a match, as HTML; every span reads as embedded bases.
+const viewerSequenceBundle = new Function(`
+  var BASE_COMPLEMENTS = {};
+  function embeddedMatchSpanRead() { return { source: { sequence: 'ACGTACGT' }, reason: '' }; }
+  function copyButton() { return ''; }
+  function downloadButton() { return ''; }
+  ${embeddedFunction('escapeHtml')}
+  ${embeddedFunction('numberText')}
+  ${embeddedFunction('matchNumberText')}
+  ${embeddedFunction('matchIntervalText')}
+  ${embeddedFunction('safeMatchFilenamePart')}
+  ${embeddedFunction('reverseComplementMatchSequence')}
+  ${embeddedFunction('wrapMatchFasta')}
+  ${embeddedFunction('buildEmbeddedMatchEntry')}
+  ${embeddedFunction('buildEmbeddedMatchBundle')}
+  ${embeddedFunction('renderMatchSequenceBundle')}
+  return function (match) { return renderMatchSequenceBundle({ sequence_bundle: buildEmbeddedMatchBundle(match) }); };
 `)();
+/** The parts of each span line of the viewer: record, interval, orientation and length. */
+const viewerSpanLineParts = (match) => [...viewerSequenceBundle(match).matchAll(/<div class="gfi-mono">([^<]*)<\/div>/g)]
+  .flatMap((line) => line[1].split(' · '));
 /** Every text the exported file's viewer shows for a compact match. */
 const viewerShownTexts = (match) => {
   const view = viewerMaterialize(match);
   return [
     ...view.sections.flatMap((section) => section.rows.map((row) => row[1])),
-    ...view.hover_rows.map((row) => row[1])
+    ...view.hover_rows.map((row) => row[1]),
+    ...viewerSpanLineParts(match)
   ].map(String);
 };
 
@@ -546,7 +605,7 @@ const viewerShownTexts = (match) => {
  */
 const ungroupedNumberAttributes = (shownTexts) => PYTHON_MATCH_ATTRIBUTES.numeric
   .filter((attribute) => !NUMBERS_SHOWN_AS_WRITTEN.has(attribute))
-  .filter((attribute) => MATCH_KINDS.some((kind) => shownTexts(kind, attribute).some((text) => text.includes(PROBE_NUMBER))));
+  .filter((attribute) => MATCH_KINDS.some((kind) => shownTexts(kind, attribute).some((text) => UNGROUPED_NUMBER.test(text))));
 const webTexts = (kind, attribute) => webShownTexts(elementFrom(probeAttributes(kind, attribute)));
 const viewerKeyOf = (attribute) => Object.keys(PYTHON_MATCH_ATTRIBUTES.viewerKeys)
   .find((key) => PYTHON_MATCH_ATTRIBUTES.viewerKeys[key] === attribute);
@@ -561,18 +620,91 @@ test('OV-4046: the match popup, its hover rows and the exported viewer group eve
     'data-query-orthogroup-confidence', 'data-subject-orthogroup-confidence',
     'data-query-orthogroup-assignment-reason', 'data-subject-orthogroup-assignment-reason'
   ]);
-  assert.ok(PYTHON_MATCH_ATTRIBUTES.numeric.includes('data-bitscore'));
+  for (const attribute of ['data-bitscore', 'data-source-index', 'data-track-index']) {
+    assert.ok(PYTHON_MATCH_ATTRIBUTES.numeric.includes(attribute), attribute);
+  }
   assert.deepEqual(ungroupedNumberAttributes(webTexts), []);
   assert.deepEqual(ungroupedNumberAttributes(viewerTexts), []);
   // Grouped, as numberText writes them; an E-value stays as written.
   const element = elementFrom({ ...probeAttributes('pairwise', 'data-bitscore'), 'data-qstart': '586163', 'data-qend': '595833', 'data-evalue': '1e-50' });
   const texts = webShownTexts(element);
   for (const shown of ['1,234,567', '586,163..595,833', '1e-50']) assert.ok(texts.includes(shown), shown);
-  const viewer = viewerShownTexts({ id: 'm1', match_kind: 'pairwise', bitscore: PROBE_NUMBER, qstart: '586163', qend: '595833', evalue: '1e-50' });
+  // The Matched sequences line shows the span as the Summary shows its interval (MEDIUM 2 of round 3).
+  assert.equal(buildMatchPopupPayload(element, {}).sequenceBundle.entries[0].intervalText, '586,163..595,833');
+  const viewerMatch = { id: 'm1', match_kind: 'pairwise', bitscore: PROBE_NUMBER, qstart: '586163', qend: '595833', evalue: '1e-50' };
+  const viewer = viewerShownTexts(viewerMatch);
   for (const shown of ['1,234,567', '586,163..595,833', '1e-50']) assert.ok(viewer.includes(shown), shown);
+  assert.equal(viewerSpanLineParts(viewerMatch)[1], '586,163..595,833');
+  // Source index shows the probe + 1, grouped.
+  const homology = webTexts('homology', 'data-source-index');
+  assert.ok(homology.includes('1,234,568'), 'Web Source index');
+  assert.ok(viewerTexts('homology', 'data-source-index').includes('1,234,568'), 'viewer Source index');
+});
+
+test('OV-4046: the Matched sequences line shows the field the guard reads', () => {
+  const html = readFileSync(new URL('../../gbdraw/web/index.html', import.meta.url), 'utf8');
+  assert.ok(html.includes('{{ entry.intervalText }}'), 'the span line shows entry.intervalText');
+  assert.equal(/entry\.span\.(start|end) \}\}/.test(html), false, 'no span line shows a raw span end');
 });
 
 test('OV-4046: the number guard names a row that shows Python\'s number as written', () => {
   const planted = (kind, attribute) => [...webTexts(kind, attribute), attribute === 'data-gap-opens' ? PROBE_NUMBER : ''];
   assert.deepEqual(ungroupedNumberAttributes(planted), ['data-gap-opens']);
+  const shifted = (kind, attribute) => [...webTexts(kind, attribute), attribute === 'data-source-index' ? 'Ring 1234568' : ''];
+  assert.deepEqual(ungroupedNumberAttributes(shifted), ['data-source-index']);
+});
+
+// Round 3, MEDIUM 1: the exported viewer's group head counts genes as the Web popup does, from the group's counts and
+// not from a shown row read back ("1,234" is no number to Number()).
+test('the exported viewer writes the group count line of a 1,234-member group as the Web popup does', () => {
+  const groups = new Map([['og_1', { id: 'og_1', display_name: 'enzyme', member_count: 1234, record_coverage_count: 12, members: [] }]]);
+  const [section] = viewerMaterializeWith(groups)({ id: 'm1', match_kind: 'orthogroup', orthogroup_id: 'og_1' }).sections;
+  const renderGroupBody = new Function(`
+    function renderMatchMemberTable() { return ''; }
+    function renderRows() { return ''; }
+    ${embeddedFunction('escapeHtml')}
+    ${embeddedFunction('numberText')}
+    ${embeddedFunction('groupCountText')}
+    ${embeddedFunction('renderMatchGroupBody')}
+    return renderMatchGroupBody;
+  `)();
+  const html = renderGroupBody(section.rows, [{}, {}], 'match-section:Summary', section);
+  const [, count] = html.match(/data-gfi-group-count="true">([^<]*)</);
+  assert.equal(count, '1,234 genes in 12 records');
+  assert.equal(count, groupCountText(1234, 12));
+});
+
+// C-D19: the group counts beside the match rows are written as the UI writes numbers too.
+test('the group facts and the feature popup group counts write their numbers as the UI does', () => {
+  const element = elementFrom({ 'data-gbdraw-match-id': 'comparison1_match2', 'data-match-kind': 'orthogroup', 'data-orthogroup-id': 'og_7' });
+  const orthogroups = [{ id: 'og_7', member_count: 1234, record_coverage_count: 12, orthologPathCount: 1234, relatedEdgeCount: 5678, members: [] }];
+  const { group } = buildMatchPopupPayload(element, { orthogroups });
+  const technical = Object.fromEntries(group.technicalRows.map((row) => [row.id, row.value()]));
+  assert.deepEqual([technical['Group paths'], technical['Related edges']], ['1,234', '5,678']);
+
+  const featureRows = new Function(`
+    function getFeatureOrthogroup(feature) { return feature.group || null; }
+    function getFeatureOrthogroupMember() { return null; }
+    function featureProteinId() { return ''; }
+    ${embeddedFunction('numberText')}
+    ${embeddedFunction('matchNumberText')}
+    ${embeddedFunction('orthogroupRows')}
+    return orthogroupRows;
+  `)();
+  const rowsOf = (feature) => Object.fromEntries(featureRows(feature).map(([label, value]) => [label, value]));
+  const counted = rowsOf({ orthogroup_id: 'og_7', orthogroup_member_count: 1234, orthogroup_record_coverage: 1200 });
+  assert.deepEqual([counted.Members, counted['Record coverage']], ['1,234', '1,200']);
+  const fromGroup = rowsOf({ orthogroup_id: 'og_7', group: { member_count: 1234, record_coverage_count: 1200 } });
+  assert.deepEqual([fromGroup.Members, fromGroup['Record coverage']], ['1,234', '1,200']);
+
+  const blockTable = new Function(`
+    ${embeddedFunction('escapeHtml')}
+    ${embeddedFunction('numberText')}
+    ${embeddedFunction('matchNumberText')}
+    ${embeddedFunction('renderMatchBlockOrthogroupTable')}
+    return renderMatchBlockOrthogroupTable;
+  `)();
+  const cells = [...blockTable([{ id: 'og_7', displayName: 'enzyme', memberCount: '1234', recordCoverage: '1200', queryMember: '', subjectMember: '' }], '')
+    .matchAll(/<td class="gfi-mono">([^<]*)<\/td>/g)].map((cell) => cell[1]);
+  assert.deepEqual(cells.slice(1, 3), ['1,234', '1,200']);
 });
