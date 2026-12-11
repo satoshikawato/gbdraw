@@ -340,7 +340,10 @@ class RequestResources:
         self._added: list[CanonicalRequestResource] = []
         self._file_names: dict[str, str] = {}
 
-    def add_path(self, resource_id: str, *, kind: str, value: object) -> str:
+    def add_path(self, resource_id: str, *, kind: str, value: object, file_name: str | None = None) -> str:
+        """The file at ``value``, stored and named as ``file_name``: the name a reader read it by when the path is a
+        copy named otherwise (a depth file of a replayed request, D-51); without it, the path's own name."""
+
         if not isinstance(value, (str, Path)) or not str(value).strip():
             raise CanonicalRequestEncodingError(
                 f"Resource {resource_id!r} must identify a materialized file."
@@ -350,14 +353,15 @@ class RequestResources:
             raise CanonicalRequestEncodingError(
                 f"Canonical request resource is not a file: {path}."
             )
+        name = path.name if file_name is None else file_name
         return self._add(
             CanonicalRequestResource(
                 resource_id=resource_id,
                 kind=kind,
-                name=path.name,
+                name=name,
                 source_path=path,
             ),
-            file_name=path.name,
+            file_name=name,
         )
 
     def add_bytes(

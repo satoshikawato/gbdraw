@@ -2914,11 +2914,14 @@ def _encode_depth_source(
     *,
     name: str,
     resources: RequestResources,
+    track: DepthTrackInput,
 ) -> dict[str, str]:
     if isinstance(value, DataFrame):
         return _table_ref(name, value, resources=resources)
     if isinstance(value, (str, Path)):
-        return _file_ref(name, value, resources=resources)
+        # Under the name the track read the file's format from, not its copy's (a replay's or a region drawing's
+        # request saved again, D-51): the saved request reads the file as the track does.
+        return _file_ref(name, value, resources=resources, file_name=track.file_name(value))
     raise CanonicalRequestEncodingError(
         f"{name} must be a path or pandas DataFrame."
     )
@@ -3148,6 +3151,7 @@ def _encode_depth_tracks(
                         item,
                         name=f"{source_name}-record-{record_index}",
                         resources=resources,
+                        track=track,
                     )
                     if item is not None
                     else None
@@ -3159,6 +3163,7 @@ def _encode_depth_tracks(
                 source,
                 name=source_name,
                 resources=resources,
+                track=track,
             )
         encoded.append(
             {
@@ -3268,11 +3273,13 @@ def _decode_depth_tracks(
                 small_tick_interval=track["smallTickInterval"],
                 tick_font_size=track["tickFontSize"],
                 format=series["format"],
-                # The names the series' files were given as (D-36): the copies the reader sees are named otherwise.
-                file_names=[
-                    resource_names[ref["resourceId"]] for ref in refs
-                    if ref is not None and ref["representation"] == "file"
-                ],
+                # The names the series' files were given as (D-36), by the path of the copy the reader sees, which is
+                # named otherwise.
+                file_names={
+                    item: resource_names[ref["resourceId"]]
+                    for ref, item in zip(refs, source if isinstance(source, tuple) else (source,), strict=True)
+                    if isinstance(item, str)
+                },
                 agg=series["agg"],
                 style=series["style"],
                 negative_color=_optional_string(series["negative_color"], f"{path}.negativeColor"),
@@ -5265,9 +5272,10 @@ def _file_ref(
     value: object,
     *,
     resources: RequestResources,
+    file_name: str | None = None,
 ) -> dict[str, str]:
     preferred_id = _resource_id(name)
-    resource_id = resources.add_path(preferred_id, kind=preferred_id, value=value)
+    resource_id = resources.add_path(preferred_id, kind=preferred_id, value=value, file_name=file_name)
     return {"resourceId": resource_id, "representation": "file"}
 
 

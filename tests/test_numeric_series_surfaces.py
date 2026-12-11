@@ -1181,12 +1181,68 @@ def test_every_copy_of_a_depth_series_keeps_the_names_its_format_was_read_from(t
     data = _bed3(tmp_path / "peaks.bed~")
     copy = _bed3(tmp_path / "peaks.bed")
     made = DepthTrackInput(source=(data,))
-    named = DepthTrackInput(source=(copy,), file_names=["peaks.bed~"])
-    for track in (made, named):
-        for moved in (replace(track, source=copy), replace(track, source=(copy, None)), replace(track, height=10.0)):
+    named = DepthTrackInput(source=(copy,), file_names={str(copy): "peaks.bed~"})
+    for track, path in ((made, data), (named, copy)):
+        for moved in (replace(track, source=path), replace(track, source=(path, None)), replace(track, height=10.0)):
             assert moved.format == "auto"
+            assert moved.file_name(path) == "peaks.bed~"
     assert replace(DepthTrackInput(source=copy), source=data).format == "bed"
-    assert DepthTrackInput(source=data) == DepthTrackInput(source=data, file_names=["other.txt"])
+    assert DepthTrackInput(source=data) == DepthTrackInput(source=data, file_names={str(data): "other.txt"})
+
+
+@pytest.mark.parametrize(
+    "first",
+    ["path", "path-and-none", "table"],
+)
+@pytest.mark.parametrize("new", ["path", "path-and-none"])
+def test_a_new_file_given_to_a_copy_of_a_depth_series_is_read_by_its_own_name(
+    tmp_path: Path, first: str, new: str,
+) -> None:
+    """Review r5a A-2: the names a series kept belonged to its old files, so ``replace(track, source=<new.bed>)`` read
+    the new file by the old file's name ('data.txt': by its columns) while ``DepthTrackInput(source=<new.bed>)`` reads
+    it as BED. The names are kept by path: a new path is read by its own name."""
+
+    from dataclasses import replace
+
+    data = _bed3(tmp_path / "data.txt")
+    bed = _bed3(tmp_path / "new.bed")
+    source: object = {
+        "path": data,
+        "path-and-none": (data, None),
+        "table": pd.DataFrame({"position": [1, 2], "depth": [1.0, 2.0]}),
+    }[first]
+    track = DepthTrackInput(source=source)
+    assert track.format == "auto"
+    moved = replace(track, source=bed if new == "path" else (bed, None))
+    assert moved.format == DepthTrackInput(source=bed).format == "bed"
+    assert moved.file_name(bed) == "new.bed"
+
+
+@pytest.mark.parametrize("name", ["peaks.bed~", "サイト.bedファイル"])
+@pytest.mark.parametrize("web", [False, True], ids=["cli-saved", "web-saved"])
+@pytest.mark.parametrize("saved", ["replayed", "derived"])
+def test_a_replayed_or_derived_request_saved_as_a_new_session_draws_as_before_save(
+    tmp_path: Path, name: str, web: bool, saved: str,
+) -> None:
+    """Review r5a A-1: the Python writer named a depth file by its copy's name ('peaks.bed', the file a replay
+    reads), so a replayed or region-derived request saved as a new Session stored 'peaks.bed' and its replay drew the
+    3-column file as BED. It names the file by the name the track read its format from."""
+
+    from gbdraw.api import RegionSelection, derive_region_drawing, save_session_document
+    from gbdraw.session import materialize_session, session_to_request
+
+    session = _cli_session_of(tmp_path, name, web=web)
+    with materialize_session(session, output_directory=tmp_path / "materialized") as materialized:
+        request = session_to_request(materialized)
+        if saved == "derived":
+            key = request.records[0].record_key
+            request = derive_region_drawing(
+                materialized, [RegionSelection(record_key=key, start=1, end=16569)],
+            ).drawing.request
+        before = _drawn_labels(request, tmp_path, "before")
+        save_session_document(tmp_path / "saved.gbdraw", request=request)
+    circular_cli.circular_main(["--session", str(tmp_path / "saved.gbdraw"), "-o", str(tmp_path / "replay"), "-f", "svg"])
+    assert before == _axis_labels(tmp_path / "replay.svg") == _axis_labels(tmp_path / "cli.svg") == ["[0–9x]"]
 
 
 def test_a_session_file_stored_under_a_name_its_copy_does_not_keep_reads_by_that_name(tmp_path: Path) -> None:

@@ -239,11 +239,12 @@ class DepthTrackInput:
     global depth range) and ``unit`` the text after each axis number (empty for none). Every default draws as a
     depth track drew before these fields existed.
 
-    ``file_names`` are the names its files were given as, when ``source`` holds copies named otherwise (the request
-    decoder passes them for a Session replay's or the Web's copies); without them, the names of the ``source`` paths.
-    The name rule of ``auto`` reads them once, when the track is made, and the track keeps them: a copy made with
-    ``dataclasses.replace`` reads the same names whatever its paths are named, so a copy's name never decides the
-    format. They are not part of the request and do not make two tracks differ.
+    ``file_names`` gives, by path, the name a ``source`` file was given as, when that file is a copy named otherwise
+    (the request decoder passes them for a Session replay's or the Web's copies); a path it does not name is read by
+    its own name. The name rule of ``auto`` reads these names once, when the track is made, and the track keeps them
+    by path: a copy made with ``dataclasses.replace`` that keeps a path reads that file by the same name (a region
+    drawing, a paste), so a copy's name never decides the format, while a new path is read by its own name; a writer
+    names each file by it (:meth:`file_name`). They are not part of the request and do not make two tracks differ.
     """
 
     source: _DepthTrackSource | Sequence[_DepthTrackSource | None]
@@ -261,7 +262,7 @@ class DepthTrackInput:
     min_value: SeriesBound = None
     max_value: SeriesBound = None
     unit: str = DEPTH_UNIT
-    file_names: Sequence[str] | None = field(default=None, compare=False, repr=False)
+    file_names: Mapping[str, str] | None = field(default=None, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         source = self.source
@@ -318,20 +319,31 @@ class DepthTrackInput:
                 ),
             )
         self._check_series_settings()
-        file_names = self.file_names
-        if file_names is not None and (
-            isinstance(file_names, str) or not all(isinstance(name, str) for name in file_names)
+        given = self.file_names
+        if given is not None and (
+            not isinstance(given, Mapping)
+            or not all(isinstance(path, str) and isinstance(name, str) for path, name in given.items())
         ):
-            raise ValidationError("DepthTrackInput.file_names must be a sequence of file names.")
+            raise ValidationError("DepthTrackInput.file_names must map source paths to file names.")
+        given_by_key = {} if given is None else {_source_path_key(path): name for path, name in given.items()}
         sources = self.source if isinstance(self.source, tuple) else (self.source,)
-        names = tuple(
-            file_names if file_names is not None
-            else (Path(item).name for item in sources if isinstance(item, (str, Path)))
-        )
+        names = {
+            key: given_by_key.get(key, Path(item).name)
+            for item in sources if isinstance(item, (str, Path))
+            for key in (_source_path_key(item),)
+        }
         # The one place the name rule applies: every surface makes the track with the names it has (D-36), and every
-        # copy of the track (dataclasses.replace) carries them, so the rule reads the same names again (D-48).
+        # copy of the track (dataclasses.replace) carries them by path, so the rule reads a kept file by the same name
+        # again (D-48) and a new file by its own (D-51).
         object.__setattr__(self, "file_names", names)
-        object.__setattr__(self, "format", depth_file_format_of_names(self.format, names))
+        object.__setattr__(self, "format", depth_file_format_of_names(self.format, names.values()))
+
+    def file_name(self, path: str | Path) -> str:
+        """The name the ``source`` file ``path`` was given as, which its format was read from (D-51): a writer stores
+        the file under it, so the saved request reads as this track does."""
+
+        assert self.file_names is not None
+        return self.file_names[_source_path_key(path)]
 
     def _check_series_settings(self) -> None:
         """Refuse a format, aggregate or style that is not one of its kind, a baseline or range bound that is not
@@ -351,6 +363,13 @@ class DepthTrackInput:
             check_depth_range(self.min_value, self.max_value, log_scale=False, fields=("min_value", "max_value"))
         if not isinstance(self.unit, str):
             raise ValidationError("DepthTrackInput.unit must be a string (empty for no unit).")
+
+
+def _source_path_key(path: str | Path) -> str:
+    """The key of a source path in :attr:`DepthTrackInput.file_names`: the same file given as text or as a ``Path``
+    is one key."""
+
+    return str(Path(path))
 
 
 class DepthSeriesSettings(TypedDict, total=False):
