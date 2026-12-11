@@ -360,16 +360,19 @@ def test_outer_labels_and_their_elbows_keep_clear_of_a_ring_outside_the_features
     [
         (("regions", "features", "ticks", "gc_content"), None),
         (("regions", "gc_content", "features", "ticks"), "gc_content"),
+        (("space", "features", "ticks", "gc_content"), None),
+        (("space", "gc_content", "features", "ticks"), "gc_content"),
     ],
-    ids=["band-alone-outside", "band-and-ring-outside"],
+    ids=["band-alone-outside", "band-and-ring-outside", "spacer-alone-outside", "spacer-and-ring-outside"],
 )
-def test_a_region_band_outside_the_features_does_not_hold_the_outer_labels_off(
+def test_a_region_band_or_spacer_outside_the_features_does_not_hold_the_outer_labels_off(
     tmp_path, monkeypatch, slots, floor_slot
 ) -> None:
     """A region annotation slot outside the features is not a track the outer labels keep past: its labels share
     the outer label space with the feature labels, which make way for them (CIR-RGN-YIELD). Counting its band
-    (with its labels' room) pushed every outer label past the region labels and refused figures that fit. The
-    floor still keeps past a plot ring outside the features (OV-3320)."""
+    (with its labels' room) pushed every outer label past the region labels and refused figures that fit. A
+    spacer draws nothing, so no label lands on ink there; counting it moved the labels of figures that had no
+    defect. The floor still keeps past a plot ring outside the features (OV-3320)."""
 
     import gbdraw.diagrams.circular.assemble as assemble_module
 
@@ -388,21 +391,24 @@ def test_a_region_band_outside_the_features_does_not_hold_the_outer_labels_off(
         "features": "features:features",
         "ticks": "ticks:ticks",
         "gc_content": "gc_content:dinucleotide_content",
+        "space": "space:spacer@w=20px",
     }
     _draw(
         tmp_path, HUMAN, *(arg for slot in slots for arg in ("--circular_track_slot", specs[slot])),
         "--circular_track_axis_index", str(slots.index("features")),
-        "--annotation_table", str(band), "--labels", "out", "--label_font_size", "10",
+        *(("--annotation_table", str(band)) if "regions" in slots else ()),
+        "--labels", "out", "--label_font_size", "10",
     )
 
     radial_layout, radii = seen[-1]
     features = radial_layout.label_lanes.outer
     assert features is not None
-    annotation_slots = [slot for slot in radial_layout.slots if slot.renderer == "annotations"]
-    assert annotation_slots and all(
-        slot.reserved_band_px is not None
+    left_out = [slot for slot in radial_layout.slots if slot.id == slots[0]]
+    assert left_out and all(
+        slot.renderer in {"annotations", "spacer"}
+        and slot.reserved_band_px is not None
         and float(slot.reserved_band_px.inner_px) >= float(features.all_band_px.outer_px) - 1e-6
-        for slot in annotation_slots
+        for slot in left_out
     )
     expected = 0.0
     if floor_slot is not None:
