@@ -24,6 +24,7 @@ globalThis.window = {
 globalThis.document = { body: { appendChild: () => {} }, createElement: () => ({ addEventListener: () => {} }) };
 
 const { createCircularSourceReplacementQuestion } = await import('../../gbdraw/web/js/app/circular-record-controls.js');
+const { depthSeriesName } = await import('../../gbdraw/web/js/app/track-slot-edits.js');
 const { readCircularSourceRecords } = await import('../../gbdraw/web/js/services/record-discovery.js');
 const { circularSourceInputs } = await import('../../gbdraw/web/js/services/input-types.js');
 const { createCircularTrackSlotEditor } = await import('../../gbdraw/web/js/app/circular-track-slots.js');
@@ -127,6 +128,19 @@ test('OV-3954: a Replace that leaves a Depth series with no file says Generate w
   assert.deepEqual(two.items, ['#2 BGC0000709: sample-b.tsv and sample-b2.tsv']);
   assert.equal(two.description, `${LEAVING} Depth series #2 stays empty, and Generate will ask for a file or its removal.`);
   assert.deepEqual(two.changes, [{ drawing: 'drawing-1', change: SAME_SERIES, retiredIn: 'drawing-1' }]);
+});
+
+test('a Replace that leaves Depth series 1,000 with no file names it as Remove Depth file does', async () => {
+  // 1,000 series: the record that leaves holds the only file of the last one.
+  const series = 1000;
+  const files = (record, count) => Array.from({ length: series }, (_, index) => (index < count ? `${record}-${index + 1}.tsv` : null));
+  const asked = await askedOnReplace(
+    await drawingWith(genbank('ab.gbk', genbankA, genbankB), [files('a', series - 1), files('b', series)]),
+    genbank('a.gbk', genbankA)
+  );
+  assert.equal(asked.description, `${LEAVING} Depth series #1,000 stays empty, and Generate will ask for a file or its removal.`);
+  // One owner names the series in both questions, and in its drawing when a question names several.
+  assert.deepEqual([depthSeriesName(999), depthSeriesName(999, 'Drawing 2')], ['#1,000', '#1,000 in Drawing 2']);
 });
 
 const reachingStack = () => {
