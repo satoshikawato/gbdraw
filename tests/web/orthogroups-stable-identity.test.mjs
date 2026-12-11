@@ -85,9 +85,12 @@ await copyModule('gbdraw/web/js/services/drawn-attributes.generated.js', 'servic
 // The member tables name records through the Linear record label owners (OV-369); the catalog reads its drawn units
 // through the unit plan's reader (linear-units.js).
 for (const name of ['linear-comparisons', 'linear-comparison-retained', 'linear-units', 'linear-sources', 'file-content-cache', 'session-resource-backing',
-  'byte-utils', 'depth-file-codec', 'depth-track-state', 'track-slot-display', 'record-options']) {
+  'byte-utils', 'depth-file-codec', 'depth-track-state', 'track-slot-display', 'record-options', 'one-circle-layout']) {
   await copyModule(`gbdraw/web/js/services/${name}.js`, `services/${name}.js`);
 }
+// record-options.js reads one circle's lengths through one-circle-layout.js, which reads the mode and Web UX profiles.
+await copyModule('gbdraw/web/js/mode-profiles.js', 'mode-profiles.js');
+await copyModule('gbdraw/web/js/web-ux-profile.js', 'web-ux-profile.js');
 // track-slot-display.js reads the generated size-class boundaries.
 await copyModule('gbdraw/web/js/mode-profiles.generated.js', 'mode-profiles.generated.js');
 await copyModule('gbdraw/web/js/utils/clipboard.js', 'utils/clipboard.js');

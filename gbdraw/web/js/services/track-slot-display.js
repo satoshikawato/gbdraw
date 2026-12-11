@@ -42,6 +42,19 @@ export const isManualSlotValue = (value) => normalizeOptionalText(value) !== nul
 const SIZE_CLASS_THRESHOLD_BP = MODE_PROFILE_DATA.autoSizes.sizeClassThresholdBp;
 
 /**
+ * The Auto width (px) of a Circular row of each renderer in size class `sizeClass`, as Generate asks for it
+ * (Python's `circular_auto_slot_sizes`): a drawing of records on one circle (`oneCircle`) draws the GC content
+ * track and the plot rows sized from it narrower (`oneCircleWidthPx`). The one reader of these widths: the Auto
+ * notes and the track editor's estimates.
+ * @param {'short' | 'long'} sizeClass
+ * @param {boolean} oneCircle
+ */
+export const circularAutoWidthsPx = (sizeClass, oneCircle) => {
+  const { widthPx, oneCircleWidthPx } = MODE_PROFILE_DATA.autoSizes.circularSlots;
+  return (oneCircle ? oneCircleWidthPx : widthPx)[sizeClass];
+};
+
+/**
  * What the size class reads from a drawing: the configuration values its
  * Session stored that the Web does not manage, by dotted config path.
  * @typedef {object} SizeClassDrawing

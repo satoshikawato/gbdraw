@@ -10,6 +10,7 @@ import {
 } from '../../gbdraw/web/js/services/record-options.js';
 
 import { createDefaultAdv, createDefaultForm } from '../../gbdraw/web/js/services/session-active-config-contract.js';
+import { oneCircleLengths } from '../../gbdraw/web/js/services/one-circle-layout.js';
 import { sizeClassForRecordLengths } from '../../gbdraw/web/js/services/track-slot-display.js';
 import { withDrawings as withFixtureDrawings } from './helpers/drawing-state.mjs';
 
@@ -18,6 +19,13 @@ import { withDrawings as withFixtureDrawings } from './helpers/drawing-state.mjs
 const withDrawings = (/** @type {Record<string, unknown>} */ fixture) => (
   withFixtureDrawings({ unmanagedConfigOverrides: {}, ...fixture })
 );
+
+/** @typedef {{ gapDegrees: number, minLength: number }} OneCircleVector */
+/**
+ * One Circular diagram of records of `lengths`, drawn on one circle when a vector names its settings (`oneCircle`).
+ * @param {number[]} lengths @param {OneCircleVector} [oneCircle]
+ */
+const diagramOf = (lengths, oneCircle) => ({ lengths, circle: oneCircle ? oneCircleLengths(lengths, oneCircle) : null });
 
 test('the Web size class uses the packaged short/long boundary of each mode', () => {
   // The boundaries reach the Web through mode-profiles.generated.js (labels.length_threshold).
@@ -39,7 +47,7 @@ test('the Circular label font note follows the shared Auto size vectors, mixed s
       mode: { value: 'circular' },
       form: {},
       adv: {}
-    }), { circularDiagramLengths: () => [entry.recordLengths] });
+    }), { circularDiagrams: () => [diagramOf(entry.recordLengths, entry.oneCircle)] });
     assert.equal(display.autoValueText('labelFontSize'), `${entry.expected['labels.font_size']} px (auto)`, entry.name);
   }
 });
@@ -73,7 +81,7 @@ test('the Circular GC tick font note follows the depth axis beside it, as the sh
           })
         )
       }
-    }), { circularDiagramLengths: () => [entry.recordLengths] });
+    }), { circularDiagrams: () => [diagramOf(entry.recordLengths, entry.oneCircle)] });
     const px = (/** @type {number} */ value) => `${Number(value.toFixed(1))} px (auto)`;
     assert.equal(display.autoValueText('gcTickFont'), px(entry.expected['objects.gc_content.tick_font_size']), entry.name);
     // Series 0's Tick Font Size field: the font a series without its own draws in (OV-3496), as Python computes it.
@@ -94,7 +102,7 @@ test('a drawing that keeps a stored boundary shows the Auto values Generate draw
     createAutoValueDisplay(withDrawings({
       mode: { value: mode },
       ...drawing(overrides)
-    }), { circularDiagramLengths: () => [lengths], linearRecordLengths: () => lengths })
+    }), { circularDiagrams: () => [diagramOf(lengths)], linearRecordLengths: () => lengths })
   );
 
   for (const mode of /** @type {const} */ (['circular', 'linear'])) {
@@ -146,7 +154,7 @@ const circularDrawing = (/** @type {Record<string, unknown>} */ form = {}, /** @
 const circularDiagramRecordLengths = (records, drawing) => circularRequestDiagrams(records, drawing).map(({ lengths }) => lengths);
 const circularNotes = (/** @type {ReturnType<typeof circularDrawing>} */ drawing, records = SHORT_AND_LONG) => createAutoValueDisplay(
   withDrawings({ mode: { value: 'circular' }, ...drawing }),
-  { circularDiagramLengths: () => circularDiagramRecordLengths(records, drawing) }
+  { circularDiagrams: () => circularRequestDiagrams(records, drawing) }
 );
 
 test('OV-494: the drawn Circular records are those of the request, one list per diagram', () => {
@@ -216,8 +224,11 @@ test('OV-493: the Linear Label Font Size note follows the records in the label s
 // before it sizes the diagram, and the notes and the track preview estimate
 // the diagram at the lengths they know. One 16,569 bp record, Region 1..5000.
 const MITOGENOME = Object.freeze([{ identity: 'mito', selector: '#1', record_id: 'mito', record_length: 16_569 }]);
-/** @param {DiscoveredRecords} records @param {ReturnType<typeof circularDrawing>} drawing */
-const featureWidthEstimate = (records, drawing, shownRequest = null, resultIndex = 0) => {
+/**
+ * The width estimate of the first row of `renderer` that the track editor shows before Generate.
+ * @param {DiscoveredRecords} records @param {ReturnType<typeof circularDrawing>} drawing @param {string} renderer
+ */
+const slotWidthEstimate = (records, drawing, renderer, shownRequest = null, resultIndex = 0) => {
   const state = withDrawings({
     mode: 'circular', ...drawing,
     form: { ...createDefaultForm(), ...drawing.form }, adv: { ...createDefaultAdv('circular'), ...drawing.adv }
@@ -227,9 +238,14 @@ const featureWidthEstimate = (records, drawing, shownRequest = null, resultIndex
     estimateRecordLengths: () => circularEstimateLengths(circularRequestDiagrams(records, drawing), shownRequest, resultIndex)
   });
   editor.normalizeCircularTrackSlots(state);
-  const features = state.adv.circular_track_slots.findIndex((/** @type {{ renderer: string }} */ slot) => slot.renderer === 'features');
-  return editor.circularTrackSlotGeometryAutoText(state.adv.circular_track_slots[features], features, 'width');
+  const row = state.adv.circular_track_slots.findIndex((/** @type {{ renderer: string }} */ slot) => slot.renderer === renderer);
+  assert.ok(row >= 0, `a ${renderer} row`);
+  return editor.circularTrackSlotGeometryAutoText(state.adv.circular_track_slots[row], row, 'width');
 };
+/** @param {DiscoveredRecords} records @param {ReturnType<typeof circularDrawing>} drawing */
+const featureWidthEstimate = (records, drawing, shownRequest = null, resultIndex = 0) => (
+  slotWidthEstimate(records, drawing, 'features', shownRequest, resultIndex)
+);
 
 test('OV-518: a record cropped to a region is drawn at the length of the region', () => {
   const cropped = circularDrawing({ circular_region_start: 1, circular_region_end: 5000 });
@@ -382,7 +398,7 @@ test('the scale interval and sliding window hints follow Python at every length-
       mode: { value: entry.mode },
       form: {},
       adv: {}
-    }), { circularDiagramLengths: () => [[entry.length]], linearRecordLengths: () => [entry.length] });
+    }), { circularDiagrams: () => [diagramOf([entry.length])], linearRecordLengths: () => [entry.length] });
     const name = `${entry.mode} ${entry.length}`;
     assert.equal(shownBp(display.autoValueText('scaleInterval')), entry.scaleInterval, name);
     assert.equal(shownBp(display.autoValueText('dinucleotideWindow')), entry.window, name);
@@ -409,17 +425,18 @@ test('the Circular window and scale interval hints follow each record\'s own Aut
     /** @type {Record<string, number>[]} */
     const records = entry.recordValues;
     /** @param {number[]} lengths */
-    const display = (lengths) => createAutoValueDisplay(withDrawings({
+    const display = (lengths, oneCircle = undefined) => createAutoValueDisplay(withDrawings({
       mode: { value: entry.mode }, form: {}, adv: {}
-    }), { circularDiagramLengths: () => [lengths], linearRecordLengths: () => lengths });
-    const whole = display(entry.recordLengths);
+    }), { circularDiagrams: () => [diagramOf(lengths, oneCircle)], linearRecordLengths: () => lengths });
+    const whole = display(entry.recordLengths, entry.oneCircle);
     for (const [setting, field, mixed] of hints) {
       const values = new Set(records.map((record) => record[setting]));
       const text = whole.autoValueText(field);
       if (values.size === 1) assert.equal(shownBp(text), [...values][0], `${entry.name} ${setting}`);
       else assert.equal(text, mixed, `${entry.name} ${setting}`);
     }
-    if (entry.mode !== 'circular') continue;
+    // A record of one circle is not drawn alone.
+    if (entry.mode !== 'circular' || entry.oneCircle) continue;
     entry.recordLengths.forEach((/** @type {number} */ length, /** @type {number} */ index) => {
       for (const [setting, field] of hints) {
         assert.equal(shownBp(display([length]).autoValueText(field)), records[index][setting], `${entry.name} ${length} ${setting}`);
@@ -435,7 +452,7 @@ test('the Depth hints of a set GC window and step are Python\'s whole base pairs
     mode: { value: 'circular' },
     form: {},
     adv: { window_size: '1010', step_size: '25' }
-  }), { circularDiagramLengths: () => [[50_000]], linearRecordLengths: () => [50_000] });
+  }), { circularDiagrams: () => [diagramOf([50_000])], linearRecordLengths: () => [50_000] });
   assert.equal(shownBp(display.autoValueText('depthWindow')), 101);
   assert.equal(shownBp(display.autoValueText('depthStep')), 2);
 });
@@ -447,7 +464,7 @@ test('a Depth series field without its own tick shows the drawing\'s tick as its
   for (const mode of /** @type {const} */ (['circular', 'linear'])) {
     const display = (/** @type {Record<string, unknown>} */ adv) => createAutoValueDisplay(withDrawings({
       mode: { value: mode }, form: {}, adv
-    }), { circularDiagramLengths: () => [[16_569]], linearRecordLengths: () => [16_569] });
+    }), { circularDiagrams: () => [diagramOf([16_569])], linearRecordLengths: () => [16_569] });
     const series = { index: 1, config: { height: null } };
     const own = display({ depth_large_tick_interval: 5000, depth_small_tick_interval: 1000, depth_tick_font_size: 9 });
     assert.equal(own.autoValueText('depthLargeTick'), '5000 (auto)', mode);
@@ -464,4 +481,133 @@ test('a Depth series field without its own tick shows the drawing\'s tick as its
   const smallTicks = html.match(/<input [^>]*v-model\.number="track\.config\.small_tick_interval"[^>]*>/g) ?? [];
   assert.equal(smallTicks.length, 2);
   for (const field of smallTicks) assert.match(field, /:placeholder="autoValueText\('depthSmallTick'\)"/);
+});
+
+// OV-3294: one circle (`gbdraw circular --one_circle`) lays its records out as Python's circle_lengths does; the
+// shared vectors pin the drawn bases, the display length (records and gaps) and the longest drawn record.
+test('one circle\'s lengths follow Python\'s circle_lengths, as the shared Auto size vectors say', () => {
+  const vectors = JSON.parse(readFileSync(new URL('../fixtures/auto_size_vectors.json', import.meta.url), 'utf8'));
+  assert.ok(vectors.oneCircleLengths.length >= 5, 'vectors exist');
+  assert.ok(vectors.oneCircleLengths.some((/** @type {{ expected: unknown }} */ entry) => entry.expected === null), 'a refused circle');
+  for (const entry of vectors.oneCircleLengths) {
+    const name = `${entry.lengths} gap ${entry.gapDegrees} min ${entry.minLength}`;
+    assert.deepEqual(oneCircleLengths(entry.lengths, { gapDegrees: entry.gapDegrees, minLength: entry.minLength }), entry.expected, name);
+  }
+});
+
+// OV-3298: a feature density track that sets no window draws the drawing's window and step, else those of the
+// longest record of its diagram (one circle: the circle's GC content window); a Circular canvas of records of
+// different windows still gives its tracks one window.
+test('the Feature density Window and Step notes follow the shared Auto size vectors', () => {
+  const vectors = JSON.parse(readFileSync(new URL('../fixtures/auto_size_vectors.json', import.meta.url), 'utf8'));
+  const cases = vectors.autoValues.filter((/** @type {{ featureDensity?: unknown }} */ entry) => entry.featureDensity);
+  assert.ok(cases.some((/** @type {{ mode: string, oneCircle?: unknown }} */ entry) => entry.mode === 'circular' && !entry.oneCircle), 'a Circular canvas');
+  assert.ok(cases.some((/** @type {{ oneCircle?: unknown }} */ entry) => entry.oneCircle), 'one circle');
+  assert.ok(cases.some((/** @type {{ mode: string }} */ entry) => entry.mode === 'linear'), 'a Linear drawing');
+  for (const entry of cases) {
+    /** @param {Record<string, unknown>} adv */
+    const display = (adv) => createAutoValueDisplay(withDrawings({ mode: { value: entry.mode }, form: {}, adv }), {
+      circularDiagrams: () => [diagramOf(entry.recordLengths, entry.oneCircle)], linearRecordLengths: () => entry.recordLengths
+    });
+    /** @type {{ window: number, step: number }[]} */
+    const tracks = entry.featureDensity;
+    for (const field of /** @type {const} */ (['window', 'step'])) {
+      const values = new Set(tracks.map((track) => track[field]));
+      assert.equal(values.size, 1, `${entry.name}: the records of one diagram share one ${field}`);
+      const key = field === 'window' ? 'featureDensityWindow' : 'featureDensityStep';
+      assert.equal(shownBp(display({}).autoValueText(key)), [...values][0], `${entry.name} ${field}`);
+    }
+    // The drawing's own window, as Python's feature_density_windows(window=...); the step stays Auto.
+    const own = display({ window_size: '700' });
+    assert.equal(own.autoValueText('featureDensityWindow'), '700 bp (auto)', entry.name);
+    assert.equal(shownBp(own.autoValueText('featureDensityStep')), tracks[0].step, entry.name);
+  }
+  // Separate Circular diagrams: each record's track draws its own record's window.
+  const separate = createAutoValueDisplay(withDrawings({ mode: { value: 'circular' }, form: {}, adv: {} }), {
+    circularDiagrams: () => [diagramOf([50_000]), diagramOf([5000])]
+  });
+  assert.equal(separate.autoValueText('featureDensityWindow'), 'Auto (by genome size)');
+  // The Feature density fields of index.html show these notes.
+  const html = readFileSync(new URL('../../gbdraw/web/index.html', import.meta.url), 'utf8');
+  for (const [field, key] of [['window', 'featureDensityWindow'], ['step', 'featureDensityStep']]) {
+    assert.match(html, new RegExp(`autoValueVisible\\(track\\.${field}, '${key}'\\)" :text="autoValueText\\('${key}'\\)"`), field);
+  }
+});
+
+// OV-4080: one circle draws its GC content track, and the plot rows sized from it, half as wide; the Width notes,
+// the GC and Depth tick font notes and a custom stack row's estimate show the widths Generate draws, as the shared
+// vectors say (Python's `auto_setting_values` of a drawing on one circle).
+test('the Width notes of a drawing on one circle show the narrower rows its circle draws', () => {
+  const vectors = JSON.parse(readFileSync(new URL('../fixtures/auto_size_vectors.json', import.meta.url), 'utf8'));
+  const cases = vectors.autoValues.filter((/** @type {{ oneCircle?: unknown, expected: Record<string, number> }} */ entry) => (
+    entry.oneCircle && 'circularSlot.gc_content.width' in entry.expected
+  ));
+  assert.ok(cases.length >= 2, 'a short and a long circle');
+  const px = (/** @type {number} */ value) => `${Number(value.toFixed(1))} px (auto)`;
+  const notes = /** @type {const} */ ([
+    ['features', 'circularFeatureWidth'], ['gc_content', 'circularGcWidth'], ['gc_skew', 'circularSkewWidth'],
+    ['depth', 'circularDepthWidth']
+  ]);
+  for (const entry of cases) {
+    const drawing = {
+      ...circularDrawing({ multi_record_canvas: true }),
+      adv: { circular_grouping_intent: 'auto', circular_record_layout: 'one_circle', ...entry.oneCircle }
+    };
+    const display = createAutoValueDisplay(withDrawings({ mode: { value: 'circular' }, ...drawing }), {
+      circularDiagrams: () => [diagramOf(entry.recordLengths, entry.oneCircle)]
+    });
+    for (const [slot, key] of notes) {
+      assert.equal(display.autoValueText(key), px(entry.expected[`circularSlot.${slot}.width`]), `${entry.name}: ${key}`);
+    }
+    for (const [setting, key] of /** @type {const} */ ([['objects.gc_content.tick_font_size', 'gcTickFont'], ['objects.depth.tick_font_size', 'depthTickFont']])) {
+      if (setting in entry.expected) assert.equal(display.autoValueText(key), px(entry.expected[setting]), `${entry.name}: ${key}`);
+    }
+  }
+  // A custom stack's GC content row asks for the width one circle draws it at; on the grid, the usual width.
+  const records = [
+    { identity: 'file:1', selector: '#1', record_id: 'a', record_length: 600_000 },
+    { identity: 'file:2', selector: '#2', record_id: 'b', record_length: 500_000 }
+  ];
+  const oneCircle = {
+    ...circularDrawing({ multi_record_canvas: true }),
+    adv: { circular_grouping_intent: 'auto', circular_record_layout: 'one_circle' }
+  };
+  assert.equal(slotWidthEstimate(records, oneCircle, 'dinucleotide_content'), '≈ 37 px (estimate)');
+  assert.equal(slotWidthEstimate(records, circularDrawing({ multi_record_canvas: true }), 'dinucleotide_content'), '≈ 74.1 px (estimate)');
+});
+
+// OV-3294: the next Generate of a drawing on one circle draws one diagram with the circle's lengths; its Auto notes
+// and the track slot estimate read them, and a circle Generate cannot draw (a gap that is not a number) gives none.
+test('the Auto notes of a drawing on one circle show the values its circle draws', () => {
+  const oneCircle = (/** @type {Record<string, unknown>} */ adv = {}) => ({
+    ...circularDrawing({ multi_record_canvas: true }),
+    adv: { circular_grouping_intent: 'auto', circular_record_layout: 'one_circle', one_circle_gap_degrees: 1, one_circle_min_length: 1000, ...adv }
+  });
+  const records = [
+    { identity: 'file:1', selector: '#1', record_id: 'a', record_length: 600_000 },
+    { identity: 'file:2', selector: '#2', record_id: 'b', record_length: 500_000 }
+  ];
+  const [diagram] = circularRequestDiagrams(records, oneCircle());
+  // 1,100,000 drawn bases and two gaps of ceil(1,100,000 / 358) = 3,073 bp.
+  assert.deepEqual(diagram.circle, { drawnBases: 1_100_000, displayLength: 1_106_146, scaleLength: 600_000 });
+  const notes = circularNotes(oneCircle(), records);
+  assert.equal(notes.autoValueText('dinucleotideWindow'), '10 kbp (auto)');
+  assert.equal(notes.autoValueText('depthWindow'), '1 kbp (auto)');
+  assert.equal(notes.autoValueText('featureDensityWindow'), '10 kbp (auto)');
+  assert.equal(notes.autoValueText('scaleInterval'), '50 kbp (auto)');
+  // The same records on the grid keep each record's own window.
+  const grid = circularNotes(circularDrawing({ multi_record_canvas: true }), records);
+  assert.equal(grid.autoValueText('dinucleotideWindow'), '1 kbp (auto)');
+  assert.equal(grid.autoValueText('featureDensityWindow'), '1 kbp (auto)');
+  // A blank setting is its default; one that is not a number leaves the lengths unknown.
+  assert.deepEqual(circularRequestDiagrams(records, oneCircle({ one_circle_gap_degrees: '' }))[0].circle, diagram.circle);
+  assert.deepEqual(circularRequestDiagrams(records, oneCircle({ one_circle_gap_degrees: 'x' })), []);
+  assert.equal(circularNotes(oneCircle({ one_circle_gap_degrees: 'x' }), records).autoValueText('dinucleotideWindow'), 'Auto (by genome size)');
+  // Two short records whose gaps take the circle's axis past the Circular boundary (75,000 bp) are drawn long.
+  const nearBoundary = [
+    { identity: 'file:1', selector: '#1', record_id: 'a', record_length: 40_000 },
+    { identity: 'file:2', selector: '#2', record_id: 'b', record_length: 34_900 }
+  ];
+  assert.equal(featureWidthEstimate(nearBoundary, oneCircle()), '≈ 18.5 px (estimate)');
+  assert.equal(featureWidthEstimate(nearBoundary, circularDrawing({ multi_record_canvas: true })), '≈ 37 px (estimate)');
 });

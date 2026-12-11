@@ -1,7 +1,11 @@
 // @ts-check
 /** @import { DrawingState } from '../state.js' */
 /** @import { TrackSlotRow } from '../services/track-slot-validation.js' */
+/** @import { AutoLengthPurpose, CircularDiagramRecords } from '../services/record-options.js' */
+import { circularDiagramAutoLengths } from '../services/record-options.js';
+import { drawsOneCircle } from '../services/one-circle-layout.js';
 import {
+  circularAutoWidthsPx,
   formatFactor,
   formatPx,
   linearLabelSizeLengths,
@@ -69,7 +73,7 @@ const DEFAULTS = Object.freeze({
 // The length tiers and divisor of the Auto sliding window, the Depth window rule,
 // the scale tick tiers, the Auto track widths and the scalar-axis tick font rule
 // are Python's (gbdraw/auto_sizes.py), carried by the generated mode-profile data.
-const { slidingWindow, depthWindow, circularTicks, linearTicks, circularSlots, scalarAxisTickFont } = MODE_PROFILE_DATA.autoSizes;
+const { slidingWindow, depthWindow, circularTicks, linearTicks, scalarAxisTickFont } = MODE_PROFILE_DATA.autoSizes;
 const SLIDING_WINDOW_TIERS = [...slidingWindow.tiers, [Infinity, ...slidingWindow.above]];
 
 /** @param {unknown} value */
@@ -153,7 +157,8 @@ const normalizeLengthParam = (value) => {
  * records: the app registers these readers in `createAutoValueDisplay`, and
  * each returns an empty list while a drawn length is not known.
  * @typedef {object} DrawnLengthSources
- * @property {() => number[][]} circularDiagramLengths the records of each Circular diagram
+ * @property {() => Pick<CircularDiagramRecords, 'lengths' | 'circle'>[]} circularDiagrams the records of each Circular
+ *   diagram, and the circle they are drawn on
  * @property {() => number[]} linearRecordLengths the records of the Linear diagram, in drawing order
  * @property {() => number | null | undefined} linearWrappedAxisLength while Wrap Rows is on, the bases on the
  *   longest drawn axis of the shown Result that drew this draft (Python's `drawnAxisLength`), null while it is not
@@ -167,37 +172,37 @@ const shownMode = (state) => (
   String(state?.mode?.value || state?.mode || 'circular') === 'circular' ? 'circular' : 'linear'
 );
 
-/** @param {RecordLengthState} state */
-const circularDiagramLengths = (state) => drawnLengthSources.get(state)?.circularDiagramLengths() || [];
+/**
+ * The lengths each Circular diagram takes the Auto value of `purpose` from (`circularDiagramAutoLengths`).
+ * @param {RecordLengthState} state
+ * @param {AutoLengthPurpose} purpose
+ */
+const circularDiagramLengths = (state, purpose) => (drawnLengthSources.get(state)?.circularDiagrams() || [])
+  .map((diagram) => circularDiagramAutoLengths(diagram, purpose));
 
 /** @param {RecordLengthState} state */
 const linearRecordLengths = (state) => drawnLengthSources.get(state)?.linearRecordLengths() || [];
 
 /**
- * The record lengths of each diagram the shown mode's next Generate draws, or
- * [] while unknown.
+ * The lengths each diagram of the shown mode's next Generate takes the Auto value of `purpose` from, one per value
+ * its records draw with, or [] while unknown. Circular: `circularDiagramAutoLengths`. Linear: the longest record,
+ * except that the size class and the scale interval of a wrapped drawing follow its drawn axis (Python owns the
+ * axis; [] while it is not known).
  * @param {RecordLengthState} state
+ * @param {AutoLengthPurpose} purpose
  */
-const drawnDiagramLengths = (state) => {
-  if (shownMode(state) === 'circular') return circularDiagramLengths(state);
+const drawnDiagramLengths = (state, purpose) => {
+  if (shownMode(state) === 'circular') return circularDiagramLengths(state, purpose);
+  const followsAxis = purpose === 'sizeClass' || purpose === 'interval';
+  const axis = followsAxis ? drawnLengthSources.get(state)?.linearWrappedAxisLength() : undefined;
+  if (axis !== undefined) return axis === null ? [] : [[axis]];
   const lengths = linearRecordLengths(state);
-  return lengths.length ? [lengths] : [];
-};
-
-/**
- * The lengths sizes and ticks follow: a wrapped Linear drawing's drawn axis (sliding windows keep the whole
- * records, `drawnDiagramLengths`). Python owns the axis; [] while it is not known.
- * @param {RecordLengthState} state
- */
-const drawnAxisDiagramLengths = (state) => {
-  const axis = shownMode(state) === 'linear' ? drawnLengthSources.get(state)?.linearWrappedAxisLength() : undefined;
-  if (axis === undefined) return drawnDiagramLengths(state);
-  return axis === null ? [] : [[axis]];
+  return lengths.length ? [[Math.max(...lengths)]] : [];
 };
 
 /** @param {RecordLengthState} state @param {DrawingState} drawing */
 const activeCircularLengthParam = (state, drawing) => (
-  sharedSizeClass('circular', circularDiagramLengths(state), drawing)
+  sharedSizeClass('circular', circularDiagramLengths(state, 'sizeClass'), drawing)
 );
 
 /**
@@ -207,22 +212,20 @@ const activeCircularLengthParam = (state, drawing) => (
  * @param {DrawingState} drawing the drawing of the shown mode
  */
 const activeLengthParam = (state, drawing) => (
-  sharedSizeClass(shownMode(state), drawnAxisDiagramLengths(state), drawing)
+  sharedSizeClass(shownMode(state), drawnDiagramLengths(state, 'sizeClass'), drawing)
 );
 
 /**
- * The value a sliding window or a scale interval takes in the next Generate:
- * each Circular record follows its own length, and a Linear diagram its
- * longest record. Null while no length is known or the records differ.
+ * The value a sliding window or a scale interval takes in the next Generate, at the lengths `purpose` follows
+ * (`drawnDiagramLengths`). Null while no length is known or the records differ.
  * @template T
  * @param {RecordLengthState} state
+ * @param {AutoLengthPurpose} purpose
  * @param {(length: number) => T} valueForLength
- * @param {number[][]} [diagrams] The lengths it follows: the whole records, or the drawn axis for ticks.
  * @returns {T | null}
  */
-const sharedLengthValue = (state, valueForLength, diagrams = drawnDiagramLengths(state)) => {
-  const lengths = shownMode(state) === 'circular' ? diagrams.flat() : diagrams.map((records) => Math.max(...records));
-  const values = new Set(lengths.map(valueForLength));
+const sharedLengthValue = (state, purpose, valueForLength) => {
+  const values = new Set(drawnDiagramLengths(state, purpose).flat().map(valueForLength));
   return values.size === 1 ? [...values][0] : null;
 };
 
@@ -286,15 +289,17 @@ const normalizeTrackPreset = (value) => {
   return ['tuckin', 'middle', 'spreadout'].includes(text) ? /** @type {'tuckin' | 'middle' | 'spreadout'} */ (text) : 'tuckin';
 };
 
-/** @typedef {keyof typeof circularSlots.widthPx.long} CircularAutoWidthRenderer */
+/** @typedef {keyof ReturnType<typeof circularAutoWidthsPx>} CircularAutoWidthRenderer */
 
 /**
- * The Auto width of a Circular track (Python's `circular_track_width_px`).
+ * The Auto width of a Circular track of `drawing` (Python's `circular_track_width_px`), on one circle that of its
+ * rows (`circularAutoWidthsPx`).
  * @param {CircularAutoWidthRenderer} renderer
  * @param {SizeClass} lengthParam
+ * @param {DrawingState} drawing
  */
-const circularWidthForRenderer = (renderer, lengthParam) => (
-  circularSlots.widthPx[normalizeLengthParam(lengthParam) || 'long'][renderer]
+const circularWidthForRenderer = (renderer, lengthParam, drawing) => (
+  circularAutoWidthsPx(normalizeLengthParam(lengthParam) || 'long', drawsOneCircle(drawing))[renderer]
 );
 
 /**
@@ -331,7 +336,7 @@ const circularLengthValues = (state, drawing, resolver) => {
  * @param {CircularAutoWidthRenderer} renderer
  */
 const circularWidthText = (state, drawing, renderer) => {
-  const value = circularLengthValues(state, drawing, (lengthParam) => circularWidthForRenderer(renderer, lengthParam));
+  const value = circularLengthValues(state, drawing, (lengthParam) => circularWidthForRenderer(renderer, lengthParam, drawing));
   return typeof value === 'number'
     ? withAuto(formatPx(value))
     : formatShortLong(value, formatPx, null);
@@ -343,7 +348,7 @@ const circularWidthText = (state, drawing, renderer) => {
  */
 const circularFeatureRadius = (drawing, lengthParam) => {
   const preset = normalizeTrackPreset(drawing?.form?.track_type);
-  const laneWidth = circularWidthForRenderer('features', lengthParam);
+  const laneWidth = circularWidthForRenderer('features', lengthParam, drawing);
   const laneCount = drawing?.form?.separate_strands ? 2 : 1;
   const spacing = previewSpacingPx();
   const bandWidth = (laneCount * laneWidth) + (Math.max(0, laneCount - 1) * spacing);
@@ -425,7 +430,7 @@ const customStackDepthSlot = ({ adv }, trackIndex) => {
  * @param {number} trackIndex
  */
 const circularDepthWidthPx = (state, drawing, trackIndex) => {
-  const autoWidth = circularWidthForRenderer('depth', activeCircularLengthParam(state, drawing) || 'long');
+  const autoWidth = circularWidthForRenderer('depth', activeCircularLengthParam(state, drawing) || 'long', drawing);
   if (!drawing.adv.circular_track_slots_enabled) return parsePositiveNumber(drawing.adv.depth_width_circular) ?? autoWidth;
   const slot = customStackDepthSlot(drawing, trackIndex);
   let width = null;
@@ -519,7 +524,7 @@ const gcTickFontSize = (state, drawing) => {
     return scalarAxisTickFontSize('linear', trackHeight);
   }
   const trackWidth = parsePositiveNumber(drawing?.adv?.gc_content_width_circular)
-    ?? circularWidthForRenderer('dinucleotide_content', activeCircularLengthParam(state, drawing) || 'long');
+    ?? circularWidthForRenderer('dinucleotide_content', activeCircularLengthParam(state, drawing) || 'long', drawing);
   return gcTickFontOfDepth(state, drawing) ?? scalarAxisTickFontSize('circular', trackWidth);
 };
 
@@ -531,18 +536,20 @@ const gcTickFontSize = (state, drawing) => {
 const lengthDependentPx = (state, drawing, values) => formatShortLong(values, formatPx, activeLengthParam(state, drawing));
 
 /**
+ * The Auto text of a GC content and skew window field (`purpose` `windows`), or of a feature density track's that
+ * sets none (`density`, Python's `feature_density_windows`): the drawing's own window or step, else the sliding
+ * window of the lengths `purpose` follows.
  * @param {RecordLengthState} state
  * @param {DrawingState} drawing
  * @param {'window' | 'step'} field
+ * @param {AutoLengthPurpose} [purpose]
  */
-const dinucleotideWindowText = (state, drawing, field) => {
-  const manualWindow = parsePositiveNumber(drawing?.adv?.window_size);
-  const manualStep = parsePositiveNumber(drawing?.adv?.step_size);
-  if (field === 'window' && manualWindow !== null) return withAuto(formatBp(manualWindow));
-  if (field === 'step' && manualStep !== null) return withAuto(formatBp(manualStep));
+const dinucleotideWindowText = (state, drawing, field, purpose = 'windows') => {
+  const manual = parsePositiveNumber(drawing?.adv?.[field === 'window' ? 'window_size' : 'step_size']);
+  if (manual !== null) return withAuto(formatBp(manual));
 
   // Each field by itself: the records may share a window and not a step (Python's record_auto_values).
-  const value = sharedLengthValue(state, (length) => slidingWindowForLength(length)?.[field] ?? null);
+  const value = sharedLengthValue(state, purpose, (length) => slidingWindowForLength(length)?.[field] ?? null);
   return value !== null ? withAuto(formatBp(value)) : t('Auto (by genome size)');
 };
 
@@ -557,7 +564,7 @@ const depthWindowText = (state, drawing, field) => {
   if (manualSource !== null) return withAuto(formatBp(depthWindowValue(manualSource, field)));
 
   // Records of different GC windows can share a Depth window (at least 100 bp; Python's record_auto_values).
-  const value = sharedLengthValue(state, (length) => {
+  const value = sharedLengthValue(state, 'windows', (length) => {
     const preset = slidingWindowForLength(length);
     return preset ? depthWindowValue(preset[field], field) : null;
   });
@@ -590,9 +597,7 @@ const linearLabelPlacementText = (drawing) => {
 /** @param {RecordLengthState} state */
 const scaleIntervalText = (state) => {
   const interval = sharedLengthValue(
-    state,
-    shownMode(state) === 'circular' ? autoCircularTickInterval : autoLinearTickInterval,
-    drawnAxisDiagramLengths(state)
+    state, 'interval', shownMode(state) === 'circular' ? autoCircularTickInterval : autoLinearTickInterval
   );
   return interval ? withAuto(formatBp(interval)) : t('by record length (auto)');
 };
@@ -608,7 +613,7 @@ const linearLabelFontSizeText = (state, drawing) => formatShortLong(
     drawnLengthSources.get(state)?.linearWrappedAxisLength() === undefined
       ? linearLabelSizeLengths(linearRecordLengths(state), drawing.form.show_labels_linear)
       // Wrapped: the labels follow the drawn axis (Python's `linear_label_font_size`).
-      : drawnAxisDiagramLengths(state).flat(),
+      : drawnDiagramLengths(state, 'sizeClass').flat(),
     drawing
   )
 );
@@ -679,6 +684,8 @@ const autoTextByKey = (state, drawing, key, context = null) => {
     case 'tickLabelFontSize': return withAuto(formatPx(DEFAULTS.circular.tickLabelFontSizePx));
     case 'dinucleotideWindow': return dinucleotideWindowText(state, drawing, 'window');
     case 'dinucleotideStep': return dinucleotideWindowText(state, drawing, 'step');
+    case 'featureDensityWindow': return dinucleotideWindowText(state, drawing, 'window', 'density');
+    case 'featureDensityStep': return dinucleotideWindowText(state, drawing, 'step', 'density');
     case 'gcTickFont': return withAuto(formatPx(gcTickFontSize(state, drawing)));
     case 'linearGcHeight': return withAuto(formatPx(DEFAULTS.linear.defaultGcHeightPx));
     case 'circularGcWidth': return circularWidthText(state, drawing, 'dinucleotide_content');
@@ -696,7 +703,7 @@ const autoTextByKey = (state, drawing, key, context = null) => {
  */
 export const createAutoValueDisplay = (state, sources = {}) => {
   drawnLengthSources.set(state, {
-    circularDiagramLengths: () => [], linearRecordLengths: () => [], linearWrappedAxisLength: () => undefined, ...sources
+    circularDiagrams: () => [], linearRecordLengths: () => [], linearWrappedAxisLength: () => undefined, ...sources
   });
   /**
    * @param {string} key

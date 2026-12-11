@@ -149,8 +149,9 @@ value, and a length range), or gives the percentage of the window they
 cover. A feature split into parts counts once. Windows go round the origin of a
 circular record and stop at the ends of a linear one. A track that sets no
 window and step of its own takes the figure's window and step when they are
-set, else the automatic window and step of the longest record in the figure,
-so that the records of one figure share one window. A `heatmap` track
+set, else the automatic window and step of the longest record in the figure
+(on one circle, of all the bases the circle draws), so that the records of one
+figure share one window. A `heatmap` track
 is one band of colored cells with a gradient row in the Legend; a `histogram`
 track draws like a depth series. With no track list, each track gets a row after
 the features; a track list draws only the tracks its `feature_density` slots

@@ -11,7 +11,7 @@
 import { CANONICAL_REQUEST_DESCRIPTION } from '../contracts/request-shape.generated.js';
 import { ONE_CIRCLE_PROFILE, readGcContentMode } from '../mode-profiles.js';
 import { WEB_UX_PROFILE } from '../web-ux-profile.js';
-import { projectOptionalNumber } from '../utils/optional-positive-number.js';
+import { classifyOptionalNumber, projectOptionalNumber } from '../utils/optional-positive-number.js';
 import { isPlainObject } from '../utils/contract-shape.js';
 /** @import { ObjectShape } from '../utils/contract-shape.js' */
 /** @import { CanonicalCircularLayout } from '../contracts/request.generated.js' */
@@ -54,6 +54,18 @@ import { isPlainObject } from '../utils/contract-shape.js';
  *   | 'oneCircleRecordBand'>>} OneCircleLayout
  */
 /** @typedef {{ kind: string, values?: readonly string[], minimum?: number, maximum?: number }} LayoutFieldShape */
+/**
+ * The lengths of one circle that its records share, each the length some of the drawing's Auto values follow
+ * (Python's `CircleLengths`): `drawnBases`, the bases of the records it draws (GC content, skew, Depth and feature
+ * density windows); `displayLength`, those and the gaps between them (the size class); `scaleLength`, its longest
+ * drawn record (the scale interval of every record).
+ * @typedef {{ drawnBases: number, displayLength: number, scaleLength: number }} CircleLengths
+ */
+/**
+ * The fields of a Circular draft that its circle's lengths read.
+ * @typedef {CircularLayoutDraft & { adv: Pick<OneCircleAdv, 'one_circle_gap_degrees' | 'one_circle_min_length'> }}
+ *   CircleLengthsDraft
+ */
 
 const LAYOUT_SHAPE = /** @type {ObjectShape} */ (CANONICAL_REQUEST_DESCRIPTION.types.CanonicalCircularLayout);
 const LAYOUT_DEFAULTS = /** @type {OneCircleLayout} */ (/** @type {unknown} */ (LAYOUT_SHAPE.defaults));
@@ -216,4 +228,40 @@ export const oneCircleAdvOfLayout = (layout, left) => {
     one_circle_record_band: layout?.oneCircleRecordBand ?? LAYOUT_DEFAULTS.oneCircleRecordBand,
     one_circle_left: recordLayout === 'one_circle' ? left : null
   };
+};
+
+/**
+ * The lengths of one circle of records of `lengths`, laid out as Python lays them out (`circle_lengths` in
+ * gbdraw/layout/record_units.py; this copy is pinned by `oneCircleLengths` of tests/fixtures/auto_size_vectors.json):
+ * a record shorter than `minLength` is left out, and each of the gaps, one after each drawn record, takes
+ * `gapDegrees` of the circle. Null where one circle refuses the records (none drawn, or no room for the gaps).
+ * @param {readonly number[]} lengths
+ * @param {{ gapDegrees: number, minLength: number }} settings
+ * @returns {CircleLengths | null}
+ */
+export const oneCircleLengths = (lengths, { gapDegrees, minLength }) => {
+  const drawn = lengths.filter((length) => length >= minLength);
+  if (!drawn.length || !Number.isFinite(gapDegrees) || gapDegrees < 0 || drawn.length * gapDegrees >= 360) return null;
+  const drawnBases = drawn.reduce((sum, length) => sum + length, 0);
+  const gapBases = gapDegrees > 0 ? Math.ceil(gapDegrees * drawnBases / (360 - drawn.length * gapDegrees)) : 0;
+  return { drawnBases, displayLength: drawnBases + drawn.length * gapBases, scaleLength: Math.max(...drawn) };
+};
+
+/**
+ * The lengths of the circle a draft draws records of `lengths` on: null unless the draft draws one circle, or
+ * while a one-circle setting is not a number (Generate refuses it). A blank setting is its default, as the request
+ * sends it (`oneCircleRequestLayout`).
+ * @param {CircleLengthsDraft} drawing
+ * @param {readonly number[]} lengths
+ * @returns {CircleLengths | null}
+ */
+export const draftCircleLengths = (drawing, lengths) => {
+  if (!drawsOneCircle(drawing)) return null;
+  const gap = classifyOptionalNumber(drawing.adv.one_circle_gap_degrees);
+  const minLength = classifyOptionalNumber(drawing.adv.one_circle_min_length);
+  if (gap.status === 'invalid' || minLength.status === 'invalid') return null;
+  return oneCircleLengths(lengths, {
+    gapDegrees: gap.value ?? LAYOUT_DEFAULTS.oneCircleGapDegrees,
+    minLength: minLength.value ?? LAYOUT_DEFAULTS.oneCircleMinLength
+  });
 };
