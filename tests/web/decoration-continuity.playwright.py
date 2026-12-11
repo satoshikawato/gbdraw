@@ -62,6 +62,19 @@ def drag(page, selector, dx=24, dy=12):
     return {'selector': selector, 'intended': hit}
 
 
+def move_legend_after_load(page, fixture):
+    """Load a Session with a Result, move only its Legend, then Generate: the move survives."""
+    load_session(page, ROOT / f'gbdraw/web/gallery/sessions/{fixture}.gbdraw')
+    page.evaluate('() => { const a=window.__GBDRAW_APP__; a.layoutRepositionMode=true; a.zoom=0.6; }')
+    drag(page, '#legend text')
+    moved = page.evaluate(READ)
+    assert all(abs(v-e) < 1e-8 for v,e in zip(moved['deltas']['legend'], [40,20])), moved
+    outcome = page.evaluate('async () => await window.__GBDRAW_APP__.runAnalysis()')
+    assert outcome['status'] == 'ok', outcome
+    assert_deltas(page.evaluate(READ), moved)
+    return {'fixture': fixture, 'moved': moved['deltas'], 'outcome': outcome['status']}
+
+
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *_args):
         pass
@@ -70,6 +83,8 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--evidence-dir', type=Path, required=True)
+    parser.add_argument('--load-move-only', action='store_true',
+        help='run only the Legend move after Session Load in both modes')
     args = parser.parse_args()
     args.evidence_dir.mkdir(parents=True, exist_ok=True)
     wheel = next((ROOT / 'gbdraw/web').glob('gbdraw-*.whl'))
@@ -97,7 +112,14 @@ def main():
             };""")
             page.goto(f'http://127.0.0.1:{server.server_port}/gbdraw/web/index.html')
             page.wait_for_function('() => window.__GBDRAW_APP__ && Object.keys(window.__GBDRAW_APP__.paletteDefinitions || {}).length')
-            for mode, fixture in [('circular', 'HmmtDNA_basic_circular'), ('linear', 'lambda_basic_linear')]:
+            fixtures = [('circular', 'HmmtDNA_basic_circular'), ('linear', 'lambda_basic_linear')]
+            # A Legend moved right after Load (no Generate before the move) keeps its place on Generate.
+            evidence['moveAfterLoad'] = [move_legend_after_load(page, fixture) for _mode, fixture in fixtures]
+            print('move after Load: Legend kept on Generate in both modes PASS', flush=True)
+            if args.load_move_only:
+                browser.close()
+                return
+            for mode, fixture in fixtures:
                 load_session(page, ROOT / f'gbdraw/web/gallery/sessions/{fixture}.gbdraw')
                 page.evaluate('() => { window.__s01Metrics={}; }')
                 initial = page.evaluate("""async () => {
