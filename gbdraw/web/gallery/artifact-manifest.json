@@ -61,8 +61,8 @@
       "sha256": "ecb0d2ef7f649d3164da1b06e2c5f0ad056e08597e40abd8582270ee4a16c473"
     },
     "gallery/examples/majanivirus_orthogroup.svg": {
-      "bytes": 7345607,
-      "sha256": "21409a4f3bf5c2f3cce5e506e93036423632e1fd7fb23c99e711794d44985908"
+      "bytes": 7345601,
+      "sha256": "12e3cc7c9e94e58fd3c0b0533f4a072dbe8894788c2450e1dcbb7511e6322969"
     },
     "gallery/examples/tobacco-chloroplast.svg": {
       "bytes": 1393292,
@@ -118,7 +118,7 @@
     },
     "gallery/sessions/majanivirus_orthogroup.gbdraw": {
       "bytes": 4827062,
-      "sha256": "458a81073488f4d00de4949f266edcde40842525d1aaaa06f4ec92e6df56caa1"
+      "sha256": "6fd6eab85bc6d0adbbc0e3a5769112ff92ae2cf70ec3927009b94a9d4a8e88ea"
     },
     "gallery/sessions/tobacco-chloroplast.gbdraw": {
       "bytes": 189834,
@@ -173,8 +173,8 @@
       "sha256": "62a0f2f9094b6bb3d6b220fb73da6a19ecf1838bafd50c3760ea7f073eb66729"
     },
     "gallery/sources/majanivirus_orthogroup.svg": {
-      "bytes": 1690520,
-      "sha256": "3b1938f9b3dd995184b8ae6b01f658d5bf54681e36974083223ac4a4390fd50e"
+      "bytes": 1690514,
+      "sha256": "29507cb0e4947c4e58b1220a5ba383914ba79e41b1b3703caf315b15e6fbec97"
     },
     "gallery/sources/tobacco-chloroplast.svg": {
       "bytes": 218225,
