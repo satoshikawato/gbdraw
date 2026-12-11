@@ -310,8 +310,8 @@ def test_multi_record_rows_take_the_strongest_value_and_fit_every_record() -> No
     assert rows["outward_vertical"].values == {Y_OFFSET_PATH: 1.25}
     assert rows["smaller_font"].values == {path: 10.0 for path in FONT_SIZE_PATHS}
     assert str(raised.value).startswith(
-        "Outer labels do not fit in 2 records: first (111 labels at 14 pt: 3 label pairs overlap, "
-        "2 leader pairs cross); second (111 labels at 14 pt: 0 label pairs overlap, 4 leader pairs cross)."
+        "Outer labels do not fit in 2 records: first (111 labels at 14 px: 3 label pairs overlap, "
+        "2 leader pairs cross); second (111 labels at 14 px: 0 label pairs overlap, 4 leader pairs cross)."
         " Nothing was drawn.\n"
     )
 
@@ -330,7 +330,7 @@ def test_crossing_leaders_alone_warn_and_return_the_report() -> None:
     ]
     assert caught[0].message.report is report
     assert str(caught[0].message).startswith(
-        "lambda: 111 outer labels do not fit at 14 pt (0 label pairs overlap, 4 leader pairs cross). The figure is drawn.\n"
+        "lambda: 111 outer labels do not fit at 14 px (0 label pairs overlap, 4 leader pairs cross). The figure is drawn.\n"
     )
 
 
@@ -354,7 +354,7 @@ def test_wording_lists_fitting_rows_and_names_the_others() -> None:
     )
 
     assert format_label_fit_report(report) == (
-        "P1: 111 outer labels do not fit at 14 pt (20 label pairs overlap, 21 leader pairs cross). "
+        "P1: 111 outer labels do not fit at 14 px (20 label pairs overlap, 21 leader pairs cross). "
         "Nothing was drawn.\n"
         "Run again with one of:\n"
         "  --outer_label_x_radius_offset 1.15 --outer_label_y_radius_offset 1.15   (outward, both directions)\n"
@@ -480,7 +480,7 @@ def test_inner_rows_verify_the_switches_first_then_scan_the_font_down() -> None:
     assert [row.status for row in rows] == ["found", "not_found", "not_found"]
     assert rows[1].reason == UnfitReason(LabelFit(1, 0))
     assert str(raised.value) == (
-        "P1: 54 inner labels do not fit at 14 pt (3 label pairs overlap, 2 leader pairs cross, "
+        "P1: 54 inner labels do not fit at 14 px (3 label pairs overlap, 2 leader pairs cross, "
         "1 label covers the definition text). Nothing was drawn.\n"
         "Run again with one of:\n"
         "  --label_font_size 12   (smaller font)\n"
@@ -522,7 +522,7 @@ def test_radial_labels_without_room_stop_and_offer_the_font_row_only_without_inn
     assert record.refused and record.label_kind == "circular_outer"
     assert [row.kind for row in report.rows] == ["smaller_font"]
     assert str(raised.value).startswith(
-        "P1: 80 radial outer labels do not fit at 14 pt (they need more room than the circular tracks leave). "
+        "P1: 80 radial outer labels do not fit at 14 px (they need more room than the circular tracks leave). "
         "Nothing was drawn.\n"
     )
 
@@ -1263,7 +1263,7 @@ def test_linear_labels_on_stacked_features_stop_with_the_separate_features_row()
     with pytest.raises(LabelsDoNotFitError) as raised:
         check_linear_label_fit(label_fit, verify, features_separated=False)
 
-    assert str(raised.value).startswith("rec: 3 Linear labels do not fit at 8 pt (1 label pair overlaps")
+    assert str(raised.value).startswith("rec: 3 Linear labels do not fit at 8 px (1 label pair overlaps")
     (row,) = raised.value.report.rows
     assert (row.kind, row.status, row.values) == ("separate_features", "found", {SEPARATE_FEATURES_PATH: True})
     assert calls == [{SEPARATE_FEATURES_PATH: True}]
@@ -1320,7 +1320,7 @@ def test_region_labels_over_other_labels_warn_with_no_fix_and_never_stop() -> No
         report = check_linear_label_fit(label_fit, _no_values, features_separated=False)
     assert report is not None and report.drawn and report.region_overlaps == 7 and report.rows == ()
     assert label_fit_notice_counts(report) == (("region_overlaps", 7),)
-    assert str(caught[0].message) == "rec: 3 region labels do not fit at 14 pt (7 region label overlaps). The figure is drawn."
+    assert str(caught[0].message) == "rec: 3 region labels do not fit at 14 px (7 region label overlaps). The figure is drawn."
 
 
 def test_feature_label_rows_are_kept_only_when_the_region_label_that_asked_for_them_clears() -> None:
@@ -1348,8 +1348,8 @@ def test_overlapping_feature_labels_stop_and_name_the_region_count_too() -> None
     with pytest.raises(LabelsDoNotFitError) as raised:
         check_linear_label_fit(label_fit, _no_values, features_separated=False)
     assert str(raised.value) == (
-        "Labels do not fit: rec: 2 Linear labels at 8 pt (1 label pair overlaps, 0 leader pairs cross); "
-        "rec: 1 region label at 10 pt (2 region label overlaps). Nothing was drawn."
+        "Labels do not fit: rec: 2 Linear labels at 8 px (1 label pair overlaps, 0 leader pairs cross); "
+        "rec: 1 region label at 10 px (2 region label overlaps). Nothing was drawn."
     )
 
 
@@ -1386,7 +1386,7 @@ def test_cli_draws_crossing_leaders_and_prints_the_warning(
     assert output.with_suffix(".svg").is_file()
     stderr = capsys.readouterr().err
     assert stderr.startswith(
-        "WARNING: NC_001416.1: 71 outer labels do not fit at 15 pt (0 label pairs overlap, 2 leader pairs cross). "
+        "WARNING: NC_001416.1: 71 outer labels do not fit at 15 px (0 label pairs overlap, 2 leader pairs cross). "
         "The figure is drawn.\nRun again with one of:\n"
     )
     assert "--outer_label_y_radius_offset 1.025" in stderr

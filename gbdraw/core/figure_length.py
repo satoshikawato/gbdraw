@@ -4,6 +4,9 @@
 A length is a positive decimal number and a unit, ``mm``, ``cm``, ``in`` or ``px`` (any case, an optional space).
 A bare number is refused: every other gbdraw size is in px, while journals give column widths in mm, so a bare
 ``180`` would be misread either way. A px is a CSS px, 96 per inch.
+
+``SVG_SIZE_UNIT`` is the one owner of the word for that unit: every message, help line and Web setting that gives a
+font size, a stroke width or another SVG length names it with this word.
 """
 
 from __future__ import annotations
@@ -19,6 +22,9 @@ from gbdraw.exceptions import ValidationError
 
 FigureLengthUnit: TypeAlias = Literal["mm", "cm", "in", "px"]
 FIGURE_LENGTH_UNITS: tuple[FigureLengthUnit, ...] = get_args(FigureLengthUnit)
+# The unit of every gbdraw size that is not a figure length: font sizes, stroke widths, radii and track widths are
+# written into the SVG as bare numbers, so they are SVG px (1 px = 0.75 pt only when the figure is printed).
+SVG_SIZE_UNIT: FigureLengthUnit = "px"
 CSS_PX_PER_INCH = 96.0
 _PX_PER_UNIT: dict[FigureLengthUnit, float] = {
     "mm": CSS_PX_PER_INCH / 25.4,

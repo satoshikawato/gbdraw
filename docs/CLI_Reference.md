@@ -289,21 +289,21 @@ options:
   --block_stroke_color BLOCK_STROKE_COLOR
                         Block stroke color (str; default: "gray")
   --block_stroke_width BLOCK_STROKE_WIDTH
-                        Block stroke width (optional; float; default: 2 pt for
+                        Block stroke width (optional; float; default: 2 px for
                         genomes shorter than the short/long boundary (75 kb
-                        circular, 100 kb linear), 0 pt otherwise)
+                        circular, 100 kb linear), 0 px otherwise)
   --axis_stroke_color AXIS_STROKE_COLOR
                         Axis stroke color (str; default: "gray")
   --axis_stroke_width AXIS_STROKE_WIDTH
-                        Axis stroke width (optional; float; default: 3 pt for
-                        genomes < 75 kb, 1 pt for genomes >= 75 kb)
+                        Axis stroke width (optional; float; default: 3 px for
+                        genomes < 75 kb, 1 px for genomes >= 75 kb)
   --line_stroke_color LINE_STROKE_COLOR
                         Line stroke color (str; default: "gray")
   --line_stroke_width LINE_STROKE_WIDTH
-                        Line stroke width (optional; float; default: 5 pt for
-                        genomes < 75 kb, 1 pt for genomes >= 75 kb)
+                        Line stroke width (optional; float; default: 5 px for
+                        genomes < 75 kb, 1 px for genomes >= 75 kb)
   --definition_font_size DEFINITION_FONT_SIZE
-                        Definition font size (optional; default: 18)
+                        Definition font size in px (optional; default: 18)
   --hide_definition     Draw no center definition for any record (name,
                         strain, replicon, accession, length, GC); the inside
                         tracks keep no room for it. A plot title
@@ -313,8 +313,8 @@ options:
                         top or bottom (optional; defaults to species +
                         strain).
   --plot_title_font_size PLOT_TITLE_FONT_SIZE
-                        Plot title font size for circular top/bottom title
-                        layout (optional; default: 32).
+                        Plot title font size in px for circular top/bottom
+                        title layout (optional; default: 32).
   --keep_full_definition_with_plot_title
                         Keep the full species/strain center label when a
                         circular plot title is shown (default: False).
@@ -342,8 +342,8 @@ options:
                         center definition (default: 30). A narrower track, or
                         a typed width, is not narrowed.
   --label_font_size LABEL_FONT_SIZE
-                        Label font size (optional; default: 14 (pt) for
-                        genomes < 75 kb, 8 for genomes >= 75 kb)
+                        Label font size (optional; default: 14 (px) for
+                        genomes < 75 kb, 8 (px) for genomes >= 75 kb)
   -f, --format FORMAT   Comma-separated list of output file formats (svg,
                         interactive_svg, png, pdf, eps, ps; default: svg;
                         png/pdf/eps/ps require CairoSVG).
@@ -389,8 +389,8 @@ options:
                         Depth track small tick interval(s). Provide one value
                         or one per --depth_track.
   --depth_track_tick_font_size VALUE [VALUE ...]
-                        Depth track tick font size(s). Provide one value or
-                        one per --depth_track.
+                        Depth track tick font size(s) in px. Provide one value
+                        or one per --depth_track.
   --feature_density_track KEY=VALUE [KEY=VALUE ...]
                         A feature density track, as key=value words: id=<name>
                         type=<feature type, or * for every type>
@@ -539,8 +539,8 @@ options:
                         Depth coverage small tick interval in x coverage units
                         (optional; must be > 0; hidden by default).
   --depth_tick_font_size DEPTH_TICK_FONT_SIZE
-                        Depth coverage tick label font size (optional; must be
-                        > 0).
+                        Depth coverage tick label font size in px (optional;
+                        must be > 0).
   -l, --legend LEGEND   Legend position (default: "right"; "left", "right",
                         "top", "bottom", "upper_left", "upper_right",
                         "lower_left", "lower_right", "none")
@@ -651,7 +651,7 @@ options:
                         retaining the circular axis.
   --tick_label_font_size TICK_LABEL_FONT_SIZE
                         Tick label font size for circular mode (optional;
-                        float; default: 14 (pt)).
+                        float; default: 14 (px)).
   --circular_label_spacing CIRCULAR_LABEL_SPACING
                         Circular label-to-label vertical spacing in px
                         (optional; float; must be > 0).
@@ -704,7 +704,7 @@ options:
                         GC content percent-mode small tick interval (optional;
                         must be > 0; hidden by default).
   --gc_content_tick_font_size GC_CONTENT_TICK_FONT_SIZE
-                        GC content percent-mode tick label font size
+                        GC content percent-mode tick label font size in px
                         (optional; must be > 0).
   --show_gc_content_axis
                         Show GC content percent-mode axis line, ticks, and
@@ -738,9 +738,9 @@ options:
                         boundary (75 kb circular, 100 kb linear), 20
                         otherwise).
   --legend_font_size LEGEND_FONT_SIZE
-                        Legend font size (optional; float; default: 20 (pt)
+                        Legend font size (optional; float; default: 20 (px)
                         for genomes shorter than the short/long boundary (75
-                        kb circular, 100 kb linear), 16 otherwise).
+                        kb circular, 100 kb linear), 16 (px) otherwise).
   --font_family FONT_FAMILY
                         Font for all diagram text: one font family name (for
                         example "DejaVu Sans"), which gets its generic family
@@ -915,7 +915,7 @@ An annotation slot with `side=overlay` is drawn on another slot instead of takin
 - `anchor_slot=<slot id>` (required): the slot it is drawn on. The slot must be enabled and have a band: a `spacer` slot, a Circular `ticks` slot, and another `annotations` slot are rejected.
 - `layer=underlay|foreground` (default `foreground`): an underlay needs a `z` below its anchor's, a foreground overlay a `z` above it. An underlay also paints under, and a foreground overlay over, every other slot of its own `z` that it reaches (a slot its `to_slot` span covers, or one its own `w` or `h` reaches), in whichever order the slots are written.
 - `cover_anchor=true|false` (default `false`): the overlay is centred on its anchor and as wide as its own `w` (Linear: as tall as its own `h`). With `true` it takes the anchor's band instead; Linear does this only for a `features` anchor, and there the overlay follows the span rules of `to_slot` below: it adds no space, and its labels keep room beyond the feature lanes. Where that `features` slot lies on the axis (`side=overlay`, as in the default Middle layout), the labels stand below the feature lanes on either `layer`, where feature labels do not stand. An overlay on a `features` anchor with neither `cover_anchor` nor `to_slot` keeps its labels off the feature glyphs too: in Linear on the side of its marks away from the feature lanes, and below lanes that lie on the axis; in Circular outside the feature lanes, where the labels of a `cover_anchor` overlay stand.
-- `to_slot=<slot id>`: the overlay spans from the anchor slot to this second slot, from the innermost edge to the outermost edge of the two slots' bands in Circular and from the top edge to the bottom edge in Linear. It covers every slot between them, and the order of the two IDs does not matter. `to_slot` follows the rules of `anchor_slot`, and the `z` rule applies to both slots. It must name a slot other than `anchor_slot`. On a record where it covers something, `cover_anchor`, `overflow`, and the slot's own `w` or `h` are not read and the span adds no space between the slots it covers; see below for a record where it covers nothing. In Linear, a span with `show_labels=true` (the default) keeps room for its labels beyond its edge, above an underlay and below a foreground overlay (the label's letters with their `label_offset` gap on both sides: about 17 px for a 10 pt label for every mark; it grows with the font size, which by default is the feature label size): the next slot or the axis line on that side moves out far enough to keep that room (by up to that much; less where a gap is already there), or the record grows by up to that much when the span ends at that edge of the record. Only regions with a label need the room. Use `show_labels=false` and name the regions in a second annotation slot to avoid it. In Circular a span adds no space between the slots it covers; the other tracks without a set radius (`r=`) keep clear of its labels' room beyond the outermost slot it covers ([Labels that do not fit](./REFERENCE/palettes-feature-rules-labels-shapes-and-tracks.md#labels-that-do-not-fit)).
+- `to_slot=<slot id>`: the overlay spans from the anchor slot to this second slot, from the innermost edge to the outermost edge of the two slots' bands in Circular and from the top edge to the bottom edge in Linear. It covers every slot between them, and the order of the two IDs does not matter. `to_slot` follows the rules of `anchor_slot`, and the `z` rule applies to both slots. It must name a slot other than `anchor_slot`. On a record where it covers something, `cover_anchor`, `overflow`, and the slot's own `w` or `h` are not read and the span adds no space between the slots it covers; see below for a record where it covers nothing. In Linear, a span with `show_labels=true` (the default) keeps room for its labels beyond its edge, above an underlay and below a foreground overlay (the label's letters with their `label_offset` gap on both sides: about 17 px for a 10 px label for every mark; it grows with the font size, which by default is the feature label size): the next slot or the axis line on that side moves out far enough to keep that room (by up to that much; less where a gap is already there), or the record grows by up to that much when the span ends at that edge of the record. Only regions with a label need the room. Use `show_labels=false` and name the regions in a second annotation slot to avoid it. In Circular a span adds no space between the slots it covers; the other tracks without a set radius (`r=`) keep clear of its labels' room beyond the outermost slot it covers ([Labels that do not fit](./REFERENCE/palettes-feature-rules-labels-shapes-and-tracks.md#labels-that-do-not-fit)).
 
 `padding_px` (default `2`) shrinks the overlay at both edges. The band of a GC content, GC skew, or Depth slot is its plot. For a span, the band of a `features` slot is all of its feature lanes in Circular and Linear, including the extra lanes from `--resolve_overlaps`. `cover_anchor=true` without `to_slot` still covers the first lane of each strand in Circular and all lanes in Linear. In Linear, a slot without data for a record (a Depth slot with no file there) has no band on that record and the span keeps to the other slot. A `features` slot on a record whose only features are drawn as underlays (such as `repeat_region`) keeps its nominal lanes as its band; on a record without any feature lanes, a Linear `cover_anchor=true` overlay keeps its own `h` beside the axis. So does a Linear `to_slot` span where neither slot has a band on the record. On that record either one is drawn as an overlay that spans nothing: it takes its own `h` and the room for its labels beside its anchor, so the next slot starts beyond its mark and labels, and its labels keep `label_offset` from its mark. Its anchor then counts as present on that record, so the anchor's spacing (8 px for a Depth slot) follows the mark, even for a Depth slot without a file there. In Circular a Depth slot keeps its empty ring, and the span covers it.
 
@@ -1598,7 +1598,7 @@ options:
                         GC content percent-mode small tick interval (optional;
                         must be > 0; hidden by default).
   --gc_content_tick_font_size GC_CONTENT_TICK_FONT_SIZE
-                        GC content percent-mode tick label font size
+                        GC content percent-mode tick label font size in px
                         (optional; must be > 0).
   --show_gc_content_axis
                         Show GC content percent-mode axis line, ticks, and
@@ -1633,8 +1633,8 @@ options:
                         Depth track small tick interval(s). Provide one value
                         or one per --depth_track.
   --depth_track_tick_font_size VALUE [VALUE ...]
-                        Depth track tick font size(s). Provide one value or
-                        one per --depth_track.
+                        Depth track tick font size(s) in px. Provide one value
+                        or one per --depth_track.
   --feature_density_track KEY=VALUE [KEY=VALUE ...]
                         A feature density track, as key=value words: id=<name>
                         type=<feature type, or * for every type>
@@ -1688,8 +1688,8 @@ options:
                         Depth coverage small tick interval in x coverage units
                         (optional; must be > 0; hidden by default).
   --depth_tick_font_size DEPTH_TICK_FONT_SIZE
-                        Depth coverage tick label font size (optional; must be
-                        > 0).
+                        Depth coverage tick label font size in px (optional;
+                        must be > 0).
   --align_center        Align genomes to the center (default: False).
   --anchor_feature KEY=VALUE
                         Align the records at the start as drawn (its 5' base
@@ -1744,24 +1744,24 @@ options:
   --block_stroke_color BLOCK_STROKE_COLOR
                         Block stroke color (str; default: "gray")
   --block_stroke_width BLOCK_STROKE_WIDTH
-                        Block stroke width (optional; float; default: 2 pt for
+                        Block stroke width (optional; float; default: 2 px for
                         genomes shorter than the short/long boundary (75 kb
-                        circular, 100 kb linear), 0 pt otherwise)
+                        circular, 100 kb linear), 0 px otherwise)
   --axis_stroke_color AXIS_STROKE_COLOR
                         Axis stroke color (str; default: auto: "lightgray", or
                         "dimgray" with --ruler_on_axis)
   --axis_stroke_width AXIS_STROKE_WIDTH
-                        Axis stroke width (optional; float; default: 5 pt for
-                        genomes < 100 kb, 2 pt for genomes >= 100 kb)
+                        Axis stroke width (optional; float; default: 5 px for
+                        genomes < 100 kb, 2 px for genomes >= 100 kb)
   --line_stroke_color LINE_STROKE_COLOR
                         Line stroke color (optional; str; default:
                         "lightgray")
   --line_stroke_width LINE_STROKE_WIDTH
-                        Line stroke width (optional; float; default: 5 pt for
-                        genomes < 100 kb, 1 pt for genomes >= 100 kb)
+                        Line stroke width (optional; float; default: 5 px for
+                        genomes < 100 kb, 1 px for genomes >= 100 kb)
   --definition_font_size DEFINITION_FONT_SIZE
-                        Definition font size (optional; float; default: 24 pt
-                        for genomes < 100 kb, 10 pt for genomes >= 100 kb)
+                        Definition font size (optional; float; default: 24 px
+                        for genomes < 100 kb, 10 px for genomes >= 100 kb)
   --definition_line_style LINE:KEY=VALUE
                         Definition line style override (repeatable):
                         LINE:weight=bold,color=#000000,size=12. Lines:
@@ -1773,8 +1773,8 @@ options:
                         Shared plot title position ("center", "top", "bottom";
                         default: "bottom").
   --plot_title_font_size PLOT_TITLE_FONT_SIZE
-                        Shared plot title font size (optional; float; default:
-                        32).
+                        Shared plot title font size in px (optional; float;
+                        default: 32).
   --record_label RECORD_LABEL
                         Optional top record-label line (for example
                         organism/strain; repeatable; order matches input
@@ -1791,8 +1791,8 @@ options:
   --hide_length         Hide length/coordinate labels in linear record-label
                         blocks (default: False).
   --label_font_size LABEL_FONT_SIZE
-                        Label font size (optional; default: 24 pt for genomes
-                        < 100 kb, 5 pt for genomes >= 100 kb)
+                        Label font size (optional; default: 24 px for genomes
+                        < 100 kb, 5 px for genomes >= 100 kb)
   --label_placement {auto,above_feature}
                         Linear label placement mode ("auto" or
                         "above_feature"; default: "auto"). "above_feature"
@@ -1927,14 +1927,14 @@ options:
                         "black")
   --scale_stroke_width SCALE_STROKE_WIDTH
                         Scale bar/ruler stroke width (optional; float;
-                        default: 3 (pt))
+                        default: 3 (px))
   --scale_font_size SCALE_FONT_SIZE
                         Scale bar/ruler font size (optional; float; default:
-                        24 (pt) for genomes < 100 kb, 16 for genomes >= 100
-                        kb).
+                        24 (px) for genomes < 100 kb, 16 (px) for genomes >=
+                        100 kb).
   --ruler_label_font_size RULER_LABEL_FONT_SIZE
-                        Ruler label font size (optional; float). Overrides
-                        --scale_font_size when both are set.
+                        Ruler label font size in px (optional; float).
+                        Overrides --scale_font_size when both are set.
   --ruler_label_color RULER_LABEL_COLOR
                         Ruler label color (optional; str; default follows axis
                         color when --ruler_on_axis is active, otherwise
@@ -1956,9 +1956,9 @@ options:
                         boundary (75 kb circular, 100 kb linear), 20
                         otherwise).
   --legend_font_size LEGEND_FONT_SIZE
-                        Legend font size (optional; float; default: 20 (pt)
+                        Legend font size (optional; float; default: 20 (px)
                         for genomes shorter than the short/long boundary (75
-                        kb circular, 100 kb linear), 16 otherwise).
+                        kb circular, 100 kb linear), 16 (px) otherwise).
   --font_family FONT_FAMILY
                         Font for all diagram text: one font family name (for
                         example "DejaVu Sans"), which gets its generic family

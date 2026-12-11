@@ -212,7 +212,7 @@ test('the definition text over a track: the notice offers a smaller font and the
     'data-label-fit-status', 'not_found', { timeout: 300000 }
   );
   expect(await rowStatuses(dialog)).toEqual([['smaller_definition_font', 'found'], ['narrow_tracks', 'not_found']]);
-  await expect(row).toContainText('Default font size 17.5 pt');
+  await expect(row).toContainText('Default font size 17.5 px');
   await shot(dialog.getByRole('dialog'), 'definition-dialog.png');
 
   // E-b: the name field of that record, found by its drawn record index; nothing is applied.

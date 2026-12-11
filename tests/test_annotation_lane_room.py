@@ -1091,7 +1091,7 @@ def test_a_clipped_slot_reports_the_left_out_labels_at_their_own_size() -> None:
     svg, messages = _clipped_linear(regions, 30)
 
     assert not _labelled(_groups(svg)["a"])
-    assert "r1: 1 region label does not fit at 4 pt (1 region label left out in clipped slots). The figure is drawn." in (
+    assert "r1: 1 region label does not fit at 4 px (1 region label left out in clipped slots). The figure is drawn." in (
         messages
     ), messages
 
@@ -1641,7 +1641,7 @@ def test_the_warning_reports_a_label_without_letters_at_its_own_size() -> None:
     items, caught, drawing = _nested_inside(9, orientation="auto", extra=(innermost,))
 
     assert not _labelled(items["z"])
-    assert any("10 region labels at 20 pt" in str(item.message) for item in caught), [str(item.message) for item in caught]
+    assert any("10 region labels at 20 px" in str(item.message) for item in caught), [str(item.message) for item in caught]
     payload = label_fit_report_payload(label_fit_report(drawing), "circular")
     (region,) = [record for record in payload["records"] if record["labelKind"] == "circular_region"]
     assert region["fontSize"] == 20.0 and {"field": "region_cuts_left_out", "count": 1} in region["counts"]

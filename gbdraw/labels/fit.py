@@ -20,6 +20,7 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Literal, NamedTuple, Protocol, TypeAlias, TypeGuard, get_args
 
+from ..core.figure_length import SVG_SIZE_UNIT
 from ..exceptions import LabelLeadersCrossWarning, LabelsDoNotFitError
 from ..layout.figure_size import LargerFigure
 from ..layout.spatial import (
@@ -560,7 +561,7 @@ class LabelFitRecord:
 LabelFitCounts: TypeAlias = tuple[tuple[LabelFitField, int], ...]
 # Why a row has no value is data that each surface words: the Web dialog in its language, from these kinds and their
 # numbers (OV-3109). A lever's limit: no Y offset, X offset, or X and Y offset up to ``limit`` fits, no font down to
-# ``limit`` pt, no label spacing down to ``limit`` px; ``search_bound``: the Web's search for one row stopped after
+# ``limit`` px, no label spacing down to ``limit`` px; ``search_bound``: the Web's search for one row stopped after
 # ``limit`` seconds (LP-D60).
 LimitReasonKind: TypeAlias = Literal[
     "y_offset_limit", "x_offset_limit", "xy_offset_limit", "font_limit", "spacing_limit", "search_bound"
@@ -584,7 +585,7 @@ class LimitReason:
 
 @dataclass(frozen=True)
 class CombinationLimitReason:
-    """The Combination row: no Y offset up to ``limit`` fits at its ``font_size`` (pt)."""
+    """The Combination row: no Y offset up to ``limit`` fits at its ``font_size`` (px)."""
 
     font_size: float
     limit: float
@@ -967,7 +968,7 @@ def label_capacity_sentence(record_id: str, label_kind: LabelKind, capacity: Lab
     words = _KIND_WORDS[label_kind]
     labels = _counted(capacity.label_count, f"{words} label", f"{words} labels")
     outcome = "may not fit. Placing them can take minutes." if placed else "were not placed."
-    return f"{record_id}: {labels} at {capacity.font_size:g} pt {_room_needed(capacity)}, so they {outcome}"
+    return f"{record_id}: {labels} at {capacity.font_size:g} {SVG_SIZE_UNIT} {_room_needed(capacity)}, so they {outcome}"
 
 
 # What else shortens a centre definition that overlaps a track: its text (an abbreviation typed as the species).
@@ -1013,7 +1014,7 @@ def label_fit_record_counts(record: LabelFitRecord) -> str:
     if record.refused:
         return f"they {_RADIAL_REFUSAL}"
     if record.capacity is not None:
-        # Shown after "<n> outer labels at <size> pt", without brackets: a sentence, not counts.
+        # Shown after "<n> outer labels at <size> px", without brackets: a sentence, not counts.
         return _room_needed(record.capacity)
     return fit_counts(record.fit)
 
@@ -1065,21 +1066,21 @@ def _first_line(report: LabelFitReport) -> str:
         singular, plural = label_kind_nouns(record)
         return (
             f"{record.record_id}: {_counted(record.label_count, f'{singular} does', f'{plural} do')} not fit at "
-            f"{record.font_size:g} pt ({label_fit_record_counts(record)}). {outcome}"
+            f"{record.font_size:g} {SVG_SIZE_UNIT} ({label_fit_record_counts(record)}). {outcome}"
         )
     kinds = {label_kind_nouns(record) for record in records}
     if len(kinds) == 1 and len({record.record_id for record in records}) == len(records):
         singular, plural = next(iter(kinds))
         noun = singular.rsplit(" ", 1)[-1]
         listed = "; ".join(
-            f"{record.record_id} ({_counted(record.label_count, noun, f'{noun}s')} at {record.font_size:g} pt: "
+            f"{record.record_id} ({_counted(record.label_count, noun, f'{noun}s')} at {record.font_size:g} {SVG_SIZE_UNIT}: "
             f"{label_fit_record_counts(record)})"
             for record in records
         )
         return f"{plural[0].upper()}{plural[1:]} do not fit in {len(records)} records: {listed}. {outcome}"
     listed = "; ".join(
         f"{record.record_id}: {_counted(record.label_count, *label_kind_nouns(record))} at "
-        f"{record.font_size:g} pt ({label_fit_record_counts(record)})"
+        f"{record.font_size:g} {SVG_SIZE_UNIT} ({label_fit_record_counts(record)})"
         for record in records
     )
     return f"Labels do not fit: {listed}. {outcome}"

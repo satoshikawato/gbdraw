@@ -101,7 +101,7 @@ def test_report_payload_carries_counts_rows_and_python_wording() -> None:
     }
     # One control sets both font size classes: one setting, both config paths.
     assert font["values"] == {path: 12.0 for path in FONT_SIZE_PATHS}
-    assert font["settings"] == [{"name": "Label Font Size", "unit": "pt", "value": 12.0}]
+    assert font["settings"] == [{"name": "Label Font Size", "unit": "px", "value": 12.0}]
     assert tighter["status"] == "not_found" and tighter["values"] is None and tighter["settings"] == []
     assert tighter["reason"] == {"kind": "spacing_limit", "limit": 0.1}
     assert combination["status"] == "not_computed" and combination["canvasSize"] is None

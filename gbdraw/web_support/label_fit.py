@@ -24,6 +24,7 @@ from typing import Literal, TextIO, TypeAlias, TypedDict, cast, get_args
 from svgwrite import Drawing
 
 from gbdraw.api.diagram import label_fit_report, label_fit_row
+from gbdraw.core.figure_length import SVG_SIZE_UNIT
 from gbdraw.core.numeric import parse_ascii_nonnegative_integer
 from gbdraw.exceptions import LabelsDoNotFitError, LabelsMayNotFitWarning, ValidationError
 from gbdraw.labels.circular_capacity import label_capacity_progress
@@ -80,14 +81,14 @@ _MODES: frozenset[str] = frozenset(get_args(LabelFitMode))
 _SETTING_NAMES: Mapping[str, tuple[str, str]] = {
     X_OFFSET_PATH: ("Outer X Offset", ""),
     Y_OFFSET_PATH: ("Outer Y Offset", ""),
-    **{path: ("Label Font Size", "pt") for path in FONT_SIZE_PATHS},
-    SPACING_PATH: ("Circular Label Spacing", "px"),
+    **{path: ("Label Font Size", SVG_SIZE_UNIT) for path in FONT_SIZE_PATHS},
+    SPACING_PATH: ("Circular Label Spacing", SVG_SIZE_UNIT),
     SCOPE_PATH: ("Label Mode", ""),
     PLACEMENT_PATH: ("Circular Label Placement", ""),
     # Record Labels > Default font size: the Circular centre definition's font (D-12).
-    DEFINITION_FONT_PATH: ("Default font size", "pt"),
+    DEFINITION_FONT_PATH: ("Default font size", SVG_SIZE_UNIT),
     # Advanced > Center Reserved Radius: "narrow the inside tracks" (PD-OI-097).
-    CENTER_RESERVED_RADIUS_PATH: ("Center Reserved Radius", "px"),
+    CENTER_RESERVED_RADIUS_PATH: ("Center Reserved Radius", SVG_SIZE_UNIT),
 }
 # A control whose name differs by mode: the Circular and the Linear checkbox
 # of `canvas.resolve_overlaps`.
@@ -147,7 +148,7 @@ class LabelFitLimitReasonPayload(TypedDict):
 
 
 class LabelFitCombinationReasonPayload(TypedDict):
-    """``CombinationLimitReason``: the Combination row's font size (pt) and its Y offset limit."""
+    """``CombinationLimitReason``: the Combination row's font size (px) and its Y offset limit."""
 
     kind: Literal["combination_limit"]
     fontSize: float

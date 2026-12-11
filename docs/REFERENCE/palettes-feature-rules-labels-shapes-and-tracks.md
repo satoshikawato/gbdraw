@@ -416,13 +416,13 @@ drawing the whole figure again. The rows depend on which labels do not fit:
 | outward, both directions | `--outer_label_x_radius_offset` and `--outer_label_y_radius_offset` together, in steps of 0.025, up to 2 | outer labels |
 | outward, vertical only | `--outer_label_y_radius_offset`, in steps of 0.025, up to 2 | outer labels |
 | outward, horizontal only | `--outer_label_x_radius_offset`, in steps of 0.025, up to 2 | outer labels |
-| smaller font | `--label_font_size`, in steps of 0.5 pt, down to 6 pt | all labels |
+| smaller font | `--label_font_size`, in steps of 0.5 px, down to 6 px | all labels |
 | tighter rows | `--circular_label_spacing`: 2.5, 2, 1.5, 1, 0.5, 0.25, or 0.1 px, below the current value | outer labels |
-| combination | the font reduced by half the smaller-font change (at least 0.5 pt), with the smallest Y offset that then fits | outer labels |
+| combination | the font reduced by half the smaller-font change (at least 0.5 px), with the smallest Y offset that then fits | outer labels |
 | all labels outside | `--labels out` | records with inner labels, in either placement |
 | radial labels | `--label_placement radial` | inner and embedded labels |
 | separate overlapping features | `--resolve_overlaps` | labels drawn on features that are drawn on top of each other, Circular and Linear |
-| smaller definition font | `--definition_font_size`, in steps of 0.5 pt, down to 6 pt | the Circular definition text over a track, when the figure is drawn |
+| smaller definition font | `--definition_font_size`, in steps of 0.5 px, down to 6 px | the Circular definition text over a track, when the figure is drawn |
 | narrow the inside tracks | `--center_reserved_radius`: the radius the definition needs on one line, rounded up to 0.01 px | the Circular definition text over a track whose band it enters, when the figure is drawn and no center reserved radius is set |
 
 Each row gives the mildest value that fits, or says that none fits within its
@@ -443,7 +443,7 @@ order and first selects a row that fits, when there is one. With several
 records, one value must fit every record. The outer-label rows do not move
 inner, embedded, or radial labels. The combination halves the drop to the
 font size the smaller-font row offers when that row fits without a note,
-else the drop to 6 pt. For inner, embedded, or radial labels,
+else the drop to 6 px. For inner, embedded, or radial labels,
 the switches are tried first; the smaller font is then the first font size,
 going down from the current one, at which the labels fit; when that size
 keeps a region label warning, the row goes on down to the first size whose
@@ -618,7 +618,7 @@ ellipse the labels are placed on. Radial and embedded labels are not counted.
 The estimate assumes every label sits on the ellipse; a label box is counted
 with the same 1 px and 0.1 px margins as the check above.
 
-- **Over 1.5 times, and no single fix makes room:** when even 6 pt labels, both
+- **Over 1.5 times, and no single fix makes room:** when even 6 px labels, both
   outer offsets at 2 (outer labels), or all labels outside (inner labels) would
   still need more than the room there is, gbdraw does not place the labels and
   searches no fix. Nothing is drawn: the command line prints `ERROR:` with the
@@ -626,7 +626,7 @@ with the same 1 px and 0.1 px margins as the check above.
   room they need, then the ways to make room (label fewer features with
   `--label_blacklist` or `--label_whitelist`, shorten the label text with
   `--qualifier_priority`, use a smaller `--label_font_size` unless the labels
-  are already 6 pt or smaller, or draw a Linear map), and exits with status 1.
+  are already 6 px or smaller, or draw a Linear map), and exits with status 1.
   The other records of a multi-record figure are still placed and checked, and
   every record that does not fit is named. Python raises `LabelsDoNotFitError`
   with no rows (`report.rows` is empty, `row_search` is `None`); each record that
@@ -642,7 +642,7 @@ with the same 1 px and 0.1 px margins as the check above.
 
 When the labels of a Circular map are placed and searched and every row is
 `not_found`, gbdraw names the same ways to make room for their outer and inner
-labels (again without a smaller font at 6 pt): the command line prints
+labels (again without a smaller font at 6 px): the command line prints
 `To make room:` and the ways after `No single change of the label settings
 fits this map.`, and the **Labels do not fit** dialog lists them under the rows
 once every row is computed. The rows, the search time, and the drawing do not
