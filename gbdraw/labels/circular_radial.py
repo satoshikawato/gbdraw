@@ -519,6 +519,11 @@ def _text_collision_pairs(labels: Sequence[CircularLabel], spacing_px: float) ->
     )
 
 
+# How far apart (px) a leader's box and a text box must lie for the leader to be passed over without the polygon test:
+# far beyond the tolerance of the test (``GEOMETRY_EPSILON``) and its rounding.
+_APART_PX = 1e-6
+
+
 def _leader_text_collision_count(labels: Sequence[CircularLabel]) -> int:
     boxes = [_box_for_label(label) for label in labels]
     box_index = AabbIndex(bucket_size=64.0)
@@ -527,10 +532,17 @@ def _leader_text_collision_count(labels: Sequence[CircularLabel]) -> int:
     count = 0
     for label_index, label in enumerate(labels):
         for segment in leader_segments(label):
+            (x1, y1), (x2, y2) = segment
+            low_x, high_x = min(x1, x2) - _APART_PX, max(x1, x2) + _APART_PX
+            low_y, high_y = min(y1, y2) - _APART_PX, max(y1, y2) + _APART_PX
             for candidate in box_index.query_segment(*segment):
                 # Every id inserted into box_index above is a label index (int).
                 candidate_index = cast(int, candidate)
                 if candidate_index == label_index:
+                    continue
+                # A leader whose box lies apart from a text box neither crosses it nor lies inside it.
+                left, top, right, bottom = boxes[candidate_index].aabb
+                if high_x < left or right < low_x or high_y < top or bottom < low_y:
                     continue
                 if segment_intersects_polygon(segment, boxes[candidate_index].corners, touching=False):
                     count += 1
