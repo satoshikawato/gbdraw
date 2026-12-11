@@ -694,6 +694,32 @@ def test_a_resource_named_as_bed_without_a_safe_stem_reads_as_bed_after_a_sessio
     assert re.findall(r">(\[[^<]*\])<", svg) == ["[0–2x]"]
 
 
+@pytest.mark.parametrize("mode", ["circular", "linear"])
+def test_a_web_saved_bed_file_reads_as_bed_on_session_replay_by_its_original_name(tmp_path: Path, mode: str) -> None:
+    """OV-3889: a Session the Web saves names 'サイト.bed' '<id>-bed' and keeps 'サイト.bed' as the resource's original
+    name, which Web Load names the file by; the Session replay read the stored name, so a series that records no
+    format read the file by its columns while the Web drew BED."""
+
+    from tests.utils.session_files import read_session_payload, write_session_file
+
+    main = circular_cli.circular_main if mode == "circular" else linear_cli.linear_main
+    bed = _bed3(tmp_path / "サイト.bed")
+    main(["--gbk", str(_HMMT), "-o", str(tmp_path / "cli"), "-f", "svg", "--depth_track", str(bed), "--save_session"])
+    payload = read_session_payload(tmp_path / "cli.gbdraw")
+    (track,) = payload["drawings"][0]["renderRequest"]["diagramOptions"]["depthTracks"]
+    resource_id = track["source"]["resourceId"]
+    del track["format"]
+    # As the Web writer stores it: the safe name with the resource ID before it, and the file the user chose.
+    payload["resources"][resource_id]["name"] = f"{resource_id}-bed"
+    payload["webFiles"] = {**payload.get("webFiles", {}), "resourceOriginalNames": {resource_id: "サイト.bed"}}
+    write_session_file(tmp_path / "web.gbdraw", payload)
+
+    main(["--session", str(tmp_path / "web.gbdraw"), "-o", str(tmp_path / "replay"), "-f", "svg"])
+
+    svg = (tmp_path / "replay.svg").read_text(encoding="utf-8")
+    assert re.findall(r">(\[[^<]*\])<", svg) == ["[0–2x]"]
+
+
 # --- Circular figure bounds ------------------------------------------------------------------------------------------
 
 

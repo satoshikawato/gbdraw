@@ -808,6 +808,7 @@ def _decode_drawing(
             ),
             resource_paths=materialized.resource_paths,
             output_directory=materialized.output_directory,
+            resource_names=_loaded_file_names(drawing),
         )
         return promote_legacy_session_similarity_alignment_request(
             _with_saved_rule_captions(request),
@@ -1017,6 +1018,23 @@ def _resource_original_names(fields: Mapping[str, object]) -> Mapping[str, objec
     return names if isinstance(names, Mapping) else {}
 
 
+def _loaded_file_names(drawing: SessionDrawingParts) -> dict[str, str]:
+    """The name Web Load gives each file of ``drawing`` that it does not name by its stored name, by resource ID
+    (:func:`gbdraw.session_migration.loaded_resource_display_names`): the replay's input summary names the file by it,
+    and the request decoder reads the file's name rules from it (a depth file named .bed, OV-3889), as the Web
+    Worker reads them from the name of the file Web Load made."""
+
+    from gbdraw.session_migration import loaded_resource_display_names
+
+    fields = drawing.artifacts.fields
+    version = fields.get("version")
+    # A Session 31-45 is read as Web Load reads Python's move of it to the current writer (OV-3660).
+    shown = loaded_resource_display_names(
+        fields, cli_file_bindings=isinstance(version, int) and version < MODE_SCOPED_SESSION_MIN_VERSION,
+    )
+    return {resource_id: name for resource_id, name in shown.items() if isinstance(name, str) and name}
+
+
 def _with_stored_file_names(
     result: RequestRenderResult | CircularBatchRenderResult,
     drawing: SessionDrawingParts,
@@ -1034,20 +1052,9 @@ def _with_stored_file_names(
     from gbdraw.api.input_summary import source_names_by_file, with_source_names
     from gbdraw.api.request_render import CircularBatchRenderResult
 
-    from gbdraw.session_migration import loaded_resource_display_names
-
-    fields = drawing.artifacts.fields
-    version = fields.get("version")
-    # A Session 31-45 is read as Web Load reads Python's move of it to the current writer (OV-3660).
-    shown = loaded_resource_display_names(
-        fields, cli_file_bindings=isinstance(version, int) and version < MODE_SCOPED_SESSION_MIN_VERSION,
-    )
+    shown = _loaded_file_names(drawing)
     names = source_names_by_file(
-        {
-            resource_id: name
-            for resource_id, name in shown.items()
-            if resource_id in resource_paths and isinstance(name, str) and name
-        },
+        {resource_id: name for resource_id, name in shown.items() if resource_id in resource_paths},
         resource_paths,
     )
     if not names:
