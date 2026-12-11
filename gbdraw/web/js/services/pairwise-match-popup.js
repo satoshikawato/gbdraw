@@ -1742,9 +1742,16 @@ const finiteNumber = (value) => {
  * @param {unknown} value
  */
 const shownNumberText = (value) => {
-  const number = finiteNumber(value);
-  return number === null ? normalizeText(value) : numberText(number);
+  const text = normalizeText(value);
+  // The text itself goes to numberText, so a count past 2**53 keeps every digit.
+  return isFiniteNumberText(text) ? numberText(text) : text;
 };
+
+/**
+ * @param {string} text
+ * @returns {text is `${number}`}
+ */
+const isFiniteNumberText = (text) => text !== '' && Number.isFinite(Number(text));
 
 /**
  * @param {Element} element
