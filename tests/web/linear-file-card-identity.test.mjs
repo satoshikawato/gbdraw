@@ -42,7 +42,7 @@ sessionConfig.setUnmanagedConfigOverrideValidator(async (payload) => ({ result: 
 const { transformLegacyResultSvg } = await import('../../gbdraw/web/js/app/app-setup.js');
 const { state } = await import('../../gbdraw/web/js/state.js');
 await (await import('./helpers/drawing-state.mjs')).addStartLinearDrawing();
-const { createLinearSeq } = await import('../../gbdraw/web/js/services/drawing/inputs.js');
+const { createLinearSeq, sessionFilesOfKind } = await import('../../gbdraw/web/js/services/drawing/inputs.js');
 const { groupLinearSourceRecords, planLinearSourceRemoval, planLosatSourceJobs } = await import(
   '../../gbdraw/web/js/services/linear-sources.js'
 );
@@ -319,10 +319,10 @@ test('the records of one file read one file at every Load, whether the rows name
     'rows name no File card': (document) => linearBindings(document).forEach((row) => { delete row.fileUid; }),
     'no row bindings': (document) => { delete linearFiles(document).linearSeqs; }
   };
-  /** How many files the rows read, of how many rows. */
+  /** How many files the rows read, of how many rows, and how many the list of this Session's files offers. */
   const filesOfRows = () => {
     const fileIds = linear().linearSeqs.map(({ gb }) => gb?.fileId);
-    return `${new Set(fileIds).size} of ${fileIds.length}`;
+    return `${new Set(fileIds).size} of ${fileIds.length}, listed ${sessionFilesOfKind(state, 'genbank').length}`;
   };
   const read = {};
   for (const [reading, edit] of Object.entries(readings)) {
@@ -333,7 +333,7 @@ test('the records of one file read one file at every Load, whether the rows name
     await load(await save());
     read[reading] = { loaded, 'after Save and Load': filesOfRows() };
   }
-  const oneFile = { loaded: '1 of 2', 'after Save and Load': '1 of 2' };
+  const oneFile = { loaded: '1 of 2, listed 1', 'after Save and Load': '1 of 2, listed 1' };
   assert.deepEqual(read, Object.fromEntries(Object.keys(readings).map((reading) => [reading, oneFile])));
 });
 
