@@ -59,16 +59,50 @@ import { msg, t } from '../../utils/i18n.js';
  * @property {ShowNotice} [showNotice] The root's notice banner: a table import or export reports there.
  */
 
-// Whether a projection of rules Generate accepts asks for the rerender: it
-// draws a feature or a Legend source the Result does not draw, or the last
-// rerender failed (`rerenderFailed`: its notice shows). A failed rerender
-// waits for the next change of what it read (PD-OI-102); a rule table that
-// replaces one Generate rejected is such a change even when the shown Result
-// draws its rules, as a rerender run meanwhile read the rejected table and
-// failed (OV-4001).
-/** @param {DrawnProjection | null} projection @param {boolean} rerenderFailed */
-const projectionAsksRerender = (projection, rerenderFailed) => projection !== null
-  && (projection.needsRerender || rerenderFailed);
+/**
+ * What a projection of the visibility rules did: projected rules Generate
+ * accepts (`replacesRejected`: a table Generate rejected was current since the
+ * last accepted one), or projected nothing.
+ * @typedef {{ status: 'projected', projection: DrawnProjection, replacesRejected: boolean }
+ *   | { status: 'superseded' | 'rejected' }} VisibilityProjectionOutcome
+ */
+
+// Whether a projection asks for the rerender: it projects rules Generate
+// accepts that draw a feature or a Legend source the Result does not draw, or
+// it replaces a table Generate rejected while the last rerender failed
+// (`rerenderFailed`: its notice shows). A failed rerender waits for the next
+// change of what it read (PD-OI-102): a rerender run while the table was
+// rejected may have read it and failed, so the accepted table reruns it even
+// when the shown Result draws its rules (OV-4001). A projection that replaces
+// an accepted table (a Result display, another edit) leaves a failure alone.
+/** @param {VisibilityProjectionOutcome} outcome @param {boolean} rerenderFailed */
+const projectionAsksRerender = (outcome, rerenderFailed) => outcome.status === 'projected'
+  && (outcome.projection.needsRerender || (outcome.replacesRejected && rerenderFailed));
+
+// Which projection runs read a table Generate rejects. `verdict` records a
+// run's verdict (passed through); `accept` marks an accepted run and says
+// whether a table Generate rejects was current since the last accepted one,
+// superseded runs included, as a rerender may have read it meanwhile. A
+// rejection that arrives after a newer accepted run is not counted: a rerender
+// that read that table still runs, and its admission reruns it (OV-4001).
+const createRejectedTables = () => {
+  let acceptedRun = 0;
+  let rejected = false;
+  return {
+    /** @template T @param {number} run @param {T} error @returns {T} */
+    verdict: (run, error) => {
+      if (error && run > acceptedRun) rejected = true;
+      return error;
+    },
+    /** @param {number} run */
+    accept: (run) => {
+      const replaced = rejected;
+      rejected = false;
+      acceptedRun = run;
+      return replaced;
+    }
+  };
+};
 
 // The paint domain this owner shows through the port.
 const VISIBILITY_DOMAINS = Object.freeze(['featureVisibility']);
@@ -463,7 +497,6 @@ export const createFeatureVisibilityActions = ({
   // (`legend`: an edit, a History step, a loaded table) or declines it (a
   // Result display).
   /**
-   * @typedef {{ status: 'projected', projection: DrawnProjection } | { status: 'superseded' | 'rejected' }} VisibilityProjectionOutcome
    * @typedef {{ outcome: Promise<VisibilityProjectionOutcome>, drawing: DrawingState, asks: boolean }} VisibilityProjectionRun
    */
   let projectionRun = 0;
@@ -472,6 +505,7 @@ export const createFeatureVisibilityActions = ({
   let newestProjection = null;
   /** @type {unknown} */
   let ruleTableError = null;
+  const rejectedTables = createRejectedTables();
   /**
    * @param {DrawingState} drawing
    * @returns {Promise<VisibilityProjectionOutcome>}
@@ -488,7 +522,7 @@ export const createFeatureVisibilityActions = ({
    * @returns {Promise<VisibilityProjectionOutcome>}
    */
   const projectOnce = async (drawing, run, { legend, show }) => {
-    const error = visibilityTableError(await prepareDrawn());
+    const error = rejectedTables.verdict(run, visibilityTableError(await prepareDrawn()));
     if (run !== projectionRun) return { status: error ? 'rejected' : 'superseded' };
     if (error) {
       state.errorLog.value = normalizeUserFacingError(error, { operation: 'evaluateRules', stage: 'rule-validation' });
@@ -497,7 +531,11 @@ export const createFeatureVisibilityActions = ({
     }
     if (ruleTableError && state.errorLog.value === ruleTableError) state.errorLog.value = null;
     ruleTableError = null;
-    return { status: 'projected', projection: projectDrawn(drawing, displayedFeatures(drawing), { legend, show }) };
+    return {
+      status: 'projected',
+      projection: projectDrawn(drawing, displayedFeatures(drawing), { legend, show }),
+      replacesRejected: rejectedTables.accept(run)
+    };
   };
   // Waits for the newest run, following it while a later run replaces it.
   // True when that run was a Result display of `drawing` that projected and
@@ -535,7 +573,7 @@ export const createFeatureVisibilityActions = ({
     const drawing = state.activeDrawing();
     const outcome = await runProjection(drawing, { legend: rerender, show });
     const projection = outcome.status === 'projected' ? outcome.projection : null;
-    const drawsMissing = rerender && projectionAsksRerender(projection, state.labelReflowLastError.value !== null);
+    const drawsMissing = rerender && projectionAsksRerender(outcome, state.labelReflowLastError.value !== null);
     if (labels || (projection && (projection.updated || reflow || drawsMissing))) {
       followLabels({ reflow: reflow && Boolean(projection), rerender: drawsMissing, labels });
     }
@@ -574,7 +612,7 @@ export const createFeatureVisibilityActions = ({
     const outcome = await runProjection(drawing);
     const projection = outcome.status === 'projected' ? outcome.projection : null;
     const newest = editRun === visibilityEditRun;
-    const rerender = projectionAsksRerender(projection, state.labelReflowLastError.value !== null)
+    const rerender = projectionAsksRerender(outcome, state.labelReflowLastError.value !== null)
       || (outcome.status === 'superseded' && newest && await displayLacksRules(drawing));
     if (projection?.updated || rerender) followLabels({ rerender });
     return true;

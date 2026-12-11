@@ -648,6 +648,30 @@ assert.equal(appliedPreviewChanges.length, previewChangeCountBeforeStaleApply);
   follows.length = 0;
   await owner.setFeatureVisibilityRuleField(0, 'value', '^A$');
   assert.deepEqual(follows, [{ rerender: true }], 'an accepted table after a failed rerender asks for it again');
+  // Review r3 N3: a projection that replaces a table Generate accepted changes nothing the failed rerender read, so a
+  // Result display (`rerender` from its first display, OV-2293) leaves a failure of another cause alone (PD-OI-102).
+  rerenderState.labelReflowLastError.value = { code: 'LIVE_EDIT_REQUIRES_GENERATE' };
+  follows.length = 0;
+  await owner.projectFeatureVisibility({ rerender: true });
+  assert.deepEqual(follows, [], 'an accepted Result display with an unrelated failure shown asks for no rerender');
+  // An Undo back to the accepted table after a rejected one, with the failure shown, reruns the failed rerender.
+  const [rule] = rerenderState.featureVisibilityManualRules;
+  await owner.setFeatureVisibilityRuleField(0, 'value', '[');
+  rerenderState.labelReflowLastError.value = { code: 'REGEX_SYNTAX' };
+  rerenderState.featureVisibilityManualRules.splice(0, 1, rule);
+  follows.length = 0;
+  await owner.projectFeatureVisibility({ rerender: true });
+  assert.deepEqual(follows, [{ reflow: false, rerender: true, labels: false }], 'an Undo to an accepted table reruns it');
+  // A rejected verdict of a run a later one superseded counts too: a rerender may have read that table meanwhile.
+  // (A verdict that arrives after a newer table's is the rerender admission's: that rerender still runs.)
+  follows.length = 0;
+  const typed = owner.setFeatureVisibilityRuleField(0, 'value', '[');
+  await owner.setFeatureVisibilityRuleField(0, 'value', '^(A|Z)$');
+  await typed;
+  assert.deepEqual(follows, [{ rerender: true }], 'an accepted table typed over a superseded rejected one reruns it');
+  follows.length = 0;
+  await owner.projectFeatureVisibility({ rerender: true });
+  assert.deepEqual(follows, [], 'the edit that replaced the rejected table asked; a later display does not');
 }
 
 // OV-1141: with no rerender running, a Result display (`projectFeatureVisibility`
