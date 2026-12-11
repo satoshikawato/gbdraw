@@ -17,6 +17,7 @@ from gbdraw.core.record_metadata import record_identity_key
 from gbdraw.render.interactive_svg import CatalogSequenceRecords, InteractiveSvgContext
 from gbdraw.annotations import AnnotationOptions, ResolvedAnnotationBundle, resolve_annotations
 from gbdraw.layout.record_coordinates import RecordDisplayTransform
+from gbdraw.layout.record_transform import records_as_drawn
 from gbdraw.web_support.feature_metadata import extract_features_from_records_payload
 from gbdraw.svg.ids import instance_svg_id
 from gbdraw.web_support.orthogroup_metadata import (
@@ -137,7 +138,9 @@ def build_interactive_svg_context(
     metadata remains keyed by stable biological IDs. The final SVG enricher maps
     those IDs to record-specific rendered IDs after inspecting the actual DOM.
     Passing precompiled visibility rules is useful to CLI callers; public callers
-    normally pass ``feature_visibility_table``.
+    normally pass ``feature_visibility_table``. Each record is read as the
+    drawing of ``mode`` reads it, by its transform in ``record_transforms``
+    (``records_as_drawn``): no entry names a feature that drawing leaves out.
     """
 
     if feature_visibility_table is not None and feature_visibility_rules is not None:
@@ -156,18 +159,15 @@ def build_interactive_svg_context(
     resolved_color_rules = specific_color_rules
     if resolved_color_rules is None and color_table is not None and default_colors is not None:
         resolved_color_rules, _ = preprocess_color_tables(color_table, default_colors)
+    drawn_mode = mode or ("linear" if linear_rendered_feature_ids else "circular")
+    drawn_records = records_as_drawn(records, record_transforms, circle_diagram=drawn_mode == "circular")
     resolved_annotations = (
         annotations
         if annotations is None or isinstance(annotations, ResolvedAnnotationBundle)
-        else resolve_annotations(
-            annotations,
-            list(records),
-            mode=mode or ("linear" if linear_rendered_feature_ids else "circular"),
-            record_transforms=record_transforms,
-        )
+        else resolve_annotations(annotations, drawn_records, mode=drawn_mode, record_transforms=record_transforms)
     )
     return interactive_svg_context(
-        records,
+        drawn_records,
         selected_features_set=selected_features_set,
         feature_visibility_rules=resolved_visibility_rules,
         record_features=record_features,

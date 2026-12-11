@@ -91,14 +91,14 @@ def records_as_drawn(
     ]
 
 
-def unset_record_transform(record: SeqRecord) -> RecordDisplayTransform:
+def unset_record_transform(record: SeqRecord, *, is_circular: bool | None = None) -> RecordDisplayTransform:
     """The transform of a record no plan bound one to: the one the record planner binds to the record given in
-    memory with no display option (its coordinate map, the complete source length a crop recorded, and circular
-    when its file says so)."""
+    memory with the display option ``is_circular`` (its coordinate map, the complete source length a crop recorded,
+    and circular by that option, else when its file says so: :func:`drawn_circular`); with none, its unset one."""
 
     base, step = _read_coord_map(record)
     length = len(record.seq)
-    is_circular = drawn_circular(None, detected_topology(record, "memory"))
+    is_circular = drawn_circular(is_circular, detected_topology(record, "memory"))
     source_length = record.annotations.get("gbdraw_source_length")
     if record.annotations.get("gbdraw_region_applied") and isinstance(source_length, int):
         return RecordDisplayTransform(

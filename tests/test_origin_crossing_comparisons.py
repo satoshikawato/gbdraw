@@ -330,10 +330,13 @@ def _past_end(feature: SeqFeature, length: int) -> SeqFeature:
     return _cds(FeatureLocation(int(high.start), length + int(low.end), feature.location.strand), feature.qualifiers["locus_tag"][0])
 
 
-def _web_records(strand: int, reverse: bool, form: str = "join") -> list[SeqRecord]:
+def _web_records(strand: int, reverse: bool, form: str = "join", topology: str = "circular") -> list[SeqRecord]:
     """``_records``, whose subject a reversed view draws in the order that forms a block; its origin CDS in
-    ``form`` as the file the Web reads writes it (a file holds no part before the origin)."""
+    ``form`` as the file the Web reads writes it (a file holds no part before the origin); both records of the
+    file ``topology``."""
     query, subject = _records(strand)
+    for record in (query, subject):
+        record.annotations["topology"] = topology
     subject = crop_then_reverse_records([subject], [], [reverse], **IN_MEMORY)[0][0][0]
     if form == "past_end":
         subject.features = [
@@ -344,19 +347,19 @@ def _web_records(strand: int, reverse: bool, form: str = "join") -> list[SeqReco
 
 def _web_conversion(
     tmp_path: Path, stage, mode: str, strand: int, *, reverse: bool = False, subject_region: str | None = None,
-    form: str = "join",
+    form: str = "join", topology: str = "circular", is_circular: bool | None = None,
 ) -> list[tuple[int, int, int, int]]:
     """The rows the Web converter stores (search frame), from a real extraction of written files."""
     helpers = _web_helpers()
     locus_to_id: dict[str, str] = {}
     payload_records = []
-    for index, record in enumerate(_web_records(strand, reverse, form)):
+    for index, record in enumerate(_web_records(strand, reverse, form, topology)):
         path = tmp_path / f"{record.id}.gb"
         SeqIO.write([record], path, "genbank")
         extracted = json.loads(json.dumps(json.loads(helpers["extract_cds_protein_fasta"](
             str(path), "genbank",
             region_spec=subject_region if index == 1 else None,
-            record_index=index, record_instance_key=f"r_{index + 1}",
+            record_index=index, record_instance_key=f"r_{index + 1}", is_circular=is_circular,
         ))))
         assert "error" not in extracted
         for protein_id, entry in extracted["protein_map"].items():
@@ -407,17 +410,22 @@ def _web_conversion(
 
 def _cli_conversion(
     mode: str, strand: int, *, reverse: bool = False, region: str | None = None, form: str = "join",
+    topology: str = "circular", is_circular: bool | None = None,
 ) -> list[tuple[int, int, int, int]]:
     """The rows of the CLI's path for the same records, written in the search frame.
 
     The CLI extracts from the drawn record, so a reversed subject's rows are mapped
-    back with x -> L + 1 - x, the rule of the planner's search-frame projection.
+    back with x -> L + 1 - x, the rule of the planner's search-frame projection. Each record is read by the
+    transform record planning binds to it with the display option ``is_circular``.
     """
-    query, subject = _web_records(strand, reverse, form)
+    query, subject = _web_records(strand, reverse, form, topology)
     subject = crop_then_reverse_records([subject], parse_region_specs([region] if region else []), [False], **IN_MEMORY)[0][0][0]
     drawn = crop_then_reverse_records([subject], [], [reverse], **IN_MEMORY)[0][0][0]
     records = [query, drawn]
-    extraction = extract_cds_proteins(records)
+    plan = plan_request(LinearDiagramRequest(records=tuple(
+        RecordInput(InMemoryRecordSource(record), display=RecordDisplayOptions(is_circular=is_circular)) for record in records
+    )))
+    extraction = extract_cds_proteins(records, record_transforms=plan.transforms)
     pairs = [(q, s) for q, s in _pairs(strand) if s in extraction.protein_map]
     tables = {
         (0, 1): pd.DataFrame.from_records([_hit(q, s) for q, s in pairs], columns=COMPARISON_COLUMNS),
@@ -486,6 +494,26 @@ def test_web_display_id_of_an_origin_cds_is_the_drawn_feature_id(tmp_path, stran
     drawn = crop_then_reverse_records([SeqIO.read(path, "genbank")], [], [reverse], **IN_MEMORY)[0][0][0]
     expected = {protein.locus_tag: protein.view_feature_svg_id for protein in extract_cds_proteins([drawn]).proteins_by_record[0]}
     assert {protein.locus_tag: protein.view_feature_svg_id for protein in display.values()} == expected
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_web_rows_of_a_cds_past_a_linear_records_end_equal_the_cli_rows(tmp_path, stage_web_losatp_transport, mode) -> None:
+    """On a linear record, a CDS written past its end (``661..750``) is read where the record is drawn circular
+    (display option ``is_circular=True``) and left out where it is drawn linear (``False``, or the file's topology),
+    by the Worker's extraction as by the CLI's (OV-4059)."""
+    rows = {}
+    for is_circular in (None, True, False):
+        folder = tmp_path / str(is_circular)
+        folder.mkdir()
+        rows[is_circular] = _web_conversion(
+            folder, stage_web_losatp_transport, mode, 1, form="past_end", topology="linear", is_circular=is_circular,
+        )
+    for is_circular, web in rows.items():
+        cli = _cli_conversion(mode, 1, form="past_end", topology="linear", is_circular=is_circular)
+        assert sorted(web) == sorted(cli), is_circular
+    # Only the record drawn circular reads b0 (its arc ends at 30): the others hold no row on it.
+    assert any(min(sstart, send) <= 30 for _, _, sstart, send in rows[True])
+    assert rows[None] == rows[False] and not any(min(sstart, send) <= 30 for _, _, sstart, send in rows[None])
 
 
 @pytest.mark.parametrize("mode", MODES)

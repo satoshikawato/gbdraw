@@ -21,7 +21,7 @@ from gbdraw.features.selector_values import (
 )
 from gbdraw.io.record_select import RecordSelector, drawn_record_units, select_record_units
 from gbdraw.layout.record_coordinates import RecordDisplayTransform
-from gbdraw.layout.record_transform import bind_record_transforms, spans_may_cross_origin
+from gbdraw.layout.record_transform import bind_record_transforms, records_as_drawn, spans_may_cross_origin
 
 from .io import annotation_sets_from_dataframe, read_annotation_table
 from .models import (
@@ -329,13 +329,16 @@ def resolve_annotation_set(
     record_transforms: Sequence[RecordDisplayTransform] | None = None,
     feature_bindings: FeatureBindings | None = None,
 ) -> ResolvedAnnotationBundle:
-    """Resolve one set against already materialized records."""
+    """Resolve one set against already materialized records, each read as the drawing of ``mode`` reads it: with
+    only the features that fit it by its transform (``records_as_drawn``), so no annotation resolves on a feature
+    that drawing leaves out."""
 
     if mode not in {"circular", "linear"}:
         raise ValidationError("Annotation resolver mode must be 'circular' or 'linear'.")
     resolved: list[ResolvedRegionAnnotation] = []
     warnings: list[ResolutionWarning] = []
     transforms = bind_record_transforms(records, record_transforms)
+    records = records_as_drawn(records, transforms, circle_diagram=mode == "circular")
     for annotation in annotation_set.annotations:
         target = annotation.target
         # The drawn units of the target's record: one, or each window of a record with several (D-01).

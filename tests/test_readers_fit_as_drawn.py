@@ -20,7 +20,16 @@ from gbdraw.analysis.protein_colinearity import (
     extract_web_stable_cds_proteins,
     source_protein_letters,
 )
-from gbdraw.api import apply_region_specs, parse_region_specs
+from gbdraw.api import (
+    AnnotationOptions,
+    AnnotationSet,
+    FeatureSpan,
+    RegionAnnotation,
+    apply_region_specs,
+    build_interactive_svg_context,
+    parse_region_specs,
+    resolve_annotations,
+)
 from gbdraw.api.request_render import plan_request
 from gbdraw.api.requests import (
     CircularDiagramRequest,
@@ -28,9 +37,10 @@ from gbdraw.api.requests import (
     LinearDiagramRequest,
     RecordDisplayOptions,
     RecordInput,
+    RecordPresentation,
 )
 from gbdraw.layout.record_coordinates import RecordDisplayTransform
-from gbdraw.layout.record_transform import unset_record_transform
+from gbdraw.layout.record_transform import records_as_drawn, unset_record_transform
 
 SEQUENCE = ("atggcatgcaaatgcgcatgctaaatggcatgcaaatgcgcatgctaaatggcatgcaaatgcgcatgctaa" * 3)[:100]
 TOPOLOGIES = ("linear", "circular")
@@ -110,6 +120,52 @@ def test_a_crop_inside_a_cds_longer_than_its_record_reads_no_protein(topology: s
     assert _proteins(records, record_transforms=_circular(records, True)) == {}
 
 
+def _annotation(records: Sequence[SeqRecord], tag: str, mode: str) -> tuple[object, ...]:
+    """What ``resolve_annotations`` reads for a FeatureSpan on ``tag``: its span, or the unmatched warning."""
+
+    annotation = RegionAnnotation("a", FeatureSpan(None, (f"locus_tag={tag}",)), label=tag)
+    bundle = resolve_annotations(AnnotationOptions(sets=(AnnotationSet("s", (annotation,)),)), records, mode=mode)
+    return (
+        tuple(segment for resolved in bundle.annotations for segment in resolved.segments),
+        tuple(warning.code for warning in bundle.warnings),
+    )
+
+
+UNMATCHED = ((), ("feature_selector_unmatched",))
+
+
+@pytest.mark.parametrize("topology", TOPOLOGIES)
+def test_an_annotation_on_a_feature_reads_it_only_where_its_mode_draws_it(topology: str) -> None:
+    """Test 3: a FeatureSpan on ``x`` resolves where the drawing of the mode shows ``x`` (Circular always draws
+    it over the origin, Linear only on a record drawn circular); on ``y``, which no drawing shows, it is unmatched
+    in both modes."""
+
+    whole = _whole_a(topology)
+    assert _annotation(whole, "x", "circular") == (((80, 110),), ())
+    assert _annotation(whole, "x", "linear") == ((((80, 110),), ()) if topology == "circular" else UNMATCHED)
+    for records in (_whole_c(topology), _crop_d(topology)):
+        assert _annotation(records, "y", "linear") == UNMATCHED
+        assert _annotation(records, "y", "circular") == UNMATCHED
+
+
+def _popup(records: Sequence[SeqRecord], mode: str) -> dict[str, tuple[int, int]]:
+    context = build_interactive_svg_context(
+        records, selected_features_set=["CDS"], mode=mode, linear_rendered_feature_ids=mode == "linear",
+    )
+    return {str(feature["locus_tag"]): (int(feature["start"]), int(feature["end"])) for feature in context.features}  # type: ignore[call-overload]
+
+
+@pytest.mark.parametrize("topology", TOPOLOGIES)
+def test_the_popup_context_lists_only_the_features_its_mode_draws(topology: str) -> None:
+    """Test 4: the popup context of crop D has no entry for ``y``; of record A, one for ``x`` where the drawing of
+    the mode shows it."""
+
+    assert "y" not in _popup(_crop_d(topology), "linear")
+    assert "y" not in _popup(_crop_d(topology), "circular")
+    assert ("x" in _popup(_whole_a(topology), "linear")) is (topology == "circular")
+    assert _popup(_whole_a(topology), "circular")["x"] == (80, 110)
+
+
 def _plan(records: list[SeqRecord], mode: str, display: bool | None):  # type: ignore[no-untyped-def]
     request_type = LinearDiagramRequest if mode == "linear" else CircularDiagramRequest
     return plan_request(request_type(records=tuple(
@@ -138,8 +194,6 @@ def test_readers_on_raw_records_read_what_the_planner_prepares(
     """Test 5 (CLI = API): with the plan's transforms, each reader reads the raw records as it reads the records
     record planning prepared for the drawing, and the planner's fit is the one owner's (``fit_as_drawn``)."""
 
-    from gbdraw.layout.record_transform import records_as_drawn
-
     raw = CASES[case](topology)
     plan = _plan(raw, mode, display)
     transforms = plan.transforms
@@ -150,3 +204,19 @@ def test_readers_on_raw_records_read_what_the_planner_prepares(
     if mode == "linear" and display is None:
         # With no display option, a reader given no transforms reads the raw records as draw_linear does.
         assert _reader_rows(raw, None) == _reader_rows(plan.records, transforms)
+
+
+@pytest.mark.parametrize("mode", ["linear", "circular"])
+@pytest.mark.parametrize("case", ["A", "B"])
+def test_a_reversed_record_drawn_circular_reads_the_span_over_its_origin(case: str, mode: str) -> None:
+    """OV-4143: a reversal writes ``x`` over the origin as a part before it (``[-10:20]``), the form the drawing
+    reads (``location_over_origin``); a reader given the planner's reversed records reads them as they are."""
+
+    plan = plan_request((LinearDiagramRequest if mode == "linear" else CircularDiagramRequest)(records=tuple(
+        RecordInput(InMemoryRecordSource(record), presentation=RecordPresentation(reverse_complement=True))
+        for record in CASES[case]("circular")
+    )))
+    assert [_features(record) for record in records_as_drawn(
+        plan.records, plan.transforms, circle_diagram=mode == "circular",
+    )] == [_features(record) for record in plan.records]
+    assert _proteins(plan.records, record_transforms=plan.transforms)["x"] == (10 if case == "A" else 3)
