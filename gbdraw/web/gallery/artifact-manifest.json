@@ -18,63 +18,63 @@
   "files": {
     "gallery/examples.json": {
       "bytes": 35279,
-      "sha256": "d632998cf7a8f1322e7fb5bf02ca1108a22020e48b66f69bbdd08ffc0f06eed5"
+      "sha256": "978484cb963d81d810cc91ce86526c0a9cbeed2f2c32a44ffac0521fcf3f8130"
     },
     "gallery/examples/BGC0000708-BGC0000713.svg": {
-      "bytes": 1321155,
-      "sha256": "08d6b06333e420bcb3e4d429909e91b3a3f1223694375666ca33f82815e7ed0b"
+      "bytes": 1321714,
+      "sha256": "69d83faf453efb97308e53ed20b9d8d9e7f3363ef60e92e3ea3885fa0fdbe0a0"
     },
     "gallery/examples/HmmtDNA_ATskew.svg": {
-      "bytes": 446496,
-      "sha256": "c89644c21e91cde0aed6b694f844569de57e2298ba5f1f4220db39cce36146cb"
+      "bytes": 447055,
+      "sha256": "cb2de583e4d463a0d04dfb3748a9e56766f3f299275d5448ad56fa32d21adf1f"
     },
     "gallery/examples/HmmtDNA_basic_circular.svg": {
-      "bytes": 436117,
-      "sha256": "a96987a36eb80003f4f5dec0adccb17049de196fa61b570ac057d9da354a27b1"
+      "bytes": 436676,
+      "sha256": "c59e3894ed498b86d6da00a66d7f2e8260e9bfdded36c7e9ef76ec64013cfeff"
     },
     "gallery/examples/Vnig_TUMSAT-TG-2018.svg": {
-      "bytes": 27277666,
-      "sha256": "ba212754295f0fd4dcaf1365ba074a2be60d8bd1666539efa61065e2e08e2e70"
+      "bytes": 27278225,
+      "sha256": "a04ac0765e0cea0fbf4c2379c96de15be125cded154a77f3e0ee19641b8127d8"
     },
     "gallery/examples/bacillus_velezensis_fengycin.svg": {
-      "bytes": 1524777,
-      "sha256": "0d28faf8c32a71d3ca99805aed83ad42ba1cf0dc3a245da1ab04f56919d1deba"
+      "bytes": 1525336,
+      "sha256": "f9452d2e7a898158f07da17c2c5360978950e46a2ddcea02f62a808e17f40128"
     },
     "gallery/examples/ecoli_o157_sakai_rings.svg": {
-      "bytes": 26739514,
-      "sha256": "900dd090519c355da132b60996374da15f30c19b6045aa960fc76fce86a0032e"
+      "bytes": 26740073,
+      "sha256": "d63fc94587a23f5eef50e0ded2f1eba0f380d33712356d7520e7cb5a87b8b3f5"
     },
     "gallery/examples/hepatoplasma_scabrum_depth.svg": {
-      "bytes": 2859425,
-      "sha256": "93d52102e578ce73ad9fa73db6806e38c42c5f4ccb89570a89b096424389bd6b"
+      "bytes": 2859984,
+      "sha256": "5420e88a674852c7344b9887e974a435677a515177ecda219ba3cfc3d3a7f914"
     },
     "gallery/examples/hepatoplasmataceae_collinear.svg": {
-      "bytes": 14709207,
-      "sha256": "7b1ae5ff32a0b12bf0e3e6e66f9b08073b815eec8e5336b7c3670aaf7a191fd1"
+      "bytes": 14709766,
+      "sha256": "55bd72fb5e504bdaefbc1631282dd624bbd52f915d12aab3382e98dfeebc59e8"
     },
     "gallery/examples/hepatoplasmataceae_orthogroup.svg": {
-      "bytes": 16669576,
-      "sha256": "603d24cb815e41238386c00b0c91ccecaa2e4eeaf1002d11713af40d8272be5b"
+      "bytes": 16670135,
+      "sha256": "16a2e382d4427fa60e0cec21794fb20dcf91adcaeb19bb2fd7aef2e2d02f3f18"
     },
     "gallery/examples/lambda_basic_linear.svg": {
-      "bytes": 871490,
-      "sha256": "a5d25542f1d083992fa7754e6dd3b8cffdd50f38cb4bc5d20fe8cf72517e5419"
+      "bytes": 872049,
+      "sha256": "69c00267cd58a8e3c06f5dae47de9ac48a6d66e01d4a6267ecbd5672be346bc7"
     },
     "gallery/examples/majanivirus_orthogroup.svg": {
-      "bytes": 7346481,
-      "sha256": "4f8a44a0e8bb4aa4751516fab3851092af1e96f55f5349df48035a12e8d9a17e"
+      "bytes": 7347040,
+      "sha256": "f24a13cd34129f3bc429ca1705c0a1936929822f4335b4f077796db285adc23c"
     },
     "gallery/examples/tobacco-chloroplast.svg": {
-      "bytes": 1394166,
-      "sha256": "e79ae4553aec8f91778cb41bac87dd1ec14335a2b703d9756eb0a4db8dcadd17"
+      "bytes": 1394725,
+      "sha256": "b1eada4d809a4924272c23023cb18ba01f8699eebe2ad824e57b357a8f819443"
     },
     "gallery/examples/vibrio-harveyi-group-collinear.svg": {
-      "bytes": 14499469,
-      "sha256": "33bfd90f89266d5389f678679c35bca7e221ed9759870f4b8b4aae34d6575aaf"
+      "bytes": 14500028,
+      "sha256": "33f088a1a821cad0c89b7a8ff8bfab73655a2ae16df07bdfa8eac9e313092cc6"
     },
     "gallery/examples/vibrio_parahaemolyticus_pva1.svg": {
-      "bytes": 1889394,
-      "sha256": "574a0694d04a3b5deb83bd89e3a7efb28e70328f1e2acc4913d636a95d262f1c"
+      "bytes": 1889953,
+      "sha256": "5bf63d5ba2f447e0da51a0297bd8703c3a2472d82ca3fb9a846fd8ce404a8884"
     },
     "gallery/sessions/BGC0000708-BGC0000713.gbdraw": {
       "bytes": 484249,
