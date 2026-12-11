@@ -40,6 +40,7 @@ import {
 } from '../../services/feature-override-identity.js';
 import { normalizeStrokeWidth, storedOriginalStroke } from '../../services/style-overrides.js';
 import { msg } from '../../utils/i18n.js';
+import { normalizeCaughtError, retryCanSucceed } from '../../utils/error-normalization.js';
 
 // R13: the rule owner's lookups and commit of specific-color rules, each a
 // function port this owner declares.
@@ -299,7 +300,9 @@ const typeDefaultRowRename = ({ listed, dormant }, row, type, name, keepDormant)
 
 // OV-4133: a Legend Name Conflict choice whose rule commit is refused closes the dialog, as
 // Cancel does (`closeDialog` restores the name field), and the refusal goes on to the caller,
-// whose `colorAction` shows it in the Rule error banner; a refused commit changed nothing.
+// whose `colorAction` shows it in the Rule error banner; a refused commit changed nothing. A
+// failure the same choice can get past on a retry (`retryCanSucceed`: the runtime failed, not
+// the request) leaves the dialog open and ready, so the user can choose again or cancel.
 /**
  * @template T
  * @param {(drawing: DrawingState, choice: string) => Promise<T>} choose
@@ -310,7 +313,7 @@ const closingDialogOnRefusal = (choose, closeDialog) => async (drawing, choice) 
   try {
     return await choose(drawing, choice);
   } catch (error) {
-    closeDialog(drawing, { restoreInput: true });
+    if (!retryCanSucceed(normalizeCaughtError(error))) closeDialog(drawing, { restoreInput: true });
     throw error;
   }
 };
