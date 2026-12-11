@@ -1314,6 +1314,24 @@ export const boundResourceFileNames = (bindings) => {
 };
 
 /**
+ * The name Load gave each file of a drawing's committed request, by resource ID: the drawing's own Web file binding
+ * name, else its original name, else its stored name without the "<ID>-" prefix (Python's `loaded_resource_names`).
+ * Save keeps it (`keepCommittedReadNames`), and a run of the committed request stages each file under it, as the
+ * depth reader reads a file's format from its name.
+ * @param {{
+ *   readonly webFiles?: Readonly<{ bindings?: unknown, resourceOriginalNames?: Readonly<Record<string, unknown>> }> | null,
+ *   readonly resources: Readonly<Record<string, { readonly name?: unknown }>>
+ * }} committed
+ * @returns {(id: string) => string}
+ */
+export const committedResourceReadNames = ({ webFiles, resources }) => {
+  const bound = boundResourceFileNames(webFiles?.bindings);
+  const originalNames = webFiles?.resourceOriginalNames || {};
+  return (id) => normalizeOriginalResourceName(bound.get(id) ?? '')
+    || loadedResourceFileName(originalNames, id, resources[id].name);
+};
+
+/**
  * The text or JSON value of each descriptor the request writer generated, keyed by that descriptor.
  * @type {WeakMap<object, string | { bindings: unknown[] }>}
  */

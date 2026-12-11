@@ -26,7 +26,9 @@ import {
   isCanonicalResourceReferenceField
 } from './canonical-resource-references.js';
 import { isResourceBackedCanonicalComparison, writeDraftComparisons } from './canonical-comparisons.js';
-import { boundResourceFileNames, loadedResourceFileName, normalizeOriginalResourceName } from './session-request.js';
+import {
+  boundResourceFileNames, committedResourceReadNames, loadedResourceFileName, normalizeOriginalResourceName
+} from './session-request.js';
 
 /** @import { CanonicalRenderEnvelope } from './session-request.js' */
 /** @import { FileLike, RawSessionResourceDescriptor, StoredResourceBytes } from './session-resource-backing.js' */
@@ -321,17 +323,6 @@ const mergeOtherRequestWebFiles = (webFiles, otherWebFiles, aliases) => {
 };
 
 /**
- * The name Load gave each file of a committed request's drawing, by resource ID: the drawing's own Web file binding
- * name, else its original name, else its stored name without the "<ID>-" prefix (Python's `loaded_resource_names`).
- * @param {CanonicalRenderEnvelope} committed
- * @returns {(id: string) => string}
- */
-const committedReadNames = (committed) => {
-  const bound = boundResourceFileNames(committed.webFiles?.bindings);
-  return (id) => normalizeOriginalResourceName(bound.get(id) ?? '') || committedFileName(committed.webFiles, committed.resources, id);
-};
-
-/**
  * Keep the name Load gave each drawing's committed references (OV-4148, D-57): a written drawing whose bindings no
  * longer name a reference's resource reads it by the project's original name of it, else its stored name, so where
  * that is not the name Load gave the reference (a binding's, as a CLI sidecar names 'x.bed' 'x.bed~'), the name is
@@ -353,7 +344,7 @@ const keepCommittedReadNames = (sets, written, setAliases, resources, nextResour
     if (!committed) return;
     const writtenBound = boundResourceFileNames(written[index].webFiles.bindings);
     const aliases = setAliases.get(sets[index]) ?? new Map();
-    const readName = committedReadNames(committed);
+    const readName = committedResourceReadNames(committed);
     for (const id of collectCanonicalResourceIds(committed.renderRequest)) {
       const target = aliases.get(id) ?? id;
       // Load names a resource that a binding of the drawing names by that binding.
@@ -755,7 +746,7 @@ export const buildSessionDrawingResources = async (state, sets) => {
     ['conservationLosatFastaSources', 'conservationSequenceSources'].forEach((field) => {
       ringGenomeIdLists(webFiles[field]).flat().forEach((id) => named.add(id));
     });
-    const readName = committedReadNames(committedRequest);
+    const readName = committedResourceReadNames({ webFiles, resources: committedResources });
     /** @type {Map<string, CommittedPayload[]>} */
     const firstIds = new Map();
     for (const [id, descriptor] of Object.entries(committedResources)) {

@@ -79,6 +79,8 @@ import { toRaw } from '../utils/vue-raw.js';
  * @typedef {object} GenerationPayload
  * @property {unknown} [request]
  * @property {Readonly<Record<string, Partial<ResourceDescriptor> | null | undefined>> | null} [resources]
+ * @property {Readonly<Record<string, string>> | null} [resourceNames] The name Load gave each resource's file, by
+ *   resource ID (`committedResourceReadNames`): a resource without a File is staged under it.
  */
 
 /**

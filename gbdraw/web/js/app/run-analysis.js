@@ -88,7 +88,8 @@ import {
   linearDrawingWindowsOf,
   linearRecordGridRows,
   savedPipelineSearchDrawing,
-  cardNamesRequestRecord
+  cardNamesRequestRecord,
+  committedResourceReadNames
 } from '../services/session-request.js';
 /** @import { RawSessionResourceDescriptor } from '../services/session-resource-backing.js' */
 /** @import { LinearComparisonResolution } from '../services/linear-comparisons.js' */
@@ -1662,15 +1663,17 @@ export const executeCanonicalRenderCandidate = async ({
   recordStructuralMetric('canonicalCandidateExecutionCount', 1, { kind });
   const startedAt = getNow();
   const held = selectHeldRenderState(heldFeatureCatalog, heldResults, resultNames);
+  // A resource without a File (a Loaded drawing's committed request) is staged under the name Load gave its file,
+  // as the depth reader reads a file's format from it (OV-4149).
+  const readName = committedResourceReadNames({ webFiles: canonical.webFiles, resources: canonical.resources });
+  const payload = {
+    request: canonical.renderRequest,
+    resources: canonical.resources,
+    resourceNames: Object.fromEntries(Object.keys(canonical.resources).map((id) => [id, readName(id)]))
+  };
   const generationResponse = generationExecutor
-    ? await generationExecutor({
-        request: canonical.renderRequest,
-        resources: canonical.resources
-      }, { onProgress, held })
-    : await runDiagramGeneration({
-        request: canonical.renderRequest,
-        resources: canonical.resources
-      }, { onProgress: onProgress, held, drawingId });
+    ? await generationExecutor(payload, { onProgress, held })
+    : await runDiagramGeneration(payload, { onProgress: onProgress, held, drawingId });
   const results = generationResponse.results;
   if (!shouldAdmit()) {
     return { status: /** @type {const} */ ('superseded'), generationResponse, elapsedMs: getNow() - startedAt };
