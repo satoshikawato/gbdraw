@@ -40,7 +40,8 @@
 //   language (OV-2796, OV-3674); so do an open feature popup's Details rows and its record rotation section (OV-3676);
 // - in all 17 languages, in Circular and Linear (with a feature selected, a color rule, and then a File card's names
 //   block): every shown empty field shows its whole hint, judged by app/field-hint.js hintFit (OV-3901), and every
-//   shown button holds its whole label (OV-4013);
+//   shown button keeps its label inside its box (OV-4013; a label that the truncate rule ends with an ellipsis counts
+//   by that element's box);
 // - storage that throws, or a catalog that fails to load, leaves English.
 // - in every language, the "Suggest a translation fix" link beside the menu is
 //   named in that language (English where the catalog has no entry), opens a
@@ -701,7 +702,8 @@ const spilledLabels = (page) => page.evaluate(() => {
   });
 });
 
-// In every UI language, every shown empty field shows its whole hint and every shown button its whole label, in
+// In every UI language, every shown empty field shows its whole hint and every shown button keeps its label inside its
+// box (a label that the truncate rule ends with an ellipsis counts by that element's box), in
 // Circular (a new drawing) and in Linear (a Gallery Session, its Preview feature search toolbar shown, with one feature
 // selected and the selection's Legend name cleared, and one color rule, whose row adds a Legend name field; the app's
 // Python checks a new rule's pattern, so the rule is added once the Session has loaded), then with the File card's
