@@ -6,3 +6,6 @@
   Legend name field widen to show their hint, and the record subtitle,
   Species, and Preview feature search hints are shorter in some languages
   (for example "Buscar" in Spanish).
+- Fixed: The Open, Clear, and Search buttons of the Preview feature search now
+  widen to hold their label, so their labels no longer spill out of the button
+  in some UI languages (for example Russian and Ukrainian).

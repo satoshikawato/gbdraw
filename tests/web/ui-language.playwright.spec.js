@@ -38,8 +38,9 @@
 //   two lines (OV-2448);
 // - a notice shown before a choice (Session loaded; the Region Annotations panel notice) shows in the chosen
 //   language (OV-2796, OV-3674); so do an open feature popup's Details rows and its record rotation section (OV-3676);
-// - in all 17 languages, in Circular and Linear (with a feature selected and a color rule): every shown empty
-//   field shows its whole hint, judged by app/field-hint.js hintFit (OV-3901);
+// - in all 17 languages, in Circular and Linear (with a feature selected, a color rule, and then a File card's names
+//   block): every shown empty field shows its whole hint, judged by app/field-hint.js hintFit (OV-3901), and every
+//   shown button holds its whole label (OV-4013);
 // - storage that throws, or a catalog that fails to load, leaves English.
 // - in every language, the "Suggest a translation fix" link beside the menu is
 //   named in that language (English where the catalog has no entry), opens a
@@ -669,11 +670,44 @@ const cutHints = (page) => evaluateWithRetainedPromise(page, async () => {
   });
 });
 
-// In every UI language, every shown empty field shows its whole hint, in Circular (a new drawing) and in Linear (a
-// Gallery Session with one feature selected and the selection's Legend name cleared, and one color rule, whose row
-// adds a Legend name field; the app's Python checks a new rule's pattern, so the rule is added once the Session has
-// loaded). A miss names the language, mode, field, and the hint's need and room (OV-3901, OV-4010).
-test('every shown empty field shows its whole hint in every language, in Circular and Linear', async ({ page }) => {
+// The shown buttons whose label is wider than the button's content box (its width less borders and padding), each as
+// "<label> (<name>) spills <n> px". The label is the text and icons the button holds; a text cut by the shared
+// `truncate` rule (overflow hidden, ending with an ellipsis) is drawn inside its own box, so that box counts (OV-4013).
+const spilledLabels = (page) => page.evaluate(() => {
+  const clipsWithEllipsis = (style) => style.textOverflow === 'ellipsis' && style.overflowX !== 'visible';
+  const extent = (node) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      if (!node.data.trim()) return [];
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      return [range.getBoundingClientRect()];
+    }
+    if (!(node instanceof Element)) return [];
+    const style = getComputedStyle(node);
+    if (style.display === 'none') return [];
+    const box = node.getBoundingClientRect();
+    return clipsWithEllipsis(style) ? [box] : [box, ...[...node.childNodes].flatMap(extent)];
+  };
+  return [...document.querySelectorAll('button, [role="button"]')].flatMap((button) => {
+    if (button.closest('svg') || !button.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return [];
+    const style = getComputedStyle(button);
+    const rects = clipsWithEllipsis(style) ? [] : [...button.childNodes].flatMap(extent).filter((rect) => rect.width > 0);
+    if (!rects.length) return [];
+    const left = button.getBoundingClientRect().left + button.clientLeft + parseFloat(style.paddingLeft);
+    const right = left + button.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const spill = Math.max(0, left - Math.min(...rects.map((rect) => rect.left)))
+      + Math.max(0, Math.max(...rects.map((rect) => rect.right)) - right);
+    return spill > 0.5 ? [`"${button.textContent.trim()}" (${button.getAttribute('aria-label') || button.title}) spills ${spill.toFixed(1)} px`] : [];
+  });
+});
+
+// In every UI language, every shown empty field shows its whole hint and every shown button its whole label, in
+// Circular (a new drawing) and in Linear (a Gallery Session, its Preview feature search toolbar shown, with one feature
+// selected and the selection's Legend name cleared, and one color rule, whose row adds a Legend name field; the app's
+// Python checks a new rule's pattern, so the rule is added once the Session has loaded), then with the File card's
+// names block shown (a File-level Organism set). A miss names the language, mode, field or button, and the hint's need
+// and room or the label's spill (OV-3901, OV-4010, OV-4013).
+test('every shown empty field shows its whole hint, and every shown button its whole label, in every language, in Circular and Linear', async ({ page }) => {
   test.setTimeout(240_000);
   await openApp(page);
   const tags = await menu(page).locator('option').evaluateAll((options) => options.map((option) => option.value));
@@ -683,7 +717,7 @@ test('every shown empty field shows its whole hint in every language, in Circula
     for (const tag of tags) {
       await menu(page).selectOption(tag);
       await expect.poll(() => pageLanguage(page)).toBe(tag);
-      cut.push(...(await cutHints(page)).map((miss) => `${tag} ${mode} ${miss}`));
+      cut.push(...[...await cutHints(page), ...await spilledLabels(page)].map((miss) => `${tag} ${mode} ${miss}`));
     }
     await menu(page).selectOption('en');
     await expect.poll(() => pageLanguage(page)).toBe('en');
@@ -705,6 +739,12 @@ test('every shown empty field shows its whole hint in every language, in Circula
   await page.getByRole('button', { name: 'Add color rule', exact: true }).click();
   await expect(page.getByLabel(/^Color rule \d+ legend name$/).last()).toHaveValue('', { timeout: 60_000 });
   await count('Linear');
+  await page.evaluate(() => {
+    const app = window.__GBDRAW_APP__;
+    app.setLinearSourceDefaultDefinition(app.linearSourceGroups[0], 'x');
+  });
+  await expect(page.getByLabel('Default subtitle for file 1', { exact: true })).toBeVisible();
+  await count('Linear File names');
   expect(cut).toEqual([]);
 });
 

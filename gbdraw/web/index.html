@@ -1081,9 +1081,13 @@
             white-space: nowrap;
             user-select: none;
         }
+        /* A button is as wide as its label and 6 px on each side, and at least its own minimum, so a label in any
+           language stays inside its button (OV-4013); the row wraps when its buttons need more room. */
         .preview-feature-search .gfs-button {
+            flex: none;
             height: 26px;
             min-width: 30px;
+            padding: 0 6px;
             display: inline-flex;
             align-items: center;
             justify-content: center;
@@ -1096,17 +1100,16 @@
             font-weight: 700;
         }
         .preview-feature-search .gfs-button--clear {
-            flex: 0 0 48px;
+            min-width: 48px;
         }
         .preview-feature-search .gfs-button--open {
-            flex: 0 0 44px;
+            min-width: 44px;
         }
         .preview-feature-search .gfs-button--hide {
-            flex: 0 0 26px;
             min-width: 26px;
         }
         .preview-feature-search .gfs-button--search {
-            flex: 0 0 62px;
+            min-width: 62px;
             border-color: #1d4ed8;
             background: #2563eb;
             color: #ffffff;
