@@ -78,8 +78,13 @@ class SourceFeatureCatalog:
     """The original-source features of one record, captured when it loads.
 
     ``source_hashes`` maps each source feature index to its stable feature ID.
-    ``entries`` (the identities a selector or an identity table reads) is built
-    on first read, once.
+    ``biological_feature_ids`` maps it to its biological feature ID: the one
+    owner of that ID. Every crop, window and copy of a feature carries it
+    (``capture_source_features`` stamps it), and the feature catalog, the
+    renderer's feature instances and the identity tables read it by source
+    index, so two features whose hashes are equal keep their IDs whichever of
+    them a crop or a window draws (OV-4099). ``entries`` (the identities a
+    selector or an identity table reads) is built on first read, once.
     """
 
     record_id: str
@@ -87,14 +92,22 @@ class SourceFeatureCatalog:
     captured: tuple[_CapturedSourceFeature, ...] = field(repr=False)
 
     @cached_property
-    def entries(self) -> tuple[SourceFeatureIdentity, ...]:
+    def biological_feature_ids(self) -> Mapping[int, str]:
         identities = disambiguate_feature_ids(
             (self.record_id, item.stable_feature_id, item.source_feature_index)
             for item in self.captured
         )
+        return {
+            item.source_feature_index: identity
+            for item, identity in zip(self.captured, identities, strict=True)
+        }
+
+    @cached_property
+    def entries(self) -> tuple[SourceFeatureIdentity, ...]:
+        identities = self.biological_feature_ids
         return tuple(
             SourceFeatureIdentity(
-                biological_feature_id=identity,
+                biological_feature_id=identities[item.source_feature_index],
                 source_feature_index=item.source_feature_index,
                 feature_type=str(item.feature.type),
                 location_parts=item.location_parts,
@@ -104,7 +117,7 @@ class SourceFeatureCatalog:
                 ),
                 stable_feature_id=item.stable_feature_id,
             )
-            for item, identity in zip(self.captured, identities, strict=True)
+            for item in self.captured
         )
 
     @cached_property
@@ -119,15 +132,16 @@ class SourceFeatureCatalog:
 def capture_source_features(record: SeqRecord, *, stamp: bool = True) -> SourceFeatureCatalog:
     """Hash each source feature once, before request crop/visibility.
 
-    With ``stamp`` (the default) the hash is stamped on the feature, so every
-    copy a crop, reverse complement or type filter makes reads it instead of
-    hashing again. Stamp only records gbdraw owns: a fresh parse or its own
+    With ``stamp`` (the default) the hash and the biological feature ID are
+    stamped on the feature, so every copy a crop, window, reverse complement or
+    type filter makes reads them instead of hashing and naming again. Stamp only records gbdraw owns: a fresh parse or its own
     copy. ``stamp=False`` leaves the features untouched, for a record the
     caller owns. Stamping also settles the source location of a feature moved
     or added since the record's crop or reverse complement
     (``_settle_source_location``).
     """
     captured = []
+    unhashed = []
     indexes = _feature_source_index_map(record.features)
     for feature in _iter_source_features(record.features):
         if stamp:
@@ -135,16 +149,25 @@ def capture_source_features(record: SeqRecord, *, stamp: bool = True) -> SourceF
         stable_id, parts = computed_source_feature_hash_and_parts(
             feature, record, record_id=record.id
         )
-        if stamp:
-            _stamp_source_feature_hash(feature, record.id, stable_id)
         if stable_id is not None:
             captured.append(_CapturedSourceFeature(indexes[id(feature)], stable_id, parts, feature))
+        else:
+            unhashed.append(feature)
     source_hashes = {item.source_feature_index: item.stable_feature_id for item in captured}
     if len(source_hashes) != len(captured):
         raise ValidationError(
             "Source feature catalog contains duplicate source feature indexes."
         )
-    return SourceFeatureCatalog(str(record.id), source_hashes, tuple(captured))
+    catalog = SourceFeatureCatalog(str(record.id), source_hashes, tuple(captured))
+    if stamp:
+        identities = catalog.biological_feature_ids
+        for item in captured:
+            _stamp_source_feature_hash(
+                item.feature, record.id, item.stable_feature_id, identities[item.source_feature_index]
+            )
+        for feature in unhashed:
+            _stamp_source_feature_hash(feature, record.id, None, None)
+    return catalog
 
 
 @dataclass(frozen=True)

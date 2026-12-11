@@ -23,6 +23,7 @@ from gbdraw.features.selector_values import build_feature_selector_values
 from gbdraw.features.ids import (
     compute_feature_hash,
     compute_source_feature_hash,
+    biological_feature_ids,
     feature_instances,
     make_linear_rendered_feature_id,
     shared_source_feature_hashes,
@@ -353,6 +354,7 @@ def extract_features_from_records_payload(
             record, record_features[rec_idx].overrides if record_features else None
         )
         instance_of = feature_instances(record)
+        biological_id_of = biological_feature_ids(record)
         source_indexes = _feature_source_index_map(record.features)
         for feat in _iter_features(record.features):
             cancel_checkpoint()
@@ -433,6 +435,8 @@ def extract_features_from_records_payload(
                 "record_id": record_id,
                 "record_idx": rec_idx,
                 "feature_index": feature_index,
+                # The ID the source feature catalog gave the feature (OV-4099); the feature catalog names its row by it.
+                "source_biological_feature_id": biological_id_of(feat),
                 "organism": organism,
                 "type": feat.type,
                 "start": start,

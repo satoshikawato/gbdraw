@@ -149,7 +149,8 @@ class _CarriedSourceLocation(NamedTuple):
 
 
 class _SourceFeatureHashStamp(NamedTuple):
-    """The source hash of a feature, computed once for the record it was loaded in.
+    """The source hash of a feature, computed once for the record it was loaded in, and the biological feature ID
+    the source feature catalog gave it then (``SourceFeatureCatalog.biological_feature_ids``).
 
     The hash also depends on the feature's type and location, so the stamp keeps
     the type and the location object it was computed for; a reader accepts it
@@ -160,6 +161,7 @@ class _SourceFeatureHashStamp(NamedTuple):
     feature_type: str
     location: object
     feature_hash: str
+    biological_feature_id: str
 
 
 def _iter_source_features(features: Iterable[SeqFeature] | None) -> Iterator[SeqFeature]:
@@ -316,11 +318,12 @@ def _source_feature_anchor_profile(
 
 
 def _stamp_source_feature_hash(
-    feature: object, record_id: str | None, feature_hash: str | None,
+    feature: object, record_id: str | None, feature_hash: str | None, biological_feature_id: str | None,
 ) -> None:
-    """Store the source hash computed when the feature's source was loaded."""
+    """Store the source hash computed when the feature's source was loaded, with its biological feature ID; a
+    feature without them (no source parts) keeps no stamp."""
 
-    if feature_hash is None:
+    if feature_hash is None or biological_feature_id is None:
         if hasattr(feature, _SOURCE_FEATURE_HASH_ATTR):
             delattr(feature, _SOURCE_FEATURE_HASH_ATTR)
         return
@@ -329,6 +332,7 @@ def _stamp_source_feature_hash(
         _SOURCE_FEATURE_HASH_ATTR,
         _SourceFeatureHashStamp(
             record_id, str(getattr(feature, "type", "") or ""), getattr(feature, "location", None), feature_hash,
+            biological_feature_id,
         ),
     )
 
@@ -351,6 +355,14 @@ def _stamped_source_feature_hash(feature: object, record_id: str | None) -> str 
 
     stamp = _feature_hash_stamp(feature)
     return stamp.feature_hash if stamp is not None and stamp.record_id == record_id else None
+
+
+def _stamped_biological_feature_id(feature: object, record_id: str | None) -> str | None:
+    """The biological feature ID the source feature catalog gave the feature when its source was loaded, when the
+    stamp holds for ``record_id`` and the feature as it is, else None."""
+
+    stamp = _feature_hash_stamp(feature)
+    return stamp.biological_feature_id if stamp is not None and stamp.record_id == record_id else None
 
 
 def _mapped_feature_location_parts(
@@ -404,7 +416,7 @@ def _copy_source_feature_identity(
     _carry_source_location(source, target, coord_base=coord_base, coord_step=coord_step, period=period)
     stamp = _feature_hash_stamp(source)
     if stamp is not None:
-        _stamp_source_feature_hash(target, stamp.record_id, stamp.feature_hash)
+        _stamp_source_feature_hash(target, stamp.record_id, stamp.feature_hash, stamp.biological_feature_id)
 
 
 def _carry_source_location(

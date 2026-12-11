@@ -21,7 +21,6 @@ from gbdraw.render.drawers.annotation_marks import ANNOTATION_ID_ATTRIBUTE, ANNO
 from gbdraw.render.group_content import GroupContent, GroupKind, held_group, leaf_groups
 from gbdraw.render_stages import render_stage
 from gbdraw.exceptions import GbdrawError
-from gbdraw.features.ids import disambiguate_feature_ids
 from gbdraw.render.interactive_svg import (
     CatalogSequenceRecords,
     InteractiveSvgContext,
@@ -104,6 +103,7 @@ _BIOLOGICAL_REMOVED_KEYS = frozenset(
         "featureIndex",
         "source_feature_index",
         "sourceFeatureIndex",
+        "source_biological_feature_id",
     }
 )
 _SOURCE_IDENTITY_CONFLICT_KEYS = frozenset(
@@ -510,6 +510,9 @@ class _SourceFeatureCandidate:
     feature_index: int | None
     record_key: str
     identity_base: str
+    # The ID the source feature catalog gave the feature, which the extractor's row carries
+    # (``source_biological_feature_id``); a row without one is named by its identity base.
+    biological_feature_id: str
 
 
 @dataclass(frozen=True)
@@ -1209,6 +1212,7 @@ def _source_feature_candidates(
             feature_index=feature_index,
             record_key=record_key,
             identity_base=identity_base,
+            biological_feature_id=_text(feature.get("source_biological_feature_id")) or identity_base,
         )
         candidates.append(candidate)
     return candidates, units_by_candidate
@@ -1226,10 +1230,11 @@ def _normalized_biological_features(
     from gbdraw.api.prepared import cancel_checkpoint
 
     candidates, units_by_candidate = _source_feature_candidates(context, record_keys, identity_keys)
-    biological_ids = disambiguate_feature_ids(
-        ((item.record_key, item.identity_base, item.feature_index) for item in candidates),
-        description="Feature catalog",
-    )
+    # Each row is named by the ID its source feature catalog gave it, never by the rows this item happens to carry
+    # (OV-4099); two rows of one record never share one.
+    biological_ids = tuple(item.biological_feature_id for item in candidates)
+    if len({(item.record_key, item.biological_feature_id) for item in candidates}) != len(candidates):
+        raise GbdrawError("Feature catalog contains a duplicate canonical biological feature identity.")
     normalized: list[dict[str, object]] = []
     indexed: list[_IndexedBiologicalFeature] = []
 

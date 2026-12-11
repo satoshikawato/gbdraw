@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 from Bio.SeqFeature import SeqFeature
 from Bio.SeqRecord import SeqRecord
@@ -15,6 +15,7 @@ from gbdraw.core.record_metadata import (
     _feature_source_index_map,
     _source_period,
     _source_feature_location_parts,
+    _stamped_biological_feature_id,
     _stamped_source_feature_hash,
 )
 from gbdraw.exceptions import ValidationError
@@ -376,7 +377,56 @@ def exact_value_pattern(value: str) -> str:
     return "^" + _EXACT_SPECIAL.sub(lambda match: "\\" + match.group(0), value) + "$"
 
 
-_FEATURE_INSTANCES_ATTR = "_gbdraw_feature_instances"
+_BIOLOGICAL_FEATURE_IDS_ATTR = "_gbdraw_biological_feature_ids"
+
+
+def biological_feature_ids(record: SeqRecord) -> Callable[[SeqFeature], str | None]:
+    """The biological feature ID of each source feature of ``record``, as its
+    source feature catalog named it (``SourceFeatureCatalog.biological_feature_ids``).
+
+    A feature loaded by gbdraw carries the ID its source record's catalog gave
+    it, through every crop, window and copy (``capture_source_features``), so
+    the ID does not depend on which features the record still has (OV-4099). A
+    feature that carries none (a record the caller owns, or a feature added or
+    moved since its record loaded) takes the ID the catalog of ``record`` itself
+    gives it. A feature without a source hash, and a feature outside the
+    record's features, have no ID.
+
+    The IDs of a record are read once, in one pass over its source features,
+    and kept on the record while its features are the same: several render
+    stages read them.
+    """
+
+    features = record.features
+    identity = tuple(map(id, features))
+    cached = getattr(record, _BIOLOGICAL_FEATURE_IDS_ATTR, None)
+    # Valid for the same feature objects: a copy of the record (its features are new objects) reads its own.
+    if cached is None or cached[0] != identity:
+        own: tuple[dict[int, int], Mapping[int, str]] | None = None
+        # Each entry holds its feature, so no other object can take its id.
+        by_feature: dict[int, tuple[SeqFeature, str]] = {}
+        for feature in _iter_source_features(features):
+            biological_id = _stamped_biological_feature_id(feature, record.id)
+            if biological_id is None:
+                if own is None:
+                    from .source import capture_source_features
+
+                    own = (
+                        _feature_source_index_map(features),
+                        capture_source_features(record, stamp=False).biological_feature_ids,
+                    )
+                biological_id = own[1].get(own[0][id(feature)])
+            if biological_id is not None:
+                by_feature[id(feature)] = (feature, biological_id)
+        cached = (identity, by_feature)
+        setattr(record, _BIOLOGICAL_FEATURE_IDS_ATTR, cached)
+    by_feature = cached[1]
+
+    def biological_id_of(feature: SeqFeature) -> str | None:
+        entry = by_feature.get(id(feature))
+        return entry[1] if entry is not None and entry[0] is feature else None
+
+    return biological_id_of
 
 
 def feature_instances(record: SeqRecord) -> Callable[[SeqFeature], str | None]:
@@ -384,49 +434,22 @@ def feature_instances(record: SeqRecord) -> Callable[[SeqFeature], str | None]:
 
     The record key is the one request planning gives the record
     (``record_identity_key``: the windows of one record share it, so a feature
-    is one instance in each piece it is drawn in); the biological feature ID is the one
-    ``disambiguate_feature_ids`` gives the record's source features, as the
-    source feature catalog (``SourceFeatureCatalog.entries``) and the feature
-    identity table name it. A record without a record key, a feature without a
-    source hash, and a feature outside the record's features have no instance.
-
-    The instances of a record are computed once, in one pass over its source
-    features, and kept on the record while its record key and features are the
-    same: several render stages read them.
+    is one instance in each piece it is drawn in); the biological feature ID is
+    the one the source feature catalog gave it (``biological_feature_ids``), as
+    the Web feature catalog and the feature identity table name it. A record
+    without a record key, and a feature without a biological feature ID, have
+    no instance.
     """
 
     record_key = record_identity_key(record)
     if not record_key:
         return lambda feature: None
-    key, features = str(record_key), record.features
-    identity = tuple(map(id, features))
-    cached = getattr(record, _FEATURE_INSTANCES_ATTR, None)
-    # Valid for the same record key and the same feature objects: a copy of the
-    # record (its features are new objects) computes its own.
-    if cached is None or cached[0] != key or cached[1] != identity:
-        # The source features and indexes ``capture_source_features`` reads.
-        indexes = _feature_source_index_map(features)
-        hashed = [
-            (feature, feature_hash, indexes[id(feature)])
-            for feature in _iter_source_features(features)
-            if (feature_hash := compute_source_feature_hash(feature, record))
-        ]
-        biological_ids = disambiguate_feature_ids(
-            ((key, feature_hash, index) for _, feature_hash, index in hashed),
-            description="Feature instances",
-        )
-        # Each entry holds its feature, so no other object can take its id.
-        by_feature: dict[int, tuple[SeqFeature, str | None]] = {
-            id(feature): (feature, feature_instance(biological_id, key))
-            for (feature, _, _), biological_id in zip(hashed, biological_ids, strict=True)
-        }
-        cached = (key, identity, by_feature)
-        setattr(record, _FEATURE_INSTANCES_ATTR, cached)
-    by_feature = cached[2]
+    key = str(record_key)
+    biological_id_of = biological_feature_ids(record)
 
     def instance_of(feature: SeqFeature) -> str | None:
-        entry = by_feature.get(id(feature))
-        return entry[1] if entry is not None and entry[0] is feature else None
+        biological_id = biological_id_of(feature)
+        return None if biological_id is None else feature_instance(biological_id, key)
 
     return instance_of
 
@@ -502,6 +525,7 @@ def make_linear_rendered_feature_id(
 
 
 __all__ = [
+    "biological_feature_ids",
     "compute_feature_hash",
     "compute_feature_hash_from_parts",
     "compute_feature_hash_from_location_parts",
