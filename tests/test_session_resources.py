@@ -280,9 +280,19 @@ def test_a_web_file_binding_keeps_its_own_resource_by_id_under_any_name() -> Non
     assert table.bind(_descriptor("Default colors file.tsv", content)) == "resource-0002"
 
 
-@pytest.mark.parametrize(("selector", "shared"), [("circular", True), ("circular-2", False)])
+@pytest.mark.parametrize(
+    ("selector", "shared", "regenerated"),
+    [
+        ("circular", True, False),
+        ("circular-2", False, False),
+        # Review r9b B-1 (Web twin: the "first is generated again" case of the r7b F-1 block in
+        # tests/web/session-resources.test.mjs): 'circular-2''s request is replaced first, and 'circular''s own binding
+        # name still shares the resource it binds with no reference.
+        ("circular", True, True),
+    ],
+)
 def test_a_new_file_shares_a_resource_only_under_the_binding_name_of_its_own_drawing(
-    tmp_path: Path, selector: str, shared: bool,
+    tmp_path: Path, selector: str, shared: bool, regenerated: bool,
 ) -> None:
     """D-53 (review r6b N-2, r5b B-2): the drawing 'circular' binds its card file 'Default colors file.tsv' to
     resource-0001, stored as 'resource-0001-Default_colors_file.tsv' with no resourceOriginalNames entry; the drawing
@@ -294,6 +304,8 @@ def test_a_new_file_shares_a_resource_only_under_the_binding_name_of_its_own_dra
     from gbdraw.session import replace_drawing_request
 
     document = load_session_document(FIXTURES / "drawings-per-drawing-cards.v51.gbdraw")
+    if regenerated:
+        document = replace_drawing_request(document, "circular-2", _request()).document
     colors = tmp_path / "Default colors file.tsv"
     colors.write_bytes(document.resources.read("resource-0001"))
     request = _request()

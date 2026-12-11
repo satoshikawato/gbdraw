@@ -695,9 +695,11 @@ export const buildSessionDrawingResources = async (state, sets) => {
    * @param {string} preferredId
    * @param {string} fileName The name Web Load gives the file (D-44).
    * @param {ResourceScope | null} scope The set whose file it is; null for a committed request's resource.
+   * @param {boolean} [hold] Hold it as the adopted pass holds a resource nothing names yet: written only once a file
+   *   shares it (`use`).
    * @returns {Promise<string>}
    */
-  const allocate = (source, metadata, preferredId, fileName, scope) => {
+  const allocate = (source, metadata, preferredId, fileName, scope, hold = false) => {
     // File arrays may resolve concurrently; allocation itself is one ordered
     // transaction so two equal sources cannot publish duplicate payloads.
     allocation = allocation.then(async () => {
@@ -706,10 +708,10 @@ export const buildSessionDrawingResources = async (state, sets) => {
       if (source.descriptor.checksum && source.descriptor !== existing
         && source.descriptor.checksum !== existing?.checksum) await checkEncodedPayload(source);
       if (existing && sameEncodedPayload(existing, source.descriptor)) {
-        return use(preferredId);
+        return hold ? preferredId : use(preferredId);
       }
       const equivalent = await equivalentId(candidate, fileName, scope);
-      if (equivalent) return use(equivalent);
+      if (equivalent) return hold ? equivalent : use(equivalent);
       // Preserve the existing collision integrity check through the lazy backing.
       if (existing) await checkEncodedPayload(source);
       const descriptor = source.descriptor;
@@ -723,7 +725,9 @@ export const buildSessionDrawingResources = async (state, sets) => {
         id = nextResourceId();
         name = `${id}-${safeResourceLeaf(metadata.name)}`;
       }
-      resources[id] = safePreferred ? descriptor : renamedResourceDescriptor(descriptor, String(name));
+      const written = safePreferred ? descriptor : renamedResourceDescriptor(descriptor, String(name));
+      if (hold) reserved.set(id, written);
+      else resources[id] = written;
       register(id, candidate, fileName, scope);
       return id;
     });
@@ -784,20 +788,25 @@ export const buildSessionDrawingResources = async (state, sets) => {
   }
   /** @type {Map<SessionResourceSet, Map<string, string>>} */
   const setAliases = new Map();
-  if (primary) setAliases.set(primary, aliases);
   for (const set of sets) {
     const other = set.committed;
-    if (!other || set === primary) continue;
+    if (!other) continue;
+    const onPrimaryTable = other.resources === committedRequest?.resources;
     // A set on the primary's table finds each resource of it that the allocator kept, its bindings' too (review r8b
     // N-1): every set's scope reads its bindings through its own aliases (`scopeOf`).
     /** @type {Map<string, string>} */
-    const otherAliases = new Map(other.resources === committedRequest?.resources ? aliases : []);
+    const otherAliases = set === primary ? aliases : new Map(onPrimaryTable ? aliases : []);
     setAliases.set(set, otherAliases);
     const reuseOther = isAdoptedCanonicalSession(other);
-    const otherTable = other.resources === committedRequest?.resources
-      ? committedTable
-      : adoptCurrentSessionResources(other.resources || {});
-    for (const id of collectCanonicalResourceIds(other.renderRequest)) {
+    const otherTable = onPrimaryTable ? committedTable : adoptCurrentSessionResources(other.resources || {});
+    // The primary's references were allocated above.
+    /** @type {Set<string>} */
+    const references = set === primary ? new Set() : collectCanonicalResourceIds(other.renderRequest);
+    // Every set's bindings resolve against its own table, whatever table its request uses (review r9b B-1): a
+    // resource they name that no reference of the set holds is held as the adopted pass holds one.
+    const bound = [...boundResourceFileNames(other.webFiles?.bindings).keys()]
+      .filter((id) => !references.has(id) && !otherAliases.has(id) && Object.hasOwn(other.resources, id));
+    for (const id of [...references, ...bound]) {
       if (!Object.hasOwn(other.resources, id)) {
         throw new Error(`Committed render resource is missing: ${id}.`);
       }
@@ -805,7 +814,8 @@ export const buildSessionDrawingResources = async (state, sets) => {
         sessionResourceSource(createSessionResourceFileView(otherTable, id))
       );
       if (!reuseOther) await checkEncodedPayload(source);
-      otherAliases.set(id, await allocate(source, source.descriptor, reuseOther ? id : '', committedFileName(other.webFiles, other.resources, id), null));
+      otherAliases.set(id, await allocate(source, source.descriptor, reuseOther ? id : '',
+        committedFileName(other.webFiles, other.resources, id), null, !references.has(id)));
     }
   }
 

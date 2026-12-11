@@ -888,6 +888,22 @@ for (const adopted of [false, true]) {
       const loadName = stored.replace(/^resource-0001-/, '');
       const unbound = await twoDrawings(second({ schema: 2 }), loadName);
       assert.equal(Object.keys(unbound.resources).length, 1, `the second drawing's Load name shares (${label})`);
+      // Review r9b B-1; Python twin: test_a_new_file_shares_a_resource_only_under_the_binding_name_of_its_own_drawing
+      // with `regenerated` (the other drawing's request replaced first). The first drawing is generated again from the
+      // same file, on a table of its own with no bindings, and the second drawing stays on the table Load adopted,
+      // binding the resource with no reference: a file picked into it under its binding's name shares, whatever table
+      // its request uses.
+      if (adopted) {
+        const fresh = { renderRequest: request.renderRequest, resources: { [R]: { ...request.resources[R] } }, webFiles: {} };
+        const regenerated = await buildSessionDrawingResources({ inputFiles: files }, [
+          { drawing: drawing('circular', []), committed: fresh },
+          { drawing: drawing('circular-2', [files.registerFile(makeFile(TEXT, bindingName))]), committed: second(request.webFiles.bindings, false) }
+        ]);
+        assert.equal(Object.keys(regenerated.resources).length, 1,
+          `a second drawing's own binding name shares after the first is generated again (${label})`);
+        assert.equal(regenerated.written[1].webFiles.bindings.c_depth[0].resourceId,
+          regenerated.written[0].renderRequest.diagramOptions.depthTracks[0].source.resourceId, label);
+      }
     }
   }
 }
