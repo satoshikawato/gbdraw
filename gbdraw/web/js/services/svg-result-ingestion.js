@@ -2,7 +2,7 @@
 /** @import { FeatureCatalogAdmission } from './feature-catalog.js' */
 /** @import { FeatureRowKeys, LegendRowReach, PythonLegendKey, PythonLegendRow, RenderedFeatureId } from './legend-svg.js' */
 /** @import { RenderedIdentityCollection } from './session-feature-metadata.js' */
-/** @import { LegendRowFeature, SpecificColorRule } from './specific-color-rules.js' */
+/** @import { FeatureTypeColors, LegendRowFeature, ResultRenderedFeatures, SpecificColorRule } from './specific-color-rules.js' */
 /** @import { SvgSanitizer } from './svg-sanitization.js' */
 /** @import { LabelSourceRow } from './preview-affordances.js' */
 /** @import { DecodedSvgDocument, HeldSegment } from './current-worker-result-source.js' */
@@ -41,7 +41,7 @@ import { legendEntryKey } from './drawing/paint.js';
 import { isCurrentWorkerGenerationResponse, SEGMENTS } from './current-worker-result-source.js';
 import { diagnosticError } from '../utils/error-normalization.js';
 import { drawnLegendNames } from './legend-row-names.js';
-import { NO_DRAWN_FEATURES, drawnFeatureRowKeys, otherFeatureRowKey, ruleLegendCaptions } from './specific-color-rules.js';
+import { captionedRuleRows, drawnFeatureRowKeys, otherFeatureRowKey, resultLegendRowContexts } from './specific-color-rules.js';
 import { sanitizeSvgContent, unwrapSvgFragment, wrapSvgFragment } from './svg-sanitization.js';
 import { LEGEND_ORDER_RECORD, RESULT_BASE_SELECTOR, resultBaseAttribute } from './result-paint-bases.js';
 import { serializeCleanSvg } from './svg-serialization.js';
@@ -1460,6 +1460,7 @@ export const reconcileMountedResult = (svg, operations, { resultIndex = 0, domai
  * @property {Record<string, string>} originalLegendColors
  * @property {string[]} originalLegendOrder The captions of the rows Python drew (the Legend inventory).
  * @property {readonly Partial<SpecificColorRule>[]} rules The color rules the mode's drawing loads, read as saved rules.
+ * @property {FeatureTypeColors} palette The drawing's type colors, in which its Results' rule rows are keyed.
  * @property {ReadonlyMap<PythonLegendKey, PythonLegendKey>} [legendRekeys] The rule rows whose key that reading
  *   changes (`savedRuleRowRekeys`, F2), old key to new; the other fields are already under the new keys.
  * @property {'circular' | 'linear'} mode
@@ -1631,19 +1632,18 @@ const recordSavedEditBases = (svg, { resultIndex, catalogAdmission, edits }) => 
 };
 
 // The row key of each feature a loaded Result draws (`drawnFeatureRowKeys`),
-// by the saved rules and Python's rows of the Result. The palette is not
-// read: at a Load no rule match is known yet, and a feature of a type no rule
-// names is in its type's own row whatever the palette.
+// by the saved rules and Python's rows of the Result, its rule rows keyed in
+// the drawing's type colors (a rule of the type color value draws its type's).
 /**
  * @param {SvgResultRoot} svg
- * @param {Pick<SavedResultEdits, 'rules' | 'originalLegendOrder'>} edits
+ * @param {Pick<SavedResultEdits, 'rules' | 'originalLegendOrder' | 'palette'>} edits
  * @param {ReadonlyMap<string, LegendRowFeature>} renderedFeatures The Result's catalog features, by rendered id.
  * @returns {FeatureRowKeys}
  */
-const savedFeatureRows = (svg, { rules, originalLegendOrder }, renderedFeatures) => {
-  const rowKeys = drawnFeatureRowKeys({
-    rules, pythonRows: pythonLegendRows(svg), features: renderedFeatures.values(), palette: NO_DRAWN_FEATURES.palette, originalLegendOrder
-  });
+const savedFeatureRows = (svg, { rules, originalLegendOrder, palette }, renderedFeatures) => {
+  const [context] = resultLegendRowContexts({ rules, originalLegendOrder },
+    { renderedFeaturesByResult: [renderedFeatures], palette, pythonRowsByResult: [pythonLegendRows(svg)] });
+  const rowKeys = drawnFeatureRowKeys(context);
   return [...renderedFeatures].map(([renderedId, feature]) => /** @type {const} */ ([/** @type {RenderedFeatureId} */ (renderedId), rowKeys.keyOf(feature)]));
 };
 
@@ -1720,16 +1720,21 @@ const rekeySavedRuleRows = (svg, rekeyed) => {
 // once, as Python names it now: the row whose key the key mirror allocates to
 // a loaded rule takes that rule's caption as its name, and the naming pass
 // draws the names. The key stays, so the edits saved under it stay on the row.
-// A row that has a name, or shows a rename, keeps it. Returns whether it
-// named a row.
+// A row that has a name, or shows a rename, keeps it. The rows are keyed in
+// what the Result draws: its Legend state (`resultLegendRowContexts`) of its
+// rendered features, the saved type colors, and its own rows. Returns whether
+// it named a row.
 const SAVED_COLOR_ID = / \[(?:#[0-9a-f]{6}|none)\]/;
-/** @param {SvgResultRoot} svg @param {SavedResultEdits} edits @returns {boolean} */
-const nameSavedRuleRows = (svg, edits) => {
-  const keyOf = ruleLegendCaptions({
-    rules: edits.rules, pythonRows: pythonLegendRows(svg), ...NO_DRAWN_FEATURES, originalLegendOrder: edits.originalLegendOrder
-  });
+/**
+ * @param {SvgResultRoot} svg @param {SavedResultEdits} edits
+ * @param {ResultRenderedFeatures | undefined} rendered The Result's rendered features (none without a catalog).
+ * @returns {boolean}
+ */
+const nameSavedRuleRows = (svg, edits, rendered) => {
+  const [context] = resultLegendRowContexts({ rules: edits.rules, originalLegendOrder: edits.originalLegendOrder },
+    { renderedFeaturesByResult: [rendered], palette: edits.palette, pythonRowsByResult: [pythonLegendRows(svg)] });
   /** @type {Map<string, string>} */
-  const names = new Map(edits.rules.filter((rule) => text(rule.cap)).map((rule) => [keyOf(rule), text(rule.cap)]));
+  const names = new Map(captionedRuleRows(context).map((row) => [row.key, row.name]));
   const keyRecord = resultBaseAttribute('data-legend-key');
   let named = false;
   namedLegends(svg).flatMap((legend) => Array.from(legend.querySelectorAll('g[data-legend-key]'))).forEach((row) => {
@@ -1804,7 +1809,9 @@ export const createSavedResultPlan = (results, catalogAdmission, edits, legacy =
           ? [(/** @type {SvgResultRoot} */ svg) => recordSavedEditBases(svg, { resultIndex, catalogAdmission, edits: savedEdits })]
           : []),
         ...(renames.size > 0 ? [(/** @type {SvgResultRoot} */ svg) => recordSavedLegendKeys(svg, renames)] : []),
-        ...(namesRuleRows(result) ? [(/** @type {SvgResultRoot} */ svg) => nameSavedRuleRows(svg, savedEdits)] : []),
+        ...(namesRuleRows(result)
+          ? [(/** @type {SvgResultRoot} */ svg) => nameSavedRuleRows(svg, savedEdits, catalogAdmission.renderedFeaturesByResult[resultIndex])]
+          : []),
         ...(recordsLabels(result, resultIndex)
           ? [(/** @type {SvgResultRoot} */ svg) => recordLabelSourceTexts(svg, labelSources.get(resultIndex) ?? new Map())]
           : [])

@@ -55,6 +55,9 @@ globalThis.window = { Vue: {
   computed: (getter) => ({ get value() { return getter(); } }), nextTick: async () => {}
 } };
 const { savedResultEdits } = await import('../../gbdraw/web/js/services/config.js');
+// A saved Result that draws no feature, in no type color: its rule rows are keyed as written.
+// One Result that draws no feature (`SavedDrawnResults`).
+const NONE_DRAWN = Object.freeze({ renderedFeaturesByResult: [[]], palette: {} });
 
 class FakeElement {
   constructor(tagName, attributes = {}, children = []) {
@@ -1509,7 +1512,7 @@ const loadSavedResults = (session, {
   featureCatalog = session.editorState.featureCatalog, patch = () => {}
 } = {}) => {
   const admission = admitFeatureCatalog(featureCatalog, results, { adopt: true, mode });
-  const plan = createSavedResultPlan(results, admission, savedResultEdits(session, mode, session.editorState, session.version, sessionSourceFactsOf(session.version, false)));
+  const plan = createSavedResultPlan(results, admission, savedResultEdits(session, mode, session.editorState, session.version, sessionSourceFactsOf(session.version, false), NONE_DRAWN));
   return results.map((result, index) => {
     const svg = parseSvgText(result.content);
     patch(svg, index);
@@ -1540,7 +1543,7 @@ test('Load records Python\'s paint on a Session 44 Result saved without records'
   assert.equal(session.version, 44);
   const results = normalizeLogicalResults(session.results);
   const admission = admitFeatureCatalog(session.editorState.featureCatalog, results, { adopt: true, mode: 'circular' });
-  const edits = savedResultEdits(session, 'circular', session.editorState, session.version, sessionSourceFactsOf(session.version, false));
+  const edits = savedResultEdits(session, 'circular', session.editorState, session.version, sessionSourceFactsOf(session.version, false), NONE_DRAWN);
   const svg = parseSvgText(results[0].content);
   const paint = () => Object.fromEntries([
     ...svg.querySelectorAll('[data-gbdraw-feature-id]').filter((element) => element.getAttribute('data-gbdraw-feature-part') === 'block')
@@ -1639,10 +1642,10 @@ test('Load records Python\'s paint only on the Result of a Session older than 46
   const session = sessionFixture(FORCED_STROKES);
   const results = normalizeLogicalResults(session.results);
   const admission = admitFeatureCatalog(session.editorState.featureCatalog, results, { adopt: true, mode: 'circular' });
-  const edits = savedResultEdits(session, 'circular', session.editorState, session.version, sessionSourceFactsOf(session.version, false));
+  const edits = savedResultEdits(session, 'circular', session.editorState, session.version, sessionSourceFactsOf(session.version, false), NONE_DRAWN);
   assert.equal(edits.resultsRecordPythonPaint, false);
   assert.equal(createSavedResultPlan(results, admission, edits).kind, 'MUTATING');
-  const edits46 = savedResultEdits(session, 'circular', session.editorState, session.version, sessionSourceFactsOf(46, false));
+  const edits46 = savedResultEdits(session, 'circular', session.editorState, session.version, sessionSourceFactsOf(46, false), NONE_DRAWN);
   // The Result also holds the label binder's marks, which Load drops (OV-3848): one transform, not the records.
   assert.equal(createSavedResultPlan(results, admission, edits46).operationsByResult[0].callerTransforms.length, 1);
   const unmarked = results.map((result) => ({ ...result, content: String(result.content).replace(/ data-label-(?:editable|key)="[^"]*"/g, '') }));
@@ -1681,7 +1684,7 @@ test('Load names the color-rule rows of a Result an older build saved, by the lo
   const session = sessionFixture(RULE_CAPTIONS);
   const results = normalizeLogicalResults(session.results);
   const admission = admitFeatureCatalog(session.editorState.featureCatalog, results, { adopt: true, mode: 'circular' });
-  const edits = savedResultEdits(session, 'circular', session.editorState, session.version, sessionSourceFactsOf(session.version, false), session.modes.circular.config.rules);
+  const edits = savedResultEdits(session, 'circular', session.editorState, session.version, sessionSourceFactsOf(session.version, false), NONE_DRAWN, session.modes.circular.config.rules);
   const svg = parseSvgText(results[0].content);
   const ruleRows = () => savedLegendRows(svg).filter(([key]) => key.startsWith('Complex'));
   const stroke = () => svg.querySelectorAll('g[data-legend-key]')
@@ -1706,6 +1709,24 @@ test('Load names the color-rule rows of a Result an older build saved, by the lo
   assert.deepEqual(createSavedResultPlan([{ ...results[0], content: '<svg/>' }], admission, edits), createEmptySvgMutationPlan(1));
 });
 
+// OV-3803: Load keys the loaded rules in the type colors of the drawing and
+// the types the Result draws, as Python keyed the saved rows: a rule of the
+// type color value of a caption also written in a literal color is the row
+// of its type's color.
+test('Load names a saved row of a rule of the type color value by its type\'s color (OV-3803)', () => {
+  const session = sessionFixture(RULE_CAPTIONS);
+  const results = normalizeLogicalResults(session.results);
+  const admission = admitFeatureCatalog(session.editorState.featureCatalog, results, { adopt: true, mode: 'circular' });
+  const saved = savedResultEdits(session, 'circular', session.editorState, session.version, sessionSourceFactsOf(session.version, false), NONE_DRAWN, session.modes.circular.config.rules);
+  const [cox1, cox2] = saved.rules;
+  const edits = { ...saved, rules: [{ ...cox1, color: 'palette' }, cox2], palette: { CDS: '#ffe700', default: '#d3d3d3' } };
+  const svg = parseSvgText(results[0].content);
+  const { callerTransforms } = createSavedResultPlan(results, admission, edits).operationsByResult[0];
+  assert.deepEqual(callerTransforms.map((transform) => transform(svg)), [true]);
+  assert.deepEqual(savedLegendRows(svg).filter(([key]) => key.startsWith('Complex IV')).map(([key, name]) => [key, name]),
+    [['Complex IV [#ffe700]', 'Complex IV'], ['Complex IV [#1f77b4]', 'Complex IV']]);
+});
+
 // The other allocated key: a rule named like a renderer row of another swatch
 // (`tRNA` in red beside the tRNA type row). A row this build named, a row a
 // rename shows under another key, and a row no loaded rule draws stay as saved.
@@ -1724,11 +1745,13 @@ test('Load names a saved rule row keyed for a renderer row of another swatch, an
   const edits = {
     featureColorOverrides: {}, featureStrokeOverrides: {}, legendEntries: [], legendColorOverrides: {}, legendStrokeOverrides: {},
     originalLegendColors: {}, originalLegendOrder: ['tRNA', 'tRNA [#ff0000]', 'rRNA [#ff0000]'], mode: 'circular', resultsRecordPythonPaint: true,
-    rules: [{ feat: 'CDS', qual: 'gene', val: '^a$', color: '#ff0000', cap: 'tRNA' }]
+    rules: [{ feat: 'CDS', qual: 'gene', val: '^a$', color: '#ff0000', cap: 'tRNA' }], palette: {}
   };
+  // A Result whose catalog renders no feature (the rows read no type color).
+  const admission = { renderedFeaturesByResult: [new Map()] };
   const name = (svg) => {
     const results = [{ name: 'figure.svg', content: serializeNode(svg) }];
-    const { callerTransforms } = createSavedResultPlan(results, null, edits).operationsByResult[0];
+    const { callerTransforms } = createSavedResultPlan(results, admission, edits).operationsByResult[0];
     return callerTransforms.map((transform) => transform(svg));
   };
   const older = savedFigure(legendRow('tRNA', 7), ruleRow('tRNA [#ff0000]', 31), ruleRow('rRNA [#ff0000]', 55));
@@ -1756,12 +1779,12 @@ test('Load names a saved rule row keyed for a renderer row of another swatch, an
 const ONE_COLOR_CAPTION = (session) => JSON.parse(JSON.stringify(session).split('Complex IV [#1f77b4]').join('Complex III'));
 test('Load moves a one-color rule row saved under its color ID, with its stored Legend edits, to the key of the read caption (F2)', () => {
   const full = sessionFixture(RULE_CAPTIONS);
-  assert.equal(savedResultEdits(full, 'circular', full.editorState, full.version, sessionSourceFactsOf(full.version, false), full.modes.circular.config.rules).legendRekeys.size, 0,
+  assert.equal(savedResultEdits(full, 'circular', full.editorState, full.version, sessionSourceFactsOf(full.version, false), NONE_DRAWN, full.modes.circular.config.rules).legendRekeys.size, 0,
     'a caption in two colors keeps its keys');
   const session = ONE_COLOR_CAPTION(full);
   const results = normalizeLogicalResults(session.results);
   const admission = admitFeatureCatalog(session.editorState.featureCatalog, results, { adopt: true, mode: 'circular' });
-  const edits = savedResultEdits(session, 'circular', session.editorState, session.version, sessionSourceFactsOf(session.version, false), session.modes.circular.config.rules);
+  const edits = savedResultEdits(session, 'circular', session.editorState, session.version, sessionSourceFactsOf(session.version, false), NONE_DRAWN, session.modes.circular.config.rules);
   assert.deepEqual([...edits.legendRekeys], [['Complex IV [#ffe700]', 'Complex IV']]);
   assert.deepEqual(edits.rules.map((rule) => rule.cap), ['Complex IV', 'Complex III', 'Complex I']);
   assert.deepEqual(Object.keys(edits.legendStrokeOverrides), ['Complex IV'], 'the stroke moves to the new key');
@@ -1777,6 +1800,28 @@ test('Load moves a one-color rule row saved under its color ID, with its stored 
   const row = svg.querySelectorAll('g[data-legend-key]').find((each) => each.getAttribute('data-legend-key') === 'Complex IV');
   assert.equal(row.querySelector('path').getAttribute('stroke'), '#d62728', 'the saved stroke stays on its row');
   assert.equal(reconcileMountedResult(svg, createEmptySvgMutationPlan(1).operationsByResult[0]).legendChanged, false);
+});
+
+// Load re-keys the rule rows of a batch's saved Results in each Result alone, in what it renders
+// (`SavedDrawnResults`), as Python keys each Result: a rule for every type of the type color value draws
+// `Ribosomal [#54bcf8]` in a Result that draws rRNA and CDS, and `Ribosomal` in one that draws only CDS, so a caption
+// saved as `Ribosomal [#54bcf8]` re-keys a row of each Result, and the re-keys of every Result reach the Legend records.
+test('Load re-keys the saved rule rows of each Result of a batch in what that Result renders', async () => {
+  const { savedRuleRowRekeys } = await import('../../gbdraw/web/js/services/specific-color-rules.js');
+  const session = sessionFixture(RULE_CAPTIONS);
+  const palette = { rRNA: '#71ee7d', CDS: '#54bcf8', default: '#d3d3d3' };
+  const rules = [
+    { feat: '*', qual: 'product', val: 'x', color: 'palette', cap: 'Ribosomal' },
+    { feat: 'CDS', qual: 'product', val: 'y', color: '#54bcf8', cap: 'Ribosomal [#54bcf8]' }
+  ];
+  const typesByResult = [['rRNA', 'CDS'], ['CDS']];
+  const rekeysOf = (types) => [...savedRuleRowRekeys({ rules, pythonRows: new Map(), originalLegendOrder: [], palette, features: types.map((type) => ({ type })) })];
+  const [twoTypes, oneType] = typesByResult.map(rekeysOf);
+  assert.deepEqual(twoTypes, [['Ribosomal [#54bcf8] (2)', 'Ribosomal [#54bcf8]']]);
+  assert.deepEqual(oneType, [['Ribosomal [#54bcf8]', 'Ribosomal']]);
+  const drawn = { renderedFeaturesByResult: typesByResult.map((types) => new Map(types.map((type, index) => [`f${index}`, { type }]))), palette };
+  const edits = savedResultEdits(session, 'circular', {}, session.version, sessionSourceFactsOf(session.version, false), drawn, rules);
+  assert.deepEqual([...edits.legendRekeys], [...twoTypes, ...oneType], 'the re-keys of each Result, the first Result first');
 });
 
 // OV-288 (R15-4): the stroked repeat_region row has a Legend color of its
@@ -1852,7 +1897,7 @@ test('Load records no stroke Python is not known to have drawn', () => {
 // Python's paint on it the same way.
 test('Load records Python\'s paint on a Session 44 Result', () => {
   const session = sessionFixture('two-mode-project.v44.gbdraw-session.json.gz');
-  const edits = savedResultEdits(session, 'linear', session.editorState, session.version, sessionSourceFactsOf(session.version, false));
+  const edits = savedResultEdits(session, 'linear', session.editorState, session.version, sessionSourceFactsOf(session.version, false), NONE_DRAWN);
   assert.deepEqual(Object.keys(edits.legendStrokeOverrides), ['tRNA_RENAMED']);
   assert.deepEqual(edits.legendColorOverrides, { CDS: '#112233' });
   assert.equal(Object.keys(edits.featureColorOverrides).length, 2);

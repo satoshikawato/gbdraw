@@ -10,7 +10,8 @@ import { displayedLegendRowColors, editLegendRow, LIVE_EDIT_DOMAINS, namedLegend
 import { draftLegendRows } from '../../services/legend-draft-rows.js';
 import { reportRuleRunFailure } from '../rule-matching.js';
 import { ruleMatcher, ruleMatchesFeature } from '../../services/rule-matchers.js';
-import { appliedFeatureColorOf, resolveColorToHex } from '../../utils/color-utils.js';
+import { appliedFeatureColorOf, appliedFeatureColors, appliedRuleFill, isTypeColorValue, resolveColorToHex } from '../../utils/color-utils.js';
+import { TYPE_COLOR_VALUE } from '../../contracts/schema.generated.js';
 import { getFeatureColorRuleHash, getFeatureHashCandidates } from '../../services/feature-utils.js';
 import { exactRegexValue, literalPatternText, namedFeatureInstance } from '../../services/feature-selector.js';
 import {
@@ -30,8 +31,8 @@ import {
   setLegendColor,
   setLegendStroke
 } from '../../services/drawing/paint.js';
-import { displayedLegendRowContext } from '../../services/feature-visibility.js';
-import { colorRuleGroupTakes, colorRuleLegendGroups, drawnFeatureRowKeys, groupLegendRowKeys, otherFeatureRowKey } from '../../services/specific-color-rules.js';
+import { displayedLegendRowContext, displayedRuleFills } from '../../services/feature-visibility.js';
+import { colorRuleGroupTakes, colorRuleLegendGroups, drawnFeatureRowKeys, groupLegendRowKeys, joinedRuleColor, otherFeatureRowKey } from '../../services/specific-color-rules.js';
 import { drawnBlockStrokeElement, featureStrokeElements } from '../../services/feature-dom.js';
 import { pythonDrawnAttribute } from '../../services/result-paint-bases.js';
 import {
@@ -110,7 +111,7 @@ import { msg } from '../../utils/i18n.js';
  */
 /**
  * The rules the Legend row of key `key` draws.
- * @typedef {(key: PythonLegendKey) => ColorRule[]} GetLegendRowRulesPort
+ * @typedef {(drawing: DrawingState, key: PythonLegendKey) => ColorRule[]} GetLegendRowRulesPort
  */
 /**
  * The drawn type whose "other" row `key` is: the row the drawing names for the type's features of no rule
@@ -124,8 +125,10 @@ import { msg } from '../../utils/i18n.js';
  */
 /**
  * The next rule table of a rename of a row's rules: `rows` take `patch`, each in its row, unless they join the
- * listed row of key `joins`, which keeps its place (OV-2193).
- * @typedef {(rows: readonly ColorRule[], patch: { cap: string, color: string }, joins: PythonLegendKey | null) => SpecificRuleBuild} ReviseColorRulesPort
+ * listed row of key `joins`, which keeps its place (OV-2193). `keepsColors`: the rename keeps the row's color, so each
+ * rule keeps its own color (OV-3806).
+ * @typedef {(rows: readonly ColorRule[], patch: { cap: string, color: string }, joins: PythonLegendKey | null,
+ *   keepsColors?: boolean) => SpecificRuleBuild} ReviseColorRulesPort
  */
 /**
  * Runs an action once the color rule matches of `rules` are prepared: the rule owner prepares the rules it builds.
@@ -295,6 +298,33 @@ const typeDefaultRowRename = ({ listed, dormant }, row, type, name, keepDormant)
     ? [{ caption: /** @type {LegendCaption} */ (name), originalCaption: typeKey, color: row.color, featureIds: [] }] : [];
   if (namesType || kept.length !== dormant.length) keepDormant([...kept, ...typeName]);
   return /** @type {LegendCaption} */ (namesType ? key : name);
+};
+
+// The colors of a Legend rename: `color`, the row's color after it (its live row's and the Legend's); whether it
+// keeps the row's color; and `written`, the color the rules it writes take. A rename that keeps the row's color keeps
+// each feature's own color (OV-3806), in every branch of the rename: the row's rules take the new name only
+// (`keepsColor`), and rules written for its features (a feature alone in its row, "This feature only", a split) take
+// the type color value where each of those features follows it now: the rule that colors it is of that value, or no
+// rule and no fill record colors it and it draws its type's color (a type's default row). Otherwise they take the
+// hex the row shows. A rename without features reads its row's rules. A Merge into a row of another color recolors.
+// Reads prepared rule matches (the rename runs once they are).
+/**
+ * @param {Pick<LegendRenameRequest, 'finalColor' | 'currentColor'>} request
+ * @param {{ drawing: Pick<DrawingState, 'manualSpecificRules' | 'featureColorOverrides'>, features: readonly ColorFeature[],
+ *   sourceRules: readonly Partial<SpecificColorRule>[], typeColorOf: (type: string | undefined) => string | undefined }} written
+ *   The features the rename writes rules for, the rules that draw the renamed row, and the applied type colors.
+ * @returns {{ color: string, keepsColor: boolean, written: string }}
+ */
+const legendRenameColors = (request, { drawing, features, sourceRules, typeColorOf }) => {
+  const color = resolveColorToHex(request.finalColor || request.currentColor) || '#cccccc';
+  const keepsColor = color.toLowerCase() === (resolveColorToHex(request.currentColor) || '#cccccc').toLowerCase();
+  const matches = ruleMatcher(drawing.manualSpecificRules);
+  const followed = features.length === 0 ? sourceRules.map((rule) => rule.color)
+    : features.map((feature) => matches.first(feature)?.color
+      ?? fillRecordOf(getFeatureOverride(drawing.featureColorOverrides, feature))?.color
+      ?? (resolveColorToHex(typeColorOf(feature.type) ?? '')?.toLowerCase() === color.toLowerCase() ? TYPE_COLOR_VALUE : color));
+  const followsType = keepsColor && followed.length > 0 && followed.every(isTypeColorValue);
+  return { color, keepsColor, written: followsType ? TYPE_COLOR_VALUE : color };
 };
 
 // Without History (a test of this owner, a rename in its caller's step), a step's function runs alone.
@@ -591,8 +621,9 @@ export const createFeatureColorActions = ({
    * @returns {string | null}
    */
   const findExistingCaptionColor = (drawing, feat, caption) => {
-    const ruleColor = findExistingColorForCaption(feat, caption)?.color;
-    if (ruleColor) return ruleColor;
+    // A rule of the type color value gives the color it draws the feature's row in (`joinedRuleColor`).
+    const joined = joinedRuleColor(findExistingColorForCaption(feat, caption)?.rule, feat.type, appliedFeatureColors(state));
+    if (joined) return joined.shown;
 
     const legendEntry = findScopeLegendRow(drawing, caption);
     const legendColor = listedRowColor(drawing, legendEntry);
@@ -760,10 +791,11 @@ export const createFeatureColorActions = ({
     )) {
       return false;
     }
-    if (!liveFeatureColorMatches(feature, color)) return false;
-    if (!requireLegend) return true;
-    const legendEntry = findLegendRowOfName(drawing, /** @type {LegendRowName} */ (caption), color);
-    return Boolean(legendEntry && colorsMatch(listedRowColor(drawing, legendEntry), color));
+    // The figure and the Legend show the fill the color draws (the type color value: the type's color).
+    const fill = appliedRuleFill(state, color, feature.type);
+    const legendEntry = requireLegend ? findLegendRowOfName(drawing, /** @type {LegendRowName} */ (caption), fill) : null;
+    return liveFeatureColorMatches(feature, fill)
+      && (!requireLegend || Boolean(legendEntry && colorsMatch(listedRowColor(drawing, legendEntry), fill)));
   };
 
   // The popup shows the fill an edit gave its feature; scope dialogs leave it open (OV-1278).
@@ -899,10 +931,10 @@ export const createFeatureColorActions = ({
   /** @param {DrawingState} drawing @param {LegendRenameRequest} request */
   const applyPreparedLegendRename = async (drawing, request) => {
     const caption = normalizeCaption(request.finalCaption || request.newCaption);
-    const color = resolveColorToHex(request.finalColor || request.currentColor) || '#cccccc';
     if (!caption) return false;
     const features = (request.features || []).filter(Boolean);
-    const sourceRules = getLegendRowRules(request.sourceKey);
+    const sourceRules = getLegendRowRules(drawing, request.sourceKey);
+    const { color, keepsColor, written } = legendRenameColors(request, { drawing, features, sourceRules, typeColorOf: (type) => appliedFeatureColorOf(state, type) });
     // OV-244 (c): a type's palette row renamed whole keeps its features and
     // its color and takes the new name, which Python's row names draw. The
     // test the row's color edit takes (D-15, `paletteRowType`) decides it, so
@@ -914,7 +946,7 @@ export const createFeatureColorActions = ({
     // of a row of one feature takes the whole row, whichever scope it has.
     const namesRowOnly = !request.joins && takesWholeRow(request.sourceKey, features)
       && paletteRowType(drawing, request.sourceKey, features) !== null
-      && !colorRuleLegendGroups(drawing.manualSpecificRules).some((group) => captionsMatch(group.name, caption) && colorsMatch(group.color, color));
+      && !colorRuleLegendGroups(drawing.manualSpecificRules, displayedRuleFills(state, drawing)).some((group) => captionsMatch(group.name, caption) && colorsMatch(group.color, color));
     if ((sourceRules.length || features.length) && !namesRowOnly) {
       const oldEntry = drawing.legendEntries.value.find((entry) => legendEntryKey(entry) === request.sourceKey);
       // OV-158 (Owner decision 2026-10-07): a renamed row keeps its place
@@ -927,8 +959,8 @@ export const createFeatureColorActions = ({
       const retireOld = Boolean(oldEntry) && features.length > 0 && takesWholeRow(request.sourceKey, features);
       const joins = request.joins ?? null;
       const rules = request.sourceScope === 'group' && sourceRules.length
-        ? reviseColorRules(sourceRules, { cap: caption, color }, joins)
-        : groupColorRules(features, color, caption, retireOld && !joins ? 'row' : 'group', joins);
+        ? reviseColorRules(sourceRules, { cap: caption, color: written }, joins, keepsColor)
+        : groupColorRules(features, written, caption, retireOld && !joins ? 'row' : 'group', joins);
       return commitRuleWrite(rules, msg('Rename legend item'), {
         drawing,
         previousLegendIntents: retireOld && oldEntry ? [{ caption: request.sourceKey, color: listedRowColor(drawing, oldEntry) }] : [],
@@ -1060,7 +1092,8 @@ export const createFeatureColorActions = ({
     // of that name, the one in the renamed row's color (one name and one
     // color share a Legend row), else the first.
     const namedGroups = group || targetRow ? []
-      : colorRuleLegendGroups(drawing.manualSpecificRules).filter((candidate) => captionsMatch(candidate.name, newCaption));
+      : colorRuleLegendGroups(drawing.manualSpecificRules, displayedRuleFills(state, drawing))
+        .filter((candidate) => captionsMatch(candidate.name, newCaption));
     const targetGroup = group || namedGroups.find((candidate) => colorsMatch(candidate.color, currentColor)) || namedGroups[0] || null;
     /** @param {readonly ColorFeature[]} rowFeatures */
     const featureTypes = (rowFeatures) => new Set(rowFeatures.map((feature) => feature?.type));
@@ -1078,7 +1111,7 @@ export const createFeatureColorActions = ({
       types: otherLegendRowType(legendEntryKey(targetRow)) === null ? featureTypes(getFeaturesForLegendCaption(legendEntryKey(targetRow))) : new Set(),
       ruleOnly: false
     } : targetGroup && { key: null, caption: targetGroup.name, color: targetGroup.color, types: new Set(targetGroup.types), ruleOnly: true };
-    const featureOrRuleRename = features.length > 0 || getLegendRowRules(request.sourceKey).length > 0;
+    const featureOrRuleRename = features.length > 0 || getLegendRowRules(drawing, request.sourceKey).length > 0;
     // OV-62 (PD-OI-061 amended): two rows merge only when each draws features of
     // one type and the type is the same. A row without features (GC content,
     // GC skew), rows of different types, and a row that spans several types
@@ -1172,7 +1205,9 @@ export const createFeatureColorActions = ({
    */
   const applyColorToFeatureGroup = async (drawing, features, caption, color, scope = 'group') => {
     if (!features?.length || !normalizeCaption(caption)) return false;
-    const existingEntry = findLegendRowOfName(drawing, caption, color);
+    // The rules take `color`; the Legend and the popup show the fill it draws (`appliedRuleFill`).
+    const fill = appliedRuleFill(state, color, features[0].type);
+    const existingEntry = findLegendRowOfName(drawing, caption, fill);
     const contributors = getFeaturesForLegendCaption(caption);
     const captionOf = effectiveLegendCaptions();
     const selectedIds = new Set(features.map(feature => feature.svg_id));
@@ -1187,10 +1222,10 @@ export const createFeatureColorActions = ({
         if (replacesExistingGroup) {
           // An intent's `caption` is its row's key; its `name` the rule's caption.
           const intent = intents.find(entry => captionsMatch(entry.name ?? entry.caption, caption)
-            && colorsMatch(entry.color, color));
+            && colorsMatch(entry.color, fill));
           if (intent) setLegendColor(drawing.slices.paint, /** @type {PythonLegendKey} */ (intent.caption), intent.color);
         }
-        updateClickedFeatureLegendState(features, color);
+        updateClickedFeatureLegendState(features, fill);
       }
     });
   };
@@ -1209,7 +1244,7 @@ export const createFeatureColorActions = ({
     // A type's "other" row is drawn in its type's default color, as its own row is (PD-OI-089).
     const type = otherLegendRowType(/** @type {PythonLegendKey} */ (normalizeCaption(caption))) ?? normalizeCaption(caption);
     if (!features.every((feature) => feature?.type === type)
-      || getLegendRowRules(/** @type {PythonLegendKey} */ (normalizeCaption(caption))).length > 0) return null;
+      || getLegendRowRules(drawing, /** @type {PythonLegendKey} */ (normalizeCaption(caption))).length > 0) return null;
     const matches = ruleMatcher(drawing.manualSpecificRules);
     return features.every((feature) => matches.matchesAny(feature) === false
       && !getFeatureOverride(drawing.featureColorOverrides, feature)) ? type : null;
@@ -1243,7 +1278,7 @@ export const createFeatureColorActions = ({
   // color in the rule commit's step, so a merged row stays one row (D-35).
   /** @param {DrawingState} drawing @param {readonly PythonLegendKey[]} keys @param {string} color */
   const applyColorToLegendSpecificRules = async (drawing, keys, color) => {
-    const rows = keys.map((key) => ({ key, rules: getLegendRowRules(key) }));
+    const rows = keys.map((key) => ({ key, rules: getLegendRowRules(drawing, key) }));
     const rowRules = rows.flatMap((row) => row.rules);
     const legendOnly = rows.filter((row) => row.rules.length === 0).map((row) => row.key);
     const specificRules = rowRules.filter(rule => !isHashSpecificRule(rule));
@@ -1512,7 +1547,10 @@ export const createFeatureColorActions = ({
     } else if (choice === 'useExisting') {
       if (existingCaptionColor) {
         const targetLegendName = normalizeCaption(legendName) || normalizeCaption(getEffectiveLegendCaption(feat));
-        await setFeatureColor(drawing, feat, existingCaptionColor, legendRowName(targetLegendName));
+        // A row a rule of the type color value draws for the feature's type keeps that value, so the feature
+        // stays in it after a palette change (`joinedRuleColor`); any other row, the color it shows.
+        const joined = joinedRuleColor(findExistingColorForCaption(feat, legendName ?? '')?.rule, feat.type, appliedFeatureColors(state));
+        await setFeatureColor(drawing, feat, joined?.written ?? existingCaptionColor, legendRowName(targetLegendName));
       }
     }
 
@@ -1710,20 +1748,21 @@ export const createFeatureColorActions = ({
     const feature = clickedFeature.value?.feat;
     if (!feature || choice === 'cancel') return false;
     const caption = getEffectiveLegendCaption(feature);
-    // The reset color is the palette default of the feature being reset.
-    const color = appliedFeatureColorOf(state, feature.type);
+    // The reset color is the type color value: the feature follows its type's
+    // color (palette and Default colors), also after either changes.
     // A type without a palette color has nothing to reset to.
+    const color = appliedFeatureColorOf(state, feature.type) ? TYPE_COLOR_VALUE : '';
     if (choice === 'this_with_legend') return color ? setFeatureColor(drawing, feature, color, legendRowName(caption)) : false;
     // "Reset all" resets the features of the row: the rules that draw it, by its key.
-    const rowRules = new Set(getLegendRowRules(caption));
+    const rowRules = new Set(getLegendRowRules(drawing, caption));
     // "This feature only" takes back the `hash` rules that name the feature, in
     // Python: a rule another copy of it shares keeps coloring that copy. A
-    // feature that another rule still colors takes its palette color by itself,
-    // under the name Python gives it (its type's "other" row, OV-3350).
+    // feature that another rule still colors takes the type color value by
+    // itself, without a caption: the Legend reads it as a feature of no rule.
     /** @type {SpecificRuleBuild} */
     const reset = choice === 'all'
       ? (current) => current.filter(rule => !rowRules.has(rule))
-      : groupColorRules([feature], color || '', '', 'reset');
+      : groupColorRules([feature], color, '', 'reset');
     const applied = await commitRuleWrite(reset, msg('Reset feature color'), { drawing });
     if (applied) clickedFeature.value = null;
     return applied;

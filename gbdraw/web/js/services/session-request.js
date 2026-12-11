@@ -68,7 +68,9 @@ import {
   circularRequestSlotsWithPlacedLanes
 } from './circular-track-slot-model.js';
 import { countGenBankRecords } from './genbank-header.js';
-import { LEGEND_EDIT_CONFIG_PATHS, legendEditConfigLeaves, pythonLegendRowKeys } from './legend-draft-rows.js';
+import { LEGEND_EDIT_CONFIG_PATHS, legendEditConfigLeaves, pythonLegendRowKeys, pythonRowsOfResults } from './legend-draft-rows.js';
+import { drawingDrawnResults } from './feature-visibility.js';
+/** @import { DisplayedDrawnInputs } from './feature-visibility.js' */
 /** @import { LegendEditConfigLeaves } from './legend-draft-rows.js' */
 import { DEFAULT_LINEAR_OUTPUT_PREFIX, downloadSafeName } from '../utils/download-names.js';
 import { projectCircularMeasureDraft } from './circular-track-measure.js';
@@ -3575,22 +3577,25 @@ export const requestLabelProjection = (state, drawing) => {
  * The config leaves of the drawing's Legend row edits and canvas padding (`legendEditConfigLeaves`): the one
  * projection Generate's request and the automatic rerender's write (issue #1427). The drawing is the shown one.
  * Python's rows are those of every Result of the drawing (`pythonLegendRowKeys`), so the leaves do not depend on
- * which Result of a batch is shown. The drawing view a Gallery publication rebuilds holds no paint or canvas slice,
- * and sends none of these leaves.
- * @param {RequestTableState} state
+ * which Result of a batch is shown. The rule rows are keyed in each Result alone (what it draws and Python's rows of
+ * it, `drawingDrawnResults`), and are those of any Result.
+ * The drawing view a Gallery publication rebuilds holds no paint or canvas slice, and sends none of these leaves.
+ * @param {RequestTableState & DisplayedDrawnInputs} state
  * @param {RequestDrawing} drawing
  * @returns {LegendEditConfigLeaves}
  */
 export const requestLegendEditLeaves = (state, drawing) => {
   if (!drawing.slices) return {};
   const inventory = state.originalLegendOrder ? state.originalLegendOrder.value : [];
+  const results = state.results ? state.results.value : [];
   return legendEditConfigLeaves({
     legendEntries: drawing.legendEntries.value,
     deletedLegendEntries: drawing.deletedLegendEntries.value,
     dormantLegendEntries: drawing.dormantLegendEntries.value,
     originalLegendOrder: inventory,
-    pythonRowKeys: pythonLegendRowKeys(inventory, state.results ? state.results.value : []),
+    pythonRowKeys: pythonLegendRowKeys(inventory, results),
     rules: drawing.manualSpecificRules,
+    results: drawingDrawnResults(state, drawing, requestDrawingMode(drawing), pythonRowsOfResults(results)),
     canvasPadding: drawing.canvasPadding
   });
 };
@@ -9297,7 +9302,7 @@ const referencedResourceIds = (value, ids = new Set()) => {
 /**
  * The live editor intent a redraw of the committed Session reads from the page: the Legend row edits and canvas
  * padding, the per-feature edits (design Q4), and the editor tables `tables` names, with the resources they write.
- * @param {RequestTableState} state
+ * @param {RequestTableState & DisplayedDrawnInputs} state
  * @param {RequestDrawing} drawing
  * @param {CanonicalRecord[]} records The request's records, which per-feature edits name.
  * @param {Readonly<Record<string, boolean>>} tables
@@ -9396,7 +9401,7 @@ export const projectCommittedEditorIntent = ({
   });
   const records = candidate.renderRequest.records;
   // `state` is the app state (state.js), which holds the refs the tables read.
-  const readIntent = () => readCommittedEditorIntent(/** @type {RequestTableState} */ (state), drawing, records, tables);
+  const readIntent = () => readCommittedEditorIntent(/** @type {RequestTableState & DisplayedDrawnInputs} */ (state), drawing, records, tables);
   const intent = readIntent();
   replaceLegendEditLeaves(options, intent.legendLeaves);
   options.featureOverrides = intent.featureOverrides;
