@@ -14,7 +14,7 @@ from pandas import DataFrame
 from gbdraw.core.color import HEX_COLOR_DIGITS, normalize_hex_color
 from gbdraw.core.numeric import ascii_float
 from gbdraw.exceptions import ValidationError
-from gbdraw.features.objects import FeatureLocationPart, RunPiece, runs
+from gbdraw.features.objects import FeatureLocationPart, RunPiece, going_on_ends, runs
 from gbdraw.io.colors import COLOR_NAMES, resolve_color_to_hex
 from gbdraw.io.record_select import RecordSelector
 
@@ -867,8 +867,9 @@ def mark_parts(annotation: ResolvedRegionAnnotation, *, join_origin: bool) -> tu
     circle (``join_origin``, a Circular drawing, and not ``RegionDisplayParts.shares_circle``) reads its axis as
     a circle, so the pieces meet over its end: at its display cut, the start of a rotated Circular drawing, and
     over the origin. A Linear record ends at its display cut, and so does a record that shares one circle with
-    other records (the gap to the next record starts there), so their pieces stay cut there; the two sides of a
-    span across the origin that do not meet leave those ends open.
+    other records (the gap to the next record starts there), so their pieces stay cut there. A piece is open at
+    an end the region goes on past (``features.objects.going_on_ends``, the one rule the feature blocks read): the
+    two sides of a span across the origin that the drawing does not join are open there.
     """
 
     display = annotation.display_parts
@@ -903,21 +904,15 @@ def mark_parts(annotation: ResolvedRegionAnnotation, *, join_origin: bool) -> tu
     # highest end of the pieces is the length of that circle.
     circle = max((part.end for _index, part in drawn), default=None) if closes_circle else None
     contacts = frozenset({0}) if annotation.crosses_origin else frozenset()
+    # Open where the region goes on into the next piece (``going_on_ends``); inside a run those are not ends.
+    for position, (low, high) in zip(pieces, going_on_ends([read(position) for position in pieces], contacts)):
+        index, part = drawn[position]
+        drawn[position] = (
+            index, replace(part, capped_start=part.capped_start and not low, capped_end=part.capped_end and not high)
+        )
     # The parts in the order of the segments: each run where its first piece is drawn.
     grouped = sorted(runs(pieces, read, contacts, circle), key=lambda run: run[0])
-    parts = [_run_part([drawn[position][1] for position in run]) for run in grouped]
-    if not annotation.crosses_origin:
-        return tuple(parts)
-    # The piece of the side that ends at the record's end that holds that end, and the first piece of the side
-    # that starts at 0: where they are not one part, those ends are open.
-    before = max(position for position, (index, _part) in enumerate(drawn) if ranks[index] == 0)
-    after = min(position for position, (index, _part) in enumerate(drawn) if ranks[index] == 1)
-    for number, run in enumerate(grouped):
-        if run[-1] == before and after not in run:
-            parts[number] = replace(parts[number], capped_end=False)
-        if run[0] == after and before not in run:
-            parts[number] = replace(parts[number], capped_start=False)
-    return tuple(parts)
+    return tuple(_run_part([drawn[position][1] for position in run]) for run in grouped)
 
 
 def _run_part(run: Sequence[MarkPart]) -> MarkPart:

@@ -344,19 +344,25 @@ def feature_pieces(feature: FeatureObject) -> list[RunPiece]:
         [location_run_piece(part) for part in feature.location] if feature.display_parts is None
         else [display_run_piece(part) for part in feature.display_parts]
     )
-    links = [goes_on(last, piece, feature.part_contacts) for last, piece in zip(pieces, pieces[1:])]
-    return [_opened(piece, entered, left) for piece, entered, left in zip(pieces, [False, *links], [*links, False])]
+    return [
+        piece._replace(location=piece.location._replace(
+            open_start=piece.location.open_start or low, open_end=piece.location.open_end or high,
+        ))
+        for piece, (low, high) in zip(pieces, going_on_ends(pieces, feature.part_contacts))
+    ]
 
 
-def _opened(piece: RunPiece, entered: bool, left: bool) -> RunPiece:
-    """``piece`` open also at the end the feature comes into it from (``entered``) and the end it goes on from
-    (``left``), read along the axis in its direction."""
+def going_on_ends(pieces: Sequence[RunPiece], contacts: Set[int]) -> list[tuple[bool, bool]]:
+    """For each of ``pieces`` (in the feature's traversal order), whether the feature goes on past its low and its
+    high end on the display axis: into the piece after it, or from the piece before it (``goes_on``). The one rule
+    of the ends a feature's drawing leaves open for its neighbour (OV-4056): its blocks (``feature_pieces``) and the
+    parts of a region's mark, its underlay among them (``annotations.models.mark_parts``), read it."""
 
-    low, high = (entered, left) if piece.orientation == 1 else (left, entered)
-    location = piece.location
-    return piece._replace(
-        location=location._replace(open_start=location.open_start or low, open_end=location.open_end or high)
-    )
+    links = [goes_on(last, piece, contacts) for last, piece in zip(pieces, pieces[1:])]
+    return [
+        (entered, left) if piece.orientation == 1 else (left, entered)
+        for piece, entered, left in zip(pieces, [False, *links], [*links, False])
+    ]
 
 
 def runs(
@@ -481,6 +487,7 @@ __all__ = [
     "feature_pieces",
     "feature_runs",
     "goes_on",
+    "going_on_ends",
     "linear_drawn_parts",
     "location_run_piece",
     "run_ends",
