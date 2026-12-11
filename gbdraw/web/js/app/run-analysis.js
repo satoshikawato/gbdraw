@@ -50,10 +50,10 @@ import {
   splitLosatSourceResult
 } from '../services/linear-sources.js';
 import {
-  committedCardRecords, drawnRecordIdentities, linearSeqRecordKey, offRecordRequestRecords, recordKeyMoves,
+  committedCardRecords, drawnRecordIdentities, linearSeqRecordKey, offRecordRequestRecords,
   recordSelectorNumber
 } from '../services/record-draw-selection.js';
-/** @import { CommittedCardRecords, DrawnRecordIdentity, RecordIdentitySources } from '../services/record-draw-selection.js' */
+/** @import { CommittedCardRecords, DrawnRecordIdentity, EditMoves, RecordIdentitySources } from '../services/record-draw-selection.js' */
 import { moveInstanceRuleRecords } from '../services/feature-selector.js';
 import {
   cancelDiagramGeneration,
@@ -185,6 +185,7 @@ import {
   readParsedSequenceRecords,
   circularDepthRowsAfterRead,
   committedRequestIdentities,
+  generateEditMoves,
   planRingScales
 } from '../services/record-discovery.js';
 import {
@@ -3023,15 +3024,14 @@ export const createRunAnalysis = ({
   };
 
   /**
-   * The identities of the records `committed` drew (OV-1949, OV-3846): those its Generate kept with it, else (a
-   * Session Load) read from the files it was drawn from (`committedRequestIdentities`). The one reading of the
-   * records a Replace's rows continue from: the feature edits a Generate moves (`recordKeyMoves`) and the Depth rows a
-   * card edit moves (`committedCardRecordsOf`), with the cards whose request file could not be read (`unread`).
+   * What the records `committed` drew (OV-1949, OV-3846) are read from: the identities its Generate kept with it, else
+   * (a Session Load) its records and files, with `drawing`'s cards and files now; none for a request of the other mode.
+   * The one reading of the records a Replace's rows continue from: the feature edits a Generate moves
+   * (`generateEditMoves`) and the Depth rows a card edit moves (`committedCardRecordsOf`, `committedRequestIdentities`).
    * @param {CommittedCanonicalSession | null | undefined} committed @param {DrawingState} drawing
    * @param {RecordIdentitySources} sources the drawing's record lists now
-   * @returns {Promise<import('../services/record-discovery.js').CommittedIdentities>}
    */
-  const committedIdentitiesOf = (committed, drawing, sources) => committedRequestIdentities({
+  const committedReadOf = (committed, drawing, sources) => ({
     records: committed && committed.renderRequest.mode === drawing.mode ? committed.renderRequest.records || [] : [],
     kept: committed ? committedRecordIdentities.get(committed.resources) : undefined,
     resources: committed ? committed.resources : {}, sources, inputType: drawing.inputType.value, inputFiles,
@@ -3050,7 +3050,7 @@ export const createRunAnalysis = ({
     const committed = readOfDrawing(drawing.id, state.activeDrawingId.value, () => getCommittedCanonicalSession?.() ?? null,
       (slot) => slot.runtimeState?.canonical?.committedCanonicalSession ?? null);
     const lists = committed ? sources ?? await readDrawingRecordIdentities(drawing) : null;
-    return lists ? committedCardRecords(await committedIdentitiesOf(committed, drawing, lists)) : new Map();
+    return lists ? committedCardRecords(await committedRequestIdentities(committedReadOf(committed, drawing, lists))) : new Map();
   };
 
   // R13: Generate and the label reflow prepare the specific-color rules they
@@ -3138,9 +3138,10 @@ export const createRunAnalysis = ({
     let requestDrawing = drawing;
     /** @type {ReturnType<typeof requestLabelProjection> | null} */
     let generatedLabelProjection = null;
-    // The record key moves of this run (OV-1949), and the record lists its identities are read from.
-    /** @type {ReadonlyMap<string, string>} */
-    let recordMoves = new Map();
+    // The record key moves of this run (OV-1949) with its feature ID moves (OV-4034), and the record lists its
+    // identities are read from.
+    /** @type {EditMoves} */
+    let editMoves = { recordMoves: new Map(), featureMoves: new Map() };
     /** @type {RecordIdentitySources | null} */
     let identitySources = null;
     let failureStage = 'request-validation';
@@ -3221,7 +3222,7 @@ export const createRunAnalysis = ({
     const replacedRecordKeys = new Set(replacedFeatures
       .filter((/** @type {FeatureCatalogRow} */ feature) => feature.scope === mode.value)
       .map((/** @type {FeatureCatalogRow} */ feature) => String(feature.record_key)));
-    // The committed Session, whose records this run's records continue (`committedIdentitiesOf`).
+    // The committed Session, whose records this run's records continue (`committedReadOf`).
     const previousCommitted = typeof getCommittedCanonicalSession === 'function' ? getCommittedCanonicalSession() : null;
     const previousCommittedRequest = previousCommitted?.renderRequest;
     const previousRequestRecords = previousCommittedRequest && previousCommittedRequest.mode === mode.value
@@ -3429,14 +3430,16 @@ export const createRunAnalysis = ({
         if (previousRequestRecords.length > 0 && !committedRecordIdentities.has(previousCommitted?.resources ?? {})) {
           recordStructuralMetric('recordIdentityFallbackCount');
         }
-        recordMoves = recordKeyMoves(
-          (await committedIdentitiesOf(previousCommitted, drawing, identitySources)).identities,
-          drawnRecordIdentities(nextRecordPlan, identitySources),
-          replacedRecordKeys
-        );
+        // OV-4034 (Owner D-42): the features of a record that continues under another record ID (a new version) take
+        // new IDs; their edits move to them where Python names one feature on each side.
+        editMoves = await generateEditMoves({
+          ...committedReadOf(previousCommitted, drawing, identitySources),
+          next: drawnRecordIdentities(nextRecordPlan, identitySources), unbound: replacedRecordKeys
+        });
       }
-      if (recordMoves.size > 0) {
-        candidateRules = moveInstanceRuleRecords(candidateRules, recordMoves);
+      const { recordMoves, featureMoves } = editMoves;
+      if (recordMoves.size + featureMoves.size > 0) {
+        candidateRules = moveInstanceRuleRecords(candidateRules, recordMoves, featureMoves);
         requestDrawing = {
           ...requestDrawing,
           ...movedRecordEdits({
@@ -3445,11 +3448,11 @@ export const createRunAnalysis = ({
             featureStrokeOverrides: drawing.featureStrokeOverrides,
             featureColorOverrides: drawing.featureColorOverrides,
             annotationSets: drawing.annotationSets
-          }, recordMoves),
+          }, recordMoves, featureMoves),
           manualSpecificRules: candidateRules
         };
       }
-      const movedPaint = recordMoves.size > 0 ? requestPaint.of(requestDrawing) : requestPaint.bound;
+      const movedPaint = recordMoves.size + featureMoves.size > 0 ? requestPaint.of(requestDrawing) : requestPaint.bound;
       if (mode.value === 'linear') {
         requireLinearComparisonPlanSnapshot(activeComparisonPlanSnapshot);
       }
@@ -3542,8 +3545,8 @@ export const createRunAnalysis = ({
       // Generate serves the request (CW-02).
       // The bulk label projection reads the displayed Result's labels, under the keys before the moves.
       const labelProjection = requestLabelProjection(state, drawing);
-      generatedLabelProjection = recordMoves.size > 0
-        ? { ...labelProjection, bulkLabelText: movedIdentityValues(labelProjection.bulkLabelText, recordMoves) }
+      generatedLabelProjection = recordMoves.size + featureMoves.size > 0
+        ? { ...labelProjection, bulkLabelText: movedIdentityValues(labelProjection.bulkLabelText, recordMoves, featureMoves) }
         : labelProjection;
       // Per-feature Feature visibility decides LOSATP's proteins as the rules do;
       // the helper resolves one record's rows as Generate does (R4).
@@ -5746,7 +5749,8 @@ export const createRunAnalysis = ({
         currentRecords: canonical.renderRequest.records || [],
         retainedRecords: offRecordRequestRecords(drawing.recordsOff),
         biologicalFeatures: candidateBiologicalFeatures,
-        moves: recordMoves
+        moves: editMoves.recordMoves,
+        featureMoves: editMoves.featureMoves
       });
       if (resultGenerationKey) resultGenerationKey.value += 1;
       selectedFeatureRecordIdx.value = 0;

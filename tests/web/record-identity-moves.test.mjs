@@ -440,3 +440,133 @@ test('Linear: a reordered Replace keeps the rows of the record a card draws by i
   // The rows under U stay (U still draws A); B, not drawn, takes the rows under its identity along.
   assert.deepEqual(moves(then, now), { 'U:2': 'U:1' });
 });
+
+// OV-4034 (Owner D-42): a Replace in the same card with a new version of the record (BGC0000708.1 -> .2) continues
+// the record under another record ID, and every feature ID with it. Python names, per continued record, the new ID of
+// each feature whose type and location name one feature on each side (`continuedFeatureMoves`); the one map moves
+// the edits of every kind, by the record key the record's rows move to. An edit of a feature the map does not name
+// moves with its record only and is pruned as before.
+const featureKey = (recordKey, featureId) => JSON.stringify([recordKey, featureId]);
+const overrideRow = (recordKey, biologicalFeatureId, fields = {}) => ({ recordKey, biologicalFeatureId,
+  featureVisibility: null, labelVisibility: null, labelText: null, labelSourceText: null, ...fields });
+
+test('continuedRecordPairs names the records that continue under another record ID, by place then and now', async () => {
+  const { continuedRecordPairs } = await import('../../gbdraw/web/js/services/record-draw-selection.js');
+  const all = (cards) => drawnRecordIdentities(Object.keys(cards).map((recordKey) => ({ recordKey, cardinality: 'all', windows: [] })), circular(cards));
+  assert.deepEqual(continuedRecordPairs(all({ U: ['BGC.1'] }), all({ U: ['BGC.2'] })),
+    [{ card: 'U', previous: 0, next: 0, recordKey: 'U' }]);
+  // Reordered with one new version: only the renamed record, by its places; its rows' key now.
+  assert.deepEqual(continuedRecordPairs(all({ U: ['A.1', 'B.1'], V: ['v'] }), all({ U: ['B.1', 'A.2'], V: ['v'] })),
+    [{ card: 'U', previous: 0, next: 1, recordKey: 'U:2' }]);
+  // Same IDs (reordered or not), a record that leaves, or a duplicated ID (by place, same ID): no pair.
+  assert.deepEqual(continuedRecordPairs(all({ U: ['A', 'B'] }), all({ U: ['B', 'A'] })), []);
+  assert.deepEqual(continuedRecordPairs(all({ U: ['A.1'] }), all({ U: ['B.1'] })), []);
+  assert.deepEqual(continuedRecordPairs(all({ U: ['A.1'] }), all({ U: ['A.1'] })), []);
+});
+
+test('one feature ID map moves the edits of every kind to the feature of the new version', () => {
+  // The record key does not change (a card of one record); the IDs do.
+  const featureMoves = new Map([['U', new Map([['f1', 'g1'], ['f2', 'g2']])]]);
+  const drafts = {
+    featureOverrides: {
+      [featureKey('U', 'f1')]: overrideRow('U', 'f1', { labelText: 'my gene', labelSourceText: 'livE' }),
+      [featureKey('U', 'fx')]: overrideRow('U', 'fx', { featureVisibility: 'off' })
+    },
+    featurePlacementOverrides: { [featureKey('U', 'f2')]: { recordKey: 'U', biologicalFeatureId: 'f2', placement: { kind: 'main' } } },
+    featureStrokeOverrides: { 'U\0f1': { width: 2 } },
+    featureColorOverrides: { 'U\0f2': { color: '#d62728', caption: '' } },
+    annotationSets: [{ id: 'set', annotations: [{ target: { kind: 'featureIdentity', recordKey: 'U', biologicalFeatureId: 'f2',
+      envelope: 'outer_bounds', circularPath: 'shortest' } }] }]
+  };
+  const before = structuredClone(drafts);
+  const moved = movedRecordEdits(drafts, new Map(), featureMoves);
+  assert.deepEqual(moved.featureOverrides, {
+    [featureKey('U', 'g1')]: overrideRow('U', 'g1', { labelText: 'my gene', labelSourceText: 'livE' }),
+    // A feature the map does not name keeps its ID (the prune decides it).
+    [featureKey('U', 'fx')]: overrideRow('U', 'fx', { featureVisibility: 'off' })
+  });
+  assert.deepEqual(moved.featurePlacementOverrides,
+    { [featureKey('U', 'g2')]: { recordKey: 'U', biologicalFeatureId: 'g2', placement: { kind: 'main' } } });
+  assert.deepEqual(Object.keys(moved.featureStrokeOverrides), ['U\0g1']);
+  assert.deepEqual(Object.keys(moved.featureColorOverrides), ['U\0g2']);
+  assert.deepEqual(moved.annotationSets[0].annotations[0].target,
+    { kind: 'featureIdentity', recordKey: 'U', biologicalFeatureId: 'g2', envelope: 'outer_bounds', circularPath: 'shortest' });
+  assert.deepEqual(movedIdentityValues({ [featureKey('U', 'f1')]: 'bulk' }, new Map(), featureMoves), { [featureKey('U', 'g1')]: 'bulk' });
+  assert.deepEqual(drafts, before, 'the drawing keeps its own rows until the Generate commits');
+  // The map is keyed by the record key the rows move to: a record move and a feature move compose.
+  const both = movedRecordEdits(drafts, new Map([['U', 'U:2']]), new Map([['U:2', new Map([['f1', 'g1']])]]));
+  assert.deepEqual(Object.keys(both.featureOverrides), [featureKey('U:2', 'g1'), featureKey('U:2', 'fx')]);
+  assert.deepEqual(both.featureOverrides[featureKey('U:2', 'g1')], overrideRow('U:2', 'g1', { labelText: 'my gene', labelSourceText: 'livE' }));
+  // A map keyed by the key before the move names nothing.
+  assert.deepEqual(Object.keys(movedRecordEdits(drafts, new Map([['U', 'U:2']]), featureMoves).featureOverrides),
+    [featureKey('U:2', 'f1'), featureKey('U:2', 'fx')]);
+});
+
+test('a moved feature\'s row wins over a row already under its new ID, field by field', () => {
+  const edits = {
+    featureOverrides: {
+      [featureKey('U', 'g1')]: overrideRow('U', 'g1', { labelText: 'older', featureVisibility: 'off' }),
+      [featureKey('U', 'f1')]: overrideRow('U', 'f1', { labelText: 'my gene' })
+    },
+    featurePlacementOverrides: {}, featureStrokeOverrides: {}, featureColorOverrides: {}, annotationSets: []
+  };
+  assert.deepEqual(movedRecordEdits(edits, new Map(), new Map([['U', new Map([['f1', 'g1']])]])).featureOverrides,
+    { [featureKey('U', 'g1')]: overrideRow('U', 'g1', { labelText: 'my gene', featureVisibility: 'off' }) });
+});
+
+test('a "This feature only" rule names the feature of the new version, without letter case', () => {
+  const rules = [
+    { qual: 'hash', val: '^f1@U$', color: '#d62728' },
+    { qual: 'hash', val: 'F2@u', color: '#0f0' },
+    { qual: 'hash', val: '^fx@U$', color: '#00f' },
+    { qual: 'hash', val: '^g1@U$', color: '#111' },
+    { qual: 'product', val: 'f1@U', color: '#222' }
+  ];
+  const featureMoves = new Map([['U', new Map([['f1', 'g1'], ['f2', 'g2']])]]);
+  // f1's rule moves onto g1 and wins over the rule already naming g1 (as rows do); fx is named by no map entry.
+  assert.deepEqual(moveInstanceRuleRecords(rules, new Map(), featureMoves).map((rule) => [rule.val, rule.color]), [
+    ['^g1@U$', '#d62728'], ['g2@u', '#0f0'], ['^fx@U$', '#00f'], ['f1@U', '#222']
+  ]);
+  // With a record move too, both rules move with the record; f1's, the earlier, is kept.
+  assert.deepEqual(moveInstanceRuleRecords(rules, new Map([['U', 'U:2']]), new Map([['U:2', new Map([['f1', 'g1']])]]))
+    .map((rule) => [rule.val, rule.color]), [['^g1@U:2$', '#d62728'], ['F2@U:2', '#0f0'], ['^fx@U:2$', '#00f'], ['f1@U', '#222']]);
+  assert.equal(moveInstanceRuleRecords(rules, new Map(), new Map()), rules);
+  assert.equal(moveInstanceRuleRecords(rules, new Map(), new Map([['V', new Map([['f1', 'g1']])]])), rules);
+});
+
+test('the Generate\'s prune moves the edits of continued features and drops those of features the map does not name', async () => {
+  const { pruneUnmatchedFeatureOverrides } = await import('../../gbdraw/web/js/services/feature-visibility.js');
+  const { FEATURE_EDITS_SLICE } = await import('../../gbdraw/web/js/services/drawing/feature-edits.js');
+  const { PAINT_SLICE } = await import('../../gbdraw/web/js/services/drawing/paint.js');
+  const edits = FEATURE_EDITS_SLICE.create({ featureOverrides: {
+    [featureKey('U', 'f1')]: overrideRow('U', 'f1', { labelText: 'my gene', labelSourceText: 'livE' }),
+    [featureKey('U', 'fa')]: overrideRow('U', 'fa', { labelText: 'ambiguous', labelSourceText: 'orf' }),
+    [featureKey('U', 'fp')]: overrideRow('U', 'fp', { featureVisibility: 'off' })
+  }, featurePlacementOverrides: {
+    [featureKey('U', 'fp')]: { recordKey: 'U', biologicalFeatureId: 'fp', placement: { kind: 'main' } }
+  } });
+  const paint = PAINT_SLICE.create({ featureStrokeOverrides: { 'U\0f1': { width: 2 }, 'U\0fa': { width: 3 } } });
+  const removed = pruneUnmatchedFeatureOverrides({
+    featureEdits: edits.handle,
+    paint: paint.handle,
+    replacedRecordKeys: ['U'],
+    previousRecords: [{ recordKey: 'U', cardinality: 'all' }],
+    currentRecords: [{ recordKey: 'U', cardinality: 'all' }],
+    // The new version has g1 (f1 continued) and gp (fp continued); fa's key names two features there.
+    biologicalFeatures: [{ record_key: 'U', biological_feature_id: 'g1' }, { record_key: 'U', biological_feature_id: 'gp' },
+      { record_key: 'U', biological_feature_id: 'ga1' }, { record_key: 'U', biological_feature_id: 'ga2' }],
+    // Python's notices name the IDs the request read: the moved ones are found, fa's is not.
+    notices: [{ status: 'unresolved', recordKey: 'U', biologicalFeatureId: 'fa', kinds: ['label_text'] },
+      { status: 'unresolved', recordKey: 'U', biologicalFeatureId: 'gp', kinds: ['placement'] }],
+    featureMoves: new Map([['U', new Map([['f1', 'g1'], ['fp', 'gp']])]])
+  });
+  // The label and its source text and the stroke of f1 move to g1; fa's label, source text and stroke go; gp's
+  // placement goes on Python's notice for the ID the request read (gp), and its visibility moves.
+  assert.deepEqual(edits.view.featureOverrides, {
+    [featureKey('U', 'g1')]: overrideRow('U', 'g1', { labelText: 'my gene', labelSourceText: 'livE' }),
+    [featureKey('U', 'gp')]: overrideRow('U', 'gp', { featureVisibility: 'off' })
+  });
+  assert.deepEqual(edits.view.featurePlacementOverrides, {});
+  assert.deepEqual(Object.keys(paint.view.featureStrokeOverrides), ['U\0g1']);
+  assert.equal(removed, 3, 'fa\'s stroke and label, and fp\'s placement');
+});

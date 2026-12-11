@@ -543,6 +543,8 @@ const HELPER_FILE_NAMES = Object.freeze({
   source: 'source.bin',
   gff: 'source.gff',
   fasta: 'source.fasta',
+  previous: 'previous.bin',
+  next: 'next.bin',
   pairs: 'pairs.json',
   visibility: 'feature-visibility.tsv',
   featureOverrides: 'feature-overrides.tsv',
@@ -1411,6 +1413,21 @@ const HELPER_OPERATION_SPECS = Object.freeze({
       pyodide,
       'hydrate_protein_losat_tsv_json',
       [jsonArgument(payload.entry, {}), jsonArgument(payload.identityManifest, {})]
+    )
+  },
+  // The feature IDs each record of a card's file then keeps in the record that continues it in the card's file now
+  // (OV-4034): the files of each, in the order their record source kinds read them, and the records by place.
+  [DIAGRAM_HELPER_OPERATIONS.CONTINUED_FEATURE_IDS]: {
+    keys: ['files', 'previousKind', 'nextKind', 'pairs'],
+    fileRoles: ['previous[]', 'next[]'],
+    run: (pyodide, payload, paths, operation) => callJsonHelper(
+      pyodide, 'continued_feature_ids_json', [
+        String(payload.previousKind),
+        jsonArgument(requireHelperFiles(paths, 'previous', operation), []),
+        String(payload.nextKind),
+        jsonArgument(requireHelperFiles(paths, 'next', operation), []),
+        jsonArgument(payload.pairs, [])
+      ]
     )
   },
   [DIAGRAM_HELPER_OPERATIONS.LIST_SEQUENCE_RECORDS]: {

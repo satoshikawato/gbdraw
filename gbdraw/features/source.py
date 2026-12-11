@@ -28,6 +28,7 @@ from gbdraw.io.input_text import GZIP_ERRORS, open_input_text
 from gbdraw.io.record_select import RecordSelector, drawn_record_units, parse_record_selector, select_record_units
 from .ids import (
     SourceFeatureHash,
+    compute_feature_hash_from_location_parts,
     computed_source_feature_hash_and_parts,
     disambiguate_feature_ids,
 )
@@ -114,6 +115,33 @@ class SourceFeatureCatalog:
     def anchor_profile(self, source_feature_index: int) -> _SourceFeatureAnchorProfile:
         """The source-location profile of one feature, the one the Web feature metadata carries."""
         return _source_feature_anchor_profile(self._captured_by_index[source_feature_index].feature)
+
+
+def continued_feature_ids(previous: SourceFeatureCatalog, current: SourceFeatureCatalog) -> dict[str, str]:
+    """The biological feature ID each feature of ``previous`` has in ``current``, a later version of its record.
+
+    A feature's ID hashes its record ID with its type and location, so a record
+    whose ID changes (a new version of its accession) gives every feature a new
+    ID. A feature continues as the feature of ``current`` with the same type and
+    location (its key without the record ID) when that key names exactly one
+    feature of each record; a key shared by identical features, or present on
+    one side only, names none, so its feature's edits are not moved (OV-4034).
+    Only IDs that change are listed.
+    """
+
+    def unique_keys(catalog: SourceFeatureCatalog) -> dict[str, str]:
+        ids_by_key: dict[str, list[str]] = defaultdict(list)
+        for entry in catalog.entries:
+            key = compute_feature_hash_from_location_parts(entry.feature_type, entry.location_parts)
+            ids_by_key[key].append(entry.biological_feature_id)
+        return {key: ids[0] for key, ids in ids_by_key.items() if len(ids) == 1}
+
+    after = unique_keys(current)
+    return {
+        before_id: after[key]
+        for key, before_id in unique_keys(previous).items()
+        if key in after and after[key] != before_id
+    }
 
 
 def capture_source_features(record: SeqRecord, *, stamp: bool = True) -> SourceFeatureCatalog:
