@@ -57,6 +57,7 @@ export const MODE_PROFILE_DATA = deepFreeze({
         "objects.depth.tick_font_size"
       ]
     },
+    "circularDefinitionStartPx": 18.0,
     "circularSlots": {
       "gapPx": 3.9,
       "presetNumericRowSides": {

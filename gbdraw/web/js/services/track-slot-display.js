@@ -233,6 +233,8 @@ export const tickAnchorRadiusFactor = (slotGeometry, axisRadiusPx, tickLabelLayo
  * @property {unknown} [recordIndex]
  * @property {unknown} [axisRadiusPx]
  * @property {TrackSlotGeometry[]} [slots]
+ * @property {unknown} [definitionFontSizePx] The size an Auto Circular definition was drawn at, written only when it
+ *   is smaller than the start size (`_note_drawn_definition_font` in gbdraw/diagrams/circular/assemble.py).
  */
 
 /**
@@ -258,6 +260,22 @@ export const findTrackSlotGeometryRecord = ({ geometry, resultIndex = 0, recordI
     Number(record?.resultIndex ?? 0) === wantedResult &&
     Number(record?.recordIndex ?? 0) === wantedRecord
   )) || geometry.records.find((record) => Number(record?.resultIndex ?? 0) === wantedResult) || null;
+};
+
+/**
+ * The size Python drew a Result's Auto Circular definition at, when it drew it smaller than the start size
+ * (PD-OI-078 AUTO-DEFINITION-FONT-SHRINK): one size for every record of the Result. Null otherwise.
+ * @param {{ geometry: { mode?: unknown, records?: TrackSlotGeometryRecord[] } | null, resultIndex: number }} shown
+ *   The shown Result's track-slot geometry and index.
+ * @returns {number | null}
+ */
+export const drawnDefinitionFontPx = ({ geometry, resultIndex }) => {
+  if (geometry?.mode !== 'circular' || !Array.isArray(geometry.records)) return null;
+  const record = geometry.records.find((entry) => (
+    Number(entry?.resultIndex ?? 0) === resultIndex && entry.definitionFontSizePx !== undefined
+  ));
+  const size = Number(record?.definitionFontSizePx);
+  return record && Number.isFinite(size) && size > 0 ? size : null;
 };
 
 /** @param {FindTrackSlotGeometryOptions} [options] */

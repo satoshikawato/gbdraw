@@ -10,6 +10,7 @@
 // committed request and its Linear record cards as ports.
 import { inputSummaryOf } from '../services/input-summary.js';
 import { readRegionAxisRecords } from '../services/region-axis.js';
+import { drawnDefinitionFontPx } from '../services/track-slot-display.js';
 import { cardHoldsRecordKey } from '../services/record-draw-selection.js';
 import { requestLinearWrapLeaf, shownLinearWrap, wrapFormValue } from '../services/linear-wrap-form.js';
 import {
@@ -224,6 +225,12 @@ export const createShownDrawingReaders = ({
   const shownRecordIds = (drawing) => (showsOwnResult(drawing) ? recordIdsOfResult(
     getCommittedCanonicalRenderRequest(), state.trackSlotResolvedGeometry.value, results.value.length
   ) : new Map());
+  // The size the Result a drawing shows drew its Auto Circular definition at, when Python drew it smaller than the
+  // start size (PD-OI-078); null while the drawing shows no Result of its own. The field's Auto text reads it.
+  /** @param {{ id: string }} drawing @returns {number | null} */
+  const shownDefinitionFontPx = (drawing) => (showsOwnResult(drawing) ? drawnDefinitionFontPx({
+    geometry: state.trackSlotResolvedGeometry.value, resultIndex: Number(selectedResultIndex.value) || 0
+  }) : null);
   // Wrap Rows as the shown Result drew it (PD-OI-113), from Python's input
   // summary and the committed request of the drawing whose Result is shown:
   // the field's Auto text and the Auto hints of sizes and ticks read it.
@@ -245,6 +252,6 @@ export const createShownDrawingReaders = ({
   return {
     linearRegionNote, linearCardWindowView, linearLayoutCellRows, linearUnitPlacesOf, linearCardRecord, circularRegionNote,
     circularWindowRows, shownInputSummary, drawnLinearRecordLengths, committedLinearRecordsOf, awaitLinearRecordDiscovery, decorationsMoved, canvasPadded, shownCommittedRequest, shownRecordIds,
-    shownLinearWrapLeaf, shownLinearWrapReading
+    shownLinearWrapLeaf, shownLinearWrapReading, shownDefinitionFontPx
   };
 };
