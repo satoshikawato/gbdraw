@@ -275,6 +275,7 @@ import {
   expandInputBytes,
   fileBackedDescriptor,
   fileBackedReaderOf,
+  sessionResourceSourceKey,
   validateWebFileBindings,
   webBindingInputSlot,
   webFileBindingsWithoutDepth
@@ -5718,6 +5719,43 @@ const webBindingValueAsLegacyFile = (resources, value, resolveResourceFile = nul
 const isAdoptedComparisonList = (value) => Array.isArray(value);
 
 /**
+ * The record files of one Linear drawing's rows at Load, one file per File card and slot: the rows of one card read
+ * one file, as the rows an upload expands from one file do (`expandDiscoveredLinearRecords`), so a Save and Load
+ * leaves the same files. A row's card is the `fileUid` Save writes, whose file is a source of its own
+ * (`asLinearFileCardView`), so two cards of equal stored bytes stay two (OV-3703); a row without one (an older Save,
+ * a CLI request) is on the card of the stored resources it reads, which every view of one resource stands for
+ * (`sessionResourceSourceKey`). A slot that names no resource and a file of no stored resource stay the row's own.
+ * The two Load producers of the rows, the Web bindings and the request's records, read their files here.
+ * @returns {(fileUid: unknown, resourceIdOf: (slot: InputSlot) => unknown, make: (slot: InputSlot) => unknown)
+ *   => Record<InputSlot, unknown>}
+ */
+const linearCardRecordFiles = () => {
+  /** @type {Map<string, unknown>} */
+  const shared = new Map();
+  return (fileUid, resourceIdOf, make) => {
+    /** @param {InputSlot} slot */
+    const idOf = (slot) => {
+      const id = resourceIdOf(slot);
+      return typeof id === 'string' && id ? id : null;
+    };
+    const ids = { gb: idOf('gb'), gff: idOf('gff'), fasta: idOf('fasta') };
+    const ownCard = typeof fileUid === 'string';
+    const card = ownCard ? ['card', fileUid] : ['stored', ids.gb, ids.gff, ids.fasta];
+    /** @param {InputSlot} slot */
+    const fileOf = (slot) => {
+      if (ids[slot] === null) return make(slot);
+      const key = JSON.stringify([...card, slot, ids[slot]]);
+      if (shared.has(key)) return shared.get(key);
+      const made = make(slot);
+      if (!made || typeof made !== 'object' || (!ownCard && !sessionResourceSourceKey(made))) return made;
+      shared.set(key, ownCard ? asLinearFileCardView(made) : made);
+      return made;
+    };
+    return { gb: fileOf('gb'), gff: fileOf('gff'), fasta: fileOf('fasta') };
+  };
+};
+
+/**
  * @param {Record<string, any>} files
  * @param {{ readonly bindings?: WebFileBindings } | null | undefined} webMetadata `webFiles`, its bindings checked
  * @param {Record<string, any> | null | undefined} resources
@@ -5774,32 +5812,15 @@ const applyWebFileBindings = (
     bindings.c_conservation_blasts_source === 'losat-cache' ? 'losat-cache' : null;
 
   if (Array.isArray(bindings.linearSeqs)) {
-    /** @type {Map<string, unknown>} One file per Linear File card and slot (OV-3703). */
-    const cardFiles = new Map();
-    /**
-     * A record file of a row: the rows of one File card (`fileUid`) share one file, which is a source of its own
-     * (`asLinearFileCardView`), so two cards that read equal stored bytes stay two Files; a row without `fileUid`
-     * reads its own file, and the views of one resource are one source.
-     * @param {WebFileBindingRow} sequence @param {'gb' | 'gff' | 'fasta'} slot
-     */
-    const recordFile = (sequence, slot) => {
-      const binding = sequence?.[slot];
-      const file = () => webBindingValueAsLegacyFile(resources, binding, resolveBinding, bindings.schema);
-      // `webFileBindingFaults` dropped a `fileUid` that is no non-empty text.
-      const fileUid = sequence?.fileUid;
-      if (typeof fileUid !== 'string' || !binding || typeof binding !== 'object') return file();
-      const key = JSON.stringify([fileUid, slot, /** @type {{ resourceId?: unknown }} */ (binding).resourceId]);
-      if (!cardFiles.has(key)) {
-        const made = file();
-        cardFiles.set(key, made && typeof made === 'object' ? asLinearFileCardView(made) : made);
-      }
-      return cardFiles.get(key);
-    };
+    const recordFilesOf = linearCardRecordFiles();
     restored.linearSeqs = bindings.linearSeqs.map((/** @type {WebFileBindingRow} */ sequence, /** @type {number} */ index) => ({
       uid: String(sequence?.uid || `canonical-seq-${index + 1}`),
-      gb: recordFile(sequence, 'gb'),
-      gff: recordFile(sequence, 'gff'),
-      fasta: recordFile(sequence, 'fasta'),
+      // `webFileBindingFaults` dropped a `fileUid` that is no non-empty text.
+      ...recordFilesOf(
+        sequence?.fileUid,
+        (slot) => /** @type {UnvalidatedFields<'resourceId'>} */ (sequence?.[slot])?.resourceId,
+        (slot) => webBindingValueAsLegacyFile(resources, sequence?.[slot], resolveBinding, bindings.schema)
+      ),
       depth: webBindingValueAsLegacyFile(resources, sequence?.depth, resolveBinding, bindings.schema),
       blast: webBindingValueAsLegacyFile(resources, sequence?.blast, resolveBinding, bindings.schema),
       losat_filename: String(sequence?.losat_filename || ''),
@@ -7259,6 +7280,7 @@ export const projectCanonicalSessionRequest = ({
       return { uid: uids[index], gb: slotFile('gb'), gff: slotFile('gff'), fasta: slotFile('fasta') };
     });
   } else {
+    const recordFilesOf = linearCardRecordFiles();
     files.linearSeqs = records.map((record, index) => {
       const source = record.source || {};
       const sourceIndex = normalizedRecordOrdering.sourceIndexByProjectedIndex[index];
@@ -7269,13 +7291,10 @@ export const projectCanonicalSessionRequest = ({
       const recordLabel = String(record.presentation?.label || '');
       const recordSubtitle = String(record.presentation?.subtitle || '');
       const ids = recordSourceSlotIds(source);
-      const slotFile = (/** @type {InputSlot} */ slot) => (!ids[slot] ? null
-        : resolveResourceFile ? resolveResourceFile(ids[slot]) : resourceAsLegacyFile(resources, ids[slot]));
       return {
         uid: String(record.recordKey || `canonical-seq-${index + 1}`),
-        gb: slotFile('gb'),
-        gff: slotFile('gff'),
-        fasta: slotFile('fasta'),
+        ...recordFilesOf(undefined, (slot) => ids[slot], (slot) => (!ids[slot] ? null
+          : resolveResourceFile ? resolveResourceFile(ids[slot]) : resourceAsLegacyFile(resources, ids[slot]))),
         depth: null,
         blast: null,
         losat_gencode: readStoredCardGencode(Object.hasOwn(savedMetadata, 'losatGencode') ? savedMetadata.losatGencode : savedMetadata.losat_gencode).value,

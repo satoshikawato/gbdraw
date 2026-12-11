@@ -307,12 +307,46 @@ test('CLI same file twice, Load, Generate: linearRecordCardIndexes [0,1], also f
   }
 });
 
+test('the records of one file read one file at every Load, whether the rows name their File card or not', async () => {
+  // A CLI Session of one file of two records, loaded as written (its row names its File card, `fileUid`), with no
+  // File card named (an older Save), and with no row bindings (the request's records alone). Each Load gives the two
+  // rows one file, as the upload of that file does, so a Save and Load leaves the same files.
+  const TWO_RECORDS_FILE = fileURLToPath(new URL('../fixtures/web_batch_two_records.gb', import.meta.url));
+  const written = await readSavedSession(new Blob([await cliLinearSession([TWO_RECORDS_FILE])]));
+  const linearFiles = (document) => document.drawings.find((drawing) => drawing.mode === 'linear').webFiles.bindings;
+  const readings = {
+    'as written': () => {},
+    'rows name no File card': (document) => linearBindings(document).forEach((row) => { delete row.fileUid; }),
+    'no row bindings': (document) => { delete linearFiles(document).linearSeqs; }
+  };
+  /** How many files the rows read, of how many rows. */
+  const filesOfRows = () => {
+    const fileIds = linear().linearSeqs.map(({ gb }) => gb?.fileId);
+    return `${new Set(fileIds).size} of ${fileIds.length}`;
+  };
+  const read = {};
+  for (const [reading, edit] of Object.entries(readings)) {
+    const document = structuredClone(written);
+    edit(document);
+    await load(document);
+    const loaded = filesOfRows();
+    await load(await save());
+    read[reading] = { loaded, 'after Save and Load': filesOfRows() };
+  }
+  const oneFile = { loaded: '1 of 2', 'after Save and Load': '1 of 2' };
+  assert.deepEqual(read, Object.fromEntries(Object.keys(readings).map((reading) => [reading, oneFile])));
+});
+
 test('a Session whose rows name no File card keeps one source per resource', async () => {
   await twoCardsOfEqualBytes();
   const document = await save();
   linearBindings(document).forEach((row) => { delete row.fileUid; });
   await load(document);
   assert.deepEqual(cards(), [['card-a', 'card-a-2', 'card-b']]);
+  // The rows of that one card read one file.
+  const [a, a2, b] = linear().linearSeqs;
+  assert.equal(a.gb, a2.gb);
+  assert.equal(a.gb, b.gb);
 });
 
 // The values Python's reader accepts and refuses too (tests/test_session_linear_file_cards.py).
