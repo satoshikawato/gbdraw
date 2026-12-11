@@ -39,6 +39,7 @@ from gbdraw.api.requests import (
     RecordInput,
     RecordPresentation,
 )
+from gbdraw.comparisons.locate import RecordWindow, locate_query
 from gbdraw.layout.record_coordinates import RecordDisplayTransform
 from gbdraw.layout.record_transform import records_as_drawn, unset_record_transform
 
@@ -220,3 +221,25 @@ def test_a_reversed_record_drawn_circular_reads_the_span_over_its_origin(case: s
         plan.records, plan.transforms, circle_diagram=mode == "circular",
     )] == [_features(record) for record in plan.records]
     assert _proteins(plan.records, record_transforms=plan.transforms)["x"] == (10 if case == "A" else 3)
+
+
+@pytest.mark.parametrize("topology", TOPOLOGIES)
+def test_locate_offers_as_a_reference_gene_only_what_the_derived_drawing_reads(topology: str) -> None:
+    """Locate is mode-free and its derived drawing is Linear with no display option, so it reads the reference
+    by its file topology: a CDS past a linear record's end is neither a reference gene nor a cut one; on a
+    circular record it is read over the origin, cut by a window that ends there and searched in one across it."""
+
+    def genes(window: RecordWindow) -> tuple[dict[str, tuple[int, int]], dict[str, tuple[int, int]]]:
+        reference = locate_query(
+            _whole_a(topology)[0], file_key="f", record_key="r", windows=[window], program="tlosatn",
+        ).reference
+        return (
+            {str(gene.cds.locus_tag): (gene.cds.start, gene.cds.end) for gene in reference.genes},
+            {str(cds.locus_tag): (cds.start, cds.end) for cds in reference.cut_genes},
+        )
+
+    searched, cut = genes(RecordWindow(1, 100))
+    assert searched == {"in": (21, 41)}
+    assert cut == ({"x": (81, 10)} if topology == "circular" else {})
+    if topology == "circular":
+        assert genes(RecordWindow(71, 50)) == ({"in": (21, 41), "x": (81, 10)}, {})
