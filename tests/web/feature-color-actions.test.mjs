@@ -27,7 +27,7 @@ const { createFeatureColorActions } = await import(
   pathToFileURL(join(tempDir, 'app', 'feature-editor', 'color-actions.js'))
 );
 const { getFeatureColorRuleHash } = await import(pathToFileURL(join(tempDir, 'services', 'feature-utils.js')));
-const { buildLegendIntents, colorRuleLegendGroups, legendRowRules } = await import(pathToFileURL(join(tempDir, 'services', 'specific-color-rules.js')));
+const { colorRuleLegendGroups, legendRowRules, ruleCommitLegendRows } = await import(pathToFileURL(join(tempDir, 'services', 'specific-color-rules.js')));
 
 assert.doesNotMatch(colorActionsSource, /serializeCleanSvg|results\.value\[[^\]]+\]\s*=/);
 
@@ -187,8 +187,9 @@ const actions = createFeatureColorActions({ readDrawnTracks: () => [], writeLege
     const preparation = createRulePreparation({state:withDrawings({...preparationMembers(),extractedFeatures,biologicalFeatures,manualSpecificRules}),evaluate:evaluatePythonRules});
     const candidate = await preparation.prepareCandidate(rules);
     if (!candidate) return false;
-    const drawn = new Set(extractedFeatures.value.map(feature => firstMatchingRule(feature, candidate.rules)));
-    const { intents } = buildLegendIntents(candidate.rules, [], rule => drawn.has(rule));
+    // The rule rows the commit draws on these features, from the owner (no Python rows, no type colors).
+    const { intents } = ruleCommitLegendRows({ pythonRows: new Map(), originalLegendOrder: [], rules: [...manualSpecificRules, ...candidate.rules],
+      features: extractedFeatures.value, palette: {} }, [...manualSpecificRules], candidate.rules);
     manualSpecificRules.splice(0,manualSpecificRules.length,...candidate.rules);
     legendEntries.value = intents.map(entry=>({...entry}));
     for (const feature of extractedFeatures.value) {

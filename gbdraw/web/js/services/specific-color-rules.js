@@ -954,22 +954,19 @@ export const groupLegendRowKeys = (context) => {
  * @typedef {{ caption: PythonLegendKey, name?: string, color: string }} RuleLegendIntent
  */
 
-// The Legend rows of a rule table: one per row key, for the rules `draws`
-// admits (a commit: those a displayed feature takes). The keys are allocated
+// The Legend rows of a rule table: one per row key. The keys are allocated
 // from the whole table, as Python allocates them, whichever rules draw a row.
 /**
  * @param {readonly Partial<SpecificColorRule>[] | null | undefined} rules
  * @param {RendererLegendRow[]} [rendererRows]
- * @param {(rule: Partial<SpecificColorRule>) => boolean} [draws]
  */
-export const buildLegendIntents = (rules, rendererRows = [], draws = () => true) => {
+export const buildLegendIntents = (rules, rendererRows = []) => {
   const legendCaption = createRuleLegendCaptions(rules, rendererRows);
   // An intent is a rule's Legend row: its key (`caption`), its color, and its
   // name (the rule's caption) where that is not the key, as `data-legend-name`.
   /** @type {Map<PythonLegendKey, RuleLegendIntent>} */
   const byCaption = new Map();
   for (const rule of rules || []) {
-    if (!draws(rule)) continue;
     const normalized = normalizeSpecificRule(rule);
     const caption = legendCaption(normalized);
     if (caption && !byCaption.has(caption)) {
