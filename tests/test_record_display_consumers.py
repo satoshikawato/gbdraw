@@ -330,8 +330,10 @@ def test_rotation_preserves_physical_and_value_axes_and_definition_visibility(mo
     overrides = {"canvas.show_gc": True, "canvas.show_skew": True,
                  "objects.gc_content.mode": "percent" if percent else "deviation"}
     roots = [_svg(_request(mode, _record(), start, overrides=overrides))[1] for start in (1, 4001)]
-    axes = lambda root: [[ET.tostring(child) for child in n] for n in root.iter()
-                        if n.get("id", "").endswith("_axis") or n.get("id") == "length_bar"]
+    def axes(root):
+        return [[ET.tostring(child) for child in n] for n in root.iter()
+                if n.get("id", "").endswith("_axis") or n.get("id") == "length_bar"]
+
     assert axes(roots[0]) == axes(roots[1])
     if mode == "linear":
         _, root = _svg(_request(mode, _record(), 4001, overrides={"objects.definition.linear.show_length": False}))
