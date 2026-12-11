@@ -300,12 +300,12 @@ class RecordDisplayTransform:
         """Whether geometry goes through display fragments, not the unset local path."""
         return self.start_coordinate is not None or self.wrap_length is not None or self.circle is not None
 
-    @property
-    def meets_at_origin(self) -> bool:
-        """Whether the drawing puts the record's last base next to its first: a record that closes its own circle,
-        or one on a circle shared with other records when a display start puts its origin inside its arc (else
-        its arc ends there, next to the gaps to the other records)."""
-        return self.circle is None or self._anchor_boundary % self.length != 0
+    def meets_at(self, boundary: int) -> bool:
+        """Whether the drawing puts the bases on the two sides of source ``boundary`` next to each other on a
+        circle: everywhere on a record that closes its own circle; on a circle shared with other records everywhere
+        but where its arc is cut, next to the gaps to the other records, at the boundary its display starts at (its
+        origin when no display start puts the origin inside its arc)."""
+        return self.circle is None or (boundary - self._anchor_boundary) % self.length != 0
 
     @property
     def drawn_length(self) -> int:

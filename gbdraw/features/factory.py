@@ -232,11 +232,11 @@ def _feature_geometry(
     A part past the end of a record whose spans may cross its origin is the join over the origin it is (OV-3724): a
     Linear axis and a display projection draw that join; the feature keeps its location, and Circular draws the
     part by its angles. A view that joins blocks over the origin, on a record whose drawing meets there
-    (``RecordDisplayTransform.meets_at_origin``), draws the parts the contact rule joins (``origin_join_order``) in
+    (``RecordDisplayTransform.meets_at``), draws the parts the contact rule joins (``origin_join_order``) in
     the order it gives, the first part's 3' end meeting the second's 5' end. Where the parts it draws touch in that
-    order (``part_contacts``) the drawers draw one block and the label anchors read it.
+    order where the drawing meets them (``part_contacts``) the drawers draw one block and the label anchors read it.
     """
-    joins = layer_mode.joins_over_origin and transform.meets_at_origin
+    joins = layer_mode.joins_over_origin and transform.meets_at(0)
 
     def over_origin(parts: Sequence[SimpleLocation]) -> list[SimpleLocation] | None:
         return origin_join_order(parts, origin_length) if joins else None
@@ -245,11 +245,11 @@ def _feature_geometry(
     parts = joined_parts if joined_parts is not None and layer_mode.past_end_as_join else feature.location.parts
     drawn = DrawnParts(parts, origin_length, over_origin(parts))
     if not transform.projects:
-        return _FeatureGeometry(drawn, None, part_contacts(drawn.in_drawing_order, origin_length))
+        return _FeatureGeometry(drawn, None, part_contacts(drawn.in_drawing_order, origin_length, transform.meets_at))
     projected = joined_parts if joined_parts is not None else feature.location.parts
     projected_over_origin = over_origin(projected)
     in_order = projected_over_origin if projected_over_origin is not None else list(projected)
-    return _FeatureGeometry(drawn, in_order, part_contacts(in_order, origin_length))
+    return _FeatureGeometry(drawn, in_order, part_contacts(in_order, origin_length, transform.meets_at))
 
 
 def _record_origin(

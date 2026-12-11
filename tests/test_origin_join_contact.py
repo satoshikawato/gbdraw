@@ -232,8 +232,8 @@ def test_the_label_of_a_join_written_over_the_origin_of_a_record_on_a_shared_cir
     # (OV-3864, the label hidden under the next record's blocks in one-circle drawings, is a paint-order bug in the
     # Circular assembler and is not guarded here.)
     feature = _on_a_shared_circle(_record(_OVER), None)["over"]
-    # Its parts touch over the record's origin, but the drawing does not meet them there: two blocks.
-    assert feature.part_contacts == {0}
+    # Its parts touch over the record's origin, but the drawing does not meet them there: no contact, two blocks.
+    assert not feature.part_contacts
     assert [part["coord_type"] for part, _ in circular_feature_parts(feature, 5200)] == ["block", "block"]
     segment = display_label_segment(feature, 5200, circular=True)
     assert segment is not None and segment.span == 300
@@ -250,6 +250,23 @@ def test_a_display_start_inside_a_record_on_a_shared_circle_joins_over_the_origi
     assert segment is not None and segment.span == 600
     # One block on the circle, so the label at its middle stands on no seam (OV-3866).
     assert [part["coord_type"] for part, _ in circular_feature_parts(feature, 5200)] == ["block"]
+
+
+@pytest.mark.parametrize(("location", "start", "block"), [
+    # OV-4050 review r1 MEDIUM 2: on a shared circle the record's arc is cut at its display start (its origin from
+    # the whole view), so parts that touch there are drawn at the two ends of the arc and do not meet. The label
+    # stands on the longest drawn block, 1001..1300 or 1201..1650, as on dev, not on a group of parts the drawing
+    # does not meet.
+    (_join((2800, 3000), (0, 200), (1000, 1300)), None, (1100, 1400)),
+    (_join((1000, 1300), (0, 200), (2800, 3000), strand=-1), None, (1100, 1400)),
+    (_join((200, 500), (500, 900), (1200, 1650)), 501, (800, 1250)),
+    (_join((1200, 1650), (500, 900), (200, 500), strand=-1), 501, (800, 1250)),
+])
+def test_a_record_on_a_shared_circle_reads_only_the_contacts_its_drawing_meets(location, start, block):
+    feature = _on_a_shared_circle(_record(("f", location)), start)["f"]
+    segment = display_label_segment(feature, 5200, circular=True)
+    assert segment is not None and (segment.start, segment.end) == block
+    assert not feature.part_contacts
 
 
 _ROUND_THE_RECORD = [("single", SimpleLocation(0, _LENGTH, strand=1)), ("over", _join((1500, 3000), (0, 1500)))]
