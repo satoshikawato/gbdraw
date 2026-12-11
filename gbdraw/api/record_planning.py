@@ -56,7 +56,7 @@ from gbdraw.io.cli_tables import (
 )
 from gbdraw.io.comparisons import read_comparison_resource
 from gbdraw.io.genome import (
-    FeatureOutsideRecord, SourceFits, feature_types_left_out, filter_features_by_type, fit_features_to_record, load_fasta,
+    FeatureOutsideRecord, SourceFits, feature_types_left_out, filter_features_by_type, load_fasta,
     load_gbks, parse_gff_fasta, require_record_sequence,
 )
 from gbdraw.io.record_sequences import detached_records
@@ -79,7 +79,7 @@ from gbdraw.io.regions import (
 )
 from gbdraw.layout.linear_wrap import refuse_undrawable_wrap, resolve_wrap_length, wrap_blocking_inputs
 from gbdraw.layout.record_coordinates import RecordDisplayTransform
-from gbdraw.layout.record_transform import detected_topology, drawn_circular, reads_over_origin
+from gbdraw.layout.record_transform import detected_topology, drawn_circular, fit_as_drawn
 from gbdraw.render_stages import render_stage
 from gbdraw.layout.record_placement import FeatureAnchorPlacement, FeatureAnchorStatus, resolve_record_row_positions
 from gbdraw.layout.similarity_alignment import (
@@ -2176,7 +2176,7 @@ def resolve_record_inputs(
     """Load each unique source once, then apply typed selection and transforms.
 
     ``circle_diagram`` is true for a Circular diagram, which draws every record as a circle: a feature part that
-    runs past its record's end then reads as a span over the origin (``fit_features_to_record``).
+    runs past its record's end then reads as a span over the origin (``fit_as_drawn``).
 
     ``parsed_sources`` keeps the parses across calls: a caller that resolves the
     same sources again with other GFF3 candidate types does not parse them again.
@@ -2231,9 +2231,10 @@ def resolve_record_inputs(
                 source_record = filter_features_by_type(
                     source_record, gff_types, source_indexes=_feature_source_index_map(source_record.features),
                 )
-            fitted = fit_features_to_record(source_record, over_origin=reads_over_origin(
-                circle_diagram, record_input.display.is_circular, source_record, source_kind,
-            ), source_fits=source_fits)
+            fitted = fit_as_drawn(
+                source_record, circle_diagram=circle_diagram, is_circular=record_input.display.is_circular,
+                source_kind=source_kind, source_fits=source_fits,
+            )
             source_record = fitted.record
             source_cropped = bool(source_record.annotations.get("gbdraw_region_applied"))
             record = _detached_record(source_record)
