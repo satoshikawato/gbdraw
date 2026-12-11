@@ -261,10 +261,14 @@ def test_a_complete_feature_keeps_its_arrowhead_and_closed_tail():
 
 @pytest.mark.parametrize("mode", ["linear", "circular"])
 def test_a_partial_end_and_a_display_seam_are_both_open(mode):
-    # The seam at 250 splits [<100..400]: the head fragment is open at the seam, the
-    # tail fragment at both the partial end and the seam.
+    # The Linear seam at 250 splits [<100..400]: the head fragment is open at the seam, the
+    # tail fragment at both the partial end and the seam. A Circular block across the display
+    # axis stays one block, as in the whole view: open at the partial end, with its arrowhead.
     blocks = _blocks(_svg(mode, _record(_loc(BeforePosition(100), 400, 1)), start=251), mode)
-    assert sorted(blocks) == sorted([Block(True, False, True), Block(True, True, False)])
+    expected = [Block(True, False, True), Block(True, True, False)] if mode == "linear" else [Block(True, False, True)]
+    assert sorted(blocks) == sorted(expected)
+    if mode == "circular":
+        assert _blocks(_svg(mode, _record(_loc(BeforePosition(100), 400, 1))), mode) == expected
 
 
 @pytest.mark.parametrize("mode", ["linear", "circular"])
