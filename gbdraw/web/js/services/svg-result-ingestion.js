@@ -48,6 +48,7 @@ import { serializeCleanSvg } from './svg-serialization.js';
 import { LABEL_EDITABLE_ATTRIBUTE, recordLabelSourceTexts } from './preview-affordances.js';
 import { ownEntry } from '../utils/own-entry.js';
 import { collectRenderedFeatureIdentitiesFromSvgRoot } from './session-feature-metadata.js';
+import { overrideKeyTargets } from './feature-identity.js';
 import { normalizeSvgResultIds } from './svg-result-normalization.js';
 import {
   recordSessionLifecycleEvent,
@@ -1536,8 +1537,8 @@ const recordSavedEditBases = (svg, { resultIndex, catalogAdmission, edits }) => 
    * @param {string} key
    * @returns {RenderedFeatureId[]}
    */
-  const renderedIdsOf = (key) => (catalogAdmission.renderedTargetsByOverrideKey.get(key) || [])
-    .filter((/** @type {{ resultIndex: number }} */ target) => target.resultIndex === resultIndex).map((/** @type {{ renderedId: RenderedFeatureId }} */ target) => target.renderedId);
+  const renderedIdsOf = (key) => overrideKeyTargets(catalogAdmission, key)
+    .filter((target) => target.resultIndex === resultIndex).map((target) => /** @type {RenderedFeatureId} */ (target.renderedId));
   const elementsOf = (/** @type {string} */ renderedId) => index.features().get(renderedId) || [];
 
   /** @type {Map<string, RenderedFeatureId[]>} */

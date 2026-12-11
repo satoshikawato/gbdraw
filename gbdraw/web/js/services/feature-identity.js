@@ -380,3 +380,19 @@ export const isCurrentFeature = (feature, { request, sources, boundSources, matc
     && matchesSavedSource(source.source, primaryId)
     && (!source.paired || matchesSavedSource(source.paired, pairedId)));
 };
+
+/**
+ * What an admission gives the lookup of a feature's rendered features: a
+ * catalog's admission, or the features read from a Result without a catalog
+ * (services/feature-override-identity.js displayedFeatureAddressing).
+ * @typedef {{ readonly renderedTargetsByOverrideKey: ReadonlyMap<string, readonly { resultIndex: number, renderedId: string }[]> }} RenderedTargetAddressing
+ */
+
+/**
+ * The rendered features of an override key in each Result of an admission:
+ * the one lookup of a key (design Q4 6.2, R2).
+ * @param {RenderedTargetAddressing} addressing
+ * @param {string} key
+ * @returns {readonly { resultIndex: number, renderedId: string }[]}
+ */
+export const overrideKeyTargets = (addressing, key) => addressing.renderedTargetsByOverrideKey.get(key) || [];
