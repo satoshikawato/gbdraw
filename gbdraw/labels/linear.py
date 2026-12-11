@@ -772,9 +772,9 @@ def _drawn_part_x(part: FeatureLocationPart, context: _LinearLabelContext) -> tu
 
 
 def _label_segment(feature_object: FeatureObject, context: _LinearLabelContext) -> _LabelSegment | None:
-    """The drawn block a feature's label is centred on: the part ``display_label_segment`` chooses when
-    the feature has drawn parts (None when none of them is shown), else the longest block of its
-    location, the first of equal ones. Its extents are the drawn block's (``_drawn_part_x``), the one owner
+    """The drawn block a feature's label is centred on: the block ``display_label_segment`` chooses when
+    the feature has drawn parts (None when none of them is shown), else the longest block it draws
+    (``linear_drawn_parts``), the first of equal ones. Its extents are the drawn block's (``_drawn_part_x``), the one owner
     of a label's extents, its fit and the spans other labels avoid."""
 
     wrap_row: int | None = None
@@ -785,12 +785,12 @@ def _label_segment(feature_object: FeatureObject, context: _LinearLabelContext) 
         )
         if projected_segment is None:
             return None
-        block, block_row = projected_segment.anchor_part.location, projected_segment.anchor_part.fragment.row
+        block, block_row = projected_segment.block, projected_segment.row
         if record_transform is not None and record_transform.wrap_length is not None:
             wrap_row = block_row
     else:
         block = max(
-            (part for part in feature_object.location if part.kind == "block"),
+            (part.location for part in linear_drawn_parts(feature_object) if part.location.kind == "block"),
             key=lambda part: abs(int(part.end) - int(part.start)),
         )
         block_row = 0

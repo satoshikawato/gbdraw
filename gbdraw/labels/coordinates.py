@@ -3,9 +3,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ..features.objects import FeatureDisplayPart, FeatureObject
+from collections.abc import Set
+
+from ..features.objects import (
+    FeatureDisplayPart, FeatureLocationPart, FeatureObject, display_run_piece, run_location, run_span, runs,
+)
 from ..layout.record_coordinates import RecordDisplayTransform
-from ..svg.circular_features import circular_runs, run_bounds
 
 
 @dataclass(frozen=True)
@@ -19,6 +22,8 @@ class DisplayLabelSegment:
     part_index: int
     source_middle: float | None
     anchor_part: FeatureDisplayPart
+    # The drawn block the label stands on: its run (``runs``) as the one piece the drawer draws.
+    block: FeatureLocationPart
     row: int = 0
 
 
@@ -26,13 +31,25 @@ def _size(part: FeatureDisplayPart) -> int:
     return part.fragment.display_end - part.fragment.display_start
 
 
-def _longest_run(group: list[FeatureDisplayPart], length: int) -> list[FeatureDisplayPart]:
-    """The stretch of ``group`` a label stands on: its longest run as the Circular drawer draws it
-    (``circular_runs``), the first of equal ones in traversal order. The fragments of a record on a circle it shares
-    with other records meet only inside the record's arc, so a group that the record's display cut splits is two
-    runs, and its label stands on the longer one, away from the cut.
+def _longest_run(group: list[FeatureDisplayPart], contacts: Set[int], length: int | None) -> list[FeatureDisplayPart]:
+    """The stretch of ``group`` a label stands on: its longest run as the drawer draws it (``runs``; on a circle of
+    ``length``, else on a Linear axis), the first of equal ones in traversal order. The fragments of a record on a
+    circle it shares with other records meet only inside the record's arc, so a group that the record's display cut
+    splits is two runs, and its label stands on the longer one, away from the cut.
     """
-    return max(circular_runs(group, length, across_parts=True), key=lambda run: sum(_size(part) for part in run))
+    return max(runs(group, display_run_piece, contacts, length), key=lambda run: sum(_size(part) for part in run))
+
+
+def _touching_groups(blocks: list[FeatureDisplayPart], contacts: Set[int]) -> list[list[FeatureDisplayPart]]:
+    """``blocks`` by location part, the parts that touch in the feature's own order (``part_contacts``) in one group."""
+    groups: list[list[FeatureDisplayPart]] = []
+    for part in blocks:
+        index, last = part.fragment.part_index, groups[-1][-1].fragment.part_index if groups else None
+        if last is not None and (index == last or (index == last + 1 and last in contacts)):
+            groups[-1].append(part)
+        else:
+            groups.append([part])
+    return groups
 
 
 def display_label_segment(
@@ -41,28 +58,24 @@ def display_label_segment(
 ) -> DisplayLabelSegment | None:
     """Choose one anchor, retaining biological parts for circular placement.
 
-    Linear placement uses the longest continuous fragment, breaking ties by
-    the earlier row, display start and original part order. Circular placement retains the
-    source part across its artificial cut and the feature's join over the origin.
+    Linear placement uses the longest drawn block (a run of touching parts on one row, ``runs``), breaking ties
+    by the earlier row, display start and original part order. Circular placement retains the
+    source part across its artificial cut and the parts that touch in the feature's own order (``part_contacts``).
     No source or local feature coordinates are rewritten here.
     """
     blocks = [part for part in feature.display_parts or () if part.kind == "block"]
     if not blocks:
         return None
-    groups = [[part] for part in blocks]
-    if circular:
-        by_part: dict[int, list[FeatureDisplayPart]] = {}
-        for part in blocks:
-            by_part.setdefault(part.fragment.part_index, []).append(part)
-        # A feature whose two parts are drawn as one block (``FeatureObject.joins_over_origin``) is one anchor group.
-        groups = [blocks] if feature.joins_over_origin else list(by_part.values())
+    contacts = feature.part_contacts
+    circle = length if circular else None
+    groups = _touching_groups(blocks, contacts) if circular else runs(blocks, display_run_piece, contacts, None)
 
     group = min(groups, key=lambda items: (
         -sum(_size(p) for p in items),
         (0, 0) if circular else min((p.fragment.row, p.fragment.display_start) for p in items),
         items[0].fragment.part_index,
     ))
-    run = _longest_run(group, length)
+    run = _longest_run(group, contacts, circle)
     span = sum(_size(part) for part in run)
     remaining = span / 2.0
     anchor_part = run[-1]
@@ -80,9 +93,11 @@ def display_label_segment(
                          else anchor.source_end - distance)
         if circular and middle == length:
             middle = record_transform.source_boundary_to_display_offset(int(source_middle))
-    start, end = run_bounds(run, length)
+    pieces = [display_run_piece(part) for part in run]
+    start, end = run_span(pieces, length)
     return DisplayLabelSegment(
         start, end,
         middle, span, group[0].strand,
-        (anchor.source_start, anchor.source_end), anchor.part_index, source_middle, anchor_part, anchor.row,
+        (anchor.source_start, anchor.source_end), anchor.part_index, source_middle, anchor_part,
+        run_location(pieces, circle), anchor.row,
     )

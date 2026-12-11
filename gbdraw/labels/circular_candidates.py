@@ -5,9 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from ..features.coordinates import get_strand
-from ..features.objects import FeatureObject
-from ..svg.circular_features import circular_feature_parts
+from ..features.objects import FeatureObject, feature_runs, run_location
 from .circular_types import CircularLabelCandidate
 from .filtering import feature_label
 from .coordinates import display_label_segment
@@ -17,22 +15,23 @@ from .label_style import FeatureLabelStyle, LabelFontStyle
 from gbdraw.layout.record_coordinates import RecordDisplayTransform
 
 def _candidate_segment(feature: FeatureObject, total_length: int) -> tuple[float, float, float, float, str]:
-    if feature.joins_over_origin:
-        # The one block its two parts are drawn as (``FeatureObject.joins_over_origin``), as the drawer draws it.
-        (block, _), = circular_feature_parts(feature, total_length)
-        start = float(block["coord_start"])
-        end = float(block["coord_end"])
-        span = end - start if end > start else (float(total_length) - start) + end
-        middle = (start + (0.5 * span)) % float(total_length)
-        # The location's parts carry the strand by name already (``Strand``).
-        return start, end, middle, span, str(block["coord_strand"])
-
+    """The drawn block a whole-view label stands on: the longest block the drawer draws (``feature_runs``, as
+    ``circular_feature_parts`` draws it: parts that touch in the feature's own order are one block), the first of
+    equal ones. A block of touching parts is measured along the circle, over the origin or round it."""
     best: tuple[float, float, float, float, str] | None = None
-    for coordinate in feature.coordinates:
-        start = float(coordinate.start)
-        end = float(coordinate.end)
-        span = abs(end - start) + 1.0
-        candidate = (start, end, 0.5 * (start + end), span, get_strand(coordinate.strand))
+    for run in feature_runs(feature, total_length):
+        block = run_location(run, total_length)
+        if block.kind != "block":
+            continue
+        start, end = float(block.start), float(block.end)
+        if len(run) == 1:
+            span = abs(end - start) + 1.0
+            middle = 0.5 * (start + end)
+        else:
+            span = end - start if end > start else (float(total_length) - start) + end
+            middle = (start + (0.5 * span)) % float(total_length)
+        # The location's parts carry the strand by name already (``Strand``).
+        candidate = (start, end, middle, span, str(block.strand))
         if best is None or span > best[3]:
             best = candidate
     return best or (0.0, 0.0, 0.0, 0.0, "undefined")

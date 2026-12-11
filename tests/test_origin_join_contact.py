@@ -1,7 +1,8 @@
 """One exact contact rule for a join drawn as one block over a circular record's origin (OV-3661, OV-3659, OV-3689).
 
-The feature factory decides it once per feature and view (``origin_join_order``, ``FeatureObject.joins_over_origin``);
-the Circular drawer, the label anchors and lane placement read that decision or the parts built from it.
+The feature factory decides it once per feature and view (``origin_join_order``, ``FeatureObject.part_contacts``);
+the drawers, the label anchors and lane placement read that decision or the parts built from it. Touching parts in
+the feature's own order are one block whether they meet over the origin or not (D-232, OV-4050).
 """
 from __future__ import annotations
 
@@ -31,6 +32,8 @@ from gbdraw.features.factory import FeatureLayerMode, create_feature_layers
 from gbdraw.labels.circular import _is_label_embedded_in_segment, prepare_label_list
 from gbdraw.labels.circular_candidates import _candidate_segment
 from gbdraw.labels.coordinates import display_label_segment
+from gbdraw.features.objects import linear_drawn_parts
+from gbdraw.layout.linear_coords import normalize_position_to_linear_track
 from gbdraw.svg.circular_features import _span_bp, circular_feature_parts
 from gbdraw.layout.record_coordinates import CirclePlace
 
@@ -118,7 +121,7 @@ def test_sorted_gff3_rows_of_a_gene_over_the_origin_draw_one_block_in_every_circ
 def test_a_join_over_the_origin_reads_one_anchor_and_ends_where_its_strand_does(strand, start):
     features = _features(_record(("ends", _join((0, 300), (2700, 3000), strand=strand))), "circular", start)
     feature = features["ends"]
-    assert feature.joins_over_origin
+    assert feature.part_contacts == {0}
     if start is None:
         start_bp, end_bp, _, span, label_strand = _candidate_segment(feature, _LENGTH)
         assert (start_bp, end_bp, span) == (2700, 300, 600)
@@ -142,7 +145,7 @@ def test_a_one_base_gap_at_the_first_base_is_drawn_with_its_line_in_every_circul
     assert parts["connector"] == 1
     assert parts["block"] == 2
     feature = _features(record, "circular", start)["gapone"]
-    assert not feature.joins_over_origin
+    assert not feature.part_contacts
     # The label goes to the longest part, 2901..3000.
     if start is None:
         assert _candidate_segment(feature, _LENGTH)[:2] == (2900, 3000)
@@ -156,7 +159,7 @@ def test_a_feature_under_the_connector_of_a_join_in_order_takes_its_own_lane_in_
     # OV-3689: Linear mode draws join(1..300,2701..3000) as written, its line across 301..2700.
     features = _features(_record(_IN_ORDER, _MID, topology=topology), "linear")
     assert features["ends"].feature_track_id != features["mid"].feature_track_id
-    assert not features["ends"].joins_over_origin
+    assert not features["ends"].part_contacts
 
 
 def test_a_circular_join_that_is_not_one_block_reserves_its_connector_line():
@@ -164,19 +167,19 @@ def test_a_circular_join_that_is_not_one_block_reserves_its_connector_line():
     record = _record(("three", _join((0, 300), (1000, 1100), (2700, 3000))), ("mid", SimpleLocation(1300, 1800, 1)))
     features = _features(record, "circular")
     assert features["three"].feature_track_id != features["mid"].feature_track_id
-    assert not features["three"].joins_over_origin
+    assert not features["three"].part_contacts
 
 
 def test_a_join_over_the_origin_leaves_the_middle_of_the_record_to_other_features():
     features = _features(_record(_IN_ORDER, _MID), "circular")
-    assert features["ends"].joins_over_origin
+    assert features["ends"].part_contacts == {0}
     assert features["ends"].feature_track_id == features["mid"].feature_track_id
 
 
 def test_a_linear_record_drawn_circular_draws_the_join_as_written():
     # A linear record has no origin to join over: its join keeps the line across the record.
     features = _features(_record(_IN_ORDER, _MID, topology="linear"), "circular")
-    assert not features["ends"].joins_over_origin
+    assert not features["ends"].part_contacts
     assert any(part.kind == "line" for part in features["ends"].location)
 
 
@@ -184,7 +187,7 @@ def test_a_two_strand_join_at_both_ends_is_not_one_block():
     features = _features(_record(("mixed", CompoundLocation([
         SimpleLocation(0, 300, strand=-1), SimpleLocation(2700, 3000, strand=1),
     ]))), "circular")
-    assert not features["mixed"].joins_over_origin
+    assert not features["mixed"].part_contacts
 
 
 def test_a_genbank_join_over_the_origin_keeps_its_coordinates_as_written(tmp_path):
@@ -216,7 +219,7 @@ def test_a_record_on_a_shared_circle_draws_a_join_in_order_as_written_inside_its
     # the drawing. The join keeps its connector inside the record's arc, as on dev, and its label stands on a part.
     features = _on_a_shared_circle(_record(_IN_ORDER, _MID), None)
     ends = features["ends"]
-    assert not ends.joins_over_origin
+    assert not ends.part_contacts
     assert [part.kind for part in ends.display_parts] == ["block", "line", "block"]
     segment = display_label_segment(ends, 5200, circular=True)
     assert segment is not None and segment.span == 300
@@ -229,7 +232,9 @@ def test_the_label_of_a_join_written_over_the_origin_of_a_record_on_a_shared_cir
     # (OV-3864, the label hidden under the next record's blocks in one-circle drawings, is a paint-order bug in the
     # Circular assembler and is not guarded here.)
     feature = _on_a_shared_circle(_record(_OVER), None)["over"]
-    assert not feature.joins_over_origin
+    # Its parts touch over the record's origin, but the drawing does not meet them there: two blocks.
+    assert feature.part_contacts == {0}
+    assert [part["coord_type"] for part, _ in circular_feature_parts(feature, 5200)] == ["block", "block"]
     segment = display_label_segment(feature, 5200, circular=True)
     assert segment is not None and segment.span == 300
     assert 100 < segment.middle < 3100
@@ -239,7 +244,7 @@ def test_the_label_of_a_join_written_over_the_origin_of_a_record_on_a_shared_cir
 def test_a_display_start_inside_a_record_on_a_shared_circle_joins_over_the_origin_it_draws(location):
     # From display start 1001 the record's origin lies inside its arc: the parts meet there, as on its own circle.
     feature = _on_a_shared_circle(_record(location), 1001)[location[0]]
-    assert feature.joins_over_origin
+    assert feature.part_contacts == {0}
     assert not any(part.kind == "line" for part in feature.display_parts)
     segment = display_label_segment(feature, 5200, circular=True)
     assert segment is not None and segment.span == 600
@@ -282,16 +287,22 @@ def test_a_label_group_round_the_whole_record_on_a_shared_circle_is_its_longest_
     assert _embeds_a_short_label(segment, 5200)
 
 
-def test_a_label_group_split_at_its_record_display_cut_on_a_shared_circle_is_its_longest_piece():
-    # OV-4055: from display start 1001 the first part of join(1..1500,1501..3000) runs from 2100 to the record arc's
+@pytest.mark.parametrize(("second", "piece", "fits"), [
+    ((1501, 2999), (2100, 3100), 351), ((1500, 3000), (100, 2100), 951),
+])
+def test_a_label_group_split_at_its_record_display_cut_on_a_shared_circle_is_its_longest_piece(second, piece, fits):
+    # OV-4055: from display start 1001 the first part of join(1..1500,1502..2999) runs from 2100 to the record arc's
     # end at 3100 and goes on from its start at 100. The segment read 2100..600 over the circle's origin, through the
     # other records' arcs, so a label wider than the room left before 3100 embedded past the record's end. The part
     # is two pieces, 1,000 bp at the arc's end and 500 bp at its start; the label stands in the longer one.
-    feature = _on_a_shared_circle(_record(("inord", _join((0, 1500), (1500, 3000)))), 1001)["inord"]
+    # join(1..1500,1501..3000) is one block from 1..1500 to 3000 (D-232): its 500 bp piece at the arc's start goes
+    # on into the second part, 2,000 bp from 100 to 2100, and the label stands there.
+    feature = _on_a_shared_circle(_record(("inord", _join((0, 1500), second))), 1001)["inord"]
     segment = display_label_segment(feature, 5200, circular=True)
-    assert segment is not None and (segment.start, segment.end, segment.middle) == (2100, 3100, 2600)
-    assert _is_label_embedded_in_segment(segment.middle - 351, segment.middle + 351, 2100, 3100, 5200)
-    assert not _is_label_embedded_in_segment(segment.middle - 501, segment.middle + 501, 2100, 3100, 5200)
+    middle = (piece[0] + piece[1]) / 2
+    assert segment is not None and (segment.start, segment.end, segment.middle) == (*piece, middle)
+    assert _is_label_embedded_in_segment(middle - fits, middle + fits, *piece, 5200)
+    assert not _is_label_embedded_in_segment(middle - fits - 150, middle + fits + 150, *piece, 5200)
 
 
 def _one_circle_drawing(record: SeqRecord, start: int | None) -> ET.Element:
@@ -451,7 +462,7 @@ def test_a_feature_written_over_the_origin_of_a_short_record_draws_no_seam_from_
     # OV-3866: a 100 bp record with join(51..100,1..50) from display start 50 drew a stroked seam at the origin,
     # display offset 100 - 49 = 51; the feature reads round the whole circle.
     feature = _features(_whole_record(100, (50, 100), (0, 50)), "circular", 50)["whole"]
-    assert feature.joins_over_origin
+    assert feature.part_contacts == {0}
     assert _seams(feature, 100, 51) == []
 
 
@@ -481,7 +492,7 @@ def test_a_join_over_the_whole_record_draws_one_block_round_the_circle(strand, s
     # at base 50|51 and drew its arrowhead and a seam at the origin).
     parts = ((50, 100), (0, 50)) if strand == 1 else ((0, 50), (50, 100))
     feature = _features(_whole_record(100, *parts, strand=strand), "circular", start)["whole"]
-    assert feature.joins_over_origin
+    assert feature.part_contacts == {0}
     # From display starts 26 and 50 the display axis also cut the ring; it is one block there too (OV-4053).
     assert _drawn_blocks(feature, 100) == [100]
     assert _seams(feature, 100, _display_offset(1, 100, start)) == []
@@ -520,7 +531,7 @@ def test_a_feature_across_the_display_axis_end_draws_one_block(strand, start):
 def test_a_join_over_the_origin_cut_by_the_display_axis_draws_one_block(strand, parts, start):
     # OV-4053: the origin contact was joined, but the piece cut at the display axis end stayed a block of its own.
     feature = _features(_whole_record(100, *parts, strand=strand), "circular", start)["whole"]
-    assert feature.joins_over_origin
+    assert feature.part_contacts == {0}
     assert _drawn_blocks(feature, 100) == [40]
     assert _open_ends(feature, 100) == []
     assert _head_base(feature, 100, start) == (20 if strand == 1 else 81)
@@ -546,7 +557,7 @@ def test_a_connector_over_the_origin_draws_one_line_in_every_view(strand, parts,
     # line at the display axis end) and in the whole view, which drew two butt-capped pieces meeting at the origin.
     record = _whole_record(100, *parts, strand=strand)
     feature = _features(record, "circular", start)["whole"]
-    assert not feature.joins_over_origin
+    assert not feature.part_contacts
     lines = [part for part, _ in circular_feature_parts(feature, 100) if part["coord_type"] == "line"]
     assert [_span_bp(line, 100) for line in lines] == [10]
     assert _drawn_parts(InMemoryRecordSource(record), start) == Counter({"block": 2, "connector": 1})
@@ -566,29 +577,25 @@ def test_a_feature_across_its_record_display_cut_on_a_shared_circle_stays_two_pi
     (-1, ((50, 100), (20, 50)), 21),
 ])
 @pytest.mark.parametrize("start", _STARTS)
-def test_a_touching_join_in_order_draws_two_blocks_with_its_seam_where_they_meet_as_on_dev(
-    strand, parts, head, start,
-):
-    # Review r4 NEW 1: join(1..50,51..100) was drawn as one block only because its parts also reach base 1 and the
-    # last base; join(1..50,51..99) and join(21..50,51..100) kept the seam at 50|51. Touching parts join only where
-    # the feature's own order crosses the origin, so a join written in order is drawn as on dev in every view: two
-    # blocks, a stroked edge where they meet (base 50|51, or 10|11), and the arrowhead at the written 3' end (base
-    # 100 or 99; base 1 or 21 for the complement form).
+def test_a_touching_join_in_order_draws_one_block_without_a_seam_where_they_meet(strand, parts, head, start):
+    # Review r4 NEW 1 kept the seam at 50|51 of join(1..50,51..100), join(1..50,51..99) and join(21..50,51..100).
+    # D-232 (OV-4050): touching parts in the feature's own order are one block wherever they meet, as over the
+    # origin, in every view: no stroked edge where they meet (base 50|51, or 10|11), and the arrowhead at the
+    # written 3' end (base 100 or 99; base 1 or 21 for the complement form).
     feature = _features(_whole_record(100, *parts, strand=strand), "circular", start)["whole"]
-    assert not feature.joins_over_origin
     contact = parts[0][1] if strand == 1 else parts[0][0]
-    assert _seams(feature, 100, _display_offset(contact + 1, 100, start))
+    assert _seams(feature, 100, _display_offset(contact + 1, 100, start)) == []
+    assert _drawn_blocks(feature, 100) == [sum(end - begin for begin, end in parts)]
     assert _head_base(feature, 100, start) == head
-    if start is None:
-        assert sorted(_drawn_blocks(feature, 100)) == sorted(end - begin for begin, end in parts)
+    assert feature.part_contacts == {0}
 
 
 @pytest.mark.parametrize("strand", [1, -1])
 @pytest.mark.parametrize("start", _STARTS)
-def test_the_label_of_a_touching_join_in_order_over_the_whole_record_stands_inside_one_of_its_blocks(strand, start):
+def test_the_label_of_a_touching_join_in_order_over_the_whole_record_stands_inside_its_block(strand, start):
     # s26: dev read join(1..50,51..100) as one 100 bp label group (an order-free merge of its two parts) and put
-    # the label outside the circle at the origin, or across the seam at 50|51; the feature is drawn as two blocks,
-    # so its label stands inside one of them, at its middle, as for join(1..50,51..99).
+    # the label outside the circle at the origin, or across the seam at 50|51. The feature is one block round the
+    # whole circle (D-232), and its label stands inside it, as for join(51..100,1..50).
     record = _whole_record(100, *(((0, 50), (50, 100)) if strand == 1 else ((50, 100), (0, 50))), strand=strand)
     feature = _features(record, "circular", start)["whole"]
     if start is None:
@@ -597,7 +604,7 @@ def test_the_label_of_a_touching_join_in_order_over_the_whole_record_stands_insi
         segment = display_label_segment(feature, 100, circular=True)
         assert segment is not None
         span = segment.span
-    assert span <= 51
+    assert span == 100
     assert _whole_view_labels(record, start)["whole"]["is_embedded"]
 
 
@@ -605,7 +612,7 @@ def test_the_label_of_a_touching_join_in_order_over_the_whole_record_stands_insi
 def test_a_two_base_join_over_the_origin_draws_one_block(start):
     # join(2,1) on a 2 bp record: two 1 bp parts that touch at both ends, one block of 2 bp.
     feature = _features(_whole_record(2, (1, 2), (0, 1)), "circular", start)["whole"]
-    assert feature.joins_over_origin
+    assert feature.part_contacts == {0}
     assert _drawn_blocks(feature, 2) == [2]
 
 
@@ -693,3 +700,148 @@ def test_a_between_position_is_a_0_bp_block_in_the_whole_view_as_on_dev(location
     )
     blocks = [part for part, _ in circular_feature_parts(feature, 2000) if part["coord_type"] == "block"]
     assert [_span_bp(block, 2000) for block in blocks] == spans
+
+
+# D-232 (OV-4050): touching parts of a join in the feature's own order are one block without a seam in Circular
+# and Linear, wherever they meet, with the arrowhead at the written 3' end and the label on the whole block.
+_IN_ORDER_2K = {
+    # join(201..500,501..900): one block 201..900, its arrowhead at base 900.
+    "plus": (((200, 500), (500, 900)), 1, (200, 900), 900),
+    # complement(join(1101..1400,1401..1800)): one block 1101..1800, its arrowhead at base 1101.
+    "minus": (((1400, 1800), (1100, 1400)), -1, (1100, 1800), 1101),
+}
+
+
+def _record_2k(parts: tuple[tuple[int, int], ...], strand: int) -> SeqRecord:
+    record = SeqRecord(Seq(_SEQUENCE[:2000]), id="rec", name="rec", annotations={
+        "topology": "circular", "molecule_type": "DNA",
+    })
+    record.features = [SeqFeature(_join(*parts, strand=strand), type="CDS", qualifiers={"locus_tag": ["f"]})]
+    return record
+
+
+def _linear(record: SeqRecord, start: int | None, monkeypatch: pytest.MonkeyPatch):
+    """The Linear drawing of ``record`` (display start ``start`` on its circle): its root, its one feature as the
+    Linear labels read it, its label entry, and the record length and width the labels are placed in."""
+    import gbdraw.diagrams.linear.precalc as linear_precalc
+    from gbdraw.api.options import LinearDiagramOptions
+    from gbdraw.api.requests import LinearDiagramRequest
+
+    prepare = linear_precalc.linear_record_labels
+    captured = []
+
+    def capture(feature_dict, genome_length, alignment_width, *args, **kwargs):
+        result = prepare(feature_dict, genome_length, alignment_width, *args, **kwargs)
+        captured.append((feature_dict, result.labels, float(genome_length), float(alignment_width)))
+        return result
+
+    monkeypatch.setattr(linear_precalc, "linear_record_labels", capture)
+    display = RecordDisplayOptions(is_circular=True, start_coordinate=start) if start else RecordDisplayOptions()
+    result = plan_request(LinearDiagramRequest(
+        records=(RecordInput(InMemoryRecordSource(record), display=display),),
+        options=LinearDiagramOptions(config=apply_config_overrides(None, {
+            "labels.linear.scope": "all", "labels.rendering": "external_only",
+            "canvas.show_gc": False, "canvas.show_skew": False,
+        })),
+    )).build()
+    feature_dict, labels, genome_length, width = captured[-1]
+    (feature,) = feature_dict.values()
+    (label,) = labels
+    return ET.fromstring(result.drawing.tostring()), feature, label, genome_length, width
+
+
+def _block_paths(root: ET.Element) -> int:
+    """How many block paths the drawing draws (an outline drawn over a block cut by the display axis not counted)."""
+    return len({
+        node.get("id") for node in root.iter()
+        if node.get("data-gbdraw-feature-part") == "block" and not str(node.get("id")).endswith("__outline")
+    })
+
+
+@pytest.mark.parametrize("name", sorted(_IN_ORDER_2K))
+@pytest.mark.parametrize("start", [None, 701, 1301])
+def test_touching_parts_in_order_are_one_circular_block_with_its_arrowhead_and_label(name, start):
+    # Display start 701 cuts 501..900, and 1301 cuts 1101..1400: the cut rejoins at the axis end (OV-4053).
+    parts, strand, block, head = _IN_ORDER_2K[name]
+    record = _record_2k(parts, strand)
+    assert _drawn_parts(InMemoryRecordSource(record), start) == Counter({"block": 1})
+    feature = _features(record, "circular", start)["f"]
+    assert _drawn_blocks(feature, 2000) == [block[1] - block[0]]
+    assert _open_ends(feature, 2000) == []
+    assert _head_base(feature, 2000, start) == head
+    assert feature.part_contacts == {0}
+    if start is None:
+        start_bp, end_bp, middle, span, _ = _candidate_segment(feature, 2000)
+        assert (start_bp, end_bp, middle, span) == (*block, sum(block) / 2, block[1] - block[0])
+    else:
+        segment = display_label_segment(feature, 2000, circular=True)
+        assert segment is not None and segment.span == block[1] - block[0]
+        # Its middle, read back from the display offset, is the block's.
+        assert (segment.middle + start - 1) % 2000 == sum(block) / 2
+
+
+@pytest.mark.linear
+@pytest.mark.parametrize("name", sorted(_IN_ORDER_2K))
+def test_touching_parts_in_order_are_one_linear_block_with_its_arrowhead_and_label(name, monkeypatch):
+    parts, strand, block, head = _IN_ORDER_2K[name]
+    root, feature, label, genome_length, width = _linear(_record_2k(parts, strand), None, monkeypatch)
+    assert _block_paths(root) == 1
+    (drawn,) = [part.location for part in linear_drawn_parts(feature) if part.location.kind == "block"]
+    assert (int(drawn.start), int(drawn.end), drawn.is_last) == (*block, True)
+    # The arrowhead is drawn at the 3' end of the last block: its end on the plus strand, its start on the minus.
+    assert (int(drawn.end) if strand == 1 else int(drawn.start) + 1) == head
+
+    def x(position: float) -> float:
+        return normalize_position_to_linear_track(position, genome_length, width)
+
+    assert (label["feature_start_x"], label["feature_end_x"]) == pytest.approx((x(block[0]), x(block[1])))
+    assert label["feature_anchor_x"] == pytest.approx(x(sum(block) / 2))
+
+
+@pytest.mark.linear
+def test_a_display_start_cutting_touching_parts_in_order_cuts_one_linear_block_at_the_axis_ends(monkeypatch):
+    # From display start 701 the axis runs 701..2000,1..700: 201..900 is cut at its two ends into 701..900 (with
+    # the arrowhead) and 201..700, which is one block over the contact at 500|501; its label stands there.
+    parts, strand, _block, _head = _IN_ORDER_2K["plus"]
+    root, feature, label, genome_length, width = _linear(_record_2k(parts, strand), 701, monkeypatch)
+    assert _block_paths(root) == 2
+    blocks = sorted(
+        (int(part.location.start), int(part.location.end), part.location.is_last)
+        for part in linear_drawn_parts(feature) if part.location.kind == "block"
+    )
+    assert blocks == [(0, 200, True), (1500, 2000, False)]
+
+    def x(position: float) -> float:
+        return normalize_position_to_linear_track(position, genome_length, width)
+
+    assert (label["feature_start_x"], label["feature_end_x"]) == pytest.approx((x(1500), x(2000)))
+
+
+@pytest.mark.linear
+@pytest.mark.parametrize("strand", [1, -1])
+def test_a_touching_join_in_order_over_the_whole_record_is_one_linear_block(strand, monkeypatch):
+    # join(1..50,51..100) and complement(join(1..50,51..100)) on a 100 bp record: one block 1..100.
+    parts = ((0, 50), (50, 100)) if strand == 1 else ((50, 100), (0, 50))
+    root, feature, label, genome_length, width = _linear(_whole_record(100, *parts, strand=strand), None, monkeypatch)
+    assert _block_paths(root) == 1
+    (drawn,) = [part.location for part in linear_drawn_parts(feature) if part.location.kind == "block"]
+    assert (int(drawn.start), int(drawn.end), drawn.is_last) == (0, 100, True)
+    assert label["feature_anchor_x"] == pytest.approx(normalize_position_to_linear_track(50, genome_length, width))
+
+
+@pytest.mark.parametrize(("parts", "blocks"), [
+    # Overlapping parts and parts with a gap are drawn as before: two blocks.
+    (((0, 50), (49, 100)), [50, 51]), (((0, 50), (51, 90)), [50, 39]),
+])
+@pytest.mark.parametrize("start", [None, 26])
+def test_overlapping_or_gapped_parts_stay_two_blocks(parts, blocks, start, monkeypatch):
+    record = _whole_record(100, *parts)
+    feature = _features(record, "circular", start)["whole"]
+    assert sorted(_drawn_blocks(feature, 100)) == sorted(blocks)
+    assert not feature.part_contacts
+    root, linear_feature, *_ = _linear(record, None, monkeypatch)
+    assert _block_paths(root) == 2
+    assert sorted(
+        int(part.location.end) - int(part.location.start)
+        for part in linear_drawn_parts(linear_feature) if part.location.kind == "block"
+    ) == sorted(blocks)
