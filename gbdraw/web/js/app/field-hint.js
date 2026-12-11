@@ -2,9 +2,10 @@
 // A field's hint (its placeholder): the one owner of the room it takes and of
 // showing it whole.
 // - `v-hint-width` on the input of a `.hint-width-field` writes the input's
-//   hint, and its kind (number or text), into the hidden copy beside it
-//   (`[data-hint-width]`), whose width the field takes (css/tailwind.input.css).
-//   The template writes the hint once, in `:placeholder`.
+//   hint, its classes (so its padding, border and font) and its kind (number
+//   or text) into the hidden copy beside it (`[data-hint-width]`), whose width
+//   the field takes (css/tailwind.input.css). The template writes the hint
+//   once, in `:placeholder`, and the classes once, on the input.
 // - A number field's spin buttons take room from its text. Their width is
 //   measured once and published as `--number-spin-width` on the root element,
 //   which the hidden copy of a number field's hint reads; the cut check below
@@ -54,7 +55,8 @@ const numberSpinWidth = (field) => {
 };
 
 /**
- * Write the field's hint and kind into its hidden copy, where they differ.
+ * Write the field's hint, classes and kind into its hidden copy, where they
+ * differ.
  * @param {HTMLInputElement} field
  */
 const writeHintCopy = (field) => {
@@ -64,6 +66,7 @@ const writeHintCopy = (field) => {
   const kind = field.type === 'number' ? 'number' : 'text';
   if (kind === 'number') numberSpinWidth(field);
   if (copy.dataset.hintWidth !== kind) copy.dataset.hintWidth = kind;
+  if (copy.className !== field.className) copy.className = field.className;
   if (copy.textContent !== field.placeholder) copy.textContent = field.placeholder;
 };
 

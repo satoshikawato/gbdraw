@@ -2877,14 +2877,14 @@
                                                 </li>
                                             </ol>
                                         </div>
-                                        <div v-else class="grid grid-cols-2 gap-2">
-                                            <div>
+                                        <div v-else class="flex flex-wrap gap-2">
+                                            <div class="flex-1">
                                                 <label class="text-[9px] block">{{ t('Start') }}</label>
-                                                <input type="number" min="1" step="1" v-model.number="form.circular_region_start" v-blank-null :disabled="!semanticMutationAvailable || !circularSingleRecordPresentationEnabled" :aria-label="t('Circular region start')" :aria-describedby="`help-circular-region${circularSingleRecordPresentationEnabled ? '' : ' circular-record-presentation-reason'}`" :placeholder="t('Start (1)')" class="form-input px-1 py-0.5 text-xs">
+                                                <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span><input type="number" v-hint-width min="1" step="1" v-model.number="form.circular_region_start" v-blank-null :disabled="!semanticMutationAvailable || !circularSingleRecordPresentationEnabled" :aria-label="t('Circular region start')" :aria-describedby="`help-circular-region${circularSingleRecordPresentationEnabled ? '' : ' circular-record-presentation-reason'}`" :placeholder="t('Start (1)')" class="form-input px-1 py-0.5 text-xs"></span>
                                             </div>
-                                            <div>
+                                            <div class="flex-1">
                                                 <label class="text-[9px] block">{{ t('End') }}</label>
-                                                <input type="number" min="1" step="1" v-model.number="form.circular_region_end" v-blank-null :disabled="!semanticMutationAvailable || !circularSingleRecordPresentationEnabled" :aria-label="t('Circular region end')" :aria-describedby="`help-circular-region${circularSingleRecordPresentationEnabled ? '' : ' circular-record-presentation-reason'}${circularRegionNote ? ' circular-region-note' : ''}`" :placeholder="t('Record end')" class="form-input px-1 py-0.5 text-xs">
+                                                <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span><input type="number" v-hint-width min="1" step="1" v-model.number="form.circular_region_end" v-blank-null :disabled="!semanticMutationAvailable || !circularSingleRecordPresentationEnabled" :aria-label="t('Circular region end')" :aria-describedby="`help-circular-region${circularSingleRecordPresentationEnabled ? '' : ' circular-record-presentation-reason'}${circularRegionNote ? ' circular-region-note' : ''}`" :placeholder="t('Record end')" class="form-input px-1 py-0.5 text-xs"></span>
                                             </div>
                                         </div>
                                         <p v-if="circularRegionNote" id="circular-region-note" data-region-clamp-note class="mt-1 text-[9px] text-amber-700">{{ circularRegionNote }}</p>
@@ -3372,14 +3372,14 @@
                                                            :aria-label="t('Across the origin for sequence {n}', { n: idx + 1 })"
                                                            class="form-checkbox" :disabled="!semanticMutationAvailable"> {{ t('Across the origin') }}
                                                 </label>
-                                                <div class="mt-1 grid grid-cols-2 gap-2">
-                                                    <div>
+                                                <div class="mt-1 flex flex-wrap gap-2">
+                                                    <div class="flex-1">
                                                         <label class="text-[9px] block">{{ t('Start') }}</label>
-                                                        <input type="number" min="1" v-committed-value="view.windows[0].start ?? ''" @change="setLinearCardWindow(seq, 0, 'start', $event.target.value)" :aria-label="t('Region start for sequence {n}', { n: idx + 1 })" :aria-describedby="`help-linear-region-${seq.uid}`" :placeholder="t('Start (1)')" class="form-input px-1 py-0.5 text-xs" :disabled="!semanticMutationAvailable">
+                                                        <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span><input type="number" v-hint-width min="1" v-committed-value="view.windows[0].start ?? ''" @change="setLinearCardWindow(seq, 0, 'start', $event.target.value)" :aria-label="t('Region start for sequence {n}', { n: idx + 1 })" :aria-describedby="`help-linear-region-${seq.uid}`" :placeholder="t('Start (1)')" class="form-input px-1 py-0.5 text-xs" :disabled="!semanticMutationAvailable"></span>
                                                     </div>
-                                                    <div>
+                                                    <div class="flex-1">
                                                         <label class="text-[9px] block">{{ t('End') }}</label>
-                                                        <input type="number" min="1" v-committed-value="view.windows[0].end ?? ''" @change="setLinearCardWindow(seq, 0, 'end', $event.target.value)" :aria-label="t('Region end for sequence {n}', { n: idx + 1 })" :aria-describedby="`help-linear-region-${seq.uid}${linearRegionNote(seq) ? ` linear-region-note-${seq.uid}` : ''}`" :placeholder="t('Record end')" class="form-input px-1 py-0.5 text-xs" :disabled="!semanticMutationAvailable">
+                                                        <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span><input type="number" v-hint-width min="1" v-committed-value="view.windows[0].end ?? ''" @change="setLinearCardWindow(seq, 0, 'end', $event.target.value)" :aria-label="t('Region end for sequence {n}', { n: idx + 1 })" :aria-describedby="`help-linear-region-${seq.uid}${linearRegionNote(seq) ? ` linear-region-note-${seq.uid}` : ''}`" :placeholder="t('Record end')" class="form-input px-1 py-0.5 text-xs" :disabled="!semanticMutationAvailable"></span>
                                                     </div>
                                                 </div>
                                                 <p v-if="view.windows[0].originText" data-record-window-origin class="text-[9px] text-slate-600">{{ view.windows[0].originText }}</p>
@@ -5741,7 +5741,7 @@
                                             <summary :aria-label="t('{label} style', { label: row.label })" class="text-[10px]">{{ t('Style') }}<span v-if="isDefinitionLineStyleMuted(row)" class="ui-hint" :title="t('Its style applies when the line is shown.')">{{ ' ' }}{{ t('(line hidden)') }}</span> <setting-note setting="definition-text"></setting-note></summary>
                                             <div class="flex flex-wrap items-end gap-1.5 pt-1.5" data-definition-line-style-row>
                                                 <label class="input-label !block min-w-16 text-[9px]">{{ t('Size') }}
-                                                    <span class="hint-width-field"><span class="form-input form-input-compact" data-hint-width aria-hidden="true"></span><input type="number" v-hint-width min="0.1" step="0.5" v-committed-value="getDefinitionLineStyleSize(row.key)" @input="setDefinitionLineStyleSize(row.key, $event.target.value)" class="form-input form-input-compact px-1" :placeholder="t('Default')" :aria-label="t('{label} font size', { label: row.label })" :disabled="!semanticMutationAvailable"></span>
+                                                    <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span><input type="number" v-hint-width min="0.1" step="0.5" v-committed-value="getDefinitionLineStyleSize(row.key)" @input="setDefinitionLineStyleSize(row.key, $event.target.value)" class="form-input form-input-compact px-1" :placeholder="t('Default')" :aria-label="t('{label} font size', { label: row.label })" :disabled="!semanticMutationAvailable"></span>
                                                 </label>
                                                 <div>
                                                     <div class="input-label text-[9px] mb-1">{{ t('Weight') }}</div>
@@ -5755,7 +5755,7 @@
                                                     <div class="flex items-center gap-1">
                                                         <input v-if="getDefinitionLineStyleColorMode(row.key) === 'color'" type="color" v-committed-value="getDefinitionLineStyleSwatchValue(row.key)" @input="setDefinitionLineStyleColor(row.key, $event.target.value)" class="h-6 w-8 p-0 border border-slate-200 rounded cursor-pointer shrink-0 bg-white" :title="t('{label} color', { label: row.label })" :aria-label="t('{label} definition line color', { label: row.label })" :disabled="!semanticMutationAvailable">
                                                         <span v-else class="h-6 min-w-8 whitespace-nowrap px-0.5 border border-slate-200 rounded shrink-0 bg-slate-50 text-[10px] text-slate-500 inline-flex items-center justify-center" :title="t('{label} color: {state}', { label: row.label, state: getDefinitionLineStyleColorMode(row.key) === 'none' ? t('None') : t('Auto') })" :aria-label="t('{label} definition line color state', { label: row.label })" :data-definition-line-color-state="getDefinitionLineStyleColorMode(row.key)">{{ getDefinitionLineStyleColorMode(row.key) === 'none' ? t('None') : t('Auto') }}</span>
-                                                        <span class="hint-width-field flex-1"><span class="form-input form-input-compact" data-hint-width aria-hidden="true"></span><input type="text" v-hint-width v-committed-value="getDefinitionLineStyleFill(row.key)" @input="setDefinitionLineStyleColor(row.key, $event.target.value)" class="form-input form-input-compact px-1" :placeholder="t('Default')" :aria-label="t('{label} definition line fill value', { label: row.label })" :disabled="!semanticMutationAvailable"></span>
+                                                        <span class="hint-width-field flex-1"><span data-hint-width aria-hidden="true"></span><input type="text" v-hint-width v-committed-value="getDefinitionLineStyleFill(row.key)" @input="setDefinitionLineStyleColor(row.key, $event.target.value)" class="form-input form-input-compact px-1" :placeholder="t('Default')" :aria-label="t('{label} definition line fill value', { label: row.label })" :disabled="!semanticMutationAvailable"></span>
                                                     </div>
                                                 </div>
                                             </div>
@@ -5926,8 +5926,8 @@
                                         <input v-model="newSpecRule.val" data-new-specific-rule-pattern :aria-label="t('New color rule pattern')" :placeholder="t('Regular expression (e.g. NADH)')" class="form-input form-input-compact flex-grow" :disabled="!semanticMutationAvailable">
                                         <input type="color" v-model="newSpecRule.color" :aria-label="t('New color rule color')" class="h-6 w-7 p-0 border rounded cursor-pointer shrink-0" :disabled="!semanticMutationAvailable">
                                     </div>
-                                    <div class="flex gap-1">
-                                        <input v-model="newSpecRule.cap" :aria-label="t('New color rule legend name')" :placeholder="t('Legend name')" class="form-input form-input-compact min-w-0 flex-grow" :disabled="!semanticMutationAvailable">
+                                    <div class="flex flex-wrap gap-1">
+                                        <span class="hint-width-field flex-grow"><span data-hint-width aria-hidden="true"></span><input v-model="newSpecRule.cap" v-hint-width :aria-label="t('New color rule legend name')" :placeholder="t('Legend name')" class="form-input form-input-compact" :disabled="!semanticMutationAvailable"></span>
                                         <button :aria-label="t('Add color rule')" @click="addSpecificRule" :aria-describedby="specificRuleHasQualifier(newSpecRule) ? undefined : 'new-specific-rule-qualifier-hint'" class="btn btn-secondary h-7 whitespace-nowrap px-2 text-xs" :disabled="!semanticMutationAvailable || !specificRuleHasQualifier(newSpecRule)"><i class="ph ph-plus" aria-hidden="true"></i> {{ t('Add color rule') }}</button>
                                     </div>
                                 </div>
