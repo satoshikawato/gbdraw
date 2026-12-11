@@ -1,7 +1,7 @@
 // @ts-check
 import { CANONICAL_REQUEST_DESCRIPTION } from '../contracts/request-shape.generated.js';
 import { MODE_PROFILE_DATA } from '../mode-profiles.generated.js';
-import { t, thenText, tx } from '../utils/i18n.js';
+import { numberText, t, thenText, tx } from '../utils/i18n.js';
 /** @import { CanonicalRegionAnnotation } from '../contracts/request.generated.js' */
 /** @import { LiteralShape, ObjectShape } from '../utils/contract-shape.js' */
 
@@ -60,15 +60,15 @@ export const normalizeOptionalText = (value) => {
 };
 
 /**
- * A number as the Auto texts show it: at most `digits` decimals, without trailing zeros; empty for no number.
+ * A number as the Auto texts show it: rounded to at most `digits` decimals, without trailing zeros, written by
+ * numberText (`1,500.3`); empty for no number.
  * @param {unknown} value
  * @param {number} [digits]
+ * @returns {string}
  */
 export const roundDisplayNumber = (value, digits = 1) => {
   const numeric = Number(value);
-  if (!Number.isFinite(numeric)) return '';
-  const fixed = numeric.toFixed(digits);
-  return fixed.replace(/\.0+$/, '').replace(/(\.\d*?)0+$/, '$1');
+  return Number.isFinite(numeric) ? numberText(Number(numeric.toFixed(digits))) : '';
 };
 
 /** @param {string} text @param {string} unit */

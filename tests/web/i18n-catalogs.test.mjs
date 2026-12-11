@@ -569,22 +569,15 @@ test('OV-3839: no tn() call passes its count as {count}', () => {
 // (`+${distance}`). Pass the number, or numberText(value, digits) for fixed decimals. The guard reads the params
 // object written at the call; a helper that formats before the call is not seen.
 const SELF_FORMATTED_NUMBER = /\.(?:toFixed|toPrecision|toLocaleString)\(|(?<![\w$.])String\(|\$\{(?!\s*numberText\()/;
-// Values written with String() or a template literal that are texts, not numbers: an id, a name, a selector, a
-// message. Each is the whole property as the source writes it (spaces folded), with its file.
+// Values written as a template literal that are texts, not numbers: each composes texts, so it needs the template.
+// Each is the whole property as the source writes it (spaces folded), with its file. A value typed as text is passed
+// as it is, never through String().
 const TEXT_VALUES = new Set([
   // Two shown file names (itemListText) and "+N" (numberText).
   'js/components.js: names: `${firstNames}${suffix}`',
   // The selector syntax a table row writes, with its placeholders.
   "js/app/annotations.js: recordSelector: `record=${recordIndexSelector('<position>')}`",
-  "js/app/annotations.js: featureSelector: `feature_selector=${hashSelector('<feature hash>')}`",
-  // A feature id, a slot id, a table cell and an error message: texts the code holds as `unknown`.
-  'js/app/annotations.js: id: String(item?.target?.biologicalFeatureId)',
-  'js/app/circular-track-slots.js: id: String(candidate.id).trim()',
-  'js/app/track-slot-edits.js: id: String(id)',
-  'js/app/annotations/table-codec.js: value: String(value)',
-  "js/app/find-in-other-files/proposal.js: reason: String(failed.args.error ?? '')",
-  // An Auto value's text, already written by its formatter (formatBp, formatPx, roundDisplayNumber).
-  'js/app/auto-value-display.js: value: String(text)'
+  "js/app/annotations.js: featureSelector: `feature_selector=${hashSelector('<feature hash>')}`"
 ]);
 /** The properties of the object literal whose `{` is at `open`. @param {string} text @param {number} open */
 const objectProperties = (text, open) => {
@@ -632,8 +625,8 @@ test('the self-formatted number guard finds a number a text call or an error tex
   assert.deepEqual(selfFormattedNumberCalls(planted, 'planted.js').map((problem) => problem.split(': ')[0]),
     ['planted.js:1', 'planted.js:2', 'planted.js:3', 'planted.js:3', 'planted.js:6', 'planted.js:7', 'planted.js:8',
       'planted.js:11']);
-  assert.deepEqual(selfFormattedNumberCalls("t('{id}', { id: String(id) });", 'js/app/track-slot-edits.js'), [],
-    'a listed text value');
+  assert.deepEqual(selfFormattedNumberCalls("t('{count} files: {names}', { count: n, names: `${firstNames}${suffix}` });",
+    'js/components.js'), [], 'a listed text value');
 });
 test('no text call formats its number itself', () => {
   const problems = sourceFiles().flatMap((path) => selfFormattedNumberCalls(readSource(path).text, webPath(path)));
@@ -644,6 +637,63 @@ test('no text call formats its number itself', () => {
       && text.replace(/\s+/g, ' ').includes(entry.slice(webPath(path).length + 2)));
   }));
   assert.deepEqual([...TEXT_VALUES].filter((entry) => !listed.has(entry)), [], 'a listed text value the source no longer writes');
+});
+
+// The same rule before a text call: a helper that turns a number into text a person reads (an Auto value's
+// "1,500 bp", a popup's "1,234.6 kb", a size line's "1,400 × 1,450 px") writes it with numberText too. So
+// toFixed, toPrecision and toLocaleString stay only where their text is not read as a number of the UI: a number
+// rounded and read back (`Number(x.toFixed(2))`, unless String() or a template literal writes it at once), an SVG
+// attribute (`setAttribute(name, x.toFixed(1))`) or SVG markup and path data a template writes (`M${…}`, `x1="${…}"`),
+// and the numberText of the exported viewer (services/standalone-interactivity-assets.js), which cannot import
+// numberText. The guard cannot see a helper that writes a number without these calls: String(n), `${n} bp` or
+// n + ' bp' outside a text call.
+const NUMBER_FORMAT_CALL = /\.(?:toFixed|toPrecision|toLocaleString)\(/g;
+/** The callee of the call whose argument list holds `index`, on its line: `Number`, `setAttribute`, or ''. @param {string} line @param {number} index */
+const enclosingCallee = (line, index) => {
+  let depth = 0;
+  for (let at = index - 1; at >= 0; at -= 1) {
+    const char = line[at];
+    if (char === ')' || char === ']') depth += 1;
+    else if (char === '(' || char === '[') {
+      if (depth === 0) return char === '(' ? { name: /[\w$.]*$/.exec(line.slice(0, at))?.[0] ?? '', at } : { name: '', at };
+      depth -= 1;
+    }
+  }
+  return { name: '', at: -1 };
+};
+/** The number format calls of one source whose text a person reads. @param {string[]} lines @param {string} file */
+const numberFormatProblems = (lines, file) => lines.flatMap((line, row) => [...line.matchAll(NUMBER_FORMAT_CALL)]
+  .filter((match) => {
+    const callee = enclosingCallee(line, match.index);
+    if (callee.name === 'Number') {
+      const before = line.slice(0, callee.at - 'Number'.length).trimEnd();
+      return /(?:(?<![\w$.])String\(|\$\{)$/.test(before);
+    }
+    if (callee.name.endsWith('setAttribute')) return false;
+    if (/`M\$\{|="\$\{/.test(line)) return false;
+    return !lines.slice(Math.max(0, row - 3), row).some((previous) => /\bfunction numberText\(/.test(previous));
+  })
+  .map(() => `${file}:${row + 1}: ${line.trim().slice(0, 160)}`));
+test('the number format guard finds a helper that writes a shown number itself', () => {
+  const planted = [
+    "const lengthText = `${(length / 1000).toFixed(1)} kb`;",
+    "export const formatDuration = (ms) => `${(ms / 1000).toFixed(2)}s`;",
+    "const size = (px, unit) => String(Number((px / PER[unit]).toFixed(2)));",
+    "const label = `${Number(value.toFixed(1))} px`;",
+    "const text = count.toLocaleString();",
+    "const fixed = (value) => Number(value.toFixed(3));",
+    "const shown = numberText(Number(numeric.toFixed(digits)));",
+    "shown.line.setAttribute(name, value.toFixed(1));",
+    "const shaft = `M${box.x.toFixed(1)},${y.toFixed(1)}`;",
+    "const line = `x1=\"${x.toFixed(1)}\" y1=\"${y.toFixed(1)}\"`;",
+    '  function numberText(value) {',
+    "    return value.toLocaleString('en-US', { maximumFractionDigits: 20 });"
+  ];
+  assert.deepEqual(numberFormatProblems(planted, 'planted.js').map((problem) => problem.split(': ')[0]),
+    ['planted.js:1', 'planted.js:2', 'planted.js:3', 'planted.js:4', 'planted.js:5']);
+});
+test('no helper writes a shown number without numberText', () => {
+  assert.deepEqual(sourceFiles().flatMap((path) => numberFormatProblems(readSource(path).lines, webPath(path))), []);
 });
 
 // A count index.html shows is picked by its name (`.length`, `count`, `total`). A field with such a name that a

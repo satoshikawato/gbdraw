@@ -116,13 +116,13 @@ const validateStyle = (row, rowNumber) => {
 };
 /** @param {string} line */
 const splitTsv = (line) => line.split('\t').map((value) => value.trim());
-/** @param {unknown} value @param {boolean} [fallback] */
+/** @param {string | undefined} value A cell of the table. @param {boolean} [fallback] */
 const boolValue = (value, fallback = false) => {
   if (value == null || value === '') return fallback;
-  const text = String(value).toLowerCase();
+  const text = value.toLowerCase();
   if (['true', '1', 'yes', 'on'].includes(text)) return true;
   if (['false', '0', 'no', 'off'].includes(text)) return false;
-  throw new AnnotationTableRefusal([{ text: msg('Invalid boolean value: {value}'), params: { value: String(value) } }]);
+  throw new AnnotationTableRefusal([{ text: msg('Invalid boolean value: {value}'), params: { value } }]);
 };
 /** @param {AnnotationTableRow} row */
 const styleFromRow = (row) => {
