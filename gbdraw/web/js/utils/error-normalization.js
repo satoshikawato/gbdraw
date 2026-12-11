@@ -606,6 +606,19 @@ export const reasonText = (reason) => (Object.hasOwn(REASONS, reason) ? REASONS[
 /** @type {ListText} */
 const englishList = ({ items, and }) => (and ? englishListText(items) : items.join(', '));
 /**
+ * The context lists that end in "and" (the Session versions this app reads: "27–33, 39–42, and 44").
+ * @type {ReadonlySet<keyof UserFacingContext>}
+ */
+const CONTEXT_LISTS_ENDING_IN_AND = new Set(/** @type {(keyof UserFacingContext)[]} */ (['readSessionVersions']));
+/**
+ * A list of the context as every text writes it, the summary's value and the Diagnostics line alike: one place decides
+ * whether it ends in "and".
+ * @param {keyof UserFacingContext} key
+ * @param {readonly string[]} items
+ * @returns {ErrorTextList}
+ */
+const contextList = (key, items) => (CONTEXT_LISTS_ENDING_IN_AND.has(key) ? { items, and: true } : { items });
+/**
  * @param {ErrorTextPart} part
  * @param {PartText} shown
  * @param {ListText} list
@@ -1070,7 +1083,7 @@ const sessionVersionGuidance = ({ reason, sessionVersion, latestSessionVersion, 
     return { text: PHRASES.sessionTooNew, params: { version: sessionVersion, latest: latestSessionVersion } };
   }
   if (reason === 'SESSION_VERSION_UNSUPPORTED' && readSessionVersions) {
-    return { text: PHRASES.sessionUnsupported, params: { version: sessionVersion, versions: { items: readSessionVersions, and: true } } };
+    return { text: PHRASES.sessionUnsupported, params: { version: sessionVersion, versions: contextList('readSessionVersions', readSessionVersions) } };
   }
   return null;
 };
@@ -1099,7 +1112,7 @@ const sessionLimitParts = ({ code, operation, context }) => {
     }
     return [free === undefined ? { text: PHRASES.storageNotSavedNoEstimate, params: { need } }
       : { text: PHRASES.storageNotSaved, params: { need, free } },
-    ...(largestInputs === undefined ? [] : [{ text: PHRASES.largestInputs, params: { inputs: { items: largestInputs } } }]),
+    ...(largestInputs === undefined ? [] : [{ text: PHRASES.largestInputs, params: { inputs: contextList('largestInputs', largestInputs) } }]),
     { text: PHRASES.storageSaveRemedy }];
   }
   if (sessionBytes === undefined || sessionByteLimit === undefined) return null;
@@ -1355,7 +1368,7 @@ export const normalizeUserFacingError = (value, {
   result.summary = renderErrorText(result.summaryParts);
   const detail = [`Code: ${result.code}`, `Operation: ${result.operation}`, `Stage: ${result.stage}`,
     ...Object.entries(result.context).map(([key, item]) => `${key}: ${Array.isArray(item)
-      ? (key === 'readSessionVersions' ? englishListText(item) : item.join(', ')) : item}`),
+      ? englishList(contextList(/** @type {keyof UserFacingContext} */ (key), item)) : item}`),
     ...result.secondary.map((item) => `Secondary: ${item.code} / ${item.stage}`)].join('\n');
   result.details = [{ label: 'Diagnostics', text: detail.slice(0,
     Number.isSafeInteger(detailLimit) ? Math.max(0, Math.min(detailLimit, 4000)) : 4000) }].slice(0, 8);

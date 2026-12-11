@@ -148,7 +148,7 @@ const lengthText = (px, unit) => numberText(Number((px / UNIT_TABLE.pxPerUnit[un
 /**
  * The size of a shown Result, as the line under the field shows it: first in the unit its committed request asked
  * for (its width's unit, else its height's), else in px; then in px, or in mm when the first is px (the Owner,
- * 2026-11-04): `180 × 143.2 mm` and `680 × 541 px`, or `1400 × 1450 px` and `370.4 × 383.6 mm`.
+ * 2026-11-04): `180 × 143.2 mm` and `680 × 541 px`, or `1,400 × 1,450 px` and `370.4 × 383.6 mm`.
  * @param {{ widthPx: number, heightPx: number, requested: Record<FigureSide, unknown> }} inputs The Result's root
  *   size in px and its committed request's leaves (`requestFigureSizeLeaves`).
  * @returns {{ first: string, second: string }}

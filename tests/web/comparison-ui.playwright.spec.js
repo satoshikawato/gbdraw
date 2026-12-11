@@ -1764,7 +1764,7 @@ test('uploaded BLAST IDs bind to endpoint records and malformed or contradictory
   })));
   expect(unbroken.some(({ lines }) => lines > 1)).toBe(true);
   for (const { parts } of unbroken) {
-    expect(parts.map(([text]) => text)).toEqual([expect.stringMatching(/^\d+\.\.\d+$/), expect.stringMatching(/^[\d,]+ bp$/)]);
+    expect(parts.map(([text]) => text)).toEqual([expect.stringMatching(/^[\d,]+\.\.[\d,]+$/), expect.stringMatching(/^[\d,]+ bp$/)]);
     expect(parts.map(([, rects]) => rects)).toEqual([1, 1]);
   }
   await matchDialog.getByRole('button', { name: 'Close match popup' }).click();
