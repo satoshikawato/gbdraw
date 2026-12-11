@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
+from itertools import chain
 from typing import cast
 
 from ..exceptions import LabelLayoutError, ValidationError
@@ -87,16 +88,36 @@ def _leader_ends(label: CircularLabel, elbow: tuple[float, float]) -> list[tuple
     points = sorted(label["feature_edge_points"], key=lambda point: math.dist(point, elbow))
     obstacles = label.get("leader_obstacles", ())
     passing = [
-        point for point in points if not any(_meets_outline((point, elbow), obstacle) for obstacle in obstacles)
+        point
+        for point in points
+        if not any(_outline_meeting((point, elbow), obstacle) is not None for obstacle in obstacles)
     ]
     return passing or points
 
 
 def _leader_passing_end(label: CircularLabel, elbow: tuple[float, float]) -> tuple[float, float] | None:
-    """The point of the facing edge nearest ``elbow`` whose leader passes ``leader_obstacles``; None when none does."""
+    """The point of the facing edge nearest ``elbow`` whose leader passes ``leader_obstacles``; None when none does.
+
+    Leaders from one elbow to points side by side meet the same outline edge, so each point's leader is tested first
+    against the edge that stopped the leader before it (OV-3907)."""
     obstacles = label.get("leader_obstacles", ())
+    # The obstacle that stopped the last leader and the edge to test first, as indices.
+    blocked: tuple[int, int] | None = None
     for point in sorted(label["feature_edge_points"], key=lambda point: math.dist(point, elbow)):
-        if not any(_meets_outline((point, elbow), obstacle) for obstacle in obstacles):
+        segment = (point, elbow)
+        if blocked is not None:
+            edge = _outline_meeting(segment, obstacles[blocked[0]], blocked[1])
+            if edge is not None:
+                blocked = (blocked[0], edge)
+                continue
+        for index, obstacle in enumerate(obstacles):
+            if blocked is not None and index == blocked[0]:
+                continue
+            edge = _outline_meeting(segment, obstacle)
+            if edge is not None:
+                blocked = (index, edge)
+                break
+        else:
             return point
     return None
 
@@ -112,19 +133,24 @@ def _leader_anchor(label: CircularLabel, elbow: tuple[float, float]) -> tuple[fl
     return min(label["feature_edge_points"], key=lambda point: math.dist(point, elbow))
 
 
-def _meets_outline(segment: tuple[tuple[float, float], tuple[float, float]], obstacle: LeaderObstacle) -> bool:
-    """Whether a leader segment crosses or lies inside a feature outline (a simple polygon, not always convex)."""
+def _outline_meeting(
+    segment: tuple[tuple[float, float], tuple[float, float]], obstacle: LeaderObstacle, first_edge: int = 0
+) -> int | None:
+    """Whether a leader segment crosses or lies inside a feature outline (a simple polygon, not always convex): None
+    when it passes; else the edge to test first next time, the edge it crosses (the edges are tested from
+    ``first_edge`` on) or ``first_edge`` when it lies inside."""
     (x1, y1), (x2, y2) = segment
     left, top, right, bottom = obstacle.box
     low_x, high_x = min(x1, x2), max(x1, x2)
     low_y, high_y = min(y1, y2), max(y1, y2)
     if high_x < left or low_x > right or high_y < top or low_y > bottom:
-        return False
-    outline = obstacle.outline
+        return None
+    outline, edge_boxes = obstacle.outline, obstacle.edge_boxes
     # An edge whose box lies apart from the segment's, beyond the touch tolerance, is passed over as
     # ``segments_intersect`` passes it, without the call.
     reach_x, reach_y = low_x - GEOMETRY_EPSILON, low_y - GEOMETRY_EPSILON
-    for index, (edge_left, edge_top, edge_right, edge_bottom) in enumerate(obstacle.edge_boxes):
+    for index in chain(range(first_edge, len(edge_boxes)), range(first_edge)):
+        edge_left, edge_top, edge_right, edge_bottom = edge_boxes[index]
         if (
             high_x < edge_left - GEOMETRY_EPSILON
             or edge_right < reach_x
@@ -133,13 +159,13 @@ def _meets_outline(segment: tuple[tuple[float, float], tuple[float, float]], obs
         ):
             continue
         if segments_intersect(segment, (outline[index], outline[(index + 1) % len(outline)]), touching=True):
-            return True
+            return index
     x_coord, y_coord = segment[0]
     inside = False
     for (x1, y1), (x2, y2) in zip(outline, [*outline[1:], outline[0]], strict=True):
         if (y1 > y_coord) != (y2 > y_coord) and x_coord < x1 + (y_coord - y1) * (x2 - x1) / (y2 - y1):
             inside = not inside
-    return inside
+    return first_edge if inside else None
 
 
 def _leader_aim_middle(label: CircularLabel, elbow_radius_px: float, total_length: int) -> float:
