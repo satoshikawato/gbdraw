@@ -478,7 +478,7 @@ jobs:
       - name: Install Playwright Chromium and system packages
         if: env.GBDRAW_GALLERY_PR_PARITY == 'true'
         id: playwright-install
-        timeout-minutes: 2
+        timeout-minutes: 13
         uses: ./.github/actions/playwright-install
         with:
           runner: npx
@@ -608,7 +608,7 @@ jobs:
 
       - name: Install Playwright Chromium and system packages
         id: playwright-install
-        timeout-minutes: 4
+        timeout-minutes: 13
         uses: ./.github/actions/playwright-install
         with:
           runner: python
@@ -715,7 +715,7 @@ jobs:
 
       - name: Install Playwright Chromium and system packages
         id: playwright-install
-        timeout-minutes: 2
+        timeout-minutes: 13
         uses: ./.github/actions/playwright-install
         with:
           runner: python
@@ -814,7 +814,7 @@ jobs:
 
       - name: Install Playwright Chromium and system packages
         id: playwright-install
-        timeout-minutes: 2
+        timeout-minutes: 13
         uses: ./.github/actions/playwright-install
         with:
           runner: npx
@@ -922,7 +922,7 @@ jobs:
       - name: Install Playwright Chromium and system packages
         if: steps.shard.outputs.files != ''
         id: playwright-install
-        timeout-minutes: 5
+        timeout-minutes: 13
         uses: ./.github/actions/playwright-install
         with:
           runner: npx
@@ -1015,7 +1015,7 @@ jobs:
 
       - name: Install Playwright Chromium and system packages
         id: playwright-install
-        timeout-minutes: 3
+        timeout-minutes: 13
         uses: ./.github/actions/playwright-install
         with:
           runner: npx
@@ -1106,7 +1106,7 @@ jobs:
       - name: Install Playwright Chromium and system packages
         if: matrix.surface == 'browser'
         id: playwright-install
-        timeout-minutes: 5
+        timeout-minutes: 13
         uses: ./.github/actions/playwright-install
         with:
           runner: python
@@ -1231,7 +1231,7 @@ jobs:
 
       - name: Install Playwright Chromium and system packages
         id: playwright-install
-        timeout-minutes: 5
+        timeout-minutes: 13
         uses: ./.github/actions/playwright-install
         with:
           runner: npx
@@ -1375,7 +1375,7 @@ jobs:
 
       - name: Install Playwright Chromium and system packages
         id: playwright-install
-        timeout-minutes: 3
+        timeout-minutes: 13
         uses: ./.github/actions/playwright-install
         with:
           runner: npx
@@ -1543,7 +1543,7 @@ jobs:
 
       - name: Install Playwright Chromium and system packages
         id: playwright-install
-        timeout-minutes: 5
+        timeout-minutes: 13
         uses: ./.github/actions/playwright-install
         with:
           runner: npx
@@ -1642,7 +1642,7 @@ jobs:
 
       - name: Install Playwright Chromium and system packages
         id: playwright-install
-        timeout-minutes: 5
+        timeout-minutes: 13
         uses: ./.github/actions/playwright-install
         with:
           runner: npx
@@ -1731,7 +1731,7 @@ jobs:
 
       - name: Install Playwright Chromium and system packages
         id: playwright-install
-        timeout-minutes: 5
+        timeout-minutes: 13
         uses: ./.github/actions/playwright-install
         with:
           runner: npx

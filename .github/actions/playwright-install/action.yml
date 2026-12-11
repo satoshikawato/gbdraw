@@ -1,10 +1,10 @@
 name: Playwright install
 description: >-
   Install Playwright Chromium and its system packages, seeding apt with the
-  cached `.deb` files and exposing the key of the files to cache next. apt
-  retries and times out its downloads, so a stalled mirror fails the step
-  instead of holding the job. Every `Install Playwright Chromium and system
-  packages` step uses this action and sets its own `timeout-minutes`.
+  cached `.deb` files and exposing the key of the files to cache next. Every
+  `Install Playwright Chromium and system packages` step uses this action and
+  sets its own `timeout-minutes`, so a stalled download fails the step instead
+  of holding the job.
 inputs:
   runner:
     description: Command that runs Playwright, `npx` or `python`.
@@ -24,13 +24,11 @@ runs:
       run: |
         # Seed apt with cached .deb files; apt checks each against the signed index.
         sudo cp -t /var/cache/apt/archives/ ~/.cache/playwright-apt/*.deb 2>/dev/null || true
-        # A stalled mirror fails after 3 tries of 30 s each instead of waiting for the job limit.
-        printf 'Acquire::Retries "3";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\n' | sudo tee /etc/apt/apt.conf.d/80-gbdraw-retries >/dev/null
-        if [ "$PLAYWRIGHT_RUNNER" = npx ]; then
-          npx playwright install --with-deps chromium
-        else
-          python -m playwright install --with-deps chromium
-        fi
+        case "$PLAYWRIGHT_RUNNER" in
+          npx) npx playwright install --with-deps chromium ;;
+          python) python -m playwright install --with-deps chromium ;;
+          *) echo "unknown runner: $PLAYWRIGHT_RUNNER" >&2; exit 2 ;;
+        esac
         # Keep the .deb files apt can still download; key the cache by their content.
         sudo apt-get autoclean -qq || true
         rm -rf ~/.cache/playwright-apt && mkdir -p ~/.cache/playwright-apt

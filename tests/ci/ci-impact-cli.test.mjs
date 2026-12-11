@@ -1072,7 +1072,8 @@ test('browser jobs seed apt from one verified cache and bound their test steps',
     // The install step is one composite action; its limit is the step's own.
     assert.match(install, /id: playwright-install\n(?: {8}timeout-minutes: \d+\n)? {8}uses: \.\/\.github\/actions\/playwright-install\n {8}with:\n {10}runner: (?:npx|python)\n/);
     assert.match(install, /\n {8}timeout-minutes: \d+\n/, `${id}: the install step needs its own limit`);
-    assert.doesNotMatch(install, /continue-on-error/);
+    assert.doesNotMatch(source, /continue-on-error/);
+    assert.equal((source.match(/uses: \.\/\.github\/actions\/playwright-install/g) || []).length, 1, id);
     assert.match(save, /uses: actions\/cache\/save@[0-9a-f]{40} # v\d+\.\d+\.\d+/);
     assert.match(save, /steps\.playwright-install\.outputs\.apt-cache-key != ''/);
     assert.match(
@@ -1090,8 +1091,14 @@ test('browser jobs seed apt from one verified cache and bound their test steps',
   // apt only receives cached files; the install command and its exit status are unchanged.
   assert.match(
     installAction,
-    /sudo cp -t \/var\/cache\/apt\/archives\/ ~\/\.cache\/playwright-apt\/\*\.deb [^\n]*\n[\s\S]*Acquire::Retries[\s\S]*Acquire::http::Timeout[\s\S]*npx playwright install --with-deps chromium\n[\s\S]*python -m playwright install --with-deps chromium\n/
+    /sudo cp -t \/var\/cache\/apt\/archives\/ ~\/\.cache\/playwright-apt\/\*\.deb [^\n]*\n[\s\S]*npx playwright install --with-deps chromium[^\n]*\n[\s\S]*python -m playwright install --with-deps chromium[^\n]*\n/
   );
+  // A missing or misspelled runner fails the step; the accepted values are the ones the workflows pass.
+  assert.match(installAction, /\*\) echo "unknown runner: \$PLAYWRIGHT_RUNNER" >&2; exit 2 ;;/);
+  const accepted = [...installAction.matchAll(/^ {10}(\w+)\) /gm)].map((m) => m[1]);
+  assert.deepEqual(accepted, ['npx', 'python']);
+  assert.match(installAction, /\n {6}id: install\n/);
+  assert.match(installAction, /echo "apt-cache-key=[^\n]*" >> "\$GITHUB_OUTPUT"/);
   assert.doesNotMatch(installAction, /playwright install[^\n]*(?:\|\||continue-on-error)/);
   assert.match(installAction, /sudo apt-get autoclean/);
   assert.match(installAction, /sha256sum -- \*\.deb \| LC_ALL=C sort \| sha256sum/);
@@ -1134,15 +1141,18 @@ test('browser jobs seed apt from one verified cache and bound their test steps',
     'playwright-performance': { 'Run Playwright performance tests': 10 },
     'vibrio-generate-release': { 'Run Vibrio full generation': 25 }
   };
-  // 1.5 times the longest green run of the step over the last runs; sites with no green sample get 5.
-  const installLimits = {
-    gallery: 2, browser: 4, 'web-contracts-pr': 2, 'web-pr-smoke': 2, 'playwright-functional': 5,
-    'playwright-performance': 3, 'acceptance-supported-main': 5, 'vibrio-generate-release': 5,
-    'losat-cache-browser-acceptance': 3, 'promotion-audit-sweeps': 5, 'promotion-audit-journeys': 5,
-    'promotion-audit-random-walk': 5
-  };
-  for (const [id, minutes] of Object.entries(installLimits)) {
-    assert.match(step(job(id), 'Install Playwright Chromium and system packages'), new RegExp(`\\n {8}timeout-minutes: ${minutes}\\n`), id);
+  // The step is identical at every site, so one limit covers all of them: 1.5 times the longest
+  // green install over 230 runs (2348 samples, median 23 s, longest 487 s), rounded up to whole minutes.
+  const installLimit = 13;
+  for (const id of browserJobs) {
+    assert.match(step(job(id), 'Install Playwright Chromium and system packages'), new RegExp(`\\n {8}timeout-minutes: ${installLimit}\\n`), id);
+  }
+  // The same install runs in the publication and deploy workflows.
+  for (const [path, count] of [['gallery-publication.yml', 1], ['deploy_web.yml', 2]]) {
+    const workflow = readFileSync(resolve(REPOSITORY_ROOT, '.github/workflows', path), 'utf8');
+    assert.doesNotMatch(workflow, /playwright install/, path);
+    const steps = workflow.match(/- name: Install Playwright Chromium and system packages\n {8}timeout-minutes: 13\n {8}uses: \.\/\.github\/actions\/playwright-install\n {8}with:\n {10}runner: npx\n/g) || [];
+    assert.equal(steps.length, count, path);
   }
   for (const [id, limits] of Object.entries(stepTimeouts)) {
     for (const [name, minutes] of Object.entries(limits)) {
