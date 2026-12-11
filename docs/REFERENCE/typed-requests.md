@@ -119,7 +119,7 @@ Its other fields say how the series is read and drawn. Each default draws as a d
 
 `DepthTrackInput` refuses a value outside these, a `min_value` above `max_value`, and, on a log-scaled track, a negative range. `gbdraw.DepthTrackOptions` takes the same fields.
 
-Under `format="auto"` a file named `.bed` or `.bed.gz` reads as BED. When `source` holds copies of the files under other names, pass the names the files were given as `file_names` (only when the track is made; it is not a field of the request): the name rule reads them instead of the paths. The request decoder does this for the copies a Session replay or the web app reads.
+Under `format="auto"` a file named `.bed` or `.bed.gz` reads as BED. When `source` holds copies of the files under other names, pass the names the files were given as `file_names` (it is not a field of the request): the name rule reads them instead of the paths. The request decoder does this for the copies a Session replay or the web app reads. The rule reads the names once, when the track is made; a copy made with `dataclasses.replace` keeps them and so keeps the format, whatever its paths are named.
 
 The legacy `depth_table`, `depth_file`, `depth_tables`, `depth_files`, and `depth_track_*` inputs remain compatibility inputs. Do not combine them with `depth_tracks`; normalization rejects mixed forms. Current request and session writers serialize an accepted form as `depthTracks`.
 

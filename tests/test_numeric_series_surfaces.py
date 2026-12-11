@@ -994,6 +994,129 @@ def test_a_decoded_series_reads_the_format_its_file_names_give_whatever_the_copy
     assert formats == ["auto", "auto"]
 
 
+def _cli_session_of(tmp_path: Path, name: str, *, web: bool) -> Path:
+    """A Circular Session drawn from the 3-column file ``name``: as the CLI saves it, or (``web``) as the Web writer
+    stores it ('<id>-<safe name>' with the file the user chose as its original name, no format recorded)."""
+
+    from tests.utils.session_files import read_session_payload, write_session_file
+
+    data = _bed3(tmp_path / name)
+    circular_cli.circular_main([
+        "--gbk", str(_HMMT), "-o", str(tmp_path / "cli"), "-f", "svg", "--depth_track", str(data), "--save_session",
+    ])
+    if not web:
+        return tmp_path / "cli.gbdraw"
+    payload = read_session_payload(tmp_path / "cli.gbdraw")
+    (track,) = payload["drawings"][0]["renderRequest"]["diagramOptions"]["depthTracks"]
+    track.pop("format", None)
+    resource_id = track["source"]["resourceId"]
+    payload["resources"][resource_id]["name"] = f"{resource_id}-peaks.bed"
+    payload["webFiles"] = {**payload.get("webFiles", {}), "resourceOriginalNames": {resource_id: name}}
+    write_session_file(tmp_path / "web.gbdraw", payload)
+    return tmp_path / "web.gbdraw"
+
+
+def _drawn_labels(request, tmp_path: Path, stem: str) -> list[str]:
+    from gbdraw.api import render_request
+
+    svg = tmp_path / f"{stem}.svg"
+    svg.write_text(render_request(request).drawing.tostring(), encoding="utf-8")
+    return _axis_labels(svg)
+
+
+@pytest.mark.parametrize(
+    ("name", "web", "drawn"),
+    [("peaks.bed~", False, "[0–9x]"), ("peaks.bed~", True, "[0–9x]"), ("サイト.bedファイル", False, "[0–9x]"),
+     ("サイト.bed", False, "[0–2x]")],
+    ids=["cli-saved", "web-saved", "non-latin-cli-saved", "bed-cli-saved"],
+)
+def test_a_region_drawing_reads_a_depth_file_as_its_source_drawing_does(
+    tmp_path: Path, name: str, web: bool, drawn: str,
+) -> None:
+    """Review r4a R-1: a region drawing copies each depth series with ``dataclasses.replace``, which made the series
+    again from the path of the copy the Session replay reads ('peaks.bed'), so 'peaks.bed~' turned BED in the derived
+    drawing (and its request recorded format 'bed') while the source drawing read it by its columns. A file named
+    .bed stays BED."""
+
+    from gbdraw.api import RegionSelection, derive_region_drawing
+    from gbdraw.session import materialize_session, session_to_request
+
+    session = _cli_session_of(tmp_path, name, web=web)
+    with materialize_session(session, output_directory=tmp_path / "materialized") as materialized:
+        source = session_to_request(materialized)
+        key = source.records[0].record_key
+        derived = derive_region_drawing(materialized, [RegionSelection(record_key=key, start=1, end=16569)])
+        (track,) = derived.drawing.request.options.depth_tracks
+        expected = "auto" if drawn == "[0–9x]" else "bed"
+        assert source.options.depth_tracks[0].format == track.format == expected
+        (written,) = encode_canonical_request(derived.drawing.request).payload["diagramOptions"]["depthTracks"]
+        assert written.get("format", "auto") == expected
+        derived_labels = _drawn_labels(derived.drawing.request, tmp_path, "derived")
+    assert _axis_labels(tmp_path / "cli.svg") == derived_labels == [drawn]
+
+
+def test_a_paste_into_a_drawing_of_a_file_not_named_as_bed_reads_it_by_its_columns(tmp_path: Path) -> None:
+    """Review r4a R-1, the paste path: a paste adds an empty per-record source for each record it adds
+    (``dataclasses.replace``), which read the format again from the copy's name ('peaks.bed'), so the target's
+    'peaks.bed~' series turned BED."""
+
+    from gbdraw.api import LinearDiagramOptions, LinearDiagramRequest, RegionSelection, save_session_document
+    from gbdraw.api.region_drawing import paste_region_request
+    from gbdraw.session import materialize_session, session_to_request
+
+    data = _bed3(tmp_path / "peaks.bed~")
+    request = LinearDiagramRequest(
+        records=(RecordInput(source=GenBankInputSource(_HMMT)),),
+        options=LinearDiagramOptions(depth_tracks=(DepthTrackInput(source=(data,)),)),
+    )
+    save_session_document(tmp_path / "api.gbdraw", request=request)
+    with materialize_session(tmp_path / "api.gbdraw", output_directory=tmp_path / "materialized") as materialized:
+        target = session_to_request(materialized)
+        key = target.records[0].record_key
+        pasted = paste_region_request(target, [RegionSelection(record_key=key, start=1, end=8000)], target)
+        (track,) = pasted.request.options.depth_tracks
+        assert pasted.pasted_record_keys and isinstance(track.source, tuple) and track.source[-1] is None
+        assert target.options.depth_tracks[0].format == track.format == "auto"
+        assert set(_drawn_labels(pasted.request, tmp_path, "pasted")) == {"[0–9x]"}
+
+
+def test_every_copy_of_a_depth_series_keeps_the_names_its_format_was_read_from(tmp_path: Path) -> None:
+    """Review r4a R-1: the name rule applies once, when a series is made; a copy (``dataclasses.replace``) keeps the
+    names it was read from, whatever its paths are named, and so keeps its format."""
+
+    from dataclasses import replace
+
+    data = _bed3(tmp_path / "peaks.bed~")
+    copy = _bed3(tmp_path / "peaks.bed")
+    made = DepthTrackInput(source=(data,))
+    named = DepthTrackInput(source=(copy,), file_names=["peaks.bed~"])
+    for track in (made, named):
+        for moved in (replace(track, source=copy), replace(track, source=(copy, None)), replace(track, height=10.0)):
+            assert moved.format == "auto"
+    assert replace(DepthTrackInput(source=copy), source=data).format == "bed"
+    assert DepthTrackInput(source=data) == DepthTrackInput(source=data, file_names=["other.txt"])
+
+
+def test_a_session_file_stored_under_a_name_its_copy_does_not_keep_reads_by_that_name(tmp_path: Path) -> None:
+    """Review r4a R-2: a resource Web Load names by its stored name ('peaks.bed~', which no writer of ours stores but a
+    Session may hold) was read by the name of the replay's copy ('peaks.bed'), so the replay drew it as BED while the
+    Web, which stages the file under 'peaks.bed~', reads it by its columns."""
+
+    from tests.utils.session_files import read_session_payload, write_session_file
+
+    payload = read_session_payload(_cli_session_of(tmp_path, "peaks.bed~", web=False))
+    for owner in (payload, *payload["drawings"]):
+        owner.pop("webFiles", None)
+    (track,) = payload["drawings"][0]["renderRequest"]["diagramOptions"]["depthTracks"]
+    track.pop("format", None)
+    payload["resources"][track["source"]["resourceId"]]["name"] = "peaks.bed~"
+    write_session_file(tmp_path / "stored.gbdraw", payload)
+
+    circular_cli.circular_main(["--session", str(tmp_path / "stored.gbdraw"), "-o", str(tmp_path / "replay"), "-f", "svg"])
+
+    assert _axis_labels(tmp_path / "replay.svg") == ["[0–9x]"]
+
+
 # --- Circular figure bounds ------------------------------------------------------------------------------------------
 
 

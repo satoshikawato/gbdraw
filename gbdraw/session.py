@@ -1019,10 +1019,11 @@ def _resource_original_names(fields: Mapping[str, object]) -> Mapping[str, objec
 
 
 def _loaded_file_names(drawing: SessionDrawingParts) -> dict[str, str]:
-    """The name Web Load gives each file of ``drawing`` that it does not name by its stored name, by resource ID
-    (:func:`gbdraw.session_migration.loaded_resource_display_names`): the replay's input summary names the file by it,
-    and the request decoder reads the file's name rules from it (a depth file named .bed, OV-3889), as the Web
-    Worker reads them from the name of the file Web Load made."""
+    """The name Web Load gives each file of ``drawing``, by resource ID
+    (:func:`gbdraw.session_migration.loaded_resource_display_names`, which leaves out a file Load names by its stored
+    name): the replay's input summary names the file by it, and the request decoder reads the file's name rules from
+    it (a depth file named .bed, OV-3889), as the Web Worker reads them from the name of the file Web Load made, never
+    from the name of the copy the replay reads (review r4a R-2)."""
 
     from gbdraw.session_migration import loaded_resource_display_names
 
@@ -1032,7 +1033,16 @@ def _loaded_file_names(drawing: SessionDrawingParts) -> dict[str, str]:
     shown = loaded_resource_display_names(
         fields, cli_file_bindings=isinstance(version, int) and version < MODE_SCOPED_SESSION_MIN_VERSION,
     )
-    return {resource_id: name for resource_id, name in shown.items() if isinstance(name, str) and name}
+    resources = fields.get("resources")
+    stored = {
+        resource_id: descriptor.get("name")
+        for resource_id, descriptor in (resources.items() if isinstance(resources, Mapping) else ())
+        if isinstance(descriptor, Mapping)
+    }
+    return {
+        resource_id: name for resource_id, name in {**stored, **shown}.items()
+        if isinstance(resource_id, str) and isinstance(name, str) and name
+    }
 
 
 def _with_stored_file_names(

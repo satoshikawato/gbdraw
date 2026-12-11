@@ -1887,8 +1887,9 @@ def decode_session_request(
     """Decode one stored request of a Session of ``session_version``.
 
     ``resource_names`` names the files by resource ID as Web Load names them
-    (the decoder reads a depth file's format from its name); a file it does not
-    name is read by the name of its staged copy.
+    (the decoder reads a depth file's format from its name; a Session replay
+    names every file); a file it does not name is read by the name of its staged
+    copy.
 
     The canonical payload is migrated first, and a stored font size <= 0 reads
     as Auto (``with_stored_font_sizes_as_auto``); a Linear table of a Session up

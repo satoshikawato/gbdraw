@@ -2339,8 +2339,8 @@ def _resource_file_names(
     resource_paths: Mapping[str, str | Path], resource_names: Mapping[str, str]
 ) -> dict[str, str]:
     """The name of the file each resource was given as, by resource ID: the name the caller gives it (the Web Worker
-    stages a resource under its content token and gives the name the page read), else the name of the file it is
-    read from (a Session replay writes each resource under its Session name)."""
+    stages a resource under its content token and gives the name the page read; a Session replay gives the name Web
+    Load gives each file, not the name of its copy), else the name of the file it is read from."""
 
     return {resource_id: resource_names.get(resource_id) or Path(path).name for resource_id, path in resource_paths.items()}
 
@@ -6512,17 +6512,21 @@ def describe_canonical_request() -> dict[str, Any]:
         kind: str | None = None,
         defaults: Mapping[str, object] | None = None,
         optional: frozenset[str] = frozenset(),
+        unwritten: frozenset[str] = frozenset(),
     ) -> Shape:
         """The object the encoder writes for a dataclass: one camelCase key per field.
 
         ``files`` are the fields written as resource references, ``replace`` the fields the encoder writes its own
         way, ``extra`` the keys it adds, ``kind`` the tag it adds, ``defaults`` the values a repair of a stored
-        request puts at a field (the encoder's form of the default), and ``optional`` the fields written when set.
+        request puts at a field (the encoder's form of the default), ``optional`` the fields written when set, and
+        ``unwritten`` the fields it never writes.
         """
 
         hints = _class_type_hints(cls)
         members: dict[str, Shape] = {"kind": literal(kind)} if kind is not None else {}
         for item in fields(cls):
+            if item.name in unwritten:
+                continue
             members[_camel(item.name)] = (replace or {}).get(item.name) or (
                 resource if item.name in files else of
             )(hints[item.name])
@@ -6682,8 +6686,9 @@ def describe_canonical_request() -> dict[str, Any]:
         # DepthTrackInput.__post_init__: at least one source, and positive numbers.
         depth_hints = _class_type_hints(DepthTrackInput)
         # _encode_depth_tracks writes a series setting only when it differs from its default, which a reader takes
-        # for one the request leaves out (the Web's series controls show it).
-        data(DepthTrackInput, f"{title}DepthTrack", files=frozenset({"source"}), optional=frozenset(DEPTH_TRACK_SERIES_FIELDS), defaults={
+        # for one the request leaves out (the Web's series controls show it), and no file names: a reader is given
+        # each resource's name (resource_names).
+        data(DepthTrackInput, f"{title}DepthTrack", files=frozenset({"source"}), optional=frozenset(DEPTH_TRACK_SERIES_FIELDS), unwritten=frozenset({"file_names"}), defaults={
             _camel(name): default for name, default in _DEPTH_TRACK_SERIES_DEFAULTS.items()
         }, replace={
             "source": bounded(resource(depth_hints["source"]), minItems=1),
