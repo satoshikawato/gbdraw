@@ -1552,8 +1552,20 @@ def _reopen_stored_protein_comparisons(session: dict[str, Any], mode: str) -> in
         for comparison in comparisons
         if comparison is not markers[0] and comparison not in stored
     ] + [{**markers[0], "mode": mode}]
-    for resource_id in set(_referenced_resource_ids(stored)):
+    removed = set(_referenced_resource_ids(stored))
+    for resource_id in removed:
         session["resources"].pop(resource_id, None)
+    # The Web's adopted-comparison bindings mirror the request: those naming a
+    # removed resource leave with it, and the marker's takes the mode (OV-4205).
+    web_files = session.get("webFiles")
+    bindings = web_files.get("bindings") if isinstance(web_files, Mapping) else None
+    adopted = bindings.get("linearCanonicalComparisons") if isinstance(bindings, dict) else None
+    if isinstance(adopted, list):
+        bindings["linearCanonicalComparisons"] = [
+            {**entry, "mode": mode} if entry.get("kind") == "generatedProteinComparison" else entry
+            for entry in adopted
+            if not (isinstance(entry.get("file"), Mapping) and entry["file"].get("resourceId") in removed)
+        ]
     blastp = _draft_losat_blastp(session)
     if blastp is not None:
         blastp["mode"] = mode

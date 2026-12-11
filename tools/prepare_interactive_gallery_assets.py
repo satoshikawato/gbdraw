@@ -226,6 +226,14 @@ HEPATOPLASMATACEAE_COLLINEAR_COMMAND = (
     "-o hepatoplasmataceae_collinear"
 )
 
+HEPATOPLASMATACEAE_ORTHOGROUP_COMMAND = (
+    "gbdraw linear --losat_threads 32 --losat losatp --losatp_mode similarity_groups "
+    "-f interactive_svg "
+    "--gbk AP027078.gb AP027131.gb AP027133.gb AP027132.gb NZ_CP006932.gb "
+    "--align_center --separate_strands --pairwise_match_style curve --scale_style ruler "
+    "--gc --skew --palette ajisai -o hepatoplasmataceae_orthogroup"
+)
+
 MAJANIVIRUS_COMMAND = (
     "gbdraw linear --separate_strands --losat_threads 32 --losat losatp "
     "--losatp_mode similarity_groups --definition_font_size 18 --block_stroke_width 1 "
@@ -479,7 +487,8 @@ EXAMPLES: tuple[GallerySessionExample, ...] = (
         input_summary="5 GenBank files",
         display_order=70,
         command_kind="runnable",
-        command_note="Download the five accession-pinned GenBank inputs from Files. The CLI value remains orthogroup for compatibility.",
+        command_note="Download the five accession-pinned GenBank inputs from Files. The command runs LOSATP locally.",
+        command=HEPATOPLASMATACEAE_ORTHOGROUP_COMMAND,
     ),
     GallerySessionExample(
         id="BGC0000708-BGC0000713",
