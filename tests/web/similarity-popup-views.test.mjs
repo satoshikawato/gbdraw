@@ -508,8 +508,9 @@ print(json.dumps({'numeric': numeric, 'unreached': unreached, 'viewerKeys': _MAT
 const NUMBERS_SHOWN_AS_WRITTEN = new Set(['data-evalue', 'data-identity']);
 const PROBE_NUMBER = '1234567';
 // Python's number shows ungrouped when a text holds four digits or more in a row that are no fraction digits: the probe
-// as written, or a number computed from it (Source index shows the probe + 1).
-const UNGROUPED_NUMBER = /(?:^|[^\d.,])\d{4,}/;
+// as written, or a number computed from it (Source index shows the probe + 1). An interval's ".." ends a number, so the
+// second end of "a..b" is read as a number of its own.
+const UNGROUPED_NUMBER = /(?:^|[^\d.,]|\.\.)\d{4,}/;
 const MATCH_KINDS = ['pairwise', 'collinear', 'homology', 'orthogroup'];
 
 const probeAttributes = (kind, attribute) => ({
@@ -652,6 +653,11 @@ test('OV-4046: the number guard names a row that shows Python\'s number as writt
   assert.deepEqual(ungroupedNumberAttributes(planted), ['data-gap-opens']);
   const shifted = (kind, attribute) => [...webTexts(kind, attribute), attribute === 'data-source-index' ? 'Ring 1234568' : ''];
   assert.deepEqual(ungroupedNumberAttributes(shifted), ['data-source-index']);
+  // An interval whose second end is written as it is ("a..b": the end follows "..", not a word).
+  const rawEnd = (kind, attribute) => [...webTexts(kind, attribute), attribute === 'data-qend' ? '586,163..1234567' : ''];
+  assert.deepEqual(ungroupedNumberAttributes(rawEnd), ['data-qend']);
+  const notANumber = (kind, attribute) => [...webTexts(kind, attribute), attribute === 'data-qend' ? 'NaN..1234567' : ''];
+  assert.deepEqual(ungroupedNumberAttributes(notANumber), ['data-qend']);
 });
 
 // Round 3, MEDIUM 1: the exported viewer's group head counts genes as the Web popup does, from the group's counts and
@@ -707,4 +713,32 @@ test('the group facts and the feature popup group counts write their numbers as 
   const cells = [...blockTable([{ id: 'og_7', displayName: 'enzyme', memberCount: '1234', recordCoverage: '1200', queryMember: '', subjectMember: '' }], '')
     .matchAll(/<td class="gfi-mono">([^<]*)<\/td>/g)].map((cell) => cell[1]);
   assert.deepEqual(cells.slice(1, 3), ['1,234', '1,200']);
+
+  // The member block title and the group FASTA buttons of the feature popup (and of the match popup's member table).
+  const groupActions = new Function(`
+    function groupFasta() { return '>m\\nACGT'; }
+    function groupFastaCount() { return 1234; }
+    function sequenceCopyFeedbackKey() { return ''; }
+    function groupSequenceFilename() { return 'group.fasta'; }
+    function copyButton(text, label) { return '[' + label + ']'; }
+    function downloadButton(filename, text, label) { return '[' + label + ']'; }
+    ${embeddedFunction('firstDisplayText')}
+    ${embeddedFunction('numberText')}
+    ${embeddedFunction('renderGroupSequenceActions')}
+    return renderGroupSequenceActions;
+  `)();
+  assert.equal(groupActions([{ orthogroupId: 'og_7' }], {}), '[Copy nt (1,234)][DL nt (1,234)][Copy aa (1,234)][DL aa (1,234)]');
+  const memberBlock = new Function(`
+    function getFeatureOrthogroup(feature) { return feature.group; }
+    function orthogroupMemberTableRows(members) { return members.map(function () { return { record: 'r', coordinates: '', proteinId: '', productOrNote: '' }; }); }
+    function renderGroupSequenceActions() { return ''; }
+    function renderMemberSequenceActions() { return ''; }
+    function copyButton() { return ''; }
+    ${embeddedFunction('escapeHtml')}
+    ${embeddedFunction('numberText')}
+    ${embeddedFunction('renderOrthogroupMembers')}
+    return renderOrthogroupMembers;
+  `)();
+  const block = memberBlock({ orthogroup_id: 'og_7', group: { id: 'og_7', members: Array.from({ length: 1234 }, () => ({})) } });
+  assert.equal(block.match(/<span>Similarity-group members<\/span><span>([^<]*)<\/span>/)[1], '1,234');
 });
