@@ -261,6 +261,9 @@ def _embeds_a_short_label(segment, total_length: int) -> bool:
     (_ROUND_THE_RECORD[0], 1001, (100, 2100)), (_ROUND_THE_RECORD[0], 2001, (1100, 3100)),
     (_ROUND_THE_RECORD[0], 2501, (600, 3100)), (_ROUND_THE_RECORD[1], 1001, (600, 3100)),
     (_ROUND_THE_RECORD[1], 2001, (100, 2600)), (_ROUND_THE_RECORD[1], 2501, (100, 2100)),
+    # Two pieces of equal length: the first in the feature's own order holds the label (1..1500 on the plus strand,
+    # 3000..1501 on the minus strand).
+    (_ROUND_THE_RECORD[0], 1501, (1600, 3100)), (("single", SimpleLocation(0, _LENGTH, strand=-1)), 1501, (100, 1600)),
 ])
 def test_a_label_group_round_the_whole_record_on_a_shared_circle_is_its_longest_piece_on_the_record_arc(
     location, start, piece,
