@@ -186,7 +186,7 @@ from .diagram import (
     label_fit_report,
     resolve_feature_inputs,
 )
-from .input_summary import InputSummary, summarize_inputs
+from .input_summary import InputSummary, source_record_subject, summarize_inputs
 from .io import load_render_gbks as load_gbks  # the render's reader; tests replace it under this name
 from .migration_report import SessionMigrationReport
 from .options import (
@@ -1833,16 +1833,27 @@ def _resolve_first_record_output(
     )
 
 
-def _warn_circular_topologies(records: Sequence[SeqRecord]) -> None:
-    for record in records:
+def _warn_circular_topologies(collection: ResolvedRecordCollection) -> None:
+    """Warn about each source record whose annotation does not say it is circular, once per source record (its
+    ``source_record_subject``, the key of the warning that it leaves features out), not once per window (OV-4052)."""
+
+    warned: set[tuple[bool, tuple[str, ...]]] = set()
+    digests: dict[int, str] = {}
+    for record, item in zip(collection.records, collection.provenance, strict=True):
         topology = getattr(record, "annotations", {}).get("topology")
+        if topology is None or topology == "circular":
+            continue
+        key = (topology == "linear", source_record_subject(record, item, digests))
+        if key in warned:
+            continue
+        warned.add(key)
         if topology == "linear":
             logger.warning(
                 "The annotation indicates that record %s is linear. "
                 "Are you sure you want to visualize it as circular?",
                 record.id,
             )
-        elif topology is not None and topology != "circular":
+        else:
             logger.warning(
                 "Topology information not available for %s.",
                 record.id,
@@ -2127,7 +2138,7 @@ def plan_circular_request(
             materialized_request = replace(materialized_request, options=ring_options)
         # Records on one circle are drawn as arcs of it: a linear record is what that layout is for.
         if materialized_request.layout is None or materialized_request.layout.record_layout != "one_circle":
-            _warn_circular_topologies(records)
+            _warn_circular_topologies(collection)
     return CircularRequestPlan(
         request=materialized_request,
         records=records,
@@ -2194,7 +2205,7 @@ def plan_circular_batch_request(
         )
         if ring_options is not materialized_request.options:
             materialized_request = replace(materialized_request, options=ring_options)
-        _warn_circular_topologies(records)
+        _warn_circular_topologies(collection)
     return CircularBatchRequestPlan(
         request=materialized_request,
         records=records,

@@ -1192,13 +1192,14 @@ def _api_record(topology: str, location: str | None) -> SeqRecord:
 @pytest.mark.parametrize("draw", ["draw_linear", "draw_circular"])
 @pytest.mark.parametrize("topology", ["linear", "circular"])
 @pytest.mark.parametrize("regions", [("1-30",), ("1-100",), ("rec:1-30", "rec:41-70"), ("rec:1-30", "rec:71-100")])
-def test_a_crop_by_apply_region_specs_reads_a_part_past_the_end_by_the_record_topology(
+def test_a_crop_by_apply_region_specs_reads_a_part_past_the_end_as_its_record_is_drawn(
     caplog: pytest.LogCaptureFixture, draw: str, topology: str, regions: tuple[str, ...]
 ) -> None:
-    """``apply_region_specs`` crops before any drawing, so it fits each record by its own topology first: a linear
-    record's part past its end is left out with the warning, in both modes, as Linear leaves it out of the whole
-    record; a circular record's crop draws its share of the span over the origin, as of ``join(81..100,1..10)``
-    (OV-3867: the crop cut the part at the end with no warning). Two windows of one record warn once about it. The
+    """A crop by ``apply_region_specs`` is fitted by the drawing as the record it was cut from: where the record is
+    drawn as a circle (a Circular diagram, or a circular record) the crop draws its share of the span over the origin,
+    as of ``join(81..100,1..10)``; a linear record drawn by Linear leaves the part past its end out with the warning,
+    as of the whole record (OV-3867: the crop cut the part at the end with no warning; OV-4051: Circular left the share
+    of a linear record out, unlike a window of it). Two windows of one record warn once about it. The
     window that holds no feature and no part of the left-out one says so, not that its feature does not fit (review
     r2 of OV-3867); the window that holds part of it says that it does not fit (review r3)."""
     import logging
@@ -1221,12 +1222,13 @@ def test_a_crop_by_apply_region_specs_reads_a_part_past_the_end_by_the_record_to
         warned = [record.getMessage() for record in caplog.records
                   if "left out 1 feature that does not fit in the record's 100 bp: CDS 81..110 (x)" in record.getMessage()]
         past_empty = empty_windows()
-        expected = drawn("join" if topology == "circular" else None)
+        wraps = topology == "circular" or draw == "draw_circular"
+        expected = drawn("join" if wraps else None)
         expected_empty = empty_windows()
 
     assert past == expected
-    assert len(warned) == (1 if topology == "linear" else 0)
-    if topology == "linear" and "rec:71-100" in regions:
+    assert len(warned) == (0 if wraps else 1)
+    if not wraps and "rec:71-100" in regions:
         assert len(expected_empty) == 1
         assert past_empty == [
             "Record rec (in-memory record) has no feature to draw: its 1 feature does not fit in the record."
@@ -1234,6 +1236,157 @@ def test_a_crop_by_apply_region_specs_reads_a_part_past_the_end_by_the_record_to
     else:
         assert past_empty == expected_empty
         assert len(past_empty) == (1 if "rec:41-70" in regions else 0)
+
+
+@pytest.mark.parametrize("draw", ["draw_linear", "draw_circular"])
+def test_a_feature_added_to_a_crop_after_its_share_of_a_left_out_feature_is_removed_is_drawn(
+    caplog: pytest.LogCaptureFixture, draw: str
+) -> None:
+    """A feature added to a crop is drawn, even when the caller first removed the crop's share of a feature that the
+    fit of its record leaves out (CDS ``81..110`` of a 100 bp linear record): it carries no source feature index, so
+    the fit does not read it as that feature's share (OV-4051 review r1: it took the removed feature's index and
+    Linear dropped it without a warning). The only left-out warning names that feature, in Linear."""
+    import logging
+    import re
+
+    from Bio.SeqFeature import FeatureLocation, SeqFeature
+
+    from gbdraw.api import apply_region_specs, parse_region_specs
+
+    def drawn(location: str | None) -> list[str]:
+        [crop] = apply_region_specs([_api_record("linear", location)], parse_region_specs(["rec:1-30"]))
+        crop.features = [feature for feature in crop.features if feature.qualifiers.get("locus_tag") != ["x"]]
+        crop.features.append(SeqFeature(FeatureLocation(12, 18, 1), type="CDS", qualifiers={"locus_tag": ["added"]}))
+        return re.findall(r' d="([^"]*)"', getattr(gbdraw, draw)([crop]).to_svg())
+
+    with caplog.at_level(logging.WARNING):
+        past = drawn("past")
+        warned = [record.getMessage() for record in caplog.records if "left out" in record.getMessage()]
+        caplog.clear()
+        expected = drawn(None)
+
+    assert past == expected
+    assert warned == (
+        ["Record rec (in-memory record): left out 1 feature that does not fit in the record's 100 bp: CDS 81..110 (x)."]
+        if draw == "draw_linear" else []
+    )
+
+
+@pytest.mark.parametrize("draw", ["draw_linear", "draw_circular"])
+@pytest.mark.parametrize(("region", "start"), [("rec:1-30", 2), ("rec:71-100", 82)])
+def test_a_crop_s_share_of_a_left_out_feature_moved_since_the_cut_is_drawn_at_its_place(
+    caplog: pytest.LogCaptureFixture, draw: str, region: str, start: int
+) -> None:
+    """A crop's share of a feature that the fit of its record leaves out (CDS ``81..110`` of a 100 bp linear record),
+    moved by the caller since the cut, is a feature of the crop at its new place: it is drawn there, as the record
+    with the feature moved draws it (the Session of the edited crop writes it so, D-84), and no warning names the
+    feature (OV-4051 review r1 L3: Linear left it out and named ``81..110``, a place the crop no longer has). A crop
+    that does not start at base 1 reads the moved share's source facts from its new place before the fit
+    (``_settle_source_location``)."""
+    import logging
+    import re
+
+    from Bio.SeqFeature import FeatureLocation, SeqFeature
+
+    from gbdraw.api import apply_region_specs, parse_region_specs
+
+    def drawn(record: SeqRecord, move: bool) -> list[str]:
+        [crop] = apply_region_specs([record], parse_region_specs([region]))
+        offset = int(region.split(":")[1].split("-")[0]) - 1
+        for feature in crop.features:
+            if move and feature.qualifiers.get("locus_tag") == ["x"]:
+                feature.location = FeatureLocation(start - offset, start - offset + 6, 1)
+        return re.findall(r' d="([^"]*)"', getattr(gbdraw, draw)([crop]).to_svg())
+
+    moved = _api_record("linear", None)
+    moved.features.append(SeqFeature(FeatureLocation(start, start + 6, 1), type="CDS", qualifiers={"locus_tag": ["x"]}))
+    with caplog.at_level(logging.WARNING):
+        past = drawn(_api_record("linear", "past"), move=True)
+        warned = [record.getMessage() for record in caplog.records if "left out" in record.getMessage()]
+        expected = drawn(moved, move=False)
+
+    assert past == expected
+    assert expected != drawn(_api_record("linear", None), move=False)
+    assert warned == []
+
+
+@pytest.mark.parametrize("mode", ["circular", "linear"])
+def test_a_crop_in_memory_draws_what_a_window_of_its_record_draws_on_every_surface(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, mode: str
+) -> None:
+    """One request draws one figure on every surface (OV-4051): window 1..30 of a 100 bp linear record with a CDS at
+    ``81..110`` cut by ``apply_region_specs`` draws, in Circular, its share ``1..10`` of the span over the origin, as
+    the CLI records table and a typed ``RecordInput`` window draw it; in Linear the feature is left out with the
+    warning, as before. Before, the in-memory crop was fitted by the record's topology before any drawing, so Circular
+    left the share out."""
+    import logging
+
+    from gbdraw.api import (
+        CircularDiagramOptions, CircularDiagramRequest, InMemoryRecordSource, apply_region_specs, parse_region_specs,
+    )
+    from gbdraw.io.regions import RecordWindow
+
+    (tmp_path / "rec.gb").write_text(
+        _genbank_text("rec", "linear", (("21..40", 'locus_tag="in"'), ("81..110", 'locus_tag="x"'))), encoding="utf-8")
+    (tmp_path / "rec.tsv").write_text("gbk\tregion\nrec.gb\t1-30\n", encoding="utf-8")
+    left_out = "Record rec ({}): left out 1 feature that does not fit in the record's 100 bp: CDS 81..110 (x)."
+
+    run = _gbdraw(mode, "--records_table", "rec.tsv", "-o", "cli", "-f", "svg", cwd=tmp_path)
+    request, options = (
+        (CircularDiagramRequest, CircularDiagramOptions()) if mode == "circular" else (LinearDiagramRequest, LinearDiagramOptions())
+    )
+    render_request(request(
+        records=(RecordInput(InMemoryRecordSource(gbdraw.read_genbank(tmp_path / "rec.gb")[0]),
+                             windows=(RecordWindow(1, 30),)),),
+        options=options,  # type: ignore[arg-type]
+        output=RenderOutputRequest(output_prefix="typed", output_directory=tmp_path),
+    ))
+    with caplog.at_level(logging.WARNING):
+        crop = apply_region_specs(gbdraw.read_genbank(tmp_path / "rec.gb"), parse_region_specs(["rec:1-30"]))
+        api = getattr(gbdraw, f"draw_{mode}")(crop).to_svg()
+
+    assert run.returncode == 0, run.stderr
+    (tmp_path / "api.svg").write_text(api, encoding="utf-8")
+    assert _path_data(tmp_path / "api.svg") == _path_data(tmp_path / "typed.svg") == _path_data(tmp_path / "cli.svg")
+    warned = [record.getMessage() for record in caplog.records if "left out" in record.getMessage()]
+    cli_warned = [line for line in _lines(run) if line.startswith("WARNING") and "left out" in line]
+    if mode == "circular":
+        assert warned == cli_warned == []
+    else:
+        assert warned == [left_out.format("in-memory record")]
+        assert cli_warned == ["WARNING: " + left_out.format("rec.gb")]
+
+
+@pytest.mark.parametrize("surface", ["api", "cli"])
+def test_two_windows_of_one_linear_record_warn_once_that_it_is_linear(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, surface: str
+) -> None:
+    """The Circular warning that a record's annotation says it is linear is written once per source record, keyed as
+    the left-out warning is, not once per window (OV-4052). Two records read from two files are two."""
+    import logging
+
+    from gbdraw.api import apply_region_specs, parse_region_specs
+
+    text = _genbank_text("rec", "linear", (("21..40", 'locus_tag="in"'), ("81..110", 'locus_tag="x"')))
+    (tmp_path / "a.gb").write_text(text, encoding="utf-8")
+    (tmp_path / "b.gb").write_text(text.replace("acgtgcatgc", "ttgtgcatgc", 1), encoding="utf-8")
+    message = "The annotation indicates that record rec is linear. Are you sure you want to visualize it as circular?"
+    windows = (("a.gb", "1-30"), ("a.gb", "41-70"), ("b.gb", "1-30"), ("a.gb", "51-60"))
+
+    if surface == "cli":
+        (tmp_path / "rec.tsv").write_text(
+            "gbk\tregion\n" + "".join(f"{name}\t{region}\n" for name, region in windows), encoding="utf-8")
+        run = _gbdraw("circular", "--records_table", "rec.tsv", "-o", "cli", "-f", "svg", cwd=tmp_path)
+        assert run.returncode == 0, run.stderr
+        warned = [line.removeprefix("WARNING: ") for line in _lines(run) if message in line]
+    else:
+        records = [*gbdraw.read_genbank(tmp_path / "a.gb"), *gbdraw.read_genbank(tmp_path / "b.gb")]
+        specs = [f"#{1 if name == 'a.gb' else 2}:{region}" for name, region in windows]
+        with caplog.at_level(logging.WARNING):
+            gbdraw.draw_circular(apply_region_specs(records, parse_region_specs(specs)))
+        warned = [record.getMessage() for record in caplog.records if message in record.getMessage()]
+
+    assert warned == [message] * 2
 
 
 @pytest.mark.parametrize("regions", [(), ("#1:1-30", "#2:1-30")])

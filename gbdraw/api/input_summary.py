@@ -119,12 +119,9 @@ class RecordInputSummary:
     left_off_circle_under_bp: int | None = None
     # The features left out because they do not fit in the source record (``fit_features_to_record``).
     features_outside_record: tuple[FeatureOutsideRecord, ...] = ()
-    # For a record with no file that leaves features out, its source record by a digest of its content and of the
-    # features left out of it (type, location and name, as the warning names them): the record a crop was cut from
-    # (its ``WindowSource``), else the record itself, which is the record ``apply_region_specs`` cuts its crops from.
-    # The identity the whole record and its crops share, so they warn once about those features; records whose
-    # warnings differ have other identities.
-    source_content: str | None = None
+    # For a record that leaves features out, the identity of its source record (``source_record_subject``), which
+    # the whole record and its crops share, so they warn once about those features; empty for any other record.
+    source_subject: tuple[str, ...] = ()
 
     @property
     def drawn_features(self) -> int:
@@ -263,6 +260,20 @@ def _source_content(
     return digest.hexdigest()
 
 
+def source_record_subject(
+    record: SeqRecord, item: ResolvedRecordProvenance, digests: dict[int, str]
+) -> tuple[str, ...]:
+    """The identity of the source record ``record`` (drawn as ``item`` says) was read or cut from: the one key of a
+    warning about a source record, which the whole record and each of its windows share, so it is written once
+    (OV-4052). A record with a file is known by its place in its files; a record in memory by the digest of its source
+    record with the features left out of it (``_source_content``; ``digests`` reads each source record once): two
+    identical copies are one source record, and records whose warnings differ have other identities."""
+
+    if item.source_paths:
+        return _file_record_subject(item.source_record_index, "", item.source_paths)
+    return ("record in memory", _source_content(record, item.features_outside_record, digests))
+
+
 def _drawn_region(record: SeqRecord, source_length: int) -> tuple[int, int] | None:
     return None if len(record.seq) >= source_length else _drawn_source_span(record)
 
@@ -325,11 +336,8 @@ def summarize_inputs(
             features_track=draws_features,
             left_off_circle_under_bp=under_bp,
             features_outside_record=item.features_outside_record,
-            # A record with a file is known by it; only a record in memory that leaves features out reads its bases.
-            source_content=(
-                _source_content(record, item.features_outside_record, digests)
-                if item.features_outside_record and not item.source_paths else None
-            ),
+            # Only a record that leaves features out is warned about by its source record, which reads its bases.
+            source_subject=source_record_subject(record, item, digests) if item.features_outside_record else (),
         ))
     return InputSummary(
         records=tuple(summaries),
@@ -370,7 +378,13 @@ def _record_subject(record: RecordInputSummary) -> tuple[str, ...]:
     region = "" if record.region is None else _region_text(record.region)
     if not record.source_paths:
         return ("drawn record", str(record.record_index), region)
-    return (str(record.source_record_index), region, *record.source_paths)
+    return _file_record_subject(record.source_record_index, region, record.source_paths)
+
+
+def _file_record_subject(source_record_index: int, region: str, source_paths: Sequence[str]) -> tuple[str, ...]:
+    """The identity of a record with a file: its place in its files and its region (``""`` for the whole record),
+    the one form of a warning's subject for it (``_record_subject``, ``source_record_subject``)."""
+    return (str(source_record_index), region, *source_paths)
 
 
 def _record_label(record: RecordInputSummary) -> str:
@@ -502,18 +516,12 @@ def _features_outside_record_warning(record: RecordInputSummary) -> InputWarning
     if len(features) > len(named):
         named.append(f"and {len(features) - len(named):,} more")
     verb = "does" if len(features) == 1 else "do"
-    # The source record's identity, so the whole record and its windows warn once: its place in its files, or for a
-    # record in memory its content with what it leaves out (two identical copies are one source record; their
-    # warnings read the same).
-    subject = (
-        ("record in memory", record.source_content) if record.source_content is not None
-        else _record_subject(replace(record, region=None))
-    )
     return InputWarning(
         FEATURE_OUTSIDE_RECORD,
         f"{_record_label(record)}: left out {_count(len(features), 'feature')} that {verb} not fit in the record's "
         f"{record.source_length:,} bp: {', '.join(named)}.",
-        subject,
+        # The source record's identity, so the whole record and its windows warn once.
+        record.source_subject,
     )
 
 
@@ -716,6 +724,7 @@ __all__ = [
     "log_input_summary",
     "log_input_warnings",
     "source_names_by_file",
+    "source_record_subject",
     "summarize_inputs",
     "with_source_names",
 ]

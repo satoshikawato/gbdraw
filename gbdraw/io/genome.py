@@ -5,12 +5,12 @@ import copy
 import os
 import logging
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from collections import Counter
 from collections.abc import Iterator, Sequence, Set as AbstractSet
 from itertools import islice
 import codecs
-from typing import Callable, List, Dict, Literal
+from typing import Callable, List, Dict, Literal, NamedTuple
 
 from Bio import SeqIO
 from Bio.SeqIO.InsdcIO import _insdc_location_string
@@ -36,8 +36,10 @@ from ..exceptions import GbdrawError, InputFileError, ParseError, ValidationErro
 
 from gbdraw.core.base_counts import NUCLEOTIDE, NUCLEOTIDE_CODES, PROTEIN, PROTEIN_CODES
 from gbdraw.core.sequence_spans import sequence_spans
+from gbdraw.analysis.windows import WINDOW_SOURCE_ANNOTATION, WindowSource
 from gbdraw.core.record_metadata import (
-    _copy_source_feature_identity, _feature_source_index_map, _read_coord_map, _source_period, location_fits_record,
+    RecordContent, _copy_source_feature_identity, _feature_source_index_map, _iter_source_features, _read_coord_map,
+    _source_feature_index, _source_location_parts, _source_period, location_fits_record,
 )
 from gbdraw.features.source import SourceFeatureCatalog, capture_source_features
 
@@ -668,7 +670,55 @@ def _features_left_out_before(record: SeqRecord) -> tuple[FeatureOutsideRecord, 
     return ()
 
 
-def fit_features_to_record(record: SeqRecord, *, over_origin: bool) -> FittedRecord:
+class _SourceFit(NamedTuple):
+    """The fit of a record crops were cut from, the source feature indexes it keeps (none read when it keeps the
+    record as it is), and the source feature index and source parts (``_source_location_parts``) of each feature it
+    leaves out, in the order of the features it adds to ``fitted.outside``."""
+
+    fitted: FittedRecord
+    kept: frozenset[int]
+    left_out: tuple[tuple[int, tuple[tuple[int, int, int | None], ...]], ...]
+
+
+class SourceFits:
+    """The fit of each record that crops were cut from, made once per record and ``over_origin`` for one plan (the
+    planner holds one while it plans a request): the crops of one record then share one fitted record, as the
+    windows the planner cuts from one record do, so a Session holds that record once (OV-4051 review r1)."""
+
+    def __init__(self) -> None:
+        # Keyed by ``id`` of the source record; the record is kept with its fit, so a key is never reused.
+        self._fits: dict[tuple[int, bool], tuple[SeqRecord, _SourceFit]] = {}
+
+    def of(self, record: SeqRecord, *, over_origin: bool) -> _SourceFit:
+        key = (id(record), over_origin)
+        held = self._fits.get(key)
+        if held is None:
+            held = self._fits[key] = (record, _source_fit(record, over_origin=over_origin))
+        return held[1]
+
+
+def _source_fit(record: SeqRecord, *, over_origin: bool) -> _SourceFit:
+    fitted = _fit_record(record, over_origin=over_origin)
+    if fitted.record is record:
+        return _SourceFit(fitted, frozenset(), ())
+    # The kept features are copies that carry their source index (``_fit_record``); the others are left out, in the
+    # record's order, as ``_fit_record`` lists them.
+    kept = frozenset(
+        index for feature in _iter_source_features(fitted.record.features)
+        if (index := _source_feature_index(feature)) is not None
+    )
+    indexes = _feature_source_index_map(record.features)
+    base, step = _read_coord_map(record)
+    period = _source_period(record)
+    return _SourceFit(fitted, kept, tuple(
+        (index, _source_location_parts(feature, coord_base=base, coord_step=step, period=period))
+        for feature in record.features if (index := indexes[id(feature)]) not in kept
+    ))
+
+
+def fit_features_to_record(
+    record: SeqRecord, *, over_origin: bool, source_fits: SourceFits | None = None,
+) -> FittedRecord:
     """``record`` with only the features that fit in it, and the features left out (OV-3678, OV-3724).
 
     The one owner of whether a feature fits its record (``location_fits_record``): a record is planned through it
@@ -679,8 +729,21 @@ def fit_features_to_record(record: SeqRecord, *, over_origin: bool) -> FittedRec
     the kept features are copies that carry their source identity (index, location facts and hash), as the GFF3 type
     filter's copies do, so edits and colors still find each one. The record keeps the features left out
     (``FEATURES_OUTSIDE_RECORD_ANNOTATION``), and so do its crops, so a fit of one names them too.
+
+    A crop made before drawing (``apply_region_specs``) is fitted as the record it was cut from (its
+    ``WindowSource``): the share of a feature the fit of that record leaves out is left out of the crop too, so the
+    crop draws what a window of that record draws by the same ``over_origin`` (OV-4051). ``source_fits`` holds the
+    fits of those records for one plan, so crops of one record read one fitted record.
     """
 
+    stored = record.annotations.get(WINDOW_SOURCE_ANNOTATION)
+    if isinstance(stored, WindowSource) and stored.record is not record:
+        fits = SourceFits() if source_fits is None else source_fits
+        return _fit_crop(record, stored, fits.of(stored.record, over_origin=over_origin), over_origin=over_origin)
+    return _fit_record(record, over_origin=over_origin)
+
+
+def _fit_record(record: SeqRecord, *, over_origin: bool) -> FittedRecord:
     before = _features_left_out_before(record)
     length = len(record.seq)
     outside = [
@@ -709,6 +772,52 @@ def fit_features_to_record(record: SeqRecord, *, over_origin: bool) -> FittedRec
     left = before + tuple(_feature_outside_record(feature, length, over_origin=over_origin) for feature in outside)
     fitted.annotations = {**record.annotations, FEATURES_OUTSIDE_RECORD_ANNOTATION: left}
     return FittedRecord(fitted, left)
+
+
+def _fit_crop(crop: SeqRecord, stored: WindowSource, source: _SourceFit, *, over_origin: bool) -> FittedRecord:
+    """The fit of ``crop`` cut from ``stored.record`` (whose fit is ``source``): that record's fit decides each
+    feature the crop cut from it, then the crop's own fit decides the features added to it. A crop the fit of its
+    record changes is cut from the fitted record (its ``WindowSource``), as a window the planner cuts from it is, so
+    both read one source record.
+
+    The crop's share of a source feature that fit leaves out is left out with it, and named, only while it is that
+    feature's cut as cut: it carries the feature's index as its own (an added feature carries none, or an index an
+    earlier feature holds) and the feature's source parts (``_source_location_parts``), which a share moved since
+    no longer carries. A share moved since is the crop's own feature at its new place, as the Session of the edited
+    crop writes it (D-84): the crop's own fit decides it, and no warning names its source feature."""
+
+    fitted_source = source.fitted
+    new = fitted_source.outside[len(_features_left_out_before(stored.record)):]
+    if not new:
+        return _fit_record(crop, over_origin=over_origin)
+    removed = stored.cut_indexes.difference(source.kept)
+    crop_indexes = _feature_source_index_map(crop.features)
+    parts = dict(source.left_out)
+    base, step = _read_coord_map(crop)
+    period = _source_period(crop)
+    shares = {
+        index: feature for feature in crop.features
+        if (index := crop_indexes[id(feature)]) in removed and _source_feature_index(feature) == index
+    }
+    moved = {
+        index for index, feature in shares.items()
+        if _source_location_parts(feature, coord_base=base, coord_step=step, period=period) != parts[index]
+    }
+    left_out = {id(feature) for index, feature in shares.items() if index not in moved}
+    trimmed = copy.copy(crop)
+    trimmed.features = [feature for feature in crop.features if id(feature) not in left_out]
+    named = tuple(feature for (index, _), feature in zip(source.left_out, new, strict=True) if index not in moved)
+    trimmed.annotations = {
+        **crop.annotations, FEATURES_OUTSIDE_RECORD_ANNOTATION: _features_left_out_before(crop) + named,
+    }
+    fitted = _fit_record(trimmed, over_origin=over_origin)
+    fitted.record.annotations[WINDOW_SOURCE_ANNOTATION] = replace(
+        stored,
+        record=fitted_source.record,
+        crop_content=RecordContent(fitted.record) if stored.holds_for(crop) else None,
+        cut_indexes=stored.cut_indexes - removed,
+    )
+    return fitted
 
 
 @contextmanager
@@ -924,6 +1033,7 @@ __all__ = [
     "FeatureOutsideRecord",
     "FittedRecord",
     "fit_features_to_record",
+    "SourceFits",
     "filter_features_by_type",
 ]
 
