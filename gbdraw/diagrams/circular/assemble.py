@@ -2841,7 +2841,7 @@ def _draw_circular_tick_slot(
     tick_group = _tick_group_options(resolved_slot, use_slot_tick_options=use_slot_tick_options)
     if tick_group is None:
         return canvas
-    leaders = _feature_label_leaders(precalculated_labels or (), len(gb_record.seq))
+    leaders = _feature_label_leaders(precalculated_labels or (), circular_display_length(gb_record, record_transform))
     key = GroupKey(record_key, GroupKind.TICKS, str(resolved_slot.id))
     try:
         return add_tick_group_on_canvas(

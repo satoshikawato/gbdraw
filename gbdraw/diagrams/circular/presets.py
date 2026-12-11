@@ -10,9 +10,9 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Literal, Sequence, TypedDict, cast, get_args
 
-from ...auto_sizes import circular_track_width_px
+from ...auto_sizes import circular_track_width_px, one_circle_track_ratio_factors
 from ...canvas import CircularCanvasGeometry
-from ...config.models import GbdrawConfig
+from ...config.models import CircularCanvasConfig, GbdrawConfig
 from ...tracks.circular import (
     CircularTrackSlot,
     NUMERIC_CIRCULAR_TRACK_RENDERERS,
@@ -80,13 +80,15 @@ class CircularPresetRadialPlan:
 class CircularAutoSlotSizes(TypedDict):
     """The Auto sizes a Circular row asks for, as the Web shows them before Generate draws the row.
 
-    ``widthPx`` is keyed by size class and renderer, ``ticksWidthPx`` by size class, preset and
+    ``widthPx`` is keyed by size class and renderer, and ``oneCircleWidthPx`` likewise for a drawing of
+    records on one circle (``one_circle_track_ratio_factors``); ``ticksWidthPx`` by size class, preset and
     Separate Strands (``separate`` or ``combined``); ``presetNumericRowSides`` gives the side of each
     preset's depth, GC content and GC skew rows.
     """
 
     gapPx: float
     widthPx: dict[str, dict[str, float]]
+    oneCircleWidthPx: dict[str, dict[str, float]]
     ticksWidthPx: dict[str, dict[str, dict[str, float]]]
     presetNumericRowSides: dict[str, dict[str, str]]
 
@@ -374,6 +376,16 @@ def circular_radial_plan_for_preset(
     )
 
 
+def _auto_widths_px(circular: CircularCanvasConfig, factors: Sequence[float]) -> dict[str, float]:
+    """The Auto width of a row of each renderer at a size class's ``track_ratio_factors``."""
+    return {
+        renderer: circular_track_width_px(
+            renderer, radius=circular.radius, track_ratio=circular.track_ratio, factors=factors
+        )
+        for renderer in sorted(SUPPORTED_CIRCULAR_TRACK_RENDERERS - {"ticks"})
+    }
+
+
 def circular_auto_slot_sizes(cfg: GbdrawConfig) -> CircularAutoSlotSizes:
     """Return the Auto width of each row, the default gaps and the preset rows' sides of ``cfg``.
 
@@ -385,6 +397,8 @@ def circular_auto_slot_sizes(cfg: GbdrawConfig) -> CircularAutoSlotSizes:
     circular = cfg.canvas.circular
     threshold = int(cfg.labels.length_threshold.circular)
     width_px: dict[str, dict[str, float]] = {}
+    one_circle_width_px: dict[str, dict[str, float]] = {}
+    one_circle_factors = one_circle_track_ratio_factors(circular.track_ratio_factors)
     ticks_width_px: dict[str, dict[str, dict[str, float]]] = {}
     gaps: set[float] = set()
     numeric_sides: dict[str, dict[str, str]] = {}
@@ -396,15 +410,8 @@ def circular_auto_slot_sizes(cfg: GbdrawConfig) -> CircularAutoSlotSizes:
             length_param=size,
             track_ratio_factors=tuple(circular.track_ratio_factors[size]),
         )
-        width_px[size] = {
-            renderer: circular_track_width_px(
-                renderer,
-                radius=geometry.radius,
-                track_ratio=geometry.track_ratio,
-                factors=geometry.track_ratio_factors,
-            )
-            for renderer in sorted(SUPPORTED_CIRCULAR_TRACK_RENDERERS - {"ticks"})
-        }
+        width_px[size] = _auto_widths_px(circular, geometry.track_ratio_factors)
+        one_circle_width_px[size] = _auto_widths_px(circular, one_circle_factors[size])
         ticks_width_px[size] = {}
         for preset in sorted(_VALID_PRESETS):
             ticks_width_px[size][preset] = {}
@@ -432,6 +439,7 @@ def circular_auto_slot_sizes(cfg: GbdrawConfig) -> CircularAutoSlotSizes:
     return CircularAutoSlotSizes(
         gapPx=gaps.pop(),
         widthPx=width_px,
+        oneCircleWidthPx=one_circle_width_px,
         ticksWidthPx=ticks_width_px,
         presetNumericRowSides=numeric_sides,
     )

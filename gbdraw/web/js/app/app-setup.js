@@ -12,7 +12,6 @@
 /** @import { NoticeLink } from './app-messages.js' */
 /** @import { Wording } from '../utils/i18n.js' */
 /** @import { RulePreparation } from './rule-matching.js' */
-/** @import { CircularDiagramRecords } from '../services/record-options.js' */
 /** @import { FeatureEditorOptions } from './feature-editor.js' */
 /** @import { CommitSpecificRulesPort } from './feature-editor/color-actions.js' */
 /** @import { LegendRowColorOf } from './candidate-render.js' */
@@ -1629,7 +1628,7 @@ export const createAppSetup = () => {
   // Auto values follow the records the next Generate draws; until they are
   // known the values name their rule.
   const autoValueDisplay = createAutoValueDisplay(state, {
-    circularDiagramLengths: () => circularDiagrams.value.map((/** @type {CircularDiagramRecords} */ diagram) => diagram.lengths),
+    circularDiagrams: () => circularDiagrams.value,
     linearRecordLengths: drawnLinearRecordLengths,
     linearWrappedAxisLength: () => {
       const reading = shownLinearWrapReading.value;

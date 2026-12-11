@@ -4427,11 +4427,11 @@
                                 </div>
                                 <div class="grid grid-cols-2 gap-1.5">
                                     <label class="block"><span class="input-label text-[10px]">{{ t('Window (bp)') }}</span>
-                                        <auto-value-field :visible="autoValueVisible(track.window, 'dinucleotideWindow')" :text="autoValueText('dinucleotideWindow')">
+                                        <auto-value-field :visible="autoValueVisible(track.window, 'featureDensityWindow')" :text="autoValueText('featureDensityWindow')">
                                             <input type="number" min="1" step="1" v-committed-value="track.window ?? ''" @change="setFeatureDensityTrackField(track.id, 'window', $event.target.value)" :aria-label="t('Track {id} window', { id: track.id })" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable">
                                         </auto-value-field></label>
                                     <label class="block"><span class="input-label text-[10px]">{{ t('Step (bp)') }}</span>
-                                        <auto-value-field :visible="autoValueVisible(track.step, 'dinucleotideStep')" :text="autoValueText('dinucleotideStep')">
+                                        <auto-value-field :visible="autoValueVisible(track.step, 'featureDensityStep')" :text="autoValueText('featureDensityStep')">
                                             <input type="number" min="1" step="1" v-committed-value="track.step ?? ''" @change="setFeatureDensityTrackField(track.id, 'step', $event.target.value)" :aria-label="t('Track {id} step', { id: track.id })" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable">
                                         </auto-value-field></label>
                                 </div>

@@ -59,6 +59,28 @@ export const MODE_PROFILE_DATA = deepFreeze({
     },
     "circularSlots": {
       "gapPx": 3.9,
+      "oneCircleWidthPx": {
+        "long": {
+          "annotations": 37.05,
+          "depth": 18.525,
+          "dinucleotide_content": 37.05,
+          "dinucleotide_skew": 74.1,
+          "feature_density": 18.525,
+          "features": 18.525,
+          "sequence_conservation": 18.525,
+          "spacer": 37.05
+        },
+        "short": {
+          "annotations": 37.05,
+          "depth": 18.525,
+          "dinucleotide_content": 37.05,
+          "dinucleotide_skew": 74.1,
+          "feature_density": 18.525,
+          "features": 37.05,
+          "sequence_conservation": 37.05,
+          "spacer": 37.05
+        }
+      },
       "presetNumericRowSides": {
         "middle": {
           "depth": "inside",

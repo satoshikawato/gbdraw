@@ -29,6 +29,7 @@ import { MODE_PROFILE_DATA } from '../mode-profiles.generated.js';
 import { AUTOMATIC_ANNOTATION_LANE_SIDES } from '../contracts/schema.generated.js';
 import { resolveTrackSlotSkewColorValue } from './track-slot-colors.js';
 import {
+  circularAutoWidthsPx,
   findTrackSlotGeometry,
   findTrackSlotGeometryRecord,
   formatPxAuto,
@@ -42,6 +43,7 @@ import {
 import { askTrackHide, featureSlotEdits, trackLayoutWithVisibility, trackRowsText } from './track-slot-edits.js';
 import { draftDrawsDepth } from '../services/track-legend-rows.js';
 import { ownEntry } from '../utils/own-entry.js';
+import { drawsOneCircle } from '../services/one-circle-layout.js';
 import {
   GLOBAL_SUPPRESS_PARAM,
   SUPPRESS_FORM_KEY_BY_RENDERER,
@@ -211,9 +213,9 @@ const laneDirectionLabel = (laneDirection) => {
 };
 
 /**
- * The Auto width of a row of `renderer`: by size class, and for a ticks row
- * also by preset and Separate Strands (never 0 px, TK-15); `null` for a
- * renderer without one.
+ * The Auto width of a row of `renderer`: by size class and, on one circle, that
+ * circle's rows (`circularAutoWidthsPx`), and for a ticks row also by preset and
+ * Separate Strands (never 0 px, TK-15); `null` for a renderer without one.
  * @param {string} renderer @param {string} lengthParam @param {DrawingState} drawing
  * @returns {number | null}
  */
@@ -223,7 +225,7 @@ const autoWidthPx = (renderer, lengthParam, drawing) => {
     const byStrands = ownEntry(AUTO_SLOT_SIZES.ticksWidthPx[size], normalizeCircularTrackPreset(drawing.form.track_type));
     return byStrands ? byStrands[drawing.form.separate_strands ? 'separate' : 'combined'] : null;
   }
-  return ownEntry(AUTO_SLOT_SIZES.widthPx[size], renderer) ?? null;
+  return ownEntry(circularAutoWidthsPx(size, drawsOneCircle(drawing)), renderer) ?? null;
 };
 
 /**

@@ -38,7 +38,11 @@ await cp(
 // color-utils.js reads the generated palette name aliases, losat-normalization.js the request shape.
 await cp(join(repoRoot, 'gbdraw', 'web', 'js', 'contracts'), join(tempRoot, 'contracts'), { recursive: true });
 // The track-slot leaves the slot editors import.
-for (const leaf of ['depth-track-state.js', 'track-slot-display.js', 'track-slot-validation.js', 'circular-track-slot-model.js',
+// one-circle-layout.js, which says whether a drawing draws one circle, reads the mode and Web UX profiles.
+for (const file of ['mode-profiles.js', 'web-ux-profile.js']) {
+  await cp(join(repoRoot, 'gbdraw', 'web', 'js', file), join(tempRoot, file));
+}
+for (const leaf of ['depth-track-state.js', 'track-slot-display.js', 'one-circle-layout.js', 'track-slot-validation.js', 'circular-track-slot-model.js',
   'linear-track-slot-model.js', 'current-option-values.js', 'linear-label-visibility.js', 'losat-normalization.js', 'track-legend-rows.js',
   'feature-density-tracks.js', 'json-clone.js']) {
   await cp(

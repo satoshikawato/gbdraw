@@ -112,9 +112,11 @@ from gbdraw.api.options import (
     resolve_linear_diagram_options,
 )
 from gbdraw.auto_sizes import (
+    circle_sliding_window,
     depth_sliding_window,
     determine_length_parameter,
     feature_density_windows,
+    one_circle_track_ratio_factors,
     record_sliding_windows,
 )
 from gbdraw.canvas import CircularCanvasConfigurator, LinearCanvasConfigurator
@@ -3637,9 +3639,7 @@ def _assemble_one_circle(
     drawn_indexes = [unit.record_index for unit, _place in circle_layout.placed]
     record_features = inputs._resolved_record_features
     # One GC window and step for the bases of the records the circle draws, unless the caller set them.
-    [(auto_window, auto_step)] = record_sliding_windows(
-        "circular", (sum(unit.length for unit, _place in circle_layout.placed),), inputs.cfg
-    )
+    auto_window, auto_step = circle_sliding_window(circle_layout.lengths, inputs.cfg)
     return assemble_circular_diagram_from_record(
         records[first],
         replace(
@@ -4921,21 +4921,14 @@ def build_linear_diagram_result(
     return result
 
 
-# The GC content track of several records on one circle: as wide as this share of its usual width (D-12).
-ONE_CIRCLE_GC_WIDTH_SHARE = 0.5
-
-
 def _one_circle_config(cfg: GbdrawConfig, set_paths: frozenset[str]) -> GbdrawConfig:
     """The geometry several records on one circle take where the caller's config overrides leave it: the GC
-    content track half as wide (D-12); the profile sets their GC defaults (``ONE_CIRCLE_CONFIG_OVERRIDES``).
-    A value the caller sets is kept."""
+    content track half as wide (``one_circle_track_ratio_factors``, D-12); the profile sets their GC defaults
+    (``ONE_CIRCLE_CONFIG_OVERRIDES``). A value the caller sets is kept."""
 
     canvas = cfg.canvas
     if not any(path.startswith("canvas.circular.track_ratio_factors") for path in set_paths):
-        factors = {
-            size: [values[0], values[1] * ONE_CIRCLE_GC_WIDTH_SHARE, *values[2:]]
-            for size, values in canvas.circular.track_ratio_factors.items()
-        }
+        factors = one_circle_track_ratio_factors(canvas.circular.track_ratio_factors)
         canvas = replace(canvas, circular=replace(canvas.circular, track_ratio_factors=factors))
     return replace(cfg, canvas=canvas)
 

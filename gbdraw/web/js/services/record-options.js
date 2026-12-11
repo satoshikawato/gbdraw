@@ -4,6 +4,8 @@ import { circularRecordsOff, circularRecordsToDraw, recordOrderRows, recordSelec
 import { pythonStrip } from './genbank-header.js';
 /** @import { NamedCardRecords } from './record-draw-selection.js' */
 /** @import { CircularListRecord } from './record-discovery.js' */
+/** @import { CircleLengths, CircleLengthsDraft } from './one-circle-layout.js' */
+import { draftCircleLengths, drawsOneCircle } from './one-circle-layout.js';
 import { diagnosticError } from '../utils/error-normalization.js';
 import { numberText } from '../utils/i18n.js';
 import { NULL_RECORD_SELECTOR_WORDS } from '../contracts/schema.generated.js';
@@ -581,7 +583,35 @@ export const circularDrawingWindowRows = (records, drawing) => {
  * @typedef {object} CircularDiagramRecords
  * @property {string[]} recordKeys the request keys that can name its records
  * @property {number[]} lengths the drawn lengths of its records, where known
+ * @property {CircleLengths | null} circle the lengths of the one circle its records are drawn on; null for a
+ *   diagram that is not one circle
  */
+
+/**
+ * What an Auto value of a diagram follows: its size class (`sizeClass`), its GC content, skew and Depth windows
+ * (`windows`), the window of a feature density track that sets none (`density`), or its scale interval
+ * (`interval`).
+ * @typedef {'sizeClass' | 'windows' | 'density' | 'interval'} AutoLengthPurpose
+ */
+
+/** Which of a circle's lengths each Auto value follows (Python's `record_auto_values` and `drawn_axis_length`). */
+const CIRCLE_LENGTH_OF = Object.freeze(/** @type {const} */ ({
+  sizeClass: 'displayLength', windows: 'drawnBases', density: 'drawnBases', interval: 'scaleLength'
+}));
+
+/**
+ * The lengths a Circular diagram takes the Auto value of `purpose` from, one per value its records draw with: each
+ * record its own length, the records of one circle one of the circle's lengths (`CIRCLE_LENGTH_OF`), and a feature
+ * density track the diagram's longest record (Python's `feature_density_windows`). The size class is that of the
+ * longest length.
+ * @param {Pick<CircularDiagramRecords, 'lengths' | 'circle'>} diagram
+ * @param {AutoLengthPurpose} purpose
+ * @returns {number[]}
+ */
+export const circularDiagramAutoLengths = ({ lengths, circle }, purpose) => {
+  if (circle !== null) return [circle[CIRCLE_LENGTH_OF[purpose]]];
+  return purpose === 'density' ? [Math.max(...lengths)] : lengths;
+};
 
 /**
  * The diagrams the next Generate of a Circular drawing draws, in drawing
@@ -590,9 +620,11 @@ export const circularDrawingWindowRows = (records, drawing) => {
  * or at the length of the region it is cropped to (Generate crops the record
  * before it sizes the diagram); a length that is not known is left out, and
  * so is a diagram with no known length. While the drawing draws no record,
- * the diagrams are those of the records it offers.
+ * the diagrams are those of the records it offers. One circle is one diagram
+ * with the lengths of its circle (`draftCircleLengths`), or none while the
+ * circle cannot be drawn.
  * @param {CircularRequestRecordSetOptions['records']} records the records discovered in the input
- * @param {CircularRecordDrawing} drawing
+ * @param {CircularRecordDrawing & CircleLengthsDraft} drawing
  * @returns {CircularDiagramRecords[]}
  */
 export const circularRequestDiagrams = (records, drawing) => {
@@ -611,11 +643,11 @@ export const circularRequestDiagrams = (records, drawing) => {
     ), 0);
   };
   return (drawing.form.multi_record_canvas ? [drawn] : drawn.map((record) => [record]))
-    .map((diagram) => ({
-      recordKeys: diagram.map((record) => cleanText(record.identity)),
-      lengths: diagram.map(drawnLength).filter((length) => length > 0)
-    }))
-    .filter((diagram) => diagram.lengths.length > 0);
+    .map((diagram) => {
+      const lengths = diagram.map(drawnLength).filter((length) => length > 0);
+      return { recordKeys: diagram.map((record) => cleanText(record.identity)), lengths, circle: draftCircleLengths(drawing, lengths) };
+    })
+    .filter((diagram) => diagram.lengths.length > 0 && (diagram.circle !== null || !drawsOneCircle(drawing)));
 };
 
 /**
@@ -627,7 +659,8 @@ export const circularRequestDiagrams = (records, drawing) => {
  */
 
 /**
- * The record lengths the Circular track slot estimates read: those of the
+ * The lengths whose longest sets the size class the Circular track slot
+ * estimates read (`circularDiagramAutoLengths`): those of the
  * diagram of the next Generate that draws a record of the shown Result. The
  * record is found by its request key, not by the Result's position, since the
  * next Generate can draw other records. The first diagram when no Circular
@@ -645,5 +678,5 @@ export const circularEstimateLengths = (diagrams, shownRequest, resultIndex) => 
     : circularRecords;
   const shownKeys = new Set(shownRecords.map((record) => record.recordKey));
   const diagram = diagrams.find(({ recordKeys }) => recordKeys.some((key) => shownKeys.has(key))) || diagrams[0];
-  return diagram ? diagram.lengths : [];
+  return diagram ? circularDiagramAutoLengths(diagram, 'sizeClass') : [];
 };
