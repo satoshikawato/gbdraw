@@ -132,7 +132,7 @@ from gbdraw.io.comparison_sequences import (
     read_comparison_sequence_file,
 )
 from gbdraw.io.comparisons import COMPARISON_COLUMNS, read_comparison_resource
-from gbdraw.io.genome import fit_features_to_record, load_fasta, parse_gff_fasta, source_genome_length
+from gbdraw.io.genome import load_fasta, parse_gff_fasta, source_genome_length
 from gbdraw.io.record_select import select_record_units
 from gbdraw.labels.filtering import (
     read_filter_list_file,
@@ -143,7 +143,7 @@ from gbdraw.labels.fit import WARN_SEARCH_SECONDS, LabelFitReport
 from gbdraw.legend.row_facts import LeftOutRecord, cover_records_left_out
 from gbdraw.layout.linear_multi_record import drawn_unit_rows, grid_display_pairs
 from gbdraw.layout.record_coordinates import RecordDisplayTransform
-from gbdraw.layout.record_transform import detected_topology, reads_over_origin
+from gbdraw.layout.record_transform import detected_topology, reads_over_origin, unset_record_transform
 from gbdraw.layout.record_units import left_off_circle, record_units
 from gbdraw.linear_comparison import auto_orient_reversed_records, search_frame_linear_comparisons
 from gbdraw.mode_profiles import ComparisonThresholds
@@ -2528,8 +2528,9 @@ def _losatp_database_sizes(loaded: _LoadedLinearRequest) -> GenomeDatabaseSizes:
     file's; an in-memory crop, the record it was cut from, as its genome length does), with the proteins LOSATP's
     extraction takes under the drawing's visibility rules and the request's feature edits of each drawn record,
     bound to the uncropped record, so an edit outside a crop or window counts too (an undrawn record has none):
-    ``source_protein_letters``, read once per source. Each record counts the features the drawing takes
-    (``fit_features_to_record``, by the rule record planning fits by), so a feature outside its record adds none.
+    ``source_protein_letters``, read once per source. Each record counts the features the drawing takes, by the
+    transform record planning bound to it (an undrawn record, its unset one: its file's topology), so a feature
+    outside its record adds none.
     """
 
     collection, inputs = loaded.collection, loaded.inputs
@@ -2553,20 +2554,19 @@ def _losatp_database_sizes(loaded: _LoadedLinearRequest) -> GenomeDatabaseSizes:
             for record in (parsed if parsed is not None else load_render_source_records(source)).records
         ]
         drawn: dict[int, ResolvedRecordProvenance] = {}
-        for other in provenance:
+        drawn_transforms: dict[int, RecordDisplayTransform] = {}
+        for other, transform in zip(provenance, collection.transforms, strict=True):
             if source_of(other) == key:
                 drawn.setdefault(other.source_record_index, other)
-        source_kind = _source_details(source)[0]
-        fitted = [
-            fit_features_to_record(record, over_origin=reads_over_origin(
-                False, drawn[index].display.is_circular if index in drawn else None, record, source_kind,
-            )).record
-            for index, record in enumerate(source_records)
-        ]
+                drawn_transforms.setdefault(other.source_record_index, transform)
         letters[key] = source_protein_letters(
-            fitted,
+            source_records,
             feature_visibility_rules=inputs.features.feature_visibility_rules,
             feature_overrides=_source_record_edits(edits, source_records, drawn),
+            record_transforms=[
+                drawn_transforms.get(index) or unset_record_transform(record)
+                for index, record in enumerate(source_records)
+            ],
         )
     rows, source_ids, source_lengths = _genome_inputs(collection, loaded.layout)
     return genome_database_sizes(
@@ -3046,11 +3046,13 @@ def _extract_linear_request_proteins(
     records: tuple[SeqRecord, ...],
     inputs: PreparedDiagramInputs,
     provenance: Sequence[ResolvedRecordProvenance],
+    transforms: Sequence[RecordDisplayTransform],
 ) -> ProteinExtractionResult:
     """The proteins of the drawn units of a planned request, with the record analyses the Web's extraction of each
     unit writes: each unit of a window names the region its search reads (``ResolvedWindow.search_region``), each
     unit the record selector of its card (:func:`_record_analysis_selector`), and the manifest names every protein
-    in its record's search frame (``extract_protein_identity_manifest``)."""
+    in its record's search frame (``extract_protein_identity_manifest``). Each unit is read by the transform the
+    plan bound to it (``transforms``), as the drawing reads it."""
 
     record_instance_keys = _request_record_instance_keys(request)
     extraction = render_stage(
@@ -3066,6 +3068,7 @@ def _extract_linear_request_proteins(
         ),
         feature_visibility_rules=inputs.features.feature_visibility_rules,
         feature_overrides=tuple(item.overrides for item in inputs.record_features) or None,
+        record_transforms=tuple(transforms),
     )
     if extraction.identity_manifest is None:
         raise ValidationError("Protein extraction did not produce an identity manifest.")
@@ -3078,6 +3081,7 @@ def _prepare_linear_artifacts(
     artifacts: CurrentRequestArtifacts,
     inputs: PreparedDiagramInputs,
     provenance: Sequence[ResolvedRecordProvenance],
+    transforms: Sequence[RecordDisplayTransform],
     *,
     extraction: ProteinExtractionResult | None,
     database_sizes: GenomeDatabaseSizes | None = None,
@@ -3113,7 +3117,7 @@ def _prepare_linear_artifacts(
         )
 
     if extraction is None:
-        extraction = _extract_linear_request_proteins(request, records, inputs, provenance)
+        extraction = _extract_linear_request_proteins(request, records, inputs, provenance, transforms)
     manifest = extraction.identity_manifest
     assert manifest is not None
     reusable_current = tuple(
@@ -3557,6 +3561,7 @@ def _build_request_plan_diagram(
                 current_artifacts,
                 plan.inputs,
                 plan.provenance,
+                plan.transforms,
                 extraction=protein_extraction,
                 database_sizes=plan.losatp_database_sizes,
             )

@@ -1669,6 +1669,7 @@ def _adapt_session_plan(
                 plan.records,
                 plan.inputs,
                 plan.provenance,
+                plan.transforms,
             )
             extracted_manifest = extraction.identity_manifest
             assert extracted_manifest is not None

@@ -78,6 +78,8 @@ from gbdraw.io.comparisons import (
     is_strict_outfmt6,
     read_comparison_table,
 )
+from gbdraw.layout.record_coordinates import RecordDisplayTransform
+from gbdraw.layout.record_transform import records_as_drawn
 
 # Historical internal import; edge identity is owned by ortholog_paths.
 _edge_id = ortholog_edge_id
@@ -1604,8 +1606,10 @@ def extract_web_stable_cds_proteins(
     record_index_offset: int = 0,
     feature_visibility_rules: list[dict[str, object]] | None = None,
     feature_overrides: Sequence[Mapping[int, object]] | None = None,
+    record_transforms: Sequence[RecordDisplayTransform] | None = None,
 ) -> ProteinExtractionResult:
-    """Extract CDS proteins with the current manifest and runtime handles."""
+    """Extract CDS proteins with the current manifest and runtime handles, reading each record as the Linear
+    drawing does by its transform in ``record_transforms`` (:func:`extract_cds_proteins`)."""
 
     return extract_protein_identity_manifest(
         records,
@@ -1616,6 +1620,7 @@ def extract_web_stable_cds_proteins(
         record_index_offset=record_index_offset,
         feature_visibility_rules=feature_visibility_rules,
         feature_overrides=feature_overrides,
+        record_transforms=record_transforms,
     )
 
 
@@ -1732,8 +1737,10 @@ def extract_protein_identity_manifest(
     record_index_offset: int = 0,
     feature_visibility_rules: list[dict[str, object]] | None = None,
     feature_overrides: Sequence[Mapping[int, object]] | None = None,
+    record_transforms: Sequence[RecordDisplayTransform] | None = None,
 ) -> ProteinExtractionResult:
-    """Build the canonical protein manifest and runtime-bound extraction."""
+    """Build the canonical protein manifest and runtime-bound extraction of the proteins
+    :func:`extract_cds_proteins` reads by ``record_transforms``."""
 
     base = extract_cds_proteins(
         records,
@@ -1741,6 +1748,7 @@ def extract_protein_identity_manifest(
         prefer_source_ids=False,
         feature_visibility_rules=feature_visibility_rules,
         feature_overrides=feature_overrides,
+        record_transforms=record_transforms,
     )
     instance_values = _per_record_values(
         record_instance_keys,
@@ -3331,6 +3339,7 @@ def extract_cds_proteins(
     prefer_source_ids: bool = True,
     feature_visibility_rules: list[dict[str, object]] | None = None,
     feature_overrides: Sequence[Mapping[int, object]] | None = None,
+    record_transforms: Sequence[RecordDisplayTransform] | None = None,
 ) -> ProteinExtractionResult:
     """Extract CDS proteins using protein IDs where possible and genomic spans.
 
@@ -3338,13 +3347,18 @@ def extract_cds_proteins(
     and 0-based exclusive end values. ``feature_overrides`` holds, per record,
     the identity-addressed edits by source feature index, aligned with
     ``records``; they decide before the visibility rules.
+
+    Each record is read as the Linear drawing reads it (protein comparisons are Linear only): with only the
+    features that fit it by its transform in ``record_transforms``, aligned with ``records``, or, none given, by
+    the topology its file states (``gbdraw.layout.record_transform.records_as_drawn``; OV-4059). Records a plan
+    already fitted by the same transforms are read as they are.
     """
 
     candidate_records: list[list[_CdsProteinCandidate]] = []
     source_id_counts: dict[str, int] = {}
     protein_map: dict[str, CdsProtein] = {}
 
-    for record_index, record in enumerate(records):
+    for record_index, record in enumerate(records_as_drawn(records, record_transforms, circle_diagram=False)):
         global_record_index = record_index + int(record_index_offset)
         record_candidates: list[_CdsProteinCandidate] = []
         feature_items = _iter_record_features(record)
@@ -3606,13 +3620,15 @@ def source_protein_letters(
     *,
     feature_visibility_rules: list[dict[str, object]] | None = None,
     feature_overrides: Sequence[Mapping[int, object]] | None = None,
+    record_transforms: Sequence[RecordDisplayTransform] | None = None,
 ) -> int:
     """The letters of every protein LOSATP would search in a whole source: its database size share (OV-3143).
 
     ``records`` are every record of the source, uncropped, drawn or not; the proteins are those
     :func:`extract_cds_proteins` takes for a LOSATP search, under the same visibility rules and per-record
-    overrides (``feature_overrides[i]`` for ``records[i]``; an undrawn record has none). The one owner of a
-    source's protein count, which ``gbdraw.comparisons.losat_jobs.genome_database_sizes`` sums per genome.
+    overrides (``feature_overrides[i]`` for ``records[i]``; an undrawn record has none), each record read by its
+    transform in ``record_transforms`` (a drawn record's display, an undrawn one's file topology). The one owner
+    of a source's protein count, which ``gbdraw.comparisons.losat_jobs.genome_database_sizes`` sums per genome.
     """
 
     extraction = extract_cds_proteins(
@@ -3620,6 +3636,7 @@ def source_protein_letters(
         prefer_source_ids=False,
         feature_visibility_rules=feature_visibility_rules,
         feature_overrides=feature_overrides,
+        record_transforms=record_transforms,
     )
     return sum(len(protein.sequence) for proteins in extraction.proteins_by_record for protein in proteins)
 

@@ -1,0 +1,152 @@
+"""The readers outside record planning read a record as the drawing of their mode does (OV-4059).
+
+Records of 100 bp with CDS ``in`` 21..41 and either ``x`` 81..110 (past the end; a span over the origin where the
+record is drawn circular) or ``y`` 61..170 (longer than the record; no drawing shows it). Protein comparisons are
+Linear only, so the protein readers read by the Linear rule: a record's display transform, else its file topology.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from collections.abc import Sequence
+
+import pytest
+from Bio.Seq import Seq
+from Bio.SeqFeature import FeatureLocation, SeqFeature
+from Bio.SeqRecord import SeqRecord
+
+from gbdraw.analysis.protein_colinearity import (
+    extract_cds_proteins,
+    extract_web_stable_cds_proteins,
+    source_protein_letters,
+)
+from gbdraw.api import apply_region_specs, parse_region_specs
+from gbdraw.api.request_render import plan_request
+from gbdraw.api.requests import (
+    CircularDiagramRequest,
+    InMemoryRecordSource,
+    LinearDiagramRequest,
+    RecordDisplayOptions,
+    RecordInput,
+)
+from gbdraw.layout.record_coordinates import RecordDisplayTransform
+from gbdraw.layout.record_transform import unset_record_transform
+
+SEQUENCE = ("atggcatgcaaatgcgcatgctaaatggcatgcaaatgcgcatgctaaatggcatgcaaatgcgcatgctaa" * 3)[:100]
+TOPOLOGIES = ("linear", "circular")
+
+
+def _record(record_id: str, topology: str, tail: tuple[int, int, str]) -> SeqRecord:
+    record = SeqRecord(Seq(SEQUENCE), id=record_id, name=record_id, description=".")
+    record.annotations.update({"molecule_type": "DNA", "topology": topology})
+    start, end, tag = tail
+    record.features = [
+        SeqFeature(FeatureLocation(0, 100, 1), type="source"),
+        SeqFeature(FeatureLocation(20, 41, 1), type="CDS", qualifiers={"locus_tag": ["in"]}),
+        SeqFeature(FeatureLocation(start, end, 1), type="CDS", qualifiers={"locus_tag": [tag]}),
+    ]
+    return record
+
+
+def _whole_a(topology: str) -> list[SeqRecord]:
+    """A: CDS ``x`` 81..110 runs past the record's end."""
+    return [_record(f"x{topology[0]}", topology, (80, 110, "x"))]
+
+
+def _crop_b(topology: str) -> list[SeqRecord]:
+    """B: the crop 1-50 of A holds the share of ``x`` past the origin."""
+    return apply_region_specs(_whole_a(topology), parse_region_specs([f"x{topology[0]}:1-50"]))
+
+
+def _whole_c(topology: str) -> list[SeqRecord]:
+    """C: CDS ``y`` 61..170 is longer than its record."""
+    return [_record(f"y{topology[0]}", topology, (60, 170, "y"))]
+
+
+def _crop_d(topology: str) -> list[SeqRecord]:
+    """D: the crop 71-90 of C, inside ``y``."""
+    return apply_region_specs(_whole_c(topology), parse_region_specs([f"y{topology[0]}:71-90"]))
+
+
+CASES = {"A": _whole_a, "B": _crop_b, "C": _whole_c, "D": _crop_d}
+
+
+def _circular(records: Sequence[SeqRecord], is_circular: bool) -> list[RecordDisplayTransform]:
+    return [dataclasses.replace(unset_record_transform(record), is_circular=is_circular) for record in records]
+
+
+def _proteins(records: Sequence[SeqRecord], **kwargs: object) -> dict[str, int]:
+    extraction = extract_cds_proteins(records, **kwargs)  # type: ignore[arg-type]
+    return {str(protein.locus_tag): len(protein.sequence) for protein in extraction.proteins_by_record[0]}
+
+
+def _features(record: SeqRecord) -> dict[str, str]:
+    return {
+        str(feature.qualifiers["locus_tag"][0]): str(feature.location)
+        for feature in record.features if feature.type == "CDS"
+    }
+
+
+@pytest.mark.parametrize("case", ["A", "B"])
+def test_a_linear_record_reads_no_protein_past_its_end_unless_drawn_circular(case: str) -> None:
+    """Test 1: on a linear record, ``x`` (or its share in the crop) is read only when its display is circular."""
+
+    records = CASES[case]("linear")
+    assert "x" not in _proteins(records)
+    assert "x" not in _proteins(records, record_transforms=_circular(records, False))
+    assert _proteins(records, record_transforms=_circular(records, True))["x"] == (10 if case == "A" else 3)
+    # A circular record reads it by its topology, and a display that draws it linear leaves it out.
+    circular = CASES[case]("circular")
+    assert "x" in _proteins(circular)
+    assert "x" not in _proteins(circular, record_transforms=_circular(circular, False))
+
+
+@pytest.mark.parametrize("topology", TOPOLOGIES)
+def test_a_crop_inside_a_cds_longer_than_its_record_reads_no_protein(topology: str) -> None:
+    """Test 2: ``y`` fits no drawing of C, so no reader reads it in the crop D."""
+
+    records = _crop_d(topology)
+    assert _proteins(records) == {}
+    assert _proteins(records, record_transforms=_circular(records, True)) == {}
+
+
+def _plan(records: list[SeqRecord], mode: str, display: bool | None):  # type: ignore[no-untyped-def]
+    request_type = LinearDiagramRequest if mode == "linear" else CircularDiagramRequest
+    return plan_request(request_type(records=tuple(
+        RecordInput(InMemoryRecordSource(record), display=RecordDisplayOptions(is_circular=display))
+        for record in records
+    )))
+
+
+def _reader_rows(records: Sequence[SeqRecord], transforms: Sequence[RecordDisplayTransform] | None) -> tuple[object, ...]:
+    extraction = extract_cds_proteins(records, record_transforms=transforms)
+    stable = extract_web_stable_cds_proteins(records, record_transforms=transforms)
+    return (
+        sorted((str(p.locus_tag), p.sequence, p.start, p.end) for p in extraction.proteins_by_record[0]),
+        sorted((str(p.locus_tag), p.sequence, p.start, p.end) for p in stable.proteins_by_record[0]),
+        source_protein_letters(records, record_transforms=transforms),
+    )
+
+
+@pytest.mark.parametrize("display", [None, True, False], ids=["display-none", "display-circular", "display-linear"])
+@pytest.mark.parametrize("mode", ["linear", "circular"])
+@pytest.mark.parametrize("topology", TOPOLOGIES)
+@pytest.mark.parametrize("case", sorted(CASES))
+def test_readers_on_raw_records_read_what_the_planner_prepares(
+    case: str, topology: str, mode: str, display: bool | None
+) -> None:
+    """Test 5 (CLI = API): with the plan's transforms, each reader reads the raw records as it reads the records
+    record planning prepared for the drawing, and the planner's fit is the one owner's (``fit_as_drawn``)."""
+
+    from gbdraw.layout.record_transform import records_as_drawn
+
+    raw = CASES[case](topology)
+    plan = _plan(raw, mode, display)
+    transforms = plan.transforms
+    assert [_features(record) for record in records_as_drawn(raw, transforms, circle_diagram=mode == "circular")] == [
+        _features(record) for record in plan.records
+    ]
+    assert _reader_rows(raw, transforms) == _reader_rows(plan.records, transforms)
+    if mode == "linear" and display is None:
+        # With no display option, a reader given no transforms reads the raw records as draw_linear does.
+        assert _reader_rows(raw, None) == _reader_rows(plan.records, transforms)
