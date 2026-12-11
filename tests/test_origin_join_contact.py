@@ -845,3 +845,37 @@ def test_overlapping_or_gapped_parts_stay_two_blocks(parts, blocks, start, monke
         int(part.location.end) - int(part.location.start)
         for part in linear_drawn_parts(linear_feature) if part.location.kind == "block"
     ) == sorted(blocks)
+
+
+def _between_record(location) -> SeqRecord:
+    """A 2,000 bp circular record with CDS 101..400 and a misc_feature at ``location``."""
+    record = SeqRecord(Seq(_SEQUENCE[:2000]), id="rec", name="rec", annotations={
+        "topology": "circular", "molecule_type": "DNA",
+    })
+    record.features = [
+        SeqFeature(SimpleLocation(100, 400, strand=1), type="CDS", qualifiers={"locus_tag": ["cds"]}),
+        SeqFeature(location, type="misc_feature", qualifiers={"locus_tag": ["between"]}),
+    ]
+    return record
+
+
+@pytest.mark.parametrize("location", [
+    # 500^501, which Biopython reads as a part with no length; and join(1..3,5^6,8..10).
+    SimpleLocation(500, 500, strand=1),
+    CompoundLocation([SimpleLocation(0, 3, 1), SimpleLocation(5, 5, 1), SimpleLocation(7, 10, 1)]),
+])
+@pytest.mark.parametrize("start", [None, 1001])
+def test_a_part_with_no_length_is_not_drawn_round_the_whole_circle(location, start):
+    # OV-4053 review r2 NEW-1: a one-piece run read its end as one circle after its start (``end_over_origin``), so
+    # a between position was a ring over the whole feature track that hid CDS 101..400. A run of one piece keeps
+    # its own bounds: the part draws no length, as on dev.
+    record = _between_record(location)
+    plan = _plan(InMemoryRecordSource(record), start)
+    result = create_feature_layers(
+        plan.records[0], {}, ["CDS", "misc_feature"], {"CDS": "gray", "misc_feature": "gray"}, False, True, {},
+        layer_mode=FeatureLayerMode(joins_over_origin=True), record_transform=plan.transforms[0],
+    )
+    features = {feature.qualifiers["locus_tag"][0]: feature for feature in result.foreground_features.values()}
+    assert 0 in _drawn_blocks(features["between"], 2000) or start is not None
+    assert max(_drawn_blocks(features["between"], 2000), default=0) <= 3
+    assert _drawn_blocks(features["cds"], 2000) == [300]

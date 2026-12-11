@@ -406,9 +406,12 @@ def run_ends(run: Sequence[RunPiece]) -> tuple[RunPiece, RunPiece]:
 def run_span(run: Sequence[RunPiece], circle_length: int | None) -> tuple[int, int]:
     """Where a run (``runs``) starts and ends: at the start of its low end piece and the end of its high one; on a
     circle (``circle_length``) an end before the start for a run over the end of the axis, one circle after the
-    start for a run round the whole circle (``end_over_origin``)."""
+    start for a run of pieces that meet round the whole circle (``end_over_origin``). A run of one piece keeps its
+    own bounds: a part with no length (an INSDC between position, ``500^501``) is not the whole circle."""
 
     low, high = run_ends(run)
+    if len(run) == 1:
+        return low.location.start, low.location.end
     start = low.location.start
     end = high.location.end
     return start, end if circle_length is None else end_over_origin(start, end, circle_length)
