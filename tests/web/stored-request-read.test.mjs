@@ -761,7 +761,7 @@ const linearComparison = () => clone(gallery('BGC0000708-BGC0000713').renderRequ
 const CIRCULAR_LINEAR_COMPARISONS_DROPPED = 'Comparisons: the saved Circular diagram holds Linear comparison data (renderRequest.comparisons), which a Circular diagram does not draw; it was dropped.';
 for (const [name, path] of [
   // A Session 27-44, which Python converts, and Sessions 46-50, which Load reads in the browser: a CLI one with one
-  // drawing and a Web one with both.
+  // drawing, and a Web one whose fixture holds both modes' settings (Load makes one Circular drawing from it).
   ['v44', 'tests/fixtures/sessions/HmmtDNA_basic_circular.v44-schema8.gbdraw-session.json.gz'],
   ['CLI v50', 'tests/fixtures/sessions/cli-circular-three-gbk.v50-cli0145.gbdraw-session.json.gz'],
   ['Web v50', 'tests/fixtures/sessions/web-ring-color-scheme-preserved.v50.gbdraw-session.json.gz']
@@ -771,8 +771,7 @@ for (const [name, path] of [
     stored.renderRequest.comparisons = linearComparison();
     const first = await load(stored);
     assert.equal(first.result.status, 'ok', JSON.stringify(first.result.error));
-    assert.equal(first.dialogs.flat().filter((line) => line === CIRCULAR_LINEAR_COMPARISONS_DROPPED).length, 1,
-      JSON.stringify(first.dialogs));
+    assert.deepEqual(first.dialogs.flat(), [CIRCULAR_LINEAR_COMPARISONS_DROPPED], JSON.stringify(first.dialogs));
     assert.equal(state.activeDrawing().mode, 'circular');
     for (const drawing of state.drawingList()) {
       const intent = drawing.importedComparisonIntent;
@@ -796,12 +795,13 @@ for (const [name, path] of [
 test('a Linear comparison in a Session 51 Circular request is dropped with no notice (OV-1873, PQ-F3-1 C)', async () => {
   const session = gallery('HmmtDNA_basic_circular');
   session.renderRequest.comparisons = linearComparison();
-  const { result } = await load(session);
+  const { result, dialogs } = await load(session);
   assert.equal(result.status, 'ok', JSON.stringify(result.error));
   // A one-mode Load makes no Linear drawing (D-15-120), so no Linear drawing holds a decision either.
   assert.deepEqual(state.drawingList().map((drawing) => drawing.mode), ['circular']);
   assert.notEqual(modeDrawing(state, 'circular').importedComparisonIntent?.disposition, 'DECISION_REQUIRED');
   assert.deepEqual((result.repairs || []).filter(requestRow), []);
+  assert.deepEqual(dialogs, []);
 });
 
 test('Save writes the request Load read: the legacy alignment keeps the feature the Load context names (OV-770, BC-1)', async () => {
