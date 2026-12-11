@@ -9,7 +9,8 @@
 // files. After every step it checks the invariant (`ringIdentityDefects`: each series entry names one source by key,
 // file name and place; a replay's tables sit beside their genome lists; each drawn ring's one stack row is its own row
 // of the walk's model) and that each ring keeps its label, its colour, its genetic code (also as the next Generate
-// reads the rings) and its stack row's id and width. Every expected value comes from the walk's own model. Among its
+// reads the rings), its stack row's id and width, and its row in the ring list (the row's key, OV-4032: the field a user
+// types in stays the ring's). Every expected value comes from the walk's own model. Among its
 // steps it must draw a Remove of one of two copies and an Add Seq while a ring result is replayed and its rows hold
 // edits (OV-3306, OV-3307).
 // Undo and Redo are not walked: a History restore installs the series, the stack rows and the file bindings it
@@ -117,10 +118,11 @@ const seeded = (seed) => () => {
 /**
  * The walk's model: each ring by its own id, with its files' bases, its label, own colour (or null) and scheme index
  * (PD-OI-110) and LOSAT genetic code, its
- * stack row's id and width once the stack has made it, and whether a Load lost its genome while its replayed table
- * stays (`lost`: drawn from its table, not searched by the next Generate).
+ * stack row's id and width once the stack has made it, its ring list row's key once the list has shown it (`listRow`),
+ * and whether a Load lost its genome while its replayed table stays (`lost`: drawn from its table, not searched by the
+ * next Generate).
  * @typedef {{ id: number, bases: Set<string>, label: string, color: string | null, schemeIndex: number, code: number,
- *   row: { id: string, width: unknown } | null, lost: boolean }} ModelRing
+ *   row: { id: string, width: unknown } | null, listRow: string | null, lost: boolean }} ModelRing
  */
 
 const ringRows = (drawing) => drawing.adv.circular_track_slots.filter((slot) => isManagedConservationSlot(slot));
@@ -182,6 +184,13 @@ const runWalk = async (seed, steps) => {
       `the rings' identity invariant (${where})`);
     const drawn = await drawnRings(drawing);
     assert.equal(drawn.length, model.length, `one drawn ring per ring (${where})`);
+    // The ring list's rows, in series order: each ring keeps its row (its key) through every transition (OV-4032).
+    const listRows = panel.circularConservationSeriesRows.value.map((row) => row.key);
+    assert.equal(new Set(listRows).size, listRows.length, `no two ring rows share a key ${JSON.stringify(listRows)} (${where})`);
+    model.forEach((ring, index) => {
+      if (ring.listRow === null) ring.listRow = listRows[index];
+      assert.equal(listRows[index], ring.listRow, `ring ${ring.id}'s row in the ring list ${JSON.stringify(listRows)} (${where})`);
+    });
     // PD-OI-110, fix round 13: no two rings share a scheme index, so no two draw one scheme colour.
     const schemeIndexes = drawn.map((ring) => ring.schemeIndex);
     assert.equal(new Set(schemeIndexes).size, schemeIndexes.length, `no two rings share a scheme index ${JSON.stringify(schemeIndexes)} (${where})`);
@@ -224,7 +233,7 @@ const runWalk = async (seed, steps) => {
   const newRingOf = (index, bases) => {
     const entry = drawing.circularConservation.series[index];
     ringCount += 1;
-    return { id: ringCount, bases: new Set([bases]), label: entry.label, color: entry.color, schemeIndex: entry.schemeIndex, code: entry.losat_gencode, row: null, lost: false };
+    return { id: ringCount, bases: new Set([bases]), label: entry.label, color: entry.color, schemeIndex: entry.schemeIndex, code: entry.losat_gencode, row: null, listRow: null, lost: false };
   };
   /** A change of the genome files leaves a LOSAT-cache replay: a ring whose genome a Load lost goes with its table. */
   const leaveReplay = () => { model = model.filter((ring) => !ring.lost); };
@@ -422,6 +431,8 @@ const runWalk = async (seed, steps) => {
         assert.equal(loaded.status, 'ok', `the Load (seed ${seed}: ${trail.join(' > ')})`);
         drawing = circular();
         assert.notEqual(drawing, before, 'the Load installed new drawings');
+        // The Load's drawing lists its rings in rows of its own.
+        model.forEach((ring) => { ring.listRow = null; });
         sources.reconcileLoadedCircularConservation(drawing, true);
         committed = sessionConfig.getCommittedCanonicalSession();
       }
@@ -491,7 +502,7 @@ const runWalk = async (seed, steps) => {
   return kinds;
 };
 
-test('each ring keeps one identity, its label, colour, genetic code and stack row through a walk of ring transitions', async () => {
+test('each ring keeps one identity, its label, colour, genetic code, stack row and list row through a walk of ring transitions', async () => {
   /** @type {Map<string, number>} */
   const drawnKinds = new Map();
   for (const seed of [1777, 3165, 3166, 3167, 8, 20261110]) {
@@ -503,5 +514,64 @@ test('each ring keeps one identity, its label, colour, genetic code and stack ro
     'save and load', 'a Load that lost a genome', 'a replay Load that lost a genome', 'a Generate that searched no ring',
     'add seq to a replay with ring rows', 'remove a copy from a replay with ring rows', 'stack off and on']) {
     assert.ok((drawnKinds.get(kind) || 0) >= 3, `the walk draws ${kind} (${drawnKinds.get(kind) || 0} times)`);
+  }
+});
+
+// OV-4032 (review r1 of the ring list's row key): Move series changes no ring's row; a Generate after it, whose adoption
+// names each ring by its searched table, and a Remove (in a replay and in a draft) leave each ring in its own row. A
+// removed ring's row goes and no other ring takes it, so its fields (a focused Remove button) are not another ring's.
+// With Use custom stack off no ring has a managed stack row, so the row key cannot be the stack row's id.
+test('the ring list keeps each ring in its own row through Move series, a Generate after it, and Remove', async () => {
+  for (const stackOn of [false, true]) {
+    const drawing = circular();
+    drawing.circularSources.splice(0, drawing.circularSources.length,
+      { uid: 'record-1', gb: state.inputFiles.registerFile(textFile('reference.gb', REFERENCE_GENBANK)), gff: null, fasta: null });
+    drawing.circularRecordList.value = [{ uid: 'record-1', k: 1, identity: 'record-1', selector: '#1', record_id: 'REFERENCE',
+      record_length: 8, detectedTopology: 'linear' }];
+    drawing.circularConservation.enabled = true;
+    drawing.adv.circular_track_slots_enabled = stackOn;
+    const generate = async () => {
+      const searched = searchedRingSources(drawing);
+      const filesData = await sessionConfig.serializeActiveRenderFiles(state, drawing);
+      const tables = searched.map((ring, index) => ({
+        name: `${ring.fileName.replace(/\.[^.]+$/, '')}.circular_conservation.losatn.tsv`,
+        text: `q\ts\t100\t8\t0\t0\t1\t8\t1\t8\t1e-9\t2${index}\n`
+      }));
+      const canonical = buildCanonicalRenderRequest({ state, drawing, filesData,
+        resolvedCircularConservation: losatRequestRings(searched, tables, ringGenomeFileLists(filesData.c_conservation_fastas)) });
+      sources.adoptCircularRingResult(drawing, (installRings) => sessionConfig.adoptCanonicalRenderArtifacts(canonical, {
+        adoptOwnedRequest: true, drawing, conservationPairs: NO_CONSERVATION_PAIRS, installRings }), { searched });
+      assert.equal(drawing.files.c_conservation_blasts_source, 'losat-cache', 'the Generate adopted its LOSAT-cache result');
+    };
+    /** Each ring's row key in the ring list, in series order, by the ring's label. */
+    const rows = () => panel.circularConservationSeriesRows.value.map((row) => [drawing.circularConservation.series[row.index].label, row.key]);
+    for (const name of ['A', 'B', 'C']) {
+      await files.addCircularConservationComparisonFile({ target: { files: [genomeFile(false)], value: 'x' } });
+      drawing.circularConservation.series[drawing.circularConservation.series.length - 1].label = name;
+    }
+    const where = `Use custom stack ${stackOn ? 'on' : 'off'}`;
+    const added = new Map(rows());
+    assert.equal(new Set(added.values()).size, 3, `three rows of their own (${where})`);
+    const expectRows = (labels, step) => assert.deepEqual(rows(), labels.map((label) => [label, added.get(label)]), `${step} (${where})`);
+    panel.moveCircularConservationSeries(0, 1);
+    expectRows(['B', 'A', 'C'], 'Move series A inward');
+    await generate();
+    expectRows(['B', 'A', 'C'], 'the first Generate after the move');
+    panel.moveCircularConservationSeries(1, 1);
+    await generate();
+    expectRows(['B', 'C', 'A'], 'a Generate after a second move');
+    files.removeCircularConservationSource(1);
+    expectRows(['B', 'A'], 'Remove C in the replay');
+    panel.moveCircularConservationSeries(0, 1);
+    await files.addCircularConservationComparisonFile({ target: { files: [genomeFile(false)], value: 'x' } });
+    files.removeCircularConservationSource(0);
+    assert.deepEqual(rows().slice(0, 1), [['B', added.get('B')]], `Remove A in the draft (${where})`);
+    assert.ok(![...added.values()].includes(rows()[1][1]), `the added ring takes no earlier ring's row (${where})`);
+    while (drawing.circularConservation.series.length > 0) files.removeCircularConservationSource(0);
+    bindDrawingInputFileTree(state.inputFiles, drawing.slices.inputs, 'c_conservation_fastas', []);
+    bindDrawingInputFileList(state.inputFiles, drawing.slices.inputs, 'c_conservation_blasts', []);
+    setConservationBlastsSource(drawing.slices.inputs, null);
+    drawing.adv.circular_track_slots.splice(0, drawing.adv.circular_track_slots.length,
+      ...drawing.adv.circular_track_slots.filter((slot) => !isManagedConservationSlot(slot)));
   }
 });

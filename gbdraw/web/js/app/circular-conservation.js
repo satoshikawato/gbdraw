@@ -46,6 +46,7 @@ import { msg, t } from '../utils/i18n.js';
 import { askTrackSourceRemoval } from './track-slot-edits.js';
 import { ringRowsSwapCrossesAxis } from './circular-track-slots.js';
 import { searchedRingSources } from '../services/circular-conservation-keys.js';
+import { toRaw } from '../utils/vue-raw.js';
 /** @import { SavedTrackLayout } from './feature-editor/placement-actions.js' */
 /** @import { DiagramMode, DrawingState, SessionBusy, WebState } from '../state.js' */
 /** @import { AskingStackPorts, SwitchedTrackRow } from './track-slot-edits.js' */
@@ -81,7 +82,7 @@ const { computed } = window.Vue;
 const DURING_RUN_REFUSED = /** @type {const} */ ('not-during-run');
 /** @typedef {(drawingMode: DiagramMode) => DrawingState | null} ShownDrawingOfMode The shown drawing when it is of that mode. */
 /** @typedef {(drawing: DrawingState) => void} DrawingRingStep A ring transition of one drawing. */
-/** @typedef {string} RingRowKey A ring row's identity in the ring list (`ringRowKeys`). */
+/** @typedef {string} RingRowKey A ring row's key in the ring list, which stays the ring's (`carryRingRowKeys`). */
 /**
  * The series a change of the comparison sources leaves and how it moves the rings' keys (`RingKeyChanges`).
  * @typedef {{ series: readonly RawConservationSeriesEntry[], keyChanges: RingKeyChanges }} RingSeriesChange
@@ -210,26 +211,67 @@ const ringRowFiles = (drawing) => {
   return places.map((place) => (place === null ? [] : [...(lists[place] || [])]));
 };
 /**
- * The identity of each ring row, in series order, by which the ring list keys its rows (OV-4032): the ring's place
- * among the drawing's ring sources (`ringGenomePlaces`), which a ring keeps while it is that ring. The place does not
- * move when the ring is moved in the list, when its files, label or colour are edited, or when a Generate's adoption
- * names it by its searched table: the table sits at its ring's place, and the adoption carries each ring's stack row
- * and values by that place (`adoptedRingKeyChanges`); only the removal of a ring before it moves it one place down,
- * and its row is built again. The ring's file ids and source key do not last that long: the adoption binds the genome
- * files the run's request held (new file ids) and names the ring by its table. A ring whose
- * files a Session did not hold has no place and is named by the key its entry stores; a second row of one identity
- * counts its occurrence.
+ * The ring list's row keys of a drawing (OV-4032): the row key of each ring key (`sourceKey`) a ring of the drawing has
+ * held (`rows`), and the ring key that holds each row key now (`holders`).
+ * @typedef {{ rows: Map<string, RingRowKey>, holders: Map<RingRowKey, string> }} RingRowKeys
+ */
+/**
+ * The rings' reconcile, the one move of the rings to their new keys (`RingKeyChanges`), carries each ring's row key to
+ * its new key, as it moves the ring's managed stack row (`carryRingRowKeys`); a ring new to the list takes a new row
+ * key. A ring's earlier keys keep naming its row, so a History restore of them (it calls no reconcile) shows the
+ * ring's row again. The keys live as long as their drawing (R15).
+ * @type {WeakMap<DrawingState, RingRowKeys>}
+ */
+const ringRowKeysOfDrawing = new WeakMap();
+let nextRingRowKey = 1;
+/**
+ * Carries the drawing's ring row keys through a change of the rings' keys; the series is the one the change left.
+ * A ring keeps the row key its key held before the change (`keyChanges`) or, when its key did not move, the row key its
+ * key holds; a row key another ring took since (a key a ring left and a new ring takes) is not reused.
+ * @param {DrawingState} drawing @param {RingKeyChanges} keyChanges
+ */
+const carryRingRowKeys = (drawing, keyChanges) => {
+  const { rows, holders } = ringRowKeysOfDrawing.get(toRaw(drawing)) ?? { rows: new Map(), holders: new Map() };
+  /** @type {Map<string, RingRowKey>} */
+  const moved = new Map();
+  keyChanges.forEach((key, previous) => {
+    const rowKey = rows.get(previous);
+    if (key && rowKey) moved.set(key, rowKey);
+  });
+  /** @type {Set<RingRowKey>} */
+  const taken = new Set();
+  drawing.circularConservation.series.forEach((/** @type {RawConservationSeriesEntry} */ entry) => {
+    const key = String(entry.sourceKey || '');
+    const held = keyChanges.has(key) ? undefined : rows.get(key);
+    const kept = moved.get(key) ?? (held !== undefined && holders.get(held) === key ? held : undefined);
+    let rowKey = kept;
+    if (rowKey === undefined || taken.has(rowKey)) {
+      rowKey = `ring-row-${nextRingRowKey}`;
+      nextRingRowKey += 1;
+    }
+    taken.add(rowKey);
+    rows.set(key, rowKey);
+    holders.set(rowKey, key);
+  });
+  ringRowKeysOfDrawing.set(toRaw(drawing), { rows, holders });
+};
+/**
+ * Each ring row's key in the ring list, in series order (`carryRingRowKeys`); a ring no reconcile has named yet is
+ * keyed by its ring key. Two rows of one key (two entries of one ring key) count their occurrence.
  * @param {DrawingState} drawing
  * @returns {RingRowKey[]}
  */
 const ringRowKeys = (drawing) => {
-  /** @type {Map<string, number>} */
-  const seen = new Map();
-  return ringGenomePlaces(drawing).places.map((place, index) => {
-    const identity = place === null ? `key:${String(drawing.circularConservation.series[index].sourceKey || '')}` : `place:${place}`;
-    const count = seen.get(identity) ?? 0;
-    seen.set(identity, count + 1);
-    return count === 0 ? identity : `${identity}#${count}`;
+  const known = ringRowKeysOfDrawing.get(toRaw(drawing))?.rows ?? new Map();
+  /** @type {Set<RingRowKey>} */
+  const shown = new Set();
+  return drawing.circularConservation.series.map((/** @type {RawConservationSeriesEntry} */ entry) => {
+    const key = String(entry.sourceKey || '');
+    const rowKey = known.get(key) ?? `ring-key:${key}`;
+    let unique = rowKey;
+    for (let count = 1; shown.has(unique); count += 1) unique = `${rowKey}#${count}`;
+    shown.add(unique);
+    return unique;
   });
 };
 /**
@@ -479,8 +521,9 @@ export const createCircularConservationSources = ({
   // Session Load (`afterImport`). It leaves Show Comparison Rings as it is: a
   // change of the files sets it first (`changeRingSourceFiles`). A History
   // restore and the Load rollback install what they captured.
-  // The managed ring rows move to their rings' new keys here, once per
-  // transition (`rekeyCircularConservationRows`): `keyChanges` are those the
+  // The managed ring rows and the ring list's row keys move to their rings'
+  // new keys here, once per transition (`rekeyCircularConservationRows`,
+  // `carryRingRowKeys`): `keyChanges` are those the
   // transition made before (a removed ring's row, a ring row's file edit),
   // followed by those of the series the one matcher leaves.
   // It ends each transition with the rings' identity invariant
@@ -527,6 +570,7 @@ export const createCircularConservationSources = ({
     // OV-3200 in a replay).
     drawing.circularConservation.labels = '';
     rekeyCircularConservationRows(drawing, reconciled.keyChanges);
+    carryRingRowKeys(drawing, reconciled.keyChanges);
     refreshCircularConservationSlots(drawing);
   };
   // Reset Settings: the kept comparison files keep a ring row each, with the
