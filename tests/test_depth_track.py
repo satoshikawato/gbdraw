@@ -90,11 +90,13 @@ def test_sparse_depth_normalization_preserves_logical_indices_count_and_heights(
 
     normalized = normalize_depth_tracks(
         records,
-        depth_track_tables=[
-            [_constant_depth_table("rec1", 10), None],
-            [None, _constant_depth_table("rec2", 50)],
-        ],
-        depth_track_labels=["Sample A", "Sample B"],
+        LinearDiagramOptions(
+            depth_track_tables=[
+                [_constant_depth_table("rec1", 10), None],
+                [None, _constant_depth_table("rec2", 50)],
+            ],
+            depth_track_labels=["Sample A", "Sample B"],
+        ),
         depth_track_heights=[12, 28],
     )
 
@@ -134,12 +136,14 @@ def test_sparse_depth_shared_axis_and_representatives_are_per_logical_track() ->
     records = [_make_record("rec1", length=40), _make_record("rec2", length=40)]
     normalized = normalize_depth_tracks(
         records,
-        depth_track_tables=[
-            [_constant_depth_table("rec1", 10), None],
-            [None, _constant_depth_table("rec2", 50)],
-        ],
-        depth_track_labels=["Sample A", "Sample B"],
-        depth_track_colors=["#112233", "#445566"],
+        LinearDiagramOptions(
+            depth_track_tables=[
+                [_constant_depth_table("rec1", 10), None],
+                [None, _constant_depth_table("rec2", 50)],
+            ],
+            depth_track_labels=["Sample A", "Sample B"],
+            depth_track_colors=["#112233", "#445566"],
+        ),
     )
     assert normalized is not None
     config_dict = load_config_toml("gbdraw.data", "config.toml")
@@ -173,10 +177,12 @@ def test_depth_normalization_rejects_globally_empty_logical_column() -> None:
     with pytest.raises(ValidationError, match="Depth track 2 is empty"):
         normalize_depth_tracks(
             records,
-            depth_track_tables=[
-                [_constant_depth_table("rec1", 10), None],
-                [_constant_depth_table("rec2", 20), None],
-            ],
+            LinearDiagramOptions(
+                depth_track_tables=[
+                    [_constant_depth_table("rec1", 10), None],
+                    [_constant_depth_table("rec2", 20), None],
+                ],
+            ),
         )
 
 
@@ -197,7 +203,7 @@ def test_canonical_depth_track_normalizes_one_shared_source() -> None:
 
     normalized = normalize_depth_tracks(
         records,
-        depth_tracks=(
+        LinearDiagramOptions(depth_tracks=(
             DepthTrackInput(
                 source=table,
                 label="Coverage",
@@ -206,7 +212,7 @@ def test_canonical_depth_track_normalizes_one_shared_source() -> None:
                 small_tick_interval=10,
                 tick_font_size=8,
             ),
-        ),
+        )),
     )
 
     assert normalized is not None
@@ -243,7 +249,7 @@ def test_canonical_depth_tracks_support_mixed_and_sparse_per_record_sources(
 
     normalized = normalize_depth_tracks(
         records,
-        depth_tracks=(
+        LinearDiagramOptions(depth_tracks=(
             DepthTrackInput(
                 source=(rec1_table, rec2_file, None),
                 label="Sparse",
@@ -254,7 +260,7 @@ def test_canonical_depth_tracks_support_mixed_and_sparse_per_record_sources(
                 label="Shared",
                 height=22,
             ),
-        ),
+        )),
     )
 
     assert normalized is not None
@@ -275,9 +281,9 @@ def test_canonical_depth_tracks_reject_wrong_per_record_cardinality() -> None:
     with pytest.raises(ValidationError, match="one source per displayed record"):
         normalize_depth_tracks(
             records,
-            depth_tracks=(
+            LinearDiagramOptions(depth_tracks=(
                 DepthTrackInput(source=(_depth_table("rec1"),)),
-            ),
+            )),
         )
 
 

@@ -1024,21 +1024,7 @@ class CircularBatchRequestPlan:
         assert self.resolved_annotations is not None  # filled by __post_init__
         plans: list[CircularRequestPlan] = []
         options = self.request.options
-        normalized_depth = normalize_depth_tracks(
-            self.records,
-            depth_tracks=options.depth_tracks,
-            depth_table=options.depth_table,
-            depth_file=options.depth_file,
-            depth_tables=options.depth_tables,
-            depth_files=options.depth_files,
-            depth_track_tables=options.depth_track_tables,
-            depth_track_files=options.depth_track_files,
-            depth_track_labels=options.depth_track_labels,
-            depth_track_colors=options.depth_track_colors,
-            depth_track_large_tick_intervals=options.depth_track_large_tick_intervals,
-            depth_track_small_tick_intervals=options.depth_track_small_tick_intervals,
-            depth_track_tick_font_sizes=options.depth_track_tick_font_sizes,
-        )
+        normalized_depth = normalize_depth_tracks(self.records, options)
         logical_depth_count = depth_track_count(normalized_depth)
         item_options = _without_depth_inputs(options) if normalized_depth is not None else options
         for index, (record, output) in enumerate(

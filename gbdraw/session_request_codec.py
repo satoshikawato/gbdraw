@@ -58,7 +58,7 @@ from gbdraw.analysis.collinearity import (
 )
 from gbdraw.analysis.collinearity_units import _COLLINEARITY_UNIT_MODES, COLLINEARITY_UNIT_MODE_SPELLINGS
 from gbdraw.analysis.conservation import _default_label as _default_conservation_label
-from gbdraw.analysis.depth_tracks import depth_track_number
+from gbdraw.analysis.depth_tracks import depth_track_inputs
 from gbdraw.analysis.feature_density import (
     FEATURE_DENSITY_TRACK_FIELD_ATTRIBUTES,
     FEATURE_DENSITY_TRACK_FIELDS,
@@ -2927,197 +2927,22 @@ def _encode_depth_source(
     )
 
 
-def _expanded_depth_text_metadata(
-    values: Sequence[object] | None,
-    *,
-    track_count: int,
-    field_name: str,
-) -> list[str | None]:
-    if values is None:
-        return [None] * track_count
-    items = [str(value).strip() or None for value in values]
-    if len(items) == 1:
-        return items * track_count
-    if len(items) != track_count:
-        raise CanonicalRequestEncodingError(
-            f"{field_name} count must be one or equal to the number of depth "
-            f"tracks ({track_count})."
-        )
-    return items
-
-
-def _expanded_depth_numeric_metadata(
-    values: Sequence[float | str | None] | None,
-    *,
-    track_count: int,
-    field_name: str,
-) -> list[float | None]:
-    if values is None:
-        return [None] * track_count
-    try:
-        items = [depth_track_number(value, field_name=field_name) for value in values]
-    except ValidationError as exc:
-        raise CanonicalRequestEncodingError(str(exc), diagnostic=exc.diagnostic) from exc
-    if len(items) == 1:
-        return items * track_count
-    if len(items) != track_count:
-        raise CanonicalRequestEncodingError(
-            f"{field_name} count must be one or equal to the number of depth "
-            f"tracks ({track_count})."
-        )
-    return items
-
-
 def canonical_depth_tracks(
     options: CircularDiagramOptions | LinearDiagramOptions,
     *,
     record_count: int,
 ) -> tuple[DepthTrackInput, ...] | None:
-    """Project compatibility depth inputs onto the canonical logical-track form."""
+    """The logical tracks the request draws, as the renderer reads them (``depth_track_inputs``, one projection of
+    the compatibility depth inputs)."""
 
-    if options.depth_tracks is not None:
-        return tuple(options.depth_tracks)
-
-    singular_plural_present = any(
-        getattr(options, name) is not None
-        for name in ("depth_table", "depth_file", "depth_tables", "depth_files")
-    )
-    matrix_present = any(
-        getattr(options, name, None) is not None
-        for name in (
-            "depth_track_tables",
-            "depth_track_files",
-            "depth_track_labels",
-            "depth_track_colors",
-            "depth_track_heights",
-            "depth_track_large_tick_intervals",
-            "depth_track_small_tick_intervals",
-            "depth_track_tick_font_sizes",
+    try:
+        return depth_track_inputs(
+            options,
+            record_count=record_count,
+            heights=options.depth_track_heights if isinstance(options, LinearDiagramOptions) else None,
         )
-    )
-    if singular_plural_present and matrix_present:
-        raise CanonicalRequestEncodingError(
-            "Singular/plural depth inputs cannot be combined with depth_track_* "
-            "compatibility inputs."
-        )
-    if not singular_plural_present and not matrix_present:
-        return None
-
-    if singular_plural_present:
-        if options.depth_table is not None and options.depth_file is not None:
-            raise CanonicalRequestEncodingError(
-                "Pass either depth_table or depth_file, not both."
-            )
-        singular = (
-            options.depth_table
-            if options.depth_table is not None
-            else options.depth_file
-        )
-        plural = (
-            options.depth_tables
-            if options.depth_tables is not None
-            else options.depth_files
-        )
-        if singular is not None and plural is not None:
-            raise CanonicalRequestEncodingError(
-                "Use depth_table/depth_file or depth_tables/depth_files, not both."
-            )
-        if options.depth_tables is not None and options.depth_files is not None:
-            raise CanonicalRequestEncodingError(
-                "Pass either depth_tables or depth_files, not both."
-            )
-        if singular is not None:
-            return (DepthTrackInput(source=singular),)
-        sources = tuple(plural or ())
-        if not sources:
-            raise CanonicalRequestEncodingError(
-                "depth_tables/depth_files must include at least one source."
-            )
-        if len(sources) not in {1, record_count}:
-            raise CanonicalRequestEncodingError(
-                "depth_tables/depth_files must contain one shared source or one "
-                f"source per displayed record ({record_count}); got {len(sources)}."
-            )
-        source: object = sources[0] if len(sources) == 1 else sources
-        return (DepthTrackInput(source=source),)
-
-    table_rows = options.depth_track_tables
-    file_rows = options.depth_track_files
-    if table_rows is not None and file_rows is not None:
-        raise CanonicalRequestEncodingError(
-            "Pass either depth_track_tables or depth_track_files, not both."
-        )
-    raw_rows = table_rows if table_rows is not None else file_rows
-    if raw_rows is None:
-        raise CanonicalRequestEncodingError(
-            "depth_track metadata requires depth_track_tables or depth_track_files."
-        )
-    rows = [tuple(row) for row in raw_rows]
-    if not rows:
-        raise CanonicalRequestEncodingError(
-            "depth_track_tables/depth_track_files must include at least one row."
-        )
-    if len(rows) not in {1, record_count}:
-        raise CanonicalRequestEncodingError(
-            "depth_track_tables/depth_track_files must contain one shared row or "
-            f"one row per displayed record ({record_count}); got {len(rows)}."
-        )
-    track_count = max((len(row) for row in rows), default=0)
-    if track_count <= 0:
-        raise CanonicalRequestEncodingError(
-            "depth_track_tables/depth_track_files must include at least one track."
-        )
-
-    labels = _expanded_depth_text_metadata(
-        options.depth_track_labels,
-        track_count=track_count,
-        field_name="depth_track_labels",
-    )
-    colors = _expanded_depth_text_metadata(
-        options.depth_track_colors,
-        track_count=track_count,
-        field_name="depth_track_colors",
-    )
-    heights = _expanded_depth_numeric_metadata(
-        getattr(options, "depth_track_heights", None),
-        track_count=track_count,
-        field_name="depth_track_heights",
-    )
-    large_ticks = _expanded_depth_numeric_metadata(
-        options.depth_track_large_tick_intervals,
-        track_count=track_count,
-        field_name="depth_track_large_tick_intervals",
-    )
-    small_ticks = _expanded_depth_numeric_metadata(
-        options.depth_track_small_tick_intervals,
-        track_count=track_count,
-        field_name="depth_track_small_tick_intervals",
-    )
-    tick_fonts = _expanded_depth_numeric_metadata(
-        options.depth_track_tick_font_sizes,
-        track_count=track_count,
-        field_name="depth_track_tick_font_sizes",
-    )
-
-    tracks: list[DepthTrackInput] = []
-    for track_index in range(track_count):
-        per_record = tuple(
-            row[track_index] if track_index < len(row) else None
-            for row in rows
-        )
-        source = per_record[0] if len(rows) == 1 else per_record
-        tracks.append(
-            DepthTrackInput(
-                source=source,
-                label=labels[track_index],
-                color=colors[track_index],
-                height=heights[track_index],
-                large_tick_interval=large_ticks[track_index],
-                small_tick_interval=small_ticks[track_index],
-                tick_font_size=tick_fonts[track_index],
-            )
-        )
-    return tuple(tracks)
+    except ValidationError as exc:
+        raise CanonicalRequestEncodingError(str(exc), diagnostic=exc.diagnostic) from exc
 
 
 # A series setting's default (DepthTrackInput's), which the request leaves out: a track without settings encodes as

@@ -8,7 +8,7 @@ from collections.abc import Sequence as SequenceABC
 from dataclasses import dataclass
 from numbers import Integral, Real
 from pathlib import Path
-from typing import TYPE_CHECKING, Callable, Sequence, TypeVar
+from typing import TYPE_CHECKING, Callable, Protocol, Sequence, TypeVar
 
 from Bio.SeqRecord import SeqRecord
 from pandas import DataFrame
@@ -152,24 +152,21 @@ def _is_nested_row(value: object) -> bool:
 
 
 def _expand_track_metadata(
-    values: Sequence[str] | None,
+    values: Sequence[object] | None,
     *,
     track_count: int,
-    default_values: Sequence[str | None],
     field_name: str,
 ) -> list[str | None]:
-    if track_count <= 0:
-        return []
     if values is None:
-        return list(default_values)
-    items = [str(value).strip() for value in values]
+        return [None] * track_count
+    items = [str(value).strip() or None for value in values]
     if len(items) == 1:
-        return [items[0] or None for _ in range(track_count)]
+        return items * track_count
     if len(items) != track_count:
         raise ValidationError(
             f"{field_name} count must be one or equal to the number of depth tracks ({track_count})."
         )
-    return [item or None for item in items]
+    return items
 
 
 # The words that leave a per-series number unset (automatic).
@@ -217,13 +214,11 @@ def _expand_track_float_metadata(
     track_count: int,
     field_name: str,
 ) -> list[float | None]:
-    if track_count <= 0:
-        return []
     if values is None:
-        return [None for _ in range(track_count)]
+        return [None] * track_count
     items = [depth_track_number(value, field_name=field_name) for value in values]
     if len(items) == 1:
-        return [items[0] for _ in range(track_count)]
+        return items * track_count
     if len(items) != track_count:
         raise ValidationError(
             f"{field_name} count must be one or equal to the number of depth tracks ({track_count})."
@@ -245,27 +240,6 @@ def _default_depth_track_labels(track_count: int) -> list[str | None]:
     if track_count == 1:
         return ["Depth"]
     return [f"Depth {index + 1}" for index in range(track_count)]
-
-
-def _record_major_sources(
-    sources: Sequence[Sequence[object | None]],
-    *,
-    record_count: int,
-    field_name: str,
-) -> tuple[list[list[object | None]], bool]:
-    raw_rows = list(sources)
-    if not raw_rows:
-        raise ValidationError(f"{field_name} must include at least one logical depth track.")
-    if not all(_is_nested_row(row) for row in raw_rows):
-        raise ValidationError(f"{field_name} must be a record-major nested sequence.")
-    rows = [list(row) for row in raw_rows]
-    if len(rows) == 1 and record_count > 1:
-        return rows, True
-    if len(rows) != record_count:
-        raise ValidationError(
-            f"{field_name} must contain one record row or one row per record ({record_count}); got {len(rows)}."
-        )
-    return rows, False
 
 
 def _read_depth_table(path: str, file_format: DepthFileFormat = "auto") -> DepthCoverage:
@@ -302,110 +276,6 @@ def _read_depth_series(path: str, series_index: int, file_format: DepthFileForma
     except GbdrawError as exc:
         _name_series(exc, series_index)
         raise
-
-
-def _tracks_from_record_major_values(
-    values: Sequence[Sequence[object | None]],
-    *,
-    records: Sequence[SeqRecord],
-    labels: Sequence[str] | None,
-    colors: Sequence[str] | None,
-    heights: Sequence[float | str | None] | None,
-    large_tick_intervals: Sequence[float | str | None] | None,
-    small_tick_intervals: Sequence[float | str | None] | None,
-    tick_font_sizes: Sequence[float | str | None] | None,
-    field_name: str,
-    values_are_files: bool,
-) -> list[list[DepthTrackSpec]]:
-    record_count = len(records)
-    rows, single_shared_row = _record_major_sources(
-        values,
-        record_count=record_count,
-        field_name=field_name,
-    )
-    track_count = max((len(row) for row in rows), default=0)
-    if track_count <= 0:
-        raise ValidationError(f"{field_name} must include at least one logical depth track.")
-
-    track_ids = _default_depth_track_ids(track_count)
-    track_labels = _expand_track_metadata(
-        labels,
-        track_count=track_count,
-        default_values=_default_depth_track_labels(track_count),
-        field_name="depth_track_labels",
-    )
-    track_colors = _expand_track_metadata(
-        colors,
-        track_count=track_count,
-        default_values=[None for _ in range(track_count)],
-        field_name="depth_track_colors",
-    )
-    track_heights = _expand_track_float_metadata(
-        heights,
-        track_count=track_count,
-        field_name="depth_track_heights",
-    )
-    track_large_tick_intervals = _expand_track_float_metadata(
-        large_tick_intervals,
-        track_count=track_count,
-        field_name="depth_track_large_tick_intervals",
-    )
-    track_small_tick_intervals = _expand_track_float_metadata(
-        small_tick_intervals,
-        track_count=track_count,
-        field_name="depth_track_small_tick_intervals",
-    )
-    track_tick_font_sizes = _expand_track_float_metadata(
-        tick_font_sizes,
-        track_count=track_count,
-        field_name="depth_track_tick_font_sizes",
-    )
-    record_tracks: list[list[DepthTrackSpec]] = [[] for _ in range(record_count)]
-    loaded_files: dict[str, DepthCoverage] = {}
-
-    for track_index in range(track_count):
-        raw_track_values = [
-            row[track_index] if track_index < len(row) else None
-            for row in rows
-        ]
-        present = [(index, value) for index, value in enumerate(raw_track_values) if value is not None]
-        if not present:
-            raise ValidationError(f"Depth track {track_index + 1} is empty.")
-
-        if single_shared_row:
-            source_values = [present[0][1] for _ in range(record_count)]
-        else:
-            source_values = list(raw_track_values)
-
-        for record_index, source_value in enumerate(source_values):
-            if source_value is None:
-                continue
-            table: DepthCoverage | DataFrame
-            if values_are_files:
-                source_path = str(source_value)
-                if source_path not in loaded_files:
-                    loaded_files[source_path] = _read_depth_series(source_path, track_index)
-                table = loaded_files[source_path]
-            elif isinstance(source_value, (DataFrame, DepthCoverage)):
-                # A coverage is the file of ``depth_file``, read before this call.
-                table = source_value
-            else:
-                raise ValidationError(f"Depth track {track_index + 1} must contain pandas DataFrame values.")
-            record_tracks[record_index].append(
-                DepthTrackSpec(
-                    id=track_ids[track_index],
-                    label=str(track_labels[track_index] or _default_depth_track_labels(track_count)[track_index]),
-                    table=table,
-                    track_index=track_index,
-                    fill_color=track_colors[track_index],
-                    height=track_heights[track_index],
-                    large_tick_interval=track_large_tick_intervals[track_index],
-                    small_tick_interval=track_small_tick_intervals[track_index],
-                    tick_font_size=track_tick_font_sizes[track_index],
-                )
-            )
-
-    return record_tracks
 
 
 def _tracks_from_logical_inputs(
@@ -487,152 +357,180 @@ def _tracks_from_logical_inputs(
     return record_tracks
 
 
-def normalize_depth_tracks(
-    records: Sequence[SeqRecord],
+class DepthInputs(Protocol):
+    """The depth inputs of a request's options or of an assembly: ``depth_tracks``, or the compatibility inputs it
+    replaces (``DEPTH_COMPATIBILITY_FIELDS`` but the Linear ``depth_track_heights``, which the caller passes)."""
+
+    @property
+    def depth_tracks(self) -> Sequence[DepthTrackInput] | None: ...
+    @property
+    def depth_table(self) -> DataFrame | None: ...
+    @property
+    def depth_file(self) -> str | None: ...
+    @property
+    def depth_tables(self) -> Sequence[DataFrame] | None: ...
+    @property
+    def depth_files(self) -> Sequence[str] | None: ...
+    @property
+    def depth_track_tables(self) -> Sequence[Sequence[DataFrame | None]] | None: ...
+    @property
+    def depth_track_files(self) -> Sequence[Sequence[str | None]] | None: ...
+    @property
+    def depth_track_labels(self) -> Sequence[str] | None: ...
+    @property
+    def depth_track_colors(self) -> Sequence[str] | None: ...
+    @property
+    def depth_track_large_tick_intervals(self) -> Sequence[float | str | None] | None: ...
+    @property
+    def depth_track_small_tick_intervals(self) -> Sequence[float | str | None] | None: ...
+    @property
+    def depth_track_tick_font_sizes(self) -> Sequence[float | str | None] | None: ...
+
+
+def depth_track_inputs(
+    given: DepthInputs,
     *,
-    depth_tracks: Sequence[DepthTrackInput] | None = None,
-    depth_table: DataFrame | None = None,
-    depth_file: str | None = None,
-    depth_tables: Sequence[DataFrame] | None = None,
-    depth_files: Sequence[str] | None = None,
-    depth_track_tables: Sequence[Sequence[DataFrame | None]] | None = None,
-    depth_track_files: Sequence[Sequence[str | None]] | None = None,
-    depth_track_labels: Sequence[str] | None = None,
-    depth_track_colors: Sequence[str] | None = None,
-    depth_track_heights: Sequence[float | str | None] | None = None,
-    depth_track_large_tick_intervals: Sequence[float | str | None] | None = None,
-    depth_track_small_tick_intervals: Sequence[float | str | None] | None = None,
-    depth_track_tick_font_sizes: Sequence[float | str | None] | None = None,
-) -> list[list[DepthTrackSpec]] | None:
-    """Normalize all public depth inputs into record-major depth track specs."""
+    record_count: int,
+    heights: Sequence[float | str | None] | None = None,
+) -> tuple[DepthTrackInput, ...] | None:
+    """The logical tracks ``given`` draws: its ``depth_tracks``, else its compatibility inputs as ``DepthTrackInput``
+    values, else None (no depth input). ``heights`` is the Linear ``depth_track_heights``.
 
-    record_count = len(records)
-    if record_count <= 0:
-        raise ValidationError("records is empty")
+    The one projection of the compatibility inputs: the renderer reads the tracks it returns and the request writer
+    writes them, so each file is read in one format (``DepthTrackInput.read_format``, which reads a file named
+    ``.bed`` as BED) whether the request is drawn directly or from its saved Session (review r7a N-2).
+    """
 
-    singular_plural_present = _has_any(
-        (depth_table, depth_file, depth_tables, depth_files)
-    )
+    singular_plural_present = _has_any((given.depth_table, given.depth_file, given.depth_tables, given.depth_files))
     matrix_present = _has_any(
         (
-            depth_track_tables,
-            depth_track_files,
-            depth_track_labels,
-            depth_track_colors,
-            depth_track_heights,
-            depth_track_large_tick_intervals,
-            depth_track_small_tick_intervals,
-            depth_track_tick_font_sizes,
+            given.depth_track_tables,
+            given.depth_track_files,
+            given.depth_track_labels,
+            given.depth_track_colors,
+            heights,
+            given.depth_track_large_tick_intervals,
+            given.depth_track_small_tick_intervals,
+            given.depth_track_tick_font_sizes,
         )
     )
-    compatibility_present = singular_plural_present or matrix_present
-    if depth_tracks is not None and compatibility_present:
-        raise ValidationError(
-            "depth_tracks cannot be combined with compatibility depth inputs."
-        )
+    if given.depth_tracks is not None:
+        if singular_plural_present or matrix_present:
+            raise ValidationError("depth_tracks cannot be combined with compatibility depth inputs.")
+        return tuple(given.depth_tracks)
     if singular_plural_present and matrix_present:
         raise ValidationError(
-            "Singular/plural depth inputs cannot be combined with depth_track_* "
-            "compatibility inputs."
+            "Singular/plural depth inputs cannot be combined with depth_track_* compatibility inputs."
         )
-    if depth_tracks is None and not compatibility_present:
-        return None
-
-    if depth_tracks is not None:
-        if isinstance(depth_tracks, (str, bytes)) or not isinstance(
-            depth_tracks,
-            SequenceABC,
-        ):
-            raise ValidationError(
-                "depth_tracks must be a sequence of DepthTrackInput values."
-            )
-        if not depth_tracks:
-            raise ValidationError(
-                "depth_tracks must include at least one logical depth track."
-            )
-        return _tracks_from_logical_inputs(depth_tracks, records=records)
-
+    if singular_plural_present:
+        return (_singular_plural_track(given, record_count=record_count),)
     if matrix_present:
-        if depth_track_tables is not None and depth_track_files is not None:
-            raise ValidationError("Pass either depth_track_tables or depth_track_files, not both.")
-        if depth_track_tables is None and depth_track_files is None:
-            raise ValidationError("depth_track metadata requires depth_track_tables or depth_track_files.")
-        if depth_track_tables is not None:
-            return _tracks_from_record_major_values(
-                depth_track_tables,
-                records=records,
-                labels=depth_track_labels,
-                colors=depth_track_colors,
-                heights=depth_track_heights,
-                large_tick_intervals=depth_track_large_tick_intervals,
-                small_tick_intervals=depth_track_small_tick_intervals,
-                tick_font_sizes=depth_track_tick_font_sizes,
-                field_name="depth_track_tables",
-                values_are_files=False,
-            )
-        return _tracks_from_record_major_values(
-            depth_track_files or (),
-            records=records,
-            labels=depth_track_labels,
-            colors=depth_track_colors,
-            heights=depth_track_heights,
-            large_tick_intervals=depth_track_large_tick_intervals,
-            small_tick_intervals=depth_track_small_tick_intervals,
-            tick_font_sizes=depth_track_tick_font_sizes,
-            field_name="depth_track_files",
-            values_are_files=True,
-        )
+        return _matrix_tracks(given, record_count=record_count, heights=heights)
+    return None
 
-    if depth_table is not None and depth_file is not None:
+
+def _singular_plural_track(given: DepthInputs, *, record_count: int) -> DepthTrackInput:
+    """The one track of ``depth_table``/``depth_file``, or of ``depth_tables``/``depth_files`` (one shared source or
+    one per record)."""
+
+    from gbdraw.api.options import DepthTrackInput
+
+    if given.depth_table is not None and given.depth_file is not None:
         raise ValidationError("Pass either depth_table or depth_file, not both.")
-    if (depth_table is not None or depth_file is not None) and (
-        depth_tables is not None or depth_files is not None
-    ):
+    singular = given.depth_table if given.depth_table is not None else given.depth_file
+    plural = given.depth_tables if given.depth_tables is not None else given.depth_files
+    if singular is not None and plural is not None:
         raise ValidationError("Use depth_table/depth_file or depth_tables/depth_files, not both.")
-    if depth_tables is not None and depth_files is not None:
+    if given.depth_tables is not None and given.depth_files is not None:
         raise ValidationError("Pass either depth_tables or depth_files, not both.")
-
-    if depth_table is not None or depth_file is not None:
-        table = depth_table if depth_table is not None else _read_depth_table(str(depth_file))
-        return _tracks_from_record_major_values(
-            [[table]],
-            records=records,
-            labels=None,
-            colors=None,
-            heights=None,
-            large_tick_intervals=None,
-            small_tick_intervals=None,
-            tick_font_sizes=None,
-            field_name="depth_table",
-            values_are_files=False,
+    if singular is not None:
+        return DepthTrackInput(source=singular)
+    sources = tuple(plural or ())
+    if not sources:
+        raise ValidationError("depth_tables/depth_files must include at least one source.")
+    if len(sources) not in {1, record_count}:
+        raise ValidationError(
+            "depth_tables/depth_files must contain one shared source or one "
+            f"source per displayed record ({record_count}); got {len(sources)}."
         )
+    return DepthTrackInput(source=sources[0] if len(sources) == 1 else sources)
 
-    if depth_tables is not None:
-        return _tracks_from_record_major_values(
-            [list(depth_tables)] if len(depth_tables) == 1 else [[table] for table in depth_tables],
-            records=records,
-            labels=None,
-            colors=None,
-            heights=None,
-            large_tick_intervals=None,
-            small_tick_intervals=None,
-            tick_font_sizes=None,
-            field_name="depth_tables",
-            values_are_files=False,
+
+def _matrix_tracks(
+    given: DepthInputs,
+    *,
+    record_count: int,
+    heights: Sequence[float | str | None] | None,
+) -> tuple[DepthTrackInput, ...]:
+    """One track per column of the record-major ``depth_track_tables`` or ``depth_track_files`` (one shared row or
+    one row per record), with the ``depth_track_*`` metadata of its column."""
+
+    from gbdraw.api.options import DepthTrackInput
+
+    if given.depth_track_tables is not None and given.depth_track_files is not None:
+        raise ValidationError("Pass either depth_track_tables or depth_track_files, not both.")
+    field_name = "depth_track_tables" if given.depth_track_tables is not None else "depth_track_files"
+    raw_rows = given.depth_track_tables if given.depth_track_tables is not None else given.depth_track_files
+    if raw_rows is None:
+        raise ValidationError("depth_track metadata requires depth_track_tables or depth_track_files.")
+    if not all(_is_nested_row(row) for row in raw_rows):
+        raise ValidationError(f"{field_name} must be a record-major nested sequence.")
+    rows = [tuple(row) for row in raw_rows]
+    if len(rows) not in {1, record_count}:
+        raise ValidationError(
+            f"{field_name} must contain one shared row or one row per displayed record ({record_count}); "
+            f"got {len(rows)}."
         )
+    track_count = max((len(row) for row in rows), default=0)
+    if track_count <= 0:
+        raise ValidationError(f"{field_name} must include at least one logical depth track.")
+    labels = _expand_track_metadata(given.depth_track_labels, track_count=track_count, field_name="depth_track_labels")
+    colors = _expand_track_metadata(given.depth_track_colors, track_count=track_count, field_name="depth_track_colors")
+    numbers = {
+        name: _expand_track_float_metadata(values, track_count=track_count, field_name=option)
+        for name, option, values in (
+            ("height", "depth_track_heights", heights),
+            ("large_tick_interval", "depth_track_large_tick_intervals", given.depth_track_large_tick_intervals),
+            ("small_tick_interval", "depth_track_small_tick_intervals", given.depth_track_small_tick_intervals),
+            ("tick_font_size", "depth_track_tick_font_sizes", given.depth_track_tick_font_sizes),
+        )
+    }
+    tracks: list[DepthTrackInput] = []
+    for track_index in range(track_count):
+        per_record = tuple(row[track_index] if track_index < len(row) else None for row in rows)
+        if all(value is None for value in per_record):
+            raise ValidationError(f"Depth track {track_index + 1} is empty.")
+        tracks.append(
+            DepthTrackInput(
+                source=per_record[0] if len(rows) == 1 else per_record,
+                label=labels[track_index],
+                color=colors[track_index],
+                height=numbers["height"][track_index],
+                large_tick_interval=numbers["large_tick_interval"][track_index],
+                small_tick_interval=numbers["small_tick_interval"][track_index],
+                tick_font_size=numbers["tick_font_size"][track_index],
+            )
+        )
+    return tuple(tracks)
 
-    return _tracks_from_record_major_values(
-        [list(depth_files or ())] if len(depth_files or ()) == 1 else [[path] for path in (depth_files or ())],
-        records=records,
-        labels=None,
-        colors=None,
-        heights=None,
-        large_tick_intervals=None,
-        small_tick_intervals=None,
-        tick_font_sizes=None,
-        field_name="depth_files",
-        values_are_files=True,
-    )
+
+def normalize_depth_tracks(
+    records: Sequence[SeqRecord],
+    given: DepthInputs,
+    *,
+    depth_track_heights: Sequence[float | str | None] | None = None,
+) -> list[list[DepthTrackSpec]] | None:
+    """The record-major depth track specs of the tracks ``given`` draws (``depth_track_inputs``); None when it has no
+    depth input."""
+
+    if not records:
+        raise ValidationError("records is empty")
+    tracks = depth_track_inputs(given, record_count=len(records), heights=depth_track_heights)
+    if tracks is None:
+        return None
+    if not tracks:
+        raise ValidationError("depth_tracks must include at least one logical depth track.")
+    return _tracks_from_logical_inputs(tracks, records=records)
 
 
 def freeze_depth_tracks(
@@ -988,6 +886,7 @@ def sync_depth_track_legend_entries(
 
 
 __all__ = [
+    "DepthInputs",
     "DepthTrackData",
     "DepthTrackSpec",
     "SeriesBound",
@@ -999,6 +898,7 @@ __all__ = [
     "depth_track_count",
     "depth_track_data_count",
     "depth_track_heights",
+    "depth_track_inputs",
     "depth_track_legend_name",
     "depth_track_indices",
     "freeze_depth_tracks",

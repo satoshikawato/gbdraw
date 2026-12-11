@@ -191,7 +191,7 @@ class ColorOptions:
 
 
 _DepthTrackSource: TypeAlias = str | Path | DataFrame
-# The compatibility depth inputs, which ``depth_tracks`` replaces (``canonical_depth_tracks`` projects them onto it).
+# The compatibility depth inputs, which ``depth_tracks`` replaces (``depth_track_inputs`` projects them onto it).
 DEPTH_COMPATIBILITY_FIELDS: tuple[str, ...] = (
     "depth_table",
     "depth_file",

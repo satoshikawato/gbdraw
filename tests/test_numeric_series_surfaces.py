@@ -1522,3 +1522,38 @@ def test_a_cli_session_with_series_settings_replays_as_it_was_drawn(tmp_path: Pa
     svg = (tmp_path / "replay.svg").read_text(encoding="utf-8")
     assert re.findall(r">(\[[^<]*\])<", svg) == ["[-3–2]", "[-2.5–1.49x]"]
     assert 'stroke="#2f855a"' in svg and 'fill="#c53030"' in svg
+
+
+_COMPATIBILITY_DEPTH_VALUES = {
+    "depth_file": lambda path: str(path),
+    "depth_files": lambda path: (str(path),),
+    "depth_track_files": lambda path: ((str(path),),),
+}
+
+
+@pytest.mark.parametrize("field", sorted(_COMPATIBILITY_DEPTH_VALUES))
+@pytest.mark.parametrize(("name", "drawn"), [("peaks.bed", "[0–2x]"), ("data.txt", "[0–9x]")])
+def test_a_compatibility_depth_file_draws_as_its_saved_session_replays(
+    tmp_path: Path, field: str, name: str, drawn: str,
+) -> None:
+    """Review r7a N-2: the renderer read a compatibility depth file (``depth_file``, ``depth_files``,
+    ``depth_track_files``) by its columns, while the request writer projected it onto ``DepthTrackInput``, whose
+    ``read_format`` reads a file named .bed as BED, so 'peaks.bed' drew [0–9x] directly and [0–2x] after Save and
+    replay. One projection reads both; a file not named .bed reads by its columns both ways."""
+
+    from gbdraw.api import save_session_document
+    from gbdraw.session import materialize_session, session_to_request
+
+    data = _bed3(tmp_path / name)
+    request = CircularDiagramRequest(
+        records=(RecordInput(source=GenBankInputSource(_HMMT)),),
+        options=CircularDiagramOptions(**{field: _COMPATIBILITY_DEPTH_VALUES[field](data)}),
+        output=RenderOutputRequest(output_directory=tmp_path / "direct"),
+    )
+    direct = render_request(request).drawing.tostring()
+    save_session_document(tmp_path / "s.gbdraw", request=request)
+    with materialize_session(tmp_path / "s.gbdraw", output_directory=tmp_path / "materialized") as materialized:
+        replayed = render_request(session_to_request(materialized)).drawing.tostring()
+
+    assert re.findall(r">(\[[^<]*\])<", direct) == re.findall(r">(\[[^<]*\])<", replayed) == [drawn]
+    assert direct == replayed
