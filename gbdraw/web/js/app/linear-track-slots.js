@@ -586,8 +586,9 @@ export const createLinearTrackSlotEditor = ({
     const drawing = state.activeDrawing();
     const sessionBusy = state.sessionOperationAvailability?.();
     if (sessionBusy) return sessionBusy;
-    // Turned off, a stack the request drew stays placed (OV-3926).
-    if (!enabled) return void Object.assign(drawing.adv, turnedOffTrackStack(drawing.adv, 'linear', currentLinearAxisIndex(drawing, drawing.adv.linear_track_slots)));
+    // Turned off, a stack the request drew stays placed about the index Generate placed it about (OV-3926).
+    if (!enabled) return void Object.assign(drawing.adv, turnedOffTrackStack(drawing.adv, 'linear',
+      linearTrackAxisIndexOf(drawing.adv.linear_track_slots, drawing.adv.linear_track_slots_axis_index)));
     const rebuild = buildsTrackStackFromSimpleControls(drawing.adv, 'linear',
       linearStacksNoSessionSaved(drawing.adv.nt, drawing.form.linear_track_layout));
     drawing.adv.linear_track_slots_enabled = true;

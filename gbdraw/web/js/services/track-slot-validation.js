@@ -1415,7 +1415,9 @@ export const buildsTrackStackFromSimpleControls = (adv, stack, unsaved) => {
  * (`buildsTrackStackFromSimpleControls`, OV-3926). Writes nothing; the stack editor applies them. One rule for both modes.
  * @param {Readonly<Record<string, unknown>>} adv The drawing's settings.
  * @param {'circular' | 'linear'} stack
- * @param {number | null} readsAs
+ * @param {unknown} readsAs The index the slot model reads the stack about (`circularTrackAxisIndexOf`,
+ *   `linearTrackAxisIndexOf`, the one reading of an unset index that Generate's request also uses); written only for an
+ *   unset stored index, where it is the index read from the rows.
  * @returns {Record<string, unknown>}
  */
 export const turnedOffTrackStack = (adv, stack, readsAs) => {
