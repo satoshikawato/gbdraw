@@ -222,7 +222,9 @@ const circularAngleDeg = (axis, position) => axis.startAngleDeg + axis.degreesPe
 
 /**
  * Where a point lies along the axis, in bases from display index 0 (a fraction inside a base); `row` is the Linear
- * row. `inBand` says whether the point is on the record's feature tracks, widened by `slack` frame units.
+ * row. `inBand` says whether the point is on the record's feature tracks, widened by `slack` frame units. A Circular
+ * record that shares its circle with other records holds only the sector its bases span (`startAngleDeg` plus
+ * `degreesPerBp` per base); a point outside the sector is off its tracks and reads as the sector's nearer end.
  * @param {RegionAxis} axis
  * @param {FramePoint} point
  * @param {number} [slack]
@@ -234,11 +236,16 @@ export const axisPosition = (axis, point, slack = 0) => {
     const radius = Math.hypot(point.x, point.y);
     const angle = Math.atan2(point.y, point.x) * 180 / Math.PI;
     const turn = 360 / Math.abs(axis.degreesPerBp);
-    const position = mod((angle - axis.startAngleDeg) / axis.degreesPerBp, turn);
+    const along = mod((angle - axis.startAngleDeg) / axis.degreesPerBp, turn);
+    // Bases of the circle past the record's last base (and before its first): none on a record drawn whole.
+    const past = Math.max(along - drawnLength, 0);
+    const before = along > drawnLength ? turn - along : 0;
+    const arcPerBp = Math.abs(axis.degreesPerBp) * Math.PI / 180 * radius;
     return {
-      position: Math.min(position, drawnLength - 1e-9),
+      position: before < past ? 0 : Math.min(along, drawnLength - 1e-9),
       row: 0,
       inBand: radius >= axis.bandInnerPx - slack && radius <= axis.bandOuterPx + slack
+        && Math.min(past, before) * arcPerBp <= slack
     };
   }
   const nearest = axis.rows.reduce((best, row, index) => {
