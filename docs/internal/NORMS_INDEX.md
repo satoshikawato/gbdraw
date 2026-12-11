@@ -476,6 +476,7 @@ under "Cited ids without a record".
   - `tests/web/live-setting-application.playwright.spec.js`
   - `tests/web/per-mode-results.playwright.spec.js`
   - `tests/web/source-legend-reconciliation.playwright.spec.js`
+  - `tests/web/specific-color-actions.test.mjs`
 
 - [PD-OI-067](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-067-per-record-inferred-linear-definitions): Per-record inferred Linear definitions. ACCEPTED, concern `web.linear.file-default-definition`, scenario revision 4, supersedes scenario revision 1.
   - `tests/web/linear-multi-record.playwright.spec.js`
