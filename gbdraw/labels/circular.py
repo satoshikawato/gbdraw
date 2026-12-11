@@ -6262,18 +6262,19 @@ def _drawn_placement(
 ) -> PlacedCircularLabels:
     """A record's drawn labels: ``labels`` with their slight defects repaired (LP-D57), or packed (CP-D04).
 
-    The defects are counted once. When the repair cannot clear them and every side may fit on its ellipse
-    (`sides_packable`), each packer look in turn (CP-D05: "half" first) packs the sides (``pack``) and the
-    placement places them (``place``); a look's placement is drawn only when the fit check then finds no
-    defect, or the repair clears them; both count a packed pair on one text line closer than its line gap as a
-    defect (`defect_count`, OV-2037). Otherwise ``labels`` are drawn as placed, with their warning. Without
+    The defects are counted once. When the repair cannot clear them, none of them lies among embedded labels only
+    (`RecordDefects.unmovable`: the packer and the repair move only the horizontal labels, so no look could clear
+    it, OV-2038), and every side may fit on its ellipse (`sides_packable`), each packer look in turn (CP-D05:
+    "half" first) packs the sides (``pack``) and the placement places them (``place``); a look's placement is drawn
+    only when the fit check then finds no defect, or the repair clears them; both count a packed pair on one text
+    line closer than its line gap as a defect (`defect_count`, OV-2037). Otherwise ``labels`` are drawn as placed, with their warning. Without
     ``packer`` (today's placement, CP-D11) no look is tried, and the result says that the packer was skipped.
     """
-    from .circular_repair import MAX_DEFECTS, defect_count, repair_circular_labels
+    from .circular_repair import MAX_DEFECTS, record_defects, repair_circular_labels
 
-    defects = defect_count(labels, total_length, definition_text)
+    defects = record_defects(labels, total_length, definition_text)
     repaired = repair_circular_labels(labels, total_length, definition_text=definition_text, defects=defects)
-    if defects == 0 or repaired is not None or not sides_packable(capacities):
+    if not defects.total or defects.unmovable or repaired is not None or not sides_packable(capacities):
         return PlacedCircularLabels(labels if repaired is None else repaired)
     if not packer:
         return PlacedCircularLabels(labels, packer_skipped=True)
@@ -6282,8 +6283,8 @@ def _drawn_placement(
         if packed_sides is None:
             continue
         packed = place(packed_sides)
-        packed_defects = defect_count(packed, total_length, definition_text)
-        if packed_defects == 0:
+        packed_defects = record_defects(packed, total_length, definition_text)
+        if not packed_defects.total:
             return PlacedCircularLabels(packed)
         packed_repaired = repair_circular_labels(
             packed, total_length, definition_text=definition_text, defects=packed_defects

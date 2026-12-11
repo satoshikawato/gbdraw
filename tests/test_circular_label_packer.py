@@ -47,7 +47,12 @@ from gbdraw.labels.circular import (
 from gbdraw.labels.circular_fit import CircularLabelLayout
 from gbdraw.labels.circular_capacity import PACKABLE_RATIO, LabelArc, circular_label_capacity, sides_packable
 from gbdraw.labels.circular_packer import PACKER_LOOKS, PackerLook, SideRules, pack_side
-from gbdraw.labels.circular_repair import MAX_DEFECTS, defect_count, repair_circular_labels, too_close_on_one_line
+from gbdraw.labels.circular_repair import (
+    MAX_DEFECTS,
+    record_defects,
+    repair_circular_labels,
+    too_close_on_one_line,
+)
 from gbdraw.labels.circular_leaders import leader_crossing_count, leader_polyline
 from gbdraw.labels.circular_types import CircularLabel
 from gbdraw.labels.fit import Polyline, crossing_pairs, iter_crossing_pairs, polylines_cross
@@ -493,6 +498,23 @@ def test_a_record_the_packer_cannot_fit_keeps_todays_placement_and_stop(
 
 
 @pytest.mark.circular
+def test_a_record_with_an_overlap_among_embedded_labels_tries_no_look(
+    tmp_path: Path, looks: list[tuple[PackerLook, bool]]
+) -> None:
+    """SARS-CoV-2 with its outer labels: two embedded labels overlap, and its outer leaders cross. The packer and the
+    repair move only the horizontal labels, so no look can clear the embedded pair: the record stops with today's
+    counts, and its "smaller font" fix (14 pt down to 6 pt, the pair overlaps at each size) tries no look (OV-2038).
+    Its "separate overlapping features" fix has no embedded overlap, and look 2 packs its crossing leaders."""
+
+    args = ["--gbk", str(TEST_INPUTS / "SARS-CoV-2.gbk"), "--separate_strands", "--labels", "out", "--label_blacklist", ""]
+    with pytest.raises(LabelsDoNotFitError) as stopped:
+        _draw(tmp_path, args)
+    assert "3 embedded labels at 14 pt (1 label pair overlaps, 0 leader pairs cross)" in str(stopped.value)
+    assert "9 outer labels at 14 pt (0 label pairs overlap, 15 leader pairs cross)" in str(stopped.value)
+    assert looks == [("half", True)]
+
+
+@pytest.mark.circular
 @pytest.mark.usefixtures("todays_label_placement_only")
 def test_the_stage_report_of_a_placement_that_skipped_the_packer_reaches_the_label_layout(
     tmp_path: Path, looks: list[tuple[PackerLook, bool]], monkeypatch: pytest.MonkeyPatch
@@ -631,8 +653,8 @@ def test_the_repair_takes_the_callers_defect_count() -> None:
     labels = [{"font_style": "normal", **label} for label in data["labels"]]
     total_length = int(data["total_length"])
     definition = tuple(Aabb(*box) for box in data["definition_text"])
-    defects = defect_count(labels, total_length, definition)
-    assert defects == 1
+    defects = record_defects(labels, total_length, definition)
+    assert defects == (1, False)
     assert repair_circular_labels(labels, total_length, definition_text=definition, defects=defects) == (
         repair_circular_labels(labels, total_length, definition_text=definition)
     )

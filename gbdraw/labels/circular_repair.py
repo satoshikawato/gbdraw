@@ -1064,11 +1064,28 @@ def _clusters(defects: set[Defect]) -> list[set[int]]:
     return list(groups.values())
 
 
+class RecordDefects(NamedTuple):
+    """One record's defects: how many (:func:`defect_count`), and whether one of them lies among embedded labels only
+    (a pair of them, or one over the definition text). The repair and the packer move only the horizontal labels, so no
+    placement they try clears such a defect (OV-2038)."""
+
+    total: int
+    unmovable: bool
+
+
+def record_defects(labels: Sequence[CircularLabel], total_length: int, definition_text: Sequence[Aabb] = ()) -> RecordDefects:
+    """The defects of one record that :func:`defect_count` counts, and whether one of them no move clears."""
+
+    defects = _record_defects(labels, total_length, definition_text)
+    unmovable = any(labels[first].get("is_embedded") and labels[second].get("is_embedded") for _kind, first, second in defects)
+    return RecordDefects(len(defects), unmovable)
+
+
 def defect_count(labels: Sequence[CircularLabel], total_length: int, definition_text: Sequence[Aabb] = ()) -> int:
     """Overlapping pairs, crossing pairs and labels over the definition text of one record, as the fit check counts them,
     and packed pairs on one text line closer than their line gap (``line`` defects, OV-2037)."""
 
-    return len(_record_defects(labels, total_length, definition_text))
+    return record_defects(labels, total_length, definition_text).total
 
 
 def _record_defects(
@@ -1084,25 +1101,24 @@ def repair_circular_labels(
     total_length: int,
     *,
     definition_text: Sequence[Aabb] = (),
-    defects: int | None = None,
+    defects: RecordDefects | None = None,
 ) -> list[CircularLabel] | None:
     """The record's labels with their slight defects repaired, or None to keep them as they are.
 
     ``labels`` are one record's drawn labels (embedded and horizontal
     external labels); the result keeps their order. None when the record has
-    no defect, more than ``MAX_DEFECTS``, radial labels, or defects the repair
+    no defect, more than ``MAX_DEFECTS``, radial labels, a defect among
+    embedded labels only (``RecordDefects.unmovable``), or defects the repair
     cannot clear completely. A repaired record then yields room around its
-    repaired defects (LP-D59). ``defects``: the caller's :func:`defect_count`
-    of ``labels``, when it has one. Packed labels keep their line gap
+    repaired defects (LP-D59). ``defects``: the caller's :func:`record_defects`
+    of ``labels``, when it has them. Packed labels keep their line gap
     (``line`` defects, OV-2037).
     """
 
     if any(label.get("placement") == "radial" or label.get("oriented_corners") for label in labels):
         return None
-    if all(label.get("is_embedded") for label in labels):
-        return None  # nothing to move; one label can still cover the definition text
-    count = defect_count(labels, total_length, definition_text) if defects is None else defects
-    if not 0 < count <= MAX_DEFECTS:
+    found = record_defects(labels, total_length, definition_text) if defects is None else defects
+    if found.unmovable or not 0 < found.total <= MAX_DEFECTS:
         return None
     repair = _Repair(labels, total_length, definition_text)
     if not repair.run():
@@ -1195,9 +1211,11 @@ __all__ = [
     "MAX_DEFECTS",
     "MAX_EVALUATIONS",
     "FeatureLabelDrawnParts",
+    "RecordDefects",
     "RegionLabelOverlaps",
     "defect_count",
     "make_way_for_region_labels",
+    "record_defects",
     "repair_circular_labels",
     "too_close_on_one_line",
 ]
