@@ -1095,6 +1095,29 @@ def test_replayed_gallery_sessions_have_no_declared_command_example() -> None:
     )
 
 
+def test_refresh_embeds_the_files_the_tutorial_gives_the_reader() -> None:
+    """A stored Session takes the bytes of each file its tutorial gives under the same name (OV-4191).
+
+    A canonical TSV table is the request's encoding of a table, not a file, and stays.
+    """
+
+    embed = refresh_gallery_sessions_module._embed_reader_files
+    lambda_session = refresh_gallery_sessions_module._read_session_file(_session_path("lambda_basic_linear"))
+    lambda_session["resources"]["record-1-genbank"]["data"] = base64.b64encode(b"LOCUS older copy\n").decode()
+    assert embed(lambda_session, "lambda_basic_linear") == 1
+    record = lambda_session["resources"]["record-1-genbank"]
+    reader_file = (_GALLERY_ROOT.parent / "tutorial-data/lambda/NC_001416.gb").read_bytes()
+    assert base64.b64decode(record["data"]) == reader_file
+    assert record["size"] == len(reader_file)
+    assert embed(lambda_session, "lambda_basic_linear") == 0
+
+    tobacco = refresh_gallery_sessions_module._read_session_file(_session_path("tobacco-chloroplast"))
+    table = tobacco["resources"]["qualifier-priority-table"]
+    assert table["kind"] == "canonical-tsv"
+    assert embed(tobacco, "tobacco-chloroplast") == 0
+    assert tobacco["resources"]["qualifier-priority-table"] == table
+
+
 @pytest.mark.linear
 def test_declared_command_refresh_keeps_one_file_as_one_resource(
     tmp_path: Path,
