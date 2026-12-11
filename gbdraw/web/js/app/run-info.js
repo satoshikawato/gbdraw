@@ -2707,7 +2707,47 @@ export const summarizeLosatRuntimes = (cacheInfo, cacheMap) => {
  * @property {any[]} [featureIdentityNotices]
  */
 
-/** @param {RunInfoOptions} [options] */
+/**
+ * @typedef {object} RunInfoInvocation The CLI invocation of a command, with its file arguments shown by visible name.
+ * @property {number} schema
+ * @property {'circular' | 'linear'} mode
+ * @property {string[]} args
+ * @property {string[]} renderFormats
+ * @property {{ argIndex: number, slot: string, name: string }[]} fileBindings
+ * @property {string} generatedBy
+ * @property {boolean} sessionExportable
+ * @typedef {object} RunInfoSourceRecipe The Source recipe of a Run info, which the Run info tab shows.
+ * @property {boolean} available
+ * @property {string} command '' when unavailable
+ * @property {string[]} commandArgs
+ * @property {RunInfoInvocation | null} invocation
+ * @property {RecipeHelperFile[]} helperFiles
+ * @property {{ status: 'unavailable' | 'requires-generated-helper-files' | 'ready-with-original-files' }} reproducibility
+ * @property {string} unavailableReason the English reason; '' when available
+ * @property {ErrorTextPart[]} unavailableReasonParts the parts `unavailableReason` is made of, never empty when
+ *   `available` is false (the Run info tab shows them in the UI language); empty when available
+ * @typedef {object} RunInfo What `buildRunInfo` records of one Generate.
+ * @property {number} schema
+ * @property {'circular' | 'linear'} mode
+ * @property {string} startedAtIso
+ * @property {number} elapsedMs
+ * @property {number} resultCount
+ * @property {LosatRuntimeLine[]} losatRuntimes
+ * @property {string} command
+ * @property {string[]} commandArgs
+ * @property {string} sessionCommand
+ * @property {RunInfoInvocation | null} invocation
+ * @property {RunInfoSourceRecipe} sourceRecipe
+ * @property {{ available: boolean, command: string, commandArgs: string[], helperFiles: RecipeHelperFile[], reproducibility: { status: 'available' | 'unavailable' } }} exactReplay
+ * @property {RecipeHelperFile[]} helperFiles
+ * @property {{ available: boolean, sourceRecipeFiles: RecipeHelperFile[], exactReplayFiles: RecipeHelperFile[], description: string, descriptionParts: ErrorTextPart[] }} downloadBundle
+ * @property {{ level: string, notes: string[], noteParts: ErrorTextPart[] }} reproducibility
+ */
+
+/**
+ * @param {RunInfoOptions} [options]
+ * @returns {RunInfo}
+ */
 export const buildRunInfo = ({
   mode,
   args,
