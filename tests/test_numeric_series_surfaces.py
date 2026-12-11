@@ -598,16 +598,16 @@ def test_a_file_named_as_bed_reads_as_bed_under_auto_on_the_cli_and_in_python(tm
 
     bed = _bed3(tmp_path / name)
     other = _bed3(tmp_path / "sites.txt")
-    assert _cli_tracks(circular_cli, "--depth_track", str(bed))[0].format == "bed"
-    assert _cli_tracks(circular_cli, "--depth_track", str(bed), "--depth_track_format", "auto")[0].format == "bed"
-    assert _cli_tracks(circular_cli, "--depth_track", str(bed), "--depth_track_format", "samtools")[0].format == (
+    assert _cli_tracks(circular_cli, "--depth_track", str(bed))[0].read_format == "bed"
+    assert _cli_tracks(circular_cli, "--depth_track", str(bed), "--depth_track_format", "auto")[0].read_format == "bed"
+    assert _cli_tracks(circular_cli, "--depth_track", str(bed), "--depth_track_format", "samtools")[0].read_format == (
         "samtools"
     )
-    assert _cli_tracks(circular_cli, "--depth_track", str(other))[0].format == "auto"
-    assert _cli_tracks(linear_cli, "--depth_track", "-", str(bed))[0].format == "bed", "a record without a file"
-    assert DepthTrackInput(source=bed).format == "bed"
-    assert DepthTrackInput(source=bed, format="auto").format == "bed"
-    assert DepthTrackInput(source=[None, str(bed)]).format == "bed"
+    assert _cli_tracks(circular_cli, "--depth_track", str(other))[0].read_format == "auto"
+    assert _cli_tracks(linear_cli, "--depth_track", "-", str(bed))[0].read_format == "bed", "a record without a file"
+    assert DepthTrackInput(source=bed).read_format == "bed"
+    assert DepthTrackInput(source=bed, format="auto").read_format == "bed"
+    assert DepthTrackInput(source=[None, str(bed)]).read_format == "bed"
 
     circular_cli.circular_main([
         "--gbk", str(_HMMT), "-o", str(tmp_path / "cli"), "-f", "svg", "--depth_track", str(bed), "--save_session",
@@ -660,10 +660,10 @@ def test_a_stored_request_reads_a_resource_named_as_bed_as_bed_under_auto(tmp_pa
         )
 
     web = decoded(staged, {resource.resource_id: "sites.bed"})
-    assert web.options.depth_tracks[0].format == "bed"
-    assert decoded(replayed, None).options.depth_tracks[0].format == "bed"
-    assert decoded(staged, {resource.resource_id: "sites.txt"}).options.depth_tracks[0].format == "auto"
-    assert decoded(text_file, None).options.depth_tracks[0].format == "auto"
+    assert web.options.depth_tracks[0].read_format == "bed"
+    assert decoded(replayed, None).options.depth_tracks[0].read_format == "bed"
+    assert decoded(staged, {resource.resource_id: "sites.txt"}).options.depth_tracks[0].read_format == "auto"
+    assert decoded(text_file, None).options.depth_tracks[0].read_format == "auto"
 
     from gbdraw.api import render_request
 
@@ -1082,7 +1082,7 @@ def test_a_decoded_series_reads_the_format_its_file_names_give_whatever_the_copy
             encoded.payload, resource_paths={**paths, resource_id: tmp_path / copy}, output_directory=tmp_path / "out",
             resource_names={resource_id: "peaks.bed~"},
         )
-        formats.append(request.options.depth_tracks[0].format)
+        formats.append(request.options.depth_tracks[0].read_format)
     assert formats == ["auto", "auto"]
 
 
@@ -1140,7 +1140,7 @@ def test_a_region_drawing_reads_a_depth_file_as_its_source_drawing_does(
         derived = derive_region_drawing(materialized, [RegionSelection(record_key=key, start=1, end=16569)])
         (track,) = derived.drawing.request.options.depth_tracks
         expected = "auto" if drawn == "[0–9x]" else "bed"
-        assert source.options.depth_tracks[0].format == track.format == expected
+        assert source.options.depth_tracks[0].read_format == track.read_format == expected
         (written,) = encode_canonical_request(derived.drawing.request).payload["diagramOptions"]["depthTracks"]
         assert written.get("format", "auto") == expected
         derived_labels = _drawn_labels(derived.drawing.request, tmp_path, "derived")
@@ -1168,7 +1168,7 @@ def test_a_paste_into_a_drawing_of_a_file_not_named_as_bed_reads_it_by_its_colum
         pasted = paste_region_request(target, [RegionSelection(record_key=key, start=1, end=8000)], target)
         (track,) = pasted.request.options.depth_tracks
         assert pasted.pasted_record_keys and isinstance(track.source, tuple) and track.source[-1] is None
-        assert target.options.depth_tracks[0].format == track.format == "auto"
+        assert target.options.depth_tracks[0].read_format == track.read_format == "auto"
         assert set(_drawn_labels(pasted.request, tmp_path, "pasted")) == {"[0–9x]"}
 
 
@@ -1184,9 +1184,9 @@ def test_every_copy_of_a_depth_series_keeps_the_names_its_format_was_read_from(t
     named = DepthTrackInput(source=(copy,), file_names={str(copy): "peaks.bed~"})
     for track, path in ((made, data), (named, copy)):
         for moved in (replace(track, source=path), replace(track, source=(path, None)), replace(track, height=10.0)):
-            assert moved.format == "auto"
+            assert moved.read_format == "auto"
             assert moved.file_name(path) == "peaks.bed~"
-    assert replace(DepthTrackInput(source=copy), source=data).format == "bed"
+    assert replace(DepthTrackInput(source=copy), source=data).read_format == "auto"
     assert DepthTrackInput(source=data) == DepthTrackInput(source=data, file_names={str(data): "other.txt"})
 
 
@@ -1212,10 +1212,42 @@ def test_a_new_file_given_to_a_copy_of_a_depth_series_is_read_by_its_own_name(
         "table": pd.DataFrame({"position": [1, 2], "depth": [1.0, 2.0]}),
     }[first]
     track = DepthTrackInput(source=source)
-    assert track.format == "auto"
+    assert track.read_format == "auto"
     moved = replace(track, source=bed if new == "path" else (bed, None))
-    assert moved.format == DepthTrackInput(source=bed).format == "bed"
+    assert moved.read_format == DepthTrackInput(source=bed).read_format == "bed"
     assert moved.file_name(bed) == "new.bed"
+
+
+@pytest.mark.parametrize("new", ["path", "path-and-none"])
+def test_a_copy_given_a_file_not_named_as_bed_reads_it_as_a_series_made_from_it_does(tmp_path: Path, new: str) -> None:
+    """OV-4146 (D-52): the format the name 'peaks.bed' gave was stored in the series' own ``format``, which every copy
+    keeps, so ``replace(track, source=<data.txt>)`` read a 3-column data.txt as BED ([0–2x]) while
+    ``DepthTrackInput(source=<data.txt>)`` reads it by its columns ([0–9x]). ``format`` holds what the caller stated;
+    the format the files are read in is derived from it and the names the files were given as."""
+
+    from dataclasses import replace
+
+    from gbdraw.api import RenderOutputRequest
+
+    bed = _bed3(tmp_path / "peaks.bed")
+    data = _bed3(tmp_path / "data.txt")
+    new_source: object = data if new == "path" else (data, None)
+    track = DepthTrackInput(source=bed)
+    assert (track.format, track.read_format) == ("auto", "bed")
+    moved = replace(track, source=new_source)
+    made = DepthTrackInput(source=new_source)
+    assert (moved.format, moved.read_format) == (made.format, made.read_format) == ("auto", "auto")
+    stated = replace(DepthTrackInput(source=bed, format="bed"), source=new_source)
+    assert (stated.format, stated.read_format) == ("bed", "bed")
+    if new != "path":
+        return  # one record, one source
+    labels = {
+        stem: _drawn_labels(
+            replace(_request(series), output=RenderOutputRequest(output_directory=tmp_path / stem)), tmp_path, stem,
+        )
+        for stem, series in (("moved", moved), ("made", made), ("stated", stated))
+    }
+    assert labels == {"moved": ["[0–9x]"], "made": ["[0–9x]"], "stated": ["[0–2x]"]}
 
 
 @pytest.mark.parametrize("name", ["peaks.bed~", "サイト.bedファイル"])

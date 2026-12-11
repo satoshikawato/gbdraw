@@ -231,8 +231,9 @@ DEPTH_TRACK_POSITIVE_FIELDS: tuple[str, ...] = (
 class DepthTrackInput:
     """Data and styling for one logical depth track (a numeric series) in a typed request.
 
-    ``format`` is how its files are read (``DEPTH_FILE_FORMATS``; ``auto`` reads a file named ``.bed`` or ``.bed.gz``
-    as ``bed``, which it then holds, and tells the other forms apart by their columns),
+    ``format`` is how its files are read as the caller stated it (``DEPTH_FILE_FORMATS``; ``auto`` reads a file
+    named ``.bed`` or ``.bed.gz`` as ``bed`` and tells the other forms apart by their columns; :attr:`read_format` is
+    the format the files are read in),
     ``agg`` the value of a window (``DEPTH_AGGREGATIONS``), ``style`` how it draws (``SERIES_STYLES``),
     ``negative_color`` the colour below its baseline (None: its colour), ``baseline`` the value it is drawn from
     (``auto``, ``mean`` or a number), ``min_value``/``max_value`` its value range (a number or ``auto``; None: the
@@ -241,10 +242,11 @@ class DepthTrackInput:
 
     ``file_names`` gives, by path, the name a ``source`` file was given as, when that file is a copy named otherwise
     (the request decoder passes them for a Session replay's or the Web's copies); a path it does not name is read by
-    its own name. The name rule of ``auto`` reads these names once, when the track is made, and the track keeps them
-    by path: a copy made with ``dataclasses.replace`` that keeps a path reads that file by the same name (a region
+    its own name. The name rule of ``auto`` reads these names (:attr:`read_format`), and the track keeps them by
+    path: a copy made with ``dataclasses.replace`` that keeps a path reads that file by the same name (a region
     drawing, a paste), so a copy's name never decides the format, while a new path is read by its own name; a writer
-    names each file by it (:meth:`file_name`). They are not part of the request and do not make two tracks differ.
+    names each file by it (:meth:`file_name`). They are not part of the request and do not make two tracks compare
+    unequal.
     """
 
     source: _DepthTrackSource | Sequence[_DepthTrackSource | None]
@@ -332,11 +334,19 @@ class DepthTrackInput:
             for item in sources if isinstance(item, (str, Path))
             for key in (_source_path_key(item),)
         }
-        # The one place the name rule applies: every surface makes the track with the names it has (D-36), and every
-        # copy of the track (dataclasses.replace) carries them by path, so the rule reads a kept file by the same name
-        # again (D-48) and a new file by its own (D-51).
+        # Every surface makes the track with the names it has (D-36), and every copy of the track (dataclasses.replace)
+        # carries them by path, so read_format reads a kept file by the same name again (D-48) and a new file by its
+        # own (D-51). ``format`` stays as stated: a copy given a new file keeps no format an old name gave (D-52).
         object.__setattr__(self, "file_names", names)
-        object.__setattr__(self, "format", depth_file_format_of_names(self.format, names.values()))
+
+    @property
+    def read_format(self) -> DepthFileFormat:
+        """The format this track's files are read in: the stated ``format``, or under ``auto`` the one the names its
+        files were given as state (``depth_file_format_of_names``, the one name rule, D-36); every reader and the
+        request writer read it (D-52)."""
+
+        assert self.file_names is not None
+        return depth_file_format_of_names(self.format, self.file_names.values())
 
     def file_name(self, path: str | Path) -> str:
         """The name the ``source`` file ``path`` was given as, which its format was read from (D-51): a writer stores

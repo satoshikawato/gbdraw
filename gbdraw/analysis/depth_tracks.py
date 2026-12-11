@@ -454,9 +454,9 @@ def _tracks_from_logical_inputs(
             if isinstance(source_value, DataFrame):
                 table = source_value
             elif isinstance(source_value, (str, Path)):
-                file_key = (str(source_value), track.format)
+                file_key = (str(source_value), track.read_format)
                 if file_key not in loaded_files:
-                    loaded_files[file_key] = _read_depth_series(file_key[0], track_index, track.format)
+                    loaded_files[file_key] = _read_depth_series(file_key[0], track_index, file_key[1])
                 table = loaded_files[file_key]
             else:
                 raise ValidationError(
