@@ -906,15 +906,16 @@ test('adding a rule that takes a type row\'s features re-keys another rule\'s ro
 });
 // OV-1486 (PD-OI-063): removing the only captioned CDS rule from a sorted Legend gives the CDS type its own row back
 // ("other proteins" becomes "CDS"). The type still draws a row, so the commit does not take its listed row: the row
-// keeps its place in the sorted order, with its records, and the rerender draws it as "CDS" there.
-test('removing a rule keeps the place of the type row it gives back in a sorted Legend (OV-1486)', async () => {
+// stays listed with its records, so the sorted order stays edited and Generate replays it. The returning "CDS" row
+// follows the listed rows, as Python ignores a listed key it does not draw.
+test('removing a rule keeps the listed row of the type it gives back in a sorted Legend (OV-1486)', async () => {
   const alphaRule = { feat: 'CDS', qual: 'gene', val: '^a$', color: '#ff0000', cap: 'alpha' };
   const live = await typeRowCommit({
     rows: [['alpha', '#ff0000'], ['other proteins', '#54bcf8'], ['tRNA', '#e6194b']], listed: ['tRNA', 'other proteins', 'alpha'],
     features: [fa, fb, ft], rules: [alphaRule], edit: (current) => current.filter((rule) => rule.cap !== 'alpha'), strokeOn: 'other proteins'
   });
   assert.equal(live.owned.includes('other proteins'), false, 'the commit does not take the CDS type\'s row');
-  assert.deepEqual(live.keys, ['tRNA', 'other proteins'], 'the CDS type\'s row keeps its place in the sorted order');
+  assert.deepEqual(live.keys, ['tRNA', 'other proteins'], 'the CDS type\'s row stays listed, so the sorted order stays edited');
   assert.deepEqual({ ...live.strokes['other proteins'] }, STROKE, 'and its records');
 });
 // OV-4130: a deletion hides a row by its key. With the type row "tRNA" deleted, adding rule H gives rule G's row

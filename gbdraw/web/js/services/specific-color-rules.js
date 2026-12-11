@@ -593,7 +593,9 @@ const tableLegendRows = (context, rules, otherRows) => {
 // no renderer rows, and are taken, as is a type's row the candidate no longer draws as a row of its own (a rule
 // row of its name and swatch joins it, or a rule takes all its features). A type whose row the candidate still
 // draws first, under its own key or its "other" row's (a removed rule gives back the type's own row), keeps its
-// listed row, in its place (OV-1486).
+// listed row, so the sorted order stays edited and Generate replays it; the returning row follows the listed rows,
+// as Python ignores a listed key it does not draw (PD-OI-063, OV-1486). This reads only the type rows the candidate
+// stops drawing (`dropped`): a row Python drew that the rules take (`rowsLeftOut`, OV-306) is taken all the same.
 /**
  * @param {LegendRowContext} context
  * @param {readonly Partial<SpecificColorRule>[]} current
