@@ -8729,6 +8729,7 @@
                             </div>
                             <pre dir="ltr" class="h-28 overflow-auto custom-scrollbar rounded border border-slate-200 bg-slate-950 text-slate-100 p-3 text-xs leading-relaxed whitespace-pre font-mono">{{ lastRunInfo.sourceRecipe?.command || lastRunInfo.command }}</pre>
                         </div>
+                        <p v-else class="text-xs text-slate-500 leading-relaxed" data-run-info-source-recipe-unavailable>{{ errorText(lastRunInfo.sourceRecipe.unavailableReasonParts) }}</p>
 
                         <div v-if="lastRunInfo.exactReplay?.command || lastRunInfo.sessionCommand" class="space-y-2">
                             <div class="flex items-center justify-between gap-2">

@@ -2185,7 +2185,7 @@ const appendComparisonOptions = (args, request, files, units) => {
     }
     // A search of every adjacent pair lists no pairs, and a comparisons table with BLAST rows needs them listed.
     if (losatRows.length === 0 && comparisons.length > 0) {
-      throw recipeUnavailable(msg('the command line lists no pairs of a protein search of every adjacent pair beside a BLAST table.'));
+      throw recipeUnavailable(msg('the command line takes a BLAST table beside a protein search only when the search lists its pairs, and this search compares every adjacent pair.'));
     }
     args.push(...proteinSearchArgs(search));
     if (losatRows.length === 0) return;

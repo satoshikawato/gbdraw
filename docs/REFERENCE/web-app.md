@@ -2270,9 +2270,9 @@ input files.
 **Run Info** describes the successful Result. **Source recipe** rebuilds it
 from the original input files and public CLI settings; **Exact replay** uses the
 saved Session and saved analysis files of that Result. Both downloads refer to the
-successful Result, even when controls hold a newer draft. An unavailable Source
-recipe is not shown in the tab; the Run info keeps its reason
-(`sourceRecipe.unavailableReason`), and it never silently omits unsupported settings.
+successful Result, even when controls hold a newer draft. When no Source recipe
+can be built, the tab shows why in one line where the Source recipe would be
+(`sourceRecipe.unavailableReason`); it never silently omits unsupported settings.
 **Search runtime** lists the program and runtime of each displayed LOSAT
 result: the browser Wasm (`wasm`) with the LOSAT build that searched it (a result
 that gbdraw 0.14.4 or earlier searched reads `version not recorded`), or the kind,

@@ -207,6 +207,10 @@ for (const mode of MODES) {
         if (lossy) {
           expect.soft(current.recipe.available, `${name}: lossy recipe`).toBe(false);
           expect.soft(current.recipe.reason, `${name}: unavailable reason`).toMatch(/^Source recipe unavailable: /);
+          // The Run info tab shows the reason as one line where the Source recipe would be (D-215).
+          const reasonLine = page.locator('[data-run-info-source-recipe-unavailable]');
+          if (!await reasonLine.isVisible()) await page.getByRole('button', { name: /Run info/i }).click();
+          await expect.soft(reasonLine, `${name}: reason in the Run info tab`).toHaveText(current.recipe.reason);
           previous = current;
           return;
         }

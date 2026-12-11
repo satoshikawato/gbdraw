@@ -2767,7 +2767,7 @@ test('a BLAST table beside a search of every adjacent pair, or of a mode that li
   // The CLI lists the pairs a search beside BLAST rows compares; Pairwise of adjacent rows lists none, and Similarity
   // groups compares no listed pairs.
   for (const [mode, reason] of [
-    ['pairwise', 'the command line lists no pairs of a protein search of every adjacent pair beside a BLAST table.'],
+    ['pairwise', 'the command line takes a BLAST table beside a protein search only when the search lists its pairs, and this search compares every adjacent pair.'],
     ['orthogroup', 'the command line lists no comparison table rows for this protein search mode.']
   ]) {
     const session = await proteinSession({
