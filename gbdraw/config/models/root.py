@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import math
 from dataclasses import dataclass, fields, is_dataclass
+from functools import cache
 from numbers import Real
 from typing import TYPE_CHECKING, Any, Callable, Iterator, Mapping
 
@@ -65,8 +66,12 @@ _KEYWORD_LEAF_DOMAINS: dict[str, tuple[str, Callable[[str], bool]]] = {
 }
 
 
+@cache
 def style_leaf_domain(path: str) -> tuple[str, str] | None:
     """Return ``(reason, requirement)`` for a constrained SVG style leaf.
+
+    It depends on the path alone, so each path is worked out once: every config the drawing builds (a
+    record's scale, an Auto definition size) checks all of its leaves.
 
     Numeric leaves: font sizes, stroke widths, the scale interval, the Circular
     narrowing floor. Text leaves:

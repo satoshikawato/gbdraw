@@ -193,6 +193,7 @@ from gbdraw.labels.circular_fit import (
     CircularLabelLayout,
     check_circular_label_fit,
     circular_label_outcome,
+    font_grid,
     labels_not_placed,
 )
 from gbdraw.labels.filtering import (
@@ -3995,6 +3996,7 @@ def _grid_record_drawing(
     record_index: int,
     scaled_cfg: GbdrawConfig,
     definition_group_id: str | None,
+    definition_font: CircularDefinitionFont,
 ) -> Drawing:
     """The one-record assembly of one record of the canvas, at its own scale and without a Legend or plot title."""
 
@@ -4026,6 +4028,7 @@ def _grid_record_drawing(
             plot_title=None,
             plot_title_position="none",
             center_reserved_radius=inputs.center_reserved_radius,
+            definition_font=definition_font,
             circular_track_slots=tracks.slots,
             _implicit_track_stack=tracks.implicit,
             feature_density_tracks=inputs.feature_density_tracks,
@@ -4063,38 +4066,68 @@ def _grid_record_drawing(
     )
 
 
+def _one_grid_definition_size(
+    results: list[CircularAssemblyResult],
+    start_px: float,
+    font: CircularDefinitionFont,
+    drawn: Callable[[int, CircularDefinitionFont], CircularAssemblyResult],
+) -> list[CircularAssemblyResult]:
+    """One Auto definition size on every record of a canvas (AUTO-DEFINITION-FONT-SHRINK).
+
+    When a record drew its definition below the start size, the canvas draws
+    the first size of the font grid at which no line of any record meets a
+    track (``CircularDefinitionFontFit.clears``), else the start size, where a
+    record that cannot clear warns. ``drawn`` assembles a record again at
+    that size when it drew another one; its tracks and labels stay as placed
+    around the start-size text, so only its definition group changes. The
+    size is in figure px, which is also a record's px: a record's scale
+    changes its radius, not its text (``_scale_circular_cfg``), and the
+    canvas only moves a record (``_merge_grid_records``).
+    """
+
+    fits = {index: result.definition_font_fit for index, result in enumerate(results) if result.definition_font_fit}
+    if all(fit.drawn_px == start_px for fit in fits.values()):
+        return results
+    size = next((size for size in font_grid(start_px) if all(fit.clears(size) for fit in fits.values())), start_px)
+    return [
+        drawn(index, replace(font, figure_px=size)) if index in fits and fits[index].drawn_px != size else result
+        for index, result in enumerate(results)
+    ]
+
+
 def _assemble_grid_records(grid: _CircularGrid, ring_names: Mapping[int, DrawnLegendName]) -> _CircularGridDrawings:
     """Assemble each record of the canvas; a record ID that several records share names their definitions apart."""
 
     records = grid.records.records
-    record_results: list[CircularAssemblyResult] = []
-    record_radii_px: list[float] = []
     track_slot_geometry_records: list[CircularTrackSlotRecord] = []
     record_id_counts = Counter(str(record.id) for record in records)
-    total_record_count = len(records)
-    for record_index, (record, record_scale) in enumerate(zip(records, grid.record_scales)):
-        scaled_cfg = _scale_circular_cfg(grid.cfg, scale=record_scale)
-        record_radii_px.append(float(scaled_cfg.canvas.circular.radius))
-        raw_record_id = str(record.id)
-        definition_group_id = (
-            definition_group_svg_id(
-                raw_record_id,
-                mode="circular",
-                record_index=record_index,
-                record_count=total_record_count,
-            )
-            if record_id_counts[raw_record_id] > 1
-            else None
-        )
-        result = _require_circular_assembly_result(
-            _grid_record_drawing(grid, ring_names, record_index, scaled_cfg, definition_group_id)
-        )
-        record_results.append(result)
+    scaled_cfgs = [_scale_circular_cfg(grid.cfg, scale=record_scale) for record_scale in grid.record_scales]
+    definition_group_ids = [
+        definition_group_svg_id(str(record.id), mode="circular", record_index=index, record_count=len(records))
+        if record_id_counts[str(record.id)] > 1
+        else None
+        for index, record in enumerate(records)
+    ]
+
+    def drawn(record_index: int, font: CircularDefinitionFont) -> CircularAssemblyResult:
+        return _require_circular_assembly_result(_grid_record_drawing(
+            grid, ring_names, record_index, scaled_cfgs[record_index], definition_group_ids[record_index], font
+        ))
+
+    record_results = _one_grid_definition_size(
+        [drawn(record_index, grid.inputs.definition_font) for record_index in range(len(records))],
+        float(grid.cfg.objects.definition.circular.font_size),
+        grid.inputs.definition_font,
+        drawn,
+    )
+    for record_index, result in enumerate(record_results):
         for record_payload in result.track_slot_geometry["records"]:
             updated_record = record_payload.copy()
             updated_record["recordIndex"] = int(record_index)
             track_slot_geometry_records.append(updated_record)
-    return _CircularGridDrawings(record_results, record_radii_px, track_slot_geometry_records)
+    return _CircularGridDrawings(
+        record_results, [float(cfg.canvas.circular.radius) for cfg in scaled_cfgs], track_slot_geometry_records
+    )
 
 
 def _circular_grid_bounds(grid: _CircularGrid, drawings: _CircularGridDrawings) -> _CircularGridLayout:

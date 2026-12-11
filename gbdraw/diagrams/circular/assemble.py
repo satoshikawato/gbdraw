@@ -17,7 +17,7 @@ from collections.abc import Hashable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
-from functools import partial
+from functools import cache, partial
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Callable, Collection, Generic, Literal, Mapping, NamedTuple, Sequence, TypeAlias, TypedDict, TypeVar, cast
 
@@ -1563,6 +1563,39 @@ def definition_lines_over_tracks(
     """
 
     return _definition_lines_meeting(_record_track_ink(axis, slots, sources, annotation_labels), definition_lines)
+
+
+def _definition_lines_on_unit_tracks(
+    ink_sources: Callable[[CircularRadialLayout], Sequence[CircularTrackInkSources]],
+    layout: CircularRadialLayout,
+    definition_lines: Sequence[Aabb],
+    labels: Mapping[str, Sequence[CircularAnnotationLabel]],
+) -> int:
+    """How many centre definition lines meet the paint of any record on the circle (stage
+    ``definition_track_overlaps``, one per record)."""
+
+    return len(frozenset().union(*(render_stage(
+        "definition_track_overlaps",
+        definition_lines_over_tracks,
+        tuple(definition_lines),
+        layout.axis,
+        layout.slots,
+        sources,
+        labels,
+    ) for sources in ink_sources(layout))))
+
+
+def _track_inks(
+    layout: CircularRadialLayout,
+    ink_sources: Callable[[CircularRadialLayout], Sequence[CircularTrackInkSources]],
+    annotation_labels: Mapping[str, Sequence[CircularAnnotationLabel]],
+) -> tuple[tuple[CircularInk, ...], ...]:
+    """What the tracks of each record on the circle paint (``_record_track_ink``), built once for the sizes an Auto
+    definition font tries (``_drawn_definition``)."""
+
+    return tuple(
+        _record_track_ink(layout.axis, layout.slots, sources, annotation_labels) for sources in ink_sources(layout)
+    )
 
 
 def _definition_lines_meeting(inks: Sequence[CircularInk], definition_text: Sequence[Aabb]) -> tuple[int, ...]:
@@ -3296,6 +3329,7 @@ def _drawn_definition(
     centre: DefinitionGroup | None,
     centre_definition: Callable[[GbdrawConfig], DefinitionGroup | None],
     lines_on_tracks: Callable[[Sequence[Aabb]], int],
+    track_inks: Callable[[], tuple[tuple[CircularInk, ...], ...]],
 ) -> _DrawnDefinition:
     """The record's centre definition as drawn (PD-OI-078 AUTO-DEFINITION-FONT-SHRINK).
 
@@ -3306,17 +3340,30 @@ def _drawn_definition(
     grid at which none does, else ``centre`` with the notice. The line
     interval follows the drawn size unless the config's does not follow its
     own (``with_fit_row_overrides``). Only the text changes.
+
+    ``lines_on_tracks`` counts the lines at ``cfg``'s size (the stage the
+    notice reads); every other size counts against the tracks' paint
+    ``track_inks`` builds once, the same paint, read with the same test.
+    Each size is built once: the canvas's one-size search asks again for the
+    sizes the record tried.
     """
 
     start = float(cfg.objects.definition.circular.font_size)
+    paint = cache(track_inks)
 
+    def count(size: float, lines: Sequence[Aabb]) -> int:
+        if size == start:
+            return lines_on_tracks(lines)
+        return len(frozenset().union(*(_definition_lines_meeting(inks, lines) for inks in paint())))
+
+    @cache
     def at(size: float) -> _DrawnDefinition:
         text_cfg = cfg if size == start else with_fit_row_overrides(cfg, {DEFINITION_FONT_PATH: size})
         definition = centre if size == start else centre_definition(text_cfg)
         if definition is None:
             return _DrawnDefinition(text_cfg, (), 0)
         return _DrawnDefinition(
-            text_cfg, _centre_definition_text(definition), lines_on_tracks(_centre_definition_ink(definition))
+            text_cfg, _centre_definition_text(definition), count(size, _centre_definition_ink(definition))
         )
 
     if not font.auto or centre is None:
@@ -4241,17 +4288,8 @@ def add_record_on_circular_canvas(
             record_count=int(presentation.definition_record_count),
         )
 
-    def definition_lines_on_tracks(
-        layout: CircularRadialLayout,
-        definition_lines: Sequence[Aabb],
-        labels: Mapping[str, Sequence[CircularAnnotationLabel]],
-    ) -> int:
-        return len(frozenset().union(*(render_stage(
-            "definition_track_overlaps",
-            definition_lines_over_tracks,
-            tuple(definition_lines),
-            layout.axis,
-            layout.slots,
+    def track_ink_sources(layout: CircularRadialLayout) -> tuple[CircularTrackInkSources, ...]:
+        return tuple(
             _unit_track_ink_sources(
                 unit,
                 layout,
@@ -4262,9 +4300,9 @@ def add_record_on_circular_canvas(
                 depth_tracks_by_index=depth_tracks_by_index,
                 annotation_track_layouts=annotation_track_layouts,
                 use_slot_tick_options=user_slot_mode,
-            ),
-            labels,
-        ) for position, unit in enumerate(units))))
+            )
+            for position, unit in enumerate(units)
+        )
 
     def definition_clears_tracks(font_size: float) -> bool:
         """A hint for the definition row: the tracks and the text at ``font_size`` before the labels are placed."""
@@ -4277,7 +4315,9 @@ def add_record_on_circular_canvas(
         probe_definition = centre_definition(probe_cfg)
         if probe_definition is None:
             return True
-        return definition_lines_on_tracks(probe.layout, _centre_definition_ink(probe_definition), {}) == 0
+        return _definition_lines_on_unit_tracks(
+            track_ink_sources, probe.layout, _centre_definition_ink(probe_definition), {}
+        ) == 0
 
     centre_fit, layout_slots, annotation_tracks, annotation_label_rooms = _place_annotation_tracks_where_drawn(
         partial(place_around_definition, cfg), layout_slots, _AnnotationTracks(_CircularAnnotationPacking.of(
@@ -4559,7 +4599,9 @@ def add_record_on_circular_canvas(
     # The definition is drawn at the size an Auto font chooses; the labels stay placed around ``centre``.
     drawn_definition = _drawn_definition(
         presentation.definition_font if presentation.center_reserved_radius is None else CircularDefinitionFont(),
-        cfg, centre, centre_definition, partial(definition_lines_on_tracks, radial_layout, labels=annotation_labels),
+        cfg, centre, centre_definition,
+        partial(_definition_lines_on_unit_tracks, track_ink_sources, radial_layout, labels=annotation_labels),
+        partial(_track_inks, radial_layout, track_ink_sources, annotation_labels),
     )
     _note_drawn_definition_font(track_slot_geometry, cfg, drawn_definition)
     definition_target: Group | None = None

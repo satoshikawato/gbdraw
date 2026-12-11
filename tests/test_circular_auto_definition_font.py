@@ -155,16 +155,12 @@ def test_a_linear_definition_keeps_its_font(
     assert auto == set_default
 
 
-def _two_records(tmp_path: Path, name: str, organism: str) -> Path:
-    """HmmtDNA and a copy of it named ``organism`` (another record ID), in one file."""
+def _two_records(tmp_path: Path, name: str, record_id: str) -> Path:
+    """HmmtDNA and a copy of it with the record ID ``record_id`` (a line of its centre definition), in one file."""
 
     first = SeqIO.read(str(HMMTDNA), "genbank")
     second = copy.deepcopy(first)
-    second.id = second.name = "COPY_1"
-    for feature in second.features:
-        if feature.type == "source":
-            feature.qualifiers["organism"] = [organism]
-    second.annotations["organism"] = organism
+    second.id = second.name = record_id
     path = tmp_path / f"{name}.gb"
     SeqIO.write([first, second], str(path), "genbank")
     return path
@@ -175,22 +171,20 @@ def test_every_record_of_a_canvas_draws_one_auto_size(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """One size for every record of a figure: the first size at which no line of any record meets a track, also
-    for a record that would clear at a larger size alone."""
+    for a record that would clear at a larger size alone (HmmtDNA's own record draws 11.5 px beside a short ID and
+    9.5 px beside a longer one)."""
 
     args = ("--multi_record_canvas", "--figure_width", "200mm")
-    same, same_err = _draw(
-        tmp_path, monkeypatch, capsys, "same", "--gbk", str(_two_records(tmp_path, "same", "Homo sapiens")), *args
+    short, short_err = _draw(
+        tmp_path, monkeypatch, capsys, "short", "--gbk", str(_two_records(tmp_path, "short", "COPY_1")), *args
     )
-    wider, wider_err = _draw(
-        tmp_path, monkeypatch, capsys, "wider",
-        "--gbk", str(_two_records(tmp_path, "wider", "Homo sapiens neanderthalensis")), *args,
+    longer, longer_err = _draw(
+        tmp_path, monkeypatch, capsys, "longer", "--gbk", str(_two_records(tmp_path, "longer", "NC_012920_C.1")), *args
     )
 
-    (same_size,) = set().union(*_definition_sizes(same))
-    (wider_size,) = set().union(*_definition_sizes(wider))
-    assert len(_definition_sizes(same)) == len(_definition_sizes(wider)) == 2
-    assert wider_size < same_size < 18.0
-    assert _definition_warnings(same_err) == _definition_warnings(wider_err) == []
+    assert _definition_sizes(short) == [{11.5}, {11.5}]
+    assert _definition_sizes(longer) == [{9.5}, {9.5}]
+    assert _definition_warnings(short_err) == _definition_warnings(longer_err) == []
 
 
 @pytest.mark.circular
