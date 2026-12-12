@@ -118,12 +118,12 @@ registry unions their contributions, then emits unique jobs in registry order.
 | `metadata` | Existing development-tool allowlist, `.gitignore`, citation/licenses | No test job |
 | `documentation` | Root Markdown, changelog fragments under `changelog.d/`, and `docs/`, excluding the five exact policy documents below | Recipes |
 | `policy-documentation` | Architecture, Web, Product Impact, Option Integrity, and selective CI policy documents | Web change budget |
-| `python-core` | Known Python core/API/config/I/O owners and data | Architecture, core, examples, lint, Web contracts, browser smoke |
-| `renderer` | Render/SVG/diagram/canvas/features/labels/layout owners | Architecture, core, examples, lint, Web contracts, browser smoke |
+| `python-core` | Known Python core/API/config/I/O owners and data | Architecture, core, recipes, examples, lint, Web contracts, browser smoke |
+| `renderer` | Render/SVG/diagram/canvas/features/labels/layout owners | Architecture, core, recipes, examples, lint, Web contracts, browser smoke |
 | `web-runtime` | `gbdraw/web/index.html`, first-party JS | Architecture, Web contracts, browser smoke, functional Playwright |
 | `session-persistence` | Python session codecs; JS session/config/history owners | Architecture, core, recipes, examples, lint, Web contracts, browser smoke, functional Playwright |
 | `gallery` | Gallery inputs and their generator owners | Architecture, Gallery, examples, Web contracts, browser smoke, functional Playwright |
-| `losat-integration` | Comparison owners, LOSAT JS/workers/Wasm | Architecture, core, examples, lint, Web contracts, browser smoke, functional Playwright |
+| `losat-integration` | Comparison owners, LOSAT JS/workers/Wasm | Architecture, core, recipes, examples, lint, Web contracts, browser smoke, functional Playwright |
 | `tests-only` | Shared fixtures/harness and unclassified tests | Full PR tier, functional Playwright |
 | `python-versions` | `pyproject.toml` and the version-dependent package modules, beside their own capability; any path with the `all-python-versions` label | `core` ([Python-version coverage](#python-version-coverage)) |
 | `packaging` | Dependencies, manifests, vendored runtime, packaging tools | Full PR tier |
@@ -135,6 +135,13 @@ The `policy-documentation` paths are exactly `docs/internal/ARCHITECTURE_FITNESS
 `docs/internal/PRODUCT_IMPACT_RATCHET.md`, `docs/internal/SELECTIVE_CI.md`,
 and `docs/internal/WEB_CHANGE_POLICY.md`. Other `docs/` paths remain ordinary
 documentation, including working templates and acceptance reports.
+
+Recipes (`recipes-standard`) run for every capability that can change what a
+documentation recipe draws: `documentation`, `python-core`, `renderer`,
+`session-persistence`, `losat-integration`, and the full PR tier. The job's
+`tests/test_recipe_published_artifacts.py` regenerates each recipe's published
+figures with `--check`, so a pull request that changes only drawing, core, or
+comparison code cannot leave a published figure stale.
 
 The full PR tier job IDs are `web-change-budget`, `core-pr`, `recipes-standard`,
 `gallery`, `examples`, `lint`, `web-contracts-pr`, and `web-pr-smoke`.
