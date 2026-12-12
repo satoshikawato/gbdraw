@@ -1807,6 +1807,19 @@ test('Save Raw LOSAT TSV and both Clear buttons read the shown drawing\'s result
   assert.equal(html.includes(':aria-describedby="losatResultRows'), false);
 });
 
+// OV-4086 review r1: Save writes a drawing a conservation entry only when the entry's pair is one its request names,
+// and a one-circle Generate keeps the rows of those pairs (`conservationRowsOfPairs`). Both turn an entry into its pair
+// through one owner, `conservationPairOfEntry`. The filters agree on every entry today (an entry without two string
+// hashes names no pair a request records), so this guards the source: Save derives no pair itself.
+test('Save turns a conservation entry into its pair through the owner a one-circle Generate keeps rows by', () => {
+  const config = readFileSync(new URL('../../gbdraw/web/js/services/config.js', import.meta.url), 'utf8');
+  const keys = readFileSync(new URL('../../gbdraw/web/js/services/circular-conservation-keys.js', import.meta.url), 'utf8');
+  assert.match(keys, /^export const conservationPairOfEntry = /m);
+  const save = config.slice(config.indexOf('const losatEntriesOfDrawing = '));
+  assert.match(save.slice(0, save.indexOf('\n};\n')), /conservationPairs\.has\(conservationPairOfEntry\(entry\)/);
+  assert.equal(config.includes('conservationPairKey'), false, 'config.js builds no conservation pair key itself');
+});
+
 test('neutral conservation replay delegates lazy resources to the shared reader', async () => {
   const resourceMetrics = [];
   const previousTestHooks = globalThis.__GBDRAW_TEST_HOOKS__;
