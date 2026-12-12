@@ -1705,11 +1705,7 @@ export const createAppSetup = () => {
   const {
     setDepthTrackColor, setDepthTrackLabel, setDepthTrackLegendLabelForSlot, syncDepthTrackSlotLabel
   } = createDepthSeriesEdits({
-    state, mode, sessionOperationAvailability, retireLegendStylesOfUnnamedCaptions,
-    trackRowEdited: {
-      circular: circularTrackSlotEditor.circularTrackRowEdited,
-      linear: linearTrackSlotEditor.linearTrackRowEdited
-    }
+    state, mode, sessionOperationAvailability, retireLegendStylesOfUnnamedCaptions
   });
   const {
     replaceCircularDepthFile, setCircularDepthFile, setLinearDepthFiles, setLinearDepthFile, setLinearSourceDepthFile,

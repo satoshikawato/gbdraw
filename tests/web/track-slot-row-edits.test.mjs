@@ -1589,9 +1589,9 @@ for (const mode of ['circular', 'linear']) {
 
 // OV-3926: an edit of a row of a stack nobody placed places it (`trackStackPlacedByRowEdit`): its Axis index is set to
 // the index the rows read as, so Use custom stack turned on keeps the edit instead of building the stack again from
-// the simple controls. The row setters that do not normalize the stack place it themselves; a field the template
-// writes itself (`v-model`) places it through the row group's listener (`<mode>TrackRowGroupEvent`, index.html) when it
-// changed the rows. A placed stack is left as it is.
+// the simple controls. A field of a row places it through the row group's listener (`<mode>TrackRowGroupEvent`,
+// index.html) when the edit changed the rows, whether the template writes the field (`v-model`) or a row setter does; a
+// write no `change` follows (a clear-color button) places it from its setter. A placed stack is left as it is.
 const offAndUnplaced = (mode) => {
   const opened = MODES[mode](createDefaultAdv(mode)[`${mode}_track_slots`]);
   const drawing = opened.state.activeDrawing();
@@ -1600,6 +1600,41 @@ const offAndUnplaced = (mode) => {
   return opened;
 };
 const rowOf = (opened, renderer) => opened.slots().find((slot) => slot.renderer === renderer);
+/** A stack of `rows` with Use custom stack off that nobody placed. */
+const offWith = (mode, rows) => {
+  const opened = MODES[mode](rows);
+  const adv = opened.state.activeDrawing().adv;
+  adv[`${mode}_track_slots_enabled`] = false;
+  adv[`${mode}_track_slots_axis_index`] = null;
+  return opened;
+};
+/**
+ * A field whose own handler writes the row on each `input` (a row setter): focus, one `input` per value, the `change`
+ * the browser fires only when the value differs from the one at focus (`changed`), then the focus leaves.
+ */
+const typeInto = async (fire, values, write, changed) => {
+  const field = controlElement('INPUT', 'text');
+  fire('focusin', field);
+  await settle();
+  for (const value of values) fire('input', field, () => write(value));
+  if (changed) fire('change', field);
+  fire('focusout', field);
+};
+/** The Legend label setter of a Depth row, as the composition root builds it (app/depth-tracks.js). */
+const depthLegendLabel = async (opened, mode) => {
+  globalThis.window ??= { Vue: loadPageVue() };
+  const { createDepthSeriesEdits } = await import(pathToFileURL(join(repoRoot, 'gbdraw', 'web', 'js', 'app', 'depth-tracks.js')));
+  const { setDepthTrackLegendLabelForSlot } = createDepthSeriesEdits({
+    state: opened.state, mode: { value: mode }, sessionOperationAvailability: () => null,
+    retireLegendStylesOfUnnamedCaptions: (_drawing, change) => change()
+  });
+  return (value) => setDepthTrackLegendLabelForSlot(rowOf(opened, 'depth'), value);
+};
+const withDepthFile = (mode) => {
+  const opened = offAndUnplaced(mode);
+  addDepthFile(opened, mode);
+  return opened;
+};
 const indexHtml = await readFile(join(repoRoot, 'gbdraw', 'web', 'index.html'), 'utf8');
 /**
  * The row group of a mode's stack panel in index.html: where its element starts and ends, and the listeners its open
@@ -1658,13 +1693,13 @@ const rowPage = async (opened, mode, history = null) => {
   return { fire };
 };
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
-/** The template's own write of a row field (`v-model` on a select or checkbox), in the change the row group hears. */
+/** A write of a row field in the `change` the row group hears: the template's own (`v-model` on a select or checkbox) or a row setter's. */
 const templateWrite = async (opened, mode, renderer, write) => {
   const { fire } = await rowPage(opened, mode);
   fire('change', controlElement('SELECT'), () => write(rowOf(opened, renderer)));
 };
 const ROW_EDITS = [
-  ['circular', 'the GC skew row\'s positive color', (opened) => opened.editor.setCircularTrackSlotSkewColor(rowOf(opened, 'dinucleotide_skew'), 'positive_color', '#123456'),
+  ['circular', 'the GC skew row\'s positive color', (opened) => templateWrite(opened, 'circular', 'dinucleotide_skew', (row) => opened.editor.setCircularTrackSlotSkewColor(row, 'positive_color', '#123456')),
     (opened) => rowOf(opened, 'dinucleotide_skew')?.params?.positive_color, '#123456'],
   ['circular', 'the GC content row\'s Legend label', (opened) => templateWrite(opened, 'circular', 'dinucleotide_content', (row) => { row.params = { ...row.params, legend_label: 'My GC' }; }),
     (opened) => rowOf(opened, 'dinucleotide_content')?.params?.legend_label, 'My GC'],
@@ -1675,11 +1710,11 @@ const ROW_EDITS = [
   ['linear', 'the features row\'s ID', (opened) => templateWrite(opened, 'linear', 'features', (row) => { row.id = 'genes'; }),
     (opened) => rowOf(opened, 'features')?.id, 'genes'],
   // A size field is the row's only change from the stack a new drawing holds (OV-4065).
-  ['circular', 'the features row\'s Width', (opened) => opened.editor.updateCircularTrackSlotMeasure(rowOf(opened, 'features'), 'width', 30),
+  ['circular', 'the features row\'s Width', (opened) => templateWrite(opened, 'circular', 'features', (row) => opened.editor.updateCircularTrackSlotMeasure(row, 'width', 30)),
     (opened) => rowOf(opened, 'features')?.width, 30],
-  ['circular', 'the GC content row\'s Inner gap', (opened) => opened.editor.updateCircularTrackSlotGap(rowOf(opened, 'dinucleotide_content'), 'inner_gap_px', '4'),
+  ['circular', 'the GC content row\'s Inner gap', (opened) => templateWrite(opened, 'circular', 'dinucleotide_content', (row) => opened.editor.updateCircularTrackSlotGap(row, 'inner_gap_px', '4')),
     (opened) => rowOf(opened, 'dinucleotide_content')?.inner_gap_px, '4'],
-  ['linear', 'the features row\'s Height', (opened) => opened.editor.setLinearTrackSlotHeight(rowOf(opened, 'features'), '30'),
+  ['linear', 'the features row\'s Height', (opened) => templateWrite(opened, 'linear', 'features', (row) => opened.editor.setLinearTrackSlotHeight(row, '30')),
     (opened) => rowOf(opened, 'features')?.height, '30'],
   ['linear', 'the features row\'s Spacing', (opened) => templateWrite(opened, 'linear', 'features', (row) => { row.spacing = '6'; }),
     (opened) => rowOf(opened, 'features')?.spacing, '6']
@@ -1694,34 +1729,24 @@ for (const [mode, field, edit, read, expected] of ROW_EDITS) {
     assert.deepEqual(read(opened), expected);
   });
 }
-test('linear: the height setter places the stack (OV-3926)', () => {
-  const opened = offAndUnplaced('linear');
-  opened.editor.setLinearTrackSlotHeight(rowOf(opened, 'features'), '30');
-  assert.equal(opened.state.activeDrawing().adv.linear_track_slots_axis_index, 0, 'the index the features row reads as');
-});
 for (const mode of ['circular', 'linear']) {
   test(`${mode}: the Legend label of a Depth row a Depth file added places the stack; Use custom stack keeps it (OV-3926)`, async () => {
-    globalThis.window ??= { Vue: loadPageVue() };
-    const { createDepthSeriesEdits } = await import(pathToFileURL(join(repoRoot, 'gbdraw', 'web', 'js', 'app', 'depth-tracks.js')));
-    const opened = offAndUnplaced(mode);
-    addDepthFile(opened, mode);
+    const opened = withDepthFile(mode);
     assert.equal(opened.state.activeDrawing().adv[`${mode}_track_slots_axis_index`], null, 'the Depth file places no stack');
-    const { setDepthTrackLegendLabelForSlot } = createDepthSeriesEdits({
-      state: opened.state, mode: { value: mode }, sessionOperationAvailability: () => null,
-      retireLegendStylesOfUnnamedCaptions: (_drawing, change) => change(),
-      trackRowEdited: { circular: () => {}, linear: () => {}, [mode]: opened.editor[`${mode}TrackRowEdited`] }
-    });
-    setDepthTrackLegendLabelForSlot(rowOf(opened, 'depth'), 'Reads');
+    const write = await depthLegendLabel(opened, mode);
+    await templateWrite(opened, mode, 'depth', () => write('Reads'));
     assert.equal(Number.isInteger(opened.state.activeDrawing().adv[`${mode}_track_slots_axis_index`]), true, 'the edit places the stack');
     opened.turnOn(true);
     assert.equal(rowOf(opened, 'depth')?.params?.legend_label, 'Reads');
   });
-  test(`${mode}: the row hook leaves a placed stack as it is (OV-3926)`, () => {
+  test(`${mode}: an edit of a row leaves a placed stack as it is (OV-3926)`, async () => {
     const opened = MODES[mode](ROWS[mode]());
     const drawing = opened.state.activeDrawing();
     drawing.adv[`${mode}_track_slots_axis_index`] = null;
-    opened.editor[`${mode}TrackRowEdited`]();
-    assert.equal(drawing.adv[`${mode}_track_slots_axis_index`], null, 'a drawn stack keeps its unset index');
+    await templateWrite(opened, mode, 'dinucleotide_skew', (row) => { row.params = { ...row.params, nt: 'AT' }; });
+    opened.editor[mode === 'circular' ? 'clearCircularTrackSlotSkewColor' : 'clearLinearTrackSlotSkewColor'](rowOf(opened, 'dinucleotide_skew'), 'positive_color');
+    assert.deepEqual([rowOf(opened, 'dinucleotide_skew')?.params, drawing.adv[`${mode}_track_slots_axis_index`]], [{ nt: 'AT' }, null],
+      'a drawn stack keeps its unset index');
   });
   test(`${mode}: Feature density Add after a row edit while Use custom stack is off puts its row; Use custom stack keeps both (OV-3926)`, async () => {
     const { createFeatureDensityTrackEditor } = await import(pathToFileURL(join(tempRoot, 'app', 'feature-density-tracks.js')));
@@ -1745,7 +1770,7 @@ for (const mode of ['circular', 'linear']) {
   });
 }
 // Every field of a stack row that the template writes itself (`v-model` on `entry.slot`) sits inside the row group,
-// whose listener places the stack when such a field changed the rows (`rowGroupEdits`; OV-3926).
+// whose listener places the stack when such a field changed the rows (`stackRowEdits`; OV-3926).
 test('index.html: every v-model of a stack row lies inside a row group whose listener places the stack (OV-3926)', () => {
   const groups = ['linear', 'circular'].map((mode) => {
     const group = rowGroupOf(mode);
@@ -1853,8 +1878,58 @@ test('linear: an ID typed with a trailing space while Use custom stack is off pl
   assert.equal(opened.slots().some(({ renderer }) => renderer === 'feature_density'), true, 'the stack is built from the simple controls');
 });
 
+/**
+ * The fields whose handler is a row setter called on `input` (index.html): the mode, the field, the stack it edits, its
+ * writer, a typed value and the value the field showed, and the reader of the field.
+ */
+const SETTER_FIELDS = [
+  ['linear', 'the features row\'s Height', () => offAndUnplaced('linear'),
+    async (opened) => (value) => opened.editor.setLinearTrackSlotHeight(rowOf(opened, 'features'), value), ['30', ''],
+    (opened) => rowOf(opened, 'features')?.height],
+  ...['circular', 'linear'].map((mode) => [mode, 'the GC skew row\'s positive color', () => offWith(mode, ROWS[mode]()),
+    async (opened) => (value) => opened.editor[mode === 'circular' ? 'setCircularTrackSlotSkewColor' : 'setLinearTrackSlotSkewColor'](
+      rowOf(opened, 'dinucleotide_skew'), 'positive_color', value), ['#123456', '#ff0000'],
+    (opened) => rowOf(opened, 'dinucleotide_skew')?.params?.positive_color]),
+  ['circular', 'the features row\'s Width', () => offAndUnplaced('circular'),
+    async (opened) => (value) => opened.editor.updateCircularTrackSlotMeasure(rowOf(opened, 'features'), 'width', value), [30, null],
+    (opened) => rowOf(opened, 'features')?.width],
+  ['circular', 'the GC skew row\'s dinucleotide', () => offWith('circular', ROWS.circular()),
+    async (opened) => (value) => opened.editor.setCircularTrackSlotNt(rowOf(opened, 'dinucleotide_skew'), value), ['AT', 'GC'],
+    (opened) => rowOf(opened, 'dinucleotide_skew')?.params?.nt],
+  ['linear', 'the annotations row\'s Lane gap', () => offWith('linear', [...ROWS.linear(), linearRow('annotations_1', 'annotations')]),
+    async (opened) => (value) => opened.editor.setLinearAnnotationLaneGap(rowOf(opened, 'annotations'), value), ['5', ''],
+    (opened) => rowOf(opened, 'annotations')?.params?.lane_gap_px],
+  ...['circular', 'linear'].map((mode) => [mode, 'a Depth row\'s Legend label', () => withDepthFile(mode),
+    (opened) => depthLegendLabel(opened, mode), ['Reads', ''], (opened) => rowOf(opened, 'depth')?.params?.legend_label])
+];
+for (const [mode, field, open, writer, [typed, shown]] of SETTER_FIELDS) {
+  test(`${mode}: ${field} typed and typed back while Use custom stack is off leaves the rows, the Axis index and History as they were (OV-3926)`, async () => {
+    const opened = open();
+    const history = await stackHistory(opened, mode);
+    const rows = JSON.stringify(opened.slots());
+    const write = await writer(opened);
+    const { fire } = await rowPage(opened, mode, history);
+    await typeInto(fire, [typed, shown], write, false);
+    await settle();
+    await settle();
+    assert.deepEqual([JSON.stringify(opened.slots()), axisOf(opened, mode), history.getUndoCount()], [rows, null, 0]);
+  });
+}
+
 /** An edit of a row of a stack nobody placed, through the row group with History attached; `read` reads the field. */
 const ONE_STEP_EDITS = [
+  // A field whose handler is a row setter, typed and kept.
+  ...SETTER_FIELDS.map(([mode, field, open, writer, [typed], read]) => [mode, `${field} (typed)`, open,
+    async (opened, fire) => typeInto(fire, [typed], await writer(opened), true), read]),
+  // A field whose handler is a row setter on `change` (the gap fields write on commit).
+  ['circular', 'the GC content row\'s Inner gap', () => offAndUnplaced('circular'), async (opened, fire) => {
+    const field = controlElement('INPUT', 'text');
+    fire('focusin', field);
+    await settle();
+    fire('input', field);
+    fire('change', field, () => opened.editor.updateCircularTrackSlotGap(rowOf(opened, 'dinucleotide_content'), 'inner_gap_px', '4'));
+    fire('focusout', field);
+  }, (opened) => rowOf(opened, 'dinucleotide_content')?.inner_gap_px],
   ['circular', 'a text field (the GC skew row\'s ID)', () => offAndUnplaced('circular'), async (opened, fire) => {
     const field = controlElement('INPUT', 'text');
     fire('focusin', field);
@@ -1877,13 +1952,7 @@ const ONE_STEP_EDITS = [
   ['linear', 'a checkbox (the features row\'s Show labels)', () => offAndUnplaced('linear'), async (opened, fire) => {
     fire('change', controlElement('INPUT', 'checkbox'), () => { const row = rowOf(opened, 'features'); row.params = { ...row.params, show_labels: false }; });
   }, (opened) => rowOf(opened, 'features')?.params?.show_labels],
-  ...['circular', 'linear'].map((mode) => [mode, 'a clear-color button (the GC skew row\'s positive color)', () => {
-    const opened = MODES[mode](ROWS[mode]());
-    const adv = opened.state.activeDrawing().adv;
-    adv[`${mode}_track_slots_enabled`] = false;
-    adv[`${mode}_track_slots_axis_index`] = null;
-    return opened;
-  }, async (opened, fire) => {
+  ...['circular', 'linear'].map((mode) => [mode, 'a clear-color button (the GC skew row\'s positive color)', () => offWith(mode, ROWS[mode]()), async (opened, fire) => {
     const clear = opened.editor[mode === 'circular' ? 'clearCircularTrackSlotSkewColor' : 'clearLinearTrackSlotSkewColor'];
     fire('click', controlElement('BUTTON'), () => clear(rowOf(opened, 'dinucleotide_skew'), 'positive_color'));
   }, (opened) => rowOf(opened, 'dinucleotide_skew')?.params?.positive_color])

@@ -1,6 +1,6 @@
 // @ts-check
 /** @import { DrawingState } from '../state.js' */
-/** @import { ChangeTrackLayout, ChangeTrackVisibility } from './track-slot-edits.js' */
+/** @import { ChangeTrackLayout, ChangeTrackVisibility, RowEditedStack } from './track-slot-edits.js' */
 import {
   DEPTH_FILES_CHANGE,
   activeDepthTrackIndices,
@@ -22,12 +22,12 @@ import {
   normalizeOptionalText,
   overlayFollowsNote
 } from '../services/track-slot-display.js';
-import { featureSlotEdits, placingRowSetters, rowGroupEdits, trackLayoutWithVisibility } from './track-slot-edits.js';
+import { featureSlotEdits, placingRowSetters, stackRowEdits, trackLayoutWithVisibility } from './track-slot-edits.js';
 import { draftDrawsDepth } from '../services/track-legend-rows.js';
 import { msg, t, tm } from '../utils/i18n.js';
 import { errorText } from '../utils/error-text.js';
 import { featureDensityTrackIds, nextFeatureDensitySlotTrack } from '../services/feature-density-tracks.js';
-import { OVERLAY_ANNOTATION_PARAMS, annotationSetForNewRow, annotationSetIdsOf, automaticAnnotationTrackSlots, axisIndexAfterReconcile, axisIndexAfterRowRemoval, axisIndexAfterRowsLeave, buildsTrackStackFromSimpleControls, clampTrackAxisIndex, nextCopyId, nextNumberedId, overlayAnnotationZ, paramsKeptOnRendererChange, parseOptionalPixel, placesTrackStack, prependMissingAnnotationTrackSlots, setOverlayAnnotationParam, trackAddBlockReason, trackStackPlacedByRowEdit, turnedOffTrackStack, validateCustomTrackPlan } from '../services/track-slot-validation.js';
+import { OVERLAY_ANNOTATION_PARAMS, annotationSetForNewRow, annotationSetIdsOf, automaticAnnotationTrackSlots, axisIndexAfterReconcile, axisIndexAfterRowRemoval, axisIndexAfterRowsLeave, buildsTrackStackFromSimpleControls, clampTrackAxisIndex, nextCopyId, nextNumberedId, overlayAnnotationZ, paramsKeptOnRendererChange, parseOptionalPixel, placesTrackStack, prependMissingAnnotationTrackSlots, setOverlayAnnotationParam, trackAddBlockReason, turnedOffTrackStack, validateCustomTrackPlan } from '../services/track-slot-validation.js';
 /** @import { OverlaySlotReference } from '../services/track-slot-validation.js' */
 
 import {
@@ -220,6 +220,12 @@ const replaceObjectContents = (target, source) => {
 const currentLinearAxisIndex = (drawing, slots) => (
   clampTrackAxisIndex(drawing.adv.linear_track_slots_axis_index, slots.length) ?? inferLinearTrackAxisIndexFromSlots(slots)
 );
+/** The Linear stack as an edit of its rows places it (`stackRowEdits`, OV-3926). @type {RowEditedStack} */
+const ROW_EDITED_STACK = {
+  key: 'linear',
+  readsAs: (drawing) => currentLinearAxisIndex(drawing, drawing.adv.linear_track_slots),
+  place: (drawing, placed) => Object.assign(drawing.adv, placed)
+};
 
 // An edit of the stack pins the index it reads, which places the stack.
 /** @param {DrawingState} drawing @param {LinearSlotPlacementInput[]} slots */
@@ -280,25 +286,6 @@ export const editLinearFeatureDensityRows = (changeTrackLayout, drawing, edit, n
   drawing.adv.linear_track_slots_axis_index = edit(drawing.adv.linear_track_slots, drawing.adv.linear_track_slots_axis_index);
   normalize(drawing);
 });
-
-/**
- * The hooks of an edit of a row of the shown Linear stack (OV-3926). `rowEdited` places the stack
- * (`trackStackPlacedByRowEdit`): a stack nobody placed gets the Axis index its rows read as, in the feature placement
- * transition (R10); a placed stack is left as it is. The row setters call it when they changed their row
- * (`placingRowSetters`), as does the depth port. `rowGroupEvent` is the listener of a row's group (index.html) for the
- * fields the template writes itself: it calls `rowEdited` when such a field changed the stack's rows (`rowGroupEdits`).
- * @param {ChangeTrackLayout} changeTrackLayout
- * @param {() => DrawingState | null} shownDrawing The shown Linear drawing, or null.
- */
-const linearStackRowEdits = (changeTrackLayout, shownDrawing) => {
-  /** @param {Event} [event] The change of the row's group; its element names the control. */
-  const rowEdited = (event) => {
-    const drawing = shownDrawing();
-    const placed = drawing && trackStackPlacedByRowEdit(drawing.adv, 'linear', () => currentLinearAxisIndex(drawing, drawing.adv.linear_track_slots));
-    if (placed) changeTrackLayout(() => Object.assign(drawing.adv, placed), /** @type {HTMLElement | null} */ (event?.currentTarget ?? null));
-  };
-  return { rowEdited, rowGroupEvent: rowGroupEdits(() => shownDrawing()?.adv.linear_track_slots, rowEdited) };
-};
 
 /**
  * @typedef {object} LinearTrackSlotEditorOptions
@@ -388,8 +375,8 @@ export const createLinearTrackSlotEditor = ({
     const drawing = state.activeDrawing();
     return drawing.mode === 'linear' ? drawing : null;
   };
-  const { rowEdited: linearTrackRowEdited, rowGroupEvent: linearTrackRowGroupEvent } = linearStackRowEdits(
-    trackLayoutWithVisibility(changeTrackLayout, changeTrackVisibility), shownLinearDrawing
+  const { rowEdited: linearTrackRowEdited, rowGroupEvent: linearTrackRowGroupEvent } = stackRowEdits(
+    trackLayoutWithVisibility(changeTrackLayout, changeTrackVisibility), shownLinearDrawing, ROW_EDITED_STACK
   );
 
   /** @param {OptionalLinearSlot} slot @param {unknown} [index] */
@@ -1302,19 +1289,18 @@ export const createLinearTrackSlotEditor = ({
       updateLinearTrackSlotRenderer,
       updateLinearTrackSlotPlacement
     }),
-    linearTrackRowEdited,
     linearTrackRowGroupEvent,
     ...placingRowSetters(linearTrackRowEdited, {
       ...featureSlotEdits(trackLayoutWithVisibility(changeTrackLayout, changeTrackVisibility), { setLinearTrackSlotEnabled }),
-      setLinearAnnotationMarkSelected,
-      setLinearAnnotationCoverAnchor,
-      setLinearOverlayAnnotationParam,
-      setLinearTrackSlotHeight,
-      setLinearTrackSlotSkewColor,
-      clearLinearTrackSlotSkewColor,
-      setLinearAnnotationLaneGap: (/** @type {OptionalLinearSlot} */ slot, /** @type {unknown} */ value) => setLinearAnnotationNumber(slot, 'lane_gap_px', value, 3),
-      setLinearAnnotationPadding: (/** @type {OptionalLinearSlot} */ slot, /** @type {unknown} */ value) => setLinearAnnotationNumber(slot, 'padding_px', value, 2)
+      clearLinearTrackSlotSkewColor
     }),
+    setLinearAnnotationMarkSelected,
+    setLinearAnnotationCoverAnchor,
+    setLinearOverlayAnnotationParam,
+    setLinearTrackSlotHeight,
+    setLinearTrackSlotSkewColor,
+    setLinearAnnotationLaneGap: (/** @type {OptionalLinearSlot} */ slot, /** @type {unknown} */ value) => setLinearAnnotationNumber(slot, 'lane_gap_px', value, 3),
+    setLinearAnnotationPadding: (/** @type {OptionalLinearSlot} */ slot, /** @type {unknown} */ value) => setLinearAnnotationNumber(slot, 'padding_px', value, 2),
     canAddLinearTrackRenderer,
     linearTrackAddBlockReason,
     canDuplicateLinearTrackSlot,

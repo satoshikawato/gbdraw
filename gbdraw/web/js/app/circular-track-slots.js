@@ -1,6 +1,6 @@
 // @ts-check
 /** @import { DrawingState, SessionBusy } from '../state.js' */
-/** @import { ChangeTrackLayout, ChangeTrackVisibility } from './track-slot-edits.js' */
+/** @import { ChangeTrackLayout, ChangeTrackVisibility, RowEditedStack } from './track-slot-edits.js' */
 /** @import { AskChoice } from './app-messages.js' */
 /** @import { DepthSourceChange } from '../services/depth-track-state.js' */
 /** @import { RingKeyChanges } from '../services/conservation-series.js' */
@@ -42,7 +42,7 @@ import {
   sizeClassForRecordLengths,
   tickAnchorRadiusFactor
 } from '../services/track-slot-display.js';
-import { askTrackHide, featureSlotEdits, placingRowSetters, rowGroupEdits, trackLayoutWithVisibility, trackRowsText } from './track-slot-edits.js';
+import { askTrackHide, featureSlotEdits, placingRowSetters, stackRowEdits, trackLayoutWithVisibility, trackRowsText } from './track-slot-edits.js';
 import { draftDrawsDepth } from '../services/track-legend-rows.js';
 import { ownEntry } from '../utils/own-entry.js';
 import { drawsOneCircle } from '../services/one-circle-layout.js';
@@ -79,7 +79,6 @@ import {
   prependMissingAnnotationTrackSlots,
   setOverlayAnnotationParam,
   trackAddBlockReason,
-  trackStackPlacedByRowEdit,
   turnedOffTrackStack,
   validateCustomTrackPlan
 } from '../services/track-slot-validation.js';
@@ -571,6 +570,12 @@ const currentAxisIndex = (drawing, slots) => (
   clampTrackAxisIndex(drawing.adv.circular_track_slots_axis_index, slots.length)
     ?? inferLegacyAxisIndexFromFeature(slots, drawing.form.track_type)
 );
+/** The Circular stack as an edit of its rows places it (`stackRowEdits`, OV-3926). @type {RowEditedStack} */
+const ROW_EDITED_STACK = {
+  key: 'circular',
+  readsAs: (drawing) => currentAxisIndex(drawing, drawing.adv.circular_track_slots),
+  place: (drawing, placed) => Object.assign(drawing.adv, placed)
+};
 
 /** @param {DrawingState} drawing */
 const normalizedSlotsForCurrentState = (drawing) => applyCircularTrackOrderPlacements(
@@ -728,25 +733,6 @@ export const editCircularFeatureDensityRows = (changeTrackLayout, drawing, edit,
 });
 
 /**
- * The hooks of an edit of a row of the shown Circular stack (OV-3926). `rowEdited` places the stack
- * (`trackStackPlacedByRowEdit`): a stack nobody placed gets the Axis index its rows read as, in the feature placement
- * transition (R10); a placed stack is left as it is. The row setters call it when they changed their row
- * (`placingRowSetters`), as does the depth port. `rowGroupEvent` is the listener of a row's group (index.html) for the
- * fields the template writes itself: it calls `rowEdited` when such a field changed the stack's rows (`rowGroupEdits`).
- * @param {ChangeTrackLayout} changeTrackLayout
- * @param {() => DrawingState | null} shownDrawing The shown Circular drawing, or null.
- */
-const circularStackRowEdits = (changeTrackLayout, shownDrawing) => {
-  /** @param {Event} [event] The change of the row's group; its element names the control. */
-  const rowEdited = (event) => {
-    const drawing = shownDrawing();
-    const placed = drawing && trackStackPlacedByRowEdit(drawing.adv, 'circular', () => currentAxisIndex(drawing, drawing.adv.circular_track_slots));
-    if (placed) changeTrackLayout(() => Object.assign(drawing.adv, placed), /** @type {HTMLElement | null} */ (event?.currentTarget ?? null));
-  };
-  return { rowEdited, rowGroupEvent: rowGroupEdits(() => shownDrawing()?.adv.circular_track_slots, rowEdited) };
-};
-
-/**
  * @typedef {object} CircularTrackSlotEditorOptions
  * @property {Record<string, any>} state the Web state; its shape belongs to `state.js`
  * @property {ChangeTrackLayout} [changeTrackLayout] R10 port (default: apply directly)
@@ -877,8 +863,8 @@ export const createCircularTrackSlotEditor = ({
     const drawing = state.activeDrawing();
     return drawing.mode === 'circular' ? drawing : null;
   };
-  const { rowEdited: circularTrackRowEdited, rowGroupEvent: circularTrackRowGroupEvent } = circularStackRowEdits(
-    trackLayoutWithVisibility(changeTrackLayout, changeTrackVisibility), shownCircularDrawing
+  const { rowEdited: circularTrackRowEdited, rowGroupEvent: circularTrackRowGroupEvent } = stackRowEdits(
+    trackLayoutWithVisibility(changeTrackLayout, changeTrackVisibility), shownCircularDrawing, ROW_EDITED_STACK
   );
   // The dinucleotide of the Circular drawing: what the default tracks draw, and
   // a content or skew slot that sets none (OV-487). The slot summary, the
@@ -2110,20 +2096,17 @@ export const createCircularTrackSlotEditor = ({
       updateCircularTrackSlotPlacement,
       updateCircularTrackFeatureLane
     }),
-    circularTrackRowEdited,
     circularTrackRowGroupEvent,
-    ...placingRowSetters(circularTrackRowEdited, {
-      setCircularTrackSlotNt,
-      updateCircularTrackSlotMeasure,
-      updateCircularTrackSlotGap,
-      setCircularAnnotationMarkSelected,
-      setCircularAnnotationCoverAnchor,
-      setCircularOverlayAnnotationParam,
-      setCircularTrackSlotSkewColor,
-      clearCircularTrackSlotSkewColor,
-      setCircularAnnotationLaneGap: (/** @type {CircularTrackSlot | null | undefined} */ slot, /** @type {unknown} */ value) => setCircularAnnotationNumber(slot, 'lane_gap_px', value, 3),
-      setCircularAnnotationPadding: (/** @type {CircularTrackSlot | null | undefined} */ slot, /** @type {unknown} */ value) => setCircularAnnotationNumber(slot, 'padding_px', value, 2)
-    }),
+    setCircularTrackSlotNt,
+    updateCircularTrackSlotMeasure,
+    updateCircularTrackSlotGap,
+    setCircularAnnotationMarkSelected,
+    setCircularAnnotationCoverAnchor,
+    setCircularOverlayAnnotationParam,
+    setCircularTrackSlotSkewColor,
+    ...placingRowSetters(circularTrackRowEdited, { clearCircularTrackSlotSkewColor }),
+    setCircularAnnotationLaneGap: (/** @type {CircularTrackSlot | null | undefined} */ slot, /** @type {unknown} */ value) => setCircularAnnotationNumber(slot, 'lane_gap_px', value, 3),
+    setCircularAnnotationPadding: (/** @type {CircularTrackSlot | null | undefined} */ slot, /** @type {unknown} */ value) => setCircularAnnotationNumber(slot, 'padding_px', value, 2),
     setCircularGcSuppressed,
     setCircularSkewSuppressed,
     projectCircularSkewHidden,
