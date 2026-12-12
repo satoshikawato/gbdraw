@@ -1708,8 +1708,6 @@ def _linear_config(args: argparse.Namespace) -> _LinearConfig:
     filtering = config_dict.setdefault("labels", {}).setdefault("filtering", {})
     definition_line_styles = parse_definition_line_style_overrides(args.definition_line_style)
     ruler_on_axis = _linear_ruler_on_axis(args)
-    if args.linear_label_spacing is not None and float(args.linear_label_spacing) <= 0:
-        raise ValidationError("linear_label_spacing must be > 0")
     override_candidates = _linear_override_candidates(args, filtering, definition_line_styles, ruler_on_axis)
     explicit_overrides = {path: value for path, value in override_candidates.items() if value is not None}
     # The Linear profile supplies the auto axis color, and the override owner

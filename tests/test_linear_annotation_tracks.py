@@ -1804,6 +1804,14 @@ _REGION_CASES = {
     # asks for that feature label's row, and the second label's move does not clear its overlap.
     "adjacent_feature": (((1000, 1015, "tRNA-Leu with a long product name", 1), (3000, 3300, "photosystem II protein D1", 1)),
                          ((1000, 1100, "First region with a long label"), (1120, 1220, "Second region with a long label")), 10.0),
+    # Three overlapping highlights with long labels: each label's letters meet those of the labels before it.
+    "three_overlap": (((3000, 3300, "photosystem II protein D1", 1),),
+                      ((1000, 1300, "First region with a long label"), (1100, 1400, "Second region with a long label"),
+                       (1200, 1500, "Third region with a long label")), 10.0),
+    # The "adjacent_feature" pair and a pair far from it whose labels meet each other only.
+    "pair_plus_feature_pair": (((1000, 1015, "tRNA-Leu with a long product name", 1), (3000, 3300, "photosystem II protein D1", 1)),
+                               ((1000, 1100, "First region with a long label"), (1120, 1220, "Second region with a long label"),
+                                (4000, 4100, "Third region with a long label"), (4120, 4220, "Fourth region with a long label")), 10.0),
     # The tRNA-Pro letters and the tRNA-Leu leader meet the 20 px label.
     "combo20": (((150, 170, "tRNA-Leu", 1), (420, 440, "tRNA-Pro", 1), (3000, 3300, "photosystem II protein D1", 1)),
                 ((1, 500, "Mitochondrial control region"),), 20.0),
@@ -2065,6 +2073,83 @@ def test_a_region_label_move_that_clears_nothing_leaves_the_figure_as_without_it
     ]
     monkeypatch.setattr(annotation_labels, "_past_region_labels", lambda *args, **kwargs: None)
     assert drawing.tostring() == _region_case("adjacent_feature", style=RegionAnnotationStyle())[0].tostring()
+
+
+def _ink_boxes_meet(left: tuple[float, float, float, float], right: tuple[float, float, float, float]) -> bool:
+    return left[0] < right[2] and right[0] < left[2] and left[1] < right[3] and right[1] < left[3]
+
+
+def test_three_region_labels_whose_letters_meet_each_move_past_the_labels_before_them() -> None:
+    """Three overlapping highlights: the second label moves past the first label's letters, and the third
+    moves past the first label's letters and the place the second label moves to, so each stands in a row of
+    its own, over its own mark, and the figure does not warn."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    drawing, messages = _region_case("three_overlap")
+    labels = _region_labels_with_their_marks(drawing)
+
+    assert messages == [] and label_fit_report(drawing) is None
+    # Ink boxes (left, top, right, bottom): each label stands above the one placed before it.
+    assert labels["r2"][0][3] <= labels["r1"][0][1] and labels["r1"][0][3] <= labels["r0"][0][1]
+    for annotation_id in ("r0", "r1", "r2"):
+        (left, _top, right, _bottom), spans = labels[annotation_id]
+        assert any(left < end and right > start for start, end in spans), annotation_id
+
+
+def test_a_region_label_move_that_clears_is_kept_when_another_labels_move_cannot_clear() -> None:
+    """LP-D77 per label: the second label of the pair at 1000 cannot clear its overlap (as in "adjacent_feature"),
+    while the fourth label's move past the third label's letters clears. The figure keeps the move that clears,
+    draws the pair at 1000 as it is drawn without any region label move, and warns about that pair's two
+    overlaps only (as "adjacent_feature" does)."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    drawing, messages = _region_case("pair_plus_feature_pair", style=RegionAnnotationStyle())
+    labels = _region_labels_with_their_marks(drawing)
+    report = label_fit_report(drawing)
+
+    assert labels["r3"][0][3] <= labels["r2"][0][1]
+    (left, _top, right, _bottom), spans = labels["r3"]
+    assert any(left < end and right > start for start, end in spans)
+    assert _ink_boxes_meet(labels["r0"][0], labels["r1"][0])
+    assert report is not None and report.drawn and report.region_overlaps == 2 and report.rows == ()
+    assert messages == [
+        "pair_plus_feature_pair: 4 region labels do not fit at 10 px (2 region label overlaps). The figure is drawn."
+    ]
+
+
+@pytest.mark.timeout(60)
+def test_a_linear_label_spacing_that_is_not_positive_is_refused() -> None:
+    """``labels.spacing.linear`` is the gap a moved label keeps from the letters it passes; a gap of 0 or less
+    would give a move no room. The config refuses it for every surface (the API here), naming the setting."""
+
+    from gbdraw.exceptions import ValidationError
+
+    for spacing in (-2.0, 0.0):
+        with pytest.raises(ValidationError, match=r"labels\.spacing\.linear"):
+            _region_case("adjacent", {"labels.spacing.linear": spacing})
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize("gap", [-2.0, 0.0, 3.0])
+def test_a_region_label_move_ends_past_the_labels_it_meets_whatever_the_gap(gap: float) -> None:
+    """The move past other region labels' letters passes each label it meets once, so it ends after as many
+    moves as there are such labels, also with a gap that gives a move no room (a caller that does not read
+    the config)."""
+
+    from gbdraw.diagrams.linear.annotation_labels import LabelObstacle, _past_region_labels
+    from gbdraw.layout.spatial import Aabb
+    from gbdraw.render.drawers.linear.annotations import LinearAnnotationLabel
+
+    label = LinearAnnotationLabel(
+        "a", "Label", 50.0, -10.0, "middle", 10.0, "#000", Aabb(10.0, -15.0, 90.0, -5.0), ((0.0, 100.0),), -0.3
+    )
+    obstacles = [LabelObstacle(Aabb(0.0, -14.0, 100.0, -4.0), (0, "region", 0))]
+    moved = _past_region_labels(label, 0.0, obstacles, gap, above=True)
+
+    # One move up, ``gap`` past the letters it met (ink boxes are slot-local; the origin is 0).
+    assert moved is not None and moved.ink.max_y == pytest.approx(-14.0 - gap)
 
 
 def _region_label_crossings(svg: str) -> list[tuple[str, str]]:

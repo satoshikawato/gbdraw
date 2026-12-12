@@ -4867,14 +4867,18 @@ def _checked_linear_build(
 ) -> Drawing | LinearDiagramBuildResult:
     """Assemble a Linear figure and apply the figure size and label fit checks to it.
 
-    A figure whose region labels need feature labels in a new row (LP-D82
-    ``RGN-YIELD-ROW``) is assembled once more with those rows, and that figure
-    is kept when ``keeps_feature_label_rows`` accepts it; when it also moves
-    region labels past other region labels' letters and is not kept, the
-    figure with the feature label rows alone is tried the same way, so those
-    moves never cost a row the figure keeps without them. A requested figure
-    width sets the sequence width (D-09) by measuring that kept figure, which
-    is then the drawn one; label fit rows draw at the same sequence width. The
+    A figure whose region labels request room (feature labels in a new row,
+    LP-D82 ``RGN-YIELD-ROW``, or a region label moved past the letters of
+    another) is assembled once more with it, and that figure is kept when
+    ``keeps_feature_label_rows`` accepts it; otherwise the requests of the
+    region labels still in conflict in that figure are left out
+    (``FeatureLabelRows.without``) and the rest are tried the same way, so a
+    request that clears its label is kept whatever another request does.
+    Each try leaves out at least one request; when none is left, or none of
+    those still in conflict requested room, the first figure is drawn. A
+    requested figure width sets the sequence width (D-09) by measuring that
+    kept figure, which is then the drawn one; label fit rows draw at the
+    same sequence width. The
     figure kept must fit a requested height. A figure drawn with labels that do
     not fit keeps its report (the Web notice).
     """
@@ -4884,12 +4888,13 @@ def _checked_linear_build(
         label_fit = _linear_label_fit(_linear_drawing(first))
         if label_fit.new_rows is None:
             return first
-        for rows in (label_fit.new_rows, label_fit.new_rows.without_region_rows()):
-            if rows is None:
-                break
+        rows: FeatureLabelRows | None = label_fit.new_rows
+        while rows is not None:
             second = assemble(overrides, rows)
-            if keeps_feature_label_rows(replace(label_fit, new_rows=rows), _linear_label_fit(_linear_drawing(second))):
+            after = _linear_label_fit(_linear_drawing(second))
+            if keeps_feature_label_rows(replace(label_fit, new_rows=rows), after):
                 return second
+            rows = rows.without(after.region_conflicts)
         return first
 
     fitted: dict[str, LabelFitValue] = {}

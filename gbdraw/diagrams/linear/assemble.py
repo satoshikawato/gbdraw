@@ -3924,22 +3924,10 @@ def _linear_annotation_labels(
         tracks.label_font_size,
         [placed.region_labels for placed in placed_annotation_labels],
         FeatureLabelRows(
-            tuple(row for placed in placed_annotation_labels for row in (*placed.rows, *placed.new_rows)),
-            sum(placed.new_row_overlaps for placed in placed_annotation_labels),
-            tuple(
-                (record_index, label)
-                for record_index, placed in enumerate(placed_annotation_labels)
-                for label in placed.proposers
-            ),
-            tuple(shift for placed in placed_annotation_labels for shift in placed.region_rows),
-            tuple(
-                (record_index, label)
-                for record_index, placed in enumerate(placed_annotation_labels)
-                for label in placed.shifted
-            ),
-            sum(placed.shifted_overlaps for placed in placed_annotation_labels),
+            tuple(row for placed in placed_annotation_labels for row in placed.rows),
+            tuple(request for placed in placed_annotation_labels for request in placed.requests),
         )
-        if any(placed.new_rows or placed.region_rows for placed in placed_annotation_labels)
+        if any(placed.requests for placed in placed_annotation_labels)
         else None,
         frames=plan.frame.label_frames,
         definition_boxes=definition_label_boxes,

@@ -24,6 +24,7 @@ from gbdraw.exceptions import LabelLeadersCrossWarning, LabelsDoNotFitError
 from gbdraw.labels.linear import (
     FeatureLabelRow,
     FeatureLabelRows,
+    LabelRoomRequest,
     RecordRegionLabels,
     check_linear_label_fit,
     keeps_feature_label_rows,
@@ -1327,7 +1328,7 @@ def test_feature_label_rows_are_kept_only_when_the_region_label_that_asked_for_t
     """LP-D77, LP-D82 RGN-YIELD-ROW: region label 0 asks for a new row; a second figure that clears
     region label 1 instead, with the same total, is not kept. One that clears label 0 is."""
 
-    rows = FeatureLabelRows((FeatureLabelRow(0, 3, 4),), overlaps=1, region_labels=((0, 0),))
+    rows = FeatureLabelRows((), (LabelRoomRequest((0, 0), 1, (FeatureLabelRow(0, 3, 4),)),))
     before = linear_label_fit([("rec", [])], 8.0, [RecordRegionLabels((10.0, 10.0), 2, conflicted=(0, 1))], rows)
     still_asking = linear_label_fit([("rec", [])], 8.0, [RecordRegionLabels((10.0, 10.0), 1, conflicted=(0,))])
     cleared = linear_label_fit([("rec", [])], 8.0, [RecordRegionLabels((10.0, 10.0), 1, conflicted=(1,))])

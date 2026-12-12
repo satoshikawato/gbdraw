@@ -18,13 +18,13 @@ nearest row first, then one new row beyond the others (``RGN-YIELD-ROW``);
 and a label that then meets only the record's leader lines is drawn in front
 of them on a white backing (``RGN-FRONT``), where a leader behind it is no
 conflict. A move to a new row needs room the record's plan does not have:
-the figure proposes it (``PlacedAnnotationLabels.new_rows``) and is assembled
+the figure proposes it (``PlacedAnnotationLabels.requests``) and is assembled
 again with it. A label that still meets the letters of a region label placed
 before it (two marks at one place: a highlight track draws every mark in one
 lane, and an overlay over the feature lanes puts every label at its edge) moves
 on away from its mark, past those letters, along its span: the figure proposes
-that place too (``PlacedAnnotationLabels.region_rows``), and the next assembly
-draws the label there with room for it. The font never changes, and the label keeps one line. A
+that place too, past the places proposed for the labels before it, and the
+next assembly draws the label there with room for it. The font never changes, and the label keeps one line. A
 conflict that remains is drawn and counted: one pair per label and each thing
 it overlaps (a feature label with its leader, a text band, a bar, an
 annotation label), which the label fit warns about (OV-1155, LP-D68).
@@ -48,6 +48,7 @@ from gbdraw.labels.label_style import FeatureLabelStyle, label_leader_width_px
 from gbdraw.labels.linear_types import LinearLabel, is_horizontal_label
 from gbdraw.labels.linear import (
     FeatureLabelRow,
+    LabelRoomRequest,
     RecordRegionLabels,
     calculate_label_bounds,
     linear_label_in_row,
@@ -82,22 +83,14 @@ class LabelObstacle(NamedTuple):
 
 class PlacedAnnotationLabels(NamedTuple):
     """One record's annotation labels by slot, its region labels as the label fit counts them,
-    the feature labels moved to another row for them (``rows``), and the moves that need room
-    the record's plan does not have: feature labels to a new row (``new_rows``) and region labels
-    past the letters of another region label (``region_rows``), with the region label pairs they
-    would clear (``new_row_overlaps``) and the region labels that asked for them by placement
-    order (``proposers``); of these, the labels moved past region labels (``shifted``) and their
-    pairs (``shifted_overlaps``)."""
+    the feature labels moved to another row for them (``rows``), and the region labels' requests
+    for room the record's plan does not have (``requests``: feature labels to a new row, or the
+    label moved past the letters of another region label), in placement order."""
 
     by_slot: dict[str, tuple[LinearAnnotationLabel, ...]]
     region_labels: RecordRegionLabels
     rows: tuple[FeatureLabelRow, ...] = ()
-    new_rows: tuple[FeatureLabelRow, ...] = ()
-    new_row_overlaps: int = 0
-    proposers: tuple[int, ...] = ()
-    region_rows: tuple[RegionLabelShift, ...] = ()
-    shifted: tuple[int, ...] = ()
-    shifted_overlaps: int = 0
+    requests: tuple[LabelRoomRequest, ...] = ()
 
 
 def _feature_label_box(label: LinearLabel) -> Aabb:
@@ -374,16 +367,24 @@ def _past_region_labels(
 ) -> LinearAnnotationLabel | None:
     """``label`` moved on away from its mark (up when its track's labels stand ``above`` their marks), ``gap``
     past the letters of the region labels it meets, and placed again along its span (``_place_along_span``),
-    while it meets one; ``None`` where it meets none. Each move passes every label it met, so each is met once."""
+    while it meets one it has not passed; ``None`` where it meets none. Each move passes every label it met, and a
+    label passed is not met again, so the moves end whatever the gap."""
 
-    regions = [obstacle for obstacle in obstacles if obstacle.owner[1] == "region"]
+    regions = [obstacle.box for obstacle in obstacles if obstacle.owner[1] == "region"]
     moved = label
-    while met := [obstacle.box for obstacle in regions if obstacle.box.intersects(moved.ink.translated(0.0, origin_y))]:
+    while met := [box for box in regions if box.intersects(moved.ink.translated(0.0, origin_y))]:
         ink = moved.ink.translated(0.0, origin_y)
         dy = min(box.min_y for box in met) - gap - ink.max_y if above else max(box.max_y for box in met) + gap - ink.min_y
         moved = moved.translated(0.0, dy)
         moved = moved.moved_to(_place_along_span(moved, origin_y, obstacles, gap))
+        regions = [box for box in regions if box not in met]
     return None if moved is label else moved
+
+
+def _at_places(obstacles: Sequence[LabelObstacle], places: Mapping[ObstacleOwner, Aabb]) -> list[LabelObstacle]:
+    """``obstacles``, each whose owner ``places`` names at the box it gives."""
+
+    return [obstacle._replace(box=places.get(obstacle.owner, obstacle.box)) for obstacle in obstacles]
 
 
 class _Record(NamedTuple):
@@ -587,12 +588,12 @@ def place_linear_annotation_labels(
     placed: dict[str, tuple[LinearAnnotationLabel, ...]] = {}
     font_sizes: list[float] = []
     rows: list[FeatureLabelRow] = []
-    proposed: list[FeatureLabelRow] = []
-    region_rows: list[RegionLabelShift] = []
-    proposers: list[int] = []
-    shifted: list[int] = []
+    requests: list[LabelRoomRequest] = []
+    # The region labels as the next assembly draws them: each moved past other region labels at its proposed
+    # place, which the later labels' moves pass (the counts of this figure stay at the places it draws).
+    proposed_places: dict[ObstacleOwner, Aabb] = {}
     conflicted: list[int] = []
-    overlaps = proposed_overlaps = shifted_overlaps = 0
+    overlaps = 0
     rooms_left_out = FITS
     left_out_sizes: list[float] = []
     for slot in plan.slots:
@@ -636,7 +637,9 @@ def place_linear_annotation_labels(
             )
             # A clipped track's letters past its room would be cut.
             past = (
-                _past_region_labels(moved, origin_y, obstacles, gap, above=track.labels_above)
+                _past_region_labels(
+                    moved, origin_y, _at_places(obstacles, proposed_places), gap, above=track.labels_above
+                )
                 if way is None and conflicts and new_rows and not track.clipped
                 else None
             )
@@ -647,13 +650,12 @@ def place_linear_annotation_labels(
                 rows.extend(way.rows)
             elif way is not None or past is not None:
                 # The next assembly places them, and the figure keeps it when it is better (``keeps_feature_label_rows``).
-                proposed.extend(way.rows if way is not None else ())
+                shift = None if past is None else RegionLabelShift(slot.id, record_index, moved.annotation_id, past.y - moved.y)
+                requests.append(
+                    LabelRoomRequest((record_index, len(font_sizes)), conflicts, way.rows if way is not None else (), shift)
+                )
                 if past is not None:
-                    region_rows.append(RegionLabelShift(slot.id, record_index, moved.annotation_id, past.y - moved.y))
-                    shifted.append(len(font_sizes))
-                    shifted_overlaps += conflicts
-                proposed_overlaps += conflicts
-                proposers.append(len(font_sizes))
+                    proposed_places[(record_index, "region", len(font_sizes))] = past.footprint.translated(0.0, origin_y)
             overlaps += conflicts
             if conflicts:
                 conflicted.append(len(font_sizes))
@@ -667,12 +669,7 @@ def place_linear_annotation_labels(
         placed,
         RecordRegionLabels(tuple(font_sizes), overlaps, tuple(conflicted), rooms_left_out, tuple(left_out_sizes)),
         tuple(rows),
-        tuple(proposed),
-        proposed_overlaps,
-        tuple(proposers),
-        tuple(region_rows),
-        tuple(shifted),
-        shifted_overlaps,
+        tuple(requests),
     )
 
 

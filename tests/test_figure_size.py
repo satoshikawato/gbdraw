@@ -469,11 +469,11 @@ def test_the_width_fit_measures_the_figure_drawn_with_region_label_rows() -> Non
     from gbdraw.api.diagram import _checked_linear_build, _linear_label_fit
     from gbdraw.core.figure_length import RequestedFigureSize
     from gbdraw.labels.linear import (
-        LINEAR_LABEL_FIT_ATTR, FeatureLabelRow, FeatureLabelRows, RecordRegionLabels, linear_label_fit,
+        LINEAR_LABEL_FIT_ATTR, FeatureLabelRow, FeatureLabelRows, LabelRoomRequest, RecordRegionLabels, linear_label_fit,
     )
     from gbdraw.render.composition import apply_composition_plan
 
-    rows = FeatureLabelRows((FeatureLabelRow(0, 3, 4),), overlaps=1, region_labels=((0, 0),))
+    rows = FeatureLabelRows((), (LabelRoomRequest((0, 0), 1, (FeatureLabelRow(0, 3, 4),)),))
     asking = linear_label_fit([("rec", [])], 8.0, [RecordRegionLabels((10.0, 10.0), 2, conflicted=(0, 1))], rows)
     cleared = linear_label_fit([("rec", [])], 8.0, [RecordRegionLabels((10.0, 10.0), 1, conflicted=(1,))])
 

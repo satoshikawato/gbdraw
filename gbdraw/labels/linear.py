@@ -6,7 +6,7 @@
 import math
 from bisect import bisect_left, bisect_right, insort
 from collections import defaultdict
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from functools import lru_cache, partial
 from typing import Any, NamedTuple, TypeAlias, TypedDict, cast
@@ -1522,31 +1522,59 @@ class RecordRegionLabels:
     left_out_font_sizes: tuple[float, ...] = ()
 
 
+class LabelRoomRequest(NamedTuple):
+    """One region label's request for room the figure's plan does not have: feature labels moved to a new row
+    for it (``rows``, LP-D82 ``RGN-YIELD-ROW``) or the label itself moved past the letters of a region label
+    placed before it (``shift``), with the region label pairs of the label that it would clear (``overlaps``).
+    ``region_label`` is the label: record index, placement order."""
+
+    region_label: tuple[int, int]
+    overlaps: int
+    rows: tuple[FeatureLabelRow, ...] = ()
+    shift: RegionLabelShift | None = None
+
+
 @dataclass(frozen=True)
 class FeatureLabelRows:
-    """Label rows a figure needs room for: feature label rows (LP-D82 ``RGN-YIELD-ROW``) and
-    region labels moved past the letters of another region label that takes their place
-    (``region_rows``). The figure is assembled again with ``rows`` and ``region_rows`` and
-    kept when that clears the ``overlaps`` of the region labels that asked for them
-    (``region_labels``: record index, placement order) and makes no other count larger
-    (``keeps_feature_label_rows``). ``shifted`` are the region labels of ``region_rows``
-    and ``shifted_overlaps`` their pairs."""
+    """Label rows a figure needs room for: the feature labels its first assembly moved within their rows
+    (``moved``) and the region labels' requests for more room (``requests``). The figure is assembled again
+    with them and kept when that clears the overlaps of every requesting label and makes no other count larger
+    (``keeps_feature_label_rows``); a request that does not clear its label is left out and the rest are tried
+    again (``without``)."""
 
-    rows: tuple[FeatureLabelRow, ...]
-    overlaps: int
-    region_labels: tuple[tuple[int, int], ...]
-    region_rows: tuple[RegionLabelShift, ...] = ()
-    shifted: tuple[tuple[int, int], ...] = ()
-    shifted_overlaps: int = 0
+    moved: tuple[FeatureLabelRow, ...]
+    requests: tuple[LabelRoomRequest, ...]
 
-    def without_region_rows(self) -> "FeatureLabelRows | None":
-        """The feature label rows alone, as the figure proposes them with no region label moved past
-        another's letters; ``None`` when the region label moves are all there is, or there are none."""
+    @property
+    def rows(self) -> tuple[FeatureLabelRow, ...]:
+        """Every feature label row the figure draws: those moved within their rows and those requested."""
 
-        labels = tuple(label for label in self.region_labels if label not in self.shifted)
-        if not self.region_rows or not labels:
-            return None
-        return FeatureLabelRows(self.rows, self.overlaps - self.shifted_overlaps, labels)
+        return (*self.moved, *(row for request in self.requests for row in request.rows))
+
+    @property
+    def overlaps(self) -> int:
+        """The region label pairs the requests would clear."""
+
+        return sum(request.overlaps for request in self.requests)
+
+    @property
+    def region_labels(self) -> tuple[tuple[int, int], ...]:
+        """The region labels that request room (record index, placement order)."""
+
+        return tuple(request.region_label for request in self.requests)
+
+    @property
+    def region_rows(self) -> tuple[RegionLabelShift, ...]:
+        """The region labels moved past the letters of another region label."""
+
+        return tuple(request.shift for request in self.requests if request.shift is not None)
+
+    def without(self, region_labels: Collection[tuple[int, int]]) -> "FeatureLabelRows | None":
+        """The rows without the requests of ``region_labels``; ``None`` when that leaves out none of them (nothing
+        new to try) or all of them."""
+
+        kept = tuple(request for request in self.requests if request.region_label not in region_labels)
+        return FeatureLabelRows(self.moved, kept) if kept and len(kept) < len(self.requests) else None
 
 
 @dataclass(frozen=True)
@@ -1671,6 +1699,7 @@ __all__ = [
     "LINEAR_LABEL_FIT_ATTR",
     "FeatureLabelRow",
     "FeatureLabelRows",
+    "LabelRoomRequest",
     "LinearLabelFit",
     "LinearLabelFrame",
     "LinearRecordLabels",
