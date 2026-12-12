@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Sequence
+from typing import NamedTuple
 
 import pytest
 from Bio.Seq import Seq
@@ -176,13 +177,47 @@ def _plan(records: list[SeqRecord], mode: str, display: bool | None):  # type: i
     )))
 
 
-def _reader_rows(records: Sequence[SeqRecord], transforms: Sequence[RecordDisplayTransform] | None) -> tuple[object, ...]:
+# A FeatureSpan on each CDS of the cases: it resolves where its CDS is read, else it is unmatched.
+_TAG_ANNOTATIONS = AnnotationOptions(sets=(AnnotationSet("s", tuple(
+    RegionAnnotation(tag, FeatureSpan(None, (f"locus_tag={tag}",)), label=tag) for tag in ("in", "x", "y")
+)),))
+
+
+class _ReaderRows(NamedTuple):
+    """What every reader reads of the records: proteins as (locus_tag, letters, start, end), annotations as (id,
+    segments), annotation warnings as (code, id), popup CDS entries as (locus_tag, start, end)."""
+
+    proteins: list[tuple[str, str, int, int]]
+    stable_proteins: list[tuple[str, str, int, int]]
+    source_letters: object
+    annotations: list[tuple[str, tuple[tuple[int, int], ...]]]
+    annotation_warnings: list[tuple[str, str]]
+    popup: list[tuple[str, int, int]]
+
+
+def _reader_rows(
+    records: Sequence[SeqRecord], transforms: Sequence[RecordDisplayTransform] | None, mode: str
+) -> _ReaderRows:
+    """What every reader reads of ``records``: the protein readers, annotation resolution (segments and warnings)
+    and the popup context's CDS entries, each given ``transforms``."""
+
     extraction = extract_cds_proteins(records, record_transforms=transforms)
     stable = extract_web_stable_cds_proteins(records, record_transforms=transforms)
-    return (
-        sorted((str(p.locus_tag), p.sequence, p.start, p.end) for p in extraction.proteins_by_record[0]),
-        sorted((str(p.locus_tag), p.sequence, p.start, p.end) for p in stable.proteins_by_record[0]),
+    bundle = resolve_annotations(_TAG_ANNOTATIONS, records, mode=mode, record_transforms=transforms)
+    context = build_interactive_svg_context(
+        records, selected_features_set=["CDS"], mode=mode, linear_rendered_feature_ids=mode == "linear",
+        record_transforms=transforms,
+    )
+    return _ReaderRows(
+        sorted((str(p.locus_tag), str(p.sequence), p.start, p.end) for p in extraction.proteins_by_record[0]),
+        sorted((str(p.locus_tag), str(p.sequence), p.start, p.end) for p in stable.proteins_by_record[0]),
         source_protein_letters(records, record_transforms=transforms),
+        sorted((resolved.id, resolved.segments) for resolved in bundle.annotations),
+        sorted((warning.code, warning.annotation_id) for warning in bundle.warnings),
+        sorted(
+            (str(feature["locus_tag"]), int(feature["start"]), int(feature["end"]))  # type: ignore[call-overload]
+            for feature in context.features
+        ),
     )
 
 
@@ -202,10 +237,18 @@ def test_readers_on_raw_records_read_what_the_planner_prepares(
     assert [_features(record) for record in records_as_drawn(raw, transforms, circle_diagram=mode == "circular")] == [
         _features(record) for record in plan.records
     ]
-    assert _reader_rows(raw, transforms) == _reader_rows(plan.records, transforms)
-    if mode == "linear" and display is None:
-        # With no display option, a reader given no transforms reads the raw records as draw_linear does.
-        assert _reader_rows(raw, None) == _reader_rows(plan.records, transforms)
+    rows = _reader_rows(raw, transforms, mode)
+    assert rows == _reader_rows(plan.records, transforms, mode)
+    # Each reader reads the CDS the drawing draws: annotation resolution and the popup context in both modes, the
+    # protein readers (Linear only) in Linear.
+    drawn = sorted(_features(plan.records[0]))
+    assert [annotation_id for annotation_id, _ in rows.annotations] == drawn
+    assert [entry[0] for entry in rows.popup] == drawn
+    if mode == "linear":
+        assert [protein[0] for protein in rows.proteins] == drawn
+    if display is None:
+        # With no display option, a reader given no transforms reads the raw records as draw_* of its mode does.
+        assert _reader_rows(raw, None, mode) == _reader_rows(plan.records, transforms, mode)
 
 
 @pytest.mark.parametrize("mode", ["linear", "circular"])
