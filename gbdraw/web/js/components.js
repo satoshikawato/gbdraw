@@ -815,25 +815,26 @@ export const ColorValueControl = {
     return { mode, pickerValue, updateMode, updateColor, controlAvailable };
   },
   template: `
-    <div class="grid grid-cols-[minmax(0,1fr)_2.25rem] gap-1 items-center">
-      <select
+    <div class="flex flex-wrap gap-1 items-center">
+      <span class="hint-width-field flex-grow"><span data-hint-width aria-hidden="true"></span><select
         :value="mode"
+        v-hint-width
         :disabled="!controlAvailable"
         @change="updateMode"
-        class="form-input form-input-compact min-w-0"
+        class="form-input form-input-compact"
         :aria-label="t('{name} mode', { name: ariaLabel || t('Color value') })"
         :aria-describedby="ariaDescribedby"
       >
         <option value="auto">{{ t('Auto') }}</option>
         <option v-if="allowNone" value="none">{{ t('None') }}</option>
         <option value="color">{{ t('Color') }}</option>
-      </select>
+      </select></span>
       <input
         type="color"
         v-committed-value="pickerValue"
         @input="updateColor"
         :disabled="!controlAvailable || mode !== 'color'"
-        class="h-8 w-full p-0 border rounded disabled:opacity-40"
+        class="h-8 w-9 shrink-0 p-0 border rounded disabled:opacity-40"
         :aria-label="ariaLabel || t('Color value')"
         :aria-describedby="ariaDescribedby"
       >

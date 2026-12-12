@@ -1,16 +1,20 @@
 // @ts-check
-// A field's hint (its placeholder): the one owner of the room it takes; and the
-// one owner of showing a cut text whole: a field's hint, a select's shown
-// option, and the text of an element marked `data-cut-text` (user content
-// that may end with an ellipsis, such as the Session title in the header).
-// - `v-hint-width` on the input of a `.hint-width-field` writes the input's
-//   hint, its classes (so its padding, border and font) and the room its
-//   buttons take (`--hint-button-room`) into the hidden copy beside it
+// A field's hint (its placeholder) and a select's shown option: the one owner
+// of the room they take; and the one owner of showing a cut text whole: a
+// field's hint, a select's shown option, and the text of an element marked
+// `data-cut-text` (user content that may end with an ellipsis, such as the
+// Session title in the header).
+// - `v-hint-width` on the input or select of a `.hint-width-field` writes the
+//   input's hint or the select's shown option (`fieldText`), its classes (so
+//   its padding, border and font) and the room its buttons take
+//   (`--hint-button-room`) into the hidden copy beside it
 //   (`[data-hint-width]`), whose width the field takes
 //   (css/tailwind.input.css). The template writes the hint once, in
-//   `:placeholder`, and the classes once, on the input. The copy takes the
-//   input's classes, so code that looks for the input finds it by its own
-//   attribute, not by a class.
+//   `:placeholder`, the options once, and the classes once, on the field. A
+//   select follows the option it shows: it grows when a longer one is chosen,
+//   so a row that wraps by its fields' widths keeps a short choice compact.
+//   The copy takes the field's classes, so code that looks for the field finds
+//   it by its own attribute, not by a class.
 // - A number field's spin buttons, a search field's clear button and a
 //   select's arrow take room from its text (Chromium keeps the clear button's
 //   room while the field is empty, OV-4010). That room is measured once per
@@ -129,9 +133,19 @@ const buttonRoom = (field) => {
 };
 
 /**
- * Write the field's hint, classes and buttons' room into its hidden copy,
- * where they differ.
- * @param {HTMLInputElement} field
+ * The text a field takes its width from: an input's hint, a select's shown
+ * option.
+ * @param {HTMLInputElement | HTMLSelectElement} field
+ * @returns {string}
+ */
+const fieldText = (field) => (field instanceof HTMLSelectElement
+  ? (field.selectedOptions[0]?.textContent ?? '').trim()
+  : field.placeholder);
+
+/**
+ * Write the field's text (`fieldText`), classes and buttons' room into its
+ * hidden copy, where they differ.
+ * @param {HTMLInputElement | HTMLSelectElement} field
  */
 const writeHintCopy = (field) => {
   const cell = field.parentElement;
@@ -140,14 +154,15 @@ const writeHintCopy = (field) => {
   const room = `${buttonRoom(field)}px`;
   if (copy.style.getPropertyValue(HINT_BUTTON_ROOM_PROPERTY) !== room) copy.style.setProperty(HINT_BUTTON_ROOM_PROPERTY, room);
   if (copy.className !== field.className) copy.className = field.className;
-  if (copy.textContent !== field.placeholder) copy.textContent = field.placeholder;
+  const text = fieldText(field);
+  if (copy.textContent !== text) copy.textContent = text;
 };
 
-// `v-hint-width` on the input of a `.hint-width-field`.
+// `v-hint-width` on the input or select of a `.hint-width-field`.
 export const hintWidth = {
-  /** @param {HTMLInputElement} field */
+  /** @param {HTMLInputElement | HTMLSelectElement} field */
   mounted: writeHintCopy,
-  /** @param {HTMLInputElement} field */
+  /** @param {HTMLInputElement | HTMLSelectElement} field */
   updated: writeHintCopy
 };
 
@@ -170,7 +185,7 @@ const shownText = (element) => {
       ? { text: element.placeholder, width: textWidth(element, element.placeholder) } : null;
   }
   if (element instanceof HTMLSelectElement) {
-    const text = (element.selectedOptions[0]?.textContent ?? '').trim();
+    const text = fieldText(element);
     return text ? { text, width: textWidth(element, text) } : null;
   }
   const text = (element.textContent ?? '').replace(/\s+/g, ' ').trim();

@@ -5562,14 +5562,14 @@
                                         <help-tip id="help-one-circle-record-band" :text="t('A band outside the tracks names each record.')"></help-tip>
                                     </label>
                                 </div>
-                                <div v-if="circularRecordLayout === 'grid'" data-capture="multi-record-canvas-controls" data-setting="multi-record-layout" class="grid grid-cols-2 gap-1.5 text-[10px] bg-slate-50 p-2 rounded border border-slate-200">
+                                <div v-if="circularRecordLayout === 'grid'" data-capture="multi-record-canvas-controls" data-setting="multi-record-layout" class="field-pairs text-[10px] bg-slate-50 p-2 rounded border border-slate-200">
                                     <div>
                                         <span class="input-label text-[10px] mb-1">{{ t('Record Size Mode') }} <setting-note id="circular-record-size-mode-timing" setting="multi-record-layout"></setting-note> <help-tip id="help-circular-record-size-mode" :text="t('Scale circles by record length on multi-record canvas.')"></help-tip></span>
-                                        <select v-model="adv.multi_record_size_mode" class="form-input py-1 text-xs" :aria-label="t('Record Size Mode')" aria-describedby="help-circular-record-size-mode circular-record-size-mode-timing" :disabled="!semanticMutationAvailable">
+                                        <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span><select v-model="adv.multi_record_size_mode" v-hint-width class="form-input py-1 text-xs" :aria-label="t('Record Size Mode')" aria-describedby="help-circular-record-size-mode circular-record-size-mode-timing" :disabled="!semanticMutationAvailable">
                                             <option value="auto">{{ t('Auto (Default)') }}</option>
                                             <option value="linear">{{ tx('size scaling', 'Linear') }}</option>
                                             <option value="equal">{{ t('Equal') }}</option>
-                                        </select>
+                                        </select></span>
                                     </div>
                                     <div>
                                         <span class="input-label text-[10px] mb-1">{{ t('Min Radius Ratio') }} <help-tip id="help-multi-record-min-radius-ratio" :text="t('Lower bound for short records (0-1).')"></help-tip></span>
@@ -5583,7 +5583,7 @@
                                         <span class="input-label text-[10px] mb-1">{{ t('Row Gap Ratio') }} <help-tip id="help-multi-record-row-gap-ratio" :text="t('Additional visible gap ratio between row content bounds in multi-record canvas. 0 makes rows touch by content bounds. Default: 0.05 (vertical only).')"></help-tip></span>
                                         <input type="number" min="0" step="0.01" v-model.number="adv.multi_record_row_gap_ratio" v-blank-null class="form-input py-1 text-xs" :aria-label="t('Row Gap Ratio')" aria-describedby="help-multi-record-row-gap-ratio" :disabled="!semanticMutationAvailable">
                                     </div>
-                                    <div class="col-span-2" data-capture="multi-record-order">
+                                    <div class="basis-full" data-capture="multi-record-order">
                                         <div class="flex items-center justify-between mb-1">
                                             <span class="input-label text-[10px] mb-0">{{ t('Record Order') }} <help-tip id="help-multi-record-record-order" :text="t('Manual order and row assignment for multi-record canvas. Use Up/Down for left-to-right order within each row.')"></help-tip></span>
                                             <button
@@ -5685,15 +5685,15 @@
                                     </auto-value-field>
                                     <markup-preview :text="form.plot_title"></markup-preview>
                                 </div>
-                                <div class="grid grid-cols-2 gap-1.5">
+                                <div class="field-pairs">
                                     <div>
                                         <span class="input-label text-[10px] mb-1">{{ t('Position') }} <help-tip id="help-title-position" :text="mode === 'circular' ? t('Placement of the shared circular plot title. Per-record center labels stay in place.') : t('Placement of the linear plot title.')"></help-tip></span>
-                                        <select v-model="adv.plot_title_position" class="form-input text-xs py-1" :aria-label="t('Plot Title Position')" aria-describedby="help-title-position" :disabled="!semanticMutationAvailable">
+                                        <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span><select v-model="adv.plot_title_position" v-hint-width class="form-input text-xs py-1" :aria-label="t('Plot Title Position')" aria-describedby="help-title-position" :disabled="!semanticMutationAvailable">
                                             <option v-if="mode === 'circular'" value="none">{{ t('None (Default)') }}</option>
                                             <option v-if="mode === 'linear'" value="center">{{ t('Center') }}</option>
                                             <option value="top">{{ t('Top') }}</option>
                                             <option value="bottom">{{ mode === 'linear' ? t('Bottom (Default)') : t('Bottom') }}</option>
-                                        </select>
+                                        </select></span>
                                     </div>
                                     <div>
                                         <span class="input-label text-[10px] mb-0">{{ t('Font size') }} <help-tip id="help-title-font-size" :text="mode === 'circular' ? t('Font size for the circular shared plot title. Only used when the title position is Top or Bottom.') : t('Font size for the linear plot title.')"></help-tip></span>
@@ -5816,11 +5816,11 @@
                                 <div class="flex items-center justify-between mb-2">
                                     <h4 class="group-heading" :aria-label="t('PRESET SCHEMES')">{{ t('PRESET SCHEMES') }} <help-tip id="help-colors-preset-schemes" :text="t('Replaces the specific rules with the preset\'s rules. The palette is unchanged. Bakta also sets the CDS default color to #cccccc and the Legend box size and font size to 12.')"></help-tip></h4>
                                 </div>
-                                <div class="flex items-center gap-2">
-                                    <select v-model="selectedSpecificPreset" :aria-label="t('Preset scheme')" aria-describedby="help-colors-preset-schemes" class="form-input text-xs h-7 py-1 flex-grow min-w-0 bg-white" :disabled="!semanticMutationAvailable">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <span class="hint-width-field flex-grow"><span data-hint-width aria-hidden="true"></span><select v-model="selectedSpecificPreset" v-hint-width :aria-label="t('Preset scheme')" aria-describedby="help-colors-preset-schemes" class="form-input text-xs h-7 py-1 bg-white" :disabled="!semanticMutationAvailable">
                                         <option disabled value="">{{ t('Select preset...') }}</option>
                                         <option v-for="p in specificRulePresets" :value="p.id">{{ p.label }}</option>
-                                    </select>
+                                    </select></span>
                                     <button @click="applySpecificRulePreset" class="btn btn-primary text-xs h-7 px-3 shrink-0 shadow-md shadow-blue-200" :disabled="!semanticMutationAvailable || (!selectedSpecificPreset || specificRulePresetLoading)">
                                         <i class="ph ph-magic-wand" aria-hidden="true"></i>
                                         <span v-if="specificRulePresetLoading">{{ t('Applying...') }}</span>
@@ -6234,7 +6234,7 @@
                                 </div>
 
                                 <div class="pt-3 border-t border-slate-100">
-                                    <div class="grid grid-cols-2 gap-1.5">
+                                    <div class="field-pairs">
                                         <div>
                                             <span class="input-label text-[10px] mb-0">{{ t('Label Font Size') }} <help-tip id="help-label-label-font-size" :text="t('Font size for feature labels.')"></help-tip></span>
                                             <auto-value-field :visible="autoValueVisible(adv.label_font_size, 'labelFontSize')" :text="autoValueText('labelFontSize')">
@@ -6246,11 +6246,11 @@
                                                 {{ t('Label Rendering') }}
                                                 <help-tip id="help-label-label-rendering" :text="t('Auto embeds labels that fit and routes the rest externally. Embedded Only drops labels that need external placement. External Only keeps labels outside feature bodies.')"></help-tip>
                                             </span>
-                                            <select v-model="adv.label_rendering" :aria-label="t('Label Rendering')" aria-describedby="help-label-label-rendering" class="form-input form-input-compact" :disabled="!semanticMutationAvailable">
+                                            <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span><select v-model="adv.label_rendering" v-hint-width :aria-label="t('Label Rendering')" aria-describedby="help-label-label-rendering" class="form-input form-input-compact" :disabled="!semanticMutationAvailable">
                                                 <option value="auto">{{ t('Auto ({value})', { value: autoValueText('labelRendering') }) }}</option>
                                                 <option value="embedded_only">{{ t('Embedded Only') }}</option>
                                                 <option value="external_only">{{ t('External Only') }}</option>
-                                            </select>
+                                            </select></span>
                                         </div>
                                         <div>
                                             <span class="input-label text-[10px] mb-0">

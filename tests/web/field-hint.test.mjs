@@ -43,9 +43,27 @@ class FakeInput {
   getBoundingClientRect() { return { left: 0, right: this.offsetWidth, top: 0, bottom: 20, width: this.offsetWidth, height: 20 }; }
 }
 
+// A select's arrow takes 20 px of its border box beside its option's text, borders and padding.
+const ARROW = 20;
+
+class FakeSelect {
+  constructor() {
+    this.type = 'select-one';
+    this.className = '';
+    this.style = {};
+    /** @type {{ textContent: string }[]} */
+    this.selectedOptions = [];
+  }
+  /** @param {{ textContent: string }} option */
+  append(option) { this.selectedOptions = [option]; }
+  remove() {}
+  // As a probe (width auto), it takes its option's width; borders 1 px each, padding 4 px each.
+  getBoundingClientRect() { return { width: this.selectedOptions[0].textContent.length * CHARACTER_WIDTH + 10 + ARROW }; }
+}
+
 globalThis.Element = FakeInput;
 globalThis.HTMLInputElement = FakeInput;
-globalThis.HTMLSelectElement = class {};
+globalThis.HTMLSelectElement = FakeSelect;
 // The hidden hint copies below are plain objects.
 globalThis.HTMLElement = Object;
 globalThis.getComputedStyle = () => ({
@@ -67,6 +85,8 @@ globalThis.document = {
         setAttribute() {}, remove() { this.removed = true; }
       };
     }
+    if (tag === 'select') return new FakeSelect();
+    if (tag === 'option') return { textContent: '' };
     return new FakeInput({ type: 'text', offsetWidth: 64, paddingInClientWidth: true });
   },
 };
@@ -132,6 +152,16 @@ test("a field's hidden hint copy reserves the room of the field's buttons, whate
     assert.deepEqual(hintCopyOf(new FakeInput({ type, offsetWidth: 64, paddingInClientWidth: false })),
       { className: 'gfs-input gfs-query', hint: 'Standard', buttonRoom: room }, type);
   }
+});
+
+test("a select's hidden copy takes the option it shows and reserves its arrow's room", () => {
+  // The select takes its shown option's width, as an input takes its hint's: a longer
+  // option chosen makes the copy, and so the select, wider.
+  const select = new FakeSelect();
+  select.selectedOptions = [{ textContent: ' Auto (default) ' }];
+  assert.deepEqual(hintCopyOf(select), { className: 'gfs-input gfs-query', hint: 'Auto (default)', buttonRoom: `${ARROW}px` });
+  select.selectedOptions = [{ textContent: 'Automatic (per label)' }];
+  assert.equal(hintCopyOf(select).hint, 'Automatic (per label)');
 });
 
 /** A keydown of Escape sent to `target`; `stopped` says whether a listener stopped it. */

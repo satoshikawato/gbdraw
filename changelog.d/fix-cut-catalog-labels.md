@@ -3,3 +3,5 @@
   need more room, their row wraps instead of cutting or overlapping the text.
 - Fixed: in the Web app, a Session title too long for the header's button, or a list showing a value wider than the list,
   now shows its whole text in a tooltip on pointer and on keyboard focus.
+- Fixed: in the Web app, the Preset scheme, Record size mode, title Position, Label rendering and color mode menus show
+  their chosen option whole in every interface language; a row that cannot hold it wraps instead of cutting the text.

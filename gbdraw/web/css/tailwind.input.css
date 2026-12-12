@@ -104,16 +104,22 @@
     /* After .form-input: its padding would clip the compact fields, and its background would hide
        the "(auto)" value drawn behind a transparent input. */
     .form-input-compact { font-size: max(10px, var(--ui-text-floor, 0px)); padding: 0.2rem 0.5rem; line-height: 1.2; height: 1.5rem; }
-    /* A field at least as wide as its hint: a hidden copy of the hint, with the field's own classes (so its padding,
-       border and font), shares the field's grid cell and sets its width; it adds the room the field's buttons take
-       (a number field's spin buttons, a search field's clear button), --hint-button-room, which app/field-hint.js
-       measures and writes on the copy with its hint and classes. The field fills the cell. A row of such fields wraps
-       where they do not fit (OV-3900, OV-3901). */
+    /* A field at least as wide as its hint, a select at least as wide as its shown option: a hidden copy of the hint
+       or option, with the field's own classes (so its padding, border and font), shares the field's grid cell and sets
+       its width; it adds the room the field's buttons take (a number field's spin buttons, a search field's clear
+       button, a select's arrow), --hint-button-room, which app/field-hint.js measures and writes on the copy with its
+       text and classes. The field fills the cell. A row of such fields wraps where they do not fit (OV-3900, OV-3901,
+       OV-4014). */
     .hint-width-field { display: grid; }
     .hint-width-field > * { grid-area: 1 / 1; }
     .hint-width-field > [data-hint-width] { visibility: hidden; white-space: nowrap; }
     .hint-width-field > [data-hint-width]::after { content: ''; display: inline-block; width: var(--hint-button-room, 0px); }
-    .hint-width-field > input { width: 0; min-width: 100%; }
+    .hint-width-field > :is(input, select) { width: 0; min-width: 100%; }
+    /* Settings in two equal columns while each pair fits; a cell that needs more than half the row (a select showing a
+       long option, OV-4014) takes a line of its own, at the width it needs, and the cells after it keep their width.
+       A .basis-full cell takes the whole row. */
+    .field-pairs { --field-pairs-gap: 0.375rem; display: flex; flex-wrap: wrap; gap: var(--field-pairs-gap); }
+    .field-pairs > * { flex: 0 1 calc(50% - var(--field-pairs-gap) / 2); }
     .auto-value-input { display: block; width: 100%; box-sizing: border-box; background: transparent; position: relative; z-index: 1; }
     .track-slot-geometry-input { height: 1.5rem; padding-inline-end: 1.55rem !important; background: transparent; position: relative; z-index: 1; }
     /* A disabled field dims like a disabled .btn, and so do the "(auto)" value and unit drawn with it.
