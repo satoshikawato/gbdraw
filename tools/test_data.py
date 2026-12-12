@@ -18,8 +18,9 @@ the URL fails, and checks the sha256 of every copy. Cache entries are read-only
 and placed by hard link, so a writer must replace a placed file
 (``replace_file``) instead of writing into it. fetch replaces a file that
 differs from its row, or removes a file of the Gallery Release folders that
-no row names, only when the cache holds the file's bytes; any other file
-(saved by hand) is kept and listed. pytest runs fetch once at start.
+no row names, only when the cache holds the file's bytes, and lists what it
+removed; any other file (saved by hand) is kept and listed. pytest runs fetch
+once at start.
 
 ``upload`` uploads every listed file its Release lacks (after the Gallery was
 regenerated); ``prune`` deletes Gallery assets that nothing still names.
@@ -373,14 +374,20 @@ def _cache_copy(cache: Path, item: InputFile, path: Path) -> bool:
 
 
 def cache_files(files: Iterable[InputFile], *, cache: Path, root: Path = PROJECT_ROOT) -> None:
-    """Add the file at the path of each row to ``cache``, so a later fetch may replace or remove it.
+    """Add the file at the path of each row to ``cache`` and place the entry there, as fetch does.
 
     The Gallery manifest writer calls this for the outputs it records: fetch
     keeps only files whose bytes the cache lacks, that is, files saved by hand.
+    Placed by hard link, an output keeps its entry from the 14-day tidy while
+    this checkout links to it, so a rebase after an idle spell still replaces it.
     """
 
     for item in files:
-        _cache_copy(cache, item, root / item.path)
+        path, entry = root / item.path, cache / item.sha256
+        if path.is_file() and entry.is_file() and os.path.samefile(path, entry):
+            continue
+        if _holds(path, item) and _cache_copy(cache, item, path):
+            _place(entry, path)
 
 
 def _store(cache: Path, item: InputFile, chunks: Iterable[bytes]) -> bool:
@@ -560,13 +567,14 @@ def _fetch_collection(collection: Collection, root: Path, log: Log) -> list[Inpu
 
     A present file that differs from its row, and a file under the collection's
     folders that no row names, is replaced or removed only when the cache holds
-    its bytes; fetch never discards bytes it cannot put back. It keeps the
-    others (files saved by hand) and lists them.
+    its bytes; fetch never discards bytes it cannot put back. It lists the
+    files it removed, and keeps the others (files saved by hand) and lists them.
     """
 
     cache = collection.cache
     pending: list[InputFile] = []
     kept: list[str] = []
+    removed: list[str] = []
     for item in collection.files:
         identity = _identity(root / item.path)
         if identity == (item.size, item.sha256):
@@ -587,12 +595,18 @@ def _fetch_collection(collection: Collection, root: Path, log: Log) -> list[Inpu
             identity = _identity(path)
             if identity is not None and _in_cache(cache, identity):
                 path.unlink()
+                removed.append(relative)
             else:
                 kept.append(relative)
 
     def prefixed(message: str) -> None:
         log(f"{collection.label}: {message}")
 
+    if removed:
+        prefixed(
+            f"removed {len(removed)} file(s) the manifest does not name, whose bytes the cache holds: {', '.join(removed)}."
+            " An unchanged copy of an output saved under a new name is one (CONTRIBUTING.md, Files kept in Releases)."
+        )
     if kept:
         prefixed(
             f"kept {len(kept)} file(s) whose bytes the cache does not hold (saved by hand?): {', '.join(kept)}."

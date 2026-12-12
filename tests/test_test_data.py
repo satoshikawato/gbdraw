@@ -378,9 +378,13 @@ def test_fetch_removes_release_folder_files_the_manifest_dropped_when_the_cache_
     assert sorted(path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file()) == sorted(
         relative for relative in files if relative != "gbdraw/web/gallery/media/demo/manual-01-01-dropped.webp"
     )
-    (kept,) = [message for message in messages if "kept" in message]
+    (kept,) = [message for message in messages if ": kept " in message]
     assert "gbdraw/web/gallery/sessions/new-by-hand.gbdraw" in kept
     assert ".tmp" not in kept
+    # A removed file is listed too: a copy of a Gallery output made to start a new example goes this way.
+    (removed,) = [message for message in messages if ": removed " in message]
+    assert "removed 1 file(s)" in removed
+    assert "gbdraw/web/gallery/media/demo/manual-01-01-dropped.webp" in removed
 
 
 def test_cache_tidying_keeps_an_entry_a_checkout_still_links_to(

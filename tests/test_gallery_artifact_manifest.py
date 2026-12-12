@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -540,6 +542,45 @@ def test_the_manifest_writer_adds_regenerated_outputs_to_the_cache(one_row_galle
     _recorded(published)
     assert test_data.fetch(root=manifest_tool.REPO_ROOT, require=True, log=lambda _: None) == ()
     assert session.read_bytes() == published
+
+
+def test_a_tool_output_stays_linked_to_its_cache_entry_so_an_idle_checkout_rebases_cleanly(
+    one_row_gallery: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session, gallery_cache = one_row_gallery
+    published, dev = b"PK the Session as published\n", b"PK the Session dev regenerated later\n"
+    gallery_cache.mkdir(parents=True)
+    for content in (published, dev):
+        (gallery_cache / hashlib.sha256(content).hexdigest()).write_bytes(content)
+    _recorded(published)
+
+    # A Gallery tool rewrites the output with the same bytes (a new inode).
+    with manifest_tool.regenerating_gallery_outputs():
+        test_data.replace_file(session, published)
+
+    entry = gallery_cache / hashlib.sha256(published).hexdigest()
+    assert session.stat().st_ino == entry.stat().st_ino
+    # The checkout sits idle 15 days while another checkout on dev fetches.
+    old = time.time() - 15 * 86400
+    os.utime(entry, (old, old))
+    checkout = manifest_tool.MANIFEST_PATH
+    other = tmp_path / "other" / test_data.GALLERY_MANIFEST_GIT_PATH
+    other.parent.mkdir(parents=True)
+    monkeypatch.setattr(manifest_tool, "MANIFEST_PATH", other)
+    _recorded(dev)
+    monkeypatch.setattr(test_data, "GALLERY_MANIFEST_PATH", other)
+    assert test_data.fetch(root=tmp_path / "other", require=True, log=lambda _: None) == ()
+    assert entry.is_file()
+    # The idle checkout rebases onto dev: fetch replaces its output and the next write records dev's.
+    monkeypatch.setattr(manifest_tool, "MANIFEST_PATH", checkout)
+    monkeypatch.setattr(test_data, "GALLERY_MANIFEST_PATH", checkout)
+    _recorded(dev)
+    messages: list[str] = []
+    assert test_data.fetch(root=manifest_tool.REPO_ROOT, require=True, log=messages.append) == ()
+    assert not [message for message in messages if ": kept " in message]
+    assert session.read_bytes() == dev
+    assert manifest_tool.main(["--write"]) == 0
+    assert _row_sha256() == hashlib.sha256(dev).hexdigest()
 
 
 def test_the_manifest_is_not_a_refresh_transaction_target() -> None:

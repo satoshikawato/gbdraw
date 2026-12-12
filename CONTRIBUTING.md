@@ -193,10 +193,13 @@ one replaces the file instead of writing into it.
 
 `fetch` replaces a file that differs from the manifest, or removes a file
 under the four Gallery output folders that the manifest no longer names, only
-when your cache holds the file's bytes. The Gallery tools add their outputs
-to the cache when they rewrite the manifest, so only a file you saved by hand,
-such as a Session saved from the Web app, is kept; `fetch` lists it. To
-discard it, delete it and run `fetch` again.
+when your cache holds the file's bytes, and lists the files it removed. An
+unchanged copy of a Gallery output saved there under a new name is removed
+too: to start a new example from a copy, edit the copy elsewhere and move it
+in, since pytest and every Gallery tool run `fetch` first. The Gallery
+tools add their outputs to the cache when they rewrite the manifest, so only a
+file you saved by hand, such as a Session saved from the Web app, is kept;
+`fetch` lists it. To discard it, delete it and run `fetch` again.
 
 #### Changing a test input
 
