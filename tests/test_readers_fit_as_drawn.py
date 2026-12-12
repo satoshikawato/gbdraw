@@ -15,6 +15,7 @@ from Bio.Seq import Seq
 from Bio.SeqFeature import FeatureLocation, SeqFeature
 from Bio.SeqRecord import SeqRecord
 
+import gbdraw
 from gbdraw.analysis.protein_colinearity import (
     extract_cds_proteins,
     extract_web_stable_cds_proteins,
@@ -221,6 +222,33 @@ def test_a_reversed_record_drawn_circular_reads_the_span_over_its_origin(case: s
         plan.records, plan.transforms, circle_diagram=mode == "circular",
     )] == [_features(record) for record in plan.records]
     assert _proteins(plan.records, record_transforms=plan.transforms)["x"] == (10 if case == "A" else 3)
+
+
+@pytest.mark.parametrize("drawing", ["circular", "linear-drawn-circular", "linear-drawn-linear"])
+@pytest.mark.parametrize("topology", TOPOLOGIES)
+def test_a_record_holding_the_reversed_form_is_drawn_over_its_origin_where_drawn_as_a_circle(
+    topology: str, drawing: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """OV-4227: an in-memory record that already holds ``x`` in the form a reversal writes (``[-10:20]``) draws it
+    over the origin wherever the record is drawn as a circle, as the same record unreversed does, and names no
+    feature outside its record; Linear drawing it linear leaves ``x`` out and names it."""
+
+    record = _whole_a(topology)[0].reverse_complement(
+        id="xr", name="xr", description=".", annotations=True, features=True,
+    )
+    assert _features(record)["x"] == "[-10:20](-)"
+    draw = gbdraw.draw_circular if drawing == "circular" else gbdraw.draw_linear
+    displays = None if drawing == "circular" else [RecordDisplayOptions(is_circular=drawing == "linear-drawn-circular")]
+    with caplog.at_level("WARNING", logger="gbdraw.api.input_summary"):
+        svg = draw([record], record_displays=displays).to_svg(interactive=True)
+    outside = [entry.getMessage() for entry in caplog.records if "does not fit in the record" in entry.getMessage()]
+    drawn_as_a_circle = drawing != "linear-drawn-linear"
+    assert ('"locus_tag":["x"]' in svg) is drawn_as_a_circle
+    assert '"locus_tag":["in"]' in svg
+    assert outside == ([] if drawn_as_a_circle else [
+        "Record xr (in-memory record): left out 1 feature that does not fit in the record's 100 bp: "
+        "CDS complement(-9..20) (x)."
+    ])
 
 
 @pytest.mark.parametrize("topology", TOPOLOGIES)
