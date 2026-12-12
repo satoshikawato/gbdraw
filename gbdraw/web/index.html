@@ -2635,9 +2635,9 @@
                 <span id="session-save-help" class="sr-only">{{ t('Save stores the current Result and generation settings draft. It does not Generate.') }}</span>
                 <div class="app-session-actions flex items-center gap-1 min-w-0">
                     <span class="app-session-label truncate text-[10px] uppercase tracking-wide text-slate-500 font-semibold">{{ t('Session') }}</span>
-                    <button @click="editSessionTitle" class="app-session-button text-[11px] font-semibold text-slate-600 hover:text-blue-700 px-1 py-0.5 rounded border border-slate-200 bg-white flex items-center gap-0.5 w-32 min-w-0 justify-start" :disabled="!semanticMutationAvailable">
+                    <button @click="editSessionTitle" data-cut-text class="app-session-button text-[11px] font-semibold text-slate-600 hover:text-blue-700 px-1 py-0.5 rounded border border-slate-200 bg-white flex items-center gap-0.5 w-32 justify-start" :class="sessionTitleShown.whole ? 'min-w-min' : 'min-w-0'" :disabled="!semanticMutationAvailable">
                         <i class="ph ph-pencil-simple" aria-hidden="true"></i>
-                        <span dir="auto" class="truncate">{{ sessionTitleLabel }}</span>
+                        <span dir="auto" class="truncate">{{ sessionTitleShown.label }}</span>
                     </button>
                 </div>
 
@@ -4679,21 +4679,19 @@
                         <div class="mt-2 space-y-3 pt-2 border-t border-slate-200">
                             <div class="text-xs space-y-1" data-figure-size-field>
                                 <span class="input-label text-[10px] mb-1">{{ t('Figure size') }} <help-tip id="help-figure-size" :text="t('The size of the whole figure, legend and title included. The map is fitted to it; font sizes and line widths stay as set. Leave a side empty for Auto.')"></help-tip></span>
-                                <div class="flex items-center gap-1">
-                                    <label for="figure-width" class="w-12 shrink-0 text-[11px] text-slate-600">{{ t('Width') }}</label>
-                                    <auto-value-field class="flex-1 min-w-0" :visible="figureWidthAmount === ''" :text="t('Auto')">
+                                <div class="grid grid-cols-[minmax(3rem,max-content)_minmax(0,1fr)_auto] items-center gap-1">
+                                    <label for="figure-width" class="text-[11px] text-slate-600">{{ t('Width') }}</label>
+                                    <auto-value-field class="min-w-0" :visible="figureWidthAmount === ''" :text="t('Auto')">
                                         <input type="number" id="figure-width" min="0" step="any" v-committed-value="figureWidthAmount" @change="changeFigureSize($event, 'width', 'amount')" :aria-label="t('Figure width')" aria-describedby="help-figure-size" class="form-input form-input-compact auto-value-input w-full" :disabled="!semanticMutationAvailable">
                                     </auto-value-field>
-                                    <select id="figure-width-unit" :value="figureWidthUnit" @change="changeFigureSize($event, 'width', 'unit')" :aria-label="t('Figure width unit')" class="form-input form-input-compact text-xs py-1 w-auto shrink-0" :disabled="!semanticMutationAvailable">
+                                    <select id="figure-width-unit" :value="figureWidthUnit" @change="changeFigureSize($event, 'width', 'unit')" :aria-label="t('Figure width unit')" class="form-input form-input-compact text-xs py-1 w-auto" :disabled="!semanticMutationAvailable">
                                         <option v-for="unit in figureLengthUnits" :key="unit" :value="unit">{{ unit }}</option>
                                     </select>
-                                </div>
-                                <div class="flex items-center gap-1">
-                                    <label for="figure-height" class="w-12 shrink-0 text-[11px] text-slate-600">{{ t('Height') }}</label>
-                                    <auto-value-field class="flex-1 min-w-0" :visible="figureHeightAmount === ''" :text="t('Auto')">
+                                    <label for="figure-height" class="text-[11px] text-slate-600">{{ t('Height') }}</label>
+                                    <auto-value-field class="min-w-0" :visible="figureHeightAmount === ''" :text="t('Auto')">
                                         <input type="number" id="figure-height" min="0" step="any" v-committed-value="figureHeightAmount" @change="changeFigureSize($event, 'height', 'amount')" :aria-label="t('Figure height')" aria-describedby="help-figure-size" class="form-input form-input-compact auto-value-input w-full" :disabled="!semanticMutationAvailable">
                                     </auto-value-field>
-                                    <select id="figure-height-unit" :value="figureHeightUnit" @change="changeFigureSize($event, 'height', 'unit')" :aria-label="t('Figure height unit')" class="form-input form-input-compact text-xs py-1 w-auto shrink-0" :disabled="!semanticMutationAvailable">
+                                    <select id="figure-height-unit" :value="figureHeightUnit" @change="changeFigureSize($event, 'height', 'unit')" :aria-label="t('Figure height unit')" class="form-input form-input-compact text-xs py-1 w-auto" :disabled="!semanticMutationAvailable">
                                         <option v-for="unit in figureLengthUnits" :key="unit" :value="unit">{{ unit }}</option>
                                     </select>
                                 </div>
@@ -4817,7 +4815,7 @@
                                             <div class="inline-flex min-w-0 max-w-full items-center gap-1 text-xs font-semibold">
                                                 <button
                                                     type="button"
-                                                    class="inline-flex min-w-0 items-center gap-1 text-start select-none"
+                                                    class="inline-flex items-center gap-1 text-start select-none"
                                                     :class="linearTrackSlotsPanelOpen ? 'text-blue-600' : 'text-slate-700 hover:text-blue-600'"
                                                     :aria-expanded="linearTrackSlotsPanelOpen ? 'true' : 'false'"
                                                     aria-controls="linear-custom-track-slots-panel"
@@ -4826,7 +4824,7 @@
                                                     @click="toggleLinearTrackSlotsPanel"
                                                 >
                                                     <i class="ph" :class="linearTrackSlotsPanelOpen ? 'ph-caret-down' : 'ph-caret-right'" aria-hidden="true"></i>
-                                                    <span class="truncate">{{ t('Custom Track Slots') }}</span>
+                                                    <span>{{ t('Custom Track Slots') }}</span>
                                                 </button>
                                                 <setting-note id="linear-custom-track-slots-timing" setting="track-slots"></setting-note>
                                                 <help-tip id="help-linear-custom-track-slots" :label="t('Help: Custom Track Slots')" :text="t('Edit the explicit linear track stack. Opening or closing this panel does not enable or alter the stack. Arrows reorder within the current side; Row actions move rows across the boundary.')"></help-tip>
@@ -5195,7 +5193,7 @@
                                             <div class="inline-flex min-w-0 max-w-full items-center gap-1 text-xs font-semibold">
                                                 <button
                                                     type="button"
-                                                    class="inline-flex min-w-0 items-center gap-1 text-start select-none"
+                                                    class="inline-flex items-center gap-1 text-start select-none"
                                                     :class="circularTrackSlotsPanelOpen ? 'text-blue-600' : 'text-slate-700 hover:text-blue-600'"
                                                     :aria-expanded="circularTrackSlotsPanelOpen ? 'true' : 'false'"
                                                     data-track-slots-toggle
@@ -5205,7 +5203,7 @@
                                                     @click="toggleCircularTrackSlotsPanel"
                                                 >
                                                     <i class="ph" :class="circularTrackSlotsPanelOpen ? 'ph-caret-down' : 'ph-caret-right'" aria-hidden="true"></i>
-                                                    <span class="truncate">{{ t('Custom Track Slots') }}</span>
+                                                    <span>{{ t('Custom Track Slots') }}</span>
                                                 </button>
                                                 <setting-note id="circular-custom-track-slots-timing" setting="track-slots"></setting-note>
                                                 <help-tip id="help-circular-custom-track-slots" :label="t('Help: Custom Track Slots')" :text="t('Edit the explicit circular stack. Opening or closing this panel does not enable or alter the stack. Rows above Axis render outside and rows below Axis render inside.')"></help-tip>
@@ -5884,9 +5882,9 @@
                                     </div>
                                 </details>
 
-                                <div class="mt-2 p-2 bg-slate-50 rounded border border-slate-200 flex gap-2 items-end">
-                                    <div class="flex-grow min-w-0">
-                                        <label class="text-[9px] font-bold text-slate-500 block mb-1">{{ t('ADD KEY') }}</label>
+                                <div class="mt-2 p-2 bg-slate-50 rounded border border-slate-200 flex flex-wrap gap-2 items-end">
+                                    <div class="flex-1">
+                                        <label class="text-[9px] font-bold text-slate-500 block mb-1 whitespace-nowrap">{{ t('ADD KEY') }}</label>
                                         <select v-model="newColorFeat" :aria-label="t('Add key')" class="form-input text-xs py-1 px-2 h-8" :disabled="!semanticMutationAvailable">
                                             <option v-for="k in defaultColorKeys" :value="k">{{ k }}</option>
                                         </select>

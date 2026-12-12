@@ -39,9 +39,9 @@
 // - a notice shown before a choice (Session loaded; the Region Annotations panel notice) shows in the chosen
 //   language (OV-2796, OV-3674); so do an open feature popup's Details rows and its record rotation section (OV-3676);
 // - in all 17 languages, in Circular and Linear (with a feature selected, a color rule, and then a File card's names
-//   block): every shown empty field shows its whole hint, judged by app/field-hint.js hintFit (OV-3901), and every
-//   shown button keeps its label inside its box (OV-4013; a label that the truncate rule ends with an ellipsis counts
-//   by that element's box);
+//   block): no shown text from the shown language's catalog is cut (a field's hint, judged by app/field-hint.js
+//   textFit, OV-3901; a select's shown option; a text ended with an ellipsis; a text leaving its box or its button,
+//   OV-4013, OV-4014), and a cut user text shows whole on pointer and focus through app/field-hint.js (OV-4016);
 // - storage that throws, or a catalog that fails to load, leaves English.
 // - in every language, the "Suggest a translation fix" link beside the menu is
 //   named in that language (English where the catalog has no entry), opens a
@@ -560,16 +560,9 @@ test('Thai shows its catalog in the header and the rail, in a Thai font and at 1
 // finished at once, not awaited: with a trace recording, as on a CI retry, they never end and the test timed out.
 const definitionStyleFit = (page) => evaluateWithRetainedPromise(page, async () => {
   document.getAnimations().filter((animation) => animation instanceof CSSTransition).forEach((animation) => animation.finish());
-  // A field's hint is judged by hintFit of app/field-hint.js, the rule that shows a cut hint's tooltip.
-  const { hintFit } = await import(new URL('js/app/field-hint.js', document.baseURI).href);
-  // A word of a box: its text's width against the box's width inside its padding and border.
-  const overflows = (box) => {
-    const style = getComputedStyle(box);
-    const range = document.createRange();
-    range.selectNodeContents(box);
-    const room = box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-    return range.getBoundingClientRect().width > room + 0.5 || box.scrollWidth > box.clientWidth;
-  };
+  // A field's hint and a box's word are judged by textFit of app/field-hint.js, the rule that shows a cut text's
+  // tooltip: the text's width against the box's width inside its padding and border.
+  const { textFit } = await import(new URL('js/app/field-hint.js', document.baseURI).href);
   const misfits = [];
   const blocks = [...document.querySelectorAll('details[data-definition-line-style]')].filter((block) => block.getClientRects().length > 0);
   for (const block of blocks) {
@@ -580,7 +573,7 @@ const definitionStyleFit = (page) => evaluateWithRetainedPromise(page, async () 
       const box = field.getBoundingClientRect();
       if (box.left < edge.left - 0.5 || box.right > edge.right + 0.5) misfits.push(`${part} outside`);
       const text = field.matches('input') ? field.placeholder : field.textContent.trim();
-      if (text && (field.matches('input') ? hintFit(field)?.cut === true : overflows(field))) misfits.push(`${part} cut ${text}`);
+      if (text && textFit(field)?.cut === true) misfits.push(`${part} cut ${text}`);
     }
   }
   return { rows: blocks.length, misfits: [...new Set(misfits)] };
@@ -657,59 +650,115 @@ test('a Linear definition line Style row holds its hints and Color state in ever
   expect(errors).toEqual([]);
 });
 
-// The shown empty fields whose hint is cut, each as "<field>: "<hint>" needs <n> px, room <n> px", after every section
-// and File card is opened. The judge is hintFit of app/field-hint.js, imported from the page (the module instance the
-// app runs): the rule that shows a cut hint's tooltip, with the measured spin and clear-button room.
-const cutHints = (page) => evaluateWithRetainedPromise(page, async () => {
+// Every shown text that is cut, after every section and File card is opened, each as
+// "<kind> <source> "<text>" over <n> px :: <element>". One rule: a text from the shown language's catalog (a value of
+// its catalog or an English key; `{name}` parameters match any text) is never cut, and user content is cut only where
+// app/field-hint.js shows it whole on pointer and keyboard focus. Kinds: `hint` (a field's hint) and `option` (a select's
+// shown option), judged by textFit of app/field-hint.js, imported from the page (the module instance the app runs);
+// `ellipsis` (a text that a clipping box ends with an ellipsis); `spill` (a text leaving its box: the content box of its
+// nearest block, and of its button, where a text that a box ends with an ellipsis counts by that box, OV-4013). A box's
+// content box is its unrounded border box (`getBoundingClientRect`) less its borders and padding: `clientWidth` is
+// rounded to whole pixels while a text's edges are not.
+const cutTexts = (page) => evaluateWithRetainedPromise(page, async () => {
   document.querySelectorAll('details:not(.action-menu), [data-linear-source-fold]').forEach((details) => { details.open = true; });
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   document.getAnimations().filter((animation) => animation instanceof CSSTransition).forEach((animation) => animation.finish());
-  const { hintFit } = await import(new URL('js/app/field-hint.js', document.baseURI).href);
-  return [...document.querySelectorAll('input[placeholder]')].flatMap((field) => {
-    const fit = field.closest('svg') ? null : hintFit(field);
-    return fit?.cut ? [`${field.getAttribute('aria-label') || field.placeholder}: "${field.placeholder}" needs ${fit.hint.toFixed(1)} px, room ${fit.room.toFixed(1)} px`] : [];
-  });
-});
-
-// The shown buttons whose label is wider than the button's content box (its width less borders and padding), each as
-// "<label> (<name>) spills <n> px". The label is the text and icons the button holds; a text cut by the shared
-// `truncate` rule (overflow hidden, ending with an ellipsis) is drawn inside its own box, so that box counts (OV-4013).
-const spilledLabels = (page) => page.evaluate(() => {
-  const clipsWithEllipsis = (style) => style.textOverflow === 'ellipsis' && style.overflowX !== 'visible';
-  const extent = (node) => {
-    if (node.nodeType === Node.TEXT_NODE) {
-      if (!node.data.trim()) return [];
-      const range = document.createRange();
-      range.selectNodeContents(node);
-      return [range.getBoundingClientRect()];
-    }
-    if (!(node instanceof Element)) return [];
-    const style = getComputedStyle(node);
-    if (style.display === 'none') return [];
-    const box = node.getBoundingClientRect();
-    return clipsWithEllipsis(style) ? [box] : [box, ...[...node.childNodes].flatMap(extent)];
+  const { textFit, cutTextHolder } = await import(new URL('js/app/field-hint.js', document.baseURI).href);
+  const normal = (text) => String(text || '').replace(/\s+/g, ' ').trim();
+  const texts = new Set();
+  const templates = [];
+  const add = (value) => {
+    const text = normal(value);
+    if (!text) return;
+    if (/\{\w+\}/.test(text)) {
+      templates.push(new RegExp(`^${text.split(/\{\w+\}/).map((part) => part.replace(/[.*+?^$()|[\]\\]/g, '\\$&')).join('.+')}$`));
+    } else texts.add(text);
   };
-  return [...document.querySelectorAll('button, [role="button"]')].flatMap((button) => {
-    if (button.closest('svg') || !button.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return [];
-    const style = getComputedStyle(button);
-    const rects = clipsWithEllipsis(style) ? [] : [...button.childNodes].flatMap(extent).filter((rect) => rect.width > 0);
-    if (!rects.length) return [];
-    const left = button.getBoundingClientRect().left + button.clientLeft + parseFloat(style.paddingLeft);
-    const right = left + button.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-    const spill = Math.max(0, left - Math.min(...rects.map((rect) => rect.left)))
-      + Math.max(0, Math.max(...rects.map((rect) => rect.right)) - right);
-    return spill > 0.5 ? [`"${button.textContent.trim()}" (${button.getAttribute('aria-label') || button.title}) spills ${spill.toFixed(1)} px`] : [];
-  });
+  const catalog = async (tag) => (await import(new URL(`js/utils/i18n-catalogs/${tag}.js`, document.baseURI).href)).default;
+  // English keys, without their context.
+  for (const key of Object.keys(await catalog('de'))) add(key.split('\u0004').pop());
+  const language = document.documentElement.lang;
+  if (language !== 'en') {
+    for (const value of Object.values(await catalog(language))) (typeof value === 'string' ? [value] : Object.values(value)).forEach(add);
+  }
+  const source = (text) => (texts.has(text) || templates.some((pattern) => pattern.test(text)) ? 'catalog' : 'user');
+  const shown = (element) => element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+    && element.getBoundingClientRect().width > 1 && element.getBoundingClientRect().height > 1;
+  const contentBox = (element) => {
+    const style = getComputedStyle(element);
+    const box = element.getBoundingClientRect();
+    const left = box.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
+    return { left, right: box.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight) };
+  };
+  const clipsWithEllipsis = (element) => {
+    const style = getComputedStyle(element);
+    return style.textOverflow === 'ellipsis' && style.overflowX !== 'visible';
+  };
+  const describe = (element) => [element, element.parentElement].filter(Boolean).map((part) => part.tagName.toLowerCase()
+    + (part.getAttribute('aria-label') ? `[${part.getAttribute('aria-label').slice(0, 40)}]` : '')
+    + (typeof part.className === 'string' && part.className ? `.${part.className.trim().split(/\s+/).slice(0, 3).join('.')}` : '')).join(' < ');
+  // A user text that app/field-hint.js shows whole: its element's holder is cut with this very text.
+  const shownWhole = (element, text) => {
+    const holder = cutTextHolder(element);
+    const fit = holder ? textFit(holder) : null;
+    return fit?.cut === true && fit.text === text;
+  };
+  const cut = [];
+  const judge = (kind, element, text, over) => {
+    const from = source(text);
+    if (from === 'user' && kind !== 'spill' && shownWhole(element, text)) return;
+    cut.push(`${kind} ${from} "${text}" over ${over.toFixed(1)} px :: ${describe(element)}`);
+  };
+  for (const element of document.querySelectorAll('body *')) {
+    if (element.closest('svg') || !shown(element)) continue;
+    if (element.matches('input, select')) {
+      const fit = textFit(element);
+      if (fit?.cut) judge(element.matches('input') ? 'hint' : 'option', element, normal(fit.text), fit.width - fit.room);
+    } else if (clipsWithEllipsis(element)) {
+      const text = normal(element.textContent);
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const extent = range.getBoundingClientRect();
+      const box = contentBox(element);
+      const over = Math.max(box.left - extent.left, extent.right - box.right);
+      if (text && over > 0.5) judge('ellipsis', element, text, over);
+    }
+  }
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const parent = node.parentElement;
+    if (!node.data.trim() || !parent || parent.closest('svg, option, select, script, style, template') || !shown(parent)) continue;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    let extent = range.getBoundingClientRect();
+    if (extent.width < 1) continue;
+    // A text that a box ends with an ellipsis is drawn inside that box: it counts by the outermost such box.
+    let clipped = null;
+    for (let element = parent; element && element !== document.body; element = element.parentElement) {
+      if (clipsWithEllipsis(element)) clipped = element;
+    }
+    if (clipped) extent = clipped.getBoundingClientRect();
+    let block = parent;
+    while (block.parentElement && getComputedStyle(block).display === 'inline') block = block.parentElement;
+    const button = parent.closest('button, [role="button"]');
+    for (const box of new Set([...(clipped ? [] : [block]), ...(button ? [button] : [])])) {
+      const room = contentBox(box);
+      const over = Math.max(room.left - extent.left, extent.right - room.right);
+      if (over > 0.5) judge('spill', box, normal(clipped ? clipped.textContent : node.data), over);
+    }
+  }
+  return [...new Set(cut)];
 });
 
-// In every UI language, every shown empty field shows its whole hint and every shown button keeps its label inside its
-// box (a label that the truncate rule ends with an ellipsis counts by that element's box), in
+// In every UI language, no shown text from the catalog is cut (a field's hint, a select's shown option, a text ended with
+// an ellipsis, a text leaving its box or its button), and a cut user text (the fr Add key select's "gene", a Session
+// title) shows whole on pointer and keyboard focus through app/field-hint.js (`cutTexts`), in
 // Circular (a new drawing) and in Linear (a Gallery Session, its Preview feature search toolbar shown, with one feature
 // selected and the selection's Legend name cleared, and one color rule, whose row adds a Legend name field; the app's
 // Python checks a new rule's pattern, so the rule is added once the Session has loaded), then with the File card's
-// names block shown (a File-level Organism set). A miss names the language, mode, field or button, and the hint's need
-// and room or the label's spill (OV-3901, OV-4010, OV-4013).
-test('every shown empty field shows its whole hint, and every shown button keeps its label inside its box, in every language, in Circular and Linear', async ({ page }) => {
+// names block shown (a File-level Organism set). A miss names the language, mode, kind, source, text, how far it is cut
+// and its element (OV-3901, OV-4010, OV-4013, OV-4014, OV-4016).
+test('no shown catalog text is cut, and a cut user text shows whole on pointer and focus, in every language, in Circular and Linear', async ({ page }) => {
   test.setTimeout(240_000);
   await openApp(page);
   const tags = await menu(page).locator('option').evaluateAll((options) => options.map((option) => option.value));
@@ -719,7 +768,7 @@ test('every shown empty field shows its whole hint, and every shown button keeps
     for (const tag of tags) {
       await menu(page).selectOption(tag);
       await expect.poll(() => pageLanguage(page)).toBe(tag);
-      cut.push(...[...await cutHints(page), ...await spilledLabels(page)].map((miss) => `${tag} ${mode} ${miss}`));
+      cut.push(...(await cutTexts(page)).map((miss) => `${tag} ${mode} ${miss}`));
     }
     await menu(page).selectOption('en');
     await expect.poll(() => pageLanguage(page)).toBe('en');
@@ -735,7 +784,7 @@ test('every shown empty field shows its whole hint, and every shown button keeps
     app.selectedFeatureAnchorId = id;
   });
   await page.getByLabel('Selected feature legend name', { exact: true }).fill('');
-  await cutHints(page);
+  await cutTexts(page);
   await page.getByLabel('Qualifier name', { exact: true }).fill('product');
   await page.getByLabel('New color rule pattern', { exact: true }).fill('xyz');
   await page.getByRole('button', { name: 'Add color rule', exact: true }).click();
@@ -748,6 +797,43 @@ test('every shown empty field shows its whole hint, and every shown button keeps
   await expect(page.getByLabel('Default subtitle for file 1', { exact: true })).toBeVisible();
   await count('Linear File names');
   expect(cut).toEqual([]);
+});
+
+// OV-4016: a user text cut with an ellipsis (a Session title too long for the header's button, a select's shown value)
+// shows whole in the house tooltip on pointer and on keyboard focus, through app/field-hint.js; Escape hides it. The
+// default title is catalog text: its button takes its width, so it is never cut and shows no tooltip.
+test('a cut Session title or select value shows whole in the house tooltip on pointer and on keyboard focus', async ({ page }) => {
+  await openApp(page);
+  const tip = page.locator('.ui-tooltip');
+  const title = page.locator('.app-session-button');
+  await title.focus();
+  await expect.soft(tip, 'the default title is whole: no tooltip').toHaveCount(0);
+  const long = 'A Session title much longer than the header button holds';
+  await page.evaluate((text) => { window.__GBDRAW_APP__.sessionTitle = text; }, long);
+  await expect(title).toContainText(long);
+  await title.evaluate((button) => button.blur());
+  await title.focus();
+  await expect.soft(tip, 'keyboard focus on the cut title shows it whole').toHaveText(long);
+  await page.keyboard.press('Escape');
+  await expect.soft(tip, 'Escape hides the tooltip').toHaveCount(0);
+  await title.evaluate((button) => button.blur());
+  await page.mouse.move(0, 0);
+  await title.locator('i').hover();
+  await expect.soft(tip, 'the pointer on the title\'s pencil shows it whole').toHaveText(long);
+  await title.locator('span').hover();
+  await expect.soft(tip, 'and so does the pointer on its text').toHaveText(long);
+  await page.mouse.move(0, 0);
+  await expect.soft(tip, 'the pointer gone: no tooltip').toHaveCount(0);
+  await page.evaluate(() => document.querySelectorAll('details:not(.action-menu)').forEach((details) => { details.open = true; }));
+  const key = page.getByLabel('Add key', { exact: true }).first();
+  await key.selectOption('gene');
+  await key.evaluate((select) => { select.style.width = '3rem'; });
+  await key.hover();
+  await expect.soft(tip, 'the pointer on a select cut to its value shows the value whole').toHaveText('gene');
+  await key.evaluate((select) => { select.style.width = ''; });
+  await page.mouse.move(0, 0);
+  await key.hover();
+  await expect.soft(tip, 'a select that shows its whole value shows no tooltip').toHaveCount(0);
 });
 
 // Each locale row names its text style (UI_LOCALES textStyle), and the page

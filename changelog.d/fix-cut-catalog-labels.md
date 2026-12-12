@@ -1,0 +1,5 @@
+- Fixed: in the Web app, the Figure size Width and Height captions, the color rules ADD KEY caption, the Custom Track Slots
+  toggle and the header's "Untitled session" title now show their whole text in every interface language; where they
+  need more room, their row wraps instead of cutting or overlapping the text.
+- Fixed: in the Web app, a Session title too long for the header's button, or a list showing a value wider than the list,
+  now shows its whole text in a tooltip on pointer and on keyboard focus.

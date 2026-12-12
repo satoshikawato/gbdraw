@@ -1,6 +1,6 @@
 // @ts-check
 // What the header and the error notice show: the Session title as typed and
-// as the header names it, the error as the notice shows it, whether Save
+// as the header names it (and whether it shows it whole), the error as the notice shows it, whether Save
 // needs one Generate first, and the reload the notice offers. The
 // composition root passes the state as a port.
 import { normalizeUserFacingError } from '../utils/error-normalization.js';
@@ -10,8 +10,16 @@ import { t } from '../utils/i18n.js';
 const { computed } = window.Vue;
 
 /**
+ * The Session title as the header shows it. Without a title it shows the
+ * catalog text "Untitled session", which is never cut (`whole`: its button
+ * takes the label's width); a title the user typed keeps the button's width and
+ * may end with an ellipsis, shown whole on pointer and focus by app/field-hint.js.
+ * @typedef {{ label: string, whole: boolean }} SessionTitleShown
+ */
+
+/**
  * Registers the `errorDisplay`, `sessionSaveNeedsGenerate` and
- * `sessionTitleLabel` computeds; the root calls it where they stood.
+ * `sessionTitleShown` computeds; the root calls it where they stood.
  * @param {{ state: WebState }} ports
  */
 export const createSessionStatus = ({ state }) => {
@@ -28,9 +36,9 @@ export const createSessionStatus = ({ state }) => {
   const sessionSaveNeedsGenerate = computed(() => results.value.length > 0 && !state.featureCatalog.value);
   const reloadAfterOperationError = () => window.location.reload();
 
-  const sessionTitleLabel = computed(() => {
+  const sessionTitleShown = computed(/** @returns {SessionTitleShown} */ () => {
     const title = normalizeSessionTitle(sessionTitle.value);
-    return title || t('Untitled session');
+    return title ? { label: title, whole: false } : { label: t('Untitled session'), whole: true };
   });
-  return { normalizeSessionTitle, errorDisplay, sessionSaveNeedsGenerate, reloadAfterOperationError, sessionTitleLabel };
+  return { normalizeSessionTitle, errorDisplay, sessionSaveNeedsGenerate, reloadAfterOperationError, sessionTitleShown };
 };

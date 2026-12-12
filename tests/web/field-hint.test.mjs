@@ -37,12 +37,15 @@ class FakeInput {
   removeAttribute(name) { this.attributes.delete(name); }
   remove() {}
   matches(selector) { return selector === ':placeholder-shown'; }
+  closest() { return this; }
   get isConnected() { return true; }
   getClientRects() { return [{}]; }
   getBoundingClientRect() { return { left: 0, right: this.offsetWidth, top: 0, bottom: 20, width: this.offsetWidth, height: 20 }; }
 }
 
+globalThis.Element = FakeInput;
 globalThis.HTMLInputElement = FakeInput;
+globalThis.HTMLSelectElement = class {};
 // The hidden hint copies below are plain objects.
 globalThis.HTMLElement = Object;
 globalThis.getComputedStyle = () => ({

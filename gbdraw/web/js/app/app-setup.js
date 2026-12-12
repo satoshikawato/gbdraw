@@ -3117,7 +3117,7 @@ export const createAppSetup = () => {
   });
 
   const {
-    normalizeSessionTitle, errorDisplay, sessionSaveNeedsGenerate, reloadAfterOperationError, sessionTitleLabel
+    normalizeSessionTitle, errorDisplay, sessionSaveNeedsGenerate, reloadAfterOperationError, sessionTitleShown
   } = createSessionStatus({ state });
   const { canUseLinearRulerOnAxis, canUseCircularScaleStyling } = createScaleStyleAvailability({
     state, circularTrackSlotEffectiveEnabled: circularTrackSlotEditor.circularTrackSlotEffectiveEnabled
@@ -3655,7 +3655,7 @@ export const createAppSetup = () => {
     retrySpecificRuleFailure: featureActions.retrySpecificRuleFailure,
     editSpecificRuleFailure: featureActions.editSpecificRuleFailure,
     sessionTitle,
-    sessionTitleLabel,
+    sessionTitleShown,
     results,
     // The Results with the displayed Result's edits written (R1); the test hooks read them.
     currentResults: previewRuntime.currentResults,

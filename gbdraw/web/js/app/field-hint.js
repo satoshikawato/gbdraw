@@ -1,6 +1,8 @@
 // @ts-check
-// A field's hint (its placeholder): the one owner of the room it takes and of
-// showing it whole.
+// A field's hint (its placeholder): the one owner of the room it takes; and the
+// one owner of showing a cut text whole: a field's hint, a select's shown
+// option, and the text of an element marked `data-cut-text` (user content
+// that may end with an ellipsis, such as the Session title in the header).
 // - `v-hint-width` on the input of a `.hint-width-field` writes the input's
 //   hint, its classes (so its padding, border and font) and the room its
 //   buttons take (`--hint-button-room`) into the hidden copy beside it
@@ -9,19 +11,23 @@
 //   `:placeholder`, and the classes once, on the input. The copy takes the
 //   input's classes, so code that looks for the input finds it by its own
 //   attribute, not by a class.
-// - A number field's spin buttons and a search field's clear button take room
-//   from its text (Chromium keeps the clear button's room while the field is
-//   empty, OV-4010). That room is measured once per kind and font; the hidden
-//   copy reserves it and the cut check below subtracts it. `hintFit` is the
-//   one judge of a cut hint: the tooltip uses it, and a browser check can
-//   import this module from the page to read the same judgement.
-// - A hint wider than its field ends with an ellipsis (`input:placeholder-shown`
-//   in css/tailwind.input.css). While such a hint is shown and the field is
-//   under a hovering pointer or holds the focus, one house tooltip
-//   (`.ui-tooltip`, placed by utils/tooltip-placement.js) shows it whole.
-//   Escape hides it until the field is left; an Escape pressed in the field
-//   goes no further, one pressed elsewhere goes on to its popup or list. Screen readers read the hint from
-//   the placeholder, so the tooltip is `aria-hidden`.
+// - A number field's spin buttons, a search field's clear button and a
+//   select's arrow take room from its text (Chromium keeps the clear button's
+//   room while the field is empty, OV-4010). That room is measured once per
+//   kind and font; the hidden copy reserves it and the cut check below
+//   subtracts it. `textFit` is the one judge of a cut text: the tooltip uses
+//   it, and a browser check can import this module from the page to read the
+//   same judgement.
+// - A hint wider than its field, and a select's option wider than the select,
+//   end with an ellipsis (`select, input:placeholder-shown` in
+//   css/tailwind.input.css), as does a `truncate` text. While such a text is
+//   cut and its field or element is under a hovering pointer or holds the
+//   focus, one house tooltip (`.ui-tooltip`, placed by
+//   utils/tooltip-placement.js) shows it whole (OV-4016). Escape hides it until
+//   the element is left; an Escape pressed in the element goes no further, one
+//   pressed elsewhere goes on to its popup or list. Screen readers read the
+//   whole text from the placeholder, the option or the element's name, so the
+//   tooltip is `aria-hidden`.
 // app.js registers the directive and installs `FIELD_HINT_LISTENERS` on the window.
 
 import { placeTooltip } from '../utils/tooltip-placement.js';
@@ -32,7 +38,7 @@ const HINT_BUTTON_ROOM_PROPERTY = '--hint-button-room';
 /**
  * The room a field with buttons loses to them, once measured, by its kind and
  * its font (a clear button grows with the font: 11 px at 10 px, 12 px at 11 px,
- * 15 px at 16 px in Chromium; spin buttons stay 15 px).
+ * 15 px at 16 px in Chromium; spin buttons stay 15 px; a select's arrow 20 px).
  * @type {Map<string, number>}
  */
 const buttonRooms = new Map();
@@ -40,23 +46,51 @@ const buttonRooms = new Map();
 let context = null;
 
 /**
- * The width a field's buttons take from its text: a number field's spin
- * buttons, a search field's clear button, 0 for other kinds. It is the scroll
- * width a long value gains in a field of that kind over a text field of the
- * same width and font (0 where the browser takes none). The probes take the
- * field's classes and its computed font, which may come from where the field
- * sits (`font: inherit`). Measured once per kind and font.
- * @param {HTMLInputElement} field
+ * The width of a text in a field's or element's font.
+ * @param {Element} element
+ * @param {string} text
  * @returns {number}
  */
-const buttonRoom = (field) => {
-  const kind = field.type;
-  if (kind !== 'number' && kind !== 'search') return 0;
-  const { font } = getComputedStyle(field);
-  const key = `${kind} ${font}`;
-  const known = buttonRooms.get(key);
-  if (known !== undefined) return known;
-  const widths = [kind, 'text'].map((type) => {
+const textWidth = (element, text) => {
+  context ??= document.createElement('canvas').getContext('2d');
+  if (!context) return 0;
+  const style = getComputedStyle(element);
+  context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  return context.measureText(text).width;
+};
+
+/**
+ * The width a select's arrow takes from its shown option: a select sized to
+ * one option is that option's text, its borders and padding, and the arrow.
+ * @param {HTMLSelectElement} field
+ * @param {string} font
+ * @returns {number}
+ */
+const arrowRoom = (field, font) => {
+  const probe = document.createElement('select');
+  probe.className = field.className;
+  Object.assign(probe.style, { position: 'absolute', visibility: 'hidden', width: 'auto', minWidth: '0', font });
+  const option = document.createElement('option');
+  option.textContent = '1'.repeat(40);
+  probe.append(option);
+  document.body.append(probe);
+  const style = getComputedStyle(probe);
+  const room = probe.getBoundingClientRect().width - textWidth(probe, option.textContent)
+    - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth)
+    - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  probe.remove();
+  return Math.max(0, room);
+};
+
+/**
+ * The scroll width a long value gains in an input of the field's kind over a
+ * text input of the same width, classes and font.
+ * @param {HTMLInputElement} field
+ * @param {string} font
+ * @returns {number}
+ */
+const scrollRoom = (field, font) => {
+  const widths = [field.type, 'text'].map((type) => {
     const probe = document.createElement('input');
     probe.type = type;
     probe.className = field.className;
@@ -67,7 +101,29 @@ const buttonRoom = (field) => {
     probe.remove();
     return width;
   });
-  const room = Math.max(0, widths[0] - widths[1]);
+  return Math.max(0, widths[0] - widths[1]);
+};
+
+/**
+ * The width a field's buttons take from its text: a number field's spin
+ * buttons, a search field's clear button, a select's arrow, 0 for other kinds.
+ * For an input it is the scroll width a long value gains in a field of that
+ * kind over a text field of the same width and font (0 where the browser
+ * takes none). The probes take the field's classes and its computed font,
+ * which may come from where the field sits (`font: inherit`). Measured once
+ * per kind and font.
+ * @param {HTMLInputElement | HTMLSelectElement} field
+ * @returns {number}
+ */
+const buttonRoom = (field) => {
+  const select = field instanceof HTMLSelectElement;
+  const kind = field.type;
+  if (!select && kind !== 'number' && kind !== 'search') return 0;
+  const { font } = getComputedStyle(field);
+  const key = `${kind} ${font}`;
+  const known = buttonRooms.get(key);
+  if (known !== undefined) return known;
+  const room = select ? arrowRoom(field, font) : scrollRoom(field, font);
   buttonRooms.set(key, room);
   return room;
 };
@@ -96,48 +152,86 @@ export const hintWidth = {
 };
 
 /**
- * A shown hint's width against the room for it, and whether it is cut (wider
+ * A shown text's width against the room for it, and whether it is cut (wider
  * than the room by more than half a pixel).
- * @typedef {{ hint: number, room: number, cut: boolean }} HintFit
+ * @typedef {{ text: string, width: number, room: number, cut: boolean }} TextFit
  */
 
 /**
- * The fit of the hint a field shows, or null while it shows none (no hint, a
- * value, or the field not rendered). The room is the field's border box less
- * its borders, its padding and its buttons (`buttonRoom`). It starts from the
- * border box (`offsetWidth`), not from `clientWidth`, which browsers count
- * differently for a field: with its padding (Chromium 156) or without it
- * (Chromium 159).
- * @param {HTMLInputElement} field
- * @returns {HintFit | null}
+ * The text an element shows and its width: a field's hint while it is shown
+ * (no value), a select's shown option, or an element's text (with its icons,
+ * as laid out); null when it shows none.
+ * @param {Element} element
+ * @returns {{ text: string, width: number } | null}
  */
-export const hintFit = (field) => {
-  if (!field.placeholder || !field.isConnected || field.getClientRects().length === 0 || !field.matches(':placeholder-shown')) return null;
-  context ??= document.createElement('canvas').getContext('2d');
-  if (!context) return null;
-  const style = getComputedStyle(field);
-  context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-  const hint = context.measureText(field.placeholder).width;
-  const room = field.offsetWidth
-    - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth)
-    - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
-    - buttonRoom(field);
-  return { hint, room, cut: hint > room + 0.5 };
+const shownText = (element) => {
+  if (element instanceof HTMLInputElement) {
+    return element.placeholder && element.matches(':placeholder-shown')
+      ? { text: element.placeholder, width: textWidth(element, element.placeholder) } : null;
+  }
+  if (element instanceof HTMLSelectElement) {
+    const text = (element.selectedOptions[0]?.textContent ?? '').trim();
+    return text ? { text, width: textWidth(element, text) } : null;
+  }
+  const text = (element.textContent ?? '').replace(/\s+/g, ' ').trim();
+  if (!text) return null;
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  return { text, width: range.getBoundingClientRect().width };
 };
 
-/** @param {HTMLInputElement} field */
-const hintCut = (field) => hintFit(field)?.cut === true;
+/**
+ * The fit of the text an element shows (`shownText`), or null while it shows
+ * none or is not rendered. The room is the element's border box less its
+ * borders, its padding and a field's buttons (`buttonRoom`). It starts from the
+ * unrounded border box (`getBoundingClientRect`), not from `clientWidth`, which
+ * is rounded to whole pixels and which browsers count differently for a field:
+ * with its padding (Chromium 156) or without it (Chromium 159).
+ * @param {Element} element
+ * @returns {TextFit | null}
+ */
+export const textFit = (element) => {
+  if (!element.isConnected || element.getClientRects().length === 0) return null;
+  const shown = shownText(element);
+  if (!shown) return null;
+  const style = getComputedStyle(element);
+  const buttons = element instanceof HTMLInputElement || element instanceof HTMLSelectElement ? buttonRoom(element) : 0;
+  const room = element.getBoundingClientRect().width
+    - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth)
+    - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+    - buttons;
+  return { ...shown, room, cut: shown.width > room + 0.5 };
+};
 
-// The field under a hovering (not touch) pointer, the field holding the focus,
-// and the field whose tooltip Escape hid.
-/** @type {HTMLInputElement | null} */
+/**
+ * The element whose cut text the tooltip shows for an event's target: the
+ * field, the select, or the `data-cut-text` element it is in; null otherwise.
+ * @param {EventTarget | null} target
+ * @returns {Element | null}
+ */
+export const cutTextHolder = (target) => (target instanceof Element ? target.closest('input, select, [data-cut-text]') : null);
+
+/**
+ * The whole text the tooltip shows for an element, or null while its text is
+ * not cut.
+ * @param {Element} element
+ * @returns {string | null}
+ */
+const cutText = (element) => {
+  const fit = textFit(element);
+  return fit?.cut ? fit.text : null;
+};
+
+// The element under a hovering (not touch) pointer, the element holding the
+// focus, and the element whose tooltip Escape hid.
+/** @type {Element | null} */
 let pointed = null;
-/** @type {HTMLInputElement | null} */
+/** @type {Element | null} */
 let focused = null;
-/** @type {HTMLInputElement | null} */
+/** @type {Element | null} */
 let dismissed = null;
-// The tooltip and the field whose hint it shows, while it is shown.
-/** @type {{ element: HTMLDivElement, field: HTMLInputElement } | null} */
+// The tooltip and the element whose text it shows, while it is shown.
+/** @type {{ element: HTMLDivElement, holder: Element } | null} */
 let shown = null;
 
 const hide = () => {
@@ -146,78 +240,76 @@ const hide = () => {
 };
 
 /**
- * Show the whole hint of the pointed or focused field while its hint is cut,
- * placed at the field; hide it otherwise.
+ * Show the whole text of the pointed or focused element while its text is
+ * cut, placed at the element; hide it otherwise.
  */
-const showCutHint = () => {
+const showCutText = () => {
   if (dismissed && dismissed !== pointed && dismissed !== focused) dismissed = null;
-  const field = [pointed, focused].find((candidate) => candidate && candidate !== dismissed && hintCut(candidate)) ?? null;
-  if (!field) {
-    hide();
+  for (const holder of [pointed, focused]) {
+    const whole = holder && holder !== dismissed ? cutText(holder) : null;
+    if (!holder || whole === null) continue;
+    if (!shown) {
+      const element = document.createElement('div');
+      element.className = 'ui-tooltip';
+      element.setAttribute('role', 'tooltip');
+      element.setAttribute('aria-hidden', 'true');
+      document.body.append(element);
+      shown = { element, holder };
+    }
+    shown.holder = holder;
+    if (shown.element.textContent !== whole) shown.element.textContent = whole;
+    Object.assign(shown.element.style, placeTooltip(holder.getBoundingClientRect(), shown.element, window.innerWidth));
     return;
   }
-  if (!shown) {
-    const element = document.createElement('div');
-    element.className = 'ui-tooltip';
-    element.setAttribute('role', 'tooltip');
-    element.setAttribute('aria-hidden', 'true');
-    document.body.append(element);
-    shown = { element, field };
-  }
-  shown.field = field;
-  if (shown.element.textContent !== field.placeholder) shown.element.textContent = field.placeholder;
-  Object.assign(shown.element.style, placeTooltip(field.getBoundingClientRect(), shown.element, window.innerWidth));
+  hide();
 };
-
-/**
- * The input an event reached, or null.
- * @param {Event} event
- * @returns {HTMLInputElement | null}
- */
-const inputOf = (event) => (event.target instanceof HTMLInputElement ? event.target : null);
 
 /** @param {Event} event */
 const onPointerOver = (event) => {
-  pointed = /** @type {PointerEvent} */ (event).pointerType === 'touch' ? null : inputOf(event);
-  showCutHint();
+  pointed = /** @type {PointerEvent} */ (event).pointerType === 'touch' ? null : cutTextHolder(event.target);
+  showCutText();
 };
 /** @param {Event} event */
 const onPointerOut = (event) => {
-  if (inputOf(event) === pointed) pointed = null;
-  showCutHint();
+  // Moving between the parts of one element (the Session title's pencil and
+  // its text) does not leave it.
+  const holder = cutTextHolder(event.target);
+  if (holder === pointed && cutTextHolder(/** @type {PointerEvent} */ (event).relatedTarget) !== holder) pointed = null;
+  showCutText();
 };
 /** @param {Event} event */
 const onFocusIn = (event) => {
-  focused = inputOf(event);
-  showCutHint();
+  focused = cutTextHolder(event.target);
+  showCutText();
 };
 /** @param {Event} event */
 const onFocusOut = (event) => {
-  if (inputOf(event) === focused) focused = null;
-  showCutHint();
+  if (cutTextHolder(event.target) === focused) focused = null;
+  showCutText();
 };
-// After a key or a press, the page may have removed the field (a dialog that
+// After a key or a press, the page may have removed the element (a dialog that
 // closed) without a pointerout or focusout: check again once it has rendered.
-const recheckLater = () => { requestAnimationFrame(showCutHint); };
+const recheckLater = () => { requestAnimationFrame(showCutText); };
 /** @param {Event} event */
 const onKeyDown = (event) => {
   const key = /** @type {KeyboardEvent} */ (event);
   if (key.key === 'Escape' && !key.isComposing && shown) {
-    // Escape hides the shown tooltip. Pressed in its field, it goes no further,
-    // as a help tip's does; pressed elsewhere (the tooltip shows for the field
-    // under the pointer), it also reaches the popup or list it was meant for.
-    if (inputOf(event) === shown.field) event.stopPropagation();
-    dismissed = shown.field;
+    // Escape hides the shown tooltip. Pressed in its element, it goes no
+    // further, as a help tip's does; pressed elsewhere (the tooltip shows for
+    // the element under the pointer), it also reaches the popup or list it was
+    // meant for.
+    if (cutTextHolder(event.target) === shown.holder) event.stopPropagation();
+    dismissed = shown.holder;
     hide();
     return;
   }
   recheckLater();
 };
-const onPlaceChange = () => { if (shown) showCutHint(); };
+const onPlaceChange = () => { if (shown) showCutText(); };
 
 /**
- * The window listeners of the cut hint's tooltip: [type, listener, capture].
- * Escape is taken in the capture phase, before a dialog around the field.
+ * The window listeners of the cut text's tooltip: [type, listener, capture].
+ * Escape is taken in the capture phase, before a dialog around the element.
  * Scrolls of any element are seen in the capture phase.
  * @type {ReadonlyArray<[string, (event: Event) => void, boolean]>}
  */
@@ -226,7 +318,7 @@ export const FIELD_HINT_LISTENERS = Object.freeze([
   ['pointerout', onPointerOut, false],
   ['focusin', onFocusIn, false],
   ['focusout', onFocusOut, false],
-  ['input', showCutHint, false],
+  ['input', showCutText, false],
   ['keydown', onKeyDown, true],
   ['pointerdown', recheckLater, false],
   ['scroll', onPlaceChange, true],
