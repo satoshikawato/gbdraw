@@ -17,8 +17,8 @@
   ],
   "files": {
     "gallery/examples.json": {
-      "bytes": 35279,
-      "sha256": "9273b35e30aa2dacdcb4ff92776b9526045251f2bd4698190b9cb1d93ebc61ce"
+      "bytes": 35697,
+      "sha256": "6d344daf86cf9ad69a61627b6655d8536afcc475bbe744fadd40699d38c0a169"
     },
     "gallery/examples/BGC0000708-BGC0000713.svg": {
       "bytes": 1320281,
@@ -53,16 +53,16 @@
       "sha256": "3b40b323f54bc83306d9deaed5af829df1e228d3a60f01196f8cc93f2ef62728"
     },
     "gallery/examples/hepatoplasmataceae_orthogroup.svg": {
-      "bytes": 16668702,
-      "sha256": "b26f2cc870ca9bbbd7ecd027dc3e293546fd20326f52e54810ca9360f4a769bc"
+      "bytes": 17416475,
+      "sha256": "902d4512c9b29096d720bb5de5fdbac5da52b509e4681d07ddea75069f9f3cff"
     },
     "gallery/examples/lambda_basic_linear.svg": {
       "bytes": 870616,
       "sha256": "ecb0d2ef7f649d3164da1b06e2c5f0ad056e08597e40abd8582270ee4a16c473"
     },
     "gallery/examples/majanivirus_orthogroup.svg": {
-      "bytes": 7345607,
-      "sha256": "21409a4f3bf5c2f3cce5e506e93036423632e1fd7fb23c99e711794d44985908"
+      "bytes": 7345601,
+      "sha256": "12e3cc7c9e94e58fd3c0b0533f4a072dbe8894788c2450e1dcbb7511e6322969"
     },
     "gallery/examples/tobacco-chloroplast.svg": {
       "bytes": 1393292,
@@ -81,12 +81,12 @@
       "sha256": "8c3c785add1e61361b1d27de41aee0cb6a5ea26d1099e7df0bcca9e6daa146e9"
     },
     "gallery/sessions/HmmtDNA_ATskew.gbdraw": {
-      "bytes": 48650,
-      "sha256": "119833aa3358dec7e2f1d93946d03b18ae3bd7b0d6bf91dbbbe2cbc30dd821be"
+      "bytes": 48661,
+      "sha256": "5339e305eab605c0cde2568edf1d093f8ec6165591550eff1dfd24289f8f12d2"
     },
     "gallery/sessions/HmmtDNA_basic_circular.gbdraw": {
-      "bytes": 45552,
-      "sha256": "68a104883c549e25798f83eab216e4f96af4a3f93661e641ceaf2a0471c4668d"
+      "bytes": 45564,
+      "sha256": "238b30834d9979852c6dead849e2e30107d8dc006e982357a1b0c1fc04e5b006"
     },
     "gallery/sessions/Vnig_TUMSAT-TG-2018.gbdraw": {
       "bytes": 7375597,
@@ -109,16 +109,16 @@
       "sha256": "ef7c834a86757317440df4faf2e54233fa43242a32edec4b9e1a60d219e2d912"
     },
     "gallery/sessions/hepatoplasmataceae_orthogroup.gbdraw": {
-      "bytes": 12026047,
-      "sha256": "183efd3cb9e7cf364dd6a5da334954662e76aa83cc94081d34017a527030e158"
+      "bytes": 12036465,
+      "sha256": "667a43cdd0adbb334e63c2e5489f73682838f8fbbe597d87bda256b0122bb29a"
     },
     "gallery/sessions/lambda_basic_linear.gbdraw": {
-      "bytes": 92593,
-      "sha256": "2b92f22483de824cead476fb7f38bf2d1ed389074fbbcb1693ae38f2974def63"
+      "bytes": 92720,
+      "sha256": "2438642a2a443244e7772624004beafa844ec7e42958bd3b64fa9182f5712dde"
     },
     "gallery/sessions/majanivirus_orthogroup.gbdraw": {
       "bytes": 4827062,
-      "sha256": "458a81073488f4d00de4949f266edcde40842525d1aaaa06f4ec92e6df56caa1"
+      "sha256": "6fd6eab85bc6d0adbbc0e3a5769112ff92ae2cf70ec3927009b94a9d4a8e88ea"
     },
     "gallery/sessions/tobacco-chloroplast.gbdraw": {
       "bytes": 189834,
@@ -165,16 +165,16 @@
       "sha256": "32882e9bc49464c4a32a1cbbfe030b7225c7a9993ff7fad3ad322ccfa6106b74"
     },
     "gallery/sources/hepatoplasmataceae_orthogroup.svg": {
-      "bytes": 5550918,
-      "sha256": "880c6644a5f203347d6b92786f82021790c884a6e8681ab4d2fe29357b35e2b9"
+      "bytes": 5552852,
+      "sha256": "b9ab29f0fc29fb139a3e6953caef0edc7b1e9d14215349611069dbb55d1152df"
     },
     "gallery/sources/lambda_basic_linear.svg": {
       "bytes": 129602,
       "sha256": "62a0f2f9094b6bb3d6b220fb73da6a19ecf1838bafd50c3760ea7f073eb66729"
     },
     "gallery/sources/majanivirus_orthogroup.svg": {
-      "bytes": 1690520,
-      "sha256": "3b1938f9b3dd995184b8ae6b01f658d5bf54681e36974083223ac4a4390fd50e"
+      "bytes": 1690514,
+      "sha256": "29507cb0e4947c4e58b1220a5ba383914ba79e41b1b3703caf315b15e6fbec97"
     },
     "gallery/sources/tobacco-chloroplast.svg": {
       "bytes": 218225,
@@ -221,8 +221,8 @@
       "sha256": "c5119136d1d5b8b1e0b116929b428267b26892345fa6bb8a86535b343da62315"
     },
     "gallery/thumbnails/hepatoplasmataceae_orthogroup.webp": {
-      "bytes": 21118,
-      "sha256": "64ea1e068ee88c77dad558a99f35778fbb3c74d8c8fd1fddfd2f2df203a2e2ff"
+      "bytes": 19730,
+      "sha256": "161a1ca3d27b9e43f0f3c1d28479c492e015bbea74fa21e90f5c0e3a6aeb9318"
     },
     "gallery/thumbnails/lambda_basic_linear.webp": {
       "bytes": 24090,

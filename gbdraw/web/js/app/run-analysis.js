@@ -3811,8 +3811,7 @@ export const createRunAnalysis = ({
                 return null;
               });
               if (runtime?.threaded && losatThreadingStatus) {
-                const { wasmModule: _wasmModule, ...threadedStatus } = runtime.threaded;
-                losatThreadingStatus.value = threadedStatus;
+                losatThreadingStatus.value = runtime.threaded;
               }
               setProcessingStatus(tn(losatJobs.length, 'Running {program} comparisons for the circular diagram: {completed}/{total} job complete', 'Running {program} comparisons for the circular diagram: {completed}/{total} jobs complete', { program: circularLosatSuffix.toUpperCase(), completed: 0, total: losatJobs.length }));
               const losatResults = await executeLosatJobs(losatJobs, {
@@ -4200,8 +4199,7 @@ export const createRunAnalysis = ({
         const losatRuntimeWarmup = useLosat
           ? prepareLosatRuntime({ includeThreaded: losatExecutionMode !== 'serial' }).then((runtime) => {
               if (runtime?.threaded && losatThreadingStatus) {
-                const { wasmModule: _wasmModule, ...threadedStatus } = runtime.threaded;
-                losatThreadingStatus.value = threadedStatus;
+                losatThreadingStatus.value = runtime.threaded;
               }
               return runtime;
             }).catch((error) => {

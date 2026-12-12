@@ -692,3 +692,21 @@ the crop.
 | both | `manual-08-01-similarity-groups.webp` to `manual-11-01-final.webp` | Recapture; recipe extended | Step 8 sets Match style to Curve (`assertAppState` `adv.pairwise_match_style`); step 11 clears Separate Strands (`form.separate_strands`); the Gallery Session is the Session the Web app holds after the replay through step 11, refreshed | Recaptured; accepted |
 | `bacillus_velezensis_fengycin` | `manual-05-01-region-popup.webp` | Recapture; recipe corrected | Both step 5 targets also hide the preview's feature search bar, which covered the top of the fengycin popup; the plasmid crop does not change | Recaptured; accepted |
 | both | `manual-03-01-reference-preview.webp`, `manual-07-01-windows.webp` | Recapture | Redrawn with the current feature drawing; no step change | Recaptured; accepted |
+
+## Similarity-group Session with organism name lines (2026-12-12)
+
+The `hepatoplasmataceae_orthogroup` Gallery Session was made again from a
+fresh upload of the five pinned tutorial files, so the figure draws the
+organism name lines, as `hepatoplasmataceae_collinear` does. The upload
+recipe now finds the first record row by the record's id
+(`app.linearSeqs[0].uid`), which the fresh upload gives in place of
+`record-1`.
+
+| Tutorial | Operation media | Decision | Required capture state | Status |
+| --- | --- | --- | --- | --- |
+| `hepatoplasmataceae_orthogroup` | `manual-02-01-upload-row-context.webp` | Recapture; recipe corrected; step text, alt and caption changed | AP027078.gb File card with empty Organism / strain and Subtitle / title fields that show the name read from the file; byte-identical to the collinear tutorial's crop | Recaptured; accepted |
+| `hepatoplasmataceae_orthogroup` | `manual-05-02-layout-overview.webp` | Recapture | Figure size 2471 × 699 px with the Record Labels note | Recaptured; accepted |
+| `hepatoplasmataceae_orthogroup` | `post-02-01-feature-popup.webp` | Recapture; recipe corrected | The highlighted DnaA CDS beside its Details popup; the recipe pans until the popup covers the first record's three name lines whole and stops if any name line would be cut at the popup or crop edge | Recaptured; accepted |
+| `hepatoplasmataceae_orthogroup` | `manual-04-02-orthogroup-settings.webp` | Recapture; control checks corrected | LOSATP pressed, Similarity groups, the four result filters, Max hits per protein for groups 5, Execution Auto, and Match height left at its automatic 60 px; the limit and Execution controls are found by their accessible names inside the crop | Recaptured; accepted |
+| `hepatoplasmataceae_orthogroup` | `manual-07-01-orthogroup-overview.webp` | Capture recipe added | The stored Result at 1370 CSS px wide (as the collinear tutorial's `manual-07-03-collinear-overview.webp`): five records with their organism name lines, similarity-group ribbons, GC content and skew, the ruler, and the legend | Captured; accepted |
+| `hepatoplasmataceae_orthogroup` | `manual-08-01-orthogroup-popup.webp` | Recapture; recipe corrected | The og_244 (rpsK) popup beside its highlighted ribbon `comparison1_match331`; the recipe waits for the canvas transition while panning, then clicks a whole-pixel point where that ribbon is topmost, so the click opens og_244 and not a neighbouring ribbon | Recaptured; accepted |
