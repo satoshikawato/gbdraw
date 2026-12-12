@@ -1984,6 +1984,7 @@ def _linear_run_result(
             migration_report.protein_derived_evidence if migration_report is not None else None
         ),
         run_metadata=build_run_metadata("linear", [RenderedResult(render_result, rendered_svg.result_name)]),
+        records_cli_invocation=args.preset is None,
         # A Session stores the protein results this render computed (OV-1068).
         canonical_request=(
             stored_protein_result_request(render_result.request, render_result.linear_metadata)

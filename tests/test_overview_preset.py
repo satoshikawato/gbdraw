@@ -323,10 +323,10 @@ def test_the_beginner_preset_draws_the_overview() -> None:
     from gbdraw import CircularOptions, LinearOptions, draw_circular, draw_linear
 
     record = _record("chr", repeats=True)
-    svg = draw_circular([record], options=CircularOptions(preset="overview")).svg()
+    svg = draw_circular([record], options=CircularOptions(preset="overview")).to_svg()
     assert "density_genes" in svg and "density_repeats" in svg
     linear = _record("chr", repeats=False, topology="linear")
-    svg = draw_linear([linear], options=LinearOptions(preset="overview")).svg()
+    svg = draw_linear([linear], options=LinearOptions(preset="overview")).to_svg()
     assert "density_genes" in svg and "density_repeats" not in svg
     with pytest.raises(ValidationError, match="overview"):
         CircularOptions(preset="chromosome")  # type: ignore[arg-type]
