@@ -3,6 +3,14 @@ import { test } from 'node:test';
 import { fixture } from './helpers/svg-style-fixture.mjs';
 import { modeDrawing, withModeDrawings } from './helpers/drawing-state.mjs';
 
+// OV-4083: the palette colors the GC content area only; the band background, the border arcs of a record on a
+// shared circle and the range label's path are drawn unfilled and stay so (a filled one covered the circle).
+test('a palette leaves the unfilled paths of a GC content track unfilled (OV-4083)', () => {
+  const { actions, contentFills } = fixture({ default: '#d3d3d3', gc_content: '#123456' }, []);
+  actions.applyPaletteToSvg();
+  assert.deepEqual(contentFills, ['#123456', 'none', 'none', 'none']);
+});
+
 // OV-108 (PD-OI-090), OV-488: the palette styles a Result with the skew slot
 // colors of the request that drew it, whichever mode is shown; the track slots
 // of neither drawing reach it before Generate (R1).
