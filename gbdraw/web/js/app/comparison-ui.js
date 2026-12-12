@@ -5,6 +5,7 @@ import {
   LINEAR_COMPARISON_SOURCES,
   comparisonPairLabel,
   linearComparisonEdgeKey,
+  linearRecordNumber,
   normalizeLinearComparisonPlan
 } from '../services/linear-comparisons.js';
 import { comparisonStateForMode } from '../mode-profiles.js';
@@ -478,7 +479,8 @@ const issueActions = (code, pairLabel) => Object.freeze((code === 'missing-uploa
 // number, so a defined edge with both card places is what the casts read.
 /** @param {LinearComparisonResolvedEdge | undefined} edge */
 const pairLabelOf = (edge) => (Number.isInteger(edge?.queryCard) && Number.isInteger(edge?.subjectCard)
-  ? comparisonPairLabel(/** @type {{ queryCard: number }} */ (edge).queryCard + 1, /** @type {{ subjectCard: number }} */ (edge).subjectCard + 1) : '');
+  ? comparisonPairLabel(linearRecordNumber(/** @type {{ queryCard: number }} */ (edge).queryCard),
+    linearRecordNumber(/** @type {{ subjectCard: number }} */ (edge).subjectCard)) : '');
 
 // A Selected plan breaks the LOSATP mode: the text names the pairs set to
 // Upload BLAST TSV, or says that the pairs are set one by one when every one

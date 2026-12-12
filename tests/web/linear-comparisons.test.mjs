@@ -30,9 +30,11 @@ const {
   buildLinearComparisonTimeline,
   buildLosatJobSpecs,
   buildPairwiseLosatJobSpecs,
+  comparisonPairLabel,
   createDefaultLinearComparisonPlan,
   createLinearComparisonEdge,
   linearComparisonEdgeKey,
+  linearRecordNumber,
   materializeResolvedEdgesAsSelectedPlan,
   numberLosatDisplayPairs,
   missingUploadPairsToResolve,
@@ -417,6 +419,19 @@ assert.equal(missingUploadAndTopology.error, missingUploadAndTopology.errors[0].
 assert.deepEqual(missingUploadPairsToResolve(missingUploadAndTopology), []);
 assert.deepEqual(missingUploadPairsToResolve(selectedUploadOnly), []);
 assert.deepEqual(missingUploadPairsToResolve(null), []);
+
+// OV-4048 (C-D32): a record's "#n" is a list ordinal, grouped as every count of the page ("#1,000"), with a window's
+// number after it when a window pair names one window of several ("#1 window 2"). linearRecordNumber is its one owner:
+// the pair label of Generate's dialog of missing BLAST files reads it, as the comparison panel's rows do.
+assert.equal(linearRecordNumber(0), '1');
+assert.equal(linearRecordNumber(999), '1,000');
+assert.equal(linearRecordNumber(999, 2), '1,000 window 2');
+assert.equal(comparisonPairLabel(linearRecordNumber(999), linearRecordNumber(1000, 1)), '#1,000 → #1,001 window 1');
+const manySequences = Array.from({ length: 1001 }, (_, index) => ({ uid: `s${index}` }));
+assert.deepEqual(missingUploadPairsToResolve(resolveLinearComparisonPlan({
+  plan: { mode: 'selected', defaultSource: 'upload', edges: [uploadEdge('s999', 's1000')] },
+  sequences: manySequences
+})).map(({ label }) => label), ['#1,000 → #1,001']);
 
 for (const program of ['blastn', 'tblastx', 'blastp']) {
   const resolution = resolveLinearComparisonPlan({
