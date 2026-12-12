@@ -280,6 +280,19 @@ def test_the_topology_warning_needs_a_features_slot(tmp_path: Path, caplog: pyte
     assert len([r for r in caplog.records if _TOPOLOGY in r.getMessage()]) == 2
 
 
+def test_a_batch_of_separate_figures_logs_the_no_features_line_once(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Two records drawn as two figures (two Results) share one "drew no features" line, written once at the end."""
+
+    gbk = _gbk(tmp_path, "two", [_record("chrI", repeats=False), _record("chrII", repeats=False)])
+    with caplog.at_level(logging.INFO):
+        _run("circular", ["--gbk", str(gbk), "-o", str(tmp_path / "ov"), "-f", "svg", "--preset", "overview"])
+    assert sorted(path.name for path in tmp_path.glob("ov*.svg")) == ["ov_1.svg", "ov_2.svg"]
+    no_features = [r.getMessage() for r in caplog.records if "drew no features" in r.getMessage()]
+    assert no_features == ["2 records: drew no features (no enabled features track slot)."]
+
+
 # --- (9) Python: overview_options = the command line; the beginner preset -----------------------------------------
 
 
