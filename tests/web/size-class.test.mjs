@@ -526,7 +526,7 @@ test('the Feature density Window and Step notes follow the shared Auto size vect
   const separate = createAutoValueDisplay(withDrawings({ mode: { value: 'circular' }, form: {}, adv: {} }), {
     circularDiagrams: () => [diagramOf([50_000]), diagramOf([5000])]
   });
-  assert.equal(separate.autoValueText('featureDensityWindow'), 'Auto (by genome size)');
+  assert.equal(separate.autoValueText('featureDensityWindow'), 'by length (auto)');
   // The Feature density fields of index.html show these notes.
   const html = readFileSync(new URL('../../gbdraw/web/index.html', import.meta.url), 'utf8');
   for (const [field, key] of [['window', 'featureDensityWindow'], ['step', 'featureDensityStep']]) {
@@ -602,7 +602,7 @@ test('the Auto notes of a drawing on one circle show the values its circle draws
   // A blank setting is its default; one that is not a number leaves the lengths unknown.
   assert.deepEqual(circularRequestDiagrams(records, oneCircle({ one_circle_gap_degrees: '' }))[0].circle, diagram.circle);
   assert.deepEqual(circularRequestDiagrams(records, oneCircle({ one_circle_gap_degrees: 'x' })), []);
-  assert.equal(circularNotes(oneCircle({ one_circle_gap_degrees: 'x' }), records).autoValueText('dinucleotideWindow'), 'Auto (by genome size)');
+  assert.equal(circularNotes(oneCircle({ one_circle_gap_degrees: 'x' }), records).autoValueText('dinucleotideWindow'), 'by length (auto)');
   // Two short records whose gaps take the circle's axis past the Circular boundary (75,000 bp) are drawn long.
   const nearBoundary = [
     { identity: 'file:1', selector: '#1', record_id: 'a', record_length: 40_000 },
