@@ -52,15 +52,23 @@ STACK_ROWS: dict[str, list[tuple[str, str]]] = {
     "features_last": [("gc_content", "dinucleotide_content"), ("features", "features")],
     "already_drawn": [("features", "features"), ("density_old", "feature_density"), ("gc_content", "dinucleotide_content")],
 }
+# Only Circular stacks have a ticks slot: rows go after features, else after ticks (the Overview preset's stack).
+CIRCULAR_STACK_ROWS: dict[str, list[tuple[str, str]]] = {
+    "ticks_without_features": [("ticks", "ticks"), ("gc_content", "dinucleotide_content")],
+    "ticks_then_features": [("ticks", "ticks"), ("features", "features"), ("gc_content", "dinucleotide_content")],
+}
 CIRCULAR_DEFAULTS: tuple[dict[str, Any], ...] = (
     {},
     {"showDepth": True, "depthTrackCount": 2},
     {"showTicks": False, "showGc": False, "showSkew": False},
+    {"showFeatures": False},
+    {"showFeatures": False, "showTicks": False},
 )
 LINEAR_DEFAULTS: tuple[dict[str, Any], ...] = (
     {},
     {"showGc": True, "showSkew": True},
     {"showDepth": True, "depthTrackCount": 2, "showGc": True, "trackLayout": "above"},
+    {"showFeatures": False, "showGc": True},
 )
 
 
@@ -93,7 +101,8 @@ def _row(slot: Any) -> dict[str, Any]:
 
 
 def _default_stack(mode: str, options: dict[str, Any], tracks: list[str]) -> list[Any]:
-    depth = {"show_depth": options.get("showDepth", False), "depth_track_count": options.get("depthTrackCount", 1)}
+    depth = {"show_depth": options.get("showDepth", False), "depth_track_count": options.get("depthTrackCount", 1),
+             "show_features": options.get("showFeatures", True)}
     if mode == "circular":
         return default_circular_track_slots(
             show_ticks=options.get("showTicks", True), show_gc=options.get("showGc", True),
@@ -119,7 +128,7 @@ def cases() -> list[dict[str, Any]]:
                     "id": _case_name(mode, f"default{number}", tracks), "mode": mode, "kind": "default",
                     "options": options, "trackIds": tracks, "expected": {"rows": [_row(slot) for slot in slots]},
                 })
-            for stack, rows in STACK_ROWS.items():
+            for stack, rows in {**STACK_ROWS, **(CIRCULAR_STACK_ROWS if mode == "circular" else {})}.items():
                 given = [_given_slot(mode, row_id, renderer) for row_id, renderer in rows]
                 slots = with_feature_density_slots(given, tracks, lambda track_id, mode=mode: _make_density_slot(mode, track_id))
                 out.append({
