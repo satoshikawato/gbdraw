@@ -272,17 +272,35 @@ for (const [name, write, after] of [
 
 test('a build that reads the Legend rows of a loaded table whose pattern Python rejects writes nothing', async () => {
   const s = setup({ val: 'NADH[' });
-  let builds = 0;
+  let builds = 0, afterRead = 0;
   const write = s.actions.commitSpecificRules((current, _revise, _drawn, legendRows) => {
     builds += 1;
     legendRows();
+    afterRead += 1;
     return [...current, rule('other')];
   });
   await assert.rejects(write, (error) => error.code === 'REGEX_SYNTAX');
-  assert.equal(builds, 1, 'no build runs on unknown matches');
+  assert.equal(builds, 1, 'the refused preparation leaves no second build');
+  assert.equal(afterRead, 0, 'the build stops at its read of unknown matches');
   assert.deepEqual(s.state.manualSpecificRules.map((row) => row.val), ['NADH[']);
   assert.equal(s.history.length, 0);
   assert.deepEqual(s.sent, [['NADH[']]);
+});
+
+test('the first build that reads the Legend rows right after a Load stops at its read, and one preparation evaluates the table once', async () => {
+  const s = setup();
+  let builds = 0, afterRead = 0;
+  await s.actions.commitSpecificRules((current, _revise, _drawn, legendRows) => {
+    builds += 1;
+    legendRows();
+    afterRead += 1;
+    return [...current, rule('other')];
+  });
+  assert.equal(builds, 2, 'one build stopped at its read, one rebuilt on the prepared matches');
+  assert.equal(afterRead, 1, 'only the rebuild runs past the read');
+  assert.deepEqual(s.state.manualSpecificRules.map((row) => row.val), ['NADH', 'other']);
+  assert.equal(s.history.length, 1);
+  assert.deepEqual(s.sent, [['NADH'], ['other']], 'the loaded table once, then only the new rule');
 });
 
 test('Clear all right after a Load sends no evaluation', async () => {
