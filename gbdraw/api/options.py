@@ -7,7 +7,7 @@ import math
 from numbers import Integral, Real
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Callable, Literal, Mapping, Sequence, TypeAlias, cast
+from typing import Annotated, Any, Callable, Literal, Mapping, Sequence, TypeAlias, TypedDict, cast, get_type_hints
 
 from pandas import DataFrame
 
@@ -1793,24 +1793,58 @@ def resolve_circular_diagram_options(
     )
 
 
+# Each input of the options several records on one circle do not draw, by field: its kind and how
+# :func:`one_circle_omissions` names it, in this order ("each": every source it gives; "rings without a table": the
+# sequences of each ring that no table draws; None: a setting of those inputs, or the region annotations, which are
+# named by their resolved sets). :func:`drawn_on_one_circle` clears them all, :func:`without_depth_inputs` those of
+# depth. A depth, conservation or annotation field not here is a setting one circle keeps.
+_OneCircleNaming = Literal["each", "rings without a table"]
+
+
+class _OneCircleInputs(TypedDict, total=False):
+    """Each such field, annotated with (its kind, how it is named); set to None it clears the input, and mypy checks
+    in :func:`dataclasses.replace` that each field takes None."""
+
+    annotations: Annotated[None, ("regions", None)]
+    depth_tracks: Annotated[None, ("depth", "each")]
+    depth_table: Annotated[None, ("depth", "each")]
+    depth_file: Annotated[None, ("depth", "each")]
+    depth_tables: Annotated[None, ("depth", "each")]
+    depth_files: Annotated[None, ("depth", "each")]
+    depth_track_tables: Annotated[None, ("depth", "each")]
+    depth_track_files: Annotated[None, ("depth", "each")]
+    depth_track_labels: Annotated[None, ("depth", None)]
+    depth_track_colors: Annotated[None, ("depth", None)]
+    depth_track_large_tick_intervals: Annotated[None, ("depth", None)]
+    depth_track_small_tick_intervals: Annotated[None, ("depth", None)]
+    depth_track_tick_font_sizes: Annotated[None, ("depth", None)]
+    conservation_blast_files: Annotated[None, ("conservation", "each")]
+    conservation_dataframes: Annotated[None, ("conservation", "each")]
+    conservation_sequence_files: Annotated[None, ("conservation", "rings without a table")]
+    conservation_table_file: Annotated[None, ("conservation", "each")]
+    conservation_search_results: Annotated[None, ("conservation", "each")]
+    conservation_labels: Annotated[None, ("conservation", None)]
+    conservation_colors: Annotated[None, ("conservation", None)]
+    losat_search: Annotated[None, ("conservation", None)]
+    conservation_losat_gencodes: Annotated[None, ("conservation", None)]
+
+
+_ONE_CIRCLE_INPUT_FIELDS: Mapping[str, tuple[OneCircleRefusedInput, _OneCircleNaming | None]] = MappingProxyType({
+    name: hint.__metadata__[0] for name, hint in get_type_hints(_OneCircleInputs, include_extras=True).items()
+})
+
+
+def _cleared(kinds: frozenset[OneCircleRefusedInput]) -> _OneCircleInputs:
+    """The fields of ``_ONE_CIRCLE_INPUT_FIELDS`` of ``kinds``, each set to None, for :func:`dataclasses.replace`."""
+
+    cleared = {name: None for name, (kind, _naming) in _ONE_CIRCLE_INPUT_FIELDS.items() if kind in kinds}
+    return cast(_OneCircleInputs, cleared)
+
+
 def without_depth_inputs(options: CircularDiagramOptions) -> CircularDiagramOptions:
     """``options`` without depth sources: a batch plan normalized them once, or one circle does not draw them."""
 
-    return replace(
-        options,
-        depth_tracks=None,
-        depth_table=None,
-        depth_file=None,
-        depth_tables=None,
-        depth_files=None,
-        depth_track_tables=None,
-        depth_track_files=None,
-        depth_track_labels=None,
-        depth_track_colors=None,
-        depth_track_large_tick_intervals=None,
-        depth_track_small_tick_intervals=None,
-        depth_track_tick_font_sizes=None,
-    )
+    return replace(options, **_cleared(frozenset({"depth"})))
 
 
 # The slot renderer that draws each input several records on one circle do not draw (``ONE_CIRCLE_REFUSALS``).
@@ -1843,19 +1877,23 @@ def drawn_on_one_circle(options: CircularDiagramOptions) -> CircularDiagramOptio
     the slots that would draw them. :func:`one_circle_omissions` names what this leaves out."""
 
     return replace(
-        without_depth_inputs(options),
-        annotations=None,
-        conservation_blast_files=None,
-        conservation_sequence_files=None,
-        conservation_dataframes=None,
-        conservation_labels=None,
-        conservation_colors=None,
-        conservation_table_file=None,
-        losat_search=None,
-        conservation_losat_gencodes=None,
-        conservation_search_results=None,
+        options,
+        **_cleared(frozenset({"depth", "conservation", "regions"})),
         tracks=_one_circle_drawn_tracks(options.tracks),
     )
+
+
+def _given_sources(given: object) -> list[object]:
+    """Each source ``given`` holds: a table or a file, every one of a list (of lists), a depth track's, and a search
+    result's name."""
+
+    if isinstance(given, DepthTrackInput):
+        return _given_sources(given.source)
+    if isinstance(given, ConservationSearchResult):
+        return [given.name]
+    if isinstance(given, Sequence) and not isinstance(given, (str, bytes, DataFrame)):
+        return [source for item in given for source in _given_sources(item)]
+    return [given]
 
 
 def _named_sources(sources: Sequence[object], table_noun: str) -> list[str]:
@@ -1872,47 +1910,28 @@ def _named_sources(sources: Sequence[object], table_noun: str) -> list[str]:
     return names
 
 
-def _depth_sources(options: CircularDiagramOptions) -> list[object]:
-    """Every depth source of ``options``, in every form, in order."""
-
-    sources: list[object] = []
-    for track in options.depth_tracks or ():
-        given = track.source
-        is_many = isinstance(given, Sequence) and not isinstance(given, (str, bytes, DataFrame))
-        sources.extend(cast(Sequence[object], given) if is_many else (given,))
-    sources.extend((options.depth_table, options.depth_file))
-    sources.extend((*(options.depth_tables or ()), *(options.depth_files or ())))
-    for row in (*(options.depth_track_tables or ()), *(options.depth_track_files or ())):
-        sources.extend(row)
-    return sources
-
-
-def _conservation_sources(options: CircularDiagramOptions) -> list[object]:
-    """Every conservation ring source of ``options``, once per ring: its table, else its comparison sequences; then a
-    table file and search results."""
-
-    sources: list[object] = [*(options.conservation_blast_files or ()), *(options.conservation_dataframes or ())]
-    # The Nth sequence list belongs to the Nth ring: a ring with a table is named by it alone.
-    for ring in (options.conservation_sequence_files or ())[len(sources):]:
-        sources.extend((ring,) if ring is None or isinstance(ring, str) else ring)
-    sources.append(options.conservation_table_file)
-    sources.extend(result.name for result in options.conservation_search_results or ())
-    return sources
-
-
 def one_circle_omissions(
     options: CircularDiagramOptions, annotations: ResolvedAnnotationBundle | None
 ) -> tuple[OneCircleOmission, ...]:
     """The inputs of ``options`` that several records on one circle do not draw (:func:`drawn_on_one_circle`): each
-    region annotation set of ``annotations`` that holds annotations, and each depth and conservation source, once."""
+    region annotation set of ``annotations`` that holds annotations, and each depth and conservation source, once,
+    in the order of ``_ONE_CIRCLE_INPUT_FIELDS``."""
 
+    # The Nth sequence list belongs to the Nth ring: a ring with a table is named by it alone.
+    rings_with_a_table = len(options.conservation_blast_files or ()) + len(options.conservation_dataframes or ())
+    sources: dict[OneCircleRefusedInput, list[object]] = {"depth": [], "conservation": []}
+    for name, (kind, naming) in _ONE_CIRCLE_INPUT_FIELDS.items():
+        given = getattr(options, name)
+        if naming == "rings without a table":
+            given = list(given or ())[rings_with_a_table:]
+        if naming is not None:
+            sources[kind].extend(_given_sources(given))
     named: dict[tuple[OneCircleRefusedInput, str], None] = {}
     for set_id in annotation_sets_with_annotations(annotations) if annotations is not None else ():
         named[("regions", set_id)] = None
-    for name in _named_sources(_depth_sources(options), "depth table"):
-        named[("depth", name)] = None
-    for name in _named_sources(_conservation_sources(options), "conservation table"):
-        named[("conservation", name)] = None
+    for kind, table_noun in (("depth", "depth table"), ("conservation", "conservation table")):
+        for source_name in _named_sources(sources[kind], table_noun):
+            named[(kind, source_name)] = None
     return tuple(OneCircleOmission(kind, name) for kind, name in named)
 
 

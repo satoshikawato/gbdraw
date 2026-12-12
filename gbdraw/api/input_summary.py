@@ -623,8 +623,21 @@ def _first_per_input(warnings: Iterable[InputWarning], seen: set[InputWarningKey
             yield warning
 
 
+def log_one_circle_omissions(summary: InputSummary) -> None:
+    """Write one WARNING line for each input the summary's records on one circle do not draw.
+
+    Every path writes them once, where the summary names its sources as they are shown: the build of a typed request
+    (``gbdraw.api.request_render.build_request_plan_diagram``), which the CLI, the typed API and the Python API share,
+    and a Session replay, after it names each file by its stored name (``gbdraw.session``).
+    """
+
+    for item in summary.one_circle_omitted:
+        logger.warning("%s", item.message)
+
+
 def log_input_warnings(summary: InputSummary, *, warned: set[InputWarningKey] | None = None) -> None:
-    """Write the summary's warnings as WARNING lines (the Python API's ``draw_circular`` and ``draw_linear``).
+    """Write the summary's warnings as WARNING lines (the Python API's ``draw_circular`` and ``draw_linear``), but
+    those of the inputs one circle does not draw, which :func:`log_one_circle_omissions` wrote.
 
     ``warned`` holds the warnings the earlier Results of a batch wrote, by code and
     input: a warning of an input they share (one comparison file every Result
@@ -633,7 +646,8 @@ def log_input_warnings(summary: InputSummary, *, warned: set[InputWarningKey] | 
     """
 
     for warning in _first_per_input(input_warnings(summary), set() if warned is None else warned):
-        logger.warning("%s", warning.message)
+        if warning.code != ONE_CIRCLE_INPUT_NOT_DRAWN:
+            logger.warning("%s", warning.message)
 
 
 def log_input_summary(summary: InputSummary, *, warned: set[InputWarningKey] | None = None) -> None:
@@ -748,6 +762,7 @@ __all__ = [
     "input_warnings",
     "log_input_summary",
     "log_input_warnings",
+    "log_one_circle_omissions",
     "source_names_by_file",
     "source_record_subject",
     "summarize_inputs",

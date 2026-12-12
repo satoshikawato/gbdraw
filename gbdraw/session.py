@@ -1073,6 +1073,8 @@ def _render_session_drawing_plans(
     drawings parse their records again.
     """
 
+    from gbdraw.api.input_summary import log_one_circle_omissions
+    from gbdraw.api.request_render import CircularBatchRenderResult
     from gbdraw.api.session_compat import render_session_compatible_request
 
     _active_materialization(materialized)
@@ -1080,7 +1082,7 @@ def _render_session_drawing_plans(
     try:
         for plan in plans:
             with noting_session_png_dpi(plan.png_dpi):
-                results[plan.drawing.id] = _with_stored_file_names(
+                result = _with_stored_file_names(
                     render_session_compatible_request(
                         plan.request,
                         plan.drawing.artifacts,
@@ -1089,6 +1091,10 @@ def _render_session_drawing_plans(
                     plan.drawing,
                     materialized.resource_paths,
                 )
+            # Named by the files the Session stored, as the build of a request names its own.
+            for item in result.items if isinstance(result, CircularBatchRenderResult) else (result,):
+                log_one_circle_omissions(item.input_summary)
+            results[plan.drawing.id] = result
     except SessionError:
         raise
     except Exception as exc:

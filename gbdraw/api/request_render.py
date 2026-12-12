@@ -186,7 +186,7 @@ from .diagram import (
     label_fit_report,
     resolve_feature_inputs,
 )
-from .input_summary import InputSummary, source_record_subject, summarize_inputs
+from .input_summary import InputSummary, log_one_circle_omissions, source_record_subject, summarize_inputs
 from .io import load_render_gbks as load_gbks  # the render's reader; tests replace it under this name
 from .migration_report import SessionMigrationReport
 from .options import (
@@ -3467,14 +3467,18 @@ def build_request_plan_diagram(
 
     ``label_fit_warn_search_seconds`` bounds the label fit search of a
     Circular figure drawn with crossing leaders (0: counts only, every row
-    ``not_computed``).
+    ``not_computed``). Each input records on one circle do not draw is
+    written as one WARNING line (``log_one_circle_omissions``).
     """
 
-    return _build_request_plan_diagram(
+    prepared = _build_request_plan_diagram(
         plan,
         artifacts=artifacts,
         label_fit_warn_search_seconds=label_fit_warn_search_seconds,
     )
+    for item in prepared.items if isinstance(prepared, PreparedCircularBatchRequest) else (prepared,):
+        log_one_circle_omissions(item.input_summary)
+    return prepared
 
 
 def _build_request_plan_diagram(
