@@ -2676,6 +2676,7 @@ export default Object.freeze({
   "endpoints only": "เฉพาะปลายทั้งสองด้าน",
   "feature placements and feature edits require each input file to hold exactly one record or to have exactly one selected.": "ในการวางและการแก้ไขฟีเจอร์ ไฟล์อินพุตแต่ละไฟล์ต้องมีเพียงระเบียนเดียว หรือมีระเบียนที่เลือกไว้เพียงระเบียนเดียว",
   "feature strand {before} → {after}": "สายของฟีเจอร์ {before} → {after}",
+  "field hint\u0004Search features": "ค้นหาฟีเจอร์",
   "file": "ไฟล์",
   "follows {anchor}": "ตาม {anchor}",
   "follows {anchor} → {target}": "ตาม {anchor} → {target}",

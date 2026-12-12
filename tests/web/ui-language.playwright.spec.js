@@ -38,6 +38,10 @@
 //   two lines (OV-2448);
 // - a notice shown before a choice (Session loaded; the Region Annotations panel notice) shows in the chosen
 //   language (OV-2796, OV-3674); so do an open feature popup's Details rows and its record rotation section (OV-3676);
+// - in all 17 languages, in Circular and Linear (with a feature selected, a color rule, and then a File card's names
+//   block): every shown empty field shows its whole hint, judged by app/field-hint.js hintFit (OV-3901), and every
+//   shown button keeps its label inside its box (OV-4013; a label that the truncate rule ends with an ellipsis counts
+//   by that element's box);
 // - storage that throws, or a catalog that fails to load, leaves English.
 // - in every language, the "Suggest a translation fix" link beside the menu is
 //   named in that language (English where the catalog has no entry), opens a
@@ -472,10 +476,11 @@ test('French and Korean show their catalogs and plural forms, and French changes
 
 // The visible texts under a size: each element outside the figure that shows a
 // text of its own (a text node, a field's value or hint, a select's choice), as
-// "tag.class size", once each. It reads the sizes once the running CSS transitions end: a field's size moves to the
-// floor over the 150 ms transition of .form-input after a language change, and a read inside it saw a size between.
-const textsUnder = (page, floor) => page.evaluate(async (floor) => {
-  await Promise.all(document.getAnimations().filter((animation) => animation instanceof CSSTransition).map((animation) => animation.finished.catch(() => null)));
+// "tag.class size", once each. It reads the sizes after finishing the running CSS transitions: a field's size moves to
+// the floor over the 150 ms transition of .form-input after a language change, and a read inside it saw a size between.
+// They are finished, not awaited: with a trace recording, as on a CI retry, they never end.
+const textsUnder = (page, floor) => page.evaluate((floor) => {
+  document.getAnimations().filter((animation) => animation instanceof CSSTransition).forEach((animation) => animation.finish());
   const field = 'input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file], [type=hidden]), textarea';
   const ownText = (element) => [...element.childNodes].some((node) => node.nodeType === 3 && node.data.trim())
     || (element.matches(field) && Boolean(element.value || element.placeholder)) || element.matches('select');
@@ -551,34 +556,12 @@ test('Thai shows its catalog in the header and the rail, in a Thai font and at 1
 // beside the Color state) and the Color state's word (Auto) each fit inside their box, measured in the box's own font,
 // and every field lies inside its Style block. Returns the misfits as "<part> cut <text>" or "<part> outside" (part:
 // size, weight, state, fill), once each, and the number of rows.
-const definitionStyleFit = (page) => page.evaluate(async () => {
-  await Promise.all(document.getAnimations().filter((animation) => animation instanceof CSSTransition).map((animation) => animation.finished.catch(() => null)));
-  // The width a field needs for its hint: a text copy of it, beside it, sized to its content (the hint, padding and
-  // border), plus, for a number field, its spin buttons: the scroll width a long value gains in a number field over a
-  // text field of the same width.
-  const copyOf = (field, type, style) => {
-    const copy = /** @type {HTMLInputElement} */ (field.cloneNode(false));
-    copy.type = type;
-    Object.assign(copy.style, { position: 'absolute', visibility: 'hidden', ...style });
-    field.after(copy);
-    return copy;
-  };
-  const spinOf = (field) => {
-    const widths = ['number', 'text'].map((type) => {
-      const copy = copyOf(field, type, { width: '64px' });
-      copy.value = '1'.repeat(40);
-      const width = copy.scrollWidth;
-      copy.remove();
-      return width;
-    });
-    return widths[0] - widths[1];
-  };
-  const needs = (field) => {
-    const copy = copyOf(field, 'text', { fieldSizing: 'content', width: 'auto', minWidth: '0', maxWidth: 'none' });
-    const width = copy.getBoundingClientRect().width + (field.type === 'number' ? spinOf(field) : 0);
-    copy.remove();
-    return width > field.getBoundingClientRect().width + 0.5;
-  };
+// A language change can start CSS transitions (Thai's text floor changes the font size of every field); they are
+// finished at once, not awaited: with a trace recording, as on a CI retry, they never end and the test timed out.
+const definitionStyleFit = (page) => evaluateWithRetainedPromise(page, async () => {
+  document.getAnimations().filter((animation) => animation instanceof CSSTransition).forEach((animation) => animation.finish());
+  // A field's hint is judged by hintFit of app/field-hint.js, the rule that shows a cut hint's tooltip.
+  const { hintFit } = await import(new URL('js/app/field-hint.js', document.baseURI).href);
   // A word of a box: its text's width against the box's width inside its padding and border.
   const overflows = (box) => {
     const style = getComputedStyle(box);
@@ -597,7 +580,7 @@ const definitionStyleFit = (page) => page.evaluate(async () => {
       const box = field.getBoundingClientRect();
       if (box.left < edge.left - 0.5 || box.right > edge.right + 0.5) misfits.push(`${part} outside`);
       const text = field.matches('input') ? field.placeholder : field.textContent.trim();
-      if (text && (field.matches('input') ? needs(field) : overflows(field))) misfits.push(`${part} cut ${text}`);
+      if (text && (field.matches('input') ? hintFit(field)?.cut === true : overflows(field))) misfits.push(`${part} cut ${text}`);
     }
   }
   return { rows: blocks.length, misfits: [...new Set(misfits)] };
@@ -637,6 +620,7 @@ test('a Linear definition line Style row holds its hints and Color state in ever
   await expect.soft(size, 'the field has no title').not.toHaveAttribute('title');
   const [field, shown] = [await size.boundingBox(), (await tip.count()) ? await tip.boundingBox() : null];
   expect.soft(shown && field && (shown.y + shown.height <= field.y || shown.y >= field.y + field.height), 'the tooltip sits above or below the field').toBe(true);
+  expect.soft(shown && field && shown.x < field.x + field.width && shown.x + shown.width > field.x, 'the tooltip spans the field, not a control beside it').toBe(true);
   await size.focus();
   await page.keyboard.type('1');
   await expect.soft(tip, 'OV-3902: a value typed with the pointer resting hides the tooltip').toHaveCount(0);
@@ -654,11 +638,116 @@ test('a Linear definition line Style row holds its hints and Color state in ever
   await expect.soft(tip, 'OV-3903: keyboard focus on the cut field shows its whole hint').toHaveText('Standard');
   await page.keyboard.press('Escape');
   await expect.soft(tip, 'Escape hides the tooltip').toHaveCount(0);
+  // With the pointer resting on the cut field and the focus in the History list, one Escape closes the list and hides
+  // the tooltip.
+  await size.evaluate((input) => input.blur());
+  await size.hover();
+  await expect.soft(tip, 'the pointer on the cut field shows its whole hint again').toHaveText('Standard');
+  await page.locator('[data-history-list-toggle]:visible').first().focus();
+  await page.keyboard.press('Enter');
+  const historyList = page.locator('.history-list');
+  await expect(historyList).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect.soft(historyList, 'an Escape pressed outside the cut field closes the History list').toHaveCount(0);
+  await expect.soft(tip, 'and hides the tooltip').toHaveCount(0);
   await size.evaluate((input) => { input.previousElementSibling.style.display = ''; input.parentElement.style.width = ''; input.blur(); });
   await size.hover();
   await size.focus();
   await expect.soft(tip, 'a field that fits its hint shows no tooltip').toHaveCount(0);
   expect(errors).toEqual([]);
+});
+
+// The shown empty fields whose hint is cut, each as "<field>: "<hint>" needs <n> px, room <n> px", after every section
+// and File card is opened. The judge is hintFit of app/field-hint.js, imported from the page (the module instance the
+// app runs): the rule that shows a cut hint's tooltip, with the measured spin and clear-button room.
+const cutHints = (page) => evaluateWithRetainedPromise(page, async () => {
+  document.querySelectorAll('details:not(.action-menu), [data-linear-source-fold]').forEach((details) => { details.open = true; });
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  document.getAnimations().filter((animation) => animation instanceof CSSTransition).forEach((animation) => animation.finish());
+  const { hintFit } = await import(new URL('js/app/field-hint.js', document.baseURI).href);
+  return [...document.querySelectorAll('input[placeholder]')].flatMap((field) => {
+    const fit = field.closest('svg') ? null : hintFit(field);
+    return fit?.cut ? [`${field.getAttribute('aria-label') || field.placeholder}: "${field.placeholder}" needs ${fit.hint.toFixed(1)} px, room ${fit.room.toFixed(1)} px`] : [];
+  });
+});
+
+// The shown buttons whose label is wider than the button's content box (its width less borders and padding), each as
+// "<label> (<name>) spills <n> px". The label is the text and icons the button holds; a text cut by the shared
+// `truncate` rule (overflow hidden, ending with an ellipsis) is drawn inside its own box, so that box counts (OV-4013).
+const spilledLabels = (page) => page.evaluate(() => {
+  const clipsWithEllipsis = (style) => style.textOverflow === 'ellipsis' && style.overflowX !== 'visible';
+  const extent = (node) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      if (!node.data.trim()) return [];
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      return [range.getBoundingClientRect()];
+    }
+    if (!(node instanceof Element)) return [];
+    const style = getComputedStyle(node);
+    if (style.display === 'none') return [];
+    const box = node.getBoundingClientRect();
+    return clipsWithEllipsis(style) ? [box] : [box, ...[...node.childNodes].flatMap(extent)];
+  };
+  return [...document.querySelectorAll('button, [role="button"]')].flatMap((button) => {
+    if (button.closest('svg') || !button.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return [];
+    const style = getComputedStyle(button);
+    const rects = clipsWithEllipsis(style) ? [] : [...button.childNodes].flatMap(extent).filter((rect) => rect.width > 0);
+    if (!rects.length) return [];
+    const left = button.getBoundingClientRect().left + button.clientLeft + parseFloat(style.paddingLeft);
+    const right = left + button.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const spill = Math.max(0, left - Math.min(...rects.map((rect) => rect.left)))
+      + Math.max(0, Math.max(...rects.map((rect) => rect.right)) - right);
+    return spill > 0.5 ? [`"${button.textContent.trim()}" (${button.getAttribute('aria-label') || button.title}) spills ${spill.toFixed(1)} px`] : [];
+  });
+});
+
+// In every UI language, every shown empty field shows its whole hint and every shown button keeps its label inside its
+// box (a label that the truncate rule ends with an ellipsis counts by that element's box), in
+// Circular (a new drawing) and in Linear (a Gallery Session, its Preview feature search toolbar shown, with one feature
+// selected and the selection's Legend name cleared, and one color rule, whose row adds a Legend name field; the app's
+// Python checks a new rule's pattern, so the rule is added once the Session has loaded), then with the File card's
+// names block shown (a File-level Organism set). A miss names the language, mode, field or button, and the hint's need
+// and room or the label's spill (OV-3901, OV-4010, OV-4013).
+test('every shown empty field shows its whole hint, and every shown button keeps its label inside its box, in every language, in Circular and Linear', async ({ page }) => {
+  test.setTimeout(240_000);
+  await openApp(page);
+  const tags = await menu(page).locator('option').evaluateAll((options) => options.map((option) => option.value));
+  expect(tags).toHaveLength(17);
+  const cut = [];
+  const count = async (mode) => {
+    for (const tag of tags) {
+      await menu(page).selectOption(tag);
+      await expect.poll(() => pageLanguage(page)).toBe(tag);
+      cut.push(...[...await cutHints(page), ...await spilledLabels(page)].map((miss) => `${tag} ${mode} ${miss}`));
+    }
+    await menu(page).selectOption('en');
+    await expect.poll(() => pageLanguage(page)).toBe('en');
+  };
+  await count('Circular');
+  await page.locator('input[accept*=".gbdraw"]').setInputFiles(join(process.cwd(), 'gbdraw/web/gallery/sessions/lambda_basic_linear.gbdraw'));
+  await page.waitForFunction(() => !window.__GBDRAW_APP__.sessionImportPending && window.__GBDRAW_APP__.results.length > 0
+    && window.__GBDRAW_APP__.mode === 'linear', null, { timeout: 180_000 });
+  await page.evaluate(() => {
+    const app = window.__GBDRAW_APP__;
+    const id = app.extractedFeatures.map((feature) => String(feature?.svg_id || '')).find(Boolean);
+    app.selectedFeatureIds = new Set([id]);
+    app.selectedFeatureAnchorId = id;
+  });
+  await page.getByLabel('Selected feature legend name', { exact: true }).fill('');
+  await cutHints(page);
+  await page.getByLabel('Qualifier name', { exact: true }).fill('product');
+  await page.getByLabel('New color rule pattern', { exact: true }).fill('xyz');
+  await page.getByRole('button', { name: 'Add color rule', exact: true }).click();
+  await expect(page.getByLabel(/^Color rule \d+ legend name$/).last()).toHaveValue('', { timeout: 60_000 });
+  await count('Linear');
+  await page.evaluate(() => {
+    const app = window.__GBDRAW_APP__;
+    app.setLinearSourceDefaultDefinition(app.linearSourceGroups[0], 'x');
+  });
+  await expect(page.getByLabel('Default subtitle for file 1', { exact: true })).toBeVisible();
+  await count('Linear File names');
+  expect(cut).toEqual([]);
 });
 
 // Each locale row names its text style (UI_LOCALES textStyle), and the page
