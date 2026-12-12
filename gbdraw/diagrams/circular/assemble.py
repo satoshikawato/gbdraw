@@ -68,7 +68,7 @@ from ...config.modify import with_config_overrides, with_fit_row_overrides
 from ...exceptions import ValidationError
 from ...features.factory import FeatureBuildResult, FeatureLayerMode, create_feature_layers
 from ...features.objects import FeatureObject
-from ...labels.label_ink import FeatureLabelInk, circular_label_drawn_ink, circular_label_ink
+from ...labels.label_ink import circular_label_drawn_ink, circular_label_ink
 from ...labels.label_style import FeatureLabelStyle, label_leader_width_px
 from ...render.drawers.label_backing import feature_label_box_part, feature_label_drawn_parts
 from ...labels.circular import (
@@ -1093,22 +1093,12 @@ def _external_label_bounds_on_canvas(
     return min_x, min_y, max_x, max_y
 
 
-def _turned_letters(ink: FeatureLabelInk) -> tuple[tuple[float, float], ...]:
-    """The corners of a drawn label's letters' box, turned with its letters, in circle-local coordinates."""
-
-    box = ink.ink
-    return tuple(
-        ink.from_label_frame(corner)
-        for corner in ((box.min_x, box.min_y), (box.max_x, box.min_y), (box.max_x, box.max_y), (box.min_x, box.max_y))
-    )
-
-
 def _external_label_paint_bounds_local(label: CircularLabel, total_length: int, style: FeatureLabelStyle) -> Aabb:
     """Return what an outer or inner label paints in ``style`` (its turned letters, its underline or white box,
     and its leader at its label's own width) in circle-local coordinates, from the label's ink owner."""
     ink = circular_label_ink(label, total_length, style)
     drawn = tuple(point for part in feature_label_drawn_parts(ink, style) for point in part)
-    text_bounds = bounding_aabb((*_turned_letters(ink), *drawn))
+    text_bounds = bounding_aabb((*ink.letters, *drawn))
     leader_bounds = bounding_aabb(ink.leader, 0.5 * label_leader_width_px(label))
     if (
         text_bounds is None or leader_bounds is None or (combined := union_aabbs((text_bounds, leader_bounds))) is None
@@ -1674,7 +1664,7 @@ def _labels_on_data_paint(
     paint = data_paint() if inner else ()
     boxed = []
     for label in inner:
-        if polygon_meets_ink(CircularInkPolygon(_turned_letters(circular_label_ink(label, total_length, style))), paint):
+        if polygon_meets_ink(CircularInkPolygon(circular_label_ink(label, total_length, style).letters), paint):
             label["on_data_paint"] = True
             boxed.append(label)
     other_text = (

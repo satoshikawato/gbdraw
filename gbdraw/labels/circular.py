@@ -44,7 +44,8 @@ from .fit import (
     label_defects,
     label_fits_by_kind,
 )
-from .label_style import CIRCULAR_LABEL_GAP_EM, FeatureLabelStyle, LabelFontStyle
+from .label_ink import circular_label_ink
+from .label_style import CIRCULAR_LABEL_GAP_EM, FeatureLabelStyle, LabelFontStyle, label_leader_width_px
 from ..config.models import (
     CircularRenderProfile,
     GbdrawConfig,
@@ -62,7 +63,7 @@ from ..layout.circular import (
     feature_block_intervals,
     feature_radius_intervals,
 )
-from ..layout.circular_ink import CircularInk, CircularInkRing, box_meets_ink
+from ..layout.circular_ink import CircularInk, CircularInkPolygon, CircularInkRing, box_meets_ink, stroke_meets_ink
 from ..layout.spatial import (
     Aabb,
     bounding_aabb,
@@ -2780,8 +2781,8 @@ def held_unless_worse(
 ) -> PlacedCircularLabels:
     """The placement to draw, the one choice between ``placed`` and its ``held`` placement (OV-3636): the held one
     when none of its inner labels is over a number of ``tick_numbers``, the fit check counts no more overlapping
-    pairs, crossing leader pairs or labels over the definition text of either side, and the region labels drawn
-    with it warn of no more of any kind (``region_warnings`` of its labels: overlaps, cuts, labels on another track or
+    pairs, crossing leader pairs or labels over the definition text of either side, no more leaders run through
+    another label's letters (``_leaders_through_letters``), and the region labels drawn with it warn of no more of any kind (``region_warnings`` of its labels: overlaps, cuts, labels on another track or
     left out, OV-3939) than with ``placed``; else ``placed``. Under a protection that boxes a label on a data
     track's paint (``FeatureLabelStyle.boxes_on_data_paint``), the held labels may lie on paint, which their boxes
     cover once the labels are placed; under any other, a held placement that puts an inner label onto a piece of
@@ -2796,8 +2797,11 @@ def held_unless_worse(
         Counter(defect.kind for defect in circular_label_defects(chosen.labels, total_length, definition_text=definition_text))
         for chosen in (first, held)
     )
-    if _inner_labels_over_numbers(held.labels, tick_numbers, total_length) or any(
-        after[kind] > before[kind] for kind in after
+    if (
+        _inner_labels_over_numbers(held.labels, tick_numbers, total_length)
+        or any(after[kind] > before[kind] for kind in after)
+        or _leaders_through_letters(held.labels, total_length, style)
+        > _leaders_through_letters(first.labels, total_length, style)
     ):
         return first
     regions_before, regions_after = region_warnings(first.labels), region_warnings(held.labels)
@@ -2808,6 +2812,26 @@ def held_unless_worse(
     ):
         return first
     return held
+
+
+def _leaders_through_letters(labels: Sequence[CircularLabel], total_length: int, style: FeatureLabelStyle) -> int:
+    """How many ordered pairs of ``labels`` draw the leader of the first (its strokes at its leader width) over the
+    letters of the second (their box, turned with them: ``circular_label_ink``), where a reader sees a leader run
+    through a word. The text box is not the measure: its room around the letters hides no letter. Embedded labels
+    draw no leader and their text follows their feature, so they take no part."""
+
+    inks = [circular_label_ink(label, total_length, style) for label in labels if not label.get("is_embedded")]
+    halves = [0.5 * label_leader_width_px(label) for label in labels if not label.get("is_embedded")]
+    letters = [CircularInkPolygon(ink.letters) for ink in inks]
+    boxes = [bounding_aabb((*ink.letters, *ink.leader), half) for ink, half in zip(inks, halves)]
+
+    def through(leader_of: int, letters_of: int) -> bool:
+        leader = inks[leader_of].leader
+        return any(
+            stroke_meets_ink(start, end, halves[leader_of], letters[letters_of]) for start, end in zip(leader, leader[1:])
+        )
+
+    return sum(int(through(i, j)) + int(through(j, i)) for i, j in touching_aabb_pairs(boxes))
 
 
 def _horizontal_inner_labels(labels: Sequence[CircularLabel]) -> list[CircularLabel]:

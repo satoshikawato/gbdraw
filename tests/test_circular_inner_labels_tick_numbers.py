@@ -25,10 +25,16 @@ import pytest
 
 from gbdraw import circular as circular_cli_module
 from gbdraw.diagrams.circular import assemble, builders
-from gbdraw.labels.circular import labels_over_tick_numbers
+from gbdraw.labels.circular import (
+    PlacedCircularLabels,
+    circular_label_defects,
+    held_unless_worse,
+    labels_over_tick_numbers,
+)
 from gbdraw.labels.circular_types import CircularLabel
 from gbdraw.labels.label_ink import circular_label_ink
-from gbdraw.labels.label_style import FeatureLabelStyle
+from gbdraw.labels.fit import LabelFit
+from gbdraw.labels.label_style import FeatureLabelStyle, LabelProtection
 from gbdraw.layout.circular_ink import CircularInk, CircularInkPolygon, CircularInkRing, polygon_meets_ink
 from gbdraw.layout.spatial import Aabb, bounding_aabb
 from gbdraw.render.drawers.label_backing import feature_label_backing
@@ -512,6 +518,71 @@ def test_inner_labels_are_not_held_where_their_region_labels_would_warn_of_more(
     assert unheld_drawn.over_numbers() and unheld_drawn.region_letters
     assert not [warning for warning in caught if "region label" in str(warning.message)]
     assert svg == unheld
+
+
+def _inner_label(text: str, start: tuple[float, float], elbow: tuple[float, float], anchor: tuple[float, float]) -> CircularLabel:
+    """A horizontal inner label at 3 o'clock of a 1,000 bp record, 60 x 10 px, its text running left of ``start``, its
+    leader from ``start`` to ``elbow`` to its feature at ``anchor``."""
+
+    return CircularLabel(
+        track_id=0, label_text=text, feature_id=text, stable_id=text, input_order=0, preferred_middle=250.0,
+        preferred_angle_deg=0.0, middle=250.0, start=240.0, end=260.0, middle_x=elbow[0], middle_y=elbow[1],
+        feature_middle_x=anchor[0], feature_middle_y=anchor[1], feature_anchor_x=anchor[0], feature_anchor_y=anchor[1],
+        feature_inner_radius_px=390.0, feature_center_radius_px=400.0, feature_outer_radius_px=410.0,
+        track_preset="middle", width_px=60.0, height_px=10.0, strand="positive", is_embedded=False, font_size=10.0,
+        font_family="Liberation Sans", font_style="normal", is_inner=True, start_x=start[0], start_y=start[1],
+        leader_start_x=start[0], leader_start_y=start[1],
+    )
+
+
+def _chosen(first_b: CircularLabel, held_b: CircularLabel, protection: LabelProtection) -> tuple[bool, PlacedCircularLabels]:
+    """Whether the placement held with ``held_b`` has no fit defect, and the one ``held_unless_worse`` draws, for "A"
+    (its text left of x 270, its leader along y 0 to x 400) with ``first_b`` placed and ``held_b`` held."""
+
+    first_a = _inner_label("A", (270.0, 0.0), (380.0, 0.0), (400.0, 0.0))
+    first = PlacedCircularLabels([first_a, first_b])
+    held = PlacedCircularLabels([CircularLabel(**first_a), held_b])
+    chosen = held_unless_worse(
+        first._replace(held=held),
+        (),
+        total_length=1000,
+        definition_text=(),
+        region_warnings=lambda _labels: LabelFit(0, 0),
+        style=FeatureLabelStyle(protection, "none", False),
+        track_paint=lambda: (),
+    )
+    return not circular_label_defects(held.labels, 1000), chosen
+
+
+_FIRST_B = _inner_label("B", (350.0, 60.0), (360.0, 70.0), (400.0, 80.0))
+
+
+@pytest.mark.parametrize("protection", ["auto", "none"])
+def test_a_held_placement_that_runs_a_leader_through_another_label_is_not_drawn(protection: LabelProtection) -> None:
+    """Holding the inner labels moves the letters of "B" onto the leader of "A" (no boxes overlap, no leaders
+    cross): a leader through another label's letters that the placement without the hold does not draw, so that
+    placement is drawn (NC_001568.1 with ``--track_type middle --labels both`` drew 4 more of them with the hold)."""
+
+    fits, chosen = _chosen(_FIRST_B, _inner_label("B", (350.0, 3.0), (360.0, 15.0), (400.0, 30.0)), protection)
+
+    assert fits
+    assert chosen.labels == [_inner_label("A", (270.0, 0.0), (380.0, 0.0), (400.0, 0.0)), _FIRST_B]
+
+
+@pytest.mark.parametrize("protection", ["auto", "none"])
+def test_a_held_placement_whose_leader_runs_only_through_the_room_around_letters_is_drawn(
+    protection: LabelProtection,
+) -> None:
+    """The leader of "A" runs through the box of the held "B" below its letters, not through them: no reader sees a
+    leader through a word, so the hold is drawn (NC_001879 with ``--track_type spreadout`` keeps five labels off
+    the scale numbers this way)."""
+
+    held_b = _inner_label("B", (350.0, -4.0), (360.0, -15.0), (400.0, -30.0))
+
+    fits, chosen = _chosen(_FIRST_B, held_b, protection)
+
+    assert fits
+    assert chosen.labels[1] == held_b
 
 
 def _turns_point(radius: float, turn: float) -> tuple[float, float]:

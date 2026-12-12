@@ -2,7 +2,8 @@
   inner labels (for example `--separate_strands --track_type spreadout
   --labels both`), inner feature labels are no longer drawn over the scale's
   numbers. The inner labels move just inside the numbers when that adds no
-  overlap, crossing leader or region-label warning; with the default `auto`
+  overlap, crossing leader, leader through another label's letters or
+  region-label warning; with the default `auto`
   protection also when that puts them on GC content, GC skew, depth,
   conservation ring or annotation paint, where they get a box. With
   `--label_protection none`, `halo` or `box` they move only when that puts no

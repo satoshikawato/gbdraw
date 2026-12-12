@@ -111,6 +111,16 @@ class FeatureLabelInk:
         return self._turned(point, self.rotation_deg)
 
     @property
+    def letters(self) -> tuple[Point, ...]:
+        """The corners of the box of its letters (``ink``), turned with them, in the drawing frame."""
+
+        box = self.ink
+        return tuple(
+            self.from_label_frame(corner)
+            for corner in ((box.min_x, box.min_y), (box.max_x, box.min_y), (box.max_x, box.max_y), (box.min_x, box.max_y))
+        )
+
+    @property
     def underline(self) -> tuple[Point, Point, Point] | None:
         """(where the leader ends, one end of the line, its other end) in the drawing frame; the three points
         are equal when the leader stops above the letters (no line). None without an underline. The line is
