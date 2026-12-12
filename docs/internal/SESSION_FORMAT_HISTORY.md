@@ -441,8 +441,9 @@ Session 51 also records whether the user put a drawing's Legend rows in an order
 `editorState.legend.orderEdited` of the drawing's slice (a boolean; registry row `since` 51). The Web's order acts
 write it: Move and Sort A-Z or Z-A write whether the new order differs from the Result's default order, and Default
 order writes `false`. Keep both, which lists the row a feature's new Legend name splits off right after the row of
-that name, writes `true` when that place differs from the default order (an edited order stays edited). Before, the Web read this from the rows each time it needed it, comparing them with the Result's
-Legend inventory, so a rule commit that added a row away from its default place read as an edited order (OV-4134), and
+that name, writes `true`: that place is the user's even where the default order lists the row there too, as Python
+draws a new rule row first (OV-4244). Before, the Web read this from the rows each time it needed it, comparing them
+with the Result's Legend inventory, so a rule commit that added a row away from its default place read as an edited order (OV-4134), and
 a Move followed by a rule commit could read as none (OV-4136). A Session without the key (Sessions 27-50, a Session 51
 written before this change, and every command line and Python API Session) reads it once at Load from its rows as
 before: whether the listed rows differ from the default order of the saved inventory (`savedResultEdits` in

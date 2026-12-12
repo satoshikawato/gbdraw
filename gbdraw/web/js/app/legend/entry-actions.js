@@ -32,7 +32,6 @@ import {
   defaultLegendKeyOrder,
   drawnBlockStroke,
   getAllFeatureLegendGroups,
-  isLegendOrderEdited,
   legendRowKeys,
   ownLegendColor,
   recordedLegendOrder,
@@ -785,11 +784,12 @@ export const createLegendEntryActions = ({
           if (next) before.set(key, legendEntryKey(next));
         }
         // The record of the user's order (as a Move writes it): a split row
-        // placed (D-29) away from its default place makes the order the
-        // user's own; an edited order stays edited.
-        const listedRows = listedRowsOf([...entries, ...added.values()]);
-        orderLegendRows(drawing.slices.paint, listedRows,
-          !inDefault || (target >= 0 && isLegendOrderEdited(listedRows, originalLegendOrder.value)));
+        // placed right after its target row makes the order the user's own
+        // (Owner 2026-10-30: a Keep both row stays right after its target
+        // row), even where that place is last, which the default order also
+        // puts last but Python draws a new rule row first (OV-4244); an
+        // edited order stays edited, and a commit that places none keeps it.
+        orderLegendRows(drawing.slices.paint, listedRowsOf([...entries, ...added.values()]), !inDefault || target >= 0);
         const rows = {
           add: diff.add.map(({ caption, color }) => ({
             caption, color, ...(names.get(caption) ? { name: names.get(caption) } : {}),

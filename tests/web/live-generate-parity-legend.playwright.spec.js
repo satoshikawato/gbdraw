@@ -2018,9 +2018,10 @@ test('a color rule that adds a row after a Move keeps the user\'s order with its
   await expectNamesLiveAndGenerated(page, names, 'a rule on every tRNA after the Move');
 });
 
-// D-29 (Owner 2026-10-30): the row Keep both splits off one feature goes right
-// after the row of the name typed, and that place is the user's order: the
-// automatic redraw, Undo and Redo, and Generate keep it there.
+// Owner 2026-10-30: a Keep both row stays right after its target row. The row
+// Keep both splits off one feature goes right after the row of the name typed,
+// and that place is the user's order: the automatic redraw, Undo and Redo, and
+// Generate keep it there.
 test('a row Keep both splits off one tRNA stays right after its target row, after Undo and Redo, live = Generate (circular)', async ({ page }) => {
   test.setTimeout(300_000);
   await openWithGenBank(page, 'tests/test_inputs/HmmtDNA.gbk');

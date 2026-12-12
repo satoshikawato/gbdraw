@@ -2943,10 +2943,14 @@ for (const [name, input, expected] of [
     assert.deepEqual(await orderCommit(input), expected);
   });
 }
-// D-29 (Owner 2026-10-30): the row Keep both splits off a row goes right after the row of its new name, and that place
-// is the user's order: the commit records it in its History step, so the automatic redraw replays it, Generate sends
-// it as the row order, and Undo and Redo keep it.
-test('a row Keep both splits off stays right after its target row in the request, after Undo and after Redo', () => withDocument(async () => {
+// Owner 2026-10-30: a Keep both row stays right after its target row, the row of its new name. That place is the
+// user's order: the commit records it in its History step, so the automatic redraw replays it, Generate sends it as
+// the row order, and Undo and Redo keep it. This holds when the target is the last ranked row too (OV-4244), where
+// "right after it" is also last in the default order but Python draws a new rule row first.
+for (const [name, target] of [
+  ['a row Keep both splits off stays right after its target row in the request, after Undo and after Redo', 'rRNA'],
+  ['OV-4244: a row Keep both splits off the last ranked row stays right after it in the request, after Undo and after Redo', 'CDS']
+]) test(name, () => withDocument(async () => {
   const fu = { type: 'tRNA', svg_id: 'u', fill_color: '#e6194b', qualifiers: { gene: ['u'] } };
   let legend = null;
   /** @param {Record<string, any>} state */
@@ -2968,10 +2972,10 @@ test('a row Keep both splits off stays right after its target row in the request
   legend = await typeRowState(s, { rows: ROWS3, features: [ft, fu, fr, fa, fb], rules: [], strokeOn: 'tRNA', palette: ORDER_PALETTE });
   await s.history.initializeIntentBaseline();
   const drawing = s.view.activeDrawing();
-  // What the Legend name edit of one tRNA feature named "rRNA", with Keep both, passes (color-actions.js).
-  const keepBoth = { feat: 'tRNA', qual: 'gene', val: '^t$', color: '#e6194b', cap: 'rRNA' };
+  // What the Legend name edit of one tRNA feature named `target`, with Keep both, passes (color-actions.js).
+  const keepBoth = { feat: 'tRNA', qual: 'gene', val: '^t$', color: '#e6194b', cap: target };
   assert.equal(await s.actions.commitSpecificRules((current) => [...current, keepBoth], 'Rename legend item',
-    { legendPlacement: { name: 'rRNA', color: '#e6194b', at: 'rRNA' } }), true);
+    { legendPlacement: { name: target, color: '#e6194b', at: target } }), true);
   const live = () => {
     const listed = drawing.legendEntries.value.map(legendEntryKey);
     return {
@@ -2984,7 +2988,7 @@ test('a row Keep both splits off stays right after its target row in the request
     };
   };
   const placed = live();
-  assert.equal(placed.listed.indexOf('rRNA [#e6194b]'), placed.listed.indexOf('rRNA') + 1, 'the split row goes right after "rRNA"');
+  assert.equal(placed.listed.indexOf(`${target} [#e6194b]`), placed.listed.indexOf(target) + 1, `the split row goes right after "${target}"`);
   assert.deepEqual(placed, { listed: placed.listed, edited: true, rowOrder: placed.listed },
     'the commit records the order as the user\'s own, and a request sends it');
   await s.history.undo();
