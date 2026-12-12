@@ -3,7 +3,7 @@
 // that sends the target drawing's draft request with the source's, the lines of a paste's reply, and the last target of
 // the open Session.
 import { alreadyPresentLine, leftOutLine, pasteNotCarriedLine } from './copy-text.js';
-import { committedResourceReadNameMap } from '../../services/session-request.js';
+import { committedResourceReadNameMap } from '../../services/loaded-resource-names.js';
 
 /** @import { DrawingTab, DrawingState } from '../../state.js' */
 /** @import { DrawingId } from '../../services/drawing-view.js' */

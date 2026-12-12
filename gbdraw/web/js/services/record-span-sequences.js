@@ -5,7 +5,7 @@
 /** @import { RecordSpanRead, RecordSpanSequence, RecordSpanSequencesPayload, RecordSpanSequencesReply } from './diagram-worker-protocol.js' */
 /** @import { CommittedCanonicalSession } from './session-request.js' */
 import { diagnosticError } from '../utils/error-normalization.js';
-import { committedResourceReadNameMap } from './session-request.js';
+import { committedResourceReadNameMap } from './loaded-resource-names.js';
 
 const FAILURE = /** @type {const} */ ({ stage: 'helper', operation: 'readRecordSpanSequences' });
 

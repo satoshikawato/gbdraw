@@ -9,7 +9,7 @@
 /** @import { Wording } from '../utils/i18n.js' */
 import { diagnosticError } from '../utils/error-normalization.js';
 import { msg, t, tm } from '../utils/i18n.js';
-import { committedResourceReadNameMap } from '../services/session-request.js';
+import { committedResourceReadNameMap } from '../services/loaded-resource-names.js';
 
 const ORIENTATION_FAILURE = /** @type {const} */ ({ stage: 'helper', operation: 'decideAutoOrientation' });
 

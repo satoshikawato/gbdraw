@@ -265,8 +265,8 @@ def record_file_resource_id(records: object, record_key: str, field_name: str) -
 def _without_resource_id_prefix(resource_id: str, name: str) -> str:
     """``name`` without each leading "<resource ID>-" while a name remains: the Web writer names a resource
     "<ID>-<file>". Web Load shows a resource that stores no name so: ``withoutResourceIdPrefix`` in
-    ``services/session-request.js``, which also serves the Sessions 46-51 the Web reads without Python. The vector of
-    the tools/twins.json row ``vector:tests/fixtures/resource-id-prefix-vectors.json`` pins both."""
+    ``services/loaded-resource-names.js``, which also serves the Sessions 46-51 the Web reads without Python. The
+    vector of the tools/twins.json row ``vector:tests/fixtures/resource-id-prefix-vectors.json`` pins both."""
 
     prefix = f"{resource_id}-"
     while name.startswith(prefix) and len(name) > len(prefix):
@@ -276,9 +276,9 @@ def _without_resource_id_prefix(resource_id: str, name: str) -> str:
 
 def loaded_resource_file_name(resource_id: str, stored_name: str, original: object = None, *, cli_name: str = "") -> str:
     """The name Web Load gives the file of a resource where no Web file binding names it (``loadedResourceFileName``
-    in ``services/session-request.js``): its ``webFiles.resourceOriginalNames`` entry ``original``, else (a Session
-    31-45, which Python moves to the current writer) ``cli_name``, the CLI file binding of its record slot, else its
-    stored name without the "<resource ID>-" prefix its writer gave it."""
+    in ``services/loaded-resource-names.js``): its ``webFiles.resourceOriginalNames`` entry ``original``, else (a
+    Session 31-45, which Python moves to the current writer) ``cli_name``, the CLI file binding of its record slot,
+    else its stored name without the "<resource ID>-" prefix its writer gave it."""
 
     return (original if isinstance(original, str) else "") or cli_name or _without_resource_id_prefix(
         resource_id, stored_name,

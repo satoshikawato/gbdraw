@@ -1,5 +1,6 @@
 // @ts-check
 import { storedRegionWindows, writeCanonicalRecordReverseComplement } from './record-display-model.js';
+import { loadedResourceFileName, normalizeOriginalResourceName, withoutResourceIdPrefix } from './loaded-resource-names.js';
 import {
   INPUT_TYPES, inputSourceFiles, inputSourceSlotFiles, inputTypeOfSourceKind, inputTypeSpec,
   recordSourceOf, recordSourceSlotIds
@@ -1235,118 +1236,6 @@ const normalizeResourceName = (resourceId, name) => {
     leaf = leaf.slice(prefix.length);
   }
   return `${prefix}${leaf || 'resource.dat'}`;
-};
-
-/**
- * A file name as Load shows it: its base name without control characters, at most 1024 characters.
- * @param {unknown} name
- */
-export const normalizeOriginalResourceName = (name) => {
-  // split() always returns at least one element, so pop() is a string.
-  const basename = /** @type {string} */ (String(name || '')
-    .replace(/\\/g, '/')
-    .split('/')
-    .pop())
-    .replace(/[\u0000-\u001f\u007f]/g, '')
-    .trim();
-  if (!basename || basename === '.' || basename === '..') return '';
-  return basename.slice(0, 1024);
-};
-
-/**
- * `name` without each leading "<resource ID>-" while a name remains: the Web writer names a resource "<ID>-<file>"
- * (`normalizeResourceName`), so Load shows a resource that stores no name of its own by what follows. Python's
- * `_without_resource_id_prefix` (gbdraw/session_migration.py) does the same for the CLI and for the Sessions it moves
- * to the current writer; the vector of tools/twins.json row `vector:tests/fixtures/resource-id-prefix-vectors.json`
- * pins both.
- * @param {string} resourceId
- * @param {string} name
- * @returns {string}
- */
-export const withoutResourceIdPrefix = (resourceId, name) => {
-  const prefix = `${resourceId}-`;
-  let shown = name;
-  while (shown.startsWith(prefix) && shown.length > prefix.length) shown = shown.slice(prefix.length);
-  return shown;
-};
-
-/**
- * The name Load gives the file of a Session resource that no binding names: its original name, else its stored name
- * without the "<resource ID>-" prefix. The Save allocator compares a committed resource by it (OV-4123).
- * @param {Readonly<Record<string, unknown>>} originalNames `webFiles.resourceOriginalNames`.
- * @param {string} resourceId
- * @param {unknown} storedName The descriptor's `name`.
- * @returns {string}
- */
-export const loadedResourceFileName = (originalNames, resourceId, storedName) => (
-  normalizeOriginalResourceName(Object.hasOwn(originalNames, resourceId) ? originalNames[resourceId] : '')
-  || withoutResourceIdPrefix(resourceId, normalizeOriginalResourceName(storedName))
-);
-
-/**
- * The name a drawing's Web file bindings (schema 1 or 2, composites included) give each resource they name: Load names
- * the file of a binding by it (`webBindingAsLegacyFile`), so it comes before `loadedResourceFileName`. The first named
- * binding of a resource in document order wins; a binding without a name gives none. The Python writer reads the same
- * names (`_binding_names` in gbdraw/session_migration.py).
- * @param {unknown} bindings `webFiles.bindings`.
- * @returns {Map<string, string>} Resource ID -> name.
- */
-export const boundResourceFileNames = (bindings) => {
-  /** @type {Map<string, string>} */
-  const names = new Map();
-  /** @param {unknown} value */
-  const visit = (value) => {
-    if (Array.isArray(value)) {
-      value.forEach(visit);
-      return;
-    }
-    if (!value || typeof value !== 'object') return;
-    const { resourceId, name } = /** @type {{ resourceId?: unknown, name?: unknown }} */ (value);
-    if (typeof resourceId === 'string' && typeof name === 'string' && name && !names.has(resourceId)) {
-      names.set(resourceId, name);
-    }
-    Object.values(value).forEach((item) => {
-      if (item && typeof item === 'object') visit(item);
-    });
-  };
-  visit(bindings);
-  return names;
-};
-
-/**
- * The name Load gave each file of a drawing's committed request, by resource ID: the drawing's own Web file binding
- * name, else its original name, else its stored name without the "<ID>-" prefix (Python's `loaded_resource_names`).
- * Save keeps it (`keepCommittedReadNames`), and a run of the committed request stages each file under it, as the
- * depth reader reads a file's format from its name.
- * @param {ResourceEnvelope} committed
- * @returns {(id: string) => string}
- */
-export const committedResourceReadNames = ({ webFiles, resources }) => {
-  const bound = boundResourceFileNames(webFiles?.bindings);
-  const originalNames = isPlainRecord(webFiles?.resourceOriginalNames) ? webFiles.resourceOriginalNames : {};
-  return (id) => normalizeOriginalResourceName(bound.get(id) ?? '')
-    || loadedResourceFileName(originalNames, id, /** @type {{ readonly name?: unknown }} */ (resources[id]).name);
-};
-
-/**
- * A request's resources with the Web file bindings of its drawing (absent for a draft projection): what a run stages.
- * @typedef {{
- *   readonly webFiles?: Readonly<Record<string, unknown>> | null,
- *   readonly resources: Readonly<Record<string, unknown>>
- * }} ResourceEnvelope
- */
-
-/**
- * `committedResourceReadNames` of each resource of an envelope, by resource ID: the names every render and helper run
- * stages the envelope's resources under (`resourceNames`), so a resource without a File is read by the name Load gave
- * its file (OV-4149). A value that is not a descriptor gets no name; the staging refuses it.
- * @param {ResourceEnvelope} envelope
- * @returns {Readonly<Record<string, string>>}
- */
-export const committedResourceReadNameMap = (envelope) => {
-  const readName = committedResourceReadNames(envelope);
-  return Object.fromEntries(Object.entries(envelope.resources)
-    .filter(([, descriptor]) => isPlainRecord(descriptor)).map(([id]) => [id, readName(id)]));
 };
 
 /**

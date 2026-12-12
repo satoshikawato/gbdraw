@@ -40,7 +40,8 @@ const {
   installShownDrawing, installPastedRecords, installPreparedDrawing, makeRegionDrawing, preparePastedRecords,
   prepareRegionDrawing, prepareStoredDrawing, projectDraftRequest
 } = await import('../../gbdraw/web/js/services/config.js');
-const { committedResourceReadNameMap, compareCanonicalRenderRequests, writtenTextResource } = await import('../../gbdraw/web/js/services/session-request.js');
+const { compareCanonicalRenderRequests, writtenTextResource } = await import('../../gbdraw/web/js/services/session-request.js');
+const { committedResourceReadNameMap } = await import('../../gbdraw/web/js/services/loaded-resource-names.js');
 const { annotationSourceKey, buildAnnotationRecordCatalog } = await import(
   '../../gbdraw/web/js/app/annotations/record-catalog.js'
 );

@@ -10,7 +10,8 @@
 /** @import { AlignmentResetCanonical, AlignmentResetPlannedCanonical } from '../services/session-active-config-contract.js' */
 /** @import { LosatSourceBatch } from '../services/linear-sources.js' */
 /** @import { LinearCardPlacesOf, LinearUnitPlace, LinearUnitPlanPayload, LinearUnitSearch, LinearUnitWindow } from '../services/linear-units.js' */
-/** @import { CommittedCanonicalSession, DescribeInputFile, RequestRecordDisplayRow, ResourceEnvelope, ResourceTexts } from '../services/session-request.js' */
+/** @import { CommittedCanonicalSession, DescribeInputFile, RequestRecordDisplayRow, ResourceTexts } from '../services/session-request.js' */
+/** @import { ResourceEnvelope } from '../services/loaded-resource-names.js' */
 /** @import { LiveRedrawLegend } from './legend/entry-actions.js' */
 /** @import { LabelCapacityNotice } from '../services/label-fit.js' */
 /** @import { ConvertedResource } from '../services/main-session-comparison-frame.js' */
@@ -88,9 +89,9 @@ import {
   linearDrawingWindowsOf,
   linearRecordGridRows,
   savedPipelineSearchDrawing,
-  cardNamesRequestRecord,
-  committedResourceReadNameMap
+  cardNamesRequestRecord
 } from '../services/session-request.js';
+import { committedResourceReadNameMap } from '../services/loaded-resource-names.js';
 /** @import { RawSessionResourceDescriptor } from '../services/session-resource-backing.js' */
 /** @import { LinearComparisonResolution } from '../services/linear-comparisons.js' */
 import { labelDrawingBlocker } from './feature-editor/label-actions.js';

@@ -49,7 +49,7 @@ import { cloneJsonData as cloneJson } from '../services/json-clone.js';
 import { SIMILARITY_ALIGNMENT_PLAN_SCHEMA } from '../contracts/schema.generated.js';
 import { ownEntry } from '../utils/own-entry.js';
 import { catalogNameIndex } from '../services/feature-catalog.js';
-import { committedResourceReadNameMap } from '../services/session-request.js';
+import { committedResourceReadNameMap } from '../services/loaded-resource-names.js';
 
 /**
  * @import { FeatureCatalog } from '../services/feature-catalog.js'

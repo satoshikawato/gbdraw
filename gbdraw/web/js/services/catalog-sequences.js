@@ -394,8 +394,8 @@ const encodeEmbed = async (readEmbedSequences, request, item, featureReadBases, 
  * @param {{ getCommittedSession: () => CommittedCanonicalSession | null, helpers: CatalogSequenceHelpers,
  *   resourceNamesOf: (committed: CommittedCanonicalSession) => Readonly<Record<string, string>>,
  *   keptCharacters?: number, featureReadBases?: number }} ports `resourceNamesOf` gives the name each resource of a
- *   committed request is read by (`committedResourceReadNameMap` of session-request.js, passed in: this module does
- *   not import that one).
+ *   committed request is read by (`committedResourceReadNameMap` of loaded-resource-names.js, passed in: this module
+ *   does not import that one).
  * @returns {CatalogSequences}
  */
 export const createCatalogSequences = ({

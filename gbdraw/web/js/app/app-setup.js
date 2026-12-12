@@ -42,7 +42,7 @@ import { catalogNameIndex } from '../services/feature-catalog.js';
 import { labelCapacityNoticeText, labelFitNoticeText } from '../services/label-fit.js';
 import { prefetchPyodideBootAssets } from '../services/pyodide-assets.js';
 import { PNG_DPI_CHOICES } from '../services/session-active-config-contract.js';
-import { committedResourceReadNameMap } from '../services/session-request.js';
+import { committedResourceReadNameMap } from '../services/loaded-resource-names.js';
 import { createSettingsPaneController } from './settings-pane.js';
 import {
   createLinearComparisonFocus, createLinearComparisonTimeline, createLinearComparisonView, createLinearLayoutReaders,

@@ -916,7 +916,7 @@ for (const adopted of [false, true]) {
 {
   const TEXT = 'NC_012920.1\t100\t400\nNC_012920.1\t300\t600\n';
   const R = 'depth-tracks-1-source';
-  const { boundResourceFileNames, loadedResourceFileName } = await import(pathToFileURL(join(tempRoot, 'js', 'services', 'session-request.js')));
+  const { boundResourceFileNames, loadedResourceFileName } = await import(pathToFileURL(join(tempRoot, 'js', 'services', 'loaded-resource-names.js')));
   const request = (bindingName, stored = 'x.bed') => ({
     renderRequest: {
       schema: CANONICAL_REQUEST_SCHEMA, mode: 'circular', layout: {}, comparisons: [], records: [],
@@ -967,7 +967,7 @@ for (const adopted of [false, true]) {
 // gbdraw/session_migration.py reads them: document order at any depth (composites included), the first named binding
 // of a resource wins, and a binding without a name (schema 1) gives none.
 {
-  const { boundResourceFileNames } = await import(pathToFileURL(join(tempRoot, 'js', 'services', 'session-request.js')));
+  const { boundResourceFileNames } = await import(pathToFileURL(join(tempRoot, 'js', 'services', 'loaded-resource-names.js')));
   const names = boundResourceFileNames({
     schema: 2,
     c_depth: [{ resourceId: 'r1', name: 'x.bed~' }, { resourceId: 'r2', name: '' }],

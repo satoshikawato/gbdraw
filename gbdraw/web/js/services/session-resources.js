@@ -28,7 +28,7 @@ import {
 import { isResourceBackedCanonicalComparison, writeDraftComparisons } from './canonical-comparisons.js';
 import {
   boundResourceFileNames, committedResourceReadNames, loadedResourceFileName, normalizeOriginalResourceName
-} from './session-request.js';
+} from './loaded-resource-names.js';
 
 /** @import { CanonicalRenderEnvelope } from './session-request.js' */
 /** @import { FileLike, RawSessionResourceDescriptor, StoredResourceBytes } from './session-resource-backing.js' */

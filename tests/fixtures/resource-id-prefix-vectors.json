@@ -1,5 +1,5 @@
 {
-  "description": "The shown name of a resource that stores none: its name without each leading \"<resource ID>-\" while a name remains (the Web writer names a resource \"<ID>-<file>\"). Read by tests/test_input_summary.py (Python: gbdraw/session_migration.py _without_resource_id_prefix) and tests/web/resource-id-prefix.test.mjs (Web: services/session-request.js withoutResourceIdPrefix); tools/twins.json row vector:tests/fixtures/resource-id-prefix-vectors.json.",
+  "description": "The shown name of a resource that stores none: its name without each leading \"<resource ID>-\" while a name remains (the Web writer names a resource \"<ID>-<file>\"). Read by tests/test_input_summary.py (Python: gbdraw/session_migration.py _without_resource_id_prefix) and tests/web/resource-id-prefix.test.mjs (Web: services/loaded-resource-names.js withoutResourceIdPrefix); tools/twins.json row vector:tests/fixtures/resource-id-prefix-vectors.json.",
   "cases": [
     { "case": "one prefix", "resourceId": "resource-0001", "name": "resource-0001-x.gb", "shown": "x.gb" },
     { "case": "the prefix twice", "resourceId": "record-1-genbank", "name": "record-1-genbank-record-1-genbank-x.gbk", "shown": "x.gbk" },

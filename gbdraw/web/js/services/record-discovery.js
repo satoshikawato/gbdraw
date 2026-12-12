@@ -25,7 +25,7 @@ import {
 } from './file-content-cache.js';
 
 import { isInputExpansionRefusal } from './session-resource-backing.js';
-import { committedResourceReadNameMap } from './session-request.js';
+import { committedResourceReadNameMap } from './loaded-resource-names.js';
 /** @import { FileLike, RawSessionResourceDescriptor } from './session-resource-backing.js' */
 /** @import { GenerationPayload } from './diagram-generation.js' */
 /** @import { CanonicalRecord } from '../contracts/request.generated.js' */

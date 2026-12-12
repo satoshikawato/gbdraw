@@ -12,7 +12,7 @@ import { canonicalRecordReverseComplement } from '../services/record-display-mod
 import { recordKeyExpansion } from '../services/record-draw-selection.js';
 import { recordKeyBelongsToRequest } from '../services/feature-placement.js';
 import { computed, ref } from '../utils/reactivity.js';
-import { committedResourceReadNameMap } from '../services/session-request.js';
+import { committedResourceReadNameMap } from '../services/loaded-resource-names.js';
 
 /** @import { CommittedCanonicalSession, RecordPlacementStart } from '../services/session-request.js' */
 /** @import { CanonicalRenderRequest } from '../contracts/request.generated.js' */

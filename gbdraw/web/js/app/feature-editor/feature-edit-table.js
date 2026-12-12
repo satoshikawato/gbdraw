@@ -16,7 +16,7 @@ import { diagnosticError, normalizeUserFacingError } from '../../utils/error-nor
 import { createRetryCopyHold, helperInputFile, holdFileCopy } from '../../services/file-content-cache.js';
 import { downloadTextFile } from '../../services/text-download.js';
 import { featureEditsOf } from '../../services/drawing/feature-edits.js';
-import { committedResourceReadNameMap } from '../../services/session-request.js';
+import { committedResourceReadNameMap } from '../../services/loaded-resource-names.js';
 import { errorText } from '../../utils/error-text.js';
 import { joinSentences, t, tn } from '../../utils/i18n.js';
 /** @import { FeatureOverrideDraftRow } from '../../contracts/session.generated.js' */

@@ -11,7 +11,7 @@ import { storedRecordSourceResourceIds } from './input-types.js';
 import { isResourceBackedCanonicalComparison } from './canonical-comparisons.js';
 import { diagnosticError } from '../utils/error-normalization.js';
 import { storedRegionWindows } from './record-display-model.js';
-import { committedResourceReadNameMap } from './session-request.js';
+import { committedResourceReadNameMap } from './loaded-resource-names.js';
 import { DRAWN_FRAME_PROTEIN_RESULT_SESSION_VERSION } from '../contracts/schema.generated.js';
 
 /** @import { ResourceBackedComparison } from './canonical-comparisons.js' */

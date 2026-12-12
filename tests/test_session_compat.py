@@ -2760,7 +2760,7 @@ def test_upgrade_to_session_49_moves_a_session_47_after_its_current_upgrade(tmp_
 
 def test_binding_names_read_the_web_bindings_as_the_web_walker_does() -> None:
     # The vector tests/web/session-resources.test.mjs pins `boundResourceFileNames` with
-    # (gbdraw/web/js/services/session-request.js): document order at any depth (composites included), the first named
+    # (gbdraw/web/js/services/loaded-resource-names.js): document order at any depth (composites included), the first named
     # binding of a resource wins, and a binding without a name gives none.
     names: dict[str, str] = {}
     session_migration._binding_names(
