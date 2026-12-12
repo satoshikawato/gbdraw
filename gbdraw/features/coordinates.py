@@ -125,8 +125,8 @@ def part_contacts(parts: Sequence[_P], origin_length: int | None) -> frozenset[i
     The one contact rule of a feature's parts (D-232): the feature goes on from one part into the next it touches
     (``goes_on``). The drawers draw them as one block where the drawing puts them next to each other
     (``feature_runs``), in Circular and Linear and from any display start, and the label stands on that block; where
-    a cut of the drawing separates them (a Linear row break or axis end, the arc cut of a record on a circle it
-    shares with other records) each is open at the cut, as one part across that cut is (OV-4056, OV-4142). Parts
+    a cut of the drawing separates them (a Linear row break or axis end, the arc cut of a record drawn on one
+    circle) each is open at the cut, as one part across that cut is (OV-4056, OV-4142). Parts
     that overlap or leave a gap do not touch, nor parts of two strands, nor a part with no length (an INSDC between
     position, ``5^6``): it is a point at its own place, never merged into a neighbour nor, with another at the same
     place, read round the whole circle (OV-4050 review r1).

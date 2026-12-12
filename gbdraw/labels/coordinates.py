@@ -38,8 +38,8 @@ def display_label_segment(
     The label stands on the longest drawn block: a run (``runs``) of the parts that touch in the feature's own
     order where the drawing puts them next to each other, on a circle of ``length`` in Circular, on one row of a
     Linear axis. Linear placement breaks ties by the earlier row and display start, then both by the original part
-    order and the traversal order. A cut of the drawing (a Linear row break or display cut, the two ends of a
-    record's arc on a circle it shares with other records) ends a block, whether it cuts one part or falls where
+    order and the traversal order. A cut of the drawing (a Linear row break or display cut, the two ends of the
+    arc of a record drawn on one circle) ends a block, whether it cuts one part or falls where
     two parts touch (OV-4141). No source or local feature coordinates are rewritten here.
     """
     blocks = [part for part in feature.display_parts or () if part.kind == "block"]
