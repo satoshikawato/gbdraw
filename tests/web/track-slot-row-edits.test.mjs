@@ -1590,8 +1590,8 @@ for (const mode of ['circular', 'linear']) {
 // OV-3926: an edit of a row of a stack nobody placed places it (`trackStackPlacedByRowEdit`): its Axis index is set to
 // the index the rows read as, so Use custom stack turned on keeps the edit instead of building the stack again from
 // the simple controls. The row setters that do not normalize the stack place it themselves; a field the template
-// writes itself (`v-model`) places it through the row group's change hook (`<mode>TrackRowEdited`, index.html). A
-// placed stack is left as it is.
+// writes itself (`v-model`) places it through the row group's listener (`<mode>TrackRowGroupEvent`, index.html) when it
+// changed the rows. A placed stack is left as it is.
 const offAndUnplaced = (mode) => {
   const opened = MODES[mode](createDefaultAdv(mode)[`${mode}_track_slots`]);
   const drawing = opened.state.activeDrawing();
@@ -1600,10 +1600,68 @@ const offAndUnplaced = (mode) => {
   return opened;
 };
 const rowOf = (opened, renderer) => opened.slots().find((slot) => slot.renderer === renderer);
-/** The template's own write of a row field, then the change the row group hears. */
-const templateWrite = (opened, mode, renderer, write) => {
-  write(rowOf(opened, renderer));
-  opened.editor[`${mode}TrackRowEdited`]();
+const indexHtml = await readFile(join(repoRoot, 'gbdraw', 'web', 'index.html'), 'utf8');
+/**
+ * The row group of a mode's stack panel in index.html: where its element starts and ends, and the listeners its open
+ * tag declares (`@type[.capture]="name($event)"`), each calling the editor function of that name as Vue would.
+ */
+const rowGroupOf = (mode) => {
+  const at = indexHtml.indexOf(`v-for="entry in ${mode}TrackStackEntries()"`);
+  assert.notEqual(at, -1, `${mode}: the row group`);
+  const start = indexHtml.lastIndexOf('<div', at);
+  const openTag = indexHtml.slice(start, indexHtml.indexOf('>', at) + 1);
+  const listeners = [...openTag.matchAll(/@([a-z]+)((?:\.[a-z]+)*)="([A-Za-z]+)\(\$event\)"/g)]
+    .map(([, type, modifiers, name]) => ({ type, capture: modifiers.split('.').includes('capture'), name }));
+  const tags = /<div\b|<\/div>/g;
+  tags.lastIndex = start;
+  let depth = 0;
+  for (let tag = tags.exec(indexHtml); tag; tag = tags.exec(indexHtml)) {
+    depth += tag[0] === '</div>' ? -1 : 1;
+    if (depth === 0) return { start, end: tags.lastIndex, listeners };
+  }
+  return assert.fail(`${mode}: the row group is not closed`);
+};
+/** A control element as the History input adapter reads it: its tag, type and name; `closest` finds only itself. */
+const controlElement = (tagName, type = '') => {
+  const element = {
+    tagName, type, disabled: false, checked: false, value: '',
+    getAttribute: (name) => (name === 'aria-label' ? `${tagName} ${type}`.trim() : null),
+    closest: (selector) => (selector.split(',').map((part) => part.trim()).includes(tagName.toLowerCase()) ? element : null)
+  };
+  return element;
+};
+/**
+ * One row group of the shown stack under the app root. `fire` dispatches an event at a control inside it as a browser
+ * does: the root's and the group's capture listeners, the control's own handler (`act`: what the template binds on the
+ * control), then the group's and the root's bubbling listeners. `history` attaches the History input adapter to the
+ * root (app/history-inputs.js), as the page does.
+ */
+const rowPage = async (opened, mode, history = null) => {
+  const { setupHistoryInputs } = await import(pathToFileURL(join(tempRoot, 'app', 'history-inputs.js')));
+  const root = { tagName: 'DIV', listeners: [] };
+  root.addEventListener = (type, run, capture = false) => root.listeners.push({ type, capture, run });
+  root.removeEventListener = () => {};
+  if (history) setupHistoryInputs({ root, history, nextTick: () => Promise.resolve() });
+  const group = { tagName: 'DIV' };
+  const listeners = rowGroupOf(mode).listeners.map(({ type, capture, name }) => ({ type, capture, run: (event) => opened.editor[name](event) }));
+  const fire = (type, control, act = () => {}) => {
+    const event = { type, target: control, currentTarget: null, eventPhase: 0 };
+    const call = (list, capture, currentTarget, phase) => list.filter((listener) => listener.type === type && listener.capture === capture)
+      .forEach((listener) => { Object.assign(event, { currentTarget, eventPhase: phase }); listener.run(event); });
+    call(root.listeners, true, root, 1);
+    call(listeners, true, group, 1);
+    Object.assign(event, { currentTarget: control, eventPhase: 2 });
+    act(event);
+    call(listeners, false, group, 3);
+    call(root.listeners, false, root, 3);
+  };
+  return { fire };
+};
+const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+/** The template's own write of a row field (`v-model` on a select or checkbox), in the change the row group hears. */
+const templateWrite = async (opened, mode, renderer, write) => {
+  const { fire } = await rowPage(opened, mode);
+  fire('change', controlElement('SELECT'), () => write(rowOf(opened, renderer)));
 };
 const ROW_EDITS = [
   ['circular', 'the GC skew row\'s positive color', (opened) => opened.editor.setCircularTrackSlotSkewColor(rowOf(opened, 'dinucleotide_skew'), 'positive_color', '#123456'),
@@ -1627,9 +1685,9 @@ const ROW_EDITS = [
     (opened) => rowOf(opened, 'features')?.spacing, '6']
 ];
 for (const [mode, field, edit, read, expected] of ROW_EDITS) {
-  test(`${mode}: an edit of ${field} while Use custom stack is off places the stack, and Use custom stack keeps it (OV-3926)`, () => {
+  test(`${mode}: an edit of ${field} while Use custom stack is off places the stack, and Use custom stack keeps it (OV-3926)`, async () => {
     const opened = offAndUnplaced(mode);
-    edit(opened);
+    await edit(opened);
     const axis = opened.state.activeDrawing().adv[`${mode}_track_slots_axis_index`];
     assert.equal(Number.isInteger(axis), true, `the edit sets the Axis index the rows read as: ${axis}`);
     opened.turnOn(true);
@@ -1671,7 +1729,7 @@ for (const mode of ['circular', 'linear']) {
     const opened = offAndUnplaced(mode);
     const drawing = opened.state.activeDrawing();
     drawing.adv.features = ['CDS'];
-    templateWrite(opened, mode, 'features', (row) => { row.params = { ...row.params, show_labels: false }; });
+    await templateWrite(opened, mode, 'features', (row) => { row.params = { ...row.params, show_labels: false }; });
     const { askingStackPorts } = createAskingStackPorts({
       askChoice: async () => 'hide', runUndoable: (_label, fn) => fn(), busy: () => null, shownDrawing: () => drawing
     });
@@ -1687,26 +1745,165 @@ for (const mode of ['circular', 'linear']) {
   });
 }
 // Every field of a stack row that the template writes itself (`v-model` on `entry.slot`) sits inside the row group,
-// whose change hook places the stack (OV-3926).
-test('index.html: every v-model of a stack row lies inside a row group with the change hook that places the stack (OV-3926)', async () => {
-  const html = await readFile(join(repoRoot, 'gbdraw', 'web', 'index.html'), 'utf8');
+// whose listener places the stack when such a field changed the rows (`rowGroupEdits`; OV-3926).
+test('index.html: every v-model of a stack row lies inside a row group whose listener places the stack (OV-3926)', () => {
   const groups = ['linear', 'circular'].map((mode) => {
-    const at = html.indexOf(`v-for="entry in ${mode}TrackStackEntries()"`);
-    assert.notEqual(at, -1, `${mode}: the row group`);
-    const start = html.lastIndexOf('<div', at);
-    const openTag = html.slice(start, html.indexOf('>', at) + 1);
-    assert.match(openTag, new RegExp(`@change="${mode}TrackRowEdited\\(\\$event\\)"`), `${mode}: the row group's change hook`);
-    const tags = /<div\b|<\/div>/g;
-    tags.lastIndex = start;
-    let depth = 0;
-    for (let tag = tags.exec(html); tag; tag = tags.exec(html)) {
-      depth += tag[0] === '</div>' ? -1 : 1;
-      if (depth === 0) return { mode, start, end: tags.lastIndex };
-    }
-    return assert.fail(`${mode}: the row group is not closed`);
+    const group = rowGroupOf(mode);
+    const listener = `${mode}TrackRowGroupEvent`;
+    assert.deepEqual(group.listeners, [
+      { type: 'input', capture: true, name: listener }, { type: 'change', capture: true, name: listener },
+      { type: 'change', capture: false, name: listener }, { type: 'focusout', capture: false, name: listener }
+    ], `${mode}: the row group's listeners`);
+    return group;
   });
-  const writes = [...html.matchAll(/v-model(?:\.[a-z]+)*="entry\.slot\b[^"]*"/g)];
+  const writes = [...indexHtml.matchAll(/v-model(?:\.[a-z]+)*="entry\.slot\b[^"]*"/g)];
   assert.ok(writes.length >= 2, 'the row fields the template writes');
   const outside = writes.filter(({ index }) => !groups.some(({ start, end }) => index > start && index < end)).map(([write]) => write);
   assert.deepEqual(outside, []);
 });
+
+// OV-3926: the row group places a stack nobody placed only when an edit changed the stack's rows: an entry the field
+// refuses, a typed value that writes the row as it was, and a row switch that asks first place nothing at their
+// change. A confirmed asked switch places the stack inside its own History step; Cancel changes nothing.
+/** A History over the shown stack's rows and its Axis index, at its baseline. */
+const stackHistory = async (opened, mode) => {
+  const { createHistoryManager } = await import('../../gbdraw/web/js/services/history.js');
+  const adv = () => opened.state.activeDrawing().adv;
+  const history = createHistoryManager({
+    buildIntent: () => structuredClone({ slots: opened.slots(), axis: adv()[`${mode}_track_slots_axis_index`] }),
+    applyIntent: (intent) => {
+      opened.slots().splice(0, Infinity, ...structuredClone(intent.slots));
+      adv()[`${mode}_track_slots_axis_index`] = intent.axis;
+    },
+    buildCheckpoint: () => ({}), applyCheckpoint: () => {}
+  });
+  await history.initializeIntentBaseline();
+  return history;
+};
+const axisOf = (opened, mode) => opened.state.activeDrawing().adv[`${mode}_track_slots_axis_index`];
+/** A stack whose GC content row another row reaches, Use custom stack off and nobody placed it, with History. */
+const unplacedReaching = async (mode) => {
+  const opened = MODES[mode](REACH_ROWS[mode](), { showDepth: true, depthFiles: [depthFile] });
+  const adv = opened.state.activeDrawing().adv;
+  adv[`${mode}_track_slots_enabled`] = false;
+  adv[`${mode}_track_slots_axis_index`] = null;
+  return { opened, history: await stackHistory(opened, mode) };
+};
+/** The row switch of the GC content row turned off through the row group, as the composition root wraps it. */
+const askedSwitchOff = async (opened, mode, history) => {
+  const { createChoicePrompt } = await import(pathToFileURL(join(tempRoot, 'app', 'app-messages.js')));
+  const { ask, resolve } = createChoicePrompt({ reactive: (value) => value });
+  const setEnabled = askingTrackRowSwitch({ askChoice: ask, runUndoable: history.runUndoable, busy: () => null, rows: opened.slots, mode },
+    opened.editor[mode === 'circular' ? 'setCircularTrackSlotEnabled' : 'setLinearTrackSlotEnabled']);
+  const { fire } = await rowPage(opened, mode, history);
+  let pending = null;
+  fire('change', controlElement('INPUT', 'checkbox'), (event) => { pending = setEnabled(opened.slots().find((slot) => slot.id === 'gc_content'), false, event); });
+  await settle();
+  return async (choice) => {
+    resolve(choice);
+    await pending;
+    await settle();
+  };
+};
+const switched = (opened) => opened.slots().filter((slot) => ['gc_content', 'tint'].includes(slot.id)).map((slot) => slot.enabled);
+for (const mode of ['circular', 'linear']) {
+  test(`${mode}: Cancel of an asked row switch while Use custom stack is off changes nothing, not the Axis index either (OV-3926)`, async () => {
+    const { opened, history } = await unplacedReaching(mode);
+    const answer = await askedSwitchOff(opened, mode, history);
+    await answer('cancel');
+    assert.deepEqual([switched(opened), axisOf(opened, mode), history.getUndoCount()], [[true, true], null, 0]);
+  });
+  test(`${mode}: a confirmed asked row switch while Use custom stack is off is one History step with the Axis index it places (OV-3926)`, async () => {
+    const { opened, history } = await unplacedReaching(mode);
+    const answer = await askedSwitchOff(opened, mode, history);
+    assert.deepEqual([axisOf(opened, mode), history.getUndoCount()], [null, 0], 'nothing is written before the answer');
+    await answer('hide');
+    const placed = axisOf(opened, mode);
+    assert.deepEqual([switched(opened), Number.isInteger(placed), history.getUndoCount()], [[false, false], true, 1]);
+    await history.undo();
+    assert.deepEqual([switched(opened), axisOf(opened, mode)], [[true, true], null], 'one Undo turns both rows on and unplaces the stack');
+    await history.redo();
+    assert.deepEqual([switched(opened), axisOf(opened, mode)], [[false, false], placed], 'Redo applies both again');
+  });
+}
+test('circular: a refused Depth track index or size entry while Use custom stack is off places nothing; Use custom stack keeps the feature density row (OV-3926)', async () => {
+  const opened = unplacedWithDepth('circular', 'tuckin');
+  const { fire } = await rowPage(opened, 'circular');
+  // "abc" in the Depth row's track index: the field keeps the row as it was, the native events still bubble.
+  const trackIndex = controlElement('INPUT', 'text');
+  for (const type of ['focusin', 'input', 'change', 'focusout']) fire(type, trackIndex);
+  // A size field refuses its entry the same way.
+  const width = controlElement('INPUT', 'text');
+  for (const type of ['focusin', 'input', 'change', 'focusout']) fire(type, width);
+  assert.equal(axisOf(opened, 'circular'), null, 'the refused entries place no stack');
+  opened.turnOn(true);
+  assert.equal(opened.slots().some(({ renderer }) => renderer === 'feature_density'), true, 'the stack is built from the simple controls');
+});
+test('linear: an ID typed with a trailing space while Use custom stack is off places nothing; Use custom stack builds the stack (OV-3926)', async () => {
+  const opened = unplacedWithDepth('linear', 'above');
+  const { fire } = await rowPage(opened, 'linear');
+  const id = controlElement('INPUT', 'text');
+  fire('focusin', id);
+  // v-model.trim writes the ID the row already has.
+  fire('input', id, () => { rowOf(opened, 'features').id = 'features '.trim(); });
+  fire('change', id);
+  fire('focusout', id);
+  assert.equal(axisOf(opened, 'linear'), null, 'the row is as it was, so the stack stays unplaced');
+  opened.turnOn(true);
+  assert.equal(opened.slots().some(({ renderer }) => renderer === 'feature_density'), true, 'the stack is built from the simple controls');
+});
+
+/** An edit of a row of a stack nobody placed, through the row group with History attached; `read` reads the field. */
+const ONE_STEP_EDITS = [
+  ['circular', 'a text field (the GC skew row\'s ID)', () => offAndUnplaced('circular'), async (opened, fire) => {
+    const field = controlElement('INPUT', 'text');
+    fire('focusin', field);
+    await settle();
+    fire('input', field, () => { rowOf(opened, 'dinucleotide_skew').id = 'my_skew'; });
+    fire('change', field);
+    fire('focusout', field);
+  }, (opened) => rowOf(opened, 'dinucleotide_skew')?.id],
+  ['linear', 'a text field (the features row\'s Spacing)', () => offAndUnplaced('linear'), async (opened, fire) => {
+    const field = controlElement('INPUT', 'text');
+    fire('focusin', field);
+    await settle();
+    fire('input', field, () => { rowOf(opened, 'features').spacing = '6'; });
+    fire('change', field);
+    fire('focusout', field);
+  }, (opened) => rowOf(opened, 'features')?.spacing],
+  ['circular', 'a select (the ticks row\'s label layout)', () => offAndUnplaced('circular'), async (opened, fire) => {
+    fire('change', controlElement('SELECT'), () => { rowOf(opened, 'ticks').params.tick_label_layout = 'label_out_tick_in'; });
+  }, (opened) => rowOf(opened, 'ticks')?.params?.tick_label_layout],
+  ['linear', 'a checkbox (the features row\'s Show labels)', () => offAndUnplaced('linear'), async (opened, fire) => {
+    fire('change', controlElement('INPUT', 'checkbox'), () => { const row = rowOf(opened, 'features'); row.params = { ...row.params, show_labels: false }; });
+  }, (opened) => rowOf(opened, 'features')?.params?.show_labels],
+  ...['circular', 'linear'].map((mode) => [mode, 'a clear-color button (the GC skew row\'s positive color)', () => {
+    const opened = MODES[mode](ROWS[mode]());
+    const adv = opened.state.activeDrawing().adv;
+    adv[`${mode}_track_slots_enabled`] = false;
+    adv[`${mode}_track_slots_axis_index`] = null;
+    return opened;
+  }, async (opened, fire) => {
+    const clear = opened.editor[mode === 'circular' ? 'clearCircularTrackSlotSkewColor' : 'clearLinearTrackSlotSkewColor'];
+    fire('click', controlElement('BUTTON'), () => clear(rowOf(opened, 'dinucleotide_skew'), 'positive_color'));
+  }, (opened) => rowOf(opened, 'dinucleotide_skew')?.params?.positive_color])
+];
+for (const [mode, control, open, edit, read] of ONE_STEP_EDITS) {
+  test(`${mode}: one Undo reverts ${control} edited while Use custom stack is off together with the Axis index it placed; Redo applies both (OV-3926)`, async () => {
+    const opened = open();
+    const history = await stackHistory(opened, mode);
+    const before = read(opened);
+    const { fire } = await rowPage(opened, mode, history);
+    await edit(opened, fire);
+    await settle();
+    await settle();
+    const edited = read(opened);
+    const placed = axisOf(opened, mode);
+    assert.notDeepEqual(edited, before, 'the edit changed the field');
+    assert.deepEqual([Number.isInteger(placed), history.getUndoCount()], [true, 1], 'one step holds the edit and the Axis index');
+    await history.undo();
+    assert.deepEqual([read(opened), axisOf(opened, mode)], [before, null]);
+    await history.redo();
+    assert.deepEqual([read(opened), axisOf(opened, mode)], [edited, placed]);
+  });
+}

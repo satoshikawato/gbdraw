@@ -66,10 +66,17 @@ export const featureSlotEdits = (changeTrackLayout, actions) => /** @type {Actio
 ));
 
 /**
+ * What an edit of stack rows is compared on: every field of the rows, so an edit that wrote them as they were (the
+ * same value, a refused entry) is no edit.
+ * @param {unknown} rows A row, or a stack's rows.
+ */
+const stackContent = (rows) => JSON.stringify(rows ?? null);
+
+/**
  * The row setters of a track stack editor that write one row without normalizing the stack (a row's color, Legend
- * label, sizes, annotation fields; OV-3926). Each takes the row first; when it changed the row, `rowEdited` places
- * the stack (`trackStackPlacedByRowEdit`), so Use custom stack turned on keeps the edit. A setter that wrote nothing
- * (a Session operation runs, the same value) places nothing.
+ * label, sizes, annotation fields, the Linear row switch; OV-3926). Each takes the row first; when it changed the row,
+ * `rowEdited` places the stack (`trackStackPlacedByRowEdit`), so Use custom stack turned on keeps the edit. A setter
+ * that wrote nothing (a Session operation runs, the same value) places nothing.
  * @template {Record<string, (slot: never, ...args: never[]) => unknown>} Setters
  * @param {() => void} rowEdited The editor's hook for an edit of a row of its stack.
  * @param {Setters} setters
@@ -77,12 +84,44 @@ export const featureSlotEdits = (changeTrackLayout, actions) => /** @type {Actio
  */
 export const placingRowSetters = (rowEdited, setters) => /** @type {Setters} */ (/** @type {unknown} */ (Object.fromEntries(
   Object.entries(setters).map(([name, setter]) => [name, (/** @type {unknown} */ slot, /** @type {unknown[]} */ ...args) => {
-    const before = JSON.stringify(slot ?? null);
+    const before = stackContent(slot);
     const outcome = /** @type {(slot: unknown, ...args: unknown[]) => unknown} */ (setter)(slot, ...args);
-    if (JSON.stringify(slot ?? null) !== before) rowEdited();
+    if (stackContent(slot) !== before) rowEdited();
     return outcome;
   }])
 )));
+
+/** `Event.CAPTURING_PHASE`, read without the DOM's `Event`. */
+const CAPTURING_PHASE = 1;
+/**
+ * The listener of a stack row's group (index.html) for the fields the template writes itself (`v-model` on the row):
+ * the capture of the group's first `input` or `change` keeps the stack's rows, and the bubbling `change` calls
+ * `rowEdited` only when the rows differ from those, so a refused entry, a value typed back, and a row switch that asks
+ * first (the step of its answer places the stack) place nothing (OV-3926). A `focusout` forgets an input that ended
+ * without a change. The `change` bubbles to the group before the History input adapter's root listener commits, so the
+ * placing is in the edit's History step.
+ * @param {() => unknown} rows The shown stack's rows.
+ * @param {(event: Event) => void} rowEdited The editor's hook for an edit of a row of its stack.
+ * @returns {(event?: Event) => void} The listener the group binds to capture `input` and `change`, bubbling `change`,
+ *   and `focusout`.
+ */
+export const rowGroupEdits = (rows, rowEdited) => {
+  /** @type {WeakMap<EventTarget, string>} */
+  const before = new WeakMap();
+  return (event) => {
+    const group = event?.currentTarget;
+    if (!event || !group) return;
+    if (event.type === 'focusout') {
+      before.delete(group);
+    } else if (event.eventPhase === CAPTURING_PHASE) {
+      if (!before.has(group)) before.set(group, stackContent(rows()));
+    } else if (event.type === 'change') {
+      const kept = before.get(group);
+      before.delete(group);
+      if (kept !== stackContent(rows())) rowEdited(event);
+    }
+  };
+};
 
 /**
  * A stack row as a hide reads and turns it off: its slot id and its switch.

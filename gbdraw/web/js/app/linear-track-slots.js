@@ -22,7 +22,7 @@ import {
   normalizeOptionalText,
   overlayFollowsNote
 } from '../services/track-slot-display.js';
-import { featureSlotEdits, placingRowSetters, trackLayoutWithVisibility } from './track-slot-edits.js';
+import { featureSlotEdits, placingRowSetters, rowGroupEdits, trackLayoutWithVisibility } from './track-slot-edits.js';
 import { draftDrawsDepth } from '../services/track-legend-rows.js';
 import { msg, t, tm } from '../utils/i18n.js';
 import { errorText } from '../utils/error-text.js';
@@ -383,7 +383,7 @@ export const createLinearTrackSlotEditor = ({
   };
   /**
    * An edit of a row places the stack: the row setters call it when they changed their row (`placingRowSetters`), and a
-   * row's group calls it on the change of a field the template writes itself (index.html; OV-3926).
+   * row's group calls it when a field the template writes itself changed the rows (`rowGroupEdits`, index.html; OV-3926).
    * @param {Event} [event]
    */
   const linearTrackRowEdited = (event) => placeEditedLinearStack(
@@ -1293,7 +1293,6 @@ export const createLinearTrackSlotEditor = ({
       addLinearTrackSlot,
       duplicateLinearTrackSlot,
       removeLinearTrackSlot,
-      setLinearTrackSlotEnabled,
       moveLinearTrackSlot,
       moveLinearTrackSlotAbove,
       moveLinearTrackSlotBelow,
@@ -1302,7 +1301,9 @@ export const createLinearTrackSlotEditor = ({
       updateLinearTrackSlotPlacement
     }),
     linearTrackRowEdited,
+    linearTrackRowGroupEvent: rowGroupEdits(() => shownLinearDrawing()?.adv.linear_track_slots, linearTrackRowEdited),
     ...placingRowSetters(linearTrackRowEdited, {
+      ...featureSlotEdits(trackLayoutWithVisibility(changeTrackLayout, changeTrackVisibility), { setLinearTrackSlotEnabled }),
       setLinearAnnotationMarkSelected,
       setLinearAnnotationCoverAnchor,
       setLinearOverlayAnnotationParam,

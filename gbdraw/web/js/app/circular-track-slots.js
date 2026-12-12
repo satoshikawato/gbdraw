@@ -42,7 +42,7 @@ import {
   sizeClassForRecordLengths,
   tickAnchorRadiusFactor
 } from '../services/track-slot-display.js';
-import { askTrackHide, featureSlotEdits, placingRowSetters, trackLayoutWithVisibility, trackRowsText } from './track-slot-edits.js';
+import { askTrackHide, featureSlotEdits, placingRowSetters, rowGroupEdits, trackLayoutWithVisibility, trackRowsText } from './track-slot-edits.js';
 import { draftDrawsDepth } from '../services/track-legend-rows.js';
 import { ownEntry } from '../utils/own-entry.js';
 import { drawsOneCircle } from '../services/one-circle-layout.js';
@@ -872,7 +872,7 @@ export const createCircularTrackSlotEditor = ({
   };
   /**
    * An edit of a row places the stack: the row setters call it when they changed their row (`placingRowSetters`), and a
-   * row's group calls it on the change of a field the template writes itself (index.html; OV-3926).
+   * row's group calls it when a field the template writes itself changed the rows (`rowGroupEdits`, index.html; OV-3926).
    * @param {Event} [event]
    */
   const circularTrackRowEdited = (event) => placeEditedCircularStack(
@@ -2109,6 +2109,7 @@ export const createCircularTrackSlotEditor = ({
       updateCircularTrackFeatureLane
     }),
     circularTrackRowEdited,
+    circularTrackRowGroupEvent: rowGroupEdits(() => shownCircularDrawing()?.adv.circular_track_slots, circularTrackRowEdited),
     ...placingRowSetters(circularTrackRowEdited, {
       setCircularTrackSlotNt,
       updateCircularTrackSlotMeasure,
