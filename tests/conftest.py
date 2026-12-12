@@ -118,7 +118,7 @@ def _skip_tests_that_name_missing_inputs(items: list[pytest.Item]) -> None:
 
     missing = {
         Path(entry.path).name
-        for entry in test_data.load_manifest()
+        for entry in test_data.release_files()
         if not (PROJECT_ROOT / entry.path).is_file()
     }
     if not missing:

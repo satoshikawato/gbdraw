@@ -1991,6 +1991,7 @@ test('steady-state topology removes legacy main producers without changing final
     'ci-inventory.yml',
     'codeql.yml',
     'deploy_web.yml',
+    'gallery-assets.yml',
     'gallery-publication.yml',
     'losat-distribution.yml',
     'release.yml',

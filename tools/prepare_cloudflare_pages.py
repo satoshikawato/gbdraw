@@ -9,6 +9,7 @@ import posixpath
 import re
 import shutil
 from collections import deque
+from collections.abc import Callable
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 
@@ -17,17 +18,6 @@ WEB_ROOT = REPO_ROOT / "gbdraw" / "web"
 DEFAULT_OUTPUT_ROOT = REPO_ROOT / "dist" / "cloudflare-pages"
 DEFAULT_GOOGLE_ANALYTICS_MEASUREMENT_ID = "G-GG6JMKM02Y"
 GOOGLE_ANALYTICS_MEASUREMENT_ID_ENV = "GBDRAW_GOOGLE_ANALYTICS_MEASUREMENT_ID"
-GALLERY_REMOTE_REF_ENV = "GBDRAW_GALLERY_REMOTE_REF"
-GALLERY_REMOTE_BASE_ENV = "GBDRAW_GALLERY_REMOTE_BASE"
-DEFAULT_GALLERY_REMOTE_REPOSITORY = "satoshikawato/gbdraw"
-GALLERY_REMOTE_MANIFEST = "gallery/remote-assets.json"
-GALLERY_REMOTE_ASSET_LIMIT_BYTES = 25 * 1024 * 1024
-GALLERY_REMOTE_ASSET_PATTERNS = (
-    "gallery/examples/*.svg",
-    "gallery/sessions/*.gbdraw",
-    "gallery/sources/*.svg",
-    "gallery/media/**/*",
-)
 SCRIPT_MARKER = "<!-- GOOGLE_ANALYTICS_SCRIPT -->"
 # The flag that tells the page it is the hosted site, which loads Google
 # Analytics; the About section shows its analytics notice from it
@@ -49,7 +39,6 @@ GOOGLE_ANALYTICS_CSP_SOURCES = {
     ),
 }
 _CSP_META_RE = re.compile(r'<meta http-equiv="Content-Security-Policy" content="([^"]*)"')
-FULL_COMMIT_SHA_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 ISOLATION_HEADERS = """/*
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: require-corp
@@ -216,61 +205,31 @@ def _allow_google_analytics_in_csp(page_html: str) -> str:
     return page_html[: match.start(1)] + policy + page_html[match.end(1) :]
 
 
-def _default_gallery_remote_base(*, commit_sha: str | None = None) -> str:
-    explicit_base = os.environ.get(GALLERY_REMOTE_BASE_ENV)
-    if explicit_base:
-        return explicit_base.rstrip("/") + "/"
+def _without_release_files(is_release_row: Callable[[str], bool]) -> Callable[[str, list[str]], set[str]]:
+    """A copytree filter that leaves out the Gallery outputs kept in the Release, placed or not."""
 
-    ref = (
-        os.environ.get(GALLERY_REMOTE_REF_ENV, "").strip()
-        or str(commit_sha or "").strip()
-        or _load_stamp_web_build_module().resolve_commit_sha().strip()
-    )
-    if not FULL_COMMIT_SHA_RE.fullmatch(ref):
-        raise RuntimeError(
-            "Cloudflare Gallery remote assets require a full 40-character commit SHA. "
-            f"Set {GALLERY_REMOTE_REF_ENV} to an immutable commit SHA."
-        )
-    return (
-        f"https://raw.githubusercontent.com/{DEFAULT_GALLERY_REMOTE_REPOSITORY}/"
-        f"{ref}/gbdraw/web/"
-    )
+    def ignore(directory: str, names: list[str]) -> set[str]:
+        relative = Path(directory).relative_to(WEB_ROOT).as_posix()
+        return {name for name in names if is_release_row(posixpath.join(relative, name))}
 
-
-def _write_remote_gallery_manifest(output_root: Path, remote_base: str) -> dict[str, str]:
-    remote_assets: dict[str, str] = {}
-    for pattern in GALLERY_REMOTE_ASSET_PATTERNS:
-        for path in sorted(output_root.glob(pattern)):
-            if not path.is_file() or path.stat().st_size <= GALLERY_REMOTE_ASSET_LIMIT_BYTES:
-                continue
-            relative_path = path.relative_to(output_root).as_posix()
-            remote_assets[relative_path] = f"{remote_base}{relative_path}"
-            path.unlink()
-
-    manifest_path = output_root / GALLERY_REMOTE_MANIFEST
-    manifest_path.parent.mkdir(parents=True, exist_ok=True)
-    manifest_path.write_text(
-        json.dumps(remote_assets, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
-    return remote_assets
+    return ignore
 
 
 def build_cloudflare_pages_bundle(
     *,
     output_root: Path = DEFAULT_OUTPUT_ROOT,
     google_analytics_measurement_id: str = DEFAULT_GOOGLE_ANALYTICS_MEASUREMENT_ID,
-    gallery_remote_base: str | None = None,
     commit_sha: str | None = None,
 ) -> Path:
-    verify_gallery_artifacts = (
-        _load_gallery_artifact_manifest_module().verify_gallery_artifacts
-    )
+    """Write the hosted bundle. It needs no network and no fetched file: the
+    Gallery outputs kept in the Release stay out of it, and the Worker relays
+    them by ``gallery/remote-assets.json``."""
 
-    verify_gallery_artifacts()
+    gallery_manifest = _load_gallery_artifact_manifest_module()
+    gallery_manifest.verify_gallery_artifacts()
     if output_root.exists():
         shutil.rmtree(output_root)
-    shutil.copytree(WEB_ROOT, output_root)
+    shutil.copytree(WEB_ROOT, output_root, ignore=_without_release_files(gallery_manifest.is_release_row))
 
     (output_root / GOOGLE_ANALYTICS_BOOTSTRAP).write_text(
         _render_google_analytics_bootstrap(google_analytics_measurement_id), encoding="utf-8"
@@ -303,15 +262,10 @@ def build_cloudflare_pages_bundle(
     )
     verify_immutable_assets(output_root)
     (output_root / "_headers").write_text(render_bundle_headers(), encoding="utf-8")
-    _write_remote_gallery_manifest(
-        output_root=output_root,
-        remote_base=gallery_remote_base
-        or _default_gallery_remote_base(commit_sha=resolved_commit_sha),
+    (output_root / gallery_manifest.REMOTE_MANIFEST_PATH).write_text(
+        json.dumps(gallery_manifest.remote_assets(), indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
-    verify_gallery_artifacts(
-        package_root=output_root,
-        commit_sha=resolved_commit_sha.lower(),
-    )
+    gallery_manifest.verify_gallery_artifacts(package_root=output_root)
     return output_root
 
 

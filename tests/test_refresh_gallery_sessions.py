@@ -1491,7 +1491,7 @@ def test_prepare_gallery_assets_preserves_existing_source_svgs() -> None:
     assert "existing_source = (" in source
     assert "elif existing_source is not None:" in source
     assert "if migrated != existing_source:" in source
-    assert "example.source_svg_path.write_text(migrated" in source
+    assert "test_data.replace_file(example.source_svg_path, migrated" in source
     assert "_validate_source_feature_ids(example, session, migrated)" in source
     assert "def _sync_session_result_svg(" in source
     assert "_gallery_document(document, session, _gallery_view(document)[1])" in source

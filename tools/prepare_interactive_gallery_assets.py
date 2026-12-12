@@ -8,6 +8,7 @@ import io
 import json
 import re
 import shlex
+import sys
 import tempfile
 import xml.etree.ElementTree as ET
 from collections.abc import Mapping
@@ -17,22 +18,26 @@ from typing import Any
 
 from PIL import Image, ImageDraw, ImageFont
 
-from gbdraw.api.options import LinearDiagramOptions
-from gbdraw.exceptions import GbdrawError
-from gbdraw.features.ids import compute_feature_hash_from_parts
-from gbdraw.linear import (
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from gbdraw.api.options import LinearDiagramOptions  # noqa: E402
+from gbdraw.exceptions import GbdrawError  # noqa: E402
+from gbdraw.features.ids import compute_feature_hash_from_parts  # noqa: E402
+from gbdraw.linear import (  # noqa: E402
     ProteinSettingFlag,
     _cli_losat_search,
     _linear_collinearity_fields,
     _linear_parser,
     describe_protein_comparison_flags,
 )
-from gbdraw.render.export import convert_svg_with_cairosvg, get_cairosvg
-from gbdraw.render.interactive_svg import InteractiveSvgContext, enrich_svg
-from gbdraw.session import _resource_original_names
-from gbdraw.session_request_codec import _PROTEIN_SETTINGS_WIRE, _encode_protein_settings
-from gbdraw.session_resources import canonical_resource_ids
-from gbdraw.web_support.feature_catalog import (
+from gbdraw.render.export import convert_svg_with_cairosvg, get_cairosvg  # noqa: E402
+from gbdraw.render.interactive_svg import InteractiveSvgContext, enrich_svg  # noqa: E402
+from gbdraw.session import _resource_original_names  # noqa: E402
+from gbdraw.session_request_codec import _PROTEIN_SETTINGS_WIRE, _encode_protein_settings  # noqa: E402
+from gbdraw.session_resources import canonical_resource_ids  # noqa: E402
+from gbdraw.web_support.feature_catalog import (  # noqa: E402
     ANCHOR_FEATURE_CATALOG_SCHEMA,
     FEATURE_CATALOG_SCHEMA,
     INTERACTIVE_EMBED_SCHEMA,
@@ -43,6 +48,8 @@ from gbdraw.web_support.feature_catalog import (
     promote_legacy_feature_catalog,
     select_feature_catalog_item,
 )
+from tools import test_data  # noqa: E402
+from tools.gallery_artifact_manifest import regenerating_gallery_outputs  # noqa: E402
 
 # Interactive SVG metadata embeds one catalog item in the export profile
 # (schema 5, with drawn selector values and the sequences); published Gallery
@@ -52,7 +59,6 @@ INTERACTIVE_CATALOG_SCHEMAS = frozenset(
 )
 
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
 WEB_ROOT = REPO_ROOT / "gbdraw" / "web"
 GALLERY_ROOT = WEB_ROOT / "gallery"
 EXAMPLE_ROOT = GALLERY_ROOT / "examples"
@@ -1701,7 +1707,7 @@ def _read_or_create_source_svg(
     else:
         ET.fromstring(migrated)
     if migrated != existing_source:
-        example.source_svg_path.write_text(migrated, encoding="utf-8")
+        test_data.replace_file(example.source_svg_path, migrated.encode("utf-8"))
     return migrated
 
 
@@ -1772,7 +1778,7 @@ def _write_gallery_svg(
                 f"Gallery artifact metrics [{example.id}]: "
                 f"{_format_artifact_measurements(measurements)}"
             )
-    example.gallery_svg_path.write_text(output, encoding="utf-8")
+    test_data.replace_file(example.gallery_svg_path, output.encode("utf-8"))
 
 
 def _sync_session_result_svg(
@@ -1974,7 +1980,8 @@ def main(argv: list[str] | None = None) -> int:
         )
     )
     parser.parse_args(argv)
-    payload = prepare_gallery_assets()
+    with regenerating_gallery_outputs():
+        payload = prepare_gallery_assets()
     print(f"Prepared {len(payload)} interactive gallery examples in {GALLERY_ROOT.relative_to(REPO_ROOT)}")
     return 0
 

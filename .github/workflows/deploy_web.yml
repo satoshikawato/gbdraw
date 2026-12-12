@@ -49,6 +49,8 @@ jobs:
           npm ci
       - name: Install the managed LOSAT runtime
         uses: ./.github/actions/managed-losat
+      - name: Fetch the files kept in Releases
+        uses: ./.github/actions/test-data-cache
       - name: Install Playwright Chromium and system packages
         timeout-minutes: 13
         uses: ./.github/actions/playwright-install
@@ -56,8 +58,6 @@ jobs:
           runner: npx
       - name: Prepare the browser wheel
         run: python tools/prepare_browser_wheel.py
-      - name: Cache the test inputs
-        uses: ./.github/actions/test-data-cache
       - name: Run all public Gallery parity owners
         run: |
           npm run test:web:gallery-publication

@@ -70,6 +70,7 @@ from gbdraw.tracks.circular import (  # noqa: E402
 )
 from gbdraw.tracks.scalars import ScalarSpec  # noqa: E402
 from tools import test_data  # noqa: E402
+from tools.gallery_artifact_manifest import regenerating_gallery_outputs  # noqa: E402
 
 if TYPE_CHECKING:
     from gbdraw.session import SessionDocument
@@ -190,7 +191,6 @@ def _gallery_mutation_targets(
                 }
             )
         targets.add(ASSET_GALLERY_ROOT / "examples.json")
-        targets.add(ASSET_GALLERY_ROOT / "artifact-manifest.json")
         for root, pattern in (
             (EXAMPLE_ROOT, "*.svg"),
             (SOURCE_ROOT, "*.svg"),
@@ -223,8 +223,8 @@ def _gallery_file_transaction(paths: tuple[Path, ...]):
                     if path.is_file():
                         path.unlink()
                     continue
-                path.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(backup_path, path)
+                # Replace, never write into: a placed file is a read-only link into the fetch cache.
+                test_data.replace_file(path, backup_path.read_bytes())
             raise
 
 
@@ -2036,9 +2036,6 @@ def refresh_gallery_sessions(
             raise FileNotFoundError(
                 f"Missing gallery session: {session_path.relative_to(REPO_ROOT)}"
             )
-    if any(_declared_session_example(path) for path in session_paths):
-        # Declared commands read large inputs that live in the test-data Release.
-        test_data.fetch(require=True)
 
     # Render every requested session successfully before replacing any tracked session.
     # A failed promotion therefore cannot leave a half-refreshed gallery behind.
@@ -2094,9 +2091,6 @@ def prepare_gallery_assets() -> None:
     )
 
     prepare_assets(refresh_sources=True)
-    from tools.gallery_artifact_manifest import write_gallery_artifact_manifest
-
-    write_gallery_artifact_manifest()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -2137,16 +2131,20 @@ def main(argv: list[str] | None = None) -> int:
 
     session_names = tuple(args.session) if args.session else None
     if args.check:
+        test_data.fetch(require=True)
         return 1 if check_stored_protein_results(session_names) else 0
-    targets = _gallery_mutation_targets(
-        () if args.skip_session_refresh else session_names,
-        include_assets=not args.no_assets,
-    )
-    with _gallery_file_transaction(targets):
-        if not args.skip_session_refresh:
-            refresh_gallery_sessions(session_names)
-        if not args.no_assets:
-            prepare_gallery_assets()
+    # The Gallery Sessions and the large inputs that declared commands read live
+    # in GitHub Releases: fetch places them before the transaction backs them up.
+    with regenerating_gallery_outputs():
+        targets = _gallery_mutation_targets(
+            () if args.skip_session_refresh else session_names,
+            include_assets=not args.no_assets,
+        )
+        with _gallery_file_transaction(targets):
+            if not args.skip_session_refresh:
+                refresh_gallery_sessions(session_names)
+            if not args.no_assets:
+                prepare_gallery_assets()
     return 0
 
 

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -174,3 +176,36 @@ def test_gallery_gate_rejects_other_trial_counts(trials: int) -> None:
     with pytest.raises(SystemExit) as error:
         measurement.main(["projection", "--trials", str(trials)])
     assert error.value.code == 2
+
+
+def test_a_trial_fetches_the_release_files_into_its_worktree_before_it_measures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The Gallery Sessions are kept in a Release, so a fresh worktree has none
+    # until fetch places them; the fetch stays outside the timed command.
+    calls: list[tuple[list[str], Path | None]] = []
+
+    def run(command: list[str], *, cwd: Path | None = None, **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append((list(command), cwd))
+        if command[:3] == ["git", "worktree", "add"]:
+            Path(command[-2]).mkdir(parents=True)
+        elif command[1:] == ["tools/test_data.py", "fetch", "--require"]:
+            assert cwd is not None
+            sessions = cwd / measurement.GALLERY_SESSIONS
+            sessions.mkdir(parents=True)
+            (sessions / f"{measurement.PROJECTION_SESSION_ID}.gbdraw").write_bytes(b"")
+        return subprocess.CompletedProcess(command, 0, "", "Maximum resident set size (kbytes): 1\n")
+
+    monkeypatch.setattr(measurement.subprocess, "run", run)
+
+    trial = measurement._run_trial("projection", "head-revision", 0)
+
+    worktree = calls[0][0][-2]
+    assert [(command[:4], cwd) for command, cwd in calls] == [
+        (["git", "worktree", "add", "--detach"], measurement.REPO_ROOT),
+        ([sys.executable, "tools/test_data.py", "fetch", "--require"], Path(worktree)),
+        ([str(measurement.TIME_COMMAND), "-v", *trial["command"][:2]], Path(worktree)),
+        (["git", "worktree", "remove", "--force"], measurement.REPO_ROOT),
+    ]
+    assert calls[-1][0][-1] == worktree
+    assert trial["peakRssKiB"] == 1

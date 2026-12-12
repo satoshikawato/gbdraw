@@ -1,0 +1,47 @@
+name: Gallery assets
+
+# Deletes the assets of the gallery-assets Release that nothing keeps any more
+# (`python tools/test_data.py prune --apply`; the rule and its windows live
+# there). It reads the Gallery manifest of every branch head and tag and of the
+# recent first-parent commits of dev and main, so the clone holds all of them,
+# with blobs fetched only when read; a branch or tag pushed after the checkout
+# is fetched by SHA. It deletes nothing when a listing or that fetch fails
+# (exit 2) and fails when more than 900 assets remain (exit 1), short of
+# GitHub's limit of 1,000 per Release.
+on:
+  push:
+    branches: ["dev"]
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# A prune never stops halfway: a newer run waits for the running one.
+concurrency:
+  group: gallery-assets
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    name: Prune the Gallery Release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout every branch and tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Delete the Gallery assets nothing keeps
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/test_data.py prune --apply

@@ -21,170 +21,1087 @@
       "sha256": "6d344daf86cf9ad69a61627b6655d8536afcc475bbe744fadd40699d38c0a169"
     },
     "gallery/examples/BGC0000708-BGC0000713.svg": {
+      "asset": "c0250183498f-BGC0000708-BGC0000713.svg",
       "bytes": 1320281,
       "sha256": "c0250183498f942f979df177afc0d9037a0832027b6ba04614425fa116a33e74"
     },
     "gallery/examples/HmmtDNA_ATskew.svg": {
+      "asset": "4c7efbddb557-HmmtDNA_ATskew.svg",
       "bytes": 445622,
       "sha256": "4c7efbddb55742bd0e01399b0df7c45b67d2b0fa58b35c172c5ea2cb2e661358"
     },
     "gallery/examples/HmmtDNA_basic_circular.svg": {
+      "asset": "759d0a6de768-HmmtDNA_basic_circular.svg",
       "bytes": 435243,
       "sha256": "759d0a6de768addd9e56bb7afe749e4710706f71c0907c5756746e2255d09242"
     },
     "gallery/examples/Vnig_TUMSAT-TG-2018.svg": {
+      "asset": "bd38a608598b-Vnig_TUMSAT-TG-2018.svg",
       "bytes": 27276792,
       "sha256": "bd38a608598b840a1a490d860a4d7a79d7c0cc4d1deffe9a0118a4b53a95575f"
     },
     "gallery/examples/bacillus_velezensis_fengycin.svg": {
+      "asset": "e2fd8fd3e509-bacillus_velezensis_fengycin.svg",
       "bytes": 1523903,
       "sha256": "e2fd8fd3e50902e744ebd5e44d6d071b80cf60eed3688dfac50a0e0ecb68297d"
     },
     "gallery/examples/ecoli_o157_sakai_rings.svg": {
+      "asset": "82590bccf311-ecoli_o157_sakai_rings.svg",
       "bytes": 26738640,
       "sha256": "82590bccf311ca03f7e39648e6ecfdaaa1acbe35d5172d93f27e2988e6942e35"
     },
     "gallery/examples/hepatoplasma_scabrum_depth.svg": {
+      "asset": "b4b9803ea800-hepatoplasma_scabrum_depth.svg",
       "bytes": 2858551,
       "sha256": "b4b9803ea80006f9f209b9e470ebcae9660d9e82d3b7a60c64569df343ca7335"
     },
     "gallery/examples/hepatoplasmataceae_collinear.svg": {
+      "asset": "3b40b323f54b-hepatoplasmataceae_collinear.svg",
       "bytes": 14708333,
       "sha256": "3b40b323f54bc83306d9deaed5af829df1e228d3a60f01196f8cc93f2ef62728"
     },
     "gallery/examples/hepatoplasmataceae_orthogroup.svg": {
+      "asset": "902d4512c9b2-hepatoplasmataceae_orthogroup.svg",
       "bytes": 17416475,
       "sha256": "902d4512c9b29096d720bb5de5fdbac5da52b509e4681d07ddea75069f9f3cff"
     },
     "gallery/examples/lambda_basic_linear.svg": {
+      "asset": "ecb0d2ef7f64-lambda_basic_linear.svg",
       "bytes": 870616,
       "sha256": "ecb0d2ef7f649d3164da1b06e2c5f0ad056e08597e40abd8582270ee4a16c473"
     },
     "gallery/examples/majanivirus_orthogroup.svg": {
+      "asset": "12e3cc7c9e94-majanivirus_orthogroup.svg",
       "bytes": 7345601,
       "sha256": "12e3cc7c9e94e58fd3c0b0533f4a072dbe8894788c2450e1dcbb7511e6322969"
     },
     "gallery/examples/tobacco-chloroplast.svg": {
+      "asset": "0c177017f408-tobacco-chloroplast.svg",
       "bytes": 1393292,
       "sha256": "0c177017f4081e02c8c4d80d1e84f1e9f42c22164ad4427b68a9d8a3c958e3ca"
     },
     "gallery/examples/vibrio-harveyi-group-collinear.svg": {
+      "asset": "2e2d2a03c166-vibrio-harveyi-group-collinear.svg",
       "bytes": 14498595,
       "sha256": "2e2d2a03c166f3e1cbd4bd614b4317838e4c6d1fc02bab2239dd1363ad84c8e1"
     },
     "gallery/examples/vibrio_parahaemolyticus_pva1.svg": {
+      "asset": "575c4c28c214-vibrio_parahaemolyticus_pva1.svg",
       "bytes": 1888520,
       "sha256": "575c4c28c2148f742f2c3af3109c156fe7a42e4b68734a99e63d9d1138c4e049"
     },
+    "gallery/media/BGC0000708-BGC0000713/manual-01-01-linear-mode.webp": {
+      "asset": "76d005ef07e0-manual-01-01-linear-mode.webp",
+      "bytes": 7098,
+      "sha256": "76d005ef07e08a62fae0d0e05e76b28407e01e3018cd53529c5abbb9a84c151f"
+    },
+    "gallery/media/BGC0000708-BGC0000713/manual-02-01-file1-defaults.webp": {
+      "asset": "d5c7331cc2e0-manual-02-01-file1-defaults.webp",
+      "bytes": 55270,
+      "sha256": "d5c7331cc2e03ae7534337c4dcc15f770aab1ea8a31573e8489f3cd3a9475172"
+    },
+    "gallery/media/BGC0000708-BGC0000713/manual-03-01-file5-defaults.webp": {
+      "asset": "9cc0af6e2dbe-manual-03-01-file5-defaults.webp",
+      "bytes": 81896,
+      "sha256": "9cc0af6e2dbe6b72688edbe662c9d74a0cf735ecccdb563ef89bd7406fc13e86"
+    },
+    "gallery/media/BGC0000708-BGC0000713/manual-04-01-preview-defaults.webp": {
+      "asset": "fee3ef79a0a8-manual-04-01-preview-defaults.webp",
+      "bytes": 204972,
+      "sha256": "fee3ef79a0a89a851d143ef1278cff4f041ca5c16751c62bf2bd75bb5b97de5b"
+    },
+    "gallery/media/BGC0000708-BGC0000713/manual-05-01-comparison-settings.webp": {
+      "asset": "9661cf579806-manual-05-01-comparison-settings.webp",
+      "bytes": 195240,
+      "sha256": "9661cf579806aa65cf382ed6338f899ab656ed64529d33c3e861098d54ea7293"
+    },
+    "gallery/media/BGC0000708-BGC0000713/manual-05-02-select-losatp-orthogroups.webp": {
+      "asset": "0ed739b5f42d-manual-05-02-select-losatp-orthogroups.webp",
+      "bytes": 47576,
+      "sha256": "0ed739b5f42d73403ad8a23fa4a1aca4231176f2b8e9a72e9b251ffe89d2c5bc"
+    },
+    "gallery/media/BGC0000708-BGC0000713/manual-05-03-preview-losatp.webp": {
+      "asset": "821801d958fb-manual-05-03-preview-losatp.webp",
+      "bytes": 307784,
+      "sha256": "821801d958fb773403c8daed5f364462d7fe90a4298b8e128ac57df264cbf0b9"
+    },
+    "gallery/media/BGC0000708-BGC0000713/manual-06-01-reverse-bgc0000713.webp": {
+      "asset": "d671e260a7ed-manual-06-01-reverse-bgc0000713.webp",
+      "bytes": 127484,
+      "sha256": "d671e260a7edc6877eebaa7f6fccd0257b5e35b8f1565ef23f239bef7d230dc2"
+    },
+    "gallery/media/BGC0000708-BGC0000713/manual-06-02-preview-reversed.webp": {
+      "asset": "48f9aed1bced-manual-06-02-preview-reversed.webp",
+      "bytes": 307610,
+      "sha256": "48f9aed1bcedde58d9ca96b98d1c284982c951161edbb4346bf2a9c8100f1745"
+    },
+    "gallery/media/BGC0000708-BGC0000713/manual-07-01-align-og6.webp": {
+      "asset": "f9c0b86bda85-manual-07-01-align-og6.webp",
+      "bytes": 88746,
+      "sha256": "f9c0b86bda8532e007dd8840751a377ed8b0d984313235cb8b5c01b099f98754"
+    },
+    "gallery/media/BGC0000708-BGC0000713/manual-07-02-anchor-candidates.webp": {
+      "asset": "59da877d6a3a-manual-07-02-anchor-candidates.webp",
+      "bytes": 76396,
+      "sha256": "59da877d6a3a90e660adb9f7d9a326286d5061dba6620e0db872ee2491bcb0c8"
+    },
+    "gallery/media/BGC0000708-BGC0000713/manual-07-03-alignment-direction.webp": {
+      "asset": "ddfb6aa3532f-manual-07-03-alignment-direction.webp",
+      "bytes": 25492,
+      "sha256": "ddfb6aa3532f8fd6d288cb76a02748f687d1dedd5c1a98511ce7ea2c78d8b9fa"
+    },
+    "gallery/media/BGC0000708-BGC0000713/manual-07-04-preview-aligned.webp": {
+      "asset": "7810c845b400-manual-07-04-preview-aligned.webp",
+      "bytes": 247692,
+      "sha256": "7810c845b400377978efd77590459d56fc55d3c881dcf760f30eb4aa308142b8"
+    },
+    "gallery/media/BGC0000708-BGC0000713/manual-08-01-feature-popup.webp": {
+      "asset": "9b298f559b11-manual-08-01-feature-popup.webp",
+      "bytes": 121672,
+      "sha256": "9b298f559b11ad31c9f71ff3433869fe49b910248ed011813721af67ef5f738b"
+    },
+    "gallery/media/BGC0000708-BGC0000713/manual-09-01-specific-rules-all.webp": {
+      "asset": "62268109917c-manual-09-01-specific-rules-all.webp",
+      "bytes": 147158,
+      "sha256": "62268109917cb7e5676c1622a7ebac076ba0b73b2c1317b8b4dd95c0f76710fc"
+    },
+    "gallery/media/BGC0000708-BGC0000713/manual-09-02-preview-colors.webp": {
+      "asset": "fe8461a4cba9-manual-09-02-preview-colors.webp",
+      "bytes": 253364,
+      "sha256": "fe8461a4cba96dc72f2dcdb5ecdbd07f41a0c680efae4381792dfea1df05201f"
+    },
+    "gallery/media/BGC0000708-BGC0000713/manual-10-01-show-labels-first.webp": {
+      "asset": "7e142b3ceae7-manual-10-01-show-labels-first.webp",
+      "bytes": 37976,
+      "sha256": "7e142b3ceae7309f5d774a74065c945283a7e3909015bd43e232d52137c3c9dc"
+    },
+    "gallery/media/BGC0000708-BGC0000713/manual-10-02-preview-labels.webp": {
+      "asset": "9e952af87230-manual-10-02-preview-labels.webp",
+      "bytes": 286864,
+      "sha256": "9e952af8723067ad33149d73b43fd5844302ba03a06ea0a3c87b10f1d1a197c3"
+    },
+    "gallery/media/BGC0000708-BGC0000713/manual-11-01-arrow-shaft-width.webp": {
+      "asset": "95dfa3116058-manual-11-01-arrow-shaft-width.webp",
+      "bytes": 19492,
+      "sha256": "95dfa311605885fe0c7f806e0243ec791b25019f128bcb29bae579302e519523"
+    },
+    "gallery/media/BGC0000708-BGC0000713/manual-11-02-scale-style-ruler.webp": {
+      "asset": "66e83a50c87e-manual-11-02-scale-style-ruler.webp",
+      "bytes": 50520,
+      "sha256": "66e83a50c87e868db8cc34182993966331612de044c8e07e54030db167796075"
+    },
+    "gallery/media/BGC0000708-BGC0000713/manual-11-03-plot-title.webp": {
+      "asset": "0fce3a69c22e-manual-11-03-plot-title.webp",
+      "bytes": 40398,
+      "sha256": "0fce3a69c22e80c6085683ff7b47a4add73e1f9ca3c2f95b3dacaa6308928797"
+    },
+    "gallery/media/BGC0000708-BGC0000713/manual-11-04-preview-final.webp": {
+      "asset": "d086544b9acc-manual-11-04-preview-final.webp",
+      "bytes": 293338,
+      "sha256": "d086544b9accfdcc86d702364c9a0fbba4fe1effd61dd45002aa850dcc5880e7"
+    },
+    "gallery/media/BGC0000708-BGC0000713/manual-12-01-orthogroup-popup.webp": {
+      "asset": "33bc6829d3e7-manual-12-01-orthogroup-popup.webp",
+      "bytes": 179286,
+      "sha256": "33bc6829d3e76049b16f89e51ed073e52db1f4ec0841854872a61aa6bea4e4d7"
+    },
+    "gallery/media/HmmtDNA_ATskew/manual-01-01-circular-mode.webp": {
+      "asset": "060db8682440-manual-01-01-circular-mode.webp",
+      "bytes": 6280,
+      "sha256": "060db868244048799c52c22f8f6e09b18daab9f92e8a3331213bf291ae02705b"
+    },
+    "gallery/media/HmmtDNA_ATskew/manual-02-01-genbank-upload.webp": {
+      "asset": "ded452c81885-manual-02-01-genbank-upload.webp",
+      "bytes": 107620,
+      "sha256": "ded452c818857e18e67f089fbc46b3bdd44b6c217bfc13743d77d50970fc25c8"
+    },
+    "gallery/media/HmmtDNA_ATskew/manual-03-01-default-preview.webp": {
+      "asset": "86375f9a77fd-manual-03-01-default-preview.webp",
+      "bytes": 284260,
+      "sha256": "86375f9a77fd71ac2247cf73dc4b1adb42a35a6085b5e1a1c15a78ab1b608a2b"
+    },
+    "gallery/media/HmmtDNA_ATskew/manual-04-01-label-mode-out.webp": {
+      "asset": "62ff8e0665f0-manual-04-01-label-mode-out.webp",
+      "bytes": 25948,
+      "sha256": "62ff8e0665f0ba1cb4c3336e1e5b516febd19f028c3a32c5fa1b977c6a2063ad"
+    },
+    "gallery/media/HmmtDNA_ATskew/manual-04-02-cds-label-priority.webp": {
+      "asset": "a1d0e20af051-manual-04-02-cds-label-priority.webp",
+      "bytes": 8166,
+      "sha256": "a1d0e20af0513045e2866912591c848ead9c9fcbdfb8017889132974cc35be7b"
+    },
+    "gallery/media/HmmtDNA_ATskew/manual-04-03-labels-preview.webp": {
+      "asset": "7440fc847266-manual-04-03-labels-preview.webp",
+      "bytes": 361024,
+      "sha256": "7440fc8472666464d4b663471e88c0531dd6cd619f4b95ca49c982cf41b2545d"
+    },
+    "gallery/media/HmmtDNA_ATskew/manual-05-01-restyle-preview.webp": {
+      "asset": "87a5654fee1d-manual-05-01-restyle-preview.webp",
+      "bytes": 370766,
+      "sha256": "87a5654fee1db463d926e5b717eadde162ffeb298db244e4497ea83a9918780b"
+    },
+    "gallery/media/HmmtDNA_ATskew/manual-06-01-layout-options.webp": {
+      "asset": "7a7a967b8c0b-manual-06-01-layout-options.webp",
+      "bytes": 64478,
+      "sha256": "7a7a967b8c0bcfe92696bf64446947eb32a3053bd37b1e487fabbfd18e70e6c6"
+    },
+    "gallery/media/HmmtDNA_ATskew/manual-06-02-window-step.webp": {
+      "asset": "6a44ff03b7f2-manual-06-02-window-step.webp",
+      "bytes": 34674,
+      "sha256": "6a44ff03b7f2382a2e0c8b41e22de5373a2352e3a2c3f9994a0ec62f9496bf9c"
+    },
+    "gallery/media/HmmtDNA_ATskew/manual-06-03-layout-preview.webp": {
+      "asset": "96c7bd291593-manual-06-03-layout-preview.webp",
+      "bytes": 376262,
+      "sha256": "96c7bd291593a19e64fe411a42442cada2b495d83daf74db7a233c1907db5766"
+    },
+    "gallery/media/HmmtDNA_ATskew/manual-07-01-middle-template.webp": {
+      "asset": "727db71c2311-manual-07-01-middle-template.webp",
+      "bytes": 26022,
+      "sha256": "727db71c2311d0e442b5b9b135f19a93d552ecba54a86874e0b812a0aa59926f"
+    },
+    "gallery/media/HmmtDNA_ATskew/manual-07-02-middle-stack-preview.webp": {
+      "asset": "8b453f2336e2-manual-07-02-middle-stack-preview.webp",
+      "bytes": 356716,
+      "sha256": "8b453f2336e2f312cbea1645c3950e98454c81476f775aa2efa21dc7d77c1a97"
+    },
+    "gallery/media/HmmtDNA_ATskew/manual-08-01-at-skew-slot-context.webp": {
+      "asset": "701a2a0f05d7-manual-08-01-at-skew-slot-context.webp",
+      "bytes": 137068,
+      "sha256": "701a2a0f05d7f1824e6d6f39057bd7e2c1a634fd126655451407510766592f85"
+    },
+    "gallery/media/HmmtDNA_ATskew/manual-09-01-tick-track-context.webp": {
+      "asset": "cf7f1e892022-manual-09-01-tick-track-context.webp",
+      "bytes": 82508,
+      "sha256": "cf7f1e892022943be6f2f92eb11aaf294b043689cbe6f3ca9cd918fd7e823e9d"
+    },
+    "gallery/media/HmmtDNA_ATskew/manual-09-02-atskew-preview.webp": {
+      "asset": "27f3ad88adf1-manual-09-02-atskew-preview.webp",
+      "bytes": 401944,
+      "sha256": "27f3ad88adf1019266d74ec30e4b710065b2ae84084f9b0ebaf2b96cc14b1441"
+    },
+    "gallery/media/HmmtDNA_ATskew/manual-10-01-feature-popup.webp": {
+      "asset": "c1cc3b2d0a15-manual-10-01-feature-popup.webp",
+      "bytes": 176120,
+      "sha256": "c1cc3b2d0a15e1b8d21acb9c6e4880a91132d0fe2cc2ec321136be3b13835d69"
+    },
+    "gallery/media/HmmtDNA_ATskew/post-02-01-legend-editor.webp": {
+      "asset": "0ce910527666-post-02-01-legend-editor.webp",
+      "bytes": 61960,
+      "sha256": "0ce910527666099fd142e9e2df6498e61412396b80a2120e29c7d51bc42096ce"
+    },
+    "gallery/media/HmmtDNA_basic_circular/manual-02-01-genbank-upload.webp": {
+      "asset": "501e7176f18a-manual-02-01-genbank-upload.webp",
+      "bytes": 96914,
+      "sha256": "501e7176f18acc920b0411ed5f19f2b7b8781c81334def250eb7b6295aa1eb8b"
+    },
+    "gallery/media/HmmtDNA_basic_circular/manual-02-02-basic-settings.webp": {
+      "asset": "3e093c6d75c6-manual-02-02-basic-settings.webp",
+      "bytes": 36728,
+      "sha256": "3e093c6d75c695ea07b0a76ea65ff7b770e67122df16c1e149f45c226c203c59"
+    },
+    "gallery/media/HmmtDNA_basic_circular/manual-03-01-layout-settings.webp": {
+      "asset": "e323c3262333-manual-03-01-layout-settings.webp",
+      "bytes": 69084,
+      "sha256": "e323c3262333dd9daed8441515a9a72bc17d427dbebe1827793fd448f744b5b5"
+    },
+    "gallery/media/HmmtDNA_basic_circular/manual-03-02-label-mode-out.webp": {
+      "asset": "62ff8e0665f0-manual-03-02-label-mode-out.webp",
+      "bytes": 25948,
+      "sha256": "62ff8e0665f0ba1cb4c3336e1e5b516febd19f028c3a32c5fa1b977c6a2063ad"
+    },
+    "gallery/media/HmmtDNA_basic_circular/manual-04-01-final-preview.webp": {
+      "asset": "e15536725f8f-manual-04-01-final-preview.webp",
+      "bytes": 331012,
+      "sha256": "e15536725f8fcf06f83162a9255ca4a1401518247498e5b016687a3dcd1b1508"
+    },
+    "gallery/media/Vnig_TUMSAT-TG-2018/manual-01-01-circular-mode.webp": {
+      "asset": "060db8682440-manual-01-01-circular-mode.webp",
+      "bytes": 6280,
+      "sha256": "060db868244048799c52c22f8f6e09b18daab9f92e8a3331213bf291ae02705b"
+    },
+    "gallery/media/Vnig_TUMSAT-TG-2018/manual-02-01-gbff-upload.webp": {
+      "asset": "13dd5cf0d51c-manual-02-01-gbff-upload.webp",
+      "bytes": 85162,
+      "sha256": "13dd5cf0d51c7e01f75c63312d75af52537ee132cc4048ec14372976e3eac405"
+    },
+    "gallery/media/Vnig_TUMSAT-TG-2018/manual-03-01-default-preview.webp": {
+      "asset": "d60f49782193-manual-03-01-default-preview.webp",
+      "bytes": 554736,
+      "sha256": "d60f49782193439e2e68dca58a68128f1ba74bcb473979bc5c8c68fd65a1cb2c"
+    },
+    "gallery/media/Vnig_TUMSAT-TG-2018/manual-04-01-record-order.webp": {
+      "asset": "3e5ae3a315d9-manual-04-01-record-order.webp",
+      "bytes": 127846,
+      "sha256": "3e5ae3a315d9dd69efb9443dafa1a8b0356db3640ca8331cc508292ea6e56e4c"
+    },
+    "gallery/media/Vnig_TUMSAT-TG-2018/manual-04-02-plasmid-row-preview.webp": {
+      "asset": "d592276f10be-manual-04-02-plasmid-row-preview.webp",
+      "bytes": 584272,
+      "sha256": "d592276f10be21a1874d8dea6eaf3ebfd9f1f7a510b701fd90c8e2a9b21ff9eb"
+    },
+    "gallery/media/Vnig_TUMSAT-TG-2018/manual-05-01-palette-orchid.webp": {
+      "asset": "f96fe4113784-manual-05-01-palette-orchid.webp",
+      "bytes": 127632,
+      "sha256": "f96fe411378414b62e75164eff1424e7deb48df02b0d8d9873efa7ea2162b077"
+    },
+    "gallery/media/Vnig_TUMSAT-TG-2018/manual-05-02-orchid-preview.webp": {
+      "asset": "dee303a43431-manual-05-02-orchid-preview.webp",
+      "bytes": 610006,
+      "sha256": "dee303a43431e607151e1cecc734288f305fe3c1ebd5f85307c1454279b7de93"
+    },
+    "gallery/media/Vnig_TUMSAT-TG-2018/manual-06-01-bottom-title.webp": {
+      "asset": "84f0c94e2c54-manual-06-01-bottom-title.webp",
+      "bytes": 51162,
+      "sha256": "84f0c94e2c54befc77ea7c2f5b245a7689f805a8d4486d0a3113567dd7c53ed2"
+    },
+    "gallery/media/Vnig_TUMSAT-TG-2018/manual-06-02-multirecord-preview.webp": {
+      "asset": "6aeb656490a5-manual-06-02-multirecord-preview.webp",
+      "bytes": 630684,
+      "sha256": "6aeb656490a5692bf33021935e2379f5d43173ffb4a63fe8a6f78ef62b04406b"
+    },
+    "gallery/media/Vnig_TUMSAT-TG-2018/manual-07-01-feature-popup.webp": {
+      "asset": "22d24ec04334-manual-07-01-feature-popup.webp",
+      "bytes": 123968,
+      "sha256": "22d24ec0433419c99e4f943f7639a5a0a0d35a3893684764d3b5917abca868c7"
+    },
+    "gallery/media/bacillus_velezensis_fengycin/manual-02-01-reference-file.webp": {
+      "asset": "64b7fd584bb1-manual-02-01-reference-file.webp",
+      "bytes": 61722,
+      "sha256": "64b7fd584bb14493f97cc4f3d4de1144d792fe2f35808acd6be133c20f0b1476"
+    },
+    "gallery/media/bacillus_velezensis_fengycin/manual-03-01-reference-preview.webp": {
+      "asset": "c62cb737c67f-manual-03-01-reference-preview.webp",
+      "bytes": 88946,
+      "sha256": "c62cb737c67f271a383f3b6820d55ddda9ab0c9d0a9451a16c4674531db8d8a4"
+    },
+    "gallery/media/bacillus_velezensis_fengycin/manual-04-01-other-files.webp": {
+      "asset": "b2e8ef6051b5-manual-04-01-other-files.webp",
+      "bytes": 74730,
+      "sha256": "b2e8ef6051b55005f549519916f5b5cc3972df3ff4613aae6c9957256b83950a"
+    },
+    "gallery/media/bacillus_velezensis_fengycin/manual-05-01-region-popup.webp": {
+      "asset": "9e8ac0563d9c-manual-05-01-region-popup.webp",
+      "bytes": 62684,
+      "sha256": "9e8ac0563d9cc082068c1d6cb5181886155d56145190abd312eefa25eca1fa33"
+    },
+    "gallery/media/bacillus_velezensis_fengycin/manual-06-01-proposal.webp": {
+      "asset": "dd687cd815b5-manual-06-01-proposal.webp",
+      "bytes": 360702,
+      "sha256": "dd687cd815b5782fdd64aa088f698c0b46db3e5d524e7a274dc8c52b2ce8fb4f"
+    },
+    "gallery/media/bacillus_velezensis_fengycin/manual-07-01-windows.webp": {
+      "asset": "a0a9da845f15-manual-07-01-windows.webp",
+      "bytes": 244316,
+      "sha256": "a0a9da845f15a9a4ca81f86d3055cc441d2b7d68e05567be0ec6b8ea7d268e82"
+    },
+    "gallery/media/bacillus_velezensis_fengycin/manual-08-01-similarity-groups.webp": {
+      "asset": "7300bff6a3c4-manual-08-01-similarity-groups.webp",
+      "bytes": 222886,
+      "sha256": "7300bff6a3c43866f3873584859fa8c75dbaa24d6e2fd21614c0103445b78810"
+    },
+    "gallery/media/bacillus_velezensis_fengycin/manual-09-01-colors.webp": {
+      "asset": "602ec0ce1826-manual-09-01-colors.webp",
+      "bytes": 227458,
+      "sha256": "602ec0ce1826f9cb1c3c7c3ae363cc443678c996eab952d9b62c4d7e0af0d2da"
+    },
+    "gallery/media/bacillus_velezensis_fengycin/manual-10-01-names-labels.webp": {
+      "asset": "80909d8fbeea-manual-10-01-names-labels.webp",
+      "bytes": 275046,
+      "sha256": "80909d8fbeea749a5ea0dbf2aa5d25934140ae4f43a1c9a9fab7626100091361"
+    },
+    "gallery/media/bacillus_velezensis_fengycin/manual-11-01-final.webp": {
+      "asset": "8ee990acdca8-manual-11-01-final.webp",
+      "bytes": 272468,
+      "sha256": "8ee990acdca8e6106d2da7773a9e9fd2f93e55b558c40092da89b7afbbe53681"
+    },
+    "gallery/media/ecoli_o157_sakai_rings/manual-01-01-circular-mode.webp": {
+      "asset": "060db8682440-manual-01-01-circular-mode.webp",
+      "bytes": 6280,
+      "sha256": "060db868244048799c52c22f8f6e09b18daab9f92e8a3331213bf291ae02705b"
+    },
+    "gallery/media/ecoli_o157_sakai_rings/manual-02-01-genbank-upload.webp": {
+      "asset": "d2a746f79982-manual-02-01-genbank-upload.webp",
+      "bytes": 111412,
+      "sha256": "d2a746f7998234c01806d5d878db029c62833d34c2436aa037a6d6f11e3ead6c"
+    },
+    "gallery/media/ecoli_o157_sakai_rings/manual-02-02-output-prefix.webp": {
+      "asset": "d5e8e828da8c-manual-02-02-output-prefix.webp",
+      "bytes": 33268,
+      "sha256": "d5e8e828da8cf62a9b286b8701719b49c7d8003c1e3ada14e01cbd4c364ee4d8"
+    },
+    "gallery/media/ecoli_o157_sakai_rings/manual-03-01-default-preview.webp": {
+      "asset": "193f3dd6f909-manual-03-01-default-preview.webp",
+      "bytes": 667756,
+      "sha256": "193f3dd6f909dd48965b14ab52de7c3ebede57f11732930adb1e7c722832e8c0"
+    },
+    "gallery/media/ecoli_o157_sakai_rings/manual-04-01-comparison-files.webp": {
+      "asset": "c3602d5b28d5-manual-04-01-comparison-files.webp",
+      "bytes": 66488,
+      "sha256": "c3602d5b28d5d39aad51304389656acaf6d9e9fb28f49ee261d1490cb9afed6e"
+    },
+    "gallery/media/ecoli_o157_sakai_rings/manual-04-02-rings-preview.webp": {
+      "asset": "d154efe03c59-manual-04-02-rings-preview.webp",
+      "bytes": 705200,
+      "sha256": "d154efe03c593b0b4715579843502e31da78d8839efb45623dfd1de5fcf305f0"
+    },
+    "gallery/media/ecoli_o157_sakai_rings/manual-05-01-region-sets.webp": {
+      "asset": "eefd153fadfb-manual-05-01-region-sets.webp",
+      "bytes": 161800,
+      "sha256": "eefd153fadfbf3b0fa6258374322e2a5412cd2b2e69a3c5420703f65ff849c67"
+    },
+    "gallery/media/ecoli_o157_sakai_rings/manual-05-02-regions-preview.webp": {
+      "asset": "e7048ab2adbd-manual-05-02-regions-preview.webp",
+      "bytes": 601124,
+      "sha256": "e7048ab2adbd9e3cf80d5316615ffc6f21cc83e4b4591a8f968e4368241656ce"
+    },
+    "gallery/media/ecoli_o157_sakai_rings/manual-06-01-label-row.webp": {
+      "asset": "183ae840c82c-manual-06-01-label-row.webp",
+      "bytes": 59730,
+      "sha256": "183ae840c82c5e4624105d0ff53dbafcc4417ffa72be6aae40edc1469b482067"
+    },
+    "gallery/media/ecoli_o157_sakai_rings/manual-06-02-tint-row.webp": {
+      "asset": "0da7d1fb44ac-manual-06-02-tint-row.webp",
+      "bytes": 77234,
+      "sha256": "0da7d1fb44ac1f3b15bc6c5bf0fc69e1513dd23bf6734e6270a85e75892278ef"
+    },
+    "gallery/media/ecoli_o157_sakai_rings/manual-06-03-final-preview.webp": {
+      "asset": "7a6edeaf8307-manual-06-03-final-preview.webp",
+      "bytes": 603168,
+      "sha256": "7a6edeaf83077a9241556b7590b70937085104cc8e2a4f6a051ce7bd29066227"
+    },
+    "gallery/media/hepatoplasma_scabrum_depth/manual-01-01-circular-mode.webp": {
+      "asset": "060db8682440-manual-01-01-circular-mode.webp",
+      "bytes": 6280,
+      "sha256": "060db868244048799c52c22f8f6e09b18daab9f92e8a3331213bf291ae02705b"
+    },
+    "gallery/media/hepatoplasma_scabrum_depth/manual-02-01-genbank-upload.webp": {
+      "asset": "f54588e5f1a5-manual-02-01-genbank-upload.webp",
+      "bytes": 107920,
+      "sha256": "f54588e5f1a51c20ca35036c7fbbdb0bc3200b60458639d1575bd511dcc71d8b"
+    },
+    "gallery/media/hepatoplasma_scabrum_depth/manual-02-02-output-prefix.webp": {
+      "asset": "c1d92aa5392f-manual-02-02-output-prefix.webp",
+      "bytes": 34962,
+      "sha256": "c1d92aa5392fe1861773a9d6522e28557c3536aeba6592411c1b1791a693a66d"
+    },
+    "gallery/media/hepatoplasma_scabrum_depth/manual-03-01-default-preview.webp": {
+      "asset": "a6b4022bab19-manual-03-01-default-preview.webp",
+      "bytes": 468616,
+      "sha256": "a6b4022bab19eaa43c6b9905880e94e992f89554a2dceb36c81ffd68dfaf9d91"
+    },
+    "gallery/media/hepatoplasma_scabrum_depth/manual-04-01-depth-file.webp": {
+      "asset": "0e6afe726513-manual-04-01-depth-file.webp",
+      "bytes": 129824,
+      "sha256": "0e6afe7265136901e471814eed8872729e33bac3b8e55e094d8e7e669683fd38"
+    },
+    "gallery/media/hepatoplasma_scabrum_depth/manual-04-02-depth-comb-preview.webp": {
+      "asset": "011ca3038b69-manual-04-02-depth-comb-preview.webp",
+      "bytes": 476718,
+      "sha256": "011ca3038b694a871de72b23e1ca43aeb0684d29e6cfd88d230e033ef44c296f"
+    },
+    "gallery/media/hepatoplasma_scabrum_depth/manual-05-01-continuous-preview.webp": {
+      "asset": "b60675946080-manual-05-01-continuous-preview.webp",
+      "bytes": 450056,
+      "sha256": "b60675946080564c88107b6025d1db12b6afcb4792c32e0264a4e8f36bf60bf5"
+    },
+    "gallery/media/hepatoplasma_scabrum_depth/manual-06-01-depth-scale.webp": {
+      "asset": "c5aa1ee1634b-manual-06-01-depth-scale.webp",
+      "bytes": 118100,
+      "sha256": "c5aa1ee1634bfab7d721703e4b7ad928ca1a670dc537f36c33f1c139ed9b5b75"
+    },
+    "gallery/media/hepatoplasma_scabrum_depth/manual-06-02-scale-preview.webp": {
+      "asset": "cb5c710240e0-manual-06-02-scale-preview.webp",
+      "bytes": 431190,
+      "sha256": "cb5c710240e0454f8fd03c2d327f1885cf8bf55a7f6f6eb86160ead0ce78d2c7"
+    },
+    "gallery/media/hepatoplasma_scabrum_depth/manual-07-01-legend-title.webp": {
+      "asset": "796a36f89fea-manual-07-01-legend-title.webp",
+      "bytes": 114116,
+      "sha256": "796a36f89feae0e4d986459ed37d0696e970e41d4a2f670721515ecdb50dddd8"
+    },
+    "gallery/media/hepatoplasma_scabrum_depth/manual-07-02-final-preview.webp": {
+      "asset": "6b21f4e50421-manual-07-02-final-preview.webp",
+      "bytes": 460666,
+      "sha256": "6b21f4e5042174d33efe9093fcdba15f86e6c050c0ec15b3f6efdab51f0ef1d5"
+    },
+    "gallery/media/hepatoplasma_scabrum_depth/manual-08-01-feature-popup.webp": {
+      "asset": "099be3c77280-manual-08-01-feature-popup.webp",
+      "bytes": 95102,
+      "sha256": "099be3c772807f1834d737ac95a0a14a237ce96f22ec5f27ca9186fb84cceda4"
+    },
+    "gallery/media/hepatoplasmataceae_collinear/manual-01-01-linear-mode.webp": {
+      "asset": "76d005ef07e0-manual-01-01-linear-mode.webp",
+      "bytes": 7098,
+      "sha256": "76d005ef07e08a62fae0d0e05e76b28407e01e3018cd53529c5abbb9a84c151f"
+    },
+    "gallery/media/hepatoplasmataceae_collinear/manual-02-01-upload-row-context.webp": {
+      "asset": "41c88d3877cd-manual-02-01-upload-row-context.webp",
+      "bytes": 120584,
+      "sha256": "41c88d3877cda1dd2ca4e50f1314636588b3399c82938f0fd9a34d369d7d2ec6"
+    },
+    "gallery/media/hepatoplasmataceae_collinear/manual-03-01-add-sequence.webp": {
+      "asset": "747c16f16d8f-manual-03-01-add-sequence.webp",
+      "bytes": 76150,
+      "sha256": "747c16f16d8f3626e24cb8d6e16986949ca8a72180ec3fb84778e036d2c4f763"
+    },
+    "gallery/media/hepatoplasmataceae_collinear/manual-04-01-default-preview.webp": {
+      "asset": "da4537d80370-manual-04-01-default-preview.webp",
+      "bytes": 314272,
+      "sha256": "da4537d80370662ed9c2414ac8f909c9c8f1d74ec05dda2aca16416092df3861"
+    },
+    "gallery/media/hepatoplasmataceae_collinear/manual-05-01-open-pairwise.webp": {
+      "asset": "a5bd69859871-manual-05-01-open-pairwise.webp",
+      "bytes": 35990,
+      "sha256": "a5bd6985987174b18945bf0e9a14104358db01136160007a48895da430b49bd2"
+    },
+    "gallery/media/hepatoplasmataceae_collinear/manual-05-02-collinear-reduction.webp": {
+      "asset": "04f763b84783-manual-05-02-collinear-reduction.webp",
+      "bytes": 47288,
+      "sha256": "04f763b8478390e5aba1a831bad8fdf42607c09634e5f4a709c5a40b3d787f81"
+    },
+    "gallery/media/hepatoplasmataceae_collinear/manual-05-03-runtime-reproducibility.webp": {
+      "asset": "832939090f35-manual-05-03-runtime-reproducibility.webp",
+      "bytes": 35548,
+      "sha256": "832939090f35d77052ceb221d22e0365eff894f9bdccf8ecb13f7d4440fd5f3c"
+    },
+    "gallery/media/hepatoplasmataceae_collinear/manual-05-04-collinear-preview.webp": {
+      "asset": "d966d03d3755-manual-05-04-collinear-preview.webp",
+      "bytes": 687672,
+      "sha256": "d966d03d37550ad70881c63ebbc956a8348a4ec5e53ef97ec662a7946a2f711a"
+    },
+    "gallery/media/hepatoplasmataceae_collinear/manual-06-01-orientation-identity.webp": {
+      "asset": "4b2a92563e12-manual-06-01-orientation-identity.webp",
+      "bytes": 27076,
+      "sha256": "4b2a92563e1240ab3ef8548d3aac25e03f6a1e9a9ec0a0f8460ce291e057e519"
+    },
+    "gallery/media/hepatoplasmataceae_collinear/manual-06-02-identity-preview.webp": {
+      "asset": "3b6aef4c79f6-manual-06-02-identity-preview.webp",
+      "bytes": 616164,
+      "sha256": "3b6aef4c79f6fdb7b1bf3341b7dce19ac9eeffd90db84f7b2a6211130b85f4c7"
+    },
+    "gallery/media/hepatoplasmataceae_collinear/manual-07-01-layout-gc-skew-ruler.webp": {
+      "asset": "391c1f9c94a0-manual-07-01-layout-gc-skew-ruler.webp",
+      "bytes": 51534,
+      "sha256": "391c1f9c94a0dc624ac5bf4e1500bc626da32ec2646fec0d7c31f4435aa2a230"
+    },
+    "gallery/media/hepatoplasmataceae_collinear/manual-07-02-layout-overview.webp": {
+      "asset": "d691ac28b754-manual-07-02-layout-overview.webp",
+      "bytes": 152218,
+      "sha256": "d691ac28b754b9c3f71abc765563eb1f1fa9f5ca89f9e15800f07b6f61de35aa"
+    },
+    "gallery/media/hepatoplasmataceae_collinear/manual-07-03-collinear-overview.webp": {
+      "asset": "2146d979a77d-manual-07-03-collinear-overview.webp",
+      "bytes": 733798,
+      "sha256": "2146d979a77dccb0ce65c56f22ec46c526c0d4e11cf319a4f351eabb86c5b5cf"
+    },
+    "gallery/media/hepatoplasmataceae_collinear/manual-08-01-collinear-block-popup.webp": {
+      "asset": "9b00fd71cf28-manual-08-01-collinear-block-popup.webp",
+      "bytes": 136930,
+      "sha256": "9b00fd71cf288feb0561fe0f189d6ec7bc55711060b1ed51f869381cedfc1ede"
+    },
+    "gallery/media/hepatoplasmataceae_collinear/post-01-01-feature-popup.webp": {
+      "asset": "2764c0bfedbe-post-01-01-feature-popup.webp",
+      "bytes": 82742,
+      "sha256": "2764c0bfedbe4f53c4fc86db61e40e5b0cb396122e11d2d1b397fa9cbd192e8c"
+    },
+    "gallery/media/hepatoplasmataceae_orthogroup/manual-01-01-linear-mode.webp": {
+      "asset": "76d005ef07e0-manual-01-01-linear-mode.webp",
+      "bytes": 7098,
+      "sha256": "76d005ef07e08a62fae0d0e05e76b28407e01e3018cd53529c5abbb9a84c151f"
+    },
+    "gallery/media/hepatoplasmataceae_orthogroup/manual-02-01-upload-row-context.webp": {
+      "asset": "41c88d3877cd-manual-02-01-upload-row-context.webp",
+      "bytes": 120584,
+      "sha256": "41c88d3877cda1dd2ca4e50f1314636588b3399c82938f0fd9a34d369d7d2ec6"
+    },
+    "gallery/media/hepatoplasmataceae_orthogroup/manual-03-01-browser-losat.webp": {
+      "asset": "39e5df620778-manual-03-01-browser-losat.webp",
+      "bytes": 36126,
+      "sha256": "39e5df620778a9441cdee4716f5aafa0478d54e2b81161422d4c2b475deefc9c"
+    },
+    "gallery/media/hepatoplasmataceae_orthogroup/manual-03-02-runtime-reproducibility.webp": {
+      "asset": "d92adc7e6f14-manual-03-02-runtime-reproducibility.webp",
+      "bytes": 32946,
+      "sha256": "d92adc7e6f146f39081ac0514eafd955766b82569ddb01d25f7211ebb741ddd8"
+    },
+    "gallery/media/hepatoplasmataceae_orthogroup/manual-04-01-orthogroups-mode.webp": {
+      "asset": "c0a6bf5b4a53-manual-04-01-orthogroups-mode.webp",
+      "bytes": 47644,
+      "sha256": "c0a6bf5b4a53748ec4b4a61ab38da14da61c61e410b7ef9319b84f854ec07fcb"
+    },
+    "gallery/media/hepatoplasmataceae_orthogroup/manual-04-02-orthogroup-settings.webp": {
+      "asset": "ff4ae3968e54-manual-04-02-orthogroup-settings.webp",
+      "bytes": 156462,
+      "sha256": "ff4ae3968e545d9f91d65166216a4537d468ed4f14272b0e667da52428e46255"
+    },
+    "gallery/media/hepatoplasmataceae_orthogroup/manual-05-01-layout-gc-skew-ruler.webp": {
+      "asset": "1b5af1d78c36-manual-05-01-layout-gc-skew-ruler.webp",
+      "bytes": 52184,
+      "sha256": "1b5af1d78c364a8e701bbe8babca0a112378d044a903db442cc00632d9a52dfd"
+    },
+    "gallery/media/hepatoplasmataceae_orthogroup/manual-05-02-layout-overview.webp": {
+      "asset": "3950b6a01bb1-manual-05-02-layout-overview.webp",
+      "bytes": 152248,
+      "sha256": "3950b6a01bb17a0f7f8644aa5a7009da703538264fd9ff6956d797e89995a075"
+    },
+    "gallery/media/hepatoplasmataceae_orthogroup/manual-07-01-orthogroup-overview.webp": {
+      "asset": "dca6f6370c63-manual-07-01-orthogroup-overview.webp",
+      "bytes": 934650,
+      "sha256": "dca6f6370c6329c081052def29bff72e906b8acb26aa655fa899f050f072fcf3"
+    },
+    "gallery/media/hepatoplasmataceae_orthogroup/manual-08-01-orthogroup-popup.webp": {
+      "asset": "eedf479b464f-manual-08-01-orthogroup-popup.webp",
+      "bytes": 178916,
+      "sha256": "eedf479b464f20965bcab248346826ae2d547289cd1aa33a888ad965bd66c207"
+    },
+    "gallery/media/hepatoplasmataceae_orthogroup/post-02-01-feature-popup.webp": {
+      "asset": "4e5eb035723e-post-02-01-feature-popup.webp",
+      "bytes": 102410,
+      "sha256": "4e5eb035723ea38a124d1848ec65d4b2460819234137f4d99b544cd1288f2a48"
+    },
+    "gallery/media/lambda_basic_linear/manual-02-01-genbank-upload.webp": {
+      "asset": "96b2e04a55b1-manual-02-01-genbank-upload.webp",
+      "bytes": 15670,
+      "sha256": "96b2e04a55b1ab60a078240f11a761304183410adc37b6ead9b5fa84419aef7f"
+    },
+    "gallery/media/lambda_basic_linear/manual-02-02-basic-settings.webp": {
+      "asset": "0f28731333a0-manual-02-02-basic-settings.webp",
+      "bytes": 21360,
+      "sha256": "0f28731333a0c1f2405fc4f05881c40ec55e7192d8383931f895c5286e6f4837"
+    },
+    "gallery/media/lambda_basic_linear/manual-02-03-no-comparison.webp": {
+      "asset": "fffcbc01e822-manual-02-03-no-comparison.webp",
+      "bytes": 33420,
+      "sha256": "fffcbc01e822e4c65ac0b0d536df09f7d244aa1ac222ae793537a9b5ae96af30"
+    },
+    "gallery/media/lambda_basic_linear/manual-03-01-separate-strands.webp": {
+      "asset": "8d7e13c7ad98-manual-03-01-separate-strands.webp",
+      "bytes": 89548,
+      "sha256": "8d7e13c7ad98166a756c2e51a3493857cc6aa9f425e39eb5d5024860f355b20e"
+    },
+    "gallery/media/lambda_basic_linear/manual-03-02-show-labels-all.webp": {
+      "asset": "31f5222bd12b-manual-03-02-show-labels-all.webp",
+      "bytes": 31268,
+      "sha256": "31f5222bd12b5031153b5fee39c2ba0363d5adfcd30b01f1409f73ec1b622e45"
+    },
+    "gallery/media/lambda_basic_linear/manual-03-03-scale-style-ruler.webp": {
+      "asset": "f57d4d14aa2d-manual-03-03-scale-style-ruler.webp",
+      "bytes": 49988,
+      "sha256": "f57d4d14aa2dee1c1fce0cefe44d5745714af6fcb702b153f073b2a0a82ef372"
+    },
+    "gallery/media/lambda_basic_linear/manual-03-04-legend-position-left.webp": {
+      "asset": "a0b7395d5c92-manual-03-04-legend-position-left.webp",
+      "bytes": 28410,
+      "sha256": "a0b7395d5c9272c3371d9af759dc910a1f79e68bb05f8ac991dda6f1e7a94735"
+    },
+    "gallery/media/lambda_basic_linear/manual-05-01-final-preview.webp": {
+      "asset": "73d49da7eaf9-manual-05-01-final-preview.webp",
+      "bytes": 600142,
+      "sha256": "73d49da7eaf98b11d75a01783d54a9e307164dd0c7df08803da9daf906f3f63e"
+    },
+    "gallery/media/majanivirus_orthogroup/manual-01-01-linear-mode.webp": {
+      "asset": "76d005ef07e0-manual-01-01-linear-mode.webp",
+      "bytes": 7098,
+      "sha256": "76d005ef07e08a62fae0d0e05e76b28407e01e3018cd53529c5abbb9a84c151f"
+    },
+    "gallery/media/majanivirus_orthogroup/manual-02-01-upload-row-label-context.webp": {
+      "asset": "555c79001c3e-manual-02-01-upload-row-label-context.webp",
+      "bytes": 61612,
+      "sha256": "555c79001c3ec4d9c13dc7b7f111441f752791f13e553a367bd5ac99500503af"
+    },
+    "gallery/media/majanivirus_orthogroup/manual-03-01-open-pairwise.webp": {
+      "asset": "8e5d4ed3d2f2-manual-03-01-open-pairwise.webp",
+      "bytes": 194484,
+      "sha256": "8e5d4ed3d2f22546b7a1127f0c85d0016d6c097d20f18591c309c5b7392e035a"
+    },
+    "gallery/media/majanivirus_orthogroup/manual-03-02-losatp-orthogroups.webp": {
+      "asset": "c0a6bf5b4a53-manual-03-02-losatp-orthogroups.webp",
+      "bytes": 47644,
+      "sha256": "c0a6bf5b4a53748ec4b4a61ab38da14da61c61e410b7ef9319b84f854ec07fcb"
+    },
+    "gallery/media/majanivirus_orthogroup/manual-03-03-runtime-reproducibility.webp": {
+      "asset": "926d4b073c8e-manual-03-03-runtime-reproducibility.webp",
+      "bytes": 34324,
+      "sha256": "926d4b073c8ec7bc146e6860fec23b7dfbd7ebfc9c00908b1298e9475b3ffbab"
+    },
+    "gallery/media/majanivirus_orthogroup/manual-04-01-linear-layout.webp": {
+      "asset": "e9087e29bfe7-manual-04-01-linear-layout.webp",
+      "bytes": 126660,
+      "sha256": "e9087e29bfe7359f2289667511505414dee392cb04b6d98ed57f5dc953732bd1"
+    },
+    "gallery/media/majanivirus_orthogroup/manual-04-02-legend-position-right.webp": {
+      "asset": "302505d5670b-manual-04-02-legend-position-right.webp",
+      "bytes": 29232,
+      "sha256": "302505d5670b68dc87377ca017f7efbf866286ae229b8f147b6b0f0893993f1b"
+    },
+    "gallery/media/majanivirus_orthogroup/manual-06-01-specific-rules-all.webp": {
+      "asset": "671e5f08d861-manual-06-01-specific-rules-all.webp",
+      "bytes": 126718,
+      "sha256": "671e5f08d861f9ae01fdc0318ae40ddc0133d4b0b5c8af7ff0d7433c1d404dea"
+    },
+    "gallery/media/majanivirus_orthogroup/manual-06-04-default-cds-color.webp": {
+      "asset": "5223b6fbc6ba-manual-06-04-default-cds-color.webp",
+      "bytes": 11944,
+      "sha256": "5223b6fbc6baa2bb972ecbd1b4db3700acc2db8ee0cfae4b599a441a3ca301e5"
+    },
+    "gallery/media/majanivirus_orthogroup/manual-07-01-orthogroup-preview.webp": {
+      "asset": "c876519c5bb7-manual-07-01-orthogroup-preview.webp",
+      "bytes": 466592,
+      "sha256": "c876519c5bb7da934de14e057e785793c47aa1c4fea5fc7d7593f95a92ac225e"
+    },
+    "gallery/media/majanivirus_orthogroup/manual-08-01-orthogroup-popup.webp": {
+      "asset": "d3af732552e8-manual-08-01-orthogroup-popup.webp",
+      "bytes": 123822,
+      "sha256": "d3af732552e8af678bb3994859070b79f79f651da753a45636d433bf2c1fcdb9"
+    },
+    "gallery/media/tobacco-chloroplast/manual-01-01-circular-mode.webp": {
+      "asset": "060db8682440-manual-01-01-circular-mode.webp",
+      "bytes": 6280,
+      "sha256": "060db868244048799c52c22f8f6e09b18daab9f92e8a3331213bf291ae02705b"
+    },
+    "gallery/media/tobacco-chloroplast/manual-02-01-genbank-upload.webp": {
+      "asset": "13d2415f0248-manual-02-01-genbank-upload.webp",
+      "bytes": 117934,
+      "sha256": "13d2415f02480bdc2b9a73f3cc6d5a25b76da1979f6e60ca4e08dfe786f972bc"
+    },
+    "gallery/media/tobacco-chloroplast/manual-02-02-basic-settings.webp": {
+      "asset": "747d61480520-manual-02-02-basic-settings.webp",
+      "bytes": 38122,
+      "sha256": "747d614805209ddc66de00ab1c30ece8d7251cfaa94c22efbe9427aab3fdec09"
+    },
+    "gallery/media/tobacco-chloroplast/manual-03-01-default-preview.webp": {
+      "asset": "a6a35c10a3b3-manual-03-01-default-preview.webp",
+      "bytes": 288304,
+      "sha256": "a6a35c10a3b3e1a2b835587799010347d76b2bf78db707c89ab749da1090d2b5"
+    },
+    "gallery/media/tobacco-chloroplast/manual-04-01-label-mode-both.webp": {
+      "asset": "b6a6927f05c1-manual-04-01-label-mode-both.webp",
+      "bytes": 29160,
+      "sha256": "b6a6927f05c1ae0d101fe1c24b2cf27aab506365805366abe2ad6e118cdba494"
+    },
+    "gallery/media/tobacco-chloroplast/manual-04-02-label-placement-radial.webp": {
+      "asset": "996ff3f39db3-manual-04-02-label-placement-radial.webp",
+      "bytes": 21002,
+      "sha256": "996ff3f39db3d29544a552b1ac71c7dce0334704ca922d1ce71af356d40c531a"
+    },
+    "gallery/media/tobacco-chloroplast/manual-04-03-qualifier-priority.webp": {
+      "asset": "98ca631db9d5-manual-04-03-qualifier-priority.webp",
+      "bytes": 14074,
+      "sha256": "98ca631db9d501e2651e7f5774989725f1b971a309695c39ba0c8cb52de8cea9"
+    },
+    "gallery/media/tobacco-chloroplast/manual-04-04-labels-preview.webp": {
+      "asset": "ba75f9c6f017-manual-04-04-labels-preview.webp",
+      "bytes": 385584,
+      "sha256": "ba75f9c6f017b4602af52e3046bf0641c3dae6bf522c251ed7b411cacd06ded9"
+    },
+    "gallery/media/tobacco-chloroplast/manual-05-01-preset-scheme.webp": {
+      "asset": "566d61fe8df9-manual-05-01-preset-scheme.webp",
+      "bytes": 53058,
+      "sha256": "566d61fe8df92d22a707e79b0b00b262792eeb262eba4c2e21849ea43f27d4d8"
+    },
+    "gallery/media/tobacco-chloroplast/manual-05-02-colors-preview.webp": {
+      "asset": "f18b67d59268-manual-05-02-colors-preview.webp",
+      "bytes": 376770,
+      "sha256": "f18b67d592680e183980cad5b8a76316647a57eeb26ad947cdc9f9b7d902d6db"
+    },
+    "gallery/media/tobacco-chloroplast/manual-06-01-region-annotations.webp": {
+      "asset": "a2a8b8935f24-manual-06-01-region-annotations.webp",
+      "bytes": 115620,
+      "sha256": "a2a8b8935f24746b0d523ba7ad7c67bb0ed00a145e1c9393ba9d7e9139058f5c"
+    },
+    "gallery/media/tobacco-chloroplast/manual-06-02-region-ring-slots.webp": {
+      "asset": "2845a55eb204-manual-06-02-region-ring-slots.webp",
+      "bytes": 246640,
+      "sha256": "2845a55eb20421de6c4835294512fc8cee2507bcc9a95d1b3446de4a56273135"
+    },
+    "gallery/media/tobacco-chloroplast/manual-06-03-regions-preview.webp": {
+      "asset": "746ebc9ab652-manual-06-03-regions-preview.webp",
+      "bytes": 422752,
+      "sha256": "746ebc9ab652b2e76c74d3ae9dd50d26a5016f5866b8d4646083473bac30c440"
+    },
+    "gallery/media/tobacco-chloroplast/manual-07-01-custom-track-slots.webp": {
+      "asset": "d8c3acbc477d-manual-07-01-custom-track-slots.webp",
+      "bytes": 247904,
+      "sha256": "d8c3acbc477d1d0f3f416b908424b54a47e087fbb5eb243976070a32ef5d29ea"
+    },
+    "gallery/media/tobacco-chloroplast/manual-07-02-tint-preview.webp": {
+      "asset": "4e9e8a8c84f8-manual-07-02-tint-preview.webp",
+      "bytes": 422024,
+      "sha256": "4e9e8a8c84f8faa7fdbf8d414a6dc80dd8b035d70d13393a73d2f94f87c423d2"
+    },
+    "gallery/media/tobacco-chloroplast/manual-08-01-layout-options.webp": {
+      "asset": "3d6cf7331839-manual-08-01-layout-options.webp",
+      "bytes": 38598,
+      "sha256": "3d6cf733183952b25271bd3c7e36159217506c771e09366dc825bdf25e41b32d"
+    },
+    "gallery/media/tobacco-chloroplast/manual-08-02-chloroplast-preview.webp": {
+      "asset": "3e40fa0983b4-manual-08-02-chloroplast-preview.webp",
+      "bytes": 456116,
+      "sha256": "3e40fa0983b4853007c5b2bbf78dc9591a83baec679e082815550549493629c8"
+    },
+    "gallery/media/vibrio-harveyi-group-collinear/manual-02-01-file1-defaults.webp": {
+      "asset": "c8fafb278d8e-manual-02-01-file1-defaults.webp",
+      "bytes": 78744,
+      "sha256": "c8fafb278d8ec21a986956adebdcffe62f4ef08de44d8d0f2256ff47a0a6f339"
+    },
+    "gallery/media/vibrio-harveyi-group-collinear/manual-03-01-file2-defaults.webp": {
+      "asset": "b3f360716ecf-manual-03-01-file2-defaults.webp",
+      "bytes": 87812,
+      "sha256": "b3f360716ecff34eb70f9d52eab1830d168f55ddcc2229c606815d93ccbe4797"
+    },
+    "gallery/media/vibrio-harveyi-group-collinear/manual-04-01-default-preview.webp": {
+      "asset": "a3f77c66566a-manual-04-01-default-preview.webp",
+      "bytes": 128008,
+      "sha256": "a3f77c66566acfeaefb15225a3a9ae47e18b6ea6ee3674ee59dae28dc150fa0f"
+    },
+    "gallery/media/vibrio-harveyi-group-collinear/manual-05-01-run-adjacent-losat.webp": {
+      "asset": "85ee74debd25-manual-05-01-run-adjacent-losat.webp",
+      "bytes": 35984,
+      "sha256": "85ee74debd255770363cb02e229dfbd80b0ec20cbc52c8e71e17c7a8618fe3ef"
+    },
+    "gallery/media/vibrio-harveyi-group-collinear/manual-05-02-search-method-collinear.webp": {
+      "asset": "eee140a8271a-manual-05-02-search-method-collinear.webp",
+      "bytes": 47466,
+      "sha256": "eee140a8271a16945dcd87608e1d0fd37a0d6d407a7bc1cbefa8674338870bde"
+    },
+    "gallery/media/vibrio-harveyi-group-collinear/manual-05-03-color-mode-orientation-identity.webp": {
+      "asset": "542b14b90149-manual-05-03-color-mode-orientation-identity.webp",
+      "bytes": 27168,
+      "sha256": "542b14b9014997919306afa0122639b0dca8fb174b831e92a740d40a07d8ee97"
+    },
+    "gallery/media/vibrio-harveyi-group-collinear/manual-05-04-advanced-collinear.webp": {
+      "asset": "f78085466fce-manual-05-04-advanced-collinear.webp",
+      "bytes": 51980,
+      "sha256": "f78085466fce85564726ffb48030de4ff657a60628d7189ed2e3ea146bbc86a8"
+    },
+    "gallery/media/vibrio-harveyi-group-collinear/manual-05-05-unrotated-blocks.webp": {
+      "asset": "887565301ae2-manual-05-05-unrotated-blocks.webp",
+      "bytes": 220792,
+      "sha256": "887565301ae25279125eefe9000ed60b66faa3afa5ef8d769be341f30f3c672a"
+    },
+    "gallery/media/vibrio-harveyi-group-collinear/manual-06-01-search-dnaa.webp": {
+      "asset": "a6508ee7f075-manual-06-01-search-dnaa.webp",
+      "bytes": 42920,
+      "sha256": "a6508ee7f075648a39a12fd81221660a750552cd7aa491b46f68c01f31df0df9"
+    },
+    "gallery/media/vibrio-harveyi-group-collinear/manual-06-02-rotate-start.webp": {
+      "asset": "ae9544d11abe-manual-06-02-rotate-start.webp",
+      "bytes": 144656,
+      "sha256": "ae9544d11abe06dea09865481b39b52e3595e7fe420502063e2e4644d82c82c6"
+    },
+    "gallery/media/vibrio-harveyi-group-collinear/manual-07-01-search-rctb.webp": {
+      "asset": "be3c23dd76f4-manual-07-01-search-rctb.webp",
+      "bytes": 56336,
+      "sha256": "be3c23dd76f40662c95f5143534f33a6572845a4688d307a38611fe8c5074346"
+    },
+    "gallery/media/vibrio-harveyi-group-collinear/manual-08-01-rotated-blocks.webp": {
+      "asset": "92b0ec4d793b-manual-08-01-rotated-blocks.webp",
+      "bytes": 187396,
+      "sha256": "92b0ec4d793bd0caa18ba3911fa81010fe22ed493fcbaa1f424778ac3e5a0a39"
+    },
+    "gallery/media/vibrio-harveyi-group-collinear/manual-09-01-rectangle-features.webp": {
+      "asset": "c567caa3f819-manual-09-01-rectangle-features.webp",
+      "bytes": 64632,
+      "sha256": "c567caa3f8196c002611f22536f3fd6c1953368745eb648f546177be812819dc"
+    },
+    "gallery/media/vibrio-harveyi-group-collinear/manual-09-02-linear-layout.webp": {
+      "asset": "f0d14c8ba4f1-manual-09-02-linear-layout.webp",
+      "bytes": 61646,
+      "sha256": "f0d14c8ba4f11a5e9b6ab998e9881523c974f9b741e0f263f0c56a046dbb056e"
+    },
+    "gallery/media/vibrio-harveyi-group-collinear/manual-10-01-collinear-overview.webp": {
+      "asset": "e6762bdb13e9-manual-10-01-collinear-overview.webp",
+      "bytes": 180826,
+      "sha256": "e6762bdb13e9b604534100ec14bd5fffc5c1d7b91fac542d98941322948b0a12"
+    },
+    "gallery/media/vibrio_parahaemolyticus_pva1/manual-02-01-reference-file.webp": {
+      "asset": "15ec631607b4-manual-02-01-reference-file.webp",
+      "bytes": 64728,
+      "sha256": "15ec631607b44a7907ebd972627a9bb3e9f1b3342e0c1d409230fcc33530a9c3"
+    },
+    "gallery/media/vibrio_parahaemolyticus_pva1/manual-03-01-reference-preview.webp": {
+      "asset": "dcb0924e214f-manual-03-01-reference-preview.webp",
+      "bytes": 75162,
+      "sha256": "dcb0924e214f8367b279bfd1255197b25779c6b930604d23dce3b3957570a66d"
+    },
+    "gallery/media/vibrio_parahaemolyticus_pva1/manual-04-01-other-files.webp": {
+      "asset": "6916994c5462-manual-04-01-other-files.webp",
+      "bytes": 76356,
+      "sha256": "6916994c5462c561da4eec0c70100ef5091ac7b4170f6ca6283fc23df0cb6851"
+    },
+    "gallery/media/vibrio_parahaemolyticus_pva1/manual-05-01-region-popup.webp": {
+      "asset": "f7c7318271cc-manual-05-01-region-popup.webp",
+      "bytes": 57378,
+      "sha256": "f7c7318271ccefe0043583abe494f074a7b9ecd948d6694789368be1380f2897"
+    },
+    "gallery/media/vibrio_parahaemolyticus_pva1/manual-06-01-proposal.webp": {
+      "asset": "b4ee7befbc49-manual-06-01-proposal.webp",
+      "bytes": 438942,
+      "sha256": "b4ee7befbc4917f8cc10f9a299f47864d9c2c6886191cdbec9c143eb5d98cef2"
+    },
+    "gallery/media/vibrio_parahaemolyticus_pva1/manual-07-01-windows.webp": {
+      "asset": "75fdb2fd670a-manual-07-01-windows.webp",
+      "bytes": 306592,
+      "sha256": "75fdb2fd670ae76f40634f66c160b7aca2d7765c131e6fa3cc1171a654c9bc96"
+    },
+    "gallery/media/vibrio_parahaemolyticus_pva1/manual-08-01-similarity-groups.webp": {
+      "asset": "e72bb4c067dd-manual-08-01-similarity-groups.webp",
+      "bytes": 294174,
+      "sha256": "e72bb4c067ddf5b8d168588c3d3bbd04b5d7fc78ba7d840873bf7fd4a8854e15"
+    },
+    "gallery/media/vibrio_parahaemolyticus_pva1/manual-09-01-colors.webp": {
+      "asset": "8421cdac2bad-manual-09-01-colors.webp",
+      "bytes": 296966,
+      "sha256": "8421cdac2bad586f8a0eaa2aee2c208e5ab17e4255b299f88d2476bce7792c4c"
+    },
+    "gallery/media/vibrio_parahaemolyticus_pva1/manual-10-01-names-labels.webp": {
+      "asset": "308bf57a5ee8-manual-10-01-names-labels.webp",
+      "bytes": 331310,
+      "sha256": "308bf57a5ee8992fe738de8f4b4faa5221f6b1c123f7d2bd713cdcaddcb06219"
+    },
+    "gallery/media/vibrio_parahaemolyticus_pva1/manual-11-01-final.webp": {
+      "asset": "a39a03504d16-manual-11-01-final.webp",
+      "bytes": 325706,
+      "sha256": "a39a03504d16490d0eb9f52f08698ff59ca35222f1e0f79c83bf449519151669"
+    },
     "gallery/sessions/BGC0000708-BGC0000713.gbdraw": {
+      "asset": "8c3c785add1e-BGC0000708-BGC0000713.gbdraw",
       "bytes": 484249,
       "sha256": "8c3c785add1e61361b1d27de41aee0cb6a5ea26d1099e7df0bcca9e6daa146e9"
     },
     "gallery/sessions/HmmtDNA_ATskew.gbdraw": {
+      "asset": "5339e305eab6-HmmtDNA_ATskew.gbdraw",
       "bytes": 48661,
       "sha256": "5339e305eab605c0cde2568edf1d093f8ec6165591550eff1dfd24289f8f12d2"
     },
     "gallery/sessions/HmmtDNA_basic_circular.gbdraw": {
+      "asset": "238b30834d99-HmmtDNA_basic_circular.gbdraw",
       "bytes": 45564,
       "sha256": "238b30834d9979852c6dead849e2e30107d8dc006e982357a1b0c1fc04e5b006"
     },
     "gallery/sessions/Vnig_TUMSAT-TG-2018.gbdraw": {
+      "asset": "16b8ac9965b0-Vnig_TUMSAT-TG-2018.gbdraw",
       "bytes": 7375597,
       "sha256": "16b8ac9965b0bd602a52e2292c463cb54165e5448fb31805ae7ea2b8be2ae9d3"
     },
     "gallery/sessions/bacillus_velezensis_fengycin.gbdraw": {
+      "asset": "a380f5149cec-bacillus_velezensis_fengycin.gbdraw",
       "bytes": 8737506,
       "sha256": "a380f5149cec7afbfe5de8379b3f775a1f97861e4682cd673bfb1e6ca4aab5dc"
     },
     "gallery/sessions/ecoli_o157_sakai_rings.gbdraw": {
+      "asset": "00aa82bde2ed-ecoli_o157_sakai_rings.gbdraw",
       "bytes": 12319932,
       "sha256": "00aa82bde2ed4a6c22bf222d8e24e3d2e93b6df48856f75b80a119296917b0a4"
     },
     "gallery/sessions/hepatoplasma_scabrum_depth.gbdraw": {
-      "bytes": 719581,
-      "sha256": "a232d65b228a1f9878e9a662c13edd8fb4e33b225551d2a6a71f998ec964c1bc"
+      "asset": "3b3ed1e9833d-hepatoplasma_scabrum_depth.gbdraw",
+      "bytes": 719573,
+      "sha256": "3b3ed1e9833da2cab349240d13aea32a783f5ba9c7784d9076bc7c1d279dbe98"
     },
     "gallery/sessions/hepatoplasmataceae_collinear.gbdraw": {
+      "asset": "ef7c834a8675-hepatoplasmataceae_collinear.gbdraw",
       "bytes": 8923934,
       "sha256": "ef7c834a86757317440df4faf2e54233fa43242a32edec4b9e1a60d219e2d912"
     },
     "gallery/sessions/hepatoplasmataceae_orthogroup.gbdraw": {
+      "asset": "667a43cdd0ad-hepatoplasmataceae_orthogroup.gbdraw",
       "bytes": 12036465,
       "sha256": "667a43cdd0adbb334e63c2e5489f73682838f8fbbe597d87bda256b0122bb29a"
     },
     "gallery/sessions/lambda_basic_linear.gbdraw": {
+      "asset": "2438642a2a44-lambda_basic_linear.gbdraw",
       "bytes": 92720,
       "sha256": "2438642a2a443244e7772624004beafa844ec7e42958bd3b64fa9182f5712dde"
     },
     "gallery/sessions/majanivirus_orthogroup.gbdraw": {
+      "asset": "6fd6eab85bc6-majanivirus_orthogroup.gbdraw",
       "bytes": 4827062,
       "sha256": "6fd6eab85bc6d0adbbc0e3a5769112ff92ae2cf70ec3927009b94a9d4a8e88ea"
     },
     "gallery/sessions/tobacco-chloroplast.gbdraw": {
+      "asset": "26b453a511a6-tobacco-chloroplast.gbdraw",
       "bytes": 189834,
       "sha256": "26b453a511a64b29956ffcfea5ddc5fdd74f37fab5accbcb6e9611696aad6e9a"
     },
     "gallery/sessions/vibrio-harveyi-group-collinear.gbdraw": {
+      "asset": "13f035105365-vibrio-harveyi-group-collinear.gbdraw",
       "bytes": 21125185,
       "sha256": "13f03510536545c009030d2486a95e3a3736f3c8b5214cbcd531f90bbedcadda"
     },
     "gallery/sessions/vibrio_parahaemolyticus_pva1.gbdraw": {
+      "asset": "3aa416a8906d-vibrio_parahaemolyticus_pva1.gbdraw",
       "bytes": 4485893,
       "sha256": "3aa416a8906d71236c6cc1ffd7c34b7e5ac52844936930a21276c08c9b794634"
     },
     "gallery/sources/BGC0000708-BGC0000713.svg": {
+      "asset": "a9a07ec228a8-BGC0000708-BGC0000713.svg",
       "bytes": 235517,
       "sha256": "a9a07ec228a850f53d4c14c874bd4122dcb0e26ba5e63195bc27633e931ca69d"
     },
     "gallery/sources/HmmtDNA_ATskew.svg": {
+      "asset": "3c82abbea7e1-HmmtDNA_ATskew.svg",
       "bytes": 85637,
       "sha256": "3c82abbea7e1ee2ff32915bb2cbaf0b3bf4a98b66bf837f22f95edb0e32ee26f"
     },
     "gallery/sources/HmmtDNA_basic_circular.svg": {
+      "asset": "9dcef4d8e16e-HmmtDNA_basic_circular.svg",
       "bytes": 75242,
       "sha256": "9dcef4d8e16eb2549b73b5a2263697b4c6af08fba49b88525fd5719ff8375686"
     },
     "gallery/sources/Vnig_TUMSAT-TG-2018.svg": {
+      "asset": "647c07587738-Vnig_TUMSAT-TG-2018.svg",
       "bytes": 2628828,
       "sha256": "647c0758773805f2a4f909e32886fc66006ff737cb83744cfe92884af7580717"
     },
     "gallery/sources/bacillus_velezensis_fengycin.svg": {
+      "asset": "9184c67e1c95-bacillus_velezensis_fengycin.svg",
       "bytes": 228059,
       "sha256": "9184c67e1c95d9aca1cfd1e3e18fad7cc0279d992f34293ea65506b69bbeb8d0"
     },
     "gallery/sources/ecoli_o157_sakai_rings.svg": {
+      "asset": "55d3f81ce04d-ecoli_o157_sakai_rings.svg",
       "bytes": 14244271,
       "sha256": "55d3f81ce04d6bb127091dd479fdf27c0a258aed6262244a4bdfc92523df9caa"
     },
     "gallery/sources/hepatoplasma_scabrum_depth.svg": {
+      "asset": "a81ee85f4c47-hepatoplasma_scabrum_depth.svg",
       "bytes": 481939,
       "sha256": "a81ee85f4c4778a05f2f063805fd8e0bc9640f550b185b4876a0e43a47f5d6ca"
     },
     "gallery/sources/hepatoplasmataceae_collinear.svg": {
+      "asset": "32882e9bc494-hepatoplasmataceae_collinear.svg",
       "bytes": 3718703,
       "sha256": "32882e9bc49464c4a32a1cbbfe030b7225c7a9993ff7fad3ad322ccfa6106b74"
     },
     "gallery/sources/hepatoplasmataceae_orthogroup.svg": {
+      "asset": "b9ab29f0fc29-hepatoplasmataceae_orthogroup.svg",
       "bytes": 5552852,
       "sha256": "b9ab29f0fc29fb139a3e6953caef0edc7b1e9d14215349611069dbb55d1152df"
     },
     "gallery/sources/lambda_basic_linear.svg": {
+      "asset": "62a0f2f9094b-lambda_basic_linear.svg",
       "bytes": 129602,
       "sha256": "62a0f2f9094b6bb3d6b220fb73da6a19ecf1838bafd50c3760ea7f073eb66729"
     },
     "gallery/sources/majanivirus_orthogroup.svg": {
+      "asset": "29507cb0e494-majanivirus_orthogroup.svg",
       "bytes": 1690514,
       "sha256": "29507cb0e4947c4e58b1220a5ba383914ba79e41b1b3703caf315b15e6fbec97"
     },
     "gallery/sources/tobacco-chloroplast.svg": {
+      "asset": "9f1f9dca2146-tobacco-chloroplast.svg",
       "bytes": 218225,
       "sha256": "9f1f9dca21467dd96b2955a0fe504b95e209d308b3a1a177bc7a3c864ef736e0"
     },
     "gallery/sources/vibrio-harveyi-group-collinear.svg": {
+      "asset": "8984e89d8d1e-vibrio-harveyi-group-collinear.svg",
       "bytes": 4699876,
       "sha256": "8984e89d8d1e9556acc361c29a71bcf1760ed3e623ebe64bd32b5da33d70ef5c"
     },
     "gallery/sources/vibrio_parahaemolyticus_pva1.svg": {
+      "asset": "59bd5015dcd2-vibrio_parahaemolyticus_pva1.svg",
       "bytes": 378917,
       "sha256": "59bd5015dcd2c009167e437940839232aa70616f77b9f1e6727799c723449998"
     },
@@ -246,5 +1163,9 @@
     }
   },
   "inventory": "tools.prepare_interactive_gallery_assets.EXAMPLES",
-  "schema": 1
+  "release": {
+    "repository": "satoshikawato/gbdraw",
+    "tag": "gallery-assets"
+  },
+  "schema": 2
 }
