@@ -931,15 +931,19 @@ for (const adopted of [false, true]) {
           assert.equal(shared.written[1].webFiles.bindings.c_depth[0].resourceId === shared.written[0].renderRequest
             .diagramOptions.depthTracks[0].source.resourceId, count === 1, `${shape} (${label})`);
         }
-        // The same through the file pass: the second drawing's slot holds Load's view of the Loaded table's 'resource-0001'
-        // (stored under another name than the first drawing's file). Python twin: the case 'other colors.tsv' above.
+        // The same through the file pass alone: the second drawing's slot holds Load's view of the Loaded table's
+        // 'resource-0001' (stored under another name than the first drawing's file), and its committed request
+        // references nothing, so only the file pass writes it. Python twin: the case 'other colors.tsv' above.
         const loadedTable = { [R]: { ...request.resources[R], name: loadName } };
         const loadedView = files.registerFile(backing.createSessionResourceFileView(backing.adoptCurrentSessionResources(loadedTable), R));
+        const unreferenced = { ...request.renderRequest, diagramOptions: { depthTracks: [] } };
         const viewed = await buildSessionDrawingResources({ inputFiles: files }, [
           { drawing: drawing('circular', []), committed: { ...fresh, resources: { [R]: { ...request.resources[R], name: 'y.bed' } } } },
-          { drawing: drawing('circular-2', [loadedView]), committed: authority.adoptRuntimeCanonicalSession({ ...request, resources: loadedTable, webFiles: {} }) }
+          { drawing: drawing('circular-2', [loadedView]), committed: authority.adoptRuntimeCanonicalSession({ ...request, renderRequest: unreferenced, resources: loadedTable, webFiles: {} }) }
         ]);
         assert.equal(Object.keys(viewed.resources).length, 2, `a Loaded view of another name (${label})`);
+        assert.notEqual(viewed.written[1].webFiles.bindings.c_depth[0].resourceId,
+          viewed.written[0].renderRequest.diagramOptions.depthTracks[0].source.resourceId, `the view keeps its own resource (${label})`);
       }
     }
   }
