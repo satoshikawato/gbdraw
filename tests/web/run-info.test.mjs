@@ -2202,7 +2202,12 @@ test('Legend row edits and canvas padding read back from the Source recipe (R12,
     session.renderRequest.diagramOptions.configOverrides = { ...(session.renderRequest.diagramOptions.configOverrides || {}), ...set };
     const recipe = await buildSourceRecipe(session);
     assert.equal(recipe.available, false, JSON.stringify(set));
+    // The unit word of the padding message is Python's `SVG_SIZE_UNIT`, never a literal.
+    if ('canvas.padding' in set) assert.match(recipe.unavailableReason, /four px numbers of 0 or more/, JSON.stringify(set));
   }
+  const runInfoSource = await readFile(join(repoRoot, 'gbdraw', 'web', 'js', 'app', 'run-info.js'), 'utf8');
+  assert.equal(runInfoSource.includes('four px numbers'), false, 'the padding message fills {unit} from SVG_SIZE_UNIT');
+  assert.equal(runInfoSource.includes("four {unit} numbers of 0 or more.'), { unit: SVG_SIZE_UNIT }"), true);
 });
 
 // PD-OI-122: a window across the origin is written `START-END:origin` (before `:rc`), on the command line and in the

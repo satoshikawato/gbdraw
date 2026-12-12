@@ -12353,7 +12353,7 @@ today are drawn as before. It comes from the Product Decision Owner
   documentation that implement it are in the same pull request, and the
   Review is `REQUIRED`.
 
-#### Revision #<PR>
+#### Revision #2208
 
 This confirmation fixes the unit word that `PD-OI-097` and every other label
 fit surface use for a size the user sets: a font size or a stroke width is in

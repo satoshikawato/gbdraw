@@ -25,6 +25,7 @@ import {
   cliRecordKey, expandedRecordKey, recordKeyExpansion
 } from '../services/record-draw-selection.js';
 import { recordOrderPlaces } from '../services/record-options.js';
+import { SVG_SIZE_UNIT } from '../services/figure-size-form.js';
 import { parseSpecificRules, serializeSpecificRules } from '../services/file-imports.js';
 import {
   CIRCULAR_SLOT_UNREAD_PARAM_KEYS,
@@ -1491,7 +1492,7 @@ const canvasPaddingArg = (value) => {
   if (value === undefined) return null;
   if (!Array.isArray(value) || value.length !== 4
     || !value.every((side) => typeof side === 'number' && Number.isFinite(side) && side >= 0)) {
-    throw recipeUnavailable(msg('the canvas padding is not four px numbers of 0 or more.'));
+    throw recipeUnavailable(msg('the canvas padding is not four {unit} numbers of 0 or more.'), { unit: SVG_SIZE_UNIT });
   }
   return value.some((side) => side !== 0) ? value.map(String).join(',') : null;
 };

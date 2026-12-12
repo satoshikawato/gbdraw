@@ -23,6 +23,8 @@ export const FIGURE_HEIGHT_PATH = 'canvas.figure_height';
  *   messageDecimals: Readonly<Record<FigureLengthUnit, number>>, svgSizeUnit: FigureLengthUnit }} FigureLengthUnitTable
  */
 const UNIT_TABLE = /** @type {FigureLengthUnitTable} */ (MODE_PROFILE_DATA.figureLength);
+/** The unit of every other size gbdraw shows (font sizes, widths, gaps), Python's `SVG_SIZE_UNIT`. */
+export const SVG_SIZE_UNIT = UNIT_TABLE.svgSizeUnit;
 /** The units of the field's unit selects, in Python's order. */
 export const FIGURE_LENGTH_UNITS = UNIT_TABLE.units;
 /** The unit an empty side shows (the Owner, 2026-11-04). */

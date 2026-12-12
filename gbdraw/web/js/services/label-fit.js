@@ -18,15 +18,15 @@
 // each count by its field name.
 import { diagnosticError, isFigureLengthText } from '../utils/error-normalization.js';
 import { joinSentences, listText, msg, numberText, t, tn } from '../utils/i18n.js';
-import { MODE_PROFILE_DATA } from '../mode-profiles.generated.js';
+import { SVG_SIZE_UNIT } from './figure-size-form.js';
 import {
   LABEL_FIT_FIELDS, LABEL_FIT_LABEL_KINDS, LABEL_FIT_LIMIT_REASON_KINDS, LABEL_FIT_NOTE_FIELDS, LABEL_FIT_NOTICE_FIELDS, LABEL_FIT_REFUSED_LABEL_KINDS,
   LABEL_FIT_OFFERED_ROW_STATUSES, LABEL_FIT_PLAIN_REASON_KINDS, LABEL_FIT_REGION_WARNING_FIELDS
 } from '../contracts/schema.generated.js';
 /** @import { CanonicalCircularTrackOptions } from '../contracts/request.generated.js' */
 
-/** The unit word of a font size or a label spacing, Python's `SVG_SIZE_UNIT`, which fills the strings' `{unit}`. */
-const SIZE_UNIT = MODE_PROFILE_DATA.figureLength.svgSizeUnit;
+/** The unit word of a font size or a label spacing, which fills the strings' `{unit}`. */
+const SIZE_UNIT = SVG_SIZE_UNIT;
 
 /**
  * @typedef {'found' | 'found_with_notice' | 'not_found' | 'not_computed'} LabelFitRowStatus
