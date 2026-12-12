@@ -583,6 +583,29 @@ test('Duplicate and New drawing with this style copy the Figure size; Reset Sett
   assert.deepEqual(sizeOf(copies[0]), ['180mm', '5in'], 'the copies keep theirs');
 });
 
+// Label Protection is a `copy` row of both modes, but `auto` is Circular's only (labels.<mode>.protection): Linear's
+// reader reads a protection Linear does not offer as Linear's packaged one, the protection a new Linear drawing has,
+// so a style copy of a Circular drawing at `auto` gives Linear its own; a protection both modes offer is copied.
+test('New drawing with this style gives Linear its own Label Protection for Circular\'s auto, and copies one both offer', () => {
+  const app = createAppSetup();
+  const { drawingId: source } = app.drawingList.newDrawing('circular');
+  const drawing = state.drawingOf(source);
+  const linearDefaults = withNewDrawingDefaults(state, createDrawingState('linear-9', 'linear'));
+  assert.equal(drawing.adv.label_protection, 'auto', 'a new Circular drawing protects with auto');
+  const styled = (protection) => {
+    drawing.adv.label_protection = protection;
+    return state.drawingOf(app.drawingList.newDrawingWithStyle(source, 'linear').drawingId).adv.label_protection;
+  };
+  assert.equal(styled('auto'), linearDefaults.adv.label_protection, 'auto: the Linear drawing keeps its own');
+  assert.equal(linearDefaults.adv.label_protection, 'box');
+  assert.equal(styled('halo'), 'halo', 'a protection both modes offer is copied');
+  assert.equal(styled('none'), 'none');
+  assert.equal(state.drawingOf(app.drawingList.newDrawingWithStyle(source, 'circular').drawingId).adv.label_protection,
+    'none', 'within Circular the copy keeps the protection as set');
+  drawing.adv.label_protection = 'auto';
+  assert.equal(state.drawingOf(app.drawingList.newDrawingWithStyle(source, 'circular').drawingId).adv.label_protection, 'auto');
+});
+
 // OV-2215 (D-15-182, R17-4): the records a drawing draws, its crop, and their
 // display name records of files the copy does not bind, so a style copy in
 // any mode leaves them at the new drawing's defaults.
