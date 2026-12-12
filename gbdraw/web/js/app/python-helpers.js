@@ -19,7 +19,6 @@ from gbdraw.api.request_render import load_render_source_records
 from gbdraw.exceptions import ValidationError
 from gbdraw.api.prepared import PreparedBiologicalInputCache
 from gbdraw.web_support.error_adapter import private_web_execution, serialize_web_error, web_error_stage
-from gbdraw.web_support.rule_matching import evaluate_rules_json, synthesis_qualifiers_json, synthesize_color_rules_json
 from gbdraw.web_support.config_overrides import validate_web_config_overrides_json
 from gbdraw.web_support.similarity_alignment import resolve_similarity_alignment_json
 from gbdraw.web_support.stored_protein_frames import stored_protein_results_to_search_frame_json
@@ -31,9 +30,11 @@ from gbdraw.web_support.locate import locate_web_json
 from gbdraw.web_support.record_spans import read_record_span_sequences_json
 from gbdraw.web_support.continued_features import continued_feature_ids_json
 from gbdraw.web_support.catalog_sequences import (
+    evaluate_catalog_rules_json,
     read_embed_sequences_json,
     read_feature_sequences_json,
     read_match_sequences_json,
+    synthesize_catalog_color_rules_json,
 )
 from gbdraw.web_support.linear_units import (
     plan_card_windows_json, plan_genome_scales_json, plan_linear_units_json, plan_record_places_json,
@@ -1818,14 +1819,15 @@ _WEB_JSON_HELPERS = {
     "resolve_similarity_alignment_json": (
         _with_prepared_input_lookup(resolve_similarity_alignment_json, 2), "resolveSimilarityAlignment"
     ),
-    "evaluate_rules_json": (evaluate_rules_json, "evaluateRules"),
     # The drain after a Cancel: part of the Generate it stopped.
     "clear_web_cancel": (clear_web_cancel, "generate"),
     # The heap settle after each reply (worker_heap.py); the vocabulary has no operation of its own for it.
     "settle_web_worker_heap": (settle_web_worker_heap, "generate"),
-    # Its errors are rule errors: the error vocabulary has no operation of its own for it.
-    "synthesize_color_rules_json": (synthesize_color_rules_json, "evaluateRules"),
-    "synthesis_qualifiers_json": (synthesis_qualifiers_json, "evaluateRules"),
+    # The color rules of a group color edit, over the rows the rule reads match (E6): its parse is kept as theirs is.
+    "synthesize_catalog_color_rules_json": (
+        _with_prepared_input_lookup(synthesize_catalog_color_rules_json, 1, publish_inputs=True),
+        "synthesizeColorRules"
+    ),
     "svg_font_embedding_json": (svg_font_embedding_json, "embedFonts"),
     "pdf_fonts_json": (pdf_fonts_json, "pdfFonts"),
     # A PNG or PDF over its format's limit refuses before the browser draws it (EXPORT_LIMIT).
@@ -1891,6 +1893,10 @@ _WEB_JSON_HELPERS = {
     "read_feature_sequences_json": (
         _replied_in_utf8(_with_prepared_input_lookup(read_feature_sequences_json, 1, publish_inputs=True)),
         "readFeatureSequences",
+    ),
+    # The rules each row of the committed request matches, by identity (E6): its parse is kept as the reads' is.
+    "evaluate_catalog_rules_json": (
+        _with_prepared_input_lookup(evaluate_catalog_rules_json, 1, publish_inputs=True), "evaluateCatalogRules"
     ),
     "read_match_sequences_json": (
         _replied_in_utf8(_with_prepared_input_lookup(read_match_sequences_json, 1, publish_inputs=True)),

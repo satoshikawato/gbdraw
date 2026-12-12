@@ -74,12 +74,12 @@ test('diagram Worker startup leaves no main-thread Python runtime', { tag: '@pr-
       runDiagramHelperOperation
     } = await import('/gbdraw/web/js/services/diagram-generation.js');
     const response = await runDiagramHelperOperation(
-      DIAGRAM_HELPER_OPERATIONS.EVALUATE_RULES,
-      { features: [], rules: [], kind: 'color' }
+      DIAGRAM_HELPER_OPERATIONS.CHECK_EXPORT_LIMIT,
+      { format: 'pdf', width: 100, height: 100 }
     );
     return response.result;
   });
-  expect(Array.isArray(helperResult.matches)).toBe(true);
+  expect(helperResult.ok).toBe(true);
   const helperOnlyActivity = await getDiagramWorkerActivity(page);
   expect({
     constructions: helperOnlyActivity.constructions,

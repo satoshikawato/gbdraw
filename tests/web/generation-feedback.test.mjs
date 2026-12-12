@@ -121,7 +121,7 @@ test('Cancel and failure clean progress listeners and permit a fresh run', async
 
 test('Generate helper preparation reports real cold initialization and shares the warm render Worker', async () => {
   const events = [];
-  const helper = runDiagramHelperOperation('evaluateRules', { rules: [] }, {
+  const helper = runDiagramHelperOperation('checkExportLimit', {}, {
     onProgress: event => events.push(event)
   });
   const worker = ControlledWorker.instances.at(-1);
@@ -147,7 +147,7 @@ test('Generate helper preparation reports real cold initialization and shares th
   disposeDiagramGenerationWorker();
 
   const canceledEvents = [];
-  const canceled = runDiagramHelperOperation('evaluateRules', { rules: [] }, {
+  const canceled = runDiagramHelperOperation('checkExportLimit', {}, {
     onProgress: event => canceledEvents.push(event)
   });
   const rejection = assert.rejects(canceled, /cancel/i);
@@ -164,7 +164,7 @@ test('Generate helper preparation reports real cold initialization and shares th
 // active (for example, during JS-side preparation) keeps the warm Worker, so the
 // next run is not a cold start.
 test('Cancel without Worker-side work keeps the warm Worker for the next run', async () => {
-  const helper = runDiagramHelperOperation('evaluateRules', { rules: [] });
+  const helper = runDiagramHelperOperation('checkExportLimit', {});
   const worker = ControlledWorker.instances.at(-1);
   worker.initialize();
   await flush();

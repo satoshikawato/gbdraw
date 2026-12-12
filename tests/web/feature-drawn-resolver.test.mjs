@@ -8,7 +8,7 @@ import {
   setFeatureVisibilityOverride
 } from '../../gbdraw/web/js/services/feature-visibility.js';
 import { createRulePreparation } from '../../gbdraw/web/js/app/rule-matching.js';
-import { evaluatePythonRules } from './helpers/python-evaluator.mjs';
+import { catalogRulesOver, ownCommittedRequest } from './helpers/python-evaluator.mjs';
 import { withDrawings } from './helpers/drawing-state.mjs';
 import { FEATURE_EDITS_SLICE } from '../../gbdraw/web/js/services/drawing/feature-edits.js';
 // A feature-edits slice over a draft map, so a writer writes the map.
@@ -34,11 +34,15 @@ const catalogFeature = (name, index) => {
   };
 };
 
-const preparationFor = (state, evaluate = evaluatePythonRules) => createRulePreparation({
+// The rows a preparation matches are the catalog and biological features of its state.
+let rows = () => [];
+const evaluatePythonRules = (payload) => catalogRulesOver(rows)(payload);
+const preparationFor = (state, evaluate = evaluatePythonRules) => (rows = () => [...state.extractedFeatures.value, ...state.biologicalFeatures.value], createRulePreparation({
+  committedRequest: ownCommittedRequest(),
   state: withDrawings(state),
   evaluate,
   visibilityRules: () => requestFeatureVisibilityRules(state.featureVisibilityManualRules)
-});
+}));
 
 test('resolveFeatureDrawn answers every shared case as should_render_feature does', async () => {
   const features = DRAWN.cases.map((vector, index) => catalogFeature(vector.feature, index));
@@ -106,21 +110,5 @@ test('resolveFeatureDrawn is unknown until Python has matched the rule it reache
   assert.equal(resolveFeatureDrawn(feature, contextFor(state)), null);
 });
 
-// A catalog feature that Python did not render has no drawn selector values,
-// so a rule on them is not matched live; a qualifier rule still is.
-test('resolveFeatureDrawn declines drawn-coordinate rules for a feature Python did not render', async () => {
-  const { drawnSelector, ...biological } = catalogFeature('cds_fl1', 0);
-  const state = {
-    extractedFeatures: { value: [] },
-    biologicalFeatures: { value: [biological] },
-    svgResultIdentity: { value: null }, mode: { value: 'circular' }, results: { value: [] }, selectedResultIndex: { value: 0 },
-    featureOverrides: {},
-    featureVisibilityManualRules: [offRule('location', '^100\\.\\.700$')],
-    manualSpecificRules: []
-  };
-  assert.equal(await preparationFor(state).prepareDrawn(), true);
-  assert.equal(resolveFeatureDrawn(biological, contextFor(state)), null);
-  state.featureVisibilityManualRules.splice(0, 1, offRule('locus_tag', 'FL1'));
-  assert.equal(await preparationFor(state).prepareDrawn(), true);
-  assert.equal(resolveFeatureDrawn(biological, contextFor(state)), false);
-});
+// A drawn-coordinate rule over a feature the Result does not draw is answered from the committed request
+// (tests/web/rule-matching-identity.test.mjs); the page no longer declines it.

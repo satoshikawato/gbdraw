@@ -387,7 +387,7 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
     const accepted = helperPayloadKeys(operation);
     for (const key of stagedKeys) assert.ok(accepted?.includes(key), `${operation} accepts ${key}`);
   }
-  assert.equal(helperPayloadKeys(DIAGRAM_HELPER_OPERATIONS.EVALUATE_RULES)?.includes('stagedResources'), false);
+  assert.equal(helperPayloadKeys(DIAGRAM_HELPER_OPERATIONS.CHECK_EXPORT_LIMIT)?.includes('stagedResources'), false);
   assert.equal(helperPayloadKeys('notAHelper'), null);
   // Load of a Session 27-44: the one Worker call takes the document, whose
   // resources travel inside it, and the schema of the request the file
@@ -612,13 +612,37 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
     // A bounded reply waiting for its part acknowledgement: the Cancel releases it, and the rest is dropped.
     replies.length = 0;
     helperReply = () => JSON.stringify({ rows: Array.from({ length: 3000 }, (_, index) => `${index}`.padEnd(100, 'x')) });
-    self.onmessage({ data: { type: 'helper', requestId: 12, operation: 'evaluateRules', payload: { rules: [] } } });
+    self.onmessage({ data: { type: 'helper', requestId: 12, operation: 'checkExportLimit', payload: {} } });
     await settle();
     assert.deepEqual(replies.map(({ type, status }) => [type, status]), [['helper', 'part']]);
     self.onmessage({ data: { type: 'cancel', id: 'cancel-helper', through: 12 } });
     await settle();
     assert.deepEqual(replies.map(({ type, status, id }) => [type, status, id]),
       [['helper', 'part', undefined], ['cancel', undefined, 'cancel-helper']]);
+
+    // A Result without its request: the rules go to Python over no rows, with nothing staged.
+    replies.length = 0;
+    let ruleArgs = null;
+    helperReply = (name, ...args) => {
+      if (name === 'evaluate_catalog_rules_json' || name === 'synthesize_catalog_color_rules_json') ruleArgs = args;
+      return '{"records":[]}';
+    };
+    self.onmessage({ data: { type: 'helper', requestId: 15, operation: 'evaluateCatalogRules', payload: {
+      canonicalRequest: null, rules: [{ feat: 'CDS', qual: 'product', val: 'x' }], kind: 'color'
+    } } });
+    await settle();
+    assert.deepEqual(replies.filter(({ type }) => type === 'helper').map(({ ok, error }) => [ok, error]), [[true, undefined]]);
+    assert.deepEqual([ruleArgs[0], ruleArgs[1], ruleArgs.at(-2), ruleArgs.at(-1)], ['null', '{}', 'null', '{}']);
+    // With its stored rows (F4): they go to Python as stored, before the identity map, and nothing is staged.
+    const storedRows = [{ recordKey: 'stored-row', biologicalFeatureId: '0', feature: { type: 'CDS' } }];
+    for (const [requestId, operation, rest] of [[16, 'evaluateCatalogRules', { rules: [], kind: 'visibility' }],
+      [17, 'synthesizeColorRules', { edit: { scope: 'group' } }]]) {
+      ruleArgs = null;
+      self.onmessage({ data: { type: 'helper', requestId, operation, payload: { canonicalRequest: null, storedRows, ...rest } } });
+      await settle();
+      assert.deepEqual([ruleArgs[0], ruleArgs[1], ruleArgs.at(-2), ruleArgs.at(-1)],
+        ['null', '{}', JSON.stringify(storedRows), '{}'], operation);
+    }
   } finally {
     globalThis.fetch = originalFetch;
     delete globalThis.__FAKE_LOAD_PYODIDE__;

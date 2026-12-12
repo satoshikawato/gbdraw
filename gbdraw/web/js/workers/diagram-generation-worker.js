@@ -917,24 +917,43 @@ const HELPER_OPERATION_SPECS = Object.freeze({
       ]
     )
   },
-  [DIAGRAM_HELPER_OPERATIONS.EVALUATE_RULES]: {
-    keys: ['features', 'rules', 'kind'],
+  // The color, visibility or label rules a row of the committed request matches, by identity (DESIGN E6 5.2): Python
+  // reads every source feature of the drawn records, drawn or not, from the request the shown Result was made from;
+  // label rules read the label texts the page shows, by identity. Without a request (a Result without one) nothing is
+  // staged: Python reads the rules over the Result's stored rows, as stored, or over no rows when it has none.
+  [DIAGRAM_HELPER_OPERATIONS.EVALUATE_CATALOG_RULES]: {
+    keys: ['canonicalRequest', 'storedRows', 'rules', 'kind', 'labels'],
     fileRoles: [],
-    run: (pyodide, payload) => callJsonHelper(pyodide, 'evaluate_rules_json', [
-      jsonArgument(payload.features, []), jsonArgument(payload.rules, []), String(payload.kind || 'color')
-    ])
+    run: async (pyodide, payload, _paths, _operation, workspace) => callJsonHelper(
+      pyodide, 'evaluate_catalog_rules_json', [
+        jsonArgument(payload.canonicalRequest, null),
+        payload.canonicalRequest === null ? '{}'
+          : jsonArgument(await prepareCanonicalResources(pyodide, `${workspace}/request`, payload), {}),
+        `${workspace}/output`,
+        jsonArgument(payload.rules, []),
+        String(payload.kind || ''),
+        payload.kind === 'label' ? jsonArgument(payload.labels, []) : 'null',
+        jsonArgument(payload.storedRows, null),
+        payload.canonicalRequest === null ? '{}' : jsonArgument(buildPreparedResourceIdentityMap(payload.resourceManifest), {})
+      ]
+    )
   },
-  // The qualifiers the candidate conditions of a color edit read (D5): the page sends the synthesis those only.
-  [DIAGRAM_HELPER_OPERATIONS.SYNTHESIS_QUALIFIERS]: {
-    keys: ['request'],
-    fileRoles: [],
-    run: (pyodide, payload) => callJsonHelper(pyodide, 'synthesis_qualifiers_json', [jsonArgument(payload.request, null)])
-  },
-  // The rules of a group color edit (OV-244): Python writes them over the whole catalog.
+  // The rules of a color edit (OV-244), by identity: Python writes them over the rows of the committed request, or
+  // over the stored rows of a Result without one (nothing staged).
   [DIAGRAM_HELPER_OPERATIONS.SYNTHESIZE_COLOR_RULES]: {
-    keys: ['request'],
+    keys: ['canonicalRequest', 'storedRows', 'edit'],
     fileRoles: [],
-    run: (pyodide, payload) => callJsonHelper(pyodide, 'synthesize_color_rules_json', [jsonArgument(payload.request, null)])
+    run: async (pyodide, payload, _paths, _operation, workspace) => callJsonHelper(
+      pyodide, 'synthesize_catalog_color_rules_json', [
+        jsonArgument(payload.canonicalRequest, null),
+        payload.canonicalRequest === null ? '{}'
+          : jsonArgument(await prepareCanonicalResources(pyodide, `${workspace}/request`, payload), {}),
+        `${workspace}/output`,
+        jsonArgument(payload.edit, null),
+        jsonArgument(payload.storedRows, null),
+        payload.canonicalRequest === null ? '{}' : jsonArgument(buildPreparedResourceIdentityMap(payload.resourceManifest), {})
+      ]
+    )
   },
   // One row of the label fit dialog for a figure drawn with crossing leaders:
   // Python searches it on the figure it kept (OD-F14); nothing here places labels.
