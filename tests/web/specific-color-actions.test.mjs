@@ -1991,6 +1991,18 @@ test('a join into a type\'s own row or "other" row writes the type color value, 
   const written = [{ feat: 'CDS', qual: 'hash', val: '^fd6a65bce@circular-source-1:2$', color: joined('other proteins', '#54bcf8'), cap: 'other proteins' }];
   assert.deepEqual(savedSpecificRules(written, () => [TYPE_COLORS]), written, 'Save -> Load gives the joined rule back');
 });
+// A type's own row or "other" row that a rule of a hex color draws is that
+// rule's row: it keeps the hex after a palette change, so a join into it
+// writes the hex and the row stays one row (OV-3810, review F1).
+test('a join into a type\'s own or "other" row that a hex rule draws writes the hex', () => {
+  const hexRule = (cap) => ({ feat: 'CDS', qual: 'product', val: 'cytochrome b', color: '#54bcf8', cap });
+  const joined = (rules, name, color = '#54bcf8') => joinedGroupColor(rules, { name, color }, 'CDS', TYPE_COLORS);
+  assert.equal(joined([hexRule('CDS')], 'CDS'), '#54bcf8', 'the type\'s own row drawn by a hex rule');
+  assert.equal(joined([hexRule('other proteins')], 'other proteins'), '#54bcf8', 'the "other" row drawn by a hex rule');
+  assert.equal(joined([hexRule('Walk group')], 'CDS'), TYPE_COLOR_VALUE, 'a hex rule of another row');
+  assert.equal(joined([{ ...hexRule('CDS'), color: TYPE_COLOR_VALUE }], 'CDS'), TYPE_COLOR_VALUE, 'a rule of the type color value');
+  assert.equal(joined([], 'other proteins'), TYPE_COLOR_VALUE, 'a row no rule draws');
+});
 test('a 0.14.5 palette row is a color a saved reset rule may have been written in (finding 3)', () => {
   assert.deepEqual(savedResetTypeColors({ misc_feature: '#e3cfab' }, 'default'),
     [{ misc_feature: '#e3cfab' }, { misc_feature: '#d3d3d3', default: '#d3d3d3' }]);
