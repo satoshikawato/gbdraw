@@ -855,7 +855,7 @@ export const createAppSetup = () => {
   // setting of a section the icon rail does not show is docked first.
   const settingsPaneActions = createSettingsPaneController({ state });
   const {
-    shownLinearRecordRowFor, linearLayoutTokens, linearLosatCacheInfoByEdgeKey, linearLosatWindowPairs, linearWindowPairSide,
+    shownLinearRecordRowFor, linearLayoutTokens, linearLosatCacheInfoByEdgeKey, linearLosatWindowPairs,
     resultRecordNumber
   } = createLinearLayoutReaders({
     state, shownDrawingOfMode, losatCacheInfo
@@ -3824,7 +3824,7 @@ export const createAppSetup = () => {
     linearComparisonTimeline,
     linearComparisonRecordLabel,
     linearComparisonRecordName,
-    linearLosatCacheInfoByEdgeKey, linearLosatWindowPairs, linearWindowPairSide, resultRecordNumber, shownResultRecordLabel,
+    linearLosatCacheInfoByEdgeKey, linearLosatWindowPairs, resultRecordNumber, shownResultRecordLabel,
     comparisonWarningText, annotationWarningText,
     linearLayoutTokens,
     syncLinearRecordLayout,
