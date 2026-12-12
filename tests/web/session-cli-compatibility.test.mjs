@@ -3,6 +3,7 @@ import { pythonLegacySessionUpgrader, validateWebConfigOverrides } from './helpe
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -1094,6 +1095,101 @@ await test('a CLI Session keeps its track narrowing settings through Load and th
   const sent = (leaf) => options.configOverrides?.[`canvas.circular.${leaf}`] ?? options.config?.canvas?.circular?.[leaf];
   assert.equal(sent('track_narrowing'), false);
   assert.equal(sent('track_narrowing_min_px'), 44);
+});
+
+// OV-3323: a Circular definition font size is set only when the request's own overrides set it; the full config
+// holds 18 whether it was set or not. A CLI Session 51 writes the set size as an override; for a Session 46-50 the
+// one Python reader (`session_with_cli_definition_fonts`) reads it from the drawing's CLI command, at Load's Python
+// call. Unset, the drawing is Auto (null), so the next Generate draws the size that clears the tracks, as the CLI did.
+await test('Load reads a Circular definition font as set only when the request overrides set it (OV-3323)', async () => {
+  const directory = await makeTempDir('gbdraw-cli-definition-font-');
+  const mers = path.join(root, 'tests/test_inputs/MERS-CoV.gbk');
+  const fontPath = 'objects.definition.circular.font_size';
+  const fixture = (name) => JSON.parse(gunzipSync(readFileSync(path.join(root, 'tests/fixtures/sessions', name))));
+  const loaded = async (bytes) => {
+    const result = await load(bytes);
+    assert.equal(result.status, 'ok', result.error?.stack);
+    return (mode) => modeDrawing(state, mode).adv.def_font_size;
+  };
+  for (const [name, args, size] of [['auto', [], null], ['set18', ['--definition_font_size', '18'], 18]]) {
+    const file = path.join(directory, `${name}.gbdraw`);
+    execFileSync('python', ['-m', 'gbdraw.cli', 'circular', '--gbk', mers, ...args, '-f', 'svg', '-o',
+      path.join(directory, name), '--session_output', file], {
+      cwd: directory, env: { ...process.env, PYTHONPATH: root }, stdio: 'pipe', timeout: 1_800_000
+    });
+    const fontOf = await loaded(await sessionJsonBytes(await readFile(file)));
+    assert.equal(fontOf('circular'), size, name);
+    assert.equal((await nextGenerate()).renderRequest.diagramOptions.configOverrides?.[fontPath] ?? null, size, name);
+  }
+  // A v0.14.5 CLI Session 50: the size its command set (18, the default, included), and another size.
+  const set18 = fixture('MERS-CoV-definition-font-18.v50-cli0145.gbdraw-session.json.gz');
+  assert.equal((await loaded(Buffer.from(JSON.stringify(set18))))('circular'), 18);
+  const set12 = { ...set18, cliInvocation: { ...set18.cliInvocation,
+    args: set18.cliInvocation.args.map((arg) => (arg === '18' ? '12' : arg)) } };
+  assert.equal((await loaded(Buffer.from(JSON.stringify(set12))))('circular'), 12);
+  const unset = { ...set18, cliInvocation: { ...set18.cliInvocation,
+    args: set18.cliInvocation.args.filter((arg) => !['--definition_font_size', '18'].includes(arg)) } };
+  assert.equal((await loaded(Buffer.from(JSON.stringify(unset))))('circular'), null);
+  // Two modes: each drawing reads its own command into its committed request; the Linear one keeps its size from
+  // the full config. The Circular drawing is not shown, so its committed request is read where Save reads it: the
+  // Result set Load keeps for it (`installLoadedArtifactSlots`, `readKeptArtifacts`), not the form of its drawing.
+  const twoMode = fixture('MERS-CoV-two-mode-linear-font-10.v50-cli0145.gbdraw-session.json.gz');
+  const committedFonts = async (title, document) => {
+    let slots = { opening: null, stashed: [] };
+    const result = await load(Buffer.from(JSON.stringify(document)), { installLoadedArtifactSlots: (loadedSlots) => { slots = loadedSlots; } });
+    assert.equal(result.status, 'ok', result.error?.stack);
+    const saved = await exportSession(title, { readKeptArtifacts: () => slots.stashed });
+    assert.equal(saved.status, 'saved', saved.error?.message);
+    const session = JSON.parse(await sessionJsonBytes(Buffer.from(await saved.blob.arrayBuffer())));
+    const options = (id) => savedDrawingView(session, id).renderRequest.diagramOptions;
+    return [options('circular').configOverrides?.[fontPath] ?? null,
+      options('linear').config.objects.definition.linear.font_size];
+  };
+  const linear10 = { short: 10, long: 10 };
+  assert.deepEqual(await committedFonts('two-mode', twoMode), [null, linear10]);
+  const circular12 = { ...twoMode, otherModeResult: { ...twoMode.otherModeResult, cliInvocation: {
+    ...twoMode.otherModeResult.cliInvocation,
+    args: [...twoMode.otherModeResult.cliInvocation.args, '--definition_font_size', '12'] } } };
+  assert.deepEqual(await committedFonts('two-mode-circular-12', circular12), [12, linear10]);
+});
+
+// OV-3323 N1: a Python API Session 51 whose Circular request holds a full config and no override. Python draws a
+// full-config size other than the packaged start size as set, and the packaged size as Auto
+// (`_requested_definition_font`); Load reads the same, so the next Generate draws what the CLI replay draws.
+await test('Load reads a Python API full-config Circular definition font as Python draws it (OV-3323)', async () => {
+  const directory = await makeTempDir('gbdraw-api-definition-font-');
+  const fontPath = 'objects.definition.circular.font_size';
+  const script = [
+    'import sys',
+    'from Bio import SeqIO',
+    'from gbdraw.api import CircularDiagramRequest, RecordInput, InMemoryRecordSource, RenderOutputRequest',
+    'from gbdraw.api.options import CircularDiagramOptions',
+    'from gbdraw.api.diagram import _resolve_diagram_options_config',
+    'from gbdraw.config.modify import with_config_overrides',
+    'from gbdraw.session import save_session_document',
+    'cfg = with_config_overrides(_resolve_diagram_options_config(CircularDiagramOptions()),',
+    `    {"${fontPath}": float(sys.argv[3])})`,
+    'save_session_document(sys.argv[1], CircularDiagramRequest(',
+    '    records=(RecordInput(source=InMemoryRecordSource(SeqIO.read(sys.argv[2], "genbank"))),),',
+    '    options=CircularDiagramOptions(config=cfg),',
+    '    output=RenderOutputRequest(output_prefix="api", formats=("svg",))), overwrite=True)'
+  ].join('\n');
+  const { cases } = JSON.parse(readFileSync(path.join(root, 'tests/fixtures/circular-definition-font-set-vectors.json'), 'utf8'));
+  for (const { fullConfigSize: size, set: expected } of cases) {
+    const file = path.join(directory, `api-${size}.gbdraw`);
+    execFileSync('python', ['-c', script, file, path.join(root, 'tests/test_inputs/MERS-CoV.gbk'), String(size)], {
+      cwd: directory, env: { ...process.env, PYTHONPATH: root }, stdio: 'pipe', timeout: 1_800_000
+    });
+    const session = JSON.parse(await sessionJsonBytes(await readFile(file)));
+    const options = session.drawings[0].renderRequest.diagramOptions;
+    assert.equal(options.config.objects.definition.circular.font_size, size);
+    assert.equal(options.configOverrides?.[fontPath] ?? null, null);
+    const result = await load(await sessionJsonBytes(await readFile(file)));
+    assert.equal(result.status, 'ok', result.error?.stack);
+    assert.equal(modeDrawing(state, 'circular').adv.def_font_size, expected, `full config ${size}`);
+    assert.equal((await nextGenerate()).renderRequest.diagramOptions.configOverrides?.[fontPath] ?? null, expected,
+      `full config ${size}`);
+  }
 });
 
 // Generate reuses committed LOSATP results only under the visibility rules

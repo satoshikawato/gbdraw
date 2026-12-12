@@ -651,9 +651,10 @@ def test_cli_fractional_definition_font_size_applies_derived_interval(
     tmp_path: Path,
     stub_typed_request_export,
 ) -> None:
+    from gbdraw.api.config import apply_config_overrides
+
     record = _load_record()
     captured: dict[str, object] = {}
-    real_modify_config_dict = modify_config_dict
 
     monkeypatch.setattr(
         request_render_module,
@@ -662,23 +663,15 @@ def test_cli_fractional_definition_font_size_applies_derived_interval(
     )
     monkeypatch.setattr(request_render_module, "read_color_table", lambda _path: None)
 
-    def fake_modify_config_dict(
-        config_dict: dict,
-        overrides: dict[str, object] | None = None,
-    ) -> dict:
-        captured.update(overrides or {})
-        applied = real_modify_config_dict(config_dict, overrides)
-        captured["applied_interval"] = applied["objects"]["definition"]["circular"]["interval"]
-        return applied
-
     def fake_assemble(*args: Any, **kwargs: Any) -> Drawing:
+        options = kwargs["options"]
+        captured["config_font"] = options.config.objects.definition.circular.font_size
+        captured["overrides"] = dict(options.config_overrides or {})
+        captured["applied_interval"] = apply_config_overrides(
+            options.config, options.config_overrides
+        ).objects.definition.circular.interval
         return Drawing(filename=str(tmp_path / "dummy.svg"))
 
-    monkeypatch.setattr(
-        circular_cli_module,
-        "modify_config_dict",
-        fake_modify_config_dict,
-    )
     monkeypatch.setattr(
         request_render_module,
         "build_circular_diagram",
@@ -698,9 +691,11 @@ def test_cli_fractional_definition_font_size_applies_derived_interval(
         ]
     )
 
-    assert captured["objects.definition.circular.font_size"] == pytest.approx(12.5)
+    # A set font is an override, so the fit owner tells it from Auto (OV-3323); the written config keeps the
+    # packaged Auto start size.
+    assert captured["overrides"] == {"objects.definition.circular.font_size": pytest.approx(12.5)}
+    assert captured["config_font"] == pytest.approx(18.0)
     # GE-03: the CLI forwards only the font; applying it derives the interval.
-    assert "objects.definition.circular.interval" not in captured
     assert captured["applied_interval"] == 14
 
 

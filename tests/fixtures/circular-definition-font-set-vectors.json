@@ -1,0 +1,7 @@
+{
+  "description": "A Python API Session whose Circular request holds a full config with this definition font size and no override. `set` is the size the request sets (null: Auto), as the command-line replay draws it (tests/test_circular_auto_definition_font.py) and Web Load reads it (tests/web/session-cli-compatibility.test.mjs). Twin row in tools/twins.json (OV-3323).",
+  "cases": [
+    { "fullConfigSize": 12, "set": 12 },
+    { "fullConfigSize": 18, "set": null }
+  ]
+}

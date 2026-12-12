@@ -114,6 +114,30 @@ test('a CLI Session 46-50 Load names each table by the file the command read, in
   }
 });
 
+// OV-3323: Python reads a v0.14.x CLI Circular drawing's definition font size from its command. Load makes its one
+// Worker call for every CLI Session 46-50 (it also names the files), so whatever the command's arguments say, the
+// call is made and Python decides.
+test('a CLI Circular Session 46-50 makes the one Worker call whether or not its command sets the definition font', async () => {
+  const set18 = fixture('MERS-CoV-definition-font-18.v50-cli0145');
+  const withArgs = (session, args) => ({ ...session, cliInvocation: { ...session.cliInvocation, args } });
+  const flagless = set18.cliInvocation.args.filter((arg) => !['--definition_font_size', '18'].includes(arg));
+  const twoMode = fixture('MERS-CoV-two-mode-linear-font-10.v50-cli0145');
+  for (const [name, session, calls] of [
+    ['set 18', set18, ['storeSavedProteinResults']],
+    ['a unique prefix with =', withArgs(set18, [...flagless, '--definition_font=12']), ['storeSavedProteinResults']],
+    ['no flag', withArgs(set18, flagless), ['storeSavedProteinResults']],
+    // `--def` also starts `--default_colors`, so the parser refuses it and the command set no size.
+    ['an ambiguous prefix', withArgs(set18, [...flagless, '--def', '12']), ['storeSavedProteinResults']],
+    // The Linear command sets its own definition font; the Circular one sets none.
+    ['two modes, Circular without the flag', twoMode, ['storeSavedProteinResults']]
+  ]) {
+    workerCalls.length = 0;
+    const loaded = await load(session);
+    assert.equal(loaded.status, 'ok', `${name}: ${JSON.stringify(loaded.error)}`);
+    assert.deepEqual(workerCalls, calls, name);
+  }
+});
+
 test('a saved-rows step Python refuses keeps the search and lists a Load row; a protocol failure stops the Load', async () => {
   // load_session_document is stricter than the Web reader: without the protein identity manifest Python refuses
   // the file, which the Web loads as before, with its search.
