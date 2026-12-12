@@ -419,7 +419,14 @@ def test_a_type_the_palette_does_not_list_is_drawn_and_listed_in_the_palette_def
         "-k", "D-loop", "-p", palette, "-o", str(tmp_path / "out"), "-f", "svg",
     )
     svg = (tmp_path / "out.svg").read_text(encoding="utf-8")
-    fills = set(re.findall(r'<path [^>]*data-gbdraw-feature-part="block"[^>]*fill="([^"]+)"', svg))
+    # A block open at a cut (the D-loop over the origin, drawn Linear) is its
+    # fill plus an outline path with no fill of its own (id "<part>__outline").
+    blocks = re.findall(r'<path [^>]*data-gbdraw-feature-part="block"[^>]*>', svg)
+    fills = {
+        re.search(r' fill="([^"]+)"', block).group(1)
+        for block in blocks
+        if not re.search(r' id="[^"]*__outline"', block)
+    }
     legend = re.search(r'<g data-legend-key="D-loop">.*?fill="([^"]+)"', svg, re.S)
     expected = load_default_colors("", palette).set_index("feature_type").at["default", "color"]
     assert fills == {expected}
