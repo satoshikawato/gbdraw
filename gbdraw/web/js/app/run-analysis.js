@@ -20,6 +20,7 @@ import { validateAnnotationWarnings } from '../services/session-feature-metadata
 import { msg, numberText, t, tm, tn } from '../utils/i18n.js';
 import { validateComparisonWarnings } from '../services/comparison-warnings.js';
 import { drawnInputSummaries, validateInputSummaries } from '../services/input-summary.js';
+import { drawsOneCircle } from '../services/one-circle-layout.js';
 import { draftDrawsDepth } from '../services/track-legend-rows.js';
 import { trackHidesOn } from '../services/setting-application.js';
 import { normalizeResultLabelFits } from '../services/label-fit.js';
@@ -189,7 +190,8 @@ import {
 } from '../services/drawing/inputs.js';
 import { circularInputComplete, circularSourceInputs, inputTypeSpec } from '../services/input-types.js';
 import {
-  NO_CONSERVATION_PAIRS, buildFastaText, circularConservationKeys, conservationHashPairs, losatRequestRings
+  NO_CONSERVATION_PAIRS, buildFastaText, circularConservationKeys, conservationHashPairs, conservationRowsOfPairs,
+  losatRequestRings
 } from '../services/circular-conservation-keys.js';
 import {
   classifyRawLosatCacheEntry,
@@ -3885,19 +3887,25 @@ export const createRunAnalysis = ({
               ? rawReference
               : 'auto';
           } else {
-            const comparisonFiles = circularConservationSourceFiles;
-            if (comparisonFiles.length === 0) {
-              throw new Error('Please upload at least one comparison sequence file for Pairwise Comparisons.');
-            }
             // The ring keys, in ring order (the one builder, D-15-123); their
             // pairs go with the request it installs, for Save (D-15-124).
             const conservationKeys = await circularConservationKeys(drawing, inputFiles.fileOf, throwIfGenerationCanceled);
             conservationPairs = conservationHashPairs(conservationKeys);
-            // Each ring's source with its label, color and genetic code, as the ring keys matched it (`searchedRingSources`).
-            searchedRings = conservationKeys.rings.map(({ source }) => source);
-            const conservationResults = await runCircularLosatConservation(conservationKeys);
-            drawing.circularConservation.reference = 'subject';
-            searchedRingTables = conservationResults.map((result) => ({ name: result.name || getPayloadName(result.path), text: result.text }));
+            if (drawsOneCircle(drawing)) {
+              // One circle draws no ring, so it searches none: the request names the rings' sequences, Python names
+              // each ring it leaves out (`buildCanonicalRenderRequest`), and the drawing keeps its rings' results (OV-4084).
+              [workingLosatCacheInfo, workingLosatNamedKeys] = conservationRowsOfPairs({ losatCacheInfo: losatCacheInfo.value,
+                losatCache: losatCache.value, losatNamedKeys: losatNamedKeys.value }, conservationPairs);
+            } else {
+              if (circularConservationSourceFiles.length === 0) {
+                throw new Error('Please upload at least one comparison sequence file for Pairwise Comparisons.');
+              }
+              // Each ring's source with its label, color and genetic code, as the ring keys matched it (`searchedRingSources`).
+              searchedRings = conservationKeys.rings.map(({ source }) => source);
+              const conservationResults = await runCircularLosatConservation(conservationKeys);
+              drawing.circularConservation.reference = 'subject';
+              searchedRingTables = conservationResults.map((result) => ({ name: result.name || getPayloadName(result.path), text: result.text }));
+            }
           }
         }
       } else {

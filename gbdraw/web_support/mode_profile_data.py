@@ -37,6 +37,7 @@ from gbdraw.mode_profiles import (
     MODE_PROFILE_VERSION,
     MODE_PROFILES,
     ONE_CIRCLE_CONFIG_OVERRIDES,
+    ONE_CIRCLE_REFUSALS,
 )
 from gbdraw.tracks.circular import CircularTrackRendererName
 from gbdraw.tracks.parsing import FEATURE_DENSITY_SLOT_ID_PREFIX
@@ -108,6 +109,9 @@ def mode_profiles_payload() -> dict[str, object]:
         "gcContentModes": list(get_args(GcContentMode)),
         # The values a Circular drawing of records on one circle takes where the user left them unset.
         "oneCircleConfigOverrides": dict(ONE_CIRCLE_CONFIG_OVERRIDES),
+        # The inputs one circle does not draw, by kind, and the sentence of the warning Python writes for one: the Web
+        # refuses them before they are added, in those words (services/one-circle-layout.js `oneCircleRefusal`).
+        "oneCircleRefusals": dict(ONE_CIRCLE_REFUSALS),
         # The units of canvas.figure_width and canvas.figure_height (gbdraw/core/figure_length.py): the Figure size
         # field's unit choices and the size line's conversion and decimals.
         "figureLength": figure_length_unit_table(),

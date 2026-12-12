@@ -23,8 +23,13 @@ export const fixture = (colors, rules, { slots = null } = {}) => {
   const skewPaths = skewFills.map((_, index) => ({ getAttribute: key => (key === 'fill' ? skewFills[index] : null),
     setAttribute: (key, value) => { if (key === 'fill') skewFills[index] = value; } }));
   const skew = { getAttribute: key => (key === 'data-gbdraw-slot-id' ? 'gc_skew' : null), querySelectorAll: () => skewPaths };
+  // One GC content group: its drawn area, then the unfilled band background, border arc and range-label path.
+  const contentFills = ['#a1a1a1', 'none', 'none', 'none'];
+  const contentPaths = contentFills.map((_, index) => ({ getAttribute: key => (key === 'fill' ? contentFills[index] : null),
+    setAttribute: (key, value) => { if (key === 'fill') contentFills[index] = value; } }));
+  const content = { getAttribute: () => null, querySelectorAll: () => contentPaths };
   const rootAttrs = { xmlns: 'http://www.w3.org/2000/svg', 'xmlns:xlink': 'http://www.w3.org/1999/xlink' };
-  const svg = { querySelectorAll: selector => selector.startsWith('g[') ? (selector.includes('depth') ? [depth] : selector.includes('skew') ? [skew] : []) : selector.includes('data-gbdraw-feature-id') ? [path] : [],
+  const svg = { querySelectorAll: selector => selector.startsWith('g[') ? (selector.includes('depth') ? [depth] : selector.includes('skew') ? [skew] : selector.includes('content') ? [content] : []) : selector.includes('data-gbdraw-feature-id') ? [path] : [],
     getElementById: () => null, getAttribute: key => rootAttrs[key] ?? null,
     setAttribute: (key, value) => { rootAttrs[key] = value; }, removeAttribute: key => { delete rootAttrs[key]; }, cloneNode: () => svg,
     snapshot: () => JSON.stringify({ fill: attrs.fill, depth: depthAttrs }) };
@@ -40,5 +45,5 @@ export const fixture = (colors, rules, { slots = null } = {}) => {
   const previewRuntime = createPreviewRuntime({ state, serializeSvg: serializeCleanSvg });
   const actions = createSvgStyles({ state, watch() {}, nextTick: fn => fn(),
     commitActiveResultEdit: previewRuntime.commitActiveResultEdit, readDrawnTracks: () => tracks });
-  return { actions, state, attrs, depthAttrs, skewFills, ready, currentResults: previewRuntime.currentResults };
+  return { actions, state, attrs, depthAttrs, skewFills, contentFills, ready, currentResults: previewRuntime.currentResults };
 };

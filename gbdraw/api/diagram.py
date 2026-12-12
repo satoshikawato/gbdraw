@@ -108,6 +108,7 @@ from gbdraw.api.options import (
     LOSATP_MODE_WIRE,
     LOSATP_NO_SEARCH_MODE,
     LosatSearchOptions,
+    drawn_on_one_circle,
     losatp_analysis_mode,
     resolve_circular_diagram_options,
     resolve_linear_diagram_options,
@@ -3544,34 +3545,6 @@ def _canvas_legend_table_and_ring_names(
     return legend_table, ring_names
 
 
-def _has_depth_input(inputs: CircularAssemblyInputs) -> bool:
-    """Whether any depth input reaches the figure: a table or file, a track, a cell of a track table, or a track
-    resolved before (the Web)."""
-
-    cells = (*(inputs.depth_track_tables or ()), *(inputs.depth_track_files or ()))
-    return (
-        inputs.depth_table is not None or bool(inputs.depth_file) or bool(inputs.depth_tracks)
-        or bool(inputs.depth_tables) or bool(inputs.depth_files)
-        or any(cell is not None for row in cells for cell in row)
-        or any(inputs._resolved_depth_tracks or ())
-    )
-
-
-def _refuse_one_circle_tables(inputs: CircularAssemblyInputs) -> None:
-    """Refuse the track tables several records on one circle do not draw yet: depth and conservation."""
-
-    if _has_depth_input(inputs):
-        raise ValidationError(
-            "Depth tracks are not drawn when several records share one circle.",
-            diagnostic={"code": "TRACK_INVALID", "reason": "ONE_CIRCLE_DEPTH"},
-        )
-    if inputs.conservation_blast_files or inputs.conservation_dataframes:
-        raise ValidationError(
-            "Conservation rings are not drawn when several records share one circle.",
-            diagnostic={"code": "TRACK_INVALID", "reason": "ONE_CIRCLE_CONSERVATION"},
-        )
-
-
 def _record_feature_density(
     context: CircularRecordContext,
     one_circle: CircularOneCircle | None,
@@ -3670,7 +3643,6 @@ def _assemble_one_circle(
             "One circle: %s of %s records are under %s bp and not drawn.",
             f"{len(circle_layout.hidden):,}", f"{len(records):,}", f"{layout.one_circle_min_length:,}",
         )
-    _refuse_one_circle_tables(inputs)
     first = circle_layout.placed[0][0].record_index
     drawn_indexes = [unit.record_index for unit, _place in circle_layout.placed]
     record_features = inputs._resolved_record_features
@@ -5006,9 +4978,10 @@ def build_linear_diagram_result(
 def _one_circle_config(cfg: GbdrawConfig, set_paths: frozenset[str]) -> GbdrawConfig:
     """The geometry several records on one circle take where the caller's config overrides leave it: the GC
     content track half as wide (``one_circle_track_ratio_factors``, D-12); the profile sets their GC defaults
-    (``ONE_CIRCLE_CONFIG_OVERRIDES``). A value the caller sets is kept."""
+    (``ONE_CIRCLE_CONFIG_OVERRIDES``). A value the caller sets is kept, but for the depth track, which one circle
+    does not draw (``drawn_on_one_circle``)."""
 
-    canvas = cfg.canvas
+    canvas = replace(cfg.canvas, show_depth=False)
     if not any(path.startswith("canvas.circular.track_ratio_factors") for path in set_paths):
         factors = one_circle_track_ratio_factors(canvas.circular.track_ratio_factors)
         canvas = replace(canvas, circular=replace(canvas.circular, track_ratio_factors=factors))
@@ -5031,11 +5004,17 @@ def build_circular_multi_diagram(
     options."""
 
     layout = _multi_record_layout(layout)
-    options = _circular_builder_options(options, one_circle=layout.record_layout == "one_circle")
+    one_circle = layout.record_layout == "one_circle"
+    options = _circular_builder_options(options, one_circle=one_circle)
+    if one_circle:
+        # One circle draws no depth, conservation ring or region annotation; the plan names what it left out
+        # (``one_circle_omissions``).
+        options = drawn_on_one_circle(options)
+        _resolved_annotations = None
     output = options.output
     tracks = options.tracks
     cfg = _resolve_diagram_options_config(options)
-    if layout.record_layout == "one_circle":
+    if one_circle:
         cfg = _one_circle_config(cfg, _set_config_paths(options))
     # Read every file once: the label fit rows reassemble the figure, on the
     # Web after its staged files are deleted (OV-720, OV-732).

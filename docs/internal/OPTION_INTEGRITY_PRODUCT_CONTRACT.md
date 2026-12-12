@@ -6773,17 +6773,26 @@ Scenario revision `5` narrows the `customLayoutRule` below in the same way: a Fi
 ### PD-OI-019: Fresh Web multi-record layout defaults
 
 - Concern key: `diagram-generation.web-multi-record-layout-defaults`
-- Scenario revision: `2`
-- Supersedes: `PD-OI-019`, scenario revision `1` (Revision 3 entry above).
-  Scenario revision `2` adds One circle to the Circular record layouts and
-  keeps the defaults; every scenario revision `1` term that its receipt does
-  not name stays in force. Scenario revision `1` superseded none.
+- Scenario revision: `3`
+- Supersedes: `PD-OI-019`, scenario revision `2` (Revision 145 entry above),
+  only in the terms its receipt names: Generate and the command no longer
+  refuse a One circle figure with region tracks, depth tracks, or
+  conservation rings; they draw it without them and name each (its
+  Revision #2210 entry below). Scenario revision `2` superseded scenario
+  revision `1` (Revision 3 entry above): it adds One circle to the Circular
+  record layouts and keeps the defaults; every scenario revision `1` term
+  that its receipt does not name stays in force. Scenario revision `1`
+  superseded none.
 - Status: `ACCEPTED`
-- Selected outcome: `A WEB-ONE-CIRCLE-CHOICE` (scenario revision `2`;
-  scenario revision `1` named no outcome)
+- Selected outcome: `A2 ONE-CIRCLE-ADDS-OFF-KEEP` (scenario revision `3`);
+  `A WEB-ONE-CIRCLE-CHOICE` (scenario revision `2`); scenario revision `1`
+  named no outcome
 - Normative outcome: the scenario revision `1` outcome below, read together
   with exactly the complete approved scenario revision `2`
-  `PRODUCT_DECISION` receipt and its nine-field JSON representation below.
+  `PRODUCT_DECISION` receipt and its nine-field JSON representation below,
+  and then with exactly the complete approved scenario revision `3`
+  `PRODUCT_DECISION` receipt below, which replaces the scenario revision `2`
+  terms it names and keeps the others.
 - Normative outcome (scenario revision `1`): In a fresh Web document and after Reset Settings, Linear
   defaults to Arrange in rows, grouping records from each source file into the
   same row while retaining independent per-record placement controls. Circular
@@ -6816,6 +6825,13 @@ Scenario revision `5` narrows the `customLayoutRule` below in the same way: a Fi
   no runtime acceptance evidence.
 - Receipt SHA-256 (scenario revision `2`; UTF-8, excluding the final
   newline): `ffb03c45c15512a16b9aab8e151f0afc98f61cae441cae12ff91f9876a0ab05b`.
+- Decision source (scenario revision `3`): the Product Decision Owner's
+  approval of `2026-12-11`, described in its Revision #2210 entry below.
+  The scenario revision `3` receipt below reproduces the approved text byte
+  for byte. The runtime that implements it merges with it (static Product
+  Contract co-change).
+- Receipt SHA-256 (scenario revision `3`; UTF-8, excluding the final
+  newline): `f7d1902859a8f5586fa3f91fbfb9698477a27ce417bfd7568352858a10da036e`.
 
 ```text
 PRODUCT_DECISION
@@ -6851,6 +6867,71 @@ Decision date: 2026-11-10
 }
 ```
 
+```text
+PRODUCT_DECISION
+Concern: diagram-generation.web-multi-record-layout-defaults（Web で複数の record を 1 つの図に描くときの配置）
+Scenario revision: 3
+Choice: A2 ONE-CIRCLE-ADDS-OFF-KEEP
+  - One circle の drawing では、region のトラック、Depth のトラック、conservation ring を新しく加える操作を、押す前に止める。止めるのは、Region Annotations の "Add annotation set"、"Import TSV"、set の複製、"Coordinates" と "Selected features" による行の追加、Select region の "Add to annotation set"、Sequence search の "Search"、Depth TSV の読み込み（"Add Depth TSV series" と "Per-record Depth TSV" を含む）と "Show Depth"、Pairwise Comparisons の比較ファイル（BLAST の結果と、LOSAT で比べる配列）の読み込みと "Run LOSAT"、"Show Comparison Rings"。止めた操作のそばに、コマンドと同じ文（"Region tracks are not drawn when several records share one circle." など）と、One circle を外すと加えられることを示す。止めたチェックボックスの値はそのまま残る。
+  - One circle にする前から drawing にある region の set、Depth TSV、比較は、消さず、変えず、One circle の間は描かない。Generate は断らず、それらを除いた One circle の図を描き、Result の上に、描かなかった set とファイルの名前と、One circle を外すとまた描くことを示す。Region Annotations、Depth TSV tracks、Pairwise Comparisons の節にも同じことを示す。One circle の間も、今ある set の行の編集と削除、set の削除、Depth TSV と比較の取り除きはできる。比較の計算（BLAST の結果の読み込みと LOSAT の実行）は One circle の間は行わない。One circle を外すと、次の Generate でそれらをまた描く。
+  - One circle にする前に始めた Sequence search が One circle の間に終わったときは、その hit の set を加え、ほかの set と同じく One circle の間は描かない。
+  - コマンドラインと Python も同じ規則にする。One circle の図に region の表、Depth、比較を指定しても断らず、それらを除いて描き、除いたものごとに今の断りと同じ文の WARNING を 1 行書く。Session の読み込みと描き直しも同じ。Run info のコマンドは drawing の設定のまま示す。
+  - 新しい英語の文は英語で加え、ほかの言語へは翻訳の一括作業で訳す。
+  - ここに書いていない revision 2 の内容は変えない。
+Rationale: 今の dev では、One circle の drawing でも region の set、Depth TSV、比較を加えられ、加えたあとで Live edit と Generate が断る。断りの文は、どの set やファイルが原因かを示さない。加えても描けない操作は押す前に止め、理由と次にできることを示す。One circle は Hide GC Skew を On にし、外すと元に戻す配置なので、ほかの配置のために持っている入力も同じく残して描かないほうが、配置を試すたびに入力を消したり Generate を断られたりせずに済む。
+Must preserve: revision 2 の Must preserve のすべて（新しい文書と Reset Settings の既定、record ごとの別の図と Multi-Record Canvas を選べること、描かない record の数を図に示すこと、保存した配置の選択を読み込みで優先すること、比較の範囲（PD-OI-018）、drawing の複製がすべての設定を写すこと（PD-OI-090）、Generate が断られても直前の Result、request、draft、History が残ること（PD-OI-016））。One circle でない図で region のトラック、Depth のトラック、conservation ring を描くこと。One circle を選ぶことと外すことが、それぞれ 1 回の Undo で戻る 1 つの操作であること。
+May retire: One circle で region のトラック、Depth のトラック、conservation ring を指定した図を Generate とコマンドが断ること（revision 2）。One circle の間に region の set、Depth TSV、比較を新しく加えられること。
+Accepted residual risk: 保存した PNG、PDF、SVG には、描かなかったものの知らせは入らない（知らせは Web の Result の上とコマンドの WARNING だけ）。One circle の図に region のトラック、Depth のトラック、conservation ring を描くことは、Web でもコマンドでもできないまま。
+Owner: satoshikawato
+Decision date: 2026-12-11
+```
+
+#### Revision #2210
+
+`PD-OI-019` gains scenario revision `3` (concern
+`diagram-generation.web-multi-record-layout-defaults`; the outcome
+`A2 ONE-CIRCLE-ADDS-OFF-KEEP`). On a One circle drawing the Web turns off,
+before they are pressed, the operations that add a region track, a depth
+track, or a conservation ring, and shows beside each the command's sentence
+and that turning off One circle allows the add. Region annotation sets,
+Depth TSV tracks, and comparisons the drawing held before One circle are
+kept unchanged and not drawn while One circle is on; they can still be
+edited and removed. Generate no longer refuses: it draws the One circle
+figure without them and names, above the Result and in the Region
+Annotations, Depth TSV tracks, and Pairwise Comparisons sections, the sets
+and files it did not draw, saying that they are drawn again when One circle
+is off. No comparison is computed while One circle is on. The command line,
+Python, and Session replay follow the same rule: they draw without the
+region tables, depth, and comparisons and write one WARNING per input with
+the sentence of the former refusal; Run info shows the drawing's command as
+set. This replaces the scenario revision `2` term that Generate refuses
+them with the command's text, and its accepted residual risk that such a
+figure cannot be generated; every other scenario revision `2` term stays in
+force.
+
+- On `2026-12-11` the session of the campaign `euk-feasibility-20261108`
+  asked the Product Decision Owner the question OV-4086 (「One circle の図に
+  region・Depth・conservation を加えられてしまう件」), with the options A1, A2,
+  B, C, and D and the complete text of each receipt. Option A2 was
+  described as 「加える前に止める。今あるものは残して描かず、Generate は描いて知らせる」.
+- On `2026-12-11` (`DECISIONS.md` `D-93`) the Owner replied
+  「Q-A=A2 受領文A2=承認」. The shown receipt's last line was the placeholder
+  `Decision date: <approval date>`. The serialized receipt fills it with the
+  date of the approval, `2026-12-11`, and changes nothing else (shown text
+  SHA-256, UTF-8, excluding the final newline:
+  `50f94565dc509e6a96f613e058ba3c29550b3aa89f1a4617cf0ee9249d1fd1ed`).
+- The receipt above reproduces the approved text byte for byte, without
+  translation or additional terms. New receipt SHA-256: `PD-OI-019`
+  scenario revision `3`
+  `f7d1902859a8f5586fa3f91fbfb9698477a27ce417bfd7568352858a10da036e`.
+- Retired, as the receipt's May retire field names: Generate and the
+  command refusing a One circle figure with region tracks, depth tracks, or
+  conservation rings (scenario revision `2`), and adding region annotation
+  sets, Depth TSV tracks, and comparisons while One circle is on.
+- No other record is amended or retired.
+- This change is a static Product Contract co-change: the runtime, tests,
+  documentation, and changelog that implement it are in the same pull
+  request, and the Review is `REQUIRED`.
 
 ### PD-OI-020: LOSAT total-thread allocation and control agreement
 

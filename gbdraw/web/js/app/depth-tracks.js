@@ -8,6 +8,7 @@
 // A series removal (`removeCircularDepthTrack`, `removeLinearDepthTrack`)
 // stays in app-setup.js: it writes the track slots as a listed reconcile (R10).
 import { bindDrawingInputFileTree } from '../services/drawing/inputs.js';
+import { unlessOneCircle } from '../services/one-circle-layout.js';
 import { linearSourceDepthStatus } from '../services/linear-sources.js';
 import {
   activeDepthTrackIndices,
@@ -550,10 +551,11 @@ export const createDepthFiles = ({
     msg('Clear File Depth TSV'),
     (apply) => runUndoable(msg('Clear File Depth TSV'), apply)
   );
-  const addCircularDepthTrack = () => shownAction('circular', (drawing) => {
+  // Add TSV; off on one circle, which draws no Depth track.
+  const addCircularDepthTrack = () => shownAction('circular', (drawing) => unlessOneCircle(drawing, 'depth', () => {
     ensureDepthTrackConfigCount(drawing, circularDepthTrackCount(drawing) + 1);
     retireLegendStylesOfUnnamedCaptions(drawing, () => changeCircularDepthSources(drawing, () => {}, { setsFile: false, series: 'added' }));
-  });
+  }));
   const addLinearDepthTrack = () => shownAction('linear', (drawing) => {
     const nextCount = linearDepthTrackUiCount(drawing) + 1;
     padLinearDepthRows(drawing, nextCount);

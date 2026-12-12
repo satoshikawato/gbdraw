@@ -245,7 +245,7 @@ import {
   emptyLosatEvidence,
   LOSAT_EVIDENCE_KEYS
 } from './losat-cache.js';
-import { NO_CONSERVATION_PAIRS, conservationPairKey, conservationPairsOfEntries } from './circular-conservation-keys.js';
+import { NO_CONSERVATION_PAIRS, conservationPairOfEntry, conservationPairsOfEntries } from './circular-conservation-keys.js';
 /** @import { AdoptedConservationPairs, ConservationPairs } from './circular-conservation-keys.js' */
 import {
   defaultFeatureRendering,
@@ -6864,9 +6864,9 @@ const artifactUiState = (view) => ({
  * names its pair's rows, which a Linear request names as its records' keys
  * (a window pair's row names two drawn units, each a record key or a window
  * of one, as the drawing's catalog `catalog` names it; OV-2918);
- * a Circular conservation entry names its subject and query hashes, which
- * must be a pair the drawing's committed request recorded (D-15-124; Save
- * reads no ring file); a Linear entry without record ids (an older Session's)
+ * a Circular conservation entry's pair (`conservationPairOfEntry`, the owner
+ * a one-circle Generate keeps rows by) must be one the drawing's committed
+ * request recorded (D-15-124; Save reads no ring file); a Linear entry without record ids (an older Session's)
  * goes to every drawing with a request.
  * Load merges every drawing's entries into the one cache.
  * @param {SessionResourceDrawing['renderRequest']} request The drawing's written request.
@@ -6885,9 +6885,9 @@ const losatEntriesOfDrawing = (request, conservationPairs, entries, catalog) => 
   const readsRings = request.mode === 'circular'
     && (request.diagramOptions.conservationFastaFiles ?? []).some((files) => files.length > 0);
   return entries.filter((entry) => {
-    const { queryUid, subjectUid, queryCanonicalHash, subjectCanonicalHash } = entry;
+    const { queryUid, subjectUid } = entry;
     if (losatEntryDrawingKind(entry) === 'circular') {
-      return readsRings && conservationPairs.has(conservationPairKey(subjectCanonicalHash, queryCanonicalHash));
+      return readsRings && conservationPairs.has(conservationPairOfEntry(entry) ?? '');
     }
     return typeof queryUid === 'string' && typeof subjectUid === 'string' ? named(queryUid) && named(subjectUid) : true;
   });
