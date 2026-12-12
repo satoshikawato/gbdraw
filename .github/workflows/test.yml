@@ -478,17 +478,10 @@ jobs:
       - name: Install Playwright Chromium and system packages
         if: env.GBDRAW_GALLERY_PR_PARITY == 'true'
         id: playwright-install
-        run: |
-          # Seed apt with cached .deb files; apt checks each against the signed index.
-          sudo cp -t /var/cache/apt/archives/ ~/.cache/playwright-apt/*.deb 2>/dev/null || true
-          npx playwright install --with-deps chromium
-          # Keep the .deb files apt can still download; key the cache by their content.
-          sudo apt-get autoclean -qq || true
-          rm -rf ~/.cache/playwright-apt && mkdir -p ~/.cache/playwright-apt
-          if cp -t ~/.cache/playwright-apt/ /var/cache/apt/archives/*.deb 2>/dev/null; then
-            sum="$(cd ~/.cache/playwright-apt && sha256sum -- *.deb | LC_ALL=C sort | sha256sum | cut -c1-16)"
-            echo "apt-cache-key=playwright-apt-v1-${RUNNER_OS}-${RUNNER_ARCH}-${sum}" >> "$GITHUB_OUTPUT"
-          fi
+        timeout-minutes: 13
+        uses: ./.github/actions/playwright-install
+        with:
+          runner: npx
 
       - name: Save Playwright system packages
         if: >-
@@ -615,17 +608,10 @@ jobs:
 
       - name: Install Playwright Chromium and system packages
         id: playwright-install
-        run: |
-          # Seed apt with cached .deb files; apt checks each against the signed index.
-          sudo cp -t /var/cache/apt/archives/ ~/.cache/playwright-apt/*.deb 2>/dev/null || true
-          python -m playwright install --with-deps chromium
-          # Keep the .deb files apt can still download; key the cache by their content.
-          sudo apt-get autoclean -qq || true
-          rm -rf ~/.cache/playwright-apt && mkdir -p ~/.cache/playwright-apt
-          if cp -t ~/.cache/playwright-apt/ /var/cache/apt/archives/*.deb 2>/dev/null; then
-            sum="$(cd ~/.cache/playwright-apt && sha256sum -- *.deb | LC_ALL=C sort | sha256sum | cut -c1-16)"
-            echo "apt-cache-key=playwright-apt-v1-${RUNNER_OS}-${RUNNER_ARCH}-${sum}" >> "$GITHUB_OUTPUT"
-          fi
+        timeout-minutes: 13
+        uses: ./.github/actions/playwright-install
+        with:
+          runner: python
 
       - name: Save Playwright system packages
         if: >-
@@ -729,17 +715,10 @@ jobs:
 
       - name: Install Playwright Chromium and system packages
         id: playwright-install
-        run: |
-          # Seed apt with cached .deb files; apt checks each against the signed index.
-          sudo cp -t /var/cache/apt/archives/ ~/.cache/playwright-apt/*.deb 2>/dev/null || true
-          python -m playwright install --with-deps chromium
-          # Keep the .deb files apt can still download; key the cache by their content.
-          sudo apt-get autoclean -qq || true
-          rm -rf ~/.cache/playwright-apt && mkdir -p ~/.cache/playwright-apt
-          if cp -t ~/.cache/playwright-apt/ /var/cache/apt/archives/*.deb 2>/dev/null; then
-            sum="$(cd ~/.cache/playwright-apt && sha256sum -- *.deb | LC_ALL=C sort | sha256sum | cut -c1-16)"
-            echo "apt-cache-key=playwright-apt-v1-${RUNNER_OS}-${RUNNER_ARCH}-${sum}" >> "$GITHUB_OUTPUT"
-          fi
+        timeout-minutes: 13
+        uses: ./.github/actions/playwright-install
+        with:
+          runner: python
 
       - name: Save Playwright system packages
         if: >-
@@ -835,17 +814,10 @@ jobs:
 
       - name: Install Playwright Chromium and system packages
         id: playwright-install
-        run: |
-          # Seed apt with cached .deb files; apt checks each against the signed index.
-          sudo cp -t /var/cache/apt/archives/ ~/.cache/playwright-apt/*.deb 2>/dev/null || true
-          npx playwright install --with-deps chromium
-          # Keep the .deb files apt can still download; key the cache by their content.
-          sudo apt-get autoclean -qq || true
-          rm -rf ~/.cache/playwright-apt && mkdir -p ~/.cache/playwright-apt
-          if cp -t ~/.cache/playwright-apt/ /var/cache/apt/archives/*.deb 2>/dev/null; then
-            sum="$(cd ~/.cache/playwright-apt && sha256sum -- *.deb | LC_ALL=C sort | sha256sum | cut -c1-16)"
-            echo "apt-cache-key=playwright-apt-v1-${RUNNER_OS}-${RUNNER_ARCH}-${sum}" >> "$GITHUB_OUTPUT"
-          fi
+        timeout-minutes: 13
+        uses: ./.github/actions/playwright-install
+        with:
+          runner: npx
 
       - name: Save Playwright system packages
         if: >-
@@ -950,17 +922,10 @@ jobs:
       - name: Install Playwright Chromium and system packages
         if: steps.shard.outputs.files != ''
         id: playwright-install
-        run: |
-          # Seed apt with cached .deb files; apt checks each against the signed index.
-          sudo cp -t /var/cache/apt/archives/ ~/.cache/playwright-apt/*.deb 2>/dev/null || true
-          npx playwright install --with-deps chromium
-          # Keep the .deb files apt can still download; key the cache by their content.
-          sudo apt-get autoclean -qq || true
-          rm -rf ~/.cache/playwright-apt && mkdir -p ~/.cache/playwright-apt
-          if cp -t ~/.cache/playwright-apt/ /var/cache/apt/archives/*.deb 2>/dev/null; then
-            sum="$(cd ~/.cache/playwright-apt && sha256sum -- *.deb | LC_ALL=C sort | sha256sum | cut -c1-16)"
-            echo "apt-cache-key=playwright-apt-v1-${RUNNER_OS}-${RUNNER_ARCH}-${sum}" >> "$GITHUB_OUTPUT"
-          fi
+        timeout-minutes: 13
+        uses: ./.github/actions/playwright-install
+        with:
+          runner: npx
 
       - name: Save Playwright system packages
         if: >-
@@ -1050,17 +1015,10 @@ jobs:
 
       - name: Install Playwright Chromium and system packages
         id: playwright-install
-        run: |
-          # Seed apt with cached .deb files; apt checks each against the signed index.
-          sudo cp -t /var/cache/apt/archives/ ~/.cache/playwright-apt/*.deb 2>/dev/null || true
-          npx playwright install --with-deps chromium
-          # Keep the .deb files apt can still download; key the cache by their content.
-          sudo apt-get autoclean -qq || true
-          rm -rf ~/.cache/playwright-apt && mkdir -p ~/.cache/playwright-apt
-          if cp -t ~/.cache/playwright-apt/ /var/cache/apt/archives/*.deb 2>/dev/null; then
-            sum="$(cd ~/.cache/playwright-apt && sha256sum -- *.deb | LC_ALL=C sort | sha256sum | cut -c1-16)"
-            echo "apt-cache-key=playwright-apt-v1-${RUNNER_OS}-${RUNNER_ARCH}-${sum}" >> "$GITHUB_OUTPUT"
-          fi
+        timeout-minutes: 13
+        uses: ./.github/actions/playwright-install
+        with:
+          runner: npx
 
       - name: Save Playwright system packages
         if: >-
@@ -1148,17 +1106,10 @@ jobs:
       - name: Install Playwright Chromium and system packages
         if: matrix.surface == 'browser'
         id: playwright-install
-        run: |
-          # Seed apt with cached .deb files; apt checks each against the signed index.
-          sudo cp -t /var/cache/apt/archives/ ~/.cache/playwright-apt/*.deb 2>/dev/null || true
-          python -m playwright install --with-deps chromium
-          # Keep the .deb files apt can still download; key the cache by their content.
-          sudo apt-get autoclean -qq || true
-          rm -rf ~/.cache/playwright-apt && mkdir -p ~/.cache/playwright-apt
-          if cp -t ~/.cache/playwright-apt/ /var/cache/apt/archives/*.deb 2>/dev/null; then
-            sum="$(cd ~/.cache/playwright-apt && sha256sum -- *.deb | LC_ALL=C sort | sha256sum | cut -c1-16)"
-            echo "apt-cache-key=playwright-apt-v1-${RUNNER_OS}-${RUNNER_ARCH}-${sum}" >> "$GITHUB_OUTPUT"
-          fi
+        timeout-minutes: 13
+        uses: ./.github/actions/playwright-install
+        with:
+          runner: python
 
       - name: Save Playwright system packages
         if: >-
@@ -1280,17 +1231,10 @@ jobs:
 
       - name: Install Playwright Chromium and system packages
         id: playwright-install
-        run: |
-          # Seed apt with cached .deb files; apt checks each against the signed index.
-          sudo cp -t /var/cache/apt/archives/ ~/.cache/playwright-apt/*.deb 2>/dev/null || true
-          npx playwright install --with-deps chromium
-          # Keep the .deb files apt can still download; key the cache by their content.
-          sudo apt-get autoclean -qq || true
-          rm -rf ~/.cache/playwright-apt && mkdir -p ~/.cache/playwright-apt
-          if cp -t ~/.cache/playwright-apt/ /var/cache/apt/archives/*.deb 2>/dev/null; then
-            sum="$(cd ~/.cache/playwright-apt && sha256sum -- *.deb | LC_ALL=C sort | sha256sum | cut -c1-16)"
-            echo "apt-cache-key=playwright-apt-v1-${RUNNER_OS}-${RUNNER_ARCH}-${sum}" >> "$GITHUB_OUTPUT"
-          fi
+        timeout-minutes: 13
+        uses: ./.github/actions/playwright-install
+        with:
+          runner: npx
 
       - name: Save Playwright system packages
         if: >-
@@ -1431,17 +1375,10 @@ jobs:
 
       - name: Install Playwright Chromium and system packages
         id: playwright-install
-        run: |
-          # Seed apt with cached .deb files; apt checks each against the signed index.
-          sudo cp -t /var/cache/apt/archives/ ~/.cache/playwright-apt/*.deb 2>/dev/null || true
-          npx playwright install --with-deps chromium
-          # Keep the .deb files apt can still download; key the cache by their content.
-          sudo apt-get autoclean -qq || true
-          rm -rf ~/.cache/playwright-apt && mkdir -p ~/.cache/playwright-apt
-          if cp -t ~/.cache/playwright-apt/ /var/cache/apt/archives/*.deb 2>/dev/null; then
-            sum="$(cd ~/.cache/playwright-apt && sha256sum -- *.deb | LC_ALL=C sort | sha256sum | cut -c1-16)"
-            echo "apt-cache-key=playwright-apt-v1-${RUNNER_OS}-${RUNNER_ARCH}-${sum}" >> "$GITHUB_OUTPUT"
-          fi
+        timeout-minutes: 13
+        uses: ./.github/actions/playwright-install
+        with:
+          runner: npx
 
       - name: Save Playwright system packages
         if: >-
@@ -1606,17 +1543,10 @@ jobs:
 
       - name: Install Playwright Chromium and system packages
         id: playwright-install
-        run: |
-          # Seed apt with cached .deb files; apt checks each against the signed index.
-          sudo cp -t /var/cache/apt/archives/ ~/.cache/playwright-apt/*.deb 2>/dev/null || true
-          npx playwright install --with-deps chromium
-          # Keep the .deb files apt can still download; key the cache by their content.
-          sudo apt-get autoclean -qq || true
-          rm -rf ~/.cache/playwright-apt && mkdir -p ~/.cache/playwright-apt
-          if cp -t ~/.cache/playwright-apt/ /var/cache/apt/archives/*.deb 2>/dev/null; then
-            sum="$(cd ~/.cache/playwright-apt && sha256sum -- *.deb | LC_ALL=C sort | sha256sum | cut -c1-16)"
-            echo "apt-cache-key=playwright-apt-v1-${RUNNER_OS}-${RUNNER_ARCH}-${sum}" >> "$GITHUB_OUTPUT"
-          fi
+        timeout-minutes: 13
+        uses: ./.github/actions/playwright-install
+        with:
+          runner: npx
 
       - name: Save Playwright system packages
         if: >-
@@ -1712,17 +1642,10 @@ jobs:
 
       - name: Install Playwright Chromium and system packages
         id: playwright-install
-        run: |
-          # Seed apt with cached .deb files; apt checks each against the signed index.
-          sudo cp -t /var/cache/apt/archives/ ~/.cache/playwright-apt/*.deb 2>/dev/null || true
-          npx playwright install --with-deps chromium
-          # Keep the .deb files apt can still download; key the cache by their content.
-          sudo apt-get autoclean -qq || true
-          rm -rf ~/.cache/playwright-apt && mkdir -p ~/.cache/playwright-apt
-          if cp -t ~/.cache/playwright-apt/ /var/cache/apt/archives/*.deb 2>/dev/null; then
-            sum="$(cd ~/.cache/playwright-apt && sha256sum -- *.deb | LC_ALL=C sort | sha256sum | cut -c1-16)"
-            echo "apt-cache-key=playwright-apt-v1-${RUNNER_OS}-${RUNNER_ARCH}-${sum}" >> "$GITHUB_OUTPUT"
-          fi
+        timeout-minutes: 13
+        uses: ./.github/actions/playwright-install
+        with:
+          runner: npx
 
       - name: Save Playwright system packages
         if: >-
@@ -1808,17 +1731,10 @@ jobs:
 
       - name: Install Playwright Chromium and system packages
         id: playwright-install
-        run: |
-          # Seed apt with cached .deb files; apt checks each against the signed index.
-          sudo cp -t /var/cache/apt/archives/ ~/.cache/playwright-apt/*.deb 2>/dev/null || true
-          npx playwright install --with-deps chromium
-          # Keep the .deb files apt can still download; key the cache by their content.
-          sudo apt-get autoclean -qq || true
-          rm -rf ~/.cache/playwright-apt && mkdir -p ~/.cache/playwright-apt
-          if cp -t ~/.cache/playwright-apt/ /var/cache/apt/archives/*.deb 2>/dev/null; then
-            sum="$(cd ~/.cache/playwright-apt && sha256sum -- *.deb | LC_ALL=C sort | sha256sum | cut -c1-16)"
-            echo "apt-cache-key=playwright-apt-v1-${RUNNER_OS}-${RUNNER_ARCH}-${sum}" >> "$GITHUB_OUTPUT"
-          fi
+        timeout-minutes: 13
+        uses: ./.github/actions/playwright-install
+        with:
+          runner: npx
 
       - name: Save Playwright system packages
         if: >-

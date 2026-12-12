@@ -1,0 +1,38 @@
+name: Playwright install
+description: >-
+  Install Playwright Chromium and its system packages, seeding apt with the
+  cached `.deb` files and exposing the key of the files to cache next. Every
+  `Install Playwright Chromium and system packages` step uses this action and
+  sets its own `timeout-minutes`, so a stalled download fails the step instead
+  of holding the job.
+inputs:
+  runner:
+    description: Command that runs Playwright, `npx` or `python`.
+    required: true
+outputs:
+  apt-cache-key:
+    description: Cache key of the `.deb` files to save; empty when there are none.
+    value: ${{ steps.install.outputs.apt-cache-key }}
+runs:
+  using: composite
+  steps:
+    - name: Install Playwright Chromium and system packages
+      id: install
+      shell: bash
+      env:
+        PLAYWRIGHT_RUNNER: ${{ inputs.runner }}
+      run: |
+        # Seed apt with cached .deb files; apt checks each against the signed index.
+        sudo cp -t /var/cache/apt/archives/ ~/.cache/playwright-apt/*.deb 2>/dev/null || true
+        case "$PLAYWRIGHT_RUNNER" in
+          npx) npx playwright install --with-deps chromium ;;
+          python) python -m playwright install --with-deps chromium ;;
+          *) echo "unknown runner: $PLAYWRIGHT_RUNNER" >&2; exit 2 ;;
+        esac
+        # Keep the .deb files apt can still download; key the cache by their content.
+        sudo apt-get autoclean -qq || true
+        rm -rf ~/.cache/playwright-apt && mkdir -p ~/.cache/playwright-apt
+        if cp -t ~/.cache/playwright-apt/ /var/cache/apt/archives/*.deb 2>/dev/null; then
+          sum="$(cd ~/.cache/playwright-apt && sha256sum -- *.deb | LC_ALL=C sort | sha256sum | cut -c1-16)"
+          echo "apt-cache-key=playwright-apt-v1-${RUNNER_OS}-${RUNNER_ARCH}-${sum}" >> "$GITHUB_OUTPUT"
+        fi
