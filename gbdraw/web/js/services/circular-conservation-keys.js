@@ -17,6 +17,7 @@ import { readAllSequenceRecords, readComparisonSequenceDigest, readOncePerFile }
 /** @import { InputFileRef, InputFileStore } from './history-files.js' */
 /** @import { CircularConservationLike, OrderedConservationSource } from './conservation-series.js' */
 /** @import { CircularSource } from './drawing/inputs.js' */
+/** @import { LosatCacheInfoEntry, LosatEvidence } from './losat-cache.js' */
 
 /**
  * What the key builder reads of a Circular drawing: its input type, the reference and ring files it binds, and its
@@ -202,15 +203,43 @@ export const conservationHashPairs = ({ subject, rings }) => new Set(subject
   : []);
 
 /**
+ * The pair (`conservationPairKey`) a LOSAT entry searched: a Session's entry or a cached search (unvalidated); null
+ * for an entry that is not a conservation entry.
+ * @param {unknown} entry
+ * @returns {string | null}
+ */
+const conservationPairOfEntry = (entry) => (
+  entry !== null && typeof entry === 'object' && 'flow' in entry && entry.flow === CIRCULAR_CONSERVATION_FLOW
+    && 'subjectCanonicalHash' in entry && typeof entry.subjectCanonicalHash === 'string'
+    && 'queryCanonicalHash' in entry && typeof entry.queryCanonicalHash === 'string'
+    ? conservationPairKey(entry.subjectCanonicalHash, entry.queryCanonicalHash) : null
+);
+
+/**
  * The pairs Load records for a request it installs: those of the conservation entries the file wrote into the
- * request's drawing (unvalidated; an entry that is not a conservation entry names none).
+ * request's drawing (`conservationPairOfEntry`).
  * @param {unknown} entries
  * @returns {ConservationPairs}
  */
 export const conservationPairsOfEntries = (entries) => new Set((Array.isArray(entries) ? entries : [])
-  .flatMap((/** @type {unknown} */ entry) => (
-    entry !== null && typeof entry === 'object' && 'flow' in entry && entry.flow === CIRCULAR_CONSERVATION_FLOW
-      && 'subjectCanonicalHash' in entry && typeof entry.subjectCanonicalHash === 'string'
-      && 'queryCanonicalHash' in entry && typeof entry.queryCanonicalHash === 'string'
-      ? [conservationPairKey(entry.subjectCanonicalHash, entry.queryCanonicalHash)] : []
-  )));
+  .flatMap((/** @type {unknown} */ entry) => {
+    const pair = conservationPairOfEntry(entry);
+    return pair === null ? [] : [pair];
+  }));
+
+/**
+ * The LOSAT rows and named searches of a drawing that a Generate keeps when it searches no ring (one circle, OV-4084):
+ * those whose search is one of the pairs its request names (`conservationHashPairs`), so Save and the panel keep the
+ * results of its rings, and a ring it no longer names drops out.
+ * @param {Pick<LosatEvidence, 'losatCacheInfo' | 'losatCache' | 'losatNamedKeys'>} evidence The drawing's.
+ * @param {ConservationPairs} pairs
+ * @returns {[LosatCacheInfoEntry[], Set<string>]}
+ */
+export const conservationRowsOfPairs = ({ losatCacheInfo, losatCache, losatNamedKeys }, pairs) => {
+  /** @param {string} key */
+  const named = (key) => {
+    const pair = conservationPairOfEntry(losatCache.get(key));
+    return pair !== null && pairs.has(pair);
+  };
+  return [losatCacheInfo.filter(({ key }) => named(key)), new Set([...losatNamedKeys].filter(named))];
+};

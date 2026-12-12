@@ -3,7 +3,9 @@
 // is off, and Generate searches no ring.
 const { test, expect } = require('@playwright/test');
 const { generateAndWaitForResult, reveal, settleLive } = require('./helpers/app-lifecycle.cjs');
-const { load } = require('./helpers/mode-transition.cjs');
+const { download, load } = require('./helpers/mode-transition.cjs');
+const { readSessionFileJson } = require('./helpers/session-file.cjs');
+const { shownSavedDrawing } = require('./helpers/saved-session.cjs');
 
 const SAKAI_RINGS = 'gbdraw/web/gallery/sessions/ecoli_o157_sakai_rings.gbdraw';
 const SHOTS = process.env.GBDRAW_ONE_CIRCLE_SHOTS || '';
@@ -37,6 +39,24 @@ test('one circle names the region tables and rings it leaves out, above the Resu
         .map((entry) => entry.kind);
     });
     expect(omitted.filter((kind) => kind === 'conservation')).toHaveLength(3);
+    // OV-4084: the rings' LOSAT results stay with the one-circle Result: the panel saves and clears all 3, a Session
+    // saved now writes them, and the loaded Session holds them again, so its rings need no search.
+    const ringRows = (target) => target.evaluate(async () => (await import('./js/state.js')).state.losatCacheInfo.value.length);
+    expect(await ringRows(page)).toBe(3);
+    for (const name of ['Save Raw LOSAT TSV', 'Clear 3 LOSAT results']) {
+      await expect(await reveal(page.locator('button[aria-describedby~="circular-losat-cache-reason"]', { hasText: name })), name)
+        .toBeEnabled();
+    }
+    const savedPath = test.info().outputPath('one-circle-rings.gbdraw');
+    await download(page, 'Save Session', savedPath);
+    const saved = shownSavedDrawing(await readSessionFileJson(savedPath));
+    expect(saved.losatCache.entries.filter((entry) => entry.flow === 'circular-conservation')).toHaveLength(3);
+    const loaded = await load(browser, savedPath);
+    try {
+      expect(await ringRows(loaded)).toBe(3);
+    } finally {
+      await loaded.context().close();
+    }
     if (SHOTS) {
       await notice.screenshot({ path: `${SHOTS}/result-notice.png` });
       for (const kind of ['regions', 'conservation']) {
