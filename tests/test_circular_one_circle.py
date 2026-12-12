@@ -371,6 +371,58 @@ def test_a_session_replay_of_one_circle_keeps_its_inputs_and_draws_without_them(
     ]
 
 
+def test_the_typed_api_draws_one_circle_without_its_depth_and_warns_once(tmp_path, caplog) -> None:
+    # OV-4090: the typed request API drew one circle without the depth table and wrote no WARNING line.
+    import pandas as pd
+
+    from gbdraw.api import DepthTrackInput, RenderOutputRequest, build_request_diagram, render_request
+
+    depth = pd.DataFrame({"reference_name": "alpha", "position": list(range(1, 30_001, 100)), "depth": 10})
+    request = CircularDiagramRequest(
+        records=[RecordInput(InMemoryRecordSource(_record("alpha", 30_000))),
+                 RecordInput(InMemoryRecordSource(_record("beta", 20_000)))],
+        options=CircularDiagramOptions(depth_tracks=(DepthTrackInput(depth, label="Cover"),)),
+        layout=CircularMultiRecordOptions(record_layout="one_circle"),
+        output=RenderOutputRequest(output_prefix="typed", output_directory=tmp_path, formats=("svg",)),
+    )
+    line = "depth table 1: Depth tracks are not drawn when several records share one circle."
+    for draw in (render_request, build_request_diagram):
+        caplog.clear()
+        with caplog.at_level("WARNING"):
+            draw(request)
+        assert _one_circle_warnings(caplog) == [line]
+
+
+def test_a_python_session_replay_of_one_circle_warns_once_each(tmp_path, caplog) -> None:
+    # OV-4090: gbdraw.session.render_session drew one circle without the inputs and wrote no WARNING line.
+    from gbdraw.circular import circular_main
+    from gbdraw.session import load_session_document, materialize_session, render_session
+
+    source, words = _one_circle_input_files(tmp_path)
+    every = [word for kind in ("regions", "depth", "conservation") for word in words[kind]]
+    circular_main(["--gbk", source, "--one_circle", *every, "-o", str(tmp_path / "one"), "-f", "svg", "--save_session"])
+    caplog.clear()
+    with caplog.at_level("WARNING"):
+        with materialize_session(load_session_document(tmp_path / "one.gbdraw"), output_directory=tmp_path / "replay") as materialized:
+            render_session(materialized)
+    assert sorted(_one_circle_warnings(caplog)) == sorted(_ONE_CIRCLE_WARNINGS.values())
+
+
+def test_every_region_depth_and_conservation_field_is_left_out_and_named_by_one_table() -> None:
+    # OV-4091: one list cleared the inputs one circle leaves out and another named them; a field added to the first
+    # only was dropped without a WARNING line. Each such field is now in the one table, or a setting it keeps.
+    import dataclasses
+
+    from gbdraw.api import options as options_module
+
+    kept = {"depth_window", "depth_step", "conservation_reference", "conservation_ring_width", "conservation_ring_gap"}
+    fields = {
+        item.name for item in dataclasses.fields(CircularDiagramOptions)
+        if item.name == "annotations" or item.name.startswith(("depth_", "conservation_", "losat_"))
+    }
+    assert set(options_module._ONE_CIRCLE_INPUT_FIELDS) == fields - kept
+
+
 def test_one_circle_runs_no_ring_search(tmp_path, caplog, monkeypatch) -> None:
     # OV-4086 (A2): a ring comparison is not computed on one circle; the figure is drawn without it.
     from gbdraw.api import request_render
