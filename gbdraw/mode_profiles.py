@@ -227,20 +227,76 @@ class OneCircleOmission:
         return f"{subject}: {ONE_CIRCLE_REFUSALS[self.kind]}"
 
 
+# The GC content track of several records on one circle and of the Overview preset: as wide (Linear: as high) as
+# this share of its usual width (D-12).
+ONE_CIRCLE_GC_WIDTH_SHARE = 0.5
+
+
+@dataclass(frozen=True)
+class OverviewPreset:
+    """What the Overview preset writes in one mode: config values, which the values a request gives win over, and
+    its feature density tracks as track fields (``feature_density_track_from_fields``), in stack order. Its stack
+    is the mode's default stack without features (``gbdraw.api.overview``)."""
+
+    config_overrides: Mapping[str, object]
+    feature_density_tracks: tuple[Mapping[str, str], ...]
+
+
+OVERVIEW_PRESET_NAMES = ("overview",)
+_OVERVIEW_FEATURE_DENSITY_TRACKS: tuple[Mapping[str, str], ...] = (
+    MappingProxyType({"id": "genes", "type": "gene"}),
+    MappingProxyType(
+        {"id": "repeats", "type": "repeat_region", "metric": "coverage", "color": "#d8903f", "empty": "omit"}
+    ),
+)
+_OVERVIEW_CONFIG_OVERRIDES: Mapping[str, object] = MappingProxyType(
+    {"canvas.show_gc": True, "canvas.show_skew": False, "objects.gc_content.mode": "percent"}
+)
+# The Overview preset (D-33): ticks (Linear: a ruler on each record's axis), the two feature density tracks, GC
+# content in percent at half width; no features, no labels, no GC skew.
+OVERVIEW_PRESETS: Mapping[DiagramMode, OverviewPreset] = MappingProxyType({
+    "circular": OverviewPreset(
+        MappingProxyType({**_OVERVIEW_CONFIG_OVERRIDES, "labels.circular.scope": "none"}),
+        _OVERVIEW_FEATURE_DENSITY_TRACKS,
+    ),
+    "linear": OverviewPreset(
+        MappingProxyType({
+            **_OVERVIEW_CONFIG_OVERRIDES,
+            "labels.linear.scope": "none",
+            "objects.scale.style": "ruler",
+            "canvas.linear.ruler_on_axis": True,
+            "canvas.linear.track_layout": "below",
+        }),
+        _OVERVIEW_FEATURE_DENSITY_TRACKS,
+    ),
+})
+
+
+def with_overview_overrides(
+    mode: DiagramMode | str, explicit_overrides: Mapping[str, object] | None = None, *, overview: bool
+) -> dict[str, object]:
+    """The config values a request asks for: ``explicit_overrides`` over the Overview preset's when ``overview``."""
+
+    preset = OVERVIEW_PRESETS[get_mode_profile(mode).mode].config_overrides if overview else {}
+    return {**preset, **dict(explicit_overrides or {})}
+
+
 def resolve_mode_profile_overrides(
     mode: DiagramMode | str,
     explicit_overrides: Mapping[str, object] | None = None,
     *,
     one_circle: bool = False,
+    overview: bool = False,
 ) -> dict[str, object]:
     """Merge fresh-request profile values with explicit canonical config overrides (``one_circle``: a Circular
-    request that draws its records on one circle, ``ONE_CIRCLE_CONFIG_OVERRIDES``)."""
+    request that draws its records on one circle, ``ONE_CIRCLE_CONFIG_OVERRIDES``; ``overview``: the Overview
+    preset's values, under the explicit ones)."""
 
     profile = get_mode_profile(mode)
     resolved = profile.config_overrides
     if one_circle:
         resolved.update(ONE_CIRCLE_CONFIG_OVERRIDES)
-    explicit = dict(explicit_overrides or {})
+    explicit = with_overview_overrides(mode, explicit_overrides, overview=overview)
     if (
         profile.mode == "linear"
         and explicit.get("canvas.linear.ruler_on_axis") is True
@@ -320,13 +376,18 @@ __all__ = [
     "MODE_PROFILES",
     "ModeProfile",
     "ONE_CIRCLE_CONFIG_OVERRIDES",
+    "ONE_CIRCLE_GC_WIDTH_SHARE",
     "ONE_CIRCLE_REFUSALS",
+    "OVERVIEW_PRESETS",
+    "OVERVIEW_PRESET_NAMES",
     "OneCircleOmission",
     "OneCircleRefusedInput",
+    "OverviewPreset",
     "effective_linear_track_leaves",
     "get_mode_profile",
     "linear_wrap_default_overrides",
     "resolve_mode_profile_overrides",
     "validate_comparison_threshold",
     "validate_dinucleotide",
+    "with_overview_overrides",
 ]
