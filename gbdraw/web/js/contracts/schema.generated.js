@@ -381,6 +381,9 @@ export const AUTOMATIC_ANNOTATION_LANE_SIDES = Object.freeze({
 /** @type {readonly string[]} */
 export const INPUT_WARNINGS_OF_DRAWN_INPUT = Object.freeze(['comparison_record_id_repeated']);
 
+// gbdraw/api/input_summary.py: ONE_CIRCLE_INPUT_NOT_DRAWN
+export const ONE_CIRCLE_INPUT_NOT_DRAWN = 'one_circle_input_not_drawn';
+
 // gbdraw/comparisons/losat_runtime.py: LOSAT_GENETIC_CODES
 /** @type {readonly number[]} */
 export const LOSAT_GENETIC_CODES = Object.freeze([1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14, 15, 16, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33]);

@@ -89,7 +89,7 @@ export const ONE_CIRCLE_PROFILE = Object.freeze({
   gcContentMode: /** @type {ModeProfileData} */ (MODE_PROFILE_DATA).oneCircleConfigOverrides['objects.gc_content.mode']
 });
 /**
- * The inputs one circle does not draw, by kind, and the reason Python's refusal of a request with one names
+ * The inputs one circle does not draw, by kind, and the reason of the warning Python writes for one it leaves out
  * (`ONE_CIRCLE_REFUSALS` in gbdraw/mode_profiles.py). @type {Readonly<Record<OneCircleRefusedInput, string>>}
  */
 export const ONE_CIRCLE_REFUSALS = Object.freeze({ .../** @type {ModeProfileData} */ (MODE_PROFILE_DATA).oneCircleRefusals });

@@ -1888,10 +1888,12 @@ def _depth_sources(options: CircularDiagramOptions) -> list[object]:
 
 
 def _conservation_sources(options: CircularDiagramOptions) -> list[object]:
-    """Every conservation ring source of ``options``: tables, comparison sequences and search results."""
+    """Every conservation ring source of ``options``, once per ring: its table, else its comparison sequences; then a
+    table file and search results."""
 
     sources: list[object] = [*(options.conservation_blast_files or ()), *(options.conservation_dataframes or ())]
-    for ring in options.conservation_sequence_files or ():
+    # The Nth sequence list belongs to the Nth ring: a ring with a table is named by it alone.
+    for ring in (options.conservation_sequence_files or ())[len(sources):]:
         sources.extend((ring,) if ring is None or isinstance(ring, str) else ring)
     sources.append(options.conservation_table_file)
     sources.extend(result.name for result in options.conservation_search_results or ())

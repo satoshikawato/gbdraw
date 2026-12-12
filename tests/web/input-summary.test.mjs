@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { drawnInputSummaries, inputSummaryOf, validateInputSummaries } from '../../gbdraw/web/js/services/input-summary.js';
+import { drawnInputSummaries, inputSummaryOf, oneCircleOmittedText, validateInputSummaries } from '../../gbdraw/web/js/services/input-summary.js';
 import { visibilityPaintState } from '../../gbdraw/web/js/app/result-paint-record.js';
 
 const results = [{ name: 'a.svg' }, { name: 'b.svg' }];
@@ -127,4 +127,23 @@ test('a warning of an input drawn in full does not say part of the input was not
   assert.deepEqual(both.warningGroups, [
     { kind: 'left-out', warnings: summary().warnings }, { kind: 'drawn-in', warnings: [repeated] }
   ]);
+});
+
+test('a Result on one circle names what it did not draw in one notice, and each section names its own kind (OV-4086)', () => {
+  const oneCircleOmitted = [{ kind: 'regions', name: 'islands' }, { kind: 'depth', name: 'cover.depth.tsv' },
+    { kind: 'conservation', name: 'ring.fasta' }, { kind: 'regions', name: 'genes' }];
+  const warnings = oneCircleOmitted.map(({ name }) => ({ code: 'one_circle_input_not_drawn', message: `${name}: not drawn` }));
+  const [drawn] = drawnInputSummaries([summary({ oneCircleOmitted, warnings })]);
+  // The one-circle notice names these inputs: the warnings that left part of the input out do not repeat them.
+  assert.deepEqual(drawn.warningGroups, []);
+  assert.equal(oneCircleOmittedText(drawn),
+    'Not drawn on one circle: region annotation set "islands", Depth TSV "cover.depth.tsv", comparison "ring.fasta", '
+    + 'region annotation set "genes". They stay in this drawing and are drawn again when One circle is off.');
+  assert.equal(oneCircleOmittedText(drawn, 'regions'),
+    'Not drawn on one circle: region annotation set "islands", region annotation set "genes". They stay in this drawing '
+    + 'and are drawn again when One circle is off.');
+  assert.equal(oneCircleOmittedText(drawn, 'depth'),
+    'Not drawn on one circle: Depth TSV "cover.depth.tsv". They stay in this drawing and are drawn again when One circle is off.');
+  assert.equal(oneCircleOmittedText(summary(), 'depth'), '');
+  assert.equal(oneCircleOmittedText(null), '');
 });

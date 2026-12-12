@@ -2904,6 +2904,7 @@
                                 <span v-if="hasCircularDepthFiles" class="ms-auto text-[10px] font-semibold text-slate-500">{{ depthTrackCountLabel(files.c_depth) }}</span>
                             </summary>
                             <p v-if="circularRecordDiscoveryState.records.length > 1" class="ui-hint pt-1">{{ t('Each file is used for every record.') }}</p>
+                            <p v-if="oneCircleOmitted('depth')" class="ui-hint pt-1" data-one-circle-omitted="depth">{{ oneCircleOmitted('depth') }}</p>
                             <div v-if="!hasCircularDepthFiles" class="pt-1">
                                 <file-uploader
                                     :label="t('Depth TSV')"
@@ -2911,6 +2912,7 @@
                                     accept=".tsv,.tab,.txt,text/tab-separated-values,text/plain,text/*,.gz,application/gzip"
                                     :model-value="getCircularDepthFile(0)"
                                     @update:model-value="uploadCircularDepthFile(0, $event)" file-kind="depth"
+                                    :add-off="oneCircleAddRefusal('depth')"
                                 ></file-uploader>
                             </div>
                             <div v-else class="space-y-2 pt-1">
@@ -3047,9 +3049,10 @@
                                         accept=".tsv,.tab,.txt,text/tab-separated-values,text/plain,text/*,.gz,application/gzip"
                                         :model-value="getCircularDepthFile(track.index)"
                                         @update:model-value="uploadCircularDepthFile(track.index, $event)" file-kind="depth"
+                                        :add-off="oneCircleAddRefusal('depth')"
                                     ></file-uploader>
                                 </div>
-                                <button type="button" @click="addCircularDepthTrack" class="btn btn-secondary text-xs w-full" :disabled="!semanticMutationAvailable">
+                                <button type="button" @click="addCircularDepthTrack" class="btn btn-secondary text-xs w-full" :disabled="!semanticMutationAvailable || Boolean(oneCircleAddRefusal('depth'))">
                                     <i class="ph ph-plus" aria-hidden="true"></i> {{ t('Add TSV') }}
                                 </button>
                             </div>
@@ -4179,6 +4182,7 @@
                                 <button type="button" data-history-ignore class="btn btn-secondary text-[10px] flex-auto px-2" @click="downloadAnnotationTable()" :disabled="!canDownloadAnnotationTable()"><i aria-hidden="true" class="ph ph-download-simple"></i> {{ t('Download TSV') }}</button>
                             </div>
                             <p v-if="annotationAddRefusal()" class="ui-hint" data-annotation-add-reason>{{ annotationAddRefusal() }}</p>
+                            <p v-if="oneCircleOmitted('regions')" class="ui-hint" data-one-circle-omitted="regions">{{ oneCircleOmitted('regions') }}</p>
                             <p role="status" aria-live="polite" aria-atomic="true" class="text-[10px] text-slate-600 break-words">{{ annotationImportNotice }}</p>
                             <div v-for="(set, setIndex) in annotationSets" :key="set.id" class="rounded border border-slate-200 bg-white p-2 space-y-2">
                                 <div class="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-1">
@@ -4454,9 +4458,11 @@
                         <summary :aria-label="t('Pairwise Comparisons')"><settings-section-title section="pairwise-comparisons"></settings-section-title> <setting-note setting="pairwise-comparisons"></setting-note> <help-tip :text="t('Draw one circular pairwise comparison ring per uploaded BLAST outfmt 6/7 file or browser LOSATN/TLOSATX comparison sequence file (FASTA, GenBank, or DDBJ). Reverse BLAST coordinates are shown as reverse hits, not origin-spanning hits.')"></help-tip></summary>
                         <div class="mt-2 space-y-3 pt-2 border-t border-slate-200">
                             <div class="flex gap-4 text-sm font-bold">
-                                <label class="flex items-center gap-2 cursor-pointer hover:text-blue-600"><input type="radio" :checked="circularConservation.source === 'losat'" value="losat" @change="changeCircularConservationSource('losat')" class="text-blue-600" aria-describedby="pairwise-comparisons-run-reason" :disabled="Boolean(sessionOperationAvailability('not-during-run'))"> {{ t('Run LOSAT') }}</label>
+                                <label class="flex items-center gap-2 cursor-pointer hover:text-blue-600"><input type="radio" :checked="circularConservation.source === 'losat'" value="losat" @change="changeCircularConservationSource('losat')" class="text-blue-600" aria-describedby="pairwise-comparisons-run-reason" :disabled="Boolean(sessionOperationAvailability('not-during-run')) || Boolean(oneCircleAddRefusal('conservation'))"> {{ t('Run LOSAT') }}</label>
                                 <label class="flex items-center gap-2 cursor-pointer hover:text-blue-600"><input type="radio" :checked="circularConservation.source === 'upload'" value="upload" @change="changeCircularConservationSource('upload')" class="text-blue-600" aria-describedby="pairwise-comparisons-run-reason" :disabled="Boolean(sessionOperationAvailability('not-during-run'))"> {{ t('Upload BLAST TSV') }}</label>
                             </div>
+                            <p v-if="oneCircleAddRefusal('conservation')" class="ui-hint" data-one-circle-add-off="conservation">{{ oneCircleAddRefusal('conservation') }}</p>
+                            <p v-if="oneCircleOmitted('conservation')" class="ui-hint" data-one-circle-omitted="conservation">{{ oneCircleOmitted('conservation') }}</p>
                             <run-blocked-reason id="pairwise-comparisons-run-reason"></run-blocked-reason>
                             <div v-if="circularConservation.source === 'upload'" class="space-y-2">
                                 <file-uploader
@@ -4464,6 +4470,7 @@
                                     :model-value="files.c_conservation_blasts"
                                     @update:model-value="setCircularConservationUploadFiles" file-kind="comparison"
                                     :multiple="true"
+                                    :add-off="oneCircleAddRefusal('conservation')"
                                     accept=".tsv,.tab,.txt,.out,.blast,text/tab-separated-values,text/plain,text/*,.gz,application/gzip"
                                 ></file-uploader>
                                 <div>
@@ -4594,8 +4601,8 @@
                                             <input type="file" multiple class="hidden"
                                                    accept=".fa,.fas,.fasta,.fna,.ffn,.gb,.gbk,.gbff,.genbank,.ddbj,.txt,text/plain,text/*,.gz,application/gzip"
                                                    :aria-label="t('Add file')"
-                                                   @change="addRingRowFiles(row.index, $event)" aria-describedby="pairwise-comparisons-run-reason" :disabled="Boolean(sessionOperationAvailability('not-during-run'))">
-                                            <button type="button" data-history-ignore data-ring-row-file-add class="btn btn-secondary h-5 px-1 text-[9px]" @click="$event.currentTarget.previousElementSibling.click()" aria-describedby="pairwise-comparisons-run-reason" :disabled="Boolean(sessionOperationAvailability('not-during-run'))"><i class="ph ph-plus" aria-hidden="true"></i> {{ t('Add file') }}</button>
+                                                   @change="addRingRowFiles(row.index, $event)" aria-describedby="pairwise-comparisons-run-reason" :disabled="Boolean(sessionOperationAvailability('not-during-run')) || Boolean(oneCircleAddRefusal('conservation'))">
+                                            <button type="button" data-history-ignore data-ring-row-file-add class="btn btn-secondary h-5 px-1 text-[9px]" @click="$event.currentTarget.previousElementSibling.click()" aria-describedby="pairwise-comparisons-run-reason" :disabled="Boolean(sessionOperationAvailability('not-during-run')) || Boolean(oneCircleAddRefusal('conservation'))"><i class="ph ph-plus" aria-hidden="true"></i> {{ t('Add file') }}</button>
                                         </div>
                                         <div v-if="circularConservation.source === 'losat' && circularConservation.losat_program === 'tblastx'" class="grid grid-cols-[minmax(0,1fr)_4.8rem] gap-1 items-center">
                                             <label class="text-[9px] text-slate-500 truncate">{{ t('Comparison gencode') }}</label>
@@ -4618,8 +4625,8 @@
                                     accept=".fa,.fas,.fasta,.fna,.ffn,.gb,.gbk,.gbff,.genbank,.ddbj,.txt,text/plain,text/*,.gz,application/gzip"
                                     @change="addCircularConservationComparisonFile"
                                     class="hidden"
-                                 aria-describedby="pairwise-comparisons-run-reason" :disabled="Boolean(sessionOperationAvailability('not-during-run'))">
-                                <button v-if="circularConservation.source === 'losat'" type="button" data-history-ignore class="btn btn-secondary text-xs w-full" @click="openCircularConservationComparisonFilePicker" aria-describedby="pairwise-comparisons-run-reason" :disabled="Boolean(sessionOperationAvailability('not-during-run'))">
+                                 aria-describedby="pairwise-comparisons-run-reason" :disabled="Boolean(sessionOperationAvailability('not-during-run')) || Boolean(oneCircleAddRefusal('conservation'))">
+                                <button v-if="circularConservation.source === 'losat'" type="button" data-history-ignore class="btn btn-secondary text-xs w-full" @click="openCircularConservationComparisonFilePicker" aria-describedby="pairwise-comparisons-run-reason" :disabled="Boolean(sessionOperationAvailability('not-during-run')) || Boolean(oneCircleAddRefusal('conservation'))">
                                     <i class="ph ph-plus" aria-hidden="true"></i> {{ t('Add comparison sequence') }}
                                 </button>
                             </div>
@@ -5167,19 +5174,19 @@
                                         <label
                                             class="option-label flex items-center gap-2 text-xs select-none"
                                             :class="depthToggleOptionClass"
-                                            :title="adv.circular_track_slots_enabled ? t('Custom stack Depth rows control rendering. Disable the custom stack to change this simple control.') : (canShowDepthTrack ? '' : t('Upload a Depth TSV file to enable Show Depth.'))"
+                                            :title="oneCircleShowRefusal('depth') || (adv.circular_track_slots_enabled ? t('Custom stack Depth rows control rendering. Disable the custom stack to change this simple control.') : (canShowDepthTrack ? '' : t('Upload a Depth TSV file to enable Show Depth.')))"
                                         >
-                                            <input type="checkbox" :checked="form.show_depth" @change="setTrackShown('show_depth', $event.target.checked)" :disabled="!semanticMutationAvailable || (adv.circular_track_slots_enabled || !canShowDepthTrack)" class="form-checkbox">
+                                            <input type="checkbox" :checked="form.show_depth" @change="setTrackShown('show_depth', $event.target.checked)" :disabled="!semanticMutationAvailable || (adv.circular_track_slots_enabled || !canShowDepthTrack) || Boolean(oneCircleShowRefusal('depth'))" class="form-checkbox">
                                             <span>{{ t('Show Depth') }}</span>
                                         </label>
                                         <p v-if="adv.feature_density_tracks.length" data-feature-density-tracks class="text-[10px] text-slate-500">{{ tn(adv.feature_density_tracks.length, '{count} feature density track from the loaded Session', '{count} feature density tracks from the loaded Session') }}</p>
                                     </div>
                                     <label
                                         class="option-label flex items-center gap-2 text-xs select-none"
-                                        :class="circularConservationSeriesRows.length > 0 ? 'text-slate-700 cursor-pointer' : 'text-slate-400 cursor-not-allowed opacity-60'"
-                                        :title="circularConservationSeriesRows.length > 0 ? t('Draw the comparison rings. Generate runs their comparisons only while this is on.') : t('Add a comparison file in Pairwise Comparisons to enable Show Comparison Rings.')"
+                                        :class="circularConservationSeriesRows.length > 0 && !oneCircleShowRefusal('conservation') ? 'text-slate-700 cursor-pointer' : 'text-slate-400 cursor-not-allowed opacity-60'"
+                                        :title="oneCircleShowRefusal('conservation') || (circularConservationSeriesRows.length > 0 ? t('Draw the comparison rings. Generate runs their comparisons only while this is on.') : t('Add a comparison file in Pairwise Comparisons to enable Show Comparison Rings.'))"
                                     >
-                                        <input type="checkbox" :checked="circularConservation.enabled" @change="setCircularConservationShown($event.target.checked)" :disabled="!semanticMutationAvailable || circularConservationSeriesRows.length === 0" class="form-checkbox" data-testid="circular-show-comparison-rings">
+                                        <input type="checkbox" :checked="circularConservation.enabled" @change="setCircularConservationShown($event.target.checked)" :disabled="!semanticMutationAvailable || circularConservationSeriesRows.length === 0 || Boolean(oneCircleShowRefusal('conservation'))" class="form-checkbox" data-testid="circular-show-comparison-rings">
                                         <span>{{ t('Show Comparison Rings') }}</span>
                                     </label>
                                 </div>
@@ -6947,8 +6954,14 @@
                     <p class="font-semibold">{{ t('Comparison table rows were placed by position.') }}</p>
                     <notice-lines :lines="comparisonWarnings" v-slot="{ line: warning }"><p>{{ warning.message }}</p></notice-lines>
                 </div>
+                <!-- The inputs the shown Result left out because it draws one circle (Python's `oneCircleOmitted`): kept, not drawn. -->
+                <div v-if="oneCircleOmitted() && !processing"
+                     role="status" aria-live="polite" aria-atomic="true" data-testid="one-circle-omitted-notice"
+                     class="border-b border-amber-200 bg-amber-50 px-5 py-3 text-sm text-amber-900 shrink-0 break-words">
+                    <p>{{ oneCircleOmitted() }}</p>
+                </div>
                 <!-- Python's input summary of the shown Result: a record or a comparison table it draws nothing of. -->
-                <div v-if="shownInputSummary && shownInputSummary.warnings.length && !shownInputSummaryStale && !processing"
+                <div v-if="shownInputSummary && shownInputSummary.warningGroups.length && !shownInputSummaryStale && !processing"
                      role="status" aria-live="polite" aria-atomic="true" data-testid="input-summary-notice"
                      class="border-b border-amber-200 bg-amber-50 px-5 py-3 text-sm text-amber-900 shrink-0 break-words">
                     <!-- The heading sits over the warnings that leave input out only; a warning of an input drawn in full follows apart.
@@ -6959,7 +6972,7 @@
                     </div>
                 </div>
                 <!-- A live Feature visibility edit no render drew: the summary's counts are the last render's. -->
-                <div v-if="shownInputSummaryStale && shownInputSummary.warnings.length && !processing"
+                <div v-if="shownInputSummaryStale && shownInputSummary.warningGroups.length && !processing"
                      role="status" aria-live="polite" aria-atomic="true" data-testid="input-summary-stale"
                      class="border-b border-slate-200 bg-slate-50 px-5 py-2 text-xs text-slate-700 shrink-0 break-words">
                     <p>{{ t('The input summary counts the last render. Feature visibility changed since; Generate to count it again.') }}</p>
@@ -10611,7 +10624,7 @@
         <div v-if="hasSelection" class="flex justify-between items-end mb-1">
             <label class="input-label mb-0">{{ label }}</label>
             <button v-if="replace" type="button" @click.stop="uploadAvailable && $refs.input.click()" :disabled="!uploadAvailable" :aria-label="t('Replace {name}', { name: $attrs['data-input-aria-label'] || label })" class="text-[10px] text-blue-600 hover:text-blue-700 flex items-center gap-1"><i class="ph ph-arrow-counter-clockwise" aria-hidden="true"></i> {{ t('Replace') }}</button>
-            <button v-else @click.stop="clearFile" :disabled="!uploadAvailable" :aria-label="t('Remove {name}', { name: $attrs['data-input-aria-label'] || label })" class="text-[10px] text-red-600 hover:text-red-700 flex items-center gap-1"><i class="ph ph-trash" aria-hidden="true"></i> {{ t('Remove') }}</button>
+            <button v-else @click.stop="clearFile" :disabled="!removeAvailable" :aria-label="t('Remove {name}', { name: $attrs['data-input-aria-label'] || label })" class="text-[10px] text-red-600 hover:text-red-700 flex items-center gap-1"><i class="ph ph-trash" aria-hidden="true"></i> {{ t('Remove') }}</button>
         </div>
         <div class="flex items-center gap-1">
         <div
@@ -10648,6 +10661,7 @@
         </div>
         <!-- Outside the role=button zone, so the button's text equals its name; the zone's aria-describedby points here. -->
         <span v-if="drop" :id="dropHintId" class="block mt-1 text-center text-[10px] text-slate-500">{{ t('Choose several or drop them here.') }}</span>
+        <p v-if="addOff" class="ui-hint mt-1" data-file-add-off>{{ addOff }}</p>
         <select
             v-if="sessionFiles.length"
             class="form-input form-input-compact mt-1 w-full"

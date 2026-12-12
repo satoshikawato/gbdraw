@@ -1441,6 +1441,23 @@ const ringFileResources = (resources, base, rings) => rings.map((files, ringInde
  */
 const ringFileRefs = (resources, base, rings) => ringFileResources(resources, base, rings)
   .map((ids) => ids.map((resourceId) => fileRef(resourceId)));
+/**
+ * A LOSAT drawing's query files, one list of resource IDs per ring (`webFiles.conservationLosatFastaSources`). One
+ * circle searches no ring (`runAnalysis`), so there a shown ring also reaches Python as its comparison sequences
+ * (`conservationFastaFiles`), which Python does not read on one circle and names among what it leaves out
+ * (`oneCircleOmitted`).
+ * @param {{ resources: ResourceBuilder, drawing: CircularLayoutDraft & { circularConservation: { enabled?: unknown } },
+ *   losatQueryFastas: readonly (readonly ResourceEntry[])[], searched: boolean, webFiles: Record<string, unknown>,
+ *   diagramOptions: Record<string, unknown> }} target
+ */
+const writeLosatQueryFastas = ({ resources, drawing, losatQueryFastas, searched, webFiles, diagramOptions }) => {
+  if (losatQueryFastas.length === 0) return;
+  const ids = ringFileResources(resources, 'conservation-losat-fasta-files', losatQueryFastas);
+  webFiles.conservationLosatFastaSources = ids;
+  if (!searched && drawing.circularConservation.enabled === true && drawsOneCircle(drawing)) {
+    diagramOptions.conservationFastaFiles = ids.map((ring) => ring.map((resourceId) => fileRef(resourceId)));
+  }
+};
 // The table inputs whose committed file a rebuilt request keeps (`publicationFileRef`).
 const REQUEST_TABLE_FILE_SLOTS = Object.freeze(['d_color', 't_color', 'whitelist', 'qualifier_priority']);
 /**
@@ -5294,8 +5311,10 @@ const projectCanonicalRenderInput = ({
     const conservationBlastsAreDerived = (
       filesData.c_conservation_blasts_source === 'losat-cache'
     );
+    // The tables an earlier search derived are not sent on one circle, which searches none: the rings reach Python as
+    // their comparison sequences (`writeLosatQueryFastas`), as on the command line.
     const conservation = (
-      conservationSource === 'upload' || conservationBlastsAreDerived
+      conservationSource === 'upload' || (conservationBlastsAreDerived && !drawsOneCircle(drawing))
     ) && Array.isArray(filesData.c_conservation_blasts)
       ? filesData.c_conservation_blasts
       : [];
@@ -5334,10 +5353,7 @@ const projectCanonicalRenderInput = ({
     const losatQueryFastas = conservationSource !== 'losat' ? []
       : searchedRingFastas.length > 0 ? searchedRingFastas
         : ringGenomeFilesInRingOrder({ files: filesData, circularConservation: drawing.circularConservation });
-    if (losatQueryFastas.length > 0) {
-      // Each ring's LOSAT query files, one list of resource IDs per ring.
-      webFiles.conservationLosatFastaSources = ringFileResources(resources, 'conservation-losat-fasta-files', losatQueryFastas);
-    }
+    writeLosatQueryFastas({ resources, drawing, losatQueryFastas, searched: searchedRings.length > 0, webFiles, diagramOptions });
     if (searchedRings.length > 0) {
       diagramOptions.conservationBlastFiles = searchedRings.map(
         (entry, index) => fileRef(resources.addText(

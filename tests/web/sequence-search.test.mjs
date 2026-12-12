@@ -335,8 +335,6 @@ test('Use as search query adds a span as a query once; a removed query stays rem
   assert.equal(panel.programText.value, 'blastn');
 });
 
-// OV-2579: a click on Search blurs the query box, whose change event starts the read of the pasted text before the
-// click lands. While that read runs, Search stays on (the search waits for the read), so the click searches.
 test('on one circle Search is off with Python\'s reason: its hit set would not be drawn (OV-4086)', async () => {
   const { createSequenceSearch } = await import('../../gbdraw/web/js/app/sequence-search.js');
   const drawing = { id: 'circular', mode: 'circular', annotationSets: [], form: { multi_record_canvas: true }, adv: { circular_record_layout: 'one_circle' } };
@@ -353,12 +351,14 @@ test('on one circle Search is off with Python\'s reason: its hit set would not b
     revealSection: async () => {}
   });
   await panel.readQueries('>q\nACGT\n');
-  assert.equal(panel.searchDisabledReason.value, 'Region tracks are not drawn when several records share one circle.');
+  assert.equal(panel.searchDisabledReason.value, 'Region tracks are not drawn when several records share one circle. Turn off One circle to add a set.');
   await panel.search();
   drawing.adv.circular_record_layout = 'grid';
   assert.equal(panel.searchDisabledReason.value, '');
 });
 
+// OV-2579: a click on Search blurs the query box, whose change event starts the read of the pasted text before the
+// click lands. While that read runs, Search stays on (the search waits for the read), so the click searches.
 test('Search stays on while a pasted text is read, so a click right after the paste searches', async () => {
   const { createSequenceSearch } = await import('../../gbdraw/web/js/app/sequence-search.js');
   /** @type {() => void} */
@@ -393,7 +393,8 @@ test('Search stays on while a pasted text is read, so a click right after the pa
 const { ANNOTATION_RECORD_BINDING_KEY, annotationOptionsPayload } = await import('../../gbdraw/web/js/services/annotation-state.js');
 /** @param {string} uid @param {string[]} bindingKeys */
 const owner = (uid, bindingKeys) => ({ key: uid, requestKeys: [uid], ownsExpansions: true, bindingKeys, displaySource: uid, displaySelector: null });
-const runPanelSearch = async (ports = {}) => {
+// `readFirst: false` leaves the pasted text unread, so the search reads it itself.
+const runPanelSearch = async (ports = {}, { readFirst = true } = {}) => {
   const { createSequenceSearch } = await import('../../gbdraw/web/js/app/sequence-search.js');
   const drawing = { id: 'linear', mode: 'linear', annotationSets: [] };
   // The drawing shown; a case shows another one in its place.
@@ -440,7 +441,8 @@ const runPanelSearch = async (ports = {}) => {
   });
   ref.panel = panel;
   ref.shown = shown;
-  await panel.readQueries('>q\nACGT\n');
+  if (readFirst) await panel.readQueries('>q\nACGT\n');
+  else panel.panel.queryText = '>q\nACGT\n';
   await panel.search();
   return { panel, drawing, shown, added, sent };
 };
@@ -724,3 +726,36 @@ test('a hit set reply with a malformed threshold tally or unmatched subject ID i
     assert.throws(() => search.readSequenceSearchReply({ ...good, ...bad }), (error) => error.code === 'RESULT_INVALID', JSON.stringify(bad));
   }
 });
+
+// OV-4086 (receipt A2): a search started before One circle was turned on still adds its set when it finishes; the set
+// is kept and, like every set, not drawn while the drawing draws one circle.
+for (const turnedOnWhile of ['readSearchQueries', 'runLosatJobs']) {
+  test(`a search that finishes after One circle was turned on during ${turnedOnWhile} adds its set (OV-4086)`, async () => {
+    const circular = { id: 'circular', mode: 'circular', annotationSets: [], form: { multi_record_canvas: true }, adv: { circular_record_layout: 'grid' } };
+    const { added } = await runPanelSearch(({ panel }) => ({
+      state: { activeDrawing: () => circular },
+      addSearchSet: (_drawingId, set) => { circular.annotationSets.push(set); },
+      runLosatJobs: async () => {
+        if (turnedOnWhile === 'runLosatJobs') circular.adv.circular_record_layout = 'one_circle';
+        return { status: 'ok', results: [{ text: 'q\tX:1-100\t100\t16\t0\t0\t1\t16\t5\t20\t1e-5\t30\n' }] };
+      },
+      runHelper: async (operation, payload) => {
+        if (operation === 'readSearchQueries') {
+          // The search reads the pasted text itself; the user turns One circle on while it runs.
+          if (turnedOnWhile === 'readSearchQueries') circular.adv.circular_record_layout = 'one_circle';
+          return { result: { queries: [{ name: 'q', length: 16, program: 'blastn', reach: 16, fasta: '>q\nACGT\n' }] } };
+        }
+        return { result: {
+          annotationSet: { id: payload.search.setId, defaultStyle: { fill: '#c8607e', stroke: '#c8607e', fillOpacity: 0.85 }, keepHighlightOverlay: true,
+            annotations: [{ id: 'q#1', label: '', mark: 'highlight', lane: null, legendLabel: 'q', style: null, strand: '+',
+              target: { kind: 'coordinateSpan', record: payload.search.subjects[0].record, start: 5, end: 20, coordinateSpace: 'source' },
+              metadata: { query: 'q', program: 'blastn', identity: '100', alignment_length: '16', evalue: '1e-05', bitscore: '30' } }] },
+          hits: [{ annotationId: 'q#1', query: 'q', recordKey: 'card-b', start: 5, end: 20, strand: '+', identity: 100, alignmentLength: 16, evalue: 1e-5, bitscore: 30, qstart: 1, qend: 16 }],
+          rowsRead: 1, rowsKept: 1, thresholds: [], unmatchedRows: 0, unmatchedSubjectIds: []
+        } };
+      }
+    }), { readFirst: false });
+    assert.equal(circular.annotationSets.length, 1);
+    assert.equal(added.length, 0, 'the port the case replaced records nothing');
+  });
+}

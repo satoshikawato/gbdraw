@@ -100,7 +100,7 @@ test('on one circle every add of the Region Annotations panel and Add to annotat
     mode: 'circular', form: { multi_record_canvas: true }, adv: { circular_record_layout: recordLayout },
     annotationSets: [], selectedFeatures: { value: [{ scope: 'circular', record_key: 'k', biological_feature_id: 'f1' }] }
   });
-  const reason = 'Region tracks are not drawn when several records share one circle.';
+  const reason = 'Region tracks are not drawn when several records share one circle. Turn off One circle to add a set.';
   const oneCircle = withDrawings(layout('one_circle'));
   const editor = createAnnotationEditor({ state: oneCircle });
   assert.equal(editor.addRefusal(), reason);

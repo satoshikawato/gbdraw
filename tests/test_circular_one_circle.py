@@ -685,3 +685,16 @@ def test_neighbouring_record_band_arcs_differ_across_12_oclock_too() -> None:
         fills = [record_band_fill(index, count) for index in range(count)]
         assert all(fills[index] != fills[index - 1] for index in range(count)), count
 
+
+
+def test_a_ring_is_named_once_by_its_table_else_by_its_comparison_sequences() -> None:
+    # OV-4082: a ring given as a table with its comparison sequences was named twice (each file); a ring given only
+    # as sequences is named by them.
+    from gbdraw.api.options import one_circle_omissions
+
+    def names(**rings: object) -> list[str]:
+        return [item.name for item in one_circle_omissions(CircularDiagramOptions(**rings), None)]
+
+    sequences = [["a.fna"], ["b1.fna", "b2.fna"]]
+    assert names(conservation_blast_files=["a.tsv", "b.tsv"], conservation_sequence_files=sequences) == ["a.tsv", "b.tsv"]
+    assert names(conservation_sequence_files=sequences) == ["a.fna", "b1.fna", "b2.fna"]

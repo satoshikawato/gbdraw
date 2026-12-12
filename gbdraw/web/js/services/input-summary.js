@@ -11,9 +11,10 @@
 // Result's paint record keeps the Feature visibility its render drew (`drawn`,
 // app/result-paint-record.js); while the drawing's differs, the page says the
 // summary describes the last render and keeps its warnings back.
-import { INPUT_WARNINGS_OF_DRAWN_INPUT } from '../contracts/schema.generated.js';
+import { INPUT_WARNINGS_OF_DRAWN_INPUT, ONE_CIRCLE_INPUT_NOT_DRAWN } from '../contracts/schema.generated.js';
 import { ONE_CIRCLE_REFUSALS } from '../mode-profiles.js';
 import { diagnosticError } from '../utils/error-normalization.js';
+import { t } from '../utils/i18n.js';
 
 /**
  * @typedef {object} InputWarning
@@ -143,8 +144,10 @@ export const drawnInputSummaries = (summaries) => Object.freeze(
   summaries.map((entry) => Object.freeze({
     ...entry,
     warningGroups: Object.freeze(/** @type {const} */ (['left-out', 'drawn-in']).flatMap((kind) => {
-      // A warning of an input drawn in full (Python's `INPUT_WARNINGS_OF_DRAWN_INPUT`) leaves nothing out.
-      const warnings = entry.warnings.filter((warning) => INPUT_WARNINGS_OF_DRAWN_INPUT.includes(warning.code) === (kind === 'drawn-in'));
+      // A warning of an input drawn in full (Python's `INPUT_WARNINGS_OF_DRAWN_INPUT`) leaves nothing out. The inputs
+      // one circle leaves out are named by the one-circle notice (`oneCircleOmittedText`), not here again.
+      const warnings = entry.warnings.filter((warning) => warning.code !== ONE_CIRCLE_INPUT_NOT_DRAWN
+        && INPUT_WARNINGS_OF_DRAWN_INPUT.includes(warning.code) === (kind === 'drawn-in'));
       return warnings.length ? [Object.freeze({ kind, warnings: Object.freeze(warnings) })] : [];
     }))
   }))
@@ -160,3 +163,27 @@ export const drawnInputSummaries = (summaries) => Object.freeze(
 export const inputSummaryOf = (summaries, resultIndex, resultName) => (
   summaries.find((entry) => entry.resultIndex === resultIndex && entry.resultName === resultName) ?? null
 );
+
+/**
+ * An input one circle left out, as the notices name it.
+ * @param {OneCircleOmission} omission
+ */
+const omissionName = ({ kind, name }) => (
+  kind === 'regions' ? t('region annotation set "{name}"', { name })
+    : kind === 'depth' ? t('Depth TSV "{name}"', { name }) : t('comparison "{name}"', { name })
+);
+
+/**
+ * What a Result on one circle did not draw (Python's `oneCircleOmitted`, never derived again here), with what becomes
+ * of it: the notice above the Result names every input, a settings section only those of its `kind`; '' when there
+ * are none.
+ * @param {InputSummary | null} summary The shown Result's summary.
+ * @param {import('../mode-profiles.js').OneCircleRefusedInput} [kind]
+ * @returns {string}
+ */
+export const oneCircleOmittedText = (summary, kind) => {
+  const omitted = (summary === null ? [] : summary.oneCircleOmitted).filter((omission) => kind === undefined || omission.kind === kind);
+  return omitted.length ? t('Not drawn on one circle: {names}. They stay in this drawing and are drawn again when One circle is off.', {
+    names: omitted.map(omissionName).join(', ')
+  }) : '';
+};

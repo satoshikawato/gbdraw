@@ -46,6 +46,7 @@ import { msg, t } from '../utils/i18n.js';
 import { askTrackSourceRemoval } from './track-slot-edits.js';
 import { ringRowsSwapCrossesAxis } from './circular-track-slots.js';
 import { searchedRingSources } from '../services/circular-conservation-keys.js';
+import { oneCircleRefusalText, oneCircleShowRefusalText } from '../services/one-circle-layout.js';
 /** @import { SavedTrackLayout } from './feature-editor/placement-actions.js' */
 /** @import { DiagramMode, DrawingState, SessionBusy, WebState } from '../state.js' */
 /** @import { AskingStackPorts, SwitchedTrackRow } from './track-slot-edits.js' */
@@ -593,6 +594,8 @@ export const createCircularConservationSeriesPanel = ({
    */
   const setCircularConservationUploadFiles = (nextFiles) => shownAction('circular', (drawing) => {
     const sourceFiles = normalizeFileList(nextFiles);
+    // On one circle the tables can be removed, not chosen (the uploader's choice is off there).
+    if (sourceFiles.length > 0 && oneCircleRefusalText(drawing, 'conservation')) return oneCircleRefusalText(drawing, 'conservation');
     /** @param {() => void} [turnOffReaching] */
     const apply = (turnOffReaching) => {
       changeRingSourceFiles(state, drawing, sourceFiles.length > 0 ? RING_FILE_ADDED : RING_FILE_REMOVED, () => {
@@ -697,11 +700,15 @@ export const createCircularConservationSeriesPanel = ({
   // Comparison Rings, and a ring row's name or color.
   /** @param {'losat' | 'upload'} source */
   const changeCircularConservationSource = (source) => shownAction('circular', (drawing) => {
+    // Run LOSAT is off on one circle, which draws no ring; Upload BLAST TSV keeps the tables as they are.
+    if (source === 'losat' && oneCircleRefusalText(drawing, 'conservation')) return oneCircleRefusalText(drawing, 'conservation');
     changeRingSourceFiles(state, drawing, RING_SOURCE_CHANGED, () => { drawing.circularConservation.source = source; });
     reconcileCircularConservation(drawing);
   }, DURING_RUN_REFUSED);
-  /** @param {boolean} shown */
+  /** @param {boolean} shown Off on one circle: the switch keeps its value. */
   const setCircularConservationShown = (shown) => shownAction('circular', (drawing) => {
+    const off = oneCircleShowRefusalText(drawing, 'conservation');
+    if (off) return off;
     drawing.circularConservation.enabled = shown;
     refreshCircularConservationSlots(drawing);
   });
@@ -793,6 +800,7 @@ const createRingRowFileEdits = ({ state, shownAction, setRingGenomeLists }) => {
     const picked = Array.from(event?.target?.files || []).filter(Boolean);
     if (event?.target) event.target.value = '';
     if (picked.length === 0) return;
+    if (oneCircleRefusalText(drawing, 'conservation')) return oneCircleRefusalText(drawing, 'conservation');
     const added = picked.map((file) => /** @type {InputFileRef} */ (registerChosenComparisonFile(state, file)));
     setRingRowFiles(drawing, Number(rowIndex), [...(ringRowFiles(drawing)[Number(rowIndex)] || []), ...added], RING_FILE_REPLACED);
   }, DURING_RUN_REFUSED);
@@ -831,6 +839,7 @@ export const createCircularConservationComparisonFiles = ({
     const target = event?.target || null;
     const selectedFile = Array.from(target?.files || []).filter(Boolean)[0] || null;
     if (!selectedFile) return;
+    if (oneCircleRefusalText(drawing, 'conservation')) return oneCircleRefusalText(drawing, 'conservation');
     const selectedRef = /** @type {InputFileRef} */ (state.inputFiles.registerFile(selectedFile));
     // D12: the Python ring reader names a GenBank or DDBJ row after it is added
     // (`keepRecordLabelDefault` ends a failed read). Generate waits for these reads before it reads the row labels.

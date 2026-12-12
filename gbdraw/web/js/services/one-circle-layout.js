@@ -14,7 +14,7 @@ import { WEB_UX_PROFILE } from '../web-ux-profile.js';
 import { projectOptionalNumber } from '../utils/optional-positive-number.js';
 import { isPlainObject } from '../utils/contract-shape.js';
 import { reasonText } from '../utils/error-normalization.js';
-import { tm } from '../utils/i18n.js';
+import { joinSentences, t, tm } from '../utils/i18n.js';
 /** @import { ObjectShape } from '../utils/contract-shape.js' */
 /** @import { CanonicalCircularLayout } from '../contracts/request.generated.js' */
 /** @import { GcContentMode, OneCircleRefusedInput } from '../mode-profiles.js' */
@@ -108,8 +108,8 @@ export const circularRecordLayoutOf = (drawing) => {
 export const drawsOneCircle = (drawing) => circularRecordLayoutOf(drawing) === 'one_circle';
 
 /**
- * Why a drawing refuses an input of `kind` before it is added: while its draft draws one circle, the reason Python's
- * refusal of a one-circle request with that input names (`ONE_CIRCLE_REFUSALS`), which the wording owner words;
+ * Why a drawing refuses an input of `kind` before it is added: while its draft draws one circle, the reason of the
+ * warning Python writes for that input when it leaves it out (`ONE_CIRCLE_REFUSALS`), which the wording owner words;
  * '' when the draft draws it. A Linear drawing keeps its Circular fields but draws no circle.
  * @param {CircularLayoutDraft & { mode: string }} drawing
  * @param {OneCircleRefusedInput} kind
@@ -119,15 +119,42 @@ export const oneCircleRefusal = (drawing, kind) => (
   drawing.mode === 'circular' && drawsOneCircle(drawing) ? ONE_CIRCLE_REFUSALS[kind] : ''
 );
 /**
- * `oneCircleRefusal` as it shows: the wording owner's text for its reason, the text Generate's refusal shows; ''
- * when the drawing takes the input.
+ * What a control that one circle turns off says: the sentence of the command's warning for an input of `kind` (the
+ * wording owner's text for its reason), then how to add one again; '' when the drawing takes the input.
+ * @param {CircularLayoutDraft & { mode: string }} drawing
+ * @param {OneCircleRefusedInput} kind
+ * @param {() => string} next The second sentence.
+ */
+const refusalWithNextStep = (drawing, kind, next) => {
+  const reason = oneCircleRefusal(drawing, kind);
+  return reason ? joinSentences(tm(/** @type {string} */ (reasonText(reason))), next()) : '';
+};
+/**
+ * Why an add of an input of `kind` is off (a button, a file choice, Run LOSAT): `oneCircleRefusal` worded, with how
+ * to add one; '' when the drawing takes the input.
  * @param {CircularLayoutDraft & { mode: string }} drawing
  * @param {OneCircleRefusedInput} kind
  */
-export const oneCircleRefusalText = (drawing, kind) => {
-  const reason = oneCircleRefusal(drawing, kind);
-  return reason ? tm(/** @type {string} */ (reasonText(reason))) : '';
-};
+export const oneCircleRefusalText = (drawing, kind) => refusalWithNextStep(drawing, kind, () => (
+  kind === 'regions' ? t('Turn off One circle to add a set.')
+    : kind === 'depth' ? t('Turn off One circle to add a Depth TSV.') : t('Turn off One circle to add comparisons.')
+));
+/**
+ * Why a Show switch of an input of `kind` (Show Depth, Show Comparison Rings) is off; its value stays as it was.
+ * @param {CircularLayoutDraft & { mode: string }} drawing
+ * @param {OneCircleRefusedInput} kind
+ */
+export const oneCircleShowRefusalText = (drawing, kind) => refusalWithNextStep(drawing, kind, () => t('Turn off One circle to show them.'));
+/**
+ * A handler that adds an input of `kind`: `action` runs when the drawing takes the input; on one circle nothing
+ * changes and the reason returns (`oneCircleRefusalText`), as from a turned-off control.
+ * @template T
+ * @param {CircularLayoutDraft & { mode: string }} drawing
+ * @param {OneCircleRefusedInput} kind
+ * @param {() => T} action
+ * @returns {T | string}
+ */
+export const unlessOneCircle = (drawing, kind, action) => oneCircleRefusalText(drawing, kind) || action();
 
 /** The layout a fresh drawing draws, which a one-circle Session without a left layout returns to. */
 const FRESH_LAYOUT = /** @type {LeftRecordLayout} */ (WEB_UX_PROFILE.circular.gridByDefault ? 'grid' : 'separate');

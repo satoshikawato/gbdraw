@@ -27,7 +27,7 @@ const { duplicateDrawingState } = await import('../../gbdraw/web/js/services/con
 const { createDefaultCircularTrackSlots } = await import('../../gbdraw/web/js/services/circular-track-slot-model.js');
 const {
   CIRCULAR_RECORD_LAYOUTS, ONE_CIRCLE_LIMITS, chooseRecordLayout, circularRecordLayoutOf, oneCircleLeftOfRequest,
-  oneCircleRefusal, readOneCircleLeft
+  oneCircleRefusal, oneCircleRefusalText, oneCircleShowRefusalText, readOneCircleLeft, unlessOneCircle
 } = await import('../../gbdraw/web/js/services/one-circle-layout.js');
 const { readGcContentMode, GC_CONTENT_MODES } = await import('../../gbdraw/web/js/mode-profiles.js');
 const { MODE_PROFILE_DATA } = await import('../../gbdraw/web/js/mode-profiles.generated.js');
@@ -49,7 +49,7 @@ test('the layouts and limits are Python\'s, read from the generated request cont
   });
 });
 
-test('one circle refuses the inputs Python\'s one-circle refusal names, with its reason; other layouts take them (OV-4086)', () => {
+test('one circle turns off adding the inputs it does not draw, by the kinds Python names; other layouts take them (OV-4086)', () => {
   assert.deepEqual(MODE_PROFILE_DATA.oneCircleRefusals, {
     depth: 'ONE_CIRCLE_DEPTH', conservation: 'ONE_CIRCLE_CONSERVATION', regions: 'ONE_CIRCLE_REGIONS'
   });
@@ -57,6 +57,23 @@ test('one circle refuses the inputs Python\'s one-circle refusal names, with its
   for (const layout of ['grid', 'separate']) assert.equal(oneCircleRefusal({ mode: 'circular', ...draft(layout) }, 'regions'), '');
   // A Linear drawing keeps the Circular fields it last had; it draws no circle.
   assert.equal(oneCircleRefusal({ mode: 'linear', ...draft('one_circle') }, 'regions'), '');
+});
+
+test('a turned-off add says why in the words of the command\'s warning and how to add it again (OV-4086)', () => {
+  const oneCircle = { mode: 'circular', ...draft('one_circle') };
+  assert.equal(oneCircleRefusalText(oneCircle, 'regions'),
+    'Region tracks are not drawn when several records share one circle. Turn off One circle to add a set.');
+  assert.equal(oneCircleRefusalText(oneCircle, 'depth'),
+    'Depth tracks are not drawn when several records share one circle. Turn off One circle to add a Depth TSV.');
+  assert.equal(oneCircleRefusalText(oneCircle, 'conservation'),
+    'Conservation rings are not drawn when several records share one circle. Turn off One circle to add comparisons.');
+  assert.equal(oneCircleShowRefusalText(oneCircle, 'depth'),
+    'Depth tracks are not drawn when several records share one circle. Turn off One circle to show them.');
+  assert.equal(oneCircleRefusalText({ mode: 'circular', ...draft('grid') }, 'depth'), '');
+  assert.equal(oneCircleShowRefusalText({ mode: 'circular', ...draft('grid') }, 'conservation'), '');
+  // A handler that adds runs only when the drawing takes the input; on one circle it returns the reason.
+  assert.equal(unlessOneCircle(oneCircle, 'depth', () => 'added'), oneCircleRefusalText(oneCircle, 'depth'));
+  assert.equal(unlessOneCircle({ mode: 'circular', ...draft('grid') }, 'depth', () => 'added'), 'added');
 });
 
 test('leaving one circle returns to the layout it left with the GC values it left', () => {
@@ -166,4 +183,68 @@ test('choosing one circle with a custom stack is one History step without the Hi
   await app.undoHistory();
   assert.deepEqual(settings(drawing), onCircle, 'Undo of leaving puts one circle and its settings back');
   assert.equal(drawing.form.suppress_skew, true);
+});
+
+test('on one circle an add of a Depth TSV or a comparison, Run LOSAT and the Show switches answer why and change nothing; removals stay open (OV-4086)', async () => {
+  const app = createAppSetup();
+  app.selectDrawing('circular');
+  const drawing = state.activeDrawing();
+  drawing.form.multi_record_canvas = false;
+  const file = (name, text = 'chr\t1\t3\n') => new File([text], name);
+  const picked = (name) => /** @type {any} */ ({ target: { files: [file(name, '>r\nACGT\n')], value: 'x' } });
+  // Kept from before one circle: a Depth TSV and an uploaded comparison table.
+  await app.uploadCircularDepthFile(0, file('kept.tsv'));
+  assert.ok(app.getCircularDepthFile(0));
+  drawing.circularConservation.source = 'upload';
+  await app.setCircularConservationUploadFiles([file('kept.blast', 'q\ts\t90\t10\t0\t0\t1\t10\t1\t10\t1e-5\t20\n')]);
+  const inputs = () => JSON.parse(JSON.stringify({
+    depth: drawing.files.c_depth, depthTracks: drawing.adv.depth_tracks, showDepth: drawing.form.show_depth,
+    rings: drawing.circularConservation, blasts: drawing.files.c_conservation_blasts, fastas: drawing.files.c_conservation_fastas
+  }));
+  for (const kind of /** @type {const} */ (['depth', 'conservation'])) {
+    assert.equal(app.oneCircleAddRefusal(kind), '', `${kind}: the grid takes it`);
+    assert.equal(app.oneCircleShowRefusal(kind), '');
+  }
+  drawing.form.multi_record_canvas = true;
+  drawing.adv.circular_record_layout = 'one_circle';
+  const depthOff = oneCircleRefusalText(drawing, 'depth');
+  const ringsOff = oneCircleRefusalText(drawing, 'conservation');
+  // The template's readers are the owner's texts for the shown drawing.
+  assert.equal(app.oneCircleAddRefusal('depth'), depthOff);
+  assert.equal(app.oneCircleAddRefusal('conservation'), ringsOff);
+  assert.equal(app.oneCircleShowRefusal('depth'), oneCircleShowRefusalText(drawing, 'depth'));
+  assert.equal(app.oneCircleShowRefusal('conservation'), oneCircleShowRefusalText(drawing, 'conservation'));
+  const kept = inputs();
+  const ADDS = {
+    'a Depth TSV': () => app.uploadCircularDepthFile(1, file('new.tsv')),
+    'a Depth TSV Replace': () => app.uploadCircularDepthFile(0, file('other.tsv')),
+    'Add TSV': () => app.addCircularDepthTrack(),
+    'Show Depth': () => app.setTrackShown('show_depth', !drawing.form.show_depth),
+    'a comparison table': () => app.setCircularConservationUploadFiles([...drawing.files.c_conservation_blasts, file('new.blast')]),
+    'Show Comparison Rings': () => app.setCircularConservationShown(!drawing.circularConservation.enabled),
+    'Run LOSAT': () => app.changeCircularConservationSource('losat')
+  };
+  for (const [name, add] of Object.entries(ADDS)) {
+    const reason = name.startsWith('Show') ? app.oneCircleShowRefusal(name === 'Show Depth' ? 'depth' : 'conservation')
+      : name === 'Run LOSAT' || name === 'a comparison table' ? ringsOff : depthOff;
+    assert.equal(await add(), reason, `${name} answers why`);
+    assert.deepEqual(inputs(), kept, `${name} changes nothing`);
+  }
+  drawing.circularConservation.source = 'losat';
+  const losatKept = inputs();
+  for (const [name, add] of Object.entries({
+    'Add comparison sequence': () => app.addCircularConservationComparisonFile(picked('new.fasta')),
+    'a ring row\'s Add file': () => app.addRingRowFiles(0, picked('row.fasta'))
+  })) {
+    assert.equal(await add(), ringsOff, `${name} answers why`);
+    assert.deepEqual(inputs(), losatKept, `${name} changes nothing`);
+  }
+  drawing.circularConservation.source = 'upload';
+  // A kept input can still be removed.
+  await app.uploadCircularDepthFile(0, null);
+  assert.equal(app.getCircularDepthFile(0), null, 'Remove of a Depth TSV');
+  await app.setCircularConservationUploadFiles([]);
+  assert.equal(drawing.files.c_conservation_blasts.length, 0, 'Remove of a comparison table');
+  drawing.adv.circular_record_layout = 'grid';
+  drawing.form.multi_record_canvas = false;
 });

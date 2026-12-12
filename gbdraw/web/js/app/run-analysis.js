@@ -20,6 +20,7 @@ import { validateAnnotationWarnings } from '../services/session-feature-metadata
 import { msg, numberText, t, tm, tn } from '../utils/i18n.js';
 import { validateComparisonWarnings } from '../services/comparison-warnings.js';
 import { drawnInputSummaries, validateInputSummaries } from '../services/input-summary.js';
+import { drawsOneCircle } from '../services/one-circle-layout.js';
 import { draftDrawsDepth } from '../services/track-legend-rows.js';
 import { trackHidesOn } from '../services/setting-application.js';
 import { normalizeResultLabelFits } from '../services/label-fit.js';
@@ -3885,7 +3886,9 @@ export const createRunAnalysis = ({
             drawing.circularConservation.reference = ['query', 'subject'].includes(rawReference)
               ? rawReference
               : 'auto';
-          } else {
+          } else if (!drawsOneCircle(drawing)) {
+            // One circle draws no ring, so it searches none: the request names the rings' sequences instead, and
+            // Python names each ring it leaves out (`buildCanonicalRenderRequest`).
             const comparisonFiles = circularConservationSourceFiles;
             if (comparisonFiles.length === 0) {
               throw new Error('Please upload at least one comparison sequence file for Pairwise Comparisons.');

@@ -894,6 +894,8 @@ export const ColorValueControl = {
  *   Circular Add files zone)
  * @property {boolean} [parentStep] the parent's `update:modelValue` handler records the History step itself
  *   (the Circular Add files writer's "Add File"): the uploader opens none
+ * @property {string} [addOff] why no file can be chosen now, shown under the zone ('' or absent: files can be chosen); a
+ *   chosen file can still be removed (one circle, OV-4086)
  */
 
 /**
@@ -966,10 +968,20 @@ const startChosenFileWork = (props, chosen) => {
 // `inspectionFailed` is the slot's existing inspection status, passed by the
 // parent that shows its message (for example "No records were found"): a
 // selected file whose inspection failed is not shown as ready (UI-08).
+/**
+ * When a FileUploader takes a file: a choice, a Replace and a drop need no Session operation running and no `addOff`;
+ * Remove needs the first only.
+ * @param {FileUploaderProps} props
+ */
+const fileUploaderAvailability = (props) => {
+  const removeAvailable = computed(() => !state.sessionOperationAvailability());
+  return { removeAvailable, uploadAvailable: computed(() => removeAvailable.value && !props.addOff) };
+};
+
 export const FileUploader = {
   template: '#file-uploader-template',
   components: { HelpTip },
-  props: ['label', 'accept', 'modelValue', 'small', 'multiple', 'testId', 'afterChange', 'requestClear', 'importStep', 'inspectionFailed', 'fileKind', 'help', 'replace', 'drop', 'parentStep'],
+  props: ['label', 'accept', 'modelValue', 'small', 'multiple', 'testId', 'afterChange', 'requestClear', 'importStep', 'inspectionFailed', 'fileKind', 'help', 'replace', 'drop', 'parentStep', 'addOff'],
   emits: ['update:modelValue', 'clearRequest'],
   /**
    * @param {FileUploaderProps} props
@@ -978,7 +990,7 @@ export const FileUploader = {
   setup(props, { emit }) {
     const input = ref(null);
     const helpId = `file-help-${useId()}`;
-    const uploadAvailable = computed(() => !state.sessionOperationAvailability());
+    const { removeAvailable, uploadAvailable } = fileUploaderAvailability(props);
     const selectedFiles = computed(() => {
       if (Array.isArray(props.modelValue)) return props.modelValue.filter(Boolean);
       return props.modelValue ? [props.modelValue] : [];
@@ -1111,7 +1123,7 @@ export const FileUploader = {
       }
     };
     return {
-      input, root, zone, helpId, handleFile, chooseSessionFile, clearFile, hasSelection, selectedLabel, sessionFiles, uploadAvailable,
+      input, root, zone, helpId, handleFile, chooseSessionFile, clearFile, hasSelection, selectedLabel, sessionFiles, uploadAvailable, removeAvailable,
       dragging, dragOver, dropFiles, dropHintId
     };
   }

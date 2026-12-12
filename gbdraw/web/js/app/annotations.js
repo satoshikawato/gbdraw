@@ -189,8 +189,8 @@ export const createAnnotationEditor = ({
   };
   /**
    * Why the panel's adds and Select region's Add to annotation set are off, worded; '' when they are on. One circle
-   * draws no region track, and Python refuses a request with one (OV-4086): while the draft draws one circle, no set
-   * or row is added, and a set it holds can still be edited or removed.
+   * draws no region track (OV-4086): while the draft draws one circle, no set or row is added, and a set it holds
+   * can still be edited or removed; Generate draws the figure without it and names it.
    */
   const addRefusal = () => oneCircleRefusalText(state.activeDrawing(), 'regions');
   // What keeps an add from running: a Session operation (its busy outcome), else one circle (the refusal's text).

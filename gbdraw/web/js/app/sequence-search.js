@@ -137,9 +137,16 @@ const followDrawingCopy = (searched, drawing, copy) => {
  */
 const searchOffReason = (shown, drawing, panel, queries) => {
   if (!shown) return t('Generate to search');
-  // One circle draws no region track: Python refuses the set a search would add (OV-4086).
-  const refusal = oneCircleRefusalText(drawing, 'regions');
-  if (refusal) return refusal;
+  // One circle draws no region track, so it draws no set a search would add (OV-4086).
+  return oneCircleRefusalText(drawing, 'regions') || queryOffReason(panel, queries);
+};
+/**
+ * Why the queries cannot be searched; '' when they can. A search that runs checks only this once its text is read: a
+ * search started before One circle was turned on still adds its set, kept and not drawn like the others (OV-4086).
+ * @param {ReturnType<typeof initialPanel>} panel
+ * @param {{ unread: () => boolean }} queries
+ */
+const queryOffReason = (panel, queries) => {
   // A text not read yet, or whose read still runs, is read when Search runs: Search waits for it (OV-2579).
   const unread = queries.unread();
   if (panel.queryError && !unread) return t('Correct the query to search');
@@ -176,7 +183,7 @@ export const createSequenceSearch = ({
     try {
       await queries.readQueries(panel.queryText);
       // The read may refuse the text or find no query; its reason then shows.
-      if (searchDisabledReason.value || load !== loads) return;
+      if (readAxisRecords().length === 0 || queryOffReason(panel, queries) || load !== loads) return;
       const drawing = state.activeDrawing();
       // The records of the shown Result, as last generated (receipt): never the draft's (review r2 B1).
       const bindings = readRecordBindings();

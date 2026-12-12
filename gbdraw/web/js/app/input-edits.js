@@ -8,6 +8,7 @@
 import { normalizeInputType } from '../services/input-types.js';
 import { msg } from '../utils/i18n.js';
 import { circularDepthRepresentatives, getLinearDepthFile } from './depth-tracks.js';
+import { unlessOneCircle } from '../services/one-circle-layout.js';
 /** @import { DiagramMode, DrawingState, LinearSeq, SessionBusy } from '../state.js' */
 /** @import { InputFileCandidate, InputFileRef } from '../services/history-files.js' */
 /** @import { LinearSourceGroup } from '../services/linear-sources.js' */
@@ -64,10 +65,14 @@ export const createInputUploads = ({
       confirm: (sites, pickHolds) => (file ? askCircularSourceReplacement(sites, file, pickHolds) : null)
     }) : undefined;
   });
-  /** @param {number} index @param {File | null} file */
-  const uploadCircularDepthFile = (index, file) => shownAction('circular', (drawing) => (
-    replaceFromShownDrawing(circularDepthRepresentatives(drawing)[Number(index)] || null, file, () => replaceCircularDepthFile(drawing, index, file))
-  ));
+  /**
+   * A Depth TSV chosen, replaced or removed; on one circle only a removal applies (the uploader's choice is off there).
+   * @param {number} index @param {File | null} file
+   */
+  const uploadCircularDepthFile = (index, file) => shownAction('circular', (drawing) => {
+    const replace = () => replaceFromShownDrawing(circularDepthRepresentatives(drawing)[Number(index)] || null, file, () => replaceCircularDepthFile(drawing, index, file));
+    return file ? unlessOneCircle(drawing, 'depth', replace) : replace();
+  });
   /** @param {number} index @param {'gb' | 'gff' | 'fasta'} field @param {File | null} file */
   const uploadLinearSeqPrimaryFile = (index, field, file) => shownAction('linear', (drawing) => {
     const seq = drawing.linearSeqs[Number(index)];
