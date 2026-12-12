@@ -8,7 +8,7 @@ are in :data:`gbdraw.mode_profiles.OVERVIEW_PRESETS`; a value a request gives wi
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import TypeVar, cast
+from typing import TypedDict, TypeVar, cast
 
 from gbdraw.analysis.feature_density import FeatureDensityTrack, feature_density_track_from_fields
 from gbdraw.exceptions import ValidationError
@@ -28,6 +28,18 @@ from .options import (
 )
 
 _Options = TypeVar("_Options", CircularDiagramOptions, LinearDiagramOptions)
+
+
+class _StackShown(TypedDict):
+    """The keywords both modes' default stack builders take from the Overview: which tracks the stack shows."""
+
+    show_features: bool
+    show_depth: bool
+    depth_track_count: int
+    show_gc: bool
+    show_skew: bool
+    dinucleotide: str
+    feature_density_track_ids: tuple[str, ...]
 
 
 def overview_stack_refusal(option: str, *, preset: str = "--preset overview", without: str = "--preset") -> ValidationError:
@@ -90,7 +102,7 @@ def overview_tracks(options: _Options) -> _Options:
     track_ids = tuple(track.id for track in tracks)
     cfg = _resolved_config(options)
     count = _depth_track_count(options)
-    shown = {
+    shown: _StackShown = {
         "show_features": False,
         "show_depth": count > 0,
         "depth_track_count": max(1, count),
