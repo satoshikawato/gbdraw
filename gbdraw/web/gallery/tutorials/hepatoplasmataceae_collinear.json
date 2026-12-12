@@ -255,7 +255,7 @@
     },
     {
       "title": "Find collinear blocks with LOSATP",
-      "body": "In Comparison, click Run LOSAT. Open Comparison Settings, press LOSATP under LOSAT Mode, and set LOSATP mode to Collinear blocks. Clear Max target seqs (Collinear blocks fills in 5) and select Build similarity groups with within-record searches. Click Generate Diagram. Collinear blocks join protein matches that keep the same local order between neighboring rows: blue for the same orientation, red for inverted.",
+      "body": "In Comparison, click Run LOSAT. Open Comparison Settings, press LOSATP under LOSAT Mode, and set LOSATP mode to Collinear blocks. Clear Max target seqs (Collinear blocks fills in 5) and select Build similarity groups with within-record searches. Under Search limits, set Max hits per protein for groups to 5; the Gallery figure was drawn with this limit. Click Generate Diagram. Collinear blocks join protein matches that keep the same local order between neighboring rows: blue for the same orientation, red for inverted.",
       "table": {
         "columns": [
           "Setting",
@@ -281,6 +281,10 @@
           [
             "Build similarity groups with within-record searches",
             "On"
+          ],
+          [
+            "Max hits per protein for groups",
+            "5"
           ]
         ]
       },
