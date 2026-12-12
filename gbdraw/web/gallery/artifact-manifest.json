@@ -65,8 +65,8 @@
       "sha256": "12e3cc7c9e94e58fd3c0b0533f4a072dbe8894788c2450e1dcbb7511e6322969"
     },
     "gallery/examples/tobacco-chloroplast.svg": {
-      "bytes": 1393292,
-      "sha256": "0c177017f4081e02c8c4d80d1e84f1e9f42c22164ad4427b68a9d8a3c958e3ca"
+      "bytes": 1393947,
+      "sha256": "b9642deccae0cb0147a1562390377bfa448dc52b829590013f335cb4c337ec0c"
     },
     "gallery/examples/vibrio-harveyi-group-collinear.svg": {
       "bytes": 14498595,
@@ -121,8 +121,8 @@
       "sha256": "6fd6eab85bc6d0adbbc0e3a5769112ff92ae2cf70ec3927009b94a9d4a8e88ea"
     },
     "gallery/sessions/tobacco-chloroplast.gbdraw": {
-      "bytes": 189834,
-      "sha256": "26b453a511a64b29956ffcfea5ddc5fdd74f37fab5accbcb6e9611696aad6e9a"
+      "bytes": 190041,
+      "sha256": "117b5c4a3fabd164d214ba48abf218584ed0d6f28b9afa64b1cc9303605c02db"
     },
     "gallery/sessions/vibrio-harveyi-group-collinear.gbdraw": {
       "bytes": 21125185,
@@ -177,8 +177,8 @@
       "sha256": "29507cb0e4947c4e58b1220a5ba383914ba79e41b1b3703caf315b15e6fbec97"
     },
     "gallery/sources/tobacco-chloroplast.svg": {
-      "bytes": 218225,
-      "sha256": "9f1f9dca21467dd96b2955a0fe504b95e209d308b3a1a177bc7a3c864ef736e0"
+      "bytes": 218880,
+      "sha256": "4a6170086b56b1819163e4b4b5a76cbdb5f34e606a026638be3aca187b292d3b"
     },
     "gallery/sources/vibrio-harveyi-group-collinear.svg": {
       "bytes": 4699876,
@@ -233,8 +233,8 @@
       "sha256": "bb9b788d85156e5a1ff110b53cd03dbb40329c7a01c0c7adcf2b999211b7ca83"
     },
     "gallery/thumbnails/tobacco-chloroplast.webp": {
-      "bytes": 20726,
-      "sha256": "159cbccb60a06c852a8841aab19d8370113f1ae9a05d3204e6986e5c47e305b1"
+      "bytes": 20740,
+      "sha256": "e2c25749f4bdf6be49b3e6f3803a54041d8c0f7363aa75ee90475a7c0db4967a"
     },
     "gallery/thumbnails/vibrio-harveyi-group-collinear.webp": {
       "bytes": 7740,
