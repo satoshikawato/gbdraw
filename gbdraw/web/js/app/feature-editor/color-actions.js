@@ -339,6 +339,11 @@ const drawnByDefault = (drawing, features) => {
   return features.filter((feature) => matches.matchesAny(feature) === false && !getFeatureOverride(drawing.featureColorOverrides, feature));
 };
 
+// The types whose default colors draw a Legend row's drawers (`legendRowDrawers`), once each: the default colors its
+// color edit sets.
+/** @param {ReadonlyArray<{ type: string | null }>} rows @returns {string[]} */
+const drawersDefaultColorTypes = (rows) => [...new Set(rows.flatMap((row) => (row.type === null ? [] : [row.type])))];
+
 /** @param {FeatureColorActionsOptions} options */
 export const createFeatureColorActions = ({
   state,
@@ -1260,10 +1265,6 @@ export const createFeatureColorActions = ({
     const rules = getLegendRowRules(each);
     return { key: each, type: defaultColorType(drawing, each, getFeaturesForLegendCaption(each), rules), rules };
   });
-  // The types whose default colors draw a row's drawers (`legendRowDrawers`), once each: the default colors its color
-  // edit sets.
-  /** @param {ReturnType<typeof legendRowDrawers>} rows @returns {string[]} */
-  const drawersDefaultColorTypes = (rows) => [...new Set(rows.flatMap((row) => (row.type === null ? [] : [row.type])))];
   // OV-1281: the types whose default colors draw the row of `key`, none when no default color does (reads prepared
   // rule matches).
   /** @param {DrawingState} drawing @param {string} key */
