@@ -175,7 +175,7 @@
     },
     {
       "title": "Configure browser LOSAT",
-      "body": "In Comparison, choose Run LOSAT, open Settings, set LOSAT Mode to LOSATP, and set LOSATP mode to Similarity groups. The runtime controls are in the same Settings panel, under Performance.",
+      "body": "In Comparison, choose Run LOSAT, open Settings, set LOSAT Mode to LOSATP, and set LOSATP mode to Similarity groups. Under Search limits, set Max hits per protein for groups to 5; the Gallery figure was drawn with this limit. The runtime controls are in the same Settings panel, under Performance.",
       "table": {
         "columns": ["Setting", "Value"],
         "rows": [
@@ -188,7 +188,8 @@
           ["Bitscore", "100"],
           ["E-value", "1e-3"],
           ["Min identity (%)", "20"],
-          ["Min length", "0"]
+          ["Min length", "0"],
+          ["Max hits per protein for groups", "5"]
         ]
       },
       "note": "This is a large browser workload. The displayed 32 is a requested per-run maximum, not 32 guaranteed workers: Total threads = Safe caps the effective value to the safe browser budget. Similarity groups forms visualization groups; it does not infer phylogeny-based orthology.",
@@ -198,8 +199,8 @@
           "title": "Comparison settings",
           "media": {
             "src": "./media/majanivirus_orthogroup/manual-03-01-open-pairwise.webp",
-            "alt": "Open Comparison Settings with Run LOSAT active, the LOSATP button pressed, LOSATP mode set to Similarity groups, and result filters 100, 1e-3, 20, and 0.",
-            "caption": "Choose Run LOSAT, press LOSATP, select Similarity groups, and set result filters 100 / 1e-3 / 20 / 0."
+            "alt": "Open Comparison Settings with Run LOSAT active, the LOSATP button pressed, LOSATP mode set to Similarity groups, result filters 100, 1e-3, 20, and 0, and Max hits per protein for groups 5.",
+            "caption": "Choose Run LOSAT, press LOSATP, select Similarity groups, set result filters 100 / 1e-3 / 20 / 0, and set Max hits per protein for groups to 5."
           },
           "capture": {
             "source": "webapp",
