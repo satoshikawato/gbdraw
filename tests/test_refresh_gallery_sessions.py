@@ -315,6 +315,36 @@ def test_refresh_reopens_stored_protein_results_in_the_declared_mode() -> None:
     assert _reopen_for_publication(gallery_path.parent / TEST_INPUT_SESSION_FILES[0], same_name) == 1
 
 
+def test_refresh_reopens_the_web_bindings_of_stored_protein_results() -> None:
+    """A Web-saved Session's adopted comparison bindings follow the reopened request (OV-4205).
+
+    The Web saves, next to each stored protein comparison of the request, a
+    ``linearCanonicalComparisons`` binding naming its resource. The reopen
+    removes those resources, so the bindings that name them leave too, and the
+    pipeline marker's binding takes the declared mode; otherwise the
+    publication bridge refuses the Session (INPUT_INVALID/FIELDS).
+    """
+
+    session = _stored_protein_session(None)
+    session["webFiles"] = {
+        "bindings": {
+            "schema": 2,
+            "linearCanonicalComparisons": [
+                {"kind": "precomputedProteinComparison", "encoding": "canonicalTsv",
+                 "file": {"resourceId": "table-1", "name": "t.tsv", "type": "", "lastModified": 0}},
+                {"kind": "orthogroupResult", "encoding": "canonicalJson",
+                 "file": {"resourceId": "groups", "name": "g.json", "type": "", "lastModified": 0}},
+                {"kind": "generatedProteinComparison", "mode": "none", "pairs": [], "settings": {}},
+            ],
+        }
+    }
+
+    assert _reopen_for_publication(Path("hepatoplasmataceae_orthogroup.gbdraw"), session) == 1
+    assert session["webFiles"]["bindings"]["linearCanonicalComparisons"] == [
+        {"kind": "generatedProteinComparison", "mode": "orthogroup", "pairs": [], "settings": {}}
+    ]
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize(
     "session_path",
@@ -1093,6 +1123,29 @@ def test_replayed_gallery_sessions_have_no_declared_command_example() -> None:
         )
         is None
     )
+
+
+def test_refresh_embeds_the_files_the_tutorial_gives_the_reader() -> None:
+    """A stored Session takes the bytes of each file its tutorial gives under the same name (OV-4191).
+
+    A canonical TSV table is the request's encoding of a table, not a file, and stays.
+    """
+
+    embed = refresh_gallery_sessions_module._embed_reader_files
+    lambda_session = refresh_gallery_sessions_module._read_session_file(_session_path("lambda_basic_linear"))
+    lambda_session["resources"]["record-1-genbank"]["data"] = base64.b64encode(b"LOCUS older copy\n").decode()
+    assert embed(lambda_session, "lambda_basic_linear") == 1
+    record = lambda_session["resources"]["record-1-genbank"]
+    reader_file = (_GALLERY_ROOT.parent / "tutorial-data/lambda/NC_001416.gb").read_bytes()
+    assert base64.b64decode(record["data"]) == reader_file
+    assert record["size"] == len(reader_file)
+    assert embed(lambda_session, "lambda_basic_linear") == 0
+
+    tobacco = refresh_gallery_sessions_module._read_session_file(_session_path("tobacco-chloroplast"))
+    table = tobacco["resources"]["qualifier-priority-table"]
+    assert table["kind"] == "canonical-tsv"
+    assert embed(tobacco, "tobacco-chloroplast") == 0
+    assert tobacco["resources"]["qualifier-priority-table"] == table
 
 
 @pytest.mark.linear
