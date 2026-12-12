@@ -181,8 +181,10 @@ def main():
                 figure.locator('svg').evaluate("svg => { svg.style.width='1300px'; svg.style.height='auto'; }")
                 figure.locator('svg').screenshot(path=str(args.evidence_dir/f'{mode}-figure.png'))
                 figure.close()
+                # One title per block: Save asks before downloading a file name it already downloaded.
                 with page.expect_download() as download:
-                    page.evaluate("async () => { window.__GBDRAW_APP__.sessionTitle='S01 continuity'; await window.__GBDRAW_APP__.saveSessionWithTitle(); }")
+                    page.evaluate("async title => { window.__GBDRAW_APP__.sessionTitle=title; await window.__GBDRAW_APP__.saveSessionWithTitle(); }",
+                        f'S01 continuity {mode}')
                 session_path=args.evidence_dir/f'{mode}.gbdraw'; download.value.save_as(session_path)
                 load_session(page,session_path)
                 assert_deltas(page.evaluate(READ), dragged)
@@ -220,9 +222,9 @@ def main():
             load_session(page,ROOT / 'gbdraw/web/gallery/sessions/HmmtDNA_basic_circular.gbdraw')
             created=page.evaluate("""async () => {
               const a=window.__GBDRAW_APP__, {readFileText}=await import('./js/services/file-content-cache.js'),
-                {state}=await import('./js/state.js'),
-                text=await readFileText(state.inputFiles.fileOf(a.files.c_gb));
-              a.files.c_gb=state.inputFiles.registerFile(new File([text,'\\n',text], 'batch.gb', {type:'text/plain'}));
+                {state}=await import('./js/state.js'), card=state.activeDrawing().circularSources[0],
+                text=await readFileText(state.inputFiles.fileOf(card.gb));
+              await a.setCircularSourceFile(card.uid, 'gb', new File([text,'\\n',text], 'batch.gb', {type:'text/plain'}));
               a.adv.circular_grouping_intent='batch'; a.form.multi_record_canvas=false;
               a.form.circular_record_selector=''; a.form.plot_title='Batch continuity';
               a.adv.plot_title_position='top'; await a.refreshCircularRecordOrder();
