@@ -13,7 +13,6 @@ import { ONE_CIRCLE_PROFILE, ONE_CIRCLE_REFUSALS, readGcContentMode } from '../m
 import { WEB_UX_PROFILE } from '../web-ux-profile.js';
 import { classifyOptionalNumber, projectOptionalNumber } from '../utils/optional-positive-number.js';
 import { isPlainObject } from '../utils/contract-shape.js';
-import { reasonText } from '../utils/error-normalization.js';
 import { joinSentences, t, tm } from '../utils/i18n.js';
 /** @import { ObjectShape } from '../utils/contract-shape.js' */
 /** @import { CanonicalCircularLayout } from '../contracts/request.generated.js' */
@@ -120,9 +119,9 @@ export const circularRecordLayoutOf = (drawing) => {
 export const drawsOneCircle = (drawing) => circularRecordLayoutOf(drawing) === 'one_circle';
 
 /**
- * Why a drawing refuses an input of `kind` before it is added: while its draft draws one circle, the reason of the
- * warning Python writes for that input when it leaves it out (`ONE_CIRCLE_REFUSALS`), which the wording owner words;
- * '' when the draft draws it. A Linear drawing keeps its Circular fields but draws no circle.
+ * Why a drawing refuses an input of `kind` before it is added: while its draft draws one circle, the sentence of the
+ * warning Python writes for that input when it leaves it out (`ONE_CIRCLE_REFUSALS`), in English; '' when the draft
+ * draws it. A Linear drawing keeps its Circular fields but draws no circle.
  * @param {CircularLayoutDraft & { mode: string }} drawing
  * @param {OneCircleRefusedInput} kind
  * @returns {string}
@@ -131,15 +130,15 @@ export const oneCircleRefusal = (drawing, kind) => (
   drawing.mode === 'circular' && drawsOneCircle(drawing) ? ONE_CIRCLE_REFUSALS[kind] : ''
 );
 /**
- * What a control that one circle turns off says: the sentence of the command's warning for an input of `kind` (the
- * wording owner's text for its reason), then how to add one again; '' when the drawing takes the input.
+ * What a control that one circle turns off says: the sentence of the command's warning for an input of `kind`,
+ * translated, then how to add one again; '' when the drawing takes the input.
  * @param {CircularLayoutDraft & { mode: string }} drawing
  * @param {OneCircleRefusedInput} kind
  * @param {() => string} next The second sentence.
  */
 const refusalWithNextStep = (drawing, kind, next) => {
   const reason = oneCircleRefusal(drawing, kind);
-  return reason ? joinSentences(tm(/** @type {string} */ (reasonText(reason))), next()) : '';
+  return reason ? joinSentences(tm(reason), next()) : '';
 };
 /**
  * Why an add of an input of `kind` is off (a button, a file choice, Run LOSAT): `oneCircleRefusal` worded, with how

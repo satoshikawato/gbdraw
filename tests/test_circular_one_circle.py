@@ -558,16 +558,14 @@ def test_a_feature_density_track_draws_each_record_on_its_own_arc_on_one_shared_
 
 
 @pytest.mark.parametrize("kind", ["depth", "conservation", "regions"])
-def test_each_input_one_circle_leaves_out_is_worded_as_the_web_words_its_reason(kind: str) -> None:
-    from pathlib import Path
-
+def test_each_input_one_circle_leaves_out_is_worded_as_the_web_refuses_it(kind: str) -> None:
     from gbdraw.mode_profiles import ONE_CIRCLE_REFUSALS
+    from gbdraw.web_support.mode_profile_data import mode_profiles_payload
 
-    refusal = ONE_CIRCLE_REFUSALS[kind]  # type: ignore[index]
-    # The Web shows the reason's words (utils/error-normalization.js) where it refuses to add the input.
-    words = Path(__file__).resolve().parents[1] / "gbdraw" / "web" / "js" / "utils" / "error-normalization.js"
-    assert f"  {refusal.reason}: '{refusal.message}'," in words.read_text(encoding="utf-8")
-    assert _ONE_CIRCLE_WARNINGS[kind].endswith(f": {refusal.message}")
+    # The Web refuses to add the input in the sentence the generated mode profiles carry (no copy of its own).
+    sentence = ONE_CIRCLE_REFUSALS[kind]  # type: ignore[index]
+    assert mode_profiles_payload()["oneCircleRefusals"][kind] == sentence  # type: ignore[index]
+    assert _ONE_CIRCLE_WARNINGS[kind].endswith(f": {sentence}")
 
 
 def test_records_left_off_are_logged_and_still_counted_when_the_definition_is_hidden(caplog) -> None:

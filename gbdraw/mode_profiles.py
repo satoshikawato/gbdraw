@@ -8,7 +8,7 @@ import math
 import re
 from numbers import Integral, Real
 from types import MappingProxyType
-from typing import Literal, Mapping, NamedTuple, cast
+from typing import Literal, Mapping, cast
 
 from gbdraw.config.models.canvas import (
     LINEAR_AXIS_RULER_COLOR_PATHS,
@@ -200,24 +200,14 @@ ONE_CIRCLE_CONFIG_OVERRIDES: Mapping[str, object] = MappingProxyType(
 )
 
 
-class OneCircleRefusal(NamedTuple):
-    """Why several records on one circle do not draw an input: the reason the Web refuses to add it, and the
-    sentence that says so."""
-
-    reason: str
-    message: str
-
-
-# The inputs several records on one circle do not draw yet. A request with one draws without it and names it
-# (``OneCircleOmission``, one WARNING line each, in its sentence); the Web reads the reasons
-# (``oneCircleRefusals`` of the generated mode profiles) to refuse them before they are added.
+# The inputs several records on one circle do not draw yet, each with the sentence that says so. A request with one
+# draws without it and names it (``OneCircleOmission``, one WARNING line each, in its sentence); the Web reads the
+# sentences (``oneCircleRefusals`` of the generated mode profiles) to refuse them before they are added.
 OneCircleRefusedInput = Literal["depth", "conservation", "regions"]
-ONE_CIRCLE_REFUSALS: Mapping[OneCircleRefusedInput, OneCircleRefusal] = MappingProxyType({
-    "depth": OneCircleRefusal("ONE_CIRCLE_DEPTH", "Depth tracks are not drawn when several records share one circle."),
-    "conservation": OneCircleRefusal(
-        "ONE_CIRCLE_CONSERVATION", "Conservation rings are not drawn when several records share one circle."
-    ),
-    "regions": OneCircleRefusal("ONE_CIRCLE_REGIONS", "Region tracks are not drawn when several records share one circle."),
+ONE_CIRCLE_REFUSALS: Mapping[OneCircleRefusedInput, str] = MappingProxyType({
+    "depth": "Depth tracks are not drawn when several records share one circle.",
+    "conservation": "Conservation rings are not drawn when several records share one circle.",
+    "regions": "Region tracks are not drawn when several records share one circle.",
 })
 
 
@@ -234,7 +224,7 @@ class OneCircleOmission:
         """The WARNING line that names it: the input, then the sentence of its kind (``ONE_CIRCLE_REFUSALS``)."""
 
         subject = f"Region annotation set {self.name}" if self.kind == "regions" else self.name
-        return f"{subject}: {ONE_CIRCLE_REFUSALS[self.kind].message}"
+        return f"{subject}: {ONE_CIRCLE_REFUSALS[self.kind]}"
 
 
 def resolve_mode_profile_overrides(
@@ -331,7 +321,6 @@ __all__ = [
     "ModeProfile",
     "ONE_CIRCLE_CONFIG_OVERRIDES",
     "ONE_CIRCLE_REFUSALS",
-    "OneCircleRefusal",
     "OneCircleOmission",
     "OneCircleRefusedInput",
     "effective_linear_track_leaves",

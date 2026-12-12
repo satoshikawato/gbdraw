@@ -50,10 +50,11 @@ test('the layouts and limits are Python\'s, read from the generated request cont
 });
 
 test('one circle turns off adding the inputs it does not draw, by the kinds Python names; other layouts take them (OV-4086)', () => {
-  assert.deepEqual(MODE_PROFILE_DATA.oneCircleRefusals, {
-    depth: 'ONE_CIRCLE_DEPTH', conservation: 'ONE_CIRCLE_CONSERVATION', regions: 'ONE_CIRCLE_REGIONS'
-  });
-  assert.equal(oneCircleRefusal({ mode: 'circular', ...draft('one_circle') }, 'regions'), 'ONE_CIRCLE_REGIONS');
+  assert.deepEqual(Object.keys(MODE_PROFILE_DATA.oneCircleRefusals).sort(), ['conservation', 'depth', 'regions']);
+  assert.equal(
+    oneCircleRefusal({ mode: 'circular', ...draft('one_circle') }, 'regions'),
+    'Region tracks are not drawn when several records share one circle.'
+  );
   for (const layout of ['grid', 'separate']) assert.equal(oneCircleRefusal({ mode: 'circular', ...draft(layout) }, 'regions'), '');
   // A Linear drawing keeps the Circular fields it last had; it draws no circle.
   assert.equal(oneCircleRefusal({ mode: 'linear', ...draft('one_circle') }, 'regions'), '');
