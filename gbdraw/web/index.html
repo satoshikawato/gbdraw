@@ -3297,7 +3297,7 @@
                                 ><i class="ph ph-trash" aria-hidden="true"></i> {{ t('Delete settings') }}</button>
                             </div>
                             <div class="mb-2 flex items-center gap-2">
-                                <div class="text-[10px] font-bold text-white bg-slate-500 px-1.5 py-0.5 rounded-full shrink-0">#{{ idx + 1 }}</div>
+                                <div class="text-[10px] font-bold text-white bg-slate-500 px-1.5 py-0.5 rounded-full shrink-0">#{{ numberText(idx + 1) }}</div>
                             </div>
 
                                     <button v-if="shownInputComplete('linear', seq) && !recordDisplayControls.rowsFor(seq.uid).length" type="button" @click="refreshLinearRecordSelectors" class="text-xs text-blue-600" :disabled="!semanticMutationAvailable">{{ t('Inspect records') }}</button>
@@ -4388,7 +4388,7 @@
                             >
                                 <div class="flex items-center justify-between gap-1">
                                     <div class="min-w-0 flex items-center gap-1 text-[9px] font-semibold text-slate-500">
-                                        <span class="shrink-0">#{{ i + 1 }}</span>
+                                        <span class="shrink-0">#{{ numberText(i + 1) }}</span>
                                         <span dir="ltr" class="truncate font-mono" :title="track.id">{{ track.id }}</span>
                                     </div>
                                     <div class="flex items-center justify-end gap-0.5">
@@ -6043,7 +6043,7 @@
                                     >
                                         <div class="flex items-center justify-between gap-1">
                                             <div class="min-w-0 flex items-center gap-1 text-[9px] font-semibold text-slate-500">
-                                                <span class="shrink-0">#{{ i + 1 }}</span>
+                                                <span class="shrink-0">#{{ numberText(i + 1) }}</span>
                                                 <span v-if="featureVisibilityRuleDetail(rule)" class="truncate text-slate-500" :title="featureVisibilityRuleDetail(rule)">
                                                     {{ featureVisibilityRuleDetail(rule) }}
                                                 </span>

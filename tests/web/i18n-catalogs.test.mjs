@@ -1077,6 +1077,20 @@ test('the Depth panels write a series ordinal through depthSeriesOrdinal, as the
   assert.match(setup, /^ {4}depthSeriesOrdinal,$/m, 'the template reads it from the setup return');
 });
 
+// OV-4048: a list ordinal the page shows ("#3" on a Linear sequence, a feature density track, a visibility rule)
+// groups and writes its digits through numberText, as every other count does ("#1,000"); the template never writes
+// `#{{ i + 1 }}` itself. The one raw form left is record selector text, which stays as typed (I18N_STYLE.md,
+// Identifiers): "Edit Species / Strain…" names a record by `#<number>`, its index in the request, the selector
+// an annotation's record field takes (annotationRecordSelectorValue).
+test('OV-4048: index.html writes no list ordinal "#{{ … + 1 }}" itself', () => {
+  const html = readFileSync(join(webRoot, 'index.html'), 'utf8');
+  const selectorText = new Set(['record.recordIndex']);
+  const raw = [...html.matchAll(/#\{\{\s*([^}]*?)\s*\+\s*1\s*\}\}/g)].map((match) => match[1]);
+  assert.deepEqual(raw.filter((expression) => !selectorText.has(expression)), []);
+  assert.deepEqual(raw.filter((expression) => selectorText.has(expression)), ['record.recordIndex'], 'the record selector');
+  assert.ok((html.match(/#\{\{ numberText\([a-z]+ \+ 1\) \}\}/g) ?? []).length >= 3, 'the three list ordinals');
+});
+
 // OV-1506: a rail name too wide for its entry has a rail key of its own.
 test('OV-1506: Layout, Labels and Features have rail keys of their own', async () => {
   const rail = [...(await sourceKeys()).keys.values()].filter(({ context }) => context === 'rail');
