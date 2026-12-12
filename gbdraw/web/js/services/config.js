@@ -158,6 +158,7 @@ import {
   createSessionResourceFileView,
   fileBackedDescriptor,
   renamedResourceDescriptor,
+  sessionResourceStoredDescriptor,
   sessionResourceViewReader,
   storedResourceBytes,
   isSessionResourceFileView,
@@ -288,7 +289,9 @@ import {
   recordSessionLifecycleEvent,
   recordStructuralMetric
 } from './runtime-test-hooks.js';
-import { getResourcePayloadIdentity, getResourcePayloadOwner, setResourcePayloadOwner } from './resource-payload-owner.js';
+import {
+  getResourcePayloadIdentity, resourceIdOwnedBy, setResourcePayloadOwner, storedPayloadIdentity
+} from './resource-payload-owner.js';
 import { migratePersistedWebStateFieldNames, requireCurrentConfigFields } from './current-option-values.js';
 import {
   readStoredSimilarityAlignmentResetReceipt,
@@ -387,7 +390,7 @@ export const buildLosatExecutionData = () => cloneJsonData(Object.fromEntries(
 /** @import { FeatureCatalog, FeatureCatalogFeatureState, FeatureCatalogResult } from './feature-catalog.js' */
 /** @import { CurrentResultsPort, LegacyResultNormalization, SavedResultEdits, SvgResultCandidate } from './svg-result-ingestion.js' */
 /** @import { DroppedLegendRecord, PythonLegendKey, PythonLegendRow } from './legend-svg.js' */
-/** @import { SessionResourceDrawing, SessionResourceSource } from './session-resources.js' */
+/** @import { SessionResourceDrawing } from './session-resources.js' */
 /** @import { LoadedTrackSettings } from './track-legend-rows.js' */
 /** @import { ArtifactSlot, ArtifactSlotStore, LoadedArtifactSlots, ShownSetLegend } from './artifact-slot.js' */
 /** @import { LinearComparisonResolvedEdge } from './linear-comparisons.js' */
@@ -3863,31 +3866,31 @@ const cacheSerializedFileDescriptor = (file, descriptor) => {
 };
 
 /**
- * The descriptor of a Session resource view, under the name the view shows; null for any other value.
+ * The descriptor of a Session resource view, under the name the view shows; null for any other value. It is the
+ * view's own copy of the stored descriptor, owned by the view whatever its name, so its payload identity is the
+ * view's (`getResourcePayloadIdentity`): one stored resource for views of it, the File a Generate described for its
+ * views (OV-3019), and the card itself for a view of one Linear File card, even when two cards read one stored
+ * resource under one name (OV-3710).
  * @param {unknown} file
  * @returns {RawSessionResourceDescriptor | null}
  */
 const sessionViewDescriptor = (file) => {
-  const source = /** @type {SessionResourceSource | null} */ (getSessionResourceSource(file));
-  if (!source?.descriptor) return null;
+  const stored = sessionResourceStoredDescriptor(file);
+  if (!stored) return null;
   // A view: its name is read as an unvalidated value.
   const visibleName = String(/** @type {UnvalidatedFields<'name'>} */ (file)?.name || '').trim();
-  const descriptor = visibleName && visibleName !== source.descriptor.name
-    ? renamedResourceDescriptor(source.descriptor, visibleName)
-    : source.descriptor;
-  // The view never replaces an owner its descriptor has: the File a Generate described (OV-3019).
-  if (getResourcePayloadOwner(descriptor) === descriptor) setResourcePayloadOwner(descriptor, file);
-  return descriptor;
+  return setResourcePayloadOwner(renamedResourceDescriptor(stored, visibleName || String(stored.name ?? '')), file);
 };
 
 /**
- * The object whose bytes a bound input file stands for (`getResourcePayloadIdentity`): the File the
- * user chose, for that File and for every view a Generate bound of it. The History file estimate
- * counts each once (the composition root gives it to `InputFileStore.estimateBytes`).
+ * The object whose bytes a bound input file holds in the page (`storedPayloadIdentity`): the File the
+ * user chose, for that File and for every view a Generate bound of it, and one stored resource for the
+ * views of it that two Linear File cards read. The History file estimate counts each once (the
+ * composition root gives it to `InputFileStore.estimateBytes`).
  * @param {object} file A `File` or a Session resource view.
  * @returns {object}
  */
-export const inputFilePayload = (file) => getResourcePayloadIdentity(file);
+export const inputFilePayload = (file) => storedPayloadIdentity(file);
 
 /**
  * The descriptor of a file slot's value: the one owner of what Generate's request and a Session say of a File (its
@@ -7023,7 +7026,7 @@ const exportSessionDocument = async (
     const conservationPairs = artifact?.committedCanonicalSession ? artifact.conservationPairs : NO_CONSERVATION_PAIRS;
     parts.push({ saved, slice, artifact, ui, results, editorState, committed, conservationPairs });
   }
-  const built = await buildSessionDrawingResources(state, parts.map(({ saved, committed }) => ({ drawing: saved, committed })));
+  const built = await buildSessionDrawingResources(state, parts.map(({ saved, committed }) => ({ drawing: saved, committed })), resourceIdOwnedBy);
   for (const [index, { editorState }] of parts.entries()) {
     if (!editorState) continue;
     await validateSimilarityAlignmentResetReceipt(editorState.alignmentResetReceipt, {

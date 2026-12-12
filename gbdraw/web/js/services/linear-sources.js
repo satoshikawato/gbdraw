@@ -10,7 +10,8 @@ import { LOSAT_GENETIC_CODES, LOSAT_GENETIC_CODE_TEXT } from '../contracts/schem
 import { diagnosticError } from '../utils/error-normalization.js';
 import { losatRecordGencode } from './drawing/inputs.js';
 
-// Two Session resource views of one stored resource are one source (`sourceId`).
+// A ref's File is its `sourceId` (`sessionResourceSourceKey`): the views of one stored resource are one File, except
+// the view of a Linear File card (`fileUid`), which is a File of its own.
 /** @param {InputFileRef | null | undefined} file */
 const sourceFileIdentity = (file) => file?.sourceId || null;
 
@@ -54,6 +55,21 @@ export const groupLinearSourceRecords = (sequences) => {
     group.records.push({ sequence, index });
   });
   return groups;
+};
+
+/**
+ * The uid of the File card of each row of `sequences` (its group's, `groupLinearSourceRecords`): what Save writes as
+ * a row's `fileUid`, so Load keeps the cards apart even when they read equal bytes (OV-3703).
+ * @template {Partial<LinearSeq>} S
+ * @param {readonly S[]} sequences
+ * @returns {(sequence: S) => string}
+ */
+export const linearSourceUidOf = (sequences) => {
+  /** @type {Map<S, string>} */
+  const uids = new Map();
+  groupLinearSourceRecords(sequences).forEach(({ uid, records }) => (
+    records.forEach(({ sequence }) => uids.set(sequence, String(uid)))));
+  return (sequence) => String(uids.get(sequence));
 };
 
 /** @param {LinearSourceView | null | undefined} source */
