@@ -17,6 +17,7 @@ from typing import Literal
 from Bio.SeqRecord import SeqRecord
 
 from gbdraw.core.record_metadata import _read_coord_map, _source_period
+from gbdraw.io.record_fit import FittedRecord, SourceFits, fit_features_to_record
 from gbdraw.layout.record_coordinates import CirclePlace, RecordDisplayTransform
 
 DetectedTopology = Literal["circular", "linear", "unknown"]
@@ -46,7 +47,7 @@ def drawn_circular(is_circular: bool | None, topology: str) -> bool:
 
 def reads_over_origin(circle_diagram: bool, is_circular: bool | None, record: SeqRecord, source_kind: str) -> bool:
     """Whether a feature part that runs past ``record``'s end reads as a span over its origin (the ``over_origin`` of
-    ``gbdraw.io.genome.fit_features_to_record``): in a Circular diagram (``circle_diagram``), which draws every record
+    ``gbdraw.io.record_fit.fit_features_to_record``): in a Circular diagram (``circle_diagram``), which draws every record
     as a circle, or when the record is drawn circular (:func:`drawn_circular`, by its display option
     ``is_circular``, else the topology its file of ``source_kind`` states). The one rule for record planning's fit,
     the prepared-records cache key and the protein readers that take records outside record planning."""
@@ -54,14 +55,50 @@ def reads_over_origin(circle_diagram: bool, is_circular: bool | None, record: Se
     return circle_diagram or drawn_circular(is_circular, detected_topology(record, source_kind))
 
 
-def unset_record_transform(record: SeqRecord) -> RecordDisplayTransform:
+def fit_as_drawn(
+    record: SeqRecord,
+    *,
+    circle_diagram: bool,
+    is_circular: bool | None,
+    source_kind: str = "memory",
+    source_fits: SourceFits | None = None,
+) -> FittedRecord:
+    """``record`` with the features the drawing of its mode reads: those that fit it (``fit_features_to_record``)
+    by :func:`reads_over_origin`, so in a Circular diagram, or when the record is drawn circular (its display
+    option ``is_circular``, else the topology its file of ``source_kind`` states), a part past its end reads as a
+    span over its origin; otherwise it does not fit. The one fit of record planning and of every reader that takes
+    records outside it. ``source_fits`` holds one fit per record that crops were cut from, so N crops of one
+    record fit their source once."""
+
+    return fit_features_to_record(
+        record, over_origin=reads_over_origin(circle_diagram, is_circular, record, source_kind), source_fits=source_fits,
+    )
+
+
+def records_as_drawn(
+    records: Sequence[SeqRecord], transforms: Sequence[RecordDisplayTransform] | None, *, circle_diagram: bool,
+) -> list[SeqRecord]:
+    """``records`` as the drawing of a mode reads them (:func:`fit_as_drawn`), each by its transform's
+    ``is_circular`` (none bound: its unset transform, the file's topology). On records a plan already fitted by
+    the same transforms this is the identity (each record returned as it is)."""
+
+    source_fits = SourceFits()
+    return [
+        fit_as_drawn(
+            record, circle_diagram=circle_diagram, is_circular=transform.is_circular, source_fits=source_fits,
+        ).record
+        for record, transform in zip(records, bind_record_transforms(records, transforms), strict=True)
+    ]
+
+
+def unset_record_transform(record: SeqRecord, *, is_circular: bool | None = None) -> RecordDisplayTransform:
     """The transform of a record no plan bound one to: the one the record planner binds to the record given in
-    memory with no display option (its coordinate map, the complete source length a crop recorded, and circular
-    when its file says so)."""
+    memory with the display option ``is_circular`` (its coordinate map, the complete source length a crop recorded,
+    and circular by that option, else when its file says so: :func:`drawn_circular`); with none, its unset one."""
 
     base, step = _read_coord_map(record)
     length = len(record.seq)
-    is_circular = drawn_circular(None, detected_topology(record, "memory"))
+    is_circular = drawn_circular(is_circular, detected_topology(record, "memory"))
     source_length = record.annotations.get("gbdraw_source_length")
     if record.annotations.get("gbdraw_region_applied") and isinstance(source_length, int):
         return RecordDisplayTransform(

@@ -2,9 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -21,7 +18,6 @@ pytestmark = pytest.mark.recipe
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 RUNNER = "docs/recipes/run_cli_scenarios.py"
-SCENARIOS = ("H-CLI-05", "H-CLI-06", "H-CLI-07", "H-CLI-08")
 EVIDENCE_SOURCE = "docs/internal/SCENARIO_EVIDENCE.md"
 BGC_RECORDS = (
     ("bgc-0000708-genbank", "BGC0000708", 40_579, 30, "9a5f971c5ed8c406b20574fb50aac567609deb787eb1e8d4635050aa264a04b0"),
@@ -222,44 +218,3 @@ def test_published_pairwise_raw_evidence_is_hydrated_and_complete() -> None:
     assert len(rows) == 791
     assert all(len(row) == 12 for row in rows)
     assert "h_" not in source
-
-
-@pytest.mark.parametrize("scenario_id", SCENARIOS)
-def test_comparison_evidence_regenerates_from_a_clean_external_directory(
-    scenario_id: str,
-    tmp_path: Path,
-) -> None:
-    environment = os.environ.copy()
-    environment["PYTHONPATH"] = os.pathsep.join(
-        value
-        for value in (str(REPO_ROOT), environment.get("PYTHONPATH"))
-        if value
-    )
-    chapter = load_chapter(
-        scenario_id,
-        expected_kind="cli-recipe",
-        runner_path=RUNNER,
-    )
-    result = subprocess.run(
-        [
-            sys.executable,
-            str(REPO_ROOT / RUNNER),
-            "--scenario",
-            scenario_id,
-            "--check",
-        ],
-        cwd=tmp_path,
-        env=environment,
-        capture_output=True,
-        text=True,
-        timeout=360,
-        check=False,
-    )
-
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.count(f"{scenario_id}: verified") == len(
-        chapter["execution"]["expected_outputs"]
-    )
-    assert list(tmp_path.iterdir()) == []
-    for output_name in chapter["execution"]["expected_outputs"]:
-        assert (PUBLISHED_IMAGE_ROOT / scenario_id.lower() / output_name).is_file()

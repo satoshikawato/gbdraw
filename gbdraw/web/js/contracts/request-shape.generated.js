@@ -773,7 +773,8 @@ export const CANONICAL_REQUEST_DESCRIPTION = Object.freeze({
         caption: Object.freeze({
           kind: "union",
           options: Object.freeze([Object.freeze({kind: "string"}), Object.freeze({kind: "null"})])
-        })
+        }),
+        empty: Object.freeze({kind: "literal", values: Object.freeze(["draw", "omit"])})
       }),
       optional: Object.freeze([]),
       open: false,

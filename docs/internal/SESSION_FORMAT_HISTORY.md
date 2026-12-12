@@ -107,6 +107,26 @@ twin is `circularSourcesOfModeScoped`). Session 51 and binding schema 2 keep
 their numbers. Fixtures: the `v51` files that hold a Circular drawing in
 `tests/fixtures/sessions/`.
 
+Session 51 also names the File card of each Linear row (OV-3703): a row of
+`webFiles.bindings.linearSeqs` may hold `fileUid`, a non-empty string, the uid
+of its File card (the card's first row's uid). Save stores equal file bytes
+once, so two cards whose files have the same bytes name one resource; Load gives
+the rows of one `fileUid` one file, which is a source of its own, so the cards
+stay two Files (`applyWebFileBindings` in `services/session-request.js`) and
+Generate writes each card's file as a resource of its own, as it did before Save
+(`sessionResourceSourceKey` in `services/session-resource-backing.js`); a
+loaded Result still names the stored resource each card reads, so it matches its
+cards until the next Generate (`sessionResourceStoredDescriptor`). A row
+without the key (a Session written before it, or moved from 41 to 50) keeps the
+earlier rule: the rows that name one resource are one File. The Web writes it
+for every row; the CLI writes `cli-seq-<n>`, the row's own uid, since each
+`--gbk` value or `--gff`/`--fasta` pair is a card; Python keeps it when it writes
+a Session again (`_web_card_binding`) and refuses a value that is no non-empty
+string, which Web Load drops with its repair row (the values both readers
+accept and refuse: `tests/fixtures/linear-file-uid-vectors.json`). Session 51 has not
+reached `main`, so the version does not change. Positive fixture:
+`tests/fixtures/sessions/web-linear-equal-file-cards.v51.gbdraw`.
+
 Session 51 also stores each similarity ring's comparison genome as a list of files. A Circular drawing's
 `webFiles.bindings.c_conservation_fastas` and `c_conservation_sequence_sources` hold one list of bindings per ring, in
 the ring's file order (an empty list for a ring without files), and `webFiles.conservationLosatFastaSources` and
@@ -462,8 +482,13 @@ read by `tests/web/run-analysis-simple-path.test.mjs`, and `tests/test_ring_geno
 Request schema 10 (not on `main` yet, so its number stays) adds the optional
 `diagramOptions.featureDensityTracks`: a list of tracks, each
 `{id, query: {featureType, qualifier, value, minLength, maxLength}, metric,
-style, window, step, color, caption}`, every key written (`null` where unset).
-`metric` is `count` or `coverage`, `style` `heatmap` or `histogram`. The writer
+style, window, step, color, caption, empty}`, every key written (`null` where unset).
+`metric` is `count` or `coverage`, `style` `heatmap` or `histogram`, `empty`
+`draw` or `omit` (whether a figure in which no feature of the drawn records
+matches the track draws it). `empty` became required before request schema 10
+reached `main`, so a development-build Session with tracks and no `empty` is
+refused with the decoder's missing-field text; no reader or migration covers it,
+and the fixture below was written again by the current writer. The writer
 is `_encode_feature_density_tracks` in `gbdraw/session_request_codec.py`, the
 typed owner `FeatureDensityTrack` (`gbdraw/analysis/feature_density.py`) and
 `FeatureQuery` (`gbdraw/features/query.py`). An absent key or `null` reads as no

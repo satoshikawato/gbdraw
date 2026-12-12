@@ -18,7 +18,7 @@ from Bio.SeqFeature import CompoundLocation, SeqFeature, SimpleLocation
 from Bio.SeqRecord import SeqRecord
 
 from gbdraw.analysis.feature_density import feature_density_display_cells
-from gbdraw.annotations.feature_underlays import _underlay_display_parts
+from gbdraw.annotations.feature_underlays import _feature_segments
 from gbdraw.annotations.models import RegionDisplayParts
 from gbdraw.api.config import apply_config_overrides
 from gbdraw.api.options import CircularDiagramOptions, LinearDiagramOptions
@@ -228,7 +228,8 @@ def test_feature_underlays_from_a_display_start_cover_the_whole_views_segments(s
     features, transform = _features(start)
     whole, _ = _features(None)
     for name in ("joined", "lastempty"):
-        parts = _underlay_display_parts(features[name], transform)
+        # An underlay is the region its feature covers, projected as every region is (merge_feature_underlays).
+        parts = RegionDisplayParts.of_segments(_feature_segments(features[name]), transform)
         assert parts is not None
         spans = [fragment.display_end - fragment.display_start for fragment in parts.fragments]
         assert all(span > 0 for span in spans)

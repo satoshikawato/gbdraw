@@ -49,9 +49,9 @@ const useCustomStack = async (page, mode = 'circular') => {
 // Two feature density tracks of the drawing (#199): a heatmap of CDS counts and a histogram of CDS coverage.
 const DENSITY_TRACKS = [
   { id: 'cds', query: { featureType: 'CDS', qualifier: null, value: null, minLength: null, maxLength: null },
-    metric: 'count', style: 'heatmap', window: 1000, step: 250, color: null, caption: null },
+    metric: 'count', style: 'heatmap', window: 1000, step: 250, color: null, caption: null, empty: 'draw' },
   { id: 'cover', query: { featureType: 'CDS', qualifier: 'product', value: 'protein', minLength: 100, maxLength: null },
-    metric: 'coverage', style: 'histogram', window: 1000, step: 250, color: '#d9944a', caption: 'CDS cover' }
+    metric: 'coverage', style: 'histogram', window: 1000, step: 250, color: '#d9944a', caption: 'CDS cover', empty: 'draw' }
 ];
 const setDensityTracks = (page) => page.evaluate((tracks) => { window.__GBDRAW_APP__.adv.feature_density_tracks = tracks; }, DENSITY_TRACKS);
 const densityRows = (page, mode) => page.evaluate((key) => window.__GBDRAW_APP__.adv[key]

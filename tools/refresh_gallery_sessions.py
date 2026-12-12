@@ -1552,8 +1552,20 @@ def _reopen_stored_protein_comparisons(session: dict[str, Any], mode: str) -> in
         for comparison in comparisons
         if comparison is not markers[0] and comparison not in stored
     ] + [{**markers[0], "mode": mode}]
-    for resource_id in set(_referenced_resource_ids(stored)):
+    removed = set(_referenced_resource_ids(stored))
+    for resource_id in removed:
         session["resources"].pop(resource_id, None)
+    # The Web's adopted-comparison bindings mirror the request: those naming a
+    # removed resource leave with it, and the marker's takes the mode (OV-4205).
+    web_files = session.get("webFiles")
+    bindings = web_files.get("bindings") if isinstance(web_files, Mapping) else None
+    adopted = bindings.get("linearCanonicalComparisons") if isinstance(bindings, dict) else None
+    if isinstance(adopted, list):
+        bindings["linearCanonicalComparisons"] = [
+            {**entry, "mode": mode} if entry.get("kind") == "generatedProteinComparison" else entry
+            for entry in adopted
+            if not (isinstance(entry.get("file"), Mapping) and entry["file"].get("resourceId") in removed)
+        ]
     blastp = _draft_losat_blastp(session)
     if blastp is not None:
         blastp["mode"] = mode
@@ -1861,6 +1873,48 @@ def _search_stale_losat_results(session: dict[str, Any], directory: Path, *, env
     return len(stale)
 
 
+def _embed_reader_files(document: dict[str, Any], gallery_id: str) -> int:
+    """Embed in a stored Gallery Session the files its tutorial gives the reader.
+
+    A Session saved in the Web holds the bytes its author uploaded; the
+    tutorial gives the reader the file of that name that
+    ``tools/gallery_reader_files.py`` resolves (a pinned tutorial-data or
+    Gallery file). Each file resource of that name takes the reader's bytes,
+    so the Gallery figure is drawn from the reader's file (OV-4191). A table
+    stored as canonical TSV is the request's encoding of a table, not a
+    file, and stays. Returns the number of resources changed.
+    """
+
+    from tools.gallery_reader_files import gallery_tutorial, reader_file_bytes
+
+    offered = reader_file_bytes(gallery_tutorial(gallery_id))
+    changed = 0
+    for resource_id, name in document["webFiles"]["resourceOriginalNames"].items():
+        descriptor = document["resources"][resource_id]
+        data = offered.get(name)
+        if data is None or descriptor["kind"] == "canonical-tsv":
+            continue
+        if base64.b64decode(descriptor["data"], validate=True) == data:
+            continue
+        document["resources"][resource_id] = {**_embedded_descriptor(descriptor, data), "size": len(data)}
+        changed += 1
+    return changed
+
+
+def _read_gallery_source(session_path: Path, *, declared_command: bool) -> dict[str, Any]:
+    """The Session a refresh publishes, with the reader's files embedded (:func:`_embed_reader_files`).
+
+    Only a Session in the Gallery's ``sessions`` folder has a tutorial. A
+    declared command reads its inputs in ``command_dir``; a test input or any
+    other Session has no tutorial. Those are read as they are.
+    """
+
+    document = _read_session_file(session_path)
+    if not declared_command and session_path.parent == SESSION_ROOT:
+        _embed_reader_files(document, _gallery_id(session_path))
+    return document
+
+
 def _refresh_one_session(
     session_path: Path,
     *,
@@ -1869,7 +1923,7 @@ def _refresh_one_session(
 ) -> None:
     gallery_id = _gallery_id(session_path)
     load_session(session_path)
-    document = _read_session_file(session_path)
+    document = _read_gallery_source(session_path, declared_command=declared_command)
     _keep_render_of_shown_drawing(document)
     session, drawing_id = _gallery_view(document)
     mode = session_mode(session)
@@ -1945,7 +1999,10 @@ def _refresh_one_session(
         )
         _write_session_file(
             finalized_path,
-            _with_source_drawings(_read_session_file(finalized_staged_path), _read_session_file(session_path)),
+            _with_source_drawings(
+                _read_session_file(finalized_staged_path),
+                _read_gallery_source(session_path, declared_command=declared_command),
+            ),
         )
         load_session(finalized_path)
         gc.collect()

@@ -176,6 +176,7 @@ from .cli_utils.losat_output import (
 from .comparisons.identity_scale import LINEAR_IDENTITY_SCALE_PATH
 from .comparisons.losat_jobs import losat_entry_filename, losat_pair_filename, unique_losat_filenames
 from .comparisons.losat_runtime import COMPARISON_LOSAT_PROGRAMS, LOSAT_GENETIC_CODE_TEXT, NUCLEOTIDE_LOSAT_PROGRAMS
+from .core.figure_length import SVG_SIZE_UNIT
 from .core.numeric import (
     argparse_float,
     argparse_integer,
@@ -375,7 +376,7 @@ def _add_linear_input_args(parser: argparse.ArgumentParser) -> None:
         default=None,
         help=(
             "Gap in pixels between records in the same Linear row. A gap you set is kept, and a row it does not "
-            f"fit is refused (default: {DEFAULT_RECORD_GAP_PX:g} px, narrowed in a row whose gaps would take more "
+            f"fit is refused (default: {DEFAULT_RECORD_GAP_PX:g} {SVG_SIZE_UNIT}, narrowed in a row whose gaps would take more "
             f"than {ROW_GAPS_MAX_SHARE:.0%}% of its width)."
         ),
     )
@@ -622,7 +623,7 @@ def _add_linear_depth_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         '--depth_track_height',
         metavar='PX',
-        help='Linear depth track height(s) in px. Provide one value or one per --depth_track.',
+        help=f'Linear depth track height(s) in {SVG_SIZE_UNIT}. Provide one value or one per --depth_track.',
         type=str,
         nargs='+')
     _add_depth_track_tick_args(parser)
@@ -630,7 +631,7 @@ def _add_linear_depth_args(parser: argparse.ArgumentParser) -> None:
     _add_depth_color_arg(parser)
     parser.add_argument(
         '--depth_height',
-        help='Depth track height for linear mode (in px; must be > 0).',
+        help=f'Depth track height for linear mode (in {SVG_SIZE_UNIT}; must be > 0).',
         type=argparse_float)
     _add_depth_axis_args(parser)
 
@@ -717,7 +718,7 @@ def _add_linear_stroke_args(parser: argparse.ArgumentParser) -> None:
         default=None)
     parser.add_argument(
         '--axis_stroke_width',
-        help='Axis stroke width (optional; float; default: 5 pt for genomes < 100 kb, 2 pt for genomes >= 100 kb)',
+        help=f'Axis stroke width (optional; float; default: 5 {SVG_SIZE_UNIT} for genomes < 100 kb, 2 {SVG_SIZE_UNIT} for genomes >= 100 kb)',
         type=argparse_float)
     parser.add_argument(
         '--line_stroke_color',
@@ -725,7 +726,7 @@ def _add_linear_stroke_args(parser: argparse.ArgumentParser) -> None:
         type=str)
     parser.add_argument(
         '--line_stroke_width',
-        help='Line stroke width (optional; float; default: 5 pt for genomes < 100 kb, 1 pt for genomes >= 100 kb)',
+        help=f'Line stroke width (optional; float; default: 5 {SVG_SIZE_UNIT} for genomes < 100 kb, 1 {SVG_SIZE_UNIT} for genomes >= 100 kb)',
         type=argparse_float)
 
 
@@ -734,7 +735,7 @@ def _add_linear_definition_args(parser: argparse.ArgumentParser) -> None:
 
     parser.add_argument(
         '--definition_font_size',
-        help='Definition font size (optional; float; default: 24 pt for genomes < 100 kb, 10 pt for genomes >= 100 kb)',
+        help=f'Definition font size (optional; float; default: 24 {SVG_SIZE_UNIT} for genomes < 100 kb, 10 {SVG_SIZE_UNIT} for genomes >= 100 kb)',
         type=argparse_float)
     parser.add_argument(
         '--definition_line_style',
@@ -762,7 +763,7 @@ def _add_linear_definition_args(parser: argparse.ArgumentParser) -> None:
         default="bottom")
     parser.add_argument(
         '--plot_title_font_size',
-        help='Shared plot title font size (optional; float; default: 32).',
+        help=f'Shared plot title font size in {SVG_SIZE_UNIT} (optional; float; default: 32).',
         type=argparse_float)
     parser.add_argument(
         '--record_label',
@@ -800,7 +801,7 @@ def _add_linear_label_style_args(parser: argparse.ArgumentParser) -> None:
 
     parser.add_argument(
         '--label_font_size',
-        help='Label font size (optional; default: 24 pt for genomes < 100 kb, 5 pt for genomes >= 100 kb)',
+        help=f'Label font size (optional; default: 24 {SVG_SIZE_UNIT} for genomes < 100 kb, 5 {SVG_SIZE_UNIT} for genomes >= 100 kb)',
         type=argparse_float)
     parser.add_argument(
         '--label_placement',
@@ -816,7 +817,7 @@ def _add_linear_label_style_args(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         '--linear_label_spacing',
-        help='Linear label-to-label vertical spacing in px (optional; float; must be > 0).',
+        help=f'Linear label-to-label vertical spacing in {SVG_SIZE_UNIT} (optional; float; must be > 0).',
         type=argparse_float,
     )
 
@@ -940,15 +941,15 @@ def _add_linear_scale_args(parser: argparse.ArgumentParser) -> None:
         type=str)
     parser.add_argument(
         '--scale_stroke_width',
-        help='Scale bar/ruler stroke width (optional; float; default: 3 (pt))',
+        help=f'Scale bar/ruler stroke width (optional; float; default: 3 ({SVG_SIZE_UNIT}))',
         type=argparse_float)
     parser.add_argument(
         '--scale_font_size',
-        help='Scale bar/ruler font size (optional; float; default: 24 (pt) for genomes < 100 kb, 16 for genomes >= 100 kb).',
+        help=f'Scale bar/ruler font size (optional; float; default: 24 ({SVG_SIZE_UNIT}) for genomes < 100 kb, 16 ({SVG_SIZE_UNIT}) for genomes >= 100 kb).',
         type=argparse_float)
     parser.add_argument(
         '--ruler_label_font_size',
-        help='Ruler label font size (optional; float). Overrides --scale_font_size when both are set.',
+        help=f'Ruler label font size in {SVG_SIZE_UNIT} (optional; float). Overrides --scale_font_size when both are set.',
         type=argparse_float)
     parser.add_argument(
         '--ruler_label_color',
