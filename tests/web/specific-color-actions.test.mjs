@@ -2267,7 +2267,7 @@ const rowDrawerEditOutcome = async (route, { rows, listed, features, rules = [],
   else if (route === 'legend') await wrappers.updateLegendEntryColorShown(index, color);
   else {
     Object.assign(s.state.featureStyleScopeDialog, { show: true, kind: 'fill', feat: clicked, color, strokeColor: null, strokeWidth: null,
-      legendName: key, matchingRule: null, siblingCount: 1, ruleMatchCount: 0 });
+      legendName: key, matchingRule: null, siblingCount: 1, ruleMatchCount: 0, defaultColorType: popup.legendRowDefaultColorType(key) });
     await wrappers.handleColorScopeChoiceWithHistory('caption');
   }
   const after = read();
