@@ -740,6 +740,7 @@ test('N17: the shortcut plan with Depth forced, then filtered, equals Generate w
 test('N19: the placement owners write what the Generate placement wrote', async () => {
   const { placeCircularStackForGenerate } = await import('../../gbdraw/web/js/services/circular-track-slot-model.js');
   const { placeLinearStackForGenerate } = await import('../../gbdraw/web/js/services/linear-track-slot-model.js');
+  const { depthSlotTrackIndex } = await import('../../gbdraw/web/js/services/depth-track-state.js');
   const circular = placeCircularStackForGenerate({
     slots: [
       { id: 'features', renderer: 'features', enabled: true, params: {} },
@@ -752,7 +753,9 @@ test('N19: the placement owners write what the Generate placement wrote', async 
   });
   const byId = new Map(circular.slots.map((slot) => [slot.id, slot]));
   assert.equal(byId.get('depth_off').params.track_index, undefined, 'a Depth row off takes no ordinal');
-  assert.deepEqual([byId.get('depth_a').params.track_index, byId.get('depth_b').params.track_index], [0, 1]);
+  // A Depth row without a series draws series 0, as Python reads it; Generate gives it no ordinal.
+  assert.deepEqual([byId.get('depth_a').params.track_index, byId.get('depth_b').params.track_index], [undefined, undefined]);
+  assert.deepEqual([byId.get('depth_a'), byId.get('depth_b')].map(depthSlotTrackIndex), [0, 0]);
   assert.equal(byId.get('gc_content').enabled, false, 'Hide GC Content marks the GC row');
   assert.ok(circular.axisIndex >= 0 && circular.axisIndex <= circular.slots.length, 'the Axis boundary is clamped');
   const linear = placeLinearStackForGenerate({
