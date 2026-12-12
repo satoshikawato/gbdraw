@@ -41,7 +41,7 @@ const { createCircularTrackSlotEditor } = await import(pathToFileURL(join(tempRo
 const { createLinearTrackSlotEditor } = await import(pathToFileURL(join(tempRoot, 'app', 'linear-track-slots.js')));
 const { paramsKeptOnRendererChange } = await import(pathToFileURL(join(tempRoot, 'services', 'track-slot-validation.js')));
 const { askTrackSourceRemoval, askingAnnotationTrackAdd, askingTrackRowRemoval, askingTrackRowSwitch } = await import(pathToFileURL(join(tempRoot, 'app', 'track-slot-edits.js')));
-const { depthSeriesRemovalLoss, depthSourceLoss, dropInvalidManagedDepthSlots, isDefaultManagedDepthSlot, reconcileManagedDepthSlots } = await import(pathToFileURL(join(tempRoot, 'services', 'depth-track-state.js')));
+const { depthSeriesRemovalLoss, depthSlotTrackIndex, depthSourceLoss, dropInvalidManagedDepthSlots, isDefaultManagedDepthSlot, reconcileManagedDepthSlots } = await import(pathToFileURL(join(tempRoot, 'services', 'depth-track-state.js')));
 const { applyLinearTrackOrderPlacements, normalizeLinearTrackSlots, placeLinearStackForGenerate, resolveLinearTrackAxisIndex } = await import(pathToFileURL(join(tempRoot, 'services', 'linear-track-slot-model.js')));
 const { placeCircularTrackStack } = await import(pathToFileURL(join(tempRoot, 'services', 'circular-track-slot-model.js')));
 const { createDefaultAdv } = await import('../../gbdraw/web/js/services/session-active-config-contract.js');
@@ -1546,8 +1546,14 @@ for (const mode of ['circular', 'linear']) {
     test(`${mode} ${preset}: Use custom stack builds a stack nobody placed from the simple controls, with its Depth row (OV-3926)`, () => {
       const opened = unplacedWithDepth(mode, preset);
       assert.equal(opened.state.activeDrawing().adv[`${mode}_track_slots_axis_index`], null, 'the Depth file places no stack');
-      assert.equal(opened.slots().some(({ renderer }) => renderer === 'depth'), true, 'the Depth file adds its row');
+      // depthSlotTrackIndex is the one reader of the series a Depth row draws; it reads {} and {track_index: 0} alike.
+      const depthSeries = () => {
+        const row = opened.slots().find(({ renderer }) => renderer === 'depth');
+        return row ? depthSlotTrackIndex(row) : undefined;
+      };
+      assert.equal(depthSeries(), 0, 'the Depth file adds its row');
       opened.turnOn(true);
+      assert.equal(depthSeries(), 0, 'the built Depth row draws the series the simple controls draw, as the row the file added');
       const turnedOn = stackShape(opened, mode);
       const renderers = turnedOn.rows.map(([, renderer]) => renderer);
       if (mode === 'linear') {
