@@ -319,7 +319,7 @@ export const createFeatureEditor = ({
     setFeatureColor: colorActions.setFeatureColor,
     legendRowDefaultColorType: colorActions.legendRowDefaultColorType,
     preparedLegendRowDefaultColorType: colorActions.preparedLegendRowDefaultColorType,
-    setLegendRowDefaultColor: colorActions.setLegendRowDefaultColor,
+    setLegendRowColor: colorActions.setLegendRowColor,
     attachSvgFeatureHandlers: featureSvgActions.attachSvgFeatureHandlers,
     preparePairwiseInteractionAffordances:
       featureSvgActions.preparePairwiseInteractionAffordances,

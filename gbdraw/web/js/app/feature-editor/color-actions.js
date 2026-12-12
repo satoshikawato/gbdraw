@@ -926,8 +926,8 @@ export const createFeatureColorActions = ({
     const sourceRules = getLegendRowRules(request.sourceKey);
     // OV-244 (c): a type's palette row renamed whole keeps its features and
     // its color and takes the new name, which Python's row names draw. The
-    // test the row's color edit takes (D-15, `paletteRowType`) decides it, so
-    // the row's name and color follow one rule. A rename that joins a listed
+    // test (D-15, `paletteRowType`) decides it: a row no rule or per-feature
+    // edit draws at all. A rename that joins a listed
     // row (`joins`) or a color-rule group (its name in its color: a Merge, a
     // pick from the popup's list, a typed name of a group of the row's color)
     // moves the features into that row's rules, and "This feature only" on a
@@ -1216,60 +1216,78 @@ export const createFeatureColorActions = ({
     });
   };
 
-  // D-15: a Legend row that names a feature type, or is its "other" row, and
-  // that no Specific color rule or per-feature edit draws is that type's
-  // palette row; "Apply to all" on it sets the type's default color. Null for
-  // any other row.
+  // D-15: the features of a row that no Specific color rule and no per-feature edit draws are drawn by a default
+  // color, that of the type the row of `caption` names: its own row, or its "other" row, which its type's default
+  // color draws too (PD-OI-089).
   /**
-   * @param {DrawingState} drawing
-   * @param {string} caption
+   * @param {DrawingState} drawing @param {string} caption
    * @param {ReadonlyArray<{ type?: unknown }>} features The row's features.
-   * @returns {string | null}
    */
-  const paletteRowType = (drawing, caption, features) => {
-    // A type's "other" row is drawn in its type's default color, as its own row is (PD-OI-089).
-    const type = otherLegendRowType(/** @type {PythonLegendKey} */ (normalizeCaption(caption))) ?? normalizeCaption(caption);
-    if (!features.every((feature) => feature?.type === type)
-      || getLegendRowRules(/** @type {PythonLegendKey} */ (normalizeCaption(caption))).length > 0) return null;
+  const defaultColorDraws = (drawing, caption, features) => {
     const matches = ruleMatcher(drawing.manualSpecificRules);
-    return features.every((feature) => matches.matchesAny(feature) === false
-      && !getFeatureOverride(drawing.featureColorOverrides, feature)) ? type : null;
+    return {
+      type: otherLegendRowType(/** @type {PythonLegendKey} */ (normalizeCaption(caption))) ?? normalizeCaption(caption),
+      byDefault: features.filter((feature) => matches.matchesAny(feature) === false
+        && !getFeatureOverride(drawing.featureColorOverrides, feature))
+    };
   };
-
-  // OIC-029: a palette row's color is its type's default color; the rows merged into it (D-35) follow. The one
-  // route of both the scope choice and the Legend popup (`setLegendRowDefaultColor`): the row, by its key (a
-  // type's own row or its "other" row, OV-3497), first releases its own Legend color through the Legend owner,
-  // so it follows its type's default color again.
-  /**
-   * @param {DrawingState} drawing @param {PythonLegendKey} key The row's key.
-   * @param {string} type The type whose default color draws the row. @param {string} color
-   */
-  const applyDefaultColorToLegendRow = async (drawing, key, type, color) => {
-    writeLegendRowColor(drawing, [], color, { inherit: [key] });
-    const keys = legendRowKeys(getCurrentSvg(), key);
-    setDefaultColor(drawing, type, color);
-    const merged = keys.filter((each) => each !== key);
-    if (merged.length && !(await applyColorToLegendSpecificRules(drawing, merged, color))) writeLegendRowColor(drawing, merged, color);
+  // A row that no rule or per-feature edit draws at all is its type's palette row: a rename of it names the row
+  // only. Null for any other row.
+  /** @param {DrawingState} drawing @param {string} caption @param {ReadonlyArray<{ type?: unknown }>} features */
+  const paletteRowType = (drawing, caption, features) => {
+    const { type, byDefault } = defaultColorDraws(drawing, caption, features);
+    return byDefault.length === features.length && features.every((feature) => feature?.type === type)
+      && getLegendRowRules(/** @type {PythonLegendKey} */ (normalizeCaption(caption))).length === 0 ? type : null;
   };
-
-  // OV-1281: the type whose default color draws the row of `key`, else null (reads prepared rule matches).
+  // The type whose default color draws some of a row's features, also beside the rules that draw its other features
+  // (D-409); null when no default color draws any.
+  /** @param {DrawingState} drawing @param {string} caption @param {ReadonlyArray<{ type?: unknown }>} features */
+  const defaultColorType = (drawing, caption, features) => {
+    const { type, byDefault } = defaultColorDraws(drawing, caption, features);
+    return byDefault.length > 0 && byDefault.every((feature) => feature?.type === type) ? type : null;
+  };
+  // What draws the Legend row of `key`: for its own key and each key merged into it (D-35, `legendRowKeys`), the
+  // type whose default color draws the key's features and the rules that draw them.
+  /** @param {DrawingState} drawing @param {PythonLegendKey} key */
+  const legendRowDrawers = (drawing, key) => legendRowKeys(getCurrentSvg(), key).map((each) => ({
+    key: each, type: defaultColorType(drawing, each, getFeaturesForLegendCaption(each)), rules: getLegendRowRules(each)
+  }));
+  // OV-1281: a type whose default color draws the row of `key`, else null (reads prepared rule matches).
   /** @param {DrawingState} drawing @param {string} key */
-  const legendRowDefaultColorType = (drawing, key) => {
-    const features = getFeaturesForLegendCaption(key);
-    return features.length > 0 ? paletteRowType(drawing, key, features) : null;
+  const legendRowDefaultColorType = (drawing, key) => (
+    legendRowDrawers(drawing, /** @type {PythonLegendKey} */ (key)).find((row) => row.type !== null)?.type ?? null
+  );
+
+  // D-409 (OIC-029, D-35): a Legend row's color edit recolors every drawer of the row, so it stays one row in the
+  // new color, live and at Generate. Each type whose default color draws a key of the row takes the color as its
+  // default color, and that key gives up its own Legend color through the Legend owner; the row's rules are revised,
+  // and a key that neither draws takes the color as its Legend color, in the rule commit's step. False, with nothing
+  // written, when no default color and no rule but a per-feature one draws the row: its caller colors the features.
+  // The one route of the Legend item popup (`setLegendRowColor`), of its Legend color edit of a row with rules, and
+  // of the feature popup's "Legend item" scope.
+  /** @param {DrawingState} drawing @param {PythonLegendKey} key The row's key. @param {string} color */
+  const applyColorToLegendRow = async (drawing, key, color) => {
+    const rows = legendRowDrawers(drawing, key);
+    const typed = rows.filter((row) => row.type !== null);
+    const rules = rows.flatMap((row) => row.rules);
+    if (!typed.length && !rules.some((rule) => !isHashSpecificRule(rule))) return false;
+    if (typed.length) writeLegendRowColor(drawing, [], color, { inherit: typed.map((row) => row.key) });
+    new Set(typed.map((row) => /** @type {string} */ (row.type))).forEach((type) => setDefaultColor(drawing, type, color));
+    const legendOnly = rows.filter((row) => row.type === null && row.rules.length === 0).map((row) => row.key);
+    if (rules.length) return applyColorToLegendRules(drawing, rules, legendOnly, color);
+    if (legendOnly.length) writeLegendRowColor(drawing, legendOnly, color);
+    return true;
   };
 
-  // The rules of the rows of `keys` (a Legend row and the rows merged into it,
-  // `legendRowKeys`) take `color`; a key without rules takes it as its Legend
-  // color in the rule commit's step, so a merged row stays one row (D-35).
-  /** @param {DrawingState} drawing @param {readonly PythonLegendKey[]} keys @param {string} color */
-  const applyColorToLegendSpecificRules = async (drawing, keys, color) => {
-    const rows = keys.map((key) => ({ key, rules: getLegendRowRules(key) }));
-    const rowRules = rows.flatMap((row) => row.rules);
-    const legendOnly = rows.filter((row) => row.rules.length === 0).map((row) => row.key);
-    const specificRules = rowRules.filter(rule => !isHashSpecificRule(rule));
-    if (!specificRules.length) return false;
-    const specificMatches = ruleMatcher(specificRules);
+  // The rules of a Legend row (`rowRules`) take `color`, and the keys of `legendOnly` take it as their Legend color
+  // in the rule commit's step, so a merged row stays one row (D-35). A per-feature rule of a feature another rule of
+  // the row draws gives way to that rule.
+  /**
+   * @param {DrawingState} drawing @param {readonly ColorRule[]} rowRules
+   * @param {readonly PythonLegendKey[]} legendOnly @param {string} color
+   */
+  const applyColorToLegendRules = (drawing, rowRules, legendOnly, color) => {
+    const specificMatches = ruleMatcher(rowRules.filter(rule => !isHashSpecificRule(rule)));
     const coveredExactly = targetsSomeFeatureExactly(
       /** @type {ColorFeature[]} */ (extractedFeatures.value).filter(feature => specificMatches.matchesAny(feature) === true)
     );
@@ -1293,9 +1311,9 @@ export const createFeatureColorActions = ({
     if (!scope) return;
 
     if (scope.needsDialog) {
-      const defaultColorType = scope.siblingCount > 0
-        ? paletteRowType(drawing, scope.legendName, [feat, ...scope.siblings]) : null;
-      const replacedDefaultColor = defaultColorType ? readUserDefaultColor(drawing, defaultColorType) : null;
+      // The type whose default color the "Legend item" choice sets, as the Legend item popup reads it (D-409).
+      const rowType = legendRowDefaultColorType(drawing, scope.legendName);
+      const replacedDefaultColor = rowType ? readUserDefaultColor(drawing, rowType) : null;
       openFeatureStyleScopeDialog({
         kind: 'fill',
         feat,
@@ -1303,7 +1321,7 @@ export const createFeatureColorActions = ({
         color,
         existingCaptionColor: findExistingCaptionColor(drawing, feat, scope.legendName),
         // The dialog's line under "Apply to all" (D-15, Q2 B).
-        defaultColorType,
+        defaultColorType: rowType,
         replacedDefaultColor
       });
       return;
@@ -1471,7 +1489,7 @@ export const createFeatureColorActions = ({
   const handleColorScopeChoice = async (drawing, choice) => {
     const sessionBusy = state.sessionOperationAvailability();
     if (sessionBusy) return sessionBusy;
-    const { feat, color, matchingRule, legendName, existingCaptionColor, defaultColorType } = featureStyleScopeDialog;
+    const { feat, color, matchingRule, legendName, existingCaptionColor } = featureStyleScopeDialog;
     if (choice === 'cancel' || !feat || !color) {
       clearFeatureStyleScopeDialog();
       return;
@@ -1486,16 +1504,13 @@ export const createFeatureColorActions = ({
         clearFeatureStyleScopeDialog();
         return;
       }
-      // The rows the Legend row stands for (D-35), so it stays one row.
-      const keys = legendRowKeys(getCurrentSvg(), /** @type {PythonLegendKey} */ (targetLegendName));
-      // The choice does what the dialog showed: its default-color line, or rules.
-      if (defaultColorType) {
-        await applyDefaultColorToLegendRow(drawing, /** @type {PythonLegendKey} */ (targetLegendName), defaultColorType, color);
-        showClickedFeatureColor(feat, color);
-      } else if (await applyColorToLegendSpecificRules(drawing, keys, color)) {
+      // Every drawer of the row takes the color (D-409): the default color of its dialog line, and its rules.
+      if (await applyColorToLegendRow(drawing, /** @type {PythonLegendKey} */ (targetLegendName), color)) {
         showClickedFeatureColor(feat, color);
       } else {
-        const siblings = keys.flatMap((key) => findFeaturesWithSameLegendItem(feat, key));
+        // The rows the Legend row stands for (D-35), so it stays one row.
+        const siblings = legendRowKeys(getCurrentSvg(), /** @type {PythonLegendKey} */ (targetLegendName))
+          .flatMap((key) => findFeaturesWithSameLegendItem(feat, key));
         await applyColorToFeatureGroup(drawing, [feat, ...siblings], legendRowName(targetLegendName), color);
       }
     } else if (choice === 'displayLabel') {
@@ -1953,6 +1968,6 @@ export const createFeatureColorActions = ({
     /** @param {string} key */
     legendRowDefaultColorType: (key) => legendRowDefaultColorType(state.activeDrawing(), key),
     preparedLegendRowDefaultColorType: colorAction(legendRowDefaultColorType, { targetRules: false }),
-    setLegendRowDefaultColor: colorAction(applyDefaultColorToLegendRow, { targetRules: false })
+    setLegendRowColor: colorAction(applyColorToLegendRow, { targetRules: false })
   };
 };

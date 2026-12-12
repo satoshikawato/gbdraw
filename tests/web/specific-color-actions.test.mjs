@@ -1191,9 +1191,11 @@ test('the Legend editor recolors every row a merged row stands for, a rule row t
 // for, through the Legend owner's writers, and the row stays one row.
 test('the popup\'s Legend item scope recolors and restrokes every row a merged row stands for (D-35, review N-1)', async () => {
   const ref = (value) => ({ value });
-  const cds = { id: 'c1', svg_id: 'c1', type: 'CDS', qualifiers: {} };
-  // CDS renamed `Shared` in the color of the tRNA rule row `Shared`: one row.
+  // CDS renamed `Shared` in the color of the tRNA rule row `Shared`: one row. With `defaultColorType`, CDS's
+  // default color draws the row of `key` (D-409); without, the row's feature is of no type the row names, so no
+  // default color draws it.
   const fixture = (defaultColorType, key = 'CDS') => {
+    const cds = { id: 'c1', svg_id: 'c1', type: defaultColorType ? 'CDS' : 'gene', qualifiers: {} };
     const rule = { feat: 'tRNA', qual: 'product', val: '.*', color: '#445566', cap: 'Shared' };
     const state = {
       manualSpecificRules: [rule],
@@ -1226,7 +1228,7 @@ test('the popup\'s Legend item scope recolors and restrokes every row a merged r
         return true;
       },
       getLegendRowRules: (key) => (key === 'Shared' ? state.manualSpecificRules : []),
-      otherLegendRowType: () => null,
+      otherLegendRowType: (caption) => (caption === 'other proteins' ? 'CDS' : null),
       effectiveLegendCaptions: () => () => key,
       findFeaturesWithSameLegendItem: () => [], findFeaturesWithSameDisplayedLabel: () => [],
       findFeaturesWithSameIndividualLabel: () => [], getDisplayedFeatureLabel: () => '', getIndividualFeatureLabel: () => '',
@@ -1244,7 +1246,7 @@ test('the popup\'s Legend item scope recolors and restrokes every row a merged r
     if (defaultColorType) assert.deepEqual(defaults, [['CDS', '#ff0000']], 'the palette row\'s default color');
     else assert.deepEqual(state.legendColorOverrides, { CDS: '#ff0000' }, 'the other key\'s Legend color, in the rule commit');
   }
-  // One route sets a type's default color: the Legend popup (`setLegendRowDefaultColor`) ends where the scope choice
+  // One route sets a type's default color: the Legend popup (`setLegendRowColor`) ends where the scope choice
   // does, the row's own Legend color released through the Legend owner by the row's key: a type's own row, or its
   // "other" row, whose type's default color draws it too (OV-3497).
   for (const key of ['CDS', 'other proteins']) {
@@ -1253,7 +1255,7 @@ test('the popup\'s Legend item scope recolors and restrokes every row a merged r
     assert.equal(key in viaScope.state.legendColorOverrides, false, `${key}: the row follows its type's default color again`);
     assert.deepEqual(viaScope.defaults, [['CDS', '#ff0000']], `${key}: the CDS default color`);
     const viaPopup = fixture('CDS', key);
-    await viaPopup.popup.setLegendRowDefaultColor(key, 'CDS', '#ff0000');
+    await viaPopup.popup.setLegendRowColor(key, '#ff0000');
     const outcome = ({ state, committed, defaults }) => ({
       rules: state.manualSpecificRules, overrides: { ...state.legendColorOverrides }, committed, defaults
     });
@@ -2195,3 +2197,115 @@ test('a rule commit keeps a shown rule row while another rule\'s match is not kn
   assert.deepEqual({ ...live.strokes.foo }, STROKE);
   assert.deepEqual(live.dormant, []);
 });
+
+// D-409 (OV-4211, OV-4213): a Legend row's color edit recolors every drawer of the row: each type whose default
+// color draws the row takes the color as its default color, and each rule of the row is revised, so the row stays
+// one row in the new color. The edit goes through the app's History wrappers (app/history-wrappers.js) over the real
+// rule owner, Legend preparation and color owner; a type's default color is its applied palette color here. Each
+// route is one History step, and Undo restores every drawer.
+// The wrappers' module reads Vue from `window` once, when it loads.
+const loadFeatureEditHistory = async () => {
+  const vue = { computed: (get) => ({ get value() { return get(); } }), reactive: (value) => value, ref: (value) => ({ value }) };
+  globalThis.window = { Vue: vue };
+  try { return (await import('../../gbdraw/web/js/app/history-wrappers.js')).createFeatureEditHistory; } finally { delete globalThis.window; }
+};
+const rowDrawerEdit = async (route, fixture) => {
+  let outcome = null;
+  await withDocument(async () => { outcome = await rowDrawerEditOutcome(route, fixture); });
+  return outcome;
+};
+const rowDrawerEditOutcome = async (route, { rows, listed, features, rules = [], palette, clicked, key = 'tRNA', color = '#123456' }) => {
+  const createFeatureEditHistory = await loadFeatureEditHistory();
+  let legend = null;
+  /** @param {Record<string, any>} state */
+  const snapshot = (state) => () => structuredClone({
+    rules: state.manualSpecificRules, entries: state.legendEntries.value, colors: state.legendColorOverrides,
+    palette: state.appliedPaletteColors.value
+  });
+  /** @param {Record<string, any>} state */
+  const restore = (state) => ({ rules, entries, colors, palette: restored }) => {
+    state.manualSpecificRules.splice(0, Infinity, ...structuredClone(rules));
+    state.legendEntries.value = structuredClone(entries);
+    Object.keys(state.legendColorOverrides).forEach((each) => { delete state.legendColorOverrides[each]; });
+    Object.assign(state.legendColorOverrides, structuredClone(colors));
+    state.appliedPaletteColors.value = structuredClone(restored);
+  };
+  const s = setup(undefined, {
+    createHistory: (state) => createHistoryManager({
+      buildIntent: snapshot(state), applyIntent: restore(state), buildCheckpoint: snapshot(state), applyCheckpoint: restore(state)
+    }),
+    prepareFileLegendEntries: (...args) => legend.prepareFileLegendEntries(...args)
+  });
+  legend = await typeRowState(s, { rows, features, rules, strokeOn: key, palette });
+  s.state.legendEntries.value = listed.map(([caption, originalCaption]) => ({ caption, originalCaption }));
+  Object.assign(s.state, { biologicalFeatures: { value: features }, clickedFeature: { value: null }, featureStyleScopeDialog: {},
+    resetColorDialog: {}, legendRenameDialog: {}, featureStrokeOverrides: {} });
+  const popup = createFeatureColorActions({ state: s.view, ...colorRulePorts(s.actions), otherLegendRowType: s.actions.otherLegendRowType,
+    getFeatureElements: () => [], getFeatureFillElements: () => [], readUserDefaultColor: () => null, readDrawnTracks: () => [],
+    setDefaultColor: (_drawing, type, value) => { s.state.appliedPaletteColors.value = { ...s.state.appliedPaletteColors.value, [type]: value }; },
+    writeLegendRowColor: legend.writeLegendRowColor, findLegendRowNamed: legend.findLegendRowNamed });
+  const wrappers = createFeatureEditHistory({
+    state: s.view, runUndoable: s.history.runUndoable, LEGEND_FILL_DOMAINS: [], STROKE_DOMAINS: [],
+    withHistory: (label, handler) => (choice) => s.history.runUndoable(label(), () => handler(choice)),
+    editEditorIntent: () => () => assert.fail('no Legend-only color'), showingEditorIntent: (fn) => fn,
+    updateLegendEntryColor: legend.updateLegendEntryColor, legendRowHasRules: legend.legendRowHasRules,
+    setLegendRowColor: popup.setLegendRowColor, preparedLegendRowDefaultColorType: popup.preparedLegendRowDefaultColorType,
+    handleColorScopeChoice: popup.handleColorScopeChoice, cancelFeatureStyleScope: () => {}
+  });
+  await s.history.initializeIntentBaseline();
+  const read = () => ({
+    rules: s.state.manualSpecificRules.map(({ val, color: value, cap }) => [val, value, cap]),
+    palette: { ...s.state.appliedPaletteColors.value }, colors: { ...s.state.legendColorOverrides },
+    keys: s.state.legendEntries.value.map(legendEntryKey)
+  });
+  const before = read();
+  const index = s.state.legendEntries.value.findIndex((entry) => legendEntryKey(entry) === key);
+  // app/history-inputs.js: the color input, or the dialog's choice, begins the step the edit runs on.
+  await s.history.begin('Change color', { source: 'input-adapter', owner: { tagName: 'INPUT' } });
+  if (route === 'popup') await wrappers.updateLegendEntryColorInPopup(index, color);
+  else if (route === 'legend') await wrappers.updateLegendEntryColorShown(index, color);
+  else {
+    Object.assign(s.state.featureStyleScopeDialog, { show: true, kind: 'fill', feat: clicked, color, strokeColor: null, strokeWidth: null,
+      legendName: key, matchingRule: null, siblingCount: 1, ruleMatchCount: 0 });
+    await wrappers.handleColorScopeChoiceWithHistory('caption');
+  }
+  const after = read();
+  const steps = s.history.getUndoCount();
+  await s.history.undo();
+  return { before, after, steps, undone: read() };
+};
+const trnaF = { type: 'tRNA', svg_id: 't1', record_key: 'record-1', biological_feature_id: 't1', qualifiers: { gene: ['trnF'] } };
+const trnaV = { type: 'tRNA', svg_id: 't2', record_key: 'record-1', biological_feature_id: 't2', qualifiers: { gene: ['trnV'] } };
+const rnr1 = { type: 'rRNA', svg_id: 'r1', record_key: 'record-1', biological_feature_id: 'r1', qualifiers: { gene: ['RNR1'] } };
+const nd1 = { type: 'CDS', svg_id: 'nd1', record_key: 'record-1', biological_feature_id: 'nd1', qualifiers: { gene: ['ND1'] } };
+const cox1 = { type: 'CDS', svg_id: 'cox1', record_key: 'record-1', biological_feature_id: 'cox1', qualifiers: { gene: ['COX1'] } };
+// OV-4211: the rRNA row merged into the "tRNA" row (D-35: one name, one swatch). Its color edit gives both types the
+// new default color and leaves no Legend color on rRNA's key, so the Legend shows the rRNA features' color.
+for (const route of ['popup', 'scope']) {
+  test(`a Legend row's color edit gives every type the merged row draws the new default color (OV-4211, ${route})`, async () => {
+    const { before, after, steps, undone } = await rowDrawerEdit(route, {
+      rows: [['tRNA', '#e8b441'], ['rRNA', '#e8b441', { display: 'none', 'data-legend-merged': 'tRNA' }]],
+      listed: [['tRNA', 'tRNA'], ['tRNA', 'rRNA']], features: [trnaF, rnr1], palette: { tRNA: '#e8b441', rRNA: '#e8b441' }, clicked: trnaF
+    });
+    assert.deepEqual(after.palette, { tRNA: '#123456', rRNA: '#123456' }, 'both types\' default colors');
+    assert.deepEqual(after.colors, {}, 'no Legend color on either key');
+    assert.equal(steps, 1, 'one History step');
+    assert.deepEqual(undone, before, 'Undo restores both default colors');
+  });
+}
+// OV-4213: a rule (CDS ND1) captioned "tRNA" in tRNA's color shares the "tRNA" row with the tRNA features. Its
+// color edit gives tRNA the new default color and revises the rule, so `gbdraw circular` draws one row "tRNA"
+// (Python probe k_2b).
+for (const route of ['popup', 'scope', 'legend']) {
+  test(`a Legend row's color edit of a type row a rule shares recolors the type and the rule (OV-4213, ${route})`, async () => {
+    const keys = ['tRNA', 'rRNA', 'other proteins'];
+    const { after } = await rowDrawerEdit(route, {
+      rows: [['tRNA', '#e8b441'], ['rRNA', '#71ee7d'], ['other proteins', '#54bcf8']], listed: keys.map((key) => [key, key]),
+      features: [trnaF, trnaV, rnr1, nd1, cox1], rules: [{ feat: 'CDS', qual: 'gene', val: '^ND1$', color: '#e8b441', cap: 'tRNA' }],
+      palette: { tRNA: '#e8b441', rRNA: '#71ee7d', CDS: '#54bcf8' }, clicked: trnaF
+    });
+    assert.deepEqual(after.rules, [['^ND1$', '#123456', 'tRNA']], 'the rule takes the color');
+    assert.equal(after.palette.tRNA, '#123456', 'and tRNA\'s default color');
+    assert.deepEqual(after.colors, {}, 'no Legend color');
+  });
+}

@@ -2784,7 +2784,7 @@ export const createAppSetup = () => {
     LEGEND_FILL_DOMAINS, STROKE_DOMAINS, addFeatureVisibilityRule, moveFeatureVisibilityRuleDown, moveFeatureVisibilityRuleUp,
     removeFeatureVisibilityRule, setFeatureVisibilityRuleField, setFeatureVisibility, updateClickedFeatureVisibility,
     handleFeatureVisibilityScopeChoice, requestFeatureColorChange, setFeatureColorValue, updateClickedFeatureColor,
-    updateLegendEntryColor, legendRowHasRules, setLegendRowDefaultColor: featureActions.setLegendRowDefaultColor,
+    updateLegendEntryColor, legendRowHasRules, setLegendRowColor: featureActions.setLegendRowColor,
     preparedLegendRowDefaultColorType: featureActions.preparedLegendRowDefaultColorType, setLegendEntryStrokeColorValue,
     cancelFeatureStyleScope, handleColorScopeChoice, handleFeatureStyleScopeChoice
   });
