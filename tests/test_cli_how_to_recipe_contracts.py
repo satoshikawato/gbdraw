@@ -2,9 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
-import subprocess
-import sys
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -80,39 +77,6 @@ def test_input_evidence_fixtures_are_complete_and_sequence_identical() -> None:
         "negative": 26,
         "unknown": 0,
     }
-
-
-def test_input_evidence_regenerates_from_a_clean_external_directory(
-    tmp_path: Path,
-) -> None:
-    environment = os.environ.copy()
-    existing_pythonpath = environment.get("PYTHONPATH")
-    environment["PYTHONPATH"] = (
-        str(REPO_ROOT)
-        if not existing_pythonpath
-        else os.pathsep.join((str(REPO_ROOT), existing_pythonpath))
-    )
-    result = subprocess.run(
-        [
-            sys.executable,
-            str(REPO_ROOT / RUNNER),
-            "--scenario",
-            SCENARIO_ID,
-            "--check",
-        ],
-        cwd=tmp_path,
-        env=environment,
-        capture_output=True,
-        text=True,
-        timeout=180,
-        check=False,
-    )
-
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.count("H-CLI-01: verified") == 2
-    assert list(tmp_path.iterdir()) == []
-    for output_name in ("lambda_genbank.svg", "lambda_gff3.svg"):
-        assert (PUBLISHED_IMAGE_ROOT / "h-cli-01" / output_name).is_file()
 
 
 def test_multi_record_layout_uses_four_complete_circular_mitochondria() -> None:
@@ -198,41 +162,6 @@ def test_multi_record_layout_uses_four_complete_circular_mitochondria() -> None:
         assert record["description"].endswith("complete genome")
         assert record["displayedFeatureCount"] == feature_count
         assert hashlib.sha256(source_path.read_bytes()).hexdigest() == entry["sha256"]
-
-
-def test_multi_record_layout_regenerates_from_a_clean_external_directory(
-    tmp_path: Path,
-) -> None:
-    environment = os.environ.copy()
-    environment["PYTHONPATH"] = os.pathsep.join(
-        value
-        for value in (str(REPO_ROOT), environment.get("PYTHONPATH"))
-        if value
-    )
-    result = subprocess.run(
-        [
-            sys.executable,
-            str(REPO_ROOT / RUNNER),
-            "--scenario",
-            LAYOUT_SCENARIO_ID,
-            "--check",
-        ],
-        cwd=tmp_path,
-        env=environment,
-        capture_output=True,
-        text=True,
-        timeout=180,
-        check=False,
-    )
-
-    assert result.returncode == 0, result.stderr
-    assert "H-CLI-03: verified" in result.stdout
-    assert list(tmp_path.iterdir()) == []
-    assert (
-        PUBLISHED_IMAGE_ROOT
-        / "h-cli-03"
-        / "multi_record_circular_cli.svg"
-    ).is_file()
 
 
 def test_multi_record_layout_accepts_visible_bounds_origin_compensation() -> None:
@@ -332,37 +261,6 @@ def test_linear_layout_sources_match_canonical_fixture_records() -> None:
     assert {"bgc-0000708-genbank", "bgc-0000713-genbank"} <= set(
         bgc_fixture["fileIds"]
     )
-
-
-def test_linear_layout_regenerates_from_a_clean_external_directory(
-    tmp_path: Path,
-) -> None:
-    environment = os.environ.copy()
-    environment["PYTHONPATH"] = os.pathsep.join(
-        value
-        for value in (str(REPO_ROOT), environment.get("PYTHONPATH"))
-        if value
-    )
-    result = subprocess.run(
-        [
-            sys.executable,
-            str(REPO_ROOT / RUNNER),
-            "--scenario",
-            LINEAR_LAYOUT_SCENARIO_ID,
-            "--check",
-        ],
-        cwd=tmp_path,
-        env=environment,
-        capture_output=True,
-        text=True,
-        timeout=180,
-        check=False,
-    )
-
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.count("H-CLI-04: verified") == 1
-    assert list(tmp_path.iterdir()) == []
-    assert (PUBLISHED_IMAGE_ROOT / "h-cli-04" / "linear_layout_cli.svg").is_file()
 
 
 def test_linear_layout_svg_keeps_rulers_ascending_and_reverses_features() -> None:

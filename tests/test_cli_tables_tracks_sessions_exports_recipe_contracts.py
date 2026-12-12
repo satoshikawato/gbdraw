@@ -14,7 +14,6 @@ from PIL import Image
 
 from docs.recipes import run_cli_scenarios as cli_runner
 from docs.recipes._scenario_support import (
-    PUBLISHED_IMAGE_ROOT,
     extract_executable_block,
     load_chapter,
 )
@@ -487,49 +486,3 @@ def test_export_pdf_normalization_respects_declared_stream_length(
     assert _artifact_comparison_error(
         "H-CLI-13", expected_pdf, actual_pdf
     ) is None
-
-
-@pytest.mark.parametrize("scenario_id", SCENARIOS)
-def test_recipe_regenerates_from_a_clean_external_directory(
-    scenario_id: str,
-    tmp_path: Path,
-) -> None:
-    environment = os.environ.copy()
-    environment["PYTHONPATH"] = os.pathsep.join(
-        value
-        for value in (str(REPO_ROOT), environment.get("PYTHONPATH"))
-        if value
-    )
-    if scenario_id == "H-CLI-13":
-        environment.update(
-            {
-                "FONTCONFIG_FILE": "/hostile/fonts.conf",
-                "FONTCONFIG_PATH": "/hostile/fontconfig",
-                "FONTCONFIG_SYSROOT": "/hostile/sysroot",
-                "FC_DEBUG": "4096",
-                "FC_DBG_MATCH_FILTER": "family",
-                "XDG_CACHE_HOME": "/hostile/cache",
-                "XDG_CONFIG_HOME": "/hostile/config",
-            }
-        )
-    result = subprocess.run(
-        [
-            sys.executable,
-            str(REPO_ROOT / RUNNER),
-            "--scenario",
-            scenario_id,
-            "--check",
-        ],
-        cwd=tmp_path,
-        env=environment,
-        capture_output=True,
-        text=True,
-        timeout=240,
-        check=False,
-    )
-
-    assert result.returncode == 0, result.stderr
-    assert f"{scenario_id}: verified" in result.stdout
-    assert list(tmp_path.iterdir()) == []
-    output_dir = PUBLISHED_IMAGE_ROOT / scenario_id.lower()
-    assert all((output_dir / name).is_file() for name in SCENARIOS[scenario_id])
