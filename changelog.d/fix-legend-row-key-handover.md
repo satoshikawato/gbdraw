@@ -9,3 +9,11 @@
   reason shows in the color rule error message. After a feature type's color
   is changed from the Legend, the dialog names the rows as they will be drawn:
   its message names "tRNA (1)" and its Keep both button "tRNA (2)".
+- Fixed: in the Web app, changing a Legend item's color now recolors every
+  feature that item stands for. When the item also stands for features of
+  another type, or for a color rule of the same name and color, those features
+  take the new color too, and the Legend keeps one item in that color. Undo
+  restores every color in one step.
+- Fixed: in the Web app, editing a color rule whose Legend item it shares with
+  a feature type (the rule has the type's name and color) no longer removes
+  that item from the Legend.

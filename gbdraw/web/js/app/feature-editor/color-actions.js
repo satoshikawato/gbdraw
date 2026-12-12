@@ -322,6 +322,15 @@ const closingDialogOnRefusal = (choose, closeDialog) => async (drawing, choice) 
 /** @param {string} _label @param {() => unknown} fn */
 const WITHOUT_HISTORY = (_label, fn) => fn();
 
+/** @param {unknown} value */
+const normalizeColor = (value) => String(value || '').trim().toLowerCase();
+/** @param {unknown} left @param {unknown} right */
+const colorsMatch = (left, right) => normalizeColor(left) === normalizeColor(right);
+/** @param {ColorRule | null | undefined} rule */
+const isHashSpecificRule = (rule) => String(rule?.qual || '').toLowerCase() === 'hash';
+/** @param {Readonly<Record<string, unknown>> | null | undefined} object @param {string} key */
+const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object || {}, key);
+
 /** @param {FeatureColorActionsOptions} options */
 export const createFeatureColorActions = ({
   state,
@@ -365,16 +374,8 @@ export const createFeatureColorActions = ({
   const normalizeCaption = (value) => String(value || '').trim();
   /** @param {unknown} value */
   const normalizeCaptionKey = (value) => normalizeCaption(value).toLowerCase();
-  /** @param {unknown} value */
-  const normalizeColor = (value) => String(value || '').trim().toLowerCase();
   /** @param {unknown} left @param {unknown} right */
   const captionsMatch = (left, right) => normalizeCaptionKey(left) === normalizeCaptionKey(right);
-  /** @param {unknown} left @param {unknown} right */
-  const colorsMatch = (left, right) => normalizeColor(left) === normalizeColor(right);
-  /** @param {ColorRule | null | undefined} rule */
-  const isHashSpecificRule = (rule) => String(rule?.qual || '').toLowerCase() === 'hash';
-  /** @param {Readonly<Record<string, unknown>> | null | undefined} object @param {string} key */
-  const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object || {}, key);
   // The domains a Legend row rename shows: the row's structure, and the fill
   // and stroke an editor row takes under its new caption.
   const RENAMED_ROW_DOMAINS = [...LIVE_EDIT_DOMAINS.legendStructure, ...LIVE_EDIT_DOMAINS.legendFills, ...LIVE_EDIT_DOMAINS.strokes];

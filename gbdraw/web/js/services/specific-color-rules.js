@@ -590,6 +590,8 @@ const tableLegendRows = (context, rules, otherRows) => {
  *   listed rows the commit replaces.
  * @property {RuleLegendIntent[]} intents The candidate table's rule rows: the rows whose first row joined is a
  *   rule's, never a type's row a rule joins.
+ * @property {Set<PythonLegendKey>} typeRowKeys The candidate table's type rows: the rows whose first row joined is a
+ *   type's. A rule that joins one of them does not own it (OV-4214).
  * @property {Map<PythonLegendKey, PythonLegendKey>} rekeyed The rows both tables draw under another key, old key to
  *   new key: a rule group re-allocated (`rekeyedRuleRows`), or a type's row a rule row now draws first.
  * @property {Set<PythonLegendKey>} typeRowsTakenOver The keys of the type rows the current table draws that a
@@ -643,6 +645,7 @@ export const ruleCommitLegendRows = (context, current, candidate) => {
     && !rowTypes.has(legendRowType(row.key, before.types))).map((row) => row.key) : [];
   return {
     rendererRows: after.rendererRows,
+    typeRowKeys: rendererFirst,
     takenKeys: new Set([...taken, ...dropped]),
     intents: ruleRows.map(({ key, rule }) => {
       const { cap, color } = /** @type {SpecificColorRule} */ (rule);

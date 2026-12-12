@@ -792,7 +792,7 @@ const STROKE = { strokeColor: '#111111', strokeWidth: 3 };
 // `deleted`: the rows the user deleted, [key, color]; the displayed Result's inventory has them after `rows`, and
 // the Result draws them hidden, as Python draws a deleted row.
 // The displayed Result and the Legend of `s`, and the Legend owner over them.
-const typeRowState = async (s, { rows, features, rules, strokeOn, strokes = {}, colors = {}, deleted = [], listed = rows.map(([key]) => key), palette = { CDS: '#54bcf8', tRNA: '#e6194b' } }) => {
+const typeRowState = async (s, { rows, features, rules, strokeOn, strokes = {}, colors = {}, deleted = [], listed = rows.map(([key]) => key), palette = { CDS: '#54bcf8', tRNA: '#e6194b' }, commitLegendRowRules = () => true }) => {
   const ref = (value) => ({ value });
   s.state.extractedFeatures.value = features;
   Object.assign(s.state, {
@@ -807,7 +807,7 @@ const typeRowState = async (s, { rows, features, rules, strokeOn, strokes = {}, 
   assert.equal(await s.preparation.prepare(s.state.manualSpecificRules), true);
   s.state.legendEntries.value = listed.map((key) => ({ caption: key, originalCaption: key }));
   return createLegendManager({
-    state: s.view, commitLegendRowRules: () => true, readLegendRowColors: (drawing) => displayedLegendRowColors(s.view, drawing, [])
+    state: s.view, commitLegendRowRules, readLegendRowColors: (drawing) => displayedLegendRowColors(s.view, drawing, [])
   });
 };
 const typeRowCommit = async ({ edit, commit = [], ...result }) => {
@@ -2236,7 +2236,8 @@ const rowDrawerEditOutcome = async (route, { rows, listed, features, rules = [],
     }),
     prepareFileLegendEntries: (...args) => legend.prepareFileLegendEntries(...args)
   });
-  legend = await typeRowState(s, { rows, features, rules, strokeOn: key, palette });
+  // The Legend owner's rule rows commit through the rule owner, as app-setup.js wires them.
+  legend = await typeRowState(s, { rows, features, rules, strokeOn: key, palette, commitLegendRowRules: s.actions.commitSpecificRules });
   s.state.legendEntries.value = listed.map(([caption, originalCaption]) => ({ caption, originalCaption }));
   Object.assign(s.state, { biologicalFeatures: { value: features }, clickedFeature: { value: null }, featureStyleScopeDialog: {},
     resetColorDialog: {}, legendRenameDialog: {}, featureStrokeOverrides: {} });
@@ -2299,7 +2300,7 @@ for (const route of ['popup', 'scope']) {
 for (const route of ['popup', 'scope', 'legend']) {
   test(`a Legend row's color edit of a type row a rule shares recolors the type and the rule (OV-4213, ${route})`, async () => {
     const keys = ['tRNA', 'rRNA', 'other proteins'];
-    const { after } = await rowDrawerEdit(route, {
+    const { before, after, steps, undone } = await rowDrawerEdit(route, {
       rows: [['tRNA', '#e8b441'], ['rRNA', '#71ee7d'], ['other proteins', '#54bcf8']], listed: keys.map((key) => [key, key]),
       features: [trnaF, trnaV, rnr1, nd1, cox1], rules: [{ feat: 'CDS', qual: 'gene', val: '^ND1$', color: '#e8b441', cap: 'tRNA' }],
       palette: { tRNA: '#e8b441', rRNA: '#71ee7d', CDS: '#54bcf8' }, clicked: trnaF
@@ -2307,5 +2308,49 @@ for (const route of ['popup', 'scope', 'legend']) {
     assert.deepEqual(after.rules, [['^ND1$', '#123456', 'tRNA']], 'the rule takes the color');
     assert.equal(after.palette.tRNA, '#123456', 'and tRNA\'s default color');
     assert.deepEqual(after.colors, {}, 'no Legend color');
+    assert.deepEqual(after.keys, keys, 'one "tRNA" row, live');
+    assert.equal(steps, 1, 'one History step');
+    assert.deepEqual(undone, before, 'Undo restores the rule and tRNA\'s default color');
   });
 }
+// The rows of one drawer keep their result: a type's own row sets the type's default color, a rule row and a row of
+// several rules revise their rules; no Legend color, one History step, and Undo restores every drawer. (The Legend
+// panel's color of a row without rules stays a Legend color of the row, as before.)
+const alphaND1 = { feat: 'CDS', qual: 'gene', val: '^ND1$', color: '#ff0000', cap: 'alpha' };
+const ONE_DRAWER_ROWS = [
+  ['a type\'s own row', { rows: [['tRNA', '#e8b441'], ['other proteins', '#54bcf8']], features: [trnaF, nd1], clicked: trnaF },
+    { palette: { tRNA: '#123456', CDS: '#54bcf8' }, rules: [] }],
+  ['a rule row', { rows: [['alpha', '#ff0000'], ['other proteins', '#54bcf8'], ['tRNA', '#e8b441']], features: [trnaF, nd1, cox1],
+    rules: [alphaND1], clicked: nd1, key: 'alpha' }, { palette: { tRNA: '#e8b441', CDS: '#54bcf8' }, rules: [['^ND1$', '#123456', 'alpha']] }],
+  ['a row of several rules', { rows: [['alpha', '#ff0000'], ['tRNA', '#e8b441']], features: [trnaF, nd1, cox1],
+    rules: [alphaND1, { ...alphaND1, val: '^COX1$' }], clicked: nd1, key: 'alpha' },
+  { palette: { tRNA: '#e8b441', CDS: '#54bcf8' }, rules: [['^ND1$', '#123456', 'alpha'], ['^COX1$', '#123456', 'alpha']] }]
+];
+for (const [name, fixture, expected] of ONE_DRAWER_ROWS) {
+  for (const route of fixture.rules ? ['popup', 'scope', 'legend'] : ['popup', 'scope']) {
+    test(`a Legend row's color edit of ${name} recolors its one drawer (${route})`, async () => {
+      const { before, after, steps, undone } = await rowDrawerEdit(route, {
+        listed: fixture.rows.map(([key]) => [key, key]), palette: { tRNA: '#e8b441', CDS: '#54bcf8' }, ...fixture
+      });
+      assert.deepEqual({ palette: after.palette, rules: after.rules }, expected);
+      assert.deepEqual(after.colors, {}, 'no Legend color');
+      assert.deepEqual(after.keys, before.keys, 'the row stays one row');
+      assert.equal(steps, 1, 'one History step');
+      assert.deepEqual(undone, before, 'Undo restores the drawer');
+    });
+  }
+}
+// OV-4214: the rule ND1 captioned "tRNA" in tRNA's color only joins the "tRNA" row, which the tRNA type draws first.
+// A commit that keeps the rule on that row (here a pattern edit) does not own the row: the Legend keeps "tRNA", as
+// `gbdraw circular` draws it for the same rules.
+test('a rule edit that keeps a rule on the type row it joins keeps that row listed (OV-4214)', async () => {
+  const keys = ['tRNA', 'rRNA', 'other proteins'];
+  const live = await typeRowCommit({
+    rows: [['tRNA', '#e8b441'], ['rRNA', '#71ee7d'], ['other proteins', '#54bcf8']], features: [trnaF, trnaV, rnr1, nd1, cox1],
+    rules: [{ feat: 'CDS', qual: 'gene', val: '^ND1$', color: '#e8b441', cap: 'tRNA' }], palette: { tRNA: '#e8b441', rRNA: '#71ee7d', CDS: '#54bcf8' },
+    edit: (current, revise) => current.map((rule) => revise(rule, { val: '^ND[1]$' })), strokeOn: 'tRNA'
+  });
+  assert.equal(live.owned.includes('tRNA'), false, 'the type row is not the commit\'s');
+  assert.deepEqual(live.keys, keys, 'the Legend keys of `gbdraw circular` for the same rules');
+  assert.deepEqual({ ...live.strokes.tRNA }, STROKE, 'the type row keeps its stroke record');
+});

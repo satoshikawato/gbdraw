@@ -255,8 +255,10 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
   // the displayed Result, under the key the displayed Result draws them in
   // (`ruleLegendCaptions`, as the Legend panel keys them; so it retires the
   // row Generate drew; a rule that colors no feature there draws no row, and a
-  // palette row of its name and color is not its own, OV-2187; while a match
-  // is not known, every current rule's row), the listed rows of the Python
+  // palette row of its name and color is not its own, OV-2187, nor is a type
+  // row the candidate table still draws first that the rule only joins,
+  // OV-4214; while a match is not known, every current rule's row), the
+  // listed rows of the Python
   // rows the rules take (`takenKeys`, OV-310), and the keys of
   // `retiredLegendIntents`, rows this commit replaces, which are no renderer
   // rows for the N-06 caption allocation. `ownedCaptions` are those keys with
@@ -274,7 +276,7 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
    */
   const candidateLegendIntents = (drawing, candidateRules, retiredLegendIntents) => {
     const displayed = displayedLegendRowContext(state, drawing);
-    const { rendererRows, takenKeys, intents, rekeyed, typeRowsTakenOver, rowSources } = ruleCommitLegendRows({
+    const { rendererRows, typeRowKeys, takenKeys, intents, rekeyed, typeRowsTakenOver, rowSources } = ruleCommitLegendRows({
       ...displayed,
       rules: [...drawing.manualSpecificRules, ...candidateRules,
         ...retiredLegendIntents.map(intent => ({ cap: intent.caption, color: intent.color }))]
@@ -294,7 +296,8 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
       return Object.hasOwn(overrides, row.caption) && current && resolveColorToHex(current.color) === resolveColorToHex(row.color)
         ? { ...row, color: overrides[row.caption] } : row;
     };
-    const drawnRuleKeys = (currentMatches.known ? captioned.filter(currentMatches.rows.drawsRow) : captioned).map(displayedKey);
+    const drawnRuleKeys = (currentMatches.known ? captioned.filter(currentMatches.rows.drawsRow) : captioned).map(displayedKey)
+      .filter((key) => !typeRowKeys.has(key));
     /** @type {readonly LegendRow[]} */
     const listed = drawing.legendEntries.value;
     const takenRowKeys = listed.map(entry => legendEntryKey(entry)).filter(key => takenKeys.has(key));

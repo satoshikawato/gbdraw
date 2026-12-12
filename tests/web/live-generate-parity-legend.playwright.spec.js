@@ -748,6 +748,44 @@ test('Keep both onto a type row given another default color numbers both rows, l
   expect(await rows(), 'Generate keeps both rows').toEqual(kept);
 });
 
+// OV-4213 (a Legend row color edit recolors every drawer of the row): a rule captioned "tRNA" in tRNA's default
+// color shares the "tRNA" row with the tRNA features. The Legend item popup's color gives tRNA the new default color
+// and revises the rule, so the Legend keeps one "tRNA" row in the new color, live = Generate; one Undo restores both.
+test('a Legend row color edit recolors the type and the rule that share the row, live = Generate (OV-4213)', async ({ page }) => {
+  test.setTimeout(240_000);
+  await openWithGenBank(page, 'tests/test_inputs/HmmtDNA.gbk');
+  await generate(page);
+  const oldColor = await page.evaluate(() => String(window.__GBDRAW_APP__.appliedPaletteColors.tRNA).toLowerCase());
+  await addColorRule(page, { feat: 'CDS', qual: 'gene', val: '^ND1$', color: oldColor, cap: 'tRNA' });
+  await generate(page);
+  const rows = async () => (await semanticSnapshot(page)).legend
+    .filter((row) => row.caption.startsWith('tRNA')).map((row) => [row.caption, row.fill.toLowerCase()]);
+  const drawers = () => page.evaluate(() => {
+    const app = window.__GBDRAW_APP__;
+    return {
+      tRNA: String(app.appliedPaletteColors.tRNA).toLowerCase(),
+      rules: app.manualSpecificRules.map(({ val, color, cap }) => [val, String(color).toLowerCase(), cap])
+    };
+  });
+  const before = await rows();
+  expect(before, 'the rule shares the "tRNA" row').toEqual([['tRNA', oldColor]]);
+  await evaluateWithRetainedPromise(page, async () => {
+    const app = window.__GBDRAW_APP__;
+    await app.updateLegendEntryColorInPopup(app.legendEntries.findIndex((entry) => entry.caption === 'tRNA'), '#123456');
+  });
+  await settleLive(page);
+  const recolored = [['tRNA', '#123456']];
+  expect(await rows(), 'one "tRNA" row in the new color').toEqual(recolored);
+  expect(await drawers(), 'both drawers take the color').toEqual({ tRNA: '#123456', rules: [['^ND1$', '#123456', 'tRNA']] });
+  await history(page, 'undo');
+  expect(await rows(), 'one Undo restores the row').toEqual(before);
+  expect(await drawers(), 'and both drawers').toEqual({ tRNA: oldColor, rules: [['^ND1$', oldColor, 'tRNA']] });
+  await history(page, 'redo');
+  expect(await rows(), 'Redo recolors it again').toEqual(recolored);
+  await expectLiveEqualsGenerate(page, { label: 'the tRNA row a rule shares, recolored from its Legend item popup' });
+  expect(await rows(), 'Generate draws one "tRNA" row').toEqual(recolored);
+});
+
 // PD-OI-061 revision 4 (OV-582): two color-rule rows of one feature type. The
 // rename asks as for any other row, Merge leaves one row in the target's
 // color, and Generate agrees.
