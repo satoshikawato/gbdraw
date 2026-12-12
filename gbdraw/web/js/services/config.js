@@ -35,7 +35,7 @@ import {
   migrateLinearTrackSlotsToCurrentSchema
 } from './linear-track-slot-model.js';
 import {
-  DEPTH_FILES_CHANGE, depthFileSlotsFromValue, fitDepthStateToSources, isDepthSeriesAutoLabel,
+  DEPTH_FILES_CHANGE, depthFileSlotsFromValue, depthSlotTrackIndex, fitDepthStateToSources, isDepthSeriesAutoLabel,
   isRecordMajorDepthFileMatrix, normalizeRecordMajorDepthFileRows, padDepthFileSlots, seriesTicksOfOlderWriter, shownAfterSourceChange,
   syncDepthSlotLabels
 } from './depth-track-state.js';
@@ -5673,11 +5673,11 @@ const depthFitRepairs = (mode, installed, storedAdv, { at, resolveTrackPlacement
   });
   const ownStack = mode === 'linear' ? 'linear_track_slots' : 'circular_track_slots';
   const storedRows = Array.isArray(stored[ownStack]) ? /** @type {unknown[]} */ (stored[ownStack]) : [];
-  /** @param {string} id Whether the file's row `id` names its series. */
+  /** @param {string} id Whether the file's row `id` names a series (`depthSlotTrackIndex`: a row without track_index names 0). */
   const namesSeries = (id) => storedRows.some((row) => {
     // The cast: an object (isPlainObject), whose fields are unchecked.
     const saved = /** @type {{ id?: unknown, params?: { track_index?: unknown } }} */ (isPlainObject(row) ? row : {});
-    return String(saved.id || '') === id && isPlainObject(saved.params) && !isUnsetValue(saved.params?.track_index);
+    return String(saved.id || '') === id && depthSlotTrackIndex(saved) !== null;
   });
   return Object.hasOwn(stored, ownStack) ? fit.disabledRows.filter(({ list, id, enabled }) => list === mode && (enabled || namesSeries(id)))
     .map(({ id }) => loadRepair({ code: 'depth-row-disabled', path: `${at}.${ownStack}`, effect: 'changed', label: id })) : [];

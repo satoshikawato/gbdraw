@@ -5,7 +5,7 @@ import {
 } from './circular-track-slot-model.js';
 import { effectiveLinearSlotPlacement, parseLinearTrackSlotSpecs } from './linear-track-slot-model.js';
 import { stackTrackSlotsBySide } from './track-slot-validation.js';
-import { defaultDepthSeriesLabel } from './depth-track-state.js';
+import { defaultDepthSeriesLabel, depthSlotTrackIndex } from './depth-track-state.js';
 import { normalizeOptionalText } from './track-slot-display.js';
 import { samePaint } from '../utils/color-utils.js';
 
@@ -163,8 +163,8 @@ const slotTracks = (mode, defaultNt, slots, depth = []) => {
   /** @param {TrackRowSlot} slot @returns {DrawnTrack | null} */
   const slotTrack = (slot) => {
     if (slot.renderer !== 'depth') return TRACK_KIND[slot.renderer] ? track(TRACK_KIND[slot.renderer], slot) : null;
-    const index = Number(slot.params.track_index ?? 0);
-    return Number.isInteger(index) && index >= 0 && index < depth.length ? track('depth', slot, depth[index]) : null;
+    const index = depthSlotTrackIndex(slot);
+    return index !== null && index < depth.length ? track('depth', slot, depth[index]) : null;
   };
   // Each enabled content, skew and Depth slot draws its own rows, in both modes (OV-846).
   const tracks = slots.filter((slot) => slot.enabled).map(slotTrack).filter((each) => each !== null);

@@ -983,17 +983,15 @@ export const normalizeCircularTrackSlot = (slot, index = 0, defaultNt = 'GC', pr
     }
   }
   if (renderer === 'depth') {
+    // A row without a valid track_index keeps none and draws series 0 (`depthSlotTrackIndex`); its ID names no series.
     const storedTrackIndex = params.track_index;
     const parsedTrackIndex = normalizeTrackIndex(params.track_index);
-    const idMatch = cleanToken(source.id, fallbackId).match(/^depth_(\d+)$/);
     if (parsedTrackIndex !== null) {
       params.track_index = parsedTrackIndex;
-    } else if (idMatch) {
-      params.track_index = Math.max(0, Number(idMatch[1]) - 1);
     } else {
       delete params.track_index;
+      noteReplacedLeaf(losses, `[${index}].params.track_index`, storedTrackIndex, params.track_index);
     }
-    if (parsedTrackIndex === null) noteReplacedLeaf(losses, `[${index}].params.track_index`, storedTrackIndex, params.track_index);
   }
   if (renderer === 'annotations') {
     normalizeAnnotationSlotParams(params, `[${index}].params`, losses);
@@ -1257,11 +1255,11 @@ export const applyCircularSuppressControlsToSlots = (slots, form = {}, nt = 'GC'
 
 /**
  * Generate's placement of a Circular custom track stack, as a new list: the
- * rows placed around one Axis index (`placeCircularTrackStack`, OV-1263), the
- * Hide GC Content and Hide GC Skew marks (`applyCircularSuppressControlsToSlots`),
- * and each enabled Depth row without a series its ordinal among the enabled
- * Depth rows. Generate writes the result into the draft (run-analysis.js);
- * the kept track parts place a stack the last Generate did not draw with it.
+ * rows placed around one Axis index (`placeCircularTrackStack`, OV-1263) and
+ * the Hide GC Content and Hide GC Skew marks (`applyCircularSuppressControlsToSlots`).
+ * A Depth row keeps the series it names (`depthSlotTrackIndex`). Generate writes
+ * the result into the draft (run-analysis.js); the kept track parts place a
+ * stack the last Generate did not draw with it.
  * @param {{ slots: unknown, nt: unknown, trackType: unknown, axisIndex: unknown, form: Record<string, unknown> }} input
  * @returns {{ slots: CircularTrackSlot[], axisIndex: number }}
  */
@@ -1269,13 +1267,8 @@ export const placeCircularStackForGenerate = ({ slots, nt, trackType, axisIndex,
   const list = Array.isArray(slots) ? slots : [];
   const placed = placeCircularTrackStack(list, /** @type {string} */ (nt), /** @type {string} */ (trackType),
     clampTrackAxisIndex(axisIndex, list.length));
-  const placedSlots = /** @type {CircularTrackSlot[]} */ (applyCircularSuppressControlsToSlots(placed.slots, form, nt));
-  let ordinal = 0;
-  placedSlots.forEach((slot) => {
-    if (!slot || typeof slot !== 'object' || slot.enabled === false || String(slot.renderer || '') !== 'depth') return;
-    const parsed = Number(slot.params?.track_index);
-    if (!slot.params || !Number.isInteger(parsed) || parsed < 0) slot.params = { ...(slot.params || {}), track_index: ordinal };
-    ordinal += 1;
-  });
-  return { slots: placedSlots, axisIndex: placed.axisIndex };
+  return {
+    slots: /** @type {CircularTrackSlot[]} */ (applyCircularSuppressControlsToSlots(placed.slots, form, nt)),
+    axisIndex: placed.axisIndex
+  };
 };

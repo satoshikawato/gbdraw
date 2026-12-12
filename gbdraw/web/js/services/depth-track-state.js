@@ -342,7 +342,7 @@ export const normalizeTrackIndex = (value) => {
 export const nextDepthSlotTrackIndex = (rows, available) => {
   const claimed = new Set(rows
     .filter((row) => row?.enabled !== false && row?.renderer === 'depth')
-    .map((row) => normalizeTrackIndex(row?.params?.track_index)));
+    .map((row) => depthSlotTrackIndex(row)));
   let trackIndex = 0;
   while (trackIndex < available && claimed.has(trackIndex)) trackIndex += 1;
   return trackIndex < available ? trackIndex : 0;
@@ -738,23 +738,18 @@ export const reconcileDepthTracksToFiles = ({
   };
 };
 
-// The logical series a Depth row references: its track_index, else its
-// depth_<n> ID, else 0 (the Python default). A row's position in the stack
-// never selects a series. A row whose series was removed references none.
+// The logical series a Depth row draws, claims and names, the one reading of
+// every editor, Generate and Load: its track_index, else 0, as Python reads the
+// row (`depth_slot_track_index`). Neither the row's ID nor its position in the
+// stack selects a series. A row whose series was removed references none.
 /**
  * @param {DepthSlotRow | null | undefined} slot
  * @returns {number | null}
  */
 export const depthSlotTrackIndex = (slot) => {
-  const rawTrackIndex = slot?.params?.track_index;
-  if (rawTrackIndex !== null && rawTrackIndex !== undefined && rawTrackIndex !== '') {
-    const parsed = Number(rawTrackIndex);
-    if (Number.isInteger(parsed) && parsed >= 0) return parsed;
-  }
-  if (slot?.depth_binding_error) return null;
-  const idMatch = String(slot?.id || '').trim().match(/^depth_(\d+)$/);
-  if (idMatch) return Math.max(0, Number(idMatch[1]) - 1);
-  return 0;
+  const trackIndex = normalizeTrackIndex(slot?.params?.track_index);
+  if (trackIndex !== null) return trackIndex;
+  return slot?.depth_binding_error ? null : 0;
 };
 
 /** @param {DepthSlotRow[] | null | undefined} slots */

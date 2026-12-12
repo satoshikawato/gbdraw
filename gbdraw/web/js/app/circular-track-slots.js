@@ -19,6 +19,7 @@ import {
 } from '../services/conservation-series.js';
 import {
   DEPTH_FILES_CHANGE,
+  depthSlotTrackIndex,
   depthSourceLoss,
   nextDepthSlotTrackIndex,
   leavesOnDepthSeriesRemoval,
@@ -107,7 +108,6 @@ import {
   normalizePlacement,
   normalizeSlotSide,
   normalizeTickLabelLayout,
-  normalizeTrackIndex,
   resolveCircularTrackFeaturePlacement,
   sideForLaneDirection,
   CIRCULAR_TRACK_RENDERERS as SUPPORTED_RENDERERS,
@@ -315,11 +315,6 @@ export const createCircularTrackSlotForRenderer = (renderer, existingSlots = [],
     params.tick_label_layout = DEFAULT_TICK_LABEL_LAYOUT;
   } else if (normalizedRenderer === 'features' && side !== null) {
     params.lane_direction = laneDirectionForSide(side);
-  } else if (normalizedRenderer === 'depth') {
-    params.track_index = Math.max(
-      0,
-      (Array.isArray(existingSlots) ? existingSlots : []).filter((slot) => slot?.renderer === 'depth').length
-    );
   } else if (normalizedRenderer === 'annotations') {
     params.set_id = '';
     params.overflow = 'error';
@@ -392,7 +387,8 @@ export const buildCircularTrackSlotSpec = (slot, defaultNt = 'GC', preset = 'tuc
       appendOption(options, 'negative_color', params.negative_color);
     }
   } else if (normalized.renderer === 'depth') {
-    const trackIndex = normalizeTrackIndex(params.track_index);
+    // The command reads a row without track_index as series 0.
+    const trackIndex = depthSlotTrackIndex(normalized);
     if (trackIndex !== null && trackIndex !== 0) {
       options.push(`track_index=${trackIndex}`);
     }
