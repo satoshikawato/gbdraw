@@ -4833,7 +4833,10 @@ def _checked_linear_build(
 
     A figure whose region labels need feature labels in a new row (LP-D82
     ``RGN-YIELD-ROW``) is assembled once more with those rows, and that figure
-    is kept when ``keeps_feature_label_rows`` accepts it. A requested figure
+    is kept when ``keeps_feature_label_rows`` accepts it; when it also moves
+    region labels past other region labels' letters and is not kept, the
+    figure with the feature label rows alone is tried the same way, so those
+    moves never cost a row the figure keeps without them. A requested figure
     width sets the sequence width (D-09) by measuring that kept figure, which
     is then the drawn one; label fit rows draw at the same sequence width. The
     figure kept must fit a requested height. A figure drawn with labels that do
@@ -4845,8 +4848,13 @@ def _checked_linear_build(
         label_fit = _linear_label_fit(_linear_drawing(first))
         if label_fit.new_rows is None:
             return first
-        second = assemble(overrides, label_fit.new_rows)
-        return second if keeps_feature_label_rows(label_fit, _linear_label_fit(_linear_drawing(second))) else first
+        for rows in (label_fit.new_rows, label_fit.new_rows.without_region_rows()):
+            if rows is None:
+                break
+            second = assemble(overrides, rows)
+            if keeps_feature_label_rows(replace(label_fit, new_rows=rows), _linear_label_fit(_linear_drawing(second))):
+                return second
+        return first
 
     fitted: dict[str, LabelFitValue] = {}
     if figure_size.width is None:

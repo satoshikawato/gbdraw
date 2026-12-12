@@ -330,7 +330,9 @@ def _label_rows(
     height ``h``, a stroke wider than ``2 * padding_px`` (highlight),
     ``2 * padding_px + 0.16 * h`` (band) or ``h + 2 * padding_px`` (bracket,
     line), or an arrow cap whose ``min(5, 0.35 * h) + stroke_width * sqrt(0.5) / 2``
-    exceeds ``h / 2 + padding_px``.
+    exceeds ``h / 2 + padding_px``. A label whose place another label's letters
+    take stands ``ResolvedAnnotationTrack.label_shift`` from there, so its room
+    and its place both follow it.
     """
 
     if not params.show_labels:
@@ -364,7 +366,8 @@ def _label_rows(
             if beyond_band is not None:
                 gap = float(style.label_offset)
                 y = min(y, beyond_band.top_y - gap - bottom) if above else max(y, beyond_band.bottom_y + gap - top)
-        rows.append((placement, style, y, offsets))
+        # A label the placement moved past another label's letters (``ResolvedAnnotationTrack.label_shifts``).
+        rows.append((placement, style, y + track.label_shift(annotation), offsets))
     return rows
 
 

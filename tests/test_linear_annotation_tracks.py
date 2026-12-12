@@ -1800,13 +1800,17 @@ _REGION_CASES = {
     # Two close regions with long labels: they overlap each other.
     "adjacent": (((3000, 3300, "photosystem II protein D1", 1),),
                  ((1000, 1100, "First region with a long label"), (1120, 1220, "Second region with a long label")), 10.0),
+    # The same regions with a feature label at the first one: drawn with the plain region style, the first label
+    # asks for that feature label's row, and the second label's move does not clear its overlap.
+    "adjacent_feature": (((1000, 1015, "tRNA-Leu with a long product name", 1), (3000, 3300, "photosystem II protein D1", 1)),
+                         ((1000, 1100, "First region with a long label"), (1120, 1220, "Second region with a long label")), 10.0),
     # The tRNA-Pro letters and the tRNA-Leu leader meet the 20 pt label.
     "combo20": (((150, 170, "tRNA-Leu", 1), (420, 440, "tRNA-Pro", 1), (3000, 3300, "photosystem II protein D1", 1)),
                 ((1, 500, "Mitochondrial control region"),), 20.0),
 }
 
 
-def _region_case(name: str, overrides: dict[str, object] | None = None):
+def _region_case(name: str, overrides: dict[str, object] | None = None, style: RegionAnnotationStyle = _REGION_STYLE):
     import warnings
 
     features, regions, font = _REGION_CASES[name]
@@ -1815,7 +1819,7 @@ def _region_case(name: str, overrides: dict[str, object] | None = None):
         SeqFeature(FeatureLocation(start - 1, end, strand=strand), type="CDS", qualifiers={"product": [product]})
         for start, end, product, strand in features
     ]
-    style = RegionAnnotationStyle(**{**_REGION_STYLE.__dict__, "label_font_size": font})
+    style = RegionAnnotationStyle(**{**style.__dict__, "label_font_size": font})
     annotations = tuple(
         RegionAnnotation(f"r{index}", CoordinateSpan(None, start, end), label=label, mark="highlight", style=style)
         for index, (start, end, label) in enumerate(regions)
@@ -2022,18 +2026,45 @@ def test_a_backing_stops_at_its_own_marks_edge() -> None:
     assert backing(inside, 24.0, 8.3) == pytest.approx((-4.32, -21.52, 152.32, 8.3))
 
 
-def test_a_region_label_whose_overlap_no_way_clears_warns_with_no_fix() -> None:
-    """LP-D77, LP-D82: two region labels overlap each other; nothing may move, so the label stays on
-    one line where it was and the warning counts it, with no fix rows."""
+def test_a_region_label_over_another_region_labels_letters_moves_a_row_away_from_its_mark() -> None:
+    """Two adjacent highlights whose long labels meet: the second label moves on away from its mark (up, as the
+    labels stand above their marks), past the first label's letters, and the figure makes room. Both labels are
+    drawn clear of each other, each over its own mark, and the figure does not warn."""
 
     from gbdraw.api.diagram import label_fit_report
 
     drawing, messages = _region_case("adjacent")
+    labels = _region_labels_with_their_marks(drawing)
+
+    assert messages == [] and label_fit_report(drawing) is None
+    # Ink boxes (left, top, right, bottom): the second label's letters end above the first label's.
+    assert labels["r1"][0][3] <= labels["r0"][0][1]
+    for annotation_id in ("r0", "r1"):
+        (left, _top, right, _bottom), spans = labels[annotation_id]
+        assert any(left < end and right > start for start, end in spans), annotation_id
+    assert _front_labels(drawing.tostring()) == []
+
+
+def test_a_region_label_move_that_clears_nothing_leaves_the_figure_as_without_it_and_warns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """LP-D77: a move is kept only when it clears every overlap of the labels it moves and makes no other count
+    larger. Here the second label's move, tried with the feature label row the first label asks for, does not
+    clear the second label's overlap: the figure is the one drawn without that move (the feature label row
+    kept, which clears the first label's overlap), and the warning counts the overlaps left, with no fix rows."""
+
+    from gbdraw.api.diagram import label_fit_report
+    from gbdraw.diagrams.linear import annotation_labels
+
+    drawing, messages = _region_case("adjacent_feature", style=RegionAnnotationStyle())
     report = label_fit_report(drawing)
 
-    assert report is not None and report.drawn and report.region_overlaps == 1 and report.rows == ()
-    assert messages == ["adjacent: 2 region labels do not fit at 10 pt (1 region label overlap). The figure is drawn."]
-    assert _front_labels(drawing.tostring()) == []
+    assert report is not None and report.drawn and report.region_overlaps == 2 and report.rows == ()
+    assert messages == [
+        "adjacent_feature: 2 region labels do not fit at 10 pt (2 region label overlaps). The figure is drawn."
+    ]
+    monkeypatch.setattr(annotation_labels, "_past_region_labels", lambda *args, **kwargs: None)
+    assert drawing.tostring() == _region_case("adjacent_feature", style=RegionAnnotationStyle())[0].tostring()
 
 
 def _region_label_crossings(svg: str) -> list[tuple[str, str]]:
@@ -2213,6 +2244,84 @@ def test_a_label_box_is_the_rectangle_its_mark_draws(
         ], annotation_id
     if stranded:  # The strands' lanes lie apart, so the boxes do too.
         assert drawn["p"][3] <= drawn["m"][1] or drawn["m"][3] <= drawn["p"][1]
+
+
+@pytest.mark.parametrize("track_layout", ["middle", "below"])
+@pytest.mark.parametrize("slots", ["auto", "cover"])
+@pytest.mark.parametrize("strands", [(None, None), ("+", "-")], ids=["no-strand", "both-strands"])
+@pytest.mark.parametrize("mark", ["highlight", "band"])
+def test_labels_of_two_marks_at_one_span_are_drawn_apart_by_their_marks(
+    mark: str, strands: tuple[str | None, str | None], slots: str, track_layout: str
+) -> None:
+    """Two labelled highlights (or bands) over one span of one track, as Sequence search hits on both strands
+    give: their labels' normal places coincide (a highlight track packs every mark into one lane, a cover
+    overlay puts every label at the slot's edge). Both labels are drawn, their letters do not meet, each stands
+    over its own mark, and the figure does not warn."""
+
+    import warnings
+
+    record = SeqIO.read(Path(__file__).parent / "test_inputs" / "HmmtDNA.gbk", "genbank")
+    style = RegionAnnotationStyle(fill="#c8607e", stroke="#c8607e", label_font_size=12.0)
+    plus, minus = strands
+    rows = (
+        RegionAnnotation("nd2", CoordinateSpan(None, 4470, 5511), label="hit ND2", mark=mark, style=style, strand=plus),
+        RegionAnnotation(
+            "anti", CoordinateSpan(None, 4470, 5511), label="antisense hit", mark=mark, style=style, strand=minus
+        ),
+        RegionAnnotation("nd6", CoordinateSpan(None, 14149, 14673), label="hit ND6", mark=mark, style=style, strand=minus),
+    )
+    tracks = (
+        LinearTrackOptions(linear_track_slots=(
+            "features:features",
+            "hits:annotations@side=overlay,set_id=Search 1,anchor_slot=features,cover_anchor=true,z=5",
+        ))
+        if slots == "cover"
+        else None
+    )
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        drawing = build_linear_diagram([record], options=LinearDiagramOptions(
+            annotations=AnnotationOptions(sets=(AnnotationSet("Search 1", rows, keep_highlight_overlay=slots == "auto"),)),
+            config_overrides={
+                "canvas.strandedness": True, "canvas.linear.track_layout": track_layout, "labels.linear.scope": "all",
+            },
+            **({"tracks": tracks} if tracks is not None else {}),
+        ))
+    labels = _region_labels_with_their_marks(drawing)
+
+    assert {"nd2", "anti"} <= set(labels)
+    first, second = labels["nd2"][0], labels["anti"][0]
+    assert first[2] <= second[0] or second[2] <= first[0] or first[3] <= second[1] or second[3] <= first[1], (
+        first, second
+    )
+    for annotation_id in ("nd2", "anti"):
+        (left, _top, right, _bottom), spans = labels[annotation_id]
+        assert any(left < end and right > start for start, end in spans), annotation_id
+    assert [str(item.message) for item in caught if "region label" in str(item.message)] == []
+
+
+def _region_labels_with_their_marks(drawing) -> dict[str, tuple[tuple[float, float, float, float], list[tuple[float, float]]]]:
+    """Each drawn region label by its annotation id: its letters' ink box and the x ranges of its own mark's
+    rectangles, in canvas units; a label drawn in front of the record names its mark's group
+    (``data-gbdraw-region-label-for``)."""
+
+    root = ElementTree.fromstring(drawing.tostring())
+    parents = {child: parent for parent in root.iter() for child in parent}
+    marks = {group.attrib["id"]: group for group in root.iter() if group.attrib.get("data-gbdraw-annotation-id")}
+    found = {}
+    for group in root.iter():
+        mark = marks.get(group.attrib.get("data-gbdraw-region-label-for", group.attrib.get("id", "")))
+        texts = [child for child in group if child.tag.endswith("text")]
+        if mark is None or not texts:
+            continue
+        dx, _dy = _translation(mark, parents)
+        spans = [
+            (dx + float(rect.attrib["x"]), dx + float(rect.attrib["x"]) + float(rect.attrib["width"]))
+            for rect in mark
+            if rect.tag.endswith("rect")
+        ]
+        found[mark.attrib["data-gbdraw-annotation-id"]] = (_text_ink_box(texts[0], parents), spans)
+    return found
 
 
 # The OV-1155 matrix drew these region labels at 10 pt (their size before they took the feature label size).

@@ -34,6 +34,7 @@ from ..svg.arrows import (
     linear_block_glyph,
     linear_block_outline,
 )
+from ..annotations.layout import RegionLabelShift
 from ..auto_sizes import linear_label_font_size
 from ..layout.linear_coords import normalize_position_to_linear_track
 from ..layout.linear import (
@@ -1523,14 +1524,29 @@ class RecordRegionLabels:
 
 @dataclass(frozen=True)
 class FeatureLabelRows:
-    """Feature label rows a figure needs room for (LP-D82 ``RGN-YIELD-ROW``): the figure is
-    assembled again with ``rows`` and kept when that clears the ``overlaps`` of the region
-    labels that asked for them (``region_labels``: record index, placement order) and makes
-    no other count larger (``keeps_feature_label_rows``)."""
+    """Label rows a figure needs room for: feature label rows (LP-D82 ``RGN-YIELD-ROW``) and
+    region labels moved past the letters of another region label that takes their place
+    (``region_rows``). The figure is assembled again with ``rows`` and ``region_rows`` and
+    kept when that clears the ``overlaps`` of the region labels that asked for them
+    (``region_labels``: record index, placement order) and makes no other count larger
+    (``keeps_feature_label_rows``). ``shifted`` are the region labels of ``region_rows``
+    and ``shifted_overlaps`` their pairs."""
 
     rows: tuple[FeatureLabelRow, ...]
     overlaps: int
     region_labels: tuple[tuple[int, int], ...]
+    region_rows: tuple[RegionLabelShift, ...] = ()
+    shifted: tuple[tuple[int, int], ...] = ()
+    shifted_overlaps: int = 0
+
+    def without_region_rows(self) -> "FeatureLabelRows | None":
+        """The feature label rows alone, as the figure proposes them with no region label moved past
+        another's letters; ``None`` when the region label moves are all there is, or there are none."""
+
+        labels = tuple(label for label in self.region_labels if label not in self.shifted)
+        if not self.region_rows or not labels:
+            return None
+        return FeatureLabelRows(self.rows, self.overlaps - self.shifted_overlaps, labels)
 
 
 @dataclass(frozen=True)

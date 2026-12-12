@@ -3855,6 +3855,21 @@ class _LinearAnnotationLabels:
     label_fit: LinearLabelFit
 
 
+def _with_region_label_shifts(slot_plan: _LinearSlotPlan, feature_label_rows: FeatureLabelRows | None) -> _LinearSlotPlan:
+    """The slot plan with the region labels an earlier assembly of the figure moved past another region label's
+    letters (``FeatureLabelRows.region_rows``) on their tracks (``ResolvedAnnotationTrack.label_shifts``), which
+    draw them there and make room for them."""
+
+    shifts = feature_label_rows.region_rows if feature_label_rows is not None else ()
+    if not shifts:
+        return slot_plan
+    layouts = {
+        slot_id: replace(track, label_shifts=tuple(shift for shift in shifts if shift.slot_id == slot_id))
+        for slot_id, track in slot_plan.annotation_track_layouts.items()
+    }
+    return replace(slot_plan, annotation_track_layouts=layouts)
+
+
 def _linear_annotation_labels(
     canvas_config: LinearCanvasConfigurator,
     configurators: DiagramConfigurators,
@@ -3912,8 +3927,15 @@ def _linear_annotation_labels(
                 for record_index, placed in enumerate(placed_annotation_labels)
                 for label in placed.proposers
             ),
+            tuple(shift for placed in placed_annotation_labels for shift in placed.region_rows),
+            tuple(
+                (record_index, label)
+                for record_index, placed in enumerate(placed_annotation_labels)
+                for label in placed.shifted
+            ),
+            sum(placed.shifted_overlaps for placed in placed_annotation_labels),
         )
-        if any(placed.new_rows for placed in placed_annotation_labels)
+        if any(placed.new_rows or placed.region_rows for placed in placed_annotation_labels)
         else None,
         frames=plan.frame.label_frames,
         definition_boxes=definition_label_boxes,
@@ -4610,7 +4632,8 @@ def assemble_linear_diagram(
     ``record_inputs.record_presentations`` hold each record's label and subtitle.
     ``feature_label_rows`` are feature label rows an earlier assembly of the
     same figure proposed for its region labels (``LinearLabelFit.new_rows``,
-    LP-D82): this assembly places those labels there and plans room for them.
+    LP-D82), and region labels it moved past another region label's letters:
+    this assembly places those labels there and plans room for them.
 
     The phases run in this order; the canvas configurator's definition
     column gap, vertical offset, plot width and heights are set by the
@@ -4621,7 +4644,10 @@ def assemble_linear_diagram(
     label_font_size = _resolve_linear_diagram_label_font_size(
         record_inputs.records, canvas_config=canvas_config, profile=canvas_config.profile
     )
-    slot_plan = _linear_slot_plan(canvas_config, configurators, record_inputs, track_inputs, frame, label_font_size)
+    slot_plan = _with_region_label_shifts(
+        _linear_slot_plan(canvas_config, configurators, record_inputs, track_inputs, frame, label_font_size),
+        feature_label_rows,
+    )
     comparisons = _linear_comparisons(canvas_config, blast_config, record_inputs, comparison_inputs, frame)
     tracks = _linear_track_plan(
         canvas_config, configurators, record_inputs, track_inputs, frame, slot_plan, label_font_size
