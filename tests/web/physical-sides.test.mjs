@@ -325,3 +325,111 @@ test('every font-mono element of index.html and the module templates reads left 
     .map((tag) => `${where}: ${tag.slice(0, 120)}`));
   assert.deepEqual(unpinned, [], 'give the element dir="ltr" (or :dir when it may show a translated word)');
 });
+
+// A bar whose colours run across the line (a gradient to the left or right, or at an angle) is a scale whose ends
+// keep the figure's left-to-right order. Its labels, laid out by flex or grid, follow the page's direction, so
+// in a right-to-left page the label under the start colour would read "end" (OV-4049). The bar's parent carries
+// dir="ltr" and holds the bar's labels with it; the caption above stays in the page's direction. A gradient a
+// module writes is seen through the name it is assigned to, bound in a template's style; one the guard cannot tie
+// to a template element fails.
+const HORIZONTAL_GRADIENT = /linear-gradient\(\s*(?:to\s+(?:left|right)\s*,|(?!-?(?:0|180|360)deg\b)-?[\d.]+(?:deg|turn|grad|rad)\s*,)|\bbg-(?:gradient|linear)-to-[lr]\b/g;
+const TAG = /<(\/?)([a-zA-Z][\w-]*)((?:\s+[^\s=<>/"']+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s<>"']+))?)*)\s*(\/?)>/g;
+const VOID_ELEMENTS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
+const ASSIGNED_NAME = /(\w+)\s*[:=]\s*[`'"][^`'"\n]*$/;
+
+/**
+ * The opening tags of a page or module, comments blanked, each with its place and whether it closes.
+ * @param {string} source
+ */
+const tagsOf = (source) => [...source.replace(/<!--[\s\S]*?-->/g, (comment) => ' '.repeat(comment.length)).matchAll(TAG)]
+  .map((match) => ({ start: match.index, end: match.index + match[0].length, text: match[0], name: match[2].toLowerCase(),
+    closing: match[1] === '/', open: match[1] !== '/' && match[4] !== '/' && !VOID_ELEMENTS.has(match[2].toLowerCase()) }));
+
+/** The element that holds tags[index]: the nearest earlier opening tag whose element has not closed. */
+const parentOf = (tags, index) => {
+  let depth = 0;
+  for (let i = index - 1; i >= 0; i -= 1) {
+    if (tags[i].closing) depth += 1;
+    else if (tags[i].open && depth === 0) return tags[i];
+    else if (tags[i].open) depth -= 1;
+  }
+  return null;
+};
+
+/**
+ * Whether the element of tags[index] has an element after it in the same parent (a bar's label row).
+ * @param {ReturnType<typeof tagsOf>} tags @param {number} index
+ */
+const hasLaterSibling = (tags, index) => {
+  let depth = tags[index].open ? 1 : 0;
+  for (let i = index + 1; i < tags.length; i += 1) {
+    if (tags[i].closing) {
+      if (depth === 0) return false;
+      depth -= 1;
+    } else if (depth === 0) return true;
+    else if (tags[i].open) depth += 1;
+  }
+  return false;
+};
+
+/**
+ * The bars across the line that do not read left to right with their labels: the bar's parent has no dir="ltr", or
+ * holds no element after the bar (its label row), and the gradients the guard cannot tie to an element.
+ * @param {[string, string][]} sources
+ */
+const scaleBarFindings = (sources) => {
+  const names = new Map();
+  const unseen = [];
+  const sourceTags = sources.map(([where, source]) => [where, source, tagsOf(source)]);
+  for (const [where, source, tags] of sourceTags) {
+    for (const match of source.matchAll(HORIZONTAL_GRADIENT)) {
+      if (tags.some((tag) => !tag.closing && tag.start < match.index && match.index < tag.end)) continue;
+      const name = source.slice(0, match.index).match(ASSIGNED_NAME)?.[1];
+      if (name) names.set(name, where);
+      else unseen.push(`${where}: ${match[0]}`);
+    }
+  }
+  const bound = new Set();
+  const unpinned = sourceTags.flatMap(([where, , tags]) => tags.flatMap((tag, index) => {
+    if (tag.closing) return [];
+    const styleBindings = [...tag.text.matchAll(/(?<![\w-]):style="([^"]*)"|v-bind:style="([^"]*)"/g)].map((match) => match[1] ?? match[2]).join(' ');
+    const boundNames = [...names.keys()].filter((name) => new RegExp(`\\b${name}\\b`).test(styleBindings));
+    boundNames.forEach((name) => bound.add(name));
+    if (boundNames.length === 0 && !new RegExp(HORIZONTAL_GRADIENT.source).test(tag.text)) return [];
+    const parent = parentOf(tags, index);
+    return parent && /\sdir="ltr"/.test(parent.text) && hasLaterSibling(tags, index) ? [] : [`${where}: ${tag.text.slice(0, 120)}`];
+  }));
+  unseen.push(...[...names].filter(([name]) => !bound.has(name)).map(([name, where]) => `${where}: ${name} (bound in no template style)`));
+  return { unpinned, unseen };
+};
+
+const pageAndModules = () => [['gbdraw/web/index.html', html], ...moduleFiles(join(web, 'js'))
+  .filter((path) => !path.endsWith('standalone-interactivity-assets.js'))
+  .map((path) => [relative(repository, path), readFileSync(path, 'utf8')])];
+
+test('a bar whose colours run across the line reads left to right with its labels', () => {
+  const { unpinned, unseen } = scaleBarFindings(pageAndModules());
+  assert.deepEqual(unpinned, [], 'wrap the bar and its labels, after it, in an element with dir="ltr" (the figure\'s order), the caption outside it');
+  assert.deepEqual(unseen, [], 'a horizontal gradient the guard cannot tie to a template element: assign it to a name a template style binds');
+});
+
+test('the scale bar guard sees a bar and its parent', () => {
+  const labels = '<div class="flex justify-between"><span>start</span><span>end</span></div>';
+  const bar = (attributes) => `<div class="h-2" ${attributes} aria-hidden="true"></div>`;
+  const find = (page, module = '') => scaleBarFindings([['page', page], ['module', module]]);
+  const scale = ':style="{ background: panel.scale }"';
+  const module = 'return { scale: `linear-gradient(to right, ${a}, ${b})` };';
+  assert.equal(find(`<div><span>Caption</span><div dir="ltr">${bar(scale)}</div>${labels}</div>`, module).unpinned.length, 1,
+    'the labels outside the dir="ltr" element still turn round in a right-to-left page');
+  assert.equal(find(`<div><span>Caption</span>${bar('style="background: linear-gradient(to right, red, blue)"')}${labels}</div>`).unpinned.length, 1);
+  assert.deepEqual(find(`<div><span>Caption</span><div dir="ltr">${bar('style="background: linear-gradient(to right, red, blue)"')}${labels}</div></div>`), { unpinned: [], unseen: [] });
+  assert.equal(find(`<div>${bar('class="bg-gradient-to-l from-red-500"')}${labels}</div>`).unpinned.length, 1);
+  assert.equal(find(`<div>${bar('style="background: linear-gradient(90deg, red, blue)"')}${labels}</div>`).unpinned.length, 1);
+  assert.deepEqual(find(`<div>${bar('style="background: linear-gradient(to bottom, red, blue)"')}${bar('style="background: linear-gradient(180deg, red, blue)"')}</div>`),
+    { unpinned: [], unseen: [] }, 'a gradient down the line has no left or right');
+  assert.equal(find(`<div><input type="color"><br>${bar(`${scale} @click="() => x > 1"`)}${labels}</div>`, module).unpinned.length, 1,
+    'a bound gradient is a bar; void elements and a ">" in a quoted attribute do not move its parent');
+  assert.deepEqual(find(`<div dir="ltr"><!-- <div> --><span>x</span>${bar(scale)}${labels}</div>`, module), { unpinned: [], unseen: [] });
+  assert.deepEqual(find('<div></div>', module).unseen, ['module: scale (bound in no template style)']);
+  assert.deepEqual(find('<div></div>', "el.style.background = 'red'; paint(`linear-gradient(to left, ${a})`);").unseen, ['module: linear-gradient(to left,']);
+});

@@ -4456,8 +4456,11 @@
                                     </select>
                                     <div v-if="sequenceSearch.panel.colorMode === 'gradient'" data-sequence-search-gradient class="mt-1 text-[10px]">
                                         <span>{{ t('Query position') }}</span>
-                                        <div class="h-2 rounded border border-slate-300" :style="{ background: sequenceSearch.gradientBar }" aria-hidden="true"></div>
-                                        <div class="flex justify-between text-slate-500"><span>{{ t('start') }}</span><span>{{ t('end') }}</span></div>
+                                        <!-- The bar and its labels read left to right in every language, as the Legend's bar in the figure. -->
+                                        <div dir="ltr">
+                                            <div class="h-2 rounded border border-slate-300" :style="{ background: sequenceSearch.gradientBar }" aria-hidden="true"></div>
+                                            <div class="flex justify-between text-slate-500"><span>{{ t('start') }}</span><span>{{ t('end') }}</span></div>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
