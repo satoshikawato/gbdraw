@@ -1634,19 +1634,34 @@ DATA_TRACK_RENDERERS: frozenset[str] = frozenset(
 )
 
 
+def _circle_track_ink(
+    layout: CircularRadialLayout,
+    track_ink_sources: Callable[[], Sequence[CircularTrackInkSources]],
+    *,
+    data_paint: bool = False,
+) -> tuple[CircularInk, ...]:
+    """What the tracks of the circle paint on ``layout`` (``_record_track_ink`` of each record's
+    ``track_ink_sources``, as the definition-over-track check reads it, without the region labels' letters, which are
+    text and not paint); with ``data_paint``, what the ``auto`` protection boxes an inner label on."""
+
+    return tuple(
+        ink
+        for sources in track_ink_sources()
+        for ink in _record_track_ink(layout.axis, layout.slots, sources, {}, data_paint=data_paint)
+    )
+
+
 def _labels_on_data_paint(
     labels: Sequence[CircularLabel],
     total_length: int,
     style: FeatureLabelStyle,
-    layout: CircularRadialLayout,
+    data_paint: Callable[[], Sequence[CircularInk]],
     annotation_labels: Mapping[str, Sequence[CircularAnnotationLabel]],
-    track_ink_sources: Callable[[], Sequence[CircularTrackInkSources]],
     tick_numbers: Callable[[], Sequence[TickNumber]],
 ) -> list[CircularLabel]:
     """Copies of the drawn ``labels``; under the ``auto`` protection, each inner label whose letters (their box
-    turned with them, ``polygon_meets_ink``; not the upright box around a turned label) meet the paint of the data tracks (``_record_track_ink`` with ``data_paint`` on
-    ``layout``, from each record's ``track_ink_sources``, as the definition-over-track check reads it, without the
-    region labels' letters, which are text and not paint; built only when there is an inner label) is marked
+    turned with them, ``polygon_meets_ink``; not the upright box around a turned label) meet the paint of the data
+    tracks (``data_paint``, ``_circle_track_ink`` with ``data_paint``; built only when there is an inner label) is marked
     ``on_data_paint``, and its box is drawn (``FeatureLabelStyle.draws_box``), cut away over the letters of the
     region labels (``annotation_labels``) and scale numbers (``tick_numbers``) it would cover (``spared_text``,
     OV-3941). It is judged once the labels are placed and moved, after the ``circular_labels`` stage: the box takes
@@ -1654,13 +1669,9 @@ def _labels_on_data_paint(
 
     copies = [label.copy() for label in labels]
     inner = [
-        label for label in copies if style.protection == "auto" and label.get("is_inner") and not label.get("is_embedded")
+        label for label in copies if style.boxes_on_data_paint and label.get("is_inner") and not label.get("is_embedded")
     ]
-    paint = tuple(
-        ink
-        for sources in track_ink_sources()
-        for ink in _record_track_ink(layout.axis, layout.slots, sources, {}, data_paint=True)
-    ) if inner else ()
+    paint = data_paint() if inner else ()
     boxed = []
     for label in inner:
         if polygon_meets_ink(CircularInkPolygon(_turned_letters(circular_label_ink(label, total_length, style))), paint):
@@ -3502,9 +3513,15 @@ class CircularLabelPlacement:
     # None; ``drawn`` says which of the two is drawn.
     held: PlacedCircularLabels | None = None
 
-    def drawn(self, region_warnings: Callable[[Sequence[CircularLabel]], LabelFit]) -> CircularLabelPlacement:
+    def drawn(
+        self,
+        region_warnings: Callable[[Sequence[CircularLabel]], LabelFit],
+        style: FeatureLabelStyle,
+        track_paint: Callable[[], Sequence[CircularInk]],
+    ) -> CircularLabelPlacement:
         """The placement to draw (``held_unless_worse``, OV-3636, OV-3939), judged after the stage: the region labels
-        that ``region_warnings`` places with each are not a stage input."""
+        that ``region_warnings`` places with each and the tracks' paint (``track_paint``, read only under a
+        protection other than ``auto``) are not stage inputs."""
 
         if self.held is None:
             return self
@@ -3514,6 +3531,8 @@ class CircularLabelPlacement:
             total_length=self.state.total_length,
             definition_text=self.state.definition_text,
             region_warnings=region_warnings,
+            style=style,
+            track_paint=track_paint,
         )
         return replace(
             self,
@@ -4519,9 +4538,29 @@ def add_record_on_circular_canvas(
             definition_target=definition,
         )
 
+    # What each record's tracks paint from, as the drawing reads them: a held placement under an explicit protection
+    # and the ``auto`` box read the paint, after the label stage.
+    track_ink_sources = partial(
+        _circle_track_ink_sources,
+        units,
+        radial_layout,
+        canvas_config,
+        configurators,
+        layout_feature_layers,
+        unit_feature_keys,
+        gc_content_tick_font_size_override=gc_content_tick_font_size_override,
+        depth_tracks_by_index=depth_tracks_by_index,
+        annotation_track_layouts=annotation_track_layouts,
+        use_slot_tick_options=user_slot_mode,
+    )
     if placement is not None:
-        # The labels held off the scale numbers are drawn unless their region labels warn of more (OV-3939).
-        placement = placement.drawn(partial(region_labels.warnings, definition_text=definition_text))
+        # The labels held off the scale numbers are drawn unless their region labels warn of more (OV-3939), or, under
+        # an explicit protection, they lie on paint they were not over.
+        placement = placement.drawn(
+            partial(region_labels.warnings, definition_text=definition_text),
+            profile.label_style,
+            partial(_circle_track_ink, radial_layout, track_ink_sources),
+        )
         # Copies: the legend collision shift and the leader pass move them.
         label_report, precalculated_labels = placement.report, [label.copy() for label in placement.labels]
     precalculated_labels, annotation_labels, annotation_label_obstacles, region_labels_not_clear = region_labels.drawn(
@@ -4597,21 +4636,8 @@ def add_record_on_circular_canvas(
         precalculated_labels or (),
         display_length,
         profile.label_style,
-        radial_layout,
+        partial(_circle_track_ink, radial_layout, track_ink_sources, data_paint=True),
         annotation_labels,
-        partial(
-            _circle_track_ink_sources,
-            units,
-            radial_layout,
-            canvas_config,
-            configurators,
-            layout_feature_layers,
-            unit_feature_keys,
-            gc_content_tick_font_size_override=gc_content_tick_font_size_override,
-            depth_tracks_by_index=depth_tracks_by_index,
-            annotation_track_layouts=annotation_track_layouts,
-            use_slot_tick_options=user_slot_mode,
-        ),
         partial(_drawn_tick_numbers, radial_layout, units, canvas_config, user_slot_mode),
     )) if show_external_labels else ()
     render_context = CircularRecordRenderContext(

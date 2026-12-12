@@ -115,9 +115,16 @@ class FeatureLabelStyle:
         feature has neither and gets no box. Under ``auto``, a Circular inner label whose letters lie on a data
         track's paint (``on_data_paint``, ``CircularLabel.on_data_paint``)."""
 
-        if self.protection == "auto":
+        if self.boxes_on_data_paint:
             return on_data_paint
         return self.protection == "box" and (has_leader or beside_feature)
+
+    @property
+    def boxes_on_data_paint(self) -> bool:
+        """Whether this style boxes a label for the data track's paint under its letters (``auto``): only then may
+        the Circular placement hold inner labels onto that paint (``held_unless_worse``)."""
+
+        return self.protection == "auto"
 
     @property
     def draws_from_ink(self) -> bool:

@@ -231,16 +231,21 @@ def test_inner_labels_on_data_tracks_gain_a_box_and_nothing_else(tmp_path: Path,
 
 @pytest.mark.circular
 @pytest.mark.parametrize("protection", ["none", "halo", "box"])
-def test_an_explicit_label_protection_reads_no_data_paint(
+def test_an_explicit_label_protection_holds_no_inner_label_onto_paint(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, protection: str
 ) -> None:
-    """An explicit ``--label_protection`` draws as it drew before ``auto``: the data paint is not built, and the
-    boxes are those of ``box`` on every label with a leader, or none."""
+    """NC_005856.1 with GC content and GC skew inside the scale, where ``auto`` holds the inner labels inside the
+    numbers onto the GC paint and boxes them there: under an explicit ``--label_protection`` that hold would put
+    inner labels onto paint they were not on, so the figure is the one drawn without it, as before ``auto``. The
+    data paint for the box is not built, and the boxes are those of ``box`` on every label with a leader, or none."""
 
-    args = ("--labels", "both", *INSIDE_GC_ONLY, "--label_protection", protection)
-    svg, drawn = _draw(tmp_path, monkeypatch, HMM, args)
+    args = (*P1_ARGS, *INSIDE_TRACKS, "--label_protection", protection)
+    svg, drawn = _draw(tmp_path / "explicit", monkeypatch, P1, args)
+    _without_tick_numbers(monkeypatch)
+    unheld, _ = _draw(tmp_path / "unheld", monkeypatch, P1, args)
 
     assert drawn.inner_labels and drawn.data_paint == ()
+    assert svg == unheld
     assert bool(_boxed(svg)) is (protection == "box")
 
 
@@ -406,6 +411,58 @@ def test_a_session_saved_before_auto_replays_without_boxes(tmp_path: Path) -> No
     assert overrides[CIRCULAR_LABEL_PROTECTION_PATH] == "none"
     assert _boxed((tmp_path / "replay.svg").read_text(encoding="utf-8")) == set()
     assert any(_boxed(item.drawing.tostring()) for item in auto.items)
+
+
+def _without_circular_protection(value: Any) -> Any:
+    """``value`` (a Session document) with every statement of the Circular label protection taken out, as a writer
+    before ``auto`` left it."""
+
+    if isinstance(value, list):
+        return [_without_circular_protection(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    kept = {key: _without_circular_protection(item) for key, item in value.items() if key != "labels.circular.protection"}
+    labels = kept.get("labels")
+    if isinstance(labels, dict) and isinstance(labels.get("circular"), dict):
+        labels["circular"].pop("protection", None)
+    return kept
+
+
+@pytest.mark.circular
+def test_a_session_saved_before_auto_replays_its_held_figure_as_drawn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """NC_005856.1 with the GC tracks inside the scale, saved as a Session that does not state the Circular protection,
+    as every Session written before ``auto``: it replays with ``none``, without the hold that ``auto`` draws onto the
+    GC paint, so as the figure drawn without the hold; the Session as saved now (``auto``) replays held and boxed."""
+
+    import json
+    import zipfile
+
+    saved, old = tmp_path / "saved.gbdraw", tmp_path / "old.gbdraw"
+    circular_cli_module.circular_main([
+        "--gbk", str(P1), *P1_ARGS, *INSIDE_TRACKS, "-o", str(tmp_path / "saved"), "-f", "svg",
+        "--save_session", "--session_output", str(saved),
+    ])
+    with zipfile.ZipFile(saved) as source, zipfile.ZipFile(old, "w", zipfile.ZIP_DEFLATED) as target:
+        for entry in source.infolist():
+            data = source.read(entry)
+            if entry.filename == "gbdraw-session.json":
+                document = json.loads(data)
+                assert document != _without_circular_protection(document)
+                data = json.dumps(_without_circular_protection(document)).encode("utf-8")
+            target.writestr(entry.filename, data)
+
+    def replay(session: Path, name: str) -> str:
+        circular_cli_module.circular_main(["--session", str(session), "-o", str(tmp_path / name), "-f", "svg"])
+        return (tmp_path / f"{name}.svg").read_text(encoding="utf-8")
+
+    held, replayed = replay(saved, "held"), replay(old, "old")
+    _without_tick_numbers(monkeypatch)
+    unheld = replay(old, "unheld")
+
+    assert _boxed(held) and BOX.sub("", held) != replayed
+    assert replayed == unheld and not _boxed(replayed)
 
 
 @pytest.mark.circular

@@ -278,8 +278,10 @@ track (GC content, GC or AT skew, depth, feature density, a conservation ring,
 or the outline or line of an annotation mark) and behind no other label; a
 label that lies only on the fill of a band or highlight stays readable and gets
 no box. A radial label counts by its turned letters, not by an upright box
-around them. The boxes take no room, so no label or track moves. `none` draws
-no box anywhere. `under` draws a line under the letters of a horizontal label
+around them. The boxes take no room, so no label or track moves. Only `auto` lets inner labels that move inside the
+scale's numbers land on track paint; with `none`, `halo` or `box` they stay
+where they are drawn without that move when it would put one on paint. `none`
+draws no box anywhere. `under` draws a line under the letters of a horizontal label
 that continues the leader; a label drawn turned (`--label_rotation` in Linear,
 radial labels in Circular) gets no line, and its leader ends at the letters as with `none`. In Linear the line
 lies on a white casing that cuts other labels' leaders where they cross it, and

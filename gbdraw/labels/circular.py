@@ -44,7 +44,7 @@ from .fit import (
     label_defects,
     label_fits_by_kind,
 )
-from .label_style import CIRCULAR_LABEL_GAP_EM, LabelFontStyle
+from .label_style import CIRCULAR_LABEL_GAP_EM, FeatureLabelStyle, LabelFontStyle
 from ..config.models import (
     CircularRenderProfile,
     GbdrawConfig,
@@ -62,7 +62,7 @@ from ..layout.circular import (
     feature_block_intervals,
     feature_radius_intervals,
 )
-from ..layout.circular_ink import CircularInkRing, box_meets_ink
+from ..layout.circular_ink import CircularInk, CircularInkRing, box_meets_ink
 from ..layout.spatial import (
     Aabb,
     bounding_aabb,
@@ -2681,14 +2681,20 @@ def _enforce_inner_label_maximum_middle_radius(labels: list[CircularLabel], tota
     return labels
 
 
-def _numbers_met(label: CircularLabel, tick_numbers: Sequence[CircularInkRing], total_length: int) -> list[CircularInkRing]:
-    """The scale numbers whose letters the horizontal label's fit box (``_label_fit_box``) meets."""
+def _inks_met(label: CircularLabel, inks: Sequence[CircularInk], total_length: int) -> tuple[int, ...]:
+    """The places in ``inks`` of the paint the horizontal label's fit box (``_label_fit_box``) meets."""
 
     (min_x, min_y), _, (max_x, max_y), _ = _label_fit_box(label, total_length)
     box = Aabb(min_x, min_y, max_x, max_y)
-    if not box_meets_ink(box, tick_numbers, threshold_px=0.0):
-        return []
-    return [ring for ring in tick_numbers if box_meets_ink(box, (ring,), threshold_px=0.0)]
+    if not box_meets_ink(box, inks, threshold_px=0.0):
+        return ()
+    return tuple(index for index, ink in enumerate(inks) if box_meets_ink(box, (ink,), threshold_px=0.0))
+
+
+def _numbers_met(label: CircularLabel, tick_numbers: Sequence[CircularInkRing], total_length: int) -> list[CircularInkRing]:
+    """The scale numbers whose letters the horizontal label's fit box meets."""
+
+    return [tick_numbers[index] for index in _inks_met(label, tick_numbers, total_length)]
 
 
 def labels_over_tick_numbers(
@@ -2769,13 +2775,18 @@ def held_unless_worse(
     total_length: int,
     definition_text: Sequence[Aabb],
     region_warnings: Callable[[Sequence[CircularLabel]], LabelFit],
+    style: FeatureLabelStyle,
+    track_paint: Callable[[], Sequence[CircularInk]],
 ) -> PlacedCircularLabels:
     """The placement to draw, the one choice between ``placed`` and its ``held`` placement (OV-3636): the held one
     when none of its inner labels is over a number of ``tick_numbers``, the fit check counts no more overlapping
     pairs, crossing leader pairs or labels over the definition text of either side, and the region labels drawn
     with it warn of no more of any kind (``region_warnings`` of its labels: overlaps, cuts, labels on another track or
-    left out, OV-3939) than with ``placed``; else ``placed``. The held labels may lie on a data track's paint: the
-    ``auto`` protection boxes those once the labels are placed."""
+    left out, OV-3939) than with ``placed``; else ``placed``. Under a protection that boxes a label on a data
+    track's paint (``FeatureLabelStyle.boxes_on_data_paint``), the held labels may lie on paint, which their boxes
+    cover once the labels are placed; under any other, a held placement that puts an inner label onto a piece of
+    the tracks' paint (``track_paint``, built only then) that the same label of ``placed`` is not over is not drawn
+    (``_inner_labels_newly_over_paint``), so an explicit protection draws as it did before ``auto``."""
 
     held = placed.held
     if held is None:
@@ -2792,6 +2803,10 @@ def held_unless_worse(
     regions_before, regions_after = region_warnings(first.labels), region_warnings(held.labels)
     if any(regions_after.count(field) > regions_before.count(field) for field in REGION_WARNING_FIELDS):
         return first
+    if not style.boxes_on_data_paint and _inner_labels_newly_over_paint(
+        first.labels, held.labels, track_paint(), total_length
+    ):
+        return first
     return held
 
 
@@ -2807,6 +2822,21 @@ def _inner_labels_over_numbers(
     """Whether a horizontal inner label of ``labels`` is over a scale number."""
 
     return bool(labels_over_tick_numbers(_horizontal_inner_labels(labels), tick_numbers, total_length))
+
+
+def _inner_labels_newly_over_paint(
+    first: Sequence[CircularLabel], held: Sequence[CircularLabel], track_ink: Sequence[CircularInk], total_length: int
+) -> bool:
+    """Whether a horizontal inner label of ``held`` has its fit box over a piece of ``track_ink`` that the same label
+    of ``first`` (by its stable id) is not over."""
+
+    before = {label["stable_id"]: label for label in _horizontal_inner_labels(first)}
+    for label in _horizontal_inner_labels(held):
+        met = _inks_met(label, track_ink, total_length)
+        earlier = before.get(label["stable_id"]) if met else None
+        if met and not set(met) <= set(_inks_met(earlier, track_ink, total_length) if earlier is not None else ()):
+            return True
+    return False
 
 
 def _stabilize_inner_label_clearance(

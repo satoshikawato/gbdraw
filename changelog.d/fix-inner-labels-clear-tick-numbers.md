@@ -2,9 +2,12 @@
   inner labels (for example `--separate_strands --track_type spreadout
   --labels both`), inner feature labels are no longer drawn over the scale's
   numbers. The inner labels move just inside the numbers when that adds no
-  overlap, crossing leader or region-label warning, also when that puts them
-  on GC content, GC skew, depth, conservation ring or annotation paint;
-  otherwise they are placed as before.
+  overlap, crossing leader or region-label warning; with the default `auto`
+  protection also when that puts them on GC content, GC skew, depth,
+  conservation ring or annotation paint, where they get a box. With
+  `--label_protection none`, `halo` or `box` they move only when that puts no
+  inner label on track paint it was not on. Otherwise they are placed as
+  before.
 - Changed: Circular `--label_protection` has a new default, `auto` (web app
   **Label Protection** **Auto**): a white box, as `box` draws it, behind each
   inner label whose letters lie on a data track (GC content, GC or AT skew,
@@ -15,4 +18,5 @@
   no label or track, and a box leaves a hole where a region label or a scale
   number lies under it. `--label_protection none` draws no box. A Session or
   request saved before this release, which does not state the protection,
-  replays with `none` as it was drawn.
+  replays with `none` as it was drawn, its inner labels kept off paint they
+  were not on.
