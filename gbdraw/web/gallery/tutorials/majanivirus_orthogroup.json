@@ -212,7 +212,7 @@
             "actions": [
               {
                 "type": "evaluate",
-                "script": "async () => { const app = window.__GBDRAW_APP__; app.sidebarWidth = 480; await app.setLinearComparisonGlobalAction('losat'); app.setLinearComparisonLosatMode('blastp'); app.setLinearComparisonLosatpMode('orthogroup'); app.adv.min_bitscore = 100; app.adv.evalue = '1e-3'; app.adv.identity = 20; app.adv.alignment_length = 0; }"
+                "script": "async () => { const app = window.__GBDRAW_APP__; app.sidebarWidth = 480; await app.setLinearComparisonGlobalAction('losat'); app.setLinearComparisonLosatMode('blastp'); app.setLinearComparisonLosatpMode('orthogroup'); app.adv.min_bitscore = 100; app.adv.evalue = '1e-3'; app.adv.identity = 20; app.adv.alignment_length = 0; app.losat.blastp.orthogroupMemberMaxHits = 5; }"
               }
             ],
             "openDetails": ["Settings"],
@@ -228,7 +228,8 @@
               "adv.min_bitscore": 100,
               "adv.evalue": "1e-3",
               "adv.identity": 20,
-              "adv.alignment_length": 0
+              "adv.alignment_length": 0,
+              "losat.blastp.orthogroupMemberMaxHits": 5
             },
             "visibleText": ["Comparison", "Run LOSAT", "Settings", "Selected pairs (8)"],
             "visibleControls": [
@@ -239,7 +240,8 @@
               {"label": "Bitscore", "value": 100},
               {"label": "E-value", "value": "1e-3"},
               {"label": "Min identity (%)", "value": 20},
-              {"label": "Min length", "value": 0}
+              {"label": "Min length", "value": 0},
+              {"selector": "input[aria-label='Max hits per protein for groups']", "value": 5}
             ]
           }
         },
