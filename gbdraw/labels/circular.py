@@ -5688,7 +5688,15 @@ def embedded_text_path(
 ) -> EmbeddedTextPath:
     """The text path of an embedded label centred on ``middle_bp`` in a lane centred at ``center_radius_px``."""
 
-    reverse = 90 <= position_turn_angle(middle_bp, total_length) < 270
+    return _embedded_text_path_running(
+        center_radius_px, line_height_px, 90 <= position_turn_angle(middle_bp, total_length) < 270
+    )
+
+
+def _embedded_text_path_running(center_radius_px: float, line_height_px: float, reverse: bool) -> EmbeddedTextPath:
+    """The text path of an embedded label in a lane centred at ``center_radius_px`` that runs anticlockwise when
+    ``reverse``."""
+
     offset = float(line_height_px) / 4
     return EmbeddedTextPath(float(center_radius_px) + offset if reverse else float(center_radius_px) - offset, reverse)
 
@@ -5880,6 +5888,39 @@ EMBEDDED_SLIDE_REFINEMENTS = 12
 EMBEDDED_SLIDE_SPARE_PX = 0.1
 
 
+# A block refused for an embedded label (``_block_can_hold_glyphs``) is too short by more than this many px: the
+# least gap at its ends, read by ``embedded_glyphs_outline_margin_px`` in floating point, stays below the clearance.
+EMBEDDED_BLOCK_REFUSAL_TOLERANCE_PX = 1e-6
+
+
+def _block_can_hold_glyphs(
+    glyphs: EmbeddedGlyphBox, center_radius_px: float, line_height_px: float, total_length: int,
+    block_bp: tuple[float, float], clearance_px: float,
+) -> bool:
+    """Whether some position in the block ``block_bp`` may hold an embedded label's glyphs ``clearance_px`` from both
+    of its ends. The ends of the glyphs lie inside the block at most its span less their length apart from its ends,
+    so the lesser of the two gaps that ``embedded_glyphs_outline_margin_px`` reads there, at the band's inner radius,
+    is at most half that, whichever way the text runs; a block that cannot give it refuses the label at every
+    position. Glyphs as long as the rest of the circle are not refused here (their ends may lie inside the block
+    with the glyphs round the other side)."""
+
+    length = float(total_length)
+    span_bp = span_over_origin(float(block_bp[0]), float(block_bp[1]), total_length)
+    for reverse in (False, True):
+        path = _embedded_text_path_running(center_radius_px, line_height_px, reverse)
+        if path.baseline_radius_px <= 0.0:
+            continue
+        band, along_px = _embedded_glyph_extent(path, glyphs)
+        glyphs_bp = abs(along_px[1] - along_px[0]) * length / (2 * math.pi * path.baseline_radius_px)
+        px_per_bp_inner = 2 * math.pi * band[0] / length
+        if (
+            px_per_bp_inner <= 0.0 or glyphs_bp >= length - span_bp
+            or 0.5 * (span_bp - glyphs_bp) * px_per_bp_inner >= clearance_px - EMBEDDED_BLOCK_REFUSAL_TOLERANCE_PX
+        ):
+            return True
+    return False
+
+
 def embedded_label_middle(
     glyphs: EmbeddedGlyphBox,
     center_radius_px: float,
@@ -5889,10 +5930,11 @@ def embedded_label_middle(
     outline_radii_at: Callable[[float], tuple[float, float]],
     block_bp: tuple[float, float],
     clearance_px: float,
-    obstacles: Sequence[EmbeddedObstacle] = (),
+    obstacles: Callable[[], Sequence[EmbeddedObstacle]] = tuple,
 ) -> float | None:
     """Where an embedded label is drawn: centred on ``middle_bp`` when its glyphs lie in the visible part of its
-    feature, clear of its drawn outline and of the shapes drawn over it (``obstacles``) by ``clearance_px``, else the
+    feature, clear of its drawn outline and of the shapes drawn over it (``obstacles()``, built only for a block that
+    may hold the glyphs: ``_block_can_hold_glyphs``) by ``clearance_px``, else the
     nearest position along the block ``block_bp`` where they do; ``None`` when none does, and the label goes outside
     (OV-3649, OV-4182).
 
@@ -5906,9 +5948,12 @@ def embedded_label_middle(
         path = embedded_text_path(center_radius_px, line_height_px, position_bp, total_length)
         return min(
             embedded_glyphs_outline_margin_px(path, glyphs, position_bp, total_length, outline_radii_at, block_bp),
-            embedded_glyphs_obstacle_margin_px(path, glyphs, position_bp, total_length, obstacles),
+            embedded_glyphs_obstacle_margin_px(path, glyphs, position_bp, total_length, drawn_over),
         ) >= clearance_px + spare_px
 
+    if not _block_can_hold_glyphs(glyphs, center_radius_px, line_height_px, total_length, block_bp, clearance_px):
+        return None
+    drawn_over = obstacles()
     if clear(middle_bp, 0.0):
         return float(middle_bp)
     span_bp = span_over_origin(float(block_bp[0]), float(block_bp[1]), total_length)
@@ -6277,8 +6322,9 @@ def prepare_label_list(
                 feature_outline.radii_at,
                 (longest_segment_start, longest_segment_end),
                 outline_clearance_px,
-                _embedded_obstacles(
-                    drawn_over, input_order, (longest_segment_start, longest_segment_end), feature_lanes, outlines
+                partial(
+                    _embedded_obstacles,
+                    drawn_over, input_order, (longest_segment_start, longest_segment_end), feature_lanes, outlines,
                 ),
             )
             is_embedded = embedded_middle is not None
