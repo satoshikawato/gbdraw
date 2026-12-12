@@ -1393,6 +1393,47 @@ const overlayOutwardAxisValues = (quadrant, anchor, primaryMin, primaryMax, loca
 };
 
 /**
+ * Python's `_overlay_free_search`: the first of a Legend's candidate minimum corners whose bounds clear every obstacle,
+ * or null; boxesIntersect, with the obstacles that overlap a candidate's columns listed once per column.
+ * @type {(legend: LayoutBox, obstacles: readonly LayoutBox[], clearance: number) => (coordinates: ReadonlyArray<{ x: number, y: number }>) => { x: number, y: number } | null}
+ */
+const overlayFreeSearch = (legend, obstacles, clearance) => {
+  /** @type {Map<number, Array<[number, number]>>} */
+  const columnObstacles = new Map();
+  return (coordinates) => {
+    for (const coordinate of coordinates) {
+      let column = columnObstacles.get(coordinate.x);
+      if (!column) {
+        const dx = coordinate.x - legend.minX;
+        const leftEdge = legend.minX + dx;
+        const rightEdge = legend.maxX + dx;
+        column = obstacles
+          .filter((obstacle) => leftEdge < obstacle.maxX + clearance && rightEdge > obstacle.minX - clearance)
+          .map((obstacle) => /** @type {[number, number]} */ ([obstacle.maxY + clearance, obstacle.minY - clearance]));
+        columnObstacles.set(coordinate.x, column);
+      }
+      const dy = coordinate.y - legend.minY;
+      const topEdge = legend.minY + dy;
+      const bottomEdge = legend.maxY + dy;
+      if (!column.some(([bottomLimit, topLimit]) => topEdge < bottomLimit && bottomEdge > topLimit)) return coordinate;
+    }
+    return null;
+  };
+};
+
+/**
+ * Python's `_overlay_quadrant_terms`: a corner Legend's candidate minimum edges in its quadrant on one axis, each with
+ * its distance from the corner and its near-edge order.
+ * @type {(quadrant: [number, number] | null, size: number, axis: 'x' | 'y', anchorValue: number, nearMin: boolean, obstacles: readonly LayoutBox[], clearance: number) => Map<number, [number, number]>}
+ */
+const overlayQuadrantTerms = (quadrant, size, axis, anchorValue, nearMin, obstacles, clearance) => new Map(
+  quadrant
+    ? overlayAxisValues(quadrant, size, obstacles, clearance, axis)
+      .map((value) => [value, [Math.abs(value - anchorValue), nearMin ? value : -value]])
+    : []
+);
+
+/**
  * Python's `_place_overlay_legend`: the corner, else the nearest free spot in the quadrant by distance from the
  * corner, else, outward of the quadrant, where the canvas grows least (OV-3905).
  * @param {LayoutBox} primary
@@ -1421,44 +1462,12 @@ const placeOverlayLegend = (primary, legend, side, obstacles, spacing, policy) =
     return { placement: anchor, conflicts: [], resolution: 'anchored' };
   }
 
-  // boxesIntersect, with the obstacles that overlap a candidate's columns listed once per column.
-  /** @type {Map<number, Array<[number, number]>>} */
-  const columnObstacles = new Map();
-  /** @type {(coordinates: ReadonlyArray<{ x: number, y: number }>) => { x: number, y: number } | null} */
-  const firstFree = (coordinates) => {
-    for (const coordinate of coordinates) {
-      let column = columnObstacles.get(coordinate.x);
-      if (!column) {
-        const dx = coordinate.x - legend.minX;
-        const leftEdge = legend.minX + dx;
-        const rightEdge = legend.maxX + dx;
-        column = obstacles
-          .filter((obstacle) => leftEdge < obstacle.maxX + clearance && rightEdge > obstacle.minX - clearance)
-          .map((obstacle) => /** @type {[number, number]} */ ([obstacle.maxY + clearance, obstacle.minY - clearance]));
-        columnObstacles.set(coordinate.x, column);
-      }
-      const dy = coordinate.y - legend.minY;
-      const topEdge = legend.minY + dy;
-      const bottomEdge = legend.maxY + dy;
-      if (!column.some(([bottomLimit, topLimit]) => topEdge < bottomLimit && bottomEdge > topLimit)) return coordinate;
-    }
-    return null;
-  };
+  const firstFree = overlayFreeSearch(legend, obstacles, clearance);
   /** @type {(metrics: Record<string, number>) => number[]} */
   const candidateScore = (metrics) => policy.candidateScoreOrder.map((name) => metrics[name]);
 
-  /**
-   * The quadrant's values on one axis, each with its distance from the corner and its near-edge order.
-   * @type {(quadrant: [number, number] | null, size: number, axis: 'x' | 'y', anchorValue: number, nearMin: boolean) => Map<number, [number, number]>}
-   */
-  const quadrantTerms = (quadrant, size, axis, anchorValue, nearMin) => new Map(
-    quadrant
-      ? overlayAxisValues(quadrant, size, obstacles, clearance, axis)
-        .map((value) => [value, [Math.abs(value - anchorValue), nearMin ? value : -value]])
-      : []
-  );
-  const xNear = quadrantTerms(xQuadrant, width, 'x', anchorX, left);
-  const yNear = quadrantTerms(yQuadrant, height, 'y', anchorY, upper);
+  const xNear = overlayQuadrantTerms(xQuadrant, width, 'x', anchorX, left, obstacles, clearance);
+  const yNear = overlayQuadrantTerms(yQuadrant, height, 'y', anchorY, upper, obstacles, clearance);
   if (xQuadrant && yQuadrant) {
     /** @type {Array<{ x: number, y: number, key: number[] }>} */
     const inside = [];

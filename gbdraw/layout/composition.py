@@ -17,6 +17,8 @@ from typing import TYPE_CHECKING, cast
 from .spatial import Aabb, _validate_padding, union_aabbs
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable
+
     from ..core.figure_length import RequestedFigureSize
     from ..render.group_content import GroupContent
 
@@ -575,6 +577,82 @@ def _conflict_indices(
     )
 
 
+def _overlay_free_search(
+    local: Aabb,
+    obstacles: tuple[Aabb, ...],
+    clearance: float,
+) -> Callable[[Iterable[tuple[float, float]]], tuple[float, float] | None]:
+    """The first of a Legend's candidate minimum corners whose bounds clear
+    every obstacle, or None.
+
+    Aabb.intersects with the clearance applied to each obstacle once, and the
+    candidate's bounds computed as _align_min and Aabb.translated do, so every
+    comparison is the one the boxes would make. The obstacles that overlap a
+    candidate's columns are listed once per column.
+    """
+    padding = _validate_padding(clearance)
+    padded = tuple(
+        (
+            obstacle.max_x + padding,
+            obstacle.min_x - padding,
+            obstacle.max_y + padding,
+            obstacle.min_y - padding,
+        )
+        for obstacle in obstacles
+    )
+    column_obstacles: dict[float, tuple[tuple[float, float], ...]] = {}
+
+    def first_free(coordinates: Iterable[tuple[float, float]]) -> tuple[float, float] | None:
+        for min_x, min_y in coordinates:
+            column = column_obstacles.get(min_x)
+            if column is None:
+                dx = float(min_x) - local.min_x
+                left_edge = local.min_x + dx
+                right_edge = local.max_x + dx
+                column = column_obstacles[min_x] = tuple(
+                    (bottom_limit, top_limit)
+                    for right_limit, left_limit, bottom_limit, top_limit in padded
+                    if left_edge < right_limit and right_edge > left_limit
+                )
+            dy = float(min_y) - local.min_y
+            top_edge = local.min_y + dy
+            bottom_edge = local.max_y + dy
+            for bottom_limit, top_limit in column:
+                if top_edge < bottom_limit and bottom_edge > top_limit:
+                    break
+            else:
+                return min_x, min_y
+        return None
+
+    return first_free
+
+
+def _overlay_quadrant_terms(
+    quadrant: tuple[float, float] | None,
+    size: float,
+    axis: str,
+    anchor_value: float,
+    near_min: bool,
+    obstacles: tuple[Aabb, ...],
+    clearance: float,
+) -> dict[float, tuple[float, float]]:
+    """A corner Legend's candidate minimum edges in its quadrant on one axis,
+    each with its distance from the corner and its near-edge order."""
+    if quadrant is None:
+        return {}
+    return {
+        value: (abs(value - anchor_value), value if near_min else -value)
+        for value in _overlay_candidate_axis_values(
+            minimum=quadrant[0],
+            maximum=quadrant[1],
+            item_size=size,
+            obstacles=obstacles,
+            clearance=clearance,
+            axis=axis,
+        )
+    }
+
+
 def _place_overlay_legend(
     primary: Aabb,
     legend: CompositionItem,
@@ -618,69 +696,9 @@ def _place_overlay_legend(
     if x_quadrant is not None and y_quadrant is not None and not initial_conflicts:
         return anchor, (), OverlayResolution.ANCHORED
 
-    # Aabb.intersects with the clearance applied to each obstacle once, and
-    # the candidate's bounds computed as _align_min and Aabb.translated do,
-    # so every comparison is the one the boxes would make. The obstacles that
-    # overlap a candidate's columns are listed once per column.
-    padding = _validate_padding(clearance)
-    padded = tuple(
-        (
-            obstacle.max_x + padding,
-            obstacle.min_x - padding,
-            obstacle.max_y + padding,
-            obstacle.min_y - padding,
-        )
-        for obstacle in obstacles
-    )
-    column_obstacles: dict[float, tuple[tuple[float, float], ...]] = {}
-
-    def first_free(coordinates: list[tuple[float, float]]) -> tuple[float, float] | None:
-        for min_x, min_y in coordinates:
-            column = column_obstacles.get(min_x)
-            if column is None:
-                dx = float(min_x) - local.min_x
-                left_edge = local.min_x + dx
-                right_edge = local.max_x + dx
-                column = column_obstacles[min_x] = tuple(
-                    (bottom_limit, top_limit)
-                    for right_limit, left_limit, bottom_limit, top_limit in padded
-                    if left_edge < right_limit and right_edge > left_limit
-                )
-            dy = float(min_y) - local.min_y
-            top_edge = local.min_y + dy
-            bottom_edge = local.max_y + dy
-            for bottom_limit, top_limit in column:
-                if top_edge < bottom_limit and bottom_edge > top_limit:
-                    break
-            else:
-                return min_x, min_y
-        return None
-
-    def quadrant_terms(
-        quadrant: tuple[float, float] | None,
-        size: float,
-        axis: str,
-        anchor_value: float,
-        near_min: bool,
-    ) -> dict[float, tuple[float, float]]:
-        """The quadrant's values on one axis, each with its distance from the
-        corner and its near-edge order."""
-        if quadrant is None:
-            return {}
-        return {
-            value: (abs(value - anchor_value), value if near_min else -value)
-            for value in _overlay_candidate_axis_values(
-                minimum=quadrant[0],
-                maximum=quadrant[1],
-                item_size=size,
-                obstacles=obstacles,
-                clearance=clearance,
-                axis=axis,
-            )
-        }
-
-    x_near = quadrant_terms(x_quadrant, width, "x", anchor_x, left)
-    y_near = quadrant_terms(y_quadrant, height, "y", anchor_y, upper)
+    first_free = _overlay_free_search(local, obstacles, clearance)
+    x_near = _overlay_quadrant_terms(x_quadrant, width, "x", anchor_x, left, obstacles, clearance)
+    y_near = _overlay_quadrant_terms(y_quadrant, height, "y", anchor_y, upper, obstacles, clearance)
     if x_quadrant is not None and y_quadrant is not None:
 
         def quadrant_score(coordinate: tuple[float, float]) -> tuple[float, ...]:
