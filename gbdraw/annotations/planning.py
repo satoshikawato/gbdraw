@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Callable, Literal, Sequence, TypeVar, cast
+from typing import Callable, Literal, Sequence, TypeVar
 
 from Bio.SeqRecord import SeqRecord
 
 from ..exceptions import ValidationError
-from ..layout.record_coordinates import DisplayFragment, RecordDisplayTransform, SourceInterval
+from ..layout.record_coordinates import RecordDisplayTransform
 from .models import AnnotationOptions, RegionDisplayParts, ResolvedAnnotationBundle
 from .resolve import resolve_annotations
 
@@ -144,13 +144,8 @@ def prepare_annotation_track_slots(
         projected = []
         for item in bundle.annotations:
             transform = transforms.get(item.record_index)
-            if transform is not None and transform.projects:
-                parts = transform.project_local_parts(tuple(SourceInterval(start, end) for start, end in item.segments))
-                # A projecting transform makes project_local_parts return DisplayFragments.
-                item = replace(
-                    item,
-                    display_parts=RegionDisplayParts.projected(cast("Sequence[DisplayFragment]", parts), transform),
-                )
+            if transform is not None:
+                item = replace(item, display_parts=RegionDisplayParts.of_segments(item.segments, transform))
             projected.append(item)
         bundle = replace(bundle, annotations=tuple(projected))
 

@@ -20,7 +20,7 @@ from gbdraw.api.requests import (
     RecordPresentation, InMemoryRecordSource, GenBankInputSource,
 )
 from gbdraw.features.coordinates import project_feature_parts
-from gbdraw.svg.circular_features import circular_runs
+from gbdraw.features.objects import feature_runs
 
 
 def _record(parts=None):
@@ -122,8 +122,8 @@ def test_feature_fragment_coverage_terminals_and_unknown_strand(strand, reverse,
     circular = Circular(100, 10, .1, .5, 0, "middle", False, head_length_ratio=1.0).generate_circular_gene_path(feature)
     linear = Linear(10, 100, 10, 1, feature.strand, False, 1).generate_linear_gene_path(feature)
     assert len(linear) == len(blocks)
-    # The Circular drawer draws the pieces the display cut makes of one part as one closed block (circular_runs).
-    assert len(circular) == len(circular_runs(blocks, 10, across_parts=False))
+    # The Circular drawer draws the pieces the display cut makes of one part as one closed block (feature_runs).
+    assert len(circular) == len(feature_runs(feature, 10))
     assert all(len(cp) == 2 and cp[1].rstrip().endswith("z") for cp in circular)
     for part, lp in zip(blocks, linear, strict=True):
         fragment = part.fragment
@@ -242,7 +242,7 @@ def test_full_builder_empty_and_boundary_features(mode, start, bounds):
     paths = _paths(plan_request(_request(mode, InMemoryRecordSource(record), start)))
     fills = [p for p in paths if not p.get("id", "").endswith("__outline")]
     # A zero-length part (0^1) is one 0 bp block in every view (OV-4058); the Circular drawer draws a part the
-    # display cut splits as one block (circular_runs), the Linear drawer as its two pieces.
+    # display cut splits as one block (feature_runs), the Linear drawer as its two pieces.
     assert len(fills) == (2 if bounds == (0, 10) and start == 10 and mode == "linear" else 1)
     assert all(p.get("d") and "nan" not in p.get("d").lower() for p in paths)
 

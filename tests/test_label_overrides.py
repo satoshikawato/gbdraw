@@ -573,7 +573,7 @@ def test_prepare_label_list_hmmtdna_d_loop_hash_override_survives_feature_object
         )
     )
     selected_features = ["CDS", "rRNA", "tRNA", "tmRNA", "ncRNA", "repeat_region"]
-    # Circular feature layers: the D-loop joins over the origin (``FeatureObject.joins_over_origin``).
+    # Circular feature layers: the D-loop joins over the origin (``FeatureObject.part_contacts``).
     feature_dict = create_feature_layers(
         record,
         color_table,
