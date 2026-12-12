@@ -1693,7 +1693,7 @@ const rowGroupOf = (mode) => {
 /** A control element as the History input adapter reads it: its tag, type and name; `closest` finds only itself. */
 const controlElement = (tagName, type = '') => {
   const element = {
-    tagName, type, disabled: false, checked: false, value: '',
+    tagName, type, disabled: false, checked: false, value: '', ownerDocument: { activeElement: null },
     getAttribute: (name) => (name === 'aria-label' ? `${tagName} ${type}`.trim() : null),
     closest: (selector) => (selector.split(',').map((part) => part.trim()).includes(tagName.toLowerCase()) ? element : null)
   };

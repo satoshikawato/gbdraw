@@ -117,7 +117,7 @@ const rowGroupEdits = (rows, rowEdited) => {
     if (event.type === 'focusout') {
       // A focusout while the field keeps focus (its window lost focus, as to a color picker of its own) ends no input.
       const field = /** @type {Element | null} */ (event.target);
-      if (field?.ownerDocument?.activeElement !== field) before.delete(group);
+      if (field?.ownerDocument.activeElement !== field) before.delete(group);
     } else if (event.eventPhase === CAPTURING_PHASE) {
       if (!before.has(group)) before.set(group, stackContent(rows()));
     } else if (event.type === 'change') {
