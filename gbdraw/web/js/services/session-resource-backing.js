@@ -947,7 +947,8 @@ export const matchesSessionResourceDescriptor = (file, descriptor) => {
 /**
  * The source of a file slot's value: its resource id, stored descriptor and bytes. Only a clean Session resource
  * view has one. A reader of a view's stored descriptor reads it here or through `sessionResourceStoredDescriptor`;
- * `matchesSessionResourceDescriptor` only compares a view's backing with a saved descriptor.
+ * `matchesSessionResourceDescriptor` (compares a view's backing with a saved descriptor) and
+ * `sessionResourceViewReader` also read `backing.descriptor` directly.
  * @param {unknown} file
  */
 export const sessionResourceSource = (file) => {
