@@ -33,8 +33,8 @@
       "sha256": "759d0a6de768addd9e56bb7afe749e4710706f71c0907c5756746e2255d09242"
     },
     "gallery/examples/Vnig_TUMSAT-TG-2018.svg": {
-      "bytes": 27276792,
-      "sha256": "bd38a608598b840a1a490d860a4d7a79d7c0cc4d1deffe9a0118a4b53a95575f"
+      "bytes": 27276766,
+      "sha256": "566ebb3b21a42ffe5270659855db1c493f6a4ac35defed8ab63349a823850b19"
     },
     "gallery/examples/bacillus_velezensis_fengycin.svg": {
       "bytes": 1523903,
@@ -89,8 +89,8 @@
       "sha256": "238b30834d9979852c6dead849e2e30107d8dc006e982357a1b0c1fc04e5b006"
     },
     "gallery/sessions/Vnig_TUMSAT-TG-2018.gbdraw": {
-      "bytes": 7375597,
-      "sha256": "16b8ac9965b0bd602a52e2292c463cb54165e5448fb31805ae7ea2b8be2ae9d3"
+      "bytes": 7375613,
+      "sha256": "72a4d4a25deb0829860137e9409b0f1a428b64ef4d1e269fcc547320b5bac8dd"
     },
     "gallery/sessions/bacillus_velezensis_fengycin.gbdraw": {
       "bytes": 8737506,
@@ -145,8 +145,8 @@
       "sha256": "9dcef4d8e16eb2549b73b5a2263697b4c6af08fba49b88525fd5719ff8375686"
     },
     "gallery/sources/Vnig_TUMSAT-TG-2018.svg": {
-      "bytes": 2628828,
-      "sha256": "647c0758773805f2a4f909e32886fc66006ff737cb83744cfe92884af7580717"
+      "bytes": 2628802,
+      "sha256": "90f661c9993be204cd3eae9ee964dac5a75888b6067883255eca8c3a5252414e"
     },
     "gallery/sources/bacillus_velezensis_fengycin.svg": {
       "bytes": 228059,
