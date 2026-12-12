@@ -3510,7 +3510,7 @@ def _decode_option_value(
     return value
 
 
-def _state_unstated_legacy_styles(config: dict[str, Any]) -> None:
+def _state_unstated_legacy_styles(config: dict[str, object]) -> None:
     """State in a stored full ``config`` the styles an older writer left out, as they drew: each scalar axis label
     style (D-24) and the Circular label protection, written before ``auto`` and drawing no box."""
 
