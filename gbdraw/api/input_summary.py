@@ -40,6 +40,7 @@ from gbdraw.io.genome import FeatureOutsideRecord
 from gbdraw.layout.linear import RecordCaptionsLeftOut
 from gbdraw.layout.linear_wrap import LinearWrapSummary
 from gbdraw.linear_comparison import ComparisonTableTally
+from gbdraw.mode_profiles import OneCircleOmission, OneCircleRefusedInput
 
 from .record_planning import ResolvedRecordProvenance
 
@@ -53,6 +54,7 @@ InputWarningCode = Literal[
     "comparison_record_id_repeated",
     "feature_outside_record",
     "record_captions_overlap",
+    "one_circle_input_not_drawn",
 ]
 NO_DRAWABLE_FEATURES: InputWarningCode = "no_drawable_features"
 COMPARISON_ROWS_FILTERED_OUT: InputWarningCode = "comparison_rows_filtered_out"
@@ -63,6 +65,7 @@ FEATURE_OUTSIDE_RECORD: InputWarningCode = "feature_outside_record"
 # How many features left out of a record its warning names; it counts the rest.
 _FEATURES_OUTSIDE_RECORD_NAMED = 3
 RECORD_CAPTIONS_OVERLAP: InputWarningCode = "record_captions_overlap"
+ONE_CIRCLE_INPUT_NOT_DRAWN: InputWarningCode = "one_circle_input_not_drawn"
 # Warnings of inputs drawn in full: the Web does not head them "Part of the input was not drawn".
 INPUT_WARNINGS_OF_DRAWN_INPUT: frozenset[InputWarningCode] = frozenset({COMPARISON_RECORD_ID_REPEATED})
 
@@ -158,11 +161,20 @@ class InputSummary:
     repeated_comparison_ids: tuple[RepeatedRecordIds, ...] = ()
     # The Linear rows of whole records that left out record captions which would overlap (OV-3521).
     record_captions_left_out: tuple[RecordCaptionsLeftOut, ...] = ()
+    # The inputs records on one circle do not draw (``gbdraw.api.options.one_circle_omissions``), in input order.
+    one_circle_omitted: tuple[OneCircleOmission, ...] = ()
 
 
 class InputWarningPayload(TypedDict):
     code: InputWarningCode
     message: str
+
+
+class OneCircleOmissionPayload(TypedDict):
+    """An input records on one circle do not draw (:class:`OneCircleOmission`): the Web names it by kind."""
+
+    kind: OneCircleRefusedInput
+    name: str
 
 
 class LinearWrapPayload(TypedDict):
@@ -203,6 +215,8 @@ class InputSummaryPayload(TypedDict):
     records: list[RecordPayload]
     # ``None`` when the Result cut no record (a Circular Result, or a Linear one drawn on one row each).
     linearWrap: LinearWrapPayload | None
+    # The inputs the Result's records on one circle do not draw; empty for any other Result.
+    oneCircleOmitted: list[OneCircleOmissionPayload]
 
 
 def _record_feature_tallies(
@@ -526,8 +540,8 @@ def _features_outside_record_warning(record: RecordInputSummary) -> InputWarning
 
 
 def input_warnings(summary: InputSummary) -> tuple[InputWarning, ...]:
-    """The reasons the drawing shows nothing of a record, of a comparison table, or of a region annotation set, and
-    the comparison files whose hover and span export name some records ambiguously: one per input and code, so one
+    """The reasons the drawing shows nothing of a record, of a comparison table, of a region annotation set, or of an
+    input records on one circle do not draw, and the comparison files whose hover and span export name some records ambiguously: one per input and code, so one
     file given twice warns once."""
 
     warnings = [
@@ -577,6 +591,10 @@ def input_warnings(summary: InputSummary) -> tuple[InputWarning, ...]:
             (set_id,),
         )
         for set_id in summary.annotation_sets_left_out
+    )
+    warnings.extend(
+        InputWarning(ONE_CIRCLE_INPUT_NOT_DRAWN, item.message, ("one circle", item.kind, item.name))
+        for item in summary.one_circle_omitted
     )
     warnings.extend(
         InputWarning(COMPARISON_RECORD_ID_REPEATED, item.message, (item.source_path,))
@@ -658,6 +676,10 @@ def with_source_names(summary: InputSummary, names: Mapping[str, str]) -> InputS
             replace(item, source_name=names.get(item.source_name, item.source_name))
             for item in summary.repeated_comparison_ids
         ),
+        one_circle_omitted=tuple(
+            item if item.kind == "regions" else replace(item, name=names.get(item.name, item.name))
+            for item in summary.one_circle_omitted
+        ),
     )
 
 
@@ -696,6 +718,7 @@ def input_summary_payload(
         "warnings": [{"code": item.code, "message": item.message} for item in input_warnings(summary)],
         "records": [_record_payload(record) for record in summary.records],
         "linearWrap": None if linear_wrap is None else _linear_wrap_payload(linear_wrap),
+        "oneCircleOmitted": [{"kind": item.kind, "name": item.name} for item in summary.one_circle_omitted],
     }
 
 
@@ -714,6 +737,8 @@ __all__ = [
     "InputWarningPayload",
     "LinearWrapPayload",
     "NO_DRAWABLE_FEATURES",
+    "ONE_CIRCLE_INPUT_NOT_DRAWN",
+    "OneCircleOmissionPayload",
     "RECORD_CAPTIONS_OVERLAP",
     "RecordInputSummary",
     "RecordPayload",

@@ -209,5 +209,11 @@ def annotation_sets_left_out(
         return ()
     set_ids = _bundle_set_ids(bundle)
     drawn = _named_set_ids(slots, enabled_only=False) | set(_kept_overlay_set_ids(slots, bundle, set_ids))
+    return tuple(set_id for set_id in annotation_sets_with_annotations(bundle) if set_id not in drawn)
+
+
+def annotation_sets_with_annotations(bundle: ResolvedAnnotationBundle) -> tuple[str, ...]:
+    """The sets of ``bundle`` that hold annotations, in the order the sets were given."""
+
     with_annotations = {item.set_id for item in bundle.annotations}
-    return tuple(set_id for set_id in set_ids if set_id not in drawn and set_id in with_annotations)
+    return tuple(set_id for set_id in _bundle_set_ids(bundle) if set_id in with_annotations)
