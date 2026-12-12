@@ -1075,13 +1075,11 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
     if (clicked?.feat) clicked.feat = featureList.value.find((feature) => feature.svg_id === clicked.feat.svg_id) ?? clicked.feat;
     const renameState = { ...preparationMembers(), extractedFeatures: featureList, biologicalFeatures: featureList, manualSpecificRules: rules };
     const renamePreparation = createRulePreparation({ state: withDrawings(renameState), evaluate: evaluatePythonRules, synthesize: synthesizePythonColorRules, synthesisQualifiers: synthesisPythonQualifiers });
-    // Python's rows of the displayed Result: the listed rows as Python drew them.
+    // The rules of a Legend row in the Legend state a rule build reads (`legendRowContext`, below): Python's rows of
+    // the displayed Result as the fixture lists them, its features and type colors, as production's
+    // `displayedLegendRowContext` gives them (a rule of the type color value reads the type colors).
     /** @param {string} caption */
-    const rowRules = (caption) => legendRowRules(caption, {
-      rules, originalLegendOrder: originalOrder.value, pythonRows: new Map(stateLegendEntries.value.map((entry) => [
-        entry.originalCaption, { key: entry.originalCaption, color: entry.color }
-      ]))
-    });
+    const rowRules = (caption) => legendRowRules(caption, legendRowContext());
     const stateDormantEntries = ref(dormant.map((entry) => ({ featureIds: [], ...entry })));
     const typeColors = { tRNA: '#e8b441', CDS: '#54bcf8' };
     // The Legend state a rule build reads (`SpecificRuleBuild`'s `legendRows`): the displayed Result's rows as the
@@ -1446,6 +1444,53 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   await ghost.renameActions.handleLegendRenameChoice('merge');
   assert.deepEqual(written(ghost), [[['CDS', 'tRNA|COX', '#e63946', 'Ghost'], ['*', 'tRNA|COX', 'palette', 'Highlighted'],
     ['CDS', '^NAD$', '#e63946', 'Ghost']]], 'Q5 (i): a Merge into a group without a row writes a rule for the row\'s type');
+  // D-23: a join of the `*` rule's CDS row into a listed row (a Merge onto `CDS product ^ND1$ #e63946 "Other"`) writes
+  // the CDS copy with the target's name and color; the `*` rule stays as written, so the tRNA feature keeps its row and
+  // color. As every join, the copy goes before the joined row's first rule, so that row keeps its place (OV-2193): a
+  // rule for one type comes before every `*` rule for its features, wherever it stands, so it still colors CDS.
+  const otherJoinRow = { caption: 'Other', color: '#e63946' };
+  const otherRule = { feat: 'CDS', qual: 'product', val: '^ND1$', color: '#e63946', cap: 'Other' };
+  const joinedStar = starRows({ rules: [starRule, otherRule], features: [...starFeatures, cds('n1', 'ND1', 'Other')], entries: [otherJoinRow],
+    findLegendRowNamed: (typed) => (typed === 'Other' ? 'Other' : null) });
+  await starRename(joinedStar, 'Other');
+  assert.deepEqual([joinedStar.legendRenameDialog.mode, joinedStar.legendRenameDialog.mergeAvailable], ['target', true]);
+  await joinedStar.renameActions.handleLegendRenameChoice('merge');
+  assert.deepEqual(written(joinedStar), [[['*', 'tRNA|COX', 'palette', 'Highlighted'], ['CDS', 'tRNA|COX', '#e63946', 'Other'],
+    ['CDS', '^ND1$', '#e63946', 'Other']]], 'D-23: a Merge of one type\'s row of a `*` palette rule writes a rule for that type');
+  assert.deepEqual(joinedStar.committed[0][0], starRule, 'D-23: the `*` rule stays as written');
+  // D-23 with OV-3808: a join into a row a rule of the type color value draws for the row's type (same color, no
+  // dialog) writes the copy in the type color value.
+  const paletteOther = { ...otherRule, color: 'palette' };
+  const joinedPalette = starRows({ rules: [starRule, paletteOther], features: [...starFeatures, cds('n1', 'ND1', 'Other')],
+    entries: [{ caption: 'Other', color: '#54bcf8' }], findLegendRowNamed: (typed) => (typed === 'Other' ? 'Other' : null) });
+  await starRename(joinedPalette, 'Other');
+  assert.notEqual(joinedPalette.legendRenameDialog.mode, 'target', 'one color and one type: no dialog');
+  assert.deepEqual(written(joinedPalette), [[['*', 'tRNA|COX', 'palette', 'Highlighted'], ['CDS', 'tRNA|COX', 'palette', 'Other'],
+    ['CDS', '^ND1$', 'palette', 'Other']]], 'D-23: a join into a row of the type color value writes the copy in that value');
+  // OV-3808: the color a join into a row writes has one owner (`joinedGroupColor`): a Legend Merge and the feature
+  // popup's pick of a group write the type color value into a row that a rule of that value draws for the features'
+  // type, as "Use existing" does, so the joined feature stays in the row after a palette change; never the row's hex.
+  const redRule = { feat: 'CDS', qual: 'product', val: '^A$', color: '#ff0000', cap: 'Red' };
+  const blueRule = { feat: 'CDS', qual: 'product', val: '^B$', color: 'palette', cap: 'Blue' };
+  const redFeature = cds('a', 'A', 'Red');
+  const blueRows = (options = {}) => build({
+    entries: [{ caption: 'Red', color: '#ff0000' }, { caption: 'Blue', color: '#54bcf8' }], order: ['Red', 'Blue'],
+    rules: [redRule, blueRule], features: [redFeature, cds('b', 'B', 'Blue')], productionRules: true,
+    appliedPaletteColors: { tRNA: '#e8b441', CDS: '#54bcf8' }, findLegendRowNamed: (typed) => (typed === 'Blue' ? 'Blue' : null), ...options
+  });
+  /** @param {{ committed: object[][] }} fixture The colors of the rules the join wrote for A. */
+  const joinedColors = (fixture) => (fixture.committed.at(-1) || []).filter(({ cap, val }) => cap === 'Blue' && val !== '^B$').map(({ color }) => color);
+  const mergedRed = blueRows();
+  await mergedRed.renameActions.renameLegendEntry(0, 'Blue');
+  if (mergedRed.legendRenameDialog.mode === 'scope') await mergedRed.renameActions.handleLegendRenameChoice('group');
+  assert.deepEqual([mergedRed.legendRenameDialog.mode, mergedRed.legendRenameDialog.mergeAvailable], ['target', true]);
+  await mergedRed.renameActions.handleLegendRenameChoice('merge');
+  assert.deepEqual(written(mergedRed), [[['CDS', '^A$', 'palette', 'Blue'], ['CDS', '^B$', 'palette', 'Blue']]],
+    'OV-3808: a Merge into a row of the type color value writes that value');
+  const pickedBlue = blueRows({ clicked: { svg_id: 'a', feat: redFeature, color: '#ff0000', legendName: 'Red', appliedLegendName: 'Red' } });
+  await pickedBlue.renameActions.joinLegendGroup({ name: 'Blue', color: '#54bcf8', types: ['CDS'] });
+  assert.notEqual(pickedBlue.legendRenameDialog.show, true, 'a pick asks nothing');
+  assert.deepEqual([...new Set(joinedColors(pickedBlue))], ['palette'], 'OV-3808: a pick of a group of the type color value writes that value');
   // OV-3806 through the feature popup's Legend name, in the rule owner's own builds: a feature alone in its row, and
   // "This feature only" on a row of two, keep the type color value of the row's rule; a literal rule's row writes the
   // hex it shows, as before. HmmtDNA, `CDS product ^COX1$ palette "Mine"` (alone), `CDS product ^COX palette
