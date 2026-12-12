@@ -3518,13 +3518,14 @@ class CircularLabelPlacement:
         region_warnings: Callable[[Sequence[CircularLabel]], LabelFit],
         style: FeatureLabelStyle,
         track_paint: Callable[[], Sequence[CircularInk]],
-    ) -> CircularLabelPlacement:
-        """The placement to draw (``held_unless_worse``, OV-3636, OV-3939), judged after the stage: the region labels
-        that ``region_warnings`` places with each and the tracks' paint (``track_paint``, read only under a
-        protection other than ``auto``) are not stage inputs."""
+    ) -> tuple[_PlacementReport, list[CircularLabel]]:
+        """The report and copies of the labels to draw (``held_unless_worse``, OV-3636, OV-3939; copies, as the legend
+        collision shift and the leader pass move them), judged after the stage: the region labels that
+        ``region_warnings`` places with each and the tracks' paint (``track_paint``, read only under a protection
+        other than ``auto``) are not stage inputs."""
 
         if self.held is None:
-            return self
+            return self.report, [label.copy() for label in self.labels]
         chosen = held_unless_worse(
             PlacedCircularLabels(list(self.labels), self.report.packer_skipped, self.held),
             self.state.label_radii.tick_numbers,
@@ -3534,12 +3535,7 @@ class CircularLabelPlacement:
             style=style,
             track_paint=track_paint,
         )
-        return replace(
-            self,
-            labels=tuple(chosen.labels),
-            report=self.report._replace(packer_skipped=chosen.packer_skipped),
-            held=None,
-        )
+        return self.report._replace(packer_skipped=chosen.packer_skipped), [label.copy() for label in chosen.labels]
 
 
 @dataclass(frozen=True)
@@ -4556,13 +4552,11 @@ def add_record_on_circular_canvas(
     if placement is not None:
         # The labels held off the scale numbers are drawn unless their region labels warn of more (OV-3939), or, under
         # an explicit protection, they lie on paint they were not over.
-        placement = placement.drawn(
+        label_report, precalculated_labels = placement.drawn(
             partial(region_labels.warnings, definition_text=definition_text),
             profile.label_style,
             partial(_circle_track_ink, radial_layout, track_ink_sources),
         )
-        # Copies: the legend collision shift and the leader pass move them.
-        label_report, precalculated_labels = placement.report, [label.copy() for label in placement.labels]
     precalculated_labels, annotation_labels, annotation_label_obstacles, region_labels_not_clear = region_labels.drawn(
         precalculated_labels, definition_text
     )
