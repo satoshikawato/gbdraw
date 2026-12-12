@@ -77,8 +77,9 @@ const SERIAL_LOSATN_TASKS = new Set(['megablast', 'blastn']);
  * @property {string} [reason]
  * @property {WebAssembly.Module | null} [wasmModule]
  * @property {string} [mode]
- * @property {string} [support] The threading support the next Auto run finds, when known: on 'fallback', the support
- *   the run found, 'available' when the threaded host failed (the next Auto run tries threaded again) and
+ * @property {string} [support] The threading support the next Auto run finds, when known: on 'available' and
+ *   'unavailable' from a run or warm-up, their own state (`threadingSupportStatus`); on 'fallback', the support the run
+ *   found, 'available' when the threaded host failed (the next Auto run tries threaded again) and
  *   'unavailable' when threading was unavailable; on 'disabled', the support an earlier run or warm-up of this page
  *   settled (`settledThreadingSupport`), absent when none has.
  */
@@ -303,8 +304,9 @@ export const losatThreadingPrecondition = () => {
  * Whether Auto runs LOSAT threaded: wherever threading is available (D-51). Threading is available when this browser
  * meets the preconditions and threaded LOSAT loads; `status` is what is known of the second, the support
  * `getLosatThreadingSupport` returns or the last status of a run or warm-up (`losatThreadingStatus`). A status that
- * reports no support ('unknown' before any run, 'disabled' after Serial by request before any threaded load) leaves it
- * to the preconditions; 'unavailable' support makes Auto serial whatever the state.
+ * reports no support ('unknown' before a run or warm-up settled it, 'disabled' after Serial by request before any
+ * threaded load) leaves it to the preconditions; 'unavailable' support makes Auto serial whatever the state. A run
+ * reports the support as soon as it settles, so every exit after that leaves it in the status.
  * `runLosatPairsParallel` and the Settings panel both decide with this function, so the panel names the mode the next
  * run uses.
  * @param {LosatRuntimeStatus} precondition `losatThreadingPrecondition()`
@@ -434,6 +436,14 @@ const buildRuntimeStatus = (state, message, details = {}) => ({
 const notifyRuntimeStatus = (callback, status) => {
   if (typeof callback === 'function') callback(status);
 };
+
+/**
+ * The status a settled threading support leaves (a run's first status, the warm-up's): the support without its module,
+ * naming its own state as `support`, so the Settings panel reads what the next Auto run finds.
+ * @param {LosatRuntimeStatus} support `getLosatThreadingSupport`'s result
+ * @returns {LosatRuntimeStatus}
+ */
+const threadingSupportStatus = ({ wasmModule: _wasmModule, ...status }) => ({ ...status, support: status.state });
 
 /**
  * The threaded pool's plan: LOSATP takes the requested threads per job; LOSATN and TLOSATX run one thread per
@@ -1099,6 +1109,9 @@ export const runLosatPairsParallel = async (jobs, options = {}) => {
     const support = await getLosatThreadingSupport({
       threadedWasmPath: options.threadedWasmPath || DEFAULT_THREADED_WASM_PATH
     });
+    // Every exit from here (Threaded refused, Cancel, the fallback, the threaded run) leaves a status that names this
+    // support; a later status of the run replaces it (OV-4209).
+    notifyRuntimeStatus(options.onRuntimeStatus, threadingSupportStatus(support));
     throwIfAborted(options.signal);
 
     // Auto runs threaded wherever threading is available (D-51), as Threaded does.
@@ -1193,7 +1206,7 @@ export const prepareLosatRuntime = async ({
     loadLosatModule(wasmPath, 'losat.wasm')
   ]);
   if (!includeThreaded) return { wasiShim: prepared[0], wasmModule: prepared[1], threaded: null };
-  const threaded = await getLosatThreadingSupport({ threadedWasmPath });
+  const threaded = threadingSupportStatus(await getLosatThreadingSupport({ threadedWasmPath }));
   return { wasiShim: prepared[0], wasmModule: prepared[1], threaded };
 };
 

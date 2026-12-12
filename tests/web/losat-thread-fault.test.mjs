@@ -387,7 +387,7 @@ test('automatic threaded LOSAT falls back to serial execution after its trap ret
     'automatic LOSAT run'
   );
   assert.deepEqual(result, [{ ...job, text: 'q\ts\t100\n' }]);
-  assert.deepEqual(statuses.map((status) => status.state), ['running', 'fallback']);
+  assert.deepEqual(statuses.map((status) => status.state), ['available', 'running', 'fallback']);
   assert.deepEqual(workers.map((worker) => worker.threaded), [true, true, true, false]);
   assert.ok(workers.every((worker) => worker.terminated));
   // Each message to a LOSAT worker names the page's LOSAT build, which the worker requires (OV-2440).
@@ -436,7 +436,7 @@ test('automatic LOSAT reports a threaded LOSAT failure at once, without the seri
       && error.context.losatMessage === "invalid value '9' for '-searchsp <INT_VALUE>'"
   );
   assert.deepEqual(workers.map((worker) => worker.threaded), [true]);
-  assert.deepEqual(statuses.map((status) => status.state), ['running']);
+  assert.deepEqual(statuses.map((status) => status.state), ['available', 'running']);
 });
 
 test('automatic LOSAT falls back to serial execution after a threaded host failure and succeeds', async (t) => {
@@ -445,7 +445,7 @@ test('automatic LOSAT falls back to serial execution after a threaded host failu
   const result = await settleWithin(
     owner.runLosatPairsParallel([job], { ...options, onRuntimeStatus: (status) => statuses.push(status) }), 5000, 'auto');
   assert.deepEqual(result, [{ ...job, text: 'q\ts\t100\n' }]);
-  assert.deepEqual(statuses.map((status) => status.state), ['running', 'fallback']);
+  assert.deepEqual(statuses.map((status) => status.state), ['available', 'running', 'fallback']);
   assert.deepEqual(workers.map((worker) => worker.threaded), [true, false]);
 });
 
