@@ -259,7 +259,6 @@ FUNCTION_STATEMENTS: dict[str, int] = {
     "gbdraw/layout/linear_multi_record.py::solve_linear_horizontal_layout": 63,
     "gbdraw/render/drawers/circular/annotations.py::circular_annotation_track_content": 68,
     "gbdraw/render_stages.py::render_stage": 59,
-    "gbdraw/session_contract.py::describe_session_admission": 81,
     "gbdraw/session_io.py::_append_linear_gui_args": 60,
     "gbdraw/session_io.py::_canonicalize_legacy_session_cli_args": 65,
     "gbdraw/session_io.py::_legacy_feature_index": 69,
