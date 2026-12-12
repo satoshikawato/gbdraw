@@ -201,7 +201,7 @@ export const parseOptionalPixel = (value, fieldName, { allowZero }) => {
  */
 export const parseOptionalCircularScalar = (value, fieldName = 'Circular measure') => {
   if (value === null || value === undefined || value === '') return null;
-  const invalid = () => new Error(`${fieldName} must be a number greater than 0, in px or ×R.`);
+  const invalid = () => new Error(`${fieldName} must be a number greater than 0, in px or ${CODE_TEXT.radiusFactorUnit}.`);
   if (value && typeof value === 'object' && !Array.isArray(value)) {
     // A non-array object: its value and unit are read as unknown and checked below.
     const measure = /** @type {CircularMeasureObject} */ (value);

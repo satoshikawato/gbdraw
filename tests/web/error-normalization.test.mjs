@@ -6,6 +6,7 @@ import { normalizeCircularGeometryShortcuts } from '../../gbdraw/web/js/services
 import { diagnosticError, liveEditFailure, normalizeCaughtError, normalizeUserFacingError, operationErrorTitle, OUT_OF_MEMORY_CODE } from '../../gbdraw/web/js/utils/error-normalization.js';
 import { deserializeWorkerError, normalizeGenerationResponse } from '../../gbdraw/web/js/services/diagram-generation.js';
 import { MODE_PROFILE_DATA } from '../../gbdraw/web/js/mode-profiles.generated.js';
+import { CODE_TEXT } from '../../gbdraw/web/js/utils/i18n.js';
 import { INPUT_NAME_CHARACTERS } from '../../gbdraw/web/js/contracts/schema.generated.js';
 globalThis.self = {};
 const { serializeError, callJsonHelper, resolveGenerationCleanupOutcome } = await import('../../gbdraw/web/js/workers/diagram-generation-worker.js');
@@ -319,7 +320,7 @@ for (const exceptionType of ['PRIVATE_Error', 'valueerror', 7]) {
   assert.equal(roundtrip({ code: 'RENDER_FAILED', context: { exceptionType } }).context.exceptionType, undefined);
 }
 
-const { validateCustomTrackPlan, assertValidCustomTrackPlan, CustomTrackPlanValidationError } =
+const { validateCustomTrackPlan, assertValidCustomTrackPlan, CustomTrackPlanValidationError, parseOptionalCircularScalar } =
   await import('../../gbdraw/web/js/services/track-slot-validation.js');
 const trackPlan = validateCustomTrackPlan({ mode: 'linear', axisIndex: 0, annotationSetIds: [], slots: [
   { id: 'PRIVATE_FEATURES', renderer: 'features', enabled: true, side: 'overlay', params: {} },
@@ -442,6 +443,16 @@ for (const [mode, field, reason] of [
     assert.match(model.summary, /px/);
     return true;
   });
+}
+// The Width/Radius message names the radius unit through its one owner, and the reader
+// matches that same value, so a change to the unit cannot stop the message classifying.
+assert.throws(() => parseOptionalCircularScalar('-1', "Circular track slot 'PRIVATE_SLOT' width"), error => {
+  assert.ok(error.message.endsWith(`in px or ${CODE_TEXT.radiusFactorUnit}.`), error.message);
+  assert.deepEqual(roundtrip(error).context, { field: 'width', reason: 'POSITIVE_SCALAR' });
+  return true;
+});
+for (const path of ['../../gbdraw/web/js/services/track-slot-validation.js', '../../gbdraw/web/js/utils/error-normalization.js']) {
+  assert.ok(!readFileSync(new URL(path, import.meta.url), 'utf8').includes(CODE_TEXT.radiusFactorUnit), path);
 }
 
 const arrows = await import('../../gbdraw/web/js/utils/feature-rendering.js');
