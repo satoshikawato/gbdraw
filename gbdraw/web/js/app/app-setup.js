@@ -2785,7 +2785,7 @@ export const createAppSetup = () => {
     removeFeatureVisibilityRule, setFeatureVisibilityRuleField, setFeatureVisibility, updateClickedFeatureVisibility,
     handleFeatureVisibilityScopeChoice, requestFeatureColorChange, setFeatureColorValue, updateClickedFeatureColor,
     updateLegendEntryColor, legendRowHasRules, setLegendRowColor: featureActions.setLegendRowColor,
-    preparedLegendRowDefaultColorType: featureActions.preparedLegendRowDefaultColorType, setLegendEntryStrokeColorValue,
+    preparedLegendRowDefaultColorTypes: featureActions.preparedLegendRowDefaultColorTypes, setLegendEntryStrokeColorValue,
     cancelFeatureStyleScope, handleColorScopeChoice, handleFeatureStyleScopeChoice
   });
   const {
@@ -3267,8 +3267,7 @@ export const createAppSetup = () => {
     readLegendRowRules: (entry) => legendRowRules(legendEntryKey(entry), displayedLegendRowContext(state, state.activeDrawing())),
     countLegendCaptionFeatures: featureActions.countLegendCaptionFeatures,
     readLegendTrackKind: (entry) => displayedTrackLegendRows(state.activeDrawing()).get(legendEntryKey(entry))?.kind ?? null,
-    readLegendRowDefaultColorType: (entry) => featureActions.legendRowDefaultColorType(legendEntryKey(entry)),
-    readUserDefaultColor: (type) => resultsManager.readUserDefaultColor(state.activeDrawing(), type),
+    readLegendRowDefaultColorChanges: (entry) => featureActions.legendRowDefaultColorChanges(legendEntryKey(entry)),
     getCommittedRequest: getCommittedCanonicalRenderRequest,
     readAlignmentInspector: () => similarityAlignmentActions.activePlanInspector.value,
     readCommittedRecordRows: recordDisplayControls.committedRecordRows,

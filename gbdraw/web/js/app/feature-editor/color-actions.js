@@ -1,5 +1,5 @@
 // @ts-check
-/** @import { DrawingState, LegendRenameRequest, WebState } from '../../state.js' */
+/** @import { DefaultColorChange, DrawingState, LegendRenameRequest, WebState } from '../../state.js' */
 /** @import { KeptLegendRow, LegendCaption, LegendRow } from '../../services/drawing/paint.js' */
 /** @import { LegendRowReach, PythonLegendKey, RenderedFeatureId } from '../../services/legend-svg.js' */
 /** @import { LegendRowName } from '../../services/legend-row-names.js' */
@@ -648,8 +648,7 @@ export const createFeatureColorActions = ({
     featureStyleScopeDialog.displayLabelOffered = false;
     featureStyleScopeDialog.annotationLabelOffered = false;
     featureStyleScopeDialog.existingCaptionColor = null;
-    featureStyleScopeDialog.defaultColorType = null;
-    featureStyleScopeDialog.replacedDefaultColor = null;
+    featureStyleScopeDialog.defaultColorChanges = [];
   });
 
   /**
@@ -711,8 +710,7 @@ export const createFeatureColorActions = ({
    *   strokeColor?: string | null,
    *   strokeWidth?: number | null,
    *   existingCaptionColor?: string | null,
-   *   defaultColorType?: string | null,
-   *   replacedDefaultColor?: string | null
+   *   defaultColorChanges?: DefaultColorChange[]
    * }} options
    */
   const openFeatureStyleScopeDialog = ({
@@ -723,8 +721,7 @@ export const createFeatureColorActions = ({
     strokeColor = null,
     strokeWidth = null,
     existingCaptionColor = null,
-    defaultColorType = null,
-    replacedDefaultColor = null
+    defaultColorChanges = []
   }) => {
     featureStyleScopeDialog.show = true;
     featureStyleScopeDialog.kind = kind;
@@ -743,8 +740,7 @@ export const createFeatureColorActions = ({
     featureStyleScopeDialog.displayLabelOffered = scope.displayLabelOffered;
     featureStyleScopeDialog.annotationLabelOffered = scope.annotationLabelOffered;
     featureStyleScopeDialog.existingCaptionColor = existingCaptionColor || null;
-    featureStyleScopeDialog.defaultColorType = defaultColorType;
-    featureStyleScopeDialog.replacedDefaultColor = replacedDefaultColor;
+    featureStyleScopeDialog.defaultColorChanges = defaultColorChanges;
   };
 
   const getCurrentSvg = () => svgContainer.value?.querySelector('svg') || null;
@@ -1245,8 +1241,8 @@ export const createFeatureColorActions = ({
       && getLegendRowRules(/** @type {PythonLegendKey} */ (normalizeCaption(caption))).length === 0 ? type : null;
   };
   // The type whose default color draws some of a row's features while the row's own rules (`rowRules`) draw the
-  // others (D-409); null when no default color draws any, or when another rule or a per-feature edit draws one of
-  // them: the row's color edit then writes rules for its features, as before D-409.
+  // others (OV-4213); null when no default color draws any, or when another rule or a per-feature edit draws one of
+  // them: the row's color edit then writes rules for its features.
   /**
    * @param {DrawingState} drawing @param {string} caption @param {ReadonlyArray<{ type?: unknown }>} features
    * @param {readonly ColorRule[]} rowRules
@@ -1264,14 +1260,25 @@ export const createFeatureColorActions = ({
     const rules = getLegendRowRules(each);
     return { key: each, type: defaultColorType(drawing, each, getFeaturesForLegendCaption(each), rules), rules };
   });
-  // OV-1281: a type whose default color draws the row of `key`, else null (reads prepared rule matches).
+  // The types whose default colors draw a row's drawers (`legendRowDrawers`), once each: the default colors its color
+  // edit sets.
+  /** @param {ReturnType<typeof legendRowDrawers>} rows @returns {string[]} */
+  const drawersDefaultColorTypes = (rows) => [...new Set(rows.flatMap((row) => (row.type === null ? [] : [row.type])))];
+  // OV-1281: the types whose default colors draw the row of `key`, none when no default color does (reads prepared
+  // rule matches).
   /** @param {DrawingState} drawing @param {string} key */
-  const legendRowDefaultColorType = (drawing, key) => (
-    legendRowDrawers(drawing, /** @type {PythonLegendKey} */ (key)).find((row) => row.type !== null)?.type ?? null
+  const legendRowDefaultColorTypes = (drawing, key) => (
+    drawersDefaultColorTypes(legendRowDrawers(drawing, /** @type {PythonLegendKey} */ (key)))
   );
+  // OIC-029 (OV-4211, OV-4213): each default color the row's color edit sets, and the user default color it replaces:
+  // what the scope dialog's "Legend item" choice and the Legend item popup's Color say they set.
+  /** @param {DrawingState} drawing @param {string} key @returns {DefaultColorChange[]} */
+  const legendRowDefaultColorChanges = (drawing, key) => legendRowDefaultColorTypes(drawing, key).map((type) => (
+    { type, replacedColor: readUserDefaultColor(drawing, type) }
+  ));
 
-  // D-409 (OIC-029, D-35): a Legend row's color edit recolors every drawer of the row, so it stays one row in the
-  // new color, live and at Generate. Each type whose default color draws a key of the row takes the color as its
+  // OIC-029, D-35 (OV-4211, OV-4213): a Legend row's color edit recolors every drawer of the row, so it stays one
+  // row in the new color, live and at Generate. Each type whose default color draws a key of the row takes the color as its
   // default color, and that key gives up its own Legend color through the Legend owner; the row's rules are revised,
   // and a key that neither draws takes the color as its Legend color, in the rule commit's step. False, with nothing
   // written, when no default color and no rule but a per-feature one draws the row: its caller colors the features.
@@ -1284,7 +1291,7 @@ export const createFeatureColorActions = ({
     const rules = rows.flatMap((row) => row.rules);
     if (!typed.length && !rules.some((rule) => !isHashSpecificRule(rule))) return false;
     if (typed.length) writeLegendRowColor(drawing, [], color, { inherit: typed.map((row) => row.key) });
-    new Set(typed.map((row) => /** @type {string} */ (row.type))).forEach((type) => setDefaultColor(drawing, type, color));
+    drawersDefaultColorTypes(rows).forEach((type) => setDefaultColor(drawing, type, color));
     const legendOnly = rows.filter((row) => row.type === null && row.rules.length === 0).map((row) => row.key);
     if (rules.length) return applyColorToLegendRules(drawing, rules, legendOnly, color);
     if (legendOnly.length) writeLegendRowColor(drawing, legendOnly, color);
@@ -1323,18 +1330,15 @@ export const createFeatureColorActions = ({
     if (!scope) return;
 
     if (scope.needsDialog) {
-      // The type whose default color the "Legend item" choice sets, as the Legend item popup reads it (D-409).
-      const rowType = legendRowDefaultColorType(drawing, scope.legendName);
-      const replacedDefaultColor = rowType ? readUserDefaultColor(drawing, rowType) : null;
       openFeatureStyleScopeDialog({
         kind: 'fill',
         feat,
         scope,
         color,
         existingCaptionColor: findExistingCaptionColor(drawing, feat, scope.legendName),
-        // The dialog's line under "Apply to all" (D-15, Q2 B).
-        defaultColorType: rowType,
-        replacedDefaultColor
+        // The dialog's lines under "Apply to all" (D-15, Q2 B): the default colors the "Legend item" choice sets, as
+        // the Legend item popup reads them.
+        defaultColorChanges: legendRowDefaultColorChanges(drawing, scope.legendName)
       });
       return;
     }
@@ -1501,7 +1505,7 @@ export const createFeatureColorActions = ({
   const handleColorScopeChoice = async (drawing, choice) => {
     const sessionBusy = state.sessionOperationAvailability();
     if (sessionBusy) return sessionBusy;
-    const { feat, color, matchingRule, legendName, existingCaptionColor, defaultColorType: shownType = null } = featureStyleScopeDialog;
+    const { feat, color, matchingRule, legendName, existingCaptionColor, defaultColorChanges: shown } = featureStyleScopeDialog;
     if (choice === 'cancel' || !feat || !color) {
       clearFeatureStyleScopeDialog();
       return;
@@ -1516,10 +1520,11 @@ export const createFeatureColorActions = ({
         clearFeatureStyleScopeDialog();
         return;
       }
-      // Every drawer of the row takes the color (D-409): the default color of its dialog line, and its rules. The
-      // choice does what the dialog showed: when the row's default-color type changed since it opened (the rules
-      // changed), the choice writes rules for the row's features.
-      if (shownType === legendRowDefaultColorType(drawing, targetLegendName)
+      // Every drawer of the row takes the color (OV-4211, OV-4213): the default colors of its dialog lines, and its
+      // rules. The choice does what the dialog showed: when the row's default-color types changed since it opened (the
+      // rules changed), the choice writes rules for the row's features.
+      const shownTypes = shown.map((change) => change.type).join('\u0000');
+      if (shownTypes === legendRowDefaultColorTypes(drawing, targetLegendName).join('\u0000')
         && await applyColorToLegendRow(drawing, /** @type {PythonLegendKey} */ (targetLegendName), color)) {
         showClickedFeatureColor(feat, color);
       } else {
@@ -1981,8 +1986,8 @@ export const createFeatureColorActions = ({
     updateClickedFeatureColor: colorAction(updateClickedFeatureColor, { targetRules: false }),
     updateClickedFeatureStroke: strokeAction(updateClickedFeatureStroke),
     /** @param {string} key */
-    legendRowDefaultColorType: (key) => legendRowDefaultColorType(state.activeDrawing(), key),
-    preparedLegendRowDefaultColorType: colorAction(legendRowDefaultColorType, { targetRules: false }),
+    legendRowDefaultColorChanges: (key) => legendRowDefaultColorChanges(state.activeDrawing(), key),
+    preparedLegendRowDefaultColorTypes: colorAction(legendRowDefaultColorTypes, { targetRules: false }),
     setLegendRowColor: colorAction(applyColorToLegendRow, { targetRules: false })
   };
 };

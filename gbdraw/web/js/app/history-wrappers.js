@@ -73,9 +73,9 @@ const { computed, reactive, ref } = window.Vue;
  * @property {(index: number, color: string) => unknown} updateLegendEntryColor
  * @property {(index: number) => boolean} legendRowHasRules
  * @property {(key: PythonLegendKey, color: string) => unknown} setLegendRowColor Recolors every drawer of the Legend
- *   row of `key`: the default color of each type that draws it, and its rules (D-409).
- * @property {(key: string) => unknown} preparedLegendRowDefaultColorType
- *   The type whose default color draws a Legend row, null when none does, undefined when the matches went stale.
+ *   row of `key`: the default color of each type that draws it, and its rules (OV-4211, OV-4213).
+ * @property {(key: string) => unknown} preparedLegendRowDefaultColorTypes
+ *   The types whose default colors draw a Legend row, none when none does, undefined when the matches went stale.
  * @property {(idx: number, value: string | null) => unknown} setLegendEntryStrokeColorValue
  * @property {() => void} cancelFeatureStyleScope
  * @property {(choice: string) => unknown} handleColorScopeChoice
@@ -93,7 +93,7 @@ export const createFeatureEditHistory = ({
   addFeatureVisibilityRule, moveFeatureVisibilityRuleDown, moveFeatureVisibilityRuleUp, removeFeatureVisibilityRule,
   setFeatureVisibilityRuleField, setFeatureVisibility, updateClickedFeatureVisibility, handleFeatureVisibilityScopeChoice,
   requestFeatureColorChange, setFeatureColorValue, updateClickedFeatureColor, updateLegendEntryColor, legendRowHasRules,
-  setLegendRowColor, preparedLegendRowDefaultColorType, setLegendEntryStrokeColorValue, cancelFeatureStyleScope,
+  setLegendRowColor, preparedLegendRowDefaultColorTypes, setLegendEntryStrokeColorValue, cancelFeatureStyleScope,
   handleColorScopeChoice, handleFeatureStyleScopeChoice
 }) => {
   const { featureIdentityNotices, featureEditRemovalCount, featureStyleScopeDialog } = state;
@@ -149,21 +149,21 @@ export const createFeatureEditHistory = ({
   const updateClickedFeatureColorWithHistory = undoableAction(msg('Change feature color'), updateClickedFeatureColor);
   const editLegendEntryColor = editEditorIntent(msg('Change legend color'), updateLegendEntryColor, { domains: LEGEND_FILL_DOMAINS });
   const setLegendRowColorWithHistory = undoableAction(msg('Change feature color'), setLegendRowColor);
-  // OV-1281, D-409: the Legend item popup's Color on a row a type's default color draws sets that color (OIC-029)
+  // OV-1281, OV-4213: the Legend item popup's Color on a row a type's default color draws sets that color (OIC-029)
   // and revises the row's rules, through the color owner. A row only rules draw revises them; any other row takes a
   // Legend color of its own. The template hands the commit to its `v-committed-value` field, which shows the row's
   // color once it has settled: a refused edit leaves the view as it was.
   /** @param {number} index @param {string} color */
   const updateLegendEntryColorInPopup = async (index, color) => {
     const entry = state.activeDrawing().legendEntries.value[index];
-    const type = entry ? await preparedLegendRowDefaultColorType(legendEntryKey(entry)) : null;
-    if (entry && typeof type === 'string') return setLegendRowColorWithHistory(legendEntryKey(entry), color);
-    // null: no default color draws the row; undefined: the matches went stale, so do nothing.
-    if (type !== null) return type;
+    const types = entry ? await preparedLegendRowDefaultColorTypes(legendEntryKey(entry)) : [];
+    // undefined: the matches went stale, so do nothing; none: no default color draws the row.
+    if (!Array.isArray(types)) return types;
+    if (entry && types.length) return setLegendRowColorWithHistory(legendEntryKey(entry), color);
     return legendRowHasRules(index) ? updateLegendEntryColor(index, color) : editLegendEntryColor(index, color);
   };
   // The app's Legend color edit of a row: a row with rules takes the popup's route, so a default color that draws
-  // the row beside them follows too (D-409); any other row takes a Legend color of its own.
+  // the row beside them follows too (OV-4213); any other row takes a Legend color of its own.
   /** @param {number} index @param {string} color */
   const updateLegendEntryColorShown = (index, color) => (
     legendRowHasRules(index) ? updateLegendEntryColorInPopup(index, color) : editLegendEntryColor(index, color)

@@ -109,7 +109,8 @@ const featureStyleScopeDialog = {
   displayLabelSiblingCount: 0,
   annotationLabel: null,
   annotationLabelSiblingCount: 0,
-  existingCaptionColor: null
+  existingCaptionColor: null,
+  defaultColorChanges: []
 };
 
 let applySpecificRulesCount = 0;
@@ -1256,7 +1257,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   await ontoOther.renameActions.renameLegendEntry(0, 'other proteins');
   assert.deepEqual([ontoOther.legendRenameDialog.show, ontoOther.legendRenameDialog.mergeAvailable], [true, false],
     'a rename onto the "other" row offers Keep both and Cancel');
-  assert.equal(await otherRow().renameActions.preparedLegendRowDefaultColorType('other proteins'), 'CDS',
+  assert.deepEqual(await otherRow().renameActions.preparedLegendRowDefaultColorTypes('other proteins'), ['CDS'],
     'the "other" row is drawn in the CDS default color');
   // OV-244 (c): a whole-row rename of a type's palette row (a row no Specific
   // color rule draws, whose features all take their type's Default color: the
@@ -1501,7 +1502,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
     entries: [{ caption: 'CDS', color: '#54bcf8' }, { caption: 'Zeta', originalCaption: 'GC content', color: '#a1a1a1' }],
     order: ['CDS', 'GC content'], rules: [drawnRule], features: [fl1, fl2], ...options
   });
-  const applyToAll = shownByRenamedRow({ scopeDialog: { feat: fl1, color: '#123456', legendName: 'Zeta' } });
+  const applyToAll = shownByRenamedRow({ scopeDialog: { feat: fl1, color: '#123456', legendName: 'Zeta', defaultColorChanges: [] } });
   await applyToAll.renameActions.handleColorScopeChoice('caption');
   assert.deepEqual(applyToAll.committed.map((rules) => rules.map(({ val, color, cap }) => [val, color, cap])),
     [[['^FL[12]$', '#123456', 'Zeta']]], 'Apply to all recolors the rule');

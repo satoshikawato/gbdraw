@@ -13,7 +13,9 @@
   feature that item stands for. When the item also stands for features of
   another type, or for a color rule of the same name and color, those features
   take the new color too, and the Legend keeps one item in that color. Undo
-  restores every color in one step.
+  restores every color in one step. The Legend item popup and the Change Scope
+  dialog name each feature type whose default color the change sets or
+  replaces, also beside the item's color rules.
 - Fixed: in the Web app, editing a color rule whose Legend item it shares with
   a feature type (the rule has the type's name and color) no longer removes
   that item from the Legend.
