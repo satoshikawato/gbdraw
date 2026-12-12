@@ -1,5 +1,5 @@
 // The Copy to another drawing dialog's owner: open (on the shown records, a region, or drawn records), derive
-// (newest wins), the choices, refusal, Copy as one step, Cancel records nothing.
+// (one at a time, newest wins), the choices, refusal, Copy as one step, Cancel records nothing.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -152,19 +152,81 @@ test('a feature row sends the feature identity; an empty feature or a bad number
   assert.equal(calls.derive.length, 1);
 });
 
-test('the newest request wins', async () => {
-  const { owner, pending } = harness({ reply: 'hold' });
+/** Lets the owner's pending promise steps run (a held derive waits in `pending`). */
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+// One derive at a time (OV-4200): each keystroke used to start its own derive, and the Worker ran them all in turn.
+test('edits while a derive runs leave one derive for the newest inputs, whose reply the dialog shows', async () => {
+  const { owner, calls, pending } = harness({ reply: 'hold' });
   await owner.open();
-  Object.assign(owner.dialog.rows[0], { checked: true, kind: 'coordinates', start: '900', end: '100' });
-  const first = owner.refresh();
-  Object.assign(owner.dialog.rows[0], { start: '100', end: '900' });
-  const second = owner.refresh();
-  while (pending.length < 2) await new Promise((resolve) => setImmediate(resolve));
-  // The newer reply lands first; the older (a refusal) must not replace it.
+  // The first derive (a refusal: the start is after the end) is held while End is typed.
+  const first = owner.editRow('record-1', { checked: true, kind: 'coordinates', start: '900', end: '100' });
+  await settle();
+  const typed = ['1', '12', '123', '1200'].map((end) => owner.editRow('record-1', { end }));
+  const kept = owner.setChoice({ keepValues: true });
+  await settle();
+  assert.equal(calls.derive.length, 1, 'no derive starts while one runs');
+  assert.equal(owner.dialog.status, 'deriving');
+  pending[0]();
+  while (pending.length < 2) await settle();
+  assert.equal(owner.dialog.status, 'deriving', 'the superseded refusal is not shown');
   pending[1]();
-  await second;
+  await Promise.all([first, ...typed, kept]);
+  assert.equal(calls.derive.length, 2, 'the first derive and one for the newest inputs');
+  assert.deepEqual(calls.derive[1].regions, [{ recordKey: 'record-1', start: 900, end: 1200 }]);
+  assert.equal(calls.derive[1].adaptSizes, false);
+  assert.equal(owner.dialog.status, 'derived');
+  assert.deepEqual(owner.dialog.returnedToAuto, [], 'the reply of Keep my values');
+  // An edit after the dialog settled derives as before.
+  const again = owner.setChoice({ keepValues: false });
+  await settle();
+  pending[2]();
+  await again;
+  assert.equal(calls.derive.length, 3);
+  assert.equal(owner.dialog.returnedToAuto.length, 2);
+});
+
+test('invalid inputs show their reason at once, and the running derive does not replace it', async () => {
+  const { owner, calls, pending } = harness({ reply: 'hold' });
+  await owner.open();
+  const first = owner.editRow('record-1', { checked: true, kind: 'coordinates', start: '100', end: '900' });
+  await settle();
+  await owner.editRow('record-1', { end: '9x' });
+  assert.equal(owner.dialog.status, 'invalid');
   pending[0]();
   await first;
+  assert.equal(owner.dialog.status, 'invalid');
+  assert.equal(calls.derive.length, 1);
+});
+
+test('a close or a reopen while a derive runs drops it and the pending one', async () => {
+  const { owner, calls, pending } = harness({ reply: 'hold' });
+  await owner.open();
+  const first = owner.editRow('record-1', { checked: true, kind: 'coordinates', start: '900', end: '100' });
+  await settle();
+  const second = owner.editRow('record-1', { start: '100', end: '900' });
+  owner.close();
+  await settle();
+  assert.equal(calls.derive.length, 1, 'no derive starts while one runs');
+  pending[0]();
+  await Promise.all([first, second]);
+  assert.equal(calls.derive.length, 1, 'no derive for a closed dialog');
+  assert.deepEqual([owner.dialog.show, owner.dialog.status, owner.dialog.rows], [false, 'idle', []]);
+  // A reopen while a derive runs: its reply (a refusal) never reaches the new dialog, whose edit derives after it.
+  await owner.open();
+  const stale = owner.editRow('record-1', { checked: true, kind: 'coordinates', start: '900', end: '100' });
+  await settle();
+  await owner.open();
+  const fresh = owner.editRow('record-2', { checked: true });
+  await settle();
+  assert.equal(calls.derive.length, 2);
+  pending[1]();
+  while (pending.length < 3) await settle();
+  assert.equal(owner.dialog.status, 'deriving');
+  pending[2]();
+  await Promise.all([stale, fresh]);
+  assert.equal(calls.derive.length, 3);
+  assert.deepEqual(calls.derive[2].regions, [{ recordKey: 'record-2', start: 1, end: 900 }]);
   assert.equal(owner.dialog.status, 'derived');
 });
 
@@ -219,6 +281,34 @@ test('a close while the records are read keeps the dialog closed', async () => {
   await opening;
   assert.equal(owner.dialog.show, false);
   assert.deepEqual(owner.dialog.rows, []);
+});
+
+// Only Close ends an open: a choice made while the records are read (enabled while they load) used to cancel the open
+// and leave the dialog with no rows, 'idle', and the region lost.
+test('a choice while the records are read keeps the open', async () => {
+  let release = () => {};
+  const derived = [];
+  const owner = createRegionDrawing({
+    shownDrawingId: () => 'circular',
+    projectShownRequest,
+    deriveRegion: async (payload) => { derived.push(payload); return { result: derivedReply(payload.adaptSizes) }; },
+    newDrawingFromRegion: async () => ({ status: 'ok', drawingId: 'linear' }),
+    readRecordSources: () => new Promise((resolve) => { release = () => resolve(readRecordSources()); }),
+    pasteTargets: sharedPasteTargets,
+    resultFeatures
+  });
+  const opening = owner.openWithRegion({ recordKey: 'record-1', start: 10, end: 500 });
+  const choosing = owner.setChoice({ settings: 'defaults' });
+  release();
+  await Promise.all([opening, choosing]);
+  assert.deepEqual(owner.dialog.rows.map((row) => row.recordKey), ['record-1', 'record-2'], 'the rows load');
+  assert.deepEqual([owner.dialog.rows[0].checked, owner.dialog.rows[0].start, owner.dialog.rows[0].end], [true, '10', '500'],
+    'the region is kept');
+  assert.equal(owner.dialog.settings, 'defaults', 'the choice is kept');
+  assert.equal(owner.dialog.status, 'derived');
+  assert.equal(derived.length, 1);
+  assert.deepEqual(derived[0].regions, [{ recordKey: 'record-1', start: 10, end: 500 }]);
+  assert.equal(derived[0].copy.settings, 'defaults');
 });
 
 test('without a Result the records come from the request and discovery, with no feature choice', () => {

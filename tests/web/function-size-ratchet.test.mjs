@@ -105,7 +105,7 @@ const FUNCTION_STATEMENTS = {
   'app/record-display-options.js::createRecordDisplayControls': 307,
   'app/record-display/feature-record-rotation.js::createFeatureRecordRotationWorkflow': 155,
   'app/record-selection.js::createRecordSelection': 115,
-  'app/region-drawing.js::createRegionDrawing': 94,
+  'app/region-drawing.js::createRegionDrawing': 91,
   'app/region-select.js::createRegionSelect': 240,
   'app/results.js::createResultsManager': 142,
   'app/rule-matching.js::createRulePreparation': 111,
