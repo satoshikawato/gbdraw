@@ -2120,15 +2120,15 @@ def test_a_region_label_move_that_clears_is_kept_when_another_labels_move_cannot
 
 
 @pytest.mark.timeout(60)
-def test_a_linear_label_spacing_that_is_not_positive_is_refused() -> None:
-    """``labels.spacing.linear`` is the gap a moved label keeps from the letters it passes; a gap of 0 or less
-    would give a move no room. The config refuses it for every surface (the API here), naming the setting."""
+@pytest.mark.parametrize("spacing", [-2.0, 0.0])
+def test_a_linear_label_spacing_that_is_not_positive_still_draws_the_figure(spacing: float) -> None:
+    """``labels.spacing.linear`` is the gap a moved label keeps from the letters it passes. The Python API
+    accepts a gap of 0 or less as on dev (PD-OI-081 keeps the accepted range), and the region label move with
+    such a gap ends: the figure is returned (it hung before)."""
 
-    from gbdraw.exceptions import ValidationError
+    drawing, _messages = _region_case("adjacent", {"labels.spacing.linear": spacing})
 
-    for spacing in (-2.0, 0.0):
-        with pytest.raises(ValidationError, match=r"labels\.spacing\.linear"):
-            _region_case("adjacent", {"labels.spacing.linear": spacing})
+    assert "<svg" in drawing.tostring()
 
 
 @pytest.mark.timeout(60)

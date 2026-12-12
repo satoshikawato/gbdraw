@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import math
-from dataclasses import dataclass, field
-from numbers import Real
+from dataclasses import dataclass
 from typing import Any, Literal, Mapping, cast
 
 from gbdraw.core.numeric import ascii_float, ascii_int
@@ -23,7 +21,6 @@ from gbdraw.labels.circular_types import (
     normalize_circular_label_placement,
 )
 
-from .canvas import LEAF_VALIDATOR
 from .common import ShortLongFloatConfig
 
 CircularLabelScope = Literal["none", "outer", "both"]
@@ -217,33 +214,17 @@ class LabelsCircularConfig:
         )
 
 
-LINEAR_LABEL_SPACING_PATH = "labels.spacing.linear"
-
-
-def linear_label_spacing_from_config(value: object) -> float:
-    """The one validator of ``labels.spacing.linear``, for a config and an override alike: the px a Linear label
-    keeps between itself and the labels it is placed or moved past, a finite number above 0 (with 0 or less a
-    move past a label would gain no room)."""
-
-    if isinstance(value, bool) or not isinstance(value, Real) or not math.isfinite(value) or value <= 0:
-        raise ValidationError(
-            f"{LINEAR_LABEL_SPACING_PATH} must be a number above 0 (px); got {value!r}.",
-            diagnostic={"code": "INPUT_INVALID", "configPath": LINEAR_LABEL_SPACING_PATH},
-        )
-    return float(value)
-
-
 @dataclass(frozen=True)
 class LabelsSpacingConfig:
     circular: float
-    linear: float = field(metadata={LEAF_VALIDATOR: linear_label_spacing_from_config})
+    linear: float
 
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> "LabelsSpacingConfig":
         raw = d if isinstance(d, dict) else dict(d)
         return cls(
             circular=ascii_float(raw.get("circular", 3.0)),
-            linear=linear_label_spacing_from_config(ascii_float(raw.get("linear", 3.0))),
+            linear=ascii_float(raw.get("linear", 3.0)),
         )
 
 
