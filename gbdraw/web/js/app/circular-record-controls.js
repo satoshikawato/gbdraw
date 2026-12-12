@@ -9,29 +9,33 @@
 // the settings pane's reveal, the panels' refs, and the record form defaults
 // as ports.
 import {
-  addCircularSource, bindCircularSourceFile, circularSlotFileKind, createCircularSource, markCircularDepthRows, moveCircularSource,
-  removeCircularSource, sessionFilesOfKind
+  addCircularSource, bindCircularSourceFile, bindDrawingInputFileTree, circularSlotFileKind, createCircularSource, markCircularDepthRows,
+  moveCircularSource, removeCircularSource, sessionFilesOfKind
 } from '../services/drawing/inputs.js';
 import { isInputFileRef } from '../services/history-files.js';
 import { isRecordMajorDepthFileMatrix } from '../services/depth-track-state.js';
 import { circularSourceInputs, inputSourceFiles, inputTypeSpec, pickedFileCards } from '../services/input-types.js';
-import { circularMarkRecordCounts, settledCircularCardMarks } from '../services/record-discovery.js';
-import { cardHoldsRecordKey, cardRowsLeaving } from '../services/record-draw-selection.js';
+import { circularMarkRecords, settledCircularCardMarks } from '../services/record-discovery.js';
+import { cardHoldsRecordKey, cardRowsLeaving, resliceCardRows } from '../services/record-draw-selection.js';
 import { cardCropWindow } from '../services/drawing/inputs.js';
 import { circularRangesWithoutCard, circularRecordEntries, circularRecordRange } from '../services/record-options.js';
-import { msg, t } from '../utils/i18n.js';
+import { joinSentences, listText, msg, t } from '../utils/i18n.js';
 import { circularMultiRecordDefaults, updateActiveLayoutPreference } from '../services/layout-preferences.js';
 import { settingsScrollOwner } from '../services/settings-sections.js';
 import { chooseRecordLayout } from '../services/one-circle-layout.js';
 import { drawingTabLabels } from './input-replacement-ports.js';
+import { depthLossOutcome, depthLossSentences, reachingRowsText, trackRowInDrawingItem } from './track-slot-edits.js';
 /** @import { DiagramMode, DrawingState, SessionBusy, WebState } from '../state.js' */
 /** @import { InputFileCandidate, InputFileRef } from '../services/history-files.js' */
 /** @import { CircularTrackSlot } from '../services/circular-track-slot-model.js' */
 /** @import { LinearSeqWindow } from '../services/drawing/inputs.js' */
+/** @import { CommittedCardRecords } from '../services/record-draw-selection.js' */
 /** @import { CircularListRecord } from '../services/record-discovery.js' */
 /** @import { FileLike } from '../services/session-resource-backing.js' */
 /** @import { AskChoice, ShowNotice } from './app-messages.js' */
-/** @import { DrawingBarOffer, DrawingBarTab, DrawingInputSite } from './drawing-list.js' */
+/** @import { ChangeDepthSources, RetireLegendStyles } from './depth-tracks.js' */
+/** @import { DepthSourceLoss } from '../services/depth-track-state.js' */
+/** @import { DrawingBarOffer, DrawingBarTab, DrawingInputSite, ReplacementAnswer } from './drawing-list.js' */
 /** @import { RevealSetting } from './settings-pane.js' */
 /** @import { CircularRecordLayoutChoice } from '../services/one-circle-layout.js' */
 
@@ -187,7 +191,7 @@ const keepInPlace = (list, keep) => {
 };
 /** @typedef {{ uid: string, field: 'gb' | 'gff' | 'fasta' }} ReplacedCardFile One file of a source card a Replace writes. */
 /** @typedef {InputFileRef | NonNullable<InputFileCandidate>} ReplacementFile A card's file: bound, or the one a Replace writes. */
-/** @typedef {import('../services/record-discovery.js').CardRecordCount<ReplacementFile>} ReplacementCardCount */
+/** @typedef {import('../services/record-discovery.js').CardRecordIds<ReplacementFile>} ReplacementCardRecords */
 /**
  * What a Replace was picked on, compared by identity: the drawing's input type and its cards, in order, with their
  * files. A change ends the Replace (a later pick of the card, the card removed or moved, an Undo).
@@ -221,54 +225,103 @@ const sameEntries = (asked, now) => now.length === asked.length && now.every((en
 /**
  * The Depth files of `drawing` that leave when `value` replaces the card files `replaced` (OV-2318), each with the
  * record it stands for. The rows stand for the cards of `c_depth_rows` (else the cards as last read, which the edit
- * marks), and the read after the edit keeps the rows of the records the cards then have (`circularDepthRowsAfterRead`
- * with `resliceCardRows`): both sets of cards are counted by `circularMarkRecordCounts`, as that read counts them,
- * and the rows past a new file's last record leave. None when the rows cannot be placed (a file that cannot be read,
- * rows that are not those of their cards): that read reports the matrix, as before.
+ * marks), and the read after the edit keeps the row of each record with the record it continues as
+ * (`circularDepthRowsAfterRead` with `resliceCardRows`): both sets of cards are read by `circularMarkRecords`, as that
+ * read reads them, and the rows of the records the new file has no record for leave (`cardRowsLeaving`: by record ID,
+ * else by place, D-05), from the records the drawing's committed request drew (`committed`, as that read and the next
+ * Generate). None when the rows cannot be placed (a file that cannot be read, rows that are not those of
+ * their cards): that read reports the matrix, as before. `after`: the matrix that read writes (`resliceCardRows`) and
+ * the record IDs of each card after the Replace, which the answer writes with the Depth source change (OV-3955); null
+ * when the rows cannot be placed.
  * @param {DrawingState} drawing
  * @param {readonly ReplacedCardFile[]} replaced
  * @param {ReplacementFile} value
  * @param {(file: ReplacementFile | null) => FileLike | null | undefined} fileOf
- * @returns {Promise<{ k: number, record: string | null, files: string[] }[]>}
+ * @param {(drawing: DrawingState) => Promise<CommittedCardRecords>} committed
+ * @returns {Promise<{ rows: { k: number, record: string | null, files: string[] }[],
+ *   after: { matrix: (InputFileRef | null)[][], cards: import('../services/record-draw-selection.js').CardRecords[] } | null }>}
  */
-const circularDepthFilesLeaving = async (drawing, replaced, value, fileOf) => {
+const circularDepthFilesLeaving = async (drawing, replaced, value, fileOf, committed) => {
   const settledMarks = settledCircularCardMarks(drawing);
-  /** @type {readonly ReplacementCardCount[]} */
+  /** @type {readonly ReplacementCardRecords[]} */
   const settled = settledMarks ?? [];
-  /** @type {readonly ReplacementCardCount[] | null} */
+  /** @type {readonly ReplacementCardRecords[] | null} */
   const marks = drawing.files.c_depth_rows ?? settledMarks;
   const rows = depthRowsWithFiles(drawing);
-  if (!marks || !rows) return [];
+  const none = { rows: [], after: null };
+  if (!marks || !rows) return none;
   const inputType = drawing.inputType.value;
   /** @type {import('../services/input-types.js').CircularSourceInput<ReplacementFile>[]} */
   const inputs = circularSourceInputs(inputType, drawing.circularSources);
-  const marked = await circularMarkRecordCounts({ marks, now: settled, inputs, fileOf });
-  if (!marked || marked.reduce((sum, mark) => sum + mark.recordCount, 0) !== rows.length) return [];
+  const marked = await circularMarkRecords({ marks, now: settled, inputs, fileOf });
+  if (!marked || marked.reduce((sum, mark) => sum + mark.recordIds.length, 0) !== rows.length) return none;
   /** @type {import('../services/input-types.js').CircularSourceInput<ReplacementFile>[]} */
   const after = circularSourceInputs(inputType, drawing.circularSources.map((card) => replaced.reduce(
     /** @param {Readonly<Partial<Record<'gb' | 'gff' | 'fasta', ReplacementFile | null>>> & { uid: string }} next */
     (next, { uid, field }) => (uid === card.uid ? { ...next, [field]: value } : next), card
   )));
-  // The cards as marked are counted already; a replaced card's new files are read.
-  const known = [...settled, ...marks.map((mark, index) => ({ ...mark, recordCount: marked[index].recordCount }))];
-  const now = await circularMarkRecordCounts({
-    marks: after.map(({ uid, primaryFile, pairedFile }) => ({ uid, primaryFile, pairedFile, recordCount: null })), now: known, inputs: after, fileOf
+  // The cards as marked are read already; a replaced card's new files are read.
+  const known = [...settled, ...marks.map((mark, index) => ({ ...mark, recordIds: marked[index].recordIds }))];
+  const now = await circularMarkRecords({
+    marks: after.map(({ uid, primaryFile, pairedFile }) => ({ uid, primaryFile, pairedFile, recordIds: null })), now: known, inputs: after, fileOf
   });
-  if (!now) return [];
-  return cardRowsLeaving(rows, marked, now).flatMap(({ uid, k, row }) => {
-    const files = row.flatMap((ref) => (ref ? [ref.name] : []));
-    const record = drawing.circularRecordList.value.find((entry) => entry.uid === uid && entry.k === k);
-    return files.length === 0 ? [] : [{ k, record: record ? record.record_id : null, files }];
-  });
+  if (!now) return none;
+  const committedRecords = await committed(drawing);
+  const resliced = resliceCardRows(rows, marked, now, committedRecords, () => /** @type {(InputFileRef | null)[]} */ ([]));
+  return {
+    rows: cardRowsLeaving(rows, marked, now, committedRecords).flatMap(({ uid, k, row }) => {
+      const files = row.flatMap((ref) => (ref ? [ref.name] : []));
+      const record = drawing.circularRecordList.value.find((entry) => entry.uid === uid && entry.k === k);
+      return files.length === 0 ? [] : [{ k, record: record ? record.record_id : null, files }];
+    }),
+    after: resliced ? { matrix: resliced, cards: now } : null
+  };
+};
+
+/** @param {DrawingState} drawing The drawing's stack rows. @returns {CircularTrackSlot[]} */
+const circularStackRows = (drawing) => (Array.isArray(drawing.adv.circular_track_slots) ? drawing.adv.circular_track_slots : []);
+
+/**
+ * The answer of a Replace question in one drawing, after its card files are written (OV-3955): the Depth matrix the
+ * read after the Replace places (`after.matrix`), with the cards' marks naming their files now, so that read finds
+ * the rows placed and keeps them, and the rows `turnedOff` off, through the Depth source change a Depth file removal
+ * runs (`changeCircularDepthSources`), inside the drawing's Legend retirement that removal runs too
+ * (`retireLegendStylesOfUnnamedCaptions`, R2): the Legend paint of a Depth caption that leaves retires, and the rows
+ * of a track turned off leave the Legend list, in the answer's step.
+ * @param {WebState} state
+ * @param {{ changeCircularDepthSources: ChangeDepthSources, retireLegendStylesOfUnnamedCaptions: RetireLegendStyles }} ports
+ * @param {{ drawing: DrawingState, turnedOff: ReadonlySet<string>,
+ *   after: { matrix: (InputFileRef | null)[][], cards: import('../services/record-draw-selection.js').CardRecords[] } }} outcome
+ */
+const writeReplacedDepth = (state, { changeCircularDepthSources, retireLegendStylesOfUnnamedCaptions }, { drawing, after, turnedOff }) => {
+  const recordIds = new Map(after.cards.map((card) => [card.uid, card.recordIds]));
+  const marks = circularSourceInputs(drawing.inputType.value, drawing.circularSources).map(({ uid, primaryFile, pairedFile }) => ({
+    uid, primaryFile, pairedFile, recordIds: recordIds.get(uid) ?? null
+  }));
+  retireLegendStylesOfUnnamedCaptions(drawing, () => changeCircularDepthSources(drawing, () => {
+    bindDrawingInputFileTree(state.inputFiles, drawing.slices.inputs, 'c_depth', after.matrix);
+    markCircularDepthRows(drawing.slices.inputs, marks);
+    circularStackRows(drawing).forEach((row) => { if (turnedOff.has(String(row.id))) row.enabled = false; });
+  }, { setsFile: false, series: 'same' }));
 };
 
 /**
  * The question a card's file control asks before a Replace that removes Depth files (OV-2318). Registers nothing.
- * @param {{ state: WebState, askChoice: AskChoice, showNotice: ShowNotice, barTabs: () => Array<DrawingBarTab | DrawingBarOffer> }} ports
- *   `barTabs`: the drawing bar's tabs, named as they show.
- * @returns {(sites: readonly DrawingInputSite[], value: ReplacementFile, pickHolds: () => boolean) => Promise<boolean> | null}
+ * @param {{ state: WebState, askChoice: AskChoice, showNotice: ShowNotice, barTabs: () => Array<DrawingBarTab | DrawingBarOffer>,
+ *   committedCardRecords: (drawing: DrawingState) => Promise<CommittedCardRecords>,
+ *   circularDepthSourceLoss: (drawing: DrawingState, nextDepth: DrawingState['files']['c_depth']) => DepthSourceLoss,
+ *   changeCircularDepthSources: ChangeDepthSources, retireLegendStylesOfUnnamedCaptions: RetireLegendStyles }} ports
+ *   `barTabs`: the drawing bar's tabs, named as they show. `committedCardRecords`: the record IDs of each card's file as
+ *   the drawing's committed request drew it (the runner's `committedCardRecordsOf`). `circularDepthSourceLoss` and
+ *   `changeCircularDepthSources`: what a Depth file removal does to the stack and Show Depth, and its one writer
+ *   (the track editor's), which Remove Depth file runs too. `retireLegendStylesOfUnnamedCaptions`: the Legend port of
+ *   every drawing that Remove Depth file runs that change in.
+ * @returns {(sites: readonly DrawingInputSite[], value: File, pickHolds: () => boolean) => Promise<ReplacementAnswer> | null}
  */
-export const createCircularSourceReplacementQuestion = ({ state, askChoice, showNotice, barTabs }) => {
+export const createCircularSourceReplacementQuestion = ({
+  state, askChoice, showNotice, barTabs, committedCardRecords, circularDepthSourceLoss, changeCircularDepthSources,
+  retireLegendStylesOfUnnamedCaptions
+}) => {
   /** @param {ReplacementFile | null} file */
   const fileOf = (file) => /** @type {FileLike | null} */ (isInputFileRef(file) ? state.inputFiles.fileOf(file) : file);
   /**
@@ -289,11 +342,19 @@ export const createCircularSourceReplacementQuestion = ({ state, askChoice, show
    * them again, so the dialog names the files as they are. An answer given
    * after either change does nothing (as `askTrackSourceRemoval`). Null when
    * no Depth file can leave (the control's write runs in its own step); else
-   * whether to replace, after which the write needs a step of its own.
+   * the answer (`ReplacementAnswer`), whose write needs a step of its own: after
+   * the card files, it writes each drawing's Depth matrix as the read after the
+   * Replace places it, with the Depth source change a Depth file removal makes
+   * (`changeCircularDepthSources`: a managed Depth row goes with its series'
+   * last file, the last Depth file turns Show Depth off, and the rows that
+   * reach a row that leaves turn off, `depthLossOutcome`), so that Generate
+   * draws and one Undo restores the cards, the matrix and the stack (OV-3955).
+   * The question says that outcome in the words of the Depth removal question
+   * (`depthLossSentences`).
    * @param {readonly DrawingInputSite[]} sites
-   * @param {ReplacementFile} value
+   * @param {File} value The picked file: the card's file control gives a File, which always has a name.
    * @param {() => boolean} pickHolds
-   * @returns {Promise<boolean> | null}
+   * @returns {Promise<ReplacementAnswer> | null}
    */
   const askCircularSourceReplacement = (sites, value, pickHolds) => {
     /** @type {Map<DrawingState['id'], ReplacedCardFile[]>} */
@@ -306,10 +367,11 @@ export const createCircularSourceReplacementQuestion = ({ state, askChoice, show
     const inScope = [...replacedIn].map(([drawingId, replaced]) => ({ drawingId, drawing: state.drawingOf(drawingId), replaced }));
     // The drawings where the Replace changes a card holding Depth files.
     const asking = () => inScope.filter(({ drawing, replaced }) => depthRowsWithFiles(drawing)
-      && replaced.some(({ uid, field }) => drawing.circularSources.some((card) => card.uid === uid && card[field] !== value)));
+      && replaced.some(({ uid }) => drawing.circularSources.some((card) => card.uid === uid)));
     if (asking().length === 0) return null;
     const cardsNow = () => inScope.flatMap(({ drawing }) => replacedCards(drawing));
-    const depthNow = () => inScope.flatMap(({ drawing }) => replacementDepthFiles(drawing));
+    // The Depth files and the stack rows the answer writes from, compared by identity.
+    const depthNow = () => inScope.flatMap(({ drawing }) => [...replacementDepthFiles(drawing), ...circularStackRows(drawing)]);
     const picked = cardsNow();
     // The replaced drawings, by identity, and their cards as at the pick.
     const cardsHold = () => inScope.every(({ drawing }) => state.drawingList().includes(drawing)) && sameEntries(picked, cardsNow());
@@ -319,7 +381,7 @@ export const createCircularSourceReplacementQuestion = ({ state, askChoice, show
       if (pickHolds()) return true;
       showNotice({
         text: () => t('{file} was not put on File {n} of the drawing “{drawing}”: another drawing was shown while it was read. Pick it again.', {
-          file: value.name ?? '', n: cardNumber, drawing: drawingTabLabels(barTabs(), [shown.drawingId]).join('')
+          file: value.name, n: cardNumber, drawing: drawingTabLabels(barTabs(), [shown.drawingId]).join('')
         }),
         tone: 'warning'
       });
@@ -328,29 +390,48 @@ export const createCircularSourceReplacementQuestion = ({ state, askChoice, show
     return (async () => {
       /** @type {unknown[]} */
       let asked;
-      /** @type {{ drawingId: DrawingState['id'], rows: Awaited<ReturnType<typeof circularDepthFilesLeaving>> }[]} */
+      /** @type {({ drawingId: DrawingState['id'] } & Awaited<ReturnType<typeof circularDepthFilesLeaving>>)[]} */
       let leaving;
       do {
         asked = depthNow();
         leaving = await Promise.all(asking().map(async ({ drawingId, drawing, replaced }) => ({
-          drawingId, rows: await circularDepthFilesLeaving(drawing, replaced, value, fileOf)
+          drawingId, ...await circularDepthFilesLeaving(drawing, replaced, value, fileOf, committedCardRecords)
         })));
         if (!cardsHold() || !stillShown()) return false;
       } while (!sameEntries(asked, depthNow()));
       const named = inScope.length > 1;
+      /** @param {DrawingState['id']} drawingId */
+      const drawingName = (drawingId) => drawingTabLabels(barTabs(), [drawingId]).join('');
       const items = leaving.flatMap(({ drawingId, rows }) => rows.map(({ k, record, files }) => {
-        const texts = { n: k, files: files.join(', '), drawing: drawingTabLabels(barTabs(), [drawingId]).join('') };
+        const texts = { n: k, files: listText(files), drawing: drawingName(drawingId) };
         if (named) return record ? t('#{n} {record} in {drawing}: {files}', { ...texts, record }) : t('#{n} in {drawing}: {files}', texts);
         return record ? t('#{n} {record}: {files}', { ...texts, record }) : t('#{n}: {files}', texts);
       }));
-      if (items.length === 0) return true;
+      if (items.length === 0) return () => {};
+      // What the Depth files leaving do to each drawing's stack, as Remove Depth file reads it.
+      const outcomes = leaving.flatMap(({ drawingId, after }) => {
+        const drawing = state.drawingOf(drawingId);
+        if (!after) return [];
+        const stack = circularStackRows(drawing);
+        const loss = circularDepthSourceLoss(drawing, after.matrix);
+        return [{ drawingId, drawing, after, ...depthLossOutcome(stack, 'circular', loss, named ? trackRowInDrawingItem(drawingName(drawingId)) : undefined) }];
+      });
+      // The Depth series left with no file, each in its drawing when the question names drawings.
+      const emptySeries = outcomes.flatMap(({ drawingId, emptySeries: series }) => series.map((index) => (named
+        ? t('#{n} in {drawing}', { n: index + 1, drawing: drawingName(drawingId) }) : `#${index + 1}`)));
+      const reaching = outcomes.flatMap(({ reachingItems }) => reachingItems);
       const answer = await askChoice({
         title: t('Replace the file and remove Depth files?'),
-        description: t('The new file has fewer records than the File card had. Replacing the file removes the Depth files of the records after its last one.'),
-        items,
+        description: joinSentences(
+          t('The new file has no record for these records of the File card. Replacing the file removes their Depth files.'),
+          ...depthLossSentences(emptySeries, outcomes.flatMap(({ staying }) => staying)),
+          ...(reaching.length === 0 ? [] : [reachingRowsText(reaching.length)])
+        ),
+        items: [...items, ...reaching],
         actions: [{ id: 'replace', label: t('Replace file'), tone: 'danger' }]
       });
-      return answer === 'replace' && cardsHold() && stillShown() && sameEntries(asked, depthNow());
+      if (!(answer === 'replace' && cardsHold() && stillShown() && sameEntries(asked, depthNow()))) return false;
+      return () => outcomes.forEach((outcome) => writeReplacedDepth(state, { changeCircularDepthSources, retireLegendStylesOfUnnamedCaptions }, outcome));
     })();
   };
   return askCircularSourceReplacement;

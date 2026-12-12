@@ -449,8 +449,9 @@ def _crop_record_to_region(
         coord_base=coord_base,
         coord_step=coord_step,
         period=_source_period(record),
-        # Only a record drawn circular reads a feature part past its end as the span over its origin it is (OV-3724).
-        record_length=len(source.seq) if circular else None,
+        # A part past the record's end is read as the span over the origin it is (OV-3724): the crop keeps its share
+        # of that span, as the whole record does (OV-3867), where the fit keeps it (``fit_features_to_record``, OV-4051).
+        record_length=len(source.seq),
     )
     cropped_base = _wrap_source_base(coord_base + (coord_step * start_0), period)
     cropped_step = coord_step
@@ -599,6 +600,11 @@ def crop_record_to_region(
 
     A spec whose start is after its end runs across the origin; ``circular``
     says whether the record is drawn as circular, which such a spec requires.
+    A feature part past the record's end is read as the span over its origin
+    it is (``location_over_origin``), whatever ``circular`` says: the fit
+    (``fit_features_to_record``), the one owner of whether such a part fits,
+    keeps it only where the drawing reads it so, before the planner cuts a
+    window and when it fits a crop made before drawing (OV-3867, OV-4051).
     """
 
     log = log or logger
@@ -618,7 +624,13 @@ def apply_region_specs(
     *,
     log: logging.Logger | None = None,
 ) -> list[SeqRecord]:
-    """Crop each record to the specs that select it; a record with several specs gives one record per window."""
+    """Crop each record to the specs that select it; a record with several specs gives one record per window.
+
+    A crop is made before any drawing, which alone knows whether a feature part that runs past the end of a linear
+    record is drawn: the crop keeps its share of that part as the span over the origin it is, and the drawing fits
+    the crop as the record it was cut from (``fit_features_to_record``), so a Circular diagram draws the share and a
+    Linear one leaves the feature out with a warning, as a window of the record draws it (OV-4051).
+    """
 
     if not specs:
         return list(records)

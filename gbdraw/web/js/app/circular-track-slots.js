@@ -1,5 +1,5 @@
 // @ts-check
-/** @import { DrawingState } from '../state.js' */
+/** @import { DrawingState, SessionBusy } from '../state.js' */
 /** @import { ChangeTrackLayout, ChangeTrackVisibility } from './track-slot-edits.js' */
 /** @import { AskChoice } from './app-messages.js' */
 /** @import { DepthSourceChange } from '../services/depth-track-state.js' */
@@ -9,6 +9,8 @@ import {
   NO_RING_KEY_CHANGES,
   circularRingSources,
   isManagedConservationSlot,
+  orderInOwnPlaces,
+  orderSeriesByRingRows,
   orderedConservationSources,
   reassignRingColorsOnReorder,
   ringKeyAfter,
@@ -29,10 +31,11 @@ import { MODE_PROFILE_DATA } from '../mode-profiles.generated.js';
 import { AUTOMATIC_ANNOTATION_LANE_SIDES } from '../contracts/schema.generated.js';
 import { resolveTrackSlotSkewColorValue } from './track-slot-colors.js';
 import {
+  circularAutoWidthsPx,
   findTrackSlotGeometry,
   findTrackSlotGeometryRecord,
   formatPxAuto,
-  formatRadiusFactorAuto,
+  formatCircularMeasureAuto,
   isManualSlotValue,
   normalizeOptionalText,
   overlayFollowsNote,
@@ -42,6 +45,7 @@ import {
 import { askTrackHide, featureSlotEdits, trackLayoutWithVisibility, trackRowsText } from './track-slot-edits.js';
 import { draftDrawsDepth } from '../services/track-legend-rows.js';
 import { ownEntry } from '../utils/own-entry.js';
+import { drawsOneCircle } from '../services/one-circle-layout.js';
 import {
   GLOBAL_SUPPRESS_PARAM,
   SUPPRESS_FORM_KEY_BY_RENDERER,
@@ -211,9 +215,9 @@ const laneDirectionLabel = (laneDirection) => {
 };
 
 /**
- * The Auto width of a row of `renderer`: by size class, and for a ticks row
- * also by preset and Separate Strands (never 0 px, TK-15); `null` for a
- * renderer without one.
+ * The Auto width of a row of `renderer`: by size class and, on one circle, that
+ * circle's rows (`circularAutoWidthsPx`), and for a ticks row also by preset and
+ * Separate Strands (never 0 px, TK-15); `null` for a renderer without one.
  * @param {string} renderer @param {string} lengthParam @param {DrawingState} drawing
  * @returns {number | null}
  */
@@ -223,7 +227,7 @@ const autoWidthPx = (renderer, lengthParam, drawing) => {
     const byStrands = ownEntry(AUTO_SLOT_SIZES.ticksWidthPx[size], normalizeCircularTrackPreset(drawing.form.track_type));
     return byStrands ? byStrands[drawing.form.separate_strands ? 'separate' : 'combined'] : null;
   }
-  return ownEntry(AUTO_SLOT_SIZES.widthPx[size], renderer) ?? null;
+  return ownEntry(circularAutoWidthsPx(size, drawsOneCircle(drawing)), renderer) ?? null;
 };
 
 /**
@@ -436,6 +440,31 @@ const conservationEntries = (drawing) => {
 const managedConservationSlotKey = (slot) => String(slot?.params?.series_key || '').trim();
 
 /**
+ * One ring order (OV-3852): the managed ring rows, new ones too, take the series order (`entryOrderByKey`, by ring key)
+ * in the places they hold on their side of the Axis; no row changes its side by it (D-24).
+ * @param {DrawingState} drawing Its stack's rows are reordered in place.
+ * @param {ReadonlyMap<string, number>} entryOrderByKey
+ */
+const orderRingRowsBySeries = (drawing, entryOrderByKey) => {
+  /** @type {CircularTrackSlot[]} */
+  const slots = drawing.adv.circular_track_slots;
+  const outside = new Set(slots.slice(0, currentAxisIndex(drawing, slots)));
+  for (const onOutside of [true, false]) {
+    orderInOwnPlaces(slots, (slot) => (isManagedConservationSlot(slot) && outside.has(slot) === onOutside
+      ? entryOrderByKey.get(managedConservationSlotKey(slot)) : undefined));
+  }
+};
+
+/**
+ * Where a ring row the stack lacks goes in: after the last ring row, else after the features row.
+ * @param {readonly CircularTrackSlot[]} slots
+ */
+const ringRowInsertIndex = (slots) => {
+  const lastRing = slots.findLastIndex((slot) => isManagedConservationSlot(slot));
+  return Math.max(0, (lastRing >= 0 ? lastRing : slots.findIndex((slot) => slot?.renderer === 'features')) + 1);
+};
+
+/**
  * The managed ring rows no source draws: a row whose source has gone, and a
  * second row of one source. A row's key is read after `keyChanges`, the change
  * that leaves `entries` (`RingKeyChanges`).
@@ -540,6 +569,62 @@ const currentAxisIndex = (drawing, slots) => (
   clampTrackAxisIndex(drawing.adv.circular_track_slots_axis_index, slots.length)
     ?? inferLegacyAxisIndexFromFeature(slots, drawing.form.track_type)
 );
+
+/** @param {DrawingState} drawing */
+const normalizedSlotsForCurrentState = (drawing) => applyCircularTrackOrderPlacements(
+  drawing.adv.circular_track_slots,
+  drawing.adv.nt,
+  drawing.form.track_type,
+  drawing.adv.circular_track_slots_axis_index
+);
+
+/**
+ * The stack's rule for a move of the row at `fromIndex` to `toIndex`: true when it would cross the Axis (or the row is
+ * on the Axis, or a place is out of range), which the stack refuses.
+ * @param {DrawingState} drawing @param {unknown} fromIndex @param {unknown} toIndex
+ */
+const wouldCircularTrackSlotMoveCrossAxis = (drawing, fromIndex, toIndex) => {
+  const from = Number(fromIndex);
+  const to = Number(toIndex);
+  const normalized = normalizedSlotsForCurrentState(drawing);
+  if (
+    !Number.isInteger(from) ||
+    !Number.isInteger(to) ||
+    from < 0 ||
+    to < 0 ||
+    from >= normalized.length ||
+    to >= normalized.length ||
+    from === to
+  ) {
+    return true;
+  }
+
+  const axis = currentAxisIndex(drawing, normalized);
+  const movedPlacement = effectiveSlotPlacement(normalized[from], drawing.form.track_type);
+  if (movedPlacement === 'overlay') return true;
+  return (from < axis) !== (to < axis);
+};
+
+/**
+ * Whether a swap of two rings in the series would swap their managed stack rows across the Axis. With Use custom stack
+ * on the rows take the series order in their places (one ring order, OV-3852), so Move series swaps the two rings'
+ * rows, and it follows the stack's own rule for a move (`wouldCircularTrackSlotMoveCrossAxis`): a ring never changes its
+ * side of the Axis by a move of the list (D-24). A ring without a row, and a stack that is off, move no row.
+ * @param {DrawingState} drawing
+ * @param {string} leftKey @param {string} rightKey The two rings' keys (`sourceKey`, a row's `series_key`).
+ * @returns {boolean}
+ */
+export const ringRowsSwapCrossesAxis = (drawing, leftKey, rightKey) => {
+  if (drawing.adv.circular_track_slots_enabled !== true) return false;
+  /** @type {CircularTrackSlot[]} */
+  const slots = drawing.adv.circular_track_slots;
+  /** @param {string} key */
+  const placeOf = (key) => slots.findIndex((slot) => isManagedConservationSlot(slot) && managedConservationSlotKey(slot) === key);
+  const left = placeOf(leftKey);
+  const right = placeOf(rightKey);
+  if (left < 0 || right < 0) return false;
+  return wouldCircularTrackSlotMoveCrossAxis(drawing, left, right) || wouldCircularTrackSlotMoveCrossAxis(drawing, right, left);
+};
 
 // An edit of the stack pins the index it reads, which places the stack.
 /** @param {DrawingState} drawing @param {CircularTrackSlot[]} slots */
@@ -654,9 +739,9 @@ export const editCircularFeatureDensityRows = (changeTrackLayout, drawing, edit,
  */
 
 /**
- * A stack move that re-assigns the rings' scheme colours after it while 「トラックを並び替えたら色を振り直す」 is on,
- * in the move's own step (PD-OI-110); `sync` carries the new colours to the ring rows. A move that answers (a busy
- * Session) moved nothing.
+ * A stack move, after which the series takes its managed ring rows' order (one ring order, OV-3852) and the rings'
+ * scheme colours are re-assigned while 「トラックを並び替えたら色を振り直す」 is on, in the move's own step (PD-OI-110);
+ * `sync` carries the new places and colours to the ring rows. A move that answers (a busy Session) moved nothing.
  * @template {unknown[]} A
  * @template R
  * @param {(drawing: DrawingState, ...args: A) => R} move
@@ -665,7 +750,9 @@ export const editCircularFeatureDensityRows = (changeTrackLayout, drawing, edit,
  */
 const reassigningRingColors = (move, sync) => (drawing, ...args) => {
   const answer = move(drawing, ...args);
-  if (!answer && reassignRingColorsOnReorder(drawing)) sync(drawing);
+  if (answer) return answer;
+  if (orderSeriesByRingRows(drawing.circularConservation.series, drawing.adv.circular_track_slots)) sync(drawing);
+  if (reassignRingColorsOnReorder(drawing)) sync(drawing);
   return answer;
 };
 
@@ -798,14 +885,6 @@ export const createCircularTrackSlotEditor = ({
     }
     return key;
   };
-
-  /** @param {DrawingState} drawing */
-  const normalizedSlotsForCurrentState = (drawing) => applyCircularTrackOrderPlacements(
-    drawing.adv.circular_track_slots,
-    drawing.adv.nt,
-    drawing.form.track_type,
-    drawing.adv.circular_track_slots_axis_index
-  );
 
   /** @param {DrawingState} drawing */
   const annotationSetIds = (drawing) => annotationSetIdsOf(drawing.annotationSets);
@@ -1169,19 +1248,12 @@ export const createCircularTrackSlotEditor = ({
       presentKeys.add(key);
     });
 
-    let preferredInsertIndex = -1;
-    nextSlots.forEach((slot, index) => {
-      if (isManagedConservationSlot(slot)) preferredInsertIndex = index;
-    });
-    if (preferredInsertIndex < 0) {
-      preferredInsertIndex = nextSlots.findIndex((slot) => slot?.renderer === 'features');
-    }
-    commitManagedSlotMutation(drawing, {
-      nextSlots,
-      newSlots: missingSlots,
-      preferredInsertIndex: Math.max(0, preferredInsertIndex + 1)
-    });
+    commitManagedSlotMutation(drawing, { nextSlots, newSlots: missingSlots, preferredInsertIndex: ringRowInsertIndex(nextSlots) });
+    orderRingRowsBySeries(drawing, entryOrderByKey);
     refreshSlots(drawing);
+    // A series that puts a ring outside the Axis after one inside it (moved while Use custom stack was off) takes the
+    // rows' order, so the list and the drawn rings keep one order (D-14) and no ring changes its side (D-24, OV-3958).
+    if (orderSeriesByRingRows(drawing.circularConservation.series, drawing.adv.circular_track_slots)) syncConservationSlots(drawing);
   };
 
   /** @param {DrawingState} drawing @param {unknown} preset */
@@ -1211,10 +1283,14 @@ export const createCircularTrackSlotEditor = ({
     return resetSlotsToPreset(drawing, preset);
   };
 
-  /** @param {unknown} enabled */
+  /**
+   * Use custom stack. Turning it on may give the series the ring rows' order (`syncConservationSlots`, OV-3958), so it
+   * is admitted as every other writer of the ring order is, never while a run processes (D-25, D-34).
+   * @param {unknown} enabled
+   */
   const setCircularTrackSlotsEnabled = (enabled) => {
     const drawing = state.activeDrawing();
-    const sessionBusy = state.sessionOperationAvailability?.();
+    const sessionBusy = state.sessionOperationAvailability?.('not-during-run');
     if (sessionBusy) return sessionBusy;
     drawing.adv.circular_track_slots_enabled = Boolean(enabled);
     if (!drawing.adv.circular_track_slots_enabled) return;
@@ -1297,33 +1373,26 @@ export const createCircularTrackSlotEditor = ({
     normalizeSlots(drawing);
   };
 
-  /** @param {DrawingState} drawing @param {unknown} fromIndex @param {unknown} toIndex */
-  const wouldCircularTrackSlotMoveCrossAxis = (drawing, fromIndex, toIndex) => {
-    const from = Number(fromIndex);
-    const to = Number(toIndex);
-    const normalized = normalizedSlotsForCurrentState(drawing);
-    if (
-      !Number.isInteger(from) ||
-      !Number.isInteger(to) ||
-      from < 0 ||
-      to < 0 ||
-      from >= normalized.length ||
-      to >= normalized.length ||
-      from === to
-    ) {
-      return true;
-    }
-
-    const axis = currentAxisIndex(drawing, normalized);
-    const movedPlacement = effectiveSlotPlacement(normalized[from], drawing.form.track_type);
-    if (movedPlacement === 'overlay') return true;
-    return (from < axis) !== (to < axis);
+  /**
+   * The admission of a stack move of the row at `index`. A managed ring row's move moves its ring in the series too
+   * (one ring order, OV-3852), so it refuses while a run processes, as Move series does (D-25); any other row's move
+   * refuses only while a Session operation holds the inputs. The row's arrows and Axis items read the same answer.
+   * @param {DrawingState} drawing @param {unknown} index
+   * @returns {SessionBusy | null}
+   */
+  const stackMoveAvailability = (drawing, index) => state.sessionOperationAvailability?.(
+    isManagedConservationSlot(drawing.adv.circular_track_slots[Number(index)]) ? 'not-during-run' : 'mutation'
+  ) ?? null;
+  /** @param {unknown} index */
+  const circularTrackSlotMoveAvailability = (index) => {
+    const drawing = shownCircularDrawing();
+    return drawing === null ? null : stackMoveAvailability(drawing, index);
   };
 
   /** @param {unknown} fromIndex @param {unknown} toIndex */
   const moveCircularTrackSlot = (fromIndex, toIndex) => moveSlotOf(state.activeDrawing(), fromIndex, toIndex);
   const moveSlotOf = reassigningRingColors((/** @type {DrawingState} */ drawing, /** @type {unknown} */ fromIndex, /** @type {unknown} */ toIndex) => {
-    const sessionBusy = state.sessionOperationAvailability?.();
+    const sessionBusy = stackMoveAvailability(drawing, fromIndex);
     if (sessionBusy) return sessionBusy;
     if (wouldCircularTrackSlotMoveCrossAxis(drawing, fromIndex, toIndex)) return;
     normalizeSlots(drawing);
@@ -1403,7 +1472,7 @@ export const createCircularTrackSlotEditor = ({
   };
 
   const moveCircularTrackSlotToPlacement = reassigningRingColors((/** @type {DrawingState} */ drawing, /** @type {unknown} */ index, /** @type {unknown} */ placement) => {
-    const sessionBusy = state.sessionOperationAvailability?.();
+    const sessionBusy = stackMoveAvailability(drawing, index);
     if (sessionBusy) return sessionBusy;
     const idx = Number(index);
     if (!Number.isInteger(idx) || idx < 0 || idx >= drawing.adv.circular_track_slots.length) return;
@@ -1470,14 +1539,14 @@ export const createCircularTrackSlotEditor = ({
   const moveCircularTrackSlotOutside = (index) => {
     const drawing = state.activeDrawing();
     if (!canMoveSlotOutsideOf(drawing, index)) return;
-    moveCircularTrackSlotToPlacement(drawing, index, 'outside');
+    return moveCircularTrackSlotToPlacement(drawing, index, 'outside');
   };
 
   /** @param {unknown} index */
   const moveCircularTrackSlotInside = (index) => {
     const drawing = state.activeDrawing();
     if (!canMoveSlotInsideOf(drawing, index)) return;
-    moveCircularTrackSlotToPlacement(drawing, index, 'inside');
+    return moveCircularTrackSlotToPlacement(drawing, index, 'inside');
   };
 
   /** @param {unknown} index */
@@ -1907,17 +1976,17 @@ export const createCircularTrackSlotEditor = ({
       if (field === 'inner_gap_px' || field === 'outer_gap_px') return formatPxAuto(AUTO_SLOT_SIZES.gapPx, { estimate: true });
       if (field !== 'width') return '';
       const widthPx = autoWidthPx(String(slot?.renderer || '').trim(), getPreviewLengthParam(drawing, estimateRecordLengths()), drawing);
-      return widthPx === null ? '' : formatPxAuto(widthPx, { estimate: true });
+      return widthPx === null ? '' : formatCircularMeasureAuto('width', widthPx, { estimate: true });
     }
-    if (field === 'width') return formatPxAuto(resolved.widthPx);
+    if (field === 'width') return formatCircularMeasureAuto('width', resolved.widthPx);
     if (field === 'radius') {
       // `r` pins a ticks row's anchor, not the band centre the payload holds (GX-18).
       const tickAnchor = slot?.renderer === 'ticks'
         ? tickAnchorRadiusFactor(resolved, findTrackSlotGeometryRecord(lookup)?.axisRadiusPx, slot.params?.tick_label_layout)
         : null;
       return tickAnchor === null
-        ? formatRadiusFactorAuto(resolved.radiusFactor)
-        : formatRadiusFactorAuto(tickAnchor, { awayFromAxis: true });
+        ? formatCircularMeasureAuto('radius', resolved.radiusFactor)
+        : formatCircularMeasureAuto('radius', tickAnchor, { awayFromAxis: true });
     }
     if (field === 'inner_gap_px') return formatPxAuto(resolved.innerGapPx);
     if (field === 'outer_gap_px') return formatPxAuto(resolved.outerGapPx);
@@ -2024,6 +2093,7 @@ export const createCircularTrackSlotEditor = ({
     circularTrackSlotEffectiveEnabled,
     circularTrackSlotHiddenBySuppress,
     circularTrackSlotSuppressMessage,
+    circularTrackSlotMoveAvailability,
     canMoveCircularTrackSlot,
     canMoveCircularTrackSlotOutside,
     canMoveCircularTrackSlotInside,

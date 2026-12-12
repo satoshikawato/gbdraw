@@ -15,6 +15,7 @@ counts come from the threshold tests of
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping, Sequence
@@ -24,9 +25,10 @@ from typing import Literal, TypedDict
 
 from Bio.SeqRecord import SeqRecord
 
+from gbdraw.analysis.windows import window_source
 from gbdraw.auto_sizes import DrawnExtent
 from gbdraw.config.models.canvas import LinearWrapLength
-from gbdraw.core.record_metadata import _drawn_source_span
+from gbdraw.core.record_metadata import RecordContent, _drawn_source_span
 from gbdraw.features.ids import feature_instances
 from gbdraw.features.overrides import feature_override_lookup
 from gbdraw.features.placement import ResolvedRecordFeatureInputs
@@ -35,6 +37,7 @@ from gbdraw.features.visibility import should_render_feature
 from gbdraw.io.comparison_sequences import RepeatedRecordIds
 from gbdraw.io.comparisons import ComparisonThresholdName, ComparisonThresholdTally
 from gbdraw.io.genome import FeatureOutsideRecord
+from gbdraw.layout.linear import RecordCaptionsLeftOut
 from gbdraw.layout.linear_wrap import LinearWrapSummary
 from gbdraw.linear_comparison import ComparisonTableTally
 
@@ -49,6 +52,7 @@ InputWarningCode = Literal[
     "annotation_set_not_drawn",
     "comparison_record_id_repeated",
     "feature_outside_record",
+    "record_captions_overlap",
 ]
 NO_DRAWABLE_FEATURES: InputWarningCode = "no_drawable_features"
 COMPARISON_ROWS_FILTERED_OUT: InputWarningCode = "comparison_rows_filtered_out"
@@ -58,6 +62,7 @@ COMPARISON_RECORD_ID_REPEATED: InputWarningCode = "comparison_record_id_repeated
 FEATURE_OUTSIDE_RECORD: InputWarningCode = "feature_outside_record"
 # How many features left out of a record its warning names; it counts the rest.
 _FEATURES_OUTSIDE_RECORD_NAMED = 3
+RECORD_CAPTIONS_OVERLAP: InputWarningCode = "record_captions_overlap"
 # Warnings of inputs drawn in full: the Web does not head them "Part of the input was not drawn".
 INPUT_WARNINGS_OF_DRAWN_INPUT: frozenset[InputWarningCode] = frozenset({COMPARISON_RECORD_ID_REPEATED})
 
@@ -114,6 +119,9 @@ class RecordInputSummary:
     left_off_circle_under_bp: int | None = None
     # The features left out because they do not fit in the source record (``fit_features_to_record``).
     features_outside_record: tuple[FeatureOutsideRecord, ...] = ()
+    # For a record that leaves features out, the identity of its source record (``source_record_subject``), which
+    # the whole record and its crops share, so they warn once about those features; empty for any other record.
+    source_subject: tuple[str, ...] = ()
 
     @property
     def drawn_features(self) -> int:
@@ -126,9 +134,10 @@ class InputWarning:
 
     code: InputWarningCode
     message: str
-    # The input it concerns, by identity: a record's place in its files (in the drawing when it has no file), a
-    # comparison table's place among the Result's comparisons, a region annotation set's ID, a comparison sequence
-    # file's path. A Result and a run each give one warning of a code per input.
+    # The input it concerns, by identity: a record's place in its files (in the drawing when it has no file; for the
+    # features left out of a record with no file, the content of its source record), a comparison table's place
+    # among the Result's comparisons, a region annotation set's ID, a comparison sequence file's path. A Result and a
+    # run each give one warning of a code per input.
     subject: tuple[str, ...]
 
 
@@ -147,6 +156,8 @@ class InputSummary:
     annotation_sets_left_out: tuple[str, ...] = ()
     # The comparison genome files the render read whose record IDs repeat (OV-2954).
     repeated_comparison_ids: tuple[RepeatedRecordIds, ...] = ()
+    # The Linear rows of whole records that left out record captions which would overlap (OV-3521).
+    record_captions_left_out: tuple[RecordCaptionsLeftOut, ...] = ()
 
 
 class InputWarningPayload(TypedDict):
@@ -232,6 +243,37 @@ def _record_feature_tallies(
     )
 
 
+def _source_content(
+    record: SeqRecord, outside: Sequence[FeatureOutsideRecord], digests: dict[int, str]
+) -> str:
+    """The digest of ``record``'s source record (the record a crop was cut from, else ``record``; each is read once)
+    with the features its fit left out, ``outside``. The fit keeps only the features that fit, so the left-out ones
+    are added as the warning names each (``_feature_outside_record_text``: type, location and name). Not their spans, which depend on
+    whether the record is read over the origin; a whole record and its crops read the same left-out features."""
+
+    source = window_source(record).record
+    if id(source) not in digests:
+        digests[id(source)] = RecordContent(source).digest
+    digest = hashlib.blake2b(digests[id(source)].encode(), digest_size=16)
+    for feature in outside:
+        digest.update(f"\0{_feature_outside_record_text(feature)}".encode())
+    return digest.hexdigest()
+
+
+def source_record_subject(
+    record: SeqRecord, item: ResolvedRecordProvenance, digests: dict[int, str]
+) -> tuple[str, ...]:
+    """The identity of the source record ``record`` (drawn as ``item`` says) was read or cut from: the one key of a
+    warning about a source record, which the whole record and each of its windows share, so it is written once
+    (OV-4052). A record with a file is known by its place in its files; a record in memory by the digest of its source
+    record with the features left out of it (``_source_content``; ``digests`` reads each source record once): two
+    identical copies are one source record, and records whose warnings differ have other identities."""
+
+    if item.source_paths:
+        return _file_record_subject(item.source_record_index, "", item.source_paths)
+    return ("record in memory", _source_content(record, item.features_outside_record, digests))
+
+
 def _drawn_region(record: SeqRecord, source_length: int) -> tuple[int, int] | None:
     return None if len(record.seq) >= source_length else _drawn_source_span(record)
 
@@ -268,6 +310,7 @@ def summarize_inputs(
 
     summaries = []
     left_off = left_off_circle or {}
+    digests: dict[int, str] = {}
     for index, (record, item) in enumerate(zip(records, provenance, strict=True)):
         source_length = item.source_length if item.source_length is not None else len(record.seq)
         under_bp = left_off.get(index)
@@ -293,6 +336,8 @@ def summarize_inputs(
             features_track=draws_features,
             left_off_circle_under_bp=under_bp,
             features_outside_record=item.features_outside_record,
+            # Only a record that leaves features out is warned about by its source record, which reads its bases.
+            source_subject=source_record_subject(record, item, digests) if item.features_outside_record else (),
         ))
     return InputSummary(
         records=tuple(summaries),
@@ -333,7 +378,13 @@ def _record_subject(record: RecordInputSummary) -> tuple[str, ...]:
     region = "" if record.region is None else _region_text(record.region)
     if not record.source_paths:
         return ("drawn record", str(record.record_index), region)
-    return (str(record.source_record_index), region, *record.source_paths)
+    return _file_record_subject(record.source_record_index, region, record.source_paths)
+
+
+def _file_record_subject(source_record_index: int, region: str, source_paths: Sequence[str]) -> tuple[str, ...]:
+    """The identity of a record with a file: its place in its files and its region (``""`` for the whole record),
+    the one form of a warning's subject for it (``_record_subject``, ``source_record_subject``)."""
+    return (str(source_record_index), region, *source_paths)
 
 
 def _record_label(record: RecordInputSummary) -> str:
@@ -410,27 +461,46 @@ def input_summary_lines(summary: InputSummary) -> tuple[str, ...]:
     )
 
 
+def _features_are(counts: Sequence[tuple[str, int]]) -> str:
+    return f"its {_type_counts(counts)} {'feature is' if sum(value for _, value in counts) == 1 else 'features are'}"
+
+
+def _left_out_of_drawn_part(record: RecordInputSummary) -> int:
+    """How many of the features left out of the record the drawn part would hold: all for a whole record, for a
+    region those with a span that meets it (``FeatureOutsideRecord.spans``, as the record reads them; a region whose
+    start is after its end runs across the origin)."""
+
+    if record.region is None:
+        return len(record.features_outside_record)
+    start, end = record.region
+    bases = ((start, end),) if start <= end else ((start, record.source_length), (1, end))
+    return sum(
+        any(first <= high and low <= last for first, last in feature.spans for low, high in bases)
+        for feature in record.features_outside_record
+    )
+
+
 def _no_feature_reason(record: RecordInputSummary) -> str:
     hidden = [(item.feature_type, item.hidden) for item in record.features if item.hidden]
     not_drawn = _types_not_drawn(record)
-    if outside := len(record.features_outside_record):
-        # The features that did not fit are the reason; adding a type would draw none of them.
+    # The features that did not fit are the reason where the drawn part would hold them; adding a type would draw
+    # none of them. A region that holds no part of them has the reason of the record without them; the warning about
+    # the features left out names them.
+    if outside := _left_out_of_drawn_part(record):
         reasons = [f"its {_count(outside, 'feature')} {'does' if outside == 1 else 'do'} not fit in the record"]
-        if hidden:
-            reasons.append(f"its {_type_counts(hidden)} features are hidden by a visibility rule or a feature edit")
-        return "; ".join(reasons)
-    if record.region is not None and not hidden and not not_drawn:
+    elif record.region is not None and not hidden and not not_drawn:
         return f"its region {_region_text(record.region)} holds no feature of a type drawn"
-    if not record.features:
+    elif not record.features:
         return "it has no features"
-    reasons = []
-    if not_drawn:
-        reasons.append(
-            f"its {_type_counts(not_drawn)} features are of types not drawn; add a type to the "
-            "feature types to draw (-k/--features) to draw it"
-        )
+    elif not_drawn:
+        reasons = [
+            f"{_features_are(not_drawn)} of {'a type' if len(not_drawn) == 1 else 'types'} not drawn; add a type to "
+            "the feature types to draw (-k/--features) to draw it"
+        ]
+    else:
+        reasons = []
     if hidden:
-        reasons.append(f"its {_type_counts(hidden)} features are hidden by a visibility rule or a feature edit")
+        reasons.append(f"{_features_are(hidden)} hidden by a visibility rule or a feature edit")
     return "; ".join(reasons)
 
 
@@ -446,12 +516,12 @@ def _features_outside_record_warning(record: RecordInputSummary) -> InputWarning
     if len(features) > len(named):
         named.append(f"and {len(features) - len(named):,} more")
     verb = "does" if len(features) == 1 else "do"
-    subject = _record_subject(replace(record, region=None))
     return InputWarning(
         FEATURE_OUTSIDE_RECORD,
         f"{_record_label(record)}: left out {_count(len(features), 'feature')} that {verb} not fit in the record's "
         f"{record.source_length:,} bp: {', '.join(named)}.",
-        subject,
+        # The source record's identity, so the whole record and its windows warn once.
+        record.source_subject,
     )
 
 
@@ -511,6 +581,16 @@ def input_warnings(summary: InputSummary) -> tuple[InputWarning, ...]:
     warnings.extend(
         InputWarning(COMPARISON_RECORD_ID_REPEATED, item.message, (item.source_path,))
         for item in summary.repeated_comparison_ids
+    )
+    # The row is counted among the drawn rows, from 1 at the top.
+    warnings.extend(
+        InputWarning(
+            RECORD_CAPTIONS_OVERLAP,
+            f"{row.left_out:,} of {row.captions:,} record captions in row {row.row + 1:,} were left out because they "
+            "overlap; to name the row once instead, give it a name (record_label) and hide Accession and Length.",
+            ("record captions of row", str(row.row)),
+        )
+        for row in summary.record_captions_left_out
     )
     return tuple(_first_per_input(warnings, set()))
 
@@ -634,6 +714,7 @@ __all__ = [
     "InputWarningPayload",
     "LinearWrapPayload",
     "NO_DRAWABLE_FEATURES",
+    "RECORD_CAPTIONS_OVERLAP",
     "RecordInputSummary",
     "RecordPayload",
     "RegionPayload",
@@ -643,6 +724,7 @@ __all__ = [
     "log_input_summary",
     "log_input_warnings",
     "source_names_by_file",
+    "source_record_subject",
     "summarize_inputs",
     "with_source_names",
 ]

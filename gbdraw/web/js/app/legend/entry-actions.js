@@ -217,6 +217,10 @@ const dormantAfterDraw = (drawing, { previous, dormant, drawn }) => {
  */
 /** @type {DefaultRowOf} A commit that names no next table: no type keeps a default row. */
 const NO_DEFAULT_ROW = () => null;
+/** @type {ReadonlySet<PythonLegendKey>} A preparation that names no owned rows: the rules own no listed row. */
+const NO_OWNED_KEYS = Object.freeze(new Set());
+/** @type {ReadonlySet<PythonLegendKey>} A commit whose re-keyed rule rows take over no type row. */
+const NO_TYPE_ROWS_TAKEN_OVER = Object.freeze(new Set());
 /**
  * The type whose row a listed row is before a rule commit: K for K's own row and for K's "other" row (the rule owner's
  * `featureLegendRows(...).otherRowType` of the current rule table), else the row's key.
@@ -248,6 +252,34 @@ const withoutRemovedRows = (drawing, entries, removed, { defaultRowOf, rowTypeOf
     keepDormant(keptRowsOf(dormantAfterDraw(drawing, { previous: leaving, dormant, drawn: kept })));
   }
   return kept;
+};
+
+/** @param {ReadonlySet<string>} keys @returns {(key: string) => boolean} Whether a key is none of `keys`. */
+const outside = (keys) => (key) => !keys.has(key);
+/**
+ * @template T
+ * @param {Readonly<Record<string, T>>} record @param {ReadonlySet<string>} keys
+ * @returns {Record<string, T>} The record without the values stored under `keys`.
+ */
+const recordOutside = (record, keys) => Object.fromEntries(Object.entries(record).filter(([key]) => !keys.has(key)));
+
+// The rows a rule commit moves to their new keys (`rekeyed`, old key to new key): a row it removes whose new key it
+// adds, or whose new key is a listed type row it owns and keeps that the rule owner says a re-keyed rule row takes
+// over (`typeRowsTakenOver`: a rule that takes every feature of a type gives another rule's row the type row's key,
+// OV-4043); that row replaces the type row (`replaced`). Any other listed row a pair names, such as the row a
+// rename joins (OV-2193), stays with its records.
+/**
+ * @param {ReadonlyMap<PythonLegendKey, PythonLegendKey>} rekeyed @param {ReadonlySet<string>} removed
+ * @param {ReadonlyMap<string, unknown>} added @param {readonly { caption: PythonLegendKey }[]} owned
+ * @param {ReadonlySet<PythonLegendKey>} typeRowsTakenOver
+ * @returns {{ moves: Map<PythonLegendKey, PythonLegendKey>, replaced: Set<PythonLegendKey> }}
+ */
+const rekeyedRowMoves = (rekeyed, removed, added, owned, typeRowsTakenOver) => {
+  const ownedKeys = new Set(owned.map(({ caption }) => caption));
+  const replaced = new Set([...rekeyed].filter(([from, to]) => (
+    removed.has(from) && !added.has(to) && !removed.has(to) && ownedKeys.has(to) && typeRowsTakenOver.has(to)
+  )).map(([, to]) => to));
+  return { moves: new Map([...rekeyed].filter(([from, to]) => removed.has(from) && (added.has(to) || replaced.has(to)))), replaced };
 };
 
 // OV-2194, OV-2247, OV-2248 (Owner 2026-10-29): `items` (listed rows, or the
@@ -522,10 +554,10 @@ export const createLegendEntryActions = ({
   };
 
   // The Legend rows the specific-color rules draw, computed on the listed rows
-  // (R1, R13): the rows the rules own (a caption and color of the previous rule
-  // intents) and the listed rows of a wanted caption and color are diffed with
-  // the wanted rows; a listed row the rules do not own with a wanted caption
-  // in another color stops the commit. The rule owner runs its transition and
+  // (R1, R13): the rows the rules own (by key, `ownedKeys`, which the rule
+  // owner names) and the listed rows of a wanted key and the color they show
+  // are diffed with the wanted rows; a listed row the rules do not own with a
+  // wanted key in another color stops the commit (OV-644). The rule owner runs its transition and
   // then `apply` in one History step, while `isCurrent` holds; `apply` writes
   // the rows into the intent, a row the commit splits off right after the row
   // `placement.after` (D-29), the rows of `legendOrder` where it puts them
@@ -542,33 +574,26 @@ export const createLegendEntryActions = ({
   // false when the Result or the caller became stale.
   /**
    * @param {(EntryRecord & { name?: string })[]} intents
-   * @param {{ drawing?: DrawingState, previousFileIntents?: EntryRecord[], isCurrent?: () => boolean,
+   * @param {{ drawing?: DrawingState, ownedKeys?: ReadonlySet<PythonLegendKey>, isCurrent?: () => boolean,
    *   placement?: LegendRowPlacement | null, rekeyed?: ReadonlyMap<PythonLegendKey, PythonLegendKey>,
+   *   typeRowsTakenOver?: ReadonlySet<PythonLegendKey>,
    *   legendOrder?: readonly PythonLegendKey[] | null, defaultRowOf?: DefaultRowOf, rowTypeOf?: RowTypeOf }} [options]
    */
   const prepareFileLegendEntries = async (intents, {
-    drawing = state.activeDrawing(), previousFileIntents = [], isCurrent = () => true, placement = null, rekeyed = new Map(),
-    legendOrder = null, defaultRowOf = NO_DEFAULT_ROW, rowTypeOf = OWN_ROW_TYPE
+    drawing = state.activeDrawing(), ownedKeys = NO_OWNED_KEYS, isCurrent = () => true, placement = null, rekeyed = new Map(),
+    typeRowsTakenOver = NO_TYPE_ROWS_TAKEN_OVER, legendOrder = null, defaultRowOf = NO_DEFAULT_ROW, rowTypeOf = OWN_ROW_TYPE
   } = {}) => {
     const mountedSvg = svgContainer.value?.querySelector('svg');
     if (getAllFeatureLegendGroups(mountedSvg).length === 0) {
       return { diff: { add: [], update: [], remove: [], unchanged: [] }, reorders: false, isCurrent: () => true, apply: () => null };
     }
-    /** @type {Map<string, Set<string>>} */
-    const provenance = new Map();
-    for (const entry of previousFileIntents) {
-      const caption = legendCaption(entry);
-      if (!provenance.has(caption)) provenance.set(caption, new Set());
-      provenance.get(caption)?.add(normalizedColor(entry?.color));
-    }
     // A listed row is its key: an intent's `caption` is its row's key, and
-    // its color the one it shows (OV-282: the palette's for a palette row),
-    // as the previous intents name it.
+    // its color the one it shows (OV-282: the palette's for a palette row).
     const shown = readLegendRowColors(drawing);
-    /** @type {{ caption: string, color: string }[]} */
+    /** @type {{ caption: PythonLegendKey, color: string }[]} */
     const listed = drawing.legendEntries.value
       .map((/** @type {EntryRecord} */ entry) => ({ caption: legendEntryKey(entry), color: normalizedColor(shown.listed(entry)) }));
-    const owned = listed.filter((entry) => provenance.get(entry.caption)?.has(entry.color));
+    const owned = listed.filter((entry) => ownedKeys.has(entry.caption));
     const desiredByCaption = new Map(intents.map((intent) => [intent.caption, normalizedColor(intent.color)]));
     for (const intent of intents) {
       const existing = listed.find((entry) => entry.caption === intent.caption);
@@ -616,15 +641,17 @@ export const createLegendEntryActions = ({
         // its new key: the row and every record stored under its key move to
         // the new key in place (OV-660), so it keeps its place, its rank in
         // the inventory, and its edits; the Result shows it before the row it
-        // replaces.
-        /** @type {Map<PythonLegendKey, PythonLegendKey>} */
-        const moves = new Map([...rekeyed].filter(([from, to]) => removed.has(from) && added.has(to)));
+        // replaces. A row re-keyed to the key of a listed type row it takes
+        // over (`replaced`: a rule that takes every feature of a type gives
+        // another rule's row the type row's key, OV-4043) replaces that row,
+        // whose records go.
+        const { moves, replaced } = rekeyedRowMoves(rekeyed, removed, added, owned, typeRowsTakenOver);
         /** @type {Map<string, string>} A row the commit adds, and the row it is shown before. */
         const before = new Map([...moves].map(([from, to]) => [to, from]));
         if (moves.size > 0) {
           // The moved row is the added one: it shows the name of its rules.
           const movedTo = new Set(moves.values());
-          entries = moveLegendRecords(drawing, entries, moves).map((entry) => (
+          entries = moveLegendRecords(drawing, entries, moves, null, replaced).map((entry) => (
             movedTo.has(legendEntryKey(entry)) ? { ...entry, caption: legendEntryKey(entry) } : entry
           ));
           moves.forEach((to) => added.delete(to));
@@ -682,8 +709,10 @@ export const createLegendEntryActions = ({
 
   // Moves the drawing's Legend records, the generated inventory and colors, the open Stroke options, and the list
   // identity (`rekeyLegendRowIds`) of each re-keyed row to its new key (`rekeyLegendRecords`, OV-660); returns
-  // `entries`, the list being written, moved. With `takenBack` (Delete settings takes back the rule rows that name a
-  // feature instance of a turned-off record, which no Result draws), the records of the `removed` rows go too, with
+  // `entries`, the list being written, moved. The rows of the `replaced` keys, which re-keyed rows replace (OV-4043),
+  // go first with every record stored under their keys, so the moved records take those keys. With `takenBack` (Delete
+  // settings takes back the rule rows that name a feature instance of a turned-off record, which no Result draws), the
+  // records of the `removed` rows go too, with
   // the Legend colors that copy them (`legendColorCopies`), the moved list is written here, and the inventory, colors,
   // and Stroke options, which are the Result's, stay.
   /**
@@ -691,14 +720,15 @@ export const createLegendEntryActions = ({
    * @param {readonly EntryRecord[]} entries
    * @param {ReadonlyMap<PythonLegendKey, PythonLegendKey>} moves
    * @param {{ removed: readonly RuleRowColor[] } | null} [takenBack] The removed rule rows.
+   * @param {ReadonlySet<string>} [replaced] The keys of the rows re-keyed rows replace.
    * @returns {EntryRecord[]}
    */
-  const moveLegendRecords = (drawing, entries, moves, takenBack = null) => {
+  const moveLegendRecords = (drawing, entries, moves, takenBack = null, replaced = NO_OWNED_KEYS) => {
     /** @type {Set<string>} */
-    const removed = new Set(takenBack ? takenBack.removed.map(({ caption }) => caption) : []);
+    const removed = new Set([...(takenBack ? takenBack.removed.map(({ caption }) => caption) : []), ...replaced]);
     /** @param {readonly EntryRecord[]} list @returns {EntryRecord[]} */
-    const kept = (list) => (takenBack ? list.filter((entry) => !removed.has(legendEntryKey(entry))) : [...list]);
-    const colorOverrides = { ...drawing.legendColorOverrides };
+    const kept = (list) => list.filter((entry) => !removed.has(legendEntryKey(entry)));
+    const colorOverrides = recordOutside(drawing.legendColorOverrides, replaced);
     if (takenBack) legendColorCopies(colorOverrides, takenBack.removed).forEach((key) => { delete colorOverrides[key]; });
     const strokeOptionsOpen = state.legendStrokeOptionsOpen || new Set();
     rekeyLegendRowIds(moves);
@@ -707,11 +737,11 @@ export const createLegendEntryActions = ({
       deletedEntries: kept(drawing.deletedLegendEntries.value),
       dormantEntries: kept(drawing.dormantLegendEntries.value),
       colorOverrides,
-      strokeOverrides: { ...drawing.legendStrokeOverrides },
+      strokeOverrides: recordOutside(drawing.legendStrokeOverrides, replaced),
       addedCaptions: [...drawing.addedLegendCaptions.value].filter((caption) => !removed.has(caption)),
-      originalOrder: takenBack ? [] : originalLegendOrder.value,
-      originalColors: takenBack ? {} : originalLegendColors.value,
-      strokeOptionsOpen: takenBack ? [] : [...strokeOptionsOpen]
+      originalOrder: takenBack ? [] : originalLegendOrder.value.filter(outside(replaced)),
+      originalColors: takenBack ? {} : recordOutside(originalLegendColors.value, replaced),
+      strokeOptionsOpen: takenBack ? [] : [...strokeOptionsOpen].filter(outside(replaced))
     }, moves);
     rekeyLegendPaint(drawing.slices.paint, {
       ...moved, deletedEntries: keptRowsOf(moved.deletedEntries), dormantEntries: keptRowsOf(moved.dormantEntries)

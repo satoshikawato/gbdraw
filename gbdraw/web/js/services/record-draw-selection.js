@@ -134,6 +134,15 @@ export const linearSeqRecordKey = (seq, index) => String(seq.uid || `record-${in
 export const cardHoldsRecordKey = (cardKey, recordKey) => recordKey === cardKey || recordKeyExpansion(recordKey, cardKey) !== null;
 
 /**
+ * The card of `cards` a request record is a record of: the card whose uid is its key, else the card it is a
+ * `<uid>:<k>` of; undefined for none. The one reading of a request record's card (`drawnRecordIdentities`,
+ * `committedRecordIdentitySources`).
+ * @param {string} recordKey @param {ReadonlyMap<string, unknown>} cards by card uid
+ */
+export const requestRecordCard = (recordKey, cards) => (cards.has(recordKey) ? recordKey
+  : [...cards.keys()].find((uid) => recordKeyExpansion(recordKey, uid) !== null));
+
+/**
  * A request record as `sameSelectedRecord` reads it: a selector names a record by its ID or its place in its file.
  * @typedef {{ cardinality?: string, selector?: CanonicalRecord['selector'] }} SelectingRecord
  */
@@ -188,6 +197,74 @@ export const recordIdentity = ({ uid, sourceIndex, recordCount }) => (
 );
 
 /**
+ * Which record of a card's new file continues each record of its file then,
+ * after a Replace in the same card (D-05, refining D-20): the one rule for
+ * every row a record holds (feature edits, color rule instances, annotations,
+ * strokes: `recordKeyMoves`; a record-major Depth matrix: `resliceCardRows`).
+ * When every record ID of both files is unique, a record continues as the
+ * record of the new file with its accession (its ID without a `.<version>`
+ * suffix) when every accession of both files is unique too, so a new version
+ * of the same genome keeps its Depth rows (D-32; its feature edits move to
+ * the new record but are pruned at Generate, OV-4034, open), else as the
+ * record with its ID;
+ * a reordered file keeps each record's rows. A record the new file has no
+ * such record for leaves (D-23). Otherwise (a duplicated or missing ID in
+ * either file, so no ID names a record) every record continues by place.
+ * A matching ID is the same in every pair of files, so the rule composes over
+ * several Replaces where IDs name records. -1: the record leaves.
+ * @param {readonly unknown[]} previous the record IDs of the file then, in file order
+ * @param {readonly unknown[]} next the record IDs of the new file, in file order
+ * @returns {number[]} for each record then, the 0-based place of its record in the new file, or -1
+ */
+export const continuedRecordPlaces = (previous, next) => {
+  const ids = (/** @type {readonly unknown[]} */ list) => list.map(cleanKey);
+  const [before, after] = [ids(previous), ids(next)];
+  const unique = (/** @type {string[]} */ list) => list.every(Boolean) && new Set(list).size === list.length;
+  if (!unique(before) || !unique(after)) return before.map((_id, place) => (place < after.length ? place : -1));
+  const accession = (/** @type {string[]} */ list) => list.map((id) => id.replace(/\.\d+$/, ''));
+  const [from, to] = unique(accession(before)) && unique(accession(after)) ? [accession(before), accession(after)] : [before, after];
+  return from.map((id) => to.indexOf(id));
+};
+
+/**
+ * Which record of a card's file now continues each record of its file as last read (`marked`), when the card's file
+ * held the records `committed` at the last committed Generate (OV-3846). A Generate moves the feature edits of each
+ * committed record by `continuedRecordPlaces(committed, next)`, whatever Replaces came between, so a record of
+ * `marked` that continues a committed record (`continuedRecordPlaces(committed, marked)`) continues as that record
+ * does, and leaves where that record leaves; one that continues none (new since the Generate, or `committed` null: the
+ * card drew nothing) continues by `continuedRecordPlaces(marked, next)`. Each record of the new file
+ * continues one record at most: a claim by its exact record ID before one by accession or place, then a committed record's before the
+ * record's own, then in file order; a record whose claims are all taken leaves (-1). With `committed` equal to
+ * `marked` this is `continuedRecordPlaces(marked, next)`.
+ * @param {readonly unknown[] | null} committed the record IDs of the card's file at the last committed Generate
+ * @param {readonly unknown[]} marked the record IDs of the card's file as last read, in file order
+ * @param {readonly unknown[]} next the record IDs of the card's new file, in file order
+ * @returns {number[]} for each record of `marked`, the 0-based place of its record in the new file, or -1
+ */
+export const continuedSinceCommit = (committed, marked, next) => {
+  const stepwise = continuedRecordPlaces(marked, next);
+  if (committed === null) return stepwise;
+  const origin = continuedRecordPlaces(committed, marked);
+  const direct = continuedRecordPlaces(committed, next);
+  const after = next.map(cleanKey);
+  /** @param {number} row @param {number} place @param {unknown} id @param {number} rank */
+  const claim = (row, place, id, rank) => ({ row, place, rank: (after[place] === cleanKey(id) ? 0 : 2) + rank });
+  const claims = marked.flatMap((id, row) => {
+    const from = origin.indexOf(row);
+    return [from >= 0 ? claim(row, direct[from], committed[from], 0) : claim(row, stepwise[row], id, 1)];
+  }).filter(({ place }) => place >= 0).sort((left, right) => left.rank - right.rank || left.row - right.row);
+  const places = marked.map(() => -1);
+  /** @type {Set<number>} */
+  const taken = new Set();
+  claims.forEach(({ row, place }) => {
+    if (places[row] >= 0 || taken.has(place)) return;
+    places[row] = place;
+    taken.add(place);
+  });
+  return places;
+};
+
+/**
  * The records a drawing's OFF records keep their rows under, as request
  * records a row is matched against (`rowBelongsToRequest`): a Linear card's
  * uid with its `<uid>:<k>` identities, or a Circular record's identity.
@@ -218,10 +295,16 @@ export const offRecordRequestRecords = (recordsOff) => [...offSet(recordsOff)]
  *   windows: readonly unknown[] }} IdentityRequestRecord
  * One drawn record of a request: the record key its features have in that
  * request, its identity, the other keys an older Session may have left its rows
- * under (`legacyCircularRecordKeys`), and the entry of its source list it is.
+ * under (`legacyCircularRecordKeys`), the entry of its source list it is, and
+ * the card it is a record of with the record IDs of that card's file in file
+ * order (`cardRecordIds`), by which a Replace's records continue
+ * (`continuedRecordPlaces`).
  * @typedef {{ requestKey: string, identity: string, aliases: readonly string[],
- *   entry: RecordSourceEntry }} DrawnRecordIdentity
+ *   entry: RecordSourceEntry, card: string, cardRecordIds: readonly string[] }} DrawnRecordIdentity
  */
+
+/** The record ID of a source's record. @param {RecordSourceEntry} entry */
+const entryRecordId = (entry) => cleanKey(entry?.recordId ?? entry?.record_id);
 
 /**
  * The 0-based positions of a source's records, by record ID (a duplicated ID names none).
@@ -230,7 +313,7 @@ export const offRecordRequestRecords = (recordsOff) => [...offSet(recordsOff)]
 const positionsOf = (entries) => {
   const byId = new Map();
   entries.forEach((entry, index) => {
-    const recordId = cleanKey(entry?.recordId ?? entry?.record_id);
+    const recordId = entryRecordId(entry);
     const sourceIndex = Number.isInteger(entry?.sourceIndex) ? Number(entry.sourceIndex) : index;
     byId.set(recordId, byId.has(recordId) ? null : sourceIndex);
   });
@@ -625,25 +708,51 @@ export const drawnRecordIdentities = (records, sources) => {
   return records.flatMap((record) => {
     const recordKey = cleanKey(record?.recordKey);
     const cards = sources.cards;
-    const base = cards.has(recordKey) ? recordKey
-      : [...cards.keys()].find((uid) => recordKeyExpansion(recordKey, uid) !== null);
+    const base = requestRecordCard(recordKey, cards);
     const entries = base === undefined ? undefined : cards.get(base);
     if (base === undefined || !entries || entries.length === 0) return [];
     const identityOf = (/** @type {number} */ sourceIndex) => recordIdentity({
       uid: base, sourceIndex, recordCount: entries.length
     });
+    const card = { card: base, cardRecordIds: entries.map(entryRecordId) };
     if (record.cardinality === 'all' && !record.selector && record.windows.length === 0) {
       return entries.map((/** @type {RecordSourceEntry} */ entry, /** @type {number} */ sourceIndex) => {
         const identity = identityOf(sourceIndex);
-        return { requestKey: identity, identity, aliases: aliasesOf(identity), entry };
+        return { requestKey: identity, identity, aliases: aliasesOf(identity), entry, ...card };
       });
     }
     const expansion = recordKeyExpansion(recordKey, base);
     const position = expansion !== null ? expansion - 1 : selectedPosition(record, entries);
     if (position === null || position >= entries.length) return [];
     const identity = identityOf(position);
-    return [{ requestKey: recordKey, identity, aliases: aliasesOf(identity), entry: entries[position] }];
+    return [{ requestKey: recordKey, identity, aliases: aliasesOf(identity), entry: entries[position], ...card }];
   });
+};
+
+/**
+ * The records of the cards whose file's record IDs differ between two
+ * requests (a Replace in the same card): `then`, each record's identity then
+ * with the identity of the record it continues as now (null: it leaves), by
+ * `continuedRecordPlaces`; `now`, the identities of those cards' records now.
+ * @param {readonly DrawnRecordIdentity[]} previousDrawn
+ * @param {readonly DrawnRecordIdentity[]} nextDrawn
+ */
+const continuedCardRecords = (previousDrawn, nextDrawn) => {
+  const cardsOf = (/** @type {readonly DrawnRecordIdentity[]} */ drawn) => new Map(drawn.map(({ card, cardRecordIds }) => [card, cardRecordIds]));
+  const nextCards = cardsOf(nextDrawn);
+  /** @type {Map<string, string | null>} */
+  const then = new Map();
+  /** @type {Set<string>} */
+  const now = new Set();
+  cardsOf(previousDrawn).forEach((ids, uid) => {
+    const after = nextCards.get(uid);
+    if (!after || (after.length === ids.length && after.every((id, place) => id === ids[place]))) return;
+    const places = continuedRecordPlaces(ids, after);
+    ids.forEach((_id, place) => then.set(recordIdentity({ uid, sourceIndex: place, recordCount: ids.length }),
+      places[place] < 0 ? null : recordIdentity({ uid, sourceIndex: places[place], recordCount: after.length })));
+    after.forEach((_id, place) => now.add(recordIdentity({ uid, sourceIndex: place, recordCount: after.length })));
+  });
+  return { then, now };
 };
 
 /**
@@ -660,7 +769,10 @@ export const drawnRecordIdentities = (records, sources) => {
  * from one snapshot, so a permutation is safe. A row never leaves or enters a
  * key whose source the Generate replaces (`unbound`): the replaced source no
  * longer binds that record (#494), and the prune decides its rows. The one
- * exception is the first record a Replace in the same card keeps (D-20).
+ * exception is a Replace in the same card (D-05, D-20): the records of a card
+ * whose file's record IDs changed continue as `continuedRecordPlaces` says (by
+ * record ID, else by place), and their rows move with them; a record that
+ * leaves moves none.
  * @param {readonly DrawnRecordIdentity[]} previousDrawn
  * @param {readonly DrawnRecordIdentity[]} nextDrawn
  * @param {ReadonlySet<string>} [unbound]
@@ -671,30 +783,22 @@ export const recordKeyMoves = (previousDrawn, nextDrawn, unbound = new Set()) =>
   const nextKeyOf = new Map(nextDrawn.map(({ identity, requestKey }) => [identity, requestKey]));
   const previousKeys = new Set(previousKeyOf.values());
   const nextKeys = new Set(nextKeyOf.values());
-  // D-20: a Replace in the same card keeps its first record, so the record of
-  // a one-record file (`<uid>`) and the first record of a file of several
-  // (`<uid>:1`) are one record when each request has only one of them. Its
-  // rows move although its source was replaced; the prune keeps the edits of
-  // the features the new file still has.
-  /** @type {Set<string>} */
-  const replacedFirstRecords = new Set();
-  [...nextKeyOf.keys()].filter((identity) => !previousKeyOf.has(identity)).forEach((identity) => {
-    const other = [...previousKeyOf.keys()].find((candidate) => !nextKeyOf.has(candidate)
-      && (recordKeyExpansion(identity, candidate) === 1 || recordKeyExpansion(candidate, identity) === 1));
-    if (other === undefined) return;
-    previousKeyOf.set(identity, /** @type {string} */ (previousKeyOf.get(other)));
-    previousKeyOf.delete(other);
-    replacedFirstRecords.add(identity);
+  const continued = continuedCardRecords(previousDrawn, nextDrawn);
+  // Each record with its identity then and now: a record of a changed card as it continues, any other as it is.
+  /** @type {[string, string][]} */
+  const records = [...continued.then].flatMap(([then, now]) => (now === null ? [] : [/** @type {[string, string]} */ ([then, now])]));
+  new Set([...previousKeyOf.keys(), ...nextKeyOf.keys()]).forEach((identity) => {
+    if (!continued.then.has(identity) && !continued.now.has(identity)) records.push([identity, identity]);
   });
   /** @type {Map<string, string>} */
   const moves = new Map();
-  new Set([...previousKeyOf.keys(), ...nextKeyOf.keys()]).forEach((identity) => {
-    const from = previousKeyOf.get(identity) ?? identity;
-    const to = nextKeyOf.get(identity) ?? identity;
-    if (from === to || (!replacedFirstRecords.has(identity) && (unbound.has(from) || unbound.has(to)))) return;
+  records.forEach(([then, now]) => {
+    const from = previousKeyOf.get(then) ?? then;
+    const to = nextKeyOf.get(now) ?? now;
+    if (from === to || (!continued.then.has(then) && (unbound.has(from) || unbound.has(to)))) return;
     // A row under another record's request key belongs to that record.
-    if (!previousKeyOf.has(identity) && previousKeys.has(from)) return;
-    if (!nextKeyOf.has(identity) && nextKeys.has(to)) return;
+    if (!previousKeyOf.has(then) && previousKeys.has(from)) return;
+    if (!nextKeyOf.has(now) && nextKeys.has(to)) return;
     moves.set(from, to);
   });
   const movedInto = new Set(moves.values());
@@ -718,7 +822,7 @@ export const recordKeyMoves = (previousDrawn, nextDrawn, unbound = new Set()) =>
  * a shorter list are the records that have none yet.
  * @template R
  * @param {readonly R[]} rows one per identity of `previous`, in its order
- * @param {readonly string[]} previous
+ * @param {readonly (string | null)[]} previous null: a record whose row no record of `next` takes
  * @param {readonly string[]} next
  * @param {() => R} empty
  * @returns {R[]}
@@ -729,50 +833,101 @@ export const resliceRecordRows = (rows, previous, next, empty) => next.map((iden
 });
 
 /**
+ * A File card at one moment with the record IDs of its file, in file order.
+ * @typedef {{ uid: string, recordIds: readonly string[] }} CardRecords
+ * The record IDs of each card's file, in file order, as the drawing's committed request drew it, by card uid; a card
+ * that request did not draw has none (`continuedSinceCommit`); null: the file the request drew for that card cannot be
+ * read (a Session Load), so its records' rows cannot be placed.
+ * @typedef {ReadonlyMap<string, readonly string[] | null>} CommittedCardRecords
+ */
+
+/**
+ * The `CommittedCardRecords` of the identities of a committed request's records (`drawnRecordIdentities`) and the
+ * cards whose request file could not be read (`unread`, `committedRecordIdentitySources`).
+ * @param {{ identities: readonly DrawnRecordIdentity[], unread: ReadonlySet<string> }} committed
+ * @returns {CommittedCardRecords}
+ */
+export const committedCardRecords = ({ identities, unread }) => new Map([
+  ...identities.map(({ card, cardRecordIds }) => /** @type {[string, readonly string[] | null]} */ ([card, unread.has(card) ? null : cardRecordIds])),
+  ...[...unread].map((uid) => /** @type {[string, readonly string[] | null]} */ ([uid, null]))
+]);
+
+/**
  * The rows of a list that keeps one row per record of a drawing's cards (a
  * record-major Depth matrix) after its cards change: `marked` are the cards
  * the rows stand for, in row order, `now` the drawing's cards. A record keeps
- * the row of its card's record at the same place in the file (`<uid>:<k>`),
- * so a card moved or removed takes its rows along, and a Replace in the same
- * card keeps the rows of the records the new file has at those places (D-20;
- * the record of a one-record file is the first record of a file of several).
- * A record new to the list gets an empty row (`resliceRecordRows`).
+ * the row of the record of its card it continues (`continuedSinceCommit`,
+ * from the records the committed request drew, as a Generate moves the
+ * record's other rows), so a card moved or removed takes its rows along, and
+ * a Replace in the same card keeps each record's row with the record of the
+ * new file it continues as (`continuedRecordPlaces`, D-05, D-23). A record new
+ * to the list gets an empty row (`resliceRecordRows`). Null when the rows
+ * cannot be placed (`continuedCardRows`).
  * @template R
  * @param {readonly R[]} rows
- * @param {readonly { uid: string, recordCount: number }[]} marked
- * @param {readonly { uid: string, recordCount: number }[]} now
+ * @param {readonly CardRecords[]} marked
+ * @param {readonly CardRecords[]} now
+ * @param {CommittedCardRecords} committed
  * @param {() => R} empty
- * @returns {R[]}
+ * @returns {R[] | null}
  */
-export const resliceCardRows = (rows, marked, now, empty) => resliceRecordRows(rows, cardRecordKeys(marked), cardRecordKeys(now), empty);
+export const resliceCardRows = (rows, marked, now, committed, empty) => {
+  const continued = continuedCardRows(marked, now, committed);
+  return continued && resliceRecordRows(rows, continued.map(({ key }) => key), cardRecordKeys(now), empty);
+};
 
 /**
  * Each record of `cards`, in row order: a record is its card's record at its
- * place in the file (`k`, its key `<uid>:<k>`). The one mapping of a card
- * edit's rows (`resliceCardRows`, `cardRowsLeaving`).
- * @param {readonly { uid: string, recordCount: number }[]} cards
+ * place in the file (`k`, its key `<uid>:<k>`).
+ * @param {readonly CardRecords[]} cards
  * @returns {{ uid: string, k: number, key: string }[]}
  */
-const cardRecords = (cards) => cards.flatMap(({ uid, recordCount }) => Array.from(
-  { length: recordCount }, (_unused, index) => ({ uid, k: index + 1, key: expandedRecordKey(uid, index + 1) })
+const cardRecords = (cards) => cards.flatMap(({ uid, recordIds }) => recordIds.map(
+  (_id, index) => ({ uid, k: index + 1, key: expandedRecordKey(uid, index + 1) })
 ));
-/** @param {readonly { uid: string, recordCount: number }[]} cards */
+/** @param {readonly CardRecords[]} cards */
 const cardRecordKeys = (cards) => cardRecords(cards).map(({ key }) => key);
 
 /**
+ * Each record of `marked`, in row order, with the key (`cardRecords`) of the
+ * record of `now` it continues as, null when it leaves (its card removed, or
+ * a Replace whose new file has no record for it). The one mapping of a card
+ * edit's rows (`resliceCardRows`, `cardRowsLeaving`). Null when a card whose
+ * records changed has a committed file that cannot be read: the next Generate
+ * then moves none of its records' feature edits, so its rows stay too.
+ * @param {readonly CardRecords[]} marked
+ * @param {readonly CardRecords[]} now
+ * @param {CommittedCardRecords} committed
+ * @returns {{ uid: string, k: number, key: string | null }[] | null}
+ */
+const continuedCardRows = (marked, now, committed) => {
+  const unplaceable = marked.some(({ uid, recordIds }) => {
+    const after = now.find((card) => card.uid === uid);
+    return committed.get(uid) === null && after !== undefined
+      && (after.recordIds.length !== recordIds.length || after.recordIds.some((id, place) => id !== recordIds[place]));
+  });
+  return unplaceable ? null : marked.flatMap(({ uid, recordIds }) => {
+    const after = now.find((card) => card.uid === uid);
+    const places = after ? continuedSinceCommit(committed.get(uid) ?? null, recordIds, after.recordIds) : recordIds.map(() => -1);
+    return recordIds.map((_id, index) => ({
+      uid, k: index + 1, key: places[index] < 0 ? null : expandedRecordKey(uid, places[index] + 1)
+    }));
+  });
+};
+
+/**
  * The rows `resliceCardRows` leaves out when the cards change from `marked`
- * to `now`: those of the records `now` no longer has (a card removed, or a
- * Replace whose new file has fewer records), with the record each stands for.
+ * to `now`: those of the records that continue as no record of `now`, with
+ * the record each stands for.
  * @template R
  * @param {readonly R[]} rows one per record of `marked`, in its order
- * @param {readonly { uid: string, recordCount: number }[]} marked
- * @param {readonly { uid: string, recordCount: number }[]} now
+ * @param {readonly CardRecords[]} marked
+ * @param {readonly CardRecords[]} now
+ * @param {CommittedCardRecords} committed
  * @returns {{ uid: string, k: number, row: R }[]}
  */
-export const cardRowsLeaving = (rows, marked, now) => {
-  const kept = new Set(cardRecordKeys(now));
-  return cardRecords(marked).flatMap(({ uid, k, key }, index) => (kept.has(key) || index >= rows.length ? [] : [{ uid, k, row: rows[index] }]));
-};
+export const cardRowsLeaving = (rows, marked, now, committed) => (continuedCardRows(marked, now, committed) ?? [])
+  .flatMap(({ uid, k, key }, index) => (key !== null || index >= rows.length ? [] : [{ uid, k, row: rows[index] }]));
 
 /**
  * Whether a key has the shape of a record draw key: a card uid or a record

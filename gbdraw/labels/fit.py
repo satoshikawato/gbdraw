@@ -154,7 +154,8 @@ class LabelShape:
     """One drawn label as the fit count sees it.
 
     ``parts`` are convex polygons in the record's drawing coordinates whose
-    union is the label (its margins included); ``leader`` is the drawn leader
+    union is the label (its margins included), none for a label too small to
+    draw (which has no leader either); ``leader`` is the drawn leader
     polyline, empty when the label has none.
     """
 
@@ -394,6 +395,12 @@ _CROSSING_BUCKET_PX = 64.0
 def crossing_pairs(polylines: Sequence[Polyline]) -> list[tuple[int, int]]:
     """Index pairs of polylines that cross (touching does not count); empty polylines never cross."""
 
+    return list(iter_crossing_pairs(polylines))
+
+
+def iter_crossing_pairs(polylines: Sequence[Polyline]) -> Iterator[tuple[int, int]]:
+    """:func:`crossing_pairs` one pair at a time, in the same order, so a caller can stop at the first."""
+
     indexed = [index for index, polyline in enumerate(polylines) if len(polyline) >= 2]
 
     def covers() -> Iterator[set[GridCell]]:
@@ -405,12 +412,12 @@ def crossing_pairs(polylines: Sequence[Polyline]) -> list[tuple[int, int]]:
                 *(segment_cells(start, end, _CROSSING_BUCKET_PX) for start, end in zip(polyline, polyline[1:]))
             )
 
-    return [
+    return (
         (indexed[left], indexed[right])
         for left, partners in enumerate(cell_partners(covers(), covers()))
         for right in sorted(partners)
         if polylines_cross(polylines[indexed[left]], polylines[indexed[right]])
-    ]
+    )
 
 
 def polylines_cross(first: Polyline, second: Polyline) -> bool:
@@ -471,10 +478,15 @@ def label_defects(
     definition_text: Sequence[Aabb] = (),
 ) -> tuple[LabelDefect, ...]:
     """The defects of one record's labels that ``label_fits_by_kind`` counts: overlapping pairs, crossing pairs
-    and labels with a leader over the ``definition_text`` boxes."""
+    and labels with a leader over the ``definition_text`` boxes. ``shapes`` are one per label, so the defects name the
+    labels by their indices; a shape without parts (a label too small to draw) has none (OV-2039)."""
 
+    drawn = [at for at, shape in enumerate(shapes) if shape.parts]
     return (
-        *(LabelDefect("overlap", left, right) for left, right in overlapping_pairs([shape.parts for shape in shapes], touching=touching)),
+        *(
+            LabelDefect("overlap", drawn[left], drawn[right])
+            for left, right in overlapping_pairs([shapes[at].parts for at in drawn], touching=touching)
+        ),
         *(LabelDefect("crossing", left, right) for left, right in crossing_pairs([shape.leader for shape in shapes])),
         *(LabelDefect("definition", at, at) for at, shape in enumerate(shapes) if covers_definition_text(shape, definition_text)),
     )
@@ -491,12 +503,13 @@ def label_fits_by_kind(
     A pair of labels of two kinds counts once, for the kind that comes first
     in inner, outer, embedded, Linear order. Labels with a leader are tested
     against the ``definition_text`` boxes (embedded labels sit on their
-    features). Every kind present has an entry.
+    features). Every kind drawn (a shape with parts) has an entry.
     """
 
     counts: dict[LabelKind, list[int]] = {}
     for shape in shapes:
-        counts.setdefault(shape.kind, [0, 0, 0])
+        if shape.parts:
+            counts.setdefault(shape.kind, [0, 0, 0])
     for defect in label_defects(shapes, touching=touching, definition_text=definition_text):
         kinds = (shapes[defect.first].kind, shapes[defect.second].kind)
         counts[next(kind for kind in _KIND_ORDER if kind in kinds)][_DEFECT_COLUMN[defect.kind]] += 1
@@ -1241,6 +1254,7 @@ __all__ = [
     "box_covers_definition_text",
     "covers_definition_text",
     "crossing_pairs",
+    "iter_crossing_pairs",
     "fit_count_items",
     "fit_counts",
     "is_horizontal_label_kind",

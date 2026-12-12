@@ -135,7 +135,8 @@ test('incomplete GFF pair stays idle; complete pair automatically discovers with
   await page.locator('input[type=radio][value=gff]').first().check();
   await circularFileInput(page, 'gff').setInputFiles(fixture('tests/test_inputs/NC_013668.gff3'));
   await waitStatus(page, 'idle');
-  await expect(page.locator('[data-circular-discovery-status]')).toHaveText('');
+  // OV-3099: while idle, the Source records line names the card that waits for a file.
+  await expect(page.locator('[data-circular-discovery-status]')).toHaveText('File 1 needs its FASTA file before the records can be inspected.');
   await circularFileInput(page, 'fasta').setInputFiles(fixture('tests/test_inputs/NC_013668.fasta'));
   await waitStatus(page, 'ready');
   expect((await snapshot(page)).rows).toEqual([['#1', 'NC_013668.3']]);

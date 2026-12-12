@@ -186,7 +186,7 @@ from .diagram import (
     label_fit_report,
     resolve_feature_inputs,
 )
-from .input_summary import InputSummary, summarize_inputs
+from .input_summary import InputSummary, source_record_subject, summarize_inputs
 from .io import load_render_gbks as load_gbks  # the render's reader; tests replace it under this name
 from .migration_report import SessionMigrationReport
 from .options import (
@@ -265,7 +265,7 @@ from .requests import (
 )
 
 if TYPE_CHECKING:
-    from gbdraw.linear_comparison import ComparisonTableTally, LinearComparison
+    from gbdraw.linear_comparison import LinearComparison
 
     from .requests import CircularBatchOutputPolicy
 
@@ -1828,16 +1828,27 @@ def _resolve_first_record_output(
     )
 
 
-def _warn_circular_topologies(records: Sequence[SeqRecord]) -> None:
-    for record in records:
+def _warn_circular_topologies(collection: ResolvedRecordCollection) -> None:
+    """Warn about each source record whose annotation does not say it is circular, once per source record (its
+    ``source_record_subject``, the key of the warning that it leaves features out), not once per window (OV-4052)."""
+
+    warned: set[tuple[bool, tuple[str, ...]]] = set()
+    digests: dict[int, str] = {}
+    for record, item in zip(collection.records, collection.provenance, strict=True):
         topology = getattr(record, "annotations", {}).get("topology")
+        if topology is None or topology == "circular":
+            continue
+        key = (topology == "linear", source_record_subject(record, item, digests))
+        if key in warned:
+            continue
+        warned.add(key)
         if topology == "linear":
             logger.warning(
                 "The annotation indicates that record %s is linear. "
                 "Are you sure you want to visualize it as circular?",
                 record.id,
             )
-        elif topology is not None and topology != "circular":
+        else:
             logger.warning(
                 "Topology information not available for %s.",
                 record.id,
@@ -2122,7 +2133,7 @@ def plan_circular_request(
             materialized_request = replace(materialized_request, options=ring_options)
         # Records on one circle are drawn as arcs of it: a linear record is what that layout is for.
         if materialized_request.layout is None or materialized_request.layout.record_layout != "one_circle":
-            _warn_circular_topologies(records)
+            _warn_circular_topologies(collection)
     return CircularRequestPlan(
         request=materialized_request,
         records=records,
@@ -2189,7 +2200,7 @@ def plan_circular_batch_request(
         )
         if ring_options is not materialized_request.options:
             materialized_request = replace(materialized_request, options=ring_options)
-        _warn_circular_topologies(records)
+        _warn_circular_topologies(collection)
     return CircularBatchRequestPlan(
         request=materialized_request,
         records=records,
@@ -3598,24 +3609,25 @@ def _build_request_plan_diagram(
         losat_cache_entries=losat_cache_entries,
         losat_derived_cache_entries=losat_derived_cache_entries,
         protein_identity_manifest=protein_identity_manifest,
-        input_summary=_plan_input_summary(
-            plan, linear_metadata.comparison_tallies if linear_metadata is not None else (),
-        ),
+        input_summary=_plan_input_summary(plan, linear_metadata),
     )
 
 
 def _plan_input_summary(
     plan: CircularRequestPlan | LinearRequestPlan,
-    comparisons: Sequence[ComparisonTableTally] = (),
+    linear_metadata: LinearDiagramMetadata | None = None,
 ) -> InputSummary:
-    """The input summary of a built plan, from the feature inputs and the track stack its drawing read."""
+    """The input summary of a built plan, from the feature inputs and the track stack its drawing read, and what a
+    Linear drawing recorded: the rows its comparison tables kept and the record captions its rows left out."""
 
     slots = _plan_track_slots(plan)
     left_out = annotation_sets_left_out(cast(ResolvedAnnotationBundle, plan.resolved_annotations), slots)
+    comparisons = linear_metadata.comparison_tallies if linear_metadata is not None else ()
+    captions_left_out = linear_metadata.record_captions_left_out if linear_metadata is not None else ()
     if not plan.provenance:  # A plan built without record planning has no sources to name.
-        return InputSummary((), tuple(comparisons), left_out)
+        return InputSummary((), tuple(comparisons), left_out, record_captions_left_out=captions_left_out)
     inputs = plan.inputs
-    return summarize_inputs(
+    summary = summarize_inputs(
         plan.records,
         plan.provenance,
         selected_features=plan.request.options.selected_features_set or DEFAULT_SELECTED_FEATURES,
@@ -3627,6 +3639,7 @@ def _plan_input_summary(
         annotation_sets_left_out=left_out,
         left_off_circle=_plan_records_left_off_circle(plan),
     )
+    return replace(summary, record_captions_left_out=captions_left_out)
 
 
 def _plan_records_left_off_circle(plan: CircularRequestPlan | LinearRequestPlan) -> dict[int, int]:

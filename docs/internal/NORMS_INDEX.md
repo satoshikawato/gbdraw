@@ -106,6 +106,7 @@ Source: `tools/web-design-rule-guards.json`. A rule links to its heading.
 | [R15](../../gbdraw/web/CLAUDE.md#r15-drawing-context-and-mode-scoped-settings) | `tests/web/per-mode-drawings.test.mjs` | `web-contracts-pr` | `browser` | never |
 | [R15](../../gbdraw/web/CLAUDE.md#r15-drawing-context-and-mode-scoped-settings) | `tests/web/session-drawings-upgrade.test.mjs` | `web-contracts-pr` | `browser` | a Session 46-50 is no longer read |
 | [R15](../../gbdraw/web/CLAUDE.md#r15-drawing-context-and-mode-scoped-settings) | `tests/web/session-drawings.test.mjs` | `web-contracts-pr` | `browser` | never |
+| [R15](../../gbdraw/web/CLAUDE.md#r15-drawing-context-and-mode-scoped-settings) | `tests/web/shared-value-scope.test.mjs` | `web-contracts-pr` | `browser` | never |
 | [CW](../../gbdraw/web/CLAUDE.md#computation-ownership) | `tests/web/computation-ownership.playwright.spec.js` | `playwright-functional` | `playwright-functional` | never |
 | [CW](../../gbdraw/web/CLAUDE.md#computation-ownership) | `tests/web/computation-ownership.test.mjs` | `web-contracts-pr` | `browser` | never |
 | [CW](../../gbdraw/web/CLAUDE.md#computation-ownership) | `tests/web/helpers/app-lifecycle.cjs` | `playwright-functional` | not a test | never |
@@ -139,6 +140,10 @@ Source: `tools/web-design-rule-guards.json`. A rule links to its heading.
 | [R13](../../gbdraw/web/CLAUDE.md#r13-owner-layering-and-ports) | `tests/web/owner-graph-baseline.test.mjs` | `PROJECTION_SHAPE_BASELINE` | count-map |
 | [R14](../../gbdraw/web/CLAUDE.md#r14-typed-boundaries) | `tests/web/typed-boundaries.test.mjs` | `UNCHECKED_MODULES` | set |
 | [R14](../../gbdraw/web/CLAUDE.md#r14-typed-boundaries) | `tests/web/explicit-any-ratchet.test.mjs` | `EXPLICIT_ANY_BASELINE` | count-map |
+| [R15](../../gbdraw/web/CLAUDE.md#r15-drawing-context-and-mode-scoped-settings) | `tests/web/helpers/drawing-state.mjs` | `PROJECT_KEYS` | set |
+| [R15](../../gbdraw/web/CLAUDE.md#r15-drawing-context-and-mode-scoped-settings) | `tests/web/helpers/drawing-state.mjs` | `UI_KEYS` | set |
+| [R15](../../gbdraw/web/CLAUDE.md#r15-drawing-context-and-mode-scoped-settings) | `tests/web/shared-value-scope.test.mjs` | `ARTIFACT_KEYS_OUTSIDE_SLOT` | set |
+| [R15](../../gbdraw/web/CLAUDE.md#r15-drawing-context-and-mode-scoped-settings) | `tests/web/shared-value-scope.test.mjs` | `DRAWING_LIFETIME_STORES` | set |
 | [TYPE-DEBT](ARCHITECTURE_FITNESS_FUNCTION_RATCHET.md#type-checking) | `tests/test_type_check_ratchet.py` | `TYPE_DEBT_BASELINE` | py-count-map |
 | [PY-STRUCTURE](ARCHITECTURE_FITNESS_FUNCTION_RATCHET.md#python-structure) | `tests/test_python_structure_ratchet.py` | `UPWARD_IMPORTS` | py-set |
 | [PY-STRUCTURE](ARCHITECTURE_FITNESS_FUNCTION_RATCHET.md#python-structure) | `tests/test_python_structure_ratchet.py` | `IMPORT_CYCLE_SIZES` | py-count-map |
@@ -238,6 +243,7 @@ under "Cited ids without a record".
   - `tests/web/session-cli-compatibility.test.mjs`
 
 - [PD-OI-020](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-020-losat-total-thread-allocation-and-control-agreement): LOSAT total-thread allocation and control agreement. ACCEPTED, concern `diagram-generation.losat-total-thread-allocation`, scenario revision 1.
+  - `tests/web/helpers/drawing-state.mjs`
 
 - [PD-OI-021](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-021-optional-collinear-self-search-and-orthogroup-inference): Optional Collinear self-search and orthogroup inference. ACCEPTED, concern `diagram-generation.collinear-optional-orthogroup-inference`, scenario revision 2, supersedes scenario revision 1.
 
@@ -470,6 +476,7 @@ under "Cited ids without a record".
   - `tests/web/live-setting-application.playwright.spec.js`
   - `tests/web/per-mode-results.playwright.spec.js`
   - `tests/web/source-legend-reconciliation.playwright.spec.js`
+  - `tests/web/specific-color-actions.test.mjs`
 
 - [PD-OI-067](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-067-per-record-inferred-linear-definitions): Per-record inferred Linear definitions. ACCEPTED, concern `web.linear.file-default-definition`, scenario revision 4, supersedes scenario revision 1.
   - `tests/web/linear-multi-record.playwright.spec.js`
@@ -674,7 +681,7 @@ under "Cited ids without a record".
 - [PD-OI-096](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-096-legend-position-of-a-diagram-mode-at-load): Legend position of a diagram mode at Load. ACCEPTED, concern `web.legend.position-of-mode`, scenario revision 3, supersedes scenario revision 2.
   - `tests/web/legend-drawn-side.test.mjs`
 
-- [PD-OI-097](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-097-labels-that-do-not-fit): Labels that do not fit. ACCEPTED, concern `product.circular-outer-label-fit`, scenario revision 29, supersedes scenario revision 28.
+- [PD-OI-097](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-097-labels-that-do-not-fit): Labels that do not fit. ACCEPTED, concern `product.circular-outer-label-fit`, scenario revision 30, supersedes scenario revision 29.
   - `tests/test_annotation_lane_room.py`
   - `tests/test_circular_definition_over_track.py`
   - `tests/test_circular_label_capacity.py`
@@ -693,13 +700,16 @@ under "Cited ids without a record".
 - [PD-OI-099](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-099-confirm-what-load-cannot-restore-before-it-loads): Confirm what Load cannot restore before it loads. ACCEPTED, concern `web.session.load-repair-confirmation`, scenario revision 1.
 
 - [PD-OI-100](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-100-rich-feature-popup-outside-undo): Rich Feature Popup outside Undo. ACCEPTED, concern `web.history.rich-feature-popup`, scenario revision 1.
+  - `tests/web/helpers/drawing-state.mjs`
 
 - [PD-OI-101](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-101-task-yield-after-the-later-generate-statuses): Task yield after the later Generate statuses. ACCEPTED, concern `web.generate.later-status-paint-yields`, scenario revision 1.
   - `tests/web/generation-feedback.playwright.spec.js`
 
 - [PD-OI-102](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-102-live-settings-redraw-the-result-when-a-value-is-committed): Live settings redraw the Result when a value is committed. ACCEPTED, concern `web.settings.live-application`, scenario revision 1.
   - `tests/web/circular-track-measure-input.playwright.spec.js`
+  - `tests/web/feature-visibility-actions.test.mjs`
   - `tests/web/helpers/live-work-allowlist.mjs`
+  - `tests/web/live-generate-parity-legend.playwright.spec.js`
   - `tests/web/live-setting-application-gt.test.mjs`
   - `tests/web/live-setting-application.playwright.spec.js`
   - `tests/web/live-setting-application.test.mjs`
@@ -956,6 +966,9 @@ under "Cited ids without a record".
 - [PD-OI-2108](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2108-reset-fill-color-dialog-asks-by-the-features-legend-row): Reset fill color dialog asks by the feature's Legend row. ACCEPTED, concern `web.reset-fill-color-dialog-grouping`, scenario revision 1.
   - `tests/web/feature-color-actions.test.mjs`
   - `tests/web/gui-audit-20260930-editor.playwright.spec.js`
+
+- [PD-OI-2173](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2173-record-captions-that-would-overlap-in-a-linear-row): Record captions that would overlap in a Linear row. ACCEPTED, concern `diagram-generation.linear-row-record-captions`, scenario revision 1.
+  - `tests/test_linear_row_record_captions.py`
 
 ### Cited ids without a record
 

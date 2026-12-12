@@ -23,7 +23,8 @@ const { showDrawing } = require('./helpers/drawing-bar.cjs');
 const {
   SINGLE_FIXTURE, DEPTH_TSV, open, openBothDrawings, otherMode, switchDrawing, generate, popupEdit, addVisibilityRule, appAction, addColorRule, history, FL1_OFF,
   legendRowColor, FL1_ALPHA, renameRow, legendRowStrokeColor, editorLegendRows, switchPalette, deleteLegendRow,
-  BATCH_0004_OFF, renameLegendRow, resetSettings, displayWhileSaveHeld, saveWhileDisplaying, loadFeatureEdits
+  BATCH_0004_OFF, renameLegendRow, resetSettings, displayWhileSaveHeld, saveWhileDisplaying, loadFeatureEdits,
+  holdNextRerender, insideHeldRerender, releaseRerender
 } = require('./helpers/live-generate-parity-steps.cjs');
 const { WORK_ALLOWLIST } = require('./helpers/live-work-allowlist.mjs');
 const { drawnAnnotationMarks, fasta, genbankBases, reverseComplement, searchByAction, span } = require('./helpers/sequence-search.cjs');
@@ -973,6 +974,30 @@ test('Reset Settings from the other drawing after a Load shows the removed color
   await loaded.context().close();
 });
 
+// A stroke on one of two rule rows of one color reaches only the features in
+// that row: a Session saved with it opens as saved, and its next Generate
+// strokes the same features.
+test('U3a Legend parity (13) Save and Load of a stroke on one of two rule rows of one color (circular)', async ({ page, browser }, testInfo) => {
+  test.setTimeout(240_000);
+  await open(page, { mode: 'circular', results: 'single', reflow: 'off' });
+  await addColorRule(page, FL1_ALPHA);
+  await addColorRule(page, { ...FL1_ALPHA, val: '^FL2$', cap: 'beta' });
+  await generate(page);
+  const strokeColor = '#123456';
+  const fl1 = await page.evaluate(() => window.__GBDRAW_APP__.filteredFeatures.find((item) => item.locus_tag === 'FL1').svg_id);
+  const stroked = (snapshot) => Object.entries(snapshot.features)
+    .filter(([, feature]) => feature.stroke.includes(strokeColor)).map(([id]) => id);
+  await legendRowStrokeColor(page, 'alpha', strokeColor);
+  expect(stroked(await semanticSnapshot(page)), 'the stroke reaches FL1 only').toEqual([fl1]);
+  const saved = testInfo.outputPath('row-stroke-own-row.gbdraw');
+  await download(page, 'Save Session', saved, { title: '' });
+  const loaded = await load(browser, saved);
+  expect(stroked(await semanticSnapshot(loaded)), 'Load shows the stroke as saved').toEqual([fl1]);
+  const { generated } = await expectLiveEqualsGenerate(loaded, { label: 'a stroke on one of two rule rows of one color, after Save and Load' });
+  expect(stroked(generated), 'Generate after Load strokes FL1 only').toEqual([fl1]);
+  await loaded.context().close();
+});
+
 // OV-2293: when a displayed Result asks for the rerender. A drawn label edit left
 // its drawing while the Result was not shown, on a feature that Result draws, or
 // a feature it lacks is drawn again; once, with Auto Reflow on or off. Nothing
@@ -1087,9 +1112,9 @@ test.describe('a Result displayed after its intent changed', () => {
           await expectLiveEqualsGenerate(loaded, { label: 'Reset, Save, Load, then the other drawing' });
           await loaded.context().close();
         });
-        // What stays until Generate: nothing in a loaded Session says what the bytes
-        // of a Result hold, and a Load alone moves no label.
-        test(`Save and Load after Reset Settings from the other drawing leave a label text until the next Generate (${both})`, async ({ page, browser }, testInfo) => {
+        // The Result's text records a renamed label's text before the Web renamed it (OV-3848), so the loaded
+        // drawing shows the reset label text without a rerender, as it does without the Save and as Generate draws it.
+        test(`Save and Load after Reset Settings from the other drawing show the reset label text as Generate draws it (${both})`, async ({ page, browser }, testInfo) => {
           test.setTimeout(240_000);
           await openBothDrawings(page, { mode, results: 'single', reflow });
           await popupEdit(page, feature, { labelText: 'walk label' });
@@ -1100,9 +1125,10 @@ test.describe('a Result displayed after its intent changed', () => {
           await expectNoRerenderOfDisplay(loaded, () => switchDrawing(loaded, mode));
           const drawnTexts = () => loaded.evaluate(() => [...window.__GBDRAW_APP__.svgContainer.querySelectorAll('svg text[data-label-feature-id]')]
             .map((element) => element.textContent));
-          expect(await drawnTexts(), 'the label text stays').toContain('walk label');
+          const shownAfterLoad = await drawnTexts();
+          expect(shownAfterLoad, 'the reset label text shows').not.toContain('walk label');
           await generate(loaded);
-          expect(await drawnTexts(), 'Generate draws the reset text').not.toContain('walk label');
+          expect(await drawnTexts(), 'Generate draws the same texts').toEqual(shownAfterLoad);
           await loaded.context().close();
         });
         test(`Reset Settings from the other drawing after a Load reaches a label text the Result draws (${both})`, async ({ page, browser }, testInfo) => {
@@ -1870,6 +1896,87 @@ test('a label text edit on a Linear diagram draws the leader Generate draws, Aut
   await open(page, { mode: 'linear', results: 'single', reflow: 'off' });
   await popupEdit(page, 'FL1', { labelText: 'alpha protein, edited live with a much longer text' });
   await expectLiveEqualsGenerate(page, { allowed: [], label: 'the edit on a Linear diagram' });
+});
+// The label text edit of FL2 from its popup, one label only.
+const editFl2LabelText = (page) => evaluateWithRetainedPromise(page, async () => {
+  const app = window.__GBDRAW_APP__;
+  await app.openFeatureEditorFromList(app.filteredFeatures.find((item) => item.locus_tag === 'FL2'), null);
+  await window.Vue.nextTick();
+  app.clickedFeature.labelText = 'beta protein, edited live';
+  await app.updateClickedFeatureLabelText();
+  if (app.labelTextScopeDialog.show) await app.handleLabelTextScopeChoice('single');
+  if (app.hiddenLabelTextDialog.show) await app.handleHiddenLabelTextChoice('show');
+  app.clickedFeature = null;
+});
+// The codes of the rule table error the page reports and of the rerender's failure notice.
+const liveFailures = (page) => page.evaluate(async () => {
+  const { state } = await import('/gbdraw/web/js/state.js');
+  return { rule: state.errorLog.value?.code ?? null, rerender: state.labelReflowLastError.value?.code ?? null };
+});
+// OV-4000: with Auto Reflow on, a label text edit asks for a rerender; an Undo
+// made while that rerender runs restores the text, and asks for none, since the
+// shown Result draws the restored text. The rerender read the edited text, so
+// its Result is not kept: it runs again from the restored text.
+test('an Undo inside the rerender of a label text edit leaves the label Generate draws, Auto Reflow on (OV-4000)', async ({ page }) => {
+  test.setTimeout(300_000);
+  await open(page, { mode: 'linear', results: 'single', reflow: 'on' });
+  await holdNextRerender(page);
+  await editFl2LabelText(page);
+  await insideHeldRerender(page);
+  // The rerender is held, so the Undo is not followed by a settle here.
+  await evaluateWithRetainedPromise(page, () => window.__GBDRAW_HISTORY__.undo());
+  expect(await page.evaluate(() => Object.values(window.__GBDRAW_APP__.featureOverrides)
+    .filter((row) => row.labelText).length), 'the Undo takes the label text back').toBe(0);
+  await releaseRerender(page);
+  await expectLiveEqualsGenerate(page, { label: 'an Undo inside the label text edit\'s rerender' });
+});
+// A visibility rule value Generate rejects (an invalid regex), typed while the
+// rerender of a label text edit runs, changes nothing on the figure: the page
+// keeps the rules it last accepted and reports Generate's error. The rerender
+// drew the edit from those rules, so its Result is kept; it does not run again
+// into the rejected table. Restoring the value then leaves the label Generate
+// draws. The verdict on the typed table comes after the rerender's reply
+// (`pending`), as when the Worker draws first, or before it (`known`).
+for (const verdict of ['pending', 'known']) {
+  test(`a rejected visibility rule value typed inside the rerender of a label text edit keeps the edit Generate draws, verdict ${verdict}, Auto Reflow on`, async ({ page }) => {
+    test.setTimeout(300_000);
+    await open(page, { mode: 'linear', results: 'single', reflow: 'on' });
+    await addVisibilityRule(page, FL1_OFF);
+    await holdNextRerender(page);
+    await editFl2LabelText(page);
+    await insideHeldRerender(page);
+    await evaluateWithRetainedPromise(page, async (known) => {
+      const typed = window.__GBDRAW_APP__.setFeatureVisibilityRuleField(0, 'value', '^(A');
+      if (known) await typed;
+      window.__RERENDER_HOLD__.release();
+      delete window.__GBDRAW_TEST_HOOKS__.beforeDiagramGenerationResponse;
+      await typed;
+    }, verdict === 'known');
+    await settleLive(page);
+    expect(await liveFailures(page), 'the page reports the rule error; the rerender did not fail').toEqual({ rule: 'REGEX_SYNTAX', rerender: null });
+    await evaluateWithRetainedPromise(page, () => window.__GBDRAW_APP__.setFeatureVisibilityRuleField(0, 'value', '^fl1$'));
+    await settleLive(page);
+    expect(await liveFailures(page), 'restoring the value clears the rule error').toEqual({ rule: null, rerender: null });
+    await expectLiveEqualsGenerate(page, { allowed: [], label: `a rejected rule value typed inside the label text edit's rerender (${verdict})` });
+  });
+}
+// OV-4001: a label text edit made while the visibility table is rejected asks
+// for a rerender that reads that table and fails, as a Generate would. Restoring
+// the value runs it again: the failure notice goes, and live draws the edit as
+// Generate does.
+test('a label text edit made while a visibility rule value is rejected is drawn once the value is restored, Auto Reflow on', async ({ page }) => {
+  test.setTimeout(300_000);
+  await open(page, { mode: 'linear', results: 'single', reflow: 'on' });
+  await addVisibilityRule(page, FL1_OFF);
+  await evaluateWithRetainedPromise(page, () => window.__GBDRAW_APP__.setFeatureVisibilityRuleField(0, 'value', '^(A'));
+  await settleLive(page);
+  await editFl2LabelText(page);
+  await settleLive(page);
+  expect(await liveFailures(page), 'the rerender read the rejected table and failed, as Generate does').toEqual({ rule: 'REGEX_SYNTAX', rerender: 'REGEX_SYNTAX' });
+  await evaluateWithRetainedPromise(page, () => window.__GBDRAW_APP__.setFeatureVisibilityRuleField(0, 'value', '^fl1$'));
+  await settleLive(page);
+  expect(await liveFailures(page), 'restoring the value runs the rerender again').toEqual({ rule: null, rerender: null });
+  await expectLiveEqualsGenerate(page, { allowed: [], label: 'a label text edit made while the rule value was rejected, value restored' });
 });
 // The random walk's allowance for an Undo covers the edited label alone: a leader
 // lost on any other label is a difference. The test removes one to show it.

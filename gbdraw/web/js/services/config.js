@@ -174,12 +174,14 @@ import {
 } from './svg-result-ingestion.js';
 import {
   admitFeatureCatalog,
+  featureRowTargets,
   featureStateFromCatalog,
   isAdoptedFeatureCatalog,
   validateFeatureCatalog,
   validateFeatureCatalogForImport
 } from './feature-catalog.js';
 import { bindRecordDisplayDrafts, migrateLegacyRecordDisplayDrafts, readRecordDisplayDrafts } from './record-display-model.js';
+import { labelSourceTextsByResult } from './preview-affordances.js';
 import {
   buildOrthogroupFeatureIndex,
   enrichFeaturesWithOrthogroups,
@@ -3411,7 +3413,8 @@ export const savedResultEdits = (data, mode, setEditorState, sessionVersion, sou
     rules: savedSpecificRules(rules),
     legendRekeys,
     mode,
-    resultsRecordPythonPaint: sourceFacts.resultsRecordPythonPaint
+    resultsRecordPythonPaint: sourceFacts.resultsRecordPythonPaint,
+    featureOverrides: featureOverridesForState(slice?.features?.featureOverrides)
   };
 };
 
@@ -3447,9 +3450,10 @@ const savedLegendRekeys = (rules, kept) => {
  */
 const admitLoadedSetResults = (logicalResults, { featureCatalog, mode, selectedFeatureTypes, savedEdits, legacy = null }) => {
   const catalogAdmission = admitFeatureCatalog(featureCatalog, logicalResults, { adopt: true, mode });
+  const labelSources = labelSourceTextsByResult(savedEdits?.featureOverrides, (row) => featureRowTargets(catalogAdmission, row));
   return admitCurrentSessionResults(
     createCurrentSessionResultSource(logicalResults, catalogAdmission),
-    { mutationPlan: createSavedResultPlan(logicalResults, catalogAdmission, savedEdits, legacy), selectedFeatureTypes }
+    { mutationPlan: createSavedResultPlan(logicalResults, catalogAdmission, savedEdits, legacy, labelSources), selectedFeatureTypes }
   );
 };
 
@@ -4976,12 +4980,12 @@ export const adoptCanonicalRenderArtifacts = (
     bindDrawingInputFileTree(state.inputFiles, inputs, 'c_conservation_sequence_sources', nextCircularState.sequenceSources);
     // Show Comparison Rings stays the drawing's: a Generate searched the rings
     // only while it was on, and an adopted committed request leaves a draft
-    // that turned it off since (OV-2818).
+    // that turned it off since (OV-2818). The ring width and gap stay the
+    // draft's too: the request read them from the draft, so they differ only
+    // by an edit made while the search ran, which stays (OV-3959).
     if (nextCircularState.projectedConservation) {
       drawing.circularConservation.source = 'losat';
       drawing.circularConservation.reference = nextCircularState.projectedConservation.reference;
-      drawing.circularConservation.ring_width = nextCircularState.projectedConservation.ring_width;
-      drawing.circularConservation.ring_gap = nextCircularState.projectedConservation.ring_gap;
       drawing.circularConservation.series.splice(
         0,
         drawing.circularConservation.series.length,
@@ -5562,7 +5566,7 @@ const applyFiles = (filesData, {
   // OV-2867: the cards as loaded, which an older Session's flat record
   // positions count over (`legacyCircularRecordKeys`); refs once bound.
   const loadedCards = /** @type {CircularCardMark[]} */ (/** @type {unknown} */ (loadedInputs
-    .map(({ uid, primaryFile, pairedFile }) => ({ uid, primaryFile, pairedFile, recordCount: null }))));
+    .map(({ uid, primaryFile, pairedFile }) => ({ uid, primaryFile, pairedFile, recordIds: null }))));
   targetState.files.c_legacy_record_cards = legacyRecordPositions && cardsTakeLegacyRecordPositions(circularSources)
     ? loadedCards : null;
   // A Depth slot holds a list. The rows of a record-major matrix stand for the

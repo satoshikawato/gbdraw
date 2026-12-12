@@ -19,6 +19,7 @@ from typing import Sequence
 
 from Bio.SeqRecord import SeqRecord
 
+from gbdraw.auto_sizes import CircleLengths
 from gbdraw.core.record_metadata import WINDOW_OF_ANNOTATION, record_identity_key, record_window_span
 from gbdraw.exceptions import ValidationError
 from gbdraw.layout.record_coordinates import CirclePlace, RecordDisplayTransform
@@ -115,16 +116,39 @@ class CircleUnits:
     placed: tuple[tuple[RecordUnit, CirclePlace], ...]
     hidden: tuple[RecordUnit, ...]
     gap_bp: int
+    lengths: CircleLengths
 
     @property
     def display_length(self) -> int:
-        return self.placed[0][1].length
+        return self.lengths.display_length
 
 
 def left_off_circle(unit: RecordUnit, min_length_bp: int) -> bool:
     """Whether one circle leaves ``unit`` out: it is shorter than ``min_length_bp``, the shortest record drawn."""
 
-    return unit.length < min_length_bp
+    return _left_off(unit.length, min_length_bp)
+
+
+def _left_off(length: int, min_length_bp: int) -> bool:
+    return length < min_length_bp
+
+
+def _gap_bp(drawn_bases: int, gaps: int, gap_degrees: float) -> int:
+    """The display bases of one gap: ``gap_degrees`` of a circle whose records take the rest."""
+
+    return math.ceil(gap_degrees * drawn_bases / (360.0 - gaps * gap_degrees)) if gap_degrees > 0 else 0
+
+
+def circle_lengths(lengths: Sequence[int], *, gap_degrees: float, min_length_bp: int) -> CircleLengths | None:
+    """The lengths of one circle of records of ``lengths``, as ``circle_units`` lays them out, which the Auto
+    values of the drawing follow (``gbdraw.auto_sizes.CircleLengths``); None where ``circle_units`` refuses the
+    circle (no record drawn, or no room for the gaps)."""
+
+    drawn = [int(length) for length in lengths if not _left_off(int(length), min_length_bp)]
+    if not drawn or not math.isfinite(gap_degrees) or gap_degrees < 0 or len(drawn) * gap_degrees >= 360.0:
+        return None
+    bases = sum(drawn)
+    return CircleLengths(bases, bases + len(drawn) * _gap_bp(bases, len(drawn), gap_degrees), max(drawn))
 
 
 def circle_units(units: Sequence[RecordUnit], *, gap_degrees: float, min_length_bp: int) -> CircleUnits:
@@ -150,21 +174,21 @@ def circle_units(units: Sequence[RecordUnit], *, gap_degrees: float, min_length_
             f"{gaps} records with gaps of {gap_degrees:g} degrees leave no room on one circle; use a smaller gap.",
             diagnostic={"code": "INPUT_INVALID"},
         )
-    bases = sum(unit.length for unit in drawn)
-    gap_bp = math.ceil(gap_degrees * bases / (360.0 - gaps * gap_degrees)) if gap_degrees > 0 else 0
-    display_length = bases + gaps * gap_bp
+    lengths = circle_lengths([unit.length for unit in drawn], gap_degrees=gap_degrees, min_length_bp=min_length_bp)
+    assert lengths is not None  # the checks above refuse what circle_lengths does not lay out
+    gap_bp = _gap_bp(lengths.drawn_bases, gaps, gap_degrees)
+    display_length = lengths.display_length
     spans: list[tuple[int, int]] = []
     offset = gap_bp // 2
     for unit in drawn:
         spans.append((offset, unit.length))
         offset += unit.length + gap_bp
-    longest = max(unit.length for unit in drawn)
     record_spans = tuple(spans)
     placed = tuple(
-        (unit, CirclePlace(start, display_length, longest, position, record_spans))
+        (unit, CirclePlace(start, display_length, lengths.scale_length, position, record_spans))
         for position, (unit, (start, _)) in enumerate(zip(drawn, spans, strict=True))
     )
-    return CircleUnits(placed, hidden, gap_bp)
+    return CircleUnits(placed, hidden, gap_bp, lengths)
 
 
-__all__ = ["CircleUnits", "RecordUnit", "circle_units", "left_off_circle", "record_units"]
+__all__ = ["CircleUnits", "RecordUnit", "circle_lengths", "circle_units", "left_off_circle", "record_units"]

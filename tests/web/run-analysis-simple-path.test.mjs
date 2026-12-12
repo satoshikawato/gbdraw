@@ -254,9 +254,12 @@ const {
   buildLosatCachePayload,
   createRunAnalysis,
   executeCanonicalRenderCandidate,
+  legendRowMatchesPort,
   requireLegacyProteinReferencesMigrate,
   showDiagramProgress
 } = await import('../../gbdraw/web/js/app/run-analysis.js');
+const { createRulePreparation } = await import('../../gbdraw/web/js/app/rule-matching.js');
+const { ruleMatcher } = await import('../../gbdraw/web/js/services/rule-matchers.js');
 const {
   linearComparisonEdgeKey,
   resolveLinearComparisonPlan
@@ -323,7 +326,7 @@ const {
 
 const artifactSnapshots = createHistorySnapshotService({
   state,
-  fileStore: createInputFileStore(),
+  registerFile: createInputFileStore().registerFile,
   nextTick: window.Vue.nextTick,
   buildUiStateData,
   applyUiStateData,
@@ -427,7 +430,8 @@ const generatedArtifactHandleOptions = {
   closeLabelTextScopeDialog: () => {},
   clearLabelBuildNotices: () => {},
   startLegendFactsDraw: () => () => {},
-  moveDrawnPaint: () => {},
+  // The ring owner's install (OV-2445); these tests search no comparison ring.
+  installAdoptedRings: () => {},
   nextTick: window.Vue.nextTick,
   waitForAfterPaint: async () => {}
 };
@@ -684,6 +688,55 @@ test('superseded canonical execution stops before catalog and SVG admission', as
   assert.equal(outcome.status, 'superseded');
   assert.equal(admissions, 0);
   assert.equal(commits, 0);
+});
+
+// A Legend row stroke reaches the features in the row, which their rule
+// matches decide: a render whose drawing holds one prepares the matches on the
+// catalog it admits before its commit reads them, and is superseded when the
+// run went stale meanwhile.
+test('a render prepares the admitted catalog\'s matches before its commit, and is superseded when stale after it', async () => {
+  const order = [];
+  const run = (prepareAdmittedMatches, shouldAdmit = () => true) => executeCanonicalRenderCandidate({
+    canonical: { renderRequest: { schema: CANONICAL_REQUEST_SCHEMA }, resources: {} },
+    mode: 'linear',
+    generationExecutor: async () => ({ results: [{ name: 'out.svg', content: '<svg/>' }], metadata: {} }),
+    shouldAdmit,
+    catalogAdmission: () => { order.push('admit'); return { catalog: null, featureState: {} }; },
+    prepareAdmittedMatches,
+    prepareCommit: () => { order.push('commit'); return {}; }
+  });
+  assert.equal((await run(async () => { order.push('prepare'); return true; })).status, 'ok');
+  assert.deepEqual(order.splice(0), ['admit', 'prepare', 'commit']);
+  let current = true;
+  assert.equal((await run(async () => { current = false; return true; }, () => current)).status, 'superseded');
+  assert.deepEqual(order.splice(0), ['admit'], 'the run went stale during the preparation');
+  assert.equal((await run(async () => false)).status, 'superseded');
+  assert.deepEqual(order.splice(0), ['admit'], 'the preparation went stale');
+  assert.equal((await run(null)).status, 'ok');
+  assert.deepEqual(order.splice(0), ['admit', 'commit'], 'a render without the port commits at once');
+});
+
+test('only a drawing with a Legend row stroke prepares the admitted features, with the rules the render draws', async () => {
+  const calls = [];
+  const prepare = async (...args) => { calls.push(args); return { rules: [] }; };
+  const drawing = { id: 'drawing-1' };
+  const rules = [{ feat: 'CDS', qual: 'gene', val: '^ND', color: '#2266aa', cap: 'Complex I' }];
+  assert.equal(legendRowMatchesPort(prepare, drawing, { legendStrokeOverrides: {}, manualSpecificRules: rules }), null);
+  assert.equal(legendRowMatchesPort(prepare, drawing, {}), null);
+  const port = legendRowMatchesPort(prepare, drawing, { legendStrokeOverrides: { 'Complex I': { strokeColor: '#e63946' } }, manualSpecificRules: rules });
+  const extracted = [{ svg_id: 'f1' }];
+  const biological = [{ id: 'b1' }, extracted[0]];
+  assert.equal(await port({ featureState: { extractedFeatures: extracted, biologicalFeatures: biological } }), true);
+  assert.equal(calls.length, 1);
+  const [preparedDrawing, isCurrent, , preparation] = calls[0];
+  assert.equal(preparedDrawing, drawing);
+  assert.equal(isCurrent(), true);
+  assert.equal(preparation.rules, rules);
+  assert.equal(preparation.asGiven, true);
+  assert.deepEqual(preparation.targets, [extracted[0], biological[0]]);
+  assert.ok(preparation.targets[0] === extracted[0] && preparation.targets[1] === biological[0], 'the admitted objects themselves');
+  const stale = legendRowMatchesPort(async () => null, drawing, { legendStrokeOverrides: { 'Complex I': {} }, manualSpecificRules: rules });
+  assert.equal(await stale({ featureState: { extractedFeatures: [], biologicalFeatures: [] } }), false);
 });
 
 test('canonical execution carries the Worker comparison table ID warnings to the committed Result', async () => {
@@ -4441,4 +4494,183 @@ test('a gzip Circular reference stages for the LOSAT ring plan as Generate names
   const stagedBytes = Buffer.from(await staged.blob.arrayBuffer());
   assert.deepEqual(stagedBytes, chosen);
   assert.equal(gunzipSync(stagedBytes).toString('utf8'), text);
+});
+
+// OV-3950: a Generate's drawing takes the rows it moves to new record keys before its Result mounts; a Generate
+// rolled back after that (here a Cancel while the new Result mounts) puts back what its artifact handle does not
+// hold: the Feature placements, the annotation sets and the removal count.
+test('a Generate rolled back after it moved a record\'s rows puts back placements, annotation sets and the removal count', async () => {
+  const { setFeaturePlacementRow } = await import('../../gbdraw/web/js/services/drawing/feature-edits.js');
+  const { ANNOTATION_SETS_SLICE } = await import('../../gbdraw/web/js/services/drawing/annotation-sets.js');
+  const { buildDisambiguatedRecordEntries } = await import('../../gbdraw/web/js/services/record-options.js');
+  installShownDrawing('circular');
+  modeDrawing(state, 'circular').inputType.value = 'gb';
+  const drawing = state.activeDrawing();
+  drawing.form.prefix = 'moved-rows';
+  drawing.form.show_depth = false;
+  drawing.form.multi_record_canvas = false;
+  drawing.adv.circular_track_slots_enabled = false;
+  drawing.circularConservation.enabled = false;
+  drawing.annotationSets.splice(0);
+  setCircularFile(new AuditFile(['LOCUS movedrows\nORIGIN\n        1 acgtacgt\n//\n'], 'moved-rows.gb'));
+  Object.assign(modeDrawing(state, 'circular').files, boundFiles({
+    c_depth: [], c_conservation_blasts: [], c_conservation_fastas: [], c_conservation_sequence_sources: []
+  }));
+  modeDrawing(state, 'circular').circularRecordList.value = [];
+  Object.assign(modeDrawing(state, 'circular').circularRecordDiscovery, { status: 'idle', error: '', inputType: '', sources: [] });
+  // Card record-1 holds two records; the committed request drew a region of its record 2 under the card's key,
+  // and this Generate draws the record under its own key: its rows move from `record-1` to `record-1:2`.
+  const identitySources = {
+    mode: 'circular',
+    cards: new Map([['record-1', buildDisambiguatedRecordEntries([{ recordId: 'r1' }, { recordId: 'r2' }])]])
+  };
+  const committedRecords = [{ recordKey: 'record-1', cardinality: 'exactly_one', selector: { kind: 'recordIndex', index: 1 },
+    windows: [{ start: 1, end: 4, reverseComplement: false, column: null }] }];
+  const placementRow = { recordKey: 'record-1', biologicalFeatureId: 'f1', placement: { kind: 'main' } };
+  setFeaturePlacementRow(drawing.slices.featureEdits, JSON.stringify(['record-1', 'f1']), placementRow);
+  ANNOTATION_SETS_SLICE.install(drawing.slices.annotationSets, { annotationSets: [{ id: 'set', annotations: [
+    { target: { kind: 'featureIdentity', recordKey: 'record-1', biologicalFeatureId: 'f1' } }
+  ] }] });
+  state.featureEditRemovalCount.value = 3;
+  const before = structuredClone({
+    placements: drawing.featurePlacementOverrides,
+    annotationSets: drawing.annotationSets,
+    removed: state.featureEditRemovalCount.value
+  });
+  let atMount = null;
+  let runner;
+  const previewRuntime = createImmediatePreviewRuntime({
+    onEvent(name) {
+      if (name !== 'test.preview-mounted') return;
+      atMount = structuredClone({ placements: Object.keys(drawing.featurePlacementOverrides),
+        annotationKeys: drawing.annotationSets.flatMap((set) => set.annotations.map((item) => item.target.recordKey)) });
+      runner.cancelRunAnalysis();
+    }
+  });
+  runner = wireGeneratedArtifactRuntimeOwner(createRunAnalysis({
+    ...generatedArtifactHandleOptions,
+    previewRuntime,
+    state,
+    recordDisplayRows: { value: [] },
+    readRecordIdentitySources: async () => identitySources,
+    // No source is replaced: the move alone decides the rows.
+    isCurrentFeature: () => true,
+    getCommittedCanonicalSession: () => ({ renderRequest: { mode: 'circular', records: committedRecords }, resources: {} }),
+    writeSessionDocumentFile,
+    serializeCanonicalFiles: (_snapshot, _catalog, activeDrawing) => serializeActiveRenderFiles(state, activeDrawing),
+    adoptCanonicalRenderArtifacts: () => {},
+    validateAnnotationTargets: () => '',
+    prepareCandidateCommit: ({ generationResponse, catalogAdmission, featureColorOverrides }) => ({
+      results: structuredClone(generationResponse.results),
+      featureState: featureStateFromCatalog(catalogAdmission.catalog),
+      featureColorOverrides: structuredClone(featureColorOverrides)
+    }),
+    resetPreviewViewport: () => {}
+  }));
+  workerHelperResponses.splice(0, workerHelperResponses.length, {
+    ok: true,
+    result: { records: [{ selector: '#1', record_id: 'movedrows', record_length: 8 }] }
+  });
+  const generated = result('moved-rows.svg', 'moved-rows');
+  workerResponses.push(response(generated, validCatalog(generated.name)));
+  const outcome = await runner.runAnalysis();
+  const request = workerMessages.filter(({ type }) => type === 'run').at(-1).payload.request;
+  assert.deepEqual(outcome, { status: 'canceled' }, JSON.stringify([state.errorLog.value, request.records]));
+  // The drawing had taken the moved rows when the Result mounted.
+  assert.deepEqual(atMount, { placements: [JSON.stringify(['record-1:2', 'f1'])], annotationKeys: ['record-1:2'] });
+  assert.deepEqual(structuredClone({
+    placements: drawing.featurePlacementOverrides,
+    annotationSets: drawing.annotationSets,
+    removed: state.featureEditRemovalCount.value
+  }), before);
+  drawing.annotationSets.splice(0);
+  setFeaturePlacementRow(drawing.slices.featureEdits, JSON.stringify(['record-1', 'f1']), null);
+  state.featureEditRemovalCount.value = 0;
+});
+
+// The admitted features reach the rule preparation through both hops of a
+// Generate (`prepareAndAdmitCandidate`, then the preparation's
+// `prepareCandidate`): the commit reads the row matches of the admitted
+// catalog's objects, not of the page's previous features. Keep this case last
+// in the file: the page state its two Generates leave (features whose matches
+// are known) fails the earlier cases, which pass no `isCurrentFeature`.
+test('a Generate with a Legend row stroke prepares the rule matches of the catalog it admits', async () => {
+  installShownDrawing('linear');
+  modeDrawing(state, 'linear').inputType.value = 'gb';
+  const drawing = state.activeDrawing();
+  drawing.form.prefix = 'row-stroke';
+  drawing.form.show_depth = false;
+  drawing.form.multi_record_canvas = false;
+  drawing.linearRecordLayoutEnabled.value = false;
+  drawing.linearRecordRows.splice(0);
+  drawing.linearComparisonPlan.mode = 'none';
+  drawing.linearComparisonPlan.edges.splice(0);
+  drawing.annotationSets.splice(0);
+  drawing.linearSeqs.splice(0, drawing.linearSeqs.length, {
+    uid: 'row-stroke', gb: bound(new AuditFile(['LOCUS rowstroke\nORIGIN\n        1 acgtacgtac\n//\n'], 'row-stroke.gb')),
+    gff: null, fasta: null, depth: null, blast: null, losat_gencode: 1, definition: '', record_subtitle: '',
+    region_record_id: '', region_start: null, region_end: null, region_reverse: false, windows: []
+  });
+  Object.assign(drawing.adv, { linear_track_slots_enabled: false, linear_track_slots: [] });
+  /** @type {number[]} */
+  const evaluated = [];
+  const rulePreparation = createRulePreparation({
+    state,
+    evaluate: async ({ features }) => {
+      evaluated.push(features.length);
+      return { matches: features.map(() => [0]), priorities: features.map(() => [0]) };
+    }
+  });
+  const admitted = [];
+  const runner = wireGeneratedArtifactRuntimeOwner(createRunAnalysis({
+    ...generatedArtifactHandleOptions,
+    state,
+    rulePreparation,
+    isCurrentFeature: () => true,
+    writeSessionDocumentFile,
+    serializeCanonicalFiles: (snapshot, recordCatalog, activeDrawing) => (
+      serializeActiveRenderFiles(state, activeDrawing, snapshot)
+    ),
+    prepareLinearRecordCatalog: async () => ({ catalog: { mode: 'linear', status: 'ready', records: [] }, error: '' }),
+    adoptCanonicalRenderArtifacts: () => {},
+    validateAnnotationTargets: () => '',
+    prepareCandidateCommit: ({ generationResponse, catalogAdmission, featureColorOverrides }) => {
+      admitted.push(catalogAdmission.featureState);
+      return {
+        results: structuredClone(generationResponse.results),
+        featureState: featureStateFromCatalog(catalogAdmission.catalog),
+        featureColorOverrides: structuredClone(featureColorOverrides)
+      };
+    },
+    resetPreviewViewport: () => {}
+  }));
+  const generate = async (name) => {
+    const generated = result(`${name}.svg`, name);
+    workerResponses.push(response(generated, validCatalog(generated.name)));
+    assert.deepEqual(await runner.runAnalysis(), { status: 'ok' }, JSON.stringify(state.errorLog.value));
+  };
+  try {
+    await generate('row-stroke-1');
+    const previous = state.extractedFeatures.value;
+    assert.equal(previous.length, 1);
+    const rule = { feat: 'CDS', qual: 'product', val: 'audit', color: '#2266aa', cap: 'Audit row' };
+    drawing.manualSpecificRules.splice(0, drawing.manualSpecificRules.length, rule);
+    drawing.legendStrokeOverrides['Audit row'] = { strokeColor: '#e63946', strokeWidth: 2 };
+    evaluated.splice(0);
+    await generate('row-stroke-2');
+    const rendered = [...admitted.at(-1).renderedFeaturesByResult[0].values()];
+    assert.equal(rendered.length, 1);
+    assert.ok(rendered.every((feature) => !previous.includes(feature)), 'the admitted catalog holds new objects');
+    const matcher = ruleMatcher([rule]);
+    assert.ok(
+      rendered.every((feature) => matcher.firstIfKnown(feature) !== undefined),
+      'the commit reads the matches of the admitted features'
+    );
+    // The page's features first (the request's rules), then the admitted ones (the commit's row strokes):
+    // each time the rendered feature and its biological feature.
+    assert.deepEqual(evaluated, [2, 2]);
+  } finally {
+    drawing.manualSpecificRules.splice(0);
+    delete drawing.legendStrokeOverrides['Audit row'];
+  }
 });

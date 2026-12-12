@@ -47,10 +47,15 @@ jobs:
         run: |
           python -m pip install -e ".[dev]"
           npm ci
-          npx playwright install --with-deps chromium
-          python tools/prepare_browser_wheel.py
       - name: Install the managed LOSAT runtime
         uses: ./.github/actions/managed-losat
+      - name: Install Playwright Chromium and system packages
+        timeout-minutes: 13
+        uses: ./.github/actions/playwright-install
+        with:
+          runner: npx
+      - name: Prepare the browser wheel
+        run: python tools/prepare_browser_wheel.py
       - name: Cache the test inputs
         uses: ./.github/actions/test-data-cache
       - name: Run all public Gallery parity owners
@@ -90,9 +95,12 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - name: Install Chromium for the startup check
-        run: |
-          npm ci
-          npx playwright install --with-deps chromium
+        run: npm ci
+      - name: Install Playwright Chromium and system packages
+        timeout-minutes: 13
+        uses: ./.github/actions/playwright-install
+        with:
+          runner: npx
       - name: Check the hosted site
         env:
           GITHUB_TOKEN: ${{ github.token }}

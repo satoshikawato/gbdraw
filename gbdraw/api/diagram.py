@@ -14,6 +14,7 @@ import copy
 import logging
 import math
 import re
+import warnings
 from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
@@ -112,13 +113,16 @@ from gbdraw.api.options import (
     resolve_linear_diagram_options,
 )
 from gbdraw.auto_sizes import (
+    circle_sliding_window,
     depth_sliding_window,
     determine_length_parameter,
     feature_density_windows,
+    one_circle_track_ratio_factors,
     record_sliding_windows,
 )
 from gbdraw.canvas import CircularCanvasConfigurator, LinearCanvasConfigurator
 from gbdraw.comparisons.losat_runtime import AUTOMATIC_LOSAT_BIN, LosatCacheWrite
+from gbdraw.comparisons.losat_jobs import losatp_job_specs
 from gbdraw.config.models import (
     CircularRenderProfile,
     GbdrawConfig,
@@ -185,6 +189,7 @@ from gbdraw.io.colors import (
     read_color_table,
     resolve_color_to_hex,
 )
+from gbdraw.labels.circular import DrawnLabelPass
 from gbdraw.labels.circular_capacity import label_capacity_unchecked
 from gbdraw.labels.circular_fit import (
     CircularLabelFitSearch,
@@ -227,7 +232,9 @@ from gbdraw.layout.figure_size import (
     FigurePrimaryItem,
     LargerFigure,
     MeasuredBase,
+    BaseLengthFit,
     check_figure_height,
+    emit_caught_warnings,
     figure_size_excess,
     figure_size_parts,
     figure_size_refusal,
@@ -235,10 +242,11 @@ from gbdraw.layout.figure_size import (
     fit_base_length,
     larger_figure,
 )
+from gbdraw.layout.linear import RecordCaptionsLeftOut
 from gbdraw.layout.linear_multi_record import (
     grid_display_pairs,
+    linear_search_edges,
     record_key_at,
-    record_pairs_between_adjacent_rows,
     stable_record_keys,
 )
 from gbdraw.layout.linear_wrap import (
@@ -357,6 +365,8 @@ class LinearDiagramMetadata:
     comparison_warnings: tuple[ComparisonRecordIdWarning, ...] = ()
     # The rows each comparison table had and kept by the thresholds (input summary).
     comparison_tallies: tuple[ComparisonTableTally, ...] = ()
+    # The rows of whole records that left out record captions which would overlap (input summary).
+    record_captions_left_out: tuple[RecordCaptionsLeftOut, ...] = ()
     # Each record's search-frame binding, set by the plan's build when the
     # values above hold source-bound results: a Session stores them in F (R5).
     search_frame_bindings: tuple[ComparisonRecordBinding, ...] = ()
@@ -2343,14 +2353,18 @@ class _LinearComparisonModes(NamedTuple):
     """The normalized comparison options of a Linear assembly."""
 
     protein_blastp_mode: str
+    # The (query, subject) pairs a Pairwise search compares: the listed pairs, else on rows that do not stand one
+    # record each in record order every pair of adjacent rows read from the upper row (OV-3870); None for the
+    # consecutive records.
     protein_pairs: tuple[tuple[int, int], ...] | None
     pairwise_match_style: str
     collinearity_anchor_mode: CollinearityAnchorMode
     collinearity_search_scope: CollinearitySearchScope
     collinearity_color_mode: CollinearityColorMode
     orthogroup_membership_mode: OrthogroupMembershipMode
-    # The displayed pairs of a computed protein analysis when a row holds
-    # several records: every pair across adjacent rows (OV-2297, OV-2371, OV-3248).
+    # The displayed pairs of a Similarity groups or Collinear analysis (searched
+    # or given as blocks) when a row holds several records: every pair across
+    # adjacent rows (OV-2297, OV-2371, OV-3248); Pairwise reads protein_pairs.
     row_comparison_pairs: tuple[tuple[int, int], ...] | None
 
 
@@ -2521,25 +2535,27 @@ def _linear_comparison_modes(
 
     protein_blastp_mode = losatp_analysis_mode(inputs.losat_search)
     protein_pairs = _linear_protein_pairs(records, inputs, layout)
+    rows = resolve_record_row_positions(records, layout.multi_record_positions if layout is not None else None)[1]
     searched_pairs = protein_pairs
-    if searched_pairs is None and protein_blastp_mode == LOSATP_MODE_WIRE["pairwise"]:
-        # Pairwise without listed pairs searches every adjacent-row pair (OV-3728).
-        searched_pairs = record_pairs_between_adjacent_rows(
-            resolve_record_row_positions(records, layout.multi_record_positions if layout is not None else None)[1]
-        )
+    row_comparison_pairs: tuple[tuple[int, int], ...] | None = None
+    if protein_blastp_mode != LOSATP_NO_SEARCH_MODE:
+        # The searched edges come from the owner the Session loader reads too (OV-3883).
+        search_edges = linear_search_edges(protein_blastp_mode, listed_pairs=protein_pairs, rows_by_record=rows)
+        if protein_blastp_mode == LOSATP_MODE_WIRE["pairwise"]:
+            protein_pairs = search_edges
+            searched_pairs = losatp_job_specs(
+                protein_blastp_mode, record_count=len(records), pairs=protein_pairs, infer_orthogroups=False
+            )
+        else:
+            row_comparison_pairs = search_edges
+    if inputs.collinearity_blocks is not None:
+        row_comparison_pairs = grid_display_pairs(rows)
     _refuse_pairs_of_two_sources(searched_pairs, inputs.linear_comparisons)
     pairwise_match_style = normalize_pairwise_match_style(inputs.pairwise_match_style)
     anchor_mode = normalize_collinearity_anchor_mode(str(inputs.collinearity_anchor_mode))
     search_scope = normalize_collinearity_search_scope(str(inputs.collinearity_search_scope))
     color_mode = normalize_collinearity_color_mode(str(inputs.collinearity_color_mode))
     membership_mode = normalize_orthogroup_membership_mode(str(inputs.orthogroup_membership_mode))
-    row_comparison_pairs: tuple[tuple[int, int], ...] | None = None
-    if (
-        (protein_blastp_mode != LOSATP_NO_SEARCH_MODE or inputs.collinearity_blocks is not None)
-        and layout is not None
-    ):
-        _ordered_indices, analysis_rows = resolve_record_row_positions(records, layout.multi_record_positions)
-        row_comparison_pairs = grid_display_pairs(analysis_rows)
     return _LinearComparisonModes(
         protein_blastp_mode, protein_pairs, pairwise_match_style, anchor_mode, search_scope, color_mode,
         membership_mode, row_comparison_pairs,
@@ -2721,9 +2737,8 @@ def _linear_protein_frames(
     if modes.protein_blastp_mode == "pairwise":
         # The listed pairs, else a row layout's pairs, else consecutive records;
         # one plan for every pair, so records of one file share a database.
-        pairwise_pairs = modes.protein_pairs if modes.protein_pairs is not None else modes.row_comparison_pairs
-        cache_filenames = _linear_losat_cache_filenames(records, presentations, pairwise_pairs)
-        analysis = _linear_protein_analysis(assembly, features, "pairwise", cache_filenames, pairwise_pairs)
+        cache_filenames = _linear_losat_cache_filenames(records, presentations, modes.protein_pairs)
+        analysis = _linear_protein_analysis(assembly, features, "pairwise", cache_filenames, modes.protein_pairs)
         return analysis.comparisons, inputs.orthogroups, None
     if modes.protein_blastp_mode == "orthogroup":
         cache_filenames = _linear_losat_cache_filenames(records, presentations, modes.row_comparison_pairs)
@@ -2888,6 +2903,7 @@ def _linear_build_result(
             collinearity_result=comparisons.collinearity_result,
             comparison_warnings=getattr(canvas, "_gbdraw_comparison_record_id_warnings", ()),
             comparison_tallies=getattr(canvas, "_gbdraw_comparison_tallies", ()),
+            record_captions_left_out=getattr(canvas, "_gbdraw_record_captions_left_out", ()),
             wrap=wrap_summary,
             record_translations=tuple(
                 LinearRecordTranslation(record_key=key, x=x, y=y)
@@ -3380,6 +3396,7 @@ def _compose_circular_record(
             species=inputs.species,
             strain=inputs.strain,
             plot_title=title.title or None if title.definition_profile == "shared_common" else None,
+            label_pass=inputs._label_pass,
             definition_position="center",
             definition_profile=title.definition_profile,
             # The tracks are placed around the definition drawn without the plot title (OV-1710).
@@ -3602,9 +3619,7 @@ def _assemble_one_circle(
     drawn_indexes = [unit.record_index for unit, _place in circle_layout.placed]
     record_features = inputs._resolved_record_features
     # One GC window and step for the bases of the records the circle draws, unless the caller set them.
-    [(auto_window, auto_step)] = record_sliding_windows(
-        "circular", (sum(unit.length for unit, _place in circle_layout.placed),), inputs.cfg
-    )
+    auto_window, auto_step = circle_sliding_window(circle_layout.lengths, inputs.cfg)
     return assemble_circular_diagram_from_record(
         records[first],
         replace(
@@ -3975,6 +3990,7 @@ def _grid_record_drawing(
             center_reserved_radius=inputs.center_reserved_radius,
             circular_track_slots=tracks.slots,
             _implicit_track_stack=tracks.implicit,
+            _label_pass=inputs._label_pass,
             feature_density_tracks=inputs.feature_density_tracks,
             circular_track_axis_index=tracks.axis_index,
             _resolved_annotations=grid.annotations,
@@ -4277,7 +4293,8 @@ def _unfit_row_verification(error: ValidationError) -> LabelFitVerification | No
     return None
 
 
-_CircularAssemble: TypeAlias = Callable[[GbdrawConfig, Mapping[str, LabelFitValue]], Drawing]
+# A Circular assembly: the configuration, the label fit row's overrides, and whether its labels may be packed.
+_CircularAssemble: TypeAlias = Callable[[GbdrawConfig, Mapping[str, LabelFitValue], DrawnLabelPass], Drawing]
 # The padded content of a Circular map grows about 2 px per px of radius (the map's diameter).
 _CIRCULAR_PX_PER_RADIUS = 2.0
 
@@ -4290,8 +4307,14 @@ class _CircularPass:
     drawing: Drawing
 
 
-def _circular_pass(assemble: _CircularAssemble, cfg: GbdrawConfig) -> _CircularPass:
-    return _CircularPass(cfg, assemble(cfg, {}))
+def _circular_pass(assemble: _CircularAssemble, cfg: GbdrawConfig, label_pass: DrawnLabelPass) -> _CircularPass:
+    return _CircularPass(cfg, assemble(cfg, {}, label_pass))
+
+
+def _packer_skipped(measured: MeasuredBase[_CircularPass] | None) -> bool:
+    """Whether a pass drawn with today's placement left labels it did not try the packer on (CP-D11)."""
+
+    return measured is not None and any(layout.packer_skipped for layout in _circular_label_layouts(measured.built.drawing))
 
 
 def _fitted_circular_pass(
@@ -4304,15 +4327,21 @@ def _fitted_circular_pass(
     (``TRACK_LAYOUT``) is too small; any other error, and any error at the configured radius, is raised. A box the
     smallest drawn map does not fit is refused with that map's parts (D-13). A radius whose labels were not placed
     for lack of room (CAPACITY-STOP) left them out, and so does every smaller radius.
+
+    The search draws its passes with today's label placement first (``"todays"``), as the probes place them, so a
+    figure whose search ends in labels that fit today is drawn as today (CP-D11). Only when its kept pass does not
+    fit (the box or the labels) and a pass skipped the packer (its label layout says so), the search runs again with
+    the packer (``"packed"``). That figure is kept when it fits the box and its labels fit; otherwise today's figure
+    (or refusal) stands. Only the kept search's warnings reach the caller.
     """
 
     radius = float(cfg.canvas.circular.radius)
     first_base = max(1, round(radius))
 
-    def measure(base: int) -> MeasuredBase[_CircularPass] | None:
+    def measure(base: int, label_pass: DrawnLabelPass) -> MeasuredBase[_CircularPass] | None:
         scaled = cfg if base == first_base else _scale_circular_cfg(cfg, scale=base / radius)
         try:
-            built = _circular_pass(assemble, scaled)
+            built = _circular_pass(assemble, scaled, label_pass)
         except ValidationError as error:
             if base < first_base and track_layout_reason(error) is not None:
                 return None
@@ -4325,7 +4354,31 @@ def _fitted_circular_pass(
             left_out=labels_not_placed(_circular_label_layouts(built.drawing)),
         )
 
-    fit = fit_base_length(measure, first_base=first_base, slope=_CIRCULAR_PX_PER_RADIUS)
+    todays: dict[int, MeasuredBase[_CircularPass] | None] = {}
+
+    def today(base: int) -> MeasuredBase[_CircularPass] | None:
+        todays[base] = measure(base, "todays")
+        return todays[base]
+
+    def packed(base: int) -> MeasuredBase[_CircularPass] | None:
+        return measure(base, "packed")
+
+    def search(
+        measured: Callable[[int], MeasuredBase[_CircularPass] | None],
+    ) -> tuple[BaseLengthFit[_CircularPass], tuple[warnings.WarningMessage, ...]]:
+        with warnings.catch_warnings(record=True) as caught:
+            fit = fit_base_length(measured, first_base=first_base, slope=_CIRCULAR_PX_PER_RADIUS)
+        return fit, tuple(caught)
+
+    def fits_with_labels(fit: BaseLengthFit[_CircularPass]) -> bool:
+        return fit.fits and circular_label_outcome(_circular_label_layouts(fit.built.drawing)) == "fits"
+
+    fit, caught = search(today)
+    if not fits_with_labels(fit) and any(_packer_skipped(measured) for measured in todays.values()):
+        packed_fit, packed_caught = search(packed)
+        if fits_with_labels(packed_fit):
+            fit, caught = packed_fit, packed_caught
+    emit_caught_warnings(caught)
     if not fit.fits:
         raise figure_size_refusal(applied_composition_plan(fit.built.drawing), size, primary=map_item)
     return fit.built
@@ -4352,22 +4405,22 @@ def _checked_circular_drawing(
 
     measures = CircularAnnotationMeasures()
 
-    def measured(drawn_cfg: GbdrawConfig, overrides: Mapping[str, LabelFitValue]) -> Drawing:
+    def measured(drawn_cfg: GbdrawConfig, overrides: Mapping[str, LabelFitValue], label_pass: DrawnLabelPass) -> Drawing:
         with kept_annotation_measures(measures):
-            return assemble(drawn_cfg, overrides)
+            return assemble(drawn_cfg, overrides, label_pass)
 
     size = cfg.canvas.figure_size
     if size.requested:
         drawn = _fitted_circular_pass(measured, cfg, size, map_item=map_item)
     else:
-        drawn = _circular_pass(measured, cfg)
+        drawn = _circular_pass(measured, cfg, "packed")
     drawing = drawn.drawing
 
     def verify(overrides: Mapping[str, LabelFitValue]) -> LabelFitVerification:
         try:
             # A row is verified with the full placement and no capacity check, so the rows stay as they were.
             with label_capacity_unchecked():
-                verified = measured(drawn.cfg, overrides)
+                verified = measured(drawn.cfg, overrides, "packed")
         except ValidationError as error:
             unfit = _unfit_row_verification(error)
             if unfit is None:
@@ -4499,7 +4552,9 @@ def build_circular_diagram(
         )
     )
 
-    def assemble(drawn_cfg: GbdrawConfig, overrides: Mapping[str, LabelFitValue]) -> Drawing:
+    def assemble(
+        drawn_cfg: GbdrawConfig, overrides: Mapping[str, LabelFitValue], label_pass: DrawnLabelPass
+    ) -> Drawing:
         config_overrides, row_center_reserved_radius = split_row_option_values(overrides)
         return assemble_circular_diagram_from_record(
             gb_record,
@@ -4550,6 +4605,7 @@ def build_circular_diagram(
             _resolved_annotations=_resolved_annotations,
             _resolved_feature_inputs=feature_inputs,
             _resolved_record_features=_resolved_record_features,
+            _label_pass=label_pass,
             ),
             _record_context=CircularRecordContext(
                 precomputed_depth_track_specs=_precomputed_depth_track_specs,
@@ -4859,21 +4915,14 @@ def build_linear_diagram_result(
     return result
 
 
-# The GC content track of several records on one circle: as wide as this share of its usual width (D-12).
-ONE_CIRCLE_GC_WIDTH_SHARE = 0.5
-
-
 def _one_circle_config(cfg: GbdrawConfig, set_paths: frozenset[str]) -> GbdrawConfig:
     """The geometry several records on one circle take where the caller's config overrides leave it: the GC
-    content track half as wide (D-12); the profile sets their GC defaults (``ONE_CIRCLE_CONFIG_OVERRIDES``).
-    A value the caller sets is kept."""
+    content track half as wide (``one_circle_track_ratio_factors``, D-12); the profile sets their GC defaults
+    (``ONE_CIRCLE_CONFIG_OVERRIDES``). A value the caller sets is kept."""
 
     canvas = cfg.canvas
     if not any(path.startswith("canvas.circular.track_ratio_factors") for path in set_paths):
-        factors = {
-            size: [values[0], values[1] * ONE_CIRCLE_GC_WIDTH_SHARE, *values[2:]]
-            for size, values in canvas.circular.track_ratio_factors.items()
-        }
+        factors = one_circle_track_ratio_factors(canvas.circular.track_ratio_factors)
         canvas = replace(canvas, circular=replace(canvas.circular, track_ratio_factors=factors))
     return replace(cfg, canvas=canvas)
 
@@ -4913,7 +4962,9 @@ def build_circular_multi_diagram(
         normalize_depth_tracks(records, options)
     )
 
-    def assemble(drawn_cfg: GbdrawConfig, overrides: Mapping[str, LabelFitValue]) -> Drawing:
+    def assemble(
+        drawn_cfg: GbdrawConfig, overrides: Mapping[str, LabelFitValue], label_pass: DrawnLabelPass
+    ) -> Drawing:
         config_overrides, row_center_reserved_radius = split_row_option_values(overrides)
         return assemble_circular_diagram_from_records(
             records,
@@ -4964,6 +5015,7 @@ def build_circular_multi_diagram(
             alignment_length=cast(int, options.alignment_length),
             _resolved_feature_inputs=feature_inputs,
             _resolved_record_features=_resolved_record_features,
+            _label_pass=label_pass,
             ),
             layout=layout,
             _record_transforms=_record_transforms,

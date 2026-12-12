@@ -637,8 +637,10 @@ continues to use the current Result.
 Clear the numeric field for **Auto**. Its resolved geometry appears separately
 with units. While the field is empty, the selector chooses the next input's
 unit only; it does not change Auto geometry, create a History step, or enter
-the Session. That preference starts at **×R** and resets when the panel is
-remounted or settings are loaded or reset. History restores a manual value
+the Session. That preference starts at the unit of the field's Auto value
+(**px** for Width, **×R** for Radius), so a number typed over the Auto value
+means what it shows, and resets when the panel is remounted or settings are
+loaded or reset. History restores a manual value
 and its unit, or Auto's empty value; it does not promise to restore Auto's
 next-input preference.
 
@@ -1776,7 +1778,30 @@ one of them) moves the rule, the label, visibility, and stroke edits, the
 Feature placements, and the annotation targets of that record to its new key,
 and a record that the Generate does not draw keeps them until it is drawn
 again. A Generate that also replaces or removes the record's file moves none of
-its edits. **Undo** of that Generate puts them back. Edits made on an "all
+its edits, except after a Replace in the same Circular File card: there each
+record's edits and Depth files go to the record of the new file with its
+accession (its record ID without the version) or, when two records of a file
+share an accession, with its record ID. A new version of a record
+(`NC_000913.3` replaced by `NC_000913.4`) keeps its Depth files but not its
+edits: a feature's ID includes its record ID with the version, so the new
+version's features have other IDs, and Generate removes the edits as it removes
+those of features the new record lacks. A record the new file has no such
+record for keeps neither: the question before the Replace names its Depth
+files, and its edits are not
+moved. Replacing the file removes those Depth files as **Remove Depth TSV**
+does: a Depth row with no width, spacing, or ID you set leaves with its
+series' last file, the last Depth file turns **Show Depth** off, a row that
+starts at or extends to a row that leaves turns off too (the question names it),
+and the Legend name and color of a Depth series left with no file are
+discarded. When those were the only files of a Depth series while another
+series keeps a file, the question also says that the series stays empty and
+that Generate will ask for a file or its removal. One **Undo** restores the
+file, the Depth files, **Show Depth**, the track rows, and the Legend name and
+color. When record IDs repeat or are missing in either file, every record's
+edits and Depth files go to the record at its place in the file. Edits of
+features the new record lacks are removed. Several Replaces before one
+Generate move the edits and the Depth files alike, from the records the last
+Generate drew. **Undo** of that Generate puts them back. Edits made on an "all
 records" card of a gbdraw 0.13.0 Session do not follow its records after the
 first Generate splits the card. Resetting **This feature only** on
 one copy leaves the other copies as they are: a rule that names the shared
@@ -2293,9 +2318,9 @@ input files.
 **Run Info** describes the successful Result. **Source recipe** rebuilds it
 from the original input files and public CLI settings; **Exact replay** uses the
 saved Session and saved analysis files of that Result. Both downloads refer to the
-successful Result, even when controls hold a newer draft. An unavailable Source
-recipe is not shown in the tab; the Run info keeps its reason
-(`sourceRecipe.unavailableReason`), and it never silently omits unsupported settings.
+successful Result, even when controls hold a newer draft. When no Source recipe
+can be built, the tab shows why in one line where the Source recipe would be
+(`sourceRecipe.unavailableReason`); it never silently omits unsupported settings.
 **Search runtime** lists the program and runtime of each displayed LOSAT
 result: the browser Wasm (`wasm`) with the LOSAT build that searched it (a result
 that gbdraw 0.14.4 or earlier searched reads `version not recorded`), or the kind,

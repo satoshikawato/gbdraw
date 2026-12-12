@@ -627,9 +627,14 @@ class RegionDisplayParts:
 
     @classmethod
     def projected(cls, fragments: Iterable[DisplayFragment], transform: RecordDisplayTransform) -> RegionDisplayParts:
-        """The ``fragments`` that ``transform`` projected, with what it says about the record's circle."""
+        """The ``fragments`` that ``transform`` projected, with what it says about the record's circle. A region
+        covers bases, so a 0 bp fragment (a feature's between position, 500^501) is no part of it, as a region on
+        the record's own axis has no empty segment."""
 
-        return cls(tuple(fragments), shares_circle=transform.circle is not None)
+        return cls(
+            tuple(fragment for fragment in fragments if fragment.display_end > fragment.display_start),
+            shares_circle=transform.circle is not None,
+        )
 
 
 @dataclass(frozen=True)

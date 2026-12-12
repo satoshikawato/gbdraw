@@ -234,12 +234,12 @@ test('a record-major Depth matrix follows its records through a Replace and a Mo
   assert.deepEqual(circular.circularSources.map((card) => card.uid), [cardB, cardA]);
   assert.deepEqual(rows(), [['b.tsv'], ['a.tsv'], []]);
   assert.equal(circular.files.c_depth_rows, null);
-  // OV-3706: a Load marks the cards as loaded (their record counts unread); the settled read of the same cards
+  // OV-3706: a Load marks the cards as loaded (their record IDs unread); the settled read of the same cards
   // leaves the rows and gives the one form of a page that never saved: no marks.
   const { markCircularDepthRows } = await import('../../gbdraw/web/js/services/drawing/inputs.js');
   const { circularSourceInputs } = await import('../../gbdraw/web/js/services/input-types.js');
   markCircularDepthRows(circular.slices.inputs, circularSourceInputs('gb', circular.circularSources)
-    .map(({ uid, primaryFile, pairedFile }) => ({ uid, primaryFile, pairedFile, recordCount: null })));
+    .map(({ uid, primaryFile, pairedFile }) => ({ uid, primaryFile, pairedFile, recordIds: null })));
   await app.refreshCircularRecordOrder();
   await settle();
   assert.deepEqual(rows(), [['b.tsv'], ['a.tsv'], []]);
@@ -247,7 +247,9 @@ test('a record-major Depth matrix follows its records through a Replace and a Mo
   // Marks whose records are not the matrix's rows (B marked with 5 records, 7 against 3 rows): the rows cannot be
   // placed and stay for Generate to report; the read still ends the marks, as a second read of the same cards would.
   markCircularDepthRows(circular.slices.inputs, circularSourceInputs('gb', circular.circularSources)
-    .map(({ uid, primaryFile, pairedFile }, index) => ({ uid, primaryFile, pairedFile, recordCount: index === 0 ? 5 : 2 })));
+    .map(({ uid, primaryFile, pairedFile }, index) => ({
+      uid, primaryFile, pairedFile, recordIds: index === 0 ? ['B1', 'x2', 'x3', 'x4', 'x5'] : ['A1', 'A2']
+    })));
   await app.refreshCircularRecordOrder();
   await settle();
   assert.deepEqual(rows(), [['b.tsv'], ['a.tsv'], []]);
@@ -334,13 +336,13 @@ const twoRecordsWithDepth = async (marks) => {
 };
 const depthNames = (drawing) => drawing.files.c_depth?.map((row) => row.map((ref) => ref?.name ?? null)) ?? null;
 
-test('after a Load, whose marks have no record count, the Replace still asks before it removes a Depth file', async () => {
+test('after a Load, whose marks hold no record IDs, the Replace still asks before it removes a Depth file', async () => {
   const { settledCircularCardMarks } = await import('../../gbdraw/web/js/services/record-discovery.js');
   const { markCircularDepthRows } = await import('../../gbdraw/web/js/services/drawing/inputs.js');
   const { unbind } = await twoRecordsWithDepth(null);
-  // As Load writes them (config.js): the cards as loaded, their record counts not read. The first settled read of
+  // As Load writes them (config.js): the cards as loaded, their record IDs not read. The first settled read of
   // the same cards keeps them.
-  markCircularDepthRows(circular.slices.inputs, settledCircularCardMarks(circular).map((mark) => ({ ...mark, recordCount: null })));
+  markCircularDepthRows(circular.slices.inputs, settledCircularCardMarks(circular).map((mark) => ({ ...mark, recordIds: null })));
   const [card] = circular.circularSources.map((source) => source.uid);
   const pending = pickCardFile(card, 'gb', genbank('a.gb', ['A1', 40]));
   await settle();
@@ -637,6 +639,89 @@ test('a History step of another setting while a Replace reads its new file leave
   unbind();
 });
 
+// OV-3846 (D-05): a Replace in the same card continues each record by its
+// record ID when every ID of both files is unique, else by place (D-20), so a
+// file with the same records in another order keeps each Depth row with its
+// record (A's Depth is not drawn on B), and the question names the record
+// whose ID leaves.
+test('a reordered Replace keeps each Depth row with its record ID, through Undo and Redo (OV-3846)', async () => {
+  const history = window.__GBDRAW_HISTORY__;
+  const { unbind } = await twoRecordsWithDepth(null);
+  const [card] = circular.circularSources.map((source) => source.uid);
+  await app.uploadCircularSourceFile(card, 'gb', genbank('ba.gb', ['B1', 50], ['A1', 40]));
+  await settle();
+  assert.equal(app.choicePrompt.show, false, 'no record leaves, so nothing is asked');
+  assert.deepEqual(recordIds(circular), ['B1', 'A1']);
+  assert.deepEqual(depthNames(circular), [[null, 'b.tsv'], ['a.tsv', null]]);
+  await app.undoHistory();
+  await settle();
+  assert.deepEqual(recordIds(circular), ['A1', 'B1']);
+  assert.deepEqual(depthNames(circular), [['a.tsv', null], [null, 'b.tsv']]);
+  await app.redoHistory();
+  await settle();
+  assert.deepEqual(recordIds(circular), ['B1', 'A1']);
+  assert.deepEqual(depthNames(circular), [[null, 'b.tsv'], ['a.tsv', null]]);
+  assert.ok(history.getUndoCount() > 0);
+  unbind();
+});
+
+test('a Replace whose record IDs repeat keeps the Depth rows by place (D-20)', async () => {
+  const { unbind } = await twoRecordsWithDepth(null);
+  const [card] = circular.circularSources.map((source) => source.uid);
+  await app.uploadCircularSourceFile(card, 'gb', genbank('bb.gb', ['B1', 50], ['B1', 50]));
+  await settle();
+  assert.equal(app.choicePrompt.show, false);
+  assert.deepEqual(recordIds(circular), ['B1', 'B1']);
+  assert.deepEqual(depthNames(circular), [['a.tsv', null], [null, 'b.tsv']]);
+  unbind();
+});
+
+test('a Replace whose new file lacks a record ID names that record and keeps the others with theirs', async () => {
+  const { unbind } = await twoRecordsWithDepth(null);
+  const [card] = circular.circularSources.map((source) => source.uid);
+  const pending = app.uploadCircularSourceFile(card, 'gb', genbank('b.gb', ['B1', 50]));
+  await settle();
+  assert.equal(app.choicePrompt.show, true);
+  assert.deepEqual(app.choicePrompt.items, ['#1 A1: a.tsv'], 'A1 leaves, not the record past the new file\'s last one');
+  app.resolveChoicePrompt('replace');
+  await pending;
+  await settle();
+  assert.deepEqual(recordIds(circular), ['B1']);
+  assert.deepEqual(depthNames(circular), [[null, 'b.tsv']]);
+  await app.undoHistory();
+  await settle();
+  assert.deepEqual(depthNames(circular), [['a.tsv', null], [null, 'b.tsv']]);
+  unbind();
+});
+
+test('a reordered Replace in every drawing keeps each drawing\'s Depth rows with their record IDs', async () => {
+  const { bindDrawingInputFileTree, markCircularDepthRows } = await import('../../gbdraw/web/js/services/drawing/inputs.js');
+  const { unbind } = await twoRecordsWithDepth(null);
+  const out = app.drawingList.duplicateDrawing(circular.id);
+  await settle();
+  const copy = state.drawingOf(out.drawingId);
+  bindDrawingInputFileTree(state.inputFiles, copy.slices.inputs, 'c_depth',
+    [[state.inputFiles.registerFile(new File(['1\t1\n'], 'c.tsv')), null], [null, null]]);
+  markCircularDepthRows(copy.slices.inputs, null);
+  const [card] = copy.circularSources.map((source) => source.uid);
+  const pending = app.uploadCircularSourceFile(card, 'gb', genbank('ba.gb', ['B1', 50], ['A1', 40]));
+  await settle();
+  assert.equal(app.choicePrompt.title, 'Replace input file?');
+  app.resolveChoicePrompt('all');
+  await settle();
+  assert.equal(app.choicePrompt.show, false, 'no record leaves in either drawing');
+  await pending;
+  await settle();
+  assert.deepEqual(depthNames(copy), [[null, null], ['c.tsv', null]]);
+  app.selectDrawing(circular.id);
+  await settle();
+  assert.deepEqual(recordIds(circular), ['B1', 'A1']);
+  assert.deepEqual(depthNames(circular), [[null, 'b.tsv'], ['a.tsv', null]]);
+  app.drawingList.deleteDrawing(copy.id);
+  await settle();
+  unbind();
+});
+
 // OV-2869, OV-2903: a Session 46-50 whose cards drew one combined source kept
 // each `#N` it named as the N-th record of all its cards' records, in card
 // order. The first settled read places it: the Record select, the OFF records
@@ -657,7 +742,7 @@ test('the first settled read places a Session\'s flat #N and a record ID Record 
   const loadedInputs = () => {
     const captured = INPUTS_SLICE.capture(circular.slices.inputs);
     const marks = circularSourceInputs('gb', circular.circularSources)
-      .map(({ uid, primaryFile, pairedFile }) => ({ uid, primaryFile, pairedFile, recordCount: null }));
+      .map(({ uid, primaryFile, pairedFile }) => ({ uid, primaryFile, pairedFile, recordIds: null }));
     installBoundInputs(state.inputFiles, circular.slices.inputs, { ...captured, files: { ...captured.files, c_legacy_record_cards: marks } });
   };
   loadedInputs();

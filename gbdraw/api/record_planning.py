@@ -45,6 +45,7 @@ from gbdraw.core.record_metadata import (
     _SourceFeatureAnchorProfile,
     _read_coord_map,
     _source_period,
+    location_over_origin,
 )
 from gbdraw.io.cli_tables import (
     ConservationTable,
@@ -55,8 +56,8 @@ from gbdraw.io.cli_tables import (
 )
 from gbdraw.io.comparisons import read_comparison_resource
 from gbdraw.io.genome import (
-    FeatureOutsideRecord, feature_types_left_out, filter_features_by_type, fit_features_to_record, load_fasta, load_gbks,
-    parse_gff_fasta, require_record_sequence,
+    FeatureOutsideRecord, SourceFits, feature_types_left_out, filter_features_by_type, fit_features_to_record, load_fasta,
+    load_gbks, parse_gff_fasta, require_record_sequence,
 )
 from gbdraw.io.record_sequences import detached_records
 from gbdraw.io.record_select import (
@@ -473,8 +474,11 @@ def comparison_record_binding(
         if feature.location is None:
             continue
         index = indexes[id(feature)]
-        for target, spans, location in ((current, current_spans, feature.location),
-                                        (opposite, opposite_spans, feature.location._flip(len(record)))):
+        # Each frame's location as the Linear drawing draws it and protein extraction reads it: a part past the
+        # origin is the join over it (``location_over_origin``, OV-3863).
+        for target, spans, written in ((current, current_spans, feature.location),
+                                       (opposite, opposite_spans, feature.location._flip(len(record)))):
+            location = location_over_origin(written, len(record))
             target[index] = compute_feature_hash_from_location_parts(
                 feature.type,
                 [(int(part.start), int(part.end), part.strand) for part in location.parts],
@@ -2220,6 +2224,8 @@ def resolve_record_inputs(
     cache = {} if parsed_sources is None else parsed_sources
     id_counts: dict[tuple[object, ...], Counter[str]] = {}
     pending: list[_PendingRecord] = []
+    # One fit per record that in-memory crops were cut from, so its crops read one fitted record (OV-4051 review r1).
+    source_fits = SourceFits()
     selections: list[tuple[tuple[object, ...], ParsedRecordInputs, tuple[int, ...]]] = []
     for input_index, record_input in enumerate(inputs):
         key = _source_key(record_input.source)
@@ -2262,7 +2268,7 @@ def resolve_record_inputs(
                 )
             fitted = fit_features_to_record(source_record, over_origin=reads_over_origin(
                 circle_diagram, record_input.display.is_circular, source_record, source_kind,
-            ))
+            ), source_fits=source_fits)
             source_record = fitted.record
             source_cropped = bool(source_record.annotations.get("gbdraw_region_applied"))
             record = _detached_record(source_record)

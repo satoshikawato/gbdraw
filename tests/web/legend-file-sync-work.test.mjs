@@ -139,7 +139,7 @@ test('a rule commit that leaves the Legend as it is copies no node and serialize
   const { svg, state, actions, work } = setup();
   cloned = 0;
   const legend = await actions.prepareFileLegendEntries([intent('Rule A', '#222222')], {
-    previousFileIntents: [intent('Rule A', '#222222')]
+    ownedKeys: new Set(['Rule A'])
   });
   assert.deepEqual([legend.diff.add, legend.diff.update, legend.diff.remove], [[], [], []]);
   assert.equal(cloned, 0, `${cloned} nodes copied`);
@@ -155,7 +155,7 @@ test('a rule commit that changes a Legend row writes its intent and leaves the s
   const { svg, state, actions, work } = setup();
   cloned = 0;
   const legend = await actions.prepareFileLegendEntries([intent('Rule A', '#333333')], {
-    previousFileIntents: [intent('Rule A', '#222222')]
+    ownedKeys: new Set(['Rule A'])
   });
   assert.equal(legend.diff.update.length, 1);
   assert.equal(cloned, 0, `${cloned} nodes copied`);
@@ -173,7 +173,7 @@ test('a rule commit that adds a Legend row returns it for the one show and seria
   const { svg, state, actions, work } = setup();
   cloned = 0;
   const legend = await actions.prepareFileLegendEntries([intent('Rule A', '#222222'), intent('Rule B', '#444444')], {
-    previousFileIntents: [intent('Rule A', '#222222')]
+    ownedKeys: new Set(['Rule A'])
   });
   assert.equal(cloned, 0, `${cloned} nodes copied`);
   assert.deepEqual(legend.apply(), { add: [{ caption: 'Rule B', color: '#444444' }], retire: [] });
@@ -183,4 +183,37 @@ test('a rule commit that adds a Legend row returns it for the one show and seria
   assert.deepEqual(shown(state, [intent('Rule A', '#222222'), intent('Rule B', '#444444')]),
     [['CDS', '#111111'], ['Rule A', '#222222'], ['Rule B', '#444444']]);
   assert.deepEqual(fills(svg), [['CDS', '#111111'], ['Rule A', '#222222']], 'apply writes no node');
+});
+
+// The rule owner names the listed rows the current rules own by key (`ownedKeys`); the Legend owner reads no
+// color to decide them. A listed row the rules do not own keeps the OV-644 refusal and the reuse of a row of
+// the wanted key and color, which compare the color the row shows.
+test('a listed rule row the rules own is theirs by key while it shows a Legend color of its own', async () => {
+  const { state, actions } = setup();
+  state.activeDrawing().legendColorOverrides['Rule A'] = '#999999';
+  const legend = await actions.prepareFileLegendEntries([intent('Rule A', '#333333')], { ownedKeys: new Set(['Rule A']) });
+  assert.deepEqual(legend.diff.update.map(({ caption, color }) => [caption, color]), [['Rule A', '#333333']]);
+  assert.deepEqual([legend.diff.add, legend.diff.remove], [[], []]);
+});
+
+test('a row the rules own and no longer draw leaves the Legend, and a row they do not own stays', async () => {
+  const { actions } = setup();
+  const legend = await actions.prepareFileLegendEntries([], { ownedKeys: new Set(['Rule A']) });
+  assert.deepEqual(legend.diff.remove.map(({ caption }) => caption), ['Rule A']);
+  assert.deepEqual(legend.apply(), { add: [], retire: ['Rule A'] });
+});
+
+test('a listed row the rules do not own, with a wanted key in another color, stops the commit (OV-644)', async () => {
+  const { actions } = setup();
+  await assert.rejects(
+    actions.prepareFileLegendEntries([intent('Rule A', '#333333')], { ownedKeys: new Set(['Rule B']) }),
+    (error) => error.code === 'LEGEND_ROW_CONFLICT'
+  );
+});
+
+test('a listed row the rules do not own, with a wanted key in the color it shows, is reused', async () => {
+  const { actions } = setup();
+  const legend = await actions.prepareFileLegendEntries([intent('Rule A', '#222222')]);
+  assert.deepEqual([legend.diff.add, legend.diff.update, legend.diff.remove], [[], [], []]);
+  assert.deepEqual(legend.diff.unchanged.map(({ caption }) => caption), ['Rule A']);
 });

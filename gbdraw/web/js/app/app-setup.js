@@ -12,7 +12,6 @@
 /** @import { NoticeLink } from './app-messages.js' */
 /** @import { Wording } from '../utils/i18n.js' */
 /** @import { RulePreparation } from './rule-matching.js' */
-/** @import { CircularDiagramRecords } from '../services/record-options.js' */
 /** @import { FeatureEditorOptions } from './feature-editor.js' */
 /** @import { CommitSpecificRulesPort } from './feature-editor/color-actions.js' */
 /** @import { LegendRowColorOf } from './candidate-render.js' */
@@ -147,7 +146,7 @@ import {
 } from '../services/main-session-comparison-frame.js';
 import { setLegacySessionUpgrader } from '../services/legacy-session-upgrade.js';
 import { fetchGalleryExampleSession, readGalleryExamples } from '../services/gallery-examples.js';
-import { createHistoryRouter } from '../services/history.js';
+import { applyIntentPatch, buildIntentPatch, createHistoryRouter } from '../services/history.js';
 import { bindDrawingInputFileTree, createLinearSeq, retainHistoryAndBoundFiles, boundInputFileIds } from '../services/drawing/inputs.js';
 import { createHistorySnapshotService } from '../services/history-snapshot.js';
 import {
@@ -810,14 +809,17 @@ export const createAppSetup = () => {
   /**
    * A mode panel's mutating handler: the session operation's busy result
    * first, then nothing when the shown drawing is not of `drawingMode`, else
-   * `action` on the shown drawing. One owner of the admission order.
+   * `action` on the shown drawing. One owner of the admission order. A control
+   * disabled while a run processes passes `'not-during-run'`, the predicate its
+   * `:disabled` reads, so its handler refuses then too (OV-2317).
    * @template T
    * @param {DiagramMode} drawingMode
    * @param {(drawing: DrawingState) => T} action
+   * @param {'mutation' | 'not-during-run'} [operation]
    * @returns {T | import('../state.js').SessionBusy | undefined}
    */
-  const shownAction = (drawingMode, action) => {
-    const busy = sessionOperationAvailability();
+  const shownAction = (drawingMode, action, operation = 'mutation') => {
+    const busy = sessionOperationAvailability(operation);
     if (busy) return busy;
     const drawing = shownDrawingOfMode(drawingMode);
     return drawing ? action(drawing) : undefined;
@@ -957,7 +959,7 @@ export const createAppSetup = () => {
   const historySnapshots = createHistorySnapshotService({
     state,
     onArtifactSlotsChanged: () => { artifactSlotRevision.value += 1; },
-    fileStore: state.inputFiles,
+    registerFile: state.inputFiles.registerFile,
     nextTick,
     // The discovery owner exists once the runner does; a restore runs after setup.
     discoverDrawingRecords: (drawing) => discoverDrawingRecords(drawing),
@@ -1289,8 +1291,8 @@ export const createAppSetup = () => {
   /** @param {boolean} saving */
   const sessionBlocks = (saving) => Boolean(sessionOperationAvailability()) && !(saving && sessionSavePending.value);
   // The domains a display of the feature fills shows. A Legend row's stroke
-  // reaches the features drawn in the row's color (`legendRowFeatureIds`), so a
-  // fill edit can change which features it reaches, and a rule commit can move
+  // reaches the features in the row (`legendRowFeatureIds`), so a rule or
+  // color edit can change which features it reaches, and a rule commit can move
   // the row to another key: while the drawing holds a Legend row stroke, a fill
   // display also shows the strokes (OV-1985, OV-1986).
   /** @param {DrawingState} drawing @returns {readonly string[]} */
@@ -1374,9 +1376,8 @@ export const createAppSetup = () => {
     isCurrentFeature: isCurrentResultFeature,
     isPatternEditAvailable: () => !sessionImportPending.value,
     nextTick,
-    prepareFileLegendEntries: /** @type {any} */ (legendActions.prepareFileLegendEntries),
+    prepareFileLegendEntries: legendActions.prepareFileLegendEntries,
     moveLegendRecords: legendActions.moveLegendRecords,
-    readLegendRowColors,
     consumeSuppressNextClick, selectFeatureByClick, markPlainFeatureClick, clearFeatureSelection, startMarqueePointer, moveMarqueePointer, commitMarqueePointer, cancelMarqueePointer,
     commitActiveResultEdit: previewRuntime.commitActiveResultEdit,
     currentResults: previewRuntime.currentResults,
@@ -1633,7 +1634,7 @@ export const createAppSetup = () => {
   // Auto values follow the records the next Generate draws; until they are
   // known the values name their rule.
   const autoValueDisplay = createAutoValueDisplay(state, {
-    circularDiagramLengths: () => circularDiagrams.value.map((/** @type {CircularDiagramRecords} */ diagram) => diagram.lengths),
+    circularDiagrams: () => circularDiagrams.value,
     linearRecordLengths: drawnLinearRecordLengths,
     linearWrappedAxisLength: () => {
       const reading = shownLinearWrapReading.value;
@@ -1804,10 +1805,10 @@ export const createAppSetup = () => {
   });
   const {
     setRingGenomeLists, setCircularConservationSourceFiles, replaceCircularConservationBlasts, adoptCircularRingResult,
-    askRingSourceRemoval, reconcileCircularConservation, rederiveCircularConservation, reconcileLoadedCircularConservation,
+    installAdoptedRings, askRingSourceRemoval, reconcileCircularConservation, rederiveCircularConservation, reconcileLoadedCircularConservation,
     refreshCircularConservationSlots
   } = createCircularConservationSources({
-    state, editLosatRows: historySnapshots.editLosatRows, askingStackPorts,
+    state, editLosatRows: historySnapshots.editLosatRows, askingStackPorts, buildIntentPatch, applyIntentPatch,
     syncCircularConservationSlots: circularTrackSlotEditor.syncCircularConservationSlots,
     rekeyCircularConservationRows: circularTrackSlotEditor.rekeyCircularConservationRows,
     circularConservationRowsLeaving: circularTrackSlotEditor.circularConservationRowsLeaving
@@ -1916,6 +1917,7 @@ export const createAppSetup = () => {
     discardLiveSettingRequests,
     refreshCircularRecordOrder: refreshRecordOrderOfDrawing,
     readDrawingRecordIdentities,
+    committedCardRecordsOf,
     releaseSourceInputFailure,
     downloadCliHelperFiles,
     downloadLosatCache,
@@ -1941,6 +1943,7 @@ export const createAppSetup = () => {
     prepareLinearRecordCatalog,
     planGenomeScales: (drawing, request) => planDraftGenomeScales(drawing, { ...request, readOfDrawing: artifactSlots.readOfDrawing }),
     readRecordIdentitySources,
+    readOfDrawing: artifactSlots.readOfDrawing,
     linearCardRecord,
     readLinearCardRecords: linearRecordSelector.refresh,
     placeCircularRecordChoices: (drawing) => placeCircularRecordChoices(drawing), // created below, with the record settings
@@ -1952,16 +1955,17 @@ export const createAppSetup = () => {
     closeLabelTextScopeDialog: featureActions.closeLabelTextScopeDialog,
     clearLabelBuildNotices: featureActions.clearLabelBuildNotices,
     startLegendFactsDraw: featureActions.startLegendFactsDraw,
-    moveDrawnPaint: resultPaintRecord.moveDrawn,
     askChoice,
     showNotice,
     // Only a Generate that searched its drawing's rings installs them, and the
     // rings' reconcile pairs them with the rings it searched
-    // (`adoptCircularRingResult`); a Linear Generate, a Generate that searched no
-    // ring and a candidate of the committed request leave them.
+    // (`adoptCircularRingResult`, which answers the rings before and after it
+    // wrote); a Linear Generate, a Generate that searched no ring and a
+    // candidate of the committed request leave them.
     adoptCanonicalRenderArtifacts: (canonical, { ringAdoption = null, ...options }) => adoptCircularRingResult(
       options.drawing, (installRings) => adoptCanonicalRenderArtifacts(canonical, { ...options, installRings }), ringAdoption
     ),
+    installAdoptedRings,
     getCommittedCanonicalSession,
     readCommittedCanonicalRevision,
     commitLiveSettingValues,
@@ -2505,7 +2509,9 @@ export const createAppSetup = () => {
     applyEditorOperations: previewRuntime.applyEditorOperations,
     readLegendRowNames: legendActions.readLegendRowNames,
     onLegendGeometryChanged: legendActions.onLegendGeometryChanged,
-    runUndoable: history.runUndoable
+    runUndoable: history.runUndoable,
+    isRulePrepared: rulePreparation.isPrepared,
+    projectPaletteAndRules
   });
   const {
     projectMountedEditorIntent, drawReturningLegendRows, restoreLegendRows, restoreLegendItems, whenLegendFactsCurrent
@@ -3402,7 +3408,11 @@ export const createAppSetup = () => {
     uploadLinearSourceDepthFile, uploadLinearComparisonCardFile
   } = createInputUploads({
     shownAction, replaceFromShownDrawing, replaceCircularSourceFile,
-    askCircularSourceReplacement: createCircularSourceReplacementQuestion({ state, askChoice, showNotice, barTabs: drawingBar.tabs }),
+    askCircularSourceReplacement: createCircularSourceReplacementQuestion({
+      state, askChoice, showNotice, barTabs: drawingBar.tabs, committedCardRecords: committedCardRecordsOf,
+      circularDepthSourceLoss: circularTrackSlotEditor.circularDepthSourceLoss,
+      changeCircularDepthSources: circularTrackSlotEditor.changeCircularDepthSources, retireLegendStylesOfUnnamedCaptions
+    }),
     replaceCircularDepthFile, replaceLinearSourceFile, setLinearDepthFiles, setLinearSourceDepthFile,
     linearComparisonPairForEdgeKey, setLinearComparisonCardFile
   });
@@ -3927,6 +3937,7 @@ export const createAppSetup = () => {
     moveCircularTrackSlotOutside: circularTrackSlotEditor.moveCircularTrackSlotOutside,
     moveCircularTrackSlotInside: circularTrackSlotEditor.moveCircularTrackSlotInside,
     moveCircularTrackSlotToAxis: circularTrackSlotEditor.moveCircularTrackSlotToAxis,
+    circularTrackSlotMoveAvailability: circularTrackSlotEditor.circularTrackSlotMoveAvailability,
     canMoveCircularTrackSlotOutside: circularTrackSlotEditor.canMoveCircularTrackSlotOutside,
     canMoveCircularTrackSlotInside: circularTrackSlotEditor.canMoveCircularTrackSlotInside,
     canMoveCircularTrackSlotToAxis: circularTrackSlotEditor.canMoveCircularTrackSlotToAxis,

@@ -128,6 +128,10 @@ class FeatureObject:
         )
         self.coordinates = coordinates
         self.display_parts: tuple[FeatureDisplayPart, ...] | None = None
+        # Its two blocks meet over the record's origin in the feature's order and are drawn as one block there, in
+        # the view it was built for (``origin_join_order``; set by the feature factory). The Circular drawer and
+        # label anchors read it.
+        self.joins_over_origin: bool = False
         self.color: str = color
         self.note: str = note
         self.label_text: str = label_text

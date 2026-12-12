@@ -30,6 +30,8 @@ from gbdraw.analysis.protein_colinearity import (
 from gbdraw.core.record_metadata import _feature_source_index_map, _iter_source_features
 from gbdraw.exceptions import ValidationError
 from gbdraw.features.ids import compute_feature_hash
+from gbdraw.layout.linear_multi_record import linear_search_edges
+from gbdraw.layout.record_placement import resolve_record_row_positions
 from gbdraw.layout.similarity_alignment import (
     AlignmentAnchorIdentity,
     AlignmentDecisionStatus,
@@ -373,17 +375,19 @@ def written_legacy_protein_artifacts(
 
 
 def _legacy_candidate_attempt_pairs(
-    request: LinearDiagramRequest,
+    plan: LinearRequestPlan,
     stored_result_mode: ProteinBlastpMode | None,
 ) -> tuple[tuple[int, int], ...]:
     """The directed record pairs whose legacy candidates this drawing's protein run tries.
 
-    They are the searches of the request's LOSATP run. A request that stores
-    its protein results (mode ``"none"``) is computed again in
+    They are the searches of the LOSATP run of the plan's request, around the
+    edges the run reads (``linear_search_edges`` on the plan's rows). A request
+    that stores its protein results (mode ``"none"``) is computed again in
     ``stored_result_mode``, the Web draft's mode, else the stored result's, as
     the next Web Generate does. A request without a LOSATP search tries none.
     """
 
+    request = plan.request
     search = request.options.losat_search
     if search is None or search.program != "losatp":
         return ()
@@ -395,7 +399,12 @@ def _legacy_candidate_attempt_pairs(
             if options.collinearity_blocks is not None
             else "orthogroup" if options.orthogroups is not None else "pairwise"
         )
-    return _request_losatp_job_specs(request, mode, search.pairs)
+    rows = resolve_record_row_positions(
+        plan.records, plan.layout.multi_record_positions if plan.layout is not None else None
+    )[1]
+    return _request_losatp_job_specs(
+        request, mode, linear_search_edges(mode, listed_pairs=search.pairs, rows_by_record=rows)
+    )
 
 
 def _promote_legacy_candidates(
@@ -1644,7 +1653,7 @@ def _adapt_session_plan(
             entry for entry in current_raw if is_protein_losat_cache_entry(entry)
         )
         attempt_pairs = (
-            _legacy_candidate_attempt_pairs(request, source.protein_source_mode)
+            _legacy_candidate_attempt_pairs(plan, source.protein_source_mode)
             if any(candidate.get("state") == "pending" for candidate in source.legacy_candidates)
             else ()
         )

@@ -416,13 +416,26 @@ def _carry_source_location(
     carried = _carried_source_location(source)
     setattr(target, _SOURCE_FEATURE_LOCATION_ATTR, _CarriedSourceLocation(
         getattr(target, "location", None),
-        carried.parts if carried is not None else _mapped_feature_location_parts(
-            source, coord_base=coord_base, coord_step=coord_step, period=period,
-        ),
+        _source_location_parts(source, coord_base=coord_base, coord_step=coord_step, period=period),
         carried.anchor_profile if carried is not None else _location_anchor_profile(
             getattr(source, "location", None), coord_step=coord_step,
         ),
     ))
+
+
+def _source_location_parts(
+    feature: object, *, coord_base: int, coord_step: int, period: int | None
+) -> tuple[tuple[int, int, int | None], ...]:
+    """The source parts ``feature`` stands for: those carried for its location, else its location mapped through
+    ``coord_base``, ``coord_step`` and ``period`` (its record's coordinate map). A transformation carries them onto
+    each copy of ``feature`` (``_carry_source_location``), so a copy carries ``feature``'s parts while it stays at
+    the place it was copied to, and the parts of its own place once its location was settled
+    (``_settle_source_location``)."""
+
+    carried = _carried_source_location(feature)
+    if carried is not None:
+        return carried.parts
+    return _mapped_feature_location_parts(feature, coord_base=coord_base, coord_step=coord_step, period=period)
 
 
 def _settle_source_location(feature: object, record: object) -> None:

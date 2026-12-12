@@ -6,6 +6,8 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from ..features.coordinates import get_strand
+from ..features.objects import FeatureObject
+from ..svg.circular_features import circular_feature_parts
 from .circular_types import CircularLabelCandidate
 from .filtering import feature_label
 from .coordinates import display_label_segment
@@ -14,26 +16,19 @@ from .label_style import FeatureLabelStyle, LabelFontStyle
 
 from gbdraw.layout.record_coordinates import RecordDisplayTransform
 
-def _candidate_segment(feature: Any, total_length: int) -> tuple[float, float, float, float, str]:
-    block_coordinates = [
-        coordinate
-        for coordinate in getattr(feature, "location", ())
-        if getattr(coordinate, "kind", None) == "block"
-    ]
-    if len(block_coordinates) == 2:
-        starts = [int(coordinate.start) for coordinate in block_coordinates]
-        ends = [int(coordinate.end) for coordinate in block_coordinates]
-        left = [coordinate for coordinate in block_coordinates if int(coordinate.start) <= 1]
-        right = [coordinate for coordinate in block_coordinates if int(coordinate.end) >= total_length]
-        if len(left) == 1 and len(right) == 1 and left[0] is not right[0]:
-            start = float(max(starts))
-            end = float(min(ends))
-            span = (float(total_length) - start) + end
-            middle = (start + (0.5 * span)) % float(total_length)
-            return start, end, middle, span, get_strand(block_coordinates[0].strand)
+def _candidate_segment(feature: FeatureObject, total_length: int) -> tuple[float, float, float, float, str]:
+    if feature.joins_over_origin:
+        # The one block its two parts are drawn as (``FeatureObject.joins_over_origin``), as the drawer draws it.
+        (block, _), = circular_feature_parts(feature, total_length)
+        start = float(block["coord_start"])
+        end = float(block["coord_end"])
+        span = end - start if end > start else (float(total_length) - start) + end
+        middle = (start + (0.5 * span)) % float(total_length)
+        # The location's parts carry the strand by name already (``Strand``).
+        return start, end, middle, span, str(block["coord_strand"])
 
     best: tuple[float, float, float, float, str] | None = None
-    for coordinate in getattr(feature, "coordinates", ()):
+    for coordinate in feature.coordinates:
         start = float(coordinate.start)
         end = float(coordinate.end)
         span = abs(end - start) + 1.0

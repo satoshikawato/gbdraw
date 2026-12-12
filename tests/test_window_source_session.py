@@ -178,6 +178,33 @@ def test_two_crops_of_one_in_memory_record_store_one_copy_of_it(tmp_path: Path) 
     assert replay == live
 
 
+def test_two_windows_of_a_linear_record_that_leaves_a_part_out_store_one_copy_of_it(tmp_path: Path) -> None:
+    """Two crops of one linear record whose fit leaves out a part past its end (CDS ``81..110`` on 100 bp), drawn
+    by Linear, read one fitted source record, as the windows of a records table do: the Session holds that record
+    once (OV-4051 review r1: each crop's fit made its own copy of the source, and the Session wrote it twice)."""
+
+    import zipfile
+
+    source = SeqRecord(Seq("ACGTGCATGC" * 10), id="src", name="src",
+                       annotations={"topology": "linear", "molecule_type": "DNA"})
+    source.features = [
+        SeqFeature(FeatureLocation(20, 40, 1), type="CDS", qualifiers={"locus_tag": ["in"]}),
+        SeqFeature(FeatureLocation(80, 110, 1), type="CDS", qualifiers={"locus_tag": ["x"]}),
+    ]
+    first, second = apply_region_specs([source], parse_region_specs(["src:1-30", "src:41-70"]))
+    request = LinearDiagramRequest(
+        records=(RecordInput(InMemoryRecordSource(first), record_key="a"),
+                 RecordInput(InMemoryRecordSource(second), record_key="b")),
+        options=LinearDiagramOptions(), layout=LinearMultiRecordOptions(), output=_output(tmp_path),
+    )
+    live, replay = _replayed(request, tmp_path)
+    saved = _saved_records(tmp_path)
+    assert saved[0]["source"] == saved[1]["source"]
+    with zipfile.ZipFile(tmp_path / "saved.gbdraw") as container:
+        assert len([name for name in container.namelist() if name.startswith("resources/")]) == 1
+    assert replay == live
+
+
 def test_a_session_redraws_crops_of_a_file_no_longer_at_hand(tmp_path: Path) -> None:
     """A crop of each of two records of one file, given as the planner's records after the file is gone: each is
     written as the record it was cut from and its window."""
@@ -480,6 +507,34 @@ def test_an_edited_crop_is_saved_with_only_its_edits_on_its_source(
     assert [(_locus(feature), str(feature.location), feature.qualifiers.get("product")) for feature in source.features] \
         == expected
     assert source.id == ("renamed" if edit == "rename" else "src")
+
+
+@pytest.mark.parametrize("mode", ["linear", "circular"])
+def test_an_edited_crop_of_a_part_past_the_end_saves_that_part_as_written(mode: str, tmp_path: Path) -> None:
+    """A crop draws its share of a part past its circular record's end (``81..110`` on 100 bp, the GFF3 way to write
+    a span over the origin): the Session cuts the source again by the same reading, so the share ``1..10`` is that
+    feature's, not an added one, and the source keeps ``81..110`` once (OV-3867: the recut cut the part at the end and
+    saved the share as a second feature)."""
+
+    source = SeqRecord(Seq("ACGTGCATGC" * 10), id="src", name="src",
+                       annotations={"topology": "circular", "molecule_type": "DNA"})
+    source.features = [
+        SeqFeature(FeatureLocation(80, 110, 1), type="CDS", qualifiers={"locus_tag": ["PAST"], "product": ["p"]}),
+        SeqFeature(FeatureLocation(20, 40, 1), type="CDS", qualifiers={"locus_tag": ["I1"], "product": ["i"]}),
+    ]
+    crop = apply_region_specs([source], parse_region_specs(["src:1-50"]))[0]
+    assert [(_locus(feature), str(feature.location)) for feature in crop.features] == [
+        ("PAST", "[<0:10](+)"), ("I1", "[20:40](+)"),
+    ]
+    _CROP_EDITS["product"](crop)
+
+    live, replay = _replayed(_request(mode, crop, tmp_path), tmp_path)
+
+    assert replay == live
+    assert [(_locus(feature), str(feature.location), feature.qualifiers.get("product"))
+            for feature in _saved_source(tmp_path).features] == [
+        ("PAST", "[80:110](+)", ["p"]), ("I1", "[20:40](+)", ["edited"]),
+    ]
 
 
 def _request(mode: str, crop: SeqRecord, tmp_path: Path) -> LinearDiagramRequest | CircularDiagramRequest:

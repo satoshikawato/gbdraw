@@ -235,7 +235,6 @@ IMPORT_CYCLE_SIZES: dict[str, int] = {
 }
 
 FUNCTION_STATEMENTS: dict[str, int] = {
-    "gbdraw/analysis/collinearity_units.py::build_collinearity_unit_index": 75,
     "gbdraw/analysis/ortholog_paths.py::OrthologPathCollection._build_index": 60,
     "gbdraw/analysis/protein_artifacts.py::validate_current_derived_protein_artifacts": 79,
     "gbdraw/analysis/protein_colinearity.py::_build_adjacent_display_edges_by_pair": 92,
@@ -248,7 +247,7 @@ FUNCTION_STATEMENTS: dict[str, int] = {
     "gbdraw/api/session_compat.py::_main_drawn_hash_selectors_to_source": 59,
     "gbdraw/cli_utils/session.py::collect_embedded_files_from_cli_args": 79,
     "gbdraw/diagrams/circular/assemble.py::_try_shift_labels_away_from_legend": 102,
-    "gbdraw/diagrams/circular/assemble.py::add_record_on_circular_canvas": 158,
+    "gbdraw/diagrams/circular/assemble.py::add_record_on_circular_canvas": 156,
     "gbdraw/diagrams/circular/assemble.py::circular_labels": 60,
     "gbdraw/io/regions.py::assign_region_specs": 69,
     "gbdraw/labels/circular.py::_legacy_improved_label_placement_fc": 112,
@@ -277,7 +276,6 @@ FUNCTION_STATEMENTS: dict[str, int] = {
     "gbdraw/session_request_codec.py::migrate_flat_config_overrides": 109,
     "gbdraw/session_request_codec.py::migrate_legacy_full_config": 66,
     "gbdraw/tracks/circular.py::_normalize_circular_track_slots": 65,
-    "gbdraw/tracks/circular.py::parse_circular_track_slot": 80,
     "gbdraw/web_support/feature_catalog.py::_normalized_biological_features": 69,
     "gbdraw/web_support/feature_catalog.py::_normalized_matches": 63,
     "gbdraw/web_support/feature_metadata.py::extract_features_from_records_payload": 66,
@@ -303,11 +301,11 @@ FUNCTION_PARAMETERS: dict[str, int] = {
     "gbdraw/configurators/legend.py::LegendDrawingConfigurator._measurement": 13,
     "gbdraw/core/text.py::create_text_element": 11,
     "gbdraw/diagrams/circular/assemble.py::_draw_resolved_circular_slot": 27,
-    "gbdraw/diagrams/circular/assemble.py::_record_label_layout": 12,
+    "gbdraw/diagrams/circular/assemble.py::_record_label_layout": 11,
     "gbdraw/diagrams/circular/assemble.py::_resolve_radial_layout_fitting_definition": 13,
     "gbdraw/diagrams/circular/assemble.py::_slot_paint_data": 11,
     "gbdraw/diagrams/circular/assemble.py::build_circular_legend_table": 16,
-    "gbdraw/diagrams/circular/assemble.py::circular_labels": 24,
+    "gbdraw/diagrams/circular/assemble.py::circular_labels": 21,
     "gbdraw/diagrams/circular/assemble.py::circular_legend_table": 11,
     "gbdraw/diagrams/circular/builders.py::add_conservation_group_on_canvas": 12,
     "gbdraw/diagrams/circular/builders.py::add_record_definition_group_on_canvas": 13,

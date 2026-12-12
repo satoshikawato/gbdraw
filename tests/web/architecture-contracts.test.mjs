@@ -1564,7 +1564,7 @@ test('PR-to-dev jobs and aggregate use the trusted selective plan', () => {
   assert.match(webPrSmoke, /\n    timeout-minutes: 20\n/);
   assert.equal([...webPrSmoke.matchAll(/uses: actions\/checkout@/g)].length, 1);
   assert.equal([...webPrSmoke.matchAll(/npm ci/g)].length, 1);
-  assert.equal([...webPrSmoke.matchAll(/playwright install --with-deps chromium/g)].length, 1);
+  assert.equal([...webPrSmoke.matchAll(/uses: \.\/\.github\/actions\/playwright-install/g)].length, 1);
   assert.equal([...webPrSmoke.matchAll(/python tools\/prepare_browser_wheel\.py/g)].length, 1);
   const webContracts = workflowJob('web-contracts-pr');
   assert.match(webContracts, /Run fast Web JavaScript contracts/);

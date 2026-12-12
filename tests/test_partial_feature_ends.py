@@ -261,10 +261,14 @@ def test_a_complete_feature_keeps_its_arrowhead_and_closed_tail():
 
 @pytest.mark.parametrize("mode", ["linear", "circular"])
 def test_a_partial_end_and_a_display_seam_are_both_open(mode):
-    # The seam at 250 splits [<100..400]: the head fragment is open at the seam, the
-    # tail fragment at both the partial end and the seam.
+    # The Linear seam at 250 splits [<100..400]: the head fragment is open at the seam, the
+    # tail fragment at both the partial end and the seam. A Circular block across the display
+    # axis stays one block, as in the whole view: open at the partial end, with its arrowhead.
     blocks = _blocks(_svg(mode, _record(_loc(BeforePosition(100), 400, 1)), start=251), mode)
-    assert sorted(blocks) == sorted([Block(True, False, True), Block(True, True, False)])
+    expected = [Block(True, False, True), Block(True, True, False)] if mode == "linear" else [Block(True, False, True)]
+    assert sorted(blocks) == sorted(expected)
+    if mode == "circular":
+        assert _blocks(_svg(mode, _record(_loc(BeforePosition(100), 400, 1))), mode) == expected
 
 
 @pytest.mark.parametrize("mode", ["linear", "circular"])
@@ -384,3 +388,18 @@ def test_an_outline_with_one_open_end_is_one_joined_stroke():
     assert [point for segment in _segments(outline) for point in segment[1:]] == [
         (10, 5), (0, 5), (0, 5), (0, 0), (0, 0), (10, 0),
     ]
+
+
+@pytest.mark.parametrize("mode", ["linear", "circular"])
+@pytest.mark.parametrize("shaft", [1.0, 0.5])
+@pytest.mark.parametrize(
+    "case", sorted(name for name, (_location, blocks) in CASES.items() if any(b.open_low or b.open_high for b in blocks))
+)
+def test_an_open_outline_has_no_trailing_separator(case, shaft, mode):
+    # OV-3296: an outline whose tail is open kept the space before the fill's closing "z" ("... 247.203,-296.587 ");
+    # the Web wrote the same path without it, so a CLI and a Web render of one Session differed in that attribute.
+    location, _expected = CASES[case]
+    root = _svg(mode, _record(location), shaft=shaft)
+    paths = [node.get("d", "") for node in root.iter() if node.get("data-gbdraw-feature-part") == "block"]
+    assert any(node.get("id", "").endswith("__outline") for node in root.iter())
+    assert [d for d in paths if d != d.strip()] == []

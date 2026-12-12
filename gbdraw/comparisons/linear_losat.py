@@ -29,6 +29,7 @@ from gbdraw.comparisons.losat_jobs import (
     genome_file_names,
     genome_search_spaces,
     losat_search_frame_fasta,
+    losatp_job_specs,
     nucleotide_losat_cache_key,
     plan_losat_jobs,
     prepare_losat_batches,
@@ -49,7 +50,7 @@ from gbdraw.comparisons.losat_runtime import (
 )
 from gbdraw.exceptions import ValidationError
 from gbdraw.io.comparisons import read_comparison_table
-from gbdraw.layout.linear_multi_record import record_pairs_between_adjacent_rows
+from gbdraw.layout.linear_multi_record import linear_search_edges
 from gbdraw.linear_comparison import LinearComparison
 
 logger = logging.getLogger(__name__)
@@ -244,9 +245,14 @@ def resolve_linear_nucleotide_losat(
         )
     if len(records) < 2:
         raise _plan_error(f"{search.program.upper()} needs at least two records.")
+    # A nucleotide search compares the edges of a LOSATP Pairwise search, from the same owner (OV-3883).
     pairs = _validated_pairs(
-        search.pairs if search.pairs is not None
-        else record_pairs_between_adjacent_rows(rows_by_record, order="rows"),
+        losatp_job_specs(
+            "pairwise",
+            record_count=len(rows_by_record),
+            pairs=linear_search_edges("pairwise", listed_pairs=search.pairs, rows_by_record=rows_by_record),
+            infer_orthogroups=False,
+        ),
         rows_by_record,
     )
     if not pairs:
