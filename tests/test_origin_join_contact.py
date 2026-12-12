@@ -254,23 +254,41 @@ def test_a_display_start_inside_a_record_on_a_shared_circle_joins_over_the_origi
     assert [part["coord_type"] for part, _ in circular_feature_parts(feature, 5200)] == ["block"]
 
 
-@pytest.mark.parametrize(("location", "start", "block"), [
+@pytest.mark.parametrize(("location", "start", "contacts", "block"), [
     # OV-4050 review r1 MEDIUM 2: on a shared circle the record's arc is cut at its display start (its origin from
     # the whole view), so parts that touch there are drawn at the two ends of the arc and do not meet. The label
     # stands on the longest drawn block, 1001..1300 or 1201..1650, as on dev, not on a group of parts the drawing
     # does not meet.
-    (_join((2800, 3000), (0, 200), (1000, 1300)), None, (1100, 1400)),
-    (_join((1000, 1300), (0, 200), (2800, 3000), strand=-1), None, (1100, 1400)),
-    (_join((200, 500), (500, 900), (1200, 1650)), 501, (800, 1250)),
-    (_join((1200, 1650), (500, 900), (200, 500), strand=-1), 501, (800, 1250)),
+    (_join((2800, 3000), (0, 200), (1000, 1300)), None, {0}, (1100, 1400)),
+    (_join((1000, 1300), (0, 200), (2800, 3000), strand=-1), None, {1}, (1100, 1400)),
+    (_join((200, 500), (500, 900), (1200, 1650)), 501, {0}, (800, 1250)),
+    (_join((1200, 1650), (500, 900), (200, 500), strand=-1), 501, {1}, (800, 1250)),
+    # OV-4141: one part over the same bases, 201..900, draws the same blocks as the touching pair 201..500 and
+    # 501..900; its label stands on the same block, not on the 400 bp piece of the part the cut splits (dev).
+    (_join((200, 900), (1200, 1650)), 501, set(), (800, 1250)),
+    (_join((1200, 1650), (200, 900), strand=-1), 501, set(), (800, 1250)),
 ])
-def test_a_record_on_a_shared_circle_reads_only_the_contacts_its_drawing_meets(location, start, block):
+def test_the_label_of_a_record_on_a_shared_circle_reads_only_the_blocks_its_drawing_meets(
+    location, start, contacts, block,
+):
     feature = _on_a_shared_circle(_record(("f", location)), start)["f"]
     segment = display_label_segment(feature, 5200, circular=True)
     assert segment is not None and (segment.start, segment.end) == block
     # The parts touch at the cut (a contact the feature goes on across, open there: OV-4142); the label reads the
     # blocks the drawing meets (``runs``), not that contact.
-    assert len(feature.part_contacts) == 1
+    assert feature.part_contacts == contacts
+
+
+@pytest.mark.parametrize("strand", [1, -1])
+def test_a_part_across_the_display_start_on_the_record_own_circle_stays_one_label_block(strand):
+    # OV-4141: on its own circle the record's display start is no cut of the drawing: one part across it, or two
+    # parts that touch there, are one block, 2701..400 (bases 201..900), and hold the label.
+    for location in (_join((200, 500), (500, 900), (1200, 1650)), _join((200, 900), (1200, 1650))):
+        if strand == -1:
+            location = _join(*[(int(part.start), int(part.end)) for part in reversed(location.parts)], strand=-1)
+        feature = _features(_record(("f", location)), "circular", 501)["f"]
+        segment = display_label_segment(feature, _LENGTH, circular=True)
+        assert segment is not None and (segment.start, segment.end, segment.span) == (2700, 400, 700)
 
 
 _ROUND_THE_RECORD = [("single", SimpleLocation(0, _LENGTH, strand=1)), ("over", _join((1500, 3000), (0, 1500)))]
@@ -309,13 +327,15 @@ def test_a_label_group_round_the_whole_record_on_a_shared_circle_is_its_longest_
 
 
 @pytest.mark.parametrize(("second", "piece", "fits"), [
-    ((1501, 2999), (2100, 3100), 351), ((1500, 3000), (100, 2100), 951),
+    ((1501, 2400), (2100, 3100), 351), ((1501, 2999), (601, 2099), 701), ((1500, 3000), (100, 2100), 951),
 ])
 def test_a_label_group_split_at_its_record_display_cut_on_a_shared_circle_is_its_longest_piece(second, piece, fits):
-    # OV-4055: from display start 1001 the first part of join(1..1500,1502..2999) runs from 2100 to the record arc's
+    # OV-4055: from display start 1001 the first part of join(1..1500,1502..2400) runs from 2100 to the record arc's
     # end at 3100 and goes on from its start at 100. The segment read 2100..600 over the circle's origin, through the
     # other records' arcs, so a label wider than the room left before 3100 embedded past the record's end. The part
     # is two pieces, 1,000 bp at the arc's end and 500 bp at its start; the label stands in the longer one.
+    # The label stands on the longest drawn block (OV-4141): the 1,498 bp second part of join(1..1500,1502..2999)
+    # is longer than either piece of the first part, which the cut splits (dev: the 1,000 bp piece).
     # join(1..1500,1501..3000) is one block from 1..1500 to 3000 (D-232): its 500 bp piece at the arc's start goes
     # on into the second part, 2,000 bp from 100 to 2100, and the label stands there.
     feature = _on_a_shared_circle(_record(("inord", _join((0, 1500), second))), 1001)["inord"]
@@ -326,8 +346,9 @@ def test_a_label_group_split_at_its_record_display_cut_on_a_shared_circle_is_its
     assert not _is_label_embedded_in_segment(middle - fits - 150, middle + fits + 150, *piece, 5200)
 
 
-def _one_circle_drawing(record: SeqRecord, start: int | None) -> ET.Element:
-    """The one-circle drawing of ``record`` (display start ``start``) and a 2,000 bp record, labels outside."""
+def _one_circle_drawing(record: SeqRecord, start: int | None, *, alone: bool = False) -> ET.Element:
+    """The one-circle drawing of ``record`` (display start ``start``) and a 2,000 bp record (``record`` alone with
+    ``alone``), labels outside."""
     other = SeqRecord(Seq(_SEQUENCE[:2000]), id="other", name="other", annotations={
         "topology": "circular", "molecule_type": "DNA",
     })
@@ -335,7 +356,7 @@ def _one_circle_drawing(record: SeqRecord, start: int | None) -> ET.Element:
     drawing = plan_request(CircularDiagramRequest(
         records=(
             RecordInput(InMemoryRecordSource(record), display=RecordDisplayOptions(start_coordinate=start)),
-            RecordInput(InMemoryRecordSource(other)),
+            *(() if alone else (RecordInput(InMemoryRecordSource(other)),)),
         ),
         options=CircularDiagramOptions(config=apply_config_overrides(None, {"labels.circular.scope": "outer"})),
         layout=CircularMultiRecordOptions(record_layout="one_circle"),
@@ -402,7 +423,8 @@ def test_a_short_label_of_a_join_over_the_record_origin_stands_inside_its_block_
 
 def test_a_long_label_of_a_join_split_at_its_record_display_cut_stays_on_its_record_arc_on_a_shared_circle():
     # OV-4055: the label stood inside past the record arc's end, over the gap to the next record. It now stands in
-    # the part's 1,000 bp piece, which it fits.
+    # the longest drawn block, 100..2100 (the first part's 500 bp piece at the arc's start and the second part it
+    # touches, D-232), which it fits.
     record = _record(("a1", _join((0, 1500), (1500, 3000))))
     record.features[0].qualifiers["product"] = ["replication initiator protein RepA of the plasmid"]
     assert _inside_label_stands_in_one_block(record, 1001, "replication initiator protein RepA of the plasmid")
@@ -422,6 +444,42 @@ def test_a_short_label_of_a_group_cut_at_its_record_display_cut_stands_inside_it
     # inside the longer piece; the label stands at the middle of the group's longest piece. The single CDS from
     # display start 1501 (two 1,500 bp pieces) has it in the first piece of its traversal (dev: outside).
     assert _inside_label_stands_in_one_block(_record(("rpoB", location)), start, "rpoB")
+
+
+def _drawn_label(record: SeqRecord, start: int | None, *, alone: bool) -> list[tuple]:
+    """The feature labels of ``_one_circle_drawing`` as drawn: each text node's attributes (ids and references left
+    out, as they name the feature), its text, and the path its text runs along."""
+    svg = _one_circle_drawing(record, start, alone=alone)
+    paths = {node.get("id"): node.get("d") for node in svg.iter(f"{_SVG}path")}
+    drawn = []
+    for node in svg.iter(f"{_SVG}text"):
+        if node.get("data-label-feature-id"):
+            for item in node.iter():
+                reference = item.get("{http://www.w3.org/1999/xlink}href") or item.get("href") or ""
+                drawn.append((
+                    sorted((key, value) for key, value in item.attrib.items()
+                           if key != "id" and not key.endswith("href") and not key.startswith("data-label-feature")),
+                    (item.text or "").strip(), paths.get(reference.lstrip("#")),
+                ))
+    return drawn
+
+
+@pytest.mark.parametrize("strand", [1, -1])
+@pytest.mark.parametrize("alone", [True, False])
+def test_one_geometry_at_the_arc_cut_of_a_record_drawn_on_one_circle_has_one_label(alone, strand):
+    # OV-4141: from display start 501 one part 201..900 and two parts 201..500 and 501..900 that touch draw the
+    # same blocks at the record's arc ends, with --one_circle alone or beside another record. Their labels are
+    # drawn alike, on the longest drawn block 1201..1650 (dev put the one part's label on its 400 bp piece).
+    pair, part = _join((200, 500), (500, 900), (1200, 1650)), _join((200, 900), (1200, 1650))
+    if strand == -1:
+        pair = _join((1200, 1650), (500, 900), (200, 500), strand=-1)
+        part = _join((1200, 1650), (200, 900), strand=-1)
+    drawn = []
+    for location in (pair, part):
+        record = _record(("f", location))
+        record.features[0].qualifiers["product"] = ["DNA polymerase"]
+        drawn.append(_drawn_label(record, 501, alone=alone))
+    assert drawn[0] and drawn[0] == drawn[1]
 
 
 def test_a_one_circle_drawing_keeps_the_connector_of_a_join_in_order_inside_the_record_arc():
