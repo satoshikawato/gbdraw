@@ -6,7 +6,7 @@ import { drawsSeveralUnits, linearUnitPlanPayload, planLinearUnitSearch } from '
 import { losatSearchSequences, nucleotideLosatArgs, planLosatSourceJobs, proteinLosatArgs } from '../services/linear-sources.js';
 import { losatRecordGencode } from '../services/drawing/inputs.js';
 import { drawnLinearSequences } from '../services/record-draw-selection.js';
-import { getLosatHardwareThreads, resolveLosatThreadPlan } from '../services/losat-thread-plan.js';
+import { getLosatHardwareThreads, requestedLosatExecutionMode, resolveLosatThreadPlan } from '../services/losat-thread-plan.js';
 import { losatThreadingPrecondition } from '../services/losat.js';
 import { t, tn } from '../utils/i18n.js';
 /** @import { LinearComparisonResolution } from '../services/linear-comparisons.js' */
@@ -149,9 +149,22 @@ export const createLosatSettings = ({ state, ...unitPlanPorts }) => {
     losatHardwareThreads.value = getLosatHardwareThreads();
   });
 
-  const losatThreadsPerJobFixed = computed(() => {
-    return state.activeDrawing().losatProgram.value !== 'blastp' || losatExecution.executionMode === 'serial';
+  // Whether Generate runs LOSAT serial, as `runLosatPairsParallel` decides: Serial by request, or Auto where this
+  // browser cannot run threaded LOSAT (D-51) or the last run fell back to serial ('fallback') or found threading
+  // unavailable ('unavailable'). No run yet ('unknown') and a last run Serial by request ('disabled') leave Auto to the
+  // browser. The Execution label and the plan below both read it, so the pane shows the plan Generate runs (OV-4209).
+  const losatRunsSerial = computed(() => {
+    const mode = requestedLosatExecutionMode(losatExecution);
+    if (mode !== 'auto') return mode === 'serial';
+    const threadingState = state.losatThreadingStatus.value.state;
+    if (threadingState === 'fallback' || threadingState === 'unavailable') return true;
+    return losatThreadingPrecondition().state !== 'available';
   });
+
+  // A serial run runs one thread per search (`serialPlan` in services/losat.js), as does a program other than blastp.
+  const losatThreadsPerJobFixed = computed(() => (
+    state.activeDrawing().losatProgram.value !== 'blastp' || losatRunsSerial.value
+  ));
 
   const { unitPlanKey, unitPlan } = watchLosatUnitPlan(state, readResolution, unitPlanPorts);
   // Generate plans its jobs with the same two functions (N-10). Only the
@@ -229,16 +242,8 @@ export const createLosatSettings = ({ state, ...unitPlanPorts }) => {
     losatThreadPlan.value.pairWorkers
   ));
 
-  // The shown name of the mode Auto resolves to (UI text, compared nowhere): threaded wherever this browser can
-  // run it (D-51), serial when it cannot or the last run fell back.
-  const losatEffectiveExecutionMode = computed(() => {
-    const raw = String(losatExecution.executionMode || 'auto').trim().toLowerCase();
-    if (raw === 'serial') return t('serial');
-    if (raw === 'threaded') return t('threaded');
-    const threadingState = String(state?.losatThreadingStatus?.value?.state || '').trim().toLowerCase();
-    if (threadingState && threadingState !== 'available' && threadingState !== 'running') return t('serial');
-    return losatThreadingPrecondition().state === 'available' ? t('threaded') : t('serial');
-  });
+  // The shown name of the mode Generate runs (UI text, compared nowhere), shown in the Auto option.
+  const losatEffectiveExecutionMode = computed(() => (losatRunsSerial.value ? t('serial') : t('threaded')));
 
   // Threaded stays strict (PD-OI-018); the option says when this browser
   // environment cannot run it.
