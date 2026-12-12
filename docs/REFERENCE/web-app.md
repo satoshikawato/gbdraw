@@ -1755,18 +1755,20 @@ one of them) moves the rule, the label, visibility, and stroke edits, the
 Feature placements, and the annotation targets of that record to its new key,
 and a record that the Generate does not draw keeps them until it is drawn
 again. A Generate that also replaces or removes the record's file moves none of
-its edits, except after a Replace in the same Circular File card: there each
-record's edits and Depth files go to the record of the new file with its
-accession (its record ID without the version) or, when two records of a file
-share an accession, with its record ID. A new version of a record
-(`NC_000913.3` replaced by `NC_000913.4`) keeps its Depth files but not its
-edits: a feature's ID includes its record ID with the version, so the new
-version's features have other IDs, and Generate removes the edits as it removes
-those of features the new record lacks. A record the new file has no such
-record for keeps neither: the question before the Replace names its Depth
-files, and its edits are not
-moved. Replacing the file removes those Depth files as **Remove Depth TSV**
-does: a Depth row with no width, spacing, or ID you set leaves with its
+its edits, except after a Replace in the same File card, Circular or Linear:
+there each record's edits, and in a Circular File card its Depth files, go to
+the record of the new file with its accession (its record ID without the
+version) or, when two records of a file share an accession, with its record
+ID. A new version of the same record
+(the same accession, `NC_000913.3` replaced by `NC_000913.4`) keeps its Depth
+files and its edits: at the next Generate, each feature's edits go to the
+feature of the new version with the same type, location, and strand.
+When the new version has no such feature, or more than one, or the old version
+had more than one, Generate removes that feature's edits as it removes those of
+features the new record lacks. A record the new file has no such record for
+keeps none of its edits. In a Circular File card it also loses its Depth files:
+the question before the Replace names them, and replacing the file removes them
+as **Remove Depth TSV** does: a Depth row with no width, spacing, or ID you set leaves with its
 series' last file, the last Depth file turns **Show Depth** off, a row that
 starts at or extends to a row that leaves turns off too (the question names it),
 and the Legend name and color of a Depth series left with no file are
@@ -1775,9 +1777,14 @@ series keeps a file, the question also says that the series stays empty and
 that Generate will ask for a file or its removal. One **Undo** restores the
 file, the Depth files, **Show Depth**, the track rows, and the Legend name and
 color. When record IDs repeat or are missing in either file, every record's
-edits and Depth files go to the record at its place in the file. Edits of
-features the new record lacks are removed. Several Replaces before one
-Generate move the edits and the Depth files alike, from the records the last
+edits, and in a Circular File card its Depth files, go to the record at its
+place in the file. When the
+record there is a new version of the same record (the same accession), each
+feature's edits go to its feature there as they do for a new version; when it
+has another accession, the edits of features whose ID changed are removed.
+Edits of features the new record lacks are removed. Several Replaces before one
+Generate move the edits, and in a Circular File card the Depth files, alike,
+from the records the last
 Generate drew. **Undo** of that Generate puts them back. Edits made on an "all
 records" card of a gbdraw 0.13.0 Session do not follow its records after the
 first Generate splits the card. Resetting **This feature only** on

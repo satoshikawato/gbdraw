@@ -662,6 +662,20 @@ test('the processing overlay keeps each label notice Python sends while it rende
   assert.match(markup, /<div v-if="labelCapacityNotices\.length"[^>]*data-generation-notice[^>]*>\s*<p[^>]*>\{\{ t\('Labels may not fit'\) \}\}<\/p>\s*<p v-for="\(notice, index\) in labelCapacityNotices" :key="index">\{\{ labelCapacityNoticeText\(notice\) \}\}<\/p>/);
 });
 
+// OV-4034 (review r1 LOW-2): a Generate that waits for the records it draws (`readDrawingRecordIdentities`) or for
+// the moves of its edits (`generateEditMoves`, which may ask Python) stops right there when it was canceled or a newer
+// Generate started meanwhile, before it builds a request from the moved edits.
+test('a Generate stops after each wait for record identities or edit moves when canceled or superseded', async () => {
+  const source = readFileSync(new URL('../../gbdraw/web/js/app/run-analysis.js', import.meta.url), 'utf8');
+  for (const wait of ['identitySources = await readDrawingRecordIdentities(drawing)', 'editMoves = await generateEditMoves({']) {
+    const at = source.indexOf(wait);
+    assert.ok(at > 0, wait);
+    const after = source.slice(source.indexOf(';\n', at) + 2);
+    assert.ok(/^\s*throwIfGenerationCanceled\(\);\n\s*if \(generationToken !== latestGenerationToken\) return \{ status: 'stale' \};/.test(after),
+      `${wait} is followed by the cancel and stale checks`);
+  }
+});
+
 test('afterFrame crosses one post-bind frame before resolving', async () => {
   const frames = [];
   let resolved = false;

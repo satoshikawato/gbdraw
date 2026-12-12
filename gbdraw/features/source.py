@@ -116,6 +116,36 @@ class SourceFeatureCatalog:
         return _source_feature_anchor_profile(self._captured_by_index[source_feature_index].feature)
 
 
+# A feature's type and location parts (start, end, strand): its key without the record ID.
+ContinuationKey = tuple[str, tuple[tuple[int, int, int | None], ...]]
+
+
+def continued_feature_ids(previous: SourceFeatureCatalog, current: SourceFeatureCatalog) -> dict[str, str]:
+    """The biological feature ID each feature of ``previous`` has in ``current``, a later version of its record.
+
+    A feature's ID hashes its record ID with its type and location, so a record
+    whose ID changes (a new version of its accession) gives every feature a new
+    ID. A feature continues as the feature of ``current`` with the same type and
+    location (its key without the record ID) when that key names exactly one
+    feature of each record; a key shared by identical features, or present on
+    one side only, names none, so its feature's edits are not moved (OV-4034).
+    Only IDs that change are listed.
+    """
+
+    def unique_keys(catalog: SourceFeatureCatalog) -> dict[ContinuationKey, str]:
+        ids_by_key: dict[ContinuationKey, list[str]] = defaultdict(list)
+        for entry in catalog.entries:
+            ids_by_key[(entry.feature_type, entry.location_parts)].append(entry.biological_feature_id)
+        return {key: ids[0] for key, ids in ids_by_key.items() if len(ids) == 1}
+
+    after = unique_keys(current)
+    return {
+        before_id: after[key]
+        for key, before_id in unique_keys(previous).items()
+        if key in after and after[key] != before_id
+    }
+
+
 def capture_source_features(record: SeqRecord, *, stamp: bool = True) -> SourceFeatureCatalog:
     """Hash each source feature once, before request crop/visibility.
 

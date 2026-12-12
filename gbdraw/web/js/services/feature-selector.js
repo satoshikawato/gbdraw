@@ -41,12 +41,13 @@ export const literalPatternText = (pattern) => exactRegexLiteral(pattern) ?? (es
 /**
  * A feature instance a `hash` rule names: `<biological feature ID>` and
  * `<record key>` joined by `FEATURE_INSTANCE_SEPARATOR` (Python's
- * `feature_instance`, gbdraw/features/ids.py). `renamed(recordKey, form)` is
- * the rule value that names the same feature in the record keyed `recordKey`:
- * an exact pattern when `form` is 'exact' or the rule was written as one,
- * otherwise the text as written.
+ * `feature_instance`, gbdraw/features/ids.py). `renamed(recordKey, form,
+ * featureId)` is the rule value that names the feature `featureId` (by
+ * default the same feature) in the record keyed `recordKey`: an exact pattern
+ * when `form` is 'exact' or the rule was written as one, otherwise the text as
+ * written.
  * @typedef {{ featureId: string, recordKey: string,
- *   renamed: (recordKey: string, form?: 'exact' | 'as-written') => string }} NamedFeatureInstance
+ *   renamed: (recordKey: string, form?: 'exact' | 'as-written', featureId?: string) => string }} NamedFeatureInstance
  */
 /**
  * The feature instance a `hash` rule names: its value is one literal text (as
@@ -69,8 +70,8 @@ export const namedFeatureInstance = (rule) => {
   return {
     featureId,
     recordKey: text.slice(at + FEATURE_INSTANCE_SEPARATOR.length),
-    renamed: (recordKey, form = 'as-written') => {
-      const instance = `${featureId}${FEATURE_INSTANCE_SEPARATOR}${recordKey}`;
+    renamed: (recordKey, form = 'as-written', id = featureId) => {
+      const instance = `${id}${FEATURE_INSTANCE_SEPARATOR}${recordKey}`;
       return form === 'exact' || exact ? exactRegexValue(instance) : instance;
     }
   };
@@ -78,35 +79,48 @@ export const namedFeatureInstance = (rule) => {
 
 /**
  * The rules after a Generate moved records' rows to new keys (`recordKeyMoves`,
- * services/record-draw-selection.js): each `hash` rule that names a feature
- * instance of a moved key names it under the new key. Python compares an
- * instance without letter case (gbdraw/features/colors.py), so the keys are
- * compared that way; any other rule, a pattern included, is kept. When the
- * move makes two rules name one instance, the rule of the earlier move (the
- * record's own key, `recordKeyMoves`) is kept and the other dropped, as the
- * rows of one feature merge; rules that named one instance before the move
- * stay. The same list when nothing changes.
+ * services/record-draw-selection.js) and features' rows to new IDs
+ * (`FeatureIdMoves`, OV-4034): each `hash` rule that names a feature instance
+ * of a moved key names it under the new key, with the feature's new ID when
+ * its feature continues under another ID in the record its rows move to.
+ * Python compares an instance without letter case
+ * (gbdraw/features/colors.py), so keys and IDs are compared that way; any
+ * other rule, a pattern included, is kept. When the move makes two rules name
+ * one instance, the rule of the earlier record move (the record's own key,
+ * `recordKeyMoves`) is kept, then one that only changed its feature ID, and
+ * the other dropped, as the rows of one feature merge; rules that named one
+ * instance before the move stay. The same list when nothing changes.
  * @template {{ qual?: unknown, val?: unknown }} R
  * @param {readonly R[]} rules
  * @param {ReadonlyMap<string, string>} moves
+ * @param {import('./record-draw-selection.js').FeatureIdMoves} [featureMoves]
  * @returns {readonly R[]}
  */
-export const moveInstanceRuleRecords = (rules, moves) => {
-  if (moves.size === 0) return rules;
+export const moveInstanceRuleRecords = (rules, moves, featureMoves = new Map()) => {
+  if (moves.size === 0 && featureMoves.size === 0) return rules;
   /** @type {Map<string, { to: string, priority: number }>} */
   const byFoldedKey = new Map();
   [...moves].forEach(([from, to], priority) => {
     if (!byFoldedKey.has(from.toLowerCase())) byFoldedKey.set(from.toLowerCase(), { to, priority });
   });
+  /** @type {Map<string, Map<string, string>>} The new ID of each feature ID by record key, both folded. */
+  const idsByFoldedKey = new Map();
+  featureMoves.forEach((ids, recordKey) => ids.forEach((to, from) => {
+    const folded = idsByFoldedKey.get(recordKey.toLowerCase()) ?? new Map();
+    if (!folded.has(from.toLowerCase())) folded.set(from.toLowerCase(), to);
+    idsByFoldedKey.set(recordKey.toLowerCase(), folded);
+  }));
   const placed = rules.map((rule) => {
     const named = namedFeatureInstance(rule);
-    const move = named ? byFoldedKey.get(named.recordKey.toLowerCase()) : undefined;
     if (!named) return { rule, instance: '', priority: Infinity, renamed: false };
-    const renamed = move !== undefined && move.to !== named.recordKey;
+    const move = byFoldedKey.get(named.recordKey.toLowerCase());
+    const recordKey = move?.to ?? named.recordKey;
+    const featureId = idsByFoldedKey.get(recordKey.toLowerCase())?.get(named.featureId.toLowerCase()) ?? named.featureId;
+    const renamed = recordKey !== named.recordKey || featureId !== named.featureId;
     return {
-      rule: renamed ? { ...rule, val: named.renamed(move.to) } : rule,
-      instance: `${named.featureId}${FEATURE_INSTANCE_SEPARATOR}${move?.to ?? named.recordKey}`.toLowerCase(),
-      priority: move?.priority ?? Infinity,
+      rule: renamed ? { ...rule, val: named.renamed(recordKey, 'as-written', featureId) } : rule,
+      instance: `${featureId}${FEATURE_INSTANCE_SEPARATOR}${recordKey}`.toLowerCase(),
+      priority: move?.priority ?? (featureId === named.featureId ? Infinity : moves.size),
       renamed
     };
   });

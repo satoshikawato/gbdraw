@@ -197,21 +197,32 @@ export const recordIdentity = ({ uid, sourceIndex, recordCount }) => (
 );
 
 /**
+ * A record's accession: its record ID without a `.<version>` suffix (`BGC0000708.2` -> `BGC0000708`).
+ * @param {string} id a record ID (`cleanKey`)
+ * @returns {string}
+ */
+export const recordAccession = (id) => id.replace(/\.\d+$/, '');
+
+/**
  * Which record of a card's new file continues each record of its file then,
  * after a Replace in the same card (D-05, refining D-20): the one rule for
  * every row a record holds (feature edits, color rule instances, annotations,
  * strokes: `recordKeyMoves`; a record-major Depth matrix: `resliceCardRows`).
  * When every record ID of both files is unique, a record continues as the
- * record of the new file with its accession (its ID without a `.<version>`
- * suffix) when every accession of both files is unique too, so a new version
- * of the same genome keeps its Depth rows (D-32; its feature edits move to
- * the new record but are pruned at Generate, OV-4034, open), else as the
- * record with its ID;
+ * record of the new file with its accession (`recordAccession`) when every
+ * accession of both files is unique too, so a new version of the same genome
+ * keeps its Depth rows (D-32; its feature edits move to the new record), else
+ * as the record with its ID;
  * a reordered file keeps each record's rows. A record the new file has no
  * such record for leaves (D-23). Otherwise (a duplicated or missing ID in
  * either file, so no ID names a record) every record continues by place.
  * A matching ID is the same in every pair of files, so the rule composes over
- * several Replaces where IDs name records. -1: the record leaves.
+ * several Replaces where IDs name records. -1: the record leaves. Only a
+ * record that continues as a new version of its accession (the same
+ * `recordAccession`, by ID or by place; D-44) also moves each feature's edits
+ * to the feature of the new version with the same type, location, and strand
+ * when exactly one feature of each version has them (`continuedRecordPairs`,
+ * OV-4034); other edits of features whose ID changed are pruned at Generate.
  * @param {readonly unknown[]} previous the record IDs of the file then, in file order
  * @param {readonly unknown[]} next the record IDs of the new file, in file order
  * @returns {number[]} for each record then, the 0-based place of its record in the new file, or -1
@@ -221,7 +232,7 @@ export const continuedRecordPlaces = (previous, next) => {
   const [before, after] = [ids(previous), ids(next)];
   const unique = (/** @type {string[]} */ list) => list.every(Boolean) && new Set(list).size === list.length;
   if (!unique(before) || !unique(after)) return before.map((_id, place) => (place < after.length ? place : -1));
-  const accession = (/** @type {string[]} */ list) => list.map((id) => id.replace(/\.\d+$/, ''));
+  const accession = (/** @type {string[]} */ list) => list.map(recordAccession);
   const [from, to] = unique(accession(before)) && unique(accession(after)) ? [accession(before), accession(after)] : [before, after];
   return from.map((id) => to.indexOf(id));
 };
@@ -733,7 +744,10 @@ export const drawnRecordIdentities = (records, sources) => {
  * The records of the cards whose file's record IDs differ between two
  * requests (a Replace in the same card): `then`, each record's identity then
  * with the identity of the record it continues as now (null: it leaves), by
- * `continuedRecordPlaces`; `now`, the identities of those cards' records now.
+ * `continuedRecordPlaces`; `now`, the identities of those cards' records now;
+ * `renamed`, each record that continues as a new version of its accession
+ * (another record ID, the same `recordAccession`; D-44), by its place in the
+ * card's file then (`previous`) and now (`next`), with its identity now.
  * @param {readonly DrawnRecordIdentity[]} previousDrawn
  * @param {readonly DrawnRecordIdentity[]} nextDrawn
  */
@@ -744,15 +758,55 @@ const continuedCardRecords = (previousDrawn, nextDrawn) => {
   const then = new Map();
   /** @type {Set<string>} */
   const now = new Set();
+  /** @type {{ card: string, previous: number, next: number, now: string }[]} */
+  const renamed = [];
   cardsOf(previousDrawn).forEach((ids, uid) => {
     const after = nextCards.get(uid);
     if (!after || (after.length === ids.length && after.every((id, place) => id === ids[place]))) return;
     const places = continuedRecordPlaces(ids, after);
-    ids.forEach((_id, place) => then.set(recordIdentity({ uid, sourceIndex: place, recordCount: ids.length }),
-      places[place] < 0 ? null : recordIdentity({ uid, sourceIndex: places[place], recordCount: after.length })));
+    ids.forEach((id, place) => {
+      const next = places[place];
+      const identity = next < 0 ? null : recordIdentity({ uid, sourceIndex: next, recordCount: after.length });
+      then.set(recordIdentity({ uid, sourceIndex: place, recordCount: ids.length }), identity);
+      const version = identity !== null && after[next] !== id && recordAccession(after[next]) === recordAccession(id);
+      if (version) renamed.push({ card: uid, previous: place, next, now: identity });
+    });
     after.forEach((_id, place) => now.add(recordIdentity({ uid, sourceIndex: place, recordCount: after.length })));
   });
-  return { then, now };
+  return { then, now, renamed };
+};
+
+/** Each drawn record's request key by its identity. @param {readonly DrawnRecordIdentity[]} drawn */
+const requestKeysOf = (drawn) => new Map(drawn.map(({ identity, requestKey }) => [identity, requestKey]));
+
+/**
+ * A record of a card's file then that continues (`continuedRecordPlaces`) as a record of the card's file now under
+ * another record ID with the same accession (`recordAccession`), a new version of it (OV-4034, Owner D-42, D-44):
+ * its 0-based place in the file then (`previous`) and now (`next`), and the record key its rows have in the new
+ * request (`recordKey`, the key `recordKeyMoves` moves them to). Its features take new IDs, which Python names (`continuedFeatureMoves`).
+ * @typedef {{ card: string, previous: number, next: number, recordKey: string }} ContinuedRecordPair
+ */
+/**
+ * The feature ID moves of one Generate (OV-4034): by the record key a record's rows have in the new request (after
+ * `recordKeyMoves`), each biological feature ID its rows name then with the ID of the same feature now. The edits of
+ * every kind (`movedRecordEdits`, `moveInstanceRuleRecords`, `pruneUnmatchedFeatureOverrides`) apply this one map.
+ * @typedef {ReadonlyMap<string, ReadonlyMap<string, string>>} FeatureIdMoves
+ */
+/**
+ * The moves of one Generate's per-feature edits: record keys (`recordKeyMoves`) and, by the key a record's rows move
+ * to, feature IDs (`FeatureIdMoves`).
+ * @typedef {{ recordMoves: ReadonlyMap<string, string>, featureMoves: FeatureIdMoves }} EditMoves
+ */
+/**
+ * The records of a Generate that continue a committed record under another record ID (`ContinuedRecordPair`).
+ * @param {readonly DrawnRecordIdentity[]} previousDrawn
+ * @param {readonly DrawnRecordIdentity[]} nextDrawn
+ * @returns {ContinuedRecordPair[]}
+ */
+export const continuedRecordPairs = (previousDrawn, nextDrawn) => {
+  const nextKeyOf = requestKeysOf(nextDrawn);
+  return continuedCardRecords(previousDrawn, nextDrawn).renamed
+    .map(({ card, previous, next, now }) => ({ card, previous, next, recordKey: nextKeyOf.get(now) ?? now }));
 };
 
 /**
@@ -779,8 +833,8 @@ const continuedCardRecords = (previousDrawn, nextDrawn) => {
  * @returns {Map<string, string>}
  */
 export const recordKeyMoves = (previousDrawn, nextDrawn, unbound = new Set()) => {
-  const previousKeyOf = new Map(previousDrawn.map(({ identity, requestKey }) => [identity, requestKey]));
-  const nextKeyOf = new Map(nextDrawn.map(({ identity, requestKey }) => [identity, requestKey]));
+  const previousKeyOf = requestKeysOf(previousDrawn);
+  const nextKeyOf = requestKeysOf(nextDrawn);
   const previousKeys = new Set(previousKeyOf.values());
   const nextKeys = new Set(nextKeyOf.values());
   const continued = continuedCardRecords(previousDrawn, nextDrawn);

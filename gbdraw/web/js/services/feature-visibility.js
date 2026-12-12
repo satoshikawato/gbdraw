@@ -1,5 +1,5 @@
 // @ts-check
-import { exactRegexValue } from './feature-selector.js';
+import { exactRegexValue, namedFeatureInstance } from './feature-selector.js';
 import { ruleMatcher, visibilityRuleMatchesFeature } from './rule-matchers.js';
 import { resultCatalogFeatures, stableFeatureOverrideKey as stableKeyOf } from './feature-catalog.js';
 import {
@@ -31,6 +31,7 @@ import { createRuleLegendCaptions, featureLegendRows } from './specific-color-ru
 /** @import { LegendRowContext, SpecificColorRule } from './specific-color-rules.js' */
 /** @import { PythonLegendKey } from './legend-svg.js' */
 /** @import { WebState } from '../state.js' */
+/** @import { FeatureIdMoves } from './record-draw-selection.js' */
 export { escapeRegexLiteral, exactRegexValue } from './feature-selector.js';
 
 const REQUIRED_COLUMNS = ['record_id', 'feature_type', 'qualifier', 'value', 'action'];
@@ -442,10 +443,32 @@ const removeFeatureEdits = ({
 
 // Record key moves (DESIGN 2-3, OV-1949): a Generate moves the per-feature
 // rows of each record whose key changes (`recordKeyMoves` in
-// services/record-draw-selection.js) to its new key. The moves apply together
-// from one snapshot. Where rows meet under one key, the row of the earlier
-// move wins field by field over a later one (an alias), and a row that stays
-// at its key comes last; a field the winner leaves null keeps the other value.
+// services/record-draw-selection.js) to its new key, and the rows of each
+// feature of a record that continues under another record ID to the ID of the
+// same feature there (`featureMoves`, `FeatureIdMoves`; OV-4034). The moves
+// apply together from one snapshot. Where rows meet under one key, the row of
+// the earlier record move wins field by field over a later one (an alias),
+// then a row that only changed its feature ID, and a row that stays at its key
+// comes last; a field the winner leaves null keeps the other value.
+
+/**
+ * Where a feature's rows go at one Generate: the key its record's rows move to
+ * (its own key when the record does not move) and the ID of the same feature
+ * there (its own ID when the feature keeps it or does not continue), with the
+ * rank of its rows where rows meet (`movedRows`).
+ * @param {{ readonly recordKey: string, readonly biologicalFeatureId: string }} identity
+ * @param {ReadonlyMap<string, string>} moves
+ * @param {FeatureIdMoves} featureMoves
+ * @param {ReadonlyMap<string, number>} [priorities] each moved record key's rank, by its place in `moves`
+ */
+const movedFeatureIdentity = ({ recordKey, biologicalFeatureId }, moves, featureMoves, priorities = new Map()) => {
+  const to = moves.get(recordKey) ?? recordKey;
+  const id = featureMoves.get(to)?.get(biologicalFeatureId) ?? biologicalFeatureId;
+  const priority = priorities.get(recordKey) ?? (id === biologicalFeatureId ? Infinity : moves.size);
+  return { recordKey: to, biologicalFeatureId: id, moved: to !== recordKey || id !== biologicalFeatureId, priority };
+};
+/** @param {ReadonlyMap<string, string>} moves */
+const movePriorities = (moves) => new Map([...moves.keys()].map((key, index) => [key, index]));
 
 /**
  * @param {unknown} winner
@@ -465,22 +488,21 @@ const mergeRowFields = (winner, other) => {
  * @template T
  * @param {Readonly<Record<string, T>>} rows
  * @param {ReadonlyMap<string, string>} moves
+ * @param {FeatureIdMoves} featureMoves
  * @param {(key: string) => { recordKey: string, biologicalFeatureId: string } | null} identityOf
  * @param {(recordKey: string, biologicalFeatureId: string, row: T) => [string, T]} rekey
  * @returns {Record<string, T>}
  */
-const movedRows = (rows, moves, identityOf, rekey) => {
-  if (moves.size === 0) return { ...rows };
-  const priorities = new Map([...moves.keys()].map((key, index) => [key, index]));
+const movedRows = (rows, moves, featureMoves, identityOf, rekey) => {
+  if (moves.size === 0 && featureMoves.size === 0) return { ...rows };
+  const priorities = movePriorities(moves);
   /** @type {Map<string, { priority: number, row: T }[]>} */
   const byKey = new Map();
   Object.entries(rows).forEach(([key, row]) => {
     const identity = identityOf(key);
-    const to = identity ? moves.get(identity.recordKey) : undefined;
-    const [nextKey, nextRow] = identity && to !== undefined && to !== identity.recordKey
-      ? rekey(to, identity.biologicalFeatureId, row) : [key, row];
-    const priority = identity && to !== undefined ? Number(priorities.get(identity.recordKey)) : Infinity;
-    byKey.set(nextKey, [...(byKey.get(nextKey) || []), { priority, row: nextRow }]);
+    const moved = identity ? movedFeatureIdentity(identity, moves, featureMoves, priorities) : null;
+    const [nextKey, nextRow] = moved?.moved ? rekey(moved.recordKey, moved.biologicalFeatureId, row) : [key, row];
+    byKey.set(nextKey, [...(byKey.get(nextKey) || []), { priority: moved?.priority ?? Infinity, row: nextRow }]);
   });
   return Object.fromEntries([...byKey].map(([key, entries]) => [key, /** @type {T} */ (entries
     .sort((left, right) => left.priority - right.priority)
@@ -497,14 +519,14 @@ const strokeIdentityOf = (key) => {
 };
 
 /**
- * @template {{ recordKey: string }} T
+ * @template {{ recordKey: string, biologicalFeatureId: string }} T
  * @param {string} recordKey
  * @param {string} biologicalFeatureId
  * @param {T} row
  * @returns {[string, T]}
  */
 const rekeyDraftRow = (recordKey, biologicalFeatureId, row) => [
-  featureIdentityKey(recordKey, biologicalFeatureId), { ...row, recordKey }
+  featureIdentityKey(recordKey, biologicalFeatureId), { ...row, recordKey, biologicalFeatureId }
 ];
 /**
  * @template T
@@ -523,50 +545,77 @@ const rekeyStroke = (recordKey, biologicalFeatureId, value) => [
  * @template T
  * @param {Readonly<Record<string, T>>} values
  * @param {ReadonlyMap<string, string>} moves
+ * @param {FeatureIdMoves} [featureMoves]
  */
-export const movedIdentityValues = (values, moves) => movedRows(values, moves, draftIdentityOf,
+export const movedIdentityValues = (values, moves, featureMoves = new Map()) => movedRows(values, moves, featureMoves, draftIdentityOf,
   (recordKey, biologicalFeatureId, value) => [featureIdentityKey(recordKey, biologicalFeatureId), value]);
 
 /**
  * The per-feature edits a request of this Generate reads: the drawing's rows
- * with the record key moves applied, without writing the drawing (the
+ * with the record key and feature ID moves applied, without writing the drawing (the
  * drawing takes the moves when the Generate succeeds,
  * `pruneUnmatchedFeatureOverrides`). Feature fills are a cache the Generate
  * rebuilds from these.
- * @template {{ readonly recordKey: string }} O
- * @template {{ readonly recordKey: string }} P
+ * @template {{ readonly recordKey: string, readonly biologicalFeatureId: string }} O
+ * @template {{ readonly recordKey: string, readonly biologicalFeatureId: string }} P
  * @template S, F
  * @param {{ featureOverrides: Readonly<Record<string, O>>, featurePlacementOverrides: Readonly<Record<string, P>>,
  *   featureStrokeOverrides: Readonly<Record<string, S>>, featureColorOverrides: Readonly<Record<string, F>>,
  *   annotationSets: readonly AnnotationSetRow[] }} edits
  * @param {ReadonlyMap<string, string>} moves
+ * @param {FeatureIdMoves} [featureMoves]
  */
-export const movedRecordEdits = (edits, moves) => ({
-  featureOverrides: movedRows(edits.featureOverrides, moves, draftIdentityOf, rekeyDraftRow),
-  featurePlacementOverrides: movedRows(edits.featurePlacementOverrides, moves, draftIdentityOf, rekeyDraftRow),
+export const movedRecordEdits = (edits, moves, featureMoves = new Map()) => ({
+  featureOverrides: movedRows(edits.featureOverrides, moves, featureMoves, draftIdentityOf, rekeyDraftRow),
+  featurePlacementOverrides: movedRows(edits.featurePlacementOverrides, moves, featureMoves, draftIdentityOf, rekeyDraftRow),
   // Copies: the request reads them, the drawing keeps its own.
-  featureStrokeOverrides: movedRows(cloneJsonData({ ...edits.featureStrokeOverrides }), moves, strokeIdentityOf, rekeyStroke),
-  featureColorOverrides: movedRows(cloneJsonData({ ...edits.featureColorOverrides }), moves, strokeIdentityOf, rekeyStroke),
-  annotationSets: moves.size === 0 ? edits.annotationSets : edits.annotationSets.map((set) => ({
+  featureStrokeOverrides: movedRows(cloneJsonData({ ...edits.featureStrokeOverrides }), moves, featureMoves, strokeIdentityOf, rekeyStroke),
+  featureColorOverrides: movedRows(cloneJsonData({ ...edits.featureColorOverrides }), moves, featureMoves, strokeIdentityOf, rekeyStroke),
+  annotationSets: moves.size === 0 && featureMoves.size === 0 ? edits.annotationSets : edits.annotationSets.map((set) => ({
     ...set,
     annotations: set.annotations.map((item) => {
-      const target = movedAnnotationTarget(item.target, moves);
+      const target = movedAnnotationTarget(item.target, moves, featureMoves);
       return target ? { ...item, target } : item;
     })
   }))
 });
 
 /**
- * A selected-feature annotation target under its record's moved key, or null
- * when it does not move.
+ * Whether a drawing holds an edit of one feature, whose feature ID a Generate may move (OV-4034, D-46): a row of a
+ * per-feature edit map (`movedRecordEdits`), an annotation on a selected feature, a `hash` rule that names one feature
+ * instance (`namedFeatureInstance`), or a bulk label text (`movedIdentityValues`). Without one, a Generate asks for no
+ * feature ID moves (`generateEditMoves`).
+ * @param {{ featureOverrides: Readonly<Record<string, unknown>>,
+ *   featurePlacementOverrides: Readonly<Record<string, unknown>>,
+ *   featureStrokeOverrides: Readonly<Record<string, unknown>>, featureColorOverrides: Readonly<Record<string, unknown>>,
+ *   annotationSets: readonly AnnotationSetRow[], rules: readonly { qual?: unknown, val?: unknown }[],
+ *   labelTextBulkOverrides: Readonly<Record<string, unknown>> }} edits
+ * @returns {boolean}
+ */
+export const editsNameFeatures = (edits) => [
+  edits.featureOverrides, edits.featurePlacementOverrides, edits.featureStrokeOverrides, edits.featureColorOverrides,
+  edits.labelTextBulkOverrides
+].some((rows) => Object.keys(rows).length > 0)
+  || edits.annotationSets.some((set) => set.annotations.some((item) => item.target.kind === 'featureIdentity'))
+  || edits.rules.some((rule) => namedFeatureInstance(rule) !== null);
+
+/**
+ * A selected-feature annotation target under its record's moved key and its
+ * feature's moved ID, or null when it does not move.
  * @param {AnnotationRow['target']} target
  * @param {ReadonlyMap<string, string>} moves
+ * @param {FeatureIdMoves} featureMoves
  * @returns {AnnotationTarget | null}
  */
-const movedAnnotationTarget = (target, moves) => {
-  const to = target.kind === 'featureIdentity' && typeof target.recordKey === 'string' ? moves.get(target.recordKey) : undefined;
-  // A copy of a readonly target with one field replaced: the same target type.
-  return to === undefined ? null : /** @type {AnnotationTarget} */ ({ ...target, recordKey: to });
+const movedAnnotationTarget = (target, moves, featureMoves) => {
+  if (target.kind !== 'featureIdentity' || typeof target.recordKey !== 'string'
+    || typeof target.biologicalFeatureId !== 'string') return null;
+  const to = movedFeatureIdentity({ recordKey: target.recordKey, biologicalFeatureId: target.biologicalFeatureId },
+    moves, featureMoves);
+  // A copy of a readonly target with two fields replaced: the same target type.
+  return to.moved || moves.has(target.recordKey)
+    ? /** @type {AnnotationTarget} */ ({ ...target, recordKey: to.recordKey, biologicalFeatureId: to.biologicalFeatureId })
+    : null;
 };
 
 /**
@@ -591,10 +640,11 @@ const replaceRows = (before, after, write) => {
 // crop or display stay dormant; the drafts are those of the request's drawing,
 // so the other mode's edits are not read (R2).
 // Then every successful Generate moves the rows of the records whose key
-// changed (`moves`, `recordKeyMoves`; DESIGN A5): the removal reads the keys
-// before the move, so a row whose record is drawn under another key is not
-// gone, and a record that no request draws keeps its rows under its identity.
-// Returns the count of removed edits.
+// changed (`moves`, `recordKeyMoves`; DESIGN A5) and of the features that
+// continue under another ID (`featureMoves`, OV-4034): the removal reads the
+// keys and IDs before the move, so a row whose feature is drawn under another
+// key or ID is not gone, and a record that no request draws keeps its rows
+// under its identity. Returns the count of removed edits.
 /**
  * @param {{
  *   featureEdits: FeatureEditsSlice,
@@ -607,7 +657,8 @@ const replaceRows = (before, after, write) => {
  *   currentRecords?: FeatureRequestRecord[],
  *   retainedRecords?: FeatureRequestRecord[],
  *   biologicalFeatures?: readonly ExtractedFeature[],
- *   moves?: ReadonlyMap<string, string>
+ *   moves?: ReadonlyMap<string, string>,
+ *   featureMoves?: FeatureIdMoves
  * }} options `retainedRecords`: the records of OFF records, which the request
  *   leaves out without dropping their rows (record selection D-05), with their
  *   identities (`offRecordRequestRecords`).
@@ -623,7 +674,8 @@ export const pruneUnmatchedFeatureOverrides = ({
   currentRecords = [],
   retainedRecords = [],
   biologicalFeatures = [],
-  moves = new Map()
+  moves = new Map(),
+  featureMoves = new Map()
 }) => {
   /** @param {string} recordKey */
   const movedKey = (recordKey) => moves.get(recordKey) ?? recordKey;
@@ -635,14 +687,24 @@ export const pruneUnmatchedFeatureOverrides = ({
   /** @type {Map<string, string[]>} */
   const sourcesOf = new Map();
   moves.forEach((to, from) => sourcesOf.set(to, [...(sourcesOf.get(to) || []), from]));
-  /** @param {string} recordKey */
-  const keysBeforeMove = (recordKey) => [recordKey, ...(sourcesOf.get(recordKey) || [])];
+  // The IDs before the move of each feature ID the new catalog and Python's notices name, by its record key.
+  /** @type {Map<string, string[]>} */
+  const formerIdsOf = new Map();
+  featureMoves.forEach((ids, recordKey) => ids.forEach((to, from) => {
+    const key = featureIdentityKey(recordKey, to);
+    formerIdsOf.set(key, [...(formerIdsOf.get(key) || []), from]);
+  }));
+  /** @param {string} recordKey @param {string} biologicalFeatureId */
+  const identitiesBeforeMove = (recordKey, biologicalFeatureId) => {
+    const ids = [biologicalFeatureId, ...(formerIdsOf.get(featureIdentityKey(recordKey, biologicalFeatureId)) || [])];
+    return [recordKey, ...(sourcesOf.get(recordKey) || [])]
+      .flatMap((key) => ids.map((id) => ({ recordKey: key, biologicalFeatureId: id })));
+  };
   const presentFeatures = Array.isArray(biologicalFeatures) ? biologicalFeatures : [];
-  const presentIdentities = presentFeatures.flatMap((feature) => {
-    const recordKey = String(feature?.record_key ?? feature?.recordKey ?? '');
-    const biologicalFeatureId = String(feature?.biological_feature_id ?? feature?.biologicalFeatureId ?? '');
-    return keysBeforeMove(recordKey).map((key) => ({ recordKey: key, biologicalFeatureId }));
-  });
+  const presentIdentities = presentFeatures.flatMap((feature) => identitiesBeforeMove(
+    String(feature?.record_key ?? feature?.recordKey ?? ''),
+    String(feature?.biological_feature_id ?? feature?.biologicalFeatureId ?? '')
+  ));
   const present = new Set(presentIdentities.map(featureIdentityKeyOf).filter(Boolean));
   const presentStrokeKeys = new Set(presentIdentities.map(stableKeyOf).filter(Boolean));
   let removedStrokes = 0;
@@ -655,8 +717,9 @@ export const pruneUnmatchedFeatureOverrides = ({
   const removed = removedStrokes + removeFeatureEdits({
     featureEdits,
     unresolved: unresolvedNoticeKinds(
-      (Array.isArray(notices) ? notices : []).flatMap((notice) => keysBeforeMove(String(notice?.recordKey ?? ''))
-        .map((recordKey) => ({ ...notice, recordKey }))),
+      (Array.isArray(notices) ? notices : []).flatMap((notice) => identitiesBeforeMove(
+        String(notice?.recordKey ?? ''), String(notice?.biologicalFeatureId ?? '')
+      ).map((identity) => ({ ...notice, ...identity }))),
       (recordKey) => replaced.has(recordKey)
     ),
     dropped: (row) => rowBelongsToRequest(row, previousRecords)
@@ -664,19 +727,19 @@ export const pruneUnmatchedFeatureOverrides = ({
       && !isRetained(row.recordKey),
     sourceGone: (key, row) => replaced.has(row?.recordKey) && !present.has(key)
   });
-  if (moves.size === 0) return removed;
+  if (moves.size === 0 && featureMoves.size === 0) return removed;
   const { featureOverrides, featurePlacementOverrides } = featureEditsOf(featureEdits);
-  replaceRows(featureOverrides, movedRows(featureOverrides, moves, draftIdentityOf, rekeyDraftRow),
+  replaceRows(featureOverrides, movedRows(featureOverrides, moves, featureMoves, draftIdentityOf, rekeyDraftRow),
     (key, row) => setFeatureOverrideRow(featureEdits, key, row));
-  replaceRows(featurePlacementOverrides, movedRows(featurePlacementOverrides, moves, draftIdentityOf, rekeyDraftRow),
+  replaceRows(featurePlacementOverrides, movedRows(featurePlacementOverrides, moves, featureMoves, draftIdentityOf, rekeyDraftRow),
     (key, row) => setFeaturePlacementRow(featureEdits, key, row));
   if (paint) {
     const strokes = paintOf(paint).featureStrokeOverrides;
-    replaceRows(strokes, movedRows(strokes, moves, strokeIdentityOf, rekeyStroke),
+    replaceRows(strokes, movedRows(strokes, moves, featureMoves, strokeIdentityOf, rekeyStroke),
       (key, stroke) => setFeatureStroke(paint, key, stroke));
   }
   annotationSetRows.forEach((set) => set.annotations.forEach((item) => {
-    const target = movedAnnotationTarget(item.target, moves);
+    const target = movedAnnotationTarget(item.target, moves, featureMoves);
     if (annotationSets && target) replaceAnnotationTarget(annotationSets, set, item, target);
   }));
   return removed;

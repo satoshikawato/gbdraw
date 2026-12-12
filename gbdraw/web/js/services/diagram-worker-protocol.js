@@ -73,6 +73,7 @@ export const DIAGRAM_HELPER_OPERATIONS = Object.freeze({
   BUILD_PROTEIN_LOSAT_CACHE_KEYS: 'buildProteinLosatCacheKeys',
   CHECK_EXPORT_LIMIT: 'checkExportLimit',
   COMPUTE_LABEL_FIT_ROW: 'computeLabelFitRow',
+  CONTINUED_FEATURE_IDS: 'continuedFeatureIds',
   CONVERT_LOSATP_PAIRS_TO_GENOMIC_PAYLOAD: 'convertLosatpPairsToGenomicPayload',
   CONVERT_RING_TABLES_TO_SEARCH_FRAME: 'convertRingTablesToSearchFrame',
   CONVERT_STORED_PROTEIN_RESULT_FRAMES: 'convertStoredProteinResultFrames',
