@@ -2,9 +2,9 @@
 import { resolveFeatureAnchor } from './feature-anchor.js';
 import { RECORD_TARGET_NOT_DISCOVERED, recordTargetError } from '../record-display-options.js';
 import { normalizeCaughtError, renderErrorText } from '../../utils/error-normalization.js';
-import { msg, numberText, t, thenText } from '../../utils/i18n.js';
+import { CODE_TEXT, msg, numberText, t, thenText } from '../../utils/i18n.js';
 /** @import { ErrorTextPart } from '../../utils/error-normalization.js' */
-/** @import { Wording } from '../../utils/i18n.js' */
+/** @import { TranslationParams, Wording } from '../../utils/i18n.js' */
 /** @import { CommittedDisplayRow, ResolvedRecordTransform } from '../record-display-options.js' */
 /** @import { AnchorIntent } from './feature-anchor.js' */
 /** @import { SessionBusy } from '../../state.js' */
@@ -17,9 +17,13 @@ import { msg, numberText, t, thenText } from '../../utils/i18n.js';
  * @typedef {{ enabled: boolean, code: string | null, message: ErrorTextPart | null }} CapabilityView
  */
 /**
- * One choice of the section: its value, the English catalog key of its name (`msg`, worded with `tm`), and its verdict.
- * @typedef {CapabilityView & { value: string, label: string }} ChoiceView
+ * One choice of the section: its value, the English catalog key of its name (`msg`) and the code text its
+ * placeholders name (empty when none), worded with `tm(label, labelParams)`, and its verdict.
+ * @typedef {CapabilityView & { value: string, label: string, labelParams: TranslationParams }} ChoiceView
  */
+/** A choice entry: its value, its name (`msg`) and, when the name has placeholders, their code text. @typedef {readonly [string, string, TranslationParams?]} ChoiceEntry */
+/** The code text of a choice name without placeholders. @type {TranslationParams} */
+const NO_LABEL_PARAMS = Object.freeze({});
 
 /** @param {Record<string, any> | null | undefined} feature */
 const featureIdentity = (feature) => ({
@@ -234,25 +238,27 @@ const copyCapability = (capability) => ({
 // "Put this feature at": each choice names an outcome. Custom exposes the raw
 // rule "the record starts at a reference point of this feature, shifted by an
 // offset"; its references are the existing anchors and the feature-end boundary.
+/** @type {readonly ChoiceEntry[]} */
 const POSITION_CHOICES = Object.freeze([
   ['start', msg('Start of the record')],
   ['end', msg('End of the record')],
   ['custom', msg('Custom position')]
 ]);
+/** @type {readonly ChoiceEntry[]} */
 const REFERENCE_CHOICES = Object.freeze([
-  ['five-prime', msg('this feature’s 5′ end')],
+  ['five-prime', msg('this feature’s {fivePrime} end'), { fivePrime: CODE_TEXT.fivePrimeEnd }],
   ['midpoint', msg('this feature’s midpoint')],
-  ['three-prime', msg('this feature’s 3′ end')],
+  ['three-prime', msg('this feature’s {threePrime} end'), { threePrime: CODE_TEXT.threePrimeEnd }],
   ['feature-end', msg('just after the feature')]
 ]);
 
 /**
- * @param {readonly string[][]} entries `[value, label]` pairs
+ * @param {readonly ChoiceEntry[]} entries
  * @param {(value: string) => CapabilityView | undefined} [capabilityFor]
  * @returns {ChoiceView[]}
  */
 const choicesFrom = (entries, capabilityFor = () => emptyCapability()) => entries
-  .map(([value, label]) => ({ value, label, ...copyCapability(capabilityFor(value)) }));
+  .map(([value, label, labelParams = NO_LABEL_PARAMS]) => ({ value, label, labelParams, ...copyCapability(capabilityFor(value)) }));
 
 /**
  * @param {{ featureEnd: CapabilityView, anchors?: Readonly<Record<string, CapabilityView | undefined>> }} capabilities

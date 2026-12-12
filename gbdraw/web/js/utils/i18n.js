@@ -159,6 +159,27 @@ let shownPlurals = ENGLISH_PLURALS;
  */
 export const uiLocale = locale;
 
+/**
+ * Code text that the sentences of more than one key or module insert, written
+ * the same in every language and never into a key (OV-4220): the unit of a
+ * Circular Width or Radius as a factor of the base radius R (and a value in it
+ * that one pastes), the two sequence ends, and the NCBI search program. Each
+ * begins or ends with a sign of no direction of its own (`×`, `′`, `+`), so a
+ * key names it by a placeholder and `t()` inserts it as one isolated run, which
+ * a right-to-left sentence shows in its own order (`×R`, not `R×`). Selector
+ * forms have their own owner (utils/selector-syntax.js); a literal that one
+ * key shows stays at its call.
+ */
+const RADIUS_FACTOR_UNIT = '×R';
+export const CODE_TEXT = Object.freeze({
+  radiusFactorUnit: RADIUS_FACTOR_UNIT,
+  // A value one pastes, so its number is code text too, not a localized number.
+  radiusFactorExample: `0.65 ${RADIUS_FACTOR_UNIT}`,
+  fivePrimeEnd: '5′',
+  threePrimeEnd: '3′',
+  ncbiBlast: 'NCBI BLAST+'
+});
+
 // First Strong Isolate, Left-to-Right Isolate, Right-to-Left Isolate and Pop Directional Isolate (Unicode bidi).
 const FSI = '\u2068';
 const LRI = '\u2066';
@@ -242,6 +263,16 @@ const isolatedRun = (run, params) => {
 const substitute = (text, params) => (params && shownLocale().dir === 'rtl'
   ? text.replace(LTR_RUN, (run) => isolatedRun(run, params))
   : fillText(text, params));
+
+/**
+ * A code text shown on its own, outside a sentence (the unit `×R` of a
+ * Circular measure's unit menu): in a right-to-left language one isolate
+ * (FSI ... PDI), as `t()` inserts a value, so a token that begins with a sign
+ * of no direction reads in its own order; in a left-to-right one, as it is.
+ * @param {string} value a `CODE_TEXT` entry
+ * @returns {string}
+ */
+export const codeText = (value) => (shownLocale().dir === 'rtl' ? `${FSI}${value}${PDI}` : value);
 
 /**
  * The text of a catalog value that is read as one string. Plural forms are a

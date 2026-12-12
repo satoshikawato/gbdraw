@@ -3,7 +3,7 @@ import { parseDepthTrackIndexIdentity } from './depth-track-state.js';
 import { isAnnotationMark } from './track-slot-display.js';
 import { isUnsetValue, noteReplacedLeaf } from '../utils/field-reading.js';
 import { diagnosticError } from '../utils/error-normalization.js';
-import { msg, t } from '../utils/i18n.js';
+import { CODE_TEXT, msg, t } from '../utils/i18n.js';
 import { AUTOMATIC_ANNOTATION_LANE_SIDES } from '../contracts/schema.generated.js';
 import { MODE_PROFILE_DATA } from '../mode-profiles.generated.js';
 
@@ -232,8 +232,8 @@ export const parseOptionalCircularScalar = (value, fieldName = 'Circular measure
 
 /** A Circular row's Width or Radius field. @typedef {'width' | 'radius'} CircularMeasureField */
 const CIRCULAR_MEASURE_INVALID = Object.freeze({
-  radius: msg('Radius must be a number greater than 0, in px or ×R.'),
-  width: msg('Width must be a number greater than 0, in px or ×R.')
+  radius: msg('Radius must be a number greater than 0, in px or {unit}.'),
+  width: msg('Width must be a number greater than 0, in px or {unit}.')
 });
 /**
  * The shown sentence of an invalid Circular Width or Radius: the row issue
@@ -241,7 +241,7 @@ const CIRCULAR_MEASURE_INVALID = Object.freeze({
  * @param {CircularMeasureField} field
  * @returns {ErrorTextPart[]}
  */
-export const circularMeasureInvalidParts = (field) => sentence(CIRCULAR_MEASURE_INVALID[field]);
+export const circularMeasureInvalidParts = (field) => sentence(CIRCULAR_MEASURE_INVALID[field], { unit: CODE_TEXT.radiusFactorUnit });
 
 const ANNOTATION_OVERFLOWS = ['error', 'compress', 'clip'];
 /**

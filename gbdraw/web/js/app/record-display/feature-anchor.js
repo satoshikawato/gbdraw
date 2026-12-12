@@ -1,6 +1,6 @@
 // @ts-check
 import { locationPartBound } from '../../services/feature-utils.js';
-import { msg } from '../../utils/i18n.js';
+import { CODE_TEXT, msg } from '../../utils/i18n.js';
 /** @import { ErrorTextPart } from '../../utils/error-normalization.js' */
 
 /**
@@ -321,7 +321,8 @@ export const resolveFeatureAnchor = ({
   const midpoint = positional;
   const biologicalEnds = !positional.enabled ? positional
     : !['+', '-'].includes(located.strand)
-      ? unavailable('biological-direction-unavailable', msg('Biological 5′ and 3′ ends require a known strand.'))
+      ? unavailable('biological-direction-unavailable', msg('Biological {fivePrime} and {threePrime} ends require a known strand.'),
+        { fivePrime: CODE_TEXT.fivePrimeEnd, threePrime: CODE_TEXT.threePrimeEnd })
       : available();
   const offsetBasis = profile?.strand === 'unstranded' ? 'source-forward' : 'strand';
   const offset = !positional.enabled ? { ...positional, basis: offsetBasis }

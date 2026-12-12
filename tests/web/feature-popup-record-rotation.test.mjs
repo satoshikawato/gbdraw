@@ -8,6 +8,7 @@ import { resolveFeatureAnchor } from '../../gbdraw/web/js/app/record-display/fea
 import { RECORD_TARGET_NOT_DISCOVERED, recordTargetError } from '../../gbdraw/web/js/app/record-display-options.js';
 import { normalizeCaughtError } from '../../gbdraw/web/js/utils/error-normalization.js';
 import { errorText } from '../../gbdraw/web/js/utils/error-text.js';
+import { tm } from '../../gbdraw/web/js/utils/i18n.js';
 
 // The reason feature-record-rotation.js gives when the feature's input differs
 // from the Result's; the harness action stubs throw it for a stale feature.
@@ -144,7 +145,8 @@ test('popup draft defaults to Start of the record for the explicitly opened feat
     ['end', 'End of the record'],
     ['custom', 'Custom position']
   ]);
-  assert.deepEqual(draft.referenceChoices.map(({ value, label }) => [value, label]), [
+  // A reference name inserts its sequence end as code text; the popup words it with tm(label, labelParams).
+  assert.deepEqual(draft.referenceChoices.map(({ value, label, labelParams }) => [value, tm(label, labelParams)]), [
     ['five-prime', 'this feature’s 5′ end'],
     ['midpoint', 'this feature’s midpoint'],
     ['three-prime', 'this feature’s 3′ end'],

@@ -18,7 +18,7 @@ import { pathToFileURL } from 'node:url';
 
 import { makeTempDirSync, removeTempDir } from './helpers/temp-dir.cjs';
 import {
-  CONTEXT_SEPARATOR, SOURCE_LOCALE, UI_LOCALES, itemListText, joinSentences, listText, msg, numberText, pluralTranslation, sentenceBody, sentenceSeparator, setUiLocale, t, textParts, thenText, tm, tn, tx, uiLocale,
+  CODE_TEXT, CONTEXT_SEPARATOR, SOURCE_LOCALE, UI_LOCALES, codeText, itemListText, joinSentences, listText, msg, numberText, pluralTranslation, sentenceBody, sentenceSeparator, setUiLocale, t, textParts, thenText, tm, tn, tx, uiLocale,
   uiLocaleOf
 } from '../../gbdraw/web/js/utils/i18n.js';
 import { COLLINEAR_COLOR_MODE_TEXT, memberValueLabelKeys } from '../../gbdraw/web/js/services/pairwise-match-popup.js';
@@ -913,6 +913,14 @@ test('OV-1477: track, mode, control and setting names are not placeholders insid
 // word of letters only (none, transparent), and English prose are no code; so
 // is a `#` before a placeholder (`#{n}`, masked as X), a numero sign that shows
 // before the number in every script, isolated or not.
+// OV-4220: so is a token that begins or ends with a sign of no direction of its
+// own: a short CLI option (`-t`), a unit after `×` (`×R`), a sequence end (`3′`),
+// a program name ending in `+` (`BLAST+`), a qualifier name (`/locus_tag`) and a
+// bracketed range label (`[0–80x]`); a right-to-left line shows them as `t-`,
+// `R×`, `′3`, `+BLAST`, `locus_tag/` and `[100%–0]`. A hyphen inside a word
+// (`0-based`, `non-coding`), a sign before a number (`-1`), a size between two
+// values (`{width} × {height}`), a range in a sentence (`1–9`), `and/or` and
+// `Ctrl+Click` are no code.
 const CODE_TEXT_PATTERNS = [
   ['a CLI option', /(?<![\w-])--[A-Za-z]/],
   ['a name=value selector', /(?<![\w=])\/?[a-z_][a-z0-9_]*=/],
@@ -923,7 +931,13 @@ const CODE_TEXT_PATTERNS = [
   ['a closing sign', /(?:^|\s)[\])](?=[.,;:]?(?:\s|$))|["“„«‘「][\])<>]["”“»’」]/],
   ['a list of signs', /(?:^|\s)(?:[\\/:*?"<>|]\s+){3,}/],
   ['a # before a letter', /#\s?(?!X\b)[A-Za-z]/],
-  ['a function form', /\b[A-Za-z_]\w*\(\)/]
+  ['a function form', /\b[A-Za-z_]\w*\(\)/],
+  ['a short CLI option', /(?<![\w-])-[A-Za-z](?![\w-])/],
+  ['a unit after a times sign', /\u00D7[A-Za-z]/],
+  ['a sequence end', /\d[\u2032']/],
+  ['a name ending in a plus sign', /[A-Za-z]\+(?![\w+])/],
+  ['a qualifier name', /(?<![\w/.])\/[a-z_][a-z0-9_]*\b(?!=)/],
+  ['a bracketed range label', /\[[^\]]*\d\s?[\u2013-]\s?\d[^\]]*\]/]
 ];
 /** @param {string} english @returns {string[]} the kinds of code text the English writes outside its placeholders */
 const codeTextIn = (english) => {
@@ -959,7 +973,15 @@ test('OV-2790: the code text check finds code outside placeholders and leaves pr
     ['Feature parts joined with order() do not define an exact path.', ['a function form']],
     ['Use none, a supported named color, or a hex color; also accept transparent, {rgbForm}, and {hslForm}.', []],
     ['The actual reservation is max(measured, configured); Record #{position}. Remove Depth series #{series}?', []],
-    ['a track slot contains text (",", ":", "@", or " #") that the CLI slot grammar cannot carry.', []]
+    ['a track slot contains text (",", ":", "@", or " #") that the CLI slot grammar cannot carry.', []],
+    ['matching the -t color table semantics, or write the file with samtools depth -H.', ['a short CLI option']],
+    ['Width and Radius in px or ×R; Paste 20px or 65% (0.65 ×R).', ['a unit after a times sign']],
+    ['Biological 5′ and 3′ ends; toward the 3\' end', ['a sequence end']],
+    ['Install LOSAT or NCBI BLAST+, or select a runtime executable.', ['a name ending in a plus sign']],
+    ['requires a locus identifier, such as /locus_tag, on every CDS.', ['a qualifier name']],
+    ['one range label such as [0–80x] or [0–100%].', ['a bracketed range label']],
+    ['0-based start, non-coding, a negative offset (-1), {width} × {height}, rows 1–9, and/or, Ctrl+Click, 20px or 65%.', []],
+    ['px or {unit}, ({example}); Biological {fivePrime} ends; the {option} table; NCBI {program}; such as {qualifier}; label such as {label}.', []]
   ]) assert.deepEqual(codeTextIn(text), kinds, text);
 });
 
@@ -1026,6 +1048,52 @@ test('OV-2790: a key with its code text as a value shows the English it showed b
     '1 hash= value from an older Session could not be renamed to the hash of a feature in its source record: the saved diagram drew a cropped or reverse-complemented record, and the value names features of several source hashes there, or the sources were not read again. hash= now names a feature by its hash in the source record, so the value may now match another feature or none.'));
 });
 
+// OV-4220: a code text that begins or ends with a sign of no direction (`×R`, `5′`) reads in its own order right to
+// left only as an isolate: t() inserts a value as one, and codeText() makes one of a token shown on its own (the unit
+// menu's `×R`). index.html shows a CODE_TEXT entry only through them, never bare or as a literal, which an Arabic or
+// Persian page shows as `R×`.
+test('OV-4220: code text is isolated right to left, in a sentence and on its own', async () => {
+  const unit = CODE_TEXT.radiusFactorUnit;
+  try {
+    await setUiLocale('fa', async () => ({ default: {} }));
+    assert.ok(t('Width and Radius in px or {unit}', { unit }).includes(`\u2068${unit}\u2069`));
+    assert.equal(codeText(unit), `\u2068${unit}\u2069`);
+  } finally {
+    await setUiLocale('en');
+  }
+  assert.equal(codeText(unit), unit);
+  // The isolate is the first-strong one (FSI U+2068 ... PDI U+2069), in the real fa and ar sentences too. A code
+  // text holds no right-to-left letter, so its isolate resolves left to right (UAX #9 X5c: an FSI with no strong
+  // character in it is an LRI): `5′`, `3′`, `[0–100%]` and `-t`, which have no letter or start with none, read in
+  // their own order, as a 48 px glyph measurement in fa and ar pages showed.
+  const loadCatalog = async (/** @type {string} */ locale) => import(pathToFileURL(join(CATALOG_ROOT, `${locale}.js`)).href);
+  const codeTexts = [...Object.values(CODE_TEXT), '[0–100%]', '-t'];
+  for (const value of codeTexts) assert.doesNotMatch(value, /[\p{Script=Arabic}\p{Script=Hebrew}]/u, value);
+  for (const locale of ['fa', 'ar']) {
+    try {
+      await setUiLocale(locale, loadCatalog);
+      const shown = [
+        [t('Biological {fivePrime} and {threePrime} ends require a known strand.', { fivePrime: CODE_TEXT.fivePrimeEnd, threePrime: CODE_TEXT.threePrimeEnd }), [CODE_TEXT.fivePrimeEnd, CODE_TEXT.threePrimeEnd]],
+        [t('Print a number on each large percent tick instead of one range label such as {label}.', { label: '[0–100%]' }), ['[0–100%]']],
+        [t('Control which feature labels are displayed using Blacklist or Whitelist. Whitelist patterns use case-insensitive Python regex search, matching the {option} color table semantics.', { option: '-t' }), ['-t']],
+        [t('{program}: {name}, version not recorded', { program: 'blastn', name: CODE_TEXT.ncbiBlast }), [CODE_TEXT.ncbiBlast]],
+        [codeText(unit), [unit]]
+      ];
+      for (const [text, values] of shown) {
+        for (const value of values) assert.ok(text.includes(`\u2068${value}\u2069`), `${locale}: ${value} in ${text}`);
+      }
+    } finally {
+      await setUiLocale('en');
+    }
+  }
+  const html = readFileSync(join(webRoot, 'index.html'), 'utf8');
+  // index.html writes no CODE_TEXT value as literal text (the unit menu wrote `×R`).
+  for (const value of Object.values(CODE_TEXT)) assert.ok(!html.includes(value), value);
+  const uses = [...html.matchAll(/(.{0,12})\bCODE_TEXT\.\w+/g)].map(([use, before]) => [use, before]);
+  assert.ok(uses.length >= 5, 'the CODE_TEXT uses');
+  for (const [use, before] of uses) assert.match(before, /(?:codeText\(|\b\w+: )$/, use);
+});
+
 // The cross-locale check (i18n-crossfix-20261022): the English names the
 // control, option or value the UI shows and says what happens.
 test('the English cites the controls the UI has and names what each text describes', async () => {
@@ -1081,15 +1149,18 @@ test('the Depth panels write a series ordinal through depthSeriesOrdinal, as the
 // "#3") groups through numberText, as every other count does ("#1,000"); the template never writes the number after
 // "#" itself. A Linear record's "#n" (its card badge, its Record Layout cell, the comparison pair rows, their pair
 // labels and window pair sides, and the rows of Generate's dialog of missing BLAST files) comes from one owner,
-// linearRecordNumber (services/linear-comparisons.js; C-D32). Two forms are exempt, by site: the record selector of
+// linearRecordNumber (services/linear-comparisons.js). Three forms are exempt, by site: the record selector of
 // "Edit Species / Strain…" (`#<number>`, the form an annotation's record field takes, annotationRecordSelectorValue),
-// which stays as typed (I18N_STYLE.md, Identifiers); and the loading logo's SVG mask references (`url(#…)`).
+// which stays as typed (I18N_STYLE.md, Identifiers); the loading logo's SVG mask references (`url(#…)`); and an
+// annotation warning's record ("record #{n}"), the index Python reports in either mode, which names no card.
 test('OV-4048: index.html writes no "#" ordinal itself, and a Linear record\'s "#n" comes from linearRecordNumber', () => {
   const html = readFileSync(join(webRoot, 'index.html'), 'utf8');
+  // Every `#{{ … }}` by site, exactly: the Linear card badge (the owner), the feature density track's and the
+  // visibility rule's list ordinals (numberText), and the record selector. A badge written with numberText would be a
+  // second producer of a record's number, so the list is pinned rather than matched by prefix.
   const mustaches = [...html.matchAll(/#\{\{\s*(.*?)\s*\}\}/g)].map((match) => match[1]);
-  assert.deepEqual(mustaches.filter((expression) => !/^(?:numberText|linearRecordNumber)\(/.test(expression)),
-    ['record.recordIndex + 1'], 'the record selector');
-  assert.ok(mustaches.filter((expression) => expression.startsWith('numberText(')).length >= 2, 'the list ordinals');
+  assert.deepEqual(mustaches, ['linearRecordNumber(idx)', 'numberText(i + 1)', 'numberText(i + 1)', 'record.recordIndex + 1'],
+    'the card badge, the list ordinals and the record selector');
   // `#${…}` inside a binding's template literal: a Linear record's prefix.
   const literals = [...html.matchAll(/#\$\{\s*([^}]*?)\s*\}/g)].map((match) => match[1]);
   assert.deepEqual(literals.filter((expression) => !expression.startsWith('linearRecordNumber(')), ['ids.a', 'ids.b'],

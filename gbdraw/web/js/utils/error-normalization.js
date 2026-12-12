@@ -6,7 +6,7 @@ import { MODE_PROFILE_DATA } from '../mode-profiles.generated.js';
 import {
   INPUT_NAME_CHARACTERS, SESSION_CONTAINER_DAMAGED_MESSAGE, SESSION_CONTAINER_NO_DOCUMENT_MESSAGE
 } from '../contracts/schema.generated.js';
-import { englishListText, fillText, msg, numberText } from './i18n.js';
+import { CODE_TEXT, englishListText, fillText, msg, numberText } from './i18n.js';
 import { SELECTOR_TEXT } from './selector-syntax.js';
 const OPERATIONS = new Set(['unknown', 'generate', 'align', 'feature-extraction', 'export-svg', 'export-png', 'export-pdf', 'evaluateRules', 'embedFonts', 'pdfFonts', 'buildProteinLosatCacheKeys', 'checkExportLimit', 'computeLabelFitRow', 'convertRingTablesToSearchFrame', 'convertStoredProteinResultFrames',
   'addRegionAnnotation', 'convertLosatpPairsToGenomicPayload', 'decideAutoOrientation', 'deriveRegionDrawing', 'extractCdsProteinFasta', 'extractFirstFasta', 'findInOtherFiles',
@@ -108,7 +108,7 @@ const REASONS = Object.freeze({
   POSITIVE_UNIT_INTERVAL: 'Use a finite number greater than zero and at most one.',
   PIXEL_POSITIVE: 'Use a finite number of pixels greater than zero (px optional).',
   PIXEL_NONNEGATIVE: 'Use a finite number of pixels of zero or greater (px optional).',
-  POSITIVE_SCALAR: 'Use a number greater than 0, in px or ×R.',
+  POSITIVE_SCALAR: 'Use a number greater than 0, in px or {unit}.',
   CIRCULAR_GAPS: 'Use inner_gap_px and outer_gap_px for physical gaps.',
   OBSOLETE_TRACK_FIELD: 'Custom Track Slots no longer read this field. Use slot-level radius, width, inner_gap_px, outer_gap_px, side, and z fields.',
   SEPARATE_LINEAR_ROWS: 'Turn Normalize Record Lengths off or assign each record to a separate Linear row.',
@@ -147,7 +147,7 @@ const REASONS = Object.freeze({
   RING_LOSAT_PROGRAM: 'Choose LOSATN or TLOSATX for comparison rings.',
   RING_LOSAT_INPUT: 'Give each ring one or more comparison sequence files, without BLAST tables, and use the reference file as the subject.',
   SEQUENCE_MISSING: 'Use a comparison file that contains the sequence (FASTA, or GenBank or DDBJ with an ORIGIN sequence).',
-  UNAVAILABLE: 'Install LOSAT or NCBI BLAST+, or select a runtime executable.',
+  UNAVAILABLE: 'Install LOSAT or {program}, or select a runtime executable.',
   FAILED: 'The search runtime exited with an error; check its message and inputs.',
   // A trap of LOSAT's code (services/losat-runtime.js `losatTrapFailure`, OV-3327), in Sequence search and Find in
   // other files; Generate says it in its own first sentence (`losatTrapped`).
@@ -197,7 +197,7 @@ const REASONS = Object.freeze({
   // A depth file's form comes from its column count (gbdraw/analysis/depth.py).
   DEPTH_COLUMNS: 'Supply two tab-separated columns (position, value), three (reference, position, value, as samtools depth writes), or four (reference, start, end, value, as bedGraph). For a BED file, set the series Format to BED.',
   BED_INTERVAL: 'A BED row is a reference, a 0-based start of 0 or more and an end greater than its start, then an optional name and score.',
-  INTERVAL: 'A file of four or more columns is read as bedGraph: reference, 0-based start, end and value, each end greater than its start, and the rows of a reference in increasing order without overlaps. For samtools depth of several samples, set the series Format to samtools depth (its first sample is drawn), or write the file with samtools depth -H.',
+  INTERVAL: 'A file of four or more columns is read as bedGraph: reference, 0-based start, end and value, each end greater than its start, and the rows of a reference in increasing order without overlaps. For samtools depth of several samples, set the series Format to samtools depth (its first sample is drawn), or write the file with samtools depth {option}.',
   POSITIVE_INTEGER_OR_AUTO: 'Use Auto or an integer greater than zero.',
   DINUCLEOTIDE: 'Use two letters from A, C, G, T, and U, for example GC.',
   DEPTH_VALUES: 'Use integer positions and numeric depth values.',
@@ -277,7 +277,7 @@ const REASON_CODE_TEXT = Object.freeze({
   AMBIGUOUS: { selector: SELECTOR_TEXT.recordNumber }, SELECTOR_FORMAT: { selector: SELECTOR_TEXT.recordNumber },
   REGION_FORMAT: { form: 'record_id:start-end[:rc]', otherForm: `${SELECTOR_TEXT.recordNumber}:start-end[:rc]` },
   FILENAME: { signs: '/ \\ : * ? " < > |' }, OUTFMT7_FIELDS: { header: '# Fields:' },
-  COLOR: COLOR_FORMS,
+  COLOR: COLOR_FORMS, POSITIVE_SCALAR: { unit: CODE_TEXT.radiusFactorUnit }, UNAVAILABLE: { program: CODE_TEXT.ncbiBlast }, INTERVAL: { option: '-H' },
   REPLY_TOO_LARGE: SESSION_COMMANDS, FASTA_NO_ENTRIES: { sign: '>' }, FONT_FILE: { trueType: '.ttf', openType: '.otf', trueTypeCollection: '.ttc', openTypeCollection: '.otc' }
 });
 // The code of an engine that ran out of memory (its DEFINITIONS entry below): the service that owns the Worker
@@ -289,7 +289,7 @@ export const OUT_OF_MEMORY_CODE = 'OUT_OF_MEMORY';
 export const ALIGNMENT_STALE_TEXT = msg('The diagram changed after this review opened. Start alignment again.');
 
 /** @type {Readonly<Record<string, Readonly<Record<string, string>>>>} */
-const MESSAGE_CODE_TEXT = Object.freeze({ [OUT_OF_MEMORY_CODE]: SESSION_COMMANDS });
+const MESSAGE_CODE_TEXT = Object.freeze({ [OUT_OF_MEMORY_CODE]: SESSION_COMMANDS, LOSAT_RUNTIME: { program: CODE_TEXT.ncbiBlast } });
 /**
  * Per code: the message, the actions offered, and the correction guidance when the context gives no reason.
  * @type {Readonly<Record<string, readonly [string, readonly string[], string?]>>}
@@ -338,7 +338,7 @@ const DEFINITIONS = Object.freeze({
   TABLE_INVALID: ['The table is invalid.', ['edit-table', 'retry']],
   // The third element is the guidance when the producer names no reason.
   COMPARISON_INPUT: ['The comparison input is invalid.', ['edit-comparison', 'retry'], 'Supply a comparison sequence file (FASTA, GenBank, or DDBJ) or BLAST outfmt 6/7 as required.'],
-  LOSAT_RUNTIME: ['The comparison search could not run or returned unusable output. Check the LOSAT or NCBI BLAST+ runtime, then Generate again.', ['edit-comparison', 'retry']],
+  LOSAT_RUNTIME: ['The comparison search could not run or returned unusable output. Check the LOSAT or {program} runtime, then Generate again.', ['edit-comparison', 'retry']],
   LOSAT_THREADING_UNAVAILABLE: ['Threaded LOSAT execution is unavailable in this browser environment. Select Serial or Auto execution, then Generate again.', ['edit-comparison', 'retry']],
   // A LOSAT file or worker of another LOSAT build than the page's: the server was updated while the page was open
   // (services/losat-runtime.js `losatBuildChangedFailure`, OV-2440).

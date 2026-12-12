@@ -2960,7 +2960,7 @@
                                                 <input type="checkbox" v-model="adv.depth_axis_labels" true-value="numbered" false-value="range" aria-describedby="help-circular-depth-numbered-ticks" class="form-checkbox" :disabled="!semanticMutationAvailable">
                                                 <span>{{ t('Numbered Ticks') }}</span>
                                             </label>
-                                            <help-tip id="help-circular-depth-numbered-ticks" :text="t('Print a number on each large depth tick instead of one range label such as [0–80x].')"></help-tip>
+                                            <help-tip id="help-circular-depth-numbered-ticks" :text="t('Print a number on each large depth tick instead of one range label such as {label}.', { label: '[0–80x]' })"></help-tip>
                                         </div>
                                     </div>
                                     <div class="grid grid-cols-2 gap-1.5">
@@ -3550,7 +3550,7 @@
                                                 <input type="checkbox" v-model="adv.depth_axis_labels" true-value="numbered" false-value="range" aria-describedby="help-linear-depth-numbered-ticks" class="form-checkbox" :disabled="!semanticMutationAvailable">
                                                 <span>{{ t('Numbered Ticks') }}</span>
                                             </label>
-                                            <help-tip id="help-linear-depth-numbered-ticks" :text="t('Print a number on each large depth tick instead of one range label such as [0–80x].')"></help-tip>
+                                            <help-tip id="help-linear-depth-numbered-ticks" :text="t('Print a number on each large depth tick instead of one range label such as {label}.', { label: '[0–80x]' })"></help-tip>
                                         </div>
                                     </div>
                                     <div class="grid grid-cols-2 gap-1.5">
@@ -4259,7 +4259,7 @@
                                 <div class="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
                                     <template v-if="linearComparisonUi.sectionKeys.advanced.includes('collinear-details')">
                                     <div>
-                                        <span class="linear-primary-label mb-1">{{ t('Unit mode') }} <help-tip id="help-comparison-unit-mode" :text="t('Auto makes the CDSs that share a locus identifier one unit and every other CDS a unit of its own. CDS makes each CDS a unit. Locus makes each locus a unit and requires a locus identifier, such as /locus_tag, on every CDS.')"></help-tip></span>
+                                        <span class="linear-primary-label mb-1">{{ t('Unit mode') }} <help-tip id="help-comparison-unit-mode" :text="t('Auto makes the CDSs that share a locus identifier one unit and every other CDS a unit of its own. CDS makes each CDS a unit. Locus makes each locus a unit and requires a locus identifier, such as {qualifier}, on every CDS.', { qualifier: '/locus_tag' })"></help-tip></span>
                                         <select v-model="losat.blastp.collinearUnitMode" :aria-label="t('Collinear unit mode')" aria-describedby="help-comparison-unit-mode" class="form-input px-2 py-1.5 text-xs" :disabled="!semanticMutationAvailable">
                                             <option value="auto">{{ t('Auto') }}</option>
                                             <option value="cds">CDS</option>
@@ -5374,7 +5374,7 @@
                                         </div>
                                     </div>
                                     <div v-if="circularTrackSlotsPanelOpen" id="circular-custom-track-slots-panel" class="space-y-1.5" data-action-menu-list>
-                                        <p class="flex items-center gap-1 text-[10px] text-slate-500">{{ t('Width and Radius in px or ×R') }} <help-tip id="circular-measure-help" :label="t('Help: Width and Radius')" :text="t('Width and Radius: px or ×R, where R is the base circular radius. Paste 20px or 65% (0.65 ×R). Changing units keeps the number. Blank means Auto; its unit selection is for the next input only.')"></help-tip></p>
+                                        <p class="flex items-center gap-1 text-[10px] text-slate-500">{{ t('Width and Radius in px or {unit}', { unit: CODE_TEXT.radiusFactorUnit }) }} <help-tip id="circular-measure-help" :label="t('Help: Width and Radius')" :text="t('Width and Radius: px or {unit}, where R is the base circular radius. Paste 20px or 65% ({example}). Changing units keeps the number. Blank means Auto; its unit selection is for the next input only.', { unit: CODE_TEXT.radiusFactorUnit, example: CODE_TEXT.radiusFactorExample })"></help-tip></p>
                                         <div v-if="!adv.circular_track_slots_enabled" class="rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] text-amber-700">
                                             {{ t('Custom stack is saved but inactive; generation uses the simple track controls.') }}
                                         </div>
@@ -6333,7 +6333,7 @@
 
                             <div v-if="labelSettingsShown" class="space-y-3">
                                 <div v-if="(mode === 'linear' ? form.show_labels_linear : form.labels_mode) !== 'none'">
-                                    <h4 class="group-heading mb-2" :aria-label="t('LABEL FILTERING')">{{ t('LABEL FILTERING') }} <help-tip :text="t('Control which feature labels are displayed using Blacklist or Whitelist. Whitelist patterns use case-insensitive Python regex search, matching the -t color table semantics.')"></help-tip></h4>
+                                    <h4 class="group-heading mb-2" :aria-label="t('LABEL FILTERING')">{{ t('LABEL FILTERING') }} <help-tip :text="t('Control which feature labels are displayed using Blacklist or Whitelist. Whitelist patterns use case-insensitive Python regex search, matching the {option} color table semantics.', { option: '-t' })"></help-tip></h4>
                                     <div class="flex gap-2 mb-2">
                                         <button v-for="[m, name] in [['None', t('None')], ['Blacklist', t('Blacklist')], ['Whitelist', t('Whitelist')]]" @click="setLabelFilterMode(m)" :disabled="!semanticMutationAvailable" :class="filterMode===m ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border'" class="flex-1 py-1 rounded text-xs font-bold transition-colors">{{ name }}</button>
                                     </div>
@@ -6829,7 +6829,7 @@
                                             <input type="checkbox" v-model="adv.gc_content_axis_labels" true-value="numbered" false-value="range" aria-describedby="help-gc-percent-numbered-ticks" class="form-checkbox" :disabled="!semanticMutationAvailable">
                                             <span>{{ t('Numbered Ticks') }}</span>
                                         </label>
-                                        <help-tip id="help-gc-percent-numbered-ticks" :text="t('Print a number on each large percent tick instead of one range label such as [0–100%].')"></help-tip>
+                                        <help-tip id="help-gc-percent-numbered-ticks" :text="t('Print a number on each large percent tick instead of one range label such as {label}.', { label: '[0–100%]' })"></help-tip>
                                     </div>
                                 </div>
                                 <div class="grid grid-cols-3 gap-1.5">
@@ -7837,7 +7837,7 @@
                                                    @change="setFeatureRecordRotationPosition(choice.value)"
                                                    :disabled="!semanticMutationAvailable || !choice.enabled || featureRecordRotationDraft.pending"
                                                    :aria-describedby="!choice.enabled && choice.message ? `feature-record-rotation-${choice.value}-reason` : null">
-                                            <span>{{ tm(choice.label) }}</span>
+                                            <span>{{ tm(choice.label, choice.labelParams) }}</span>
                                         </label>
                                         <span v-if="!choice.enabled && choice.message" :id="`feature-record-rotation-${choice.value}-reason`"
                                               class="text-[10px] text-amber-700">{{ errorText([choice.message]) }}</span>
@@ -7853,7 +7853,7 @@
                                             <option v-for="choice in featureRecordRotationDraft.referenceChoices"
                                                     :key="choice.value"
                                                     :value="choice.value"
-                                                    :disabled="!choice.enabled">{{ tm(choice.label) }}{{ choice.message ? ' — ' + errorText([choice.message]) : '' }}</option>
+                                                    :disabled="!choice.enabled">{{ tm(choice.label, choice.labelParams) }}{{ choice.message ? ' — ' + errorText([choice.message]) : '' }}</option>
                                         </select>
                                         <span class="inline-flex items-center gap-1">
                                             <label for="feature-record-rotation-offset">{{ t('shifted by') }}</label>
@@ -7869,7 +7869,7 @@
                                                    class="w-20 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs">
                                             <span>bp</span>
                                             <help-tip id="feature-record-rotation-offset-help" :label="t('About the offset')"
-                                                      :text="t('The offset counts along this feature’s strand: a positive offset moves the record start downstream (toward the 3′ end), a negative offset upstream. For a feature without a strand it counts along the original record.')"></help-tip>
+                                                      :text="t('The offset counts along this feature’s strand: a positive offset moves the record start downstream (toward the {threePrime} end), a negative offset upstream. For a feature without a strand it counts along the original record.', { threePrime: CODE_TEXT.threePrimeEnd })"></help-tip>
                                         </span>
                                         <span id="feature-record-rotation-offset-error"
                                               v-show="featureRecordRotationDraft.offsetError"
@@ -10540,7 +10540,7 @@
             <select v-model="selectedUnit" :disabled="disabled" :aria-label="unitName"
                     :aria-describedby="describedBy" class="form-input">
                 <option value="px">px</option>
-                <option value="factor">×R</option>
+                <option value="factor">{{ codeText(CODE_TEXT.radiusFactorUnit) }}</option>
             </select>
         </div>
         <p v-if="view.isAuto && autoText" :id="`${controlId}-auto`" class="circular-measure-note ui-hint">{{ autoText }}</p>

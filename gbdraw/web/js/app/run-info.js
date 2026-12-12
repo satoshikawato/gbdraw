@@ -17,7 +17,7 @@ import {
 import { countGenBankRecords } from '../services/genbank-header.js';
 import { DEPTH_SERIES_DEFAULTS, SERIES_SETTINGS } from '../services/depth-track-state.js';
 import { identityScalePathForMode } from '../mode-profiles.js';
-import { msg, numberText, t, tn } from '../utils/i18n.js';
+import { CODE_TEXT, msg, numberText, t, tn } from '../utils/i18n.js';
 import { errorText, errorValueText } from '../utils/error-text.js';
 import { hashSelector, recordIndexSelector } from '../utils/selector-syntax.js';
 import { encodeAnnotationTable } from './annotations/table-codec.js';
@@ -2721,7 +2721,7 @@ export const shownRunInfoNotes = (noteParts) => noteParts.flatMap((part) => {
 });
 
 /** @type {Readonly<Record<string, string>>} */
-const LOSAT_RUNTIME_NAMES = Object.freeze({ losat: 'LOSAT', 'ncbi-blast': 'NCBI BLAST+' });
+const LOSAT_RUNTIME_NAMES = Object.freeze({ losat: 'LOSAT', 'ncbi-blast': CODE_TEXT.ncbiBlast });
 
 // One line per search runtime: program, runtime kind, version and source, plus
 // the executable path that CLI Sessions record (design D9/D10).
