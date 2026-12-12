@@ -6,7 +6,8 @@ feature density track ids, the stack they are added to (one of the default
 stacks, or the listed rows), and the rows Python gives it:
 ``gbdraw.tracks.parsing.with_feature_density_slots`` over
 ``default_circular_track_slots`` / ``default_linear_track_slots`` with the slot
-the drawing assemblers make for each track.
+the drawing assemblers make for each track (``circular_feature_density_slot`` /
+``linear_feature_density_slot``).
 
 - ``tests/test_feature_density_slot_vectors.py`` regenerates the file in memory
   (this generator's ``--check``).
@@ -40,9 +41,9 @@ TARGET = REPO_ROOT / "tests" / "fixtures" / "feature_density_slot_vectors.json"
 sys.path.insert(0, str(REPO_ROOT))
 
 from gbdraw.tracks import CircularTrackSlot, LinearTrackSlot  # noqa: E402
-from gbdraw.tracks.circular import default_circular_track_slots  # noqa: E402
-from gbdraw.tracks.linear import default_linear_track_slots  # noqa: E402
-from gbdraw.tracks.parsing import feature_density_slot_id, with_feature_density_slots  # noqa: E402
+from gbdraw.tracks.circular import circular_feature_density_slot, default_circular_track_slots  # noqa: E402
+from gbdraw.tracks.linear import default_linear_track_slots, linear_feature_density_slot  # noqa: E402
+from gbdraw.tracks.parsing import with_feature_density_slots  # noqa: E402
 
 TRACK_SETS: tuple[list[str], ...] = ([], ["genes"], ["genes", "repeats"])
 STACK_ROWS: dict[str, list[tuple[str, str]]] = {
@@ -74,9 +75,7 @@ def _density_side(mode: str) -> dict[str, str]:
 
 
 def _make_density_slot(mode: str, track_id: str) -> Any:
-    return _slot_class(mode)(
-        id=feature_density_slot_id(track_id), renderer="feature_density", params={"track": track_id}, **_density_side(mode)
-    )
+    return circular_feature_density_slot(track_id) if mode == "circular" else linear_feature_density_slot(track_id)
 
 
 def _given_slot(mode: str, row_id: str, renderer: str) -> Any:
@@ -93,16 +92,16 @@ def _row(slot: Any) -> dict[str, Any]:
     return row
 
 
-def _default_stack(mode: str, options: dict[str, Any]) -> list[Any]:
+def _default_stack(mode: str, options: dict[str, Any], tracks: list[str]) -> list[Any]:
     depth = {"show_depth": options.get("showDepth", False), "depth_track_count": options.get("depthTrackCount", 1)}
     if mode == "circular":
         return default_circular_track_slots(
             show_ticks=options.get("showTicks", True), show_gc=options.get("showGc", True),
-            show_skew=options.get("showSkew", True), **depth,
+            show_skew=options.get("showSkew", True), feature_density_track_ids=tracks, **depth,
         )
     return default_linear_track_slots(
         show_gc=options.get("showGc", False), show_skew=options.get("showSkew", False),
-        track_layout=options.get("trackLayout", "middle"), **depth,
+        track_layout=options.get("trackLayout", "middle"), feature_density_track_ids=tracks, **depth,
     )
 
 
@@ -115,9 +114,7 @@ def cases() -> list[dict[str, Any]]:
     for mode, defaults in (("circular", CIRCULAR_DEFAULTS), ("linear", LINEAR_DEFAULTS)):
         for tracks in TRACK_SETS:
             for number, options in enumerate(defaults):
-                slots = with_feature_density_slots(
-                    _default_stack(mode, options), tracks, lambda track_id, mode=mode: _make_density_slot(mode, track_id)
-                )
+                slots = _default_stack(mode, options, tracks)
                 out.append({
                     "id": _case_name(mode, f"default{number}", tracks), "mode": mode, "kind": "default",
                     "options": options, "trackIds": tracks, "expected": {"rows": [_row(slot) for slot in slots]},

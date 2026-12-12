@@ -203,6 +203,8 @@ def parse_session_pre_args(
     add_dpi_arg(parser)
     add_font_file_args(parser)
     namespace, unknown = parser.parse_known_args(list(cmd_args))
+    if any(token == "--preset" or token.startswith("--preset=") for token in unknown):
+        parser.error("--preset applies to a new drawing; a Session already holds its tracks.")
     if unknown:
         parser.error(
             "--session cannot be combined with unsupported option(s): "

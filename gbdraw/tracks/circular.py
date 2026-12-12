@@ -7,6 +7,7 @@ from typing import Any, Literal, Mapping, Sequence
 from .parsing import (
     SHARED_SLOT_PARAM_KEYS,
     CircularTrackSlotParseError,
+    feature_density_slot_id,
     feature_density_slot_track_id,
     normalize_dinucleotide_params,
     normalize_dinucleotide_skew_color_params as _normalize_dinucleotide_skew_color_params,
@@ -18,6 +19,7 @@ from .parsing import (
     unread_slot_param_keys,
     validate_annotation_slot_side,
     validate_overlay_annotation_anchors,
+    with_feature_density_slots,
 )
 from .scalars import ScalarSpec, parse_optional_pixel
 from gbdraw.core.numeric import parse_ascii_integer
@@ -858,6 +860,12 @@ def normalize_circular_track_slots_with_axis(
     return normalize_circular_track_slots(circular_track_slots_with_axis_side(slots, axis_index))
 
 
+def circular_feature_density_slot(track_id: str) -> CircularTrackSlot:
+    """The slot that draws feature density track ``track_id`` in a Circular stack the reader did not write."""
+
+    return CircularTrackSlot(id=feature_density_slot_id(track_id), renderer="feature_density", params={"track": track_id})
+
+
 def default_circular_track_slots(
     *,
     show_features: bool = True,
@@ -867,8 +875,11 @@ def default_circular_track_slots(
     show_gc: bool = True,
     show_skew: bool = True,
     dinucleotide: str = "GC",
+    feature_density_track_ids: Sequence[str] = (),
+    gc_width: ScalarSpec | None = None,
 ) -> list[CircularTrackSlot]:
-    """Return the default circular slot input list."""
+    """Return the default circular slot input list: with a slot per feature density track
+    (``with_feature_density_slots``), and the GC content slot ``gc_width`` wide when it is given."""
 
     slots: list[CircularTrackSlot] = []
     nt = str(dinucleotide or "GC").upper()
@@ -900,10 +911,12 @@ def default_circular_track_slots(
                     )
                 )
     if show_gc:
-        slots.append(CircularTrackSlot(id="gc_content", renderer="dinucleotide_content", params={"nt": nt}))
+        slots.append(
+            CircularTrackSlot(id="gc_content", renderer="dinucleotide_content", width=gc_width, params={"nt": nt})
+        )
     if show_skew:
         slots.append(CircularTrackSlot(id="gc_skew", renderer="dinucleotide_skew", params={"nt": nt}))
-    return slots
+    return with_feature_density_slots(slots, feature_density_track_ids, circular_feature_density_slot)
 
 
 def circular_track_slots_from_order(
@@ -977,6 +990,7 @@ __all__ = [
     "SUPPORTED_CIRCULAR_TRACK_RENDERERS",
     "circular_track_slots_with_axis_side",
     "circular_track_slots_from_order",
+    "circular_feature_density_slot",
     "default_circular_track_slots",
     "normalize_circular_track_slots",
     "normalize_circular_track_slots_with_axis",

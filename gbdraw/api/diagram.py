@@ -333,8 +333,8 @@ from gbdraw.diagrams.feature_density import (
     feature_density_legend,
     feature_density_record_layers,
 )
+from gbdraw.tracks.circular import circular_feature_density_slot
 from gbdraw.tracks.parsing import (
-    feature_density_slot_id,
     slot_dinucleotide,
     with_feature_density_slots,
 )
@@ -1008,9 +1008,7 @@ def _with_circular_density_slots(
                 show_gc=show_gc, show_skew=show_skew, dinucleotide=inputs.dinucleotide,
             ),
             track_ids,
-            lambda track_id: CircularTrackSlot(
-                id=feature_density_slot_id(track_id), renderer="feature_density", params={"track": track_id}
-            ),
+            circular_feature_density_slot,
         )
     if slots is None:
         return None, axis_index

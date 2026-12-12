@@ -192,9 +192,9 @@ from ...tracks.parsing import (
     slot_dinucleotide,
     slot_legend_label,
     slots_draw_features,
-    feature_density_slot_id,
     with_feature_density_slots,
 )
+from ...tracks.linear import linear_feature_density_slot
 from ...analysis.feature_density import FeatureDensityLayer, FeatureDensityTrack
 from ..feature_density import (
     drawn_feature_density_tracks,
@@ -2428,9 +2428,7 @@ def _linear_slot_plan(
         linear_track_slots = with_feature_density_slots(
             linear_track_slots,
             tuple(track.id for track in drawn_density_tracks),
-            lambda track_id: LinearTrackSlot(
-                id=feature_density_slot_id(track_id), renderer="feature_density", side="below", params={"track": track_id}
-            ),
+            linear_feature_density_slot,
         )
     linear_track_slots, axis_index = feature_density_figure_slots(
         linear_track_slots, track_inputs.feature_density_tracks, drawn_density_tracks, track_inputs.linear_track_axis_index
