@@ -33,6 +33,8 @@ if str(REPO_ROOT) not in sys.path:
 
 from gbdraw.comparisons.circular_losat import comparison_query_fasta  # noqa: E402
 from gbdraw.comparisons.losat_jobs import losat_fasta_text, sha256_text  # noqa: E402
+from gbdraw.config.modify import raw_config_value  # noqa: E402
+from gbdraw.config.toml import load_config_toml  # noqa: E402
 from gbdraw.exceptions import ValidationError  # noqa: E402
 from gbdraw.io.comparison_sequences import read_comparison_sequence_file  # noqa: E402
 from gbdraw.session_io import (  # noqa: E402
@@ -61,6 +63,10 @@ from gbdraw.session_drawings import (  # noqa: E402
     write_session_drawings,
 )
 from gbdraw.session_contract import GALLERY_SESSION_DRAWN_DRAWINGS  # noqa: E402
+from gbdraw.session_legacy_values import (  # noqa: E402
+    CIRCULAR_LABEL_PROTECTION_PATH,
+    LEGACY_CIRCULAR_LABEL_PROTECTION,
+)
 from gbdraw.session_resources import drawing_resource_ids  # noqa: E402
 from gbdraw.session_request_codec import CANONICAL_REQUEST_SCHEMA, stored_record_windows  # noqa: E402
 from gbdraw.tracks.circular import (  # noqa: E402
@@ -987,6 +993,46 @@ def _set_output_prefix(session: dict[str, Any], prefix: str) -> int:
         if isinstance(container, dict) and container.get("prefix") != prefix:
             container["prefix"] = prefix
             changed += 1
+    return changed
+
+
+# The settings whose packaged default changed, per mode: the config override path, the drawing state field that
+# holds it (``modes.<mode>.config.adv``), and the default every earlier writer stored (gbdraw.session_legacy_values).
+_CHANGED_DEFAULTS: dict[str, tuple[tuple[str, str, object], ...]] = {
+    "circular": ((CIRCULAR_LABEL_PROTECTION_PATH, "label_protection", LEGACY_CIRCULAR_LABEL_PROTECTION),),
+}
+
+
+def _adopt_current_defaults(session: dict[str, Any]) -> int:
+    """Give a Session saved at an earlier default the packaged default in its drawing state and its request.
+
+    A Session saved while a setting had its earlier default stores that default in its drawing state and leaves the
+    request unstated; the current writer states every such setting. The Gallery card's command draws the packaged
+    default, so the refresh publishes that value in both places. A request that states the setting, or a drawing
+    state holding another value, is kept. Returns the number of settings changed.
+    """
+
+    request = session.get("renderRequest")
+    mode = request.get("mode") if isinstance(request, dict) else None
+    options = request.get("diagramOptions") if isinstance(request, dict) else None
+    overrides = options.get("configOverrides") if isinstance(options, dict) else None
+    modes = session.get("modes")
+    mode_slice = modes.get(mode) if isinstance(modes, dict) and isinstance(mode, str) else None
+    config = mode_slice.get("config") if isinstance(mode_slice, dict) else None
+    adv = config.get("adv") if isinstance(config, dict) else None
+    if not isinstance(mode, str) or not isinstance(adv, dict) or not isinstance(options, dict):
+        return 0
+    changed = 0
+    for path, field, earlier in _CHANGED_DEFAULTS.get(mode, ()):
+        stated = isinstance(overrides, dict) and path in overrides
+        if stated or adv.get(field) != earlier:
+            continue
+        current = raw_config_value(load_config_toml("gbdraw.data", "config.toml"), path)
+        if not isinstance(overrides, dict):
+            overrides = options["configOverrides"] = {}
+        overrides[path] = current
+        adv[field] = current
+        changed += 1
     return changed
 
 
@@ -1945,6 +1991,7 @@ def _refresh_one_session(
         # `finalize` keeps, so it is set on the input, before `prepare`.
         _reopen_for_publication(session_path, session)
         _set_output_prefix(session, gallery_id)
+        _adopt_current_defaults(session)
         _store_written_file_metadata(session)
         _search_stale_losat_results(session, staging_root, env=env)
         _write_staged_session(publication_input_path, _gallery_document(document, session, drawing_id))

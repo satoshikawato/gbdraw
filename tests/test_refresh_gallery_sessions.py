@@ -2298,6 +2298,34 @@ def test_refresh_sets_every_stored_output_prefix() -> None:
     assert refresh_gallery_sessions_module._set_output_prefix(session, "card-id") == 0
 
 
+def _protection_session(stated: dict[str, object], draft: str, mode: str = "circular") -> dict[str, Any]:
+    return {
+        "modes": {mode: {"config": {"adv": {"label_protection": draft}}}},
+        "renderRequest": {"mode": mode, "diagramOptions": {"configOverrides": dict(stated)}},
+    }
+
+
+def test_refresh_publishes_the_current_default_a_session_took_at_an_earlier_default() -> None:
+    """A Session saved while none was the Circular default stores none in its draft and leaves the request unstated;
+    the refresh gives both the packaged default, which the Gallery card's command draws. A stated value is kept."""
+
+    path, current = "labels.circular.protection", "auto"
+    took_default = _protection_session({}, "none")
+    assert refresh_gallery_sessions_module._adopt_current_defaults(took_default) == 1
+    assert took_default["renderRequest"]["diagramOptions"]["configOverrides"] == {path: current}
+    assert took_default["modes"]["circular"]["config"]["adv"]["label_protection"] == current
+    assert refresh_gallery_sessions_module._adopt_current_defaults(took_default) == 0
+
+    for kept in (
+        _protection_session({path: "none"}, "none"),
+        _protection_session({}, "box"),
+        _protection_session({}, "none", mode="linear"),
+    ):
+        before = copy.deepcopy(kept)
+        assert refresh_gallery_sessions_module._adopt_current_defaults(kept) == 0
+        assert kept == before
+
+
 def test_refresh_stores_one_record_sources_as_exactly_one() -> None:
     # The Web writes `all` for a Linear GenBank file without selector; the CLI
     # replay materializes a one-record file as `exactly_one`, and `finalize`

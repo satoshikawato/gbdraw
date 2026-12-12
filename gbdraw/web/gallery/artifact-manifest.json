@@ -81,12 +81,12 @@
       "sha256": "8c3c785add1e61361b1d27de41aee0cb6a5ea26d1099e7df0bcca9e6daa146e9"
     },
     "gallery/sessions/HmmtDNA_ATskew.gbdraw": {
-      "bytes": 48661,
-      "sha256": "5339e305eab605c0cde2568edf1d093f8ec6165591550eff1dfd24289f8f12d2"
+      "bytes": 48669,
+      "sha256": "c9a044826c439ac1fc36fe0ce14ba8a0c209c8cc0077af4a84b95b89da5fcf2a"
     },
     "gallery/sessions/HmmtDNA_basic_circular.gbdraw": {
-      "bytes": 45564,
-      "sha256": "238b30834d9979852c6dead849e2e30107d8dc006e982357a1b0c1fc04e5b006"
+      "bytes": 45571,
+      "sha256": "4fa178789520797966af30d5aab0ec7cb60160bbaa3c57d2f4cdf53130d491ac"
     },
     "gallery/sessions/Vnig_TUMSAT-TG-2018.gbdraw": {
       "bytes": 7375613,
@@ -97,12 +97,12 @@
       "sha256": "a380f5149cec7afbfe5de8379b3f775a1f97861e4682cd673bfb1e6ca4aab5dc"
     },
     "gallery/sessions/ecoli_o157_sakai_rings.gbdraw": {
-      "bytes": 12319932,
-      "sha256": "00aa82bde2ed4a6c22bf222d8e24e3d2e93b6df48856f75b80a119296917b0a4"
+      "bytes": 12319931,
+      "sha256": "edddc49c73e7739bc1f166c377b2d824e305a087a78d2bea4cebb97b9e048581"
     },
     "gallery/sessions/hepatoplasma_scabrum_depth.gbdraw": {
-      "bytes": 719573,
-      "sha256": "3b3ed1e9833da2cab349240d13aea32a783f5ba9c7784d9076bc7c1d279dbe98"
+      "bytes": 719585,
+      "sha256": "3acab3688a1f89ad57ab0ee1cab2eca8c901fea6e6fca3af58348fd6097c8589"
     },
     "gallery/sessions/hepatoplasmataceae_collinear.gbdraw": {
       "bytes": 8923934,
