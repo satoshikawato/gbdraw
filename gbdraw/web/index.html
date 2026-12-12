@@ -3936,7 +3936,7 @@
                                             >{{ t('Keep file but do not use') }}</button>
                                         </div>
                                         <div v-if="pair.draft?.file && !(pair.source === 'upload' && pair.draft.fileActive)" class="flex min-w-0 flex-wrap items-center justify-between gap-1 rounded bg-amber-50 px-1.5 py-1 text-[9px] text-amber-800">
-                                            <span class="min-w-0 flex-1 truncate" :title="pair.draft.file.name">{{ t('Not used · {name}', { name: pair.draft.file.name }) }}</span>
+                                            <span class="min-w-0 flex-1 truncate" data-cut-text>{{ t('Not used · {name}', { name: pair.draft.file.name }) }}</span>
                                             <button type="button" class="btn btn-secondary shrink-0 px-1 py-0.5 text-[9px]" :aria-label="t('Reuse BLAST TSV for #{from} to #{to}', { from: pair.queryIndex + 1, to: pair.subjectIndex + 1 })" @click="reuseLinearComparisonFile(pair.draft.id)" :disabled="!semanticMutationAvailable">{{ t('Reuse TSV') }}</button>
                                         </div>
                                         <div v-if="pair.source === 'losat'" :data-linear-raw-result="pair.edgeKey" class="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1">
@@ -4002,7 +4002,7 @@
                                             </ul>
                                         </div>
                                         <div v-else-if="pair.draft?.losatFilename" :data-linear-raw-result="pair.edgeKey" class="flex min-w-0 flex-wrap items-center justify-between gap-1 rounded bg-amber-50 px-1.5 py-1 text-[9px] text-amber-800">
-                                            <span class="min-w-0 flex-1 truncate" :title="pair.draft.losatFilename">{{ t('Not used · {name}', { name: pair.draft.losatFilename }) }}</span>
+                                            <span class="min-w-0 flex-1 truncate" data-cut-text>{{ t('Not used · {name}', { name: pair.draft.losatFilename }) }}</span>
                                             <button type="button" class="btn btn-secondary shrink-0 px-1 py-0.5 text-[9px]" :aria-label="t('Reuse Raw LOSAT filename for #{from} to #{to}', { from: pair.queryIndex + 1, to: pair.subjectIndex + 1 })" @click="reuseLinearComparisonLosatFilename(pair.draft.id)" :disabled="!semanticMutationAvailable">{{ t('Reuse name') }}</button>
                                         </div>
                                     </fieldset>
@@ -4203,7 +4203,7 @@
                                             <input v-committed-value="item.target.selectors[0].key" @input="setAnnotationField(set, item, 'selectorKey', $event.target.value)" :aria-label="t('Annotation qualifier')" class="form-input px-1 py-0.5 text-[10px]" :placeholder="t('Qualifier')" :disabled="!semanticMutationAvailable">
                                             <input v-committed-value="item.target.selectors[0].value" @input="setAnnotationField(set, item, 'selectorValue', $event.target.value)" :aria-label="t('Annotation qualifier value')" class="form-input px-1 py-0.5 text-[10px]" :placeholder="t('Value')" :disabled="!semanticMutationAvailable">
                                         </template>
-                                        <p v-else class="min-w-0 truncate text-[10px] text-slate-600" data-annotation-feature-identity :title="annotationFeatureCaption(item)">{{ annotationFeatureCaption(item) }}</p>
+                                        <p v-else class="min-w-0 truncate text-[10px] text-slate-600" data-annotation-feature-identity data-cut-text>{{ annotationFeatureCaption(item) }}</p>
                                         <div data-setting="annotation-style" class="flex items-center gap-0.5">
                                         <template v-if="(item.style || set.defaultStyle).gradient">
                                         <input type="color" data-annotation-gradient="start" v-committed-value="(item.style || set.defaultStyle).gradient.startColor" @input="setAnnotationStyle(set, item, 'gradient', { ...(item.style || set.defaultStyle).gradient, startColor: $event.target.value })" class="form-input h-6 w-6 p-0" :title="t('Gradient start color')" :aria-label="t('Annotation gradient start color')" :aria-describedby="`annotation-fill-timing-${setIndex}-${itemIndex}`" :disabled="!semanticMutationAvailable">
@@ -4219,7 +4219,7 @@
                                             <option value="coordinateSpan">{{ t('Coordinates') }}</option><option value="featureSpan">{{ t('Feature') }}</option>
                                             <option v-if="item.target.kind === 'featureIdentity'" value="featureIdentity" disabled>{{ t('Selected feature') }}</option>
                                         </select>
-                                        <p v-if="item.target.kind !== 'featureIdentity' && annotationRecordCaption(item)" data-annotation-record-caption class="min-w-0 truncate text-[9px] text-slate-500" :title="annotationRecordCaption(item)"><i class="ph ph-file-text" aria-hidden="true"></i> {{ annotationRecordCaption(item) }}</p>
+                                        <p v-if="item.target.kind !== 'featureIdentity' && annotationRecordCaption(item)" data-annotation-record-caption class="min-w-0 truncate text-[9px] text-slate-500" data-cut-text><i class="ph ph-file-text" aria-hidden="true"></i> {{ annotationRecordCaption(item) }}</p>
                                     </div>
                                     <div v-if="item.target.kind !== 'featureIdentity' && annotationRecordShowsSelect(item)">
                                         <label class="mb-0.5 flex items-center gap-1 text-[9px] text-slate-500">
@@ -4288,7 +4288,7 @@
                                 <ul v-if="sequenceSearch.panel.queries.length" class="space-y-1" :aria-label="t('Queries')">
                                     <li v-for="query in sequenceSearch.panel.queries" :key="query.name" data-sequence-search-query class="grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-1 text-[10px]">
                                         <input type="color" v-committed-value="query.color" @change="sequenceSearch.setQueryColor(query.name, $event.target.value)" :disabled="sequenceSearch.panel.colorMode === 'gradient'" :aria-label="t('Hit color of {query}', { query: query.name })" class="h-5 w-6 p-0 border border-slate-300 rounded">
-                                        <span dir="ltr" class="truncate font-mono" :title="query.name">{{ query.name }}</span>
+                                        <span dir="ltr" class="truncate font-mono" data-cut-text>{{ query.name }}</span>
                                         <span class="text-slate-500">{{ sequenceSearch.queryLengthText(query) }}</span>
                                         <button type="button" class="btn btn-secondary h-5 w-5 p-0" @click="sequenceSearch.removeQuery(query.name)" :aria-label="t('Remove {query}', { query: query.name })" :title="t('Remove {query}', { query: query.name })"><i class="ph ph-x" aria-hidden="true"></i></button>
                                     </li>
@@ -4359,7 +4359,7 @@
                                         </tr></thead>
                                         <tbody>
                                             <tr v-for="hit in sequenceSearch.hitRows" :key="hit.annotationId" data-sequence-search-hit :aria-selected="sequenceSearch.panel.selectedHit === hit.annotationId" tabindex="0" class="cursor-pointer align-top hover:bg-slate-100 aria-selected:bg-blue-50" @click="sequenceSearch.selectHit(hit)" @keydown.enter.prevent="sequenceSearch.selectHit(hit)">
-                                                <td class="w-full max-w-0 pe-0.5"><span dir="ltr" class="block font-mono truncate" :title="hit.query">{{ hit.query }}</span><span class="block text-slate-500 truncate" :title="sequenceSearch.recordOf(hit)">{{ sequenceSearch.recordOf(hit) }}</span></td>
+                                                <td class="w-full max-w-0 pe-0.5"><span dir="ltr" class="block font-mono truncate" data-cut-text>{{ hit.query }}</span><span class="block text-slate-500 truncate" data-cut-text>{{ sequenceSearch.recordOf(hit) }}</span></td>
                                                 <td class="pe-0.5"><span dir="ltr">{{ numberText(hit.start) }}–{{ numberText(hit.end) }}</span></td>
                                                 <td class="pe-0.5 text-center">{{ hit.strand }}</td>
                                                 <td class="pe-0.5 text-end" :title="String(hit.identity)">{{ hit.identity.toFixed(1) }}</td>
@@ -4393,7 +4393,7 @@
                                 <div class="flex items-center justify-between gap-1">
                                     <div class="min-w-0 flex items-center gap-1 text-[9px] font-semibold text-slate-500">
                                         <span class="shrink-0">#{{ i + 1 }}</span>
-                                        <span dir="ltr" class="truncate font-mono" :title="track.id">{{ track.id }}</span>
+                                        <span dir="ltr" class="truncate font-mono" data-cut-text>{{ track.id }}</span>
                                     </div>
                                     <div class="flex items-center justify-end gap-0.5">
                                         <button :aria-label="t('Move track {id} up', { id: track.id })" type="button" @click="moveFeatureDensityTrack(track.id, -1)" :disabled="!semanticMutationAvailable || i === 0" class="h-6 w-6 text-slate-500 hover:text-blue-600 disabled:opacity-30" :title="t('Move track up')"><i class="ph ph-arrow-up" aria-hidden="true"></i></button>
@@ -4593,7 +4593,7 @@
                                         <div data-ring-row-files class="space-y-0.5">
                                             <span v-if="circularConservation.source === 'upload'" class="block text-[9px] text-slate-500">{{ t('Comparison sequence') }}</span>
                                             <div v-for="(name, fileIndex) in row.files" :key="`ring-file-${row.index}-${fileIndex}-${name}`" data-ring-row-file class="flex items-center gap-0.5 text-[9px] text-slate-600">
-                                                <span class="min-w-0 flex-1 truncate" :title="name">{{ name }}</span>
+                                                <span class="min-w-0 flex-1 truncate" data-cut-text>{{ name }}</span>
                                                 <button v-if="row.canRemoveFile" type="button" class="btn btn-secondary h-5 w-5 p-0 text-[9px]" @click="removeRingRowFile(row.index, fileIndex)" aria-describedby="pairwise-comparisons-run-reason" :disabled="Boolean(sessionOperationAvailability('not-during-run'))" :aria-label="t('Remove {name}', { name })" :title="t('Remove {name}', { name })"><i class="ph ph-x" aria-hidden="true"></i></button>
                                             </div>
                                             <input type="file" multiple class="hidden"
@@ -6046,7 +6046,7 @@
                                         <div class="flex items-center justify-between gap-1">
                                             <div class="min-w-0 flex items-center gap-1 text-[9px] font-semibold text-slate-500">
                                                 <span class="shrink-0">#{{ i + 1 }}</span>
-                                                <span v-if="featureVisibilityRuleDetail(rule)" class="truncate text-slate-500" :title="featureVisibilityRuleDetail(rule)">
+                                                <span v-if="featureVisibilityRuleDetail(rule)" class="truncate text-slate-500" data-cut-text>
                                                     {{ featureVisibilityRuleDetail(rule) }}
                                                 </span>
                                             </div>
@@ -6213,8 +6213,8 @@
 
                                     <div class="space-y-1 mb-3">
                                         <div v-for="(rule, i) in manualPriorityRules" :key="i" class="flex items-center gap-1 bg-white p-1 rounded border border-slate-200 text-[10px]">
-                                            <span class="w-16 font-bold truncate shrink-0" :title="rule.feat">{{rule.feat}}</span>
-                                            <span dir="ltr" class="flex-grow text-slate-600 truncate font-mono" :title="rule.order">{{rule.order}}</span>
+                                            <span class="w-16 font-bold truncate shrink-0" data-cut-text>{{rule.feat}}</span>
+                                            <span dir="ltr" class="flex-grow text-slate-600 truncate font-mono" data-cut-text>{{rule.order}}</span>
                                             <button :aria-label="t('Remove priority rule')" @click="removePriorityRule(i)" :disabled="!semanticMutationAvailable" class="text-red-500 hover:text-red-700 px-1"><i class="ph ph-trash" aria-hidden="true"></i></button>
                                         </div>
                                     </div>
@@ -7107,7 +7107,7 @@
                         </div>
                         <div class="gfs-status-line" :class="{ 'is-empty': !previewFeatureSearchStatusText && !previewFeatureSearchActiveDetail && !previewFeatureSearchSequenceFailure }">
                             <span class="gfs-count" role="status" :aria-label="t('Feature search status')">{{ previewFeatureSearchStatusText }}</span>
-                            <span v-if="previewFeatureSearchActiveDetail" class="gfs-match-detail truncate" :title="previewFeatureSearchActiveDetail">{{ previewFeatureSearchActiveDetail }}</span>
+                            <span v-if="previewFeatureSearchActiveDetail" class="gfs-match-detail truncate" data-cut-text>{{ previewFeatureSearchActiveDetail }}</span>
                             <template v-if="previewFeatureSearchSequenceFailure">
                                 <operation-error compact :error="previewFeatureSearchSequenceFailure.error" class="gfs-sequence-error"></operation-error>
                                 <button type="button"
@@ -9167,7 +9167,7 @@
                                         <span dir="auto" v-if="getEditableLabelByFeatureId(featureListState(feat).renderedId)?.text" class="max-w-[5rem] truncate shrink-0 font-semibold text-slate-800">{{ getEditableLabelByFeatureId(featureListState(feat).renderedId).text }}</span>
                                         <span dir="auto" class="truncate">{{ feat.product || feat.gene || feat.locus_tag || feat.note || '(unnamed)' }}</span>
                                     </button>
-                                    <span dir="ltr" class="max-w-[25ch] font-mono text-slate-500 shrink-0 truncate text-[10px]" :title="formatFeatureLocation(feat)">{{ formatFeatureLocation(feat) }}</span>
+                                    <span dir="ltr" class="max-w-[25ch] font-mono text-slate-500 shrink-0 truncate text-[10px]" data-cut-text>{{ formatFeatureLocation(feat) }}</span>
                                     <label class="flex items-center gap-0.5 shrink-0 text-slate-500 cursor-pointer" :title="t('Show on the diagram')">
                                         <input type="checkbox"
                                                data-history-managed
@@ -9263,7 +9263,7 @@
                                                 class="flex items-start gap-2 px-2 py-1">
                                                 <div class="min-w-0 flex-1">
                                                     <div class="min-w-0 font-medium text-slate-700"><record-name :name="record.recordName" :detail="record.recordDetail"></record-name></div>
-                                                    <div class="truncate" :title="`${record.anchorLabel} · ${record.rationaleLabel}`">{{ record.anchorLabel }} <span class="text-slate-500">· {{ record.rationaleLabel }}</span></div>
+                                                    <div class="truncate" data-cut-text>{{ record.anchorLabel }} <span class="text-slate-500">· {{ record.rationaleLabel }}</span></div>
                                                 </div>
                                                 <span v-if="record.reversedFromSource"
                                                       class="shrink-0 rounded bg-indigo-100 px-1.5 py-0.5 font-bold text-indigo-700"
@@ -9322,7 +9322,7 @@
                                       selectedOrthogroup && selectedOrthogroup.id === row.id ? 'bg-emerald-50 border-s-emerald-500' : 'bg-white border-s-transparent'
                                     ]">
                                 <div class="flex items-center gap-2">
-                                    <span dir="auto" class="min-w-0 flex-1 truncate text-xs font-semibold text-slate-700" :title="row.name">{{ row.name }}</span>
+                                    <span dir="auto" class="min-w-0 flex-1 truncate text-xs font-semibold text-slate-700" data-cut-text>{{ row.name }}</span>
                                     <span dir="ltr" v-if="row.name !== row.id" class="shrink-0 font-mono text-[10px] text-slate-500">{{ row.id }}</span>
                                     <span v-if="row.renamed" class="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">{{ t('Edited') }}</span>
                                 </div>
@@ -9818,13 +9818,13 @@
             </div>
             <ul data-record-list-rows class="mt-2 max-h-[50vh] overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-200">
                 <template v-for="group in recordSelection.recordListView.value.groups" :key="group.key">
-                <li v-if="group.name" data-record-list-group class="flex min-w-0 items-center gap-1 bg-slate-50 px-2 py-1 text-[11px] font-bold text-slate-600"><i class="ph ph-file-text shrink-0" aria-hidden="true"></i><span class="min-w-0 truncate" :title="group.name">{{ group.name }}</span></li>
+                <li v-if="group.name" data-record-list-group class="flex min-w-0 items-center gap-1 bg-slate-50 px-2 py-1 text-[11px] font-bold text-slate-600"><i class="ph ph-file-text shrink-0" aria-hidden="true"></i><span class="min-w-0 truncate" data-cut-text>{{ group.name }}</span></li>
                 <li v-for="row in group.rows" :key="row.key" class="flex items-center gap-2 px-2 py-1 text-xs" :class="{ 'text-slate-400': !row.drawn }">
                     <label class="flex min-w-0 flex-1 items-center gap-2">
                         <input type="checkbox" data-history-managed :data-record-list-row="row.key" class="form-checkbox shrink-0"
                                :checked="row.drawn" :disabled="!semanticMutationAvailable"
                                @change="recordSelection.toggleRecord(recordSelection.recordListView.value.mode, recordSelection.recordListView.value.sourceKey, row.key, $event)">
-                        <span dir="auto" class="min-w-0 truncate" :title="row.recordId">{{ row.recordId }}</span>
+                        <span dir="auto" class="min-w-0 truncate" data-cut-text>{{ row.recordId }}</span>
                     </label>
                     <span v-if="row.hasSettings" data-record-list-settings class="shrink-0 rounded bg-blue-50 px-1 text-[10px] text-blue-700">{{ t('settings') }}</span>
                     <span class="shrink-0 tabular-nums text-slate-500">{{ formatRecordLength(row.length) }}</span>
@@ -9936,7 +9936,7 @@
                     <label class="flex min-w-0 items-center gap-2">
                         <input type="checkbox" data-history-ignore data-region-drawing-check class="form-checkbox shrink-0"
                                :checked="row.checked" @change="regionDrawings.editRow(row.recordKey, { checked: $event.target.checked })">
-                        <span dir="auto" class="min-w-0 truncate font-semibold text-slate-800" :title="row.caption">{{ row.caption }}</span>
+                        <span dir="auto" class="min-w-0 truncate font-semibold text-slate-800" data-cut-text>{{ row.caption }}</span>
                         <span class="ms-auto shrink-0 tabular-nums text-slate-500">{{ formatRecordLength(row.length) }}</span>
                     </label>
                     <div v-if="row.checked" class="mt-1.5 flex flex-wrap items-end gap-2 ps-6">
@@ -10148,7 +10148,7 @@
                             <label class="flex min-w-0 items-center gap-2">
                                 <input type="checkbox" data-history-ignore class="form-checkbox shrink-0" :checked="findInOtherFiles.dialog.targets[file.fileKey]"
                                        @change="findInOtherFiles.setTarget(file.fileKey, $event.target.checked)">
-                                <span dir="auto" class="min-w-0 truncate font-semibold text-slate-800" :title="file.name">{{ file.name }}</span>
+                                <span dir="auto" class="min-w-0 truncate font-semibold text-slate-800" data-cut-text>{{ file.name }}</span>
                                 <span class="ms-auto shrink-0 tabular-nums text-slate-500">{{ file.size }}</span>
                             </label>
                         </li>
@@ -10395,7 +10395,7 @@
             <summary class="flex min-w-0 cursor-pointer items-center gap-1 py-1 text-slate-700">
                 <span class="min-w-0 truncate"><span class="text-slate-500">{{ rule.feat }} ·</span> {{ rule.qual }} = <span dir="ltr" class="font-mono">{{ patternText(rule) }}</span></span>
                 <span v-if="patternDraft(rule)" class="shrink-0 font-semibold text-amber-700">{{ t('Not applied') }}</span>
-                <span v-else-if="rule.cap" class="ms-auto max-w-[40%] shrink-0 truncate text-slate-500" :title="rule.cap">{{ rule.cap }}</span>
+                <span v-else-if="rule.cap" class="ms-auto max-w-[40%] shrink-0 truncate text-slate-500" data-cut-text>{{ rule.cap }}</span>
             </summary>
             <div class="mt-1 space-y-1">
                 <div class="grid grid-cols-2 gap-1">
@@ -10463,11 +10463,11 @@
             <span class="file-card-fold-line">
                 <span class="file-card-fold-names">
                     <!-- The ready look only when every slot the card shows holds a file. -->
-                    <span v-if="ready" class="file-card-chip" :class="{ failed }" :title="line">
+                    <span v-if="ready" class="file-card-chip" :class="{ failed }">
                         <i :class="failed ? 'ph ph-warning-circle' : 'ph ph-check-circle'" aria-hidden="true"></i>
-                        <span class="truncate">{{ line }}</span>
+                        <span class="truncate" data-cut-text>{{ line }}</span>
                     </span>
-                    <span v-else class="truncate font-normal" :title="line">{{ line }}</span>
+                    <span v-else class="truncate font-normal" data-cut-text>{{ line }}</span>
                 </span>
                 <span v-if="failed" :id="failedId()" class="sr-only">{{ t('This file could not be read.') }}</span>
                 <slot name="status"></slot>
@@ -10498,8 +10498,8 @@
 <script type="text/x-template" id="record-display-control-template">
   <div class="rounded border border-slate-200 bg-white/70 p-2 text-xs space-y-1.5" :data-record-rotation="row.key">
     <div class="flex min-w-0 items-baseline justify-between gap-2">
-      <span dir="auto" class="min-w-0 truncate font-semibold text-slate-700" :title="row.recordId">{{ row.recordId }}</span>
-      <span class="text-[10px] text-slate-500" :class="place ? 'min-w-0 truncate' : 'shrink-0'" :title="place || null">{{ place || row.selector }} · {{ numberText(Number(row.recordLength)) }} bp</span>
+      <span dir="auto" class="min-w-0 truncate font-semibold text-slate-700" data-cut-text>{{ row.recordId }}</span>
+      <span class="text-[10px] text-slate-500" :class="place ? 'min-w-0 truncate' : 'shrink-0'" data-cut-text>{{ place || row.selector }} · {{ numberText(Number(row.recordLength)) }} bp</span>
     </div>
     <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
       <label class="flex items-center gap-1.5"><input ref="topology" data-history-managed type="checkbox" class="form-checkbox" :disabled="!controlAvailable" :checked="surface.effectiveCircular" @change="controller.setTopology(row, $event.target.checked)" :aria-label="t('Circular record {record} {selector}', { record: row.recordId, selector: row.selector })"> {{ t('Circular record') }}</label>
@@ -10641,11 +10641,11 @@
             </div>
             <div v-else-if="inspectionFailed" class="upload-zone-failed-label font-bold truncate w-full px-2 flex items-center justify-center gap-1.5" :class="small ? 'text-[10px]' : 'text-xs'">
                 <i class="ph ph-warning-circle" aria-hidden="true"></i>
-                <span class="min-w-0 truncate" :title="selectedLabel">{{ selectedLabel }}</span>
+                <span class="min-w-0 truncate" data-cut-text>{{ selectedLabel }}</span>
             </div>
             <div v-else class="text-green-700 font-bold truncate w-full px-2 flex items-center justify-center gap-1.5" :class="small ? 'text-[10px]' : 'text-xs'">
                 <i class="ph ph-check-circle" aria-hidden="true"></i>
-                <span class="min-w-0 truncate" :title="selectedLabel">{{ selectedLabel }}</span>
+                <span class="min-w-0 truncate" data-cut-text>{{ selectedLabel }}</span>
             </div>
         </div>
         <help-tip v-if="help" :id="helpId" :text="help" :label="t('Help: {name}', { name: $attrs['data-input-aria-label'] || label })"></help-tip>

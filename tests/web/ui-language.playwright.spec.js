@@ -682,8 +682,9 @@ const cutTexts = (page) => evaluateWithRetainedPromise(page, async () => {
     for (const value of Object.values(await catalog(language))) (typeof value === 'string' ? [value] : Object.values(value)).forEach(add);
   }
   const source = (text) => (texts.has(text) || templates.some((pattern) => pattern.test(text)) ? 'catalog' : 'user');
+  // Screen-reader-only text is not shown; a box squeezed to nothing still is, so a text it cuts to nothing is judged.
   const shown = (element) => element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
-    && element.getBoundingClientRect().width > 1 && element.getBoundingClientRect().height > 1;
+    && !element.closest('.sr-only');
   const contentBox = (element) => {
     const style = getComputedStyle(element);
     const box = element.getBoundingClientRect();
@@ -834,6 +835,45 @@ test('a cut Session title or select value shows whole in the house tooltip on po
   await page.mouse.move(0, 0);
   await key.hover();
   await expect.soft(tip, 'a select that shows its whole value shows no tooltip').toHaveCount(0);
+});
+
+// A file name or a record ID cut with an ellipsis (user content, `data-cut-text`) shows whole in the same house
+// tooltip, with no title: on pointer on the text, and on keyboard focus of the row that holds it (the File card's
+// header line; a record row's checkbox, whose label holds the ID). Soft checks, so a run on a base where these texts
+// have only a title lists every miss (OV-4016).
+test('a cut file name or record ID shows whole in the house tooltip on pointer and on keyboard focus of its row', async ({ page }) => {
+  await openApp(page);
+  const tip = page.locator('.ui-tooltip');
+  const name = `${'a-genbank-file-name-much-longer-than-its-row-'.repeat(3)}.gb`;
+  const ids = [1, 2].map((n) => `A_RECORD_ID_MUCH_LONGER_THAN_THE_RECORD_LIST_ROW_HOLDS_${'X'.repeat(40)}_${n}`);
+  const record = (id) => [`LOCUS       ${id} 120 bp    DNA     linear   SYN 30-SEP-2026`, 'DEFINITION  cut text fixture.',
+    `ACCESSION   ${id}`, `VERSION     ${id}`, 'FEATURES             Location/Qualifiers', '     source          1..120',
+    'ORIGIN', `        1 ${'acgtacgtac '.repeat(6).trim()}`, `       61 ${'acgtacgtac '.repeat(6).trim()}`, '//', ''].join('\n');
+  await circularFileInput(page, 'gb').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(ids.map(record).join('')) });
+  const header = page.locator('summary:has(.file-card-chip)').first();
+  const file = header.locator('.file-card-chip .truncate');
+  await expect(file).toHaveText(name);
+  expect(await file.evaluate((element) => element.scrollWidth > element.clientWidth), 'the file name is cut').toBe(true);
+  await expect.soft(header.locator('[title]'), 'the cut file name has no title').toHaveCount(0);
+  await file.hover();
+  await expect.soft(tip, 'the pointer on a cut file name shows it whole').toHaveText(name);
+  await page.mouse.move(0, 0);
+  await header.focus();
+  await expect.soft(tip, 'keyboard focus on the File card\'s header line shows its cut file name whole').toHaveText(name);
+  await header.evaluate((summary) => summary.blur());
+  await page.locator('[data-record-list-open=circular]').click();
+  const row = page.locator('[data-record-list-rows] label').first();
+  await expect(row).toHaveText(ids[0]);
+  expect(await row.locator('span').evaluate((element) => element.scrollWidth > element.clientWidth), 'the record ID is cut').toBe(true);
+  await expect.soft(row.locator('span'), 'the cut record ID has no title').not.toHaveAttribute('title');
+  await row.locator('span').hover();
+  await expect.soft(tip, 'the pointer on a cut record ID shows it whole').toHaveText(ids[0]);
+  await page.mouse.move(0, 0);
+  await expect.soft(tip, 'the pointer gone: no tooltip').toHaveCount(0);
+  await row.locator('input').focus();
+  await expect.soft(tip, 'keyboard focus on the row\'s checkbox shows its cut record ID whole').toHaveText(ids[0]);
+  await page.keyboard.press('Tab');
+  await expect.soft(tip, 'focus on the next row shows its record ID').toHaveText(ids[1]);
 });
 
 // Each locale row names its text style (UI_LOCALES textStyle), and the page

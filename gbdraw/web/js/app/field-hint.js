@@ -218,23 +218,42 @@ export const textFit = (element) => {
   return { ...shown, room, cut: shown.width > room + 0.5 };
 };
 
+// The elements whose own shown text the tooltip can show whole: a field with a
+// hint, a select, and an element marked `data-cut-text` (a user text, such as a
+// file name or a record ID, that may end with an ellipsis).
+const OWN_TEXT = 'input[placeholder], select, [data-cut-text]';
+
 /**
  * The element whose cut text the tooltip shows for an event's target: the
- * field, the select, or the `data-cut-text` element it is in; null otherwise.
+ * field, the select, or the `data-cut-text` element it is in; else, for a
+ * focusable target (a row, a button, a checkbox), itself or its label when it
+ * holds `data-cut-text` elements; null otherwise.
  * @param {EventTarget | null} target
  * @returns {Element | null}
  */
-export const cutTextHolder = (target) => (target instanceof Element ? target.closest('input, select, [data-cut-text]') : null);
+export const cutTextHolder = (target) => {
+  if (!(target instanceof Element)) return null;
+  const own = target.closest(OWN_TEXT);
+  if (own || !(target instanceof HTMLElement) || target.tabIndex < 0) return own;
+  const labels = target instanceof HTMLInputElement ? [...(target.labels ?? [])] : [];
+  return [target, ...labels].find((holder) => holder.querySelector('[data-cut-text]')) ?? null;
+};
 
 /**
- * The whole text the tooltip shows for an element, or null while its text is
- * not cut.
- * @param {Element} element
+ * The whole text the tooltip shows for a holder (`cutTextHolder`), or null
+ * while none of its texts is cut: its own text, or each cut `data-cut-text`
+ * text it holds, one per line in page order (a Sequence search hit row whose
+ * query and record are both cut shows both).
+ * @param {Element} holder
  * @returns {string | null}
  */
-const cutText = (element) => {
-  const fit = textFit(element);
-  return fit?.cut ? fit.text : null;
+const cutText = (holder) => {
+  const texts = (holder.matches(OWN_TEXT) ? [holder] : [...holder.querySelectorAll('[data-cut-text]')])
+    .flatMap((element) => {
+      const fit = textFit(element);
+      return fit?.cut ? [fit.text] : [];
+    });
+  return texts.length ? texts.join('\n') : null;
 };
 
 // The element under a hovering (not touch) pointer, the element holding the
@@ -268,6 +287,7 @@ const showCutText = () => {
       element.className = 'ui-tooltip';
       element.setAttribute('role', 'tooltip');
       element.setAttribute('aria-hidden', 'true');
+      element.style.whiteSpace = 'pre-line';
       document.body.append(element);
       shown = { element, holder };
     }

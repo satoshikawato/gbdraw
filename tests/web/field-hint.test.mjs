@@ -36,7 +36,8 @@ class FakeInput {
   setAttribute(name, value) { this.attributes.set(name, value); }
   removeAttribute(name) { this.attributes.delete(name); }
   remove() {}
-  matches(selector) { return selector === ':placeholder-shown'; }
+  // A field with a hint: it matches `:placeholder-shown` and a selector list naming `input[placeholder]`.
+  matches(selector) { return selector === ':placeholder-shown' || selector.split(',').map((part) => part.trim()).includes('input[placeholder]'); }
   closest() { return this; }
   get isConnected() { return true; }
   getClientRects() { return [{}]; }

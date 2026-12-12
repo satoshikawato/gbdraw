@@ -2,6 +2,8 @@
   toggle and the header's "Untitled session" title now show their whole text in every interface language; where they
   need more room, their row wraps instead of cutting or overlapping the text.
 - Fixed: in the Web app, a Session title too long for the header's button, or a list showing a value wider than the list,
-  now shows its whole text in a tooltip on pointer and on keyboard focus.
+  now shows its whole text in a tooltip on pointer and on keyboard focus. A file name, record ID, query, track ID, group
+  name or other name from your files that ends with an ellipsis shows whole in the same tooltip on pointer, and on keyboard
+  focus of the row, button or checkbox that holds it.
 - Fixed: in the Web app, the Preset scheme, Record size mode, title Position, Label rendering and color mode menus show
   their chosen option whole in every interface language; a row that cannot hold it wraps instead of cutting the text.
