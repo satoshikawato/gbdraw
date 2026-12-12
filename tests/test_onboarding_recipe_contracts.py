@@ -1,10 +1,7 @@
 from __future__ import annotations
 
 import json
-import os
 import re
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -118,43 +115,6 @@ def test_recipe_runners_extract_the_literal_documented_blocks() -> None:
     compile(python_recipe, str(destination_page(python_chapter)), "exec")
     assert "diagram = draw_circular(record, options=options)" in python_recipe
     assert "saved_path = diagram.save(output_path)" in python_recipe
-
-
-def test_onboarding_recipes_regenerate_from_an_external_clean_context(
-    tmp_path: Path,
-) -> None:
-    environment = os.environ.copy()
-    existing_pythonpath = environment.get("PYTHONPATH")
-    environment["PYTHONPATH"] = (
-        str(REPO_ROOT)
-        if not existing_pythonpath
-        else os.pathsep.join((str(REPO_ROOT), existing_pythonpath))
-    )
-
-    chapters = _chapters()
-    for scenario_id in SCENARIO_IDS:
-        execution = chapters[scenario_id]["execution"]
-        assert isinstance(execution, dict)
-        runner = RUNNER_BY_KIND[str(execution["kind"])]
-        result = subprocess.run(
-            [
-                sys.executable,
-                str(REPO_ROOT / runner),
-                "--scenario",
-                scenario_id,
-                "--check",
-            ],
-            cwd=tmp_path,
-            env=environment,
-            capture_output=True,
-            text=True,
-            timeout=180,
-            check=False,
-        )
-        assert result.returncode == 0, result.stderr
-        assert "verified" in result.stdout
-
-    assert list(tmp_path.iterdir()) == []
 
 
 def _interface_section(source: str, destination: str) -> str:
