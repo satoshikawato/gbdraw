@@ -32,6 +32,7 @@ import {
   defaultLegendKeyOrder,
   drawnBlockStroke,
   getAllFeatureLegendGroups,
+  isLegendOrderEdited,
   legendRowKeys,
   ownLegendColor,
   recordedLegendOrder,
@@ -43,6 +44,7 @@ import {
 import {
   deleteLegendRow,
   legendEntryKey,
+  orderLegendRows,
   recolorLegendRows,
   rekeyLegendPaint,
   replaceDormantLegendRows,
@@ -745,8 +747,9 @@ export const createLegendEntryActions = ({
           moves.forEach((to) => added.delete(to));
         }
         // D-29: a row a commit splits off a row goes right after the row of
-        // its name, so the editor list records the edited order Generate
-        // replays (PD-OI-063), and the Result shows it there.
+        // its name, and the Result shows it there. That place is the user's
+        // order: the commit records it as a Move does (`orderLegendRows`), in
+        // its History step, so the redraw and Generate replay it (PD-OI-063).
         /** @type {PythonLegendKey[]} The added rows placed in the list. */
         const placed = [];
         const split = placement && added.get(placement.caption);
@@ -781,7 +784,12 @@ export const createLegendEntryActions = ({
           const next = entries[entries.findIndex((entry) => legendEntryKey(entry) === key) + 1];
           if (next) before.set(key, legendEntryKey(next));
         }
-        replaceLegendRows(drawing.slices.paint, listedRowsOf([...entries, ...added.values()]));
+        // The record of the user's order (as a Move writes it): a split row
+        // placed (D-29) away from its default place makes the order the
+        // user's own; an edited order stays edited.
+        const listedRows = listedRowsOf([...entries, ...added.values()]);
+        orderLegendRows(drawing.slices.paint, listedRows,
+          !inDefault || (target >= 0 && isLegendOrderEdited(listedRows, originalLegendOrder.value)));
         const rows = {
           add: diff.add.map(({ caption, color }) => ({
             caption, color, ...(names.get(caption) ? { name: names.get(caption) } : {}),

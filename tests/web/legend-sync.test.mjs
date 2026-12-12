@@ -947,7 +947,10 @@ const mockLegendEntry = (caption, color, x) => {
   });
   assert.deepEqual(split.apply(), { add: [{ caption: 'CDS [#00aa00]', name: 'CDS', color: '#00aa00', before: 'New' }], retire: [] });
   assert.deepEqual(listed(), [['CDS', '#112233'], ['CDS [#00aa00]', '#00aa00'], ['New', '#aa0000'], ['tRNA', '#334455']]);
+  // That place is the user's order, which the commit records as a Move does, so the redraw and Generate replay it.
+  assert.equal(state.legendOrderEdited.value, true, 'the split row\'s place is recorded as the user\'s order');
   state.legendEntries.value = state.legendEntries.value.filter(({ caption }) => caption !== 'CDS [#00aa00]');
+  state.legendOrderEdited.value = false;
   // OV-2194, OV-2247 (Owner 2026-10-29): the rows go where Python's answer
   // puts them (the keys of its feature rows in Legend order). A row the commit
   // adds goes before the first listed row the answer puts after it, and the

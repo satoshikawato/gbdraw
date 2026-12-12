@@ -227,7 +227,8 @@ export const replaceLegendRows = (slice, rows) => {
 
 /**
  * The Legend list in an order an order act gave it (Move, Sort A-Z or Z-A,
- * Default order), and whether that order is the user's own (`edited`): the
+ * Default order, and the Keep both placement of a split row right after the
+ * row of its name), and whether that order is the user's own (`edited`): the
  * one record of "the user reordered the Legend", which a History step and a
  * Session keep with the rows. The rows are written only when given.
  * @param {PaintSlice} slice

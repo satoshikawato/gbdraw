@@ -440,7 +440,8 @@ a `setting-replaced` row. Python's step of a Session 27-44 through the Session 5
 Session 51 also records whether the user put a drawing's Legend rows in an order of their own, in
 `editorState.legend.orderEdited` of the drawing's slice (a boolean; registry row `since` 51). The Web's order acts
 write it: Move and Sort A-Z or Z-A write whether the new order differs from the Result's default order, and Default
-order writes `false`. Before, the Web read this from the rows each time it needed it, comparing them with the Result's
+order writes `false`. Keep both, which lists the row a feature's new Legend name splits off right after the row of
+that name, writes `true` when that place differs from the default order (an edited order stays edited). Before, the Web read this from the rows each time it needed it, comparing them with the Result's
 Legend inventory, so a rule commit that added a row away from its default place read as an edited order (OV-4134), and
 a Move followed by a rule commit could read as none (OV-4136). A Session without the key (Sessions 27-50, a Session 51
 written before this change, and every command line and Python API Session) reads it once at Load from its rows as

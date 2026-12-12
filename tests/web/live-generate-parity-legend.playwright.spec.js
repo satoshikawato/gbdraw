@@ -2018,6 +2018,38 @@ test('a color rule that adds a row after a Move keeps the user\'s order with its
   await expectNamesLiveAndGenerated(page, names, 'a rule on every tRNA after the Move');
 });
 
+// D-29 (Owner 2026-10-30): the row Keep both splits off one feature goes right
+// after the row of the name typed, and that place is the user's order: the
+// automatic redraw, Undo and Redo, and Generate keep it there.
+test('a row Keep both splits off one tRNA stays right after its target row, after Undo and Redo, live = Generate (circular)', async ({ page }) => {
+  test.setTimeout(300_000);
+  await openWithGenBank(page, 'tests/test_inputs/HmmtDNA.gbk');
+  await generate(page);
+  // The popup's Legend name "rRNA" on one tRNA, "This feature only", then Keep both.
+  const said = await evaluateWithRetainedPromise(page, async () => {
+    const app = window.__GBDRAW_APP__;
+    await app.openFeatureEditorFromList(app.filteredFeatures.find((feature) => feature.type === 'tRNA'), null);
+    await window.Vue.nextTick();
+    app.clickedFeature.legendName = 'rRNA';
+    await app.handleLegendNameCommit();
+    if (app.legendRenameDialog.show && app.legendRenameDialog.mode === 'scope') await app.handleLegendRenameChoice('single');
+    if (!app.legendRenameDialog.show) throw new Error('no Keep both dialog');
+    const { keepBothName, targetNameAfter } = app.legendRenameDialog;
+    await app.handleLegendRenameChoice('keep-both');
+    app.clickedFeature = null;
+    return { name: keepBothName, target: targetNameAfter || 'rRNA' };
+  });
+  await settleLive(page);
+  const { shown } = await legendNameFacts(page);
+  expect(shown.indexOf(said.name), `"${said.name}" right after "${said.target}" after the redraw: ${shown.join(', ')}`)
+    .toBe(shown.indexOf(said.target) + 1);
+  await expectLegendNames(page, shown, 'Keep both on one tRNA, after the redraw');
+  await history(page, 'undo');
+  expect((await legendNameFacts(page)).shown, 'Undo takes the split row back').not.toContain(said.name);
+  await history(page, 'redo');
+  await expectNamesLiveAndGenerated(page, shown, 'Keep both on one tRNA, after Undo and Redo');
+});
+
 // OV-1235: a rule color that writes a caption in a second color splits its
 // row in two (`alpha [#e63946]`, `alpha [#2a9d8f]`), which Python places in
 // rule order; the live edit asks Python, as for any row that loses part of its
