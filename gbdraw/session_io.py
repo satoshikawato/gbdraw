@@ -14,7 +14,7 @@ import json
 import math
 import os
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -1027,6 +1027,20 @@ def _validate_circular_source_rows(rows: object, leaf: Callable[[object], None])
                 leaf(row[key])
 
 
+def _validate_linear_rows(rows: Iterable[object], value: Callable[[object], None]) -> None:
+    """Validate each Linear row's file bindings and its File card id."""
+
+    for sequence in rows:
+        if isinstance(sequence, Mapping):
+            for slot in ("gb", "gff", "fasta", "depth", "blast"):
+                value(sequence.get(slot))
+            # The row's Linear File card (OV-3703): a non-empty string, or left out. The Web reader applies the
+            # same rule (``webFileBindingFaults``; tests/fixtures/linear-file-uid-vectors.json).
+            file_uid = sequence.get("fileUid", "-")
+            if not isinstance(file_uid, str) or file_uid == "":
+                raise ValidationError("A Linear row's fileUid must be a non-empty string.", diagnostic=_SESSION_FIELDS_INVALID)
+
+
 def _validate_web_file_bindings(session: Mapping[str, Any]) -> None:
     """Admit the Web draft inventory independently of committed replay."""
     web_files = session.get("webFiles")
@@ -1123,15 +1137,7 @@ def _validate_web_file_bindings(session: Mapping[str, Any]) -> None:
         value(bindings.get(slot), slot == "c_gb")
     if "circularSources" in bindings:
         _validate_circular_source_rows(bindings["circularSources"], leaf)
-    for sequence in bindings.get("linearSeqs", []):
-        if isinstance(sequence, Mapping):
-            for slot in ("gb", "gff", "fasta", "depth", "blast"):
-                value(sequence.get(slot))
-            # The row's Linear File card (OV-3703): a non-empty string, or left out. The Web reader applies the
-            # same rule (``webFileBindingFaults``; tests/fixtures/linear-file-uid-vectors.json).
-            file_uid = sequence.get("fileUid", "-")
-            if not isinstance(file_uid, str) or file_uid == "":
-                raise ValidationError("A Linear row's fileUid must be a non-empty string.", diagnostic=_SESSION_FIELDS_INVALID)
+    _validate_linear_rows(bindings.get("linearSeqs", []), value)
     for slot in ("linearComparisons", "linearCanonicalComparisons"):
         entries = bindings.get(slot)
         if isinstance(entries, list):
