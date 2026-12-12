@@ -728,15 +728,22 @@ export const editCircularFeatureDensityRows = (changeTrackLayout, drawing, edit,
 });
 
 /**
- * Places the Circular stack after an edit of one of its rows (`trackStackPlacedByRowEdit`, OV-3926): a stack nobody placed
- * gets the Axis index its rows read as, in the feature placement transition (R10); a placed stack is left as it is.
+ * The hooks of an edit of a row of the shown Circular stack (OV-3926). `rowEdited` places the stack
+ * (`trackStackPlacedByRowEdit`): a stack nobody placed gets the Axis index its rows read as, in the feature placement
+ * transition (R10); a placed stack is left as it is. The row setters call it when they changed their row
+ * (`placingRowSetters`), as does the depth port. `rowGroupEvent` is the listener of a row's group (index.html) for the
+ * fields the template writes itself: it calls `rowEdited` when such a field changed the stack's rows (`rowGroupEdits`).
  * @param {ChangeTrackLayout} changeTrackLayout
- * @param {DrawingState | null} drawing The shown Circular drawing, or null.
- * @param {Event} [event] The change of the row's group; its element names the control.
+ * @param {() => DrawingState | null} shownDrawing The shown Circular drawing, or null.
  */
-const placeEditedCircularStack = (changeTrackLayout, drawing, event) => {
-  const placed = drawing && trackStackPlacedByRowEdit(drawing.adv, 'circular', () => currentAxisIndex(drawing, drawing.adv.circular_track_slots));
-  if (placed) changeTrackLayout(() => Object.assign(drawing.adv, placed), /** @type {HTMLElement | null} */ (event?.currentTarget ?? null));
+const circularStackRowEdits = (changeTrackLayout, shownDrawing) => {
+  /** @param {Event} [event] The change of the row's group; its element names the control. */
+  const rowEdited = (event) => {
+    const drawing = shownDrawing();
+    const placed = drawing && trackStackPlacedByRowEdit(drawing.adv, 'circular', () => currentAxisIndex(drawing, drawing.adv.circular_track_slots));
+    if (placed) changeTrackLayout(() => Object.assign(drawing.adv, placed), /** @type {HTMLElement | null} */ (event?.currentTarget ?? null));
+  };
+  return { rowEdited, rowGroupEvent: rowGroupEdits(() => shownDrawing()?.adv.circular_track_slots, rowEdited) };
 };
 
 /**
@@ -870,13 +877,8 @@ export const createCircularTrackSlotEditor = ({
     const drawing = state.activeDrawing();
     return drawing.mode === 'circular' ? drawing : null;
   };
-  /**
-   * An edit of a row places the stack: the row setters call it when they changed their row (`placingRowSetters`), and a
-   * row's group calls it when a field the template writes itself changed the rows (`rowGroupEdits`, index.html; OV-3926).
-   * @param {Event} [event]
-   */
-  const circularTrackRowEdited = (event) => placeEditedCircularStack(
-    trackLayoutWithVisibility(changeTrackLayout, changeTrackVisibility), shownCircularDrawing(), event
+  const { rowEdited: circularTrackRowEdited, rowGroupEvent: circularTrackRowGroupEvent } = circularStackRowEdits(
+    trackLayoutWithVisibility(changeTrackLayout, changeTrackVisibility), shownCircularDrawing
   );
   // The dinucleotide of the Circular drawing: what the default tracks draw, and
   // a content or skew slot that sets none (OV-487). The slot summary, the
@@ -2109,7 +2111,7 @@ export const createCircularTrackSlotEditor = ({
       updateCircularTrackFeatureLane
     }),
     circularTrackRowEdited,
-    circularTrackRowGroupEvent: rowGroupEdits(() => shownCircularDrawing()?.adv.circular_track_slots, circularTrackRowEdited),
+    circularTrackRowGroupEvent,
     ...placingRowSetters(circularTrackRowEdited, {
       setCircularTrackSlotNt,
       updateCircularTrackSlotMeasure,

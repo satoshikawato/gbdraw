@@ -282,15 +282,22 @@ export const editLinearFeatureDensityRows = (changeTrackLayout, drawing, edit, n
 });
 
 /**
- * Places the Linear stack after an edit of one of its rows (`trackStackPlacedByRowEdit`, OV-3926): a stack nobody placed
- * gets the Axis index its rows read as, in the feature placement transition (R10); a placed stack is left as it is.
+ * The hooks of an edit of a row of the shown Linear stack (OV-3926). `rowEdited` places the stack
+ * (`trackStackPlacedByRowEdit`): a stack nobody placed gets the Axis index its rows read as, in the feature placement
+ * transition (R10); a placed stack is left as it is. The row setters call it when they changed their row
+ * (`placingRowSetters`), as does the depth port. `rowGroupEvent` is the listener of a row's group (index.html) for the
+ * fields the template writes itself: it calls `rowEdited` when such a field changed the stack's rows (`rowGroupEdits`).
  * @param {ChangeTrackLayout} changeTrackLayout
- * @param {DrawingState | null} drawing The shown Linear drawing, or null.
- * @param {Event} [event] The change of the row's group; its element names the control.
+ * @param {() => DrawingState | null} shownDrawing The shown Linear drawing, or null.
  */
-const placeEditedLinearStack = (changeTrackLayout, drawing, event) => {
-  const placed = drawing && trackStackPlacedByRowEdit(drawing.adv, 'linear', () => currentLinearAxisIndex(drawing, drawing.adv.linear_track_slots));
-  if (placed) changeTrackLayout(() => Object.assign(drawing.adv, placed), /** @type {HTMLElement | null} */ (event?.currentTarget ?? null));
+const linearStackRowEdits = (changeTrackLayout, shownDrawing) => {
+  /** @param {Event} [event] The change of the row's group; its element names the control. */
+  const rowEdited = (event) => {
+    const drawing = shownDrawing();
+    const placed = drawing && trackStackPlacedByRowEdit(drawing.adv, 'linear', () => currentLinearAxisIndex(drawing, drawing.adv.linear_track_slots));
+    if (placed) changeTrackLayout(() => Object.assign(drawing.adv, placed), /** @type {HTMLElement | null} */ (event?.currentTarget ?? null));
+  };
+  return { rowEdited, rowGroupEvent: rowGroupEdits(() => shownDrawing()?.adv.linear_track_slots, rowEdited) };
 };
 
 /**
@@ -381,13 +388,8 @@ export const createLinearTrackSlotEditor = ({
     const drawing = state.activeDrawing();
     return drawing.mode === 'linear' ? drawing : null;
   };
-  /**
-   * An edit of a row places the stack: the row setters call it when they changed their row (`placingRowSetters`), and a
-   * row's group calls it when a field the template writes itself changed the rows (`rowGroupEdits`, index.html; OV-3926).
-   * @param {Event} [event]
-   */
-  const linearTrackRowEdited = (event) => placeEditedLinearStack(
-    trackLayoutWithVisibility(changeTrackLayout, changeTrackVisibility), shownLinearDrawing(), event
+  const { rowEdited: linearTrackRowEdited, rowGroupEvent: linearTrackRowGroupEvent } = linearStackRowEdits(
+    trackLayoutWithVisibility(changeTrackLayout, changeTrackVisibility), shownLinearDrawing
   );
 
   /** @param {OptionalLinearSlot} slot @param {unknown} [index] */
@@ -1301,7 +1303,7 @@ export const createLinearTrackSlotEditor = ({
       updateLinearTrackSlotPlacement
     }),
     linearTrackRowEdited,
-    linearTrackRowGroupEvent: rowGroupEdits(() => shownLinearDrawing()?.adv.linear_track_slots, linearTrackRowEdited),
+    linearTrackRowGroupEvent,
     ...placingRowSetters(linearTrackRowEdited, {
       ...featureSlotEdits(trackLayoutWithVisibility(changeTrackLayout, changeTrackVisibility), { setLinearTrackSlotEnabled }),
       setLinearAnnotationMarkSelected,
