@@ -24,9 +24,9 @@ except Exception as e:
   return response.result;
 };
 const rule = (val = 'NADH') => ({ feat: 'CDS', qual: 'product', val, color: '#f01234', cap: '' });
-const setup = ({ features = [{ type: 'CDS', svg_id: 'one', qualifiers: { product: ['NADH'] } }], evaluate = nativeEvaluate } = {}) => {
+const setup = ({ features = [{ type: 'CDS', svg_id: 'one', qualifiers: { product: ['NADH'] } }], evaluate = nativeEvaluate, val = 'NADH' } = {}) => {
   const state = {
-    manualSpecificRules: [rule()], extractedFeatures: { value: features },
+    manualSpecificRules: [rule(val)], extractedFeatures: { value: features },
     featureColorOverrides: {}, errorLog: { value: null },
     results: { value: [{ name: 'figure', content: '<svg>accepted</svg>' }] },
     svgResultIdentity: { value: 'accepted' }, mode: { value: 'circular' },
@@ -80,10 +80,8 @@ for (const features of [[], [{ type: 'tRNA', svg_id: 'other', qualifiers: { prod
     assert.equal(s.actions.specificRulePattern(s.row), 'NADH');
     assert.equal(s.actions.specificRulePatternDraft(s.row), null);
     assert.deepEqual(s.stable(), before);
-    // The table starts unprepared (the state after a Session Load), so the rule write owner first prepares the accepted 'NADH'
-    // once; each try of the invalid pattern then sends only that pattern.
-    assert.deepEqual(s.calls, ['color', 'color', 'color'], 'uncaptioned rules send no caption request (OV-238)');
-    assert.deepEqual(s.sent, [['NADH'], ['😀PRIVATE_PATTERN_SENTINEL['], ['😀PRIVATE_PATTERN_SENTINEL[']]);
+    assert.deepEqual(s.calls, ['color', 'color'], 'uncaptioned rules send no caption request (OV-238)');
+    assert.deepEqual(s.sent, [['😀PRIVATE_PATTERN_SENTINEL['], ['😀PRIVATE_PATTERN_SENTINEL[']]);
   });
 }
 
@@ -109,10 +107,8 @@ for (const failure of [
     assert.equal(s.actions.specificRulePatternDraft(s.state.manualSpecificRules[0]), null);
     assert.notEqual(s.stable().result, before.result);
     assert.equal(s.history.length, 1);
-    // The rule write owner prepares the unprepared table (the state after a Session Load) before it builds: the two failed tries
-    // fail on that preparation, the successful one records 'NADH' and the commit then evaluates only the new pattern.
-    assert.deepEqual(s.calls, ['color', 'color', 'color', 'color']);
-    assert.deepEqual(s.sent, [['NADH'], ['NADH'], ['NADH'], ['(?P<enzyme>NADH)']]);
+    assert.deepEqual(s.calls, ['color', 'color', 'color']);
+    assert.deepEqual(s.sent, [['(?P<enzyme>NADH)'], ['(?P<enzyme>NADH)'], ['(?P<enzyme>NADH)']]);
   });
 }
 
@@ -236,24 +232,66 @@ test('duplicate accepted patterns remain bound to the actual row through reorder
   assert.equal(s.actions.specificRulePattern(s.state.manualSpecificRules[0]), '[first');
 });
 
-test('25,000 features evaluate each pattern once, cached retry preparation and no keystroke helper', async () => {
+test('25,000 features use the existing single matching evaluation, cached retry preparation and no keystroke helper', async () => {
   const features = Array.from({ length: 25000 }, (_, i) => ({ type: 'CDS', svg_id: `f${i}`, qualifiers: { product: [i % 2 ? 'other' : 'NADH'] } }));
   const s = setup({ features });
   const start = performance.now();
   await s.actions.setSpecificRuleField(0, 'val', '(?P<enzyme>NADH)');
   assert.equal(s.history.length, 1);
-  // The table starts unprepared (the state after a Session Load): the rule write owner evaluates the accepted 'NADH' once before
-  // it builds, and the commit evaluates only the new pattern, so each pattern is evaluated once over the 25,000 features.
-  assert.deepEqual(s.sent, [['NADH'], ['(?P<enzyme>NADH)']]);
+  // The table starts unprepared (the state after a Session Load). A pattern edit reads no rule match before it builds, so the
+  // write evaluates only the new pattern, once over the 25,000 features.
+  assert.deepEqual(s.sent, [['(?P<enzyme>NADH)']]);
   assert.equal(features.filter(f => ruleMatchesFeature(f, s.state.manualSpecificRules[0])).length, 12500);
   assert.equal(s.preparation.prepare(), true);
   const row = s.state.manualSpecificRules[0];
   s.actions.editSpecificRulePattern(row, '[never evaluated');
   s.actions.revertSpecificRulePattern(row);
-  assert.deepEqual(s.calls, ['color', 'color']);
-  console.log(JSON.stringify({ featureCount: features.length, preparationMs: performance.now() - start, matchingCalls: 2, captionCalls: 0, history: s.history.length }));
+  assert.deepEqual(s.calls, ['color']);
+  console.log(JSON.stringify({ featureCount: features.length, preparationMs: performance.now() - start, matchingCalls: 1, captionCalls: 0, history: s.history.length }));
 });
 
+
+// A Session Load installs its rule table unchecked, so it can hold a pattern Python rejects (written by hand, or by a Python
+// that accepted it). Writes whose build reads no rule match prepare nothing of the old table: the fix, Remove and Clear each
+// commit, so the table can be repaired.
+for (const [name, write, after] of [
+  ['the pattern fix', (s) => s.actions.setSpecificRuleField(0, 'val', 'NADH'), [['NADH']]],
+  ['Remove row', (s) => s.actions.removeSpecificRule(0), []],
+  ['Clear all', (s) => s.actions.clearAllSpecificRules(), []]
+]) {
+  test(`${name} commits once on a loaded table whose pattern Python rejects`, async () => {
+    const s = setup({ val: 'NADH[' });
+    await write(s);
+    assert.deepEqual(s.state.manualSpecificRules.map((row) => [row.val]), after);
+    assert.equal(s.history.length, 1);
+    assert.equal(s.state.errorLog.value, null);
+    assert.deepEqual(s.sent, after.length ? [['NADH']] : [], 'the rejected pattern is never sent');
+    if (after.length) assert.equal(s.actions.specificRulePatternDraft(s.state.manualSpecificRules[0]), null, 'no error of the old pattern');
+  });
+}
+
+test('a build that reads the Legend rows of a loaded table whose pattern Python rejects writes nothing', async () => {
+  const s = setup({ val: 'NADH[' });
+  let builds = 0;
+  const write = s.actions.commitSpecificRules((current, _revise, _drawn, legendRows) => {
+    builds += 1;
+    legendRows();
+    return [...current, rule('other')];
+  });
+  await assert.rejects(write, (error) => error.code === 'REGEX_SYNTAX');
+  assert.equal(builds, 1, 'no build runs on unknown matches');
+  assert.deepEqual(s.state.manualSpecificRules.map((row) => row.val), ['NADH[']);
+  assert.equal(s.history.length, 0);
+  assert.deepEqual(s.sent, [['NADH[']]);
+});
+
+test('Clear all right after a Load sends no evaluation', async () => {
+  const s = setup();
+  await s.actions.clearAllSpecificRules();
+  assert.deepEqual(s.state.manualSpecificRules, []);
+  assert.equal(s.history.length, 1);
+  assert.deepEqual(s.sent, []);
+});
 
 test('a committed edit finishing History cannot erase a later field draft', async () => {
   const s = setup();

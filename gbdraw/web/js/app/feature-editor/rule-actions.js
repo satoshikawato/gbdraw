@@ -160,6 +160,32 @@ import {
 const NO_COLOR_RULES_NOTICE = Object.freeze({ text: () => t('There are no color rules to export.') });
 /** @type {NoticeRequest} */
 const PRESET_UNAVAILABLE_NOTICE = Object.freeze({ text: () => t('That rule preset is not available.'), tone: 'warning' });
+// A rule write's build (`runSpecificRuleWrite`) whose reads of the drawn features or the Legend rows, which
+// depend on the rule matches of its table, found those matches not prepared: it stops at that read, and the
+// write prepares the table and builds again.
+const UNKNOWN_RULE_MATCHES = Symbol('unknown rule matches');
+/**
+ * @param {() => boolean} prepared Whether the rule matches of the table `build` reads are prepared.
+ * @param {(drawnFeatures: Parameters<SpecificRuleBuild>[2], legendRows: Parameters<SpecificRuleBuild>[3]) => ReturnType<SpecificRuleBuild>} build
+ * @param {Parameters<SpecificRuleBuild>[2]} drawnFeatures
+ * @param {Parameters<SpecificRuleBuild>[3]} legendRows
+ * @returns {Promise<Awaited<ReturnType<SpecificRuleBuild>> | typeof UNKNOWN_RULE_MATCHES>}
+ */
+const buildOnPreparedMatches = async (prepared, build, drawnFeatures, legendRows) => {
+  /** @type {boolean | undefined} */
+  let known;
+  /** @type {<T>(read: () => T) => () => T} */
+  const reading = (read) => () => {
+    if (!(known ??= prepared())) throw UNKNOWN_RULE_MATCHES;
+    return read();
+  };
+  try {
+    return await build(reading(drawnFeatures), reading(legendRows));
+  } catch (error) {
+    if (error === UNKNOWN_RULE_MATCHES) return error;
+    throw error;
+  }
+};
 
 /** @param {unknown} caption A row whose key is its caption. */
 const captionKey = (caption) => /** @type {PythonLegendKey} */ (String(caption || '').trim());
@@ -509,6 +535,8 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
     if (busy) return busy;
     if (commitOptions.isCurrent?.() === false) return false;
     await rerenderIdle();
+    let readUnknownMatches = false;
+    let lastAttempt = 2;
     for (let attempt = 0; ; attempt += 1) {
       // The table and the inputs the build reads. A build Python answers
       // (`groupColorRules`) spans an await, and the table is one array that a
@@ -524,30 +552,37 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
         && current.every((row, index) => drawing.manualSpecificRules[index] === row);
       const results = state.results.value;
       const inputs = snapshotRuleInputs();
-      // The build reads the rule matches of the table it builds from (the
-      // types of a Legend row's rules), which live on the displayed features
-      // and are unknown until prepared (a Session or Gallery example just
-      // loaded): this owner prepares them first, so no caller reaches the
-      // build unprepared. Recorded matches answer without Python. A
-      // preparation the inputs outran builds nothing and runs again.
-      const prepared = Boolean(await prepareRules(current, { asGiven: true }));
+      // The drawn features and the Legend rows a build reads depend on the
+      // rule matches of its table, which live on the displayed features and
+      // are unknown until prepared (a Session or Gallery example just
+      // loaded). A build that reads them unknown stops at that read: this
+      // owner prepares the table and builds again (one more attempt), so no
+      // build runs on unknown matches, and a build that reads none (a
+      // pattern fix, Remove, Clear) prepares nothing of the table it
+      // replaces. A pattern Python rejects ends the write with its error.
+      if (readUnknownMatches) await prepareRules(current, { asGiven: true });
       /** @type {Map<Partial<SpecificColorRule>, SpecificColorRule>} */
       const revised = new Map();
-      const built = prepared ? await build(current, (row, patch) => {
-        const next = { ...row, ...patch };
-        revised.set(next, row);
-        return next;
-      }, () => displayedDrawnFeatures(state, drawing), () => displayedLegendRowContext(state, drawing)) : null;
+      const builtOrUnknown = await buildOnPreparedMatches(() => isRulePrepared(current), (drawnFeatures, legendRows) => (
+        build(current, (row, patch) => {
+          const next = { ...row, ...patch };
+          revised.set(next, row);
+          return next;
+        }, drawnFeatures, legendRows)
+      ), () => displayedDrawnFeatures(state, drawing), () => displayedLegendRowContext(state, drawing));
+      readUnknownMatches = builtOrUnknown === UNKNOWN_RULE_MATCHES;
+      if (readUnknownMatches) lastAttempt = 3;
+      const built = builtOrUnknown === UNKNOWN_RULE_MATCHES ? null : builtOrUnknown;
       const answered = built && !Array.isArray(built) ? built : null;
       const rules = Array.isArray(built) ? built : answered ? answered.rules : null;
-      if ((prepared && !rules) || contentChanged()) return false;
+      if ((!rules && !readUnknownMatches) || contentChanged()) return false;
       // The row each rule is written into, so a kept or revised row keeps its identity.
       const sourceRows = (rules || []).map(rule => revised.get(rule) || (current.find(row => row === rule) ?? null));
       const reinstalled = !sameRows();
       const outcome = rules !== null && !reinstalled && isRuleInputCurrent(inputs)
         && await commitOnce(drawing, rules, sourceRows, label, commitOptions, answered ? answered.legend : null);
-      const stale = !prepared || reinstalled || state.results.value !== results || !isRuleInputCurrent(inputs);
-      if (outcome || attempt === 2 || !stale || contentChanged()
+      const stale = readUnknownMatches || reinstalled || state.results.value !== results || !isRuleInputCurrent(inputs);
+      if (outcome || attempt === lastAttempt || !stale || contentChanged()
         || commitOptions.isCurrent?.() === false
         || state.sessionOperationAvailability()) return outcome;
       await rerenderIdle();
