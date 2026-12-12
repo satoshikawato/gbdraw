@@ -3162,6 +3162,18 @@ Arabic science or software has no word in use, the English word stays in Latin l
 - **Agreement**: avoid it (تم + verbal noun; a colon label; the count in parentheses: العناصر المختارة ({count})).
   Where a word must agree, few takes the plural noun with feminine singular agreement for things (3 عناصر أخرى تحمل),
   the other forms the singular (11 عنصراً آخر يحمل, 100 عنصر آخر يحمل).
+- **Back-reference in the two form**: a pronoun, demonstrative or verb outside the counted noun phrase that refers back to
+  the two counted things takes the dual (Arabic plural means three or more; Microsoft 4.1.11, 4.1.12); the counted noun, its
+  adjectives and a clause inside its phrase keep the forms above. `{count} feature edits apply to features outside the
+  current crop or display; they apply again when those features are drawn.`: two "يسري {count} تعديل على عناصر خارج الاقتصاص
+  أو العرض الحالي؛ ويسريان من جديد عند رسم هذه العناصر."; few "تسري {count} تعديلات … وتسري من جديد …"; zero, many, other
+  "يسري {count} تعديل / تعديلاً … ويسري من جديد …": 0 تعديل … ويسري / 2 تعديل … ويسريان / 3 تعديلات … وتسري / 11 تعديلاً
+  … ويسري / 100 تعديل … ويسري.
+- **Class noun before a Latin name**: the class noun is in construct with the Latin name (21.2 Word order reads it as a
+  genitive), so it takes no tanween, in the many form too; to keep a tamyiz with tanween, put a preposition or a noun
+  between them (ملفاً بتنسيق TSV). `{count} queries`: few "{count} تسلسلات query", every other form "{count} تسلسل query"
+  (not تسلسلاً query): 0 تسلسل query / 1 (`{count} query`) تسلسل query / 2 تسلسل query / 3 تسلسلات query / 11 تسلسل query
+  / 100 تسلسل query.
 - Examples (0 / 1 / 2 / 3 / 11 / 100, count filled in):
   1. `{count} record`: one "{count} سجل"; object zero, two, other "{count} سجل", few "{count} سجلات", many "{count}
      سجلاً": 0 سجل / 1 سجل / 2 سجل / 3 سجلات / 11 سجلاً / 100 سجل.
