@@ -6285,7 +6285,9 @@ assert.equal(createHash('sha256').update(JSON.stringify(characterizedRequests)).
   // 14 Circular requests differ, only in `records` (keys, cardinality, selectors, and one file's one resource).
   // Re-recorded when a similarity ring's comparison genome became a list of files (request schema 10): with each
   // ring's list read back as its one reference or null, the four ring requests are the ones recorded before.
-  'de6e464d0a032170306020d2022448fcfee1aa01e3f01f2454acd71903676a26',
+  // Re-recorded when the Circular stack built from the simple controls stored the series of a one-series Depth row
+  // (OV-3926): one request, Use custom stack off with a Depth width, has Depth row params {track_index: 0} for {}.
+  '236d063dffb2f5f8a9f902aaa230a8d1a5a57765f041dcacb3026b20046591bd',
   'Extraction preserves the 81 characterized request meanings, including topology, tracks and typed comparisons');
 
 // The Python tests hand this bridge a Session of any version; a 49 is read as the one-drawing view of its shown drawing.

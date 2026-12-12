@@ -122,10 +122,9 @@ const openCustomStackPanel = async (page) => {
 const slots = (page) => page.evaluate(() => window.__GBDRAW_APP__.adv.circular_track_slots
   .map((slot) => ({ id: slot.id, renderer: slot.renderer, enabled: Boolean(slot.enabled) })));
 
-// The series a row draws is read as depthSlotTrackIndex reads it: a row with no track_index draws series 0.
 const depthRows = (page, key = 'circular_track_slots') => page.evaluate((slotsKey) => (
   window.__GBDRAW_APP__.adv[slotsKey].filter((slot) => slot.renderer === 'depth').map((slot) => ({
-    id: slot.id, enabled: slot.enabled !== false, trackIndex: slot.params?.track_index ?? 0
+    id: slot.id, enabled: slot.enabled !== false, trackIndex: slot.params?.track_index ?? null
   }))
 ), key);
 

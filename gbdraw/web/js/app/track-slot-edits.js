@@ -100,8 +100,9 @@ const CAPTURING_PHASE = 1;
  * row, and the row setters its fields call on `input` or `change`): the capture of the group's first `input` or `change`
  * keeps the stack's rows, and the bubbling `change` calls `rowEdited` only when the rows differ from those, so a refused
  * entry, a value typed back, and a row switch that asks first (the step of its answer places the stack) place nothing
- * (OV-3926). A `focusout` forgets an input that ended without a change. The `change` bubbles to the group before the
- * History input adapter's root listener commits, so the placing is in the edit's History step.
+ * (OV-3926). A `focusout` that takes the focus from the field forgets an input that ended without a change. The
+ * `change` bubbles to the group before the History input adapter's root listener commits, so the placing is in the
+ * edit's History step.
  * @param {() => unknown} rows The shown stack's rows.
  * @param {(event: Event) => void} rowEdited The editor's hook for an edit of a row of its stack.
  * @returns {(event?: Event) => void} The listener the group binds to capture `input` and `change`, bubbling `change`,
@@ -114,7 +115,9 @@ const rowGroupEdits = (rows, rowEdited) => {
     const group = event?.currentTarget;
     if (!event || !group) return;
     if (event.type === 'focusout') {
-      before.delete(group);
+      // A focusout while the field keeps focus (its window lost focus, as to a color picker of its own) ends no input.
+      const field = /** @type {Element | null} */ (event.target);
+      if (field?.ownerDocument?.activeElement !== field) before.delete(group);
     } else if (event.eventPhase === CAPTURING_PHASE) {
       if (!before.has(group)) before.set(group, stackContent(rows()));
     } else if (event.type === 'change') {
