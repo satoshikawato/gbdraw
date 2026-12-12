@@ -970,6 +970,8 @@ under "Cited ids without a record".
 - [PD-OI-2173](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2173-record-captions-that-would-overlap-in-a-linear-row): Record captions that would overlap in a Linear row. ACCEPTED, concern `diagram-generation.linear-row-record-captions`, scenario revision 1.
   - `tests/test_linear_row_record_captions.py`
 
+- [PD-OI-2193](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2193-load-drops-a-session-27-50-circular-requests-linear-comparisons-with-one-dialog-line): Load drops a Session 27-50 Circular request's Linear comparisons with one dialog line. ACCEPTED, concern `web.session.legacy-circular-linear-comparisons`, scenario revision 1.
+
 ### Cited ids without a record
 
 - `PD-OI-086`: no record. Records that mention it: [PD-OI-089](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-089-default-colors-a-user-edits-win-over-the-palette), [PD-OI-090](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-090-project-with-drawings).

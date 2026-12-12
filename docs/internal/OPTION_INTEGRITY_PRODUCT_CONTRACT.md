@@ -6253,6 +6253,19 @@ Decision date: 2026-10-22
 - Acceptance contracts: `OIC-007`, `OIC-013`.
 - Owner and decision date: `satoshikawato`, `2026-08-28`.
 
+#### Revision #2193
+
+A Circular request's Linear comparisons, which no Circular drawing draws, are
+no imported committed comparison of a drawing. `PD-OI-2193` (concern
+`web.session.legacy-circular-linear-comparisons`) drops them at the Load of a
+Session 27-50 and lists them in one line of the Load confirmation dialog of
+`PD-OI-099`, so they are not converted to no comparison silently, and no
+Linear drawing shows a `DECISION_REQUIRED` state for them. A Session 51 drops
+them with no line, as the rule of `PD-OI-099` for settings only the other
+diagram type uses already says. The outcome of this record and `OIC-007` and
+`OIC-013` are otherwise unchanged. The approval is quoted in the Revision
+#2193 entry of `PD-OI-2193`.
+
 ### PD-OI-009: GUI-unmanaged configuration overrides
 
 - Concern key: `diagram-generation.gui-unmanaged-config-overrides`
@@ -12490,6 +12503,20 @@ Decision date: 2026-10-14
 }
 ```
 
+#### Revision #2193
+
+For a Session 27-50, two terms of the receipt above follow `PD-OI-2193`
+(concern `web.session.legacy-circular-linear-comparisons`). The 〔出さないもの〕
+rule that dropping a setting only the other diagram type uses shows no dialog
+no longer covers the Linear comparisons of a Circular request: Load drops them
+and lists them in one line of this dialog ("Comparisons: the saved Circular diagram holds Linear comparison data (renderRequest.comparisons), which a Circular diagram does not draw; it was dropped."). The 〔今までの知らせ〕
+sentence that the Linear Comparisons card's frame still shows after Load no
+longer covers that data, which no drawing holds after Load. The line is new
+for Sessions 46-50, whose Load dropped the data with no line; Sessions 27-44
+showed the frame instead. A Session 51 is unchanged. The receipt above keeps
+its text and its SHA-256; its other terms and `OIC-031` are unchanged. The
+approval is quoted in the Revision #2193 entry of `PD-OI-2193`.
+
 ### PD-OI-100: Rich Feature Popup outside Undo
 
 - Concern key: `web.history.rich-feature-popup`
@@ -15370,6 +15397,84 @@ Decision Owner `satoshikawato`'s replies to the campaign
   Choice and two preservation terms of `PD-OI-122`, as the Revision #2173
   entry of that record says. No other
   record is amended or retired.
+- This change is a static Product Contract co-change: the runtime and tests
+  that implement it are in the same pull request, and the Review is
+  `REQUIRED`.
+
+### PD-OI-2193: Load drops a Session 27-50 Circular request's Linear comparisons with one dialog line
+
+- Concern key: `web.session.legacy-circular-linear-comparisons`
+- Scenario revision: `1`
+- Supersedes: none. It narrows two terms of `PD-OI-099` (its 〔出さないもの〕
+  rule for settings only the other diagram type uses, and its 〔今までの知らせ〕
+  sentence on the Linear Comparisons card's frame) for Sessions 27-50, as its
+  receipt's May retire says, and says how `PD-OI-008` reads for that data; the
+  Revision #2193 entries of those records record this.
+- Status: `ACCEPTED`
+- Selected outcome: `A / DROP-AT-LOAD-WITH-DIALOG-LINE`
+- Normative outcome: exactly the complete approved `PRODUCT_DECISION` receipt
+  and its nine-field JSON representation below.
+- Decision source: its Revision #2193 entry below. The receipt and JSON below
+  reproduce all nine fields of the approved receipt without translation or
+  additional terms. The runtime that implements it merges with it (static
+  Product Contract co-change); this record supplies no runtime acceptance
+  evidence.
+- Receipt SHA-256 (UTF-8, excluding the final newline):
+  `e460fd4555a32bcad7fad66bef757d8ce28a63edd4cf75a5bacc3af150ecf6a9`.
+
+```text
+PRODUCT_DECISION
+Concern: web.session.legacy-circular-linear-comparisons
+Scenario revision: 1
+Choice: A / DROP-AT-LOAD-WITH-DIALOG-LINE
+Rationale: Session 27〜50 の Circular 図の保存された request に、Linear 図の比較データが入っていることがある。Circular 図はそれを描かない。今の Web は、Session 27〜44 では読み込んだ後に Linear の Comparisons 欄に Replace / Clear の枠を出すが、どちらを選んでも Save Session で何も聞かずに捨て、次に読み込むと何も出ない。Session 46〜50 では知らせずに捨てる。Session 51 と同じく読み込むときに捨て、読み込む前の dialog に 1 行で知らせると、Session 27〜51 が 1 つの規則になり、捨てたことを 1 回だけ知らせられる。
+Must preserve: Session 51 の Circular 図の request にある Linear 図の比較データは、今までどおり知らせずに捨てる。Circular 図の request にある conservation ring は、今までどおり Circular 図が持つ。Linear 図の request にある比較の扱い（Linear の Comparisons 欄の、保存された比較を読み取り専用で残した、または決定が要るという枠と、その選ぶ操作）は変えない。Circular 図のほかの設定、Result、入力ファイルは今までどおり読み込む。dialog のほかの行、[Load] と [Cancel] の動作、読み込む前の「Replace the current work?」の確認は変えない。ファイル自体は変えない。
+May retire: Session 27〜44 を読み込んだ後、Linear の Comparisons 欄に「A Circular session contains unsupported Linear comparison data.」と Replace / Clear の枠を出す動作。Session 46〜50 で、このデータを dialog に示さずに捨てる動作。web.session.load-repair-confirmation の receipt の〔出さないもの〕にある、もう一方の図の型（Circular か Linear）だけで使う設定を捨てるだけのときは dialog を出さない、という規則のうち、Session 27〜50 の Circular 図の request にある Linear 図の比較データ。同じ receipt の〔今までの知らせ〕にある、Linear の Comparisons 欄の枠を今までどおり読み込んだ後に出す、という規則のうち、このデータについて出していた枠。
+Accepted residual risk: 捨てた比較データは、読み込んだ後のどの図にも残らず、Save Session で保存したファイルにも書かれない（元のファイルには残る）。Session 46〜50 では、今まで dialog を出さずに読み込めたファイルでも、この 1 行のある dialog が出る。dialog の行は、ファイルの中の場所（renderRequest.comparisons など）をそのまま示す。この行は、次のリリースの前の翻訳の作業までは、英語以外の表示でも英語で出る。
+Owner: satoshikawato
+Decision date: 2026-11-19
+```
+
+```json
+{
+  "concern": "web.session.legacy-circular-linear-comparisons",
+  "scenarioRevision": 1,
+  "choice": "A / DROP-AT-LOAD-WITH-DIALOG-LINE",
+  "rationale": "Session 27〜50 の Circular 図の保存された request に、Linear 図の比較データが入っていることがある。Circular 図はそれを描かない。今の Web は、Session 27〜44 では読み込んだ後に Linear の Comparisons 欄に Replace / Clear の枠を出すが、どちらを選んでも Save Session で何も聞かずに捨て、次に読み込むと何も出ない。Session 46〜50 では知らせずに捨てる。Session 51 と同じく読み込むときに捨て、読み込む前の dialog に 1 行で知らせると、Session 27〜51 が 1 つの規則になり、捨てたことを 1 回だけ知らせられる。",
+  "mustPreserve": "Session 51 の Circular 図の request にある Linear 図の比較データは、今までどおり知らせずに捨てる。Circular 図の request にある conservation ring は、今までどおり Circular 図が持つ。Linear 図の request にある比較の扱い（Linear の Comparisons 欄の、保存された比較を読み取り専用で残した、または決定が要るという枠と、その選ぶ操作）は変えない。Circular 図のほかの設定、Result、入力ファイルは今までどおり読み込む。dialog のほかの行、[Load] と [Cancel] の動作、読み込む前の「Replace the current work?」の確認は変えない。ファイル自体は変えない。",
+  "mayRetire": "Session 27〜44 を読み込んだ後、Linear の Comparisons 欄に「A Circular session contains unsupported Linear comparison data.」と Replace / Clear の枠を出す動作。Session 46〜50 で、このデータを dialog に示さずに捨てる動作。web.session.load-repair-confirmation の receipt の〔出さないもの〕にある、もう一方の図の型（Circular か Linear）だけで使う設定を捨てるだけのときは dialog を出さない、という規則のうち、Session 27〜50 の Circular 図の request にある Linear 図の比較データ。同じ receipt の〔今までの知らせ〕にある、Linear の Comparisons 欄の枠を今までどおり読み込んだ後に出す、という規則のうち、このデータについて出していた枠。",
+  "acceptedResidualRisk": "捨てた比較データは、読み込んだ後のどの図にも残らず、Save Session で保存したファイルにも書かれない（元のファイルには残る）。Session 46〜50 では、今まで dialog を出さずに読み込めたファイルでも、この 1 行のある dialog が出る。dialog の行は、ファイルの中の場所（renderRequest.comparisons など）をそのまま示す。この行は、次のリリースの前の翻訳の作業までは、英語以外の表示でも英語で出る。",
+  "owner": "satoshikawato",
+  "decisionDate": "2026-11-19"
+}
+```
+
+#### Revision #2193
+
+`PD-OI-2193` is added (`A / DROP-AT-LOAD-WITH-DIALOG-LINE`, concern
+`web.session.legacy-circular-linear-comparisons`). It comes from the Product
+Decision Owner `satoshikawato`'s replies:
+
+- Choice (`2026-11-19`). A Claude Code session asked, as Q9 of a page of
+  questions to the Owner,
+  「Q9 古い Session（27〜50 版）で、Circular 図のリクエストに Linear 用の比較データが入っているとき（OV-3927）」,
+  with three options: A drops the data at the first Load, as Session 51
+  does, and says so in one line of the Load dialog (recommended); B keeps
+  the Linear Comparisons card's frame and asks at Save; C keeps saving the
+  data as the Linear drawing's request. The Owner answered
+  「Q1=B Q2=承認 Q3=A Q4=A Q5=A Q6=承認 Q7=承認 Q8=i Q9=A Q10=OK Q11=OK Q12=A Q13=A Q14=A」
+  (Claude Code session `c6b93fb6`, 20:04 JST), which chose A.
+- Receipt (`2026-12-11`). The Claude Code session `13196519` showed the
+  complete text of the receipt above as
+  「受領文 3：古い Session の Circular 図にある Linear の比較データを、読み込む時に捨てて dialog に 1 行出す（OV-3927）」,
+  on a page whose answer template was
+  「Q1=B2 Q2=A Q3=B 受領文1=承認 受領文2=承認 Q4=A Q5=A Q6=A 受領文3=承認」.
+  The Owner answered 「すべて推奨通り」 (in that session, by 22:37 JST),
+  which approved it.
+- The receipt's SHA-256 is `e460fd4555a32bcad7fad66bef757d8ce28a63edd4cf75a5bacc3af150ecf6a9`. It
+  narrows two terms of `PD-OI-099`, as the Revision #2193 entry of that record
+  says, and the Revision #2193 entry of `PD-OI-008` says how that record reads
+  for this data. No other record is amended or retired.
 - This change is a static Product Contract co-change: the runtime and tests
   that implement it are in the same pull request, and the Review is
   `REQUIRED`.

@@ -385,12 +385,13 @@ export const classifyImportedComparisonIntent = ({
   // below read as they read a stored one.
   const renderRequest = /** @type {SavedRenderRequest | undefined} */ (liftLegacyRenderRequest(stored).value);
   const mode = String(renderRequest?.mode || '');
-  const comparisons = Array.isArray(renderRequest?.comparisons)
-    ? renderRequest.comparisons
-    : [];
   // The state is a Linear drawing's (`settleStoredDrawing` in services/config.js): it classifies the comparisons a
   // Linear drawing draws. A Circular request's conservation rings are its Circular drawing's, which the Circular
-  // controls hold, and no comparison of a Linear drawing (OV-3713).
+  // controls hold, and no comparison of a Linear drawing (OV-3713). Linear comparisons in a Circular request, which
+  // no Circular drawing draws, are no Linear drawing's either: the stored-request reader drops them at Load.
+  const comparisons = mode !== 'circular' && Array.isArray(renderRequest?.comparisons)
+    ? renderRequest.comparisons
+    : [];
   const hasCommittedComparison = comparisons.length > 0;
   /** @param {string} [message] */
   const editable = (message = '') => ({
@@ -419,12 +420,9 @@ export const classifyImportedComparisonIntent = ({
   });
 
   if (!hasCommittedComparison) return editable();
-  if (!['circular', 'linear'].includes(mode)) {
+  if (mode !== 'linear') {
     return decision(msg('The saved comparison has no supported diagram mode.'));
   }
-
-  // Linear comparisons in a Circular request, which no Circular drawing draws, need a decision in the Linear drawing.
-  if (mode === 'circular') return decision(msg('A Circular session contains unsupported Linear comparison data.'));
 
   const records = Array.isArray(renderRequest?.records) ? renderRequest.records : [];
   if (records.length === 0) {
