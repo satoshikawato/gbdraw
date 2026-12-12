@@ -298,6 +298,8 @@ _SIMILARITY_ALIGNMENT_FLAGS = frozenset(
         "--align-orthogroup-feature",
     }
 )
+# Their spellings ``--<flag>=<value>``.
+_SIMILARITY_ALIGNMENT_FLAG_PREFIXES = tuple(f"{flag}=" for flag in _SIMILARITY_ALIGNMENT_FLAGS)
 
 
 class LegacySourceRead(NamedTuple):
@@ -622,92 +624,146 @@ def project_session_adjunct_for_current_write(
         if key not in {"format", "version", "createdAt", "renderRequest", "resources", "files"}
     }
     if source_version < MODE_SCOPED_SESSION_MIN_VERSION:
-        # The older draft migrations, in Web Load's order: the rendered-ID edit
-        # maps become identity drafts through the Session's saved catalog (or
-        # its sources read again, or its saved feature metadata), and
-        # a hash= annotation target moves to its source feature where that
-        # catalog makes the figure certain (R-7). The request keeps the targets
-        # that drew the figure.
-        migration = migrate_session_flat_draft(session, source_features=source_features)
-        for key in sorted(FLAT_DRAFT_TOP_LEVEL_FIELDS):
-            if key in migration.session:
-                adjunct[key] = migration.session[key]
-            else:
-                adjunct.pop(key, None)
-        log_session_draft_migration(migration, source_version)
-        if report is not None:
-            report.repairs.extend(session_draft_migration_repairs(migration))
-            report.moved_annotation_targets += migration.migrated_annotation_count
+        _migrate_flat_draft_fields(
+            adjunct, session, source_version=source_version, source_features=source_features, report=report
+        )
+    _drop_legacy_similarity_alignment(adjunct, session)
+    _promote_schema_3_feature_catalog(adjunct)
+    web_file_inventory = _project_web_file_inventory(session, resources)
+    if source_version < CURRENT_AUTHORITY_SESSION_MIN_VERSION:
+        web_file_inventory = _project_pre_authority_fields(
+            adjunct, session, source_version=source_version, web_file_inventory=web_file_inventory
+        )
+    return _split_session_adjunct(adjunct, session, source_version), web_file_inventory
+
+
+def _migrate_flat_draft_fields(
+    adjunct: dict[str, object],
+    session: Mapping[str, object],
+    *,
+    source_version: int,
+    source_features: Mapping[str, object] | None,
+    report: DraftMigrationReport | None,
+) -> None:
+    """Install in ``adjunct`` the flat draft fields of a Session 27-44 after
+    the older draft migrations, logged and added to ``report``.
+
+    The migrations run in Web Load's order: the rendered-ID edit maps become
+    identity drafts through the Session's saved catalog (or its sources read
+    again, or its saved feature metadata), and a hash= annotation target
+    moves to its source feature where that catalog makes the figure certain
+    (R-7). The request keeps the targets that drew the figure.
+    """
+
+    migration = migrate_session_flat_draft(session, source_features=source_features)
+    for key in sorted(FLAT_DRAFT_TOP_LEVEL_FIELDS):
+        if key in migration.session:
+            adjunct[key] = migration.session[key]
+        else:
+            adjunct.pop(key, None)
+    log_session_draft_migration(migration, source_version)
+    if report is not None:
+        report.repairs.extend(session_draft_migration_repairs(migration))
+        report.moved_annotation_targets += migration.migrated_annotation_count
+
+
+def _drop_legacy_similarity_alignment(adjunct: dict[str, object], session: Mapping[str, object]) -> None:
+    """Remove from ``adjunct`` the similarity alignment that the typed request
+    now holds: the drawing's alignment target and the CLI flags that set it.
+
+    The alignment target moves into the typed request; with no request it has
+    nowhere to move, so the drawing keeps it, as Web Load did (D-15-147).
+    """
+
     orthogroup_state = adjunct.get("orthogroupState")
-    # The alignment target moves into the typed request; with no request it
-    # has nowhere to move, so the drawing keeps it, as Web Load did (D-15-147).
     if isinstance(orthogroup_state, Mapping) and isinstance(session.get("renderRequest"), Mapping):
         projected_orthogroup_state = dict(orthogroup_state)
-        projected_orthogroup_state.pop(
-            "selectedOrthogroupAlignmentFeature",
-            None,
-        )
+        projected_orthogroup_state.pop("selectedOrthogroupAlignmentFeature", None)
         adjunct["orthogroupState"] = projected_orthogroup_state
     cli_invocation = adjunct.get("cliInvocation")
-    if isinstance(cli_invocation, Mapping):
-        projected_invocation = dict(cli_invocation)
-        args = cli_invocation.get("args")
-        bindings = cli_invocation.get("fileBindings")
-        if isinstance(args, list):
-            projected_args: list[str] = []
-            retained_indexes: dict[int, int] = {}
-            index = 0
-            while index < len(args):
-                token = str(args[index])
-                if token in _SIMILARITY_ALIGNMENT_FLAGS:
-                    index += 2
-                    continue
-                if token.startswith(
-                    tuple(f"{flag}=" for flag in _SIMILARITY_ALIGNMENT_FLAGS)
-                ):
-                    index += 1
-                    continue
-                retained_indexes[index] = len(projected_args)
-                projected_args.append(token)
-                index += 1
-            projected_invocation["args"] = projected_args
-            if isinstance(bindings, list):
-                projected_bindings = []
-                for binding in bindings:
-                    if not isinstance(binding, Mapping):
-                        projected_bindings.append(binding)
-                        continue
-                    arg_index = binding.get("argIndex")
-                    if arg_index not in retained_indexes:
-                        raise ValidationError(
-                            "Legacy similarity alignment cannot own a CLI file binding.",
-                            diagnostic=_SESSION_INVALID,
-                        )
-                    projected_bindings.append(
-                        {
-                            **dict(binding),
-                            "argIndex": retained_indexes[arg_index],
-                        }
-                    )
-                projected_invocation["fileBindings"] = projected_bindings
-        adjunct["cliInvocation"] = projected_invocation
-    editor_state_value = adjunct.get("editorState")
-    if isinstance(editor_state_value, Mapping):
-        editor_state = dict(editor_state_value)
-        catalog = editor_state.get("featureCatalog")
-        if isinstance(catalog, Mapping) and catalog.get("schema") == 3:
-            from gbdraw.web_support.feature_catalog import (
-                promote_legacy_feature_catalog,
+    if not isinstance(cli_invocation, Mapping):
+        return
+    projected_invocation = dict(cli_invocation)
+    args = cli_invocation.get("args")
+    bindings = cli_invocation.get("fileBindings")
+    if isinstance(args, list):
+        projected_args, retained_indexes = _args_without_similarity_alignment(args)
+        projected_invocation["args"] = projected_args
+        if isinstance(bindings, list):
+            projected_invocation["fileBindings"] = _bindings_of_retained_args(bindings, retained_indexes)
+    adjunct["cliInvocation"] = projected_invocation
+
+
+def _args_without_similarity_alignment(args: list[object]) -> tuple[list[str], dict[int, int]]:
+    """``args`` as strings without the similarity-alignment flags and their
+    values, and the new index of each argument kept, by its old index."""
+
+    projected_args: list[str] = []
+    retained_indexes: dict[int, int] = {}
+    index = 0
+    while index < len(args):
+        token = str(args[index])
+        if token in _SIMILARITY_ALIGNMENT_FLAGS:
+            index += 2
+            continue
+        if token.startswith(_SIMILARITY_ALIGNMENT_FLAG_PREFIXES):
+            index += 1
+            continue
+        retained_indexes[index] = len(projected_args)
+        projected_args.append(token)
+        index += 1
+    return projected_args, retained_indexes
+
+
+def _bindings_of_retained_args(bindings: list[object], retained_indexes: dict[int, int]) -> list[object]:
+    """The CLI file bindings with each ``argIndex`` moved to its argument's
+    new index; a binding of a dropped argument is refused."""
+
+    projected_bindings: list[object] = []
+    for binding in bindings:
+        if not isinstance(binding, Mapping):
+            projected_bindings.append(binding)
+            continue
+        arg_index = binding.get("argIndex")
+        if arg_index not in retained_indexes:
+            raise ValidationError(
+                "Legacy similarity alignment cannot own a CLI file binding.",
+                diagnostic=_SESSION_INVALID,
             )
+        projected_bindings.append({**dict(binding), "argIndex": retained_indexes[arg_index]})
+    return projected_bindings
 
-            # To the Session 46-50 schema the adjunct moves through (D5).
-            editor_state["featureCatalog"] = promote_legacy_feature_catalog(catalog, schema=SEQUENCE_FEATURE_CATALOG_SCHEMA)
-            adjunct["editorState"] = editor_state
-    web_file_inventory = _project_web_file_inventory(session, resources)
-    if source_version >= CURRENT_AUTHORITY_SESSION_MIN_VERSION:
-        return _split_session_adjunct(adjunct, session, source_version), web_file_inventory
+
+def _promote_schema_3_feature_catalog(adjunct: dict[str, object]) -> None:
+    """Promote a schema 3 feature catalog in ``adjunct`` to the Session 46-50
+    schema the adjunct moves through (D5)."""
+
+    editor_state_value = adjunct.get("editorState")
+    if not isinstance(editor_state_value, Mapping):
+        return
+    editor_state = dict(editor_state_value)
+    catalog = editor_state.get("featureCatalog")
+    if isinstance(catalog, Mapping) and catalog.get("schema") == 3:
+        from gbdraw.web_support.feature_catalog import (
+            promote_legacy_feature_catalog,
+        )
+
+        editor_state["featureCatalog"] = promote_legacy_feature_catalog(catalog, schema=SEQUENCE_FEATURE_CATALOG_SCHEMA)
+        adjunct["editorState"] = editor_state
+
+
+def _project_pre_authority_fields(
+    adjunct: dict[str, object],
+    session: Mapping[str, object],
+    *,
+    source_version: int,
+    web_file_inventory: dict[str, object] | None,
+) -> dict[str, object] | None:
+    """Move the draft ``config``, ``ui`` and ``webFiles`` of a Session older
+    than the current authority to the current writer; returns the Web file
+    inventory the written Session keeps."""
+
     config = adjunct.get("config")
-
     if isinstance(config, Mapping):
         source_files = (
             session.get("files")
@@ -738,44 +794,52 @@ def project_session_adjunct_for_current_write(
         adjunct["ui"] = {key: value for key, value in ui.items() if key != "blastSource"}
     else:
         adjunct.pop("ui", None)
-    web_files_value = adjunct.get("webFiles")
-    if isinstance(web_files_value, Mapping):
-        web_files = dict(web_files_value)
-        bindings_value = web_files.get("bindings")
-        if isinstance(bindings_value, Mapping):
-            bindings = dict(bindings_value)
-            bindings.pop("linearCanonicalComparisons", None)
-            if web_file_inventory is not None:
-                bindings = {}
-            else:
-                linear_sequences = bindings.get("linearSeqs")
-                if isinstance(linear_sequences, list):
-                    bindings["linearSeqs"] = [
-                        {
-                            key: value
-                            for key, value in sequence.items()
-                            if key not in {"blast", "losat_filename"}
-                        }
-                        if isinstance(sequence, Mapping)
-                        else sequence
-                        for sequence in linear_sequences
-                    ]
-                bindings["linearComparisons"] = []
-            web_files["bindings"] = bindings
-        metadata_value = web_files.get("linearRecordMetadata")
-        if isinstance(metadata_value, list):
-            web_files["linearRecordMetadata"] = [
-                {
-                    key: value
-                    for key, value in metadata.items()
-                    if key not in {"losatFilename", "losat_filename"}
-                }
-                if isinstance(metadata, Mapping)
-                else metadata
-                for metadata in metadata_value
-            ]
-        adjunct["webFiles"] = web_files
-    return _split_session_adjunct(adjunct, session, source_version), web_file_inventory
+    web_files = adjunct.get("webFiles")
+    if isinstance(web_files, Mapping):
+        adjunct["webFiles"] = _web_files_without_comparison_files(web_files, web_file_inventory)
+    return web_file_inventory
+
+
+def _web_files_without_comparison_files(
+    web_files_value: Mapping[str, object], web_file_inventory: dict[str, object] | None
+) -> dict[str, object]:
+    """``webFiles`` without the comparison files that a Session older than the
+    current authority bound: no bindings at all when the written Session keeps
+    a Web file inventory."""
+
+    web_files = dict(web_files_value)
+    bindings_value = web_files.get("bindings")
+    if isinstance(bindings_value, Mapping):
+        bindings = dict(bindings_value)
+        bindings.pop("linearCanonicalComparisons", None)
+        if web_file_inventory is not None:
+            bindings = {}
+        else:
+            linear_sequences = bindings.get("linearSeqs")
+            if isinstance(linear_sequences, list):
+                bindings["linearSeqs"] = _entries_without_fields(
+                    linear_sequences, frozenset({"blast", "losat_filename"})
+                )
+            bindings["linearComparisons"] = []
+        web_files["bindings"] = bindings
+    metadata_value = web_files.get("linearRecordMetadata")
+    if isinstance(metadata_value, list):
+        web_files["linearRecordMetadata"] = _entries_without_fields(
+            metadata_value, frozenset({"losatFilename", "losat_filename"})
+        )
+    return web_files
+
+
+def _without_fields(mapping: Mapping[str, object], fields: frozenset[str]) -> dict[str, object]:
+    """``mapping`` without ``fields``, in its order."""
+
+    return {key: value for key, value in mapping.items() if key not in fields}
+
+
+def _entries_without_fields(entries: list[object], fields: frozenset[str]) -> list[object]:
+    """``entries`` with ``fields`` removed from each mapping; other entries as they are."""
+
+    return [_without_fields(entry, fields) if isinstance(entry, Mapping) else entry for entry in entries]
 
 
 # The group name and description edits a Session 27-44 holds in
