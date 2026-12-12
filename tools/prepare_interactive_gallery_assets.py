@@ -10,17 +10,27 @@ import re
 import shlex
 import tempfile
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 from PIL import Image, ImageDraw, ImageFont
 
+from gbdraw.api.options import LinearDiagramOptions
 from gbdraw.exceptions import GbdrawError
 from gbdraw.features.ids import compute_feature_hash_from_parts
+from gbdraw.linear import (
+    ProteinSettingFlag,
+    _cli_losat_search,
+    _linear_collinearity_fields,
+    _linear_parser,
+    describe_protein_comparison_flags,
+)
 from gbdraw.render.export import convert_svg_with_cairosvg, get_cairosvg
 from gbdraw.render.interactive_svg import InteractiveSvgContext, enrich_svg
 from gbdraw.session import _resource_original_names
+from gbdraw.session_request_codec import _PROTEIN_SETTINGS_WIRE, _encode_protein_settings
 from gbdraw.session_resources import canonical_resource_ids
 from gbdraw.web_support.feature_catalog import (
     ANCHOR_FEATURE_CATALOG_SCHEMA,
@@ -656,7 +666,8 @@ def _with_session_values(command: str, session: dict[str, Any]) -> str:
 
     The Web writes each record's name and subtitle into the Session's request; the CLI draws names
     only from --record_label and --record_subtitle (OV-1698), so they follow the --gbk files. The
-    settings of SESSION_CONFIG_FLAGS follow them from the Session's configuration overrides (OV-1703).
+    settings of SESSION_CONFIG_FLAGS follow them from the Session's configuration overrides (OV-1703),
+    and the settings of its protein comparison from that comparison (``_session_protein_settings``, OV-4196).
     The Session is the one owner of these values, so the declared command never repeats them by hand.
     A CLI-made Session draws its own command's values.
     """
@@ -682,6 +693,7 @@ def _with_session_values(command: str, session: dict[str, Any]) -> str:
         for key, flag in ((template.format(mode=request.get("mode")), flag) for template, flag in SESSION_CONFIG_FLAGS)
         if isinstance(overrides, dict) and overrides.get(key) is not None
     ]
+    settings.extend(_session_protein_settings(command, request))
     tokens = command.split(" ")
     if names:
         if "--gbk" not in tokens:
@@ -695,6 +707,85 @@ def _with_session_values(command: str, session: dict[str, Any]) -> str:
         end = tokens.index("-o") if "-o" in tokens else len(tokens)
         tokens = [*tokens[:end], *settings, *tokens[end:]]
     return " ".join(tokens)
+
+
+def card_protein_setting_flags() -> list[ProteinSettingFlag]:
+    """The protein comparison settings a card command carries: each one ``gbdraw linear`` has an option for,
+    except the runtime ones (the LOSAT and BLAST+ programs and the thread count), which change no output and
+    belong to the machine that runs the command."""
+
+    runtime = {key for key, owner, _name in _PROTEIN_SETTINGS_WIRE if owner == "runtime"}
+    return [
+        row
+        for row in describe_protein_comparison_flags()["settings"]
+        if row["flag"] is not None and row["setting"] not in runtime
+    ]
+
+
+def protein_setting_value(settings: Mapping[str, object], row: ProteinSettingFlag) -> object:
+    """The value ``row`` names in a ``generatedProteinComparison``'s settings."""
+
+    held = settings[row["setting"]]
+    if row["parameter"] is None:
+        return held
+    parameters = held.get("parameters") if isinstance(held, Mapping) else None
+    if not isinstance(parameters, Mapping):
+        raise ValueError(f"The protein comparison setting {row['setting']} holds no parameters.")
+    return parameters[row["parameter"]]
+
+
+def command_protein_settings(command: str) -> dict[str, object]:
+    """The protein comparison settings a ``gbdraw linear`` card command writes: its options as the command's own
+    parser reads them, encoded as the command encodes its request."""
+
+    tokens = shlex.split(command)
+    if tokens[:2] != ["gbdraw", "linear"]:
+        raise ValueError(f"Not a gbdraw linear command: {command}")
+    args = _linear_parser().parse_args(tokens[2:])
+    options = replace(
+        LinearDiagramOptions(), losat_search=_cli_losat_search(args), **_linear_collinearity_fields(args)
+    )
+    return _encode_protein_settings(options)
+
+
+def session_protein_settings(request: Mapping[str, object]) -> Mapping[str, object] | None:
+    """The settings of the request's ``generatedProteinComparison``, or None when it has none."""
+
+    comparisons = request.get("comparisons")
+    markers = [
+        comparison["settings"]
+        for comparison in (comparisons if isinstance(comparisons, list) else [])
+        if isinstance(comparison, dict) and comparison.get("kind") == "generatedProteinComparison"
+    ]
+    if len(markers) > 1:
+        raise ValueError("A Gallery request holds more than one generated protein comparison.")
+    if markers and not isinstance(markers[0], Mapping):
+        raise ValueError("A generated protein comparison holds no settings.")
+    return markers[0] if markers else None
+
+
+def _session_protein_settings(command: str, request: Mapping[str, object]) -> list[str]:
+    """The options that make ``command`` write the protein comparison settings of the Session's request: one for
+    each setting of ``card_protein_setting_flags`` whose value the command does not write already. A declared command
+    that gives such an option another value than the Session's is refused."""
+
+    settings = session_protein_settings(request)
+    if settings is None:
+        return []
+    declared = command_protein_settings(command)
+    words = describe_protein_comparison_flags()["words"]
+    tokens = shlex.split(command)
+    options: list[str] = []
+    for row in card_protein_setting_flags():
+        value = protein_setting_value(settings, row)
+        if protein_setting_value(declared, row) == value:
+            continue
+        flag = str(row["flag"])
+        if flag in tokens:
+            raise ValueError(f"The card command declares {flag} with another value than its Session ({value!r}).")
+        word = words[json.dumps(value)] if value is None or isinstance(value, bool) else str(value)
+        options.append(f"{flag} {shlex.quote(word)}")
+    return options
 
 
 def _example_command(example: GallerySessionExample, session: dict[str, Any], drawing: str | None = None) -> str:
