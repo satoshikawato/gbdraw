@@ -524,22 +524,29 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
         && current.every((row, index) => drawing.manualSpecificRules[index] === row);
       const results = state.results.value;
       const inputs = snapshotRuleInputs();
+      // The build reads the rule matches of the table it builds from (the
+      // types of a Legend row's rules), which live on the displayed features
+      // and are unknown until prepared (a Session or Gallery example just
+      // loaded): this owner prepares them first, so no caller reaches the
+      // build unprepared. Recorded matches answer without Python. A
+      // preparation the inputs outran builds nothing and runs again.
+      const prepared = Boolean(await prepareRules(current, { asGiven: true }));
       /** @type {Map<Partial<SpecificColorRule>, SpecificColorRule>} */
       const revised = new Map();
-      const built = await build(current, (row, patch) => {
+      const built = prepared ? await build(current, (row, patch) => {
         const next = { ...row, ...patch };
         revised.set(next, row);
         return next;
-      }, () => displayedDrawnFeatures(state, drawing), () => displayedLegendRowContext(state, drawing));
+      }, () => displayedDrawnFeatures(state, drawing), () => displayedLegendRowContext(state, drawing)) : null;
       const answered = built && !Array.isArray(built) ? built : null;
       const rules = Array.isArray(built) ? built : answered ? answered.rules : null;
-      if (!rules || contentChanged()) return false;
+      if ((prepared && !rules) || contentChanged()) return false;
       // The row each rule is written into, so a kept or revised row keeps its identity.
-      const sourceRows = rules.map(rule => revised.get(rule) || (current.find(row => row === rule) ?? null));
+      const sourceRows = (rules || []).map(rule => revised.get(rule) || (current.find(row => row === rule) ?? null));
       const reinstalled = !sameRows();
-      const outcome = !reinstalled && isRuleInputCurrent(inputs)
+      const outcome = rules !== null && !reinstalled && isRuleInputCurrent(inputs)
         && await commitOnce(drawing, rules, sourceRows, label, commitOptions, answered ? answered.legend : null);
-      const stale = reinstalled || state.results.value !== results || !isRuleInputCurrent(inputs);
+      const stale = !prepared || reinstalled || state.results.value !== results || !isRuleInputCurrent(inputs);
       if (outcome || attempt === 2 || !stale || contentChanged()
         || commitOptions.isCurrent?.() === false
         || state.sessionOperationAvailability()) return outcome;
@@ -547,8 +554,9 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
     }
   };
   // R13: this owner builds the candidate rules, so it is the one place that asks
-  // the rule preparation for their matches: a commit prepares the candidate
-  // rows, a color action prepares the rules it reads as they are.
+  // the rule preparation for their matches: a write prepares the table its
+  // build reads, a commit the candidate rows, and a color action the rules it
+  // reads before it writes, as they are.
   /**
    * @param {readonly Partial<SpecificColorRule>[]} rules
    * @param {Parameters<import('../rule-matching.js').RulePreparation['prepareCandidate']>[1]} [options]

@@ -36,10 +36,10 @@ const setup = ({ features = [{ type: 'CDS', svg_id: 'one', qualifiers: { product
     selectedResultIndex: { value: 0 }, labelReflowProcessing: { value: false },
     biologicalFeatures: { value: [] }, svgContent: { value: null }
   };
-  const calls = [], history = [];
+  const calls = [], sent = [], history = [];
   let available = true;
   let finalize = async () => {};
-  const preparation = createRulePreparation({ state: withDrawings(state), evaluate: payload => { calls.push(payload.kind); return evaluate(payload); } });
+  const preparation = createRulePreparation({ state: withDrawings(state), evaluate: payload => { calls.push(payload.kind); sent.push(payload.rules.map((r) => r.val)); return evaluate(payload); } });
   const transact = async (label, commit) => {
     const before = JSON.stringify(state.manualSpecificRules);
     await commit();
@@ -59,7 +59,7 @@ const setup = ({ features = [{ type: 'CDS', svg_id: 'one', qualifiers: { product
   });
   const row = state.manualSpecificRules[0];
   const stable = () => ({ canonical: JSON.stringify(state.manualSpecificRules), result: state.results.value, history: history.length });
-  return { state, row, actions, preparation, calls, history, stable, setAvailable: value => { available = value; }, setFinalize: fn => { finalize = fn; } };
+  return { state, row, actions, preparation, calls, sent, history, stable, setAvailable: value => { available = value; }, setFinalize: fn => { finalize = fn; } };
 };
 
 for (const features of [[], [{ type: 'tRNA', svg_id: 'other', qualifiers: { product: ['unrelated'] } }]]) {
@@ -80,7 +80,10 @@ for (const features of [[], [{ type: 'tRNA', svg_id: 'other', qualifiers: { prod
     assert.equal(s.actions.specificRulePattern(s.row), 'NADH');
     assert.equal(s.actions.specificRulePatternDraft(s.row), null);
     assert.deepEqual(s.stable(), before);
-    assert.deepEqual(s.calls, ['color', 'color'], 'uncaptioned rules send no caption request (OV-238)');
+    // The table starts unprepared (the state after a Session Load), so the rule write owner first prepares the accepted 'NADH'
+    // once; each try of the invalid pattern then sends only that pattern.
+    assert.deepEqual(s.calls, ['color', 'color', 'color'], 'uncaptioned rules send no caption request (OV-238)');
+    assert.deepEqual(s.sent, [['NADH'], ['😀PRIVATE_PATTERN_SENTINEL['], ['😀PRIVATE_PATTERN_SENTINEL[']]);
   });
 }
 
@@ -106,7 +109,10 @@ for (const failure of [
     assert.equal(s.actions.specificRulePatternDraft(s.state.manualSpecificRules[0]), null);
     assert.notEqual(s.stable().result, before.result);
     assert.equal(s.history.length, 1);
-    assert.deepEqual(s.calls, ['color', 'color', 'color']);
+    // The rule write owner prepares the unprepared table (the state after a Session Load) before it builds: the two failed tries
+    // fail on that preparation, the successful one records 'NADH' and the commit then evaluates only the new pattern.
+    assert.deepEqual(s.calls, ['color', 'color', 'color', 'color']);
+    assert.deepEqual(s.sent, [['NADH'], ['NADH'], ['NADH'], ['(?P<enzyme>NADH)']]);
   });
 }
 
@@ -230,20 +236,22 @@ test('duplicate accepted patterns remain bound to the actual row through reorder
   assert.equal(s.actions.specificRulePattern(s.state.manualSpecificRules[0]), '[first');
 });
 
-test('25,000 features use the existing single matching evaluation, cached retry preparation and no keystroke helper', async () => {
+test('25,000 features evaluate each pattern once, cached retry preparation and no keystroke helper', async () => {
   const features = Array.from({ length: 25000 }, (_, i) => ({ type: 'CDS', svg_id: `f${i}`, qualifiers: { product: [i % 2 ? 'other' : 'NADH'] } }));
   const s = setup({ features });
   const start = performance.now();
   await s.actions.setSpecificRuleField(0, 'val', '(?P<enzyme>NADH)');
   assert.equal(s.history.length, 1);
-  assert.deepEqual(s.calls, ['color']);
+  // The table starts unprepared (the state after a Session Load): the rule write owner evaluates the accepted 'NADH' once before
+  // it builds, and the commit evaluates only the new pattern, so each pattern is evaluated once over the 25,000 features.
+  assert.deepEqual(s.sent, [['NADH'], ['(?P<enzyme>NADH)']]);
   assert.equal(features.filter(f => ruleMatchesFeature(f, s.state.manualSpecificRules[0])).length, 12500);
   assert.equal(s.preparation.prepare(), true);
   const row = s.state.manualSpecificRules[0];
   s.actions.editSpecificRulePattern(row, '[never evaluated');
   s.actions.revertSpecificRulePattern(row);
-  assert.deepEqual(s.calls, ['color']);
-  console.log(JSON.stringify({ featureCount: features.length, preparationMs: performance.now() - start, matchingCalls: 1, captionCalls: 0, history: s.history.length }));
+  assert.deepEqual(s.calls, ['color', 'color']);
+  console.log(JSON.stringify({ featureCount: features.length, preparationMs: performance.now() - start, matchingCalls: 2, captionCalls: 0, history: s.history.length }));
 });
 
 

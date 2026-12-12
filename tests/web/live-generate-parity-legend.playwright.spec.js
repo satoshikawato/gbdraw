@@ -1036,6 +1036,36 @@ test('a Legend color and a rename of one type\'s row of a named rule for every t
   }
 });
 
+// Right after a Session Load the displayed features have no rule matches recorded (they are never saved). A
+// Legend color of the CDS row of the named `*` rule still writes the CDS rule before the `*` rule: the rule owner
+// prepares the matches before the edit reads them, so the first edit is not dropped.
+test('a Legend color of one type\'s row of a named rule for every type of the type color value, right after a Session Load, writes a rule for that type, live = Generate', async ({ page, browser }, testInfo) => {
+  test.setTimeout(300_000);
+  await openWithGenBank(page, HMMT, () => { window.__GBDRAW_APP__.form.labels_mode = 'out'; });
+  await page.evaluate(() => { window.__GBDRAW_APP__.autoLabelReflowEnabled = false; });
+  const star = ['*', 'product', 'rRNA|cytochrome', 'palette', 'Highlighted'];
+  await addColorRule(page, { feat: star[0], qual: star[1], val: star[2], color: star[3], cap: star[4] });
+  await generate(page);
+  const cdsRow = `Highlighted [${String(await featureFill(page, { product: 'cytochrome b' })).toLowerCase()}]`;
+  const saved = testInfo.outputPath('star-palette-rule.gbdraw');
+  await download(page, 'Save Session', saved, { title: '' });
+  const loaded = await load(browser, saved);
+  const rules = () => loaded.evaluate(() => window.__GBDRAW_APP__.manualSpecificRules
+    .map(({ feat, qual, val, color, cap }) => [feat, qual, val, color, cap]));
+  expect(await rules(), 'Load installs the * rule alone').toEqual([star]);
+  await evaluateWithRetainedPromise(loaded, async (row) => {
+    const app = window.__GBDRAW_APP__;
+    const index = app.legendEntries.findIndex((entry) => (entry.originalCaption || entry.caption) === row);
+    if (index < 0) throw new Error(`no Legend row ${row}`);
+    return app.updateLegendEntryColor(index, '#e63946');
+  }, cdsRow);
+  await settleLive(loaded);
+  expect(await rules(), 'the first edit after Load writes a rule for CDS before the * rule, which stays')
+    .toEqual([['CDS', ...star.slice(1, 3), '#e63946', 'Highlighted'], star]);
+  await expectLiveEqualsGenerate(loaded, { label: 'a Legend color of the CDS row of a named * palette rule after Load' });
+  await loaded.context().close();
+});
+
 // U3a (R14-8): Legend edits the Result executor shows live, without the
 // automatic rerender, combined with the edits of other domains. Each case
 // ends with live = Generate, in both modes. Auto Reflow decides only whether
