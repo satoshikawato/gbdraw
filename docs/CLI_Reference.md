@@ -852,7 +852,9 @@ explicit `--output` path or prefix for such records.
 Session replay keeps its saved prefix unless an output override is supplied.
 
 `--one_circle` draws no region tracks, depth tracks, or conservation rings. When
-the command, a Python call, or a replayed Session also names region tables
+the command, a typed Python request (`gbdraw.api.render_request` with
+`CircularMultiRecordOptions(record_layout="one_circle")`), or a replayed Session
+also names region tables
 (`--annotation_table`), depth tracks (`--depth_track`), or
 comparisons (`--conservation_blast`, `--conservation_sequence`,
 `--conservation_genome`, `--conservation_table`), it draws the figure without
