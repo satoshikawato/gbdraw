@@ -550,12 +550,15 @@ under "Cited ids without a record".
 - [PD-OI-077](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-077-outfmt-6-tables-with-extra-columns): outfmt 6 tables with extra columns. ACCEPTED, concern `comparison.outfmt6-extra-columns`, scenario revision 1.
   - `tests/test_comparison_tables.py`
 
-- [PD-OI-078](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-078-circular-definition-drawn-on-one-line-inside-tracks-move-outward-then-narrow-down-to-a-floor): Circular definition drawn on one line; inside tracks move outward, then narrow down to a floor. ACCEPTED, concern `diagram-generation.circular-definition-fit`, scenario revision 3, supersedes scenario revision 2.
+- [PD-OI-078](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-078-circular-definition-drawn-on-one-line-inside-tracks-move-outward-then-narrow-down-to-a-floor): Circular definition drawn on one line; inside tracks move outward, then narrow down to a floor. ACCEPTED, concern `diagram-generation.circular-definition-fit`, scenario revision 4, supersedes scenario revision 3.
+  - `tests/test_circular_auto_definition_font.py`
   - `tests/test_circular_definition_fit.py`
   - `tests/test_circular_track_narrowing.py`
   - `tests/test_session_resources.py`
+  - `tests/web/circular-auto-definition-font.playwright.spec.js`
   - `tests/web/run-info.test.mjs`
   - `tests/web/session-cli-compatibility.test.mjs`
+  - `tests/web/size-class.test.mjs`
 
 - [PD-OI-079](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-079-generate-before-saving-a-legacy-session): Generate before saving a legacy Session. ACCEPTED, concern `web.session.legacy-save`, scenario revision 1.
   - `tests/web/drawing-list.test.mjs`

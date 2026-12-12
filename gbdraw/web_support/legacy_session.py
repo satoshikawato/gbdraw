@@ -15,9 +15,11 @@ annotation targets moved to their source feature, which Load's notice names
 A Session 46-50, which the Web reads itself: a Linear drawing whose
 committed LOSATP search its saved LOSAT rows answer takes the results of
 those rows, as a Session 27-44's does in its move (OV-3545), so the browser,
-which has no LOSAT, redraws it before the first Generate; and a Session that
-stores no file name (a CLI Session) takes the name each file is shown by, the
-file the command read, as a Session 27-44's move stores it.
+which has no LOSAT, redraws it before the first Generate; a Circular drawing
+the gbdraw command drew takes the definition font size its command set, as
+every Python reader of the file reads it (OV-3323); and a Session that stores
+no file name (a CLI Session) takes the name each file is shown by, the file the
+command read, as a Session 27-44's move stores it.
 """
 
 from __future__ import annotations
@@ -102,10 +104,11 @@ def _embedded(resources: SessionResources) -> dict[str, dict[str, object]]:
 
 
 class SavedProteinResultRequests(TypedDict):
-    """The committed requests of a Session 46-50 that took the results of their
-    saved LOSAT rows, by drawing ID (the drawing's mode), the resources they
-    add, by ID, with their bytes, and the name each file is shown by where the
-    Session stores none, by resource ID."""
+    """The committed requests of a Session 46-50 that Python's reader changes
+    (the results of their saved LOSAT rows, a Circular CLI command's definition
+    font size), by drawing ID (the drawing's mode), the resources they add, by
+    ID, with their bytes, and the name each file is shown by where the Session
+    stores none, by resource ID."""
 
     requests: dict[str, CanonicalRequestJson]
     resources: dict[str, dict[str, object]]

@@ -11,7 +11,8 @@ import {
 
 import { createDefaultAdv, createDefaultForm } from '../../gbdraw/web/js/services/session-active-config-contract.js';
 import { oneCircleLengths } from '../../gbdraw/web/js/services/one-circle-layout.js';
-import { sizeClassForRecordLengths } from '../../gbdraw/web/js/services/track-slot-display.js';
+import { drawnDefinitionFontPx, sizeClassForRecordLengths } from '../../gbdraw/web/js/services/track-slot-display.js';
+import { MODE_PROFILE_DATA } from '../../gbdraw/web/js/mode-profiles.generated.js';
 import { withDrawings as withFixtureDrawings } from './helpers/drawing-state.mjs';
 
 // Every drawing holds the settings its Session preserved (state.js); a case
@@ -610,4 +611,48 @@ test('the Auto notes of a drawing on one circle show the values its circle draws
   ];
   assert.equal(featureWidthEstimate(nearBoundary, oneCircle()), '≈ 18.5 px (estimate)');
   assert.equal(featureWidthEstimate(nearBoundary, circularDrawing({ multi_record_canvas: true })), '≈ 37 px (estimate)');
+});
+
+// OV-3323 (PD-OI-078 AUTO-DEFINITION-FONT-SHRINK): an Auto Circular definition starts at the packaged size and is
+// drawn smaller when a line would touch a track. The note shows the size the shown Result drew it at, which Python
+// writes into the Result's track-slot geometry (`definitionFontSizePx`), and the start size before such a Result;
+// both come from Python (the start size through mode-profiles.generated.js).
+test('the Circular definition font note shows the size the shown Result drew an Auto definition at (OV-3323)', () => {
+  const start = MODE_PROFILE_DATA.autoSizes.circularDefinitionStartPx;
+  assert.equal(start, 18);
+  const note = (/** @type {() => number | null} */ circularDefinitionDrawnPx) => createAutoValueDisplay(
+    withDrawings({ mode: { value: 'circular' }, form: {}, adv: {} }),
+    { circularDefinitionDrawnPx }
+  ).autoValueText('definitionFontSize');
+  assert.equal(note(() => null), '18 px (auto)', 'no Result that drew it smaller: the start size');
+  assert.equal(note(() => 9.5), '9.5 px (auto)', 'the drawn size');
+  assert.equal(createAutoValueDisplay(withDrawings({ mode: { value: 'circular' }, form: {}, adv: {} }))
+    .autoValueText('definitionFontSize'), '18 px (auto)', 'no reader registered');
+
+  // Python writes the drawn size on every record of a Result that drew it smaller, and nothing otherwise.
+  const geometry = {
+    mode: 'circular',
+    records: [
+      { resultIndex: 0, recordIndex: 0, definitionFontSizePx: 9.5 },
+      { resultIndex: 0, recordIndex: 1, definitionFontSizePx: 9.5 },
+      { resultIndex: 1, recordIndex: 0 }
+    ]
+  };
+  assert.equal(drawnDefinitionFontPx({ geometry, resultIndex: 0 }), 9.5);
+  assert.equal(drawnDefinitionFontPx({ geometry, resultIndex: 1 }), null, 'drawn at the start size');
+  assert.equal(drawnDefinitionFontPx({ geometry, resultIndex: 2 }), null, 'no such Result');
+  assert.equal(drawnDefinitionFontPx({ geometry: { ...geometry, mode: 'linear' }, resultIndex: 0 }), null, 'Linear');
+  assert.equal(drawnDefinitionFontPx({ geometry: null, resultIndex: 0 }), null, 'no geometry');
+});
+
+// OV-3323: the Linear definition font note reads Python's packaged sizes (config.toml
+// `objects.definition.linear.font_size`) through the generated mode profiles, not a copy.
+test('the Linear definition font note shows Python\'s packaged size for short and long records', () => {
+  assert.deepEqual({ ...MODE_PROFILE_DATA.autoSizes.linearDefinitionFontPx }, { short: 24, long: 10 });
+  const note = (/** @type {number} */ length) => createAutoValueDisplay(
+    withDrawings({ mode: { value: 'linear' }, form: {}, adv: {} }),
+    { linearRecordLengths: () => [length] }
+  ).autoValueText('definitionFontSize');
+  assert.equal(note(20_000), '24 px (auto)');
+  assert.equal(note(500_000), '10 px (auto)');
 });

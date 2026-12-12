@@ -239,6 +239,8 @@ _DERIVED: tuple[tuple[str, str, str], ...] = (
     ("LOSATP_PAIRWISE_SEARCHES", "gbdraw.analysis.protein_colinearity", "describe_losatp_pairwise_searches"),
     # The column count of each LOSAT outfmt gbdraw reads: the Web checks a stored raw entry with it (OV-4299).
     ("LOSAT_OUTFMT_COLUMN_COUNTS", "gbdraw.io.comparisons", "describe_losat_outfmt_column_counts"),
+    # Each spelling of --definition_font_size: Load asks Python for a CLI Circular Session's font only when one is given.
+    ("CLI_DEFINITION_FONT_SPELLINGS", "gbdraw.session_migration", "cli_definition_font_spellings"),
 )
 # (Web name, Python module, dataclass, field): the values of a field typed as a
 # string Literal (typing.get_args, in the owner's order) and the field's

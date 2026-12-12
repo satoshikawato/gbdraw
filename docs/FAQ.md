@@ -189,7 +189,11 @@ inner labels outside. If only leader lines cross, labels cover the definition
 text, or the Circular definition text overlaps a track, the figure is drawn and
 the same settings are shown as a warning (for the definition text, for example
 `--definition_font_size 17`, or a `--center_reserved_radius` that narrows the
-inside tracks). A long
+inside tracks). When you have not set the definition font size, gbdraw draws
+the definition at 18 px, or, when a line at 18 px would overlap a track, at the
+largest smaller size, down to 6 px, at which no line overlaps one; the tracks
+stay where they are, and the definition warning then appears only when even
+6 px overlaps. A long
 organism name in the centre of a Circular map is never wrapped onto more
 lines; if it overlaps a track, type a shorter name in **Species**
 (`--species`), such as the abbreviation `MjeNMV` for "Marsupenaeus japonicus

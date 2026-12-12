@@ -8209,11 +8209,13 @@ const withStoredBlastTables = (document) => {
  * A Session 46-50 as Load reads it: each Linear drawing whose committed LOSATP
  * search the file's saved LOSAT rows answer holds their results, as a Generate
  * commits them, so the browser's render redraws it before the first Generate
- * (OV-3545); and each file the Session stores no name for is named as Python
- * shows it, a CLI Session's table by the file the command read. Python decides
- * and builds both in one Worker call (`readSavedProteinResults`), made only for
- * a file whose Linear request holds a search and that saved LOSAT rows, or that
- * a CLI wrote (a set with a `cliInvocation`); each returned request replaces
+ * (OV-3545); each Circular drawing a gbdraw command drew holds the definition
+ * font size its command set, as every Python reader reads it (OV-3323); and
+ * each file the Session stores no name for is named as Python shows it, a CLI
+ * Session's table by the file the command read. Python decides and builds
+ * these in one Worker call (`readSavedProteinResults`), made only for a file
+ * whose Linear request holds a search and that saved LOSAT rows, or that a CLI
+ * wrote (a set with a `cliInvocation`); each returned request replaces
  * the request of the set whose drawing it names (a Session 46-50's drawing ID
  * is its mode), the tables join the file's resources, and the names join
  * `webFiles.resourceOriginalNames`, where a stored name wins
@@ -8250,14 +8252,14 @@ const withSavedProteinResults = async (document) => {
   let next = document;
   /** @type {string[]} */
   const replacedAt = [];
-  for (const { at, set } of searches) {
+  for (const { at, set } of sets) {
     // A Session 46-50 names a drawing by its mode.
     const drawingId = requestMode(/** @type {Record<string, unknown>} */ (/** @type {unknown} */ (set)));
     if (drawingId === null || !Object.hasOwn(requests, drawingId)) continue;
     next = withStoredResultSet(next, at, { ...set, renderRequest: requests[drawingId] });
     replacedAt.push(`${at}renderRequest`);
   }
-  // Python returns a request only for a drawing Load sent with a search.
+  // Python returns a request only for a drawing the file holds.
   if (replacedAt.length !== Object.keys(requests).length) {
     throw diagnosticError('RESULT_INVALID', {}, { stage: 'helper', operation: 'storeSavedProteinResults' });
   }

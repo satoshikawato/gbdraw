@@ -108,7 +108,18 @@ wrapped: each line (an Auto organism name is drawn as a taxon line and a
 strain line) stays one line at any `definition_font_size`, also for a typed
 **Species** (`--species`). A line that still reaches the tracks is
 drawn over them, and the figure warns when its text overlaps what a track
-paints (see [Labels that do not fit](#labels-that-do-not-fit)). To keep a long
+paints (see [Labels that do not fit](#labels-that-do-not-fit)). When the
+definition font is not set (Auto, the default), a definition whose lines at
+18 px would overlap what a track paints is drawn smaller instead: the tracks,
+labels, and ticks stay as they are at 18 px, and the definition is drawn at the
+largest size, in 0.5 px steps from 17.5 px down to 6 px, at which no line of
+any record of the figure overlaps a track. Every record of the figure gets that
+one size, and the definition line interval follows it unless you set one. The
+request and the Session keep Auto, so a different figure size chooses again;
+the Web app's **Default font size** field under **Record Labels** shows the
+drawn size, for example `9.5 px (auto)`. Only when even 6 px overlaps is the
+definition drawn at 18 px over the tracks with the warning. A size you set
+(`--definition_font_size`, 18 included) is drawn as set. To keep a long
 name clear of the tracks, type a shorter one in **Species**, for example the
 abbreviation `MjeNMV` for "Marsupenaeus japonicus endogenous nimavirus". An
 explicit **Center Reserved Radius** (`--center_reserved_radius`) reserves that
@@ -587,7 +598,10 @@ not count. Each such line counts once (`1 line overlaps a track`), and the Web a
 shows "The definition text overlaps a track (N lines)." with **Choose a fix**.
 The smaller definition font is the first size, going down from the current
 one, at which no definition line overlaps a track, checked by drawing the whole
-figure again. Narrow the inside tracks reserves the room the definition needs
+figure again. A definition whose font is not set is already drawn smaller when
+a size down to 6 px clears the tracks (see [Tracks, axes, and
+annotations](#tracks-axes-and-annotations)), so the definition rows appear for
+a font you set, or when even 6 px overlaps. Narrow the inside tracks reserves the room the definition needs
 on one line, so the inside tracks are narrowed outside it; it is checked by
 drawing the whole figure again, and when the text still overlaps a track the
 row says so (`1 definition line still overlaps a track`) and draws with the

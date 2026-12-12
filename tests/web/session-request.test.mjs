@@ -4520,7 +4520,12 @@ pythonCircularConfigCanonical.renderRequest.diagramOptions.config.objects.text =
 const pythonCircularConfigProjection = projectCanonicalSessionRequest(pythonCircularConfigCanonical);
 assert.equal(pythonCircularConfigProjection.config.adv.axis_stroke_width, 3);
 assert.equal(pythonCircularConfigProjection.config.adv.axis_stroke_color, '#333333');
-assert.equal(pythonCircularConfigProjection.config.adv.def_font_size, 18);
+// A full config's packaged Circular definition size (18) is Auto (null) and any other size is set, as Python's
+// `_requested_definition_font` reads the same request (OV-3323, Owner receipt B2 of 2026-12-11).
+assert.equal(pythonCircularConfigProjection.config.adv.def_font_size, null);
+const pythonCircularSetFontCanonical = structuredClone(pythonCircularConfigCanonical);
+pythonCircularSetFontCanonical.renderRequest.diagramOptions.config.objects.definition.circular.font_size = 16;
+assert.equal(projectCanonicalSessionRequest(pythonCircularSetFontCanonical).config.adv.def_font_size, 16);
 assert.equal(pythonCircularConfigProjection.config.adv.circular_definition_interval, 30);
 assert.equal(pythonCircularConfigProjection.config.adv.font_family, "'Liberation Serif', serif");
 assert.equal(pythonCircularConfigProjection.config.adv.plot_title_font_size, 30);
