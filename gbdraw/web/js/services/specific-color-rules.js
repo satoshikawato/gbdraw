@@ -1297,10 +1297,12 @@ const legendRowKeyOf = (context, fills) => createRuleLegendCaptions(context.rule
 
 // The table after the rules `rows` of the Legend rows of `keys` take `patch` (a Legend color or name), each in its
 // row (Q5 (i), Owner 2026-11-19). A named rule for every type of the type color value draws one row per type
-// (`typedRowFills`): it stays as written, and a copy of it for each type whose row of `keys` it draws (`feat` that
-// type, then `patch`) goes just before it. Python and the Web take the first matching rule, so the copy draws that
-// type's row and the other types' rows and features keep the rule. Any other rule of `rows` takes `patch`. The rows'
-// types come from the Legend state the build reads (`legendRows`, by the row keys), never from a caption.
+// (`typedRowFills`): it stays as written, and a copy of it for each type whose features it colors in a row of `keys`
+// (`feat` that type, then `patch`) goes just before it. Python and the Web take the first matching rule, so the copy
+// draws that type's row and the other types' rows and features keep the rule. Such a rule that colors no feature of
+// those rows (a copy before it took them) stays as written. Any other rule of `rows` takes `patch`. The types come
+// from the Legend state the build reads (`legendRows`): the features the rule takes (`drawnRuleMatches`) and their
+// rows' keys, never a caption or a fill.
 /**
  * @param {readonly SpecificColorRule[]} current
  * @param {readonly Partial<SpecificColorRule>[]} rows
@@ -1313,22 +1315,26 @@ const legendRowKeyOf = (context, fills) => createRuleLegendCaptions(context.rule
 export const reviseLegendRowRules = (current, rows, keys, legendRows, patch, revise) => {
   /** @type {((rule: SpecificColorRule) => string[]) | null} */
   let editedTypes = null;
-  /** @param {SpecificColorRule} rule */
+  /** @param {SpecificColorRule} rule A rule of `current`, as the Legend state holds it. */
   const typesOf = (rule) => {
     if (!editedTypes) {
       const context = legendRows();
       const fills = ruleFillsOf(context);
       const keyOf = legendRowKeyOf(context, fills);
+      const { takenBy } = drawnRuleMatches(context);
       const edited = new Set(keys.map(normalizeText));
-      editedTypes = (each) => typedRowFills(each, fills).filter(({ row }) => edited.has(keyOf(row))).map(({ type }) => type);
+      editedTypes = (each) => {
+        const colored = new Set((takenBy.get(each) ?? []).map((feature) => normalizeText(feature.type)));
+        return typedRowFills(each, fills).filter(({ type, row }) => colored.has(type) && edited.has(keyOf(row))).map(({ type }) => type);
+      };
     }
     return editedTypes(rule);
   };
   return current.flatMap((rule) => {
     if (!rows.includes(rule)) return [rule];
     const normalized = normalizeSpecificRule(rule);
-    const types = keys.length && normalized.feat === '*' && isTypeColorValue(normalized.color) && normalized.cap ? typesOf(normalized) : [];
-    return types.length ? [...types.map((type) => ({ ...normalized, feat: type, ...patch })), rule] : [revise(rule, patch)];
+    if (!keys.length || normalized.feat !== '*' || !isTypeColorValue(normalized.color) || !normalized.cap) return [revise(rule, patch)];
+    return [...typesOf(rule).map((type) => ({ ...normalized, feat: type, ...patch })), rule];
   });
 };
 

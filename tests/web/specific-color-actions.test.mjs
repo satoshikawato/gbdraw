@@ -1048,6 +1048,7 @@ test('the Legend editor recolors one type\'s row of a named `*` rule of the type
     { id: 'h1', svg_id: 'h1', type: 'CDS', qualifiers: { product: ['COX1'] } }
   ];
   const keys = ['Highlighted [#e8b441]', 'Highlighted [#54bcf8]'];
+  recordQualifierMatches(features, [star]);
   const state = {
     manualSpecificRules: [star], svgContainer: mounted([[keys[0], '#e8b441'], [keys[1], '#54bcf8']]),
     displayedResultMetadata: () => null, legendKeyIsStale: () => false, extractedFeatures: ref(features),
@@ -1067,6 +1068,87 @@ test('the Legend editor recolors one type\'s row of a named `*` rule of the type
   assert.equal(legend.updateLegendEntryColor(1, '#ff0000'), true);
   assert.deepEqual(committed, [{ rules: [{ ...star, feat: 'CDS', color: '#ff0000' }, star], label: 'Change legend color' }]);
   assert.equal(committed[0].rules[1], star, 'the `*` rule is the same row');
+});
+
+// The rule matches the rule preparation records before a rule build reads the Legend state: a rule of a feature's
+// type (or `*`) whose pattern a value of its qualifier matches.
+function recordQualifierMatches(features, rules) {
+  const matched = (feature) => rules.flatMap((rule, index) => ((rule.feat === '*' || rule.feat === feature.type)
+    && (feature.qualifiers[rule.qual] || []).some((value) => new RegExp(rule.val).test(value)) ? [index] : []));
+  recordRuleMatches(features, rules.map(ruleKey), (index) => {
+    const keys = matched(features[index]);
+    return { matched: keys, priorities: keys.map(() => 0), declined: [] };
+  });
+}
+
+// The Legend editor's color edit of row `index` of the Legend Python drew (`rows`: key, caption, color) for `rules`
+// over `features` in the type colors `palette`, after the rule preparation of `rules`: the rule table it commits.
+function legendRowColorEdit({ rules, features, palette, rows }, index, color) {
+  recordQualifierMatches(features, rules);
+  const ref = (value) => ({ value });
+  const state = {
+    manualSpecificRules: rules, svgContainer: mounted(rows.map(({ key, color: fill }) => [key, fill])),
+    displayedResultMetadata: () => null, legendKeyIsStale: () => false, extractedFeatures: ref(features),
+    appliedPaletteColors: ref(palette), results: ref([]), selectedResultIndex: ref(0),
+    legendEntries: ref(rows.map(({ key, caption, color: fill }) => ({ caption, originalCaption: key, color: fill }))),
+    originalLegendOrder: ref(rows.map(({ key }) => key)), deletedLegendEntries: ref([]), originalLegendColors: ref({}),
+    legendStrokeOverrides: {}, legendColorOverrides: {}, adv: {}
+  };
+  const view = withDrawings(state);
+  const committed = [];
+  const legend = createLegendManager({ state: view, commitLegendRowRules: (build) => {
+    const drawing = view.activeDrawing();
+    committed.push(build(drawing.manualSpecificRules, (row, patch) => ({ ...row, ...patch }), () => [],
+      () => displayedLegendRowContext(view, drawing)));
+    return true;
+  }, readLegendRowColors: (drawing) => displayedLegendRowColors(NO_DISPLAYED_RESULT, drawing, []) });
+  assert.equal(legend.updateLegendEntryColor(index, color), true);
+  assert.equal(committed.length, 1);
+  return committed[0];
+}
+
+// Q5 (i) copies a named `*` rule of the type color value only for the types whose features it colors in the edited
+// row (the Legend state's rule matches), never for a type whose row only shares the fill: here the CDS copy takes
+// the CDS feature, so a later edit of the CDS row revises that copy and leaves the `*` rule as written (no second
+// copy), and a tRNA row in the CDS color that the `*` rule does not draw gets no rule.
+test('a Legend color of one type\'s row of a named `*` rule of the type color value copies it only for the types it colors there (Q5 (i))', () => {
+  const star = { feat: '*', qual: 'product', val: 'tRNA|COX', color: TYPE_COLOR_VALUE, cap: 'Highlighted' };
+  const palette = { tRNA: '#e8b441', CDS: '#54bcf8' };
+  const features = [
+    { id: 't1', svg_id: 't1', type: 'tRNA', qualifiers: { product: ['tRNA-Leu'] } },
+    { id: 'h1', svg_id: 'h1', type: 'CDS', qualifiers: { product: ['COX1'] } }
+  ];
+  const rowsIn = (cds) => [
+    { key: 'Highlighted [#e8b441]', caption: 'Highlighted', color: '#e8b441' },
+    { key: `Highlighted [${cds}]`, caption: 'Highlighted', color: cds }
+  ];
+  let rules = [star];
+  let cds = '#54bcf8';
+  const cdsRule = (color) => ({ ...star, feat: 'CDS', color });
+  for (const color of ['#e63946', '#54bcf8', '#ff0000']) {
+    rules = legendRowColorEdit({ rules, features, palette, rows: rowsIn(cds) }, 1, color);
+    cds = color;
+    assert.deepEqual(rules, [cdsRule(color), star], `CDS row to ${color}: one CDS rule, revised`);
+    assert.equal(rules[1], star, 'the `*` rule is the same row');
+  }
+});
+
+test('a Legend color of one type\'s row of a named `*` rule of the type color value writes no rule for another type of that fill (Q5 (i))', () => {
+  const shared = { feat: '*', qual: 'product', val: 'rRNA|cytochrome', color: TYPE_COLOR_VALUE, cap: 'Highlighted' };
+  const next = legendRowColorEdit({
+    rules: [shared], palette: { CDS: '#54bcf8', tRNA: '#54bcf8', rRNA: '#6a3d9a' },
+    features: [
+      { id: 'c1', svg_id: 'c1', type: 'CDS', qualifiers: { product: ['cytochrome b'] } },
+      { id: 't2', svg_id: 't2', type: 'tRNA', qualifiers: { product: ['tRNA-Leu'] } },
+      { id: 'r1', svg_id: 'r1', type: 'rRNA', qualifiers: { product: ['16S rRNA'] } }
+    ],
+    rows: [
+      { key: 'Highlighted [#54bcf8]', caption: 'Highlighted', color: '#54bcf8' },
+      { key: 'Highlighted [#6a3d9a]', caption: 'Highlighted', color: '#6a3d9a' },
+      { key: 'tRNA', caption: 'tRNA', color: '#54bcf8' }
+    ]
+  }, 0, '#e63946');
+  assert.deepEqual(next, [{ ...shared, feat: 'CDS', color: '#e63946' }, shared], 'no rule for the tRNA row the `*` rule does not draw');
 });
 
 // Q5 (i) leaves every other rule of an edited row to its revision: a named `*` rule of a literal color, an unnamed

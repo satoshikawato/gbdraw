@@ -927,6 +927,9 @@ test('a Legend color and a rename on the row of a rule for every type of the typ
     return app.updateLegendEntryColor(app.legendEntries.findIndex((entry) => (entry.originalCaption || entry.caption) === row), value);
   }, { row: `Shared [${cds}]`, value: '#e63946' });
   await settleLive(page);
+  expect(await page.evaluate(() => window.__GBDRAW_APP__.manualSpecificRules.map(({ feat, color, cap }) => [feat, color, cap])),
+    'a CDS rule of the new color just before the rule, which stays as written')
+    .toEqual([['CDS', '#e63946', 'Shared'], ['*', 'palette', 'Shared'], ['repeat_region', '#7b2cbf', 'Shared']]);
   const recolored = await keys();
   expect(recolored, 'the recolored row is one row').toHaveLength(2);
   await expectLiveEqualsGenerate(page, { label: 'a Legend color on the row of a rule for every type of the type color value' });
@@ -944,9 +947,10 @@ test('a Legend color and a rename on the row of a rule for every type of the typ
 // A Circular batch keys the rows of a rule for every type of the type color
 // value in each Result alone, as Python keys each Result: TESTA draws CDS,
 // misc_feature and tRNA, so its rows of the rule are `Shared [<fill>]`; R2c
-// draws CDS only, so its row is `Shared`. A rename of that row on R2c is the
-// same live and at Generate, and the rule keeps the type color value (OV-3806):
-// every feature keeps its type's color.
+// draws CDS only, so its row is `Shared`. A rename of that row on R2c writes,
+// just before the rule, a CDS rule of the type color value under the new name
+// (Q5 (i), OV-3806); the rule keeps `Shared` for TESTA's other types. It is the
+// same live and at Generate, and every feature keeps its type's color.
 test('a rename of the row of a rule for every type in a batch Result that draws one type, live = Generate', async ({ page }) => {
   test.setTimeout(240_000);
   const records = (file) => readFileSync(file, 'utf8').split(/^(?=LOCUS)/m);
@@ -978,8 +982,9 @@ test('a rename of the row of a rule for every type in a batch Result that draws 
     await app.renameLegendEntry(app.legendEntries.findIndex((entry) => (entry.originalCaption || entry.caption) === 'Shared'), 'Renamed');
   });
   await settleLive(page);
-  expect(await page.evaluate(() => window.__GBDRAW_APP__.manualSpecificRules.map(({ color, cap }) => [color, cap])),
-    'the rename keeps the type color value').toEqual([['palette', 'Renamed']]);
+  expect(await page.evaluate(() => window.__GBDRAW_APP__.manualSpecificRules.map(({ feat, color, cap }) => [feat, color, cap])),
+    'a CDS rule of the type color value under the new name, before the rule as written')
+    .toEqual([['CDS', 'palette', 'Renamed'], ['*', 'palette', 'Shared']]);
   await expectLiveEqualsGenerate(page, { label: 'a rename of a one-type batch Result\'s row of a rule for every type' });
   expect(await keys(), 'Generate adds no row').toEqual(['Renamed']);
   expect(await fills(), 'every feature keeps its color').toEqual(before);
