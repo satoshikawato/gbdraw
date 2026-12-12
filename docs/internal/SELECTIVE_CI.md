@@ -141,7 +141,10 @@ documentation recipe draws: `documentation`, `python-core`, `renderer`,
 `session-persistence`, `losat-integration`, and the full PR tier. The job's
 `tests/test_recipe_published_artifacts.py` regenerates each recipe's published
 figures with `--check`, so a pull request that changes only drawing, core, or
-comparison code cannot leave a published figure stale.
+comparison code cannot leave a figure that test checks stale. The test leaves out
+the full-data LOSATP recipes listed in its `NOT_RUN_IN_CI` (T-PY-05, T-PY-07 and
+T-CLI-10); the release-tier Promotion audit `recipes` job checks every recipe,
+those three included.
 
 The full PR tier job IDs are `web-change-budget`, `core-pr`, `recipes-standard`,
 `gallery`, `examples`, `lint`, `web-contracts-pr`, and `web-pr-smoke`.

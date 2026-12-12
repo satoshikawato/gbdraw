@@ -1,8 +1,8 @@
 """Every CLI and Python recipe regenerates its published artifacts unchanged.
 
 One test runs ``--scenario <id> --check`` for each scenario that the two recipe
-runners execute, so a code change that alters a published figure fails CI
-instead of leaving the figure stale. The scenario ids come from the runners
+runners execute, except those in ``NOT_RUN_IN_CI``, so a code change that alters
+a figure this test checks fails CI instead of leaving the figure stale. The scenario ids come from the runners
 themselves; a new recipe is checked without editing this file.
 """
 
