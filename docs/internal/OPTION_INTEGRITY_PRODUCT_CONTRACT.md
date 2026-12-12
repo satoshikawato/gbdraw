@@ -6778,7 +6778,7 @@ Scenario revision `5` narrows the `customLayoutRule` below in the same way: a Fi
   only in the terms its receipt names: Generate and the command no longer
   refuse a One circle figure with region tracks, depth tracks, or
   conservation rings; they draw it without them and name each (its
-  Revision #<PR> entry below). Scenario revision `2` superseded scenario
+  Revision #2210 entry below). Scenario revision `2` superseded scenario
   revision `1` (Revision 3 entry above): it adds One circle to the Circular
   record layouts and keeps the defaults; every scenario revision `1` term
   that its receipt does not name stays in force. Scenario revision `1`
@@ -6826,7 +6826,7 @@ Scenario revision `5` narrows the `customLayoutRule` below in the same way: a Fi
 - Receipt SHA-256 (scenario revision `2`; UTF-8, excluding the final
   newline): `ffb03c45c15512a16b9aab8e151f0afc98f61cae441cae12ff91f9876a0ab05b`.
 - Decision source (scenario revision `3`): the Product Decision Owner's
-  approval of `2026-12-11`, described in its Revision #<PR> entry below.
+  approval of `2026-12-11`, described in its Revision #2210 entry below.
   The scenario revision `3` receipt below reproduces the approved text byte
   for byte. The runtime that implements it merges with it (static Product
   Contract co-change).
@@ -6886,7 +6886,7 @@ Owner: satoshikawato
 Decision date: 2026-12-11
 ```
 
-#### Revision #<PR>
+#### Revision #2210
 
 `PD-OI-019` gains scenario revision `3` (concern
 `diagram-generation.web-multi-record-layout-defaults`; the outcome

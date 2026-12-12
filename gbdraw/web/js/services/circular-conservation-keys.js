@@ -208,7 +208,7 @@ export const conservationHashPairs = ({ subject, rings }) => new Set(subject
  * @param {unknown} entry
  * @returns {string | null}
  */
-const conservationPairOfEntry = (entry) => (
+export const conservationPairOfEntry = (entry) => (
   entry !== null && typeof entry === 'object' && 'flow' in entry && entry.flow === CIRCULAR_CONSERVATION_FLOW
     && 'subjectCanonicalHash' in entry && typeof entry.subjectCanonicalHash === 'string'
     && 'queryCanonicalHash' in entry && typeof entry.queryCanonicalHash === 'string'
