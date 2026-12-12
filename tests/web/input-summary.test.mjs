@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { drawnInputSummaries, inputSummaryOf, validateInputSummaries } from '../../gbdraw/web/js/services/input-summary.js';
+import { drawnInputSummaries, inputSummaryOf, oneCircleOmittedText, validateInputSummaries } from '../../gbdraw/web/js/services/input-summary.js';
 import { visibilityPaintState } from '../../gbdraw/web/js/app/result-paint-record.js';
 
 const results = [{ name: 'a.svg' }, { name: 'b.svg' }];
@@ -13,6 +13,7 @@ const summary = (overrides = {}) => ({
   warnings: [{ code: 'no_drawable_features', message: 'Record EMPTY001.1 (empty.gb) has no feature to draw: it has no features.' }],
   records: [{ sourceLength: 1000, region: null }],
   linearWrap: null,
+  oneCircleOmitted: [],
   ...overrides
 });
 // gbdraw/api/input_summary.py `LinearWrapPayload` of phage lambda at Auto (tests/test_web_wrap_diagnostics.py).
@@ -45,6 +46,13 @@ test('a summary keeps the rows its wrapped Result drew, as Python sent them', ()
   }
 });
 
+// gbdraw/api/input_summary.py `OneCircleOmissionPayload`: what records on one circle do not draw, by kind (OV-4086).
+test('a summary keeps the inputs its Result on one circle did not draw, as Python sent them', () => {
+  const oneCircleOmitted = [{ kind: 'regions', name: 'islands' }, { kind: 'depth', name: 'cover.depth.tsv' },
+    { kind: 'conservation', name: 'conservation table 1' }];
+  assert.deepEqual(validateInputSummaries([summary({ oneCircleOmitted })], results)[0].oneCircleOmitted, oneCircleOmitted);
+});
+
 test('a summary that does not name its Result, or has another shape, refuses the reply', () => {
   for (const bad of [
     null,
@@ -58,6 +66,10 @@ test('a summary that does not name its Result, or has another shape, refuses the
     [{ ...summary(), extra: true }],
     [(({ linearWrap, ...rest }) => rest)(summary())],
     [(({ records, ...rest }) => rest)(summary())],
+    [(({ oneCircleOmitted, ...rest }) => rest)(summary())],
+    [summary({ oneCircleOmitted: [{ kind: 'features', name: 'a.gb' }] })],
+    [summary({ oneCircleOmitted: [{ kind: 'depth', name: '' }] })],
+    [summary({ oneCircleOmitted: [{ kind: 'depth', name: 'a.tsv', extra: 1 }] })],
     [{ ...summary(), recordLengths: [1000] }],
     [summary({ records: [] })],
     [summary({ records: [{ sourceLength: 0, region: null }] })],
@@ -115,4 +127,23 @@ test('a warning of an input drawn in full does not say part of the input was not
   assert.deepEqual(both.warningGroups, [
     { kind: 'left-out', warnings: summary().warnings }, { kind: 'drawn-in', warnings: [repeated] }
   ]);
+});
+
+test('a Result on one circle names what it did not draw in one notice, and each section names its own kind (OV-4086)', () => {
+  const oneCircleOmitted = [{ kind: 'regions', name: 'islands' }, { kind: 'depth', name: 'cover.depth.tsv' },
+    { kind: 'conservation', name: 'ring.fasta' }, { kind: 'regions', name: 'genes' }];
+  const warnings = oneCircleOmitted.map(({ name }) => ({ code: 'one_circle_input_not_drawn', message: `${name}: not drawn` }));
+  const [drawn] = drawnInputSummaries([summary({ oneCircleOmitted, warnings })]);
+  // The one-circle notice names these inputs: the warnings that left part of the input out do not repeat them.
+  assert.deepEqual(drawn.warningGroups, []);
+  assert.equal(oneCircleOmittedText(drawn),
+    'Not drawn on one circle: region annotation set "islands", Depth TSV "cover.depth.tsv", comparison "ring.fasta", '
+    + 'region annotation set "genes". They stay in this drawing and are drawn again when One circle is off.');
+  assert.equal(oneCircleOmittedText(drawn, 'regions'),
+    'Not drawn on one circle: region annotation set "islands", region annotation set "genes". They stay in this drawing '
+    + 'and are drawn again when One circle is off.');
+  assert.equal(oneCircleOmittedText(drawn, 'depth'),
+    'Not drawn on one circle: Depth TSV "cover.depth.tsv". They stay in this drawing and are drawn again when One circle is off.');
+  assert.equal(oneCircleOmittedText(summary(), 'depth'), '');
+  assert.equal(oneCircleOmittedText(null), '');
 });

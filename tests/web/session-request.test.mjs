@@ -2024,6 +2024,36 @@ assert.deepEqual(
     .files.c_conservation_fastas.map((files) => files.map((file) => file.data)),
   [[comparisonFastaB.data], [comparisonFasta.data]]
 );
+{
+  // OV-4086: one circle searches no ring, so a shown LOSAT ring reaches Python as its comparison sequences, in the
+  // order Generate draws the rings, and Python names each one it leaves out; a hidden ring is not named. The tables an
+  // earlier search derived are not sent: each ring is named once, by its sequences (OV-4082).
+  const oneCircleLosat = (enabled, derived = {}) => {
+    const saved = structuredClone({ form: state.form, adv: state.adv, rings: state.circularConservation });
+    Object.assign(state.form, { multi_record_canvas: true });
+    Object.assign(state.adv, { circular_record_layout: 'one_circle' });
+    state.circularConservation.enabled = enabled;
+    try {
+      return buildCanonicalRenderRequestRaw({
+        state, filesData: { ...filesData, c_conservation_fastas: [[comparisonFasta], [comparisonFastaB]], ...derived }
+      });
+    } finally {
+      Object.assign(state, { form: saved.form, adv: saved.adv, circularConservation: saved.rings });
+    }
+  };
+  for (const derived of [{}, { c_conservation_blasts: [blastTable, blastTable], c_conservation_blasts_source: 'losat-cache' }]) {
+    const shown = oneCircleLosat(true, derived);
+    const shownOptions = shown.renderRequest.diagramOptions;
+    assert.equal(shownOptions.conservationBlastFiles, undefined, 'one circle searches nothing and sends no derived table');
+    assert.deepEqual(
+      shownOptions.conservationFastaFiles?.map((files) => files.map(({ resourceId }) => shown.resources[resourceId].data)),
+      [[comparisonFastaB.data], [comparisonFasta.data]],
+      'each shown ring names its comparison sequences, in ring order'
+    );
+  }
+  assert.equal(oneCircleLosat(false).renderRequest.diagramOptions.conservationFastaFiles, undefined,
+    'a hidden ring is not one circle\'s to name');
+}
 // PR-B: a ring's comparison genome of two files writes both, in order, and the
 // Load projection reads both back into that ring (series B is the outer ring).
 // Not one of the characterized requests below.
