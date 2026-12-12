@@ -593,8 +593,9 @@ export const joinedRuleColor = (rule, type, palette) => {
 // The color a join of features of `type` into the Legend row of the color-rule group `group` (its name and the
 // color it draws that type in) writes (OV-3808): the type color value when one of `rules` in that group is of that
 // value for `type` (`joinedRuleColor`), or when the group is the type's own row or its "other" row in the type's
-// color and no rule draws it (the row of the features no rule colors), so the joined features stay in the row
-// after a palette change; else the group's color, also for such a row a rule of a hex color draws (OV-3810). The Legend Merge, the feature popup's pick of a group and "Use existing" read this one owner.
+// color and none of `rules` is in that group (its caption and the color it shows for `type`), so the joined features
+// stay in the row after a palette change; else the group's color, also when a rule of a hex color is in such a group,
+// drawn or not (OV-3810). The Legend Merge, the feature popup's pick of a group and "Use existing" read this one owner.
 /**
  * @param {readonly SpecificRuleInput[]} rules
  * @param {{ name: string, color: string }} group
