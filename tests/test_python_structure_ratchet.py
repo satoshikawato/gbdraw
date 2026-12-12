@@ -269,7 +269,6 @@ FUNCTION_STATEMENTS: dict[str, int] = {
     "gbdraw/session_io.py::migrate_session_annotation_targets": 71,
     "gbdraw/session_io.py::migrate_session_feature_edits": 78,
     "gbdraw/session_io.py::split_draft_into_modes": 73,
-    "gbdraw/session_migration.py::project_session_adjunct_for_current_write": 91,
     "gbdraw/session_request_codec.py::_decode_comparisons": 72,
     "gbdraw/session_request_codec.py::describe_canonical_request": 121,
     "gbdraw/session_request_codec.py::describe_canonical_typed_resources": 66,
