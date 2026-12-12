@@ -274,6 +274,7 @@ import {
   expandInputBytes,
   fileBackedDescriptor,
   fileBackedReaderOf,
+  resourcePayloadKey,
   validateWebFileBindings,
   webBindingInputSlot,
   webFileBindingsWithoutDepth
@@ -5464,7 +5465,9 @@ const generationResourceIdentity = (resource) => {
   const owner = /** @type {UnvalidatedFields<'arrayBuffer' | 'data' | 'encoding'>} */ (getResourcePayloadOwner(resource));
   const backing = /** @type {SessionResourceSource | null} */ (getSessionResourceSource(owner));
   if (backing?.descriptor) return { bindings: [backing.descriptor] };
-  if (typeof owner?.arrayBuffer === 'function'
+  // A File, or a Session resource that holds its payload: a Session file's entry (what Load commits, named by its
+  // reader as a view's source is) or encoded text.
+  if (typeof owner?.arrayBuffer === 'function' || fileBackedReaderOf(owner)
     || (typeof owner?.data === 'string' && owner?.encoding)) {
     return { bindings: [owner] };
   }
@@ -5498,7 +5501,7 @@ const compositionSourceIdentity = (source, resources) => {
       const part = /** @type {UnvalidatedFields<'data' | 'size' | 'encoding'>} */ (entry);
       return {
         // A file-backed part is named by its File's reader, not by its metadata.
-        payload: typeof part?.data === 'string' ? part.data : fileBackedReaderOf(part) ?? part,
+        payload: resourcePayloadKey(/** @type {RawSessionResourceDescriptor} */ (part)) ?? part,
         size: part?.size,
         encoding: part?.encoding || 'file'
       };
