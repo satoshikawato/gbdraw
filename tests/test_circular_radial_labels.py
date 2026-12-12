@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import re
 from copy import deepcopy
 from pathlib import Path
 
@@ -235,6 +236,48 @@ def test_candidate_extraction_runs_once_across_inner_radius_preflight(
     assert calls == 1
 
 
+def _rotated_tobacco_argv(tmp_path: Path, output: Path) -> list[str]:
+    """Docs recipe H-CLI-14: the tobacco plastome drawn from bp 5500, one feature placed outward, radial labels."""
+
+    repository = Path(__file__).parents[1]
+    placements = tmp_path / "placements.tsv"
+    placements.write_text(
+        "record\tfeature_selector\tplacement\tlevel\nNC_001879.2\tprotein_id=NP_054479.1\toutward\t1\n",
+        encoding="utf-8",
+    )
+    priority = tmp_path / "qualifier_priority.tsv"
+    priority.write_text("CDS\tgene,old_locus_tag\n", encoding="utf-8")
+    return [
+        "--gbk", str(repository / "tests/test_inputs/NC_001879.gbk"),
+        "-t", "builtin:plastid",
+        "-k", "CDS,rRNA,tRNA,tmRNA,ncRNA,misc_RNA,rep_origin",
+        "--track_type", "tuckin",
+        "--display_start_coordinate", "5500",
+        "--feature_placement_table", str(placements),
+        "--feature_overlap_tolerance_bp", "1",
+        "--resolve_overlaps",
+        "--gc",
+        "--no-skew",
+        "--labels", "both",
+        "--label_placement", "radial",
+        "--outer_label_x_radius_offset", "0.9",
+        "--outer_label_y_radius_offset", "0.9",
+        "--inner_label_x_radius_offset", "0.975",
+        "--inner_label_y_radius_offset", "0.975",
+        "--qualifier_priority", str(priority),
+        "--annotation_table", str(repository / "examples/nicotiana-tabacum-regions.tsv"),
+        "--circular_track_slot", "features:features@side=overlay,lane_direction=split",
+        "--circular_track_slot",
+        "plastome_regions:annotations@set_id=plastome_regions,side=inside,r=0.65,w=20px,inner_gap_px=1,"
+        "outer_gap_px=1,show_labels=true,padding_px=1,overflow=compress",
+        "--circular_track_slot",
+        "gc_content:dinucleotide_content@side=inside,r=0.56,w=0.08,nt=GC,legend_label=GC content",
+        "--legend", "none",
+        "--format", "svg",
+        "--output", str(output),
+    ]
+
+
 # The ribosomal protein cluster under ycf2 in the rotated tobacco plastome (docs recipe H-CLI-14, OV-3648): rpoA,
 # rps11, rpl36, rps8, rpl14, rpl16, rps3, rpl22, rps19, rpl2, rpl23 and tRNA-Ile, by feature id (the inverted-repeat
 # copies of rpl2, rpl23, rps19 and tRNA-Ile carry other ids).
@@ -264,46 +307,7 @@ def test_rotated_tobacco_plastome_keeps_its_south_inner_labels_over_their_featur
         return result
 
     monkeypatch.setattr(circular_labels_module, "place_radial_labels", captured)
-    repository = Path(__file__).parents[1]
-    placements = tmp_path / "placements.tsv"
-    placements.write_text(
-        "record\tfeature_selector\tplacement\tlevel\nNC_001879.2\tprotein_id=NP_054479.1\toutward\t1\n",
-        encoding="utf-8",
-    )
-    priority = tmp_path / "qualifier_priority.tsv"
-    priority.write_text("CDS\tgene,old_locus_tag\n", encoding="utf-8")
-    args = _get_args(
-        [
-            "--gbk", str(repository / "tests/test_inputs/NC_001879.gbk"),
-            "-t", "builtin:plastid",
-            "-k", "CDS,rRNA,tRNA,tmRNA,ncRNA,misc_RNA,rep_origin",
-            "--track_type", "tuckin",
-            "--display_start_coordinate", "5500",
-            "--feature_placement_table", str(placements),
-            "--feature_overlap_tolerance_bp", "1",
-            "--resolve_overlaps",
-            "--gc",
-            "--no-skew",
-            "--labels", "both",
-            "--label_placement", "radial",
-            "--outer_label_x_radius_offset", "0.9",
-            "--outer_label_y_radius_offset", "0.9",
-            "--inner_label_x_radius_offset", "0.975",
-            "--inner_label_y_radius_offset", "0.975",
-            "--qualifier_priority", str(priority),
-            "--annotation_table", str(repository / "examples/nicotiana-tabacum-regions.tsv"),
-            "--circular_track_slot", "features:features@side=overlay,lane_direction=split",
-            "--circular_track_slot",
-            "plastome_regions:annotations@set_id=plastome_regions,side=inside,r=0.65,w=20px,inner_gap_px=1,"
-            "outer_gap_px=1,show_labels=true,padding_px=1,overflow=compress",
-            "--circular_track_slot",
-            "gc_content:dinucleotide_content@side=inside,r=0.56,w=0.08,nt=GC,legend_label=GC content",
-            "--legend", "none",
-            "--format", "svg",
-            "--output", str(tmp_path / "rotated_placed_chloroplast"),
-        ]
-    )
-
+    args = _get_args(_rotated_tobacco_argv(tmp_path, tmp_path / "rotated_placed_chloroplast"))
     run_circular_from_namespace(args)
 
     cluster = [
@@ -318,3 +322,91 @@ def test_rotated_tobacco_plastome_keeps_its_south_inner_labels_over_their_featur
     # Before the fix: every offset 0 to +12 degrees, mean +5.6. Spread around the features: -6 to +6, mean 0.
     assert min(offsets) < -2.0 and max(offsets) < 8.0, offsets
     assert abs(sum(offsets) / len(offsets)) < 2.0, offsets
+
+
+def _block_outlines(svg_text: str) -> list[list[tuple[float, float]]]:
+    """The drawn feature blocks of a Circular SVG as polygons: its arcs (about the circle centre) in 0.25 degree steps."""
+
+    outlines = []
+    for element in re.findall(r'<path [^>]*data-gbdraw-feature-part="block"[^>]*/>', svg_text):
+        tokens = re.findall(r"[MLAz]|-?[0-9.]+(?:e-?[0-9]+)?", re.search(r' d="([^"]+)"', element).group(1))
+        points: list[tuple[float, float]] = []
+        index = 0
+        while index < len(tokens):
+            command = tokens[index]
+            if command in {"M", "L"}:
+                points.append((float(tokens[index + 1]), float(tokens[index + 2])))
+                index += 3
+            elif command == "A":
+                sweep = tokens[index + 5] == "1"
+                end = (float(tokens[index + 6]), float(tokens[index + 7]))
+                start_angle = math.atan2(points[-1][1], points[-1][0])
+                turn = (math.atan2(end[1], end[0]) - start_angle) % (2 * math.pi)
+                if not sweep:
+                    turn -= 2 * math.pi
+                radius = float(tokens[index + 1])
+                steps = max(1, int(abs(math.degrees(turn)) / 0.25))
+                points.extend(
+                    (radius * math.cos(start_angle + turn * step / steps), radius * math.sin(start_angle + turn * step / steps))
+                    for step in range(1, steps)
+                )
+                points.append(end)
+                index += 8
+            else:
+                index += 1
+        outlines.append(points)
+    return outlines
+
+
+def _inside(point: tuple[float, float], polygon: list[tuple[float, float]]) -> bool:
+    x, y = point
+    inside = False
+    for (x1, y1), (x2, y2) in zip(polygon, polygon[1:] + polygon[:1]):
+        if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):
+            inside = not inside
+    return inside
+
+
+def test_label_placement_reads_feature_blocks_where_they_are_drawn(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The intervals labels keep clear of lie where the blocks are drawn, also from a display start (OV-3861).
+
+    ``feature_block_intervals`` read the record's location; the rotated tobacco plastome draws its blocks 5,500 bp
+    on, so the clearance of labels looked at other blocks.
+    """
+
+    import gbdraw.diagrams.circular.assemble as assemble_module
+    from gbdraw.layout.circular import feature_block_intervals
+    from gbdraw.svg.circular_arcs import circle_point, position_angle
+
+    captured = []
+    original = assemble_module.prepare_label_list
+
+    def capture(*args, **kwargs):
+        captured.append(args[0])
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(assemble_module, "prepare_label_list", capture)
+    output = tmp_path / "rotated"
+    run_circular_from_namespace(_get_args(_rotated_tobacco_argv(tmp_path, output)))
+
+    svg_text = output.with_suffix(".svg").read_text(encoding="utf-8")
+    drawn: dict[str, list[list[tuple[float, float]]]] = {}
+    for element in re.findall(r'<path [^>]*data-gbdraw-feature-part="block"[^>]*/>', svg_text):
+        feature_id = re.search(r'data-gbdraw-feature-id="([^"]+)"', element).group(1)
+        drawn.setdefault(feature_id, []).extend(_block_outlines(element))
+    total_length = 155943
+    misplaced = []
+    for feature in captured[-1].values():
+        for _block, start, end in feature_block_intervals(feature, total_length):
+            outlines = drawn.get(str(feature.feature_hash), [])
+            middle_angle = position_angle((start + end) / 2.0, total_length)
+            if not any(
+                _inside(circle_point(0.5 * (min(radii) + max(radii)), middle_angle), outline)
+                for outline in outlines
+                for radii in ([math.hypot(x, y) for x, y in outline],)
+            ):
+                misplaced.append((feature.feature_hash, start, end))
+    assert captured and drawn
+    assert not misplaced, misplaced[:5]
