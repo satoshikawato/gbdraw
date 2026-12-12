@@ -79,46 +79,6 @@ export const dialogFocus = {
   }
 };
 
-// UI-02: a modal choice. The panel is the dialog, named by the heading and
-// described by the text that `labelledby` and `describedby` name. Escape and a
-// backdrop click emit `cancel`, which a use binds to its Cancel handler; a use
-// binds Tab to `trapDialogFocus`. While `busy` (a choice still applying), its
-// controls are disabled and it says so (D-12), or says `busyStatus` when a use
-// is busy with something else (the label fit dialog finishing a row, LP-D60). Focus stays in it: the panel
-// takes focus before the controls are disabled, so Escape still reaches the
-// dialog, and the first enabled control gets it back if the dialog stays open.
-export const ChoiceDialog = {
-  template: '#choice-dialog-template',
-  props: {
-    labelledby: { type: String, required: true },
-    describedby: { type: String, default: null },
-    busy: { type: Boolean, default: false },
-    busyStatus: { type: String, default: null },
-    // A wide panel, for a dialog that shows a table (Find in other files) instead of a few choices.
-    wide: { type: Boolean, default: false }
-  },
-  emits: ['cancel'],
-  /** @param {{ busy: boolean }} props */
-  setup(props) {
-    /** @type {{ value: HTMLElement | null }} */
-    const panel = ref(null);
-    const focusLost = () => !document.activeElement || document.activeElement === document.body;
-    watch(() => props.busy, async (/** @type {boolean} */ busy) => {
-      const element = panel.value;
-      if (!element) return;
-      if (busy) {
-        if (focusLost() || element.contains(document.activeElement)) element.focus({ preventScroll: true });
-        return;
-      }
-      await nextTick();
-      if (element.isConnected && (focusLost() || document.activeElement === element)) {
-        /** @type {HTMLElement | null} */ (element.querySelector('button:not(:disabled)'))?.focus({ preventScroll: true });
-      }
-    });
-    return { panel };
-  }
-};
-
 /** @param {Node} node @returns {string} */
 const visibleText = (node) => {
   if (node.nodeType === Node.TEXT_NODE) return node.textContent || '';
@@ -1230,6 +1190,54 @@ export const OperationError = {
     };
     return { model, title, recoveryText, diagnostics, details, diagnosticText, copyStatus,
       copyDiagnostics, selectDiagnostics };
+  }
+};
+
+// UI-02: a modal choice. The panel is the dialog, named by the heading and
+// described by the text that `labelledby` and `describedby` name. Escape and a
+// backdrop click emit `cancel`, which a use binds to its Cancel handler; a use
+// binds Tab to `trapDialogFocus`. While `busy` (a choice still applying), its
+// controls are disabled and it says so (D-12), or says `busyStatus` when a use
+// is busy with something else (the label fit dialog finishing a row, LP-D60). Focus stays in it: the panel
+// takes focus before the controls are disabled, so Escape still reaches the
+// dialog, and the first enabled control gets it back if the dialog stays open.
+// A use that stays open when its choice fails passes the error shown (`error`):
+// the dialog shows, under its choices, an error that came after it opened and
+// while no choice applies, the compact operation error (OV-4139). An error it
+// opened over belongs to something else and stays in the page's error card.
+export const ChoiceDialog = {
+  template: '#choice-dialog-template',
+  props: {
+    labelledby: { type: String, required: true },
+    describedby: { type: String, default: null },
+    busy: { type: Boolean, default: false },
+    busyStatus: { type: String, default: null },
+    // A wide panel, for a dialog that shows a table (Find in other files) instead of a few choices.
+    wide: { type: Boolean, default: false },
+    error: { type: null, default: null }
+  },
+  emits: ['cancel'],
+  components: { OperationError },
+  /** @param {{ busy: boolean, error: unknown }} props */
+  setup(props) {
+    const openedOver = props.error;
+    const choiceError = computed(() => (props.error && props.error !== openedOver && !props.busy ? props.error : null));
+    /** @type {{ value: HTMLElement | null }} */
+    const panel = ref(null);
+    const focusLost = () => !document.activeElement || document.activeElement === document.body;
+    watch(() => props.busy, async (/** @type {boolean} */ busy) => {
+      const element = panel.value;
+      if (!element) return;
+      if (busy) {
+        if (focusLost() || element.contains(document.activeElement)) element.focus({ preventScroll: true });
+        return;
+      }
+      await nextTick();
+      if (element.isConnected && (focusLost() || document.activeElement === element)) {
+        /** @type {HTMLElement | null} */ (element.querySelector('button:not(:disabled)'))?.focus({ preventScroll: true });
+      }
+    });
+    return { panel, choiceError };
   }
 };
 

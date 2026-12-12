@@ -17,3 +17,7 @@
 - Fixed: in the Web app, editing a color rule whose Legend item it shares with
   a feature type (the rule has the type's name and color) no longer removes
   that item from the Legend.
+- Fixed: in the Web app, when a choice in a Legend dialog (Color or Stroke
+  Change Scope, Legend Name Scope or Conflict, Reset Fill Color) fails and the
+  dialog stays open to try again, the dialog now shows the error under its
+  choices, with Details and Copy diagnostics.

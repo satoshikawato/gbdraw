@@ -8485,7 +8485,7 @@
                     </choice-dialog>
 
                     <!-- Feature Style Scope Dialog: the narrow scope first, the shared scopes grouped -->
-                    <choice-dialog v-if="featureStyleScopeDialog.show" :busy="dialogChoicePending" labelledby="feature-style-scope-title"
+                    <choice-dialog v-if="featureStyleScopeDialog.show" :busy="dialogChoicePending" :error="errorLog" labelledby="feature-style-scope-title"
                          @cancel="handleFeatureStyleScopeChoice('cancel')" @keydown.tab="trapDialogFocus"
                          class="fixed inset-0 bg-black/50 z-[60] flex items-center justify-center">
                             <h3 id="feature-style-scope-title" class="text-lg font-bold text-slate-800 mb-3">
@@ -8560,7 +8560,7 @@
                     </choice-dialog>
 
                     <!-- Legend Rename Dialog -->
-                    <choice-dialog v-if="legendRenameDialog.show" :busy="dialogChoicePending" labelledby="legend-rename-title" describedby="legend-rename-description"
+                    <choice-dialog v-if="legendRenameDialog.show" :busy="dialogChoicePending" :error="errorLog" labelledby="legend-rename-title" describedby="legend-rename-description"
                          @cancel="handleLegendRenameChoice('cancel')" @keydown.tab="trapDialogFocus"
                          class="fixed inset-0 bg-black/50 z-[65] flex items-center justify-center">
                             <h3 id="legend-rename-title" class="text-lg font-bold text-slate-800 mb-2">
@@ -8674,7 +8674,7 @@
                     </choice-dialog>
 
                     <!-- Reset Color Dialog -->
-                    <choice-dialog v-if="resetColorDialog.show" :busy="dialogChoicePending" labelledby="reset-color-title" describedby="reset-color-description"
+                    <choice-dialog v-if="resetColorDialog.show" :busy="dialogChoicePending" :error="errorLog" labelledby="reset-color-title" describedby="reset-color-description"
                          @cancel="handleResetColorChoice('cancel')" @keydown.tab="trapDialogFocus"
                          class="fixed inset-0 bg-black/50 z-[60] flex items-center justify-center">
                             <h3 id="reset-color-title" class="text-lg font-bold text-slate-800 mb-2">{{ t('Reset Fill Color') }}</h3>
@@ -10378,6 +10378,7 @@
         <div ref="panel" role="dialog" aria-modal="true" :aria-labelledby="labelledby" :aria-describedby="describedby" tabindex="-1"
              :aria-busy="busy ? 'true' : null" class="bg-white rounded-xl shadow-2xl p-6 mx-4" :class="wide ? 'w-full max-w-4xl' : 'max-w-md'">
             <fieldset :disabled="busy" class="contents [&_button:disabled]:opacity-60 [&_button:disabled]:cursor-wait"><slot></slot></fieldset>
+            <operation-error v-if="choiceError" compact :error="choiceError" class="mt-3"></operation-error>
             <p v-if="busy" role="status" class="mt-3 text-xs text-slate-500">{{ busyStatus || t('Applying an edit…') }}</p>
         </div>
     </div>
