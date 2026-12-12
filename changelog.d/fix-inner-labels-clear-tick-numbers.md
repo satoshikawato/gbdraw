@@ -11,9 +11,10 @@
 - Changed: Circular `--label_protection` has a new default, `auto` (web app
   **Label Protection** **Auto**): a white box, as `box` draws it, behind each
   inner label whose letters lie on a data track (GC content, GC or AT skew,
-  depth, feature density, a conservation ring, or the outline or line of an
-  annotation mark), so the letters stay readable there. A label that lies only
-  on the fill of an annotation band or highlight gets no box. No other label
+  depth, feature density, a conservation ring, the outline or line of an
+  annotation mark, or the lines of a hatched band or highlight), so the letters
+  stay readable there. A label that lies only on the plain fill of an
+  annotation band or highlight gets no box. No other label
   gets a box, the boxes move
   no label or track, and a box leaves a hole where a region label or a scale
   number lies under it. `--label_protection none` draws no box. A Session or

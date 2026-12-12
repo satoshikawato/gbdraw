@@ -1410,7 +1410,8 @@ def _mark_ink(
     fills: bool = True,
 ) -> list[CircularInk]:
     """What ``circular_annotation_track_content`` paints for one placement's mark: its band or highlight (its area
-    when filled and ``fills``, else its outline), or its line with its end caps."""
+    when filled and ``fills`` or when hatched, whose hatch is drawn lines, else its outline), or its line with its end
+    caps."""
 
     annotation = placement.annotation
     inks: list[CircularInk] = []
@@ -1424,7 +1425,7 @@ def _mark_ink(
             start_turn, end_turn = _turn(start, record_length), _turn(end, record_length)
             ends = _piece_ends(start, end, part)
             if annotation.mark in {"band", "highlight"}:
-                if fills and _band_fill(annotation.mark, style) != "none":
+                if (fills or style.hatch is not None) and _band_fill(annotation.mark, style) != "none":
                     inks.append(CircularInkRing(RadialBand(lane_inner - pad, lane_outer + pad), start_turn, end_turn))
                 elif pad > 0:
                     inks.extend(

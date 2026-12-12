@@ -275,10 +275,11 @@ drawn. The defaults are `under` and `box` in Linear, and `none` and `auto` in
 Circular, which draws no halo unless `halo` is chosen. `auto` draws the white
 box of `box` behind each Circular inner label whose letters lie on a data
 track (GC content, GC or AT skew, depth, feature density, a conservation ring,
-or the outline or line of an annotation mark) and behind no other label; a
-label that lies only on the fill of a band or highlight stays readable and gets
-no box. A radial label counts by its turned letters, not by an upright box
-around them. The boxes take no room, so no label or track moves. Only `auto` lets inner labels that move inside the
+the outline or line of an annotation mark, or the lines of a hatched band or
+highlight) and behind no other label; a label that lies only on the plain fill
+of a band or highlight stays readable and gets no box. A radial label counts by
+its turned letters, not by an upright box around them. The boxes take no room,
+so no label or track moves. Only `auto` lets inner labels that move inside the
 scale's numbers land on track paint; with `none`, `halo` or `box` they stay
 where they are drawn without that move when it would put one on paint. `none`
 draws no box anywhere. `under` draws a line under the letters of a horizontal label

@@ -336,6 +336,34 @@ def test_a_label_on_an_annotation_fill_gets_no_box_one_across_its_outline_does(
 
 
 @pytest.mark.circular
+def test_a_label_on_a_hatched_highlight_is_boxed_one_on_a_plain_fill_is_not(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Lambda's inner labels over a highlight filled plainly or hatched, with its default outline: a hatch is drawn
+    lines through the letters, so every label whose letters lie inside the highlight gets a box, and on the plain
+    fill none of them gains one (a label across the highlight's end lines is boxed for the outline in both)."""
+
+    columns = "set_id\tid\tmark\tstart\tend\tfill\tfill_opacity\thatch_angle\thatch_color\n"
+    tables = {}
+    for name, hatch in (("plain", "\t"), ("hatched", "45\t#7b68b5")):
+        tables[name] = tmp_path / f"{name}.tsv"
+        tables[name].write_text(
+            f"{columns}tint\tlate\thighlight\t{TINT_START}\t{TINT_END}\t#7b68b5\t0.18\t{hatch}\n", encoding="utf-8"
+        )
+    untinted, _ = _draw(tmp_path / "untinted", monkeypatch, LAMBDA, TINT_TRACKS)
+    plain, drawn = _draw(tmp_path / "plain", monkeypatch, LAMBDA, ("--annotation_table", str(tables["plain"]), *TINT_TRACKS))
+    hatched, _ = _draw(tmp_path / "hatched", monkeypatch, LAMBDA, ("--annotation_table", str(tables["hatched"]), *TINT_TRACKS))
+    start, end = TINT_START / drawn.total_length, TINT_END / drawn.total_length
+    turns = [(str(label["feature_id"]), _letter_turns(label, drawn.total_length)) for label in drawn.inner_labels]
+    across_ends = {feature_id for feature_id, (low, high) in turns if low < start < high or low < end < high}
+    on_tint = {feature_id for feature_id, (low, high) in turns if start < low and high < end} - across_ends
+
+    assert len(on_tint - _boxed(untinted)) >= 3
+    assert on_tint <= _boxed(hatched)
+    assert not on_tint & (_boxed(plain) - _boxed(untinted))
+
+
+@pytest.mark.circular
 def test_a_turned_label_is_boxed_by_its_letters_not_by_the_box_around_them(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

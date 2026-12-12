@@ -1483,7 +1483,7 @@ def _record_track_ink(
     """What the record's tracks paint, from the owners that draw them (D-18), read with the same slot sources
     the drawing reads (``_draw_resolved_circular_slot``); with ``data_paint``, only what the ``auto`` protection
     boxes an inner label on: the slots of ``DATA_TRACK_RENDERERS``, not the axis circle, and an annotation mark by
-    its outline and lines, not its fill.
+    its outline and lines, not its plain fill (a hatch is drawn lines and counts).
 
     It reads the radial layout's axis and resolved slots only, not the centre band or the outer content radius
     (OV-2111).
@@ -1627,8 +1627,8 @@ def _definition_lines_on_tracks(inks: Sequence[CircularInk], definition_text: Se
 
 
 # The renderers that draw a record's data (``_record_track_ink``): the ``auto`` protection boxes an inner label whose
-# letters lie on their paint; of an annotation mark, on its outline and lines, not on its fill, whose letters stay
-# legible. Feature blocks, the scale, the axis circle and spacers are not data.
+# letters lie on their paint; of an annotation mark, on its outline, lines and hatch, not on its plain fill, whose
+# letters stay legible. Feature blocks, the scale, the axis circle and spacers are not data.
 DATA_TRACK_RENDERERS: frozenset[str] = frozenset(
     {"dinucleotide_content", "dinucleotide_skew", "depth", "feature_density", "sequence_conservation", "annotations"}
 )
