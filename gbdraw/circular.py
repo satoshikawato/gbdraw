@@ -1697,7 +1697,8 @@ def run_circular_from_namespace(
     if args.preset == "overview":
         options = overview_tracks(options)
     request = _circular_request(args, inputs, options, out_formats, dpi, file_names)
-    return _circular_run_result(_render_circular(args, request), out_formats)
+    run_result = _circular_run_result(_render_circular(args, request), out_formats)
+    return replace(run_result, records_cli_invocation=args.preset is None)
 
 
 if __name__ == "__main__":
