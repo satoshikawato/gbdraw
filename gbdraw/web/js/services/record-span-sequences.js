@@ -5,6 +5,7 @@
 /** @import { RecordSpanRead, RecordSpanSequence, RecordSpanSequencesPayload, RecordSpanSequencesReply } from './diagram-worker-protocol.js' */
 /** @import { CommittedCanonicalSession } from './session-request.js' */
 import { diagnosticError } from '../utils/error-normalization.js';
+import { committedResourceReadNameMap } from './session-request.js';
 
 const FAILURE = /** @type {const} */ ({ stage: 'helper', operation: 'readRecordSpanSequences' });
 
@@ -56,6 +57,7 @@ export const readRecordSpanSequencesReply = (result, spans) => {
 export const requestRecordSpanSequences = async (committed, spans, runHelper) => {
   // A Result with no committed request (none generated or loaded) has no input to read.
   if (!committed) throw diagnosticError('RESOURCE_INVALID', {}, FAILURE);
-  const reply = await runHelper({ canonicalRequest: committed.renderRequest, resources: committed.resources, spans });
+  const reply = await runHelper({ canonicalRequest: committed.renderRequest, resources: committed.resources,
+    resourceNames: committedResourceReadNameMap(committed), spans });
   return readRecordSpanSequencesReply(reply?.result, spans);
 };

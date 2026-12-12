@@ -25,6 +25,7 @@ import {
 } from './file-content-cache.js';
 
 import { isInputExpansionRefusal } from './session-resource-backing.js';
+import { committedResourceReadNameMap } from './session-request.js';
 /** @import { FileLike, RawSessionResourceDescriptor } from './session-resource-backing.js' */
 /** @import { GenerationPayload } from './diagram-generation.js' */
 /** @import { CanonicalRecord } from '../contracts/request.generated.js' */
@@ -1094,6 +1095,8 @@ export const planRingScales = (reference, rings, program) => {
       referenceSources: reference.sources,
       // The transport validates each descriptor when it stages it.
       resources: /** @type {NonNullable<GenerationPayload['resources']>} */ (reference.resources),
+      // A draft built from Files has no Web file bindings: a resource is read by its File's name, else its descriptor's.
+      resourceNames: committedResourceReadNameMap({ resources: reference.resources }),
       rings: ringInputs
     });
     return readRingScales(result, rings.length);

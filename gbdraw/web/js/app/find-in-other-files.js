@@ -10,6 +10,7 @@ import { t, tm, tn } from '../utils/i18n.js';
 import { reactive } from '../utils/reactivity.js';
 import { resolveComparisonThresholds } from '../mode-profiles.js';
 import { formatRecordLength } from '../services/record-options.js';
+import { committedResourceReadNameMap } from '../services/session-request.js';
 import {
   LOCATE_OPERATION, fileNamesOf, locateLosatJobs, locateOutcomes, readDrawingReply, readFilesReply, readPlanReply,
   readReferenceReply, readSearchPlanReply, referenceWindowOf, wholeNumber
@@ -441,7 +442,8 @@ export const createFindInOtherFiles = ({
     begin: () => ++request,
     current: (mine) => mine === request,
     step: async (sent, locate) => (await runLocateStep({
-      canonicalRequest: sent.envelope.renderRequest, resources: sent.envelope.resources, locate
+      canonicalRequest: sent.envelope.renderRequest, resources: sent.envelope.resources,
+      resourceNames: committedResourceReadNameMap(sent.envelope), locate
     })).result,
     fail: (error) => { Object.assign(dialog, { status: 'error', message: failureText(error) }); }
   };

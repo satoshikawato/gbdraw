@@ -12,10 +12,11 @@ import { canonicalRecordReverseComplement } from '../services/record-display-mod
 import { recordKeyExpansion } from '../services/record-draw-selection.js';
 import { recordKeyBelongsToRequest } from '../services/feature-placement.js';
 import { computed, ref } from '../utils/reactivity.js';
+import { committedResourceReadNameMap } from '../services/session-request.js';
 
 /** @import { CommittedCanonicalSession, RecordPlacementStart } from '../services/session-request.js' */
 /** @import { CanonicalRenderRequest } from '../contracts/request.generated.js' */
-/** @import { HelperPayload } from '../services/diagram-generation.js' */
+/** @import { GenerationPayload } from '../services/diagram-generation.js' */
 /** @import { Ref } from '../utils/reactivity.js' */
 
 /**
@@ -54,7 +55,8 @@ import { computed, ref } from '../utils/reactivity.js';
  * @typedef {object} FeatureAnchorHelperPayload
  * @property {CommittedCanonicalSession['renderRequest']} canonicalRequest
  * @property {string} selector
- * @property {HelperPayload['resources']} resources
+ * @property {GenerationPayload['resources']} resources
+ * @property {Readonly<Record<string, string>>} resourceNames The name each resource is read by (`committedResourceReadNameMap`).
  */
 /**
  * @typedef {object} FeatureAnchorPreview A resolved selector, waiting for Apply or Cancel.
@@ -221,7 +223,8 @@ export const createFeatureAnchorAction = ({
       const reply = await runHelperOperation(resolveOperation, {
         canonicalRequest: canonical.renderRequest, selector: selector.value,
         // The Worker stages the committed resource descriptors as Generate does.
-        resources: /** @type {HelperPayload['resources']} */ (canonical.resources) });
+        resources: /** @type {GenerationPayload['resources']} */ (canonical.resources),
+        resourceNames: committedResourceReadNameMap(canonical) });
       if (expected !== actionId) return { status: 'stale' };
       const checked = validateFeatureAnchorReply(reply?.result, canonical.renderRequest.records);
       // A record of the request that draws every record of its file is drawn as its members, one by one: Apply would

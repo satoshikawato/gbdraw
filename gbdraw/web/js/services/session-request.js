@@ -1318,17 +1318,35 @@ export const boundResourceFileNames = (bindings) => {
  * name, else its original name, else its stored name without the "<ID>-" prefix (Python's `loaded_resource_names`).
  * Save keeps it (`keepCommittedReadNames`), and a run of the committed request stages each file under it, as the
  * depth reader reads a file's format from its name.
- * @param {{
- *   readonly webFiles?: Readonly<{ bindings?: unknown, resourceOriginalNames?: Readonly<Record<string, unknown>> }> | null,
- *   readonly resources: Readonly<Record<string, { readonly name?: unknown }>>
- * }} committed
+ * @param {ResourceEnvelope} committed
  * @returns {(id: string) => string}
  */
 export const committedResourceReadNames = ({ webFiles, resources }) => {
   const bound = boundResourceFileNames(webFiles?.bindings);
-  const originalNames = webFiles?.resourceOriginalNames || {};
+  const originalNames = isPlainRecord(webFiles?.resourceOriginalNames) ? webFiles.resourceOriginalNames : {};
   return (id) => normalizeOriginalResourceName(bound.get(id) ?? '')
-    || loadedResourceFileName(originalNames, id, resources[id].name);
+    || loadedResourceFileName(originalNames, id, /** @type {{ readonly name?: unknown }} */ (resources[id]).name);
+};
+
+/**
+ * A request's resources with the Web file bindings of its drawing (absent for a draft projection): what a run stages.
+ * @typedef {{
+ *   readonly webFiles?: Readonly<Record<string, unknown>> | null,
+ *   readonly resources: Readonly<Record<string, unknown>>
+ * }} ResourceEnvelope
+ */
+
+/**
+ * `committedResourceReadNames` of each resource of an envelope, by resource ID: the names every render and helper run
+ * stages the envelope's resources under (`resourceNames`), so a resource without a File is read by the name Load gave
+ * its file (OV-4149). A value that is not a descriptor gets no name; the staging refuses it.
+ * @param {ResourceEnvelope} envelope
+ * @returns {Readonly<Record<string, string>>}
+ */
+export const committedResourceReadNameMap = (envelope) => {
+  const readName = committedResourceReadNames(envelope);
+  return Object.fromEntries(Object.entries(envelope.resources)
+    .filter(([, descriptor]) => isPlainRecord(descriptor)).map(([id]) => [id, readName(id)]));
 };
 
 /**

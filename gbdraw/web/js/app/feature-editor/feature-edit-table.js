@@ -1,5 +1,7 @@
 // @ts-check
 /** @import { WebState } from '../../state.js' */
+/** @import { FeatureOverrideTableHelperPayload } from '../../services/diagram-worker-protocol.js' */
+/** @import { CommittedCanonicalSession } from '../../services/session-request.js' */
 /** @import { ShowNotice } from '../app-messages.js' */
 import { buildFeatureOverrideTable } from '../run-info.js';
 import {
@@ -14,6 +16,7 @@ import { diagnosticError, normalizeUserFacingError } from '../../utils/error-nor
 import { createRetryCopyHold, helperInputFile, holdFileCopy } from '../../services/file-content-cache.js';
 import { downloadTextFile } from '../../services/text-download.js';
 import { featureEditsOf } from '../../services/drawing/feature-edits.js';
+import { committedResourceReadNameMap } from '../../services/session-request.js';
 import { errorText } from '../../utils/error-text.js';
 import { joinSentences, t, tn } from '../../utils/i18n.js';
 /** @import { FeatureOverrideDraftRow } from '../../contracts/session.generated.js' */
@@ -74,10 +77,10 @@ export const replaceFeatureEdits = (slice, rows, records) => {
  *   the members of the Web state (`state.js`) the table actions read
  * @property {(value?: any) => { value: any }} ref Vue `ref`
  * @property {<T>(getter: () => T) => { value: T }} computed Vue `computed`
- * @property {() => Record<string, any> | null} getCommittedSession The committed canonical Session (render request and resources).
+ * @property {() => CommittedCanonicalSession | null} getCommittedSession The committed canonical Session (render request and resources).
  * @property {((resourceId: string, kind: 'genbank' | 'fasta') => number | Promise<number>) | null} [readResourceRecordCount]
  *   Counts the records of a committed resource, for the Source recipe checks of the export.
- * @property {((payload: Record<string, any>) => Promise<{ result?: any }>) | null} [readFeatureOverrideTable]
+ * @property {((payload: FeatureOverrideTableHelperPayload) => Promise<{ result?: any }>) | null} [readFeatureOverrideTable]
  *   The diagram helper that reads a Feature Edits TSV (R7).
  * @property {() => any} projectFeatureEdits The root's projection of loaded feature edits onto the displayed Result (R3).
  * @property {ShowNotice} [showNotice] The root's notice banner: a table import or export reports there.
@@ -150,7 +153,8 @@ export const createFeatureEditTableActions = ({
       const response = await /** @type {NonNullable<typeof readFeatureOverrideTable>} */ (readFeatureOverrideTable)({
         files: [await helperInputFile('featureOverrides', file)],
         canonicalRequest: committed.renderRequest,
-        resources: committed.resources
+        resources: committed.resources,
+        resourceNames: committedResourceReadNameMap(committed)
       });
       // A Generate that finished meanwhile names other records.
       if (getCommittedSession() !== committed || state.sessionOperationAvailability()) return false;

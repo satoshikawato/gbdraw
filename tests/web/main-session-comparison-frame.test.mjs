@@ -102,9 +102,11 @@ test('Python converts each drawing whose protein results touch a reversed record
   const forward = protein(47, false);
   const { calls, convert } = proteinConverter({ table: { data: base64('F\n'), size: 2 } });
   const converted = await convertStoredProteinResultFrames({ version: 47, inDrawnFrame: true }, [shown, null, forward, kept], { convert });
+  // Each resource is staged under the name its stored drawing reads it by.
+  const resourceNames = { q: 'q.gb', s: 's.gb', table: 'table.tsv' };
   assert.deepEqual(calls, [
-    { version: 47, canonicalRequest: shown.renderRequest, resources: shown.resources },
-    { version: 47, canonicalRequest: kept.renderRequest, resources: kept.resources }
+    { version: 47, canonicalRequest: shown.renderRequest, resources: shown.resources, resourceNames },
+    { version: 47, canonicalRequest: kept.renderRequest, resources: kept.resources, resourceNames }
   ]);
   assert.deepEqual([...converted], [['table', { data: base64('F\n'), size: 2 }]]);
   // A Session 48 and a drawing that touches no reversed record start nothing.

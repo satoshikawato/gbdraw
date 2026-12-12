@@ -9,6 +9,7 @@
 /** @import { Wording } from '../utils/i18n.js' */
 import { diagnosticError } from '../utils/error-normalization.js';
 import { msg, t, tm } from '../utils/i18n.js';
+import { committedResourceReadNameMap } from '../services/session-request.js';
 
 const ORIENTATION_FAILURE = /** @type {const} */ ({ stage: 'helper', operation: 'decideAutoOrientation' });
 
@@ -112,7 +113,8 @@ export const createRecordAutoOrientation = ({
     try {
       const reply = readAutoOrientationReply(
         (await decideOrientation({
-          canonicalRequest: committed.renderRequest, resources: committed.resources
+          canonicalRequest: committed.renderRequest, resources: committed.resources,
+          resourceNames: committedResourceReadNameMap(committed)
         }))?.result,
         () => diagnosticError('RESULT_INVALID', {}, ORIENTATION_FAILURE)
       );

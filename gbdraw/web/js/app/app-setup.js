@@ -42,6 +42,7 @@ import { catalogNameIndex } from '../services/feature-catalog.js';
 import { labelCapacityNoticeText, labelFitNoticeText } from '../services/label-fit.js';
 import { prefetchPyodideBootAssets } from '../services/pyodide-assets.js';
 import { PNG_DPI_CHOICES } from '../services/session-active-config-contract.js';
+import { committedResourceReadNameMap } from '../services/session-request.js';
 import { createSettingsPaneController } from './settings-pane.js';
 import {
   createLinearComparisonFocus, createLinearComparisonTimeline, createLinearComparisonView, createLinearLayoutReaders,
@@ -479,9 +480,10 @@ const planLinearUnits = (payload) => runDiagramHelperOperation(DIAGRAM_HELPER_OP
  * @param {GenomeScaleRequest & { readOfDrawing: ArtifactSlotStore['readOfDrawing'] }} request
  */
 const planDraftGenomeScales = async (drawing, { program, ...facts }) => {
-  const { envelope: { renderRequest, resources } } = await projectDraftRequest(state, drawing, { ...facts, planLinearUnits });
+  const { envelope } = await projectDraftRequest(state, drawing, { ...facts, planLinearUnits });
   return (await runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.PLAN_GENOME_SCALES, {
-    canonicalRequest: renderRequest, resources: /** @type {GenerationPayload['resources']} */ (resources), program
+    canonicalRequest: envelope.renderRequest, resources: /** @type {GenerationPayload['resources']} */ (envelope.resources),
+    resourceNames: committedResourceReadNameMap(envelope), program
   })).result;
 };
 /**
@@ -531,7 +533,9 @@ const ruleSynthesisHelper = (operation) => async (/** @type {object} */ request)
 // FASTA, and Interactive SVG export. The one door keeps each reply while the same Result is shown.
 /** @type {Parameters<typeof catalogSequenceHelpers>[0]} */
 const runCatalogSequenceHelper = (operation, payload) => runDiagramHelperOperation(operation, { ...payload, resources: /** @type {GenerationPayload['resources']} */ (payload.resources) });
-const catalogSequences = createCatalogSequences({ getCommittedSession: getCommittedCanonicalSession, helpers: catalogSequenceHelpers(runCatalogSequenceHelper, DIAGRAM_HELPER_OPERATIONS) });
+const catalogSequences = createCatalogSequences({ getCommittedSession: getCommittedCanonicalSession,
+  helpers: catalogSequenceHelpers(runCatalogSequenceHelper, DIAGRAM_HELPER_OPERATIONS),
+  resourceNamesOf: committedResourceReadNameMap });
 const sequenceReads = createSequenceReads({ readFeatures: catalogSequences.readFeatures, readSpans: catalogSequences.readSpans,
   copyPending: copyPendingTextToClipboard, downloadText: downloadTextFile, isShown: (popup) => state.clickedFeature.value === popup });
 // The annotation sets of the committed request the shown Result was made from (Sequence search names a new set apart).
@@ -1365,9 +1369,8 @@ export const createAppSetup = () => {
     readDrawnTracks,
     getCommittedSession: getCommittedCanonicalSession,
     readResourceRecordCount: readCommittedResourceRecordCount,
-    readFeatureOverrideTable: (payload) => runDiagramHelperOperation(
-      DIAGRAM_HELPER_OPERATIONS.READ_FEATURE_OVERRIDE_TABLE, payload
-    ),
+    readFeatureOverrideTable: (payload) => runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.READ_FEATURE_OVERRIDE_TABLE,
+      { ...payload, resources: /** @type {GenerationPayload['resources']} */ (payload.resources) }),
     isCurrentFeature: isCurrentResultFeature,
     isPatternEditAvailable: () => !sessionImportPending.value,
     nextTick,
