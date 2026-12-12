@@ -97,6 +97,7 @@ def main() -> None:
     primary = CompositionItem("primary", Aabb(10.0, 20.0, 110.0, 100.0))
     legend = CompositionItem("legend", Aabb(-2.0, -5.0, 28.0, 15.0))
     title = CompositionItem("title", Aabb(-5.0, -10.0, 55.0, 10.0))
+    fractional_primary = Aabb(46.472264471960884, 24.396888244509327, 934.5771729675101, 395.2363551974866)
     cases = [
         _case(
             "dock",
@@ -146,6 +147,18 @@ def main() -> None:
                 legend=CompositionItem("legend", Aabb(0.0, 0.0, 50.0, 30.0)),
                 legend_placement=LegendPlacement.UPPER_RIGHT,
                 overlay_obstacles=(Aabb(40.0, 25.0, 160.0, 95.0), Aabb(150.0, 0.0, 170.0, 10.0)),
+            ),
+        ),
+        _case(
+            # The record box, the only obstacle, has edges that are not integers: the Legend's far edge just past it
+            # rounds one ulp into the clearance, and the Legend steps out of it (OV-4183). The Web rebuilds obstacles
+            # from their recorded final bounds, which can move an edge by an ulp (OV-4186); this case's survive.
+            "canvas_growth_fractional_edge",
+            CompositionRequest(
+                primary=CompositionItem("primary", fractional_primary),
+                legend=CompositionItem("legend", Aabb(0.0, -10.0, 237.9309648624661, 185.4851617043708)),
+                legend_placement=LegendPlacement.UPPER_LEFT,
+                overlay_obstacles=(fractional_primary,),
             ),
         ),
         _case(

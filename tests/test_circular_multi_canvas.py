@@ -4272,8 +4272,9 @@ def test_title_clears_a_corner_legend_grown_onto_its_side(
     """A corner Legend that the planner moved above or below the records keeps the title outside it (OV-1605)."""
     names = ("NC_001416.gb", "NC_005856.1.gb", "NC_005859.1.gb") if grid else ("NC_001416.gb",)
     records = [next(SeqIO.parse(Path("tests/test_inputs") / name, "genbank")) for name in names]
-    # A 20 px Legend is too large for the records' corner, so the planner grows the canvas for it.
-    legend_font_size = {"objects.legends.font_size.long": 20.0, "objects.legends.font_size.short": 20.0}
+    # A 40 px Legend fits neither in the records' corner nor beside them for less area, so the planner grows the
+    # canvas on the title's side for it. A 20 px one now goes beside the grid's top record (OV-3905; pinned below).
+    legend_font_size = {"objects.legends.font_size.long": 40.0, "objects.legends.font_size.short": 40.0}
     options: dict[str, Any] = {
         "cfg": apply_config_overrides(None, legend_font_size),
         "legend": corner,
@@ -4303,6 +4304,38 @@ def test_title_clears_a_corner_legend_grown_onto_its_side(
     assert not _boxes_overlap(title, legend), f"title {title} overlaps the Legend {legend}"
     gap = legend[1] - title[3] if title_position == "top" else title[1] - legend[3]
     assert gap == pytest.approx(DEFAULT_COMPOSITION_SPACING.stack_gap_px)
+
+
+@pytest.mark.circular
+def test_grid_corner_legend_grows_sideways_beside_its_top_record() -> None:
+    """A 20 px Legend at upper_left of a three-row grid goes beside the top record, top-aligned with the records,
+    and the canvas grows sideways only as far as the Legend needs, not by its height above the title (OV-3905)."""
+    names = ("NC_001416.gb", "NC_005856.1.gb", "NC_005859.1.gb")
+    records = [next(SeqIO.parse(Path("tests/test_inputs") / name, "genbank")) for name in names]
+    legend_font_size = {"objects.legends.font_size.long": 20.0, "objects.legends.font_size.short": 20.0}
+    canvas = assemble_circular_diagram_from_records(
+        records,
+        CircularAssemblyInputs(
+            cfg=apply_config_overrides(None, legend_font_size),
+            legend="upper_left",
+            plot_title=_LONG_PLOT_TITLE,
+            plot_title_position="top",
+        ),
+        layout=CircularMultiRecordOptions(multi_record_positions=["#1@1", "#2@2", "#3@3"]),
+    )
+    metadata = _composition_metadata(ET.fromstring(canvas.tostring()))
+    primary = _composition_item_bounds(metadata, "primary")
+    legend = _composition_item_bounds(metadata, "legend")
+    title = _composition_item_bounds(metadata, "title")
+    clearance = DEFAULT_COMPOSITION_SPACING.overlay_clearance_px
+
+    assert legend[1] == pytest.approx(primary[1])
+    assert primary[0] - legend[0] == pytest.approx(19.0, abs=0.1)
+    assert title[3] + DEFAULT_COMPOSITION_SPACING.title_gap_px == pytest.approx(primary[1])
+    for obstacle in metadata["overlayObstacles"]:
+        box = (obstacle["x"], obstacle["y"], obstacle["x"] + obstacle["width"], obstacle["y"] + obstacle["height"])
+        grown = (box[0] - clearance, box[1] - clearance, box[2] + clearance, box[3] + clearance)
+        assert not _boxes_overlap(legend, grown), f"Legend {legend} within {clearance} px of {box}"
 
 
 @pytest.mark.circular
