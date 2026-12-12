@@ -4,6 +4,7 @@ import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { makeTempDir } from './helpers/temp-dir.cjs';
+import { copyImportClosure } from './helpers/module-closure.mjs';
 
 const repoRoot = process.cwd();
 const tempDir = await makeTempDir('gbdraw-session-feature-metadata-');
@@ -109,6 +110,8 @@ for (const name of ['services/legend-row-names.js', 'services/specific-color-rul
   'services/rule-matchers.js', 'services/feature-selector.js', 'utils/color-utils.js', 'utils/i18n.js', 'utils/named-colors.js', 'utils/tsv-cell.js']) {
   await copyModule(`gbdraw/web/js/${name}`, name);
 }
+// rule-matchers.js keys its results by the row identity that feature-catalog.js owns.
+await copyImportClosure(tempDir, ['services/rule-matchers.js']);
 
 const {
   alignRecoveredFeatureIdsToRenderedSvg,
@@ -204,23 +207,35 @@ const {
   assert.deepEqual(normalizeGenerationResponse(legacyResults), {
     results: legacyResults,
     metadata: {},
-    artifactIdentity: null
+    artifactIdentity: null,
+    ruleRowsRevision: null
   });
   const metadata = { trackSlotGeometry: { schema: 1, mode: 'linear', records: [] }, annotationWarnings: [{ code: 'feature_selector_unmatched', setId: 's', annotationId: 'a', recordId: 'r', recordIndex: 0, missingCount: 1, message: 'Skipped annotation: 1 feature selector(s) unmatched.', resultIndex: 0, resultName: 'out.svg' }] };
   // The feature catalog travels beside the metadata (step 3a).
   const featureCatalog = { schema: 4, items: [] };
+  // Python names the rows of every drawn reply (`rule_rows_revision`): a drawn reply without one is malformed.
+  const ruleRowsRevision = 'a'.repeat(64);
   assert.deepEqual(
-    normalizeGenerationResponse({ results: legacyResults, metadata, featureCatalog }),
-    { results: legacyResults, metadata: { ...metadata, featureCatalog }, artifactIdentity: null }
+    normalizeGenerationResponse({ results: legacyResults, metadata, featureCatalog, ruleRowsRevision }),
+    { results: legacyResults, metadata: { ...metadata, featureCatalog }, artifactIdentity: null, ruleRowsRevision }
   );
+  for (const unnamed of [undefined, null, '', 'rows']) {
+    assert.throws(
+      () => normalizeGenerationResponse({ results: legacyResults, metadata, featureCatalog, ruleRowsRevision: unnamed }),
+      (error) => error.code === 'RESULT_INVALID' && error.stage === 'result-admission'
+    );
+  }
   // A catalog inside the metadata is the removed shape.
   assert.throws(
-    () => normalizeGenerationResponse({ results: legacyResults, metadata: { ...metadata, featureCatalog }, featureCatalog }),
+    () => normalizeGenerationResponse({
+      results: legacyResults, metadata: { ...metadata, featureCatalog }, featureCatalog, ruleRowsRevision
+    }),
     (error) => error.code === 'RESULT_INVALID' && error.stage === 'result-admission'
   );
   assert.throws(
     () => normalizeGenerationResponse({
-      results: legacyResults, metadata, featureCatalog, featureCatalogRevision: { revision: 'e:1', sha256: 'x', bytes: 1 }
+      results: legacyResults, metadata, featureCatalog, featureCatalogRevision: { revision: 'e:1', sha256: 'x', bytes: 1 },
+      ruleRowsRevision
     }),
     (error) => error.code === 'RESULT_INVALID' && error.stage === 'result-admission'
   );
@@ -228,7 +243,8 @@ const {
   assert.deepEqual(normalizeGenerationResponse(errorPayload), {
     results: errorPayload,
     metadata: {},
-    artifactIdentity: null
+    artifactIdentity: null,
+    ruleRowsRevision: null
   });
   // Step 3b S: a Result is its document pieces; the children texts arrive in
   // one UTF-8 buffer and are decoded once each.
@@ -246,7 +262,8 @@ const {
       segments: children
     }],
     metadata: new TextEncoder().encode(JSON.stringify(metadata)),
-    featureCatalog: new TextEncoder().encode(JSON.stringify(featureCatalog)).buffer
+    featureCatalog: new TextEncoder().encode(JSON.stringify(featureCatalog)).buffer,
+    ruleRowsRevision
   };
   const decoded = normalizeGenerationResponse(reply);
   // The reply lets go of each buffer as it is decoded: the buffers it holds are detached.
@@ -264,7 +281,8 @@ const {
       [SEGMENTS]: new Map()
     }],
     metadata: { ...metadata, featureCatalog },
-    artifactIdentity: null
+    artifactIdentity: null,
+    ruleRowsRevision
   });
 }
 

@@ -80,7 +80,8 @@ class FakeWorker {
         results: {
           results: [{ name: 'shared.svg', content: '<svg></svg>' }],
           metadata: {},
-          featureCatalog: { schema: 4, items: [] }
+          featureCatalog: { schema: 4, items: [] },
+          ruleRowsRevision: 'a'.repeat(64)
         }
       }));
     }
@@ -151,8 +152,8 @@ const pendingHelperA = runDiagramHelperOperation(
   { entry: {}, identityManifest: {} }
 );
 const pendingHelperB = runDiagramHelperOperation(
-  DIAGRAM_HELPER_OPERATIONS.EVALUATE_RULES,
-  { features: [], rules: [], kind: 'color' }
+  DIAGRAM_HELPER_OPERATIONS.CHECK_EXPORT_LIMIT,
+  {}
 );
 const rejectedA = assert.rejects(pendingHelperA, /disposed/);
 const rejectedB = assert.rejects(pendingHelperB, /disposed/);

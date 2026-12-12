@@ -1061,8 +1061,8 @@ test('Generate materializes only required resources and reuses one Worker', asyn
       runDiagramHelperOperation
     } = await import('/gbdraw/web/js/services/diagram-generation.js');
     const helper = await runDiagramHelperOperation(
-      DIAGRAM_HELPER_OPERATIONS.EVALUATE_RULES,
-      { features: [], rules: [], kind: 'color' }
+      DIAGRAM_HELPER_OPERATIONS.CHECK_EXPORT_LIMIT,
+      { format: 'pdf', width: 100, height: 100 }
     );
     const beforeSecond = history.getDiagnostics();
     const undoCountBeforeSecond = history.getUndoCount();
@@ -1139,7 +1139,7 @@ test('Generate materializes only required resources and reuses one Worker', asyn
         redoEdit,
         afterRedoEdit
       },
-      helperAnswered: Array.isArray(helper?.result?.matches),
+      helperAnswered: helper?.result?.ok === true,
       errorSummary: String(app.errorLog?.summary || '')
     };
   });

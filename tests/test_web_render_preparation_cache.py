@@ -7,7 +7,7 @@ import json
 from collections import OrderedDict
 from dataclasses import replace
 from pathlib import Path
-from typing import Callable
+from typing import Callable, cast
 
 from Bio import SeqIO
 from Bio.Seq import Seq
@@ -60,7 +60,7 @@ import gbdraw.api.prepared as prepared_module
 from gbdraw.io import record_sequences
 import gbdraw.api.request_render as request_render_module
 import gbdraw.web_support.request_render as web_request_render_module
-from gbdraw.api.request_render import normalize_request_records, plan_request
+from gbdraw.api.request_render import normalize_request_records, plan_request, resolve_request_records
 from gbdraw.features.overrides import FeatureOverride
 from gbdraw.io.regions import parse_region_spec
 from gbdraw.io.record_select import parse_record_selector
@@ -2690,6 +2690,94 @@ def _drawings(reply: dict[str, object]) -> list[str]:
     results = reply["results"]
     assert isinstance(results, list)
     return [web_result_svg(result) for result in results]
+
+
+# The rule rows revision: the rows the page's color, visibility and label rules
+# are matched over (catalog_sequences.evaluate_catalog_rules) stay the rows of
+# the reply's revision while the request draws the same records.
+
+
+def _rows_request(
+    source: Path,
+    *,
+    overrides: tuple[FeatureOverride, ...] = (),
+    selector: str | None = None,
+    region: str | None = None,
+    reverse: bool = False,
+) -> LinearDiagramRequest:
+    return LinearDiagramRequest(
+        records=(
+            RecordInput(
+                source=GenBankInputSource(source),
+                selector=parse_record_selector(selector) if selector else None,
+                region=parse_region_spec(region) if region else None,
+                presentation=RecordPresentation(reverse_complement=reverse),
+                record_key="record-1",
+            ),
+        ),
+        options=LinearDiagramOptions(config_overrides={"labels.linear.scope": "all"}, feature_overrides=overrides),
+        output=RenderOutputRequest(output_prefix="rule-rows", formats=("svg",)),
+    )
+
+
+def test_the_rule_rows_revision_names_the_rows_rules_are_matched_over(tmp_path: Path) -> None:
+    """D-103: a label text edit or a Feature Edits table that changes no record keeps the revision (the
+    rows are equal); another record, crop, orientation or source file gives another (the rows differ)."""
+
+    from gbdraw.web_support.catalog_sequences import _rule_rows
+
+    source = tmp_path / "records.gbk"
+    other = tmp_path / "other.gbk"
+    _write_genbank(source, (_record("rows-a"), _record("rows-b")))
+    _write_genbank(other, (_record("rows-a", product="another product"), _record("rows-b")))
+
+    def rows_of(request: LinearDiagramRequest) -> object:
+        return _rule_rows(resolve_request_records(request))
+
+    base = _rows_request(source, selector="#1")
+    cds, rrna = list(cast("dict[tuple[str, str], object]", rows_of(base)))
+    label_text = (FeatureOverride(*cds, label_text="Renamed CDS"),)
+    feature_table = (
+        FeatureOverride(*cds, label_visibility="on", label_text="Table label"),
+        FeatureOverride(*rrna, feature_visibility="off"),
+    )
+    same = {
+        "base": base,
+        "label text": _rows_request(source, selector="#1", overrides=label_text),
+        "feature edits table": _rows_request(source, selector="#1", overrides=feature_table),
+    }
+    changed = {
+        "record selection": _rows_request(source, selector="#2"),
+        "crop": _rows_request(source, region="rows-a:1-300"),
+        "orientation": _rows_request(source, selector="#1", reverse=True),
+    }
+    cache = PreparedBiologicalInputCache()
+    revisions: dict[str, object] = {}
+    for index, (name, request) in enumerate({**same, **changed}.items(), start=1):
+        reply, _ = _render(
+            tmp_path, cache, drawing_view(_embedded(build_session_document(request))), request_id=index
+        )
+        revisions[name] = reply["ruleRowsRevision"]
+    other_reply, _ = _render(
+        tmp_path, cache, drawing_view(_embedded(build_session_document(_rows_request(other, selector="#1")))),
+        request_id=20, token_generation=2,
+    )
+    revisions["resource"] = other_reply["ruleRowsRevision"]
+
+    assert all(isinstance(revision, str) for revision in revisions.values()), revisions
+    assert {revisions[name] for name in same} == {revisions["base"]}
+    assert len({revisions["base"], *(revisions[name] for name in (*changed, "resource"))}) == 5
+    # The claim the revision makes: equal revisions, equal rows; the changed inputs change the rows.
+    assert all(rows_of(request) == rows_of(base) for request in same.values())
+    assert all(rows_of(request) != rows_of(base) for request in changed.values())
+    assert rows_of(_rows_request(other, selector="#1")) != rows_of(base)
+
+
+def test_a_render_without_a_prepared_cache_names_no_rule_rows_revision(tmp_path: Path) -> None:
+    source = tmp_path / "records.gbk"
+    _write_genbank(source, (_record("rows-uncached"),))
+    reply, _ = _render(tmp_path, None, _document(source), request_id=1)
+    assert reply["ruleRowsRevision"] is None
 
 
 # Document pieces (STEP3B stage S): the reply names every children text and

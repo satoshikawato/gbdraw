@@ -105,6 +105,7 @@ _BIOLOGICAL_REMOVED_KEYS = frozenset(
         "featureIndex",
         "source_feature_index",
         "sourceFeatureIndex",
+        "source_biological_feature_id",
     }
 )
 _SOURCE_IDENTITY_CONFLICT_KEYS = frozenset(
@@ -511,6 +512,9 @@ class _SourceFeatureCandidate:
     feature_index: int | None
     record_key: str
     identity_base: str
+    # The ID the source feature catalog gave the feature, which the extractor's row carries
+    # (``source_biological_feature_id``); None for a row no catalog named (``_candidate_biological_feature_ids``).
+    biological_feature_id: str | None
 
 
 @dataclass(frozen=True)
@@ -1207,9 +1211,35 @@ def _source_feature_candidates(
             feature_index=feature_index,
             record_key=record_key,
             identity_base=identity_base,
+            biological_feature_id=_text(feature.get("source_biological_feature_id")) or None,
         )
         candidates.append(candidate)
     return candidates, units_by_candidate
+
+
+def _candidate_biological_feature_ids(candidates: Sequence[_SourceFeatureCandidate]) -> tuple[str, ...]:
+    """The biological feature ID of each candidate row.
+
+    A row the extractor made carries the ID its source feature catalog gave the feature, and keeps it whichever rows
+    this item carries (OV-4099). A row that no catalog named (an SVG read without its records, or rows an API caller
+    built) is named by the same rule over the rows of its record that no catalog named: those rows are its only source.
+    Two rows of one record never share an ID.
+    """
+
+    unnamed = [item for item in candidates if item.biological_feature_id is None]
+    named_unnamed = iter(
+        disambiguate_feature_ids(
+            ((item.record_key, item.identity_base, item.feature_index) for item in unnamed),
+            description="Feature catalog",
+        )
+    )
+    biological_ids = tuple(
+        item.biological_feature_id if item.biological_feature_id is not None else next(named_unnamed)
+        for item in candidates
+    )
+    if len(set(zip((item.record_key for item in candidates), biological_ids))) != len(candidates):
+        raise GbdrawError("Feature catalog contains a duplicate canonical biological feature identity.")
+    return biological_ids
 
 
 def _normalized_biological_features(
@@ -1224,10 +1254,7 @@ def _normalized_biological_features(
     from gbdraw.api.prepared import cancel_checkpoint
 
     candidates, units_by_candidate = _source_feature_candidates(context, record_keys, identity_keys)
-    biological_ids = disambiguate_feature_ids(
-        ((item.record_key, item.identity_base, item.feature_index) for item in candidates),
-        description="Feature catalog",
-    )
+    biological_ids = _candidate_biological_feature_ids(candidates)
     normalized: list[dict[str, object]] = []
     indexed: list[_IndexedBiologicalFeature] = []
 

@@ -792,18 +792,16 @@ def _run_browser_contract(contract: str) -> None:
                     runDiagramHelperOperation
                   } = await import('./js/services/diagram-generation.js');
                   const response = await runDiagramHelperOperation(
-                    DIAGRAM_HELPER_OPERATIONS.EVALUATE_RULES,
-                    { features: [], rules: [], kind: 'color' }
+                    DIAGRAM_HELPER_OPERATIONS.CHECK_EXPORT_LIMIT,
+                    { format: 'pdf', width: 100, height: 100 }
                   );
                   return response?.result || null;
                 }
                 """
             )
-            if not isinstance(helper_result, dict) or not isinstance(
-                helper_result.get("matches"), list
-            ):
+            if not isinstance(helper_result, dict) or helper_result.get("ok") is not True:
                 raise RuntimeError(
-                    "Offline helper operation did not settle with its rule matches: "
+                    "Offline helper operation did not settle with its export-limit answer: "
                     f"{helper_result!r}"
                 )
             _assert_diagram_worker_activity(

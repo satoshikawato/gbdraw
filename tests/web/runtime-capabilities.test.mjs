@@ -111,7 +111,8 @@ class FakeWorker {
             results: {
               results: [{ name: 'diagram.svg', content: '<svg></svg>' }],
               metadata: {},
-              featureCatalog: { schema: 4, items: [] }
+              featureCatalog: { schema: 4, items: [] },
+              ruleRowsRevision: 'a'.repeat(64)
             }
           }
         });

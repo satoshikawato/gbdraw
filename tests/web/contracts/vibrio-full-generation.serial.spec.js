@@ -793,14 +793,14 @@ const assertRecoverableErrorState = async (page, diagnostic, originalPreview) =>
       runDiagramHelperOperation
     } = await import('/gbdraw/web/js/services/diagram-generation.js');
     const helper = await runDiagramHelperOperation(
-      DIAGRAM_HELPER_OPERATIONS.EVALUATE_RULES,
-      { features: [], rules: [], kind: 'color' }
+      DIAGRAM_HELPER_OPERATIONS.CHECK_EXPORT_LIMIT,
+      { format: 'pdf', width: 100, height: 100 }
     );
     return {
       appAlive: Boolean(app),
       previewVisible: Boolean(document.querySelector('.shadow-xl.origin-top > svg')),
       previewPreserved: String(selected?.content || '') === expectedPreview,
-      helperAnswered: Array.isArray(helper?.result?.matches)
+      helperAnswered: helper?.result?.ok === true
     };
   }, { expectedPreview: originalPreview });
   expect(recovery, JSON.stringify(diagnostic, null, 2)).toMatchObject({
@@ -1382,10 +1382,10 @@ test('real Vibrio preview regenerates after a derived-only mutation', async ({
       runDiagramHelperOperation
     } = await import('/gbdraw/web/js/services/diagram-generation.js');
     const response = await runDiagramHelperOperation(
-      DIAGRAM_HELPER_OPERATIONS.EVALUATE_RULES,
-      { features: [], rules: [], kind: 'color' }
+      DIAGRAM_HELPER_OPERATIONS.CHECK_EXPORT_LIMIT,
+      { format: 'pdf', width: 100, height: 100 }
     );
-    return Array.isArray(response?.result?.matches);
+    return response?.result?.ok === true;
   });
   expect(workerPing).toBe(true);
   const afterPing = await getDiagramWorkerActivity(page);

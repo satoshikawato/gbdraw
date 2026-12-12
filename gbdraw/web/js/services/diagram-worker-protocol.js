@@ -4,6 +4,7 @@
 /** @import { CommittedCanonicalSession } from './session-request.js' */
 /** @import { CanonicalRecord, CanonicalRenderRequest } from '../contracts/request.generated.js' */
 /** @import { MATCH_SPAN_REASONS } from '../contracts/schema.generated.js' */
+/** @import { CatalogColorEdit, CatalogRuleLabel, ColorRuleCondition, FeatureSequenceInput, LabelRuleRow, StoredRuleRow, VisibilityRuleRow } from '../contracts/rule-synthesis.generated.js' */
 
 /**
  * A font file the page sends a Worker (init `fonts`, and each font it
@@ -66,7 +67,7 @@
 export const DIAGRAM_WORKER_INTERRUPT_SIGNAL = 2;
 
 export const DIAGRAM_HELPER_OPERATIONS = Object.freeze({
-  EVALUATE_RULES: 'evaluateRules',
+  EVALUATE_CATALOG_RULES: 'evaluateCatalogRules',
   EMBED_FONTS: 'embedFonts',
   PDF_FONTS: 'pdfFonts',
   REGISTER_FONTS: 'registerFonts',
@@ -104,7 +105,6 @@ export const DIAGRAM_HELPER_OPERATIONS = Object.freeze({
   RESOLVE_SIMILARITY_ALIGNMENT: 'resolveSimilarityAlignment',
   SEARCH_HIT_ANNOTATION_SET: 'searchHitAnnotationSet',
   STORE_SAVED_PROTEIN_RESULTS: 'storeSavedProteinResults',
-  SYNTHESIS_QUALIFIERS: 'synthesisQualifiers',
   SYNTHESIZE_COLOR_RULES: 'synthesizeColorRules',
   UPGRADE_LEGACY_SESSION: 'upgradeLegacySession',
   VALIDATE_CONFIG_OVERRIDES: 'validateConfigOverrides'
@@ -145,6 +145,8 @@ const STAGED_HELPER_REFERENCES = Object.freeze({
   [DIAGRAM_HELPER_OPERATIONS.FIND_IN_OTHER_FILES]: (payload) => payload.canonicalRequest,
   [DIAGRAM_HELPER_OPERATIONS.READ_RECORD_SPAN_SEQUENCES]: (payload) => payload.canonicalRequest,
   [DIAGRAM_HELPER_OPERATIONS.READ_FEATURE_SEQUENCES]: (payload) => payload.canonicalRequest,
+  [DIAGRAM_HELPER_OPERATIONS.EVALUATE_CATALOG_RULES]: (payload) => payload.canonicalRequest,
+  [DIAGRAM_HELPER_OPERATIONS.SYNTHESIZE_COLOR_RULES]: (payload) => payload.canonicalRequest,
   [DIAGRAM_HELPER_OPERATIONS.READ_MATCH_SEQUENCES]: (payload) => payload.canonicalRequest,
   [DIAGRAM_HELPER_OPERATIONS.READ_EMBED_SEQUENCES]: (payload) => payload.canonicalRequest,
   [DIAGRAM_HELPER_OPERATIONS.RESOLVE_SIMILARITY_ALIGNMENT]: (payload) => payload.projection?.canonicalRequest,
@@ -316,13 +318,6 @@ const STAGED_HELPER_REFERENCES = Object.freeze({
 // (gbdraw/web_support/catalog_sequences.py; each typedef below is the twin of the TypedDict it names).
 
 /**
- * One feature by identity (`FeatureSequenceInput`): the record key and the biological feature ID of its catalog row.
- * @typedef {object} FeatureSequenceInput
- * @property {string} recordKey
- * @property {string} biologicalFeatureId
- */
-
-/**
  * One feature's sequences with the identity asked (`FeatureSequencesOf`).
  * @typedef {object} FeatureSequencesOf
  * @property {string} recordKey
@@ -339,6 +334,34 @@ const STAGED_HELPER_REFERENCES = Object.freeze({
  * @property {CommittedCanonicalSession['resources']} resources
  * @property {Readonly<Record<string, string>>} resourceNames The name each resource is read by (`committedResourceReadNameMap`).
  * @property {readonly FeatureSequenceInput[]} features
+ */
+
+/**
+ * The rows a rule evaluation or a color edit is matched over: those of a request, with its resources, or, for a
+ * Result without its request (`canonicalRequest` null), its stored catalog rows as stored, which Python reads as the
+ * page read them before E6 (gbdraw/web_support/catalog_sequences.py `_stored_rule_rows`).
+ * @typedef {{ canonicalRequest: CanonicalRenderRequest, resources: CommittedCanonicalSession['resources'] }
+ *   | { canonicalRequest: null, storedRows: readonly StoredRuleRow[] }} CatalogRuleRows
+ */
+/**
+ * The payload of `evaluateCatalogRules`: the rows (`CatalogRuleRows`; none, `canonicalRequest` null without stored
+ * rows, when there is neither a request nor stored rows, over which Python only checks the rules), and the color,
+ * visibility or label
+ * rules, in table order, that Python matches over every source feature of the records the request draws
+ * (gbdraw/web_support/catalog_sequences.py `evaluate_catalog_rules`); label rules go with the label text each
+ * feature shows, by identity. Its reply is `CatalogRuleMatches`: by record, for each rule, the biological feature IDs
+ * of the rows it matches.
+ * @typedef {(CatalogRuleRows | { canonicalRequest: null }) & (
+ *   { kind: 'color', rules: readonly ColorRuleCondition[] } | { kind: 'visibility', rules: readonly VisibilityRuleRow[] }
+ *   | { kind: 'label', rules: readonly LabelRuleRow[], labels: readonly CatalogRuleLabel[] }
+ * )} CatalogRulesPayload
+ */
+
+/**
+ * The payload of `synthesizeColorRules`: the rows (`CatalogRuleRows`), and a color edit that names its features by
+ * their identity there (gbdraw/web_support/catalog_sequences.py `synthesize_catalog_color_rules`). Its reply is
+ * `SynthesizedColorRules`.
+ * @typedef {CatalogRuleRows & { edit: CatalogColorEdit }} ColorSynthesisPayload
  */
 
 /** The `readFeatureSequences` reply (`FeatureSequencesReply`): the features in the order asked. @typedef {{ features: readonly FeatureSequencesOf[] }} FeatureSequencesReply */
@@ -549,6 +572,26 @@ export const readFeatureCatalogRevision = (value, invalid) => {
 };
 
 const SHA256_HEX = /^[0-9a-f]{64}$/;
+
+/**
+ * The name Python gives the rows a Generate drew, which the page's color, visibility and label rules are matched over
+ * (`ruleRowsRevision` of `WebRenderReply`, gbdraw/web_support/request_render.py; producer `rule_rows_revision` in
+ * gbdraw/web_support/catalog_sequences.py): 64 lowercase hex digits; equal revisions name equal rows. The page keeps
+ * rule results by it (services/rule-matchers.js `admitRuleRows`).
+ * @typedef {string} RuleRowsRevision
+ */
+
+/**
+ * Read the rows revision of a drawn Generate reply. The Worker renders with its prepared input cache, so Python names
+ * one for every drawn reply: anything else, `null` included, is a malformed reply.
+ * @param {unknown} value
+ * @param {() => unknown} invalid Builds the caller's classified error for a malformed value.
+ * @returns {RuleRowsRevision}
+ */
+export const readRuleRowsRevision = (value, invalid) => {
+  if (typeof value !== 'string' || !SHA256_HEX.test(value)) throw invalid();
+  return value;
+};
 
 /** @param {unknown} value */
 const isByteCount = (value) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
