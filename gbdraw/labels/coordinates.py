@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from collections.abc import Set
 
 from ..features.objects import (
-    FeatureDisplayPart, FeatureLocationPart, FeatureObject, display_run_piece, goes_on, run_location, run_span, runs,
+    FeatureDisplayPart, FeatureLocationPart, FeatureObject, display_run_piece, run_location, run_span, runs,
 )
 from ..layout.record_coordinates import RecordDisplayTransform
 
@@ -40,15 +40,20 @@ def _longest_run(group: list[FeatureDisplayPart], contacts: Set[int], length: in
     return max(runs(group, display_run_piece, contacts, length), key=lambda run: sum(_size(part) for part in run))
 
 
-def _touching_groups(blocks: list[FeatureDisplayPart], contacts: Set[int]) -> list[list[FeatureDisplayPart]]:
-    """``blocks`` in the stretches the feature goes on along (``goes_on``): by location part, the parts that touch in
-    the feature's own order (``part_contacts``) in one group."""
+def _circular_groups(
+    blocks: list[FeatureDisplayPart], contacts: Set[int], length: int
+) -> list[list[FeatureDisplayPart]]:
+    """``blocks`` in the groups a Circular label is placed by: the runs the drawer draws (``runs``, on a circle of
+    ``length``: the parts that touch in the feature's own order, ``part_contacts``, where the drawing puts them next
+    to each other), and the runs of one location part that a cut of the drawing splits (the record's display cut on
+    a circle it shares with other records) in one group. Parts that touch at that cut are drawn apart and are two
+    groups (OV-4050 review r1)."""
     groups: list[list[FeatureDisplayPart]] = []
-    for part in blocks:
-        if groups and goes_on(display_run_piece(groups[-1][-1]), display_run_piece(part), contacts):
-            groups[-1].append(part)
+    for run in runs(blocks, display_run_piece, contacts, length):
+        if groups and display_run_piece(groups[-1][-1]).part == display_run_piece(run[0]).part:
+            groups[-1].extend(run)
         else:
-            groups.append([part])
+            groups.append(run)
     return groups
 
 
@@ -60,7 +65,7 @@ def display_label_segment(
 
     Linear placement uses the longest drawn block (a run of touching parts on one row, ``runs``), breaking ties
     by the earlier row, display start and original part order. Circular placement retains the
-    source part across its artificial cut and the parts that touch in the feature's own order (``part_contacts``).
+    source part across its artificial cut and the parts drawn as one block (``_circular_groups``).
     No source or local feature coordinates are rewritten here.
     """
     blocks = [part for part in feature.display_parts or () if part.kind == "block"]
@@ -68,7 +73,7 @@ def display_label_segment(
         return None
     contacts = feature.part_contacts
     circle = length if circular else None
-    groups = _touching_groups(blocks, contacts) if circular else runs(blocks, display_run_piece, contacts, None)
+    groups = _circular_groups(blocks, contacts, length) if circular else runs(blocks, display_run_piece, contacts, None)
 
     group = min(groups, key=lambda items: (
         -sum(_size(p) for p in items),

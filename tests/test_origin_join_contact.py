@@ -232,9 +232,11 @@ def test_the_label_of_a_join_written_over_the_origin_of_a_record_on_a_shared_cir
     # (OV-3864, the label hidden under the next record's blocks in one-circle drawings, is a paint-order bug in the
     # Circular assembler and is not guarded here.)
     feature = _on_a_shared_circle(_record(_OVER), None)["over"]
-    # Its parts touch over the record's origin, but the drawing does not meet them there: no contact, two blocks.
-    assert not feature.part_contacts
+    # Its parts touch over the record's origin, but the drawing does not meet them there: two blocks, each open at
+    # the cut as one part across it is (OV-4142).
+    assert feature.part_contacts == {0}
     assert [part["coord_type"] for part, _ in circular_feature_parts(feature, 5200)] == ["block", "block"]
+    assert sorted(_open_ends(feature, 5200)) == [(100, 400), (2800, 3100)]
     segment = display_label_segment(feature, 5200, circular=True)
     assert segment is not None and segment.span == 300
     assert 100 < segment.middle < 3100
@@ -266,7 +268,9 @@ def test_a_record_on_a_shared_circle_reads_only_the_contacts_its_drawing_meets(l
     feature = _on_a_shared_circle(_record(("f", location)), start)["f"]
     segment = display_label_segment(feature, 5200, circular=True)
     assert segment is not None and (segment.start, segment.end) == block
-    assert not feature.part_contacts
+    # The parts touch at the cut (a contact the feature goes on across, open there: OV-4142); the label reads the
+    # blocks the drawing meets (``runs``), not that contact.
+    assert len(feature.part_contacts) == 1
 
 
 _ROUND_THE_RECORD = [("single", SimpleLocation(0, _LENGTH, strand=1)), ("over", _join((1500, 3000), (0, 1500)))]
@@ -1083,28 +1087,38 @@ def test_a_join_over_the_origin_is_open_at_the_two_ends_of_the_linear_axis(stran
 
 def _feature_and_underlay(record: SeqRecord, mode: str, start: int | None, wrap: int | None, monkeypatch):
     """``record``'s one feature (a repeat_region, drawn as an underlay) as the ``mode`` drawing from display start
-    ``start`` (wrapped at ``wrap`` bp in Linear) builds it, and the underlay it resolves for it
-    (``merge_feature_underlays``)."""
+    ``start`` (wrapped at ``wrap`` bp in Linear) builds it, the underlay it resolves for it
+    (``merge_feature_underlays``), and the length of the circle it is drawn on (None in Linear). Mode "one circle"
+    draws ``record`` and a 2,000 bp record on one circle."""
     import gbdraw.diagrams.circular.assemble as circular_assemble
     import gbdraw.diagrams.linear.assemble as linear_assemble
 
-    module = circular_assemble if mode == "circular" else linear_assemble
+    module = linear_assemble if mode == "linear" else circular_assemble
     merge = module.merge_feature_underlays
     captured = []
 
     def capture(bundle, features_by_record, records, **kwargs):
         result = merge(bundle, features_by_record, records, **kwargs)
-        captured.append((features_by_record, result))
+        captured.append((features_by_record, kwargs["record_transforms"], result))
         return result
 
     monkeypatch.setattr(module, "merge_feature_underlays", capture)
     for feature in record.features:
         feature.type = "repeat_region"
-    plan = _plan(InMemoryRecordSource(record), start) if mode == "circular" else _linear_plan(record, start, wrap)
-    plan.build()
-    ((feature,),), (bundle, set_id) = captured[-1]
-    (underlay,) = [annotation for annotation in bundle.annotations if annotation.set_id == set_id]
-    return feature, underlay
+    if mode == "one circle":
+        _one_circle_drawing(record, start)
+    else:
+        plan = _plan(InMemoryRecordSource(record), start) if mode == "circular" else _linear_plan(record, start, wrap)
+        plan.build()
+    features_by_record, transforms, (bundle, set_id) = captured[-1]
+    feature = features_by_record[0][0]
+    underlay = next(
+        annotation for annotation in bundle.annotations
+        if annotation.set_id == set_id and annotation.record_index == 0
+    )
+    place = transforms[0].circle if transforms[0] is not None else None
+    circle = None if mode == "linear" else (len(record.seq) if place is None else place.length)
+    return feature, underlay, circle
 
 
 def _open_blocks(record: SeqRecord, mode: str, start: int | None, wrap: int | None, monkeypatch):
@@ -1113,9 +1127,8 @@ def _open_blocks(record: SeqRecord, mode: str, start: int | None, wrap: int | No
     from gbdraw.annotations.models import mark_parts
     from gbdraw.features.objects import feature_runs, run_location
 
-    feature, underlay = _feature_and_underlay(record, mode, start, wrap, monkeypatch)
-    length = len(record.seq)
-    circle = length if mode == "circular" else None
+    feature, underlay, circle = _feature_and_underlay(record, mode, start, wrap, monkeypatch)
+    length = circle or len(record.seq)
     blocks = []
     for run in feature_runs(feature, circle):
         part = run_location(run, circle)
@@ -1124,7 +1137,7 @@ def _open_blocks(record: SeqRecord, mode: str, start: int | None, wrap: int | No
             blocks.append((run[0].row, int(part.start) % length, span, part.open_start, part.open_end))
     parts = [
         (part.row, part.start % length, part.end - part.start, not part.capped_start, not part.capped_end)
-        for part in mark_parts(underlay, join_origin=mode == "circular")
+        for part in mark_parts(underlay, join_origin=mode != "linear")
     ]
     return sorted(blocks), sorted(parts)
 
@@ -1143,6 +1156,10 @@ _ORIGIN_JOIN = (2000, "circular", ((1800, 2000), (0, 200)))
         pytest.param(mode, *_ORIGIN_JOIN, start, None, id=f"{mode} origin join start {start}")
         for mode in ("circular", "linear") for start in (None, 1, 1001)
     ),
+    # OV-4142: on a circle shared with other records the record's arc is cut at its display start (its origin from
+    # the whole view); a join whose parts touch there is open at the cut, as its underlay is.
+    pytest.param("one circle", *_ORIGIN_JOIN, None, None, id="one circle origin join whole view"),
+    pytest.param("one circle", 3000, "circular", ((200, 500), (500, 800)), 501, None, id="one circle arc cut start 501"),
 ])
 def test_an_underlay_is_open_where_its_feature_is(mode, length, topology, parts, start, wrap, strand, monkeypatch):
     # The underlay shades the region its feature covers; where the feature goes on past a cut of the drawing (a
@@ -1151,3 +1168,79 @@ def test_an_underlay_is_open_where_its_feature_is(mode, length, topology, parts,
     record = _feature_record(length, _cut_join(parts, strand), topology)
     blocks, underlay = _open_blocks(record, mode, start, wrap, monkeypatch)
     assert underlay == blocks
+
+
+def _one_circle_feature_paths(record: SeqRecord, start: int | None) -> dict[str, list[tuple[str, str | None, str | None]]]:
+    """The paths ``_one_circle_drawing`` draws for each feature, by feature id: (the path's id after the feature
+    id, its part of the feature, its path data), in drawing order."""
+    svg = _one_circle_drawing(record, start)
+    ids = {
+        str(node.get("data-gbdraw-feature-id")) for node in svg.iter(f"{_SVG}path")
+        if node.get("data-gbdraw-feature-id")
+    }
+    return {
+        feature_id: [
+            (str(node.get("id"))[len(feature_id):], node.get("data-gbdraw-feature-part"), node.get("d"))
+            for node in svg.iter(f"{_SVG}path") if str(node.get("id", "")).startswith(feature_id)
+        ]
+        for feature_id in ids
+    }
+
+
+# OV-4142: at the cut of a record's arc on a circle it shares with other records (its display start; its origin
+# from the whole view) touching parts were drawn closed at the cut, where one part across the same cut is open.
+# Each case: (the join, its display start, one part drawn over the same display bases, that part's display start).
+_ARC_CUT_CONTACTS = {
+    # join(201..500,501..800) from display start 501 and 201..800 from the same start: the contact is the cut.
+    "display start": (((200, 500), (500, 800)), 501, (200, 800), 501),
+    # join(2801..3000,1..200) in the whole view: the origin contact is the cut. One part over the same display
+    # bases: 101..500 from display start 301.
+    "origin": (((2800, 3000), (0, 200)), None, (100, 500), 301),
+}
+
+
+@pytest.mark.parametrize("strand", [1, -1])
+@pytest.mark.parametrize("name", sorted(_ARC_CUT_CONTACTS))
+def test_touching_parts_whose_contact_is_the_arc_cut_of_a_record_on_a_shared_circle_draw_as_one_part_across_it(
+    name, strand
+):
+    parts, start, single, single_start = _ARC_CUT_CONTACTS[name]
+    joined = _feature_record(_LENGTH, _cut_join(parts, strand), "circular")
+    one_part = _feature_record(_LENGTH, SimpleLocation(*single, strand=strand), "circular")
+    # The paths of "f" (the 2,000 bp record's feature has the same id in both drawings).
+    joined_paths, one_part_paths = _one_circle_feature_paths(joined, start), _one_circle_feature_paths(one_part, single_start)
+    (joined_id,) = set(joined_paths) - set(one_part_paths)
+    (one_part_id,) = set(one_part_paths) - set(joined_paths)
+    assert joined_paths[joined_id] == one_part_paths[one_part_id]
+
+    def blocks(record: SeqRecord, display_start: int | None):
+        feature = _on_a_shared_circle(record, display_start)["f"]
+        return sorted(
+            (int(part["coord_start"]), int(part["coord_end"]), part["open_start"], part["open_end"], is_last)
+            for part, is_last in circular_feature_parts(feature, 5200) if part["coord_type"] == "block"
+        )
+
+    drawn = blocks(joined, start)
+    assert drawn == blocks(one_part, single_start)
+    # Open at the cut (the two ends of the record's arc, [100, 3100) on the 5,200 bp circle), closed at the
+    # feature's own ends, the arrowhead at its written 3' end.
+    assert [(block[0], block[1], block[2], block[3]) for block in drawn] == [
+        (100, 100 + parts[1][1] - parts[1][0], True, False),
+        (3100 - (parts[0][1] - parts[0][0]), 3100, False, True),
+    ]
+    assert [block[:2] for block in drawn if block[4]] == [drawn[0][:2] if strand == 1 else drawn[1][:2]]
+
+
+@pytest.mark.parametrize("strand", [1, -1])
+@pytest.mark.parametrize(("parts", "start"), [
+    # join(201..500,502..800) from display start 501: base 501 lies between the parts at the cut.
+    (((200, 500), (501, 800)), 501),
+    # join(201..450,551..800) from display start 501: the cut falls in the gap between the parts.
+    (((200, 450), (550, 800)), 501),
+    # join(2801..2999,1..200) in the whole view: base 3000 lies between the parts at the origin.
+    (((2800, 2999), (0, 200)), None),
+])
+def test_parts_that_do_not_touch_at_the_arc_cut_of_a_record_on_a_shared_circle_keep_their_closed_ends(parts, start, strand):
+    feature = _on_a_shared_circle(_feature_record(_LENGTH, _cut_join(parts, strand), "circular"), start)["f"]
+    assert not feature.part_contacts
+    assert _open_ends(feature, 5200) == []

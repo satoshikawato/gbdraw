@@ -2,7 +2,6 @@
 # coding: utf-8
 
 import logging
-from collections.abc import Callable
 from typing import List, NamedTuple, Protocol, Sequence, Tuple, TypeVar, cast
 
 from Bio.SeqFeature import AfterPosition, BeforePosition, SimpleLocation
@@ -117,28 +116,24 @@ def origin_join_order(parts: Sequence[_P], origin_length: int | None) -> list[_P
     return [low, high] if parts[0].strand == -1 else [high, low]
 
 
-def part_contacts(
-    parts: Sequence[_P], origin_length: int | None, meets_at: Callable[[int], bool]
-) -> frozenset[int]:
-    """Where consecutive parts of a location, in the order they are drawn, touch in the feature's own order and the
-    drawing meets them: the indexes ``i`` whose part ``i`` ends where part ``i + 1`` starts, read along their strand
-    (plus: ``i``'s end is ``i + 1``'s start; minus: ``i + 1``'s end is ``i``'s start), at a source boundary where
-    the drawing puts the two parts next to each other (``meets_at``, ``RecordDisplayTransform.meets_at``: not at
-    the cut of a record's arc on a circle it shares with other records). On a record whose spans may cross its
-    origin (``origin_length``) the record's end meets its first base, so a part to the end touches the next part
-    from base 1.
+def part_contacts(parts: Sequence[_P], origin_length: int | None) -> frozenset[int]:
+    """Where consecutive parts of a location, in the order they are drawn, touch in the feature's own order: the
+    indexes ``i`` whose part ``i`` ends where part ``i + 1`` starts, read along their strand (plus: ``i``'s end is
+    ``i + 1``'s start; minus: ``i + 1``'s end is ``i``'s start). On a record whose spans may cross its origin
+    (``origin_length``) the record's end meets its first base, so a part to the end touches the next part from base 1.
 
-    The one contact rule of a feature's parts (D-232): the drawers draw the parts it links as one block where the
-    drawing meets them (``feature_runs``), in Circular and Linear and from any display start, and the label stands
-    on that block. Parts that overlap or leave a gap do not touch, nor parts of two strands, nor a part with no
-    length (an INSDC between position, ``5^6``): it is a point at its own place, never merged into a neighbour nor,
-    with another at the same place, read round the whole circle (OV-4050 review r1).
+    The one contact rule of a feature's parts (D-232): the feature goes on from one part into the next it touches
+    (``goes_on``). The drawers draw them as one block where the drawing puts them next to each other
+    (``feature_runs``), in Circular and Linear and from any display start, and the label stands on that block; where
+    a cut of the drawing separates them (a Linear row break or axis end, the arc cut of a record on a circle it
+    shares with other records) each is open at the cut, as one part across that cut is (OV-4056, OV-4142). Parts
+    that overlap or leave a gap do not touch, nor parts of two strands, nor a part with no length (an INSDC between
+    position, ``5^6``): it is a point at its own place, never merged into a neighbour nor, with another at the same
+    place, read round the whole circle (OV-4050 review r1).
     """
 
-    def meets(boundary: int, next_boundary: int) -> bool:
-        return boundary == next_boundary or (
-            origin_length is not None and boundary % origin_length == next_boundary % origin_length
-        )
+    def meets(end: int, start: int) -> bool:
+        return end == start or (origin_length is not None and end % origin_length == start % origin_length)
 
     contacts: set[int] = set()
     # The bases the block that ends with ``before`` covers. Parts that meet over the origin but would take the block
@@ -146,12 +141,8 @@ def part_contacts(
     covered = int(parts[0].end) - int(parts[0].start) if parts else 0
     for index, (before, after) in enumerate(zip(parts, parts[1:])):
         length = int(after.end) - int(after.start)
-        boundary, next_boundary = (
-            (int(before.start), int(after.end)) if before.strand == -1 else (int(before.end), int(after.start))
-        )
-        touch = (
-            before.strand == after.strand and int(before.end) > int(before.start) and length > 0
-            and meets(boundary, next_boundary) and meets_at(boundary)
+        touch = before.strand == after.strand and int(before.end) > int(before.start) and length > 0 and (
+            meets(int(after.end), int(before.start)) if before.strand == -1 else meets(int(before.end), int(after.start))
         )
         if touch and (origin_length is None or covered + length <= origin_length):
             contacts.add(index)
