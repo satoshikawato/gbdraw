@@ -6253,6 +6253,19 @@ Decision date: 2026-10-22
 - Acceptance contracts: `OIC-007`, `OIC-013`.
 - Owner and decision date: `satoshikawato`, `2026-08-28`.
 
+#### Revision #2193
+
+A Circular request's Linear comparisons, which no Circular drawing draws, are
+no imported committed comparison of a drawing. `PD-OI-2193` (concern
+`web.session.legacy-circular-linear-comparisons`) drops them at the Load of a
+Session 27-50 and lists them in one line of the Load confirmation dialog of
+`PD-OI-099`, so they are not converted to no comparison silently, and no
+Linear drawing shows a `DECISION_REQUIRED` state for them. A Session 51 drops
+them with no line, as the rule of `PD-OI-099` for settings only the other
+diagram type uses already says. The outcome of this record and `OIC-007` and
+`OIC-013` are otherwise unchanged. The approval is quoted in the Revision
+#2193 entry of `PD-OI-2193`.
+
 ### PD-OI-009: GUI-unmanaged configuration overrides
 
 - Concern key: `diagram-generation.gui-unmanaged-config-overrides`
@@ -12490,6 +12503,20 @@ Decision date: 2026-10-14
 }
 ```
 
+#### Revision #2193
+
+For a Session 27-50, two terms of the receipt above follow `PD-OI-2193`
+(concern `web.session.legacy-circular-linear-comparisons`). The 〔出さないもの〕
+rule that dropping a setting only the other diagram type uses shows no dialog
+no longer covers the Linear comparisons of a Circular request: Load drops them
+and lists them in one line of this dialog ("Comparisons: the saved Circular diagram holds Linear comparison data (renderRequest.comparisons), which a Circular diagram does not draw; it was dropped."). The 〔今までの知らせ〕
+sentence that the Linear Comparisons card's frame still shows after Load no
+longer covers that data, which no drawing holds after Load. The line is new
+for Sessions 46-50, whose Load dropped the data with no line; Sessions 27-44
+showed the frame instead. A Session 51 is unchanged. The receipt above keeps
+its text and its SHA-256; its other terms and `OIC-031` are unchanged. The
+approval is quoted in the Revision #2193 entry of `PD-OI-2193`.
+
 ### PD-OI-100: Rich Feature Popup outside Undo
 
 - Concern key: `web.history.rich-feature-popup`
@@ -15382,6 +15409,125 @@ Decision Owner `satoshikawato`'s replies to the campaign
 - This change is a static Product Contract co-change: the runtime and tests
   that implement it are in the same pull request, and the Review is
   `REQUIRED`.
+
+### PD-OI-2193: Load drops a Session 27-50 Circular request's Linear comparisons with one dialog line
+
+- Concern key: `web.session.legacy-circular-linear-comparisons`
+- Scenario revision: `1`
+- Supersedes: none. It narrows two terms of `PD-OI-099` (its 〔出さないもの〕
+  rule for settings only the other diagram type uses, and its 〔今までの知らせ〕
+  sentence on the Linear Comparisons card's frame) for Sessions 27-50, as its
+  receipt's May retire says, and says how `PD-OI-008` reads for that data; the
+  Revision #2193 entries of those records record this.
+- Status: `ACCEPTED`
+- Selected outcome: `A / DROP-AT-LOAD-WITH-DIALOG-LINE`
+- Normative outcome: exactly the complete approved `PRODUCT_DECISION` receipt
+  and its nine-field JSON representation below.
+- Decision source: its Revision #2193 entry below. The receipt and JSON below
+  reproduce all nine fields of the approved receipt without translation or
+  additional terms. The runtime that implements it merges with it (static
+  Product Contract co-change); this record supplies no runtime acceptance
+  evidence.
+- Receipt SHA-256 (UTF-8, excluding the final newline):
+  `e460fd4555a32bcad7fad66bef757d8ce28a63edd4cf75a5bacc3af150ecf6a9`.
+
+```text
+PRODUCT_DECISION
+Concern: web.session.legacy-circular-linear-comparisons
+Scenario revision: 1
+Choice: A / DROP-AT-LOAD-WITH-DIALOG-LINE
+Rationale: Session 27〜50 の Circular 図の保存された request に、Linear 図の比較データが入っていることがある。Circular 図はそれを描かない。今の Web は、Session 27〜44 では読み込んだ後に Linear の Comparisons 欄に Replace / Clear の枠を出すが、どちらを選んでも Save Session で何も聞かずに捨て、次に読み込むと何も出ない。Session 46〜50 では知らせずに捨てる。Session 51 と同じく読み込むときに捨て、読み込む前の dialog に 1 行で知らせると、Session 27〜51 が 1 つの規則になり、捨てたことを 1 回だけ知らせられる。
+Must preserve: Session 51 の Circular 図の request にある Linear 図の比較データは、今までどおり知らせずに捨てる。Circular 図の request にある conservation ring は、今までどおり Circular 図が持つ。Linear 図の request にある比較の扱い（Linear の Comparisons 欄の、保存された比較を読み取り専用で残した、または決定が要るという枠と、その選ぶ操作）は変えない。Circular 図のほかの設定、Result、入力ファイルは今までどおり読み込む。dialog のほかの行、[Load] と [Cancel] の動作、読み込む前の「Replace the current work?」の確認は変えない。ファイル自体は変えない。
+May retire: Session 27〜44 を読み込んだ後、Linear の Comparisons 欄に「A Circular session contains unsupported Linear comparison data.」と Replace / Clear の枠を出す動作。Session 46〜50 で、このデータを dialog に示さずに捨てる動作。web.session.load-repair-confirmation の receipt の〔出さないもの〕にある、もう一方の図の型（Circular か Linear）だけで使う設定を捨てるだけのときは dialog を出さない、という規則のうち、Session 27〜50 の Circular 図の request にある Linear 図の比較データ。同じ receipt の〔今までの知らせ〕にある、Linear の Comparisons 欄の枠を今までどおり読み込んだ後に出す、という規則のうち、このデータについて出していた枠。
+Accepted residual risk: 捨てた比較データは、読み込んだ後のどの図にも残らず、Save Session で保存したファイルにも書かれない（元のファイルには残る）。Session 46〜50 では、今まで dialog を出さずに読み込めたファイルでも、この 1 行のある dialog が出る。dialog の行は、ファイルの中の場所（renderRequest.comparisons など）をそのまま示す。この行は、次のリリースの前の翻訳の作業までは、英語以外の表示でも英語で出る。
+Owner: satoshikawato
+Decision date: 2026-11-19
+```
+
+```json
+{
+  "concern": "web.session.legacy-circular-linear-comparisons",
+  "scenarioRevision": 1,
+  "choice": "A / DROP-AT-LOAD-WITH-DIALOG-LINE",
+  "rationale": "Session 27〜50 の Circular 図の保存された request に、Linear 図の比較データが入っていることがある。Circular 図はそれを描かない。今の Web は、Session 27〜44 では読み込んだ後に Linear の Comparisons 欄に Replace / Clear の枠を出すが、どちらを選んでも Save Session で何も聞かずに捨て、次に読み込むと何も出ない。Session 46〜50 では知らせずに捨てる。Session 51 と同じく読み込むときに捨て、読み込む前の dialog に 1 行で知らせると、Session 27〜51 が 1 つの規則になり、捨てたことを 1 回だけ知らせられる。",
+  "mustPreserve": "Session 51 の Circular 図の request にある Linear 図の比較データは、今までどおり知らせずに捨てる。Circular 図の request にある conservation ring は、今までどおり Circular 図が持つ。Linear 図の request にある比較の扱い（Linear の Comparisons 欄の、保存された比較を読み取り専用で残した、または決定が要るという枠と、その選ぶ操作）は変えない。Circular 図のほかの設定、Result、入力ファイルは今までどおり読み込む。dialog のほかの行、[Load] と [Cancel] の動作、読み込む前の「Replace the current work?」の確認は変えない。ファイル自体は変えない。",
+  "mayRetire": "Session 27〜44 を読み込んだ後、Linear の Comparisons 欄に「A Circular session contains unsupported Linear comparison data.」と Replace / Clear の枠を出す動作。Session 46〜50 で、このデータを dialog に示さずに捨てる動作。web.session.load-repair-confirmation の receipt の〔出さないもの〕にある、もう一方の図の型（Circular か Linear）だけで使う設定を捨てるだけのときは dialog を出さない、という規則のうち、Session 27〜50 の Circular 図の request にある Linear 図の比較データ。同じ receipt の〔今までの知らせ〕にある、Linear の Comparisons 欄の枠を今までどおり読み込んだ後に出す、という規則のうち、このデータについて出していた枠。",
+  "acceptedResidualRisk": "捨てた比較データは、読み込んだ後のどの図にも残らず、Save Session で保存したファイルにも書かれない（元のファイルには残る）。Session 46〜50 では、今まで dialog を出さずに読み込めたファイルでも、この 1 行のある dialog が出る。dialog の行は、ファイルの中の場所（renderRequest.comparisons など）をそのまま示す。この行は、次のリリースの前の翻訳の作業までは、英語以外の表示でも英語で出る。",
+  "owner": "satoshikawato",
+  "decisionDate": "2026-11-19"
+}
+```
+
+#### Revision #2193
+
+`PD-OI-2193` is added (`A / DROP-AT-LOAD-WITH-DIALOG-LINE`, concern
+`web.session.legacy-circular-linear-comparisons`). It comes from the Product
+Decision Owner `satoshikawato`'s replies:
+
+- Choice (`2026-11-19`). A Claude Code session asked, as Q9 of a page of
+  questions to the Owner,
+  「Q9 古い Session（27〜50 版）で、Circular 図のリクエストに Linear 用の比較データが入っているとき（OV-3927）」,
+  with three options: A drops the data at the first Load, as Session 51
+  does, and says so in one line of the Load dialog (recommended); B keeps
+  the Linear Comparisons card's frame and asks at Save; C keeps saving the
+  data as the Linear drawing's request. The Owner answered
+  「Q1=B Q2=承認 Q3=A Q4=A Q5=A Q6=承認 Q7=承認 Q8=i Q9=A Q10=OK Q11=OK Q12=A Q13=A Q14=A」
+  (Claude Code session `c6b93fb6`, 20:04 JST), which chose A.
+- Receipt (`2026-12-11`). The Claude Code session `13196519` showed the
+  complete text of the receipt above as
+  「受領文 3：古い Session の Circular 図にある Linear の比較データを、読み込む時に捨てて dialog に 1 行出す（OV-3927）」,
+  on a page whose answer template was
+  「Q1=B2 Q2=A Q3=B 受領文1=承認 受領文2=承認 Q4=A Q5=A Q6=A 受領文3=承認」.
+  The Owner answered 「すべて推奨通り」 (in that session, by 22:37 JST),
+  which approved it.
+- The receipt's SHA-256 is `e460fd4555a32bcad7fad66bef757d8ce28a63edd4cf75a5bacc3af150ecf6a9`. It
+  narrows two terms of `PD-OI-099`, as the Revision #2193 entry of that record
+  says, and the Revision #2193 entry of `PD-OI-008` says how that record reads
+  for this data. No other record is amended or retired.
+- This change is a static Product Contract co-change: the runtime and tests
+  that implement it are in the same pull request, and the Review is
+  `REQUIRED`.
+
+## Acceptance contract catalog
+
+| Contract | Required meaning |
+| --- | --- |
+| `OIC-001` | Candidate limit is truthful; `None` remains unbounded and no hidden cap is applied. |
+| `OIC-002` | Candidate, Pairwise display, and member-hit limits are independent and invalidate only the correct stages. |
+| `OIC-003` | Every supported Collinear enum reaches the real typed Python analysis path. |
+| `OIC-004` | Fresh defaults follow the declared surface and mode rules; explicit imported values win. |
+| `OIC-005` | Canonical request, resolved values, actual helper invocation, stage cache identities, and artifact provenance agree. |
+| `OIC-006` | Required controls are discoverable, operable, mode-safe, persistent, and accessible. |
+| `OIC-007` | Imported comparison intent is never silently cleared; unresolved state has explicit actions. |
+| `OIC-008` | Valid GUI-unmanaged config survives and is disclosed; invalid or unknown input is rejected. |
+| `OIC-009` | Circular selection, crop, and reverse use one effective path and round-trip without double reversal. |
+| `OIC-010` | Circular label/subtitle are effective; empty values preserve inferred output. |
+| `OIC-011` | Scale and ruler-label font sizes remain independently public with explicit linked-default behavior. |
+| `OIC-012` | `grid_column`, deferred direct-link topology, and GUI surface scope are represented accurately. |
+| `OIC-013` | Failed, canceled, or stale Generate preserves the committed request and last successful Result. |
+| `OIC-014` | Product authority, Product Impact mapping, Architecture Ratchet, runtime owners, and evidence remain separate. |
+| `OIC-015` | Linear discovery, per-record placement, actual comparison jobs, explicit request endpoints, Session replay, and SVG endpoints retain the complete selected record universe. Adjacent uses neighboring-row Cartesian products; Similarity and Collinear `all` retain complete directed between-record evidence regardless of display rows; Collinear within-record evidence follows the inference checkbox. |
+| `OIC-016` | LOSAT Auto allocation follows Total threads; displayed and executed budgets agree, and manual intent survives temporary clamps and Session replay. |
+| `OIC-017` | Web raw/member defaults are 5/5 in Collinear and unbounded/unbounded in Similarity. Each mode restores its own edits repeatedly, including blanks; Session round trips retain both modes; Reset Settings restores defaults. |
+| `OIC-018` | Collinear inference defaults OFF; actual raw jobs exclude every self-comparison, including within multi-record source batches, and the real Python path skips orthogroup inference. ON retains the existing inference; request, cache, provenance, and legacy Session interpretation agree. |
+| `OIC-019` | Completed raw searches survive downstream cancellation for matching retries; member-only edits do not rerun LOSAT. Raw-setting/input changes, Clear Cache, and Session/History replacement prevent incompatible reuse; the committed Result remains intact. |
+| `OIC-020` | Linear File cards expose common Depth TSV assignment without expanding records. File-level apply and clear update only that File and logical series as one undoable operation; empty, common, and mixed states remain truthful. Per-record sparse overrides, logical indexes, canonical requests, Session replay, and regeneration remain unchanged. |
+| `OIC-021` | Feature-popup record rotation uses the explicit popup target and source coordinates, changes only one effectively circular record through a target-only atomic transaction, preserves pending edits and the prior artifact on every no-op path, round-trips the absolute transform, and reuses compatible LOSAT evidence without additional executor jobs. |
+| `OIC-022` | `PD-OI-036`: independent fresh/reset Auto, explicit Show/Hide, diagram-wide resolution excluding dormant rows, saved Session/Result and Undo/Redo remain supported; Layout and Labels disclose the effective Auto result, affected fields, reason, scope, next Generate effect, and route to Record Labels. |
+| `OIC-023` | `PD-OI-024`: only Web fresh/reset selects Lock ON; explicit OFF, saved values and supported omission meanings, saved Result on Load, CLI/Python defaults, accepted anchors, D2-P and D3-A remain supported. ON/OFF and Generate application are always explained in Linear Layout. |
+| `OIC-024` | `PD-OI-037` revision 3: operation-level Applies on Generate (a clock icon whose tooltip holds the note, the qualified timing notes included) and Apply required remain truthful, and a setting that applies at once carries no mark, including Palette Instant Preview and Alignment review. No always-on derived Pending/Applied status or its computation remains. Live applying/error, Processing/Canceling, real errors, and recovery are shown when they occur, with no status-only Worker, genome-byte read/hash, canonical request projection, generated-table build, or SVG/checkpoint clone. |
+| `OIC-025` | `PD-OI-038`: one SVG and Editor retain live commit/rerender, all tabs, availability, History/Session/Export, camera, keyboard, visibility-only Close/Escape, selected tab and Result recovery. At 390×844/740 the canvas uses the available full width and at least 200 px height; content scroll, reachable header/Close/toolbar, short-viewport/soft-keyboard access, and wide side drawer remain required. Pointer/keyboard/browser verification is required; duplicated Preview/SVG/editor is not accepted. |
+| `OIC-026` | `PD-OI-035` and `PD-OI-039`: identity, keyboard Select/Skip, non-rendered candidates, no position-only selection, desktop canvas, focus and transient overlay exclusion remain required with all PD-OI-031/034 outcomes. Compact review retains visible, operable canvas at full available width and at least 200 px height at 390×844/740, scrollable candidates and reachable Apply/Cancel, local no-Worker draft edits, atomic batch validation, failure/error/retry and artifact/orientation/History recovery. At every width the review is docked in the Result, closes Editor through its owner while retaining tab, disables reopening with a reason until review ends, then reopens an Editor that was open on the same tab; the review cannot be dragged. During the review the feature popup is hidden, a click on the figure neither opens, switches nor closes it, search Open switches its target, and it returns when the review ends. The figure is fitted when the review opens and the earlier zoom and pan return when it ends; a Session saved during the review and the History of its Apply keep the earlier zoom and pan. While the review shows the figure it fitted, the figure is fitted again, as by the Fit button and without a History step, whenever the width or height of its room changes; a zoom and pan changed by hand stay while the room does not change, and outside a review a change of the room keeps the zoom and pan. Browser verification must show presentation changes leave draft and Result unchanged. |
+| `OIC-027` | `PD-OI-066` scenario revision `2`: a live-edited Result, including after Session load and export, agrees with a Result freshly generated from the same draft in the meaning (position, color, text, and visibility) of every edited element when no pending Applies on Generate value changes those elements; otherwise it agrees with a Generate of the committed Session plus the applied live values. Settings shown as Applies on Generate do not change the Result before Generate. A live edit that the Generate compiler cannot reproduce is shown as Applies on Generate instead. |
+| `OIC-028` | `PD-OI-088`: the color scope, Legend name, and Reset fill color dialogs, whether opened from the feature popup's fill color, the Features drawer color input, a popup stroke edit, or a Legend panel rename (`Merge into "<name>"` or `Keep both: name it "<name 2>"`), open from the saved rules before the rules a choice may add are prepared. A choice is one History step and Cancel records none. From a choice until its step ends, the dialog stays open, its choices and Cancel are disabled, it states that the edit is applying, and no second choice, Cancel, Escape, or backdrop click starts or closes anything; the dialog closes when the step ends. |
+| `OIC-029` | `PD-OI-089`: a user default color is a Default colors value that differs from the selected palette's color (case, named colors, and `#rgb` compared as one color; Auto is none). A palette switch with user colors opens one dialog: Keep my N colors (the new palette plus the user colors), Use the palette's colors, or Cancel (no change, no History step, the select shows the old palette); without user colors it switches as one step. Switching back to the applied palette while another is queued asks the same when user colors exist; the queued palette is dropped and the kept colors apply now. Default colors Reset with user colors asks first. Dialog bodies name up to three keys. `Legend item "<legend name>" (N)` on a Legend row that no Specific color rule draws sets that feature type's default color as one History step and writes no Specific color rule; the scope dialog shows under it "Sets the <type> default color (<type> features without their own color or rule, also hidden ones)." or, when the type has a user color, "Replaces your <type> default color ■ #hex." While a palette is queued, that choice sets the color in the queued palette's colors and in the shown Result now. A rename, in the Legend tab or the popup's Legend name, of a Legend row that no Specific color rule draws (a feature type's default row) changes only the row's name and writes no Specific color rule: Python draws the name on the type's row, or, while a rule with a Legend name draws some of the type's features in another row, on the row of the rest (such as `other proteins`); typing the default name gives the default name back. Under the same condition as the color above, the rename of a row that a per-feature color edit draws writes rules. Generate and the Source recipe write `-p` and only the user colors as `-d`. |
+| `OIC-030` | `PD-OI-090`: an edit, Generate, failure, cancel, or Undo/Redo of a step in one drawing leaves every other drawing's settings, Legend edits, History, and Result unchanged, and Reset all drawings is the only action that resets more than the shown drawing; Reset this drawing keeps the values that are one per Session (LOSAT execution and threads, Rich Feature Popup, Auto Reflow, PNG DPI, Instant Preview), and Reset all drawings resets them as 0.14.0 Reset Settings did; Undo/Redo in any drawing walks the shown drawing's steps and the project steps (drawing add, duplicate, rename, reorder, delete, Reset all drawings, replacing an input file for every drawing that uses it, and edits that change only the Session title, Auto Reflow, PNG DPI, palette Instant Preview, LOSAT execution and threads, or input drafts) newest first, one step per operation; the Undo of a drawing add, duplicate, or delete shows the drawing that was shown before it, and its Redo the drawing shown after it; deleting the shown drawing shows the next tab's drawing, else the previous tab's; the Undo of a delete restores that drawing with its settings, edits, Result, and History; the Default colors, Specific rules, Blacklist, Whitelist, and Priority files change only the shown drawing; an operation that also changes a drawing value is one step of that drawing; turning Instant Preview on applies every drawing's queued palette in that one step; a drawing switch writes no setting and is not an Undo step; a drawing switch is refused while a color rule table edit is being matched, and that edit becomes one History step of its drawing; Save and a fresh Load restore every saved drawing, its Result, and the drawing that was shown, or, when the shown drawing had no file, changed setting, edit, or Result and was not saved, the saved drawing of the next tab, else of the previous tab; when no drawing qualifies, Save writes the shown drawing; each Session 27-44 fixture and each Session 46, 47, and 48 fixture converts with no saved value lost and its first drawing renders as the old Session replays; a converted Session opens the drawing of the mode shown at Save, or, when that mode has no stored Result and the other mode has one, that Result's drawing, and still creates the shown mode's drawing; the drawing it opens is the first tab and the other drawing the second; a Session 46, 47, 48, or 49 preview-only Load starts no Python Worker, except that a Session 46 or 47 holding protein comparison results stored on a reversed record shows its stored figure first and then starts it once to convert them; the Python and CLI replay and render one or all drawings with distinct output paths; a region drawing keeps the source coordinates and carries over exactly what `PD-OI-090` lists. |
+| `OIC-031` | `PD-OI-099`: a Load of a file with something it cannot fully restore lists it in one dialog before any setting, Result, input file, History, or screen changes, and Cancel changes none of them. Every Gallery Session, and every Session fixture that loses nothing, loads with no row; a fixture that is lossy on purpose lists exactly its loss. A refusal of the Web Load comes before the dialog, never after [Load]. No file the Web loaded before the dialog existed is refused. The receipt's 〔拒否〕 classes are refused; once the interim of its Accepted residual risk ends, they are the only refusals of the Web Load. |
+
+These new acceptance entries are obligations for dependent runtime work, not
+claims of completed runtime or browser verification by this authority amendment.
+The signed receipts remain the complete outcome; existing acceptance contracts
+and independent preserved guarantees remain jointly required.
 
 ### PD-OI-2194: Leave out a feature density track that no feature matches
 
