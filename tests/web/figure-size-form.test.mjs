@@ -10,7 +10,8 @@ import test from 'node:test';
 
 import {
   DEFAULT_FIGURE_LENGTH_UNIT, FIGURE_LENGTH_UNITS, figureLengthAmountText, figureLengthFormValue, figureLengthInputValue,
-  figureGrowth, figureLengthUnitOf, requestFigureSizeLeaves, requestedLengthText, shownFigureSize, splitFigureLength
+  figureGrowth, figureLengthUnitOf, requestFigureSizeLeaves, requestedLengthText, shownFigureSize, splitFigureLength,
+  SVG_SIZE_UNIT
 } from '../../gbdraw/web/js/services/figure-size-form.js';
 import { createFigureSizeField } from '../../gbdraw/web/js/app/figure-size-field.js';
 import { getSvgDimensions } from '../../gbdraw/web/js/services/svg-dimensions.js';
@@ -24,6 +25,20 @@ import { defaultSettingsContainers, installStoredSettings, readDownloadDpi } fro
 import { SETTINGS_SLICE } from '../../gbdraw/web/js/services/drawing/settings.js';
 import { loadPageVue } from './helpers/vue-runtime.mjs';
 import { withDrawings } from './helpers/drawing-state.mjs';
+
+test('the size labels and help of the page take the unit word of a size from Python', () => {
+  // SVG_SIZE_UNIT (gbdraw/core/figure_length.py) reaches the page through MODE_PROFILE_DATA.figureLength.svgSizeUnit;
+  // a label or help text that names the unit of a size holds `{unit}` and fills it with that word, so neither the
+  // English key nor a translation writes it (OV-4125). The "px optional" and "px or ×R" texts name what a field
+  // accepts, not the unit of a size.
+  const page = readFileSync(new URL('../../gbdraw/web/index.html', import.meta.url), 'utf8');
+  const calls = [...page.matchAll(/\bt\('((?:[^'\\]|\\.)*)'(?:,\s*(\{[^{}]*\}))?\)/g)];
+  assert.deepEqual(calls.map(([, key]) => key).filter((key) => /\bin px[.,]|\(px\)|\} px\b/.test(key)), []);
+  const filled = calls.filter(([, key]) => key.includes('{unit}'));
+  assert.equal(filled.length, 10);
+  for (const [, key, values] of filled) assert.match(values ?? '', /\bunit: SVG_SIZE_UNIT\b/, key);
+  assert.equal(SVG_SIZE_UNIT, 'px');
+});
 
 test('the units are Python\'s, and an empty side shows px (the Owner, 2026-11-04)', () => {
   assert.deepEqual([...FIGURE_LENGTH_UNITS], ['mm', 'cm', 'in', 'px']);
