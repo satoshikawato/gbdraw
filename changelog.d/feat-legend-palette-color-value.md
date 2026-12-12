@@ -1,7 +1,12 @@
 - Added: a Specific-colors `color` can be `palette` (any letter case): the
   rule draws its features in their type's color as the figure is drawn, so a
   palette or Default colors change reaches them. Without a caption, its
-  features are in their type's legend row. See
+  features are in their type's legend row. In the Web app, changing the
+  legend color or name of one type's row of such a rule for every type (`*`)
+  with a caption writes a rule for that type alone just before the `*` rule,
+  so the other types' rows stay. A legend **Merge**, or a legend name picked in the feature
+  popup, that moves a feature into a row drawn in its type's palette color
+  keeps that feature on the palette color. See
   [Palettes and feature rules](./docs/REFERENCE/palettes-feature-rules-labels-shapes-and-tracks.md).
 - Fixed: in the Web app, a feature given its palette color back with
   **Reset fill color** kept the old color after a palette or Default colors

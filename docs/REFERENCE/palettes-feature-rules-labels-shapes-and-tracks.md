@@ -254,7 +254,10 @@ features count as features of no rule: while no other rule with a caption
 colors a drawn feature of the type, they are in the plain caption's row
 (`rRNA`), and once one does, in the remainder row (`other rRNAs`). With a
 caption, the rule's row is drawn in the type's color; a `*` rule with a
-caption draws a row in the color of each type it colors.
+caption draws a row in the color of each type it colors. In the Web app,
+changing the legend color or name of one type's row of such a rule writes a
+rule for that type alone, just before the `*` rule; the `*` rule and the rows
+of the other types stay as they are.
 
 **Reset fill color** in the Web app gives a feature its palette color back.
 When another rule still colors that feature, the reset writes a rule for it

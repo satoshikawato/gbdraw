@@ -13,7 +13,7 @@ const {
 const {
   diffSemanticSnapshots, expectLiveEqualsGenerate, semanticSnapshot, settleLive, showResult
 } = require('./helpers/live-generate-parity.cjs');
-const { BATCH_FIXTURE, loadSessionFile, openFresh, openWithGenBank } = require('./helpers/audit-browser.cjs');
+const { BATCH_FIXTURE, HMMT, loadSessionFile, openFresh, openWithGenBank } = require('./helpers/audit-browser.cjs');
 const { download, load } = require('./helpers/mode-transition.cjs');
 const { showDrawing } = require('./helpers/drawing-bar.cjs');
 const {
@@ -908,9 +908,9 @@ test('the popup list offers a rule for every feature type, and a pick joins a gr
 // colors and the drawn types, as Python keys them: a rule for every type of
 // that value reads a fill per drawn type (CDS and repeat_region here), so its
 // caption, also written in a literal color, has the keys `Shared [<CDS color>]`
-// and `Shared [#7b2cbf]`. A Legend color on the rule's row recolors its rule
-// (its row is then keyed in that color), and a rename renames it, live as at
-// Generate; neither adds a row.
+// and `Shared [#7b2cbf]`. A Legend color on the rule's row writes a CDS rule of
+// that color before it (its row is then keyed in that color, Q5 (i)), and a
+// rename renames that rule, live as at Generate; neither adds a row.
 test('a Legend color and a rename on the row of a rule for every type of the type color value, live = Generate (OV-3803)', async ({ page }) => {
   test.setTimeout(240_000);
   await open(page, { mode: 'circular', results: 'single', reflow: 'off' });
@@ -983,6 +983,52 @@ test('a rename of the row of a rule for every type in a batch Result that draws 
   await expectLiveEqualsGenerate(page, { label: 'a rename of a one-type batch Result\'s row of a rule for every type' });
   expect(await keys(), 'Generate adds no row').toEqual(['Renamed']);
   expect(await fills(), 'every feature keeps its color').toEqual(before);
+});
+
+// Q5 (i) (Owner 2026-11-19): a named rule for every type of the type color
+// value draws a row per type (rRNA and CDS in HmmtDNA). A Legend color or a
+// rename of the CDS row writes a rule for CDS alone just before that rule; the
+// rule itself, the rRNA row and the rRNA features stay, live as at Generate,
+// and Undo restores the rule table and the Legend.
+test('a Legend color and a rename of one type\'s row of a named rule for every type of the type color value write a rule for that type, live = Generate', async ({ page }) => {
+  test.setTimeout(300_000);
+  await openWithGenBank(page, HMMT, () => { window.__GBDRAW_APP__.form.labels_mode = 'out'; });
+  await page.evaluate(() => { window.__GBDRAW_APP__.autoLabelReflowEnabled = false; });
+  const star = ['*', 'product', 'rRNA|cytochrome', 'palette', 'Highlighted'];
+  await addColorRule(page, { feat: star[0], qual: star[1], val: star[2], color: star[3], cap: star[4] });
+  await generate(page);
+  const rules = () => page.evaluate(() => window.__GBDRAW_APP__.manualSpecificRules
+    .map(({ feat, qual, val, color, cap }) => [feat, qual, val, color, cap]));
+  const keys = () => page.evaluate(() => window.__GBDRAW_APP__.legendEntries.map((entry) => entry.originalCaption || entry.caption));
+  const rrna = async () => [await featureFill(page, { product: 's-rRNA' }), await featureFill(page, { product: 'l-rRNA' })];
+  const rrnaBefore = await rrna();
+  const rowOf = (fills) => `Highlighted [${String(fills[0]).toLowerCase()}]`;
+  const cdsRow = rowOf(await featureFill(page, { product: 'cytochrome b' }));
+  const keysBefore = await keys();
+  expect(keysBefore, 'a row per type').toEqual(expect.arrayContaining([rowOf(rrnaBefore[0]), cdsRow]));
+  for (const [kind, copy] of [['color', ['CDS', ...star.slice(1, 3), '#e63946', 'Highlighted']],
+    ['rename', ['CDS', ...star.slice(1, 3), 'palette', 'Cytochromes']]]) {
+    await evaluateWithRetainedPromise(page, async ({ row, kind }) => {
+      const app = window.__GBDRAW_APP__;
+      const index = app.legendEntries.findIndex((entry) => (entry.originalCaption || entry.caption) === row);
+      if (index < 0) throw new Error(`no Legend row ${row}`);
+      if (kind === 'color') return app.updateLegendEntryColor(index, '#e63946');
+      return app.renameLegendEntry(index, 'Cytochromes');
+    }, { row: cdsRow, kind });
+    await settleLive(page);
+    expect(await rules(), `${kind}: a rule for CDS before the * rule, which stays`).toEqual([copy, star]);
+    await history(page, 'undo');
+    expect(await rules(), `${kind}: Undo restores the rule table`).toEqual([star]);
+    expect(await keys(), `${kind}: Undo restores the Legend`).toEqual(keysBefore);
+    await history(page, 'redo');
+    await expectLiveEqualsGenerate(page, { label: `a Legend ${kind} of the CDS row of a named * palette rule` });
+    expect(await rrna(), `${kind}: the rRNA features keep their color`).toEqual(rrnaBefore);
+    expect(await keys(), `${kind}: the rRNA row stays`).toContain(rowOf(rrnaBefore[0]));
+    // Undo the Generate step, then the edit: the next edit starts from the `*` rule alone.
+    await history(page, 'undo');
+    await history(page, 'undo');
+    expect(await rules(), `${kind}: two Undos return to the * rule alone`).toEqual([star]);
+  }
 });
 
 // U3a (R14-8): Legend edits the Result executor shows live, without the
