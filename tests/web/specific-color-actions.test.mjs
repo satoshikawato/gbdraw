@@ -8,7 +8,7 @@ import { createHistoryManager } from '../../gbdraw/web/js/services/history.js';
 import { compileDirectEditorMutationPlan, displayedLegendRowColors } from '../../gbdraw/web/js/app/candidate-render.js';
 import { readFileSync } from 'node:fs';
 import {
-  colorRuleLegendGroups, createRuleLegendCaptions, diffLegendIntents, joinedRuleColor, legendRowRules, listedRuleRowRemoval,
+  colorRuleLegendGroups, createRuleLegendCaptions, diffLegendIntents, joinedGroupColor, joinedRuleColor, legendRowRules, listedRuleRowRemoval,
   prepareSpecificColorImport, rekeyedRuleRows, reviseLegendRowRules, revisesWholeRuleRows, ruleCommitLegendRows, ruleLegendCaptions, savedResetTypeColors,
   savedRuleCaption, savedRuleRowRekeys, savedSpecificRules, specificRuleHasQualifier, captionedRuleRows
 } from '../../gbdraw/web/js/services/specific-color-rules.js';
@@ -1973,6 +1973,23 @@ test('Use existing gives a palette rule\'s row color, and keeps the palette valu
   assert.deepEqual(joinedRuleColor(ribosomal, 'CDS', {})?.shown, '#d3d3d3');
   // No rule of the caption: the caption's Legend row gives the color.
   assert.equal(joinedRuleColor(null, 'CDS', TYPE_COLORS), null);
+});
+// A join into a type's own row or its "other" row, which no rule draws (the
+// random walk's "Use existing" on an unmatched CDS of the "other proteins"
+// row), writes the type color value while the row shows the type's color, so
+// the joined feature stays in the row after a palette change, and Save -> Load
+// gives the rule back as written: Load reads a `hash` rule named like the
+// "other" row in the type's hex as a reset rule (`savedSpecificRules`).
+test('a join into a type\'s own row or "other" row writes the type color value, and Load reads it back as written', () => {
+  const joined = (name, color, type = 'CDS', palette = TYPE_COLORS) => joinedGroupColor([], { name, color }, type, palette);
+  assert.equal(joined('other proteins', '#54bcf8'), TYPE_COLOR_VALUE, 'the "other" row in the type color');
+  assert.equal(joined('CDS', '#54BCF8'), TYPE_COLOR_VALUE, 'the type\'s own row in the type color');
+  assert.equal(joined('other rRNAs', '#ff8800', 'rRNA', { ...TYPE_COLORS, rRNA: '#ff8800' }), TYPE_COLOR_VALUE, 'after a palette switch');
+  assert.equal(joined('other proteins', '#123456'), '#123456', 'a row recolored in the Legend keeps its hex');
+  assert.equal(joined('other proteins', '#54bcf8', 'rRNA'), '#54bcf8', 'a feature of another type takes the row\'s hex');
+  assert.equal(joined('Walk group', '#54bcf8'), '#54bcf8', 'a named row no rule of the value draws keeps its hex');
+  const written = [{ feat: 'CDS', qual: 'hash', val: '^fd6a65bce@circular-source-1:2$', color: joined('other proteins', '#54bcf8'), cap: 'other proteins' }];
+  assert.deepEqual(savedSpecificRules(written, () => [TYPE_COLORS]), written, 'Save -> Load gives the joined rule back');
 });
 test('a 0.14.5 palette row is a color a saved reset rule may have been written in (finding 3)', () => {
   assert.deepEqual(savedResetTypeColors({ misc_feature: '#e3cfab' }, 'default'),

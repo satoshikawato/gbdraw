@@ -592,8 +592,9 @@ export const joinedRuleColor = (rule, type, palette) => {
 };
 // The color a join of features of `type` into the Legend row of the color-rule group `group` (its name and the
 // color it draws that type in) writes (OV-3808): the type color value when one of `rules` in that group is of that
-// value for `type` (`joinedRuleColor`), so the joined features stay in the row after a palette change; else the
-// group's color. The Legend Merge, the feature popup's pick of a group and "Use existing" read this one owner.
+// value for `type` (`joinedRuleColor`), or when the group is the type's own row or its "other" row in the type's
+// color (the row of the features no rule colors), so the joined features stay in the row after a palette change;
+// else the group's color. The Legend Merge, the feature popup's pick of a group and "Use existing" read this one owner.
 /**
  * @param {readonly SpecificRuleInput[]} rules
  * @param {{ name: string, color: string }} group
@@ -602,7 +603,10 @@ export const joinedRuleColor = (rule, type, palette) => {
  * @returns {string}
  */
 export const joinedGroupColor = (rules, group, type, palette) => {
-  const follows = Boolean(normalizeText(type)) && rules.some((rule) => {
+  const typeText = normalizeText(type);
+  const typeRow = Boolean(typeText) && typeOfRow(normalizeText(group.name), [typeText]) !== undefined
+    && fillIdentity(ruleFill(TYPE_COLOR_VALUE, typeText, palette)) === fillIdentity(group.color);
+  const follows = typeRow || Boolean(typeText) && rules.some((rule) => {
     const joined = joinedRuleColor(rule, type, palette);
     return joined?.written === TYPE_COLOR_VALUE && inRuleGroup({ cap: group.name, color: group.color }, { cap: normalizeSpecificRule(rule).cap, color: joined.shown });
   });
