@@ -16,7 +16,9 @@ from typing import Any, Iterator, Literal, Mapping, NamedTuple, Sequence, TypedD
 
 from gbdraw.api.record_planning import cli_input_record_key
 from gbdraw.api.requests import EXPANDED_RECORD_KEY_SEPARATOR
+from gbdraw.core.numeric import parse_ascii_float
 from gbdraw.exceptions import ValidationError
+from gbdraw.labels.fit import DEFINITION_FONT_PATH
 from gbdraw.session_drawings import (
     DraftConfig, drawing_names_view, session_with_stored_settings_replaced,
 )
@@ -1020,6 +1022,101 @@ def session_with_current_anchor_modes(session: Mapping[str, object]) -> dict[str
     )
 
 
+# ``--definition_font_size`` and the other ``gbdraw circular`` option that shares
+# a prefix of it longer than "--d" (argparse takes a prefix that names one option);
+# the CLI parser is above this layer, and a test compares the two.
+_DEFINITION_FONT_OPTION = "--definition_font_size"
+_DEFINITION_FONT_OPTION_RIVALS = ("--default_colors",)
+
+
+def cli_definition_font_spellings() -> frozenset[str]:
+    """Each spelling of ``--definition_font_size`` that ``gbdraw circular``
+    takes: the full name and each prefix of it that names no other option. Web
+    Load asks Python to read a CLI Session's definition font only for a command
+    that holds one (generated into the Web's contracts)."""
+
+    return frozenset(
+        _DEFINITION_FONT_OPTION[:end]
+        for end in range(3, len(_DEFINITION_FONT_OPTION) + 1)
+        if not any(rival.startswith(_DEFINITION_FONT_OPTION[:end]) for rival in _DEFINITION_FONT_OPTION_RIVALS)
+    )
+
+
+def _definition_font_values(args: Sequence[object]) -> list[str]:
+    """The values that ``args`` gives ``--definition_font_size``, as argparse
+    reads them: one of its spellings (``cli_definition_font_spellings``),
+    followed by its value or ``=value``."""
+
+    spellings = cli_definition_font_spellings()
+    values: list[str] = []
+    for index, token in enumerate(args):
+        name, equals, value = str(token).partition("=")
+        if name not in spellings:
+            continue
+        if equals:
+            values.append(value)
+        elif index + 1 < len(args):
+            values.append(str(args[index + 1]))
+    return values
+
+
+def _drawing_cli_args(session: Mapping[str, object], path: str) -> list[object] | None:
+    """The arguments of the CLI command that drew the request at ``path`` of a
+    Session 31-50, when a Circular command drew it: the drawing's own
+    ``cliInvocation`` (the top level's, or ``otherModeResult``'s), else, for the
+    top-level drawing of a Session without one, ``config.cliOptions.rawArgs``."""
+
+    holder = session.get("otherModeResult") if path.startswith("otherModeResult.") else session
+    invocation = holder.get("cliInvocation") if isinstance(holder, Mapping) else None
+    if isinstance(invocation, Mapping):
+        args = invocation.get("args")
+        return args if invocation.get("mode") == "circular" and isinstance(args, list) else None
+    if holder is not session:
+        return None
+    config = session.get("config")
+    cli_options = config.get("cliOptions") if isinstance(config, Mapping) else None
+    raw_args = cli_options.get("rawArgs") if isinstance(cli_options, Mapping) else None
+    return raw_args if isinstance(raw_args, list) else None
+
+
+def session_with_cli_definition_fonts(session: Mapping[str, object]) -> dict[str, object]:
+    """``session`` (a Session 31-50) with the Circular definition font size that
+    each drawing's CLI command set, as a config override of that drawing's
+    request when its overrides do not set one (OV-3323).
+
+    The CLI writers of those Sessions (released: v0.14.0 to v0.14.5, Sessions
+    48-50) kept ``--definition_font_size`` only in the drawing's
+    ``cliInvocation.args`` and wrote the font into the full config whether it was
+    set or not. As an override, a size the command set, 18 included, reads as
+    set; without one the figure is Auto. The last value is the one the command
+    drew. A drawing reads only its own CLI record, and only a Circular command's.
+    """
+
+    def request_with_font(request: Mapping[str, object], path: str) -> Mapping[str, object]:
+        options = request.get("diagramOptions")
+        args = _drawing_cli_args(session, path)
+        if request.get("mode") != "circular" or not isinstance(options, Mapping) or args is None:
+            return request
+        values = _definition_font_values(args)
+        stored = options.get("configOverrides")
+        overrides = dict(stored) if isinstance(stored, Mapping) else {}
+        if not values or overrides.get(DEFINITION_FONT_PATH) is not None:
+            return request
+        size = parse_ascii_float(values[-1])
+        if size is None:
+            raise ValidationError(
+                f"{path}: the CLI --definition_font_size is not a number: {values[-1]!r}.",
+                diagnostic=_SESSION_INVALID,
+            )
+        return {**request, "diagramOptions": {**options, "configOverrides": {**overrides, DEFINITION_FONT_PATH: size}}}
+
+    return session_with_stored_settings_replaced(
+        session,
+        request=request_with_font,
+        draft_config=lambda config, _path: config,
+    )
+
+
 def with_current_artifacts(
     fields: Mapping[str, Any],
     *,
@@ -1091,6 +1188,8 @@ __all__ = [
     "loaded_resource_file_name",
     "log_session_draft_migration",
     "project_session_adjunct_for_current_write",
+    "cli_definition_font_spellings",
+    "session_with_cli_definition_fonts",
     "session_with_current_anchor_modes",
     "read_legacy_source_features",
     "read_request_less_source_features",

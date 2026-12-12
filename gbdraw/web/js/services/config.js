@@ -322,6 +322,7 @@ import { reconcileLinearRecordLayout } from './linear-record-layout.js';
 import { MODE_SCOPED_SETTINGS } from '../mode-scoped-settings.generated.js';
 import {
   CANONICAL_SESSION_MIN_VERSION,
+  CLI_DEFINITION_FONT_SPELLINGS,
   CURRENT_ARTIFACT_SESSION_MIN_VERSION,
   CURRENT_AUTHORITY_SESSION_MIN_VERSION,
   DEPTH_FILE_DEFAULT_NAME,
@@ -8199,48 +8200,70 @@ const withStoredBlastTables = (document) => {
 };
 
 /**
- * A Session 46-50 as Load reads it (OV-3545): each Linear drawing whose
- * committed LOSATP search the file's saved LOSAT rows answer holds their
- * results, as a Generate commits them, so the browser's render redraws it
- * before the first Generate. Python decides and builds them in one Worker
- * call (`readSavedProteinResults`), made only for a file whose Linear request
- * holds a search and that saved LOSAT rows; each returned request replaces the
- * request of the set whose drawing it names (a Session 46-50's drawing ID is
- * its mode), and the tables join the file's resources. The rows Load's
- * request reader lists for a replaced request are read from the request the
- * file stored, at its paths, as a Session 27-44's readers read the file before
+ * Whether a stored set's `cliInvocation`, as the file holds it, is a gbdraw
+ * command whose arguments give `--definition_font_size` in a spelling the
+ * command takes (Python's list, generated): only then can Python's reader of
+ * the file change the drawing's definition font (OV-3323).
+ * @param {unknown} invocation
+ */
+const commandGivesDefinitionFont = (invocation) => {
+  const { generatedBy, args } = /** @type {NonNullable<UnvalidatedFields<'generatedBy' | 'args'>>} */ (invocation ?? {});
+  return generatedBy === 'gbdraw' && Array.isArray(args)
+    && args.some((token) => CLI_DEFINITION_FONT_SPELLINGS.includes(String(token).split('=', 1)[0]));
+};
+
+/**
+ * A Session 46-50 as Load reads it: each request Python's reader of the file
+ * changes. A Linear drawing whose committed LOSATP search the file's saved
+ * LOSAT rows answer holds their results, as a Generate commits them, so the
+ * browser's render redraws it before the first Generate (OV-3545); a Circular
+ * drawing the gbdraw command drew holds the definition font size its command
+ * set as an override, as every Python reader reads it (OV-3323). Python
+ * decides and builds them in one Worker call (`readSavedProteinResults`),
+ * made only for a file whose Linear request holds a search and that saved
+ * LOSAT rows, or that holds a Circular set whose gbdraw command gives the
+ * definition font (`commandGivesDefinitionFont`); each returned request
+ * replaces the request of the set whose drawing it names (a Session 46-50's
+ * drawing ID is its mode), and the tables join the file's resources. The rows Load's request
+ * reader lists for a replaced request are read from the request the file
+ * stored, at its paths, as a Session 27-44's readers read the file before
  * Python's move. A file Python refuses is returned as given, with its search
- * and one row; any other document as given, with no row. A protocol failure
- * throws, and the Load changes nothing.
+ * and one row (none without a search); any other document as given, with no
+ * row. A protocol failure throws, and the Load changes nothing.
  * @param {SessionEnvelope} document The file's document as the file holds it.
  * @returns {Promise<{ document: SessionEnvelope, repairs: readonly LoadRepair[] }>}
  */
 const withSavedProteinResults = async (document) => {
   const unchanged = { document, repairs: [] };
   if (!isModeScopedBand(/** @type {SessionChecked} */ (/** @type {unknown} */ (document)))) return unchanged;
-  const searches = storedResultSets(document).filter(({ set }) => requestRunsProteinSearch(set.renderRequest));
+  const sets = storedResultSets(document);
   // A Session 46-50 keeps its LOSAT caches at the top level, which every drawing reads.
   const { losatCache } = /** @type {{ losatCache?: unknown }} */ (document);
   const rows = /** @type {UnvalidatedFields<'entries'>} */ (losatCache)?.entries;
-  if (searches.length === 0 || !Array.isArray(rows) || rows.length === 0) return unchanged;
+  const searches = Array.isArray(rows) && rows.length > 0
+    ? sets.filter(({ set }) => requestRunsProteinSearch(set.renderRequest)) : [];
+  const commandDrawn = sets.filter(({ set }) => requestMode(/** @type {Record<string, unknown>} */ (/** @type {unknown} */ (set))) === 'circular'
+    && commandGivesDefinitionFont(set.cliInvocation));
+  if (searches.length === 0 && commandDrawn.length === 0) return unchanged;
   const saved = await readSavedProteinResults(document);
   // Python refused the file: it loads as before, with its search and a row.
   if (saved === null) {
-    return { document, repairs: [loadRepair({ code: 'saved-comparison-results-unread', path: 'losatCache', effect: 'kept' })] };
+    return searches.length === 0 ? unchanged
+      : { document, repairs: [loadRepair({ code: 'saved-comparison-results-unread', path: 'losatCache', effect: 'kept' })] };
   }
   const { requests, resources } = saved;
   // The projected set comes first (`storedResultSets`), so replacing it keeps the other mode's set.
   let next = document;
   /** @type {string[]} */
   const replacedAt = [];
-  for (const { at, set } of searches) {
+  for (const { at, set } of sets) {
     // A Session 46-50 names a drawing by its mode.
     const drawingId = requestMode(/** @type {Record<string, unknown>} */ (/** @type {unknown} */ (set)));
     if (drawingId === null || !Object.hasOwn(requests, drawingId)) continue;
     next = withStoredResultSet(next, at, { ...set, renderRequest: requests[drawingId] });
     replacedAt.push(`${at}renderRequest`);
   }
-  // Python returns a request only for a drawing Load sent with a search.
+  // Python returns a request only for a drawing the file holds.
   if (replacedAt.length !== Object.keys(requests).length) {
     throw diagnosticError('RESULT_INVALID', {}, { stage: 'helper', operation: 'storeSavedProteinResults' });
   }

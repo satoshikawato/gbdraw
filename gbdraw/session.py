@@ -416,6 +416,14 @@ class SessionDocument:
                 raise SessionResourceError(str(embedded.refused)) from embedded.refused
             expanded, resource_sources = embedded.document, embedded.sources
         _check_resource_descriptors(expanded, resource_sources)
+        version = expanded.get("version")
+        if isinstance(version, int) and version <= MODE_SCOPED_SESSION_MAX_VERSION:
+            from gbdraw.session_migration import session_with_cli_definition_fonts
+
+            # Every reader of a Session 31-50 (replay, the Python API, the
+            # upgrade, the re-save, Web Load's Python reader) reads the
+            # definition font size its CLI command set as the override it means.
+            expanded = session_with_cli_definition_fonts(expanded)
         object.__setattr__(self, "_data", expanded)
         object.__setattr__(self, "_resource_sources", resource_sources)
         object.__setattr__(self, "_drawings", read_session_drawings(expanded))
@@ -2326,7 +2334,7 @@ def _with_saved_protein_results(
 class SavedProteinResults(NamedTuple):
     """:func:`mode_scoped_saved_protein_results` of a Session 46-50."""
 
-    # The committed request of each drawing that changed, encoded, by drawing ID.
+    # The committed request of each drawing that changed, by drawing ID, naming the file's resources and these.
     requests: dict[str, CanonicalRequestJson]
     # The resources those requests add (the result tables), with their bytes' sources.
     resources: SessionResources
@@ -2337,13 +2345,17 @@ def mode_scoped_saved_protein_results(
     *,
     temporary_directory: str | Path | None = None,
 ) -> SavedProteinResults:
-    """For Web Load of a Session 46-50: each Linear drawing whose committed
-    LOSATP search its saved LOSAT rows answer, with the results of those rows
+    """For Web Load of a Session 46-50: each request that Python's reader of
+    the file changes. Each Linear drawing whose committed LOSATP search its
+    saved LOSAT rows answer takes the results of those rows
     (:func:`_with_saved_protein_results`, OV-3545), as Web Load of a Session
-    31-44 gives them (OV-3540). Web Load reads a Session 46-50 itself; it
-    replaces each returned request in the drawing that the ID names (a Session
-    46-50 names a drawing by its mode) and adds the returned resources. The
-    other resources the requests name keep their IDs.
+    31-44 gives them (OV-3540); a request of ``data`` (the file's document as
+    it holds it) that the admission changed (the definition font size a
+    Circular drawing's CLI command set, OV-3323) is returned as admitted. Web
+    Load reads a Session 46-50 itself; it replaces each returned request in the
+    drawing that the ID names (a Session 46-50 names a drawing by its mode) and
+    adds the returned resources. The other resources the requests name keep
+    their IDs.
     """
 
     loaded = load_session_document(data)
@@ -2352,6 +2364,12 @@ def mode_scoped_saved_protein_results(
             f"Only a Session {MODE_SCOPED_SESSION_MIN_VERSION}-{MODE_SCOPED_SESSION_MAX_VERSION} "
             f"takes its saved protein results at Web Load; this is Session {loaded.version}."
         )
+    stored = {} if isinstance(data, SessionDocument) else {drawing.id: drawing.request for drawing in read_session_drawings(data)}
+    admitted = {
+        drawing.id: CanonicalRequestJson(dict(drawing.request))
+        for drawing in loaded._drawings
+        if drawing.request is not None and drawing.id in stored and drawing.request != stored[drawing.id]
+    }
     from gbdraw.api.session_compat import adapt_session_request
     from gbdraw.session_migration import session_with_current_anchor_modes
 
@@ -2375,7 +2393,7 @@ def mode_scoped_saved_protein_results(
             if request is not adapted.request:
                 written.append(_DrawingBuild(mode=drawing.mode, request=request, state={}, id=drawing.id))
         if not written:
-            return SavedProteinResults({}, SessionResources({}, {}))
+            return SavedProteinResults(admitted, SessionResources({}, {}))
         # One table seeded with the Session's resources: unchanged inputs keep their IDs.
         encoded = _encoded_drawings(written, allocate=False, resources=loaded.resources, named_by=(loaded._data,))
     added = {
@@ -2384,7 +2402,10 @@ def mode_scoped_saved_protein_results(
         if resource_id not in loaded.resources.descriptors
     }
     return SavedProteinResults(
-        {drawing_id: CanonicalRequestJson(view["renderRequest"]) for drawing_id, view in zip(encoded.ids, encoded.views)},
+        {
+            **admitted,
+            **{drawing_id: CanonicalRequestJson(view["renderRequest"]) for drawing_id, view in zip(encoded.ids, encoded.views)},
+        },
         SessionResources(added, {resource_id: encoded.sources[resource_id] for resource_id in added}),
     )
 

@@ -245,8 +245,8 @@ def add_record_definition_group_on_canvas(
     strain: str | None,
     *,
     group_key: GroupKey,
+    style: CircularDefinitionStyle,
     plot_title: str | None = None,
-    definition_profile: str = "full",
     definition_position: str = "center",
     definition_group_id: str | None = None,
     record_index: int = 0,
@@ -262,12 +262,13 @@ def add_record_definition_group_on_canvas(
     canvas_config (CircularCanvasConfigurator): Configuration for the circular canvas.
     species (str): Species name.
     strain (str): Strain name.
+    style (CircularDefinitionStyle): The font, line interval and profile the definition is drawn with (the
+        record chooses an Auto font, ``gbdraw.diagrams.circular.assemble``).
     Returns:
     Drawing: The updated SVG drawing with the record definition group added.
     """
     # The stage is keyed by the record's facts and the name lines the profile draws, not the typed text it
     # leaves out (OV-2109).
-    style = CircularDefinitionStyle.of(canvas_config.profile.config, definition_profile)
     content = render_stage(
         "circular_definition_content",
         build_group_content,

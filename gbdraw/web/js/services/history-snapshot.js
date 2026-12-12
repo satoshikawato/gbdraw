@@ -968,8 +968,10 @@ const applyFilesData = (drawing, filesData, registerFile) => {
 /**
  * @typedef {Readonly<{ featureCatalog: unknown, extractedFeatures: readonly ExtractedFeature[],
  *   biologicalFeatures: readonly ExtractedFeature[], results: SvgResultEntry[], labelFitReports: readonly unknown[],
- *   inputSummaries: readonly DrawnInputSummary[] }>} RedrawnArtifact
- *   What a label rerender draws again of its Result's drawing (OV-111).
+ *   inputSummaries: readonly DrawnInputSummary[], trackSlotResolvedGeometry: unknown }>} RedrawnArtifact
+ *   What a label rerender draws again of its Result's drawing (OV-111). The track-slot geometry is the run
+ *   metadata's `trackSlotGeometry`: it also carries the size the Result drew an Auto Circular definition at, which a
+ *   live Default font size edit changes (PD-OI-078).
  */
 
 // SE-01/N-20 (R11): a checkpoint never copies or signs the Generate-owned
@@ -1150,6 +1152,18 @@ export const createHeldFigurePorts = ({ captureArtifactSlot, paint }) => {
       }
     })
   };
+};
+
+/**
+ * What a rerender reports of the Results it drew, installed after them (OV-111): the label fit reports, the input
+ * summaries, and the track-slot geometry with the size an Auto Circular definition was drawn at (PD-OI-078).
+ * @param {{ labelFitReports: unknown, inputSummaries: unknown, trackSlotResolvedGeometry: unknown }} refs
+ * @param {RedrawnArtifact} redrawn
+ */
+const installRedrawnRunMetadata = (refs, redrawn) => {
+  setRef(refs.labelFitReports, redrawn.labelFitReports);
+  setRef(refs.inputSummaries, redrawn.inputSummaries);
+  setRef(refs.trackSlotResolvedGeometry, redrawn.trackSlotResolvedGeometry);
 };
 
 /**
@@ -1391,8 +1405,7 @@ export const createHistorySnapshotService = ({
     setRef(state.extractedFeatures, redrawn.extractedFeatures);
     setRef(state.biologicalFeatures, redrawn.biologicalFeatures);
     installResults(redrawn.results);
-    setRef(state.labelFitReports, redrawn.labelFitReports);
-    setRef(state.inputSummaries, redrawn.inputSummaries);
+    installRedrawnRunMetadata(state, redrawn);
   };
 
   // E1: the displayed artifact, by reference, key by key, as the artifact of

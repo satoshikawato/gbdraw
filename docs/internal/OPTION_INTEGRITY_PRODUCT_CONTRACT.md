@@ -10277,23 +10277,30 @@ Decision date: 2026-09-30
 ### PD-OI-078: Circular definition drawn on one line; inside tracks move outward, then narrow down to a floor
 
 - Concern key: `diagram-generation.circular-definition-fit`
-- Scenario revision: `3`
-- Supersedes: `PD-OI-078`, scenario revision `2`. Scenario revision `3` keeps
-  every field of scenario revision `2` except the Accepted residual risk, which
-  it replaces; V-D12 of the Revision 91 entry above approves it. Scenario
+- Scenario revision: `4`
+- Supersedes: `PD-OI-078`, scenario revision `3`. Scenario revision `4` repeats
+  the scenario revision `3` receipt, adds `AUTO-DEFINITION-FONT-SHRINK` to its
+  Choice and one paragraph each to its Rationale, Must preserve, May retire,
+  and Accepted residual risk, and replaces the two sentences of its Accepted
+  residual risk on MERS-CoV; its Revision #2223 entry below approves it.
+  Scenario revision `3` kept every field of scenario revision `2` except the
+  Accepted residual risk, which it replaced; V-D12 of the Revision 91 entry
+  above approves it. Scenario
   revision `2` supersedes scenario revision `1` and retires
   the wrap of the organism name line on fit failure and the narrowing of the
   inside tracks for the definition below the floor; the Owner replies of `2026-10-25` and
   `2026-10-26` quoted in the Revision 90 entry above approve it. Every term of
   scenario revision `1` that its May retire does not name stays in force.
 - Status: `ACCEPTED`
-- Selected outcome: `B / WRAP-DEFINITION-ON-FIT-FAILURE` (scenario revision `1`) and
+- Selected outcome: `B / WRAP-DEFINITION-ON-FIT-FAILURE` (scenario revision `1`),
   `L / LIMITED-NARROWING-FOR-DEFINITION ; NO-AUTOMATIC-WRAP ; ONE-LINE-OVERLAP ; LANES-UNDER-TICK-LABELS`
-  (scenario revisions `2` and `3`)
-- Normative outcome: exactly the approved scenario revision `1` and `3`
+  (scenario revisions `2` and `3`), and
+  `L / LIMITED-NARROWING-FOR-DEFINITION ; NO-AUTOMATIC-WRAP ; ONE-LINE-OVERLAP ; LANES-UNDER-TICK-LABELS ; AUTO-DEFINITION-FONT-SHRINK`
+  (scenario revision `4`)
+- Normative outcome: exactly the approved scenario revision `1` and `4`
   `PRODUCT_DECISION` receipts and their nine-field JSON representations
-  below. The scenario revision `2` receipt is kept as it was approved;
-  scenario revision `3` replaces it.
+  below. The scenario revision `2` and `3` receipts are kept as they were
+  approved; scenario revision `4` replaces scenario revision `3`.
 - Decision source (scenario revision `1`): the complete `D-24` receipt in [`02_DECISION_PACK.md`](./web-gui-audit-20260930/02_DECISION_PACK.md) at P00 merge commit
   `e97d90fecfb327135eb50e85cfa9a87be3145823`, approved by `satoshikawato` on `2026-09-30` through the two
   Owner replies quoted verbatim in the Revision 29 entry above. The receipt and
@@ -10320,6 +10327,14 @@ Decision date: 2026-09-30
   supplies no runtime acceptance evidence.
 - Receipt SHA-256 (scenario revision `3`; UTF-8, excluding the final newline):
   `4bc39a18006bd1fbdb47c17e62d3b39933d1a54b08450917e2deefe03787647c`.
+- Decision source (scenario revision `4`): the Product Decision Owner's two
+  replies of `2026-12-11` quoted in its Revision #2223 entry below. The fourth
+  receipt and JSON below reproduce all nine fields of the approved receipt
+  without translation or additional terms. The runtime, tests, and
+  documentation that implement it merge with it (static Product Contract
+  co-change); this record supplies no runtime acceptance evidence.
+- Receipt SHA-256 (scenario revision `4`; UTF-8, excluding the final newline):
+  `666ba1f845c013d4f889edf4657fd7d2deadb6125ae0ba2d648788298733238e`.
 
 ```text
 PRODUCT_DECISION
@@ -10407,6 +10422,88 @@ Decision date: 2026-10-26
   "decisionDate": "2026-10-26"
 }
 ```
+
+Scenario revision `4` receipt (approved by `satoshikawato` on `2026-12-11`;
+its Revision #2223 entry below):
+
+```text
+PRODUCT_DECISION
+Concern: diagram-generation.circular-definition-fit
+Scenario revision: 4
+Choice: L / LIMITED-NARROWING-FOR-DEFINITION ; NO-AUTOMATIC-WRAP ; ONE-LINE-OVERLAP ; LANES-UNDER-TICK-LABELS ; AUTO-DEFINITION-FONT-SHRINK
+Rationale: 中央の定義文が入りきらないときは、まず内側のトラックを幅を変えずに外側へ寄せ、それでも入らないときだけ、下限（既定 30 px）まで縮める。下限まで縮めても入らなければ、縮めずに元の幅のまま外側の限界に置き、定義文をトラックに重ねて描く（DF-D35、DF-D36）。縮める動作は止められ、下限も利用者が変えられる。定義文を自動で折り返すことはしない（DF-D25、DF-D26）。種名の行と株名の行は名前の規則（PD-OI-107）で分け、それぞれを 1 行で描く。文字が描いたトラックの線や面に触れるときは、直し方を示して知らせる（DF-D14、PD-OI-097）。既定の内側のトラックの並びは、鎖の数にかかわらず、いちばん外のトラックが ticks の文字の帯のすぐ下に来る位置から始める（DF-D36）。設定は今は config の値と CLI のフラグで変え、Web の入力欄はあとで足す。定義文の文字の大きさを利用者が決めていない（Auto の）図では、内側のトラックを寄せて縮めても帯が空かず、18 px の定義文が描いたトラックの線や面に触れるとき、トラックは 18 px のときの位置と幅のまま描き、定義文だけを、どのトラックにも触れないいちばん大きい大きさで描く。直すのは重なった文字で、データを描くトラックは動かさない。小さい図（HmmtDNA を --figure_width 130mm で描くと、18 px では定義文がトラックに重なって知らせが出る）でも、描き直さずに重ならない図になる。利用者が決めた大きさは変えない（AUTO-DEFINITION-FONT-SHRINK、OV-3323）。
+Must preserve: 既定の内側のトラックの並び（preset のレーン）は、定義文に関係なく、いちばん外のトラックが ticks の文字の帯のすぐ下に来る位置から並べる（1 本鎖の図も --separate_strands の図も同じ。並びの間隔はそのまま）。定義文の帯が内側のトラックに届くときは、(1) 幅を変えずに外側の限界まで寄せ、(2) それでも届くときは、下限まで縮めれば帯が空く場合にだけ縮め、(3) 下限でも空かないときは、どのトラックも縮めずに外側の限界に置いて定義文を重ねて描く。縮める下限は既定 30 px。下限より細いトラックはその幅のまま縮めない。幅を明示したトラック（CLI の --gc_content_width、--gc_skew_width、--depth_width、--conservation_ring_width、--circular_track_slot の w=、Python の CircularTrackSlot(width=...)、Web の Width 欄、Session の slot の width）は縮めない（幅を保ったまま外側へ寄せることはある）。縮める動作を止めたときは (1) と (3) だけを行い、幅は定義文によって変わらない。設定の置き場所は config の canvas.circular.track_narrowing（true / false）と canvas.circular.track_narrowing_min_px（px）、CLI の --no_track_narrowing と --track_narrowing_min_px、Python の config_overrides（例 {"canvas.circular.track_narrowing_min_px": 30}）。CLI のフラグの名前は仮で、実装で変わることがある。この設定は今ある config の上書きとして Session に入り、Session と描画要求の形は変えない。半径を明示したトラック（CLI の --circular_track_slot の r= または radius=、--circular_track_table の slot の r、--gc_content_radius、--gc_skew_radius、Python の CircularTrackSlot(radius=...)、Web の custom track の Radius 欄と GC Content / GC Skew の Radius 欄、Session の slot の radius）は、その半径に置く。定義文の行は自動で折り返さない（definition_font_size を明示したときも、手で入力した Species のときも）。center_reserved_radius を明示したときは、今まで通りトラックを縮め（自動の縮小の下限と、縮める動作を止める設定には関係なく）、定義文を 1 行で描く（DF-D05）。定義の文字そのもの（手で入力した Species と Strain は、文字と書式とも入力どおり）。定義文の文字の大きさを決めた図（CLI の --definition_font_size、Python の config_overrides の objects.definition.circular.font_size、Web の Record Labels の Default font size 欄に入れた値、Session に保存したその値）は、その大きさで描き、文字がトラックに触れるときは今まで通り重ねて描いて小さい値を示して知らせる（PD-OI-097）。18 を決めたときも同じ。大きさを決めていない（Auto の）図は、(1) から (3) のあとで、どのレコードの 18 px の定義文もトラックに触れなければ、今まで通り 18 px で描き、図は今と同じ。触れるとき（知らせと同じ判定で、行を囲む箱が描いたトラックの線や面に 0.5 px を超えて入るとき）だけ、トラック、ラベル、目盛りは 18 px のときのまま変えず、17.5 px から 0.5 px 刻みで小さくして、図のすべてのレコードの定義文のどの行もどのトラックにも触れない最初の（いちばん大きい）大きさを 1 つ選び、すべてのレコードの定義文をその大きさで描く。変わるのは定義文の文字の大きさと行の位置だけ。行の間隔は、決めていなければ文字の大きさに合わせる。いちばん小さい刻み（6 px）でも触れるときは、今まで通り 18 px で重ねて描いて知らせる。縮める動作を止めた図も同じ。center_reserved_radius を明示した図は、文字の大きさを自動で変えない。選んだ大きさは要求、Session、Run info に書かず、Auto のまま残す（図の大きさを変えると選び直す）。Web の欄の Auto の表示は、表示している図で描いた大きさを示す（例「9.5 px (auto)」。図を描く前は「18 px (auto)」）。既定の値の説明は「18」から「Auto（18 px。定義文がトラックに触れるときは、触れないいちばん大きい大きさ）」にする（CLI の help と Web の表示）。Linear の定義文は変えない（AUTO-DEFINITION-FONT-SHRINK、OV-3323）。
+May retire: 定義文のために内側のトラックを下限なしで縮める動作（16 段階の縮小のうち、下限より細くする部分。調べた図では 28.5 px まで縮めていた）。1 本鎖の図で、既定の内側のトラックの並びが ticks の文字の帯から離れていたこと（ticks の文字の下の約 21 px のすき間、OV-1850）。scenario revision 1 の選択（入りきらないときに種名の行を折り返す）。定義文の帯が原因で図を作れない失敗（DEFINITION_RESERVED）と、その案内。scenario revision 1 の Must preserve のうち「これまで成功していた出力」（1 本鎖の図はトラックが外へ動き、下限まで縮めても入らない図は縮めずに重ねて描くので変わる）と「失敗したときの案内」（失敗しなくなる）。文字の大きさを決めていない図で、いちばん小さい刻みまでにトラックに触れない大きさがあるのに、18 px の定義文をトラックに重ねて描いていたことと、そのときの知らせ（HmmtDNA の --figure_width 174mm から 116.6mm、MERS-CoV の CLI と Web の既定など）。既定の値を「18」とだけ説明していたこと（AUTO-DEFINITION-FONT-SHRINK、OV-3323）。
+Accepted residual risk: 下限（30 px）まで縮めても定義文が入らない図は、縮めずに重ねて描く。定義文の帯と、文字がトラックに触れたときの知らせは、どちらも描いた文字を囲む箱の角から測る（OV-1854）。そのため、自動で縮めた図に知らせは出ない。箱の角は文字の形より 1〜3 px ほど外にあるので、帯はその分広い。調べた 175 件の描画（scenario revision 3 の調べ）では、定義文がトラックに重なるか文字が触れる図は 2 件で、どちらも MERS-CoV（CLI と Web の既定）。scenario revision 4 では、この 2 件は定義文の文字の大きさを決めていないので、GC のトラックを元の幅（74.1 px）のまま描き、定義文はどのトラックにも触れないいちばん大きい大きさで描く（CLI の既定では 14.5 px。Web の既定も同じ判定で選ぶ）。知らせは出ない（AUTO-DEFINITION-FONT-SHRINK、OV-3323）。scenario revision 3 では 18 px で描き、定義文の 1 行目が GC skew の輪を横切って PD-OI-097 の知らせが出ていた。自動で縮める図は 47 件で、いちばん細い幅は 34.0 px。文字の行の箱で測るより帯が広いので、その分 GC のトラックを細くする図がある（Staphylococcus aureus の 4 レコードの CLI 既定と MJNV の多くの Web 既定は 63.1 px。縮めないときは 74.1 px。MjeNMV と SARS-CoV-2 の Web 既定は 35.5 px。行の箱で測ると 46.5 px）。1 本鎖の図（CLI の既定。調べた 78 件すべて）では、内側のトラックが 21 px（短いゲノムでは 26 px）外へ動き、名前の短い図でも ticks の文字の下のすき間はなくなる。名前の短いゲノムの Web 既定 3 件（SARS-CoV-1、SARS-CoV-2、MERS-CoV）も 26 px 外へ動く。ticks の文字の帯は描いた文字の箱で測る（OV-165）ので、内側のトラックは多くの図でさらに約 2 px 外へ動く。ticks の文字と GC の線が 0.5 px 未満に近づく図は 9 件から 12 件に増える。Gallery Vnig_TUMSAT-TG-2018 は、4 プラスミドのうち 2 つを縮め（36.9 px と 34.0 px。今は 28.7 px と 28.5 px まで縮めている）、残りの 2 つ（今は 44.5 px と 38.1 px まで縮めている）は縮めずに描く（定義文はトラックに届かない）。ほかの Circular の Gallery Session 3 件は縮めない。下限は px なので、図の大きさによって意味が変わる（既定のトラックの幅は radius に比例する）。文字の大きさを決めていない図では、図が小さいほど定義文が小さくなることがある。HmmtDNA では --figure_width 176mm では今と同じ 18 px、174mm で 17.5 px、150mm で 13 px、130mm で 9.5 px、120mm で 7.5 px、いちばん小さく描ける 116.6mm で 6.5 px になる。mm で大きさを決めた図を印刷すると 1 px は 0.75 pt なので（PD-OI-072）、130mm で約 7.1 pt、120mm で約 5.6 pt、116.6mm で約 4.9 pt になり、目盛りの数字（14 px、10.5 pt）より小さい。トラックは 18 px の定義文に合わせた位置と幅のままなので、トラックを細くすればもっと大きく描ける図でも細くしない（MERS-CoV の CLI の既定では、GC のトラックを細くすれば 17.5 px で描けるが、14.5 px で描く）。小さくした図では、トラックの置き方は 18 px の定義文の帯で決め、知らせの判定は描いた文字で行う。長い行が 1 行あると、定義文のすべての行が小さくなる。大きさは図ごとに選ぶので、並べた図どうしで定義文の大きさがそろわないことがある（そろえたいときは大きさを決める）。選んだ大きさを知らせる行を CLI は出さない。18 を決めた図は今まで通り知らせが出て、知らせが示す値は Auto で描く大きさと違うことがある（MERS-CoV の既定の大きさでは 17.5 を示し、その値を決めると GC のトラックが細くなる）。いちばん小さい刻み（6 px）でも触れる図は、今まで通り重ねて描く（AUTO-DEFINITION-FONT-SHRINK、OV-3323）。
+Owner: satoshikawato
+Decision date: 2026-12-11
+```
+
+```json
+{
+  "concern": "diagram-generation.circular-definition-fit",
+  "scenarioRevision": 4,
+  "choice": "L / LIMITED-NARROWING-FOR-DEFINITION ; NO-AUTOMATIC-WRAP ; ONE-LINE-OVERLAP ; LANES-UNDER-TICK-LABELS ; AUTO-DEFINITION-FONT-SHRINK",
+  "rationale": "中央の定義文が入りきらないときは、まず内側のトラックを幅を変えずに外側へ寄せ、それでも入らないときだけ、下限（既定 30 px）まで縮める。下限まで縮めても入らなければ、縮めずに元の幅のまま外側の限界に置き、定義文をトラックに重ねて描く（DF-D35、DF-D36）。縮める動作は止められ、下限も利用者が変えられる。定義文を自動で折り返すことはしない（DF-D25、DF-D26）。種名の行と株名の行は名前の規則（PD-OI-107）で分け、それぞれを 1 行で描く。文字が描いたトラックの線や面に触れるときは、直し方を示して知らせる（DF-D14、PD-OI-097）。既定の内側のトラックの並びは、鎖の数にかかわらず、いちばん外のトラックが ticks の文字の帯のすぐ下に来る位置から始める（DF-D36）。設定は今は config の値と CLI のフラグで変え、Web の入力欄はあとで足す。定義文の文字の大きさを利用者が決めていない（Auto の）図では、内側のトラックを寄せて縮めても帯が空かず、18 px の定義文が描いたトラックの線や面に触れるとき、トラックは 18 px のときの位置と幅のまま描き、定義文だけを、どのトラックにも触れないいちばん大きい大きさで描く。直すのは重なった文字で、データを描くトラックは動かさない。小さい図（HmmtDNA を --figure_width 130mm で描くと、18 px では定義文がトラックに重なって知らせが出る）でも、描き直さずに重ならない図になる。利用者が決めた大きさは変えない（AUTO-DEFINITION-FONT-SHRINK、OV-3323）。",
+  "mustPreserve": "既定の内側のトラックの並び（preset のレーン）は、定義文に関係なく、いちばん外のトラックが ticks の文字の帯のすぐ下に来る位置から並べる（1 本鎖の図も --separate_strands の図も同じ。並びの間隔はそのまま）。定義文の帯が内側のトラックに届くときは、(1) 幅を変えずに外側の限界まで寄せ、(2) それでも届くときは、下限まで縮めれば帯が空く場合にだけ縮め、(3) 下限でも空かないときは、どのトラックも縮めずに外側の限界に置いて定義文を重ねて描く。縮める下限は既定 30 px。下限より細いトラックはその幅のまま縮めない。幅を明示したトラック（CLI の --gc_content_width、--gc_skew_width、--depth_width、--conservation_ring_width、--circular_track_slot の w=、Python の CircularTrackSlot(width=...)、Web の Width 欄、Session の slot の width）は縮めない（幅を保ったまま外側へ寄せることはある）。縮める動作を止めたときは (1) と (3) だけを行い、幅は定義文によって変わらない。設定の置き場所は config の canvas.circular.track_narrowing（true / false）と canvas.circular.track_narrowing_min_px（px）、CLI の --no_track_narrowing と --track_narrowing_min_px、Python の config_overrides（例 {\"canvas.circular.track_narrowing_min_px\": 30}）。CLI のフラグの名前は仮で、実装で変わることがある。この設定は今ある config の上書きとして Session に入り、Session と描画要求の形は変えない。半径を明示したトラック（CLI の --circular_track_slot の r= または radius=、--circular_track_table の slot の r、--gc_content_radius、--gc_skew_radius、Python の CircularTrackSlot(radius=...)、Web の custom track の Radius 欄と GC Content / GC Skew の Radius 欄、Session の slot の radius）は、その半径に置く。定義文の行は自動で折り返さない（definition_font_size を明示したときも、手で入力した Species のときも）。center_reserved_radius を明示したときは、今まで通りトラックを縮め（自動の縮小の下限と、縮める動作を止める設定には関係なく）、定義文を 1 行で描く（DF-D05）。定義の文字そのもの（手で入力した Species と Strain は、文字と書式とも入力どおり）。定義文の文字の大きさを決めた図（CLI の --definition_font_size、Python の config_overrides の objects.definition.circular.font_size、Web の Record Labels の Default font size 欄に入れた値、Session に保存したその値）は、その大きさで描き、文字がトラックに触れるときは今まで通り重ねて描いて小さい値を示して知らせる（PD-OI-097）。18 を決めたときも同じ。大きさを決めていない（Auto の）図は、(1) から (3) のあとで、どのレコードの 18 px の定義文もトラックに触れなければ、今まで通り 18 px で描き、図は今と同じ。触れるとき（知らせと同じ判定で、行を囲む箱が描いたトラックの線や面に 0.5 px を超えて入るとき）だけ、トラック、ラベル、目盛りは 18 px のときのまま変えず、17.5 px から 0.5 px 刻みで小さくして、図のすべてのレコードの定義文のどの行もどのトラックにも触れない最初の（いちばん大きい）大きさを 1 つ選び、すべてのレコードの定義文をその大きさで描く。変わるのは定義文の文字の大きさと行の位置だけ。行の間隔は、決めていなければ文字の大きさに合わせる。いちばん小さい刻み（6 px）でも触れるときは、今まで通り 18 px で重ねて描いて知らせる。縮める動作を止めた図も同じ。center_reserved_radius を明示した図は、文字の大きさを自動で変えない。選んだ大きさは要求、Session、Run info に書かず、Auto のまま残す（図の大きさを変えると選び直す）。Web の欄の Auto の表示は、表示している図で描いた大きさを示す（例「9.5 px (auto)」。図を描く前は「18 px (auto)」）。既定の値の説明は「18」から「Auto（18 px。定義文がトラックに触れるときは、触れないいちばん大きい大きさ）」にする（CLI の help と Web の表示）。Linear の定義文は変えない（AUTO-DEFINITION-FONT-SHRINK、OV-3323）。",
+  "mayRetire": "定義文のために内側のトラックを下限なしで縮める動作（16 段階の縮小のうち、下限より細くする部分。調べた図では 28.5 px まで縮めていた）。1 本鎖の図で、既定の内側のトラックの並びが ticks の文字の帯から離れていたこと（ticks の文字の下の約 21 px のすき間、OV-1850）。scenario revision 1 の選択（入りきらないときに種名の行を折り返す）。定義文の帯が原因で図を作れない失敗（DEFINITION_RESERVED）と、その案内。scenario revision 1 の Must preserve のうち「これまで成功していた出力」（1 本鎖の図はトラックが外へ動き、下限まで縮めても入らない図は縮めずに重ねて描くので変わる）と「失敗したときの案内」（失敗しなくなる）。文字の大きさを決めていない図で、いちばん小さい刻みまでにトラックに触れない大きさがあるのに、18 px の定義文をトラックに重ねて描いていたことと、そのときの知らせ（HmmtDNA の --figure_width 174mm から 116.6mm、MERS-CoV の CLI と Web の既定など）。既定の値を「18」とだけ説明していたこと（AUTO-DEFINITION-FONT-SHRINK、OV-3323）。",
+  "acceptedResidualRisk": "下限（30 px）まで縮めても定義文が入らない図は、縮めずに重ねて描く。定義文の帯と、文字がトラックに触れたときの知らせは、どちらも描いた文字を囲む箱の角から測る（OV-1854）。そのため、自動で縮めた図に知らせは出ない。箱の角は文字の形より 1〜3 px ほど外にあるので、帯はその分広い。調べた 175 件の描画（scenario revision 3 の調べ）では、定義文がトラックに重なるか文字が触れる図は 2 件で、どちらも MERS-CoV（CLI と Web の既定）。scenario revision 4 では、この 2 件は定義文の文字の大きさを決めていないので、GC のトラックを元の幅（74.1 px）のまま描き、定義文はどのトラックにも触れないいちばん大きい大きさで描く（CLI の既定では 14.5 px。Web の既定も同じ判定で選ぶ）。知らせは出ない（AUTO-DEFINITION-FONT-SHRINK、OV-3323）。scenario revision 3 では 18 px で描き、定義文の 1 行目が GC skew の輪を横切って PD-OI-097 の知らせが出ていた。自動で縮める図は 47 件で、いちばん細い幅は 34.0 px。文字の行の箱で測るより帯が広いので、その分 GC のトラックを細くする図がある（Staphylococcus aureus の 4 レコードの CLI 既定と MJNV の多くの Web 既定は 63.1 px。縮めないときは 74.1 px。MjeNMV と SARS-CoV-2 の Web 既定は 35.5 px。行の箱で測ると 46.5 px）。1 本鎖の図（CLI の既定。調べた 78 件すべて）では、内側のトラックが 21 px（短いゲノムでは 26 px）外へ動き、名前の短い図でも ticks の文字の下のすき間はなくなる。名前の短いゲノムの Web 既定 3 件（SARS-CoV-1、SARS-CoV-2、MERS-CoV）も 26 px 外へ動く。ticks の文字の帯は描いた文字の箱で測る（OV-165）ので、内側のトラックは多くの図でさらに約 2 px 外へ動く。ticks の文字と GC の線が 0.5 px 未満に近づく図は 9 件から 12 件に増える。Gallery Vnig_TUMSAT-TG-2018 は、4 プラスミドのうち 2 つを縮め（36.9 px と 34.0 px。今は 28.7 px と 28.5 px まで縮めている）、残りの 2 つ（今は 44.5 px と 38.1 px まで縮めている）は縮めずに描く（定義文はトラックに届かない）。ほかの Circular の Gallery Session 3 件は縮めない。下限は px なので、図の大きさによって意味が変わる（既定のトラックの幅は radius に比例する）。文字の大きさを決めていない図では、図が小さいほど定義文が小さくなることがある。HmmtDNA では --figure_width 176mm では今と同じ 18 px、174mm で 17.5 px、150mm で 13 px、130mm で 9.5 px、120mm で 7.5 px、いちばん小さく描ける 116.6mm で 6.5 px になる。mm で大きさを決めた図を印刷すると 1 px は 0.75 pt なので（PD-OI-072）、130mm で約 7.1 pt、120mm で約 5.6 pt、116.6mm で約 4.9 pt になり、目盛りの数字（14 px、10.5 pt）より小さい。トラックは 18 px の定義文に合わせた位置と幅のままなので、トラックを細くすればもっと大きく描ける図でも細くしない（MERS-CoV の CLI の既定では、GC のトラックを細くすれば 17.5 px で描けるが、14.5 px で描く）。小さくした図では、トラックの置き方は 18 px の定義文の帯で決め、知らせの判定は描いた文字で行う。長い行が 1 行あると、定義文のすべての行が小さくなる。大きさは図ごとに選ぶので、並べた図どうしで定義文の大きさがそろわないことがある（そろえたいときは大きさを決める）。選んだ大きさを知らせる行を CLI は出さない。18 を決めた図は今まで通り知らせが出て、知らせが示す値は Auto で描く大きさと違うことがある（MERS-CoV の既定の大きさでは 17.5 を示し、その値を決めると GC のトラックが細くなる）。いちばん小さい刻み（6 px）でも触れる図は、今まで通り重ねて描く（AUTO-DEFINITION-FONT-SHRINK、OV-3323）。",
+  "owner": "satoshikawato",
+  "decisionDate": "2026-12-11"
+}
+```
+
+#### Revision #2223
+
+`PD-OI-078` is replaced for scenario revision `4` (concern
+`diagram-generation.circular-definition-fit`). When the font of the Circular
+definition is not set (Auto) and, after the inside tracks have been moved
+outward, narrowed down to the floor, or left at their width as before, a
+line of the definition drawn at 18 px touches a drawn track by the test of
+the `PD-OI-097` warning (its box enters the track's lines or areas by more
+than 0.5 px), the tracks, labels, and ticks stay as they are in the 18 px
+figure, and only the definition is drawn smaller: at the largest size, in
+0.5 px steps from 17.5 px down to 6 px, at which no line of the definition
+of any record of the figure touches a track. Only the size and the line
+positions of the definition change; its line interval follows the size
+unless it is set. A set definition font (also a set 18), an explicit
+`center_reserved_radius`, a Linear definition, and a figure whose
+definition touches no track at 18 px are drawn as before. When even 6 px
+touches, the definition is drawn at 18 px over the tracks with the warning,
+as before. The request, the Session, and Run info keep Auto; the Web field
+shows the drawn size as its Auto value. It comes from the Product Decision
+Owner `satoshikawato`'s two replies of `2026-12-11` in the
+campaign `euk-feasibility-20261108` (`DECISIONS.md` D-89, OV-3323).
+
+- Q1 (`2026-12-11`). The session showed, for HmmtDNA at
+  `--figure_width 130mm` and `120mm` and for MERS-CoV at the default size,
+  the figure of today beside figures with a smaller definition, and asked
+  whether to keep the overlap (A); to draw an unset definition font at the
+  largest size that clears, narrowing the inside tracks as today (B); to
+  keep the tracks as they are and draw only the definition smaller, at the
+  largest size that touches no track (B2, recommended); to leave out the
+  length and GC lines (C); or to refuse figure sizes too small for the
+  definition (D). The Owner replied 「すべて推奨通り」 to the batch that held
+  this question, which answers Q1 with B2.
+- Receipt (`2026-12-11`). The session showed the complete receipt
+  above and asked for its approval. It also said that the MERS-CoV image of
+  the question had shown B2 at 11.5 px, the largest set size at which no
+  warning appears and the inside tracks are not narrowed, and that the B2
+  wording draws MERS-CoV at 14.5 px. The Owner replied 「euk-feasibility-202611088: Q-A=A2 受領文A2=承認 Q-B=14.5 受領文B2=承認」.
+- The receipt and JSON in the record reproduce the approved receipt byte for
+  byte, without translation or additional terms. New receipt SHA-256 (the
+  text block): `666ba1f845c013d4f889edf4657fd7d2deadb6125ae0ba2d648788298733238e`.
+- The documented default of the Circular definition font becomes Auto (18
+  px, or the largest smaller size at which no line touches a track), so a
+  set 18 is a valid value that differs from omission (`OIPC-C01`). The
+  requested Auto and the drawn size are both kept: the request, the Session,
+  and Run info keep Auto, and the Result keeps the drawn size (`OIPC-C02`).
+- `PD-OI-097` and `PD-OI-114` each end with a Revision #2223 entry that
+  points to this one; their receipts keep their text and their SHA-256. No
+  other record is amended or retired.
+- This change is a static Product Contract co-change: the runtime, tests, and
+  changelog that implement it are in the same pull request, and the Review is
+  `REQUIRED`.
 
 ### PD-OI-079: Generate before saving a legacy Session
 
@@ -12721,6 +12818,30 @@ Product Decision Owner `satoshikawato`'s replies to the campaign
   documentation that implement it are in the same pull request, and the
   Review is `REQUIRED`.
 
+#### Revision #2223
+
+The sentence
+「定義文の警告は図を変えず、利用者が決めた文字の大きさは変えずに小さい値を示すだけにする。」
+of the Must preserve and the sentences
+「Circular の中央の定義文が内側のトラックの描画に触れるときは、図はそのまま描いたうえで警告し、定義文の文字を小さくする直し方を示す（OV-1606）。」
+and
+「Circular の中央の定義文が描いたトラックの線や面に触れるときは、図をそのまま描いて警告し、直し方として、定義文の文字を小さくする（1 行がトラックに触れない大きさ）、内側のトラックを縮める（1 行の定義文の帯の半径を center_reserved_radius に書く。自動の縮小の下限より細くなることがある）、Species と Strain を書き直す（ボタンで入力欄を開くだけで、Apply はしない）を示す。」
+of the Rationale of the scenario revision `30` receipt above keep their
+meaning for a definition font the user set (`--definition_font_size`, the
+Python config override `objects.definition.circular.font_size`, the Web
+field Default font size under Record Labels, or the value saved in a
+Session): the figure is drawn as it is, and the warning changes no figure
+and shows the smaller size. A Circular definition font that is not set is
+not a size the user chose: it follows `PD-OI-078` scenario revision `4`
+(concern `diagram-generation.circular-definition-fit`). When a line of that
+definition drawn at 18 px touches a drawn track by the test of this warning,
+the tracks stay as they are and the definition is drawn at the largest
+size, in 0.5 px steps down to 6 px, at which no line touches a track; the
+warning appears for it only when even 6 px touches, and the definition is
+then drawn at 18 px as before. The receipts above keep their text and their
+SHA-256; their other terms are unchanged. The approval is quoted in the
+Revision #2223 entry of `PD-OI-078`.
+
 ### PD-OI-098: Font of the diagram text
 
 - Concern key: `diagram-generation.diagram-font`
@@ -14310,6 +14431,26 @@ Decision date: 2026-11-07
   "decisionDate": "2026-11-07"
 }
 ```
+
+#### Revision #2223
+
+The term
+「文字の大きさと線の太さは変えず、地図（Circular の半径、Linear の配列の幅）を枠に合わせる。」
+of the second Choice item and the term
+「大きさを指定しない図のラベルの判断と、その直し方の文言（今と同じ）。」
+of the Must preserve of the scenario revision `3` receipt above follow
+`PD-OI-078` scenario revision `4` (concern
+`diagram-generation.circular-definition-fit`) for the centre definition of a
+Circular drawing whose definition font is not set: fitting the figure to its
+size still scales no text, and when that definition drawn at 18 px touches
+a track of the fitted map, it is drawn at the largest size at which it
+touches none, with the tracks where they are in the 18 px figure. A smaller
+figure size can therefore draw it smaller, and such a figure (HmmtDNA at
+`--figure_width 130mm`, MERS-CoV at the default size) draws it smaller
+instead of over the tracks with the warning. A set definition font keeps
+its size. The receipts above keep their text and their SHA-256; their other
+terms are unchanged. The approval is quoted in the Revision #2223 entry of
+`PD-OI-078`.
 
 ### PD-OI-115: Select region on the drawing
 

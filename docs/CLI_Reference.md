@@ -312,7 +312,9 @@ options:
                         Line stroke width (optional; float; default: 5 px for
                         genomes < 75 kb, 1 px for genomes >= 75 kb)
   --definition_font_size DEFINITION_FONT_SIZE
-                        Definition font size in px (optional; default: 18)
+                        Definition font size in px (optional; default: auto
+                        (18, or the largest smaller size at which no line
+                        touches a track))
   --hide_definition     Draw no center definition for any record (name,
                         strain, replicon, accession, length, GC); the inside
                         tracks keep no room for it. A plot title

@@ -38,6 +38,7 @@ from gbdraw.mode_profiles import (
     MODE_PROFILES,
     ONE_CIRCLE_CONFIG_OVERRIDES,
     ONE_CIRCLE_REFUSALS,
+    circular_definition_auto_start_px,
 )
 from gbdraw.tracks.circular import CircularTrackRendererName
 from gbdraw.tracks.parsing import FEATURE_DENSITY_SLOT_ID_PREFIX
@@ -68,10 +69,17 @@ def mode_profiles_payload() -> dict[str, object]:
         # gbdraw/auto_sizes.py), and the Auto sizes of a Circular row
         # (gbdraw/diagrams/circular/presets.py), the settings of each mode
         # that can return to Auto, by setting ID, and the Auto tick font of a
-        # GC content or Depth axis by track thickness.
+        # GC content or Depth axis by track thickness, and the size an Auto
+        # Circular definition starts at (gbdraw/mode_profiles.py), and the
+        # packaged Linear definition font of short and long records.
         "autoSizes": {
             "adaptableSettings": {mode: list(settings) for mode, settings in ADAPTABLE_SETTINGS.items()},
+            "circularDefinitionStartPx": circular_definition_auto_start_px(),
             "circularSlots": circular_auto_slot_sizes(packaged_cfg),
+            "linearDefinitionFontPx": {
+                "short": packaged_cfg.objects.definition.linear.font_size.short,
+                "long": packaged_cfg.objects.definition.linear.font_size.long,
+            },
             "linearLabelSizeRecords": {
                 scope: linear_label_size_records(scope) for scope in get_args(LinearLabelScope)
             },
