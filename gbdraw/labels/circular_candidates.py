@@ -12,7 +12,7 @@ from .coordinates import display_label_segment
 from .label_style import FeatureLabelStyle, LabelFontStyle
 
 
-from gbdraw.layout.record_coordinates import RecordDisplayTransform
+from gbdraw.layout.record_coordinates import RecordDisplayTransform, span_over_origin
 
 def _candidate_segment(feature: FeatureObject, total_length: int) -> tuple[float, float, float, float, str]:
     """The drawn block a whole-view label stands on: the longest block the drawer draws (``feature_runs``, as
@@ -28,7 +28,7 @@ def _candidate_segment(feature: FeatureObject, total_length: int) -> tuple[float
             span = abs(end - start) + 1.0
             middle = 0.5 * (start + end)
         else:
-            span = end - start if end > start else (float(total_length) - start) + end
+            span = span_over_origin(start, end, total_length)
             middle = (start + (0.5 * span)) % float(total_length)
         # The location's parts carry the strand by name already (``Strand``).
         candidate = (start, end, middle, span, str(block.strand))
