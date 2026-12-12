@@ -7,7 +7,7 @@
 // `objects.legends.hidden_rows`, `objects.legends.row_order`, and `canvas.padding` (gbdraw/config/models/objects.py
 // and canvas.py read them; issue #1427, PD-OI-114 scenario revision 2).
 import {
-  getVisibleFeatureLegendGroup, isLegendOrderEdited, pythonLegendKey, pythonLegendRows, pythonOrderedLegendRows, resultLegendRows
+  getVisibleFeatureLegendGroup, pythonLegendKey, pythonLegendRows, pythonOrderedLegendRows, resultLegendRows
 } from './legend-svg.js';
 import { resultLegendRowContexts, resultsRuleRowKeys } from './specific-color-rules.js';
 import { refitFieldsBeforeStep } from './setting-application.js';
@@ -177,14 +177,14 @@ export const LEGEND_EDIT_CONFIG_PATHS = Object.freeze(/** @type {const} */ ({
 
 /**
  * The draft a request projects into `LegendEditConfigLeaves`. `pythonRowKeys`: the keys of the rows Python drew, by
- * which a row is Python's and not the editor's; `originalLegendOrder` stays the shown Result's inventory, by which an
- * order is edited. `results`: what the drawing holds of its Results, in which their rule rows are keyed
- * (`DrawingResults`: each Result's features, its type colors, and Python's rows of it, `pythonRowsOfResults`); the
- * rule rows are those of any Result (`resultsRuleRowKeys`). With a catalog they do not change with the shown Result.
- * Without one (`drawingDrawnResults`: a Session older than 40 until its first Generate) `results` holds the shown
- * Result alone, so the rule rows, and the leaves, are the shown Result's keys (OV-3807).
+ * which a row is Python's and not the editor's; `orderEdited`: whether the listed order is the user's own, as the
+ * order acts recorded it (`legendOrderEdited` of the paint slice). `results`: what the drawing holds of its Results, in
+ * which their rule rows are keyed (`DrawingResults`: each Result's features, its type colors, and Python's rows of it,
+ * `pythonRowsOfResults`); the rule rows are those of any Result (`resultsRuleRowKeys`). With a catalog they do not
+ * change with the shown Result. Without one (`drawingDrawnResults`: a Session older than 40 until its first Generate)
+ * `results` holds the shown Result alone, so the rule rows, and the leaves, are the shown Result's keys (OV-3807).
  * @typedef {DraftLegendLists & { rules: readonly Partial<SpecificColorRule>[], results: DrawingResults,
- *   canvasPadding: Readonly<CanvasPadding>, pythonRowKeys: readonly string[] }} LegendEditDraft
+ *   canvasPadding: Readonly<CanvasPadding>, pythonRowKeys: readonly string[], orderEdited: boolean }} LegendEditDraft
  */
 
 /**
@@ -262,7 +262,7 @@ export const pythonLegendRowKeys = (inventory, results, parser) => [...new Set([
  * @param {LegendEditDraft} draft
  * @returns {LegendEditConfigLeaves}
  */
-export const legendEditConfigLeaves = ({ rules, results, canvasPadding, pythonRowKeys, ...legend }) => {
+export const legendEditConfigLeaves = ({ rules, results, canvasPadding, pythonRowKeys, orderEdited, ...legend }) => {
   const rows = draftLegendRows({ ...legend, originalLegendOrder: pythonRowKeys });
   const ruleRowKeys = resultsRuleRowKeys(resultLegendRowContexts({ rules: [...rules], originalLegendOrder: [...rows.originalCaptions] }, results));
   const pythonRows = rows.currentEntries.filter((entry) => rows.originalCaptions.has(entry.originalCaption));
@@ -273,7 +273,7 @@ export const legendEditConfigLeaves = ({ rules, results, canvasPadding, pythonRo
     .filter((entry) => !ruleRowKeys.has(key(entry)))
     .map((entry) => /** @type {[PythonLegendKey, string]} */ ([key(entry), entry.caption]));
   const hidden = /** @type {PythonLegendKey[]} */ ([...rows.deletedCaptions]);
-  const order = isLegendOrderEdited(rows.currentEntries, legend.originalLegendOrder) ? pythonRows.map(key) : [];
+  const order = orderEdited ? pythonRows.map(key) : [];
   const sides = /** @type {[number, number, number, number]} */ ([canvasPadding.top, canvasPadding.right, canvasPadding.bottom, canvasPadding.left]);
   /** @type {LegendEditConfigLeaves} */
   const leaves = {};
@@ -297,7 +297,7 @@ const NO_RESULTS = Object.freeze({ renderedFeaturesByResult: [], palette: {} });
  * @param {Readonly<Record<RefitField, unknown>> & DrawnRowsOfDrawing} draft
  * @returns {string}
  */
-const drawnLegendKey = ({ legendEntries, deletedLegendEntries, dormantLegendEntries, rules, originalLegendOrder, pythonRowKeys, canvasPadding }) => {
+const drawnLegendKey = ({ legendEntries, deletedLegendEntries, dormantLegendEntries, legendOrderEdited, rules, originalLegendOrder, pythonRowKeys, canvasPadding }) => {
   // The paint lists reach `legendEditConfigLeaves` under these local names, and it only reads them. The paint intent
   // writer guard does not follow a local name, so this read-only use is not in its reader list (`SLICE_READERS`).
   /** @type {readonly (LegendEntryInput | null | undefined)[]} */
@@ -315,7 +315,7 @@ const drawnLegendKey = ({ legendEntries, deletedLegendEntries, dormantLegendEntr
   return JSON.stringify([legendEditConfigLeaves({
     rules: [], results: NO_RESULTS, canvasPadding: padding,
     legendEntries: listed, deletedLegendEntries: deleted, dormantLegendEntries: dormant,
-    originalLegendOrder, pythonRowKeys
+    originalLegendOrder, pythonRowKeys, orderEdited: legendOrderEdited === true
   }), ruleRows.map((rule) => [rule?.feat, rule?.qual, rule?.val, rule?.cap])]);
 };
 

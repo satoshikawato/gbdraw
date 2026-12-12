@@ -398,13 +398,15 @@ const mockLegendEntry = (caption, color, x) => {
   actions.extractLegendEntries();
   assert.deepEqual(state.originalLegendOrder.value, ['Alpha', 'Beta', 'Deleted']);
   actions.extractLegendEntries({ replaceGeneratedInventory: true });
-  assert.deepEqual(state.originalLegendOrder.value, ['Beta', 'Deleted', 'Gamma']);
+  // No Move or Sort recorded the order as the user's own (`legendOrderEdited`), so the drawn order becomes the
+  // default order; the deleted row keeps its place.
+  assert.deepEqual(state.originalLegendOrder.value, ['Gamma', 'Beta', 'Deleted']);
   assert.deepEqual(state.legendEntries.value.map(e => e.caption), ['Gamma', 'Beta', 'Manual']);
   actions.extractLegendEntries();
-  assert.deepEqual(state.originalLegendOrder.value, ['Beta', 'Deleted', 'Gamma']);
+  assert.deepEqual(state.originalLegendOrder.value, ['Gamma', 'Beta', 'Deleted']);
   featureLegend.children[0].remove();
   actions.extractLegendEntries();
-  assert.deepEqual(state.originalLegendOrder.value, ['Beta', 'Deleted', 'Gamma']);
+  assert.deepEqual(state.originalLegendOrder.value, ['Gamma', 'Beta', 'Deleted']);
   actions.extractLegendEntries({ replaceGeneratedInventory: true });
   assert.deepEqual(state.originalLegendOrder.value, ['Beta', 'Deleted']);
   assert.deepEqual(state.legendEntries.value.map(e => e.caption), ['Beta', 'Manual']);
@@ -452,7 +454,8 @@ const mockLegendEntry = (caption, color, x) => {
     const replayed = compileDirectEditorMutationPlan({
       catalogAdmission: { resultNames: ['diagram.svg'], renderedTargetsByOverrideKey: new Map(), resultIndexesByRenderedId: new Map() },
       legendEntries: state.legendEntries.value,
-      originalLegendOrder: state.originalLegendOrder.value
+      originalLegendOrder: state.originalLegendOrder.value,
+      legendOrderEdited: state.legendOrderEdited.value
     }).operationsByResult[0].legendOrder.map(({ captions }) => [...captions]);
     render(...rendered);
     actions.extractLegendEntries({ replaceGeneratedInventory: true });
@@ -466,8 +469,9 @@ const mockLegendEntry = (caption, color, x) => {
   assert.deepEqual(generate('Core', 'Added', 'Other'), [], 'an unedited Legend order replays no order');
 
   // Sort Z-A, then Generate replays it; a new category follows the edited order.
-  render('Other', 'Core', 'Added');
-  actions.extractLegendEntries();
+  createLegendSortActions({ state: withDrawings(state), showLegendStructure: () => render(...state.legendEntries.value.map((entry) => entry.caption)) })
+    .sortLegendEntries('desc');
+  assert.equal(state.legendOrderEdited.value, true, 'the Sort records the order as the user\'s own');
   assert.deepEqual(generate('Other', 'Core', 'Added', 'Late'), [['Other', 'Core', 'Added']]);
   assert.deepEqual(state.originalLegendOrder.value, ['Core', 'Added', 'Other', 'Late']);
   assert.deepEqual(generate('Other', 'Core', 'Added', 'Late'), [['Other', 'Core', 'Added', 'Late']]);
@@ -702,6 +706,8 @@ const mockLegendEntry = (caption, color, x) => {
   state.originalLegendOrder.value = ['A', 'B'];
   render('B', 'A');
   actions.extractLegendEntries();
+  // The Move that listed B first recorded the order as the user's own.
+  state.legendOrderEdited.value = true;
   identity = 'result-2';
   actions.extractLegendEntries({ replaceGeneratedInventory: true, liveResultIdentities: ['result-1', 'result-2', 'result-3'] });
   render('B', 'A', 'Own');
@@ -977,6 +983,8 @@ const mockLegendEntry = (caption, color, x) => {
   // and so does the inventory.
   state.originalLegendOrder.value = [...inventory];
   state.legendEntries.value = [listedRows[2], listedRows[0], listedRows[1]];
+  // The Move that listed tRNA first recorded the order as the user's own (OV-4136).
+  state.legendOrderEdited.value = true;
   const edited = await actions.prepareFileLegendEntries(twoNews, {
     ownedKeys: new Set(['New']), legendOrder: ['CDS', 'Newer', 'New', 'tRNA']
   });
@@ -984,6 +992,7 @@ const mockLegendEntry = (caption, color, x) => {
   assert.deepEqual(listed().map(([caption]) => caption), ['Newer', 'tRNA', 'CDS', 'New']);
   assert.deepEqual(state.originalLegendOrder.value, inventory);
   state.legendEntries.value = listedRows;
+  state.legendOrderEdited.value = false;
   // A rule color change draws no row; a listed row the rules do not own keeps
   // its color or stops the commit.
   const recolored = await actions.prepareFileLegendEntries([{ caption: 'New', color: '#00aa00' }], {

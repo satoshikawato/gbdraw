@@ -32,7 +32,6 @@ import {
   defaultLegendKeyOrder,
   drawnBlockStroke,
   getAllFeatureLegendGroups,
-  isLegendOrderEdited,
   legendRowKeys,
   ownLegendColor,
   recordedLegendOrder,
@@ -616,8 +615,7 @@ export const createLegendEntryActions = ({
     const generatedEntries = restored.filter((entry) => !editorRow(entry));
     const restoresDefault = [...inventoryByResult.values()].some((inventory) => (
       generatedEntries.every((entry) => inventory.includes(legendEntryKey(entry)))
-      && !isLegendOrderEdited(restored, inventory)
-    ));
+    )) && !drawing.legendOrderEdited.value;
     if (orderChanged || returning.length > 0) {
       const order = originalLegendOrder.value.length > 0 && restoresDefault
         ? defaultLegendKeyOrder(entries, [...originalLegendOrder.value])
@@ -695,7 +693,7 @@ export const createLegendEntryActions = ({
     const diff = diffLegendIntents([...owned, ...reusable], intents);
     if (!isCurrent() || svgContainer.value?.querySelector('svg') !== mountedSvg) return false;
     const removedKeys = new Set(diff.remove.map(({ caption }) => caption));
-    const inDefaultOrder = () => !isLegendOrderEdited(drawing.legendEntries.value, originalLegendOrder.value);
+    const inDefaultOrder = () => !drawing.legendOrderEdited.value;
     /** @param {EntryRecord} entry */
     const keyOf = (entry) => legendEntryKey(entry);
     // Whether Python's answer, in the default order, moves a listed row the
@@ -1133,9 +1131,10 @@ export const createLegendEntryActions = ({
     }
     const visuallySortedEntries = mounted.entries;
 
-    // The entries shown before this extraction decide, as in Generate, whether
-    // the displayed Result replays an edited order (D-08).
-    const orderEdited = isLegendOrderEdited(drawing.legendEntries.value, originalLegendOrder.value);
+    // The recorded order (`legendOrderEdited`, written by the order acts)
+    // decides, as in Generate, whether the displayed Result replays an edited
+    // order (D-08).
+    const orderEdited = drawing.legendOrderEdited.value;
     replaceLegendRows(drawing.slices.paint, listedRowsOf(visuallySortedEntries));
     // OV-120: a draw keeps the rename of each row it does not draw; the rename
     // applies again when a later Generate draws the row.

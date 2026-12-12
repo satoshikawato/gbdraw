@@ -213,13 +213,46 @@ const featureRowReader = (context, labelOf) => {
   };
 };
 
-// The key of a type's default row in the next rule table (`featureLegendRows`
-// over the displayed Result's features): its own row, its "other" row while a
-// captioned rule takes some of its features, or null when its features all
-// take captioned rules (a whole-row Merge). Read only when a rule commit stops
-// drawing a renamed type row (V-OD27), so most commits never match again.
-/** @param {Parameters<typeof drawnRuleMatches>[0]} next @returns {(type: string) => PythonLegendKey | null} */
-const nextDefaultRowOf = (next) => (type) => drawnRuleMatches(next).rows.typeRow(type);
+// The next rule table's rows (`featureLegendRows` over the displayed Result's
+// features), matched once and only when read: `defaultRowOf`, the key of a
+// type's default row (its own row, its "other" row while a captioned rule
+// takes some of its features, or null when its features all take captioned
+// rules, a whole-row Merge), read when a rule commit stops drawing a renamed
+// type row (V-OD27); `defaultRows`, the rows Generate draws from that table in
+// its order (the twin of Python's rows), or null while a match is not known.
+/** @param {Parameters<typeof drawnRuleMatches>[0]} next */
+const nextRuleTableRows = (next) => {
+  /** @type {ReturnType<typeof drawnRuleMatches> | null} */
+  let matches = null;
+  const read = () => (matches ||= drawnRuleMatches(next));
+  return {
+    /** @type {(type: string) => PythonLegendKey | null} */
+    defaultRowOf: (type) => read().rows.typeRow(type),
+    defaultRows: () => (read().known ? read().rows.rows() : null)
+  };
+};
+
+// The places a rule commit gives the rows it adds (OV-2194, OV-2247, OV-2248,
+// Owner 2026-10-29): Python's answer when there is one (`legendOrder`, its rule
+// rows by rule index and drawn type), keyed as the commit keys them
+// (`commitKey`). With none, in the default order, the rows Generate draws from
+// the next rule table (`defaultRows`), so an added row takes the place Generate
+// draws it in (OV-4134, OV-4137); in the user's own order (`orderEdited`) it
+// goes last (PD-OI-063). Null for none.
+/**
+ * @param {import('../../services/specific-color-rules.js').AnsweredRuleTable['legend'] | null} legendOrder
+ * @param {readonly Partial<SpecificColorRule>[]} rules
+ * @param {ReturnType<typeof createRuleLegendCaptions>} commitKey
+ * @param {boolean} orderEdited
+ * @param {() => ReturnType<ReturnType<typeof drawnRuleMatches>['rows']['rows']> | null} defaultRows
+ * @returns {PythonLegendKey[] | null}
+ */
+const ruleCommitLegendOrder = (legendOrder, rules, commitKey, orderEdited, defaultRows) => {
+  if (legendOrder) {
+    return legendOrder.map((row) => (typeof row === 'string' ? /** @type {PythonLegendKey} */ (row) : commitKey(rules[row.rule], row.type)));
+  }
+  return orderEdited ? null : (defaultRows()?.map((row) => (typeof row === 'string' ? /** @type {PythonLegendKey} */ (row) : commitKey(row))) ?? null);
+};
 
 // The type whose row a listed row is under the current rule table (`matches`, of the displayed features): K for K's
 // "other" row, else the row's key (K's own row).
@@ -345,7 +378,7 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
       rowSources,
       rendererRows,
       fills,
-      defaultRowOf: nextDefaultRowOf({ rules: candidateRules, features: displayed.features, palette: displayed.palette }),
+      ...nextRuleTableRows({ rules: candidateRules, features: displayed.features, palette: displayed.palette }),
       rowTypeOf: currentRowTypeOf(currentMatches)
     };
   };
@@ -636,7 +669,7 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
     const current = () => !state.sessionOperationAvailability() && isCurrent()
       && isRuleInputCurrent(candidate.snapshot);
     if (!current()) return false;
-    const { intents, ownedKeys, ownedCaptions, removedRuleRows, rekeyed, typeRowsTakenOver, rowSources, rendererRows, fills, defaultRowOf, rowTypeOf } = candidateLegendIntents(drawing, candidate.rules, previousLegendIntents);
+    const { intents, ownedKeys, ownedCaptions, removedRuleRows, rekeyed, typeRowsTakenOver, rowSources, rendererRows, fills, defaultRowOf, defaultRows, rowTypeOf } = candidateLegendIntents(drawing, candidate.rules, previousLegendIntents);
     // OV-2194, OV-2247, OV-2248 (Owner 2026-10-29): Python's answer is where
     // Generate draws each row from the next table; its rule rows are keyed as
     // the commit keys them, each for the type Python names (a rule for every
@@ -655,8 +688,8 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
       ? [...rekeyed, [legendPlacement.at, placedKey]] : rekeyed);
     const placement = !placedKey || !legendPlacement || legendPlacement.replaces ? null
       : { caption: placedKey, after: legendPlacement.at };
-    const order = !legendOrder || placement ? null : legendOrder.map((row) => (
-      typeof row === 'string' ? /** @type {PythonLegendKey} */ (row) : commitKey(candidate.rules[row.rule], row.type)));
+    const order = placement ? null
+      : ruleCommitLegendOrder(legendOrder, candidate.rules, commitKey, drawing.legendOrderEdited.value, defaultRows);
     // The Legend owner leaves out the rows deleted after the commit (OV-4130).
     const legend = await prepareFileLegendEntries(intents, {
       drawing,

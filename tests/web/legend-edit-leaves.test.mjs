@@ -23,7 +23,7 @@ const row = (key, caption = key) => ({ caption, originalCaption: key, color: '#c
 const NO_PADDING = { top: 0, right: 0, bottom: 0, left: 0 };
 const leavesOf = (draft) => legendEditConfigLeaves({
   legendEntries: [], deletedLegendEntries: [], originalLegendOrder: [], rules: [], results: { renderedFeaturesByResult: [[]], palette: {} }, canvasPadding: NO_PADDING,
-  pythonRowKeys: draft.originalLegendOrder ?? [], ...draft
+  orderEdited: false, pythonRowKeys: draft.originalLegendOrder ?? [], ...draft
 });
 
 // The keys Python gives the rows of a rule for every type of the type color value over each drawn type set
@@ -137,11 +137,16 @@ test('a deleted row Python draws is a hidden_rows leaf; one the inventory lacks 
   assert.deepEqual(leaves, { 'objects.legends.hidden_rows': ['tRNA'] });
 });
 
+// OV-4136: whether the order is the user's own is the recorded flag (`orderEdited`, written by Move and Sort), not
+// a comparison of the listed rows with the inventory.
 test('an edited order is a row_order leaf of Python keys; the default order writes none', () => {
   const inventory = ['CDS', 'tRNA', 'rRNA'];
-  assert.deepEqual(leavesOf({ legendEntries: [row('rRNA'), row('CDS'), row('tRNA')], originalLegendOrder: inventory }),
+  const moved = [row('rRNA'), row('CDS'), row('tRNA')];
+  assert.deepEqual(leavesOf({ legendEntries: moved, originalLegendOrder: inventory, orderEdited: true }),
     { 'objects.legends.row_order': ['rRNA', 'CDS', 'tRNA'] });
   assert.deepEqual(leavesOf({ legendEntries: inventory.map((key) => row(key)), originalLegendOrder: inventory }), {});
+  // Rows listed out of the inventory's order with no Move or Sort recorded are the default order.
+  assert.deepEqual(leavesOf({ legendEntries: moved, originalLegendOrder: inventory }), {});
 });
 
 test('canvas padding is a canvas.padding leaf (top, right, bottom, left) only when a side is not 0', () => {
@@ -263,7 +268,8 @@ test('D-58: a row deleted on one Result of a batch stays hidden in the request w
     deletedLegendEntries: { value: [row('tRNA'), row('Added row')] },
     dormantLegendEntries: { value: [] },
     manualSpecificRules: [],
-    canvasPadding: NO_PADDING
+    canvasPadding: NO_PADDING,
+    legendOrderEdited: { value: false }
   };
   assert.deepEqual(requestLegendEditLeaves(state, drawing), { 'objects.legends.hidden_rows': ['tRNA'] });
   // The keys Python drew in each Result, the editor's rows left out, with the shown Result's inventory.
@@ -302,7 +308,7 @@ const batchState = (catalog, shown, extra = {}) => ({
 });
 const ruleDrawing = (rules, entries) => ({
   mode: 'circular', slices: {}, legendEntries: ref(entries), deletedLegendEntries: ref([]), dormantLegendEntries: ref([]),
-  manualSpecificRules: rules, featureOverrides: {}, featureVisibilityManualRules: [], canvasPadding: NO_PADDING
+  legendOrderEdited: ref(false), manualSpecificRules: rules, featureOverrides: {}, featureVisibilityManualRules: [], canvasPadding: NO_PADDING
 });
 
 // The Save and Generate leaves key a batch's rule rows in each Result's own features of the catalog

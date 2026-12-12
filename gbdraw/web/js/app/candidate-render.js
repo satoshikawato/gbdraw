@@ -12,7 +12,7 @@
 /** @import { AddressedFeature } from '../services/feature-override-identity.js' */
 import { appliedFeatureColors, paletteFeatureColor, readCommittedPaint, ruleFill, samePaint } from '../utils/color-utils.js';
 import { hasOwnEntry } from '../utils/own-entry.js';
-import { defaultLegendKeyOrder, isLegendOrderEdited, ownLegendColor } from '../services/legend-svg.js';
+import { defaultLegendKeyOrder, ownLegendColor } from '../services/legend-svg.js';
 import { legendEntryKey } from '../services/drawing/paint.js';
 import { cloneJsonValue } from '../services/json-clone.js';
 import { featureRowTargets, overrideKeyTargets } from '../services/feature-catalog.js';
@@ -43,6 +43,8 @@ import { draftLegendRows, normalizedLegendEntries } from '../services/legend-dra
  * @property {readonly (LegendEntryInput | null | undefined)[]} [legendEntries]
  * @property {readonly (LegendEntryInput | null | undefined)[]} [deletedLegendEntries]
  * @property {string[]} [originalLegendOrder]
+ * @property {boolean} [legendOrderEdited] Whether the listed order is the user's own, as the order acts recorded it
+ *   (`legendOrderEdited` of the paint slice); an edited order is replayed over the renderer's slots (D-08).
  * @property {boolean} [sourceReplaced]
  * @property {Iterable<string>} [addedLegendCaptions] Captions the renderer drew without a manual rule.
  * @property {Iterable<string>} [unrequestedDepthCaptions] Captions of Depth series the request left out (Show Depth off); Python cannot name their rows (OV-81).
@@ -638,6 +640,7 @@ const compilePlanBundle = ({
   legendEntries = [],
   deletedLegendEntries = [],
   originalLegendOrder = [],
+  legendOrderEdited = false,
   sourceReplaced = false,
   addedLegendCaptions = [],
   unrequestedDepthCaptions = [],
@@ -812,10 +815,9 @@ const compilePlanBundle = ({
     // zero shift), so a rename carries no position. A displayed batch
     // Result that may still show an earlier edited order also receives its own
     // default order, the generated order of that Result (D-07, B20, OV-47).
-    const legendOrderChanged = isLegendOrderEdited(currentEntries, [...originalCaptions]);
     const defaultOrder = Array.isArray(replayDefaultLegendOrder) ? replayDefaultLegendOrder.map(text).filter(Boolean) : [];
     // The order names each row by its key: two rows may show one name.
-    const replayedLegendKeys = legendOrderChanged
+    const replayedLegendKeys = legendOrderEdited
       ? currentEntries.map((entry) => entry.originalCaption)
       : (defaultOrder.length > 0 ? defaultLegendKeyOrder(currentEntries, defaultOrder) : null);
     if (replayedLegendKeys) {

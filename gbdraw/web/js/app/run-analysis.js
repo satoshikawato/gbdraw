@@ -3410,7 +3410,7 @@ export const createRunAnalysis = ({
       // its Results are drawn from and bind with (OV-1983, OV-3950).
       const requestPaint = requestPaintOf(requestDrawing, Object.freeze({
         name: String(drawing.selectedPalette?.value || appliedPaletteName.value || 'default'), colors: { ...drawing.currentColors.value }
-      }), originalLegendOrder);
+      }));
       // OV-1949 (DESIGN 2-3, A1, A4): the records this run draws are matched by identity with the
       // committed request's records, and the rows of each record whose key changes move to its new key.
       // The request reads the moved rows; the drawing takes them with its Result, before the Result mounts
@@ -5527,6 +5527,7 @@ export const createRunAnalysis = ({
           deletedLegendEntries: drawing.deletedLegendEntries.value,
           dormantLegendEntries: drawing.dormantLegendEntries.value,
           originalLegendOrder: originalLegendOrder.value,
+          legendOrderEdited: drawing.legendOrderEdited.value,
           addedLegendCaptions: drawing.addedLegendCaptions.value,
           unrequestedDepthCaptions: unrequestedDepthCaptions(drawing, canonical.renderRequest),
           legendColorOverrides: drawing.legendColorOverrides,
@@ -6125,6 +6126,7 @@ export const createRunAnalysis = ({
           deletedLegendEntries: drawing.deletedLegendEntries.value,
           dormantLegendEntries: drawing.dormantLegendEntries.value,
           originalLegendOrder: originalLegendOrder.value,
+          legendOrderEdited: drawing.legendOrderEdited.value,
           addedLegendCaptions: drawing.addedLegendCaptions.value,
           unrequestedDepthCaptions: unrequestedDepthCaptions(drawing, canonical.renderRequest),
           legendColorOverrides: drawing.legendColorOverrides,
@@ -6520,6 +6522,7 @@ export const createRunAnalysis = ({
           deletedLegendEntries: drawing.deletedLegendEntries.value,
           dormantLegendEntries: drawing.dormantLegendEntries.value,
           originalLegendOrder: originalLegendOrder.value,
+          legendOrderEdited: drawing.legendOrderEdited.value,
           addedLegendCaptions: drawing.addedLegendCaptions.value,
           unrequestedDepthCaptions: unrequestedDepthCaptions(drawing, canonical.renderRequest),
           legendColorOverrides: drawing.legendColorOverrides,

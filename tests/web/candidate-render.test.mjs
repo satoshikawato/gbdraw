@@ -211,10 +211,12 @@ test('an edited Legend order compiles to one order operation; the default order 
   // The live Legend may draw the renamed row elsewhere (a longer caption wraps).
   const gc = { caption: 'GC percent', originalCaption: 'GC content', color: '#222222', xPos: 140, yPos: 7 };
   const manual = { caption: 'Manual', originalCaption: 'Manual', color: '#333333', xPos: 22, yPos: 55 };
-  const compile = (legendEntries) => compileDirectEditorMutationPlan({
+  // The order acts record whether the order is the user's own (`legendOrderEdited`).
+  const compile = (legendEntries, legendOrderEdited = false) => compileDirectEditorMutationPlan({
     catalogAdmission: admission(),
     legendEntries,
-    originalLegendOrder: ['CDS', 'GC content']
+    originalLegendOrder: ['CDS', 'GC content'],
+    legendOrderEdited
   }).operationsByResult[0];
 
   const defaultOrder = compile([cds, gc, manual]);
@@ -223,7 +225,7 @@ test('an edited Legend order compiles to one order operation; the default order 
   // layout places it (OV-156).
   assert.deepEqual(defaultOrder.legendRenames, [{ from: 'GC content', to: 'GC percent', allowMissing: false }]);
 
-  const reordered = compile([gc, manual, cds]);
+  const reordered = compile([gc, manual, cds], true);
   // The order names each row by its key (PR 3, D-25).
   assert.deepEqual(reordered.legendOrder.map(({ captions }) => [...captions]), [['GC content', 'Manual', 'CDS']]);
   assert.deepEqual(reordered.legendRenames, [{ from: 'GC content', to: 'GC percent', allowMissing: false }]);
@@ -776,6 +778,7 @@ test('two rows of one name keep their own Legend edits: fills, strokes, addition
     catalogAdmission: admission(),
     legendEntries,
     originalLegendOrder: ['GC skew', 'GC content'],
+    legendOrderEdited: true,
     legendColorOverrides: { 'GC content': '#ff0000', 'GC skew': '#0000ff', Mine: '#00ff00' },
     legendStrokeOverrides: { 'GC content': { strokeColor: '#123456' } }
   }).operationsByResult[0];
