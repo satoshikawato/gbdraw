@@ -380,6 +380,8 @@ def cache_files(files: Iterable[InputFile], *, cache: Path, root: Path = PROJECT
     keeps only files whose bytes the cache lacks, that is, files saved by hand.
     Placed by hard link, an output keeps its entry from the 14-day tidy while
     this checkout links to it, so a rebase after an idle spell still replaces it.
+    Where the cache cannot be linked to (another filesystem), the output stays as
+    written: a copy would protect nothing and be made again on every write.
     """
 
     for item in files:
@@ -387,7 +389,8 @@ def cache_files(files: Iterable[InputFile], *, cache: Path, root: Path = PROJECT
         if path.is_file() and entry.is_file() and os.path.samefile(path, entry):
             continue
         if _holds(path, item) and _cache_copy(cache, item, path):
-            _place(entry, path)
+            with contextlib.suppress(OSError):
+                _place(entry, path, link=os.link)
 
 
 def _store(cache: Path, item: InputFile, chunks: Iterable[bytes]) -> bool:
@@ -526,7 +529,7 @@ def _link_or_copy(entry: Path, temporary: Path) -> None:
         temporary.chmod(0o444)
 
 
-def _place(entry: Path, destination: Path) -> None:
+def _place(entry: Path, destination: Path, link: Callable[[Path, Path], None] = _link_or_copy) -> None:
     if entry.stat().st_mode & 0o222:
         # An entry stored before entries were read-only; another user's entry stays as it is.
         with contextlib.suppress(PermissionError):
@@ -534,7 +537,7 @@ def _place(entry: Path, destination: Path) -> None:
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = destination.with_name(f".{destination.name}.{os.getpid()}.tmp")
     temporary.unlink(missing_ok=True)
-    _link_or_copy(entry, temporary)
+    link(entry, temporary)
     os.replace(temporary, destination)
 
 

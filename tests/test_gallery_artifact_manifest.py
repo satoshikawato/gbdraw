@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -581,6 +582,31 @@ def test_a_tool_output_stays_linked_to_its_cache_entry_so_an_idle_checkout_rebas
     assert session.read_bytes() == dev
     assert manifest_tool.main(["--write"]) == 0
     assert _row_sha256() == hashlib.sha256(dev).hexdigest()
+
+
+def test_a_tool_output_the_cache_cannot_link_to_stays_as_the_tool_wrote_it(
+    one_row_gallery: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # With the cache on another filesystem a copy gives the tidy no link to see,
+    # so placing one would only rewrite every output on each manifest write.
+    session, gallery_cache = one_row_gallery
+    published = b"PK the Session as published\n"
+    gallery_cache.mkdir(parents=True)
+    (gallery_cache / hashlib.sha256(published).hexdigest()).write_bytes(published)
+    _recorded(published)
+
+    def refuse(source: Path, destination: Path) -> None:
+        raise OSError(errno.EXDEV, os.strerror(errno.EXDEV))
+
+    monkeypatch.setattr(test_data.os, "link", refuse)
+    with manifest_tool.regenerating_gallery_outputs():
+        test_data.replace_file(session, published)
+        written = session.stat()
+
+    assert (session.stat().st_ino, session.stat().st_mtime_ns) == (written.st_ino, written.st_mtime_ns)
+    assert manifest_tool.main(["--write"]) == 0
+    assert (session.stat().st_ino, session.stat().st_mtime_ns) == (written.st_ino, written.st_mtime_ns)
+    assert _row_sha256() == hashlib.sha256(published).hexdigest()
 
 
 def test_the_manifest_is_not_a_refresh_transaction_target() -> None:
