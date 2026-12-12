@@ -335,6 +335,8 @@ zh reviewers; this file and the glossary record each decision.
   takes a half-width space on each side inside a sentence:
   请使用 large_tick_interval 代替 tick_interval。 After a full-width colon no
   space: 设置：{path}。
+- e.g. is 例如： in running text and 如： in a short field hint, where 例如： does not fit
+  (如：Neomycin biosynthetic gene cluster, 如：{example}); a dialog uses one form for all its hints.
 
 ### 3.4 Placeholders and measure words
 
@@ -402,6 +404,7 @@ Usually 0.4–0.6× the English character count. Rail short names 2–4 glyphs.
 - Full-width ，。：；！？（）、 as in `zh-Hans`; quotes **「」**, nested 『』.
 - Spacing rules are those of §3.3: no space between Chinese and Latin or
   digits, a half-width space around interpolated identifiers.
+- e.g. as in §3.3: 例如： in running text, 如： in a short field hint.
 
 ### 4.3 Where Taiwan and Hong Kong differ
 
@@ -1295,7 +1298,8 @@ Menu entry **Bahasa Indonesia**, menu label Bahasa (PD-OI-106).
   NBSP. Spacing around Latin terms, digits, placeholders and units is as in
   English; a placeholder takes no affix. Lists: no comma before dan / atau
   joining two items, a comma before the last dan of three or more (A, B, dan C;
-  PUEBI); "&" is dan; e.g. is misalnya.
+  PUEBI); "&" is dan; e.g. is misalnya, and mis. in a short field hint where misalnya does not fit (mis.
+  {example}); a dialog uses one form for all its hints.
 - ASCII digits, English point and grouping (0.65, 1,000), not 0,65 /
   1.000; units as the source (100 bp, 20px); bp, never pb.
 - Parentheses, slashes and ranges as the source (Daerah (opsional), Baris 3–4,
@@ -2300,6 +2304,8 @@ states that they are reviewed.
 - Options in 10 px rows use the short forms: Automatycznie / Auto, Wł. / Wył., Szeregowo, Wielowątkowo,
   Nad / Pod, Na osi, Na zewnątrz / Wewnątrz, Wstążka / Krzywa. To shorten a label drop a genitive
   attribute first (Szerokość ścieżki, not Szerokość tej ścieżki); never switch terms.
+- A short field hint may write the glossary's klaster genów biosyntetycznych as klaster biosyntetyczny
+  (np. klaster biosyntetyczny neomycyny), where the full term does not fit.
 
 ### 14.7 Machine checks
 
@@ -2550,7 +2556,8 @@ entry is **Русский**; the menu label is Язык; the page `lang` is `ru`
 - Hyphen only inside words (GC-состав). The em dash — has a space on each side;
   the en dash – marks a range (Строки 3–4). One … (U+2026), no space before it.
   e.g. is например, i.e. is то есть; abbreviations: мин., макс. (minimum,
-  maximum).
+  maximum). In a short field hint e.g. is напр., (напр., {example}); a dialog
+  uses one form for all its hints.
 - Digits are ASCII with the source's point and grouping (0.65, 1,000), never
   0,65 or 1 000, because the app formats numbers with en-US. Units and % keep
   the source spacing (100 bp, 50%, 20px). Sentences are joined by one space.
@@ -2737,7 +2744,8 @@ and science have a word, it is used even when the Russian cognate is shorter
 - Parentheses and slashes as in the source: Ділянка (необов’язково), Організм / штам. "from … to" is від … до (від
   #{from} до #{to}).
 - The code joins sentences with one ordinary space (D-09). e.g. is наприклад, i.e. is тобто; abbreviations take a
-  period (макс., мін., Порівн.), except the time units above. ID is invariable.
+  period (макс., мін., Порівн.), except the time units above. ID is invariable. In a short field hint e.g. is напр.,
+  (напр., {example}); a dialog uses one form for all its hints.
 
 ### 17.4 Words and capitals
 

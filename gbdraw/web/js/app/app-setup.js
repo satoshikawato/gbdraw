@@ -1435,7 +1435,7 @@ export const createAppSetup = () => {
       }));
     },
     openFeatureEditorForFeature: featureActions.openFeatureEditorForFeature, readFeatureSequences: catalogSequences.readFeatures,
-    focusSearchQuery: () => /** @type {HTMLElement | null} */ (document.querySelector('.preview-feature-search .gfs-query'))?.focus(),
+    focusSearchQuery: () => /** @type {HTMLElement | null} */ (document.querySelector('[data-preview-search-query]'))?.focus(),
     focusSearchToggle: () => /** @type {HTMLElement | null} */ (document.querySelector('[data-preview-search-toggle]'))?.focus()
   });
 

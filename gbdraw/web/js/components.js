@@ -202,9 +202,9 @@ export const HelpTip = {
     // Centred on the icon, above it or below it (utils/tooltip-placement.js).
     const position = () => {
       if (!trigger.value) return;
-      Object.assign(style, placeTooltip(trigger.value.getBoundingClientRect(), tooltip.value ? tooltip.value.offsetHeight : 0, window.innerWidth));
+      Object.assign(style, placeTooltip(trigger.value.getBoundingClientRect(), tooltip.value, window.innerWidth));
     };
-    // Again once the tooltip is shown, with its height.
+    // Again once the tooltip is shown, with its size.
     watch(visible, (/** @type {boolean} */ open) => { if (open) { position(); void nextTick(position); } });
     // A touch tap also reports pointerenter; only a hovering pointer shows it.
     const onEnter = (/** @type {PointerEvent} */ event) => { hovered.value = event.pointerType !== 'touch'; };

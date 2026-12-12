@@ -2725,6 +2725,7 @@ export default Object.freeze({
   "endpoints only": "両端のみ",
   "feature placements and feature edits require each input file to hold exactly one record or to have exactly one selected.": "フィーチャーの配置とフィーチャー編集には、各入力ファイルにレコードが1件だけ含まれているか、1件だけ選択されている必要があります。",
   "feature strand {before} → {after}": "フィーチャーの鎖：{before} → {after}",
+  "field hint\u0004Search features": "フィーチャーを検索",
   "file": "ファイル",
   "follows {anchor}": "{anchor}に追従",
   "follows {anchor} → {target}": "{anchor} → {target}に追従",

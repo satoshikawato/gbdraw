@@ -2676,6 +2676,7 @@ export default Object.freeze({
   "endpoints only": "chỉ hai đầu",
   "feature placements and feature edits require each input file to hold exactly one record or to have exactly one selected.": "bố trí feature và chỉnh sửa feature cần mỗi tệp đầu vào chứa đúng một bản ghi hoặc có đúng một bản ghi được chọn.",
   "feature strand {before} → {after}": "mạch của feature: {before} → {after}",
+  "field hint\u0004Search features": "Tìm kiếm feature",
   "file": "tệp",
   "follows {anchor}": "bám theo {anchor}",
   "follows {anchor} → {target}": "bám theo {anchor} → {target}",

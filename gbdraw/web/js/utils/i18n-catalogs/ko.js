@@ -2676,6 +2676,7 @@ export default Object.freeze({
   "endpoints only": "끝점만",
   "feature placements and feature edits require each input file to hold exactly one record or to have exactly one selected.": "feature 배치와 feature 편집을 사용하려면 각 입력 파일에 레코드가 정확히 하나 있거나 정확히 하나가 선택되어 있어야 합니다.",
   "feature strand {before} → {after}": "feature 가닥 {before} → {after}",
+  "field hint\u0004Search features": "feature 검색",
   "file": "파일",
   "follows {anchor}": "{anchor}을(를) 따름",
   "follows {anchor} → {target}": "{anchor} → {target}을(를) 따름",
