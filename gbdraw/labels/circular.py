@@ -5974,6 +5974,18 @@ class _FeatureOutlines(NamedTuple):
     automatic_head_length_bp: float
     shaft_width_ratio: float
 
+    @classmethod
+    def for_record(cls, cfg: GbdrawConfig, total_length: int) -> _FeatureOutlines:
+        """The outlines of a record of ``total_length`` bp drawn with the arrow geometry of ``cfg``."""
+
+        arrow_geometry = cfg.objects.features.arrow_geometry
+        return cls(
+            total_length,
+            arrow_geometry.head_length_ratio,
+            calculate_circular_arrow_length(total_length),
+            arrow_geometry.shaft_width_ratio,
+        )
+
     def outline(self, feature_object: FeatureObject, radii_px: tuple[float, float, float]) -> CircularOutline:
         inner_px, center_px, outer_px = radii_px
         head_length_bp = resolve_circular_arrow_head_length_bp(
@@ -6155,18 +6167,13 @@ def prepare_label_list(
         lane_direction=lane_direction,
         feature_band_width_px=feature_band_width_px,
     )
-    automatic_circular_arrow_length_bp = calculate_circular_arrow_length(total_length)
-    arrow_head_length_ratio = cfg.objects.features.arrow_geometry.head_length_ratio
-    arrow_shaft_width_ratio = cfg.objects.features.arrow_geometry.shaft_width_ratio
     # An embedded label's glyphs keep clear of the inner edge of its feature's stroke.
     outline_clearance_px = 0.5 * float(cfg.objects.features.block_stroke_width.for_length_param(length_param))
     lanes_by_side = {
         outer: _FeatureLanes(layout, radius, total_length, track_ratio, cds_ratio, offset, track_type, strandedness)
         for outer, layout in ((True, label_lanes.outer), (False, label_lanes.inner))
     }
-    outlines = _FeatureOutlines(
-        total_length, arrow_head_length_ratio, automatic_circular_arrow_length_bp, arrow_shaft_width_ratio
-    )
+    outlines = _FeatureOutlines.for_record(cfg, total_length)
     drawn_over = _DrawnOver(tuple(feature_dict.values()), total_length)
 
     cached_candidates = (
