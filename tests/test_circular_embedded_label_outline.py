@@ -269,7 +269,7 @@ def _middle_beside(
     obstacle = EmbeddedObstacle(*obstacle_bp, CircularOutline(radii_at, steps))
     return embedded_label_middle(
         EmbeddedGlyphBox(-half_px, half_px, -1.0, 1.0), 100.0, 0.0, 500.0, total_length,
-        lambda _position: (0.0, 1000.0), (0.0, 1000.0), 0.5, (obstacle,),
+        lambda _position: (0.0, 1000.0), (0.0, 1000.0), 0.5, lambda: (obstacle,),
     )
 
 
@@ -318,3 +318,41 @@ def test_an_embedded_label_keeps_clear_of_an_arrowhead_its_letters_pass_over() -
 
     assert middle is not None
     assert 520.0 + HALF_STROKE_BP <= middle - 150.0 < 535.0
+
+
+def test_a_block_refused_before_the_search_holds_the_glyphs_at_no_position(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The embed decision refuses a block too short for a label's glyphs and their clearance before it searches the
+    block (``_block_can_hold_glyphs``), to spare the search for the many labels longer than their features. Over
+    blocks from about 30 bp shorter to 30 bp longer than that, on both halves of the circle (the text runs both ways), the
+    decision is the same with and without the early refusal, and the refusal takes part."""
+
+    from gbdraw.labels import circular
+    from gbdraw.labels.circular import EmbeddedGlyphBox, embedded_label_middle
+
+    total_length, radius, clearance = 10_000, 100.0, 0.5
+    glyphs = EmbeddedGlyphBox(-20.0, 22.0, -1.0, 3.0)
+
+    def decisions() -> list[float | None]:
+        return [
+            embedded_label_middle(
+                glyphs, radius, 4.0, middle, total_length, lambda _position: (0.0, 1000.0),
+                (middle - half_span, middle + half_span), clearance,
+            )
+            for middle in (1_000.0, 5_000.0)
+            for half_span in (310.0 + 0.5 * step for step in range(120))
+        ]
+
+    refused = 0
+    real = circular._block_can_hold_glyphs
+
+    def counting(*args: object) -> bool:
+        nonlocal refused
+        holds = real(*args)
+        refused += not holds
+        return holds
+
+    monkeypatch.setattr(circular, "_block_can_hold_glyphs", counting)
+    with_refusal = decisions()
+    monkeypatch.setattr(circular, "_block_can_hold_glyphs", lambda *_args: True)
+    assert decisions() == with_refusal
+    assert 0 < refused < len(with_refusal) and any(middle is not None for middle in with_refusal)
