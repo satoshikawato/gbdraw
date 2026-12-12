@@ -7,7 +7,9 @@ the window reads what lies there on the molecule (OV-2890):
 - a circular record's windows wrap round its origin;
 - a crop (a region, or one window of a record) reads its flanking bases from the record it was cut from, which it
   keeps as its :class:`WindowSource`; past that record's ends it wraps or stops as the record does;
-- a linear record's windows stop at its ends, so a window there reads fewer bases.
+- a linear record's windows stop at its ends, so a window there reads fewer bases;
+- a window no shorter than the molecule reads the whole molecule, each base once (OV-4256), so a record shorter than
+  its window (on one circle, or on a Linear drawing of a longer record) draws one value.
 
 The GC tracks count bases (``gbdraw.analysis.skew``) and the Depth track sums depths (``gbdraw.analysis.depth``)
 over the same windows, read through the same :class:`SourcePiece` map.
@@ -173,9 +175,15 @@ def sliding_windows(record: SeqRecord, window: int, step: int, *, circular: bool
     samples = np.arange(0, length, int(step), dtype=np.int64)
     starts = samples - int(window) // 2
     ends = starts + int(window)
-    if not circular:
+    # The source molecule's bases 0 .. size - 1, in local positions.
+    low, high = (-first, size - first) if direction > 0 else (first - size + 1, first + 1)
+    if int(window) >= size:
+        # A window no shorter than the molecule reads all of it, each base once (OV-4256): a circular molecule's
+        # windows do not wrap round it twice, and a linear one's do not stop at one end only.
+        starts = np.full_like(samples, low)
+        ends = np.full_like(samples, high)
+    elif not circular:
         # A linear molecule has bases at source indexes 0 .. size - 1 only.
-        low, high = (-first, size - first) if direction > 0 else (first - size + 1, first + 1)
         starts = np.clip(starts, low, high)
         ends = np.clip(ends, low, high)
     pieces: list[SourcePiece] = []

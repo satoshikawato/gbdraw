@@ -59,9 +59,12 @@ def _reference_parse(path: Path) -> pd.DataFrame:
 
 
 def _linear_windows(record_len, window, step):
-    """The samples of a linear record and the bounds of their windows: centred, kept inside the record."""
+    """The samples of a linear record and the bounds of their windows: centred, kept inside the record; a window no
+    shorter than the record reads all of it (OV-4256)."""
     samples = np.arange(0, record_len, int(step), dtype=np.int64)
     starts = samples - int(window) // 2
+    if int(window) >= record_len:
+        return samples, np.zeros_like(samples), np.full_like(samples, record_len)
     return samples, np.clip(starts, 0, record_len), np.clip(starts + int(window), 0, record_len)
 
 

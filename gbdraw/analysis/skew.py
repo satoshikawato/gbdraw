@@ -115,10 +115,14 @@ class DeviationScale(NamedTuple):
 def deviation_scale(series: Series) -> DeviationScale | None:
     """The deviation baseline and scale of one ``skew_df`` column, read from the windows with a value only (a window
     of unknown bases has none, OV-2799); None when no window has a value. The track draws a window without a value
-    on its baseline (the mean)."""
+    on its baseline (the mean). A series of one value has no scale (0), so it draws on its baseline: its distance from
+    its own computed mean is rounding only, which a scale would stretch to the band's edge (OV-4256)."""
 
     if not series.notna().any():
         return None
+    lowest, highest = float(series.min()), float(series.max())
+    if lowest == highest:
+        return DeviationScale(lowest, 0.0)
     mean = float(series.mean())
     return DeviationScale(mean, float((series - mean).abs().max()))
 

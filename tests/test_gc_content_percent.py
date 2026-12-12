@@ -197,12 +197,13 @@ def test_gc_windows_are_centred_on_their_sample_and_wrap_at_the_origin() -> None
     assert frame.loc[4, "GC content"] == pytest.approx(0.5)
 
 
-def test_gc_windows_longer_than_the_record_count_it_per_cycle() -> None:
+def test_gc_windows_longer_than_the_record_count_it_once() -> None:
     record = SeqRecord(Seq("GAAA"), id="short")
 
     content_df = skew_df(record, window=10, step=10, nt="GC", circular=True)
 
-    assert content_df.loc[0, "GC content"] == pytest.approx(0.3)
+    # The window reads the whole record once (OV-4256), not round it two and a half times (GAAAGAAAGA, 0.3).
+    assert content_df.loc[0, "GC content"] == pytest.approx(0.25)
 
 
 def test_gc_content_percent_df_preserves_source_percent_and_clips_normalized_values() -> None:
