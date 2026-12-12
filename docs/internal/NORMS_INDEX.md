@@ -689,6 +689,7 @@ under "Cited ids without a record".
   - `tests/test_circular_track_narrowing.py`
   - `tests/test_linear_annotation_tracks.py`
   - `tests/test_linear_embedded_label_fit.py`
+  - `tests/test_size_unit_word.py`
   - `tests/test_web_label_fit.py`
   - `tests/web/helpers/live-random-walk.mjs`
   - `tests/web/label-fit.playwright.spec.js`
@@ -970,6 +971,10 @@ under "Cited ids without a record".
 
 - [PD-OI-2173](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2173-record-captions-that-would-overlap-in-a-linear-row): Record captions that would overlap in a Linear row. ACCEPTED, concern `diagram-generation.linear-row-record-captions`, scenario revision 1.
   - `tests/test_linear_row_record_captions.py`
+
+- [PD-OI-2193](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2193-load-drops-a-session-27-50-circular-requests-linear-comparisons-with-one-dialog-line): Load drops a Session 27-50 Circular request's Linear comparisons with one dialog line. ACCEPTED, concern `web.session.legacy-circular-linear-comparisons`, scenario revision 1.
+
+- [PD-OI-2194](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2194-leave-out-a-feature-density-track-that-no-feature-matches): Leave out a feature density track that no feature matches. ACCEPTED, concern `diagram-generation.feature-density-empty-track`, scenario revision 1.
 
 ### Cited ids without a record
 

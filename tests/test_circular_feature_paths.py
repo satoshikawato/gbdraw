@@ -40,7 +40,7 @@ MOVE_LINE_COMMAND_RE = re.compile(
 
 
 def _make_feature(
-    location: list[FeatureLocationPart], is_directional: bool = False, *, joins_over_origin: bool = False
+    location: list[FeatureLocationPart], is_directional: bool = False, *, part_contacts: frozenset[int] = frozenset()
 ) -> FeatureObject:
     feature = FeatureObject(
         feature_id="feature_000000001",
@@ -56,7 +56,7 @@ def _make_feature(
     # The feature factory decides it (``origin_join_order``) and builds no connector line for such a feature; its
     # location runs in the order that reads over the origin: the block to the end first on the plus strand, the
     # block from base 1 first on the minus strand (complement(join(16024..16569,1..576))).
-    feature.joins_over_origin = joins_over_origin
+    feature.part_contacts = part_contacts
     return feature
 
 
@@ -86,7 +86,7 @@ def test_origin_spanning_non_directional_two_blocks_are_drawn_as_single_block() 
             FeatureLocationPart("block", "002", "negative", 16023, 16569, True),
         ],
         is_directional=False,
-        joins_over_origin=True,
+        part_contacts=frozenset({0}),
     )
 
     paths = _make_generator(total_length=16569).generate_circular_gene_path(feature)
@@ -105,7 +105,7 @@ def test_origin_spanning_directional_two_blocks_are_drawn_as_single_block() -> N
             FeatureLocationPart("block", "002", "negative", 16023, 16569, True),
         ],
         is_directional=True,
-        joins_over_origin=True,
+        part_contacts=frozenset({0}),
     )
 
     paths = _make_generator(total_length=16569).generate_circular_gene_path(feature)
@@ -124,7 +124,7 @@ def test_origin_spanning_directional_with_undefined_strand_falls_back_to_rectang
             FeatureLocationPart("block", "002", "undefined", 0, 576, True),
         ],
         is_directional=True,
-        joins_over_origin=True,
+        part_contacts=frozenset({0}),
     )
 
     paths = _make_generator(total_length=16569).generate_circular_gene_path(feature)
@@ -508,7 +508,7 @@ def test_origin_spanning_narrow_arrow_is_coalesced_with_reduced_shaft(
         qualifiers={},
         glyph_kind="arrow",
     )
-    feature.joins_over_origin = True
+    feature.part_contacts = frozenset({0})
 
     paths = _make_generator(
         total_length=1000,

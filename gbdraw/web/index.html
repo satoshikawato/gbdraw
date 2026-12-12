@@ -2981,7 +2981,7 @@
                                         </div>
                                     </div>
                                     <div>
-                                        <span class="input-label text-[10px]">{{ t('Depth Width') }} <help-tip id="help-circular-depth-width" :text="t('Depth track width in px.')"></help-tip></span>
+                                        <span class="input-label text-[10px]">{{ t('Depth Width') }} <help-tip id="help-circular-depth-width" :text="t('Depth track width in {unit}.', { unit: SVG_SIZE_UNIT })"></help-tip></span>
                                         <auto-value-field :visible="autoValueVisible(adv.depth_width_circular, 'circularDepthWidth')" :text="autoValueText('circularDepthWidth')">
                                             <input type="number" min="0.01" step="0.5" v-model.number="adv.depth_width_circular" v-blank-null :disabled="!semanticMutationAvailable || (adv.circular_track_slots_enabled)" :title="adv.circular_track_slots_enabled ? t('Custom stack geometry is active. Use each Depth row width, or Reset to copy this value into the stack.') : ''" :aria-label="t('Depth Width')" aria-describedby="help-circular-depth-width" class="form-input form-input-compact auto-value-input">
                                         </auto-value-field>
@@ -3541,7 +3541,7 @@
                                             >
                                         </div>
                                         <div>
-                                            <span class="input-label text-[10px]">{{ t('Height') }} <help-tip :id="`help-linear-depth-height-${track.index}`" :text="t('Height of this linear depth coverage track in px. Leave blank for auto.')"></help-tip></span>
+                                            <span class="input-label text-[10px]">{{ t('Height') }} <help-tip :id="`help-linear-depth-height-${track.index}`" :text="t('Height of this linear depth coverage track in {unit}. Leave blank for auto.', { unit: SVG_SIZE_UNIT })"></help-tip></span>
                                             <auto-value-field :visible="autoValueVisible(track.config.height, 'linearDepthTrackHeight')" :text="autoValueText('linearDepthTrackHeight')">
                                                 <input
                                                     :aria-label="track.index === 0 ? t('Depth height') : t('Depth {n} height', { n: track.index + 1 })"
@@ -4092,7 +4092,7 @@
                                         </div>
                                     </template>
                                     <div>
-                                        <span class="linear-primary-label block">{{ t('Record gap (px)') }} <help-tip id="help-linear-record-gap" :text="t('Gap between the records of one row. Blank (Auto): {gap} px, narrowed in a row whose gaps would take more than {share}% of its width. A gap you type is kept; when a row cannot hold it, Generate stops and draws nothing.', { gap: numberText(DEFAULT_RECORD_GAP_PX), share: numberText(ROW_GAPS_MAX_SHARE * 100) })"></help-tip></span>
+                                        <span class="linear-primary-label block">{{ t('Record gap ({unit})', { unit: SVG_SIZE_UNIT }) }} <help-tip id="help-linear-record-gap" :text="t('Gap between the records of one row. Blank (Auto): {gap} {unit}, narrowed in a row whose gaps would take more than {share}% of its width. A gap you type is kept; when a row cannot hold it, Generate stops and draws nothing.', { gap: numberText(DEFAULT_RECORD_GAP_PX), unit: SVG_SIZE_UNIT, share: numberText(ROW_GAPS_MAX_SHARE * 100) })"></help-tip></span>
                                         <input type="number" min="0" step="1" v-model.number="linearRecordGap" v-blank-null :aria-label="t('Linear record gap')" aria-describedby="help-linear-record-gap" class="form-input mt-1 min-w-0 px-2 py-1.5 text-xs" :placeholder="t('Auto')" :disabled="!semanticMutationAvailable">
                                     </div>
                                 </div>
@@ -4442,6 +4442,13 @@
                                     </div>
                                     <label class="block"><span class="input-label text-[10px]">{{ t('Legend name') }}</span>
                                         <input v-committed-value="track.caption ?? ''" @change="setFeatureDensityTrackField(track.id, 'caption', $event.target.value)" :aria-label="t('Track {id} Legend name', { id: track.id })" :placeholder="t('Auto')" class="form-input form-input-compact" :disabled="!semanticMutationAvailable"></label>
+                                </div>
+                                <div class="flex items-center text-xs">
+                                    <label class="option-label flex items-center gap-2 text-xs text-slate-700 cursor-pointer select-none">
+                                        <input type="checkbox" :checked="featureDensityTrackLeftOutWhenEmpty(track)" @change="setFeatureDensityTrackField(track.id, 'empty', $event.target.checked)" :aria-label="t('Track {id}: leave out when no feature matches', { id: track.id })" class="form-checkbox" :disabled="!semanticMutationAvailable">
+                                        <span>{{ t('Leave out when no feature matches') }}</span>
+                                    </label>
+                                    <help-tip :id="`help-feature-density-empty-${track.id}`" :text="t('Leave this track out of a figure in which no feature of the drawn records matches its query. When one drawn record has a match, the track is drawn on every record of the figure.')"></help-tip>
                                 </div>
                             </div>
                         </div>
@@ -5245,7 +5252,7 @@
                                         </div>
                                         <div class="grid grid-cols-2 gap-1.5 rounded border border-slate-200 bg-white/70 p-1.5">
                                             <div data-setting="track-geometry">
-                                                <span class="input-label text-[10px]">{{ t('Center Reserved Radius') }} <setting-note id="circular-center-reserved-radius-timing" setting="track-geometry"></setting-note> <help-tip id="help-circular-center-reserved-radius" :text="t('Override the center-label reserved radius in px. Lower values let inside tracks move closer to the center, where they may overlap the label.')"></help-tip></span>
+                                                <span class="input-label text-[10px]">{{ t('Center Reserved Radius') }} <setting-note id="circular-center-reserved-radius-timing" setting="track-geometry"></setting-note> <help-tip id="help-circular-center-reserved-radius" :text="t('Override the center-label reserved radius in {unit}. Lower values let inside tracks move closer to the center, where they may overlap the label.', { unit: SVG_SIZE_UNIT })"></help-tip></span>
                                                 <input type="number" min="0" step="1" v-model.number="adv.center_reserved_radius" v-blank-null :aria-label="t('Center Reserved Radius')" aria-describedby="help-circular-center-reserved-radius circular-center-reserved-radius-timing" class="form-input form-input-compact" :placeholder="t('Auto')" :disabled="!semanticMutationAvailable">
                                             </div>
                                         </div>
@@ -6108,7 +6115,7 @@
                                         </div>
                                     </div>
                                     <div v-if="mode === 'circular'">
-                                        <span class="input-label text-[10px]">{{ t('Feature Track Width') }} <help-tip id="help-feature-feature-track-width" :text="t('Feature band width in px. When set, circular tracks and label arena auto-relayout around the new feature thickness.')"></help-tip></span>
+                                        <span class="input-label text-[10px]">{{ t('Feature Track Width') }} <help-tip id="help-feature-feature-track-width" :text="t('Feature band width in {unit}. When set, circular tracks and label arena auto-relayout around the new feature thickness.', { unit: SVG_SIZE_UNIT })"></help-tip></span>
                                         <auto-value-field :visible="autoValueVisible(adv.feature_width_circular, 'circularFeatureWidth')" :text="autoValueText('circularFeatureWidth')">
                                             <input type="number" min="0.01" step="0.5" v-model.number="adv.feature_width_circular" v-blank-null :disabled="!semanticMutationAvailable || (adv.circular_track_slots_enabled)" :title="adv.circular_track_slots_enabled ? t('Custom stack geometry is active. Use the Features row width, or Reset to copy this value into the stack.') : ''" :aria-label="t('Feature Track Width')" aria-describedby="help-feature-feature-track-width" class="form-input form-input-compact auto-value-input">
                                         </auto-value-field>
@@ -6288,7 +6295,7 @@
                                             <div>
                                                 <span class="input-label text-[10px] mb-0">
                                                     {{ t('Circular Label Spacing') }}
-                                                    <help-tip id="help-label-circular-label-spacing" :text="t('Minimum label-to-label vertical spacing for circular layouts in px.')"></help-tip>
+                                                    <help-tip id="help-label-circular-label-spacing" :text="t('Minimum label-to-label vertical spacing for circular layouts in {unit}.', { unit: SVG_SIZE_UNIT })"></help-tip>
                                                 </span>
                                                 <auto-value-field :visible="autoValueVisible(adv.circular_label_spacing, 'circularLabelSpacing')" :text="autoValueText('circularLabelSpacing')">
                                                     <input
@@ -6340,7 +6347,7 @@
                                             <div>
                                                 <span class="input-label text-[10px] mb-0">
                                                     {{ t('Linear Label Spacing') }}
-                                                    <help-tip id="help-label-linear-label-spacing" :text="t('Extra vertical spacing between stacked external labels in linear layouts, in px.')"></help-tip>
+                                                    <help-tip id="help-label-linear-label-spacing" :text="t('Extra vertical spacing between stacked external labels in linear layouts, in {unit}.', { unit: SVG_SIZE_UNIT })"></help-tip>
                                                 </span>
                                                 <auto-value-field :visible="autoValueVisible(adv.linear_label_spacing, 'linearLabelSpacing')" :text="autoValueText('linearLabelSpacing')">
                                                     <input
@@ -6707,7 +6714,7 @@
                                 <div class="grid grid-cols-2 gap-1.5">
                                     <template v-if="!form.suppress_gc">
                                         <div>
-                                            <span class="input-label text-[10px]">{{ t('GC Content Width') }} <help-tip id="help-gc-gc-content-width" :text="t('GC content track width in px.')"></help-tip></span>
+                                            <span class="input-label text-[10px]">{{ t('GC Content Width') }} <help-tip id="help-gc-gc-content-width" :text="t('GC content track width in {unit}.', { unit: SVG_SIZE_UNIT })"></help-tip></span>
                                             <auto-value-field :visible="autoValueVisible(adv.gc_content_width_circular, 'circularGcWidth')" :text="autoValueText('circularGcWidth')">
                                                 <input type="number" min="0.01" step="0.5" v-model.number="adv.gc_content_width_circular" v-blank-null :disabled="!semanticMutationAvailable || (adv.circular_track_slots_enabled)" :title="adv.circular_track_slots_enabled ? t('Custom stack geometry is active. Use the Dinucleotide content row width, or Reset to copy this value into the stack.') : ''" :aria-label="t('GC Content Width')" aria-describedby="help-gc-gc-content-width" class="form-input form-input-compact auto-value-input">
                                             </auto-value-field>
@@ -6721,7 +6728,7 @@
                                     </template>
                                     <template v-if="!form.suppress_skew">
                                         <div>
-                                            <span class="input-label text-[10px]">{{ t('GC Skew Width') }} <help-tip id="help-gc-gc-skew-width" :text="t('GC skew track width in px.')"></help-tip></span>
+                                            <span class="input-label text-[10px]">{{ t('GC Skew Width') }} <help-tip id="help-gc-gc-skew-width" :text="t('GC skew track width in {unit}.', { unit: SVG_SIZE_UNIT })"></help-tip></span>
                                             <auto-value-field :visible="autoValueVisible(adv.gc_skew_width_circular, 'circularSkewWidth')" :text="autoValueText('circularSkewWidth')">
                                                 <input type="number" min="0.01" step="0.5" v-model.number="adv.gc_skew_width_circular" v-blank-null :disabled="!semanticMutationAvailable || (adv.circular_track_slots_enabled)" :title="adv.circular_track_slots_enabled ? t('Custom stack geometry is active. Use the Dinucleotide skew row width, or Reset to copy this value into the stack.') : ''" :aria-label="t('GC Skew Width')" aria-describedby="help-gc-gc-skew-width" class="form-input form-input-compact auto-value-input">
                                             </auto-value-field>

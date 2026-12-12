@@ -95,7 +95,7 @@ def test_definition_over_a_track_warns_with_the_mildest_definition_font(monkeypa
     # The font is scanned down one step at a time with the full assembly.
     assert [call[DEFINITION_FONT_PATH] for call in calls] == [17.5, 17.0, 16.5]
     assert str(caught[0].message) == (
-        "rec: 1 definition line does not fit at 18 pt (1 line overlaps a track). The figure is drawn.\n"
+        "rec: 1 definition line does not fit at 18 px (1 line overlaps a track). The figure is drawn.\n"
         "Run again with one of:\n"
         "  --definition_font_size 16.5   (smaller definition font)\n"
         "Or shorten the definition text with --species or --strain (for example, an abbreviation)."
@@ -131,8 +131,8 @@ def test_one_definition_font_fits_every_record(monkeypatch: pytest.MonkeyPatch) 
     assert checked is not None
     assert checked[0].rows[0].values == {DEFINITION_FONT_PATH: 15.0}
     assert str(caught[0].message).startswith(
-        "Definition lines do not fit in 2 records: A (1 line at 18 pt: 1 line overlaps a track); "
-        "B (1 line at 18 pt: 1 line overlaps a track). The figure is drawn.\n"
+        "Definition lines do not fit in 2 records: A (1 line at 18 px: 1 line overlaps a track); "
+        "B (1 line at 18 px: 1 line overlaps a track). The figure is drawn.\n"
     )
 
 
@@ -155,7 +155,7 @@ def test_the_notice_names_the_definition_text_over_a_track() -> None:
 
     assert label_fit_notice_counts(report) == (("definition_track_overlaps", 2),)
     assert format_label_fit_report(report).startswith(
-        "rec: 2 definition lines do not fit at 18 pt (2 lines overlap a track). The figure is drawn."
+        "rec: 2 definition lines do not fit at 18 px (2 lines overlap a track). The figure is drawn."
     )
 
 
@@ -168,10 +168,10 @@ def test_cli_draws_mers_cov_with_the_warning_and_the_suggested_font_clears_it(
     """OV-1606, DF-D16, DF-D25, OV-1836, DF-D36: MERS-CoV's taxon line is drawn on one line (never wrapped) and
     warns. Its band (the farthest corner of the bold line's ink, OV-1854) is not cleared by narrowing the inside
     tracks to the floor, so they keep their widths, and no center_reserved_radius fits either: the warning offers
-    the font at which the line clears the tracks (17.5 pt, where the floor clears the smaller band) and a shorter
-    Species or Strain. With ``--no_track_narrowing`` the font must clear the tracks at their widths (14.5 pt). Both
+    the font at which the line clears the tracks (17.5 px, where the floor clears the smaller band) and a shorter
+    Species or Strain. With ``--no_track_narrowing`` the font must clear the tracks at their widths (14.5 px). Both
     sizes rose by half a point when labels inside the scale came to stand closer to the ticks and the inside tracks
-    moved outward (OV-3300; 17 and 14 pt before; 13 pt before the GC skew windows were centred, OV-2870)."""
+    moved outward (OV-3300; 17 and 14 px before; 13 px before the GC skew windows were centred, OV-2870)."""
 
     from gbdraw import cli
 
@@ -187,7 +187,7 @@ def test_cli_draws_mers_cov_with_the_warning_and_the_suggested_font_clears_it(
         return capsys.readouterr().err
 
     assert draw("mers") == (
-        "WARNING: NC_019843.3: 1 definition line does not fit at 18 pt (1 line overlaps a track). The figure is drawn.\n"
+        "WARNING: NC_019843.3: 1 definition line does not fit at 18 px (1 line overlaps a track). The figure is drawn.\n"
         "Run again with one of:\n"
         "  --definition_font_size 17.5   (smaller definition font)\n"
         "Narrowing the inside tracks does not fit this map.\n"
@@ -196,11 +196,11 @@ def test_cli_draws_mers_cov_with_the_warning_and_the_suggested_font_clears_it(
     assert draw("mers_font", "--definition_font_size", "17.5") == ""
     # The size above it does not clear the one line: the row offers the mildest size.
     assert draw("mers_font_18", "--definition_font_size", "18").startswith(
-        "WARNING: NC_019843.3: 1 definition line does not fit at 18 pt (1 line overlaps a track). The figure is drawn.\n"
+        "WARNING: NC_019843.3: 1 definition line does not fit at 18 px (1 line overlaps a track). The figure is drawn.\n"
     )
 
     assert draw("mers_off", "--no_track_narrowing") == (
-        "WARNING: NC_019843.3: 1 definition line does not fit at 18 pt (1 line overlaps a track). The figure is drawn.\n"
+        "WARNING: NC_019843.3: 1 definition line does not fit at 18 px (1 line overlaps a track). The figure is drawn.\n"
         "Run again with one of:\n"
         "  --definition_font_size 14.5   (smaller definition font)\n"
         "Narrowing the inside tracks does not fit this map.\n"
@@ -208,7 +208,7 @@ def test_cli_draws_mers_cov_with_the_warning_and_the_suggested_font_clears_it(
     )
     assert draw("mers_off_font", "--no_track_narrowing", "--definition_font_size", "14.5") == ""
     assert draw("mers_off_font_15", "--no_track_narrowing", "--definition_font_size", "15").startswith(
-        "WARNING: NC_019843.3: 1 definition line does not fit at 15 pt (1 line overlaps a track). The figure is drawn.\n"
+        "WARNING: NC_019843.3: 1 definition line does not fit at 15 px (1 line overlaps a track). The figure is drawn.\n"
     )
 
 
@@ -265,7 +265,7 @@ def test_python_warns_with_the_report_and_a_figure_without_the_overlap_does_not(
 def test_the_probe_picks_the_first_step_to_verify_and_a_milder_verified_step_wins(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The probe (tracks before the labels) says 15.5 pt; the full figure fits from 16.5 pt, which is offered."""
+    """The probe (tracks before the labels) says 15.5 px; the full figure fits from 16.5 px, which is offered."""
 
     monkeypatch.setattr(circular_fit_module.time, "monotonic", lambda: 0.0)
     probed: list[float] = []
@@ -291,9 +291,9 @@ def test_a_verified_definition_row_survives_the_deadline_and_a_later_ask_walks_o
 ) -> None:
     """Review F2: the walk to a milder step stops at the deadline; the step already verified is the row.
 
-    The probe says 16.5 pt and each full redraw takes 2 s of a 5 s budget: 16.5 and 17 are verified, 17.5 would
-    overrun. The row is 17 pt, not ``not_computed``, and is not kept: asked again without a deadline, it walks on to
-    the mildest step (17.5 pt).
+    The probe says 16.5 px and each full redraw takes 2 s of a 5 s budget: 16.5 and 17 are verified, 17.5 would
+    overrun. The row is 17 px, not ``not_computed``, and is not kept: asked again without a deadline, it walks on to
+    the mildest step (17.5 px).
     """
 
     clock = [0.0]
@@ -416,7 +416,7 @@ def test_mjenmv_full_name_is_drawn_on_one_line_and_warns_only_without_narrowing(
     monkeypatch.setattr(sys, "argv", [*argv, "--no_track_narrowing", "--overwrite"])
     cli.main()
     assert capsys.readouterr().err.endswith(
-        "WARNING: LC738868.1: 1 definition line does not fit at 18 pt (1 line overlaps a track). The figure is drawn.\n"
+        "WARNING: LC738868.1: 1 definition line does not fit at 18 px (1 line overlaps a track). The figure is drawn.\n"
         "Run again with one of:\n"
         "  --definition_font_size 15         (smaller definition font)\n"
         "  --center_reserved_radius 233.39   (narrow the inside tracks)\n"
@@ -647,7 +647,7 @@ def test_a_box_narrower_than_one_ray_step_inside_paint_meets_it(radius: float) -
 @pytest.mark.circular
 def test_the_row_keeps_a_set_interval_equal_to_the_one_the_font_derives() -> None:
     """Review of 1f079028: an interval set in ``config_overrides`` (as the Web field sends it) to the value the
-    font derives (20 at 18 pt) is the user's and is kept while the row is checked, so the row fits when drawn
+    font derives (20 at 18 px) is the user's and is kept while the row is checked, so the row fits when drawn
     again with that interval."""
 
     from gbdraw.api.diagram import build_circular_diagram, label_fit_row

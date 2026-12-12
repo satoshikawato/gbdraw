@@ -264,7 +264,7 @@ FUNCTION_STATEMENTS: dict[str, int] = {
     "gbdraw/session_io.py::_canonicalize_legacy_session_cli_args": 65,
     "gbdraw/session_io.py::_legacy_feature_index": 69,
     "gbdraw/session_io.py::_validate_current_comparison_authority": 76,
-    "gbdraw/session_io.py::_validate_web_file_bindings": 78,
+    "gbdraw/session_io.py::_validate_web_file_bindings": 75,
     "gbdraw/session_io.py::build_session_json": 67,
     "gbdraw/session_io.py::migrate_session_annotation_targets": 71,
     "gbdraw/session_io.py::migrate_session_feature_edits": 78,

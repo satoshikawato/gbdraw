@@ -6253,6 +6253,19 @@ Decision date: 2026-10-22
 - Acceptance contracts: `OIC-007`, `OIC-013`.
 - Owner and decision date: `satoshikawato`, `2026-08-28`.
 
+#### Revision #2193
+
+A Circular request's Linear comparisons, which no Circular drawing draws, are
+no imported committed comparison of a drawing. `PD-OI-2193` (concern
+`web.session.legacy-circular-linear-comparisons`) drops them at the Load of a
+Session 27-50 and lists them in one line of the Load confirmation dialog of
+`PD-OI-099`, so they are not converted to no comparison silently, and no
+Linear drawing shows a `DECISION_REQUIRED` state for them. A Session 51 drops
+them with no line, as the rule of `PD-OI-099` for settings only the other
+diagram type uses already says. The outcome of this record and `OIC-007` and
+`OIC-013` are otherwise unchanged. The approval is quoted in the Revision
+#2193 entry of `PD-OI-2193`.
+
 ### PD-OI-009: GUI-unmanaged configuration overrides
 
 - Concern key: `diagram-generation.gui-unmanaged-config-overrides`
@@ -12353,6 +12366,52 @@ today are drawn as before. It comes from the Product Decision Owner
   documentation that implement it are in the same pull request, and the
   Review is `REQUIRED`.
 
+#### Revision #2208
+
+This confirmation fixes the unit word that `PD-OI-097` and every other label
+fit surface use for a size the user sets: a font size or a stroke width is in
+SVG px, and every warning, error, Web notice and fix dialog, command help
+line and document says "px" for it. The numbers do not change, the sentence
+forms and every other word do not change, and the figures do not change. It
+comes from the Product Decision Owner `satoshikawato`'s reply in the Claude
+Code conversation `gbdraw-work` to the campaign `euk-feasibility-20261108`
+(`DECISIONS.md` `D-95`, bug `OV-4125`).
+
+- D-95 (`2026-12-12`). The question page asked, for the bug `OV-4125`, whether
+  the font sizes and stroke widths that the messages, help and Web text
+  called "pt" are said in "px", with the options A to D; the selected option is
+  A (UNIT-WORD-PX). The Owner typed 「euk-feasibility-20261108 Q-C=A 確認文=承認」
+  (`2026-12-12`, 00:08 JST), approving the confirmation text below as shown.
+  The shown text's last line was the placeholder
+  `Decision date: <approval date>`. The serialized confirmation fills it with
+  the date of the approval, `2026-12-12`, and changes nothing else (shown text
+  SHA-256 `c4f24ecd72fdb3a625ece8f9bd361cedeabca35ab5631f422db0abb605bdeea7`).
+
+```text
+OWNER_CONFIRMATION
+Concern: product.circular-outer-label-fit（PD-OI-097）と、文字の大きさと線の太さを取るすべての option の単位の言い方
+Choice: A UNIT-WORD-PX
+  - 文字の大きさと線の太さを取る option（--label_font_size、--definition_font_size、--tick_label_font_size、--legend_font_size、各 stroke width、Web の Default font size と Label Font Size など）の数は、SVG の px である。数は変えない。
+  - 警告、エラー、Web の通知と修正の画面、コマンドの help、docs は、その数の単位を "px" と言う。単位の言い方だけを変える。文の形（例：「<種類> do not fit at <大きさ> px (<内訳>).」）と、ほかの語は変えない。
+  - PD-OI-097 の受領文と Reply 48 にある "pt" は、option の数の単位として書かれたものであり、px と読む。受領文は変えない。Reply 48 は、答えられたとおりの引用を残す。
+  - PDF のページの大きさの pt（PD-OI-113 の 14,400 pt）と、PD-OI-072 の 1 px = 0.75 pt は変えない。
+Owner: satoshikawato
+Decision date: 2026-12-12
+```
+
+- Confirmation SHA-256 (UTF-8, excluding the final newline):
+  `c590a0cf1acf3965506884d253813cdffdb5d266a25f88a0eefc50194f17b905`.
+- This is an Owner confirmation, not a receipt: no scenario revision is
+  added. The `PD-OI-097` receipt texts, and Reply 48 of the Revision 69 entry,
+  are unchanged and stay quoted as they were approved; their "pt" for the size
+  of an option's number is read as px, as the third line of the confirmation
+  says. The page size in pt (`PD-OI-113`) and 1 px = 0.75 pt (`PD-OI-072`) are
+  unchanged.
+- No other record is amended or retired.
+- This change is a static Product Contract co-change: the runtime, tests, and
+  documentation that implement it are in the same pull request, and the Review
+  is `REQUIRED`.
+
 ### PD-OI-098: Font of the diagram text
 
 - Concern key: `diagram-generation.diagram-font`
@@ -12489,6 +12548,20 @@ Decision date: 2026-10-14
   "decisionDate": "2026-10-14"
 }
 ```
+
+#### Revision #2193
+
+For a Session 27-50, two terms of the receipt above follow `PD-OI-2193`
+(concern `web.session.legacy-circular-linear-comparisons`). The 〔出さないもの〕
+rule that dropping a setting only the other diagram type uses shows no dialog
+no longer covers the Linear comparisons of a Circular request: Load drops them
+and lists them in one line of this dialog ("Comparisons: the saved Circular diagram holds Linear comparison data (renderRequest.comparisons), which a Circular diagram does not draw; it was dropped."). The 〔今までの知らせ〕
+sentence that the Linear Comparisons card's frame still shows after Load no
+longer covers that data, which no drawing holds after Load. The line is new
+for Sessions 46-50, whose Load dropped the data with no line; Sessions 27-44
+showed the frame instead. A Session 51 is unchanged. The receipt above keeps
+its text and its SHA-256; its other terms and `OIC-031` are unchanged. The
+approval is quoted in the Revision #2193 entry of `PD-OI-2193`.
 
 ### PD-OI-100: Rich Feature Popup outside Undo
 
@@ -15094,6 +15167,15 @@ Decision date: 2026-11-10
 }
 ```
 
+#### Revision #2194
+
+`PD-OI-2194` (concern `diagram-generation.feature-density-empty-track`)
+adds to each track of the Feature density section the checkbox "Leave out
+when no feature matches" (the track's `empty` field: `omit` when on, `draw`
+when off). The list of fields in this record's Choice reads with that
+checkbox added; every other term of this record stays, and none is retired.
+The approval is quoted in the Revision #2194 entry of `PD-OI-2194`.
+
 ### PD-OI-127: Session file container
 
 - Concern key: `session.file-container`
@@ -15370,6 +15452,167 @@ Decision Owner `satoshikawato`'s replies to the campaign
   Choice and two preservation terms of `PD-OI-122`, as the Revision #2173
   entry of that record says. No other
   record is amended or retired.
+- This change is a static Product Contract co-change: the runtime and tests
+  that implement it are in the same pull request, and the Review is
+  `REQUIRED`.
+
+### PD-OI-2193: Load drops a Session 27-50 Circular request's Linear comparisons with one dialog line
+
+- Concern key: `web.session.legacy-circular-linear-comparisons`
+- Scenario revision: `1`
+- Supersedes: none. It narrows two terms of `PD-OI-099` (its 〔出さないもの〕
+  rule for settings only the other diagram type uses, and its 〔今までの知らせ〕
+  sentence on the Linear Comparisons card's frame) for Sessions 27-50, as its
+  receipt's May retire says, and says how `PD-OI-008` reads for that data; the
+  Revision #2193 entries of those records record this.
+- Status: `ACCEPTED`
+- Selected outcome: `A / DROP-AT-LOAD-WITH-DIALOG-LINE`
+- Normative outcome: exactly the complete approved `PRODUCT_DECISION` receipt
+  and its nine-field JSON representation below.
+- Decision source: its Revision #2193 entry below. The receipt and JSON below
+  reproduce all nine fields of the approved receipt without translation or
+  additional terms. The runtime that implements it merges with it (static
+  Product Contract co-change); this record supplies no runtime acceptance
+  evidence.
+- Receipt SHA-256 (UTF-8, excluding the final newline):
+  `e460fd4555a32bcad7fad66bef757d8ce28a63edd4cf75a5bacc3af150ecf6a9`.
+
+```text
+PRODUCT_DECISION
+Concern: web.session.legacy-circular-linear-comparisons
+Scenario revision: 1
+Choice: A / DROP-AT-LOAD-WITH-DIALOG-LINE
+Rationale: Session 27〜50 の Circular 図の保存された request に、Linear 図の比較データが入っていることがある。Circular 図はそれを描かない。今の Web は、Session 27〜44 では読み込んだ後に Linear の Comparisons 欄に Replace / Clear の枠を出すが、どちらを選んでも Save Session で何も聞かずに捨て、次に読み込むと何も出ない。Session 46〜50 では知らせずに捨てる。Session 51 と同じく読み込むときに捨て、読み込む前の dialog に 1 行で知らせると、Session 27〜51 が 1 つの規則になり、捨てたことを 1 回だけ知らせられる。
+Must preserve: Session 51 の Circular 図の request にある Linear 図の比較データは、今までどおり知らせずに捨てる。Circular 図の request にある conservation ring は、今までどおり Circular 図が持つ。Linear 図の request にある比較の扱い（Linear の Comparisons 欄の、保存された比較を読み取り専用で残した、または決定が要るという枠と、その選ぶ操作）は変えない。Circular 図のほかの設定、Result、入力ファイルは今までどおり読み込む。dialog のほかの行、[Load] と [Cancel] の動作、読み込む前の「Replace the current work?」の確認は変えない。ファイル自体は変えない。
+May retire: Session 27〜44 を読み込んだ後、Linear の Comparisons 欄に「A Circular session contains unsupported Linear comparison data.」と Replace / Clear の枠を出す動作。Session 46〜50 で、このデータを dialog に示さずに捨てる動作。web.session.load-repair-confirmation の receipt の〔出さないもの〕にある、もう一方の図の型（Circular か Linear）だけで使う設定を捨てるだけのときは dialog を出さない、という規則のうち、Session 27〜50 の Circular 図の request にある Linear 図の比較データ。同じ receipt の〔今までの知らせ〕にある、Linear の Comparisons 欄の枠を今までどおり読み込んだ後に出す、という規則のうち、このデータについて出していた枠。
+Accepted residual risk: 捨てた比較データは、読み込んだ後のどの図にも残らず、Save Session で保存したファイルにも書かれない（元のファイルには残る）。Session 46〜50 では、今まで dialog を出さずに読み込めたファイルでも、この 1 行のある dialog が出る。dialog の行は、ファイルの中の場所（renderRequest.comparisons など）をそのまま示す。この行は、次のリリースの前の翻訳の作業までは、英語以外の表示でも英語で出る。
+Owner: satoshikawato
+Decision date: 2026-11-19
+```
+
+```json
+{
+  "concern": "web.session.legacy-circular-linear-comparisons",
+  "scenarioRevision": 1,
+  "choice": "A / DROP-AT-LOAD-WITH-DIALOG-LINE",
+  "rationale": "Session 27〜50 の Circular 図の保存された request に、Linear 図の比較データが入っていることがある。Circular 図はそれを描かない。今の Web は、Session 27〜44 では読み込んだ後に Linear の Comparisons 欄に Replace / Clear の枠を出すが、どちらを選んでも Save Session で何も聞かずに捨て、次に読み込むと何も出ない。Session 46〜50 では知らせずに捨てる。Session 51 と同じく読み込むときに捨て、読み込む前の dialog に 1 行で知らせると、Session 27〜51 が 1 つの規則になり、捨てたことを 1 回だけ知らせられる。",
+  "mustPreserve": "Session 51 の Circular 図の request にある Linear 図の比較データは、今までどおり知らせずに捨てる。Circular 図の request にある conservation ring は、今までどおり Circular 図が持つ。Linear 図の request にある比較の扱い（Linear の Comparisons 欄の、保存された比較を読み取り専用で残した、または決定が要るという枠と、その選ぶ操作）は変えない。Circular 図のほかの設定、Result、入力ファイルは今までどおり読み込む。dialog のほかの行、[Load] と [Cancel] の動作、読み込む前の「Replace the current work?」の確認は変えない。ファイル自体は変えない。",
+  "mayRetire": "Session 27〜44 を読み込んだ後、Linear の Comparisons 欄に「A Circular session contains unsupported Linear comparison data.」と Replace / Clear の枠を出す動作。Session 46〜50 で、このデータを dialog に示さずに捨てる動作。web.session.load-repair-confirmation の receipt の〔出さないもの〕にある、もう一方の図の型（Circular か Linear）だけで使う設定を捨てるだけのときは dialog を出さない、という規則のうち、Session 27〜50 の Circular 図の request にある Linear 図の比較データ。同じ receipt の〔今までの知らせ〕にある、Linear の Comparisons 欄の枠を今までどおり読み込んだ後に出す、という規則のうち、このデータについて出していた枠。",
+  "acceptedResidualRisk": "捨てた比較データは、読み込んだ後のどの図にも残らず、Save Session で保存したファイルにも書かれない（元のファイルには残る）。Session 46〜50 では、今まで dialog を出さずに読み込めたファイルでも、この 1 行のある dialog が出る。dialog の行は、ファイルの中の場所（renderRequest.comparisons など）をそのまま示す。この行は、次のリリースの前の翻訳の作業までは、英語以外の表示でも英語で出る。",
+  "owner": "satoshikawato",
+  "decisionDate": "2026-11-19"
+}
+```
+
+#### Revision #2193
+
+`PD-OI-2193` is added (`A / DROP-AT-LOAD-WITH-DIALOG-LINE`, concern
+`web.session.legacy-circular-linear-comparisons`). It comes from the Product
+Decision Owner `satoshikawato`'s replies:
+
+- Choice (`2026-11-19`). A Claude Code session asked, as Q9 of a page of
+  questions to the Owner,
+  「Q9 古い Session（27〜50 版）で、Circular 図のリクエストに Linear 用の比較データが入っているとき（OV-3927）」,
+  with three options: A drops the data at the first Load, as Session 51
+  does, and says so in one line of the Load dialog (recommended); B keeps
+  the Linear Comparisons card's frame and asks at Save; C keeps saving the
+  data as the Linear drawing's request. The Owner answered
+  「Q1=B Q2=承認 Q3=A Q4=A Q5=A Q6=承認 Q7=承認 Q8=i Q9=A Q10=OK Q11=OK Q12=A Q13=A Q14=A」
+  (Claude Code session `c6b93fb6`, 20:04 JST), which chose A.
+- Receipt (`2026-12-11`). The Claude Code session `13196519` showed the
+  complete text of the receipt above as
+  「受領文 3：古い Session の Circular 図にある Linear の比較データを、読み込む時に捨てて dialog に 1 行出す（OV-3927）」,
+  on a page whose answer template was
+  「Q1=B2 Q2=A Q3=B 受領文1=承認 受領文2=承認 Q4=A Q5=A Q6=A 受領文3=承認」.
+  The Owner answered 「すべて推奨通り」 (in that session, by 22:37 JST),
+  which approved it.
+- The receipt's SHA-256 is `e460fd4555a32bcad7fad66bef757d8ce28a63edd4cf75a5bacc3af150ecf6a9`. It
+  narrows two terms of `PD-OI-099`, as the Revision #2193 entry of that record
+  says, and the Revision #2193 entry of `PD-OI-008` says how that record reads
+  for this data. No other record is amended or retired.
+- This change is a static Product Contract co-change: the runtime and tests
+  that implement it are in the same pull request, and the Review is
+  `REQUIRED`.
+
+### PD-OI-2194: Leave out a feature density track that no feature matches
+
+- Concern key: `diagram-generation.feature-density-empty-track`
+- Scenario revision: `1`
+- Supersedes: none. It adds one control to the Feature density section that
+  `PD-OI-126` decides, as the Revision #2194 entry of that record says; every
+  term of `PD-OI-126` stays.
+- Status: `ACCEPTED`
+- Selected outcome: `B / EMPTY-OMIT-FIELD`
+- Normative outcome: exactly the complete approved `PRODUCT_DECISION` receipt
+  and its nine-field JSON representation below.
+- Decision source: its Revision #2194 entry below. The receipt and JSON below
+  reproduce all nine fields of the approved receipt without translation or
+  additional terms. The runtime that implements it merges with it (static
+  Product Contract co-change); this record supplies no runtime acceptance
+  evidence.
+- Receipt SHA-256 (UTF-8, excluding the final newline):
+  `69790015d35a2bd0f73922f1da7d6318c9b4581a78e2fa0f2eaed56b3d28b586`.
+
+```text
+PRODUCT_DECISION
+Concern: diagram-generation.feature-density-empty-track（当てはまる feature が 1 つもない図で、フィーチャー密度トラックを描かないこと）
+Scenario revision: 1
+Choice: B / EMPTY-OMIT-FIELD
+  - フィーチャー密度トラックに設定を 1 つ加える。名前は empty、値は draw（既定、今と同じ）と omit。コマンドラインでは --feature_density_track の語 empty=omit と --feature_density_table の列 empty、Python では FeatureDensityTrack の empty、Session ではトラックの empty、Web では Feature density の節のトラックごとのチェックボックス "Leave out when no feature matches"（On が omit）。Run info のコマンドは empty=omit を示す。
+  - omit のトラックは、1 つの図が描く record（region を選んだときはその範囲）に、そのトラックの条件に当てはまる feature が 1 つもないとき、その図に描かない。track stack のそのトラックの行も Legend の行も描かず、図はその行のない track stack の図と同じになる。
+  - 当てはまる feature が 1 つでもあれば描く（数の下限は設けない）。1 つの図に複数の record を描くとき（One circle、Multi-Record Canvas、Linear の図）は、どれか 1 つの record に当てはまればすべての record にそのトラックを描き、当てはまらない record の部分は空になる。record ごとに別の図を描くときは図ごとに決める。入力の差し替え、record の選択、region の切り出し、別の入力での Session の描き直しのあとも、描くときの record で同じように決める。
+  - トラックを描かなかった図ごとに、コマンドラインと Python は INFO を 1 行書く："Feature density track '<id>' is left out: no feature in the drawn records matches it (empty=omit)."
+  - draw は今と同じで、当てはまる feature がなくても空のトラックと Legend の目盛りを描く。
+  - empty の値は draw か omit で、ほかの値は Python の文（トラックの id を含む）で断る。空欄は draw。1 つのトラックに empty を 2 回書くと断る（ほかの欄と同じ）。
+  - track stack の行がそのトラックを名指ししていても、トラックを描かない図では行ごと描かない（断らない）。Region Annotation の行が omit のトラックの行から始まる、またはその行まで伸びる設定は、入力によらず、描く前に Python の文（両方の行の名前を含む）で断る。
+  - Web のチェックボックスの変更は、Feature density の節のほかの欄と同じく 1 回の Undo で戻る 1 つの操作で、Generate で図に反映され、欄の横にそう示す。drawing の複製はこの設定を写し、Reset Settings はトラックとともに取り除き、Save Session は書く。
+  - 新しい英語の語と文は英語で加え、ほかの言語へは翻訳の一括作業で訳す。
+Rationale: 染色体規模の概観（D-33、2026-11-09）は repeat_region の被覆率を repeat_region のある図にだけ描くと決めた。今のフィーチャー密度トラックは当てはまる feature がなくても描かれ、大腸菌のように repeat_region のない入力では、空の輪と 0〜1% の目盛りが残る。描くかどうかを図を描くときに決めれば、入力を差し替えても、record を選んでも、region を切り出しても、Session を別の入力で描き直しても、コマンドラインと Web が同じ規則で同じ図を描く。概観に限らず、利用者が加えたトラックにも使える。
+Must preserve: empty を書かないトラック（draw）の図が今と同じであること（reference outputs、examples、Gallery の図）。Feature density の節とその規則（PD-OI-126）。ほかの行が届く行を取り除く前の確認（PD-OI-104 scenario revision 6、7）。drawing の複製がすべての設定を写すこと（PD-OI-090）。設定は live の証拠の規則を満たすまで Generate で反映すること（PD-OI-103）。Generate が断られても直前の Result、request、draft、History が残ること（PD-OI-016）。
+May retire: なし
+Accepted residual risk: omit のトラックは図ごとに描かれたり描かれなかったりするので、record ごとの別の図を並べると、輪や行の位置が図によって違うことがある。1 つの図の中では、当てはまる feature のない record にも空のトラックが描かれる（例：酵母の図のミトコンドリア）。リリース前の開発版で保存し、フィーチャー密度トラックを含む Session は、empty の欄がないため読み込めない（リリースした版にフィーチャー密度トラックはない）。
+Owner: satoshikawato
+Decision date: 2026-12-11
+```
+
+```json
+{
+  "concern": "diagram-generation.feature-density-empty-track（当てはまる feature が 1 つもない図で、フィーチャー密度トラックを描かないこと）",
+  "scenarioRevision": 1,
+  "choice": "B / EMPTY-OMIT-FIELD\n  - フィーチャー密度トラックに設定を 1 つ加える。名前は empty、値は draw（既定、今と同じ）と omit。コマンドラインでは --feature_density_track の語 empty=omit と --feature_density_table の列 empty、Python では FeatureDensityTrack の empty、Session ではトラックの empty、Web では Feature density の節のトラックごとのチェックボックス \"Leave out when no feature matches\"（On が omit）。Run info のコマンドは empty=omit を示す。\n  - omit のトラックは、1 つの図が描く record（region を選んだときはその範囲）に、そのトラックの条件に当てはまる feature が 1 つもないとき、その図に描かない。track stack のそのトラックの行も Legend の行も描かず、図はその行のない track stack の図と同じになる。\n  - 当てはまる feature が 1 つでもあれば描く（数の下限は設けない）。1 つの図に複数の record を描くとき（One circle、Multi-Record Canvas、Linear の図）は、どれか 1 つの record に当てはまればすべての record にそのトラックを描き、当てはまらない record の部分は空になる。record ごとに別の図を描くときは図ごとに決める。入力の差し替え、record の選択、region の切り出し、別の入力での Session の描き直しのあとも、描くときの record で同じように決める。\n  - トラックを描かなかった図ごとに、コマンドラインと Python は INFO を 1 行書く：\"Feature density track '<id>' is left out: no feature in the drawn records matches it (empty=omit).\"\n  - draw は今と同じで、当てはまる feature がなくても空のトラックと Legend の目盛りを描く。\n  - empty の値は draw か omit で、ほかの値は Python の文（トラックの id を含む）で断る。空欄は draw。1 つのトラックに empty を 2 回書くと断る（ほかの欄と同じ）。\n  - track stack の行がそのトラックを名指ししていても、トラックを描かない図では行ごと描かない（断らない）。Region Annotation の行が omit のトラックの行から始まる、またはその行まで伸びる設定は、入力によらず、描く前に Python の文（両方の行の名前を含む）で断る。\n  - Web のチェックボックスの変更は、Feature density の節のほかの欄と同じく 1 回の Undo で戻る 1 つの操作で、Generate で図に反映され、欄の横にそう示す。drawing の複製はこの設定を写し、Reset Settings はトラックとともに取り除き、Save Session は書く。\n  - 新しい英語の語と文は英語で加え、ほかの言語へは翻訳の一括作業で訳す。",
+  "rationale": "染色体規模の概観（D-33、2026-11-09）は repeat_region の被覆率を repeat_region のある図にだけ描くと決めた。今のフィーチャー密度トラックは当てはまる feature がなくても描かれ、大腸菌のように repeat_region のない入力では、空の輪と 0〜1% の目盛りが残る。描くかどうかを図を描くときに決めれば、入力を差し替えても、record を選んでも、region を切り出しても、Session を別の入力で描き直しても、コマンドラインと Web が同じ規則で同じ図を描く。概観に限らず、利用者が加えたトラックにも使える。",
+  "mustPreserve": "empty を書かないトラック（draw）の図が今と同じであること（reference outputs、examples、Gallery の図）。Feature density の節とその規則（PD-OI-126）。ほかの行が届く行を取り除く前の確認（PD-OI-104 scenario revision 6、7）。drawing の複製がすべての設定を写すこと（PD-OI-090）。設定は live の証拠の規則を満たすまで Generate で反映すること（PD-OI-103）。Generate が断られても直前の Result、request、draft、History が残ること（PD-OI-016）。",
+  "mayRetire": "なし",
+  "acceptedResidualRisk": "omit のトラックは図ごとに描かれたり描かれなかったりするので、record ごとの別の図を並べると、輪や行の位置が図によって違うことがある。1 つの図の中では、当てはまる feature のない record にも空のトラックが描かれる（例：酵母の図のミトコンドリア）。リリース前の開発版で保存し、フィーチャー密度トラックを含む Session は、empty の欄がないため読み込めない（リリースした版にフィーチャー密度トラックはない）。",
+  "owner": "satoshikawato",
+  "decisionDate": "2026-12-11"
+}
+```
+
+#### Revision #2194
+
+`PD-OI-2194` is added (`B / EMPTY-OMIT-FIELD`, concern
+`diagram-generation.feature-density-empty-track`). It comes from the Product
+Decision Owner `satoshikawato`'s replies to the campaign
+`euk-feasibility-20261108` (`DECISIONS.md` `D-33` and `D-89`).
+
+- Q-b (`2026-12-11`). The Claude Code session `13196519` asked, on a page of
+  questions, 「Q3 Overview の「repeat_region があるときだけ描く」を、どの仕組みで決めるか（E5）」 with the situation
+  「D-33 で、repeat_region（反復配列の領域）の被覆率の輪は「あるときだけ」描くと決めていただきました。1 つでもあれば「ある」とし、しきい値は設けません。repeat_region のない入力（大腸菌など）にそのまま描くと、中身のない白い輪と、意味のない「repeat_region, % of 10 kbp 0–1%」の Legend 行が残ります。」
+  and three options, of which it recommended B:
+  「B: フィーチャー密度トラックに「当てはまる feature が 1 つもない図では描かない」設定（empty=omit）を加え、Overview の repeat_region のトラックで有効にする。描くたびにその図の record で決まるので、入力が変わっても追従し、コマンドラインと Web が同じ Python の 1 か所で決めます。既定は今のまま（描く）なので、ほかの図は 1 枚も変わりません。設定が 1 つ増え（コマンドライン、表の列、Session、Web のチェックボックス "Leave out when no feature matches"）、Overview の前に PR が 1 本（約 900 行）増えます。開発版で保存した、フィーチャー密度トラックを含む Session は読めなくなります（リリース版にはこのトラックがないので、利用者のファイルには影響しません）。」
+  The Owner answered 「すべて推奨通り」 in that session (by 22:37 JST), to the
+  page's answer template
+  「Q1=B2 Q2=A Q3=B 受領文1=承認 受領文2=承認 Q4=A Q5=A Q6=A 受領文3=承認」,
+  which chose B.
+- Receipt (`2026-12-11`). The same session showed, on the same page, the
+  complete text of the receipt above, with `Decision date: <approval date>`,
+  as 「受領文 1：フィーチャー密度トラックの empty=omit（Q3=B の中身）」 with the recommended answer 「承認」
+  (「下の全文を承認していただくと、1 文字も変えずに Contract に載せます。」). The same answer, 「すべて推奨通り」, approved it; its
+  Decision date is the date of that answer.
+- The receipt's SHA-256 is `69790015d35a2bd0f73922f1da7d6318c9b4581a78e2fa0f2eaed56b3d28b586`. It adds one control to the Feature
+  density section of `PD-OI-126`, as the Revision #2194 entry of that record
+  says. No other record is amended or retired.
 - This change is a static Product Contract co-change: the runtime and tests
   that implement it are in the same pull request, and the Review is
   `REQUIRED`.

@@ -36,7 +36,7 @@ from gbdraw.config.models.objects import (
     legend_row_keys_from_config,
     legend_row_names_from_config,
 )
-from gbdraw.core.figure_length import argparse_figure_length
+from gbdraw.core.figure_length import SVG_SIZE_UNIT, argparse_figure_length
 from gbdraw.core.numeric import JS_WHITESPACE, argparse_float, argparse_integer, ascii_int, parse_ascii_finite_float
 from gbdraw.core.fonts import RegisteredFont, complete_font_family, font_family_list_for, register_font_file_faces
 from gbdraw.exceptions import ValidationError
@@ -230,7 +230,7 @@ def _add_block_stroke_args(parser: argparse.ArgumentParser) -> None:
         type=str)
     parser.add_argument(
         '--block_stroke_width',
-        help='Block stroke width (optional; float; default: 2 pt for genomes shorter than the short/long boundary (75 kb circular, 100 kb linear), 0 pt otherwise)',
+        help=f'Block stroke width (optional; float; default: 2 {SVG_SIZE_UNIT} for genomes shorter than the short/long boundary (75 kb circular, 100 kb linear), 0 {SVG_SIZE_UNIT} otherwise)',
         type=argparse_float)
 
 
@@ -274,7 +274,7 @@ def _add_figure_size_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         '--canvas_padding',
         help=(
-            'Room around the figure, outside its edge padding, in px: TOP,RIGHT,BOTTOM,LEFT (for example 0,40,0,0). '
+            f'Room around the figure, outside its edge padding, in {SVG_SIZE_UNIT}: TOP,RIGHT,BOTTOM,LEFT (for example 0,40,0,0). '
             'With --figure_width or --figure_height the figure fits inside the requested size with the padding. '
             'Default: 0,0,0,0.'
         ),
@@ -293,7 +293,7 @@ def argparse_canvas_padding(text: str) -> list[float]:
         return list(canvas_padding_from_config(sides))
     except (TypeError, ValueError, ValidationError) as exc:
         raise argparse.ArgumentTypeError(
-            f"expected four px numbers TOP,RIGHT,BOTTOM,LEFT, each 0 or more (for example 0,40,0,0); got {text!r}"
+            f"expected four {SVG_SIZE_UNIT} numbers TOP,RIGHT,BOTTOM,LEFT, each 0 or more (for example 0,40,0,0); got {text!r}"
         ) from exc
 
 
@@ -532,7 +532,7 @@ def _add_depth_track_tick_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         '--depth_track_tick_font_size',
         metavar='VALUE',
-        help='Depth track tick font size(s). Provide one value or one per --depth_track.',
+        help=f'Depth track tick font size(s) in {SVG_SIZE_UNIT}. Provide one value or one per --depth_track.',
         type=str,
         nargs='+')
 
@@ -608,7 +608,7 @@ def _add_depth_axis_args(parser: argparse.ArgumentParser) -> None:
         type=argparse_float)
     parser.add_argument(
         '--depth_tick_font_size',
-        help='Depth coverage tick label font size (optional; must be > 0).',
+        help=f'Depth coverage tick label font size in {SVG_SIZE_UNIT} (optional; must be > 0).',
         type=argparse_float)
 
 
@@ -753,7 +753,7 @@ def _add_gc_content_axis_args(parser: argparse.ArgumentParser) -> None:
         type=argparse_float)
     parser.add_argument(
         '--gc_content_tick_font_size',
-        help='GC content percent-mode tick label font size (optional; must be > 0).',
+        help=f'GC content percent-mode tick label font size in {SVG_SIZE_UNIT} (optional; must be > 0).',
         type=argparse_float)
     parser.add_argument(
         '--show_gc_content_axis',
@@ -832,7 +832,7 @@ def _add_legend_size_args(parser: argparse.ArgumentParser) -> None:
         type=argparse_float)
     parser.add_argument(
         '--legend_font_size',
-        help='Legend font size (optional; float; default: 20 (pt) for genomes shorter than the short/long boundary (75 kb circular, 100 kb linear), 16 otherwise).',
+        help=f'Legend font size (optional; float; default: 20 ({SVG_SIZE_UNIT}) for genomes shorter than the short/long boundary (75 kb circular, 100 kb linear), 16 ({SVG_SIZE_UNIT}) otherwise).',
         type=argparse_float)
 
 
@@ -1063,8 +1063,10 @@ def add_feature_density_args(parser: argparse.ArgumentParser) -> None:
         metavar='KEY=VALUE',
         help='A feature density track, as key=value words: id=<name> type=<feature type, or * for every type> '
         '[qualifier=<name> [value=<regex>]] [min_length=<bp>] [max_length=<bp>] [metric=count|coverage] '
-        '[style=heatmap|histogram] [window=<bp>] [step=<bp>] [color=<color>] [caption=<text>]. '
+        '[style=heatmap|histogram] [window=<bp>] [step=<bp>] [color=<color>] [caption=<text>] [empty=draw|omit]. '
         'count: the features in each window; coverage: the percentage of each window the features cover. '
+        'empty=omit leaves the track out of a figure in which no feature of the drawn records matches it '
+        '(default: draw, an empty track). '
         'Window and step default to --window and --step, else to the automatic window and step of the longest '
         'record in the figure (with --one_circle, of all the bases the circle draws). Repeat the option for more '
         'tracks.',
@@ -1074,7 +1076,7 @@ def add_feature_density_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         '--feature_density_table',
         help='Path to a TSV file of feature density tracks: a header line naming the columns (id, type, qualifier, '
-        'value, min_length, max_length, metric, style, window, step, color, caption) and one track per line '
+        'value, min_length, max_length, metric, style, window, step, color, caption, empty) and one track per line '
         '(optional)',
         type=str,
         default='')

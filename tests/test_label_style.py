@@ -37,6 +37,7 @@ from tests.utils.render_stage_equivalence import EquivalenceHarness
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 LAMBDA = REPO_ROOT / "tests" / "test_inputs" / "NC_001416.gb"
+HUMAN_MT = REPO_ROOT / "tests" / "test_inputs" / "HmmtDNA.gbk"
 SESSIONS = REPO_ROOT / "tests" / "fixtures" / "sessions"
 WEB_OVERRIDES = SESSIONS / "lambda_basic_linear.v44-schema8.gbdraw-session.json.gz"
 CLI_CONFIG = SESSIONS / "cli-linear-tables.v44.gbdraw-session.json.gz"
@@ -279,18 +280,20 @@ def test_the_four_settings_reach_the_drawing_from_cli_and_python(tmp_path: Path,
     assert CircularRenderProfile(cfg).label_style == FeatureLabelStyle("none", "box", False)
 
 
+# Circular draws the human mitochondrion (24 labels outside, 9 inside; they fit): lambda's 71 labels do not fit,
+# and the fit search made each of the five renders take seconds, which ran past the test time limit.
 @pytest.mark.parametrize(
-    ("mode", "argv"),
+    ("mode", "argv", "record"),
     [
-        ("linear", ["--show_labels", "--separate_strands"]),
-        ("circular", ["--labels", "both"]),
+        ("linear", ["--show_labels", "--separate_strands"], LAMBDA),
+        ("circular", ["--labels", "both"], HUMAN_MT),
     ],
 )
 def test_a_style_change_rebuilds_its_stages_without_an_undeclared_read(
-    mode: Literal["linear", "circular"], argv: list[str], tmp_path: Path
+    mode: Literal["linear", "circular"], argv: list[str], record: Path, tmp_path: Path
 ) -> None:
     harness = EquivalenceHarness(mode, tmp_path)
-    base = [*argv, "--gbk", str(LAMBDA)]
+    base = [*argv, "--gbk", str(record)]
     harness.warm(base)
     other = {"linear": "halo", "circular": "box"}[mode]
     for extra in (["--label_line", "under" if mode == "circular" else "none"], ["--label_protection", other]):
