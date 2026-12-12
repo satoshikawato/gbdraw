@@ -77,11 +77,12 @@ const SERIAL_LOSATN_TASKS = new Set(['megablast', 'blastn']);
  * @property {string} [reason]
  * @property {WebAssembly.Module | null} [wasmModule]
  * @property {string} [mode]
- * @property {string} [support] The threading support the next Auto run finds, when known: on 'available' and
- *   'unavailable' from a run or warm-up, their own state (`threadingSupportStatus`); on 'fallback', the support the run
- *   found, 'available' when the threaded host failed (the next Auto run tries threaded again) and
- *   'unavailable' when threading was unavailable; on 'disabled', the support an earlier run or warm-up of this page
- *   settled (`settledThreadingSupport`), absent when none has.
+ * @property {string} [support] The threading support the next Auto run finds, when known: on the status a run sends
+ *   first and on the warm-up's ('available' or 'unavailable', made by `threadingSupportStatus`), their own state;
+ *   absent on 'running' and on the 'available' a threaded run sends when it completes, which follow only 'available'
+ *   support; on 'fallback', the support the run found, 'available' when the threaded host failed (the next Auto run
+ *   tries threaded again) and 'unavailable' when threading was unavailable; on 'disabled', the support an earlier run
+ *   or warm-up of this page settled (`settledThreadingSupport`), absent when none has.
  */
 
 /**
@@ -306,7 +307,8 @@ export const losatThreadingPrecondition = () => {
  * `getLosatThreadingSupport` returns or the last status of a run or warm-up (`losatThreadingStatus`). A status that
  * reports no support ('unknown' before a run or warm-up settled it, 'disabled' after Serial by request before any
  * threaded load) leaves it to the preconditions; 'unavailable' support makes Auto serial whatever the state. A run
- * reports the support as soon as it settles, so every exit after that leaves it in the status.
+ * reports the support as soon as it settles, and every status it sends after that reads as that support does, so every
+ * exit after that leaves it in the status.
  * `runLosatPairsParallel` and the Settings panel both decide with this function, so the panel names the mode the next
  * run uses.
  * @param {LosatRuntimeStatus} precondition `losatThreadingPrecondition()`
