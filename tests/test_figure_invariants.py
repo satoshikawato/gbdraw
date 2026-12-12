@@ -161,7 +161,7 @@ _SUB_AREAS: dict[str, _SubArea] = {
     "region labels": (lambda text: text.kind == "region-label", _region_paints),
 }
 # The sub-areas the fresh sweep checks too, besides the refusal rule.
-_SWEPT_SUB_AREAS: tuple[str, ...] = ()
+_SWEPT_SUB_AREAS: tuple[str, ...] = ("region labels",)
 
 
 def _sub_area_violations(name: str, figure: DrawnFigure) -> tuple[Violation, ...]:
@@ -198,6 +198,11 @@ def _assert_fixed_seeds_meet(name: str) -> None:
         f"{name}: {len(failures)} of {len(PR_SEEDS)} fixed seeds draw a figure that breaks the invariants "
         "(rerun one with GBDRAW_FIGURE_SEED=<seed> GBDRAW_FIGURE_COUNT=1):\n" + "\n".join(failures)
     )
+
+
+@pytest.mark.circular
+def test_fixed_seeds_draw_region_labels_clear_of_other_texts_visible_paint_and_the_frame() -> None:
+    _assert_fixed_seeds_meet("region labels")
 
 
 _LABEL = '<text x="100" y="100" font-family="\'Liberation Sans\', sans-serif" font-size="20">10 kbp</text>'
