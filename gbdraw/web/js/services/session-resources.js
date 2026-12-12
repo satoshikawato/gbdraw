@@ -104,18 +104,6 @@ const bindingForFile = (file, resourceId) => ({
 });
 
 /**
- * @param {RawSessionResourceDescriptor} left
- * @param {RawSessionResourceDescriptor} right
- */
-const sameEncodedPayload = (left, right) => (
-  left === right || (
-    left.encoding === right.encoding
-    && resourcePayloadKey(left) === resourcePayloadKey(right)
-    && Number(left.size) === Number(right.size)
-  )
-);
-
-/**
  * A committed resource of a Save and the candidate that reads its bytes.
  * @typedef {{ id: string, descriptor: RawSessionResourceDescriptor, candidate: ResourceCandidate }} CommittedPayload
  */
@@ -707,9 +695,9 @@ export const buildSessionDrawingResources = async (state, sets) => {
       const existing = preferredId ? (resources[preferredId] || reserved.get(preferredId)) : undefined;
       if (source.descriptor.checksum && source.descriptor !== existing
         && source.descriptor.checksum !== existing?.checksum) await checkEncodedPayload(source);
-      if (existing && sameEncodedPayload(existing, source.descriptor)) {
-        return hold ? preferredId : use(preferredId);
-      }
+      // The resource held under its own ID is this one only when it is the same table's descriptor: an ID of another
+      // table names another resource, which shares only under the name rule (review r10a N-1).
+      if (existing === source.descriptor) return hold ? preferredId : use(preferredId);
       const equivalent = await equivalentId(candidate, fileName, scope);
       if (equivalent) return hold ? equivalent : use(equivalent);
       // Preserve the existing collision integrity check through the lazy backing.

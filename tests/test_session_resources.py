@@ -330,6 +330,45 @@ def test_a_new_file_shares_a_resource_only_under_the_binding_name_of_its_own_dra
     assert drawings["circular"]["webFiles"]["bindings"]["d_color"]["resourceId"] == "resource-0001"
 
 
+@pytest.mark.parametrize(
+    ("name", "shared"),
+    [
+        # Web twin: the case 'another ID, the same Load name' (review r10a S1) of the r7b F-1 block in
+        # tests/web/session-resources.test.mjs.
+        ("Default_colors_file.tsv", True),
+        # Web twins: the cases 'the same ID, another name' (S3) and its referenced form (S8) of that block.
+        ("other colors.tsv", False),
+    ],
+)
+def test_a_file_of_equal_bytes_shares_a_resource_another_drawing_binds_only_under_its_load_name(
+    tmp_path: Path, name: str, shared: bool,
+) -> None:
+    """Review r10a N-1: 'circular' binds resource-0001 with no reference; 'circular-2' is generated again from a file
+    of equal bytes. Under the name Load gives 'circular-2''s view of resource-0001 the file shares it; under another
+    name it gets a resource of its own, while 'circular' keeps its binding."""
+
+    from gbdraw.session import replace_drawing_request
+
+    document = load_session_document(FIXTURES / "drawings-per-drawing-cards.v51.gbdraw")
+    colors = tmp_path / name
+    colors.write_bytes(document.resources.read("resource-0001"))
+    request = _request()
+    request = CircularDiagramRequest(
+        records=request.records,
+        options=CircularDiagramOptions(colors=ColorOptions(default_colors_file=str(colors))),
+        output=request.output,
+    )
+
+    replaced = replace_drawing_request(document, "circular-2", request).document.to_dict()
+
+    drawings = {drawing["id"]: drawing for drawing in replaced["drawings"]}
+    references = json.dumps(drawings["circular-2"]["renderRequest"])
+    added = set(replaced["resources"]) - set(document.resources.descriptors) - {"record-1-genbank"}
+    assert ('"resource-0001"' in references) is shared
+    assert len(added) == (0 if shared else 1)
+    assert drawings["circular"]["webFiles"]["bindings"]["d_color"]["resourceId"] == "resource-0001"
+
+
 def test_the_python_writer_stores_the_own_names_of_record_files(tmp_path: Path) -> None:
     """Review r4a N-1: the Python writer stored the record files 'a/genome.gbk' and 'b/genome.gbk' as 'genome.gbk'
     and 'genome.2.gbk', and 'my genome.gb' as 'my_genome.gb', with no original names, so Web Load and the replay's

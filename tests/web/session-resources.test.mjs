@@ -903,6 +903,43 @@ for (const adopted of [false, true]) {
           `a second drawing's own binding name shares after the first is generated again (${label})`);
         assert.equal(regenerated.written[1].webFiles.bindings.c_depth[0].resourceId,
           regenerated.written[0].renderRequest.diagramOptions.depthTracks[0].source.resourceId, label);
+        // Review r10a N-1: an ID of another table is no resource of the first drawing's, so a resource the second
+        // drawing names shares one of equal bytes only under the name Load gives it. The fresh first drawing's file is
+        // written as 'resource-0001'. Python twins: the cases of
+        // tests/test_session_resources.py::
+        // test_a_file_of_equal_bytes_shares_a_resource_another_drawing_binds_only_under_its_load_name.
+        for (const [shape, loadedId, freshName, references, count] of [
+          // S1, the Python case 'Default_colors_file.tsv': another ID, the same Load name.
+          ['another ID, the same Load name', 'depth-1', loadName, false, 1],
+          // S3, the Python case 'other colors.tsv': the same ID, another name.
+          ['the same ID, another name', R, 'y.bed', false, 2],
+          // S8: S3 with the second drawing's request referencing the resource its own binding names.
+          ['the same ID, another name, referenced', R, 'y.bed', true, 2]
+        ]) {
+          const loaded = authority.adoptRuntimeCanonicalSession({
+            renderRequest: { ...request.renderRequest, diagramOptions: {
+              depthTracks: references ? [{ id: 't0', source: { resourceId: loadedId } }] : []
+            } },
+            resources: { [loadedId]: { ...request.resources[R], name: loadName } },
+            webFiles: { bindings: { schema: 2, c_depth: [{ ...request.webFiles.bindings.c_depth[0], resourceId: loadedId }] } }
+          });
+          const shared = await buildSessionDrawingResources({ inputFiles: files }, [
+            { drawing: drawing('circular', []), committed: { ...fresh, resources: { [R]: { ...request.resources[R], name: freshName } } } },
+            { drawing: drawing('circular-2', [files.registerFile(makeFile(TEXT, bindingName))]), committed: loaded }
+          ]);
+          assert.equal(Object.keys(shared.resources).length, count, `${shape} (${label})`);
+          assert.equal(shared.written[1].webFiles.bindings.c_depth[0].resourceId === shared.written[0].renderRequest
+            .diagramOptions.depthTracks[0].source.resourceId, count === 1, `${shape} (${label})`);
+        }
+        // The same through the file pass: the second drawing's slot holds Load's view of the Loaded table's 'resource-0001'
+        // (stored under another name than the first drawing's file). Python twin: the case 'other colors.tsv' above.
+        const loadedTable = { [R]: { ...request.resources[R], name: loadName } };
+        const loadedView = files.registerFile(backing.createSessionResourceFileView(backing.adoptCurrentSessionResources(loadedTable), R));
+        const viewed = await buildSessionDrawingResources({ inputFiles: files }, [
+          { drawing: drawing('circular', []), committed: { ...fresh, resources: { [R]: { ...request.resources[R], name: 'y.bed' } } } },
+          { drawing: drawing('circular-2', [loadedView]), committed: authority.adoptRuntimeCanonicalSession({ ...request, resources: loadedTable, webFiles: {} }) }
+        ]);
+        assert.equal(Object.keys(viewed.resources).length, 2, `a Loaded view of another name (${label})`);
       }
     }
   }
