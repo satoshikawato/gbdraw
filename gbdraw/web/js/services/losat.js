@@ -69,7 +69,7 @@ const SERIAL_LOSATN_TASKS = new Set(['megablast', 'blastn']);
 
 /**
  * The threaded LOSAT status (`losatThreadingStatus` in state.js). The Settings
- * panel reads `state` only; `message` is English developer text, like the
+ * panel reads `state` and `support` (`losatAutoRunsThreaded`); `message` is English developer text, like the
  * console's, that no UI shows (the offline GUI check prints it).
  * @typedef {object} LosatRuntimeStatus
  * @property {string} state
@@ -77,8 +77,10 @@ const SERIAL_LOSATN_TASKS = new Set(['megablast', 'blastn']);
  * @property {string} [reason]
  * @property {WebAssembly.Module | null} [wasmModule]
  * @property {string} [mode]
- * @property {string} [support] On 'fallback': the threading support the run found, 'available' when the threaded host
- *   failed (the next Auto run tries threaded again) and 'unavailable' when threading was unavailable.
+ * @property {string} [support] The threading support the next Auto run finds, when known: on 'fallback', the support
+ *   the run found, 'available' when the threaded host failed (the next Auto run tries threaded again) and
+ *   'unavailable' when threading was unavailable; on 'disabled', the support an earlier run or warm-up of this page
+ *   settled (`settledThreadingSupport`), absent when none has.
  */
 
 /**
@@ -187,6 +189,12 @@ let wasiShimPromise = null;
 const wasmModulePromises = new Map();
 /** @type {Map<string, Promise<LosatRuntimeStatus>>} */
 const threadedSupportPromises = new Map();
+/**
+ * The state of each settled promise of `threadedSupportPromises`, by the same key, so a status that does not await the
+ * support (a Serial run's 'disabled') can say what the next Auto run finds.
+ * @type {Map<string, string>}
+ */
+const settledThreadingSupport = new Map();
 
 /** @param {string} path */
 const resolveAssetUrl = (path) => new URL(path, window.location.href).toString();
@@ -295,14 +303,15 @@ export const losatThreadingPrecondition = () => {
  * Whether Auto runs LOSAT threaded: wherever threading is available (D-51). Threading is available when this browser
  * meets the preconditions and threaded LOSAT loads; `status` is what is known of the second, the support
  * `getLosatThreadingSupport` returns or the last status of a run or warm-up (`losatThreadingStatus`). A status that
- * reports no support ('unknown' before any run, 'disabled' after Serial by request) leaves it to the preconditions.
+ * reports no support ('unknown' before any run, 'disabled' after Serial by request before any threaded load) leaves it
+ * to the preconditions; 'unavailable' support makes Auto serial whatever the state.
  * `runLosatPairsParallel` and the Settings panel both decide with this function, so the panel names the mode the next
  * run uses.
  * @param {LosatRuntimeStatus} precondition `losatThreadingPrecondition()`
  * @param {LosatRuntimeStatus} status
  */
 export const losatAutoRunsThreaded = (precondition, status) => {
-  if (precondition.state !== 'available' || status.state === 'unavailable') return false;
+  if (precondition.state !== 'available' || status.state === 'unavailable' || status.support === 'unavailable') return false;
   return status.state !== 'fallback' || status.support === 'available';
 };
 
@@ -342,6 +351,9 @@ export const getLosatThreadingSupport = async ({
           normalizeUserFacingError(error || { code: 'UNKNOWN' }, { operation: 'generate', stage: 'initialization' })
         ).summary
       );
+    }).then((support) => {
+      settledThreadingSupport.set(key, support.state);
+      return support;
     }));
   }
   return /** @type {Promise<LosatRuntimeStatus>} */ (threadedSupportPromises.get(key)); // set above
@@ -1152,9 +1164,10 @@ export const runLosatPairsParallel = async (jobs, options = {}) => {
       );
     }
   } else {
+    const support = settledThreadingSupport.get(String(options.threadedWasmPath || DEFAULT_THREADED_WASM_PATH));
     notifyRuntimeStatus(
       options.onRuntimeStatus,
-      buildRuntimeStatus('disabled', 'Using serial LOSAT by request.', { ...serialPlan, mode: 'serial' })
+      buildRuntimeStatus('disabled', 'Using serial LOSAT by request.', { ...serialPlan, mode: 'serial', ...(support ? { support } : {}) })
     );
   }
 

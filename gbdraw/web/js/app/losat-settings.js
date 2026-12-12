@@ -44,7 +44,7 @@ const createPositiveIntegerOptions = (maxValue) =>
  */
 const integerOption = (value, effectiveValue) => ({
   value: String(value),
-  label: value === effectiveValue ? `${value}` : `${value} (${effectiveValue} effective)`
+  label: value === effectiveValue ? `${value}` : t('{count} ({effective} effective)', { count: value, effective: effectiveValue })
 });
 
 /**
@@ -231,7 +231,7 @@ export const createLosatSettings = ({ state, ...unitPlanPorts }) => {
 
   const losatThreadOptions = computed(() => {
     if (losatThreadsPerJobFixed.value) {
-      return appendRequestedIntegerOption([{ value: '1', label: 'Fixed (1)' }], losatExecution.threadsPerJob, 1);
+      return appendRequestedIntegerOption([{ value: '1', label: t('Fixed (1)') }], losatExecution.threadsPerJob, 1);
     }
     const maxThreads = Math.max(1, losatTotalThreadBudget.value);
     const options = createPositiveIntegerOptions(maxThreads);

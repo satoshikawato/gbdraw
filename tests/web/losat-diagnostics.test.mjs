@@ -16,7 +16,7 @@ const options = {
 };
 let instance = 0;
 
-const setup = async (t, { supportError, threadedError, holdThreaded = false } = {}) => {
+const setup = async (t, { supportError, threadedLoadError, threadedError, holdThreaded = false } = {}) => {
   const original = Object.fromEntries(['window', 'crossOriginIsolated', 'fetch', 'Worker'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
   const logs = [];
   for (const level of ['info', 'warn']) {
@@ -35,6 +35,7 @@ const setup = async (t, { supportError, threadedError, holdThreaded = false } = 
   globalThis.crossOriginIsolated = true;
   globalThis.fetch = async (url) => {
     if (supportError) throw supportError;
+    if (threadedLoadError && String(url).includes('losat-threaded')) throw threadedLoadError;
     return fetchShippedLosatWasm(url);
   };
   // Keep the real module compilation and orchestration; replace only Worker transport.
@@ -95,6 +96,37 @@ test('automatic threaded failure retains serial results and emits only bounded s
   // status with the run's own decision, says so (OV-4209).
   assert.equal(statuses[1].support, 'available');
   assert.equal(owner.losatAutoRunsThreaded(owner.losatThreadingPrecondition(), statuses[1]), true);
+});
+
+test('after a Serial run, the Settings panel still reads Auto as serial where threaded LOSAT failed to load', async t => {
+  // An isolated page where losat-threaded.wasm failed to load once (a network error): the support is cached for the
+  // page, so every later Auto run is serial, and the status a Serial run leaves must say so (OV-4209).
+  const error = Object.assign(new Error('network'), { code: 'WORKER_INIT', stage: 'initialization' });
+  const { owner, workers } = await setup(t, { threadedLoadError: error });
+  const precondition = owner.losatThreadingPrecondition();
+  const run = async (executionMode) => {
+    const statuses = [];
+    const before = workers.length;
+    await owner.runLosatPairsParallel([job], { ...options, executionMode, onRuntimeStatus: (value) => statuses.push(value) });
+    return { statuses, threadedWorkers: workers.slice(before).filter((worker) => worker.threaded).length };
+  };
+  const auto = await run('auto');
+  assert.deepEqual(auto.statuses.map((value) => [value.state, value.support]), [['fallback', 'unavailable']]);
+  assert.equal(owner.losatAutoRunsThreaded(precondition, auto.statuses[0]), false);
+  const serial = await run('serial');
+  assert.deepEqual(serial.statuses.map((value) => [value.state, value.support]), [['disabled', 'unavailable']]);
+  assert.equal(owner.losatAutoRunsThreaded(precondition, serial.statuses[0]), false);
+  const next = await run('auto');
+  assert.deepEqual(next.statuses.map((value) => [value.state, value.support]), [['fallback', 'unavailable']]);
+  assert.equal(next.threadedWorkers, 0);
+});
+
+test('a Serial run before any threaded load leaves the support unknown, so Auto reads the preconditions', async t => {
+  const { owner } = await setup(t);
+  const statuses = [];
+  await owner.runLosatPairsParallel([job], { ...options, executionMode: 'serial', onRuntimeStatus: (value) => statuses.push(value) });
+  assert.deepEqual(statuses.map((value) => [value.state, value.support]), [['disabled', undefined]]);
+  assert.equal(owner.losatAutoRunsThreaded(owner.losatThreadingPrecondition(), statuses[0]), true);
 });
 
 test('successful threaded results and progress do not automatically publish Worker stderr', async t => {

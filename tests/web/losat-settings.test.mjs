@@ -319,7 +319,8 @@ setIsolation(true);
 // wherever threading is available), whichever mode is selected, and Parallel runs and Threads per run show the plan of
 // the mode Generate runs. No run yet ('unknown') and a last run Serial by request ('disabled') leave Auto threaded on a
 // page that can run it; so does a run that fell back after its threaded host failed (the next Auto run tries threaded
-// again). A run that found threading unavailable reads serial, as does a page without cross-origin isolation. Under
+// again). A run that found threading unavailable reads serial, also after a later Serial run ('disabled' with that
+// support), as does a page without cross-origin isolation. Under
 // Auto that runs serial, Threads per run stays editable and shows "(1 effective)" (PD-OI-020 item 4).
 {
   const autoState = {
@@ -350,8 +351,8 @@ setIsolation(true);
     assert.equal(saved?.label, mode === 'serial' ? '8 (1 effective)' : '8', why);
   };
   const statuses = [
-    ['unknown'], ['disabled'], ['running'], ['available'], ['fallback', 'available'], ['fallback', 'unavailable'],
-    ['unavailable']
+    ['unknown'], ['disabled'], ['disabled', 'unavailable'], ['running'], ['available'], ['fallback', 'available'],
+    ['fallback', 'unavailable'], ['unavailable']
   ];
   for (const [state, support] of statuses) {
     autoState.losatThreadingStatus.value = { state, message: '', ...(support ? { support } : {}) };
