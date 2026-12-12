@@ -11,6 +11,7 @@
 /** @import { SvgResultEntry } from '../services/svg-result-ingestion.js' */
 /** @import { NoticeLink } from './app-messages.js' */
 /** @import { Wording } from '../utils/i18n.js' */
+/** @import { LabelProtection } from '../mode-profiles.js' */
 /** @import { RulePreparation } from './rule-matching.js' */
 /** @import { FeatureEditorOptions } from './feature-editor.js' */
 /** @import { CommitSpecificRulesPort } from './feature-editor/color-actions.js' */
@@ -286,7 +287,7 @@ import { createSequenceSearch } from './sequence-search.js';
 import { resultRecordBinding } from '../services/sequence-search.js';
 import { createRecordSelection } from './record-selection.js';
 import {
-  comparisonProfileDefault, IDENTITY_PERCENT_MAXIMUM, identityScaleWithEnd
+  comparisonProfileDefault, IDENTITY_PERCENT_MAXIMUM, identityScaleWithEnd, LABEL_STYLE_CHOICES
 } from '../mode-profiles.js';
 import { joinSentences, msg, t, tm } from '../utils/i18n.js';
 import { errorText } from '../utils/error-text.js';
@@ -364,6 +365,14 @@ const loadExportService = () => {
  * @property {string} selectedPairwiseBlockOrthogroupId
  * @property {unknown} [specificRulePatternDrafts] The unsaved rule pattern drafts, as the feature editor captured them; handed back as they are.
  */
+
+/**
+ * The words the Label Protection menu shows for each protection Python offers (English, marked; shown with `tm`). The
+ * menu lists a mode's protections in the generated order (`LABEL_STYLE_CHOICES.protection`); a test holds these words
+ * to those protections.
+ * @type {Readonly<Record<LabelProtection, string>>}
+ */
+export const LABEL_PROTECTION_WORDS = Object.freeze({ none: msg('None'), halo: msg('Halo'), box: msg('Box'), auto: msg('Auto') });
 
 /** @param {SessionImportRollbackOptions} options */
 export const createSessionImportRollbackState = ({
@@ -3663,6 +3672,8 @@ export const createAppSetup = () => {
     failedGeneratePreservedResult,
     generationFailureRecovery,
     collinearColorModeOptions: Object.entries(COLLINEAR_COLOR_MODE_TEXT),
+    labelProtectionChoices: LABEL_STYLE_CHOICES.protection,
+    labelProtectionWords: LABEL_PROTECTION_WORDS,
     importedComparisonIntent: drawingMember('importedComparisonIntent'),
     importedComparisonNeedsResolution,
     importedComparisonActionLabels,
