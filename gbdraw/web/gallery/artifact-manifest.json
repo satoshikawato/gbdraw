@@ -17,8 +17,8 @@
   ],
   "files": {
     "gallery/examples.json": {
-      "bytes": 35670,
-      "sha256": "acd645d0a8ca9624847bc2d0e5f81abd51150164fdb61e192fe151cf8d8f9c03"
+      "bytes": 35697,
+      "sha256": "8c9f8dca0bf060304eab130e8785e8d9b2ae3ece3032ad2fae66afea558ec41f"
     },
     "gallery/examples/BGC0000708-BGC0000713.svg": {
       "bytes": 1320281,
@@ -53,8 +53,8 @@
       "sha256": "3b40b323f54bc83306d9deaed5af829df1e228d3a60f01196f8cc93f2ef62728"
     },
     "gallery/examples/hepatoplasmataceae_orthogroup.svg": {
-      "bytes": 17416636,
-      "sha256": "c5d3fa614a57f7266501a872d0d49264c031c1b57d2282b679cb6aea35e4be88"
+      "bytes": 17416475,
+      "sha256": "902d4512c9b29096d720bb5de5fdbac5da52b509e4681d07ddea75069f9f3cff"
     },
     "gallery/examples/lambda_basic_linear.svg": {
       "bytes": 870616,
@@ -109,8 +109,8 @@
       "sha256": "ef7c834a86757317440df4faf2e54233fa43242a32edec4b9e1a60d219e2d912"
     },
     "gallery/sessions/hepatoplasmataceae_orthogroup.gbdraw": {
-      "bytes": 12033753,
-      "sha256": "07085a05ae9de68b92e9bf2511a84973ff3e3baf52bee18f75dd7a337f7e2b94"
+      "bytes": 12036465,
+      "sha256": "667a43cdd0adbb334e63c2e5489f73682838f8fbbe597d87bda256b0122bb29a"
     },
     "gallery/sessions/lambda_basic_linear.gbdraw": {
       "bytes": 92720,
@@ -165,8 +165,8 @@
       "sha256": "32882e9bc49464c4a32a1cbbfe030b7225c7a9993ff7fad3ad322ccfa6106b74"
     },
     "gallery/sources/hepatoplasmataceae_orthogroup.svg": {
-      "bytes": 5552980,
-      "sha256": "dc9191e530443560ac4a6f0775f2af811eaa8f6ebd06d55375c3e4cee795bf89"
+      "bytes": 5552852,
+      "sha256": "b9ab29f0fc29fb139a3e6953caef0edc7b1e9d14215349611069dbb55d1152df"
     },
     "gallery/sources/lambda_basic_linear.svg": {
       "bytes": 129602,

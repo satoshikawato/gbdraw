@@ -234,15 +234,16 @@ def test_alias_keys_and_equal_protein_order_keys_preserve_legacy_order(tmp_path)
 # in another order (gallery-collinear; 30, 115, and 96 in gallery-orthogroup).
 # Re-pinned for the fresh-upload Hepatoplasmataceae orthogroup Session (species and
 # strain name lines; its NZ_CP006932.1 file is the revision snapshot of
-# gallery-collinear). The old and new Sessions hold the same 2829 proteins and the same
-# LOSAT hits by record and CDS; the record keys and every content-hashed protein ID
-# change, and 25 NZ_CP006932 product names differ. With them the groups, members, roles,
-# representatives, edges, and names stay the same by protein; 21 member products, the
-# name candidates of the 21 groups that hold them, and one description (5 of 5 records
-# to 4 of 5) follow (gallery-orthogroup).
+# gallery-collinear; the same search settings, member limit 5 included). The old and
+# new Sessions hold the same 2829 proteins and the same LOSAT hits by record and CDS;
+# the record keys and every content-hashed protein ID change, and 25 NZ_CP006932
+# product names differ. With them the groups, members, roles, representatives, edges,
+# and names stay the same by protein; 21 member products, the name candidates of the
+# 21 groups that hold them, and one description (5 of 5 records to 4 of 5) follow
+# (gallery-orthogroup).
 S04_SCIENCE_SHA256 = {
     "gallery-collinear": "373cf5d6603d74d5d0af848234addb5ed132385059ca75c3c83f62418b769376",
-    "gallery-orthogroup": "2076c1fe50ed523ae8bac9d7251c5399197f8ddd66cb658ddb6a5faf19d55fed",
+    "gallery-orthogroup": "5a6fe0ac1085a41c188993ec780b7b9f3d069abf1c0ba04e4b11813539e77a02",
 }
 
 
