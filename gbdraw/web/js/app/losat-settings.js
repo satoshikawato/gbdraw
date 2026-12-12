@@ -7,7 +7,7 @@ import { losatSearchSequences, nucleotideLosatArgs, planLosatSourceJobs, protein
 import { losatRecordGencode } from '../services/drawing/inputs.js';
 import { drawnLinearSequences } from '../services/record-draw-selection.js';
 import { getLosatHardwareThreads, requestedLosatExecutionMode, resolveLosatThreadPlan } from '../services/losat-thread-plan.js';
-import { losatThreadingPrecondition } from '../services/losat.js';
+import { losatAutoRunsThreaded, losatThreadingPrecondition } from '../services/losat.js';
 import { t, tn } from '../utils/i18n.js';
 /** @import { LinearComparisonResolution } from '../services/linear-comparisons.js' */
 /** @import { DrawingState, LinearSeq, WebState } from '../state.js' */
@@ -37,6 +37,17 @@ const createPositiveIntegerOptions = (maxValue) =>
   });
 
 /**
+ * A count the user can choose, labelled with the count the plan uses when that differs.
+ * @param {number} value
+ * @param {number} effectiveValue
+ * @returns {IntegerOption}
+ */
+const integerOption = (value, effectiveValue) => ({
+  value: String(value),
+  label: value === effectiveValue ? `${value}` : `${value} (${effectiveValue} effective)`
+});
+
+/**
  * @param {IntegerOption[]} options
  * @param {unknown} requestedValue
  * @param {number} effectiveValue
@@ -44,10 +55,7 @@ const createPositiveIntegerOptions = (maxValue) =>
 const appendRequestedIntegerOption = (options, requestedValue, effectiveValue) => {
   const requested = parsePositiveInteger(requestedValue);
   if (requested === null) return options;
-  const requestedOption = {
-    value: String(requested),
-    label: requested === effectiveValue ? `${requested}` : `${requested} (${effectiveValue} effective)`
-  };
+  const requestedOption = integerOption(requested, effectiveValue);
   return options.some((option) => option.value === requestedOption.value)
     ? options
     : [...options, requestedOption];
@@ -149,21 +157,22 @@ export const createLosatSettings = ({ state, ...unitPlanPorts }) => {
     losatHardwareThreads.value = getLosatHardwareThreads();
   });
 
-  // Whether Generate runs LOSAT serial, as `runLosatPairsParallel` decides: Serial by request, or Auto where this
-  // browser cannot run threaded LOSAT (D-51) or the last run fell back to serial ('fallback') or found threading
-  // unavailable ('unavailable'). No run yet ('unknown') and a last run Serial by request ('disabled') leave Auto to the
-  // browser. The Execution label and the plan below both read it, so the pane shows the plan Generate runs (OV-4209).
+  // The mode Auto runs, decided as `runLosatPairsParallel` decides it, from this browser and the last run's status.
+  // The Auto option names it whichever mode is selected (OV-4209).
+  const losatAutoRunsSerial = computed(() => (
+    !losatAutoRunsThreaded(losatThreadingPrecondition(), state.losatThreadingStatus.value)
+  ));
+  // Whether Generate runs LOSAT serial: Serial by request, or Auto that runs serial.
   const losatRunsSerial = computed(() => {
     const mode = requestedLosatExecutionMode(losatExecution);
-    if (mode !== 'auto') return mode === 'serial';
-    const threadingState = state.losatThreadingStatus.value.state;
-    if (threadingState === 'fallback' || threadingState === 'unavailable') return true;
-    return losatThreadingPrecondition().state !== 'available';
+    return mode === 'serial' || (mode === 'auto' && losatAutoRunsSerial.value);
   });
 
-  // A serial run runs one thread per search (`serialPlan` in services/losat.js), as does a program other than blastp.
+  // Threads per run is fixed at 1 for Serial by request and for a program other than blastp. Under Auto that runs
+  // serial it stays editable intent (PD-OI-020) and the plan shows the one thread the serial run uses
+  // (`serialPlan` in services/losat.js).
   const losatThreadsPerJobFixed = computed(() => (
-    state.activeDrawing().losatProgram.value !== 'blastp' || losatRunsSerial.value
+    state.activeDrawing().losatProgram.value !== 'blastp' || requestedLosatExecutionMode(losatExecution) === 'serial'
   ));
 
   const { unitPlanKey, unitPlan } = watchLosatUnitPlan(state, readResolution, unitPlanPorts);
@@ -208,7 +217,7 @@ export const createLosatSettings = ({ state, ...unitPlanPorts }) => {
     hardwareThreads: losatHardwareThreads.value,
     jobCount: losatEstimatedJobCount.value,
     totalThreadBudget: losatExecution.totalThreadBudget,
-    threadsPerJob: losatThreadsPerJobFixed.value ? 1 : losatExecution.threadsPerJob,
+    threadsPerJob: losatThreadsPerJobFixed.value || losatRunsSerial.value ? 1 : losatExecution.threadsPerJob,
     parallelWorkers: losatExecution.parallelWorkers
   }));
   const losatSafeThreadBudget = computed(() =>
@@ -225,8 +234,9 @@ export const createLosatSettings = ({ state, ...unitPlanPorts }) => {
       return appendRequestedIntegerOption([{ value: '1', label: 'Fixed (1)' }], losatExecution.threadsPerJob, 1);
     }
     const maxThreads = Math.max(1, losatTotalThreadBudget.value);
+    const options = createPositiveIntegerOptions(maxThreads);
     return appendRequestedIntegerOption(
-      createPositiveIntegerOptions(maxThreads),
+      losatRunsSerial.value ? options.map((option) => integerOption(Number(option.value), 1)) : options,
       losatExecution.threadsPerJob,
       losatEffectiveThreadsPerJob.value
     );
@@ -242,8 +252,8 @@ export const createLosatSettings = ({ state, ...unitPlanPorts }) => {
     losatThreadPlan.value.pairWorkers
   ));
 
-  // The shown name of the mode Generate runs (UI text, compared nowhere), shown in the Auto option.
-  const losatEffectiveExecutionMode = computed(() => (losatRunsSerial.value ? t('serial') : t('threaded')));
+  // The shown name of the mode Auto runs (UI text, compared nowhere), shown in the Auto option.
+  const losatEffectiveExecutionMode = computed(() => (losatAutoRunsSerial.value ? t('serial') : t('threaded')));
 
   // Threaded stays strict (PD-OI-018); the option says when this browser
   // environment cannot run it.

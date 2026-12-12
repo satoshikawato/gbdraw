@@ -77,6 +77,8 @@ const SERIAL_LOSATN_TASKS = new Set(['megablast', 'blastn']);
  * @property {string} [reason]
  * @property {WebAssembly.Module | null} [wasmModule]
  * @property {string} [mode]
+ * @property {string} [support] On 'fallback': the threading support the run found, 'available' when the threaded host
+ *   failed (the next Auto run tries threaded again) and 'unavailable' when threading was unavailable.
  */
 
 /**
@@ -287,6 +289,21 @@ export const losatThreadingPrecondition = () => {
     return buildThreadingStatus('unavailable', 'Cross-origin isolation is not enabled.', { reason: 'CROSS_ORIGIN_ISOLATION' });
   }
   return buildThreadingStatus('available', 'Threaded LOSAT preconditions are met.');
+};
+
+/**
+ * Whether Auto runs LOSAT threaded: wherever threading is available (D-51). Threading is available when this browser
+ * meets the preconditions and threaded LOSAT loads; `status` is what is known of the second, the support
+ * `getLosatThreadingSupport` returns or the last status of a run or warm-up (`losatThreadingStatus`). A status that
+ * reports no support ('unknown' before any run, 'disabled' after Serial by request) leaves it to the preconditions.
+ * `runLosatPairsParallel` and the Settings panel both decide with this function, so the panel names the mode the next
+ * run uses.
+ * @param {LosatRuntimeStatus} precondition `losatThreadingPrecondition()`
+ * @param {LosatRuntimeStatus} status
+ */
+export const losatAutoRunsThreaded = (precondition, status) => {
+  if (precondition.state !== 'available' || status.state === 'unavailable') return false;
+  return status.state !== 'fallback' || status.support === 'available';
 };
 
 /**
@@ -1073,7 +1090,7 @@ export const runLosatPairsParallel = async (jobs, options = {}) => {
     throwIfAborted(options.signal);
 
     // Auto runs threaded wherever threading is available (D-51), as Threaded does.
-    if (support.state === 'available') {
+    if (losatAutoRunsThreaded(losatThreadingPrecondition(), support)) {
       notifyRuntimeStatus(
         options.onRuntimeStatus,
         buildRuntimeStatus(
@@ -1130,7 +1147,7 @@ export const runLosatPairsParallel = async (jobs, options = {}) => {
         buildRuntimeStatus(
           'fallback',
           `Using serial LOSAT: ${threadedFallbackReason}`,
-          { ...serialPlan, mode: 'serial', fallbackReason: threadedFallbackReason }
+          { ...serialPlan, mode: 'serial', fallbackReason: threadedFallbackReason, support: support.state }
         )
       );
     }

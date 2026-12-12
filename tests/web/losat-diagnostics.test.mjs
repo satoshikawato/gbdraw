@@ -72,6 +72,12 @@ test('threaded support failure preserves a known code without exposing the raw a
   assert.equal(status.message, normalizeUserFacingError(error, { operation: 'generate', stage: 'initialization' }).summary);
   assert.doesNotMatch(JSON.stringify({ status, logs }), /private|patient_sequence|PRIVATE_LOSAT_STDERR/);
   assert.equal(workers.length, 0);
+  // Auto then falls back to serial, and its fallback status tells the Settings panel that the next Auto run is serial
+  // too. (The serial run fails here as well: this setup fails every fetch.)
+  const statuses = [];
+  await assert.rejects(owner.runLosatPairsParallel([job], { ...options, onRuntimeStatus: (value) => statuses.push(value) }));
+  assert.deepEqual(statuses.map((value) => [value.state, value.support]), [['fallback', 'unavailable']]);
+  assert.equal(owner.losatAutoRunsThreaded(owner.losatThreadingPrecondition(), statuses[0]), false);
 });
 
 test('automatic threaded failure retains serial results and emits only bounded status and logs', async t => {
@@ -85,6 +91,10 @@ test('automatic threaded failure retains serial results and emits only bounded s
   assert.doesNotMatch(JSON.stringify({ statuses, logs }), /private|patient_sequence|PRIVATE_LOSAT_STDERR/);
   assert.deepEqual(workers.map(worker => worker.threaded), [true, false]);
   assert.ok(workers.every(worker => worker.terminated));
+  // The next Auto run tries threaded again (support stays available), and the Settings panel, reading this fallback
+  // status with the run's own decision, says so (OV-4209).
+  assert.equal(statuses[1].support, 'available');
+  assert.equal(owner.losatAutoRunsThreaded(owner.losatThreadingPrecondition(), statuses[1]), true);
 });
 
 test('successful threaded results and progress do not automatically publish Worker stderr', async t => {

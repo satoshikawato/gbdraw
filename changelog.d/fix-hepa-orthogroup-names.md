@@ -15,7 +15,9 @@
   protein for similarity groups that their Sessions draw with, so a reader's
   run gives the published group paths.
 - Fixed: in the Web app, the Auto option of the LOSAT Execution setting now
-  names the mode Auto runs, and Parallel runs and Threads per run show that
-  mode's plan. Before the first comparison search on a page that can run
-  threaded LOSAT it read "Auto (serial)"; where Auto runs serial, Threads per
-  run showed a thread count that the serial run does not use.
+  names the mode Auto runs, whichever mode is selected, and Parallel runs and
+  Threads per run show the plan of the mode that runs. Before the first
+  comparison search on a page that can run threaded LOSAT it read "Auto
+  (serial)". Where Auto runs serial, Threads per run showed a thread count that
+  the serial run does not use; it now shows "(1 effective)" beside the chosen
+  count and stays editable.

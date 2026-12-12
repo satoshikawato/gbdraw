@@ -315,10 +315,12 @@ setIsolation(false);
 assert.equal(budgetSettings.losatThreadedOptionLabel.value, 'Threaded (unavailable here)');
 setIsolation(true);
 
-// OV-4209: Auto names the mode Generate runs (`runLosatPairsParallel`: threaded wherever threading is available), and
-// Threads per run and Parallel runs show that mode's plan. No run yet ('unknown') and a last run Serial by request
-// ('disabled') leave Auto threaded on a page that can run it; a last run that fell back ('fallback') or found threading
-// unavailable ('unavailable') reads serial, as does a page without cross-origin isolation, whatever the status.
+// OV-4209: Auto names the mode it runs (`losatAutoRunsThreaded`, the decision `runLosatPairsParallel` takes: threaded
+// wherever threading is available), whichever mode is selected, and Parallel runs and Threads per run show the plan of
+// the mode Generate runs. No run yet ('unknown') and a last run Serial by request ('disabled') leave Auto threaded on a
+// page that can run it; so does a run that fell back after its threaded host failed (the next Auto run tries threaded
+// again). A run that found threading unavailable reads serial, as does a page without cross-origin isolation. Under
+// Auto that runs serial, Threads per run stays editable and shows "(1 effective)" (PD-OI-020 item 4).
 {
   const autoState = {
     linearSeqs: ['a', 'b', 'c'].map((uid) => ({ uid, windows: [] })),
@@ -337,33 +339,45 @@ setIsolation(true);
   const threadedPlan = plan('8');
   assert.ok(threadedPlan.threadsPerJob === 8 && serialPlan.autoPairWorkers > threadedPlan.autoPairWorkers,
     'the two plans differ, so the pane shows which one runs');
-  const statuses = ['unknown', 'disabled', 'running', 'available', 'fallback', 'unavailable'];
   /** @param {'threaded' | 'serial'} mode @param {string} why */
-  const assertRuns = (mode, why) => {
+  const assertAutoRuns = (mode, why) => {
     assert.equal(autoSettings.losatEffectiveExecutionMode.value, mode, why);
-    assert.equal(autoSettings.losatThreadsPerJobFixed.value, mode === 'serial', why);
+    assert.equal(autoSettings.losatThreadsPerJobFixed.value, false, `${why}: Threads per run stays editable`);
     const shown = mode === 'serial' ? serialPlan : threadedPlan;
     assert.equal(autoSettings.losatEffectiveThreadsPerJob.value, shown.threadsPerJob, why);
     assert.equal(autoSettings.losatAutoPairWorkers.value, shown.autoPairWorkers, why);
-    if (mode === 'serial') assert.equal(autoSettings.losatThreadOptions.value[0].label, 'Fixed (1)', why);
+    const saved = autoSettings.losatThreadOptions.value.find((option) => option.value === '8');
+    assert.equal(saved?.label, mode === 'serial' ? '8 (1 effective)' : '8', why);
   };
-  for (const state of statuses) {
-    autoState.losatThreadingStatus.value = { state, message: '' };
-    assertRuns(state === 'fallback' || state === 'unavailable' ? 'serial' : 'threaded', `Auto, isolated page, status ${state}`);
+  const statuses = [
+    ['unknown'], ['disabled'], ['running'], ['available'], ['fallback', 'available'], ['fallback', 'unavailable'],
+    ['unavailable']
+  ];
+  for (const [state, support] of statuses) {
+    autoState.losatThreadingStatus.value = { state, message: '', ...(support ? { support } : {}) };
+    const serial = state === 'unavailable' || support === 'unavailable';
+    assertAutoRuns(serial ? 'serial' : 'threaded', `Auto, isolated page, status ${state} ${support ?? ''}`);
   }
   setIsolation(false);
-  for (const state of statuses) {
-    autoState.losatThreadingStatus.value = { state, message: '' };
-    assertRuns('serial', `Auto, page without cross-origin isolation, status ${state}`);
+  for (const [state, support] of statuses) {
+    autoState.losatThreadingStatus.value = { state, message: '', ...(support ? { support } : {}) };
+    assertAutoRuns('serial', `Auto, page without cross-origin isolation, status ${state} ${support ?? ''}`);
   }
-  // Serial and Threaded by request name themselves; Threaded keeps its plan where Generate refuses it (PD-OI-018).
+  // Serial and Threaded by request: the Auto option still names what Auto would run. Threaded keeps its plan where
+  // Generate refuses it (PD-OI-018); Serial fixes Threads per run at 1.
   autoState.losatThreadingStatus.value = { state: 'unknown', message: '' };
   autoState.losatExecution.executionMode = 'threaded';
-  assert.equal(autoSettings.losatEffectiveExecutionMode.value, 'threaded');
+  assert.equal(autoSettings.losatEffectiveExecutionMode.value, 'serial', 'Threaded selected without isolation');
   assert.equal(autoSettings.losatThreadsPerJobFixed.value, false);
+  assert.equal(autoSettings.losatEffectiveThreadsPerJob.value, threadedPlan.threadsPerJob);
   setIsolation(true);
   autoState.losatExecution.executionMode = 'serial';
-  assertRuns('serial', 'Serial by request on an isolated page');
+  autoState.losatThreadingStatus.value = { state: 'disabled', message: '' };
+  assert.equal(autoSettings.losatEffectiveExecutionMode.value, 'threaded', 'Serial selected on an isolated page');
+  assert.equal(autoSettings.losatThreadsPerJobFixed.value, true);
+  assert.equal(autoSettings.losatEffectiveThreadsPerJob.value, 1);
+  assert.equal(autoSettings.losatAutoPairWorkers.value, serialPlan.autoPairWorkers);
+  assert.equal(autoSettings.losatThreadOptions.value[0].label, 'Fixed (1)');
   console.log('losat-settings execution mode tests passed');
 }
 
