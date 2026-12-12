@@ -229,7 +229,7 @@ BGC_COMMAND = (
 
 HEPATOPLASMATACEAE_COLLINEAR_COMMAND = (
     "gbdraw linear --losat_threads 32 --losat losatp --losatp_mode collinear "
-    "--collinear_infer_orthogroups on -f interactive_svg "
+    "--collinear_infer_orthogroups on --losatp_member_max_hits 5 -f interactive_svg "
     "--gbk AP027078.gb AP027131.gb AP027133.gb AP027132.gb NZ_CP006932.gb "
     "--align_center --separate_strands --pairwise_match_style curve --scale_style ruler "
     "--gc --skew --palette ajisai --collinear_color_mode orientation_identity "
@@ -238,7 +238,7 @@ HEPATOPLASMATACEAE_COLLINEAR_COMMAND = (
 
 HEPATOPLASMATACEAE_ORTHOGROUP_COMMAND = (
     "gbdraw linear --losat_threads 32 --losat losatp --losatp_mode similarity_groups "
-    "-f interactive_svg "
+    "--losatp_member_max_hits 5 -f interactive_svg "
     "--gbk AP027078.gb AP027131.gb AP027133.gb AP027132.gb NZ_CP006932.gb "
     "--align_center --separate_strands --pairwise_match_style curve --scale_style ruler "
     "--gc --skew --palette ajisai -o hepatoplasmataceae_orthogroup"
@@ -246,7 +246,8 @@ HEPATOPLASMATACEAE_ORTHOGROUP_COMMAND = (
 
 MAJANIVIRUS_COMMAND = (
     "gbdraw linear --separate_strands --losat_threads 32 --losat losatp "
-    "--losatp_mode similarity_groups --definition_font_size 18 --block_stroke_width 1 "
+    "--losatp_mode similarity_groups --collinear_infer_orthogroups on --losatp_member_max_hits 5 "
+    "--definition_font_size 18 --block_stroke_width 1 "
     "--line_stroke_width 2 --legend_box_size 18 --legend_font_size 18 "
     "-d modified_default_colors.tsv -t majani_custom_color_table.tsv --align_center "
     "--bitscore 100 --evalue 1e-3 --identity 20 --hide_length -f interactive_svg "
@@ -666,9 +667,10 @@ def _with_session_values(command: str, session: dict[str, Any]) -> str:
 
     The Web writes each record's name and subtitle into the Session's request; the CLI draws names
     only from --record_label and --record_subtitle (OV-1698), so they follow the --gbk files. The
-    settings of SESSION_CONFIG_FLAGS follow them from the Session's configuration overrides (OV-1703),
-    and the settings of its protein comparison from that comparison (``_session_protein_settings``, OV-4196).
+    settings of SESSION_CONFIG_FLAGS follow them from the Session's configuration overrides (OV-1703).
     The Session is the one owner of these values, so the declared command never repeats them by hand.
+    The declared command writes the settings of the Session's protein comparison itself, and
+    ``_check_session_protein_settings`` refuses one that differs from the Session (OV-4196).
     A CLI-made Session draws its own command's values.
     """
 
@@ -693,7 +695,7 @@ def _with_session_values(command: str, session: dict[str, Any]) -> str:
         for key, flag in ((template.format(mode=request.get("mode")), flag) for template, flag in SESSION_CONFIG_FLAGS)
         if isinstance(overrides, dict) and overrides.get(key) is not None
     ]
-    settings.extend(_session_protein_settings(command, request))
+    _check_session_protein_settings(command, request)
     tokens = command.split(" ")
     if names:
         if "--gbk" not in tokens:
@@ -764,28 +766,24 @@ def session_protein_settings(request: Mapping[str, object]) -> Mapping[str, obje
     return markers[0] if markers else None
 
 
-def _session_protein_settings(command: str, request: Mapping[str, object]) -> list[str]:
-    """The options that make ``command`` write the protein comparison settings of the Session's request: one for
-    each setting of ``card_protein_setting_flags`` whose value the command does not write already. A declared command
-    that gives such an option another value than the Session's is refused."""
+def _check_session_protein_settings(command: str, request: Mapping[str, object]) -> None:
+    """Refuse a declared card command that does not write the protein comparison settings of the Session's
+    request: every setting of ``card_protein_setting_flags``, read by the command's own parser, has the Session's
+    value. The declared command is the one writer of these options; this only checks it."""
 
     settings = session_protein_settings(request)
     if settings is None:
-        return []
+        return
     declared = command_protein_settings(command)
     words = describe_protein_comparison_flags()["words"]
-    tokens = shlex.split(command)
-    options: list[str] = []
     for row in card_protein_setting_flags():
         value = protein_setting_value(settings, row)
-        if protein_setting_value(declared, row) == value:
-            continue
-        flag = str(row["flag"])
-        if flag in tokens:
-            raise ValueError(f"The card command declares {flag} with another value than its Session ({value!r}).")
-        word = words[json.dumps(value)] if value is None or isinstance(value, bool) else str(value)
-        options.append(f"{flag} {shlex.quote(word)}")
-    return options
+        if protein_setting_value(declared, row) != value:
+            word = words[json.dumps(value)] if value is None or isinstance(value, bool) else str(value)
+            raise ValueError(
+                f"The card command writes {row['flag']} with another value than its Session: declare "
+                f"{row['flag']} {shlex.quote(word)}."
+            )
 
 
 def _example_command(example: GallerySessionExample, session: dict[str, Any], drawing: str | None = None) -> str:

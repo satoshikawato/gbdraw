@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 from collections.abc import Callable
+from dataclasses import replace
 from functools import cache
 import math
 from pathlib import Path
@@ -533,6 +534,32 @@ def test_published_card_command_writes_the_protein_comparison_settings_of_its_se
         if protein_setting_value(written, row) != protein_setting_value(settings, row)
     }
     assert mismatches == {}, (example_id, "option: (command, Session)")
+
+
+@pytest.mark.parametrize(
+    "example_id",
+    [example.id for example in EXAMPLES if example.command and not example.session_from_command],
+)
+def test_a_card_command_that_leaves_out_a_protein_setting_of_its_session_is_refused(
+    example_id: str,
+    gallery_sessions: dict[str, tuple[GallerySessionExample, dict[str, object]]],
+) -> None:
+    """The declared card command is the one writer of its protein comparison options: the asset tool only checks
+    them against the Session, and refuses a command that leaves one out instead of adding it (OV-4196)."""
+
+    example, session = gallery_sessions[example_id]
+    if "cliInvocation" in session:
+        pytest.skip("CLI-made Session: its settings come from its own recorded command")
+    settings = session_protein_settings(_request(session))
+    if settings is None:
+        pytest.skip("The Session holds no generated protein comparison")
+    stripped = re.sub(r" --losatp_member_max_hits \S+", "", example.command)
+    row = next(row for row in card_protein_setting_flags() if row["flag"] == "--losatp_member_max_hits")
+    value = protein_setting_value(settings, row)
+    if protein_setting_value(command_protein_settings(stripped), row) == value:
+        pytest.skip("The Session keeps the default member limit")
+    with pytest.raises(ValueError, match=f"declare --losatp_member_max_hits {value}"):
+        _example_command(replace(example, command=stripped), session)
 
 
 @pytest.mark.parametrize("mode", ["linear", "circular"])
