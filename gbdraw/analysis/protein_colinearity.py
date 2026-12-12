@@ -6737,45 +6737,6 @@ def _comparison_row_from_hit_row(row: object) -> dict[str, object]:
     }
 
 
-def _has_uncovered_display_alternative(
-    row_key: tuple[str, str],
-    *,
-    current_kind_rank: int,
-    candidate_subjects_by_query: Mapping[str, set[str]],
-    candidate_queries_by_subject: Mapping[str, set[str]],
-    candidate_kind_rank_by_pair: Mapping[tuple[str, str], int],
-    covered_queries: set[str],
-    covered_subjects: set[str],
-    existing_pairs: set[tuple[str, str]],
-) -> bool:
-    query_id, subject_id = row_key
-    if query_id not in covered_queries and subject_id in covered_subjects:
-        for alternative_subject_id in candidate_subjects_by_query.get(query_id, set()):
-            alternative_key = (query_id, alternative_subject_id)
-            if alternative_subject_id == subject_id:
-                continue
-            if alternative_subject_id in covered_subjects:
-                continue
-            if alternative_key in existing_pairs or (alternative_key[1], alternative_key[0]) in existing_pairs:
-                continue
-            if candidate_kind_rank_by_pair.get(alternative_key, 99) > current_kind_rank:
-                continue
-            return True
-    if query_id in covered_queries and subject_id not in covered_subjects:
-        for alternative_query_id in candidate_queries_by_subject.get(subject_id, set()):
-            alternative_key = (alternative_query_id, subject_id)
-            if alternative_query_id == query_id:
-                continue
-            if alternative_query_id in covered_queries:
-                continue
-            if alternative_key in existing_pairs or (alternative_key[1], alternative_key[0]) in existing_pairs:
-                continue
-            if candidate_kind_rank_by_pair.get(alternative_key, 99) > current_kind_rank:
-                continue
-            return True
-    return False
-
-
 def _add_display_row(
     row: dict[str, object],
     *,
@@ -6919,19 +6880,11 @@ def _select_group_display_rows(
 
     added_for_group = 0
     sorted_candidates = sorted(candidates, key=lambda item: item[0])
-    candidate_subjects_by_query: dict[str, set[str]] = {}
-    candidate_queries_by_subject: dict[str, set[str]] = {}
-    candidate_kind_rank_by_pair: dict[tuple[str, str], int] = {}
-    for rank, row in sorted_candidates:
-        query_id, subject_id = _comparison_row_key(row)
-        candidate_subjects_by_query.setdefault(query_id, set()).add(subject_id)
-        candidate_queries_by_subject.setdefault(subject_id, set()).add(query_id)
-        candidate_kind_rank_by_pair[(query_id, subject_id)] = int(cast(int, rank[0]))
 
     # Display selection is stricter than membership expansion: prefer
     # same-quality links that introduce new endpoints on both records.
     for require_both_uncovered in (True, False):
-        for rank, row in sorted_candidates:
+        for _rank, row in sorted_candidates:
             if added_for_group >= cap:
                 break
             row_key = _comparison_row_key(row)
@@ -6946,17 +6899,6 @@ def _select_group_display_rows(
                     continue
             else:
                 if not (query_covered or subject_covered):
-                    continue
-                if _has_uncovered_display_alternative(
-                    row_key,
-                    current_kind_rank=int(cast(int, rank[0])),
-                    candidate_subjects_by_query=candidate_subjects_by_query,
-                    candidate_queries_by_subject=candidate_queries_by_subject,
-                    candidate_kind_rank_by_pair=candidate_kind_rank_by_pair,
-                    covered_queries=covered_queries,
-                    covered_subjects=covered_subjects,
-                    existing_pairs=existing_pairs,
-                ):
                     continue
             _add_display_row(
                 row,
