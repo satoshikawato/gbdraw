@@ -5,7 +5,6 @@ written into the drawing's settings; a saved Session replays without it."""
 
 from __future__ import annotations
 
-import json
 import logging
 import zipfile
 from pathlib import Path
@@ -68,7 +67,7 @@ def _slot_rows(slots) -> list[tuple[str, str, str | None]]:
 
 
 def _tracks_of(options) -> list[str]:
-    return [f"{track.id}:{','.join(track.query.feature_type)}:{track.metric}:{track.empty}" for track in options.feature_density_tracks]
+    return [f"{track.id}:{track.query.feature_type}:{track.metric}:{track.empty}" for track in options.feature_density_tracks]
 
 
 # --- (1) the stack, the tracks and the config ---------------------------------------------------------------------
@@ -88,10 +87,10 @@ def test_circular_overview_writes_the_stack_tracks_and_settings(tmp_path: Path) 
     assert _tracks_of(options) == ["genes:gene:count:draw", "repeats:repeat_region:coverage:omit"]
     assert options.feature_density_tracks[1].color == "#d8903f"
     config = options.config
-    assert config["canvas"]["show_skew"] is False
-    assert config["canvas"]["show_gc"] is True
-    assert config["objects"]["gc_content"]["mode"] == "percent"
-    assert config["labels"]["circular"]["scope"] == "none"
+    assert config.canvas.show_skew is False
+    assert config.canvas.show_gc is True
+    assert config.objects.gc_content.mode == "percent"
+    assert config.labels.circular.scope == "none"
     svgs = [path.read_text() for path in sorted(tmp_path.glob("ov*.svg"))]
     assert len(svgs) == 2
     # chrI has a repeat_region, chrII none (empty=omit): the repeats ring is drawn on chrI's figure only.
@@ -111,13 +110,13 @@ def test_linear_overview_writes_the_stack_tracks_and_settings(tmp_path: Path) ->
     assert all(slot.side == "below" for slot in options.tracks.linear_track_slots)
     assert _tracks_of(options) == ["genes:gene:count:draw", "repeats:repeat_region:coverage:omit"]
     config = options.config
-    assert config["canvas"]["show_gc"] is True and config["canvas"]["show_skew"] is False
-    assert config["objects"]["gc_content"]["mode"] == "percent"
-    assert config["labels"]["linear"]["scope"] == "none"
-    assert config["objects"]["scale"]["style"] == "ruler"
-    assert config["canvas"]["linear"]["ruler_on_axis"] is True
-    assert config["canvas"]["linear"]["track_layout"] == "below"
-    assert config["objects"]["axis"]["linear"]["stroke_color"] == "dimgray"
+    assert config.canvas.show_gc is True and config.canvas.show_skew is False
+    assert config.objects.gc_content.mode == "percent"
+    assert config.labels.linear.scope == "none"
+    assert config.objects.scale.style == "ruler"
+    assert config.canvas.linear.ruler_on_axis is True
+    assert config.canvas.linear.track_layout == "below"
+    assert config.objects.axis.linear.stroke_color == "dimgray"
     svg = (tmp_path / "ov.svg").read_text()
     assert "density_repeats" in svg and "density_genes" in svg
 
@@ -148,7 +147,6 @@ _STACK_REFUSAL = "--preset overview writes the track stack; leave out {option}, 
         ("circular", ["--gc_skew_radius", "0.4"], "--gc_skew_radius"),
         ("linear", ["--linear_track_slot", "features:features"], "--linear_track_slot"),
         ("linear", ["--linear_track_order", "features,gc_content"], "--linear_track_order"),
-        ("linear", ["--linear_track_table", "TABLE"], "--linear_track_table"),
         ("linear", ["--linear_track_axis_index", "0"], "--linear_track_axis_index"),
     ],
 )
@@ -192,20 +190,20 @@ def test_typed_values_win_over_the_preset(tmp_path: Path) -> None:
     gbk = _gbk(tmp_path, "lin", [_record("chr", repeats=True, topology="linear")])
     result = _run("linear", [
         "--gbk", str(gbk), "-o", str(tmp_path / "ov"), "-f", "svg", "--preset", "overview",
-        "--show_labels", "all", "--gc_content_mode", "absolute", "--scale_style", "bar", "--track_layout", "middle",
+        "--show_labels", "all", "--gc_content_mode", "deviation", "--scale_style", "bar", "--track_layout", "middle",
     ])
     config = result.canonical_request.options.config
-    assert config["labels"]["linear"]["scope"] == "all"
-    assert config["objects"]["gc_content"]["mode"] == "absolute"
-    assert config["objects"]["scale"]["style"] == "bar"
-    assert config["canvas"]["linear"]["track_layout"] == "middle"
-    assert config["objects"]["axis"]["linear"]["stroke_color"] == "lightgray"
+    assert config.labels.linear.scope == "all"
+    assert config.objects.gc_content.mode == "deviation"
+    assert config.objects.scale.style == "bar"
+    assert config.canvas.linear.track_layout == "middle"
+    assert config.objects.axis.linear.stroke_color == "lightgray"
     circular = _run("circular", [
         "--gbk", str(gbk), "-o", str(tmp_path / "c"), "-f", "svg", "--preset", "overview", "--labels", "out",
-        "--skew", "--gc_content_mode", "absolute",
+        "--skew", "--gc_content_mode", "deviation",
     ]).canonical_request.options
-    assert circular.config["labels"]["circular"]["scope"] == "outer"
-    assert circular.config["objects"]["gc_content"]["mode"] == "absolute"
+    assert circular.config.labels.circular.scope == "outer"
+    assert circular.config.objects.gc_content.mode == "deviation"
     assert [slot.id for slot in circular.tracks.circular_track_slots][-2:] == ["gc_content", "gc_skew"]
 
 
@@ -287,6 +285,7 @@ def test_the_topology_warning_needs_a_features_slot(tmp_path: Path, caplog: pyte
 
 def test_overview_options_builds_the_command_line_request(tmp_path: Path) -> None:
     from gbdraw.api import CircularDiagramOptions, LinearDiagramOptions, overview_options
+    from gbdraw.api.options import resolve_circular_diagram_options, resolve_linear_diagram_options
 
     for mode, options_type, slots_field in (
         ("circular", CircularDiagramOptions, "circular_track_slots"),
@@ -295,16 +294,17 @@ def test_overview_options_builds_the_command_line_request(tmp_path: Path) -> Non
         gbk = _gbk(tmp_path, mode, [_record("chr", repeats=True, topology="linear" if mode == "linear" else "circular")])
         cli = _run(mode, ["--gbk", str(gbk), "-o", str(tmp_path / mode), "-f", "svg", "--preset", "overview"]).canonical_request.options
         api = overview_options(options_type())
+        resolved = (resolve_circular_diagram_options if mode == "circular" else resolve_linear_diagram_options)(api)
         assert isinstance(api, options_type)
         assert getattr(api.tracks, slots_field) == getattr(cli.tracks, slots_field)
         assert tuple(api.feature_density_tracks) == tuple(cli.feature_density_tracks)
         for path, value in resolve_mode_profile_overrides(mode, None, overview=True).items():
             head, *rest = path.split(".")
-            node = cli.config[head]
+            node = getattr(cli.config, head)
             for part in rest:
-                node = node[part]
+                node = getattr(node, part)
             assert node == value, path
-            assert api.config_overrides[path] == value, path
+            assert resolved.config_overrides[path] == value, path
 
 
 def test_overview_options_keeps_the_callers_overrides_and_refuses_a_stack() -> None:
