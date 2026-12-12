@@ -372,16 +372,7 @@ export const createLinearLayoutReaders = ({ state, shownDrawingOfMode, losatCach
   const linearLosatWindowPairs = computed(() => Object.fromEntries(
     linearWindowPairsByCardEdge(cacheInfoRows(), catalogUnitPlaces(state.featureCatalog.value))
   ));
-  /**
-   * A side of a window pair as its row names it after `#`: the card's number, and the window's when the card draws
-   * several ("1 window 2").
-   * @param {number} cardIndex @param {number | null} window
-   */
-  const linearWindowPairSide = (cardIndex, window) => (
-    window === null ? String(cardIndex + 1) : t('{n} window {window}', { n: cardIndex + 1, window })
-  );
   return {
-    shownLinearRecordRowFor, linearLayoutTokens, linearLosatCacheInfoByEdgeKey, linearLosatWindowPairs,
-    linearWindowPairSide
+    shownLinearRecordRowFor, linearLayoutTokens, linearLosatCacheInfoByEdgeKey, linearLosatWindowPairs
   };
 };

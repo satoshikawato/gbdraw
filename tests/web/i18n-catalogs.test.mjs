@@ -1077,6 +1077,42 @@ test('the Depth panels write a series ordinal through depthSeriesOrdinal, as the
   assert.match(setup, /^ {4}depthSeriesOrdinal,$/m, 'the template reads it from the setup return');
 });
 
+// OV-4048: a list ordinal the page shows (a feature density track's or a visibility rule's "#3", a Linear record's
+// "#3") groups through numberText, as every other count does ("#1,000"); the template never writes the number after
+// "#" itself. A Linear record's "#n" (its card badge, its Record Layout cell, the comparison pair rows, their pair
+// labels and window pair sides, and the rows of Generate's dialog of missing BLAST files) comes from one owner,
+// linearRecordNumber (services/linear-comparisons.js; C-D32). Two forms are exempt, by site: the record selector of
+// "Edit Species / Strain…" (`#<number>`, the form an annotation's record field takes, annotationRecordSelectorValue),
+// which stays as typed (I18N_STYLE.md, Identifiers); and the loading logo's SVG mask references (`url(#…)`).
+test('OV-4048: index.html writes no "#" ordinal itself, and a Linear record\'s "#n" comes from linearRecordNumber', () => {
+  const html = readFileSync(join(webRoot, 'index.html'), 'utf8');
+  const mustaches = [...html.matchAll(/#\{\{\s*(.*?)\s*\}\}/g)].map((match) => match[1]);
+  assert.deepEqual(mustaches.filter((expression) => !/^(?:numberText|linearRecordNumber)\(/.test(expression)),
+    ['record.recordIndex + 1'], 'the record selector');
+  assert.ok(mustaches.filter((expression) => expression.startsWith('numberText(')).length >= 2, 'the list ordinals');
+  // `#${…}` inside a binding's template literal: a Linear record's prefix.
+  const literals = [...html.matchAll(/#\$\{\s*([^}]*?)\s*\}/g)].map((match) => match[1]);
+  assert.deepEqual(literals.filter((expression) => !expression.startsWith('linearRecordNumber(')), ['ids.a', 'ids.b'],
+    'the loading logo\'s mask references');
+  // The pair labels and the window pair sides (passed to "… #{from} to #{to}") read the owner too.
+  const comparisons = readFileSync(join(webRoot, 'js', 'services', 'linear-comparisons.js'), 'utf8');
+  assert.deepEqual([...comparisons.matchAll(/#\$\{([^}]*)\}/g)].map((match) => match[1]), ['query', 'subject'],
+    'linear-comparisons.js writes "#" only in comparisonPairLabel');
+  const sources = [html, comparisons, readFileSync(join(webRoot, 'js', 'app', 'comparison-ui.js'), 'utf8')];
+  const pairCalls = sources.flatMap((source) => [...source.matchAll(/comparisonPairLabel\(([^)]*\)?)[^,]*,\s*([^)]*)/g)]);
+  assert.ok(pairCalls.length >= 4, 'the pair label calls');
+  for (const [call, query, subject] of pairCalls) {
+    assert.ok(query.startsWith('linearRecordNumber(') && subject.startsWith('linearRecordNumber('), call);
+  }
+  // A text whose key holds "#{…}" takes that value from the owner ("Save Raw LOSAT TSV for #{from} to #{to}", "From
+  // #{n}"), except an annotation warning's record: the index Python reports in either mode, which names no card.
+  const keyed = [...html.matchAll(/\bt\('([^']*#\{[^']*)', \{ ([^}]*) \}/g)].flatMap(([, key, params]) => [...key.matchAll(/#\{(\w+)\}/g)]
+    .map(([, name]) => [key, params.match(new RegExp(`(?:^|, )${name}: (.*?)(?:, \\w+: |$)`))?.[1] ?? '']));
+  assert.ok(keyed.length >= 20, 'the keyed record ordinals');
+  assert.deepEqual(keyed.filter(([, value]) => !value.startsWith('linearRecordNumber(')),
+    [['{set}/{annotation} · record #{n} ({record}): {message}', 'warning.recordIndex + 1']], 'the annotation warning');
+});
+
 // OV-1506: a rail name too wide for its entry has a rail key of its own.
 test('OV-1506: Layout, Labels and Features have rail keys of their own', async () => {
   const rail = [...(await sourceKeys()).keys.values()].filter(({ context }) => context === 'rail');

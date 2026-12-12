@@ -3366,7 +3366,7 @@
                                 ><i class="ph ph-trash" aria-hidden="true"></i> {{ t('Delete settings') }}</button>
                             </div>
                             <div class="mb-2 flex items-center gap-2">
-                                <div class="text-[10px] font-bold text-white bg-slate-500 px-1.5 py-0.5 rounded-full shrink-0">#{{ idx + 1 }}</div>
+                                <div class="text-[10px] font-bold text-white bg-slate-500 px-1.5 py-0.5 rounded-full shrink-0">#{{ linearRecordNumber(idx) }}</div>
                             </div>
 
                                     <button v-if="shownInputComplete('linear', seq) && !recordDisplayControls.rowsFor(seq.uid).length" type="button" @click="refreshLinearRecordSelectors" class="text-xs text-blue-600" :disabled="!semanticMutationAvailable">{{ t('Inspect records') }}</button>
@@ -4028,10 +4028,10 @@
                                         :class="linearComparisonUi.pairIssueText[pair.edgeKey] ? 'border-red-300 bg-red-50/40' : 'border-slate-200 bg-white'"
                                         class="min-w-0 rounded border px-1.5 py-1 space-y-1"
                                     >
-                                        <legend class="sr-only">{{ comparisonPairLabel(pair.queryIndex + 1, pair.subjectIndex + 1) }} {{ thenText(linearComparisonRecordLabel(pair.queryUid), linearComparisonRecordLabel(pair.subjectUid)) }}</legend>
+                                        <legend class="sr-only">{{ comparisonPairLabel(linearRecordNumber(pair.queryIndex), linearRecordNumber(pair.subjectIndex)) }} {{ thenText(linearComparisonRecordLabel(pair.queryUid), linearComparisonRecordLabel(pair.subjectUid)) }}</legend>
                                         <div class="min-w-0 text-[10px] text-slate-700" aria-hidden="true" data-linear-comparison-pair-names>
-                                            <div class="min-w-0"><record-name :prefix="`#${pair.queryIndex + 1}`" v-bind="linearComparisonRecordName(pair.queryUid)"></record-name></div>
-                                            <div class="min-w-0"><record-name :prefix="`${thenArrow()} #${pair.subjectIndex + 1}`" v-bind="linearComparisonRecordName(pair.subjectUid)"></record-name></div>
+                                            <div class="min-w-0"><record-name :prefix="`#${linearRecordNumber(pair.queryIndex)}`" v-bind="linearComparisonRecordName(pair.queryUid)"></record-name></div>
+                                            <div class="min-w-0"><record-name :prefix="`${thenArrow()} #${linearRecordNumber(pair.subjectIndex)}`" v-bind="linearComparisonRecordName(pair.subjectUid)"></record-name></div>
                                         </div>
                                         <p v-if="linearComparisonUi.pairIssueText[pair.edgeKey]" data-linear-comparison-pair-issue class="text-[10px] font-semibold text-red-700">{{ linearComparisonUi.pairIssueText[pair.edgeKey] }}</p>
                                         <div class="linear-pair-source" data-comparison-focus="pair-row">
@@ -4044,7 +4044,7 @@
                                                 label="BLAST TSV"
                                                 :data-linear-comparison-pair-upload="pair.edgeKey"
                                                 data-comparison-focus="pair-upload"
-                                                :data-input-aria-label="t('BLAST TSV for #{from} to #{to}', { from: pair.queryIndex + 1, to: pair.subjectIndex + 1 })"
+                                                :data-input-aria-label="t('BLAST TSV for #{from} to #{to}', { from: linearRecordNumber(pair.queryIndex), to: linearRecordNumber(pair.subjectIndex) })"
                                                 small
                                                 accept=".tsv,.tab,.txt,.out,.blast,text/tab-separated-values,text/plain,text/*,.gz,application/gzip"
                                                 :model-value="pair.draft?.fileActive ? pair.draft.file : null"
@@ -4055,25 +4055,25 @@
                                                 v-if="pair.draft?.fileActive"
                                                 type="button"
                                                 class="max-w-full text-start text-[9px] text-amber-700"
-                                                :aria-label="t('Keep BLAST TSV but do not use it for #{from} to #{to}', { from: pair.queryIndex + 1, to: pair.subjectIndex + 1 })"
+                                                :aria-label="t('Keep BLAST TSV but do not use it for #{from} to #{to}', { from: linearRecordNumber(pair.queryIndex), to: linearRecordNumber(pair.subjectIndex) })"
                                                 @click="deactivateLinearComparisonFile(pair.draft.id)"
                                                 :disabled="!semanticMutationAvailable"
                                             >{{ t('Keep file but do not use') }}</button>
                                         </div>
                                         <div v-if="pair.draft?.file && !(pair.source === 'upload' && pair.draft.fileActive)" class="flex min-w-0 flex-wrap items-center justify-between gap-1 rounded bg-amber-50 px-1.5 py-1 text-[9px] text-amber-800">
                                             <span class="min-w-0 flex-1 truncate" :title="pair.draft.file.name">{{ t('Not used · {name}', { name: pair.draft.file.name }) }}</span>
-                                            <button type="button" class="btn btn-secondary shrink-0 px-1 py-0.5 text-[9px]" :aria-label="t('Reuse BLAST TSV for #{from} to #{to}', { from: pair.queryIndex + 1, to: pair.subjectIndex + 1 })" @click="reuseLinearComparisonFile(pair.draft.id)" :disabled="!semanticMutationAvailable">{{ t('Reuse TSV') }}</button>
+                                            <button type="button" class="btn btn-secondary shrink-0 px-1 py-0.5 text-[9px]" :aria-label="t('Reuse BLAST TSV for #{from} to #{to}', { from: linearRecordNumber(pair.queryIndex), to: linearRecordNumber(pair.subjectIndex) })" @click="reuseLinearComparisonFile(pair.draft.id)" :disabled="!semanticMutationAvailable">{{ t('Reuse TSV') }}</button>
                                         </div>
                                         <div v-if="pair.source === 'losat'" :data-linear-raw-result="pair.edgeKey" class="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1">
                                             <button
                                                 v-if="linearLosatCacheInfoByEdgeKey[pair.edgeKey]"
                                                 type="button"
-                                                :aria-label="t('Save Raw LOSAT TSV for #{from} to #{to}', { from: pair.queryIndex + 1, to: pair.subjectIndex + 1 })"
+                                                :aria-label="t('Save Raw LOSAT TSV for #{from} to #{to}', { from: linearRecordNumber(pair.queryIndex), to: linearRecordNumber(pair.subjectIndex) })"
                                                 @click="downloadLosatPair(pair.edgeKey, pair.draft?.losatFilenameActive ? pair.draft.losatFilename : pair.resolved?.losatFilenameActive ? pair.resolved.losatFilename : '')"
                                                 class="btn btn-secondary px-1.5 py-0.5 text-[10px]"
                                             ><i class="ph ph-download-simple" aria-hidden="true"></i> {{ t('Save Raw LOSAT TSV') }}</button>
                                             <details class="linear-pair-file-name min-w-0 flex-1" @toggle="$event.currentTarget.open && readShownRecords('linear')">
-                                                <summary class="text-[10px] font-normal text-slate-500" :aria-label="t('Raw LOSAT file name for #{from} to #{to}', { from: pair.queryIndex + 1, to: pair.subjectIndex + 1 })">{{ t('File name') }}</summary>
+                                                <summary class="text-[10px] font-normal text-slate-500" :aria-label="t('Raw LOSAT file name for #{from} to #{to}', { from: linearRecordNumber(pair.queryIndex), to: linearRecordNumber(pair.subjectIndex) })">{{ t('File name') }}</summary>
                                                 <label class="linear-primary-label block" :for="`linear-raw-name-${pair.edgeKey}`">{{ t('Raw LOSAT filename') }}</label>
                                                 <input
                                                     :id="`linear-raw-name-${pair.edgeKey}`"
@@ -4082,14 +4082,14 @@
                                                     :placeholder="getLosatPairDefaultName(pair.edgeKey)"
                                                     :title="getLosatPairDefaultName(pair.edgeKey)"
                                                     @change="setResolvedLinearComparisonLosatFilename(pair.edgeKey, $event.target.value)"
-                                                    :aria-label="t('Raw LOSAT filename for #{from} to #{to}', { from: pair.queryIndex + 1, to: pair.subjectIndex + 1 })"
+                                                    :aria-label="t('Raw LOSAT filename for #{from} to #{to}', { from: linearRecordNumber(pair.queryIndex), to: linearRecordNumber(pair.subjectIndex) })"
                                                     class="form-input form-input-compact min-w-0"
                                                  :disabled="!semanticMutationAvailable">
                                                 <button
                                                     v-if="pair.draft?.losatFilenameActive || pair.resolved?.losatFilenameActive"
                                                     type="button"
                                                     class="max-w-full text-start text-[10px] text-amber-700"
-                                                    :aria-label="t('Use automatic Raw LOSAT filename for #{from} to #{to}', { from: pair.queryIndex + 1, to: pair.subjectIndex + 1 })"
+                                                    :aria-label="t('Use automatic Raw LOSAT filename for #{from} to #{to}', { from: linearRecordNumber(pair.queryIndex), to: linearRecordNumber(pair.subjectIndex) })"
                                                     @click="deactivateResolvedLinearComparisonLosatFilename(pair.edgeKey)"
                                                     :disabled="!semanticMutationAvailable"
                                                 >{{ t('Use automatic filename') }}</button>
@@ -4102,15 +4102,15 @@
                                                     :data-linear-window-pair="windowPair.edgeKey"
                                                     class="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1"
                                                 >
-                                                    <span class="w-full text-[10px] text-slate-700">{{ comparisonPairLabel(linearWindowPairSide(pair.queryIndex, windowPair.queryWindow), linearWindowPairSide(pair.subjectIndex, windowPair.subjectWindow)) }}</span>
+                                                    <span class="w-full text-[10px] text-slate-700">{{ comparisonPairLabel(linearRecordNumber(pair.queryIndex, windowPair.queryWindow), linearRecordNumber(pair.subjectIndex, windowPair.subjectWindow)) }}</span>
                                                     <button
                                                         type="button"
-                                                        :aria-label="t('Save Raw LOSAT TSV for #{from} to #{to}', { from: linearWindowPairSide(pair.queryIndex, windowPair.queryWindow), to: linearWindowPairSide(pair.subjectIndex, windowPair.subjectWindow) })"
+                                                        :aria-label="t('Save Raw LOSAT TSV for #{from} to #{to}', { from: linearRecordNumber(pair.queryIndex, windowPair.queryWindow), to: linearRecordNumber(pair.subjectIndex, windowPair.subjectWindow) })"
                                                         @click="downloadLosatPair(windowPair.edgeKey, pair.resolved?.windowLosatFilenames?.[windowPair.edgeKey] || '')"
                                                         class="btn btn-secondary px-1.5 py-0.5 text-[10px]"
                                                     ><i class="ph ph-download-simple" aria-hidden="true"></i> {{ t('Save Raw LOSAT TSV') }}</button>
                                                     <details class="linear-pair-file-name min-w-0 flex-1" @toggle="$event.currentTarget.open && readShownRecords('linear')">
-                                                        <summary class="text-[10px] font-normal text-slate-500" :aria-label="t('Raw LOSAT file name for #{from} to #{to}', { from: linearWindowPairSide(pair.queryIndex, windowPair.queryWindow), to: linearWindowPairSide(pair.subjectIndex, windowPair.subjectWindow) })">{{ t('File name') }}</summary>
+                                                        <summary class="text-[10px] font-normal text-slate-500" :aria-label="t('Raw LOSAT file name for #{from} to #{to}', { from: linearRecordNumber(pair.queryIndex, windowPair.queryWindow), to: linearRecordNumber(pair.subjectIndex, windowPair.subjectWindow) })">{{ t('File name') }}</summary>
                                                         <label class="linear-primary-label block" :for="`linear-raw-name-${windowPair.edgeKey}`">{{ t('Raw LOSAT filename') }}</label>
                                                         <input
                                                             :id="`linear-raw-name-${windowPair.edgeKey}`"
@@ -4119,7 +4119,7 @@
                                                             :placeholder="getLosatPairDefaultName(windowPair.edgeKey)"
                                                             :title="getLosatPairDefaultName(windowPair.edgeKey)"
                                                             @change="setWindowPairLosatFilename(pair.edgeKey, windowPair.edgeKey, $event.target.value)"
-                                                            :aria-label="t('Raw LOSAT filename for #{from} to #{to}', { from: linearWindowPairSide(pair.queryIndex, windowPair.queryWindow), to: linearWindowPairSide(pair.subjectIndex, windowPair.subjectWindow) })"
+                                                            :aria-label="t('Raw LOSAT filename for #{from} to #{to}', { from: linearRecordNumber(pair.queryIndex, windowPair.queryWindow), to: linearRecordNumber(pair.subjectIndex, windowPair.subjectWindow) })"
                                                             class="form-input form-input-compact min-w-0"
                                                             :disabled="!semanticMutationAvailable">
                                                     </details>
@@ -4128,7 +4128,7 @@
                                         </div>
                                         <div v-else-if="pair.draft?.losatFilename" :data-linear-raw-result="pair.edgeKey" class="flex min-w-0 flex-wrap items-center justify-between gap-1 rounded bg-amber-50 px-1.5 py-1 text-[9px] text-amber-800">
                                             <span class="min-w-0 flex-1 truncate" :title="pair.draft.losatFilename">{{ t('Not used · {name}', { name: pair.draft.losatFilename }) }}</span>
-                                            <button type="button" class="btn btn-secondary shrink-0 px-1 py-0.5 text-[9px]" :aria-label="t('Reuse Raw LOSAT filename for #{from} to #{to}', { from: pair.queryIndex + 1, to: pair.subjectIndex + 1 })" @click="reuseLinearComparisonLosatFilename(pair.draft.id)" :disabled="!semanticMutationAvailable">{{ t('Reuse name') }}</button>
+                                            <button type="button" class="btn btn-secondary shrink-0 px-1 py-0.5 text-[9px]" :aria-label="t('Reuse Raw LOSAT filename for #{from} to #{to}', { from: linearRecordNumber(pair.queryIndex), to: linearRecordNumber(pair.subjectIndex) })" @click="reuseLinearComparisonLosatFilename(pair.draft.id)" :disabled="!semanticMutationAvailable">{{ t('Reuse name') }}</button>
                                         </div>
                                     </fieldset>
                                 </section>
@@ -4148,8 +4148,8 @@
                                 >
                                     <legend class="px-1 text-[9px] font-semibold text-amber-800">{{ t('Unplaced draft') }}</legend>
                                     <div class="grid min-w-0 grid-cols-1 gap-1 sm:grid-cols-2" data-comparison-focus="pair-row">
-                                        <select :value="unplaced.draft.queryUid" @change="setLinearComparisonEndpoint(unplaced.draft.id, 'queryUid', $event.target.value)" :aria-label="t('From record for unplaced comparison {id}', { id: unplaced.draft.id })" class="form-input form-input-compact min-w-0" :disabled="!semanticMutationAvailable"><template v-for="(seq, idx) in linearSeqs" :key="`q-${unplaced.draft.id}-${seq.uid}`"><option v-if="recordSelection.isDrawn('linear', seq.uid)" :value="seq.uid">{{ t('From #{n}', { n: idx + 1 }) }}</option></template></select>
-                                        <select :value="unplaced.draft.subjectUid" @change="setLinearComparisonEndpoint(unplaced.draft.id, 'subjectUid', $event.target.value)" :aria-label="t('To record for unplaced comparison {id}', { id: unplaced.draft.id })" class="form-input form-input-compact min-w-0" :disabled="!semanticMutationAvailable"><template v-for="(seq, idx) in linearSeqs" :key="`s-${unplaced.draft.id}-${seq.uid}`"><option v-if="recordSelection.isDrawn('linear', seq.uid)" :value="seq.uid">{{ t('To #{n}', { n: idx + 1 }) }}</option></template></select>
+                                        <select :value="unplaced.draft.queryUid" @change="setLinearComparisonEndpoint(unplaced.draft.id, 'queryUid', $event.target.value)" :aria-label="t('From record for unplaced comparison {id}', { id: unplaced.draft.id })" class="form-input form-input-compact min-w-0" :disabled="!semanticMutationAvailable"><template v-for="(seq, idx) in linearSeqs" :key="`q-${unplaced.draft.id}-${seq.uid}`"><option v-if="recordSelection.isDrawn('linear', seq.uid)" :value="seq.uid">{{ t('From #{n}', { n: linearRecordNumber(idx) }) }}</option></template></select>
+                                        <select :value="unplaced.draft.subjectUid" @change="setLinearComparisonEndpoint(unplaced.draft.id, 'subjectUid', $event.target.value)" :aria-label="t('To record for unplaced comparison {id}', { id: unplaced.draft.id })" class="form-input form-input-compact min-w-0" :disabled="!semanticMutationAvailable"><template v-for="(seq, idx) in linearSeqs" :key="`s-${unplaced.draft.id}-${seq.uid}`"><option v-if="recordSelection.isDrawn('linear', seq.uid)" :value="seq.uid">{{ t('To #{n}', { n: linearRecordNumber(idx) }) }}</option></template></select>
                                     </div>
                                     <ul class="space-y-0.5 text-[9px] leading-snug text-amber-800">
                                         <li v-for="issue in unplaced.issues" :key="`${unplaced.draft.id}-${issue.code}`">{{ tm(issue.message) }}</li>
@@ -4214,7 +4214,7 @@
                                 <div v-if="linearRecordLayoutEnabled" class="min-w-0 space-y-1.5">
                                     <template v-for="cell in linearLayoutCellRows()" :key="`layout-${cell.key}`">
                                         <div v-for="{ seq, idx } in [{ seq: linearSeqs[cell.cardIndex], idx: cell.cardIndex }]" :key="`layout-cell-${cell.key}`" class="grid min-w-0 grid-cols-[minmax(0,1fr)_4.5rem] gap-1" data-linear-record-layout-cell :data-layout-window="cell.window ?? ''" :class="{ 'opacity-60': !recordSelection.isDrawn('linear', seq.uid) }">
-                                            <div class="flex min-w-0 items-center self-center text-[10px] font-semibold text-slate-600" data-linear-record-layout-name><record-name :prefix="`#${idx + 1}`" v-bind="linearComparisonRecordName(seq.uid)"></record-name><span v-if="cell.window !== null" data-linear-record-layout-window class="ms-1 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-slate-600 text-[9px] font-bold text-slate-700" :class="{ invisible: cell.number === null }" :aria-label="cell.number === null ? null : t('Window {n}', { n: cell.number })">{{ cell.number ?? '' }}</span><span v-if="!recordSelection.isDrawn('linear', seq.uid)" data-record-off-badge class="ms-1 shrink-0 rounded bg-slate-200 px-1 text-[9px] text-slate-700">{{ t('OFF') }}</span></div>
+                                            <div class="flex min-w-0 items-center self-center text-[10px] font-semibold text-slate-600" data-linear-record-layout-name><record-name :prefix="`#${linearRecordNumber(idx)}`" v-bind="linearComparisonRecordName(seq.uid)"></record-name><span v-if="cell.window !== null" data-linear-record-layout-window class="ms-1 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-slate-600 text-[9px] font-bold text-slate-700" :class="{ invisible: cell.number === null }" :aria-label="cell.number === null ? null : t('Window {n}', { n: cell.number })">{{ cell.number ?? '' }}</span><span v-if="!recordSelection.isDrawn('linear', seq.uid)" data-record-off-badge class="ms-1 shrink-0 rounded bg-slate-200 px-1 text-[9px] text-slate-700">{{ t('OFF') }}</span></div>
                                             <input type="number" min="1" v-committed-value="linearRecordRowFor(seq.uid, idx + 1)" @input="setLinearRecordRow(seq.uid, $event.target.value)" class="form-input form-input-compact min-w-0" :aria-label="cell.window === null ? t('Linear record row for sequence {n}', { n: idx + 1 }) : t('Linear record row for sequence {n}, window {window}', { n: idx + 1, window: cell.label })" :disabled="!semanticMutationAvailable">
                                             <div class="col-span-2 grid min-w-0 grid-cols-2 gap-1">
                                                 <button type="button" class="btn btn-secondary min-w-0 px-1 py-0.5 text-[10px]" @click="moveLinearRecordWithinRow(seq.uid, -1, cell.window)" :disabled="!semanticMutationAvailable">{{ t('Up') }}</button>
@@ -4519,7 +4519,7 @@
                             >
                                 <div class="flex items-center justify-between gap-1">
                                     <div class="min-w-0 flex items-center gap-1 text-[9px] font-semibold text-slate-500">
-                                        <span class="shrink-0">#{{ i + 1 }}</span>
+                                        <span class="shrink-0">#{{ numberText(i + 1) }}</span>
                                         <span dir="ltr" class="truncate font-mono" :title="track.id">{{ track.id }}</span>
                                     </div>
                                     <div class="flex items-center justify-end gap-0.5">
@@ -6192,7 +6192,7 @@
                                     >
                                         <div class="flex items-center justify-between gap-1">
                                             <div class="min-w-0 flex items-center gap-1 text-[9px] font-semibold text-slate-500">
-                                                <span class="shrink-0">#{{ i + 1 }}</span>
+                                                <span class="shrink-0">#{{ numberText(i + 1) }}</span>
                                                 <span v-if="featureVisibilityRuleDetail(rule)" class="truncate text-slate-500" :title="featureVisibilityRuleDetail(rule)">
                                                     {{ featureVisibilityRuleDetail(rule) }}
                                                 </span>
@@ -9881,8 +9881,8 @@
                 <li v-for="row in missingBlastTsvRows" :key="row.edgeKey" :data-missing-blast-tsv-row="row.edgeKey" class="flex min-w-0 items-center gap-2 px-2 py-1.5 text-sm">
                     <span class="min-w-0 flex-1">
                         <span class="block font-semibold text-slate-800">{{ row.label }}</span>
-                        <span v-if="row.queryUid" class="block min-w-0 text-xs text-slate-500"><record-name :prefix="`#${row.queryIndex + 1}`" v-bind="linearComparisonRecordName(row.queryUid)"></record-name></span>
-                        <span v-if="row.subjectUid" class="block min-w-0 text-xs text-slate-500"><record-name :prefix="`${thenArrow()} #${row.subjectIndex + 1}`" v-bind="linearComparisonRecordName(row.subjectUid)"></record-name></span>
+                        <span v-if="row.queryUid" class="block min-w-0 text-xs text-slate-500"><record-name :prefix="`#${linearRecordNumber(row.queryIndex)}`" v-bind="linearComparisonRecordName(row.queryUid)"></record-name></span>
+                        <span v-if="row.subjectUid" class="block min-w-0 text-xs text-slate-500"><record-name :prefix="`${thenArrow()} #${linearRecordNumber(row.subjectIndex)}`" v-bind="linearComparisonRecordName(row.subjectUid)"></record-name></span>
                         <span dir="auto" class="block truncate text-xs" :class="row.missing ? 'text-red-700' : 'text-green-700'">{{ row.missing ? t('No file') : row.fileName }}</span>
                     </span>
                     <button type="button" data-history-ignore :disabled="!semanticMutationAvailable" @click="chooseLinearComparisonPairFile(row.edgeKey)" :aria-label="t('Choose BLAST TSV for {name}', { name: row.label })" class="btn btn-secondary btn-sm shrink-0">{{ row.missing ? t('Choose file…') : t('Change…') }}</button>
