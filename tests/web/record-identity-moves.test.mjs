@@ -441,7 +441,7 @@ test('Linear: a reordered Replace keeps the rows of the record a card draws by i
   assert.deepEqual(moves(then, now), { 'U:2': 'U:1' });
 });
 
-// OV-4034 (Owner D-42): a Replace in the same card with a new version of the record (BGC0000708.1 -> .2) continues
+// OV-4034 (PD-OI-2189): a Replace in the same card with a new version of the record (BGC0000708.1 -> .2) continues
 // the record under another record ID, and every feature ID with it. Python names, per continued record, the new ID of
 // each feature whose type and location name one feature on each side (`continuedFeatureMoves`); the one map moves
 // the edits of every kind, by the record key the record's rows move to. An edit of a feature the map does not name
@@ -464,7 +464,7 @@ test('continuedRecordPairs names the records that continue under another record 
   assert.deepEqual(continuedRecordPairs(all({ U: ['A.1'] }), all({ U: ['A.1'] })), []);
 });
 
-test('a record continued by place pairs only with a new version of its accession (D-44)', async () => {
+test('a record continued by place pairs only with a new version of its accession (PD-OI-2189)', async () => {
   const { continuedRecordPairs } = await import('../../gbdraw/web/js/services/record-draw-selection.js');
   const all = (cards) => drawnRecordIdentities(Object.keys(cards).map((recordKey) => ({ recordKey, cardinality: 'all', windows: [] })), circular(cards));
   // A duplicated ID continues every record by place; another accession there is another genome: no pair, its

@@ -310,9 +310,9 @@ test('a Replace that removes the last Depth file retires its Legend row as Remov
   expect(await legendState(page)).toEqual(retired);
 });
 
-// OV-4034 (D-42): a Replace with a new version of the record (BGC0000708.1 to BGC0000708.2) moves each feature edit to
-// the feature of the new version with the same type, location and strand, when exactly one feature of each version
-// has them; an edit whose feature has a twin in the new version is dropped, as an edit of a removed feature is.
+// OV-4034 (PD-OI-2189): a Replace with a new version of the record (BGC0000708.1 to BGC0000708.2) moves each feature
+// edit to the feature of the new version with the same type, location and strand, when exactly one feature of each
+// version has them; an edit whose feature has a twin in the new version is dropped, as an edit of a removed feature is.
 const genbankV1 = genbankA.replaceAll('BGC0000708', 'BGC0000708.1');
 // livC's CDS block, written twice in the new version: two features with the same type and location.
 const livC = genbankV1.slice(genbankV1.indexOf('     CDS             9870..11024'), genbankV1.indexOf('     regulatory      11087..11092'));

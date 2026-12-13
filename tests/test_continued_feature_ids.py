@@ -1,4 +1,4 @@
-"""OV-4034: a feature edit follows its feature to a new version of the record (Owner D-42 = A).
+"""OV-4034: a feature edit follows its feature to a new version of the record (Product Contract PD-OI-2189).
 
 ``continued_feature_ids`` maps each feature ID of a record to the ID of the
 same feature in a later version of the record (another record ID), when its

@@ -3427,7 +3427,7 @@ export const createRunAnalysis = ({
       }) : null;
       if (identitySources && nextRecordPlan) {
         // A committed request without kept identities (a Session Load) reads them again: the records it was drawn from
-        // are its own files' where a card no longer holds them (OV-3846). OV-4034 (Owner D-42, D-44): the features of
+        // are its own files' where a card no longer holds them (OV-3846). OV-4034 (PD-OI-2189): the features of
         // a record that continues as a new version take new IDs; their edits move to them where Python names one
         // feature on each side.
         editMoves = await generateEditMoves({

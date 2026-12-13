@@ -16002,6 +16002,90 @@ Decision Owner `satoshikawato`'s reply of `2026-12-13`:
   that implement it are in the same pull request, and the Review is
   `REQUIRED`.
 
+### PD-OI-2189: Feature edits move to the same feature of a record's new version
+
+- Concern key: `web.feature-edits.record-version-continuation`
+- Scenario revision: `1`
+- Supersedes: none. It stands beside `PD-OI-065`: a record replaced by a
+  record of another accession keeps that record's outcome, as the receipt
+  says, and no term of `PD-OI-065` changes.
+- Status: `ACCEPTED`
+- Selected outcome: `A / MOVE_EDITS_TO_THE_SAME_FEATURE_OF_THE_NEW_VERSION`
+- Normative outcome: exactly the complete approved `PRODUCT_DECISION` receipt
+  and its nine-field JSON representation below.
+- Decision source: its Revision #2189 entry below. The receipt and JSON below
+  reproduce all nine fields of the approved receipt without translation or
+  additional terms. The runtime that implements it merges with it (static
+  Product Contract co-change); this record supplies no runtime acceptance
+  evidence.
+- Receipt SHA-256 (UTF-8, excluding the final newline):
+  `5ca70aa293ec05fd749215daab41ec0470d1b9fa59ec8855eaf3eed854ea9c12`.
+
+```text
+PRODUCT_DECISION
+Concern: web.feature-edits.record-version-continuation
+Scenario revision: 1
+Choice: A / MOVE_EDITS_TO_THE_SAME_FEATURE_OF_THE_NEW_VERSION. In the Web app, when a record is replaced by a new version of itself (the same accession with another version, for example BGC0000708.1 by BGC0000708.2) and Generate runs, each edit of one of its features moves to the new version's feature of the same type, location and strand, when exactly one feature on each side has them; otherwise the edit is removed as before.
+  - The edits are a feature's label text, its feature and label visibility, its own fill colour ("This feature only", a colour rule written for that one feature), its stroke, its Feature placement, and an annotation that targets it.
+  - An edit of a feature whose type, location or strand changed in the new version, or that shares them with another feature on either side, is removed as before.
+  - A record replaced by a record of another accession keeps PD-OI-065: edits of features with the same identity stay, the others are removed.
+  - Saved Session files and their feature IDs do not change.
+Rationale: レコードを新しい版に Replace して Generate すると、その前に付けた feature の編集（ラベル名の変更・個別の色など）がすべて消える。版を除いた feature の鍵（種類・位置・向き）が新旧で一つに決まるときだけ、編集を新しい版の同じ feature に移し、決まらない feature の編集は今どおり消す。版を上げても作業が残る。
+Must preserve: 別のアクセッションのレコードへの置き換えでは PD-OI-065 のとおり、同じ identity の feature への編集を保ち、ほかは外すこと。表示の変化（Result 選択、mount、record 選択、mode、非表示、reflow）では編集を作成・削除しないこと。bulk の label override（matcher として残す）。Undo による復元。Session の往復と Session 形式（保存済みの feature ID と SESSION_VERSION は変わらない）。reference outputs と Gallery の図。Depth ファイルが新しい版に付いて行くこと。
+May retire: レコードを新しい版に Replace して Generate したとき、その feature の編集をすべて消す動作。
+Accepted residual risk: 新しい版で種類・位置・向きが同じで注釈だけ変わった feature にも編集が移る。位置が変わった feature や、種類・位置・向きが同じ feature が新旧どちらかに複数ある feature の編集は、今どおり消える。
+Owner: satoshikawato
+Decision date: 2026-12-11
+```
+
+```json
+{
+  "concern": "web.feature-edits.record-version-continuation",
+  "scenarioRevision": 1,
+  "choice": "A / MOVE_EDITS_TO_THE_SAME_FEATURE_OF_THE_NEW_VERSION. In the Web app, when a record is replaced by a new version of itself (the same accession with another version, for example BGC0000708.1 by BGC0000708.2) and Generate runs, each edit of one of its features moves to the new version's feature of the same type, location and strand, when exactly one feature on each side has them; otherwise the edit is removed as before.\n  - The edits are a feature's label text, its feature and label visibility, its own fill colour (\"This feature only\", a colour rule written for that one feature), its stroke, its Feature placement, and an annotation that targets it.\n  - An edit of a feature whose type, location or strand changed in the new version, or that shares them with another feature on either side, is removed as before.\n  - A record replaced by a record of another accession keeps PD-OI-065: edits of features with the same identity stay, the others are removed.\n  - Saved Session files and their feature IDs do not change.",
+  "rationale": "レコードを新しい版に Replace して Generate すると、その前に付けた feature の編集（ラベル名の変更・個別の色など）がすべて消える。版を除いた feature の鍵（種類・位置・向き）が新旧で一つに決まるときだけ、編集を新しい版の同じ feature に移し、決まらない feature の編集は今どおり消す。版を上げても作業が残る。",
+  "mustPreserve": "別のアクセッションのレコードへの置き換えでは PD-OI-065 のとおり、同じ identity の feature への編集を保ち、ほかは外すこと。表示の変化（Result 選択、mount、record 選択、mode、非表示、reflow）では編集を作成・削除しないこと。bulk の label override（matcher として残す）。Undo による復元。Session の往復と Session 形式（保存済みの feature ID と SESSION_VERSION は変わらない）。reference outputs と Gallery の図。Depth ファイルが新しい版に付いて行くこと。",
+  "mayRetire": "レコードを新しい版に Replace して Generate したとき、その feature の編集をすべて消す動作。",
+  "acceptedResidualRisk": "新しい版で種類・位置・向きが同じで注釈だけ変わった feature にも編集が移る。位置が変わった feature や、種類・位置・向きが同じ feature が新旧どちらかに複数ある feature の編集は、今どおり消える。",
+  "owner": "satoshikawato",
+  "decisionDate": "2026-12-11"
+}
+```
+
+#### Revision #2189
+
+`PD-OI-2189` is added
+(`A / MOVE_EDITS_TO_THE_SAME_FEATURE_OF_THE_NEW_VERSION`, concern
+`web.feature-edits.record-version-continuation`). It comes from the Product
+Decision Owner `satoshikawato`'s replies to the campaign
+`carried-known-issues-20261117` (`DECISIONS.md` `D-42` and `D-52`):
+
+- Choice (`2026-12-11`). The Claude Code session `13196519` asked, as Q6 of a
+  page of questions to the Owner,
+  「Web で record を新しい版に Replace すると、それまでの feature の編集が消える件を、どうするか（OV-4034）」,
+  with three options: A moves each edit to the new version's feature when the
+  feature's type, location and strand pick one feature on each side, and
+  removes the other edits as before (recommended); B builds feature IDs from
+  the accession without its version, which changes every saved feature ID; C
+  keeps removing the edits. The Owner answered 「すべて推奨通り」 in that session,
+  the reply that the Revision #2193 entry of `PD-OI-2193` quotes, which chose A.
+  Before the receipt was written, the campaign limited A to a record replaced
+  by a new version of the same accession (`D-44`), as the receipt says.
+- Receipt (`2026-12-13`). The Claude Code session `1c2dafdd` showed the
+  complete text of the receipt above, on a page of questions, as
+  「受領文 3」, titled
+  「レコードを新しい版に Replace したとき、feature の編集を新しい版の同じ feature に移す（OV-4034）の受領文」, with the
+  recommended answer 「承認」. The Owner answered
+  「Q1=C Q1b=1本 Q2=A Q3=A Q4=ハローなしでも文字の背景を半透明の塗りつぶしにすればよくね？てか前そうだったよね？ Q5=A 受領文1=承認 Q6=A Q7=Aというか、リネームする選択肢を設けて。 Q8=b Q8b=A Q9=B 受領文2=承認 受領文3=承認 Q10=B Q11=A Q12=A Q13=A」
+  in that session (12:22 JST), which approved it. Its Decision date,
+  `2026-12-11`, is the date of the Choice reply.
+- The receipt's SHA-256 is `5ca70aa293ec05fd749215daab41ec0470d1b9fa59ec8855eaf3eed854ea9c12`. It
+  stands beside `PD-OI-065`, which still decides a record replaced by a record
+  of another accession. No other record is amended or retired.
+- This change is a static Product Contract co-change: the runtime and tests
+  that implement it are in the same pull request, and the Review is
+  `REQUIRED`.
+
 ## Acceptance contract catalog
 
 | Contract | Required meaning |

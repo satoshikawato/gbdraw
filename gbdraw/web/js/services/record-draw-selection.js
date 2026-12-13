@@ -219,7 +219,7 @@ export const recordAccession = (id) => id.replace(/\.\d+$/, '');
  * A matching ID is the same in every pair of files, so the rule composes over
  * several Replaces where IDs name records. -1: the record leaves. Only a
  * record that continues as a new version of its accession (the same
- * `recordAccession`, by ID or by place; D-44) also moves each feature's edits
+ * `recordAccession`, by ID or by place; PD-OI-2189) also moves each feature's edits
  * to the feature of the new version with the same type, location, and strand
  * when exactly one feature of each version has them (`continuedRecordPairs`,
  * OV-4034); other edits of features whose ID changed are pruned at Generate.
@@ -746,7 +746,7 @@ export const drawnRecordIdentities = (records, sources) => {
  * with the identity of the record it continues as now (null: it leaves), by
  * `continuedRecordPlaces`; `now`, the identities of those cards' records now;
  * `renamed`, each record that continues as a new version of its accession
- * (another record ID, the same `recordAccession`; D-44), by its place in the
+ * (another record ID, the same `recordAccession`; PD-OI-2189), by its place in the
  * card's file then (`previous`) and now (`next`), with its identity now.
  * @param {readonly DrawnRecordIdentity[]} previousDrawn
  * @param {readonly DrawnRecordIdentity[]} nextDrawn
@@ -781,7 +781,7 @@ const requestKeysOf = (drawn) => new Map(drawn.map(({ identity, requestKey }) =>
 
 /**
  * A record of a card's file then that continues (`continuedRecordPlaces`) as a record of the card's file now under
- * another record ID with the same accession (`recordAccession`), a new version of it (OV-4034, Owner D-42, D-44):
+ * another record ID with the same accession (`recordAccession`), a new version of it (OV-4034, PD-OI-2189):
  * its 0-based place in the file then (`previous`) and now (`next`), and the record key its rows have in the new
  * request (`recordKey`, the key `recordKeyMoves` moves them to). Its features take new IDs, which Python names (`continuedFeatureMoves`).
  * @typedef {{ card: string, previous: number, next: number, recordKey: string }} ContinuedRecordPair

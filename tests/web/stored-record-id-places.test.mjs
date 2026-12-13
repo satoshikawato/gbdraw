@@ -265,7 +265,7 @@ test('after a Load, a committed file that cannot be read keeps a Replace\'s Dept
   assert.deepEqual(depth, { rows: null }, 'first\'s Depth file stays at place 1');
 });
 
-// OV-4034 (Owner D-42): a Replace with a new version of a record (first.1 -> first.2), reordered. The record continues
+// OV-4034 (PD-OI-2189): a Replace with a new version of a record (first.1 -> first.2), reordered. The record continues
 // by its accession, under another record ID, so its features take new IDs; the Generate asks Python which, sending the
 // file the committed request drew (its Session resource) and the card's file now, with the record's places in each
 // (`continuedRecordPairs`). The answer is keyed by the record key the record's rows move to. A read that fails moves

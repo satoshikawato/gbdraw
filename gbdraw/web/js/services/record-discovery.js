@@ -1402,7 +1402,7 @@ const isContinuedFeatureIdsReply = (reply, count) => {
 };
 
 /**
- * The feature IDs a Generate moves feature edits between (OV-4034, Owner D-42): for each record that continues a
+ * The feature IDs a Generate moves feature edits between (OV-4034, PD-OI-2189): for each record that continues a
  * committed record as a new version of its accession (`continuedRecordPairs`), by the record key its rows move to, each
  * feature ID of the committed record with the ID of the same feature in the new record. Python reads the file the
  * committed request drew (its Session resource, `committedReadsOf`) and the card's file now with the render's loader,
