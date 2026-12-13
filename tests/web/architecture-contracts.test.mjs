@@ -1430,6 +1430,40 @@ test('report-only source facts preserve the characterized masking behavior', () 
   });
 });
 
+test('reactive declarations count a reactivity function imported under another name as its kind', () => {
+  const facts = detectReportOnlySourceFacts(
+    "import {\n  computed as typedComputed, reactive as typedReactive, ref as typedRef, shallowRef as typedShallowRef\n} from './utils/reactivity.js';\n"
+      + "const { computed } = window.Vue;\n"
+      + 'const count = typedRef(0);\n'
+      + 'const rows = typedShallowRef([]);\n'
+      + 'const drag = typedReactive({ active: false });\n'
+      + 'const total = typedComputed(() => count.value);\n'
+      + 'const shown = computed(() => total.value);\n'
+      + 'const other = typedRows(0);\n'
+  );
+
+  assert.deepEqual(facts.reactiveDeclarations, [
+    'count (ref)', 'rows (shallowRef)', 'drag (reactive)', 'total (computed)', 'shown (computed)'
+  ]);
+});
+
+test('reactive declarations count a call inside a JSDoc cast and only aliases of utils/reactivity.js', () => {
+  const facts = detectReportOnlySourceFacts(
+    "import { ref as typedRef } from '../utils/reactivity.js';\n"
+      + "import { ref as dbRef, $ref as dollarRef } from './services/db.js';\n"
+      + "import { $ref as plainDollar } from './utils/reactivity.js';\n"
+      + 'const { ref } = window.Vue;\n'
+      + 'const tooltip = /** @type {{ value: HTMLElement | null }} */ (ref(null));\n'
+      + 'const typed = /** @type {import("vue").Ref<number>} */ (typedRef(0));\n'
+      + "const row = dbRef('features');\n"
+      + 'const other = dollarRef(0);\n'
+      + 'const third = plainDollar(0);\n'
+      + 'const handler = (ref) => ref;\n'
+  );
+
+  assert.deepEqual(facts.reactiveDeclarations, ['tooltip (ref)', 'typed (ref)']);
+});
+
 test('source masking follows template expressions as code', () => {
   const lines = (source) => source.split('\n');
   const declarationsOf = (masked) => [...masked.matchAll(/^const\s+(\w+)/gm)].map(match => match[1]);
