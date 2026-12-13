@@ -2873,6 +2873,10 @@ left to right, and the app isolates each inserted `{value}`. Text uses the syste
   subject, seed, E-value, Bitscore, qualifier, locus tag, orthogroup, coortholog, inparalog, syntenic,
   singleton, GC skew, AT skew, skew, reciprocal best hit, RBH. Each follows its Persian class noun:
   ترک GC skew، توالی query.
+- **Without a class noun**: a BLAST role after به‌عنوان when the sentence already names the sequence or
+  file that takes the role (از فایل مرجع به‌عنوان subject استفاده کنید); a command that names neither keeps
+  the class noun (استفاده به‌عنوان توالی query). GC skew after محتوای GC و when the two name the computed
+  values, not the tracks (اندازهٔ پنجره برای محتوای GC و GC skew); a track in a sentence is ترک GC skew.
 - **Loanwords** as Chromium and Microsoft spell them (فایل، پیکسل، پالت، گالری، اسلات، کپی، فیلتر); a
   Persian word where vendors use one (نشست، قلم، بارگیری). A loan noun takes the plural ‌ها (فایل‌ها،
   اسلات‌ها), never ـات; a noun after a number stays singular (2 فایل, Microsoft 4.1.11).
