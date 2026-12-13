@@ -6,7 +6,7 @@ import csv
 import logging
 from dataclasses import fields
 from pathlib import Path
-from typing import Literal, cast
+from typing import Literal, Sequence, cast
 
 import pandas as pd
 from pandas import DataFrame
@@ -280,18 +280,35 @@ def annotation_sets_from_dataframe(
     *,
     mode: Literal["circular", "linear"] | None = None,
 ) -> tuple[AnnotationSet, ...]:
-    """Validate a materialized table and preserve first set appearance order."""
+    """Validate a materialized table and preserve first set appearance order.
+
+    A refusal names the row at integer index ``i`` as row ``i + 2``, the line it holds in a TSV file whose
+    header is line 1; under another index, by its position the same way.
+    """
 
     if not isinstance(dataframe, DataFrame):
         raise ValidationError("Annotation table must be a pandas DataFrame.")
+    row_numbers = [
+        index + 2 if isinstance(index, int) else position + 2 for position, index in enumerate(dataframe.index)
+    ]
+    return _annotation_sets(dataframe, row_numbers, mode=mode)
+
+
+def _annotation_sets(
+    dataframe: DataFrame,
+    row_numbers: Sequence[int],
+    *,
+    mode: Literal["circular", "linear"] | None,
+) -> tuple[AnnotationSet, ...]:
+    """The sets of ``dataframe``; a refusal names row ``k`` by ``row_numbers[k]``."""
+
     header = _validate_header(dataframe.columns)
     unknown = [column for column in header if column not in ANNOTATION_TABLE_COLUMNS]
     normalized = dataframe.copy()
     normalized.columns = header
     normalized = normalized.loc[:, [column for column in header if column in ANNOTATION_TABLE_COLUMNS]]
     grouped: dict[str, list[RegionAnnotation]] = {}
-    for row_index, row in normalized.iterrows():
-        row_number = int(row_index) + 2 if isinstance(row_index, int) else len(sum(grouped.values(), [])) + 2
+    for row_number, (_index, row) in zip(row_numbers, normalized.iterrows()):
         set_id = _text(row, "set_id")
         annotation_id = _text(row, "id")
         if not set_id:
@@ -342,22 +359,26 @@ def read_annotation_table(
     try:
         # A ``"`` is part of the cell value and a whole-line ``#`` comment is skipped,
         # as in the other TSV tables (OV-24, OV-26).
+        # Without quoting a row is one line, and read_table_lines keeps each line's position: a refusal names
+        # the row by its line in the file.
         reader = csv.reader(read_table_lines(str(path)), delimiter="\t", quoting=csv.QUOTE_NONE)
-        rows = (row for row in reader if any(cell.strip() for cell in row))
-        header = _validate_header(next(rows, []))
+        rows = ((line, row) for line, row in enumerate(reader, start=1) if any(cell.strip() for cell in row))
+        header = _validate_header(next(rows, (1, []))[1])
         values = []
-        for row_number, row in enumerate(rows, start=2):
+        row_numbers = []
+        for row_number, row in rows:
             if len(row) != len(header):
                 raise ValidationError(
                     f"Annotation table row {row_number}: expected {len(header)} columns, got {len(row)}.",
                     diagnostic={"code": "TABLE_INVALID", "row": row_number, "columnCount": len(header)},
                 )
             values.append(row)
+            row_numbers.append(row_number)
     except ValidationError:
         raise
     except (OSError, UnicodeError, csv.Error) as exc:
         raise ValidationError(f"Unable to read annotation table {str(path)!r}: {exc}") from exc
-    return annotation_sets_from_dataframe(pd.DataFrame(values, columns=header), mode=mode)
+    return _annotation_sets(pd.DataFrame(values, columns=header), row_numbers, mode=mode)
 
 
 __all__ = [
