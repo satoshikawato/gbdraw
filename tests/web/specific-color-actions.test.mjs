@@ -833,7 +833,7 @@ const typeRowCommit = async ({ edit, commit = [], ...result }) => {
   // makes the commit prepare once more, and that second answer is not the one to read.
   s.setLegendPreparation(async (intents) => {
     if (live) return;
-    const prepared = await legend.prepareFileLegendEntries(intents, { ownedKeys: s.ownedKeys(), rekeyed: s.rekeyed(), typeRowsTakenOver: s.typeRowsTakenOver(), rowSources: s.rowSources(), defaultRowOf: s.defaultRowOf() });
+    const prepared = await legend.prepareFileLegendEntries(intents, { ownedKeys: s.ownedKeys(), rekeyed: s.rekeyed(), typeRowsTakenOver: s.typeRowsTakenOver(), rowSources: s.rowSources(), defaultRowOf: s.defaultRowOf(), legendOrder: s.legendOrder() });
     prepared.apply();
     const drawing = s.view.activeDrawing();
     live = {
@@ -846,7 +846,7 @@ const typeRowCommit = async ({ edit, commit = [], ...result }) => {
   assert.equal(await s.actions.commitSpecificRules(edit, ...commit), true);
   return live;
 };
-const BEFORE_A = [['other proteins', '#54bcf8'], ['tRNA [#ff0000]', '#ff0000'], ['tRNA', '#e6194b']];
+const BEFORE_A = [['tRNA [#ff0000]', '#ff0000'], ['other proteins', '#54bcf8'], ['tRNA', '#e6194b']];
 const JOINED = [['tRNA [#ff0000]', '#ff0000'], ['tRNA [#e6194b]', '#e6194b']];
 // OV-4040: Generate draws the new rule in the palette tRNA row's color as "tRNA [#e6194b]" and retires the
 // row "tRNA"; the records of that row go to the new key.
@@ -872,7 +872,7 @@ test('a rule of the type color value in its type row\'s name commits as the same
   assert.deepEqual(byPalette, byHex);
   // Feature b takes no rule here, so "other proteins" stays; the rule takes every tRNA feature, so the commit takes
   // the type row "tRNA" and lists the rule's row "tRNA [#e6194b]" in its place.
-  assert.deepEqual(byHex.keys, ['other proteins', 'tRNA [#ff0000]', 'tRNA [#e6194b]']);
+  assert.deepEqual(byHex.keys, ['tRNA [#ff0000]', 'other proteins', 'tRNA [#e6194b]']);
   assert.deepEqual(byHex.intents.map((intent) => [intent.caption, intent.color]), [['tRNA [#ff0000]', '#ff0000'], ['tRNA [#e6194b]', '#e6194b']]);
   assert.equal(byPalette.intents.some((intent) => intent.color === TYPE_COLOR_VALUE), false, 'an intent is in the applied color');
 });
@@ -1024,7 +1024,7 @@ const recolorBlueRed = (current) => current.map((rule) => (rule.color === '#0000
 test('a rule edit that joins a deleted rule row and a listed one keeps the joined row listed', async () => {
   const live = await typeRowCommit({ ...ALPHA_JOIN, edit: recolorBlueRed });
   assert.deepEqual(live.rekeyed, [['alpha [#ff0000]', 'alpha']], 'the deleted row\'s rules are drawn under "alpha"');
-  assert.deepEqual(live.keys, ['tRNA', 'alpha'], 'the Legend keys of `gbdraw circular`: the joined row is listed');
+  assert.deepEqual(live.keys, ['alpha', 'tRNA'], 'the Legend keys of `gbdraw circular`: the joined row is listed');
   assert.deepEqual(live.deleted, [], 'and the deletion of the row it joined goes');
 });
 test('Undo of a rule edit that joins a deleted rule row and a listed one deletes the row again', () => withDocument(async () => {
@@ -2535,7 +2535,7 @@ test('a rule commit keeps a shown rule row while another rule\'s match is not kn
   let live = null;
   s.setLegendPreparation(async (intents) => {
     if (live) return;
-    const prepared = await legend.prepareFileLegendEntries(intents, { ownedKeys: s.ownedKeys(), rekeyed: s.rekeyed(), typeRowsTakenOver: s.typeRowsTakenOver(), rowSources: s.rowSources(), defaultRowOf: s.defaultRowOf() });
+    const prepared = await legend.prepareFileLegendEntries(intents, { ownedKeys: s.ownedKeys(), rekeyed: s.rekeyed(), typeRowsTakenOver: s.typeRowsTakenOver(), rowSources: s.rowSources(), defaultRowOf: s.defaultRowOf(), legendOrder: s.legendOrder() });
     prepared.apply();
     const drawing = s.view.activeDrawing();
     live = {
