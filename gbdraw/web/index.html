@@ -380,14 +380,11 @@
         @media (prefers-reduced-motion: reduce) {
             .gbdraw-loader { animation: none; }
         }
-        .track-slot-geometry-grid {
-            display: grid;
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 0.25rem;
-        }
+        /* A track slot's enable box, then its id and renderer as a .track-slot-field-pairs cell: two to a row while the
+           renderer select holds its shown option whole (.hint-width-field), else the select takes a line of its own. */
         .track-slot-row-head {
             display: grid;
-            grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
+            grid-template-columns: auto minmax(0, 1fr);
             align-items: center;
             gap: 0.25rem;
         }
@@ -402,16 +399,19 @@
         .track-slot-row-menu > .action-menu-toggle {
             height: 1.5rem;
         }
+        /* The value field at least as wide as its "Auto" hint (its .hint-width-field cell), then the unit select. The
+           height and padding also reach the field's hidden copy, which takes the field's classes. */
         .circular-measure-controls {
             display: grid;
-            grid-template-columns: minmax(0, 1fr) 3.5rem;
+            grid-template-columns: 1fr 3.5rem;
             gap: 0.25rem;
         }
         .circular-measure-controls .form-input {
-            min-width: 0;
-            width: 100%;
             height: 1.5rem;
             padding: 0.2rem 0.25rem;
+        }
+        .circular-measure-controls > select {
+            min-width: 0;
         }
         .circular-measure-note {
             margin-top: 0.125rem;
@@ -422,8 +422,9 @@
         .track-slot-field {
             min-width: 0;
         }
-        /* A track slot's geometry fields, two to a row while each holds its automatic value whole (its cell takes the
-           value's width, .hint-width-field); a field that needs more takes a line of its own (.field-pairs). The gap
+        /* A track slot's fields, two to a row while each holds its text whole (a geometry field its automatic value, a
+           select its shown option: the cell takes the text's width, .hint-width-field; a label its longest word); a
+           field that needs more takes a line of its own (.field-pairs). The gap
            is the 0.25rem the rows had as grids (over .field-pairs' own, which css/tailwind.css, loaded later, sets), and
            a field keeps its content's width as a flex item. A value longer than the whole row gets the row (its copy
            stops at 100cqi, the row's width; `clip`, not `hidden`, so the copy keeps its width as the cell's minimum, a
@@ -4896,10 +4897,12 @@
                                                     </div>
                                                     <div class="track-slot-row-head">
                                                         <input type="checkbox" :checked="entry.slot.enabled" @change="setLinearTrackSlotEnabled(entry.slot, $event.target.checked, $event)" class="form-checkbox" :title="entry.slot.enabled ? t('Enabled') : t('Disabled')" :aria-label="t('Enable linear track slot {id}', { id: entry.slot.id })" :disabled="!semanticMutationAvailable">
-                                                        <input v-model.trim="entry.slot.id" :aria-label="t('Linear track slot id {id}', { id: entry.slot.id })" class="form-input px-1 py-0.5 text-[10px]" placeholder="slot_id" :title="t('Slot id')" :disabled="!semanticMutationAvailable">
-                                                        <select :value="entry.slot.renderer" @change="updateLinearTrackSlotRenderer(entry.slot, $event.target.value, $event)" :aria-label="t('Linear track renderer {id}', { id: entry.slot.id })" class="form-input px-1 py-0.5 text-[10px] min-w-0" :title="t('Renderer')" :disabled="!semanticMutationAvailable">
-                                                            <option v-for="renderer in linearTrackRenderers" :key="renderer" :value="renderer">{{ linearTrackRendererLabel(renderer) }}</option>
-                                                        </select>
+                                                        <div class="field-pairs track-slot-field-pairs">
+                                                            <input v-model.trim="entry.slot.id" :aria-label="t('Linear track slot id {id}', { id: entry.slot.id })" class="form-input min-w-0 px-1 py-0.5 text-[10px]" placeholder="slot_id" :title="t('Slot id')" :disabled="!semanticMutationAvailable">
+                                                            <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span><select :value="entry.slot.renderer" v-hint-width @change="updateLinearTrackSlotRenderer(entry.slot, $event.target.value, $event)" :aria-label="t('Linear track renderer {id}', { id: entry.slot.id })" class="form-input px-1 py-0.5 text-[10px]" :title="t('Renderer')" :disabled="!semanticMutationAvailable">
+                                                                <option v-for="renderer in linearTrackRenderers" :key="renderer" :value="renderer">{{ linearTrackRendererLabel(renderer) }}</option>
+                                                            </select></span>
+                                                        </div>
                                                         <div class="track-slot-row-actions">
                                                             <button :aria-label="t('Linear track slot {id} Move up within side', { id: entry.slot.id })" type="button" class="btn btn-secondary text-[10px] h-6 w-6 p-0" @click="moveLinearTrackSlot(entry.index, entry.index - 1, $event)" :disabled="!semanticMutationAvailable || (!canMoveLinearTrackSlot(entry.index, -1))" :title="t('Move up within side')"><i class="ph ph-arrow-up" aria-hidden="true"></i></button>
                                                             <button :aria-label="t('Linear track slot {id} Move down within side', { id: entry.slot.id })" type="button" class="btn btn-secondary text-[10px] h-6 w-6 p-0" @click="moveLinearTrackSlot(entry.index, entry.index + 1, $event)" :disabled="!semanticMutationAvailable || (!canMoveLinearTrackSlot(entry.index, 1))" :title="t('Move down within side')"><i class="ph ph-arrow-down" aria-hidden="true"></i></button>
@@ -5053,7 +5056,7 @@
                                                             <input v-model.trim="entry.slot.params.legend_label" :aria-label="t('Linear track slot {id} Track legend label', { id: entry.slot.id })" :aria-describedby="`help-linear-slot-density-legend-label-${entry.index}`" class="form-input px-1 py-0.5 text-[10px]" :placeholder="t('Legend label')" :disabled="!semanticMutationAvailable">
                                                         </div>
                                                     </div>
-                                                    <div v-if="entry.slot.renderer === 'dinucleotide_content' || entry.slot.renderer === 'dinucleotide_skew'" class="grid grid-cols-2 gap-1">
+                                                    <div v-if="entry.slot.renderer === 'dinucleotide_content' || entry.slot.renderer === 'dinucleotide_skew'" class="field-pairs track-slot-field-pairs">
                                                         <div class="track-slot-field">
                                                             <span class="track-slot-field-label">{{ t('dinucleotide') }} <help-tip :id="`help-linear-slot-dinucleotide-${entry.index}`" :text="t('Dinucleotide used for this content/skew track, such as GC or AT.')"></help-tip></span>
                                                             <input
@@ -5070,7 +5073,7 @@
                                                             <input v-model.trim="entry.slot.params.legend_label" :aria-label="t('Linear track slot {id} Track legend label', { id: entry.slot.id })" :aria-describedby="`help-linear-slot-legend-label-${entry.index}`" class="form-input px-1 py-0.5 text-[10px]" :placeholder="linearTrackSlotLegendLabelPlaceholder(entry.slot)" :disabled="!semanticMutationAvailable">
                                                         </div>
                                                     </div>
-                                                    <div v-if="entry.slot.renderer === 'dinucleotide_skew'" class="grid grid-cols-2 gap-1">
+                                                    <div v-if="entry.slot.renderer === 'dinucleotide_skew'" class="field-pairs track-slot-field-pairs">
                                                         <div class="flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-1 py-0.5">
                                                             <input
                                                                 type="color"
@@ -5080,7 +5083,7 @@
                                                                 @input="setLinearTrackSlotSkewColor(entry.slot, 'positive_color', $event.target.value)"
                                                                 :title="t('Positive skew color')" :aria-label="t('Linear track slot {id} Positive skew color', { id: entry.slot.id })"
                                                             >
-                                                            <span class="min-w-0 flex-1 truncate text-[9px] text-slate-500">{{ linearTrackSlotHasSkewColorOverride(entry.slot, 'positive_color') ? t('Custom +') : t('Inherited +') }}</span>
+                                                            <span class="flex-1 whitespace-nowrap text-[9px] text-slate-500">{{ linearTrackSlotHasSkewColorOverride(entry.slot, 'positive_color') ? t('Custom +') : t('Inherited +') }}</span>
                                                             <button :aria-label="t('Linear track slot {id} Inherit positive skew color', { id: entry.slot.id })"
                                                                 type="button"
                                                                 class="btn btn-secondary h-6 w-6 p-0 text-[10px]"
@@ -5098,7 +5101,7 @@
                                                                 @input="setLinearTrackSlotSkewColor(entry.slot, 'negative_color', $event.target.value)"
                                                                 :title="t('Negative skew color')" :aria-label="t('Linear track slot {id} Negative skew color', { id: entry.slot.id })"
                                                             >
-                                                            <span class="min-w-0 flex-1 truncate text-[9px] text-slate-500">{{ linearTrackSlotHasSkewColorOverride(entry.slot, 'negative_color') ? t('Custom -') : t('Inherited -') }}</span>
+                                                            <span class="flex-1 whitespace-nowrap text-[9px] text-slate-500">{{ linearTrackSlotHasSkewColorOverride(entry.slot, 'negative_color') ? t('Custom -') : t('Inherited -') }}</span>
                                                             <button :aria-label="t('Linear track slot {id} Inherit negative skew color', { id: entry.slot.id })"
                                                                 type="button"
                                                                 class="btn btn-secondary h-6 w-6 p-0 text-[10px]"
@@ -5111,10 +5114,10 @@
                                                 </div>
                                             </div>
                                         </div>
-                                        <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1">
-                                            <select v-model="linearTrackNewRenderer" :aria-label="t('New linear track renderer')" class="form-input py-1 text-[10px] min-w-0" :disabled="!semanticMutationAvailable">
+                                        <div class="flex flex-wrap items-center gap-1">
+                                            <span class="hint-width-field flex-grow"><span data-hint-width aria-hidden="true"></span><select v-model="linearTrackNewRenderer" v-hint-width :aria-label="t('New linear track renderer')" class="form-input py-1 text-[10px]" :disabled="!semanticMutationAvailable">
                                                 <option v-for="renderer in linearTrackRenderers" :key="renderer" :value="renderer">{{ linearTrackRendererLabel(renderer) }}</option>
-                                            </select>
+                                            </select></span>
                                             <button type="button" data-action-menu-list-fallback class="btn btn-secondary text-[10px] py-1 px-2 shrink-0" @click="addLinearTrackSlot(linearTrackNewRenderer, $event)" :disabled="!semanticMutationAvailable || Boolean(linearTrackAddBlockReason(linearTrackNewRenderer))" :title="linearTrackAddBlockReason(linearTrackNewRenderer) || t('Add track')">
                                                 <i class="ph ph-plus" aria-hidden="true"></i>
                                                 {{ t('Add track') }}
@@ -5310,17 +5313,20 @@
                                                             :title="circularTrackSlotSuppressMessage(entry.slot) || (entry.slot.enabled ? t('Enabled') : t('Disabled'))"
                                                             :aria-label="t('Enable circular track slot {id}', { id: entry.slot.id })"
                                                         >
-                                                        <input v-model.trim="entry.slot.id" :aria-label="t('Circular track slot id {id}', { id: entry.slot.id })" class="form-input px-1 py-0.5 text-[10px]" placeholder="slot_id" :disabled="!semanticMutationAvailable">
-                                                        <select
-                                                            :value="entry.slot.renderer"
-                                                            @change="updateCircularTrackSlotRenderer(entry.slot, $event.target.value, $event)"
-                                                            :aria-label="t('Circular track renderer {id}', { id: entry.slot.id })"
-                                                            class="form-input px-1 py-0.5 text-[10px] min-w-0"
-                                                         :disabled="!semanticMutationAvailable">
-                                                            <option v-for="renderer in circularTrackRenderers" :key="`slot-renderer-${renderer}`" :value="renderer">
-                                                                {{ circularTrackRendererLabel(renderer) }}
-                                                            </option>
-                                                        </select>
+                                                        <div class="field-pairs track-slot-field-pairs">
+                                                            <input v-model.trim="entry.slot.id" :aria-label="t('Circular track slot id {id}', { id: entry.slot.id })" class="form-input min-w-0 px-1 py-0.5 text-[10px]" placeholder="slot_id" :disabled="!semanticMutationAvailable">
+                                                            <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span><select
+                                                                :value="entry.slot.renderer"
+                                                                v-hint-width
+                                                                @change="updateCircularTrackSlotRenderer(entry.slot, $event.target.value, $event)"
+                                                                :aria-label="t('Circular track renderer {id}', { id: entry.slot.id })"
+                                                                class="form-input px-1 py-0.5 text-[10px]"
+                                                                :disabled="!semanticMutationAvailable">
+                                                                <option v-for="renderer in circularTrackRenderers" :key="`slot-renderer-${renderer}`" :value="renderer">
+                                                                    {{ circularTrackRendererLabel(renderer) }}
+                                                                </option>
+                                                            </select></span>
+                                                        </div>
                                                         <div class="track-slot-row-actions">
                                                             <button :aria-label="t('Circular track slot {id} Move outward', { id: entry.slot.id })" type="button" class="btn btn-secondary text-[10px] h-6 w-6 p-0" @click="moveCircularTrackSlot(entry.index, entry.index - 1, $event)" :disabled="Boolean(circularTrackSlotMoveAvailability(entry.index)) || (!canMoveCircularTrackSlot(entry.index, -1))" :title="t('Move outward')"><i class="ph ph-arrow-up" aria-hidden="true"></i></button>
                                                             <button :aria-label="t('Circular track slot {id} Move inward', { id: entry.slot.id })" type="button" class="btn btn-secondary text-[10px] h-6 w-6 p-0" @click="moveCircularTrackSlot(entry.index, entry.index + 1, $event)" :disabled="Boolean(circularTrackSlotMoveAvailability(entry.index)) || (!canMoveCircularTrackSlot(entry.index, 1))" :title="t('Move inward')"><i class="ph ph-arrow-down" aria-hidden="true"></i></button>
@@ -5348,7 +5354,7 @@
                                                             <div class="truncate text-[9px] text-slate-500">{{ circularTrackSlotDisplayMeta(entry.slot) }}</div>
                                                         </div>
                                                     </div>
-                                                    <div class="track-slot-geometry-grid">
+                                                    <div class="field-pairs track-slot-field-pairs">
                                                         <circular-measure-input
                                                             v-for="field in ['width', 'radius']"
                                                             :key="field"
@@ -5462,7 +5468,7 @@
                                                     <details class="track-slot-more" :data-track-slot-more="entry.slot.id" :open="circularTrackSlotOptionsOpen(entry.slot)" @toggle="setCircularTrackSlotOptionsOpen(entry.slot, $event)">
                                                         <summary class="cursor-pointer text-[10px] text-slate-500"><span class="sr-only">{{ t('Circular track slot {id}', { id: entry.slot.id }) }}{{ ' ' }}</span><span>{{ circularTrackSlotOptionsSummary(entry.slot) }}<span v-if="entry.slot.inner_gap_px || entry.slot.outer_gap_px" class="text-slate-700">{{ ' ' }}{{ t('· gaps set') }}</span><span v-if="entry.slot.renderer === 'dinucleotide_skew' && (circularTrackSlotHasSkewColorOverride(entry.slot, 'positive_color') || circularTrackSlotHasSkewColorOverride(entry.slot, 'negative_color'))" class="text-slate-700">{{ ' ' }}{{ t('· custom colors') }}</span></span></summary>
                                                         <div class="mt-1 space-y-1">
-                                                            <div v-if="entry.slot.renderer === 'dinucleotide_content' || entry.slot.renderer === 'dinucleotide_skew'" class="grid grid-cols-2 gap-1">
+                                                            <div v-if="entry.slot.renderer === 'dinucleotide_content' || entry.slot.renderer === 'dinucleotide_skew'" class="field-pairs track-slot-field-pairs">
                                                                 <div class="track-slot-field">
                                                                     <span class="track-slot-field-label">{{ t('dinucleotide') }} <help-tip :id="`help-circular-slot-dinucleotide-${entry.index}`" :text="t('Dinucleotide used for this content/skew track, such as GC or AT.')"></help-tip></span>
                                                                     <input v-committed-value="entry.slot.params.nt" @input="setCircularTrackSlotNt(entry.slot, $event.target.value)" :aria-label="t('Circular track slot {id} Track dinucleotide', { id: entry.slot.id })" :aria-describedby="`help-circular-slot-dinucleotide-${entry.index}`" class="form-input px-1 py-0.5 text-[10px]" :placeholder="circularDrawingDinucleotide()" :disabled="!semanticMutationAvailable">
@@ -5492,7 +5498,7 @@
                                                                     </div>
                                                                 </div>
                                                             </div>
-                                                        <div v-if="entry.slot.renderer === 'dinucleotide_skew'" class="grid grid-cols-2 gap-1">
+                                                        <div v-if="entry.slot.renderer === 'dinucleotide_skew'" class="field-pairs track-slot-field-pairs">
                                                             <div class="flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-1 py-0.5">
                                                                 <input
                                                                     type="color"
@@ -5502,7 +5508,7 @@
                                                                     @input="setCircularTrackSlotSkewColor(entry.slot, 'positive_color', $event.target.value)"
                                                                     :title="t('Positive skew color')" :aria-label="t('Circular track slot {id} Positive skew color', { id: entry.slot.id })"
                                                                 >
-                                                                <span class="min-w-0 flex-1 truncate text-[9px] text-slate-500">{{ circularTrackSlotHasSkewColorOverride(entry.slot, 'positive_color') ? t('Custom +') : t('Inherited +') }}</span>
+                                                                <span class="flex-1 whitespace-nowrap text-[9px] text-slate-500">{{ circularTrackSlotHasSkewColorOverride(entry.slot, 'positive_color') ? t('Custom +') : t('Inherited +') }}</span>
                                                                 <button :aria-label="t('Circular track slot {id} Inherit positive skew color', { id: entry.slot.id })"
                                                                     type="button"
                                                                     class="btn btn-secondary h-6 w-6 p-0 text-[10px]"
@@ -5520,7 +5526,7 @@
                                                                     @input="setCircularTrackSlotSkewColor(entry.slot, 'negative_color', $event.target.value)"
                                                                     :title="t('Negative skew color')" :aria-label="t('Circular track slot {id} Negative skew color', { id: entry.slot.id })"
                                                                 >
-                                                                <span class="min-w-0 flex-1 truncate text-[9px] text-slate-500">{{ circularTrackSlotHasSkewColorOverride(entry.slot, 'negative_color') ? t('Custom -') : t('Inherited -') }}</span>
+                                                                <span class="flex-1 whitespace-nowrap text-[9px] text-slate-500">{{ circularTrackSlotHasSkewColorOverride(entry.slot, 'negative_color') ? t('Custom -') : t('Inherited -') }}</span>
                                                                 <button :aria-label="t('Circular track slot {id} Inherit negative skew color', { id: entry.slot.id })"
                                                                     type="button"
                                                                     class="btn btn-secondary h-6 w-6 p-0 text-[10px]"
@@ -5534,12 +5540,12 @@
                                                     </details>
                                                 </div>
                                             </div>
-                                            <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1">
-                                                <select v-model="circularTrackNewRenderer" :aria-label="t('New circular track renderer')" class="form-input py-1 text-[10px] min-w-0" :disabled="!semanticMutationAvailable">
+                                            <div class="flex flex-wrap items-center gap-1">
+                                                <span class="hint-width-field flex-grow"><span data-hint-width aria-hidden="true"></span><select v-model="circularTrackNewRenderer" v-hint-width :aria-label="t('New circular track renderer')" class="form-input py-1 text-[10px]" :disabled="!semanticMutationAvailable">
                                                     <option v-for="renderer in circularTrackRenderers" :key="`new-slot-${renderer}`" :value="renderer">
                                                         {{ circularTrackRendererLabel(renderer) }}
                                                     </option>
-                                                </select>
+                                                </select></span>
                                                 <button
                                                     type="button"
                                                     data-action-menu-list-fallback
@@ -10379,9 +10385,9 @@
     <div class="track-slot-field circular-measure-field">
         <label :for="controlId" class="track-slot-field-label">{{ label }}</label>
         <div class="circular-measure-controls">
-            <input :id="controlId" :disabled="disabled" type="text" inputmode="decimal" v-model.trim="valueText"
-                   :aria-label="valueName" :aria-describedby="describedBy"
-                   :aria-invalid="view.invalid ? 'true' : 'false'" :placeholder="t('Auto')" class="form-input">
+            <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span><input :id="controlId" :disabled="disabled" type="text" inputmode="decimal" v-model.trim="valueText"
+                   v-hint-width :aria-label="valueName" :aria-describedby="describedBy"
+                   :aria-invalid="view.invalid ? 'true' : 'false'" :placeholder="t('Auto')" class="form-input"></span>
             <select v-model="selectedUnit" :disabled="disabled" :aria-label="unitName"
                     :aria-describedby="describedBy" class="form-input">
                 <option value="px">px</option>
