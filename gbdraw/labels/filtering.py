@@ -60,9 +60,11 @@ def _refuse_missing_values(df: DataFrame, required_cols: list[str], filepath: st
     if null_rows.empty:
         return
     row = null_rows.iloc[0]
+    line = int(null_rows.index[0]) + 1
     missing = [c for c in required_cols if pd.isna(row[c])]
     raise ValidationError(
-        f"Missing values in '{filepath}' at line {int(null_rows.index[0]) + 1}. Missing columns: {missing}."
+        f"Missing values in '{filepath}' at line {line}. Missing columns: {missing}.",
+        diagnostic={"code": "TABLE_INVALID", "reason": "REQUIRED", "row": line},
     )
 
 
