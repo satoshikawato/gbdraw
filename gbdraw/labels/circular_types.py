@@ -117,9 +117,7 @@ class CircularLabel(_CircularLabelRequired, total=False):
       keeps from a label of its side on one text line, which every later pass
       that moves it keeps too;
     - leader: ``leader_start_x``, ``leader_start_y``, ``leader_contact`` (a
-      contact as fractions of the ink box), ``leader_bend`` (where a radial
-      leader leaves the radial line at its feature's angle, outside the band
-      when the label has the room; ``circular_leaders.leader_polyline``);
+      contact as fractions of the ink box);
     - radial placement: ``placement``, ``placed_angle_deg``, ``text_x``,
       ``text_y``, ``rotation_deg``, ``text_anchor``, ``dominant_baseline``,
       ``oriented_corners``, ``aabb_local``;
@@ -143,7 +141,6 @@ class CircularLabel(_CircularLabelRequired, total=False):
     leader_start_x: float
     leader_start_y: float
     leader_contact: tuple[float, float]
-    leader_bend: Point
     placement: Literal["radial"]
     placed_angle_deg: float
     text_x: float

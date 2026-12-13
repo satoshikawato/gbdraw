@@ -14,15 +14,18 @@ from ..layout.text_geometry import (
     segment_intersects_polygon,
 )
 from ..svg.circular_arcs import position_turn_angle, position_turn_rad
-from .circular_leaders import leader_crossing_count, leader_segments
+from .circular_leaders import (
+    RADIAL_CLEARANCE_PX as _RADIAL_CLEARANCE_PX,
+    band_exit_radius,
+    leader_crossing_count,
+    leader_segments,
+    slant_room_px,
+)
 from .fit import overlapping_pairs
 from .circular_types import CircularLabel, CircularLabelLayoutResult
 
 _TAU = 2.0 * math.pi
 _ANGLE_EPSILON = 1e-9
-_RADIAL_CLEARANCE_PX = 4.0
-# A leader whose bend would lie this close to its feature end runs straight to its elbow (OV-3841).
-_BEND_MIN_PX = 0.5
 _CONVERGENCE_LIMIT = 256
 # Radius growth at or below this is none: the assembly stops growing the
 # canvas, and an inner side waits for growth only above it (OV-694).
@@ -74,22 +77,6 @@ def _radius_of_point(x_coord: float, y_coord: float) -> float:
     return math.hypot(float(x_coord), float(y_coord))
 
 
-def _slant_room_px(label: CircularLabel) -> float:
-    """How far, radially, a leader slants toward its label: half its feature's lane, the room the slant took inside
-    the lane when it started at the feature's centre (OV-3841)."""
-
-    return max(_RADIAL_CLEARANCE_PX, label["feature_center_radius_px"] - label["feature_inner_radius_px"])
-
-
-def _band_exit_radius(label: CircularLabel) -> float:
-    """Where a leader leaves its feature band at its feature's angle: ``_RADIAL_CLEARANCE_PX`` past the band's edge on
-    the label's side (OV-3841)."""
-
-    if label.get("is_inner", False):
-        return max(0.0, label["band_inner_radius_px"] - _RADIAL_CLEARANCE_PX)
-    return label["band_outer_radius_px"] + _RADIAL_CLEARANCE_PX
-
-
 def _outer_base_anchor(label: CircularLabel, outer_reserved_radius_px: float) -> float:
     """The text radius of an outer label: past its elbow, its feature, the reserved rows, and the band's exit by the
     slant room, so its leader bends outside the band (OV-3841)."""
@@ -100,7 +87,7 @@ def _outer_base_anchor(label: CircularLabel, outer_reserved_radius_px: float) ->
     return max(
         elbow_radius + _RADIAL_CLEARANCE_PX,
         feature_outer + _RADIAL_CLEARANCE_PX,
-        _band_exit_radius(label) + _slant_room_px(label) + _RADIAL_CLEARANCE_PX,
+        band_exit_radius(label) + slant_room_px(label) + _RADIAL_CLEARANCE_PX,
         configured_minimum,
         float(outer_reserved_radius_px) + _RADIAL_CLEARANCE_PX,
     )
@@ -124,7 +111,7 @@ def _inner_base_anchor(label: CircularLabel) -> float:
         0.0,
         min(
             _inner_limit_anchor(label),
-            _band_exit_radius(label) - _slant_room_px(label) - _RADIAL_CLEARANCE_PX,
+            band_exit_radius(label) - slant_room_px(label) - _RADIAL_CLEARANCE_PX,
         ),
     )
 
@@ -266,18 +253,6 @@ def _make_placed_label(
         elbow_radius = max(0.0, text_anchor_radius_px - _RADIAL_CLEARANCE_PX)
     elbow_x = elbow_radius * radial_x
     elbow_y = elbow_radius * radial_y
-    # The leader leaves its feature at the feature's angle and slants toward its label only over the slant room before
-    # its elbow; that starts outside the band when the label has the room, else inside it (OV-3841).
-    anchor_x, anchor_y = label["feature_anchor_x"], label["feature_anchor_y"]
-    anchor_radius = math.hypot(anchor_x, anchor_y)
-    exit_radius = _band_exit_radius(label)
-    if is_inner:
-        bend_radius = min(anchor_radius, max(exit_radius, elbow_radius + _slant_room_px(label)))
-    else:
-        bend_radius = max(anchor_radius, min(exit_radius, elbow_radius - _slant_room_px(label)))
-    label.pop("leader_bend", None)
-    if anchor_radius > 0.0 and abs(bend_radius - anchor_radius) > _BEND_MIN_PX:
-        label["leader_bend"] = (anchor_x * bend_radius / anchor_radius, anchor_y * bend_radius / anchor_radius)
 
     label.update(
         {
