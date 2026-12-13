@@ -250,7 +250,7 @@ jobs:
           cache-dependency-path: pyproject.toml
 
       - name: Install core test dependencies
-        run: python -m pip install -e ".[export,typecheck]" pytest pytest-timeout pytest-xdist "pytest-cov>=7.0" Pillow
+        run: python -m pip install -e ".[export,typecheck,fuzz]" pytest pytest-timeout pytest-xdist "pytest-cov>=7.0" Pillow
 
       - name: Install the managed LOSAT runtime
         uses: ./.github/actions/managed-losat
@@ -312,7 +312,7 @@ jobs:
           cache-dependency-path: pyproject.toml
 
       - name: Install core test dependencies
-        run: python -m pip install -e ".[export,typecheck]" pytest pytest-timeout pytest-xdist Pillow
+        run: python -m pip install -e ".[export,typecheck,fuzz]" pytest pytest-timeout pytest-xdist Pillow
 
       - name: Install the managed LOSAT runtime
         uses: ./.github/actions/managed-losat
@@ -436,7 +436,7 @@ jobs:
           cache-dependency-path: pyproject.toml
 
       - name: Install Gallery test dependencies
-        run: python -m pip install -e ".[export]" pytest pytest-timeout Pillow
+        run: python -m pip install -e ".[export,fuzz]" pytest pytest-timeout Pillow
 
       - name: Install the managed LOSAT runtime
         uses: ./.github/actions/managed-losat
@@ -1188,6 +1188,19 @@ jobs:
           python -m pytest tests/
           -m "slow and not browser"
           --timeout=600
+          --durations=30
+
+      # The reader fuzz with new random examples (tests/utils/reader_fuzz.py);
+      # pull requests and dev pushes run its fixed examples with Core. 8 to
+      # 11 CPU minutes, spread over the runner's cores test by test.
+      - name: Run the reader fuzz with fresh examples
+        timeout-minutes: 15
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GBDRAW_FUZZ_PROFILE: fresh
+        run: >-
+          python -m pytest tests/test_reader_fuzz_*.py
+          -n auto --dist load
           --durations=30
 
       - name: Verify reference outputs are unchanged
