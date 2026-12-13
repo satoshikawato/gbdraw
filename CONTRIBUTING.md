@@ -180,6 +180,13 @@ and every Playwright configuration run it at start; a plain `node --test` run
 and other tools do not, so run it once after you clone, and again after each
 rebase or merge of `dev` that changes either manifest.
 
+A Playwright spec reads these files, and the four Gallery output folders,
+inside a test, never at module load: `playwright test --list` loads the specs
+without the global setup, and the CI impact job lists them in a checkout that
+lacks the files. `tests/ci/release-files.test.mjs` lists every Playwright
+configuration with the files and folders absent, on every machine, so a spec
+that reads one at load fails there.
+
 When a file cannot be placed, a pytest or Playwright run in CI (where the `CI`
 environment variable is set) stops before any test runs and names the missing
 files, as every CI job that installs gbdraw does in its "Fetch the files kept

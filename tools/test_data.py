@@ -31,6 +31,7 @@ usage:
   python tools/test_data.py upload
   python tools/test_data.py prune [--apply] [--remote NAME]
   python tools/test_data.py trim-gallery-cache
+  python tools/test_data.py paths
 """
 
 from __future__ import annotations
@@ -1011,6 +1012,11 @@ def main(argv: list[str] | None = None) -> int:
     prune_parser.add_argument("--apply", action="store_true", help="Delete them.")
     prune_parser.add_argument("--remote", default="origin", help="The remote whose branches and tags keep assets.")
     commands.add_parser(
+        "paths",
+        help="Print the path of every file a Release keeps, then each folder that holds only such files"
+        " (ending in /), one per line.",
+    )
+    commands.add_parser(
         "trim-gallery-cache",
         help="Delete the Gallery cache entries the Gallery manifest does not name (CI, before saving the cache).",
     )
@@ -1029,6 +1035,10 @@ def main(argv: list[str] | None = None) -> int:
         return prune(remote=args.remote, apply=args.apply)
     if args.command == "trim-gallery-cache":
         trim_gallery_cache()
+        return 0
+    if args.command == "paths":
+        folders = sorted(f"{folder}/" for collection in collections() for folder in collection.folders)
+        print("\n".join([*sorted(item.path for item in release_files()), *folders]))
         return 0
     missing = fetch()
     for item in missing:
