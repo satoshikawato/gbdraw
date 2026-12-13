@@ -1893,11 +1893,18 @@ def test_circular_region_label_takes_a_place_of_its_fewest_conflicts_where_the_f
             "--circular_track_slot", "gc_content:dinucleotide_content@side=inside",
         ),
     )
+    first = {label.annotation_id: label for labels in passes[0][1].values() for label in labels}
+    first_over = {place.annotation_id: place.place_bp for over in passes[0][2].over_feature_letters.values() for place in over}
+    # First drawn near its midpoint, over "AAA family ATPase"; the feature labels cannot make way there.
+    assert first_over.keys() == {"late"} and abs(first_over["late"] - 26_130) < 50, first_over
     obstacles, drawn_by_slot, not_clear = passes[-1]
     letters = [part for label in obstacles.labels for part in label.parts]
     drawn = {label.annotation_id: label for labels in drawn_by_slot.values() for label in labels}
     assert drawn.keys() == {"late", "early", "third"}
     assert not not_clear.over_feature_letters
+    # It is drawn at another place along its region, not where it was first drawn with the feature labels moved
+    # further away from it.
+    assert math.dist((drawn["late"].x, drawn["late"].y), (first["late"].x, first["late"].y)) > 1.0
     assert not any(convex_polygons_intersect(a, b) for label in drawn.values() for a in label.parts for b in letters)
     messages = [str(warning.message) for warning in caught]
     assert not any("region label overlap" in message for message in messages), messages
