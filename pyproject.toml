@@ -38,9 +38,12 @@ dependencies = [
 [project.optional-dependencies]
 export = ["cairosvg"]
 typecheck = ["mypy==2.4.1"]
+# 6.168.5 is the last hypothesis release that supports Python 3.10.
+fuzz = ["hypothesis==6.168.5"]
 dev = [
     "build",
     "cairosvg",
+    "gbdraw[fuzz]",
     "gbdraw[typecheck]",
     "jsonschema>=4.18",
     "Pillow",

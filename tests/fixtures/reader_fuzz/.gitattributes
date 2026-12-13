@@ -1,0 +1,2 @@
+# Saved fuzz inputs are byte-exact: no line-ending or text conversion.
+* -text
