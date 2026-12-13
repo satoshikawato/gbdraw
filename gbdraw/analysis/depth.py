@@ -476,9 +476,11 @@ def _intervals_overlap_or_go_back(rows: DataFrame, last_ends: dict[str, int]) ->
     ``last_ends`` holds each reference's last end so far and is updated. Rows of
     a reference must come in increasing order without overlapping, as
     ``bedtools genomecov`` writes them and ``bedGraphToBigWig`` requires: then
-    no base is named twice.
+    no base is named twice. No rows (a file without any) neither overlap nor go back.
     """
 
+    if rows.empty:
+        return False
     names = rows["reference_name"]
     order = np.argsort(names.cat.codes.to_numpy(), kind="stable")
     codes = names.cat.codes.to_numpy()[order]
