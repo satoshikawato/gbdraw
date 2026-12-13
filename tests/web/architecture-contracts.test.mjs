@@ -503,18 +503,17 @@ test('production rendering crosses the canonical request and Worker boundary', (
     new Map([['app/run-analysis.js', 1]])
   );
   assert.deepEqual(directImports.get('app/run-analysis.js')?.has('services/diagram-generation.js'), true);
-  // The payload is the canonical request and its resources, and may carry the names Load gave the resources' files,
-  // read from the same envelope (a Loaded file is staged under them, as the depth reader reads its format from them).
-  const canonicalPayloadCall = /runDiagramGeneration\s*\(\s*\{\s*request:\s*canonical\.renderRequest,\s*resources:\s*canonical\.resources(?:,\s*resourceNames:\s*committedResourceReadNameMap\(\s*\{\s*webFiles:\s*canonical\.webFiles,\s*resources:\s*canonical\.resources\s*\}\s*\))?\s*\}\s*(?=\)|,\s*\{\s*onProgress\s*:)/s;
+  // The payload is the canonical request, its resources, and the names Load gave the resources' files, read from the
+  // same envelope (a Loaded file is staged under them, as the depth reader reads its format from them).
+  const canonicalPayloadCall = /runDiagramGeneration\s*\(\s*\{\s*request:\s*canonical\.renderRequest,\s*resources:\s*canonical\.resources,\s*resourceNames:\s*committedResourceReadNameMap\(\s*\{\s*webFiles:\s*canonical\.webFiles,\s*resources:\s*canonical\.resources\s*\}\s*\)\s*\}\s*(?=\)|,\s*\{\s*onProgress\s*:)/s;
   assert.match(productionSources.get('app/run-analysis.js'), canonicalPayloadCall);
   const names = 'resourceNames: committedResourceReadNameMap({ webFiles: canonical.webFiles, resources: canonical.resources })';
   for (const ending of [')', ', { onProgress: observer })']) {
-    for (const payload of ['request: canonical.renderRequest, resources: canonical.resources',
-      `request: canonical.renderRequest, resources: canonical.resources, ${names}`]) {
-      assert.match(`runDiagramGeneration({ ${payload} }${ending}`, canonicalPayloadCall);
-    }
+    assert.match(`runDiagramGeneration({ request: canonical.renderRequest, resources: canonical.resources, ${names} }${ending}`,
+      canonicalPayloadCall);
   }
   for (const call of [
+    'runDiagramGeneration({ request: canonical.renderRequest, resources: canonical.resources })',
     'runDiagramGeneration({ request: alternateRequest, resources: canonical.resources })',
     'runDiagramGeneration({ request: canonical.renderRequest, resources: alternateResources })',
     'runDiagramGeneration({ request: canonical.renderRequest, resources: canonical.resources, argv: [] })',
