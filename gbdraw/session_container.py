@@ -55,6 +55,14 @@ SESSION_CONTAINER_NO_DOCUMENT_MESSAGE = "This file is not a gbdraw Session: it h
 SESSION_FILE_UNREADABLE = {"code": "INPUT_UNREADABLE"}
 SESSION_JSON_INVALID = {"code": "INPUT_INVALID", "field": "schema", "reason": "JSON_FORMAT"}
 SESSION_RESOURCES_INVALID = {"code": "INPUT_INVALID", "field": "schema", "reason": "FIELDS"}
+# What each SessionContainerError code states, as the Web's container reader
+# (services/session-container.js) and Session reader state the same refusal.
+SESSION_CONTAINER_INVALID = {
+    "damaged": {"code": "INPUT_INVALID", "field": "schema", "reason": "CONTAINER_DAMAGED"},
+    "no-document": {"code": "INPUT_INVALID", "field": "schema", "reason": "CONTAINER_NO_DOCUMENT"},
+    "invalid-json": SESSION_JSON_INVALID,
+    "unsupported-version": {"code": "INPUT_INVALID", "field": "schema", "reason": "SESSION_VERSION_UNSUPPORTED"},
+}
 
 # Every entry gets the same time, system and permissions, so the bytes depend
 # on the content and the zlib build only. The Web writer gives its entries the
@@ -90,7 +98,8 @@ class SessionContainerError(ValidationError):
     document, a document that is not JSON (container or JSON Session), or a
     container whose document is of a version older than the current one.
 
-    ``code`` names the refusal; the vectors give the text of each per surface.
+    ``code`` names the refusal; the vectors give the text of each per surface,
+    and :data:`SESSION_CONTAINER_INVALID` its diagnostic.
     """
 
     def __init__(self, code: SessionContainerErrorCode, path: Path, *, version: int | None = None) -> None:
@@ -98,7 +107,8 @@ class SessionContainerError(ValidationError):
             SESSION_CONTAINER_NO_DOCUMENT_MESSAGE if code == "no-document"
             else invalid_session_json_message(path) if code == "invalid-json"
             else unsupported_session_version_message(version) if code == "unsupported-version"
-            else SESSION_CONTAINER_DAMAGED_MESSAGE
+            else SESSION_CONTAINER_DAMAGED_MESSAGE,
+            diagnostic=SESSION_CONTAINER_INVALID[code],
         )
         self.code: SessionContainerErrorCode = code
 

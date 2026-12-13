@@ -225,7 +225,8 @@ def _web_block(start: str) -> str:
 
 def test_python_diagnostic_vocabulary_matches_the_web_wording_owner():
     web_codes = set(re.findall(r"\b([A-Z][A-Z0-9_]+): \[", _web_block("const DEFINITIONS")))
-    web_reasons = set(re.findall(r"\b([A-Z][A-Z0-9_]+): '", _web_block("const REASONS")))
+    # A reason is worded by a quoted text or by a generated message constant.
+    web_reasons = set(re.findall(r"\b([A-Z][A-Z0-9_]+): (?:'|[A-Z][A-Z0-9_]+\b)", _web_block("const REASONS")))
     text = WEB_WORDING.read_text(encoding="utf-8")
     context_block = text[text.index("const contextFor") : text.index("export const normalizeUserFacingError")]
     web_context_keys = (
