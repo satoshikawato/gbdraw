@@ -678,6 +678,7 @@ under "Cited ids without a record".
   - `tests/fixtures/legend_names.json`
   - `tests/test_legend_row_names.py`
   - `tests/web/legend-row-names.test.mjs`
+  - `tests/web/legend-sync.test.mjs`
   - `tests/web/live-generate-parity-legend.playwright.spec.js`
   - `tests/web/live-generate-parity-track-data.playwright.spec.js`
 

@@ -2032,7 +2032,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   assert.equal(twoItems.legendRenameDialog.joinsTarget, false);
   assert.match(twoItems.legendRenameDialog.reason, /draws a different feature type, so the two cannot be merged/);
   assert.deepEqual([twoItems.legendRenameDialog.keepBothName, twoItems.legendRenameDialog.targetNameAfter], ['tRNA (2)', 'tRNA (1)']);
-  // Rename with a free name: the rename runs again with it and applies, the scope chosen before kept.
+  // Rename with a free name: the rename runs again with it and applies (a popup case below checks the scope).
   const renamed = ontoTrna('#e8b441');
   await renamed.renameActions.renameLegendEntry(1, 'tRNA');
   renamed.legendRenameDialog.renameTo = '  rRNA 12S ';
@@ -2057,6 +2057,42 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   await again.renameActions.handleLegendRenameChoice('cancel');
   assert.equal(again.legendRenameDialog.show, false);
   assert.equal(again.committed.length, 0, 'Cancel after a Rename that asked again changes nothing');
+  // Rename to a name of the renamed row itself (the numbered name the Legend draws for it) is no rename, as in the
+  // row's name field: two rRNA rows in two swatches, drawn "rRNA (1)" and "rRNA (2)"; "rRNA (2)" renamed onto
+  // "tRNA", then Rename with "rRNA (2)" changes nothing: the dialog closes, no rule, no History step.
+  const rrnaRows = { 'rRNA [#71ee7d]': ['rRNA', 'rRNA (1)'], 'rRNA [#aabbcc]': ['rRNA', 'rRNA (2)'] };
+  const ownName = build({
+    entries: [{ caption: 'tRNA', color: '#e8b441', featureIds: ['t1'] }, { caption: 'rRNA [#71ee7d]', color: '#71ee7d', featureIds: ['r1'] },
+      { caption: 'rRNA [#aabbcc]', color: '#aabbcc', featureIds: ['r2'] }],
+    order: ['tRNA', 'rRNA [#71ee7d]', 'rRNA [#aabbcc]'],
+    features: [trna, { ...trna, id: 'r1', svg_id: 'r1', type: 'rRNA', legendCaption: 'rRNA [#71ee7d]' },
+      { ...trna, id: 'r2', svg_id: 'r2', type: 'rRNA', legendCaption: 'rRNA [#aabbcc]' }],
+    legendRowIsNamed: (key, typed) => typed === key || (rrnaRows[key] ?? []).includes(typed),
+    findLegendRowNamed: (typed) => ({ tRNA: 'tRNA', 'rRNA (1)': 'rRNA [#71ee7d]', 'rRNA (2)': 'rRNA [#aabbcc]' })[typed] ?? null
+  });
+  const ownNameCaptions = ownName.stateLegendEntries.value.map(({ caption }) => caption);
+  await ownName.renameActions.renameLegendEntry(2, 'tRNA');
+  assert.deepEqual([ownName.legendRenameDialog.show, ownName.legendRenameDialog.mode], [true, 'target']);
+  ownName.legendRenameDialog.renameTo = 'rRNA (2)';
+  await ownName.renameActions.handleLegendRenameChoice('rename');
+  assert.equal(ownName.legendRenameDialog.show, false, 'a name of the row itself closes the dialog');
+  assert.deepEqual([ownName.committed, ownName.checkpoints], [[], []], 'a name of the row itself writes no rule and no History step');
+  assert.deepEqual(ownName.stateLegendEntries.value.map(({ caption }) => caption), ownNameCaptions, 'no row is renamed');
+  // Rename keeps the scope chosen before: in a feature's popup, "This feature only", then a name that conflicts, then
+  // Rename with a free name: only that feature takes the name, the other feature of its row keeps the row's.
+  const leuA = { ...trna, legendCaption: 'Leu A' };
+  const onlyThis = build({ entries: [{ caption: 'Leu A', color: '#e8b441', featureIds: ['t1', 't3'] }, { caption: 'Leu B', color: '#71ee7d', featureIds: ['t2'] }],
+    order: ['Leu A', 'Leu B'], features: [leuA, { ...leuA, id: 't3', svg_id: 't3' }, { ...trna, id: 't2', svg_id: 't2', legendCaption: 'Leu B' }],
+    clicked: { svg_id: 't1', feat: leuA, legendName: 'Leu B', appliedLegendName: 'Leu A' }, findLegendRowNamed: rowsNamed('Leu B') });
+  await onlyThis.renameActions.handleLegendNameCommit();
+  await onlyThis.renameActions.handleLegendRenameChoice('single');
+  assert.deepEqual([onlyThis.legendRenameDialog.show, onlyThis.legendRenameDialog.mode], [true, 'target']);
+  onlyThis.legendRenameDialog.renameTo = 'Leu C';
+  await onlyThis.renameActions.handleLegendRenameChoice('rename');
+  assert.equal(onlyThis.legendRenameDialog.show, false, 'a free name applies and closes the dialog');
+  assert.equal(onlyThis.committed.length, 1, 'Rename is one rule commit, one History step');
+  assert.deepEqual(onlyThis.committed[0].filter(({ cap }) => cap === 'Leu C').map(({ val }) => val), ['^t1@record-1$'],
+    '"This feature only" kept: only the clicked feature takes the name');
 
   // OV-4133 (PD-OI-061): a Legend Name Conflict choice whose rule commit is
   // refused closes the dialog and leaves the rows as before the choice; the

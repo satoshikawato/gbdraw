@@ -387,6 +387,15 @@ const drawnByDefault = (drawing, features) => {
   };
 };
 
+// Whether `typed` names the renamed row itself other than by its key: its name or the name the Legend draws for it
+// (`isNamed`, the Legend owner's `legendRowIsNamed`). Such a name is no rename; the row's key, typed, names a renamed
+// row back (OV-1216).
+/**
+ * @param {LegendRowIsNamedPort} isNamed
+ * @param {string} key The row's key. @param {string} name The row's name. @param {string} typed
+ */
+const namesRowItself = (isNamed, key, name, typed) => typed === name || (typed !== key && isNamed(key, typed));
+
 // The types whose default colors draw a Legend row's drawers (`legendRowDrawers`), once each: the default colors its
 // color edit sets.
 /** @param {ReadonlyArray<{ type: string | null }>} rows @returns {string[]} */
@@ -1526,11 +1535,14 @@ export const createFeatureColorActions = ({
 
       // PD-OI-061 scenario revision 6: Rename runs the rename again with the dialog's other name, in the scope
       // chosen before; a name that conflicts too asks again, in this dialog. A pick from the popup's list named
-      // the group it joins; another name joins none.
+      // the group it joins; another name joins none. A name of the renamed row itself, as in its name field, is
+      // no rename: it closes the dialog.
       if (choice === 'rename') {
+        const renameTo = normalizeCaption(legendRenameDialog.renameTo);
+        const oldCaption = normalizeCaption(pendingRequest.oldCaption);
         await continueLegendRenameRequest(drawing, {
           ...pendingRequest,
-          newCaption: normalizeCaption(legendRenameDialog.renameTo),
+          newCaption: namesRowItself(legendRowIsNamed, pendingRequest.sourceKey, oldCaption, renameTo) ? oldCaption : renameTo,
           joinGroup: undefined,
           targetResolution: null
         });
@@ -1550,8 +1562,7 @@ export const createFeatureColorActions = ({
     const key = legendEntryKey(entry);
     // The row's name or drawn name is no rename; its key names a renamed row back (OV-1216). The name is the one
     // the Legend draws (`legendEntryName`), also a type's name on its "other" row (V-OD27).
-    if (!requestedCaption || requestedCaption === normalizeCaption(legendEntryName(entry))
-      || (requestedCaption !== key && legendRowIsNamed(key, requestedCaption))) {
+    if (!requestedCaption || namesRowItself(legendRowIsNamed, key, normalizeCaption(legendEntryName(entry)), requestedCaption)) {
       return;
     }
 
