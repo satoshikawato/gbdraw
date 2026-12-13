@@ -1828,6 +1828,21 @@ _REGION_CASES = {
     "adjacent_feature_third": (((1000, 1015, "tRNA-Leu with a long product name", 1), (3000, 3300, "photosystem II protein D1", 1)),
                                ((1000, 1100, "First region with a long label"), (1120, 1220, "Second region with a long label"),
                                 (1200, 1300, "Third region with a long label")), 10.0),
+    # Two short labels drawn higher (their ``label_offset``), each over one of two stacked feature labels, which
+    # both need a new row; and a pair far from them whose labels meet.
+    "two_rows_far_pair": (((1000, 1015, "tRNA-Leu with a long product name", 1), (1300, 1315, "tRNA-Pro with a long product name", 1),
+                           (3000, 3300, "photosystem II protein D1", 1)),
+                          ((700, 720, "Ra label", {"label_offset": 12}), (1500, 1520, "Rb label", {"label_offset": 45}),
+                           (4000, 4100, "Third region with a long label"), (4120, 4220, "Fourth region with a long label")), 10.0),
+    # Three labels drawn higher, whose feature labels need new rows: the second label's request moves two, the
+    # second of them to a row the first label's request moves a feature label to.
+    "three_requests_one_row": (((875, 890, "tRNA-Pro with a long product name 0", 1), (925, 940, "tRNA-Leu with a long product name 1", 1),
+                                (1425, 1440, "tRNA-Leu with a long product name 2", 1), (1525, 1540, "tRNA-Ser long name 3", 1),
+                                (2025, 2040, "tRNA-Ser long name 4", 1), (2225, 2240, "tRNA-Pro with a long product name 5", 1),
+                                (3000, 3300, "photosystem II protein D1", 1)),
+                               ((2330, 2350, "A long region label here0", {"label_offset": 45}),
+                                (1460, 1480, "Region B with a very long label1", {"label_offset": 60}),
+                                (550, 570, "Rc2", {"label_offset": 24})), 10.0),
 }
 
 
@@ -2189,6 +2204,44 @@ def test_a_region_label_move_kept_after_an_earlier_move_is_left_out_passes_only_
     assert messages == [
         "adjacent_feature_third: 3 region labels do not fit at 10 px (2 region label overlaps). The figure is drawn."
     ]
+
+
+def test_two_region_labels_whose_feature_labels_need_new_rows_put_them_in_rows_of_their_own() -> None:
+    """The short labels each meet one of two stacked feature labels, which move to new rows. The second move is
+    measured with the first feature label in the row the first move asks for, so the two feature labels do not
+    meet there: the figure keeps both moves and the far pair's move past each other, and does not warn."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    drawing, messages = _region_case("two_rows_far_pair", style=RegionAnnotationStyle())
+    labels = _region_labels_with_their_marks(drawing)
+    root = ElementTree.fromstring(drawing.tostring())
+    parents = {child: parent for parent in root.iter() for child in parent}
+    feature_labels = [
+        _text_ink_box(text, parents)
+        for text in root.iter()
+        if text.tag.endswith("text") and text.attrib.get("data-label-feature-id") and (text.text or "").startswith("tRNA")
+    ]
+
+    assert labels["r3"][0][3] <= labels["r2"][0][1]
+    for annotation_id in ("r2", "r3"):
+        (left, _top, right, _bottom), spans = labels[annotation_id]
+        assert any(left < end and right > start for start, end in spans), annotation_id
+    assert len(feature_labels) == 2 and not _ink_boxes_meet(*feature_labels)
+    assert messages == [] and label_fit_report(drawing) is None
+
+
+def test_every_feature_label_move_of_a_request_is_measured_with_the_moves_requested_before_it() -> None:
+    """The second label's request moves two feature labels to new rows; the second of them, measured with the
+    first move only, would go to the row where the first label's request puts another feature label, over its
+    letters. Measured with that move too, it goes one row further: the figure keeps every request and does not
+    warn."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    drawing, messages = _region_case("three_requests_one_row", style=RegionAnnotationStyle())
+
+    assert messages == [] and label_fit_report(drawing) is None
 
 
 @pytest.mark.timeout(60)

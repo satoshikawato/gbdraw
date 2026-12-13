@@ -4870,15 +4870,15 @@ def _checked_linear_build(
 
     A figure whose region labels request room (feature labels in a new row,
     LP-D82 ``RGN-YIELD-ROW``, or a region label moved past the letters of
-    another) is assembled once more with it, and that figure is kept when
+    another), each request measured past the moves the requests before it ask
+    for, is assembled once more with it, and that figure is kept when
     ``keeps_feature_label_rows`` accepts it. Otherwise one request per
     conflict that figure still has is left out
     (``FeatureLabelRows.left_out_by``: the request of the label in conflict,
     or, when it requested nothing, the requests that moved a region label or a
     feature label over it), the other labels propose their
     requests again past the labels before them where these are drawn
-    (``LabelRoomProposal``), and those are tried the same way, so a request
-    that clears its label is kept whatever another request does. Each try
+    (``LabelRoomProposal``), and those are tried the same way. Each try
     leaves out at least one request more; when none can be named, or no label
     requests room, the first figure is drawn. A
     requested figure width sets the sequence width (D-09) by measuring that
