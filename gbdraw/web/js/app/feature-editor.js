@@ -317,9 +317,9 @@ export const createFeatureEditor = ({
     applyColorToSelectedFeatures: colorActions.applyColorToSelectedFeatures,
     applyStrokeToSelectedFeatures: colorActions.applyStrokeToSelectedFeatures,
     setFeatureColor: colorActions.setFeatureColor,
-    legendRowDefaultColorType: colorActions.legendRowDefaultColorType,
-    preparedLegendRowDefaultColorType: colorActions.preparedLegendRowDefaultColorType,
-    setLegendRowDefaultColor: colorActions.setLegendRowDefaultColor,
+    legendRowDefaultColorChanges: colorActions.legendRowDefaultColorChanges,
+    preparedLegendRowDefaultColorTypes: colorActions.preparedLegendRowDefaultColorTypes,
+    setLegendRowColor: colorActions.setLegendRowColor,
     attachSvgFeatureHandlers: featureSvgActions.attachSvgFeatureHandlers,
     preparePairwiseInteractionAffordances:
       featureSvgActions.preparePairwiseInteractionAffordances,

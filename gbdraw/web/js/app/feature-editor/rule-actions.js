@@ -1,6 +1,6 @@
 // @ts-check
 /** @import { DrawingState, WebState } from '../../state.js' */
-/** @import { KeptLegendRow, LegendRow } from '../../services/drawing/paint.js' */
+/** @import { LegendRow } from '../../services/drawing/paint.js' */
 /** @import { PythonLegendKey } from '../../services/legend-svg.js' */
 /** @import { FeatureLegendRows, RuleLegendIntent, RuleRowColor, SpecificColorRule, SpecificRuleBuild } from '../../services/specific-color-rules.js' */
 /** @import { AskChoice, NoticeRequest, ShowNotice } from '../app-messages.js' */
@@ -103,7 +103,7 @@ import {
  * @typedef {(intents: RuleLegendIntent[], options?: { drawing?: DrawingState, ownedKeys?: ReadonlySet<PythonLegendKey>,
  *   isCurrent?: () => boolean, placement?: import('../legend/entry-actions.js').LegendRowPlacement | null,
  *   rekeyed?: ReadonlyMap<PythonLegendKey, PythonLegendKey>, typeRowsTakenOver?: ReadonlySet<PythonLegendKey>,
- *   legendOrder?: readonly PythonLegendKey[] | null,
+ *   rowSources?: ReadonlyMap<PythonLegendKey, ReadonlySet<PythonLegendKey>>, legendOrder?: readonly PythonLegendKey[] | null,
  *   defaultRowOf?: import('../legend/entry-actions.js').DefaultRowOf, rowTypeOf?: import('../legend/entry-actions.js').RowTypeOf
  * }) => Promise<PreparedFileLegend | false>} PrepareFileLegendEntriesPort
  */
@@ -282,8 +282,10 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
   // the displayed Result, under the key the displayed Result draws them in
   // (`ruleLegendCaptions`, as the Legend panel keys them; so it retires the
   // row Generate drew; a rule that colors no feature there draws no row, and a
-  // palette row of its name and color is not its own, OV-2187; while a match
-  // is not known, every current rule's row), the listed rows of the Python
+  // palette row of its name and color is not its own, OV-2187, nor is a type
+  // row the candidate table still draws first that the rule only joins,
+  // OV-4214; while a match is not known, every current rule's row), the
+  // listed rows of the Python
   // rows the rules take (`takenKeys`, OV-310), and the keys of
   // `retiredLegendIntents`, rows this commit replaces, which are no renderer
   // rows for the N-06 caption allocation. `ownedCaptions` are those keys with
@@ -292,7 +294,8 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
   // (`addedLegendCaptions`). `removedRuleRows` are
   // the rows of current rules that no candidate rule names, drawn or not;
   // `rekeyed` are the rows both rule tables hold under another key (OV-645),
-  // and `typeRowsTakenOver` the type rows a re-keyed rule row takes (OV-4043).
+  // `typeRowsTakenOver` the type rows a re-keyed rule row takes (OV-4043), and
+  // `rowSources` the current rows whose features each candidate row draws.
   /**
    * @param {DrawingState} drawing
    * @param {readonly Partial<SpecificColorRule>[]} candidateRules
@@ -300,7 +303,7 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
    */
   const candidateLegendIntents = (drawing, candidateRules, retiredLegendIntents) => {
     const displayed = displayedLegendRowContext(state, drawing);
-    const { rendererRows, takenKeys, intents, rekeyed, typeRowsTakenOver } = ruleCommitLegendRows({
+    const { rendererRows, typeRowKeys, takenKeys, intents, rekeyed, typeRowsTakenOver, rowSources } = ruleCommitLegendRows({
       ...displayed,
       rules: [...drawing.manualSpecificRules, ...candidateRules,
         ...retiredLegendIntents.map(intent => ({ cap: intent.caption, color: intent.color }))]
@@ -324,7 +327,7 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
     };
     // Each drawn rule row in the fill it draws (`ruleRowFills`): a rule of the type color value in its type's color.
     const drawnRuleKeys = rulesInFills(currentMatches.known ? captioned.filter(currentMatches.rows.drawsRow) : captioned, fills)
-      .map(row => displayedKey(row));
+      .map(row => displayedKey(row)).filter((key) => !typeRowKeys.has(key));
     /** @type {readonly LegendRow[]} */
     const listed = drawing.legendEntries.value;
     const takenRowKeys = listed.map(entry => legendEntryKey(entry)).filter(key => takenKeys.has(key));
@@ -339,6 +342,7 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
       removedRuleRows: ruleRows.filter(row => !candidateCaptions.has(row.caption)),
       rekeyed,
       typeRowsTakenOver,
+      rowSources,
       rendererRows,
       fills,
       defaultRowOf: nextDefaultRowOf({ rules: candidateRules, features: displayed.features, palette: displayed.palette }),
@@ -632,7 +636,7 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
     const current = () => !state.sessionOperationAvailability() && isCurrent()
       && isRuleInputCurrent(candidate.snapshot);
     if (!current()) return false;
-    const { intents, ownedKeys, ownedCaptions, removedRuleRows, rekeyed, typeRowsTakenOver, rendererRows, fills, defaultRowOf, rowTypeOf } = candidateLegendIntents(drawing, candidate.rules, previousLegendIntents);
+    const { intents, ownedKeys, ownedCaptions, removedRuleRows, rekeyed, typeRowsTakenOver, rowSources, rendererRows, fills, defaultRowOf, rowTypeOf } = candidateLegendIntents(drawing, candidate.rules, previousLegendIntents);
     // OV-2194, OV-2247, OV-2248 (Owner 2026-10-29): Python's answer is where
     // Generate draws each row from the next table; its rule rows are keyed as
     // the commit keys them, each for the type Python names (a rule for every
@@ -653,14 +657,15 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
       : { caption: placedKey, after: legendPlacement.at };
     const order = !legendOrder || placement ? null : legendOrder.map((row) => (
       typeof row === 'string' ? /** @type {PythonLegendKey} */ (row) : commitKey(candidate.rules[row.rule], row.type)));
-    const legend = await prepareFileLegendEntries(intents.filter(intent => !drawing.deletedLegendEntries.value
-      .some((/** @type {KeptLegendRow} */ entry) => (entry.originalCaption || entry.caption) === intent.caption)), {
+    // The Legend owner leaves out the rows deleted after the commit (OV-4130).
+    const legend = await prepareFileLegendEntries(intents, {
       drawing,
       ownedKeys,
       isCurrent: current,
       placement,
       rekeyed: inPlace,
       typeRowsTakenOver,
+      rowSources,
       legendOrder: order,
       defaultRowOf,
       rowTypeOf

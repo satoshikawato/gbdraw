@@ -320,8 +320,7 @@ for (const queued of [false, true]) test(`Apply to all on a palette row sets the
   setup_.state.legendColorOverrides.CDS = '#999999';
   assert.equal(await setup_.preparation.prepare([]), true);
   await setup_.pick('#123456');
-  assert.equal(setup_.featureStyleScopeDialog.defaultColorType, 'CDS');
-  assert.equal(setup_.featureStyleScopeDialog.replacedDefaultColor, null);
+  assert.deepEqual(setup_.featureStyleScopeDialog.defaultColorChanges, [{ type: 'CDS', replacedColor: null }]);
   const undoCount = setup_.history.getUndoCount();
   setup_.stages.length = 0;
   await setup_.choices.scope('caption');
@@ -351,8 +350,7 @@ test('the scope dialog of a palette row names the user default color it replaces
   const setup_ = setup({ siblings: true, savedRules: [], userColors: { CDS: '#aaaaaa' } });
   assert.equal(await setup_.preparation.prepare([]), true);
   await setup_.pick('#123456');
-  assert.equal(setup_.featureStyleScopeDialog.defaultColorType, 'CDS');
-  assert.equal(setup_.featureStyleScopeDialog.replacedDefaultColor, '#aaaaaa');
+  assert.deepEqual(setup_.featureStyleScopeDialog.defaultColorChanges, [{ type: 'CDS', replacedColor: '#aaaaaa' }]);
 });
 
 // A rule draws one of the row's features (p3): "Apply to all" writes
@@ -361,7 +359,7 @@ test('Apply to all on a row a rule draws a feature of keeps writing rules', asyn
   const setup_ = setup({ siblings: true, savedRules: [savedRule] });
   assert.equal(await setup_.preparation.prepare([savedRule]), true);
   await setup_.pick('#123456');
-  assert.equal(setup_.featureStyleScopeDialog.defaultColorType, null);
+  assert.deepEqual(setup_.featureStyleScopeDialog.defaultColorChanges, []);
   await setup_.choices.scope('caption');
   assert.equal(setup_.stages.includes('setDefaultColor'), false);
   assert.equal(setup_.stages.includes('commitSpecificRules'), true);
@@ -376,7 +374,7 @@ test('Apply to all follows the dialog: no default-color line at open keeps the r
   const setup_ = setup({ siblings: true, savedRules: [savedRule] });
   await setup_.pick('#123456');
   assert.equal(setup_.featureStyleScopeDialog.show, true);
-  assert.equal(setup_.featureStyleScopeDialog.defaultColorType, null);
+  assert.deepEqual(setup_.featureStyleScopeDialog.defaultColorChanges, []);
   setup_.manualSpecificRules.splice(0);
   setup_.stages.length = 0;
   await setup_.choices.scope('caption');
