@@ -15268,11 +15268,11 @@ touched the track stack decides, as the receipt of `PD-OI-2203` defines it.
 With Use custom stack Off, Add and Duplicate put no row into an untouched
 track stack, and turning Use custom stack On rebuilds it from the simple
 settings with a row for every track; this holds for a track stack loaded
-from a Session too, except as the Accepted residual risk of `PD-OI-2203`
-says. A track stack the user touched is used as it is, as before. This
-record's Accepted residual risk stays, every other term of this record
-stays, and nothing else is retired. The approval is quoted in the Revision
-#2203 entry of `PD-OI-2203`.
+from a Session too, except one saved by a Web before #2144, as the Accepted
+residual risk of `PD-OI-2203` says. A track stack the user touched is used
+as it is, as before. This record's Accepted residual risk stays, every
+other term of this record stays, and nothing else is retired. The approval
+is quoted in the Revision #2203 entry of `PD-OI-2203`.
 
 ### PD-OI-127: Session file container
 
