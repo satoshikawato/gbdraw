@@ -349,7 +349,7 @@ const hasExcludedAncestor = (textEl) => Boolean(textEl.closest(EXCLUDED_GROUP_SE
 // they carry, in document order (OV-3735).
 /** @typedef {ReadonlyMap<Element, ReadonlyMap<string, readonly SVGLineElement[]>>} PhasedLeaderIndex */
 /** @param {Element} svg @returns {PhasedLeaderIndex} */
-const indexPhasedLeaderLines = (svg) => {
+export const indexPhasedLeaderLines = (svg) => {
   const leaderGroups = svg.querySelectorAll('g[id="label_leaders"], g[id^="label_leaders_"]');
   /** @type {Map<Element, Map<string, SVGLineElement[]>>} */
   const index = new Map();
@@ -370,14 +370,16 @@ const indexPhasedLeaderLines = (svg) => {
 };
 
 /** @param {SVGTextElement} textEl @param {() => PhasedLeaderIndex} leaderIndex @returns {SVGLineElement | null} */
-const getPhasedCircularFeatureLine = (textEl, leaderIndex) => {
+export const getPhasedCircularFeatureLine = (textEl, leaderIndex) => {
   const textGroup = textEl.closest('g[id="label_text"], g[id^="label_text_"]');
   if (!textGroup) return null;
   const featureId = String(textEl.getAttribute(LABEL_FEATURE_ID_ATTRIBUTE) || '').trim();
   if (!featureId) return null;
-  // The leader layer draws two parts per label, both bound to its feature:
-  // bend to letters, then bend to feature.
-  return leaderIndex().get(textGroup)?.get(featureId)?.[1] || null;
+  // The leader layer (render/groups/circular/labels.py) binds every part of a
+  // label's leader to its feature and draws them from the elbow: to the
+  // letters, then back along the route to the feature. The last part ends on
+  // the feature, however many bends the route has (OV-4290).
+  return leaderIndex().get(textGroup)?.get(featureId)?.at(-1) || null;
 };
 
 /** @param {SVGSVGElement} svg @param {SVGTextElement} textEl @param {() => PhasedLeaderIndex} leaderIndex */
