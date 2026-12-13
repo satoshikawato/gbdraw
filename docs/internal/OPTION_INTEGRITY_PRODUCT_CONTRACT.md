@@ -16086,6 +16086,87 @@ Decision Owner `satoshikawato`'s replies to the campaign
   that implement it are in the same pull request, and the Review is
   `REQUIRED`.
 
+### PD-OI-<PR>: Order and orient the records of a Circular figure by length or by a reference genome, resolved once
+
+- Concern key: `diagram-generation.circular-record-order`
+- Scenario revision: `1`
+- Supersedes: none. It extends the One circle record of `PD-OI-019` without
+  amending it, and its receipt's May retire retires the One circle INFO line
+  that ignores `--multi_record_position`.
+- Status: `ACCEPTED`
+- Selected outcome: `A ORDER-RESOLVED-ONCE`
+- Normative outcome: exactly the complete approved `PRODUCT_DECISION` receipt
+  and its nine-field JSON representation below.
+- Decision source: its Revision #<PR> entry below. The receipt and JSON below
+  reproduce all nine fields of the approved receipt without translation or
+  additional terms. The runtime that implements it merges with it (static
+  Product Contract co-change); this record supplies no runtime acceptance
+  evidence.
+- Receipt SHA-256 (UTF-8, excluding the final newline):
+  `70fdfaebb4b22525d74dfeb8a9c451b791d250b93ef40d466c2348f89a26ac4b`.
+
+```text
+PRODUCT_DECISION
+Concern: diagram-generation.circular-record-order（Circular の複数レコードの描く順と向きを、長さか参照ゲノムで決める）
+Scenario revision: 1
+Choice: A ORDER-RESOLVED-ONCE
+  - コマンドに --record_order（file、length、reference。既定は file）、--order_reference（参照ゲノムのファイル）、--order_reference_hits（BLAST の表形式 6/7 の表）を加える。Python では CircularDiagramOptions の record_order。One circle と Multi-Record Canvas のどちらにも効く。
+  - length は描く長さの長い順、同じ長さはファイルの順。
+  - reference は各レコードを、そのヒットの整列長の合計が最も大きい参照レコードへ、その上のヒットの整列長で重みをつけた中央の位置に置き、参照レコードの順、位置、ファイルの順に並べる。ヒットのないレコードは最後にファイルの順で置く。ヒットは比較のしきい値を通ったものだけを数える。
+  - reference は、そのレコードの逆向きのヒットが整列長の半分を超えるときにレコードを裏返す（逆相補）。ちょうど半分かヒットがなければ向きを変えない。利用者が裏返したレコードはそのまま。
+  - ヒットの表がなければ gbdraw が LOSATN で描くレコードと参照ゲノムを比べる。検索に失敗したら図を描かずに検索のメッセージを示す。表に描くレコードにも参照にもないレコードの名前があれば、その名前を示して止める。
+  - 決まった順と向きは、描くレコードの位置（multiRecordPositions）と各レコードの Reverse に書き込み、Session はそれを保存する。Session を開いても検索はしない。
+  - --record_order が file 以外のとき、--multi_record_position か records table の行が順を示していれば止める。
+  - Web では One circle でも Record Order の一覧を行の選択なしで出し、各行に Reverse のチェックを置く。一覧の上の「Order by length」と「Order by reference…」は一覧とチェックを書き換え、1 回の Undo で戻る。そのあとは手で変えられ、自動では並べ直さない。
+  - 裏返したレコードはレコードの帯で名前の後に（−）を付ける。目盛りの数字はそのレコードのファイル上の位置で、裏返したレコードでは時計回りに減る。
+  - 新しい英語の語と文は英語で加え、ほかの言語へは翻訳の一括作業で訳す。
+Rationale: D-12（2026-11-08）で 1 つの円は既定でファイルの順、参照ゲノムの順を設定で選べると決まり、D-15 で参照の入力は Linear の比較と同じ入力と決まった。順と向きを一度決めて既存の位置と Reverse に書けば、Session の形式を変えずに結果を手で直せる。
+Must preserve: 既定（ファイルの順、元の向き）の図と Session。1 レコードの図と Multi-Record Canvas の既存の図。Record Order と Reverse の既存の操作。PD-OI-019 の One circle の選択と三つの設定。
+May retire: One circle で --multi_record_position を無視するという INFO 行（以後は順として読む）。
+Accepted residual risk: コマンドでは規則に逆らって元の向きを強制できない（順と向きを records table で明示して --record_order を使わない）。レコードを足したあとはボタンを押し直すまで新しいレコードは最後に描かれる。
+Owner: satoshikawato
+Decision date: 2026-12-13
+```
+
+```json
+{
+  "concern": "diagram-generation.circular-record-order（Circular の複数レコードの描く順と向きを、長さか参照ゲノムで決める）",
+  "scenarioRevision": 1,
+  "choice": "A ORDER-RESOLVED-ONCE\n  - コマンドに --record_order（file、length、reference。既定は file）、--order_reference（参照ゲノムのファイル）、--order_reference_hits（BLAST の表形式 6/7 の表）を加える。Python では CircularDiagramOptions の record_order。One circle と Multi-Record Canvas のどちらにも効く。\n  - length は描く長さの長い順、同じ長さはファイルの順。\n  - reference は各レコードを、そのヒットの整列長の合計が最も大きい参照レコードへ、その上のヒットの整列長で重みをつけた中央の位置に置き、参照レコードの順、位置、ファイルの順に並べる。ヒットのないレコードは最後にファイルの順で置く。ヒットは比較のしきい値を通ったものだけを数える。\n  - reference は、そのレコードの逆向きのヒットが整列長の半分を超えるときにレコードを裏返す（逆相補）。ちょうど半分かヒットがなければ向きを変えない。利用者が裏返したレコードはそのまま。\n  - ヒットの表がなければ gbdraw が LOSATN で描くレコードと参照ゲノムを比べる。検索に失敗したら図を描かずに検索のメッセージを示す。表に描くレコードにも参照にもないレコードの名前があれば、その名前を示して止める。\n  - 決まった順と向きは、描くレコードの位置（multiRecordPositions）と各レコードの Reverse に書き込み、Session はそれを保存する。Session を開いても検索はしない。\n  - --record_order が file 以外のとき、--multi_record_position か records table の行が順を示していれば止める。\n  - Web では One circle でも Record Order の一覧を行の選択なしで出し、各行に Reverse のチェックを置く。一覧の上の「Order by length」と「Order by reference…」は一覧とチェックを書き換え、1 回の Undo で戻る。そのあとは手で変えられ、自動では並べ直さない。\n  - 裏返したレコードはレコードの帯で名前の後に（−）を付ける。目盛りの数字はそのレコードのファイル上の位置で、裏返したレコードでは時計回りに減る。\n  - 新しい英語の語と文は英語で加え、ほかの言語へは翻訳の一括作業で訳す。",
+  "rationale": "D-12（2026-11-08）で 1 つの円は既定でファイルの順、参照ゲノムの順を設定で選べると決まり、D-15 で参照の入力は Linear の比較と同じ入力と決まった。順と向きを一度決めて既存の位置と Reverse に書けば、Session の形式を変えずに結果を手で直せる。",
+  "mustPreserve": "既定（ファイルの順、元の向き）の図と Session。1 レコードの図と Multi-Record Canvas の既存の図。Record Order と Reverse の既存の操作。PD-OI-019 の One circle の選択と三つの設定。",
+  "mayRetire": "One circle で --multi_record_position を無視するという INFO 行（以後は順として読む）。",
+  "acceptedResidualRisk": "コマンドでは規則に逆らって元の向きを強制できない（順と向きを records table で明示して --record_order を使わない）。レコードを足したあとはボタンを押し直すまで新しいレコードは最後に描かれる。",
+  "owner": "satoshikawato",
+  "decisionDate": "2026-12-13"
+}
+```
+
+#### Revision #<PR>
+
+`PD-OI-<PR>` is added (`A ORDER-RESOLVED-ONCE`, concern
+`diagram-generation.circular-record-order`). It comes from the Product
+Decision Owner `satoshikawato`'s reply:
+
+- Choice and receipt (`2026-12-13`). A Claude Code session (`qbatch-20261213`)
+  asked, as Q5 of a page of questions to the Owner,
+  「1 つの円（One circle）に描く複数レコードを、長い順や参照ゲノムの順に並べる設定の形（Q-C4）」,
+  with three options: A resolves the order and orientation once and writes
+  them to the record positions and each record's Reverse (recommended); B
+  keeps Record order as a setting in the Session and re-orders at every
+  Generate; C adds length order now and reference order and flipping later.
+  The page showed the complete receipt as
+  「受領文 1（Q5 が A のとき。決定日は承認の日を入れます）」. The Owner answered
+  「Q1=C Q1b=1本 Q2=A Q3=A Q4=ハローなしでも文字の背景を半透明の塗りつぶしにすればよくね？てか前そうだったよね？ Q5=A 受領文1=承認 Q6=A Q7=Aというか、リネームする選択肢を設けて。 Q8=b Q8b=A Q9=B 受領文2=承認 受領文3=承認 Q10=B Q11=A Q12=A Q13=A」
+  (Claude Code session `1c2dafdd`, 2026-12-13 12:22 JST), which chose A and
+  approved the receipt.
+- The shown text's SHA-256 (of the file as shown, with its final newline) is `7a7e342f0e1e44ec766b5fbfbd330d264ded721f4170feac409854e01e6c2252`; the recorded text, with the approval
+  date `2026-12-13` filled in, has `70fdfaebb4b22525d74dfeb8a9c451b791d250b93ef40d466c2348f89a26ac4b`. It extends the One circle record
+  of `PD-OI-019` without amending it. No other record is amended.
+- This change is a static Product Contract co-change: the runtime and tests
+  that implement it are in the same pull request, and the Review is
+  `REQUIRED`.
+
 ## Acceptance contract catalog
 
 | Contract | Required meaning |
