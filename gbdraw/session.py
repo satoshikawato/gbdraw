@@ -31,7 +31,7 @@ from gbdraw.session_contract import (
 from gbdraw.io.table_text import legacy_table_rows
 from gbdraw.render.export_limits import DEFAULT_PNG_DPI
 from gbdraw.render.output_paths import OutputExistsError, preflight_output_paths
-from gbdraw.session_container import SessionResourceSource
+from gbdraw.session_container import SESSION_RESOURCES_INVALID, SessionResourceSource
 from gbdraw.session_io import (
     CURRENT_FEATURE_CATALOG_SCHEMA,
     SEQUENCE_FEATURE_CATALOG_SCHEMA,
@@ -2682,30 +2682,36 @@ def _check_embedded_resource(resource_id: object, entry: Mapping[str, object]) -
     unknown = fields - _EMBEDDED_RESOURCE_REQUIRED_FIELDS - _EMBEDDED_RESOURCE_OPTIONAL_FIELDS
     if missing:
         raise SessionResourceError(
-            f"Canonical resource {resource_id!r} is missing field(s): " + ", ".join(sorted(missing)) + "."
+            f"Canonical resource {resource_id!r} is missing field(s): " + ", ".join(sorted(missing)) + ".",
+            diagnostic=SESSION_RESOURCES_INVALID,
         )
     if unknown:
         raise SessionResourceError(
-            f"Canonical resource {resource_id!r} has unknown field(s): " + ", ".join(sorted(unknown)) + "."
+            f"Canonical resource {resource_id!r} has unknown field(s): " + ", ".join(sorted(unknown)) + ".",
+            diagnostic=SESSION_RESOURCES_INVALID,
         )
     encoding = entry.get("encoding")
     # A tuple compares by equality: a stored encoding need not be hashable.
     if encoding not in ("base64", DEPTH_FILE_ENCODING):
         raise SessionResourceError(
-            f"Canonical resource {resource_id!r} has unsupported encoding {encoding!r}."
+            f"Canonical resource {resource_id!r} has unsupported encoding {encoding!r}.",
+            diagnostic=SESSION_RESOURCES_INVALID,
         )
     if encoding == "base64" and not isinstance(entry.get("data"), str):
         raise SessionResourceError(
-            f"Canonical resource {resource_id!r} requires base64 string data."
+            f"Canonical resource {resource_id!r} requires base64 string data.",
+            diagnostic=SESSION_RESOURCES_INVALID,
         )
     if encoding == DEPTH_FILE_ENCODING and not isinstance(entry.get("data"), Mapping):
         raise SessionResourceError(
-            f"Canonical depth resource {resource_id!r} requires an object payload."
+            f"Canonical depth resource {resource_id!r} requires an object payload.",
+            diagnostic=SESSION_RESOURCES_INVALID,
         )
     size = entry.get("size")
     if not isinstance(size, int) or isinstance(size, bool) or size < 0:
         raise SessionResourceError(
-            f"Canonical resource {resource_id!r} has invalid size metadata."
+            f"Canonical resource {resource_id!r} has invalid size metadata.",
+            diagnostic=SESSION_RESOURCES_INVALID,
         )
 
 

@@ -1459,3 +1459,28 @@ def test_a_session_resource_of_an_unsupported_encoding_is_refused(tmp_path: Path
         load_session_document(path)
 
     assert str(refused.value) == f"Canonical resource 'resource-0001' has unsupported encoding {encoding!r}."
+
+
+@pytest.mark.parametrize(
+    ("edit", "message"),
+    (
+        (lambda resource: resource.pop("kind"), "Canonical resource 'resource-0001' is missing field(s): kind."),
+        (lambda resource: resource.update(sha1="0"), "Canonical resource 'resource-0001' has unknown field(s): sha1."),
+        (lambda resource: resource.update(encoding={}), "Canonical resource 'resource-0001' has unsupported encoding {}."),
+        (lambda resource: resource.update(data=7), "Canonical resource 'resource-0001' requires base64 string data."),
+        (
+            lambda resource: resource.update(encoding="gbdraw-depth-table-v1", data="text"),
+            "Canonical depth resource 'resource-0001' requires an object payload.",
+        ),
+        (lambda resource: resource.update(size=-1), "Canonical resource 'resource-0001' has invalid size metadata."),
+    ),
+    ids=("missing-field", "unknown-field", "encoding", "base64-data", "depth-data", "size"),
+)
+def test_a_damaged_embedded_session_resource_is_a_session_resource_error(tmp_path: Path, edit, message: str) -> None:
+    path = _edited_v41_session(tmp_path, lambda data: edit(_v41_resource(data)))
+
+    with pytest.raises(SessionResourceError) as refused:
+        load_session_document(path)
+
+    assert str(refused.value) == message
+    assert _web_error(refused.value) == {"code": "INPUT_INVALID", "field": "schema", "reason": "FIELDS"}
