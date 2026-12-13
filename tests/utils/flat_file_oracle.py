@@ -107,7 +107,8 @@ def normalized_flat_line(line: str, fmt: FlatFileFormat, in_genbank_features: bo
     elif line.startswith(_GENBANK_FEATURES):
         in_genbank_features = True
     elif in_genbank_features:
-        if line[:1] not in (" ", "\t"):
+        # Changed from dev on purpose (OV-4076): an empty line keeps the repair on, as Biopython reads past it.
+        if line[:1] not in (" ", "\t", "\n"):
             in_genbank_features = False
         elif "\t" in line:
             line = _feature_table_line(line)

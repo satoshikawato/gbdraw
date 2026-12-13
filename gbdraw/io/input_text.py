@@ -453,7 +453,7 @@ def _normalized_flat_lines(pieces: Iterator[str], fmt: FlatFileFormat) -> Iterat
             elif line.startswith(_GENBANK_FEATURES):
                 in_genbank_features = True
             elif in_genbank_features:
-                if line[:1] not in (" ", "\t"):
+                if line[:1] not in (" ", "\t", "\n"):  # an empty line keeps the repair on (OV-4076)
                     in_genbank_features = False
                 elif "\t" in line:
                     line = _feature_table_line(line)
