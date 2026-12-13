@@ -9,7 +9,8 @@
   still too long wraps inside the tooltip instead of running past its edge.
 - Fixed: in the Web app, the Preset scheme, Record size mode, title Position, Label rendering and color mode menus show
   their chosen option whole in every interface language; a row that cannot hold it wraps instead of cutting the text.
-  The stroke Width field of a Legend entry shows its hint whole, in English too.
+  The stroke Width field of a Legend entry shows its hint whole, in English too. A feature density track's Feature Type,
+  Qualifier and Value regex captions and its qualifier and value regex hints show whole, wrapping the row where needed.
 - Fixed: in the Web app, an empty field's automatic value (Auto (by genome size), by record length (auto), 14 px (auto)
   and the like) is no longer cut, in English or any other interface language: the field takes the width of its value,
   and a row that cannot hold it wraps instead. These fields no longer show up and down arrows; the Up and Down arrow keys
@@ -20,8 +21,8 @@
   gap values of the track slots are no longer cut: the field takes the width of its value and its row wraps where
   needed; a value longer than the whole row ends with an ellipsis and shows whole in a tooltip on pointer.
 - Fixed: in the Web app's Custom Track Slots, each row's track type list, the list of the track to add, the Auto
-  hint of a Circular Width or Radius field, the Inherited + and Inherited - labels of a skew track, and the dinucleotide
-  and legend label captions show their whole text, in English and every other interface language; a row that cannot hold
+  hint of a Circular Width or Radius field, the Inherited + and Inherited - labels of a skew track, the dinucleotide
+  and legend label captions, and a feature density slot's legend label hint show their whole text, in English and every other interface language; a row that cannot hold
   them wraps instead of cutting the text.
 - Changed: in the Web app's Custom Track Slots, a Circular ticks slot chooses its tick label layout from a group of
   four options (Labels outside / ticks inside, Labels inside / ticks outside, Ticks only, Labels only) instead of a

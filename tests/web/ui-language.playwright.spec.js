@@ -777,10 +777,10 @@ const cutTexts = (page) => evaluateWithRetainedPromise(page, async () => {
 // Circular (a new drawing) and in Linear (a Gallery Session, its Preview feature search toolbar shown, with one feature
 // selected and the selection's Legend name cleared, and one color rule, whose row adds a Legend name field; the app's
 // Python checks a new rule's pattern, so the rule is added once the Session has loaded), then with the File card's
-// names block shown (a File-level Organism set). In both modes the custom track stack is shown, so each track slot's
-// geometry fields show their automatic values (a Linear features slot's height and spacing, a Circular slot's inner and
-// outer gap). A miss names the language, mode, kind, source, text, how far it is cut and its element (OV-3901, OV-4010,
-// OV-4013, OV-4014, OV-4016).
+// names block shown (a File-level Organism set). Both modes show one feature density track and the custom track stack,
+// so each track slot's geometry fields show their automatic values (a Linear features slot's height and spacing, a
+// Circular slot's inner and outer gap). A miss names the language, mode, kind, source, text, how far it is cut and its
+// element (OV-3901, OV-4010, OV-4013, OV-4014, OV-4016, OV-4272, OV-4274).
 test('no shown catalog text is cut, and a cut user text shows whole on pointer and focus, in every language, in Circular and Linear', async ({ page }) => {
   test.setTimeout(240_000);
   await openApp(page);
@@ -805,7 +805,13 @@ test('no shown catalog text is cut, and a cut user text shows whole on pointer a
     await menu(page).selectOption('en');
     await expect.poll(() => pageLanguage(page)).toBe('en');
   };
+  // One feature density track, so its card and its track slot row are judged too (OV-4272, OV-4274).
+  const addDensityTrack = async () => {
+    await page.getByRole('button', { name: 'Add feature density track', exact: true }).click();
+    await expect(page.locator('div[data-feature-density-track]')).toHaveCount(1);
+  };
   await showTrackSlots('circular');
+  await addDensityTrack();
   await count('Circular');
   await page.locator('input[accept*=".gbdraw"]').setInputFiles(join(process.cwd(), 'gbdraw/web/gallery/sessions/lambda_basic_linear.gbdraw'));
   await page.waitForFunction(() => !window.__GBDRAW_APP__.sessionImportPending && window.__GBDRAW_APP__.results.length > 0
@@ -823,6 +829,7 @@ test('no shown catalog text is cut, and a cut user text shows whole on pointer a
   await page.getByRole('button', { name: 'Add color rule', exact: true }).click();
   await expect(page.getByLabel(/^Color rule \d+ legend name$/).last()).toHaveValue('', { timeout: 60_000 });
   await showTrackSlots('linear');
+  await addDensityTrack();
   await count('Linear');
   await page.evaluate(() => {
     const app = window.__GBDRAW_APP__;

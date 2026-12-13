@@ -4415,18 +4415,24 @@
                                         <button :aria-label="t('Delete track {id}', { id: track.id })" :aria-describedby="`cut-density-track-${encodeURIComponent(track.id)}`" type="button" @click="removeFeatureDensityTrack(track.id)" :disabled="!semanticMutationAvailable" class="h-6 w-6 text-red-500 hover:text-red-700 disabled:opacity-30" :title="t('Delete track')"><i class="ph ph-trash" aria-hidden="true"></i></button>
                                     </div>
                                 </div>
-                                <div class="grid grid-cols-12 gap-1 px-1 text-[9px] font-semibold uppercase text-slate-500">
-                                    <span class="col-span-4">{{ t('Feature Type') }}</span>
-                                    <span class="col-span-4">{{ t('Qualifier') }}</span>
-                                    <span class="col-span-4">{{ t('Value regex') }}</span>
-                                </div>
-                                <div class="grid grid-cols-12 gap-1">
-                                    <select :value="track.query.featureType" @change="setFeatureDensityTrackField(track.id, 'featureType', $event.target.value)" :aria-label="t('Track {id} feature type', { id: track.id })" class="form-input form-input-compact col-span-4" :disabled="!semanticMutationAvailable">
-                                        <option v-if="!featureVisibilityFeatureSuggestions.includes(track.query.featureType)" :value="track.query.featureType">{{ track.query.featureType }}</option>
-                                        <option v-for="value in featureVisibilityFeatureSuggestions" :key="`fd-type-${value}`" :value="value">{{ value }}</option>
-                                    </select>
-                                    <input v-committed-value="track.query.qualifier ?? ''" @change="setFeatureDensityTrackField(track.id, 'qualifier', $event.target.value)" :aria-label="t('Track {id} qualifier', { id: track.id })" list="feature-visibility-qualifier-options" :placeholder="t('qualifier')" class="form-input form-input-compact col-span-4" :disabled="!semanticMutationAvailable">
-                                    <input dir="ltr" v-committed-value="track.query.value ?? ''" @change="setFeatureDensityTrackField(track.id, 'value', $event.target.value)" :aria-label="t('Track {id} value regex', { id: track.id })" :placeholder="t('value regex')" class="form-input form-input-compact col-span-4 font-mono" :disabled="!semanticMutationAvailable">
+                                <!-- Each caption over its field in one cell; a cell whose caption word or hint needs more than a third
+                                     of the row takes a line of its own (.field-pairs), and the fields of a row share its bottom. The
+                                     0.25rem gap keeps the fields where the 12-column grid put them; the 2 px inset leaves each caption
+                                     at least the room it had in the header row that the grid had (OV-4272). -->
+                                <div class="field-pairs field-pairs-3 [--field-pairs-gap:0.25rem]">
+                                    <label class="flex flex-col justify-between"><span class="block pl-0.5 mb-1 text-[9px] font-semibold uppercase text-slate-500">{{ t('Feature Type') }}</span>
+                                        <select :value="track.query.featureType" @change="setFeatureDensityTrackField(track.id, 'featureType', $event.target.value)" :aria-label="t('Track {id} feature type', { id: track.id })" class="form-input form-input-compact" :disabled="!semanticMutationAvailable">
+                                            <option v-if="!featureVisibilityFeatureSuggestions.includes(track.query.featureType)" :value="track.query.featureType">{{ track.query.featureType }}</option>
+                                            <option v-for="value in featureVisibilityFeatureSuggestions" :key="`fd-type-${value}`" :value="value">{{ value }}</option>
+                                        </select></label>
+                                    <label class="flex flex-col justify-between"><span class="block pl-0.5 mb-1 text-[9px] font-semibold uppercase text-slate-500">{{ t('Qualifier') }}</span>
+                                        <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                            <input v-committed-value="track.query.qualifier ?? ''" @change="setFeatureDensityTrackField(track.id, 'qualifier', $event.target.value)" :aria-label="t('Track {id} qualifier', { id: track.id })" list="feature-visibility-qualifier-options" :placeholder="t('qualifier')" class="form-input form-input-compact" :disabled="!semanticMutationAvailable" v-hint-width>
+                                        </span></label>
+                                    <label class="flex flex-col justify-between"><span class="block pl-0.5 mb-1 text-[9px] font-semibold uppercase text-slate-500">{{ t('Value regex') }}</span>
+                                        <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                            <input dir="ltr" v-committed-value="track.query.value ?? ''" @change="setFeatureDensityTrackField(track.id, 'value', $event.target.value)" :aria-label="t('Track {id} value regex', { id: track.id })" :placeholder="t('value regex')" class="form-input form-input-compact font-mono" :disabled="!semanticMutationAvailable" v-hint-width>
+                                        </span></label>
                                 </div>
                                 <div class="grid grid-cols-2 gap-1.5">
                                     <label class="block"><span class="input-label text-[10px]">{{ t('Shortest (bp)') }}</span>
@@ -5044,7 +5050,7 @@
                                                     <div v-if="linearTrackSlotIssue(entry.slot, entry.index)" class="rounded border border-red-200 bg-red-50 px-1.5 py-1 text-[9px] text-red-700" role="alert">
                                                         {{ linearTrackSlotIssue(entry.slot, entry.index) }}
                                                     </div>
-                                                    <div v-if="entry.slot.renderer === 'feature_density'" class="grid grid-cols-2 gap-1">
+                                                    <div v-if="entry.slot.renderer === 'feature_density'" class="field-pairs track-slot-field-pairs">
                                                         <div class="track-slot-field">
                                                             <span class="track-slot-field-label">{{ t('feature density track') }} <help-tip :id="`help-linear-slot-density-track-${entry.index}`" :text="t('The feature density track this row draws, by its id.')"></help-tip></span>
                                                             <select
@@ -5058,7 +5064,7 @@
                                                         </div>
                                                         <div class="track-slot-field">
                                                             <span class="track-slot-field-label">{{ t('legend label') }} <help-tip :id="`help-linear-slot-density-legend-label-${entry.index}`" :text="t('Name of this row in the diagram legend. Leave blank to use the caption of its track, or else its query in words.')"></help-tip></span>
-                                                            <input v-model.trim="entry.slot.params.legend_label" :aria-label="t('Linear track slot {id} Track legend label', { id: entry.slot.id })" :aria-describedby="`help-linear-slot-density-legend-label-${entry.index}`" class="form-input px-1 py-0.5 text-[10px]" :placeholder="t('Legend label')" :disabled="!semanticMutationAvailable">
+                                                            <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span><input v-model.trim="entry.slot.params.legend_label" :aria-label="t('Linear track slot {id} Track legend label', { id: entry.slot.id })" :aria-describedby="`help-linear-slot-density-legend-label-${entry.index}`" class="form-input px-1 py-0.5 text-[10px]" :placeholder="t('Legend label')" :disabled="!semanticMutationAvailable" v-hint-width></span>
                                                         </div>
                                                     </div>
                                                     <div v-if="entry.slot.renderer === 'dinucleotide_content' || entry.slot.renderer === 'dinucleotide_skew'" class="field-pairs track-slot-field-pairs">
@@ -5452,7 +5458,7 @@
                                                             >
                                                         </div>
                                                     </div>
-                                                    <div v-if="entry.slot.renderer === 'feature_density'" class="grid grid-cols-2 gap-1">
+                                                    <div v-if="entry.slot.renderer === 'feature_density'" class="field-pairs track-slot-field-pairs">
                                                         <div class="track-slot-field">
                                                             <span class="track-slot-field-label">{{ t('feature density track') }} <help-tip :id="`help-circular-slot-density-track-${entry.index}`" :text="t('The feature density track this row draws, by its id.')"></help-tip></span>
                                                             <select
@@ -5466,7 +5472,7 @@
                                                         </div>
                                                         <div class="track-slot-field">
                                                             <span class="track-slot-field-label">{{ t('legend label') }} <help-tip :id="`help-circular-slot-density-legend-label-${entry.index}`" :text="t('Name of this row in the diagram legend. Leave blank to use the caption of its track, or else its query in words.')"></help-tip></span>
-                                                            <input v-model.trim="entry.slot.params.legend_label" :aria-label="t('Circular track slot {id} Track legend label', { id: entry.slot.id })" :aria-describedby="`help-circular-slot-density-legend-label-${entry.index}`" class="form-input px-1 py-0.5 text-[10px]" :placeholder="t('Legend label')" :disabled="!semanticMutationAvailable">
+                                                            <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span><input v-model.trim="entry.slot.params.legend_label" :aria-label="t('Circular track slot {id} Track legend label', { id: entry.slot.id })" :aria-describedby="`help-circular-slot-density-legend-label-${entry.index}`" class="form-input px-1 py-0.5 text-[10px]" :placeholder="t('Legend label')" :disabled="!semanticMutationAvailable" v-hint-width></span>
                                                         </div>
                                                     </div>
                                                     <details class="track-slot-more" :data-track-slot-more="entry.slot.id" :open="circularTrackSlotOptionsOpen(entry.slot)" @toggle="setCircularTrackSlotOptionsOpen(entry.slot, $event)">
