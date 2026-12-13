@@ -215,9 +215,9 @@ class RegionLabelPlace(NamedTuple):
 
 class RegionLabelOtherPlace(NamedTuple):
     """Another place along its region where a label drawn over a feature label's letters meets as few labels
-    (``_along_region``), and its letters there with their height, grown by the obstacles' clearance, as
-    ``CircularAnnotationLabels.letters`` holds them: the feature labels may make way for it there (CIR-RGN-YIELD,
-    OV-2041)."""
+    (``_along_region``), and its letters there with their height, grown by the obstacles' clearance
+    (``_kept_letters``, as ``CircularAnnotationLabels.letters`` holds them): the feature labels may make way for it
+    there (CIR-RGN-YIELD, OV-2041)."""
 
     place: RegionLabelPlace
     letters: BoxedLetters
@@ -449,6 +449,13 @@ def _grown_label_parts(parts: Sequence[Sequence[Point]], by: float) -> list[Boxe
     """A label's convex parts grown by ``by``, each with its box (``boxed_parts_meet``)."""
 
     return [(_box(part), part) for part in (grown_convex_polygon(part, by) for part in parts)]
+
+
+def _kept_letters(label: CircularAnnotationLabel, clearance: float) -> BoxedLetters:
+    """A region label's letters and their height, grown by the obstacles' clearance: what the feature labels keep
+    clear when they make way for it (CIR-RGN-YIELD)."""
+
+    return BoxedLetters(tuple(_grown_label_parts(label.parts, clearance)), label.height + 2.0 * clearance)
 
 
 class _IndexedLabel(NamedTuple):
@@ -819,12 +826,7 @@ def circular_annotation_labels(
         tuple(placed),
         without_letters,
         overlapped,
-        {
-            label.annotation_id: BoxedLetters(
-                tuple(_grown_label_parts(label.parts, obstacles.clearance)), label.height + 2.0 * obstacles.clearance
-            )
-            for label in placed
-        },
+        {label.annotation_id: _kept_letters(label, obstacles.clearance) for label in placed},
         tuple(over_letters),
         other_places,
     )
@@ -838,23 +840,18 @@ def _other_places(
     clearance: float,
 ) -> tuple[RegionLabelOtherPlace, ...]:
     """The other places of a label drawn over a feature label's letters, among ``ties`` (as many conflicts, nearest
-    its default first), where its letters meet a feature label's letters and another set of labels than ``met`` (the
-    labels met where it is drawn), the nearest for each set: each is a different way for the feature labels to make
-    (OV-2041)."""
+    its default first), where its letters meet a feature label's letters, no earlier region label's letters (the feature
+    labels cannot clear those), and another set of labels than ``met`` (the labels met where it is drawn), the nearest
+    for each set: each is a different way for the feature labels to make (OV-2041)."""
 
     seen = {met}
     found: list[RegionLabelOtherPlace] = []
     for place, label in ties:
         overlaps = index.overlaps(label)
-        if not overlaps.feature_letters or overlaps.met in seen:
+        if not overlaps.feature_letters or overlaps.region_letters or overlaps.met in seen:
             continue
         seen.add(overlaps.met)
-        found.append(
-            RegionLabelOtherPlace(
-                RegionLabelPlace(annotation_id, place),
-                BoxedLetters(tuple(_grown_label_parts(label.parts, clearance)), label.height + 2.0 * clearance),
-            )
-        )
+        found.append(RegionLabelOtherPlace(RegionLabelPlace(annotation_id, place), _kept_letters(label, clearance)))
     return tuple(found)
 
 
