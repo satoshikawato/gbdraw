@@ -710,6 +710,25 @@ def test_resolve_linear_track_layout_keeps_features_on_the_axis_at_the_axis() ->
     assert (features.y_offset, features.top_extent, features.bottom_extent) == pytest.approx((0.0, 0.0, 0.0))
 
 
+def test_resolve_linear_track_layout_keeps_stack_extents_with_a_track_on_the_axis() -> None:
+    """A track on the Axis leaves the extents of the stacks above and below the Axis as they are."""
+
+    layout, _canvas_config = _resolve_layout(
+        [
+            "gc_skew:gc_skew@side=above,h=28px",
+            "features:features@side=overlay,h=80px",
+            "gc_content:gc_content@side=below,h=30px",
+        ]
+    )
+
+    assert (
+        layout.top_extent,
+        layout.bottom_extent,
+        layout.plot_tracks_height,
+        layout.plot_tracks_visual_bottom,
+    ) == pytest.approx((36.0, 38.0, 38.0, 38.0))
+
+
 def test_resolve_linear_track_layout_clears_numeric_track_below_axis() -> None:
     layout, canvas_config = _resolve_layout(["gc_skew:gc_skew@side=below,h=20px"])
     gc_skew = _layout_track(layout, "gc_skew")
