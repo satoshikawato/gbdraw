@@ -903,14 +903,24 @@ test('a cut file name or record ID shows whole in the house tooltip on pointer a
   await expect.soft(tip, 'keyboard focus on the File card\'s header line shows its cut file name whole').toHaveText(name);
   await header.evaluate((summary) => summary.blur());
   // A record's Topology and display start card: no focusable element holds its ID, so its topology checkbox names
-  // the ID (`aria-describedby`), and keyboard focus on the checkbox shows the cut ID whole.
+  // the ID (`aria-describedby`), and keyboard focus on the checkbox shows the cut ID whole. A mouse click also
+  // focuses the checkbox, but shows no tooltip: a described text shows on keyboard focus only.
   await page.evaluate(() => document.querySelectorAll('details:not(.action-menu)').forEach((details) => { details.open = true; }));
   const display = page.locator('[data-record-rotation]').first();
   const displayId = display.locator('[data-cut-text]').first();
   await expect(displayId).toHaveText(ids[0]);
   expect(await displayId.evaluate((element) => element.scrollWidth > element.clientWidth), 'the card\'s record ID is cut').toBe(true);
   const topology = display.getByRole('checkbox');
-  await topology.focus();
+  const checked = await topology.isChecked();
+  await topology.click();
+  await topology.click();
+  await expect(topology).toBeChecked({ checked });
+  await page.mouse.move(0, 0);
+  await expect(topology).toBeFocused();
+  await expect.soft(tip, 'a mouse click on the topology checkbox shows no tooltip').toHaveCount(0);
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  await expect(topology).toBeFocused();
   await expect.soft(tip, 'keyboard focus on the topology checkbox shows the cut record ID it describes whole')
     .toContainText(ids[0]);
   expect.soft(await tipFits(), 'the record ID shown on focus stays inside the tooltip').toEqual(fits);
@@ -936,6 +946,29 @@ test('a cut file name or record ID shows whole in the house tooltip on pointer a
   await row.locator('input').focus();
   await expect.soft(tip, 'at a phone width, focus on the row shows its record ID').toHaveText(ids[0]);
   expect.soft(await tipFits(), 'at a phone width, the record ID stays inside the tooltip and the window').toEqual(fits);
+});
+
+// The Circular plot title's automatic value carries the species and strain, a user text of any length: the field
+// keeps its row's width and ends it with an ellipsis, inside its card, and the pointer shows it whole.
+test('a long species and strain in the Circular plot title\'s automatic value stay inside its card and show whole on pointer', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => document.querySelectorAll('details:not(.action-menu)').forEach((details) => { details.open = true; }));
+  const species = 'Salmonella enterica subsp. enterica serovar Typhimurium';
+  await page.locator('#circular-species').fill(species);
+  await page.getByRole('textbox', { name: 'Strain', exact: true }).fill('str. LT2');
+  await page.getByRole('combobox', { name: 'Plot Title Position', exact: true }).selectOption('top');
+  const field = page.getByRole('textbox', { name: 'Plot Title', exact: true });
+  const whole = `${species} str. LT2 (auto)`;
+  await expect(field).toHaveAttribute('placeholder', whole);
+  await field.scrollIntoViewIfNeeded();
+  expect.soft(await field.evaluate((input) => {
+    const box = input.getBoundingClientRect();
+    const card = /** @type {Element} */ (input.closest('.card')).getBoundingClientRect();
+    const pane = /** @type {Element} */ (input.closest('.settings-scroll'));
+    return { insideCard: box.left >= card.left && box.right <= card.right, paneScrollsSideways: pane.scrollWidth > pane.clientWidth };
+  }), 'the field stays inside its card, and the settings do not scroll sideways').toEqual({ insideCard: true, paneScrollsSideways: false });
+  await field.hover();
+  await expect.soft(page.locator('.ui-tooltip'), 'the pointer on the cut automatic title shows it whole').toHaveText(whole);
 });
 
 // Each locale row names its text style (UI_LOCALES textStyle), and the page

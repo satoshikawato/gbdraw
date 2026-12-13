@@ -4454,8 +4454,8 @@
                                             <input type="number" min="1" step="1" v-committed-value="track.step ?? ''" @change="setFeatureDensityTrackField(track.id, 'step', $event.target.value)" :aria-label="t('Track {id} step', { id: track.id })" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('featureDensityStep')">
                                         </span></label>
                                 </div>
-                                <div class="grid grid-cols-2 gap-1.5">
-                                    <div>
+                                <div class="field-pairs">
+                                    <div class="min-w-max">
                                         <span class="input-label text-[10px]">{{ t('Color') }}</span>
                                         <color-value-control :model-value="track.color" @update:model-value="setFeatureDensityTrackField(track.id, 'color', $event)" :fallback="adv.depth_color" :allow-none="false" :aria-label="t('Track {id} color', { id: track.id })"></color-value-control>
                                     </div>
@@ -5702,9 +5702,10 @@
                                             ? t('Optional circular plot title used when the title position is Top or Bottom. Leave blank to use the default species + strain title.')
                                             : t('Global title shown once for the whole linear plot.')"></help-tip>
                                     </span>
-                                    <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
-                                        <input type="text" v-model="form.plot_title" class="form-input form-input-compact auto-value-input" :aria-label="t('Plot Title')" aria-describedby="help-title-text plot-title-timing" :placeholder="mode === 'circular' ? autoValueText('plotTitle') : t('Plot title')" v-hint-width :disabled="!semanticMutationAvailable">
-                                    </span>
+                                    <!-- Not v-hint-width: its automatic value carries the species and strain, a user text of any
+                                         length, so it ends with an ellipsis in its row and shows whole on pointer and focus
+                                         (app/field-hint.js). -->
+                                    <input type="text" v-model="form.plot_title" class="form-input form-input-compact auto-value-input" :aria-label="t('Plot Title')" aria-describedby="help-title-text plot-title-timing" :placeholder="mode === 'circular' ? autoValueText('plotTitle') : t('Plot title')" :disabled="!semanticMutationAvailable">
                                     <markup-preview :text="form.plot_title"></markup-preview>
                                 </div>
                                 <div class="field-pairs">
@@ -7465,7 +7466,7 @@
                                     @update:model-value="setClickedFeatureStrokeColorValue"
                                     data-history-managed
                                     :aria-label="t('Feature stroke color')"
-                                    class="w-36">
+                                    class="min-w-36">
                                 </color-value-control>
                                 <input type="number"
                                        v-committed-value="clickedFeature.strokeWidthDraft ?? clickedFeature.strokeWidth"
@@ -9127,9 +9128,11 @@
                                         fallback="#000000"
                                         @update:model-value="setLegendEntryStrokeColorValue(idx, $event)"
                                         :aria-label="t('Legend stroke color for {name}', { name: shownLegendEntryName(entry) })"
-                                        class="w-28 shrink-0">
+                                        class="min-w-28">
                                     </color-value-control>
-                                    <input type="number" :aria-label="t('Legend stroke width for {name}', { name: shownLegendEntryName(entry) })" v-committed-value="getLegendEntryStrokeWidth(idx)" @change="updateLegendEntryStrokeWidth(idx, $event.target.value)" class="w-14 text-[10px] border border-slate-200 rounded px-1 py-0.5" :placeholder="tx('stroke width', 'Width')" step="0.5" min="0" :title="t('Stroke width')" :disabled="!semanticMutationAvailable">
+                                    <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                        <input type="number" :aria-label="t('Legend stroke width for {name}', { name: shownLegendEntryName(entry) })" v-committed-value="getLegendEntryStrokeWidth(idx)" @change="updateLegendEntryStrokeWidth(idx, $event.target.value)" class="text-[10px] border border-slate-200 rounded px-1 py-0.5" v-hint-width :placeholder="tx('stroke width', 'Width')" step="0.5" min="0" :title="t('Stroke width')" :disabled="!semanticMutationAvailable">
+                                    </span>
                                     <button :aria-label="t('Reset stroke of {name} to default', { name: shownLegendEntryName(entry) })" @click="resetLegendEntryStroke(idx)" class="text-slate-400 hover:text-slate-600 shrink-0" :title="t('Reset stroke to default')" :disabled="!semanticMutationAvailable">
                                         <i class="ph ph-arrow-counter-clockwise text-xs" aria-hidden="true"></i>
                                     </button>
@@ -9638,7 +9641,8 @@
                         <div class="flex items-start gap-2">
                             <input id="alignment-reset-directions" type="radio" name="alignment-reset-scope" v-model="similarityAlignmentResetScope" value="positions-and-directions"
                                    :disabled="similarityAlignmentBusy || Boolean(similarityAlignmentResetPreview.disabledReason)"
-                                   :aria-describedby="similarityAlignmentResetPreview.disabledReason ? 'alignment-reset-direction-reason' : null"
+                                   :aria-describedby="similarityAlignmentResetPreview.disabledReason ? 'alignment-reset-direction-reason'
+                                       : similarityAlignmentResetScope === 'positions-and-directions' ? similarityAlignmentResetPreview.targets.map(({ nameId }) => nameId).join(' ') || null : null"
                                    class="mt-0.5">
                             <label for="alignment-reset-directions" class="font-semibold" :class="similarityAlignmentResetPreview.disabledReason ? 'text-slate-500' : 'text-slate-800'">{{ similarityAlignmentResetPreview.directionsLabel }}</label>
                         </div>
@@ -9648,7 +9652,7 @@
                             <p class="text-slate-500">{{ t('Record direction, current → restored (relative to the source file)') }}</p>
                             <ul :aria-label="t('Alignment direction restoration targets')" class="mt-1 space-y-0.5">
                                 <li v-for="target in similarityAlignmentResetPreview.targets" :key="target.recordKey" class="flex items-baseline gap-2 text-slate-800">
-                                    <strong class="min-w-0 truncate" :title="target.label">{{ target.name }}:</strong>
+                                    <strong :id="target.nameId" class="min-w-0 truncate" data-cut-text :title="target.label">{{ target.name }}:</strong>
                                     <span class="shrink-0">{{ thenText(target.currentWord, target.restoredWord) }}<span v-if="target.laterManualEdit" class="text-amber-800">{{ ' ' }}{{ t('· changed after Align') }}</span></span>
                                 </li>
                             </ul>

@@ -559,6 +559,9 @@ export const resetPreviewView = ({ receipt, request, names }) => {
     const current = canonicalRecordReverseComplement(record);
     return { recordKey: delta.recordKey, label: alignmentRecordName(recordName).label || t('Unavailable record'),
       name: shortRecordName(recordName) || t('Unavailable record'),
+      // The id of the shown name, which may end with an ellipsis: the directions radio names it
+      // (`aria-describedby`), so keyboard focus on the radio shows it whole (app/field-hint.js).
+      nameId: `cut-reset-target-${encodeURIComponent(delta.recordKey)}`,
       current, restored: delta.before,
       currentWord: recordDirectionWord(current), restoredWord: recordDirectionWord(delta.before),
       laterManualEdit: current !== delta.after };

@@ -2262,6 +2262,9 @@ test('minority reference, source strands and Reset scopes have truthful accessib
   await expect(resetPositions).toBeVisible();
   await positions.focus(); await page.keyboard.press('ArrowDown');
   await expect(combined).toBeChecked(); await expect(positions).not.toBeChecked();
+  // The radio names each listed record's shown name, which may end with an ellipsis, so keyboard focus on the radio
+  // shows the name whole (OV-4016).
+  await expect(combined).toHaveAccessibleDescription(/^ref/);
   await expect(reset.getByRole('list', { name: 'Alignment direction restoration targets' })).toContainText('ref');
   await expect(reset.getByRole('list')).toContainText('reverse → forward');
   await expect(reset).toContainText('Direction changes you made after Align on these records are replaced.');

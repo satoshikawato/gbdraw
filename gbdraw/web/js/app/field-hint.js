@@ -32,7 +32,7 @@
 //   focus, one house tooltip (`.ui-tooltip`, placed by
 //   utils/tooltip-placement.js) shows it whole (OV-4016). A row's text that no
 //   focusable element holds is named by the row's own control through
-//   `aria-describedby`, and shows while that control holds the focus. A text
+//   `aria-describedby`, and shows while that control holds the keyboard focus. A text
 //   that a field's own cell shows over the field while it is empty (a track
 //   slot's automatic value) stands in for the field's hidden hint, under the
 //   pointer too, while it is shown; once the field holds the focus the cell
@@ -259,7 +259,7 @@ const describedCutTexts = (element) => (element.getAttribute('aria-describedby')
 /**
  * The texts a holder shows whole while they are cut: its own text (a field, a
  * select, a `data-cut-text` element) or the `data-cut-text` elements it holds;
- * and, while it holds the focus, those it describes (`describedCutTexts`). A
+ * and, while it holds the keyboard focus, those it describes (`describedCutTexts`). A
  * control under the pointer shows only its own text: its title, if any, names
  * the control. A field's own text is, while one is shown, the `data-cut-text`
  * it describes in its own cell (a track slot's automatic value, drawn over the
@@ -283,10 +283,10 @@ const heldCutTexts = (holder, focus) => {
  * The element whose cut text the tooltip shows for an event's target: the
  * field, the select, or the `data-cut-text` element it is in; else, for a
  * focusable target (a row, a button, a checkbox), itself or its label when it
- * holds `data-cut-text` elements, or, under the focus, when it describes one;
+ * holds `data-cut-text` elements, or, under the keyboard focus, when it describes one;
  * null otherwise.
  * @param {EventTarget | null} target
- * @param {boolean} [focus] Whether the target holds the focus (not the pointer).
+ * @param {boolean} [focus] Whether the target holds the keyboard focus (not the pointer).
  * @returns {Element | null}
  */
 export const cutTextHolder = (target, focus = false) => {
@@ -315,11 +315,13 @@ const cutText = (holder, focus) => {
 };
 
 // The element under a hovering (not touch) pointer, the element holding the
-// focus, and the element whose tooltip Escape hid.
+// focus, whether that focus came from the keyboard, and the element whose
+// tooltip Escape hid.
 /** @type {Element | null} */
 let pointed = null;
 /** @type {Element | null} */
 let focused = null;
+let focusedByKeyboard = false;
 /** @type {Element | null} */
 let dismissed = null;
 // The tooltip and the element whose text it shows, while it is shown.
@@ -338,7 +340,7 @@ const hide = () => {
 const showCutText = () => {
   if (dismissed && dismissed !== pointed && dismissed !== focused) dismissed = null;
   /** @type {ReadonlyArray<[Element | null, boolean]>} */
-  const holders = [[pointed, false], [focused, true]];
+  const holders = [[pointed, false], [focused, focusedByKeyboard]];
   for (const [holder, focus] of holders) {
     const whole = holder && holder !== dismissed ? cutText(holder, focus) : null;
     if (!holder || whole === null) continue;
@@ -373,12 +375,15 @@ const onPointerOut = (event) => {
 };
 /** @param {Event} event */
 const onFocusIn = (event) => {
-  focused = cutTextHolder(event.target, true);
+  // A described text shows on keyboard focus only (`:focus-visible`): a click
+  // also focuses a button or a checkbox, and its title would show as well.
+  focusedByKeyboard = event.target instanceof Element && event.target.matches(':focus-visible');
+  focused = cutTextHolder(event.target, focusedByKeyboard);
   showCutText();
 };
 /** @param {Event} event */
 const onFocusOut = (event) => {
-  if (cutTextHolder(event.target, true) === focused) focused = null;
+  if (cutTextHolder(event.target, focusedByKeyboard) === focused) focused = null;
   showCutText();
 };
 // After a key or a press, the page may have removed the element (a dialog that

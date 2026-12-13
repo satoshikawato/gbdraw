@@ -290,9 +290,9 @@ test('the Reset dialog lists the directions the latest Align changed', () => {
     { recordKey: 'b', before: false, after: false }, { recordKey: 'a', before: true, after: false }] };
   const preview = resetPreviewView({ receipt, request, names });
   assert.deepEqual(preview.targets, [
-    { recordKey: 'b', label: 'B label', name: 'B1', current: true, restored: false,
+    { recordKey: 'b', label: 'B label', name: 'B1', nameId: 'cut-reset-target-b', current: true, restored: false,
       currentWord: 'reverse', restoredWord: 'forward', laterManualEdit: true },
-    { recordKey: 'a', label: 'Unavailable record', name: 'Unavailable record', current: false, restored: true,
+    { recordKey: 'a', label: 'Unavailable record', name: 'Unavailable record', nameId: 'cut-reset-target-a', current: false, restored: true,
       currentWord: 'forward', restoredWord: 'reverse', laterManualEdit: false }
   ]);
   assert.equal(preview.directionsLabel, 'Positions and directions (2 records)');
