@@ -50,8 +50,10 @@
        shows whole): a white ground and the muted text color, so the automatic value reads darker than an example hint.
        It shows no spin buttons (the arrow keys still step it): Chromium keeps a number field's spin box beside its
        placeholder even while the buttons are hidden, so the hint would lose their room and its row would wrap where
-       the automatic value fits. Without them --hint-button-room measures 0 for these fields (OV-4014). */.auto-value-input { background-color: #ffffff; -webkit-appearance: textfield; appearance: textfield; }.auto-value-input::-webkit-inner-spin-button,
-    .auto-value-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }.auto-value-input::placeholder { color: var(--ui-muted); }/* A track slot field: its cell (index.html, .track-slot-pixel-field) draws its automatic value over it while it is
+       the automatic value fits. Without them --hint-button-room measures 0 for these fields (OV-4014). The automatic
+       value has the compact fields' size, 10 px or the language's floor, also in a field whose typed value is larger
+       (the Linear comparison Match height). */.auto-value-input { background-color: #ffffff; -webkit-appearance: textfield; appearance: textfield; }.auto-value-input::-webkit-inner-spin-button,
+    .auto-value-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }.auto-value-input::placeholder { color: var(--ui-muted); font-size: max(10px, var(--ui-text-floor, 0px)); }/* A track slot field: its cell (index.html, .track-slot-pixel-field) draws its automatic value over it while it is
        empty, with the field's own text room, so the field's hidden width copy (v-hint-width, given that value) sizes the
        cell exactly. The unit suffix a typed number shows takes room at the end of the field, not of the copy, so typing
        a value does not move the row. */.track-slot-geometry-input { height: 1.5rem; background: transparent; position: relative; z-index: 1; }.track-slot-pixel-field:has(> .track-slot-unit-suffix) > input.track-slot-geometry-input { padding-inline-end: 1.55rem !important; }/* A disabled field dims like a disabled .btn, and so do a track slot's "(auto)" value and unit drawn with it.

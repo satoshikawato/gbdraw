@@ -2,9 +2,10 @@
 // decide in one History step, Auto shows the row length and rows Python chose,
 // comparisons and a record moved sideways keep it from being turned on (also in
 // a loaded Session, whose Generate then refuses and keeps the figure), a feature
-// cut over rows stays one feature, Save and Load keep the length, and a PNG or a
-// wrapped PDF over its size limit is refused before a file is made, also for a
-// loaded Result, a cropped record's included.
+// cut over rows stays one feature, the unit select never covers the Auto length,
+// Save and Load keep the length, and a PNG or a wrapped PDF over its size limit is
+// refused before a file is made, also for a loaded Result, a cropped record's
+// included.
 const { test, expect } = require('@playwright/test');
 const { execFileSync } = require('node:child_process');
 const { copyFileSync, mkdirSync, readFileSync, writeFileSync } = require('node:fs');
@@ -18,6 +19,7 @@ const { download } = require('./helpers/mode-transition.cjs');
 const root = path.resolve(process.env.GBDRAW_REPO || process.cwd());
 const data = path.join(root, 'gbdraw', 'web', 'tutorial-data');
 const LAMBDA = path.join(data, 'lambda', 'NC_001416.gb');
+const DEPTH_RECORD = path.join(data, 'depth-1kb', 'AP027133.gb');
 const MITOGENOMES = [
   path.join(data, 'human-mitochondrion', 'HmmtDNA.gbk'),
   path.join(data, 'metazoan-mitochondria-four', 'NC_002333.2.gb')
@@ -122,6 +124,34 @@ test('turning Wrap Rows on switches the settings rows decide, one Undo restores 
   await wrapBox(page).uncheck();
   await settle(page);
   expect(await wrapState(page)).toMatchObject({ wrap: null, layout: 'above', scale: 'ruler', normalize: false, rulerOnAxis: true, middleDisabled: false });
+});
+
+// The length field keeps its Auto text's width, and its unit select never covers it: where the two do not fit on one
+// line (Thai, whose 12 px floor widens the English Auto text of a 606 kbp record, 13 rows), the select moves to the
+// next line (OV-4014 review F2).
+test('the Auto length beside its unit select is never covered by it, in Thai and English', async ({ page }) => {
+  test.setTimeout(300_000);
+  await openLinear(page, [DEPTH_RECORD]);
+  await wrapBox(page).scrollIntoViewIfNeeded();
+  await wrapBox(page).check();
+  await settle(page);
+  await generateAndWaitForResult(page);
+  await settle(page);
+  const lengthField = page.locator('#linear-wrap-length');
+  await expect(lengthField).toHaveAttribute('placeholder', '50 kbp per row, 13 rows (auto)');
+  for (const tag of ['th', 'en']) {
+    await page.locator('header select[data-ui-language]').selectOption(tag);
+    await expect.poll(() => page.evaluate(() => document.documentElement.lang)).toBe(tag);
+    expect(await lengthField.evaluate((field) => {
+      // `.form-input` eases its font size: measure the language's own size.
+      document.getAnimations().filter((animation) => animation instanceof CSSTransition).forEach((animation) => animation.finish());
+      const box = field.getBoundingClientRect();
+      const unit = /** @type {Element} */ (document.querySelector('#linear-wrap-unit')).getBoundingClientRect();
+      const row = /** @type {Element} */ (field.closest('.flex')).getBoundingClientRect();
+      const beside = unit.top < box.bottom - 0.5 && box.top < unit.bottom - 0.5;
+      return Math.max(beside ? box.right - unit.left : 0, box.right - row.right, row.left - box.left);
+    }), `${tag}: px of the length field under its unit select or out of its row`).toBeLessThanOrEqual(0.5);
+  }
 });
 
 test('comparisons and a record moved by Align at feature keep Wrap Rows from being turned on and name what to remove', async ({ page }) => {
