@@ -17,7 +17,7 @@ import pytest
 
 from gbdraw.core.text import dominant_baseline_shift_em, get_font_vertical_metrics, text_ink, text_ink_offsets
 from tests.utils.cli_in_process import run_gbdraw
-from tests.utils.svg_figure import ConvexPolygon, DrawnFigure, read_figure
+from tests.utils.svg_figure import _PAINT_TOLERANCE, Area, ConvexPolygon, Curve, DrawnFigure, read_figure
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MAJANI_ORTHOGROUP = REPO_ROOT / "examples" / "majani_orthogroup.svg"
@@ -111,10 +111,154 @@ def test_clipped_texts_and_paints_say_so() -> None:
         f'<rect id="free" width="5" height="5"/><text {font}>out</text>'
         '<use href="#r" clip-path="url(#c)"/><rect id="none" clip-path="none" width="5" height="5"/>'
     )
-    assert [(paint.identity, paint.clipped) for paint in figure.paints] == [
-        ("inner", True), ("free", False), ("r", True), ("none", False),
+    square = (Area((((0.0, 0.0), (3.0, 0.0), (3.0, 3.0), (0.0, 3.0), (0.0, 0.0)),), ((),), "nonzero"),)
+    assert [(paint.identity, paint.clip) for paint in figure.paints] == [
+        ("inner", (square,)), ("free", ()), ("r", (square,)), ("none", ()),
     ]
-    assert [(text.text, text.clipped) for text in figure.texts] == [("in", True), ("out", False)]
+    assert [(text.text, text.clip) for text in figure.texts] == [("in", (square,)), ("out", ())]
+
+
+def _rect_outline(x0: float, y0: float, x1: float, y1: float) -> tuple[tuple[float, float], ...]:
+    return ((x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0))
+
+
+def test_clip_paths_compose_ancestor_first_in_the_user_space_of_the_element_that_names_them() -> None:
+    # The group's clip is in the group's user space (translate(10,20)); the rect's clip is in the rect's own
+    # (translate(10,20) scale(2)), moved by the clip path's transform and then its child's: a point (x, y) of the
+    # child lands at (10 + 2 (x + 1), 20 + 2 (y + 1)). The clip path's clip-rule is inherited by its children; a
+    # clip path with two children lets through their union.
+    figure = _figure(
+        '<defs><clipPath id="a"><rect width="5" height="5"/></clipPath>'
+        '<clipPath id="b" transform="translate(1,0)" clip-rule="evenodd">'
+        '<rect transform="translate(0,1)" width="2" height="2"/><rect x="3" width="1" height="1" clip-rule="nonzero"/>'
+        '</clipPath></defs>'
+        '<g clip-path="url(#a)" transform="translate(10,20)"><rect id="r" clip-path="url(#b)" transform="scale(2)"'
+        ' width="9" height="9"/></g>'
+    )
+    (paint,) = figure.paints
+    assert paint.clip == (
+        (Area((_rect_outline(10, 20, 15, 25),), ((),), "nonzero"),),
+        (
+            Area((_rect_outline(12, 22, 16, 26),), ((),), "evenodd"),
+            Area((_rect_outline(18, 20, 20, 22),), ((),), "nonzero"),
+        ),
+    )
+
+
+def test_one_drawing_order_runs_across_texts_and_paints_and_a_use_takes_its_own_place() -> None:
+    font = f'font-family="{SANS}" font-size="10"'
+    figure = _figure(
+        f'<defs><rect id="d" width="1" height="1"/></defs><rect id="a" width="1" height="1"/>'
+        f'<text id="t" x="10" y="20" {font}>AB</text><rect id="b" width="1" height="1"/>'
+        '<use href="#d"/><use href="#t" x="100" y="100"/><rect id="c" width="1" height="1"/>'
+    )
+    assert [(paint.identity, paint.order) for paint in figure.paints] == [("a", 0), ("b", 2), ("d", 3), ("c", 5)]
+    assert [text.order for text in figure.texts] == [1, 4]
+
+
+def test_opacity_multiplies_down_the_tree_into_fill_stroke_and_text_opacity() -> None:
+    font = f'font-family="{SANS}" font-size="10"'
+    figure = _figure(
+        '<g opacity="0.5" fill-opacity="0.8">'
+        '<rect opacity="0.5" stroke="black" stroke-opacity="0.4" width="1" height="1"/>'
+        f'<text {font} fill-opacity="0.6">t</text><text {font} opacity="0">gone</text>'
+        '<rect fill="none" stroke="black" width="1" height="1"/><line x2="5" stroke="black"/>'
+        '<rect fill="url(#g)" width="1" height="1"/></g>'
+    )
+    assert [
+        (paint.fill_opacity, paint.stroke_opacity, paint.filled, paint.fill_server) for paint in figure.paints
+    ] == [
+        (pytest.approx(0.5 * 0.5 * 0.8), pytest.approx(0.5 * 0.5 * 0.4), True, False),
+        (0.0, 0.5, False, False),
+        (0.0, 0.5, False, False),
+        (pytest.approx(0.5 * 0.8), 0.0, True, True),
+    ]
+    assert [(text.text, text.opacity) for text in figure.texts] == [("t", pytest.approx(0.5 * 0.6))]
+
+
+def test_fill_rule_is_inherited_and_an_own_value_wins() -> None:
+    figure = _figure(
+        '<g style="fill-rule: evenodd"><rect id="inherits" width="1" height="1"/>'
+        '<rect id="own" fill-rule="nonzero" width="1" height="1"/></g><rect id="initial" width="1" height="1"/>'
+    )
+    assert [(paint.identity, paint.fill_rule) for paint in figure.paints] == [
+        ("inherits", "evenodd"), ("own", "nonzero"), ("initial", "nonzero"),
+    ]
+
+
+def test_each_subpath_says_whether_it_is_closed() -> None:
+    figure = _figure(
+        '<path id="p" d="M 0,0 L 5,0 L 5,5 Z M 10,10 L 20,10" stroke="black" fill="none"/>'
+        '<rect id="r" width="1" height="1" fill="black"/><line id="l" x2="5" stroke="black"/>'
+        '<polyline id="pl" points="0,0 5,0 5,5" stroke="black" fill="none"/>'
+        '<polygon id="pg" points="0,0 5,0 5,5" fill="black"/>'
+    )
+    assert [(paint.identity, paint.closed) for paint in figure.paints] == [
+        ("p", (True, False)), ("r", (True,)), ("l", (False,)), ("pl", (False,)), ("pg", (True,)),
+    ]
+    closed_path = figure.paints[0].outlines[0]
+    assert closed_path[0] == closed_path[-1] == (0.0, 0.0)
+    assert figure.paints[2].outlines == (((0.0, 0.0), (5.0, 0.0)),)
+
+
+def _samples_its_circle(outline: tuple[tuple[float, float], ...], curve: Curve) -> bool:
+    """Whether the outline's points ``first`` .. ``last`` lie on ``curve.circle`` at evenly spaced angles from its
+    start to its end."""
+
+    assert curve.circle is not None
+    (cx, cy), radius, start, end = curve.circle.centre, curve.circle.radius, curve.circle.start, curve.circle.end
+    steps = curve.last - curve.first
+    expected = [
+        (cx + radius * math.cos(start + (end - start) * i / steps), cy + radius * math.sin(start + (end - start) * i / steps))
+        for i in range(steps + 1)
+    ]
+    return _close(outline[curve.first:curve.last + 1], expected, 1e-9)
+
+
+def test_a_circular_arc_keeps_its_circle_on_the_canvas_under_a_similarity_and_its_deviation_grows_by_the_stretch() -> None:
+    # The reader samples in user space within 0.25 px over the transform's mean scale; on the canvas a chord then
+    # lies within that times the transform's largest stretch of its curve.
+    figure = _figure(
+        '<circle id="turned" cx="10" cy="20" r="5" fill="black" transform="translate(100,50) rotate(30) scale(2)"/>'
+        '<circle id="mirrored" cx="10" cy="20" r="5" fill="black" transform="scale(-1,1)"/>'
+        '<path id="arc" d="M 0,0 A 5,5 0 0 1 10,0 L 10,10" stroke="black" fill="none" transform="rotate(-45)"/>'
+        '<circle id="squashed" cx="10" cy="20" r="5" fill="black" transform="scale(2,1)"/>'
+        '<path id="ellipse" d="M 0,0 A 5,3 0 0 1 10,0" stroke="black" fill="none"/>'
+        '<path id="bezier" d="M 0,0 C 0,10 10,10 10,0 L 20,0" stroke="black" fill="none"/>'
+    )
+    paints = {paint.identity: paint for paint in figure.paints}
+    turn = math.radians(30)
+    centre = (100 + 2 * (10 * math.cos(turn) - 20 * math.sin(turn)), 50 + 2 * (10 * math.sin(turn) + 20 * math.cos(turn)))
+    for identity, radius, at in [("turned", 10.0, centre), ("mirrored", 5.0, (-10.0, 20.0))]:
+        ((curve,),) = paints[identity].curves
+        assert curve.circle is not None and curve.circle.radius == pytest.approx(radius, abs=1e-12)
+        assert curve.circle.centre == pytest.approx(at, abs=1e-12)
+        assert (curve.first, curve.last) == (0, len(paints[identity].outlines[0]) - 1)
+        assert curve.deviation == pytest.approx(_PAINT_TOLERANCE, abs=1e-12)
+        assert _samples_its_circle(paints[identity].outlines[0], curve)
+    # An arc inside a path is one curve over its own points; the straight segment after it is none.
+    ((curve,),) = paints["arc"].curves
+    assert curve.first == 0 and curve.last == len(paints["arc"].outlines[0]) - 2
+    assert curve.circle is not None and curve.circle.radius == pytest.approx(5.0, abs=1e-12)
+    assert _samples_its_circle(paints["arc"].outlines[0], curve)
+    # A circle stretched unevenly, an elliptical arc and a Bezier curve keep only their deviation.
+    for identity, stretch in [("squashed", 2.0 / math.sqrt(2.0)), ("ellipse", 1.0), ("bezier", 1.0)]:
+        ((curve,),) = paints[identity].curves
+        assert curve.circle is None
+        assert curve.deviation == pytest.approx(_PAINT_TOLERANCE * stretch, abs=1e-12)
+    assert paints["bezier"].curves[0][0].last == len(paints["bezier"].outlines[0]) - 2
+
+
+def test_caps_joins_and_the_miter_limit_are_read_and_inherited() -> None:
+    figure = _figure(
+        '<g stroke-linecap="round" stroke-miterlimit="2.5">'
+        '<polyline id="a" points="0,0 5,0 5,5" stroke="black" fill="none" stroke-linejoin="bevel"/>'
+        '<polyline id="b" points="0,0 5,0 5,5" stroke="black" fill="none" style="stroke-linecap: square"/></g>'
+        '<polyline id="c" points="0,0 5,0 5,5" stroke="black" fill="none"/>'
+    )
+    assert [(paint.identity, paint.linecap, paint.linejoin, paint.miterlimit) for paint in figure.paints] == [
+        ("a", "round", "bevel", 2.5), ("b", "square", "miter", 2.5), ("c", "butt", "miter", 4.0),
+    ]
 
 
 def test_skew_transforms_shear_along_their_axis() -> None:
@@ -283,8 +427,11 @@ def test_each_kind_comes_from_the_marker_gbdraw_writes() -> None:
         f'<g id="Axis"><circle r="10" fill="none" stroke="black"/></g>'
         f'<g id="Axis_1"><circle r="10" fill="none" stroke="black"/></g>'
         f'<g id="Axis_box"><circle r="10" fill="none" stroke="black"/></g>'
+        '<g data-gbdraw-annotation-mark="highlight" id="tint"><rect width="5" height="5" fill="#eee"/></g>'
         f'<g data-gbdraw-annotation-mark="region" id="ann1"><rect width="5" height="5" fill="red"/>'
         f'<text {font}>region</text></g>'
+        f'<g data-gbdraw-annotation-mark="band" id="band1"><rect width="5" height="5" fill="red"/>'
+        f'<text {font}>band</text></g>'
         f'<g data-gbdraw-region-label-for="ann2"><rect width="5" height="5" fill="white"/><text {font}>R2</text></g>'
         f'<g id="plot_title"><text {font}>Title</text></g>'
         f'<g id="ruler"><text {font}>500</text></g>'
@@ -297,6 +444,7 @@ def test_each_kind_comes_from_the_marker_gbdraw_writes() -> None:
         ("legend", "CDS", "CDS", None, None),
         ("length-bar", "length_bar", "1 kbp", None, None),
         ("region-label", "ann1", "region", None, None),
+        ("region-label", "band1", "band", None, None),
         ("region-label", "ann2", "R2", None, None),
         ("title", "title", "Title", None, None),
         ("unmarked", "ruler", "500", None, None),
@@ -313,7 +461,9 @@ def test_each_kind_comes_from_the_marker_gbdraw_writes() -> None:
         ("axis", "Axis"),
         ("axis", "Axis_1"),
         ("other", "Axis_box"),
+        ("region-highlight", "tint"),
         ("region-mark", "ann1"),
+        ("region-band", "band1"),
         ("label-backing", "ann2"),
     ]
     assert [(t.slot_id, t.renderer, t.record_index, len(t.paints), len(t.texts)) for t in figure.tracks] == [
@@ -350,11 +500,39 @@ def test_underline_casings_of_a_real_figure_are_label_backings_not_leaders() -> 
         ('<rect filter="url(#f)" width="5" height="5"/>', "filter"),
         ('<rect style="transform: translate(50px,0)" width="5" height="5"/>', "transform given in style"),
         ('<style>rect { fill: none; }</style><rect width="5" height="5"/>', "style sheet"),
+        ('<defs><clipPath id="c" clipPathUnits="objectBoundingBox"><rect width="1" height="1"/></clipPath></defs>'
+         '<rect clip-path="url(#c)" width="5" height="5"/>', "object bounding box"),
+        ('<defs><rect id="s" width="1" height="1"/><clipPath id="c"><use href="#s"/></clipPath></defs>'
+         '<rect clip-path="url(#c)" width="5" height="5"/>', "<use> in a clip path"),
+        ('<defs><clipPath id="d"><rect width="1" height="1"/></clipPath><clipPath id="c" clip-path="url(#d)">'
+         '<rect width="1" height="1"/></clipPath></defs><rect clip-path="url(#c)" width="5" height="5"/>',
+         "clipped itself"),
+        ('<defs><clipPath id="d"><rect width="1" height="1"/></clipPath><clipPath id="c">'
+         '<rect clip-path="url(#d)" width="1" height="1"/></clipPath></defs><rect clip-path="url(#c)" width="5" height="5"/>',
+         "clipped child"),
+        ('<rect clip-path="inset(1px)" width="5" height="5"/>', "clip-path"),
+        ('<rect clip-path="url(#nothing)" width="5" height="5"/>', "clip-path"),
+        ('<line x2="5" stroke="black" stroke-dasharray="2 1"/>', "dashed"),
+        ('<g stroke-dasharray="2"><line x2="5" stroke="black"/></g>', "dashed"),
+        ('<rect fill="rgba(0,0,0,0.5)" width="5" height="5"/>', "alpha"),
+        ('<rect fill="hsla(0,0%,0%,0.5)" width="5" height="5"/>', "alpha"),
+        ('<line x2="5" stroke="#0008"/>', "alpha"),
+        ('<rect fill="#00000080" width="5" height="5"/>', "alpha"),
+        ('<line x2="5" stroke="black" stroke-miterlimit="0.5"/>', "miterlimit"),
+        ('<rect fill-rule="winding" width="5" height="5"/>', "fill-rule"),
+        ('<line x2="5" stroke="black" stroke-linecap="flat"/>', "stroke-linecap"),
+        ('<line x2="5" stroke="black" stroke-linejoin="arcs"/>', "stroke-linejoin"),
+        ('<defs><clipPath id="c"><rect clip-rule="odd" width="1" height="1"/></clipPath></defs>'
+         '<rect clip-path="url(#c)" width="5" height="5"/>', "clip-rule"),
+        (f'<text font-family="{SANS}" font-size="10" stroke="white">a</text>', "stroked text"),
     ],
     ids=[
         "unknown transform", "unknown path command", "tspan with its own x", "tspan hidden on its own",
         "nan in a transform", "inf in points", "use of a symbol", "marker-end", "inherited marker-start", "mask",
-        "filter", "transform in style", "style sheet",
+        "filter", "transform in style", "style sheet", "clip in bounding box units", "use in a clip path",
+        "clipped clip path", "clipped clip path child", "clip-path shape", "clip-path to nothing", "dashed stroke",
+        "inherited dashes", "rgba", "hsla", "#rgba", "#rrggbbaa", "miter limit below 1", "unknown fill-rule",
+        "unknown linecap", "unknown linejoin", "unknown clip-rule", "stroked text",
     ],
 )
 def test_what_cannot_be_read_exactly_raises(body: str, message: str) -> None:
