@@ -158,6 +158,7 @@ import {
   createSessionResourceFileView,
   fileBackedDescriptor,
   renamedResourceDescriptor,
+  sessionResourceStoredDescriptor,
   sessionResourceViewReader,
   storedResourceBytes,
   isSessionResourceFileView,
@@ -244,7 +245,7 @@ import {
   emptyLosatEvidence,
   LOSAT_EVIDENCE_KEYS
 } from './losat-cache.js';
-import { NO_CONSERVATION_PAIRS, conservationPairKey, conservationPairsOfEntries } from './circular-conservation-keys.js';
+import { NO_CONSERVATION_PAIRS, conservationPairOfEntry, conservationPairsOfEntries } from './circular-conservation-keys.js';
 /** @import { AdoptedConservationPairs, ConservationPairs } from './circular-conservation-keys.js' */
 import {
   defaultFeatureRendering,
@@ -288,7 +289,9 @@ import {
   recordSessionLifecycleEvent,
   recordStructuralMetric
 } from './runtime-test-hooks.js';
-import { getResourcePayloadIdentity, getResourcePayloadOwner, setResourcePayloadOwner } from './resource-payload-owner.js';
+import {
+  getResourcePayloadIdentity, resourceIdOwnedBy, setResourcePayloadOwner, storedPayloadIdentity
+} from './resource-payload-owner.js';
 import { migratePersistedWebStateFieldNames, requireCurrentConfigFields } from './current-option-values.js';
 import {
   readStoredSimilarityAlignmentResetReceipt,
@@ -387,7 +390,7 @@ export const buildLosatExecutionData = () => cloneJsonData(Object.fromEntries(
 /** @import { FeatureCatalog, FeatureCatalogFeatureState, FeatureCatalogResult } from './feature-catalog.js' */
 /** @import { CurrentResultsPort, LegacyResultNormalization, SavedResultEdits, SvgResultCandidate } from './svg-result-ingestion.js' */
 /** @import { DroppedLegendRecord, PythonLegendKey, PythonLegendRow } from './legend-svg.js' */
-/** @import { SessionResourceDrawing, SessionResourceSource } from './session-resources.js' */
+/** @import { SessionResourceDrawing } from './session-resources.js' */
 /** @import { LoadedTrackSettings } from './track-legend-rows.js' */
 /** @import { ArtifactSlot, ArtifactSlotStore, LoadedArtifactSlots, ShownSetLegend } from './artifact-slot.js' */
 /** @import { LinearComparisonResolvedEdge } from './linear-comparisons.js' */
@@ -2582,12 +2585,16 @@ const readResultSetResetReceipt = async ({ at, set }, project, repairs, storedRe
 /**
  * Load: one committed Result set's stored request, read before anything
  * adopts it (OV-670), with the Comparisons classification of the stored
- * request (receipt 〔今までの知らせ〕, C-OD14).
+ * request (receipt 〔今までの知らせ〕). A Circular request's Linear
+ * comparisons, which no Circular drawing draws, are a place the reader drops
+ * (`storedRequestPlaces`); a Session 27-50's Load, which showed them, lists
+ * them in one row, and a Session 51's drops them with no row.
  * @param {StoredResultSet} stored
  * @param {StoredSetProject} project
+ * @param {number} version The Session version Load read.
  * @returns {{ read: ReturnType<typeof readStoredRenderRequest>, classification: ImportedComparisonIntent }}
  */
-const readResultSetRequest = ({ at, set }, project) => {
+const readResultSetRequest = ({ at, set }, project, version) => {
   // A table without protein matches says so in the request this reader classifies and promotes (OV-3574).
   const renderRequest = withStoredTablesWithoutProteinMatches(set.renderRequest, project.resources);
   const classified = classifyImportedComparisonIntent(/** @type {Parameters<typeof classifyImportedComparisonIntent>[0]} */ ({
@@ -2601,6 +2608,13 @@ const readResultSetRequest = ({ at, set }, project) => {
     holdComparisons: classified.disposition !== IMPORTED_COMPARISON_DISPOSITIONS.EDITABLE,
     ...(project.readings ? { readings: project.readings } : {})
   });
+  const linearComparisons = /** @type {UnvalidatedFields<'mode' | 'comparisons'>} */ (renderRequest);
+  const listed = !('kind' in read) && !versionHoldsDrawings(version) && linearComparisons?.mode === 'circular'
+    && Array.isArray(linearComparisons.comparisons) && linearComparisons.comparisons.length > 0
+    ? { ...read, repairs: [...read.repairs, loadRepair({
+        code: 'circular-linear-comparisons-dropped', path: `${at}renderRequest.comparisons`, effect: 'dropped'
+      })] }
+    : read;
   // Inherit copies a preserved comparison as Load read it, in the current schema: the request the drawing commits.
   const classification = classified.source && !('kind' in read)
     ? { ...classified, source: savedComparisonSource({
@@ -2608,7 +2622,7 @@ const readResultSetRequest = ({ at, set }, project) => {
         resources: /** @type {Readonly<Record<string, unknown>> | null} */ (project.resources)
       }) }
     : classified;
-  return { read, classification };
+  return { read: listed, classification };
 };
 
 /**
@@ -2621,7 +2635,7 @@ const readResultSetRequest = ({ at, set }, project) => {
  * holds the settings it keeps does; any other is refused (R4, C-OD25). A
  * stored set whose request cannot be read is left out, with its row.
  * The Comparisons notice after Load is classified on the stored projected
- * request, as before the reader (receipt 〔今までの知らせ〕, C-OD14); it is null
+ * request, as before the reader (receipt 〔今までの知らせ〕); it is null
  * when Load reads no stored request.
  * @template {SessionInput} T
  * @param {T} rawData
@@ -2672,8 +2686,8 @@ const readSessionRequests = (rawData, version, repairs, readings) => {
   }
   /** @type {StoredSetProject} */
   const project = { resources: rawData.resources, orthogroupState: rawData.orthogroupState, ...(readings ? { readings } : {}) };
-  if (!projected) return { data: readStoredSetRequests(rawData, stored, project, repairs), storedSchemas, settingsOnly: false, comparisonClassification: null };
-  const { read: projectedRead, classification: comparisonClassification } = readResultSetRequest(projected, project);
+  if (!projected) return { data: readStoredSetRequests(rawData, stored, project, repairs, version), storedSchemas, settingsOnly: false, comparisonClassification: null };
+  const { read: projectedRead, classification: comparisonClassification } = readResultSetRequest(projected, project, version);
   if ('kind' in projectedRead) {
     const envelope = /** @type {SessionEnvelope} */ (rawData);
     // A Session 51 drawing (`at`, its place in the drawings) stays without its request (OV-3472).
@@ -2684,7 +2698,7 @@ const readSessionRequests = (rawData, version, repairs, readings) => {
     // set, as a stored drawing's does (`readStoredSetRequests`).
     if (projected.at !== '') {
       const kept = withStoredResultSet(rawData, projected.at, null);
-      return { data: readStoredSetRequests(kept, stored, project, repairs), storedSchemas, settingsOnly: false, comparisonClassification: null };
+      return { data: readStoredSetRequests(kept, stored, project, repairs, version), storedSchemas, settingsOnly: false, comparisonClassification: null };
     }
     // Without a settings-only form, an unread request is never committed
     // (C-OD25): the row alone restores nothing, and so does a settings-only
@@ -2699,7 +2713,7 @@ const readSessionRequests = (rawData, version, repairs, readings) => {
   repairs.push(...projectedRead.repairs);
   const data = projectedRead.value === projected.set.renderRequest
     ? rawData : withStoredResultSet(rawData, projected.at, { ...projected.set, renderRequest: projectedRead.value });
-  return { data: readStoredSetRequests(data, stored, project, repairs), storedSchemas, settingsOnly: false, comparisonClassification };
+  return { data: readStoredSetRequests(data, stored, project, repairs, version), storedSchemas, settingsOnly: false, comparisonClassification };
 };
 
 /**
@@ -2708,13 +2722,14 @@ const readSessionRequests = (rawData, version, repairs, readings) => {
  * @template {SessionInput} T
  * @param {T} rawData @param {readonly StoredResultSet[]} stored
  * @param {StoredSetProject} project @param {LoadRepair[]} repairs
+ * @param {number} version The Session version Load read.
  * @returns {T}
  */
-const readStoredSetRequests = (rawData, stored, project, repairs) => {
+const readStoredSetRequests = (rawData, stored, project, repairs, version) => {
   let data = rawData;
   for (const entry of stored) {
     if (!Object.hasOwn(entry.set, 'renderRequest')) continue;
-    const { read } = readResultSetRequest(entry, project);
+    const { read } = readResultSetRequest(entry, project, version);
     if ('kind' in read) {
       const mode = /** @type {UnvalidatedFields<'mode'>} */ (entry.set.renderRequest)?.mode;
       repairs.push(loadRepair({
@@ -3851,31 +3866,31 @@ const cacheSerializedFileDescriptor = (file, descriptor) => {
 };
 
 /**
- * The descriptor of a Session resource view, under the name the view shows; null for any other value.
+ * The descriptor of a Session resource view, under the name the view shows; null for any other value. It is the
+ * view's own copy of the stored descriptor, owned by the view whatever its name, so its payload identity is the
+ * view's (`getResourcePayloadIdentity`): one stored resource for views of it, the File a Generate described for its
+ * views (OV-3019), and the card itself for a view of one Linear File card, even when two cards read one stored
+ * resource under one name (OV-3710).
  * @param {unknown} file
  * @returns {RawSessionResourceDescriptor | null}
  */
 const sessionViewDescriptor = (file) => {
-  const source = /** @type {SessionResourceSource | null} */ (getSessionResourceSource(file));
-  if (!source?.descriptor) return null;
+  const stored = sessionResourceStoredDescriptor(file);
+  if (!stored) return null;
   // A view: its name is read as an unvalidated value.
   const visibleName = String(/** @type {UnvalidatedFields<'name'>} */ (file)?.name || '').trim();
-  const descriptor = visibleName && visibleName !== source.descriptor.name
-    ? renamedResourceDescriptor(source.descriptor, visibleName)
-    : source.descriptor;
-  // The view never replaces an owner its descriptor has: the File a Generate described (OV-3019).
-  if (getResourcePayloadOwner(descriptor) === descriptor) setResourcePayloadOwner(descriptor, file);
-  return descriptor;
+  return setResourcePayloadOwner(renamedResourceDescriptor(stored, visibleName || String(stored.name ?? '')), file);
 };
 
 /**
- * The object whose bytes a bound input file stands for (`getResourcePayloadIdentity`): the File the
- * user chose, for that File and for every view a Generate bound of it. The History file estimate
- * counts each once (the composition root gives it to `InputFileStore.estimateBytes`).
+ * The object whose bytes a bound input file holds in the page (`storedPayloadIdentity`): the File the
+ * user chose, for that File and for every view a Generate bound of it, and one stored resource for the
+ * views of it that two Linear File cards read. The History file estimate counts each once (the
+ * composition root gives it to `InputFileStore.estimateBytes`).
  * @param {object} file A `File` or a Session resource view.
  * @returns {object}
  */
-export const inputFilePayload = (file) => getResourcePayloadIdentity(file);
+export const inputFilePayload = (file) => storedPayloadIdentity(file);
 
 /**
  * The descriptor of a file slot's value: the one owner of what Generate's request and a Session say of a File (its
@@ -6849,9 +6864,9 @@ const artifactUiState = (view) => ({
  * names its pair's rows, which a Linear request names as its records' keys
  * (a window pair's row names two drawn units, each a record key or a window
  * of one, as the drawing's catalog `catalog` names it; OV-2918);
- * a Circular conservation entry names its subject and query hashes, which
- * must be a pair the drawing's committed request recorded (D-15-124; Save
- * reads no ring file); a Linear entry without record ids (an older Session's)
+ * a Circular conservation entry's pair (`conservationPairOfEntry`, the owner
+ * a one-circle Generate keeps rows by) must be one the drawing's committed
+ * request recorded (D-15-124; Save reads no ring file); a Linear entry without record ids (an older Session's)
  * goes to every drawing with a request.
  * Load merges every drawing's entries into the one cache.
  * @param {SessionResourceDrawing['renderRequest']} request The drawing's written request.
@@ -6870,9 +6885,9 @@ const losatEntriesOfDrawing = (request, conservationPairs, entries, catalog) => 
   const readsRings = request.mode === 'circular'
     && (request.diagramOptions.conservationFastaFiles ?? []).some((files) => files.length > 0);
   return entries.filter((entry) => {
-    const { queryUid, subjectUid, queryCanonicalHash, subjectCanonicalHash } = entry;
+    const { queryUid, subjectUid } = entry;
     if (losatEntryDrawingKind(entry) === 'circular') {
-      return readsRings && conservationPairs.has(conservationPairKey(subjectCanonicalHash, queryCanonicalHash));
+      return readsRings && conservationPairs.has(conservationPairOfEntry(entry) ?? '');
     }
     return typeof queryUid === 'string' && typeof subjectUid === 'string' ? named(queryUid) && named(subjectUid) : true;
   });
@@ -7011,7 +7026,7 @@ const exportSessionDocument = async (
     const conservationPairs = artifact?.committedCanonicalSession ? artifact.conservationPairs : NO_CONSERVATION_PAIRS;
     parts.push({ saved, slice, artifact, ui, results, editorState, committed, conservationPairs });
   }
-  const built = await buildSessionDrawingResources(state, parts.map(({ saved, committed }) => ({ drawing: saved, committed })));
+  const built = await buildSessionDrawingResources(state, parts.map(({ saved, committed }) => ({ drawing: saved, committed })), resourceIdOwnedBy);
   for (const [index, { editorState }] of parts.entries()) {
     if (!editorState) continue;
     await validateSimilarityAlignmentResetReceipt(editorState.alignmentResetReceipt, {
@@ -7121,16 +7136,13 @@ const RESULT_FEATURE_METADATA_FIELDS = Object.freeze([
  * rows and Python's, and Python's conversion of the read document.
  * @typedef {{ upgrade: LegacySessionUpgrade, repairs: readonly LoadRepair[], sourceFacts: SourceFacts,
  *   orthogroups: readonly unknown[], featureMetadata: Readonly<Record<string, unknown>>,
- *   layoutRepairs: readonly LoadRepair[], drawnWith: ResultDrawnWith | null,
- *   comparisonClassification: ImportedComparisonIntent | null }}
+ *   layoutRepairs: readonly LoadRepair[], drawnWith: ResultDrawnWith | null }}
  *   LegacySessionRead `orthogroups`: the similarity groups of the file's `orthogroupState` (a Session 27-39's,
  *   members by record key), which its set-aside Results draw; `featureMetadata`: the file's feature metadata
  *   of those Results (`RESULT_FEATURE_METADATA_FIELDS` of a Session 27-39's `features`), which Load checks
  *   against them (OV-1958); `layoutRepairs`: the rows of the file's `ui`
  *   layout (`readStoredLayoutUi`), listed where Load lists the drawings' layouts; `drawnWith`: what a Session
- *   27-30's Result was drawn with (OV-1953), else null; `comparisonClassification`: the Comparisons
- *   classification of the file's stored request (C-OD14), which its Linear drawings hold, as the Load before
- *   the Worker route held it; null when Load reads no stored request
+ *   27-30's Result was drawn with (OV-1953), else null
  */
 /**
  * What a loaded Result set was drawn with, at the paths of the document Load
@@ -8394,8 +8406,7 @@ const importSessionDocument = async (e, options = {}) => {
         orthogroups,
         featureMetadata,
         layoutRepairs: layoutRead ? layoutRead.repairs : [],
-        drawnWith: legacyResult ? fileDrawnWith : null,
-        comparisonClassification: fileParts.requestRead.comparisonClassification
+        drawnWith: legacyResult ? fileDrawnWith : null
       };
     }
     // The document as the file holds it (R4 reads it); a Session 46-50's Linear LOSATP search takes the results of
@@ -9212,15 +9223,11 @@ const importSessionDocument = async (e, options = {}) => {
     // (a Session 27-50's one Linear part is its Linear drawing's; a Session
     // 27-44's request is Python's conversion, the request the drawing
     // commits, so what Inherit copies is read as a Save of it reads again,
-    // OV-3715). A drawing without a request of its own takes the
-    // classification of a Session 27-44's stored request: the Linear
-    // comparisons of a Circular request, which Python's conversion leaves
-    // out of its drawings (C-OD14). Each then fits its Depth tracks.
-    const fileComparisonClassification = legacyRead ? legacyRead.comparisonClassification : null;
+    // OV-3715). Each then fits its Depth tracks.
     committed.forEach((drawing) => settleStoredDrawing(drawing, {
       ...boundFilesOf(filesOf(drawing.id)),
-      comparisonClassification: (projectedDrawingId === null || drawing.id === projectedDrawingId
-        ? comparisonClassification : storedDrawingInputs.get(drawing.id)?.comparisonClassification ?? null) ?? fileComparisonClassification,
+      comparisonClassification: projectedDrawingId === null || drawing.id === projectedDrawingId
+        ? comparisonClassification : storedDrawingInputs.get(drawing.id)?.comparisonClassification ?? null,
       importedComparisonResolution: draftConfigOf(drawing.id)?.importedComparisonResolution,
       fitDepth: !settingsOnly
     }));

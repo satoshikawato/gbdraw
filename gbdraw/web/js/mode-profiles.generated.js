@@ -395,6 +395,7 @@ export const MODE_PROFILE_DATA = deepFreeze({
   "defaultFontFamily": "'Liberation Sans', 'Arial', 'Helvetica', 'Nimbus Sans L', sans-serif",
   "featureDensitySlotIdPrefix": "density_",
   "featureDensityTrack": {
+    "defaultEmpty": "draw",
     "defaultMetric": "count",
     "defaultStyle": "heatmap",
     "everyFeatureType": "*",
@@ -429,6 +430,7 @@ export const MODE_PROFILE_DATA = deepFreeze({
       "mm": 3.7795275590551185,
       "px": 1.0
     },
+    "svgSizeUnit": "px",
     "units": [
       "mm",
       "cm",
@@ -516,6 +518,11 @@ export const MODE_PROFILE_DATA = deepFreeze({
   "oneCircleConfigOverrides": {
     "canvas.show_skew": false,
     "objects.gc_content.mode": "percent"
+  },
+  "oneCircleRefusals": {
+    "conservation": "Conservation rings are not drawn when several records share one circle.",
+    "depth": "Depth tracks are not drawn when several records share one circle.",
+    "regions": "Region tracks are not drawn when several records share one circle."
   },
   "regionDrawing": {
     "copyRefusalReasons": [

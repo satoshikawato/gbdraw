@@ -20,10 +20,24 @@ them is importable at run time.
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING, Any, Literal, NewType, TypedDict, get_type_hints
+from typing import Any, Literal, NamedTuple, NewType, TypedDict, get_type_hints
 
 from .annotations.models import AnnotationWarningCode
-from .contract_shapes import ResolvedTrackSlotGeometry, shape_of_hint
+from .contract_shapes import (
+    BOOLEAN,
+    INTEGER,
+    STRING,
+    UNKNOWN,
+    ResolvedTrackSlotGeometry,
+    Shape,
+    array,
+    literal,
+    nullable,
+    obj,
+    record,
+    ref,
+    shape_of_hint,
+)
 from .features.overrides import (
     FeatureEditKind,
     FeatureIdentityNoticeStatus,
@@ -38,9 +52,6 @@ from .web_support.mode_scoped_settings import (
     DiagramMode,
     slice_containers,
 )
-
-if TYPE_CHECKING:
-    from .contract_shapes import Shape
 
 # The version of the Session document the current writers write.
 CURRENT_SESSION_VERSION = 51
@@ -422,7 +433,7 @@ def describe_session_document() -> dict[str, Any]:
 
     from typing import is_typeddict
 
-    from .contract_shapes import STRING, UNKNOWN, array, obj, record, ref, typed_dict_shape
+    from .contract_shapes import typed_dict_shape
 
     types_: dict[str, Shape] = {}
 
@@ -432,9 +443,7 @@ def describe_session_document() -> dict[str, Any]:
 
     # A slice container holds registry keys only, each optional; the registry
     # names no value type, so a leaf is unknown unless a validator checks it.
-    slice_leaves: dict[str, Shape] = {
-        "config.recordsOff": array(STRING),  # _validate_records_off
-    }
+    slice_leaves = _validated_slice_leaves()
 
     def slice_container(container: str) -> Shape:
         fields: dict[str, Shape] = {}
@@ -487,6 +496,253 @@ def describe_session_container_resource() -> dict[str, dict[str, Shape]]:
     return {"types": {"SessionContainerResource": typed_dict_shape(SessionContainerResource)}}
 
 
+class _AdmissionShapes:
+    """The named shapes of :func:`describe_session_admission`, each relaxed from
+    the writer's object of the same keys (:func:`describe_session_document`)."""
+
+    def __init__(self, writer: dict[str, Shape]) -> None:
+        self.writer = writer
+        self.types: dict[str, Shape] = {}
+
+    def named(self, name: str, shape: Shape) -> Shape:
+        if self.types.setdefault(name, shape) != shape:
+            raise RuntimeError(f"Two admission shapes are named {name}.")
+        return ref(name)
+
+    def relaxed(
+        self,
+        writer_name: str,
+        checked: dict[str, Shape] | None = None,
+        *,
+        required: tuple[str, ...] = (),
+        open: bool = False,
+        name: str | None = None,
+        only: frozenset[str] | None = None,
+    ) -> Shape:
+        """The writer's object ``writer_name``: its keys (in ``only``), ``unknown`` unless ``checked`` proves them."""
+        keys = [key for key in self.writer[writer_name]["fields"] if only is None or key in only]
+        undeclared = (set(checked or ()) | set(required)) - set(keys)
+        if undeclared:
+            raise RuntimeError(f"{writer_name} declares no field(s) {sorted(undeclared)}.")
+        fields = {key: (checked or {}).get(key, UNKNOWN) for key in keys}
+        return self.named(name or f"Checked{writer_name}", obj(
+            fields, optional=[key for key in keys if key not in required], open=open
+        ))
+
+
+class _AdmissionBand(TypedDict):
+    """A version band of :func:`describe_session_admission`."""
+
+    minVersion: int
+    versions: list[int]
+    root: str
+
+
+class _AdmissionParts(NamedTuple):
+    """The checked parts that the bands from their threshold share, named before every band's root."""
+
+    result: Shape
+    losat_cache: Shape
+    derived_cache: Shape
+    slice_leaves: dict[str, Shape]
+    other_mode_result: Shape
+    # The keys a reader takes at the top level (``SessionInput``).
+    top_level: list[str]
+
+
+def _validated_slice_leaves() -> dict[str, Shape]:
+    """The leaves of a mode slice whose kind a validator checks, by their path in the slice."""
+
+    return {"config.recordsOff": array(STRING)}  # _validate_records_off
+
+
+def _admitted_cache(shapes: _AdmissionShapes, name: str, entry: dict[str, Shape]) -> Shape:
+    """A cache of Session 39+ (validate_current_session_artifacts); an entry is refused unless it holds ``entry``."""
+
+    entry_shape = shapes.named(f"Checked{name}Entry", obj(entry, open=True))
+    return nullable(shapes.relaxed("SessionArtifactCache", {"entries": array(entry_shape)}, open=True, name=f"Checked{name}"))
+
+
+def _admitted_slice_leaves(shapes: _AdmissionShapes) -> dict[str, Shape]:
+    """The leaves of a mode slice that Python checks, by their path in the slice: the drafts a Session 46
+    slice holds (_validate_display_placement_draft_config, _validate_feature_override_drafts); the other
+    leaves are the Web's."""
+
+    from . import session_io as sio
+
+    anchor_fields: dict[str, Shape] = {
+        "schema": literal(1), "recordKey": STRING, "biologicalFeatureId": STRING,
+        "placement": literal("anchor", "feature-end"),
+        "anchor": nullable(literal("five-prime", "midpoint", "three-prime")),
+        "offsetBp": INTEGER, "orientForward": BOOLEAN,
+    }
+    display_fields: dict[str, Shape] = {
+        "sourceUid": STRING, "selector": STRING, "recordId": STRING,
+        "topologyOverride": UNKNOWN, "startCoordinate": UNKNOWN,
+        "reverseComplementOverride": nullable(BOOLEAN),
+        "anchorIntent": nullable(shapes.named("CheckedRecordAnchorIntent", obj(anchor_fields))),
+    }
+    if (set(anchor_fields) != sio.RECORD_ANCHOR_INTENT_FIELDS
+            or set(display_fields) != sio.RECORD_DISPLAY_DRAFT_FIELDS | sio.TYPED_RECORD_DISPLAY_DRAFT_FIELDS):
+        raise RuntimeError("The record display draft shapes name other fields than the validator.")
+    return {
+        **_validated_slice_leaves(),
+        "config.recordDisplayDrafts": array(shapes.named("CheckedRecordDisplayDraft", obj(display_fields))),
+        "config.featurePlacementOverrides": record(UNKNOWN),
+        "config.adv.feature_overlap_tolerance_bp": INTEGER,
+        "features.featureOverrides": record(shapes.relaxed(
+            "FeatureOverrideDraftRow",
+            {"recordKey": STRING, "biologicalFeatureId": STRING, "labelSourceText": nullable(STRING)},
+            required=tuple(shapes.writer["FeatureOverrideDraftRow"]["fields"]),
+        )),
+    }
+
+
+def _admitted_mode_slice(
+    shapes: _AdmissionShapes,
+    slice_leaves: dict[str, Shape],
+    writer_name: str,
+    containers: dict[str, frozenset[str]],
+    container: str = "",
+) -> Shape:
+    """A slice container: its band's keys (``containers``), each optional (_validate_mode_slice_fields)."""
+
+    checked: dict[str, Shape] = {}
+    for key, shape in shapes.writer[writer_name]["fields"].items():
+        path = f"{container}.{key}" if container else key
+        if shape["kind"] == "ref" and shape["name"].startswith("SessionModeSlice"):
+            checked[key] = _admitted_mode_slice(shapes, slice_leaves, shape["name"], containers, path)
+        elif path in slice_leaves:
+            checked[key] = slice_leaves[path]
+    return shapes.relaxed(writer_name, checked, only=containers[container])
+
+
+def _admission_parts(shapes: _AdmissionShapes) -> _AdmissionParts:
+    """The checked parts the bands share, named in the order the bands' typedefs list them."""
+
+    # A Result: a named plain SVG (_validate_current_feature_catalog_authority).
+    result = shapes.relaxed("SessionResult", {"name": STRING, "content": STRING}, required=("name", "content"), open=True)
+    losat_cache = _admitted_cache(shapes, "LosatCache", {"kind": literal("raw-losat"), "text": STRING, "key": STRING})
+    derived_cache = _admitted_cache(shapes, "LosatDerivedCache", {
+        "kind": literal("derived-losatp-payload"), "key": STRING, "payload": record(UNKNOWN),
+    })
+    slice_leaves = _admitted_slice_leaves(shapes)
+    other_mode_result = shapes.relaxed("SessionOtherModeResult", {  # _validate_other_mode_result
+        "results": array(result),
+        "editorState": shapes.relaxed(
+            "SessionOtherModeEditorState", {"legend": shapes.relaxed("SessionOtherModeLegend")},
+            required=("featureCatalog",),
+        ),
+        "ui": shapes.relaxed("SessionOtherModeUi"),
+        "runMetadata": shapes.relaxed("SessionRunMetadata"),
+    }, required=("renderRequest", "results", "editorState"))
+    return _AdmissionParts(
+        result, losat_cache, derived_cache, slice_leaves, other_mode_result,
+        list(shapes.writer["SessionInput"]["fields"]),
+    )
+
+
+def _admission_band_versions() -> list[tuple[int, list[int]]]:
+    """Each band's first version and its supported versions: a band starts at a threshold of
+    :mod:`gbdraw.session_io` where a check of ``validate_session`` starts."""
+
+    from . import session_io as sio
+
+    supported = sorted(sio.SUPPORTED_SESSION_VERSIONS)
+    minimums = [
+        supported[0],
+        sio.CANONICAL_SESSION_MIN_VERSION,
+        sio.CURRENT_ARTIFACT_SESSION_MIN_VERSION,
+        sio.CURRENT_AUTHORITY_SESSION_MIN_VERSION,
+        sio.MODE_SCOPED_SESSION_MIN_VERSION,
+        sio.DRAWINGS_SESSION_MIN_VERSION,
+    ]
+    belows = [*minimums[1:], supported[-1] + 1]
+    return [
+        (minimum, [version for version in supported if minimum <= version < below])
+        for minimum, below in zip(minimums, belows)
+    ]
+
+
+def _project_root(shapes: _AdmissionShapes, fields: dict[str, Shape]) -> Shape:
+    """The closed project and its drawings (_validate_session_drawings); each drawing's
+    parts are checked on its one-drawing view."""
+
+    drawing = obj(
+        # Sorted: a set's order changes between runs, and the generated Web modules list fields in order.
+        {key: UNKNOWN for key in sorted(keys_of(SessionDrawing))}
+        | {"id": STRING, "name": STRING, "mode": literal(*DIAGRAM_MODES)},
+        optional=sorted(keys_of(SessionDrawing) - {"id", "name", "mode"}),
+    )
+    project = {key: UNKNOWN for key in sorted(keys_of(GbdrawSession51))} | fields | {
+        "resources": record(UNKNOWN),
+        "drawings": array(shapes.named("SessionCheckedDrawing", drawing)),
+    }
+    return obj(project, optional=sorted(set(project) - {"format", "version", "resources", "drawings"}))
+
+
+def _one_drawing_root(
+    shapes: _AdmissionShapes, parts: _AdmissionParts, minimum: int, versions: list[int], fields: dict[str, Shape]
+) -> Shape:
+    """A Session below 51, one drawing at the top level: the parts each threshold up to ``minimum`` checks."""
+
+    from . import session_io as sio
+
+    required = ["format", "version"]
+    defaults: dict[str, object] = {}
+    if minimum < sio.MODE_SCOPED_SESSION_MIN_VERSION:
+        fields["otherModeResult"] = literal()  # absent below 46
+    # Below 40 `files` stays unknown: Python requires an object below 31 and
+    # refuses another kind below 40, but the Web loads a Session without it
+    # and one whose `files` is not an object (tests/fixtures/session_admission_vectors.json).
+    if minimum >= sio.CANONICAL_SESSION_MIN_VERSION:
+        fields["renderRequest"] = UNKNOWN  # the request's own reader checks it
+        fields["resources"] = record(UNKNOWN)
+        required += ["renderRequest", "resources"]
+        defaults["resources"] = {}
+    if minimum >= sio.CURRENT_ARTIFACT_SESSION_MIN_VERSION:
+        fields["losatCache"] = parts.losat_cache
+        fields["losatDerivedCache"] = parts.derived_cache
+        fields["proteinIdentityManifest"] = nullable(record(UNKNOWN))
+        # `legacyArtifacts` stays unknown: the Web loads one that is not an object.
+    if minimum < sio.CURRENT_AUTHORITY_SESSION_MIN_VERSION:
+        # Below 40 no top-level key is checked.
+        return obj(fields, optional=[key for key in fields if key not in required], open=True, defaults=defaults)
+    fields = _closed_top_level(shapes, parts, minimum, versions, fields)
+    required += ["results", "editorState"]
+    defaults |= {"results": [], "editorState": {"featureCatalog": None}}
+    return obj(fields, optional=[key for key in fields if key not in required], defaults=defaults)
+
+
+def _closed_top_level(
+    shapes: _AdmissionShapes, parts: _AdmissionParts, minimum: int, versions: list[int], fields: dict[str, Shape]
+) -> dict[str, Shape]:
+    """From 40 the top level is closed (_validate_current_top_level_fields), without the keys
+    of the other homes (_validate_mode_scoped_fields); ``fields`` are the parts checked below 40."""
+
+    from . import session_io as sio
+
+    absent = {"files"} | (
+        {"modes", "cliOptions", "otherModeResult"}
+        if minimum < sio.MODE_SCOPED_SESSION_MIN_VERSION
+        else set(sio.FLAT_DRAFT_TOP_LEVEL_FIELDS)
+    )
+    closed = {key: fields.get(key, UNKNOWN) for key in parts.top_level if key not in absent}
+    closed["results"] = array(parts.result)
+    closed["editorState"] = shapes.relaxed("SessionEditorState", required=("featureCatalog",), open=True)
+    closed["orthogroupState"] = shapes.relaxed("SessionOrthogroupState", open=True)
+    if minimum < sio.MODE_SCOPED_SESSION_MIN_VERSION:
+        closed["features"] = record(UNKNOWN)
+    else:
+        closed["modes"] = nullable(shapes.relaxed("SessionModes", {  # the keys of the band's newest version
+            mode: _admitted_mode_slice(shapes, parts.slice_leaves, "SessionModeSlice", slice_containers(versions[-1]))
+            for mode in DIAGRAM_MODES
+        }))
+        closed["cliOptions"] = record(UNKNOWN)
+        closed["otherModeResult"] = parts.other_mode_result
+    return closed
+
+
 def describe_session_admission() -> dict[str, Any]:
     """Describe what ``validate_session`` proves of a stored Session, per version band.
 
@@ -505,178 +761,19 @@ def describe_session_admission() -> dict[str, Any]:
     """
 
     from . import session_io as sio
-    from .contract_shapes import (
-        BOOLEAN, INTEGER, STRING, UNKNOWN, array, literal, nullable, obj, record, ref,
-    )
 
-    writer = describe_session_document()["types"]
-    types_: dict[str, Shape] = {}
-
-    def named(name: str, shape: Shape) -> Shape:
-        if types_.setdefault(name, shape) != shape:
-            raise RuntimeError(f"Two admission shapes are named {name}.")
-        return ref(name)
-
-    def relaxed(
-        writer_name: str,
-        checked: dict[str, Shape] | None = None,
-        *,
-        required: tuple[str, ...] = (),
-        open: bool = False,
-        defaults: dict[str, object] | None = None,
-        name: str | None = None,
-        only: frozenset[str] | None = None,
-    ) -> Shape:
-        """The writer's object ``writer_name``: its keys (in ``only``), ``unknown`` unless ``checked`` proves them."""
-        keys = [key for key in writer[writer_name]["fields"] if only is None or key in only]
-        undeclared = (set(checked or ()) | set(required)) - set(keys)
-        if undeclared:
-            raise RuntimeError(f"{writer_name} declares no field(s) {sorted(undeclared)}.")
-        fields = {key: (checked or {}).get(key, UNKNOWN) for key in keys}
-        return named(name or f"Checked{writer_name}", obj(
-            fields, optional=[key for key in keys if key not in required], open=open, defaults=defaults
-        ))
-
-    # A Result: a named plain SVG (_validate_current_feature_catalog_authority).
-    result = relaxed("SessionResult", {"name": STRING, "content": STRING}, required=("name", "content"), open=True)
-
-    # The caches of Session 39+ (validate_current_session_artifacts); an entry
-    # is refused unless it holds these.
-    def cache(name: str, entry: dict[str, Shape]) -> Shape:
-        entry_shape = named(f"Checked{name}Entry", obj(entry, open=True))
-        return nullable(relaxed("SessionArtifactCache", {"entries": array(entry_shape)}, open=True, name=f"Checked{name}"))
-
-    losat_cache = cache("LosatCache", {"kind": literal("raw-losat"), "text": STRING, "key": STRING})
-    derived_cache = cache("LosatDerivedCache", {
-        "kind": literal("derived-losatp-payload"), "key": STRING, "payload": record(UNKNOWN),
-    })
-
-    # The drafts a Session 46 slice holds (_validate_display_placement_draft_config,
-    # _validate_feature_override_drafts); the other leaves are the Web's.
-    anchor_fields: dict[str, Shape] = {
-        "schema": literal(1), "recordKey": STRING, "biologicalFeatureId": STRING,
-        "placement": literal("anchor", "feature-end"),
-        "anchor": nullable(literal("five-prime", "midpoint", "three-prime")),
-        "offsetBp": INTEGER, "orientForward": BOOLEAN,
-    }
-    display_fields: dict[str, Shape] = {
-        "sourceUid": STRING, "selector": STRING, "recordId": STRING,
-        "topologyOverride": UNKNOWN, "startCoordinate": UNKNOWN,
-        "reverseComplementOverride": nullable(BOOLEAN),
-        "anchorIntent": nullable(named("CheckedRecordAnchorIntent", obj(anchor_fields))),
-    }
-    if (set(anchor_fields) != sio.RECORD_ANCHOR_INTENT_FIELDS
-            or set(display_fields) != sio.RECORD_DISPLAY_DRAFT_FIELDS | sio.TYPED_RECORD_DISPLAY_DRAFT_FIELDS):
-        raise RuntimeError("The record display draft shapes name other fields than the validator.")
-    slice_leaves: dict[str, Shape] = {
-        "config.recordsOff": array(STRING),  # _validate_records_off
-        "config.recordDisplayDrafts": array(named("CheckedRecordDisplayDraft", obj(display_fields))),
-        "config.featurePlacementOverrides": record(UNKNOWN),
-        "config.adv.feature_overlap_tolerance_bp": INTEGER,
-        "features.featureOverrides": record(relaxed(
-            "FeatureOverrideDraftRow",
-            {"recordKey": STRING, "biologicalFeatureId": STRING, "labelSourceText": nullable(STRING)},
-            required=tuple(writer["FeatureOverrideDraftRow"]["fields"]),
-        )),
-    }
-
-    def mode_slice(writer_name: str, containers: dict[str, frozenset[str]], container: str = "") -> Shape:
-        """A slice container: its band's keys (``containers``), each optional (_validate_mode_slice_fields)."""
-        checked: dict[str, Shape] = {}
-        for key, shape in writer[writer_name]["fields"].items():
-            path = f"{container}.{key}" if container else key
-            if shape["kind"] == "ref" and shape["name"].startswith("SessionModeSlice"):
-                checked[key] = mode_slice(shape["name"], containers, path)
-            elif path in slice_leaves:
-                checked[key] = slice_leaves[path]
-        return relaxed(writer_name, checked, only=containers[container])
-
-    other_mode_result = relaxed("SessionOtherModeResult", {  # _validate_other_mode_result
-        "results": array(result),
-        "editorState": relaxed(
-            "SessionOtherModeEditorState", {"legend": relaxed("SessionOtherModeLegend")}, required=("featureCatalog",)
-        ),
-        "ui": relaxed("SessionOtherModeUi"),
-        "runMetadata": relaxed("SessionRunMetadata"),
-    }, required=("renderRequest", "results", "editorState"))
-
-    supported = sorted(sio.SUPPORTED_SESSION_VERSIONS)
-    minimums = [
-        supported[0],
-        sio.CANONICAL_SESSION_MIN_VERSION,
-        sio.CURRENT_ARTIFACT_SESSION_MIN_VERSION,
-        sio.CURRENT_AUTHORITY_SESSION_MIN_VERSION,
-        sio.MODE_SCOPED_SESSION_MIN_VERSION,
-        sio.DRAWINGS_SESSION_MIN_VERSION,
-    ]
-    top_level = list(writer["SessionInput"]["fields"])
-    bands: list[dict[str, Any]] = []
-    for index, minimum in enumerate(minimums):
-        below = minimums[index + 1] if index + 1 < len(minimums) else supported[-1] + 1
-        versions = [version for version in supported if minimum <= version < below]
+    shapes = _AdmissionShapes(describe_session_document()["types"])
+    parts = _admission_parts(shapes)
+    bands: list[_AdmissionBand] = []
+    for minimum, versions in _admission_band_versions():
         fields: dict[str, Shape] = {"format": literal(sio.SESSION_FORMAT), "version": literal(*versions)}
         root = f"SessionChecked{minimum}"
         if minimum >= sio.DRAWINGS_SESSION_MIN_VERSION:
-            # The closed project and its drawings (_validate_session_drawings);
-            # each drawing's parts are checked on its one-drawing view.
-            drawing = obj(
-                # Sorted: a set's order changes between runs, and the generated Web modules list fields in order.
-                {key: UNKNOWN for key in sorted(keys_of(SessionDrawing))}
-                | {"id": STRING, "name": STRING, "mode": literal(*DIAGRAM_MODES)},
-                optional=sorted(keys_of(SessionDrawing) - {"id", "name", "mode"}),
-            )
-            project = {key: UNKNOWN for key in sorted(keys_of(GbdrawSession51))} | fields | {
-                "resources": record(UNKNOWN),
-                "drawings": array(named("SessionCheckedDrawing", drawing)),
-            }
-            named(root, obj(project, optional=sorted(set(project) - {"format", "version", "resources", "drawings"})))
-            bands.append({"minVersion": minimum, "versions": versions, "root": root})
-            continue
-        required = ["format", "version"]
-        defaults: dict[str, object] = {}
-        if minimum < sio.MODE_SCOPED_SESSION_MIN_VERSION:
-            fields["otherModeResult"] = literal()  # absent below 46
-        # Below 40 `files` stays unknown: Python requires an object below 31 and
-        # refuses another kind below 40, but the Web loads a Session without it
-        # and one whose `files` is not an object (tests/fixtures/session_admission_vectors.json).
-        if minimum >= sio.CANONICAL_SESSION_MIN_VERSION:
-            fields["renderRequest"] = UNKNOWN  # the request's own reader checks it
-            fields["resources"] = record(UNKNOWN)
-            required += ["renderRequest", "resources"]
-            defaults["resources"] = {}
-        if minimum >= sio.CURRENT_ARTIFACT_SESSION_MIN_VERSION:
-            fields["losatCache"] = losat_cache
-            fields["losatDerivedCache"] = derived_cache
-            fields["proteinIdentityManifest"] = nullable(record(UNKNOWN))
-            # `legacyArtifacts` stays unknown: the Web loads one that is not an object.
-        if minimum < sio.CURRENT_AUTHORITY_SESSION_MIN_VERSION:
-            # Below 40 no top-level key is checked.
-            named(root, obj(fields, optional=[key for key in fields if key not in required], open=True, defaults=defaults))
+            shapes.named(root, _project_root(shapes, fields))
         else:
-            # From 40 the top level is closed (_validate_current_top_level_fields),
-            # without the keys of the other homes (_validate_mode_scoped_fields).
-            absent = {"files"} | (
-                {"modes", "cliOptions", "otherModeResult"}
-                if minimum < sio.MODE_SCOPED_SESSION_MIN_VERSION
-                else set(sio.FLAT_DRAFT_TOP_LEVEL_FIELDS)
-            )
-            fields = {key: fields.get(key, UNKNOWN) for key in top_level if key not in absent}
-            fields["results"] = array(result)
-            fields["editorState"] = relaxed("SessionEditorState", required=("featureCatalog",), open=True)
-            fields["orthogroupState"] = relaxed("SessionOrthogroupState", open=True)
-            required += ["results", "editorState"]
-            defaults |= {"results": [], "editorState": {"featureCatalog": None}}
-            if minimum < sio.MODE_SCOPED_SESSION_MIN_VERSION:
-                fields["features"] = record(UNKNOWN)
-            else:
-                fields["modes"] = nullable(relaxed("SessionModes", {  # the keys of the band's newest version
-                    mode: mode_slice("SessionModeSlice", slice_containers(versions[-1])) for mode in DIAGRAM_MODES
-                }))
-                fields["cliOptions"] = record(UNKNOWN)
-                fields["otherModeResult"] = other_mode_result
-            named(root, obj(fields, optional=[key for key in fields if key not in required], defaults=defaults))
+            shapes.named(root, _one_drawing_root(shapes, parts, minimum, versions, fields))
         bands.append({"minVersion": minimum, "versions": versions, "root": root})
-    return {"bands": bands, "types": types_}
+    return {"bands": bands, "types": shapes.types}
 
 
 __all__ = [

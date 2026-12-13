@@ -381,6 +381,9 @@ export const AUTOMATIC_ANNOTATION_LANE_SIDES = Object.freeze({
 /** @type {readonly string[]} */
 export const INPUT_WARNINGS_OF_DRAWN_INPUT = Object.freeze(['comparison_record_id_repeated']);
 
+// gbdraw/api/input_summary.py: ONE_CIRCLE_INPUT_NOT_DRAWN
+export const ONE_CIRCLE_INPUT_NOT_DRAWN = 'one_circle_input_not_drawn';
+
 // gbdraw/comparisons/losat_runtime.py: LOSAT_GENETIC_CODES
 /** @type {readonly number[]} */
 export const LOSAT_GENETIC_CODES = Object.freeze([1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14, 15, 16, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33]);
@@ -576,51 +579,68 @@ export const RECORD_SOURCE_FILES = Object.freeze({
 export const FEATURE_DENSITY_TRACK_WORDS = Object.freeze([
   Object.freeze({
     word: 'id',
-    path: Object.freeze(['id'])
+    path: Object.freeze(['id']),
+    unwritten: null
   }),
   Object.freeze({
     word: 'type',
-    path: Object.freeze(['query', 'featureType'])
+    path: Object.freeze(['query', 'featureType']),
+    unwritten: null
   }),
   Object.freeze({
     word: 'qualifier',
-    path: Object.freeze(['query', 'qualifier'])
+    path: Object.freeze(['query', 'qualifier']),
+    unwritten: null
   }),
   Object.freeze({
     word: 'value',
-    path: Object.freeze(['query', 'value'])
+    path: Object.freeze(['query', 'value']),
+    unwritten: null
   }),
   Object.freeze({
     word: 'min_length',
-    path: Object.freeze(['query', 'minLength'])
+    path: Object.freeze(['query', 'minLength']),
+    unwritten: null
   }),
   Object.freeze({
     word: 'max_length',
-    path: Object.freeze(['query', 'maxLength'])
+    path: Object.freeze(['query', 'maxLength']),
+    unwritten: null
   }),
   Object.freeze({
     word: 'metric',
-    path: Object.freeze(['metric'])
+    path: Object.freeze(['metric']),
+    unwritten: null
   }),
   Object.freeze({
     word: 'style',
-    path: Object.freeze(['style'])
+    path: Object.freeze(['style']),
+    unwritten: null
   }),
   Object.freeze({
     word: 'window',
-    path: Object.freeze(['window'])
+    path: Object.freeze(['window']),
+    unwritten: null
   }),
   Object.freeze({
     word: 'step',
-    path: Object.freeze(['step'])
+    path: Object.freeze(['step']),
+    unwritten: null
   }),
   Object.freeze({
     word: 'color',
-    path: Object.freeze(['color'])
+    path: Object.freeze(['color']),
+    unwritten: null
   }),
   Object.freeze({
     word: 'caption',
-    path: Object.freeze(['caption'])
+    path: Object.freeze(['caption']),
+    unwritten: null
+  }),
+  Object.freeze({
+    word: 'empty',
+    path: Object.freeze(['empty']),
+    unwritten: 'draw'
   })
 ]);
 

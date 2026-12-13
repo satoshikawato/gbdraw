@@ -2779,14 +2779,15 @@ test('a Restore after Session Load draws the figure the same Restore drew before
   const saved = testInfo.outputPath('deleted-row-two-drawings.gbdraw');
   await download(page, 'Save Session', saved, { title: '' });
   // The shown figure, without the marks the label binder adds to the labels it binds while a drawing is shown
-  // (they differ with which drawing was shown first, not with the figure).
-  const figure = (target) => target.evaluate(() => {
+  // (they differ with which drawing was shown first, not with the figure), with its attributes in name order
+  // (figure-markup.mjs says why).
+  const figure = (target) => target.evaluate(async () => {
     const svg = window.__GBDRAW_APP__.svgContainer.querySelector('svg').cloneNode(true);
     for (const label of svg.querySelectorAll('[data-label-editable]')) {
       ['data-label-editable', 'data-label-key', 'data-label-source-text'].forEach((name) => label.removeAttribute(name));
       if (label.getAttribute('style') === 'cursor: text;') label.removeAttribute('style');
     }
-    return svg.outerHTML;
+    return (await import('/tests/web/helpers/figure-markup.mjs')).figureMarkup(svg);
   });
   // The page that saved: the same Restore, live.
   await page.evaluate(() => window.__GBDRAW_APP__.restoreAllDeletedLegendEntries());

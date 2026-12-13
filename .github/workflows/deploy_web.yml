@@ -94,7 +94,7 @@ jobs:
         with:
           node-version-file: .node-version
           cache: npm
-      - name: Install Chromium for the startup check
+      - name: Install the startup check's Node packages
         run: npm ci
       - name: Install Playwright Chromium and system packages
         timeout-minutes: 13

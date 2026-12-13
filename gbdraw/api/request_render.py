@@ -132,7 +132,7 @@ from gbdraw.io.comparison_sequences import (
     read_comparison_sequence_file,
 )
 from gbdraw.io.comparisons import COMPARISON_COLUMNS, read_comparison_resource
-from gbdraw.io.genome import fit_features_to_record, load_fasta, parse_gff_fasta, source_genome_length
+from gbdraw.io.genome import load_fasta, parse_gff_fasta, source_genome_length
 from gbdraw.io.record_select import select_record_units
 from gbdraw.labels.filtering import (
     read_filter_list_file,
@@ -143,7 +143,7 @@ from gbdraw.labels.fit import WARN_SEARCH_SECONDS, LabelFitReport
 from gbdraw.legend.row_facts import LeftOutRecord, cover_records_left_out
 from gbdraw.layout.linear_multi_record import drawn_unit_rows, grid_display_pairs
 from gbdraw.layout.record_coordinates import RecordDisplayTransform
-from gbdraw.layout.record_transform import detected_topology, reads_over_origin
+from gbdraw.layout.record_transform import detected_topology, reads_over_origin, unset_record_transform
 from gbdraw.layout.record_units import left_off_circle, record_units
 from gbdraw.linear_comparison import auto_orient_reversed_records, search_frame_linear_comparisons
 from gbdraw.mode_profiles import ComparisonThresholds
@@ -186,7 +186,7 @@ from .diagram import (
     label_fit_report,
     resolve_feature_inputs,
 )
-from .input_summary import InputSummary, source_record_subject, summarize_inputs
+from .input_summary import InputSummary, log_one_circle_omissions, source_record_subject, summarize_inputs
 from .io import load_render_gbks as load_gbks  # the render's reader; tests replace it under this name
 from .migration_report import SessionMigrationReport
 from .options import (
@@ -199,6 +199,8 @@ from .options import (
     LOSATP_NO_SEARCH_MODE,
     LosatSearchOptions,
     losatp_analysis_mode,
+    one_circle_omissions,
+    without_depth_inputs,
 )
 from .prepared import (
     RECORD_IDENTITY_TAG,
@@ -949,26 +951,6 @@ class CircularRequestPlan:
         )
 
 
-def _without_depth_inputs(options: CircularDiagramOptions) -> CircularDiagramOptions:
-    """Strip depth sources after a batch plan has normalized them once."""
-
-    return replace(
-        options,
-        depth_tracks=None,
-        depth_table=None,
-        depth_file=None,
-        depth_tables=None,
-        depth_files=None,
-        depth_track_tables=None,
-        depth_track_files=None,
-        depth_track_labels=None,
-        depth_track_colors=None,
-        depth_track_large_tick_intervals=None,
-        depth_track_small_tick_intervals=None,
-        depth_track_tick_font_sizes=None,
-    )
-
-
 @dataclass(frozen=True)
 class CircularBatchRequestPlan:
     """Normalized records and one single-diagram plan per Circular batch item."""
@@ -1031,7 +1013,7 @@ class CircularBatchRequestPlan:
             depth_track_tick_font_sizes=options.depth_track_tick_font_sizes,
         )
         logical_depth_count = depth_track_count(normalized_depth)
-        item_options = _without_depth_inputs(options) if normalized_depth is not None else options
+        item_options = without_depth_inputs(options) if normalized_depth is not None else options
         for index, (record, output) in enumerate(
             zip(self.records, self.request.outputs, strict=True)
         ):
@@ -1298,6 +1280,16 @@ def _linear_request_uses_comparisons(request: LinearDiagramRequest) -> bool:
     )
 
 
+def _draws_one_circle(request: DiagramRequest) -> bool:
+    """Whether ``request`` draws its records one after another on one circle."""
+
+    return (
+        isinstance(request, CircularDiagramRequest)
+        and request.layout is not None
+        and request.layout.record_layout == "one_circle"
+    )
+
+
 def _prepare_diagram_inputs(request: DiagramRequest) -> PreparedDiagramInputs:
     if not isinstance(
         request,
@@ -1328,6 +1320,8 @@ def _prepare_diagram_inputs(request: DiagramRequest) -> PreparedDiagramInputs:
         _ComparisonSequenceSources(options.conservation_genome_files)
         if isinstance(options, CircularDiagramOptions)
         and options.conservation_sequence_files
+        # One circle draws no conservation ring: its comparison sequences are not read.
+        and not _draws_one_circle(request)
         else None
     )
     return PreparedDiagramInputs(
@@ -2131,13 +2125,15 @@ def plan_circular_request(
             and resolved_layout == unresolved_request.layout
             else projected_request
         )
-        ring_options, losat_cache_entries = _resolve_ring_losat(
+        # One circle draws no conservation ring, so it runs no ring search; the request keeps the search as set.
+        one_circle = _draws_one_circle(materialized_request)
+        ring_options, losat_cache_entries = (materialized_request.options, ()) if one_circle else _resolve_ring_losat(
             materialized_request.options, unresolved_request.records, parsed_sources, inputs, records
         )
         if ring_options is not materialized_request.options:
             materialized_request = replace(materialized_request, options=ring_options)
         # Records on one circle are drawn as arcs of it: a linear record is what that layout is for.
-        if materialized_request.layout is None or materialized_request.layout.record_layout != "one_circle":
+        if not one_circle:
             _warn_circular_topologies(collection)
     return CircularRequestPlan(
         request=materialized_request,
@@ -2528,8 +2524,9 @@ def _losatp_database_sizes(loaded: _LoadedLinearRequest) -> GenomeDatabaseSizes:
     file's; an in-memory crop, the record it was cut from, as its genome length does), with the proteins LOSATP's
     extraction takes under the drawing's visibility rules and the request's feature edits of each drawn record,
     bound to the uncropped record, so an edit outside a crop or window counts too (an undrawn record has none):
-    ``source_protein_letters``, read once per source. Each record counts the features the drawing takes
-    (``fit_features_to_record``, by the rule record planning fits by), so a feature outside its record adds none.
+    ``source_protein_letters``, read once per source. Each record counts the features the drawing takes, by the
+    transform record planning bound to it (an undrawn record, its unset one: its file's topology), so a feature
+    outside its record adds none.
     """
 
     collection, inputs = loaded.collection, loaded.inputs
@@ -2553,20 +2550,19 @@ def _losatp_database_sizes(loaded: _LoadedLinearRequest) -> GenomeDatabaseSizes:
             for record in (parsed if parsed is not None else load_render_source_records(source)).records
         ]
         drawn: dict[int, ResolvedRecordProvenance] = {}
-        for other in provenance:
+        drawn_transforms: dict[int, RecordDisplayTransform] = {}
+        for other, transform in zip(provenance, collection.transforms, strict=True):
             if source_of(other) == key:
                 drawn.setdefault(other.source_record_index, other)
-        source_kind = _source_details(source)[0]
-        fitted = [
-            fit_features_to_record(record, over_origin=reads_over_origin(
-                False, drawn[index].display.is_circular if index in drawn else None, record, source_kind,
-            )).record
-            for index, record in enumerate(source_records)
-        ]
+                drawn_transforms.setdefault(other.source_record_index, transform)
         letters[key] = source_protein_letters(
-            fitted,
+            source_records,
             feature_visibility_rules=inputs.features.feature_visibility_rules,
             feature_overrides=_source_record_edits(edits, source_records, drawn),
+            record_transforms=[
+                drawn_transforms.get(index) or unset_record_transform(record)
+                for index, record in enumerate(source_records)
+            ],
         )
     rows, source_ids, source_lengths = _genome_inputs(collection, loaded.layout)
     return genome_database_sizes(
@@ -3046,11 +3042,13 @@ def _extract_linear_request_proteins(
     records: tuple[SeqRecord, ...],
     inputs: PreparedDiagramInputs,
     provenance: Sequence[ResolvedRecordProvenance],
+    transforms: Sequence[RecordDisplayTransform],
 ) -> ProteinExtractionResult:
     """The proteins of the drawn units of a planned request, with the record analyses the Web's extraction of each
     unit writes: each unit of a window names the region its search reads (``ResolvedWindow.search_region``), each
     unit the record selector of its card (:func:`_record_analysis_selector`), and the manifest names every protein
-    in its record's search frame (``extract_protein_identity_manifest``)."""
+    in its record's search frame (``extract_protein_identity_manifest``). Each unit is read by the transform the
+    plan bound to it (``transforms``), as the drawing reads it."""
 
     record_instance_keys = _request_record_instance_keys(request)
     extraction = render_stage(
@@ -3066,6 +3064,7 @@ def _extract_linear_request_proteins(
         ),
         feature_visibility_rules=inputs.features.feature_visibility_rules,
         feature_overrides=tuple(item.overrides for item in inputs.record_features) or None,
+        record_transforms=tuple(transforms),
     )
     if extraction.identity_manifest is None:
         raise ValidationError("Protein extraction did not produce an identity manifest.")
@@ -3078,6 +3077,7 @@ def _prepare_linear_artifacts(
     artifacts: CurrentRequestArtifacts,
     inputs: PreparedDiagramInputs,
     provenance: Sequence[ResolvedRecordProvenance],
+    transforms: Sequence[RecordDisplayTransform],
     *,
     extraction: ProteinExtractionResult | None,
     database_sizes: GenomeDatabaseSizes | None = None,
@@ -3113,7 +3113,7 @@ def _prepare_linear_artifacts(
         )
 
     if extraction is None:
-        extraction = _extract_linear_request_proteins(request, records, inputs, provenance)
+        extraction = _extract_linear_request_proteins(request, records, inputs, provenance, transforms)
     manifest = extraction.identity_manifest
     assert manifest is not None
     reusable_current = tuple(
@@ -3471,14 +3471,18 @@ def build_request_plan_diagram(
 
     ``label_fit_warn_search_seconds`` bounds the label fit search of a
     Circular figure drawn with crossing leaders (0: counts only, every row
-    ``not_computed``).
+    ``not_computed``). Each input records on one circle do not draw is
+    written as one WARNING line (``log_one_circle_omissions``).
     """
 
-    return _build_request_plan_diagram(
+    prepared = _build_request_plan_diagram(
         plan,
         artifacts=artifacts,
         label_fit_warn_search_seconds=label_fit_warn_search_seconds,
     )
+    for item in prepared.items if isinstance(prepared, PreparedCircularBatchRequest) else (prepared,):
+        log_one_circle_omissions(item.input_summary)
+    return prepared
 
 
 def _build_request_plan_diagram(
@@ -3557,6 +3561,7 @@ def _build_request_plan_diagram(
                 current_artifacts,
                 plan.inputs,
                 plan.provenance,
+                plan.transforms,
                 extraction=protein_extraction,
                 database_sizes=plan.losatp_database_sizes,
             )
@@ -3626,11 +3631,17 @@ def _plan_input_summary(
     Linear drawing recorded: the rows its comparison tables kept and the record captions its rows left out."""
 
     slots = _plan_track_slots(plan)
-    left_out = annotation_sets_left_out(cast(ResolvedAnnotationBundle, plan.resolved_annotations), slots)
+    bundle = cast(ResolvedAnnotationBundle, plan.resolved_annotations)
+    one_circle = _draws_one_circle(plan.request)
+    # One circle names each input it does not draw (``one_circle_omissions``): a set it leaves out is not for a slot.
+    left_out = () if one_circle else annotation_sets_left_out(bundle, slots)
+    omitted = one_circle_omissions(cast(CircularDiagramOptions, plan.request.options), bundle) if one_circle else ()
     comparisons = linear_metadata.comparison_tallies if linear_metadata is not None else ()
     captions_left_out = linear_metadata.record_captions_left_out if linear_metadata is not None else ()
     if not plan.provenance:  # A plan built without record planning has no sources to name.
-        return InputSummary((), tuple(comparisons), left_out, record_captions_left_out=captions_left_out)
+        return InputSummary(
+            (), tuple(comparisons), left_out, record_captions_left_out=captions_left_out, one_circle_omitted=omitted
+        )
     inputs = plan.inputs
     summary = summarize_inputs(
         plan.records,
@@ -3644,7 +3655,7 @@ def _plan_input_summary(
         annotation_sets_left_out=left_out,
         left_off_circle=_plan_records_left_off_circle(plan),
     )
-    return replace(summary, record_captions_left_out=captions_left_out)
+    return replace(summary, record_captions_left_out=captions_left_out, one_circle_omitted=omitted)
 
 
 def _plan_records_left_off_circle(plan: CircularRequestPlan | LinearRequestPlan) -> dict[int, int]:
@@ -3917,7 +3928,8 @@ def load_comparison_sequence_records(
     """
 
     options = request.options
-    if not isinstance(options, CircularDiagramOptions):
+    # One circle draws no conservation ring: it reads none of their comparison FASTAs.
+    if not isinstance(options, CircularDiagramOptions) or _draws_one_circle(request):
         return ()
     if inputs is not None and inputs.comparison_sequences is not None:
         return inputs.comparison_sequences.load()

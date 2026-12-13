@@ -8,4 +8,6 @@
   wide as their hints and the Auto box as wide as its word, and the Color
   field moves to its own line when the row is too narrow, so no hint or
   word is cut in any language. A hint that is cut with an ellipsis (a field
-  narrower than its hint) shows whole when you point at the field.
+  narrower than its hint) shows whole in a tooltip while you point at the
+  field or move to it with the keyboard; the tooltip goes as soon as you type
+  a value, and Escape hides it.

@@ -2202,7 +2202,12 @@ test('Legend row edits and canvas padding read back from the Source recipe (R12,
     session.renderRequest.diagramOptions.configOverrides = { ...(session.renderRequest.diagramOptions.configOverrides || {}), ...set };
     const recipe = await buildSourceRecipe(session);
     assert.equal(recipe.available, false, JSON.stringify(set));
+    // The unit word of the padding message is Python's `SVG_SIZE_UNIT`, never a literal.
+    if ('canvas.padding' in set) assert.match(recipe.unavailableReason, /four px numbers of 0 or more/, JSON.stringify(set));
   }
+  const runInfoSource = await readFile(join(repoRoot, 'gbdraw', 'web', 'js', 'app', 'run-info.js'), 'utf8');
+  assert.equal(runInfoSource.includes('four px numbers'), false, 'the padding message fills {unit} from SVG_SIZE_UNIT');
+  assert.equal(runInfoSource.includes("four {unit} numbers of 0 or more.'), { unit: SVG_SIZE_UNIT }"), true);
 });
 
 // PD-OI-122: a window across the origin is written `START-END:origin` (before `:rc`), on the command line and in the
@@ -2488,9 +2493,9 @@ test('a placed File card of several records with a comparison has no Source reci
 test('feature density tracks have their CLI words in the Source recipe of either mode (OV-3118)', async () => {
   const tracks = [
     { id: 'genes', query: { featureType: 'gene', qualifier: null, value: null, minLength: null, maxLength: null },
-      metric: 'count', style: 'heatmap', window: null, step: null, color: null, caption: null },
+      metric: 'count', style: 'heatmap', window: null, step: null, color: null, caption: null, empty: 'draw' },
     { id: 'ltr', query: { featureType: 'repeat_region', qualifier: 'rpt_type', value: 'long_terminal=repeat', minLength: 100, maxLength: 7000 },
-      metric: 'coverage', style: 'histogram', window: 50000, step: 10000, color: '#d9944a', caption: 'LTR, % of 50 kb' }
+      metric: 'coverage', style: 'histogram', window: 50000, step: 10000, color: '#d9944a', caption: 'LTR, % of 50 kb', empty: 'omit' }
   ];
   for (const [session, mode] of [[circularGallerySession, 'circular'], [linearGallerySession, 'linear']]) {
     const request = structuredClone(session);
@@ -2510,6 +2515,8 @@ test('feature density tracks have their CLI words in the Source recipe of either
     assert.deepEqual(read, groups, `${mode}: the words read back as themselves`);
     assert.equal(groups[1].includes('value=long_terminal=repeat'), true, JSON.stringify(groups[1]));
     assert.equal(groups[1].includes('caption=LTR, % of 50 kb'), true, JSON.stringify(groups[1]));
+    // `empty=omit` is written; `empty=draw`, the default, is not (groups[0]), as Python writes the words.
+    assert.equal(groups[1].at(-1), 'empty=omit', JSON.stringify(groups[1]));
     await assertCliParserAccepts(recipe);
 
     // A custom stack's rows name their track (E4 recipe probe: the rows lost track=, and the CLI refused the recipe).

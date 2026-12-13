@@ -110,7 +110,7 @@ export const createFeatureEditHistory = ({
   // the source does not have, and the edits a source-replacing Generate removed.
   const featureIdentityNoticeSummary = computed(() => {
     const drawing = state.activeDrawing();
-    const notices = Array.isArray(featureIdentityNotices.value) ? featureIdentityNotices.value : [];
+    const notices = featureIdentityNotices.value;
     const summary = {
       dormant: notices.filter((/** @type {UnresolvedNotice} */ notice) => notice.status !== 'unresolved').length,
       unmatched: countUnresolvedFeatureEdits({ featureEdits: drawing.slices.featureEdits, notices }),

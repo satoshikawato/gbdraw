@@ -28,9 +28,9 @@ test('a record with no feature to draw: the status area says so and Run Info lis
     const { drawnInputSummaries } = await import(new URL('js/services/input-summary.js', document.baseURI).href);
     const { state } = await import(new URL('js/state.js', document.baseURI).href);
     const repeated = { code: 'comparison_record_id_repeated', message: 'Comparison sequence file a.fna: record ID X names more than one record.' };
+    // The Result's own summary with one more warning: every field Python sent stays (a summary lists each as required).
     state.inputSummaries.value = state.inputSummaries.value.map((entry) => drawnInputSummaries([{
-      resultIndex: entry.resultIndex, resultName: entry.resultName, lines: entry.lines,
-      warnings: [...entry.warnings, repeated], records: entry.records, linearWrap: entry.linearWrap
+      ...entry, warnings: [...entry.warnings, repeated]
     }])[0]);
   });
   await expect(notice.locator('[data-input-warnings="left-out"] p')).toHaveText([
@@ -51,10 +51,7 @@ test('a record with no feature to draw: the status area says so and Run Info lis
       code: 'comparison_table_empty',
       message: `Comparison of record #1 NZ_CP065372.1 and record #${index + 2} C${index}.1 has no rows, so no match is drawn.`
     }));
-    state.inputSummaries.value = state.inputSummaries.value.map((entry) => drawnInputSummaries([{
-      resultIndex: entry.resultIndex, resultName: entry.resultName, lines: entry.lines,
-      warnings: pairs, records: entry.records, linearWrap: entry.linearWrap
-    }])[0]);
+    state.inputSummaries.value = state.inputSummaries.value.map((entry) => drawnInputSummaries([{ ...entry, warnings: pairs }])[0]);
   });
   const leftOut = notice.locator('[data-input-warnings="left-out"]');
   await expect(leftOut.locator('[data-input-warning]:visible')).toHaveCount(3);

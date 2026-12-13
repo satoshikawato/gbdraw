@@ -279,6 +279,7 @@ def test_web_reply_carries_the_lines_and_warnings_the_cli_logs(tmp_path: Path) -
         "records": [{"sourceLength": record.source_length, "region": None}
                     for record in summary.records],
         "linearWrap": None,
+        "oneCircleOmitted": [],
     }]
     assert [item.code for item in input_warnings(summary)] == ["comparison_rows_filtered_out"]
 

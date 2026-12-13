@@ -25,6 +25,7 @@ import {
   cliRecordKey, expandedRecordKey, recordKeyExpansion
 } from '../services/record-draw-selection.js';
 import { recordOrderPlaces } from '../services/record-options.js';
+import { SVG_SIZE_UNIT } from '../services/figure-size-form.js';
 import { parseSpecificRules, serializeSpecificRules } from '../services/file-imports.js';
 import {
   CIRCULAR_SLOT_UNREAD_PARAM_KEYS,
@@ -1491,7 +1492,7 @@ const canvasPaddingArg = (value) => {
   if (value === undefined) return null;
   if (!Array.isArray(value) || value.length !== 4
     || !value.every((side) => typeof side === 'number' && Number.isFinite(side) && side >= 0)) {
-    throw recipeUnavailable(msg('the canvas padding is not four px numbers of 0 or more.'));
+    throw recipeUnavailable(msg('the canvas padding is not four {unit} numbers of 0 or more.'), { unit: SVG_SIZE_UNIT });
   }
   return value.some((side) => side !== 0) ? value.map(String).join(',') : null;
 };
@@ -2012,6 +2013,18 @@ const featureDensityTrackValue = (track, path) => path.reduce(
   (/** @type {unknown} */ owner, key) => (isPlainObject(owner) ? owner[key] : undefined), track
 );
 
+/**
+ * The text a word writes for a request track, or null when the word is not written: the field is unset, or holds the
+ * value Python does not write (`unwritten`: `empty=draw`, the default, so a track reads as it did before `empty`).
+ * @param {CanonicalFeatureDensityTrack} track
+ * @param {{ path: readonly string[], unwritten: string | null }} word
+ * @returns {string | null}
+ */
+const writtenFeatureDensityValue = (track, { path, unwritten }) => {
+  const value = featureDensityTrackValue(track, path);
+  return value === null || value === undefined || value === unwritten ? null : String(value);
+};
+
 // Read a track's words back with the CLI's rules (gbdraw/analysis/feature_density.py `parse_feature_density_words`:
 // a word splits at its first "=", the key lowercased and given once, the value stripped, an empty value unset) and
 // require each field to read as the track's own value. A value the words cannot carry makes the recipe unavailable.
@@ -2029,10 +2042,8 @@ const assertFeatureDensityWordsLossless = (words, track) => {
     if (at < 0 || read.has(key)) throw unavailable();
     read.set(key, word.slice(at + 1).trim());
   });
-  FEATURE_DENSITY_TRACK_WORDS.forEach(({ word, path }) => {
-    const value = featureDensityTrackValue(track, path);
-    const expected = value === null || value === undefined ? '' : String(value);
-    if ((read.get(word) ?? '') !== expected) throw unavailable();
+  FEATURE_DENSITY_TRACK_WORDS.forEach((entry) => {
+    if ((read.get(entry.word) ?? '') !== (writtenFeatureDensityValue(track, entry) ?? '')) throw unavailable();
   });
 };
 
@@ -2044,9 +2055,9 @@ const assertFeatureDensityWordsLossless = (words, track) => {
  * @returns {string[]}
  */
 const featureDensityTrackWords = (track) => {
-  const words = FEATURE_DENSITY_TRACK_WORDS.flatMap(({ word, path }) => {
-    const value = featureDensityTrackValue(track, path);
-    return value === null || value === undefined ? [] : [`${word}=${String(value)}`];
+  const words = FEATURE_DENSITY_TRACK_WORDS.flatMap((entry) => {
+    const value = writtenFeatureDensityValue(track, entry);
+    return value === null ? [] : [`${entry.word}=${value}`];
   });
   assertFeatureDensityWordsLossless(words, track);
   return words;
