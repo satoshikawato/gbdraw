@@ -60,6 +60,15 @@ class BoundsPayload(TypedDict):
     y: float
 
 
+class CornerBoundsPayload(TypedDict):
+    """A box field for field, so a reader needs no ``x + width``."""
+
+    maxX: float
+    maxY: float
+    minX: float
+    minY: float
+
+
 class _TargetPayloadBase(TypedDict):
     automaticTranslation: list[float]
     role: str
@@ -136,9 +145,13 @@ class CompositionMetadataPayload(_CompositionMetadataRequired, total=False):
     ``lengthBar`` exists only for a Linear figure with a drawn scale, and
     ``requestedCanvas`` only for a figure drawn to a requested size, so the Web
     replans a Legend edit within the requested canvas as ``plan_composition`` does.
+    ``overlayObstacleLocalBounds`` exists only for a figure with overlay
+    obstacles: the planner's obstacles before the automatic translation, one
+    per ``overlayObstacles`` entry, so the Web replans with Python's edges.
     """
 
     lengthBar: LengthBarPayload
+    overlayObstacleLocalBounds: list[CornerBoundsPayload]
     requestedCanvas: RequestedCanvasPayload
 
 
@@ -171,7 +184,7 @@ def _bounds_payload(bounds: Aabb) -> BoundsPayload:
     }
 
 
-def _corner_bounds_payload(bounds: Aabb) -> dict[str, float]:
+def _corner_bounds_payload(bounds: Aabb) -> CornerBoundsPayload:
     """Return ``bounds`` field for field, so readers need no ``x + width``."""
     return {
         "maxX": _wire_number(bounds.max_x),
@@ -280,6 +293,11 @@ def _metadata_payload(
     # revision 2 admits the scale's size and nothing else).
     if length_bar_local_bounds is not None:
         payload["lengthBar"] = {"localBounds": _bounds_payload(length_bar_local_bounds)}
+    # Absent without obstacles, so such a Result keeps its metadata bytes.
+    if plan.overlay_obstacle_local_bounds:
+        payload["overlayObstacleLocalBounds"] = [
+            _corner_bounds_payload(bounds) for bounds in plan.overlay_obstacle_local_bounds
+        ]
     # Absent at Auto, so an Auto Result keeps its metadata bytes.
     if plan.requested_width_px is not None or plan.requested_height_px is not None:
         payload["requestedCanvas"] = {

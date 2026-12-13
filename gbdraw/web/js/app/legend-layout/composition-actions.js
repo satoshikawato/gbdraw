@@ -52,6 +52,10 @@ import { COMPOSITION_FAILURE_CODE } from '../../utils/error-normalization.js';
  * @property {CompositionLengthBar | null} lengthBar Null for a Result without
  *   a drawn scale, and for one written before the scale's bounds were recorded.
  * @property {CompositionBounds[]} overlayObstacles
+ * @property {LayoutBox[] | null} overlayObstacleLocalBounds The planner's
+ *   obstacles before the automatic translation, one per `overlayObstacles`
+ *   entry; null for a Result without obstacles, and for one written before
+ *   Python recorded them.
  * @property {CompositionOverlayPolicy} overlayPolicy
  * @property {CompositionPrimaryTarget} primary
  * @property {RequestedCanvas | null} requestedCanvas The canvas a requested
@@ -280,6 +284,25 @@ const validateCornerBounds = (value, path) => {
     fail(`${path} must not be inverted.`);
   }
   return bounds;
+};
+
+/**
+ * The overlay obstacles in the primary's frame, as Python planned with them
+ * (gbdraw/render/composition.py `overlayObstacleLocalBounds`): absent or null
+ * for a Result without obstacles or written before Python recorded them, else
+ * one box per `overlayObstacles` entry.
+ * @param {unknown} value
+ * @param {number} count The number of `overlayObstacles` entries.
+ * @returns {LayoutBox[] | null}
+ */
+const validateObstacleLocalBounds = (value, count) => {
+  if (value === undefined || value === null) return null;
+  if (!Array.isArray(value) || value.length !== count || count === 0) {
+    fail('composition.overlayObstacleLocalBounds must hold one box per overlay obstacle.');
+  }
+  return value.map((bounds, index) => (
+    validateCornerBounds(bounds, `composition.overlayObstacleLocalBounds[${index}]`)
+  ));
 };
 
 /**
@@ -598,6 +621,10 @@ export const parseCompositionMetadata = (svg) => {
     overlayObstacles: source.overlayObstacles.map((bounds, index) => (
       validateBounds(bounds, `composition.overlayObstacles[${index}]`)
     )),
+    overlayObstacleLocalBounds: validateObstacleLocalBounds(
+      source.overlayObstacleLocalBounds,
+      source.overlayObstacles.length
+    ),
     overlayPolicy: validateOverlayPolicy(source.overlayPolicy),
     primary: /** @type {CompositionPrimaryTarget} */ (validateTarget(source.primary, 'primary', 'finalBounds')), // carries finalBounds
     requestedCanvas: validateRequestedCanvas(source.requestedCanvas),
@@ -753,14 +780,15 @@ const toPayloadBounds = (box) => ({
 
 /**
  * Replan the composition. A `legendBox` (min/max, as the Legend layout port
- * returns it) takes precedence over `legendBounds`, and a `primaryBox` over
- * `primaryBounds`, so the planner reads those bounds exactly as Python holds
- * them.
+ * returns it) takes precedence over `legendBounds`, a `primaryBox` over
+ * `primaryBounds`, and `overlayObstacleBoxes` over `overlayObstacles`, so the
+ * planner reads those bounds exactly as Python holds them.
  * @param {{
  *   primaryBounds: unknown, legendBounds?: unknown, titleBounds?: unknown,
  *   legendBox?: import('../../services/legend-layout.js').LayoutBox | null,
  *   primaryBox?: import('../../services/legend-layout.js').LayoutBox | null,
  *   legendSide?: string, titleSide?: string, spacing: unknown, overlayPolicy: unknown, overlayObstacles?: unknown[],
+ *   overlayObstacleBoxes?: import('../../services/legend-layout.js').LayoutBox[] | null,
  *   requestedCanvas?: unknown
  * }} request
  */
@@ -775,6 +803,7 @@ export const planComposition = ({
   spacing,
   overlayPolicy,
   overlayObstacles = [],
+  overlayObstacleBoxes = null,
   requestedCanvas = null
 }) => {
   if (!LEGEND_SIDES.has(legendSide)) fail(`Unknown legend side ${JSON.stringify(legendSide)}.`);
@@ -783,7 +812,12 @@ export const planComposition = ({
   const primary = primaryBox || toBox(validateBounds(primaryBounds, 'primaryBounds', { positive: true }));
   const resolvedSpacing = validateSpacing(spacing);
   const resolvedOverlayPolicy = validateOverlayPolicy(overlayPolicy);
-  const obstacles = overlayObstacles.map((bounds, index) => validateBounds(bounds, `overlayObstacles[${index}]`));
+  const obstacles = overlayObstacleBoxes
+    ? overlayObstacleBoxes.map((box, index) => {
+        validateBounds(toPayloadBounds(box), `overlayObstacleBoxes[${index}]`);
+        return box;
+      })
+    : overlayObstacles.map((bounds, index) => toBox(validateBounds(bounds, `overlayObstacles[${index}]`)));
   /** @type {import('../../services/legend-layout.js').LayoutBox | null} */
   let legend = null;
   if (legendSide !== 'none' && legendBox) {
@@ -799,7 +833,7 @@ export const planComposition = ({
     title: title ? toBox(title) : null,
     legendSide,
     titleSide,
-    overlayObstacles: obstacles.map(toBox),
+    overlayObstacles: obstacles,
     spacing: resolvedSpacing,
     overlayPolicy: resolvedOverlayPolicy,
     requestedCanvas: validateRequestedCanvas(requestedCanvas)
@@ -841,6 +875,20 @@ const recordedPrimaryBox = (metadata) => {
   return keys.every((key) => Math.abs(recorded[key] - derived[key]) <= 1e-6) ? recorded : null;
 };
 
+// The obstacles Python planned with (`overlayObstacleLocalBounds`). A Result
+// written before Python recorded them rebuilds them from the final bounds less
+// the primary's automatic translation, where a max edge can differ from
+// Python's by one ulp (OV-4186).
+/**
+ * @param {CompositionMetadata} metadata
+ * @returns {LayoutBox[]}
+ */
+const localObstacleBoxes = (metadata) => {
+  if (metadata.overlayObstacleLocalBounds) return metadata.overlayObstacleLocalBounds;
+  const [dx, dy] = metadata.primary.automaticTranslation;
+  return metadata.overlayObstacles.map((bounds) => toBox(translated(bounds, -dx, -dy)));
+};
+
 /**
  * @param {CompositionMetadata} metadata
  * @param {{
@@ -861,10 +909,6 @@ export const replanCompositionMetadata = (
 ) => {
   if (!LEGEND_SIDES.has(legendSide)) fail(`Unknown legend side ${JSON.stringify(legendSide)}.`);
   if (!TITLE_SIDES.has(titleSide)) fail(`Unknown title side ${JSON.stringify(titleSide)}.`);
-  const primaryAuto = metadata.primary.automaticTranslation;
-  const sourceObstacles = metadata.overlayObstacles.map((bounds) => (
-    translated(bounds, -primaryAuto[0], -primaryAuto[1])
-  ));
   return planComposition({
     primaryBounds: localPrimaryBounds(metadata),
     primaryBox: recordedPrimaryBox(metadata),
@@ -875,7 +919,7 @@ export const replanCompositionMetadata = (
     titleSide,
     spacing: metadata.spacing,
     overlayPolicy: metadata.overlayPolicy,
-    overlayObstacles: sourceObstacles,
+    overlayObstacleBoxes: localObstacleBoxes(metadata),
     requestedCanvas: metadata.requestedCanvas
   });
 };
@@ -1043,6 +1087,13 @@ const wireBounds = (bounds) => ({
   width: wireNumber(bounds.width),
   x: wireNumber(bounds.x),
   y: wireNumber(bounds.y)
+});
+/** @param {LayoutBox} box Keys in Python's order (`_corner_bounds_payload`). */
+const wireBox = (box) => ({
+  maxX: wireNumber(box.maxX),
+  maxY: wireNumber(box.maxY),
+  minX: wireNumber(box.minX),
+  minY: wireNumber(box.minY)
 });
 
 
@@ -1388,6 +1439,10 @@ export const applyCompositionEdit = (svg, options = {}) => {
     // The scale's bounds precede its leading translate, so a replan keeps them.
     ...(metadata.lengthBar ? { lengthBar: { localBounds: wireBounds(metadata.lengthBar.localBounds) } } : {}),
     overlayObstacles: plan.overlayObstacles.map(wireBounds),
+    // The planner's obstacles precede every automatic translation, so a replan keeps them.
+    ...(metadata.overlayObstacleLocalBounds
+      ? { overlayObstacleLocalBounds: metadata.overlayObstacleLocalBounds.map(wireBox) }
+      : {}),
     overlayPolicy: plan.overlayPolicy,
     primary: targetPayload(
       'primary',

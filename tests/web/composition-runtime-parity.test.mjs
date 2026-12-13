@@ -55,7 +55,10 @@ for (const parityCase of cases) {
     getAttribute: (name) => attributes.has(name) ? attributes.get(name) : null
   };
   const metadata = parseCompositionMetadata(svg);
-  const replayed = replanCompositionMetadata(metadata);
+  const replayed = replanCompositionMetadata(
+    metadata,
+    parityCase.legendLocalBox ? { legendLocalBox: parityCase.legendLocalBox } : {}
+  );
   assertEquivalent(replayed, parityCase.expected, parityCase.name);
   assert.equal(Object.hasOwn(parityCase.metadata, 'requestedCanvas'), parityCase.name === 'requested_canvas',
     `${parityCase.name}: requestedCanvas only for a requested size`);
@@ -63,7 +66,12 @@ for (const parityCase of cases) {
 
 assert.deepEqual(
   cases.map((parityCase) => parityCase.name),
-  ['dock', 'overlay', 'title_stack', 'no_legend', 'canvas_growth', 'canvas_growth_title', 'requested_canvas']
+  [
+    'dock', 'overlay', 'title_stack', 'no_legend', 'canvas_growth', 'canvas_growth_title', 'requested_canvas',
+    // Corner Legends among obstacles with non-integer edges (OV-4186).
+    'shifted_obstacle_edge',
+    ...Array.from({ length: 40 }, (_, index) => `obstacle_edges_${index}`)
+  ]
 );
 
 console.log('Python and JavaScript composition runtime parity tests passed');

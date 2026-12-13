@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import {
   applyCompositionEdit,
@@ -645,6 +646,84 @@ const editLegendSide = (svg) => applyCompositionEdit(svg, {
   assert.notDeepEqual(recorded, derived, 'the ulp reaches the plan');
   assert.deepEqual(replan(exact), recorded);
   assert.deepEqual(replan({ minX: 10, minY: 20, maxX: 111, maxY: 100 }), derived);
+}
+
+// A replan places the Legend among the obstacles Python planned with, recorded
+// in the primary's frame (`overlayObstacleLocalBounds`, OV-4186): rebuilt from
+// the final x and width less the translation, a max edge can differ by one
+// ulp. A composition edit keeps the recorded boxes; there is one per obstacle.
+{
+  // The fixture's primary translation is (6, 36).
+  const final = { x: 16.1, y: 56.3, width: 30.2, height: 20.7 };
+  const exact = { minX: 10.1, minY: 20.3, maxX: 40.3, maxY: 41 };
+  const withObstacles = (overlayObstacleLocalBounds) => {
+    const fixture = schemaOneSvg();
+    const metadata = JSON.parse(fixture.svg.getAttribute(COMPOSITION_METADATA_ATTRIBUTE));
+    metadata.overlayObstacles = [final];
+    if (overlayObstacleLocalBounds !== undefined) metadata.overlayObstacleLocalBounds = overlayObstacleLocalBounds;
+    fixture.svg.setAttribute(COMPOSITION_METADATA_ATTRIBUTE, JSON.stringify(metadata));
+    return fixture.svg;
+  };
+  const request = {
+    primaryBounds: { x: 10, y: 20, width: 100, height: 80 },
+    legendBounds: { x: -2, y: -5, width: 30, height: 20 },
+    legendSide: 'upper_left',
+    spacing: compositionSpacing,
+    overlayPolicy
+  };
+  const options = { legendSide: 'upper_left', titleSide: 'none' };
+  const recorded = planComposition({ ...request, overlayObstacleBoxes: [exact] });
+  const derived = planComposition({
+    ...request,
+    overlayObstacles: [{ x: final.x - 6, y: final.y - 36, width: final.width, height: final.height }]
+  });
+  assert.notDeepEqual(recorded, derived, 'the ulp reaches the plan');
+  assert.deepEqual(replanCompositionMetadata(parseCompositionMetadata(withObstacles([exact])), options), recorded);
+  assert.deepEqual(replanCompositionMetadata(parseCompositionMetadata(withObstacles()), options), derived);
+
+  const svg = withObstacles([exact]);
+  applyCompositionEdit(svg, { legendSide: 'upper_left', titleSide: 'none' });
+  const written = JSON.parse(svg.getAttribute(COMPOSITION_METADATA_ATTRIBUTE));
+  assert.deepEqual(written.overlayObstacleLocalBounds, [{ maxX: 40.3, maxY: 41, minX: 10.1, minY: 20.3 }]);
+  assert.deepEqual(written.overlayObstacles, recorded.overlayObstacles);
+
+  for (const value of [[], [exact, exact], exact]) {
+    assert.throws(
+      () => parseCompositionMetadata(withObstacles(value)),
+      /overlayObstacleLocalBounds must hold one box per overlay obstacle/
+    );
+  }
+  assert.throws(
+    () => parseCompositionMetadata(withObstacles([{ ...exact, maxX: 1 }])),
+    /overlayObstacleLocalBounds\[0\] must not be inverted/
+  );
+}
+
+// A Result written before Python recorded the obstacles' local boxes (here a
+// v0.14 Session's stored Circular Result) replans with them rebuilt from the
+// final bounds less the primary's translation.
+{
+  const session = JSON.parse(readFileSync(
+    new URL('../fixtures/sessions/HmmtDNA_ATskew.v40-schema5.json', import.meta.url),
+    'utf8'
+  ));
+  const content = String(session.results[0].content);
+  const attribute = (name) => {
+    const match = content.match(new RegExp(`${name}="([^"]*)"`));
+    return match ? match[1].replaceAll('&quot;', '"').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&') : null;
+  };
+  const svg = { getAttribute: attribute };
+  const metadata = parseCompositionMetadata(svg);
+  assert.ok(metadata.overlayObstacles.length > 0);
+  assert.equal(metadata.overlayObstacleLocalBounds, null);
+  const [dx, dy] = metadata.primary.automaticTranslation;
+  const rebuilt = metadata.overlayObstacles.map((bounds) => (
+    { minX: bounds.x - dx, minY: bounds.y - dy, maxX: bounds.x - dx + bounds.width, maxY: bounds.y - dy + bounds.height }
+  ));
+  assert.deepEqual(
+    replanCompositionMetadata(metadata),
+    replanCompositionMetadata({ ...metadata, overlayObstacleLocalBounds: rebuilt })
+  );
 }
 
 for (const field of Object.keys(pythonLayoutInputs)) {
