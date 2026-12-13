@@ -32,7 +32,7 @@ import {
   setLegendStroke
 } from '../../services/drawing/paint.js';
 import { displayedLegendRowContext, displayedRuleFills } from '../../services/feature-visibility.js';
-import { colorRuleGroupTakes, colorRuleLegendGroups, drawnFeatureRowKeys, groupLegendRowKeys, joinedGroupColor, joinedRuleColor, otherFeatureRowKey, reviseLegendRowRules } from '../../services/specific-color-rules.js';
+import { colorRuleGroupTakes, colorRuleLegendGroups, drawnFeatureRowKeys, drawsAsTypeColor, groupLegendRowKeys, joinedGroupColor, joinedRuleColor, otherFeatureRowKey, reviseLegendRowRules } from '../../services/specific-color-rules.js';
 import { drawnBlockStrokeElement, featureStrokeElements } from '../../services/feature-dom.js';
 import { pythonDrawnAttribute } from '../../services/result-paint-bases.js';
 import {
@@ -366,12 +366,20 @@ const isHashSpecificRule = (rule) => String(rule?.qual || '').toLowerCase() === 
 /** @param {Readonly<Record<string, unknown>> | null | undefined} object @param {string} key */
 const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object || {}, key);
 
-// D-15: the features of `features` that no Specific color rule and no per-feature edit draws: a default color draws
-// them.
-/** @param {DrawingState} drawing @param {ReadonlyArray<{ type?: unknown }>} features */
+// D-15: the features of `features` that a default color draws, none of them drawn by a per-feature edit: `byNoRule`,
+// those no Specific color rule draws; `byTypeColor`, those too and those the rule that takes them draws in their type's
+// color as features of no rule (`drawsAsTypeColor`).
+/**
+ * @template {{ type?: unknown }} Feature @param {DrawingState} drawing @param {ReadonlyArray<Feature>} features
+ * @returns {{ byNoRule: Feature[], byTypeColor: Feature[] }}
+ */
 const drawnByDefault = (drawing, features) => {
   const matches = ruleMatcher(drawing.manualSpecificRules);
-  return features.filter((feature) => matches.matchesAny(feature) === false && !getFeatureOverride(drawing.featureColorOverrides, feature));
+  const unedited = features.filter((feature) => !getFeatureOverride(drawing.featureColorOverrides, feature));
+  return {
+    byNoRule: unedited.filter((feature) => matches.matchesAny(feature) === false),
+    byTypeColor: unedited.filter((feature) => matches.matchesAny(feature) === false || drawsAsTypeColor(matches.firstIfKnown(feature)))
+  };
 };
 
 // The types whose default colors draw a Legend row's drawers (`legendRowDrawers`), once each: the default colors its
@@ -1275,25 +1283,27 @@ export const createFeatureColorActions = ({
    */
   const defaultColorDraws = (drawing, caption, features) => ({
     type: otherLegendRowType(/** @type {PythonLegendKey} */ (normalizeCaption(caption))) ?? normalizeCaption(caption),
-    byDefault: drawnByDefault(drawing, features)
+    ...drawnByDefault(drawing, features)
   });
   // A row that no rule or per-feature edit draws at all is its type's palette row: a rename of it names the row
   // only. Null for any other row.
   /** @param {DrawingState} drawing @param {string} caption @param {ReadonlyArray<{ type?: unknown }>} features */
   const paletteRowType = (drawing, caption, features) => {
-    const { type, byDefault } = defaultColorDraws(drawing, caption, features);
-    return byDefault.length === features.length && features.every((feature) => feature?.type === type)
+    const { type, byNoRule } = defaultColorDraws(drawing, caption, features);
+    return byNoRule.length === features.length && features.every((feature) => feature?.type === type)
       && getLegendRowRules(drawing, /** @type {PythonLegendKey} */ (normalizeCaption(caption))).length === 0 ? type : null;
   };
   // The type whose default color draws some of a row's features while the row's own rules (`rowRules`) draw the
   // others (OV-4213); null when no default color draws any, or when another rule or a per-feature edit draws one of
-  // them: the row's color edit then writes rules for its features.
+  // them: the row's color edit then writes rules for its features. A feature a rule draws in its type's color as a
+  // feature of no rule is drawn by its type's default color (`byTypeColor`), so the edit sets that color and the
+  // rule keeps its value.
   /**
    * @param {DrawingState} drawing @param {string} caption @param {ReadonlyArray<{ type?: unknown }>} features
    * @param {readonly ColorRule[]} rowRules
    */
   const defaultColorType = (drawing, caption, features, rowRules) => {
-    const { type, byDefault } = defaultColorDraws(drawing, caption, features);
+    const { type, byTypeColor: byDefault } = defaultColorDraws(drawing, caption, features);
     const rowRuleMatches = ruleMatcher(rowRules);
     return byDefault.length > 0 && byDefault.every((feature) => feature?.type === type)
       && features.every((feature) => byDefault.includes(feature) || rowRuleMatches.matchesAny(feature) === true) ? type : null;

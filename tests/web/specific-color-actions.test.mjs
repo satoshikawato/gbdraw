@@ -2667,6 +2667,28 @@ for (const route of ['popup', 'scope', 'legend']) {
     assert.deepEqual(undone, before, 'Undo restores the rule and tRNA\'s default color');
   });
 }
+// A rule of the type color value without a caption draws its features in their type's own row (PD-OI-2201). A color
+// edit of that row sets the type's default color and leaves the rule's value, so its features follow the new color:
+// with a feature the default color draws beside it, and with the rule drawing every feature of the row.
+const paletteTrnaV = { feat: 'tRNA', qual: 'gene', val: '^trnV$', color: TYPE_COLOR_VALUE, cap: '' };
+const paletteTrna = { feat: 'tRNA', qual: 'gene', val: '^trn', color: TYPE_COLOR_VALUE, cap: '' };
+for (const [name, rule] of [['beside the default color', paletteTrnaV], ['alone', paletteTrna]]) {
+  for (const route of ['popup', 'scope']) {
+    test(`a Legend row's color edit of a type row a palette rule draws ${name} keeps the rule's palette value (${route})`, async () => {
+      const keys = ['tRNA', 'other proteins'];
+      const { before, after, steps, undone } = await rowDrawerEdit(route, {
+        rows: [['tRNA', '#e8b441'], ['other proteins', '#54bcf8']], listed: keys.map((key) => [key, key]),
+        features: [trnaF, trnaV, nd1], rules: [rule], palette: { tRNA: '#e8b441', CDS: '#54bcf8' }, clicked: trnaV
+      });
+      assert.deepEqual(after.rules, [[rule.val, TYPE_COLOR_VALUE, '']], 'the rule keeps the type color value');
+      assert.equal(after.palette.tRNA, '#123456', 'tRNA\'s default color');
+      assert.deepEqual(after.colors, {}, 'no Legend color');
+      assert.deepEqual(after.keys, keys, 'one "tRNA" row, live');
+      assert.equal(steps, 1, 'one History step');
+      assert.deepEqual(undone, before, 'Undo restores tRNA\'s default color');
+    });
+  }
+}
 // OIC-029: the scope dialog's "Legend item" choice and the Legend item popup's Color say, for each type whose default
 // color the edit sets, that it sets it or replaces the user's default color: the list `setLegendRowColor` sets.
 const shownDefaultColors = async (fixture, clicked) => {

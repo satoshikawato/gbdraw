@@ -336,6 +336,14 @@ const typeOfRow = (key, types) => [...types].find((type) => key === type || key 
 /** @param {PythonLegendKey} key @param {Iterable<string>} types @returns {string} */
 export const legendRowType = (key, types) => typeOfRow(key, types) ?? key;
 
+// Whether a rule draws the features it takes as features of no rule: in their type's own color and Legend row. An
+// uncaptioned rule of the type color value does (Python's `rule_use`).
+/** @param {SpecificRuleInput} rule */
+export const drawsAsTypeColor = (rule) => {
+  const normalized = normalizeSpecificRule(rule);
+  return isTypeColorValue(normalized.color) && !normalized.cap;
+};
+
 // THE feature rows of a Legend and the row each drawn feature is in, the twin
 // of Python's `FeatureLegendRows` (gbdraw/legend/table.py), whose rows Generate
 // draws: both answer tests/fixtures/legend_generated_rows.json (`feature_rows`).
@@ -364,7 +372,7 @@ export const featureLegendRows = (rules, drawn, palette) => {
   // caption and the fill it draws the type in; null for an uncaptioned rule
   // of the type color value (Python's `rule_use`).
   /** @param {string} type @param {Pick<SpecificColorRule, 'cap' | 'color'>} rule @returns {Pick<SpecificColorRule, 'cap' | 'color'> | null} */
-  const useOf = (type, rule) => (isTypeColorValue(rule.color) && !rule.cap
+  const useOf = (type, rule) => (drawsAsTypeColor(rule)
     ? null : { cap: rule.cap, color: normalizeColor(ruleFill(rule.color, type, palette)) });
   /** @type {Set<string>} The captioned rules the drawn features take, by `typeUse`. */
   const used = new Set();
