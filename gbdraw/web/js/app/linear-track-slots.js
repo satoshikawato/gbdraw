@@ -29,6 +29,7 @@ import { errorText } from '../utils/error-text.js';
 import { featureDensityTrackIds, nextFeatureDensitySlotTrack } from '../services/feature-density-tracks.js';
 import { OVERLAY_ANNOTATION_PARAMS, annotationSetForNewRow, annotationSetIdsOf, automaticAnnotationTrackSlots, axisIndexAfterReconcile, axisIndexAfterRowRemoval, axisIndexAfterRowsLeave, clampTrackAxisIndex, isUnsavedDefaultStack, nextCopyId, nextNumberedId, overlayAnnotationZ, paramsKeptOnRendererChange, parseOptionalPixel, placesTrackStack, prependMissingAnnotationTrackSlots, setOverlayAnnotationParam, trackAddBlockReason, validateCustomTrackPlan } from '../services/track-slot-validation.js';
 /** @import { OverlaySlotReference } from '../services/track-slot-validation.js' */
+/** @import { TrackSlotGeometry } from '../services/track-slot-display.js' */
 
 import {
   applyLinearTrackOrderPlacements,
@@ -1137,8 +1138,7 @@ export const createLinearTrackSlotEditor = ({
     const renderer = normalizeRenderer(slot?.renderer);
     const configuredHeight = parsePositivePxNumber(slot?.height);
     let heightPx = configuredHeight ?? ESTIMATED_LINEAR_GC_HEIGHT_PX;
-    if (renderer === 'features') heightPx = 0;
-    else if (renderer === 'spacer') heightPx = configuredHeight ?? 0;
+    if (renderer === 'spacer') heightPx = configuredHeight ?? 0;
     else if (renderer === 'depth') {
       heightPx = parsePositivePxNumber(drawing.adv.depth_height) ?? ESTIMATED_LINEAR_DEPTH_HEIGHT_PX;
     } else if (renderer === 'dinucleotide_content' || renderer === 'dinucleotide_skew') {
@@ -1151,6 +1151,17 @@ export const createLinearTrackSlotEditor = ({
       baseYOffsetPx: 0,
       finalYOffsetPx: 0
     };
+  };
+
+  // A features slot's h is a minimum: Python's heightPx is that configured minimum (0 when blank), and the
+  // drawing reserves the record's measured band, at least that tall (`_feature_reserve_band`), as reserveBand.
+  // Without a drawn band the reservation is not known (OV-4266).
+  /** @param {TrackSlotGeometry | null} resolved @returns {number | null} */
+  const featuresReservedHeightPx = (resolved) => {
+    const band = resolved?.reserveBand;
+    if (!band) return null;
+    const height = Number(band.bottomPx) - Number(band.topPx);
+    return Number.isFinite(height) ? height : null;
   };
 
   // Only a rendered row has resolved geometry; a disabled row shows the estimate.
@@ -1168,11 +1179,12 @@ export const createLinearTrackSlotEditor = ({
     const resolved = linearResolvedSlotGeometry(slot);
     const follows = !resolved && field === 'height' ? overlayFollowsNote(slot) : '';
     if (follows) return follows;
+    // Only a features slot's height varies by record; its spacing is the configured clearance.
+    const variesByRecord = field === 'height' && normalizeRenderer(slot?.renderer) === 'features';
     const geometry = resolved || estimateLinearSlotGeometry(drawing, slot);
-    const value = field === 'height'
-      ? geometry.heightPx
-      : (field === 'spacing' ? geometry.spacingAfterPx : null);
-    const variesByRecord = normalizeRenderer(slot?.renderer) === 'features';
+    const value = variesByRecord
+      ? featuresReservedHeightPx(resolved)
+      : (field === 'height' ? geometry.heightPx : (field === 'spacing' ? geometry.spacingAfterPx : null));
     const autoText = formatPxAuto(value, { variesByRecord });
     if (variesByRecord) return autoText || t('record-specific (auto)');
     if (field === 'height' || field === 'spacing') return autoText;

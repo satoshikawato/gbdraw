@@ -17,6 +17,8 @@ export const normalizeOptionalText = (value) => {
  * @param {number} [digits]
  */
 export const roundDisplayNumber = (value, digits = 1) => {
+  // Number(null) and Number('') are 0, which is a number the drawing never gave.
+  if (value === null || value === undefined || String(value).trim() === '') return '';
   const numeric = Number(value);
   if (!Number.isFinite(numeric)) return '';
   const fixed = numeric.toFixed(digits);
@@ -237,6 +239,7 @@ export const tickAnchorRadiusFactor = (slotGeometry, axisRadiusPx, tickLabelLayo
  * @property {unknown} [outerGapPx]
  * @property {unknown} [heightPx]
  * @property {unknown} [spacingAfterPx]
+ * @property {{ topPx?: unknown, bottomPx?: unknown } | null} [reserveBand] A Linear slot's reserved band on the record.
  */
 
 /**

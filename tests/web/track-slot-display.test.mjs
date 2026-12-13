@@ -210,7 +210,9 @@ test('Linear editor requests resolved geometry with each public slot ID', () => 
           heightPx: 14
         },
         { slotIndex: 1, slotId: 'depth_3', heightPx: 32 },
-        { slotIndex: 2, slotId: 'features', heightPx: 44 }
+        // Python's payload (OV-4266): a features slot's heightPx is its configured minimum (0 when blank);
+        // the band the drawing reserves on the record is its reserveBand.
+        { slotIndex: 2, slotId: 'features', heightPx: 0, spacingAfterPx: 0, reserveBand: { topPx: -30, bottomPx: 14 } }
       ]
     }]
   };
@@ -240,6 +242,8 @@ test('Linear editor requests resolved geometry with each public slot ID', () => 
     linearEditor.linearTrackSlotGeometryAutoText(linearSlots[1], 1, 'height'),
     '44 px (auto; varies by record)'
   );
+  // The clearance after the features band is the configured value, the same on every record.
+  assert.equal(linearEditor.linearTrackSlotGeometryAutoText(linearSlots[1], 1, 'spacing'), '0 px (auto)');
 });
 
 test('Circular editor requests resolved geometry with each public slot ID', () => {
@@ -486,6 +490,8 @@ test('disabled rows show their estimate in both editors', () => {
   });
   assert.equal(linearEditor.linearTrackSlotGeometryAutoText(linearSlots[1], 1, 'height'), '77 px (auto)');
   assert.notEqual(linearEditor.linearTrackSlotGeometryAutoText(linearSlots[2], 2, 'height'), '77 px (auto)');
+  // Without a drawn band the features slot's reservation is not known yet: no "0 px" (OV-4266).
+  assert.equal(linearEditor.linearTrackSlotGeometryAutoText(linearSlots[0], 0, 'height'), 'record-specific (auto)');
 });
 
 // GX-18: Python's resolver and geometry serializer give these band centres
