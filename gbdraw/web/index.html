@@ -2947,7 +2947,7 @@
                                             <help-tip id="help-circular-depth-numbered-ticks" :text="t('Print a number on each large depth tick instead of one range label such as [0–80x].')"></help-tip>
                                         </div>
                                     </div>
-                                    <div class="grid grid-cols-2 gap-1.5">
+                                    <div class="field-pairs">
                                         <div>
                                             <span class="input-label text-[10px]">{{ t('Depth Window') }} <help-tip id="help-circular-depth-window" :text="t('Window size for depth aggregation. Blank: a tenth of the GC window, at least 100 bp.')"></help-tip></span>
                                             <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
@@ -2961,7 +2961,7 @@
                                             </span>
                                         </div>
                                     </div>
-                                    <div class="grid grid-cols-2 gap-1.5">
+                                    <div class="field-pairs">
                                         <div>
                                             <span class="input-label text-[10px]">{{ t('Depth Min') }} <help-tip id="help-circular-depth-min" :text="t('Minimum depth for clipping and normalization. Leave blank for auto.')"></help-tip></span>
                                             <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
@@ -3017,7 +3017,7 @@
                                     </div>
                                     <div class="space-y-1 pt-1 border-t border-slate-200 border-dashed">
                                         <div class="text-[10px] uppercase tracking-wide text-slate-500 font-bold">{{ t('Per-track settings') }}</div>
-                                        <div class="grid grid-cols-3 gap-1.5">
+                                        <div class="field-pairs field-pairs-3">
                                             <div>
                                                 <span class="input-label text-[10px]">{{ t('Large Tick') }} <help-tip :id="`help-circular-depth-large-tick-${track.index}`" :text="t('Large tick interval in x coverage units. Leave blank for min/max ticks.')"></help-tip></span>
                                                 <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
@@ -3476,7 +3476,7 @@
                                             <help-tip id="help-linear-depth-numbered-ticks" :text="t('Print a number on each large depth tick instead of one range label such as [0–80x].')"></help-tip>
                                         </div>
                                     </div>
-                                    <div class="grid grid-cols-2 gap-1.5">
+                                    <div class="field-pairs">
                                         <div>
                                             <span class="input-label text-[10px]">{{ t('Depth Window') }} <help-tip id="help-linear-depth-window" :text="t('Window size for depth aggregation. Blank: a tenth of the GC window, at least 100 bp.')"></help-tip></span>
                                             <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
@@ -3490,7 +3490,7 @@
                                             </span>
                                         </div>
                                     </div>
-                                    <div class="grid grid-cols-2 gap-1.5">
+                                    <div class="field-pairs">
                                         <div>
                                             <span class="input-label text-[10px]">{{ t('Depth Min') }} <help-tip id="help-linear-depth-min" :text="t('Minimum depth for clipping and normalization. Leave blank for auto.')"></help-tip></span>
                                             <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
@@ -3564,7 +3564,7 @@
                                     </div>
                                     <div class="space-y-1 pt-1 border-t border-slate-200 border-dashed">
                                         <div class="text-[10px] uppercase tracking-wide text-slate-500 font-bold">{{ t('Per-track settings') }}</div>
-                                        <div class="grid grid-cols-3 gap-1.5">
+                                        <div class="field-pairs field-pairs-3">
                                             <div>
                                                 <span class="input-label text-[10px]">{{ t('Large Tick') }} <help-tip :id="`help-linear-depth-large-tick-${track.index}`" :text="t('Large tick interval in x coverage units. Leave blank for min/max ticks.')"></help-tip></span>
                                                 <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
@@ -4420,7 +4420,7 @@
                                             <option v-for="metric in featureDensityTrackChoices.metrics" :key="metric" :value="metric">{{ tm(featureDensityChoiceWords[metric] ?? metric) }}</option>
                                         </select></label>
                                 </div>
-                                <div class="grid grid-cols-2 gap-1.5">
+                                <div class="field-pairs">
                                     <label class="block"><span class="input-label text-[10px]">{{ t('Window (bp)') }}</span>
                                         <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
                                             <input type="number" min="1" step="1" v-committed-value="track.window ?? ''" @change="setFeatureDensityTrackField(track.id, 'window', $event.target.value)" :aria-label="t('Track {id} window', { id: track.id })" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('featureDensityWindow')">
@@ -4542,7 +4542,7 @@
                             </div>
                             <div class="space-y-2">
                                 <div class="text-[10px] text-slate-500 font-bold uppercase tracking-wider">{{ t('Comparison Track Settings') }}</div>
-                                <div class="grid grid-cols-2 gap-1.5">
+                                <div class="field-pairs">
                                     <div>
                                         <label class="input-label text-[10px]">{{ t('Ring Width') }}</label>
                                         <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
@@ -5779,7 +5779,7 @@
                                     <option value="none">{{ t('None') }}</option>
                                 </select>
                             </div>
-                            <div class="grid grid-cols-2 gap-1.5">
+                            <div class="field-pairs">
                                 <div>
                                     <span class="input-label text-[10px]">{{ t('Swatch size') }} <help-tip id="help-legend-swatch-size" :text="t('Size of the color boxes in the legend.')"></help-tip></span>
                                     <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
@@ -6078,7 +6078,7 @@
                             <div>
                                 <span class="input-label">{{ t('Feature Appearance') }} <help-tip id="help-feature-feature-appearance" :text="t('Adjust feature dimensions and the stroke color and width for feature blocks and intron lines.')"></help-tip></span>
                                 <div class="bg-slate-50 p-2 rounded border border-slate-200 space-y-2">
-                                    <div v-if="mode === 'linear'" class="grid grid-cols-2 gap-1.5">
+                                    <div v-if="mode === 'linear'" class="field-pairs">
                                         <div>
                                             <span class="input-label text-[10px]">{{ t('Feature Height') }} <help-tip id="help-feature-feature-height" :text="t('Height of the feature blocks.')"></help-tip></span>
                                             <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
@@ -6107,7 +6107,7 @@
                                         </span>
                                     </div>
                                     <div data-setting="stroke" class="space-y-2">
-                                        <div class="grid grid-cols-2 gap-1.5">
+                                        <div class="field-pairs">
                                             <div>
                                                 <span class="input-label text-[10px]">{{ t('Block Stroke Color') }} <setting-note id="feature-block-stroke-color-timing" setting="stroke"></setting-note> <help-tip id="help-feature-block-stroke-color" :text="t('Use Auto for the configured default, None for no outline, or Color for an explicit value.')"></help-tip></span>
                                                 <color-value-control
@@ -6124,7 +6124,7 @@
                                                 </span>
                                             </div>
                                         </div>
-                                        <div class="grid grid-cols-2 gap-1.5">
+                                        <div class="field-pairs">
                                             <div>
                                                 <span class="input-label text-[10px]">{{ t('Line Stroke Color') }} <help-tip id="help-feature-line-stroke-color" :text="t('Use Auto for the configured default, None to hide the line, or Color for an explicit value.')"></help-tip></span>
                                                 <color-value-control
@@ -6357,7 +6357,7 @@
 
                                 <div v-if="mode === 'circular' && adv.circular_label_placement !== 'radial'" class="pt-3 border-t border-slate-100">
                                     <h4 class="group-heading mb-2" :aria-label="t('LABEL GEOMETRY')">{{ t('LABEL GEOMETRY') }} <help-tip :text="t('Adjust radius offset factors for circular labels.')"></help-tip></h4>
-                                    <div class="grid grid-cols-2 gap-1.5">
+                                    <div class="field-pairs">
                                         <div>
                                             <label class="input-label text-[10px]">{{ t('Outer X Offset') }}</label>
                                             <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
@@ -6409,7 +6409,7 @@
                                 <help-tip id="help-linear-axis-show-coordinate-scale" :text="t('Show the bottom scale bar or ruler and any coordinate ticks and labels drawn on record axes. Main record axes remain visible when this is off.')"></help-tip>
                             </div>
 
-                            <div class="grid grid-cols-2 gap-1.5">
+                            <div class="field-pairs">
                                 <div>
                                     <span class="input-label text-[10px]">{{ t('Axis Stroke Color') }} <help-tip id="help-linear-axis-axis-stroke-color" :text="t('Use Auto for the configured default, None to hide the axis, or Color for an explicit value.')"></help-tip></span>
                                     <color-value-control
@@ -6439,7 +6439,7 @@
                                     </select>
                                     <p v-if="linearWrapOn" id="linear-wrap-fixed-scale-style" class="ui-hint">{{ t('{option} is unavailable while Wrap Rows is on.', { option: t('Bar (Simple)') }) }}</p>
                                 </div>
-                                <div class="grid grid-cols-2 gap-1.5">
+                                <div class="field-pairs">
                                     <div>
                                         <span class="input-label text-[10px]">{{ t('Line Width') }} <help-tip id="help-linear-axis-line-width" :text="t('Line width of the scale bar or ruler.')"></help-tip></span>
                                         <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
@@ -6488,7 +6488,7 @@
                                         {{ t('Relinking copies the current Scale Font Size to Ruler Label Font Size once.') }}
                                     </p>
                                 </div>
-                                <div class="grid grid-cols-2 gap-1.5">
+                                <div class="field-pairs">
                                     <div>
                                         <span class="input-label text-[10px]">{{ t('Scale Font Size') }} <help-tip id="help-linear-axis-scale-font-size" :text="t('Font size for the simple bar scale label.')"></help-tip></span>
                                         <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
@@ -6565,7 +6565,7 @@
                                 @click="showCircularTicksSlot"
                                 class="text-xs text-blue-600 text-start">{{ t('Show Ticks slot') }}</button>
                             <div class="bg-slate-50 p-2 rounded border border-slate-200 space-y-2">
-                                <div class="grid grid-cols-2 gap-1.5">
+                                <div class="field-pairs">
                                     <div>
                                         <span class="input-label text-[10px]">{{ t('Axis Stroke Color') }} <help-tip id="help-circular-axis-axis-stroke-color" :text="t('Use Auto for the configured default, None to hide the axis, or Color for an explicit value.')"></help-tip></span>
                                         <color-value-control
@@ -6585,7 +6585,7 @@
                                 <fieldset
                                     :disabled="!canUseCircularScaleStyling"
                                     :class="canUseCircularScaleStyling ? '' : 'opacity-50'"
-                                    class="grid grid-cols-2 gap-1.5 min-w-0">
+                                    class="field-pairs min-w-0">
                                     <div>
                                         <span class="input-label text-[10px]">{{ t('Scale Interval') }} <help-tip id="help-circular-axis-scale-interval" :text="t('Manual scale interval for circular mode (in bp; must be > 0). Overrides automatic calculation.')"></help-tip></span>
                                         <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
@@ -6610,7 +6610,7 @@
                     <details>
                         <summary :aria-label="t('Dinucleotide content/skew')"><settings-section-title section="dinucleotide"></settings-section-title> <setting-note setting="dinucleotide"></setting-note> <help-tip :text="t('Adjust dinucleotide content/skew calculation parameters and GC/skew track sizing.')"></help-tip></summary>
                         <div class="mt-2 space-y-3 pt-2 border-t border-slate-200">
-                            <div class="grid grid-cols-3 gap-1.5">
+                            <div class="field-pairs field-pairs-3">
                                 <div data-setting="dinucleotide-window">
                                     <span class="input-label text-[10px]">{{ t('Window') }} <setting-note id="gc-window-timing" setting="dinucleotide-window"></setting-note> <help-tip id="help-gc-window" :text="t('Window size for GC content/skew. Default: 1 kb (<1 Mb), 10 kb (<10 Mb), 100 kb (<100 Mb), 1 Mb (>=100 Mb), and at most a tenth of the drawn length.')"></help-tip></span>
                                     <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
@@ -6671,7 +6671,7 @@
                                         <help-tip id="help-gc-percent-numbered-ticks" :text="t('Print a number on each large percent tick instead of one range label such as [0–100%].')"></help-tip>
                                     </div>
                                 </div>
-                                <div class="grid grid-cols-3 gap-1.5">
+                                <div class="field-pairs field-pairs-3">
                                     <div>
                                         <span class="input-label text-[10px]">{{ t('Large Tick') }} <help-tip id="help-gc-large-tick" :text="t('GC content percent-mode large tick interval.')"></help-tip></span>
                                         <input type="number" min="0.01" step="1" v-model.number="adv.gc_content_tick_interval" v-blank-null :aria-label="t('Large Tick')" aria-describedby="help-gc-large-tick" class="form-input form-input-compact" placeholder="20" :disabled="!semanticMutationAvailable">
@@ -6699,7 +6699,7 @@
                             </template>
 
                             <template v-else>
-                                <div class="grid grid-cols-2 gap-1.5">
+                                <div class="field-pairs">
                                     <template v-if="!form.suppress_gc">
                                         <div>
                                             <span class="input-label text-[10px]">{{ t('GC Content Width') }} <help-tip id="help-gc-gc-content-width" :text="t('GC content track width in px.')"></help-tip></span>

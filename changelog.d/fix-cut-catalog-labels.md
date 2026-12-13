@@ -7,3 +7,6 @@
   focus of its row or of a checkbox, field or button in that row, which screen readers now read together with the name.
 - Fixed: in the Web app, the Preset scheme, Record size mode, title Position, Label rendering and color mode menus show
   their chosen option whole in every interface language; a row that cannot hold it wraps instead of cutting the text.
+- Fixed: in the Web app, an empty field's automatic value (Auto (by genome size), by record length (auto), 14 px (auto)
+  and the like) is no longer cut, in English or any other interface language: the field takes the width of its value,
+  and a row that cannot hold it wraps instead.
