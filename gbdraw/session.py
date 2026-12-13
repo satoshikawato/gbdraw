@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterator, Literal, Mapping, NamedTuple, Sequence, cast
 
 from gbdraw.core.numeric import JS_WHITESPACE
-from gbdraw.exceptions import ExportError, ValidationError
+from gbdraw.exceptions import ExportError, ValidationError, stated_diagnostic
 from gbdraw.session_contract import (
     SESSION_ID_RE,
     CanonicalRequestJson,
@@ -2828,10 +2828,18 @@ def _materialize_resources(
 
 
 def _classify_validation_error(exc: ValidationError) -> SessionError:
+    """The Session error of a document the Session reader refused, raised ``from exc``.
+
+    Every refusal of the reader means one thing to the user, a Session this
+    gbdraw cannot read, so one that states no diagnostic of its own is a
+    Session field error; a stated one (an unreadable resource) is kept.
+    """
+
     message = str(exc)
+    diagnostic = None if stated_diagnostic(exc) is not None else _SESSION_FIELDS_INVALID
     if "version" in message.lower():
-        return SessionVersionError(message)
-    return SessionFormatError(message)
+        return SessionVersionError(message, diagnostic=diagnostic)
+    return SessionFormatError(message, diagnostic=diagnostic)
 
 
 __all__ = [

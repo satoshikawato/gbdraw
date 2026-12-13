@@ -1371,3 +1371,48 @@ def test_a_session_file_whose_json_is_not_an_object_is_a_session_field_error(tmp
 
     assert str(refused.value) == "Session JSON must be an object."
     assert _web_error(refused.value) == {"code": "INPUT_INVALID", "field": "schema", "reason": "FIELDS"}
+
+
+@pytest.mark.parametrize(
+    ("edit", "error", "message"),
+    (
+        (lambda data: data.pop("format"), SessionFormatError, "Not a gbdraw-session JSON file."),
+        (lambda data: data.update(version="41"), SessionVersionError, "Session version is required and must be an integer."),
+        (lambda data: data.pop("version"), SessionVersionError, "Session version is required and must be an integer."),
+        (lambda data: data.update(version=3), SessionVersionError, "Unsupported session version: 3."),
+        (
+            lambda data: data["webFiles"].update(bindings=[]),
+            SessionFormatError,
+            "Session webFiles.bindings must be an object.",
+        ),
+    ),
+    ids=("no-format", "version-text", "no-version", "old-version", "bindings-not-an-object"),
+)
+def test_a_session_the_reader_refuses_is_a_session_field_error(tmp_path: Path, edit, error, message: str) -> None:
+    path = _edited_v41_session(tmp_path, edit)
+
+    for source in (path, json.loads(path.read_text(encoding="utf-8"))):
+        with pytest.raises(error) as refused:
+            load_session_document(source)
+        assert str(refused.value) == message
+        assert _web_error(refused.value) == {"code": "INPUT_INVALID", "field": "schema", "reason": "FIELDS"}
+
+
+def test_a_session_refusal_keeps_the_diagnostic_its_reader_states() -> None:
+    from gbdraw.session import _classify_validation_error
+
+    cause = ValidationError("Could not read the resource.", diagnostic={"code": "INPUT_UNREADABLE"})
+    try:
+        raise _classify_validation_error(cause) from cause
+    except SessionFormatError as refused:
+        assert _web_error(refused) == {"code": "INPUT_UNREADABLE"}
+
+
+def test_a_session_request_schema_that_is_not_an_integer_keeps_its_reason(tmp_path: Path) -> None:
+    path = _edited_v41_session(tmp_path, lambda data: data["renderRequest"].update(schema="7"))
+
+    with pytest.raises(SessionFormatError) as refused:
+        load_session_document(path)
+
+    assert str(refused.value) == "renderRequest.schema must be an integer."
+    assert _web_error(refused.value) == {"code": "INPUT_INVALID", "field": "schema", "reason": "INTEGER"}

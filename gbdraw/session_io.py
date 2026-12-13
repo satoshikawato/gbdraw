@@ -905,7 +905,10 @@ def _validate_document_body(
                 )
             request_schema = render_request.get("schema")
             if not isinstance(request_schema, int) or isinstance(request_schema, bool):
-                raise ValidationError("renderRequest.schema must be an integer.")
+                raise ValidationError(
+                    "renderRequest.schema must be an integer.",
+                    diagnostic={"code": "INPUT_INVALID", "field": "schema", "reason": "INTEGER"},
+                )
             from .session_request_codec import SUPPORTED_CANONICAL_REQUEST_SCHEMAS
 
             if request_schema not in SUPPORTED_CANONICAL_REQUEST_SCHEMAS:
