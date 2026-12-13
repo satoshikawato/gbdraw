@@ -903,12 +903,12 @@ not fit. Choosing
 **One circle** turns on **Hide GC Skew** and, unless you changed the GC content
 form first, draws GC content in percent, as the command does. Depth tracks,
 conservation rings and region tracks are not drawn on one circle, so while it
-is on, the buttons that would add a region annotation set, a Depth TSV or a
+is on, the buttons that would add a region annotation set, a numeric series or a
 comparison, **Run LOSAT**, **Show Depth** and **Show Comparison Rings** are
-unavailable and say why; the two switches keep their values. Sets, Depth TSV tracks and comparisons the drawing already
+unavailable and say why; the two switches keep their values. Sets, numeric series and comparisons the drawing already
 holds stay, can be edited and removed, and are not drawn: Generate draws the
 figure without them, runs no comparison search, and names them above the
-Result and in the **Region Annotations**, **Depth TSV tracks** and **Pairwise
+Result and in the **Region Annotations**, **Numeric series tracks** and **Pairwise
 Comparisons** sections. Turning **One circle** off draws them again at the
 next Generate. New pages and **Reset Settings** keep **Multi-Record Canvas**.
 
@@ -1795,7 +1795,7 @@ version's features have other IDs, and Generate removes the edits as it removes
 those of features the new record lacks. A record the new file has no such
 record for keeps neither: the question before the Replace names its Depth
 files, and its edits are not
-moved. Replacing the file removes those Depth files as **Remove Depth TSV**
+moved. Replacing the file removes those Depth files as **Remove Numeric series**
 does: a Depth row with no width, spacing, or ID you set leaves with its
 series' last file, the last Depth file turns **Show Depth** off, a row that
 starts at or extends to a row that leaves turns off too (the question names it),

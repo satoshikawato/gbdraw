@@ -6,7 +6,7 @@
   last Generate drew. A new version of a record keeps its Depth files; its feature edits are still removed at
   Generate, as before. A record the new file does not hold keeps neither: the question before the Replace names its
   Depth files, also when one record is replaced by a record with another ID (OV-3846). Replacing the file then removes
-  them as Remove Depth TSV does: a Depth row with no width, spacing, or ID you set leaves with its series' last file,
+  them as Remove Numeric series does: a Depth row with no width, spacing, or ID you set leaves with its series' last file,
   the last Depth file turns Show Depth off, so Generate draws instead of refusing the Depth row, a row that reaches
   a row that leaves turns off too, which the question names, and the Legend name and color of a Depth series left
   with no file are discarded; one Undo restores them all (OV-3955). When those are the

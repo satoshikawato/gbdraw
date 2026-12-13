@@ -75,14 +75,15 @@ const cards = () => groupLinearSourceRecords(linear().linearSeqs).map(({ records
 const linearBindings = (document) => document.drawings.find((drawing) => drawing.mode === 'linear').webFiles.bindings.linearSeqs;
 
 /**
- * The Linear drawing with card A (its two records) and card B (one record), two files chosen separately with the same
- * name and bytes; Save then stores one resource for them (it shares a resource only between files of one name,
- * OV-4123), and only `fileUid` tells the two cards apart.
+ * The Linear drawing with card A (its two records) and card B (one record), two files chosen separately with equal
+ * bytes, named `x.gb` both unless `names` says otherwise; under one name Save stores one resource for them (it shares
+ * a resource only between files of one name, OV-4123), and only `fileUid` tells the two cards apart.
+ * @param {[string, string]} [names]
  */
-const twoCardsOfEqualBytes = async () => {
+const twoCardsOfEqualBytes = async ([nameA, nameB] = ['x.gb', 'x.gb']) => {
   await load(structuredClone(LAMBDA));
-  const fileA = state.inputFiles.registerFile(new File([TWO_RECORDS], 'x.gb', { type: 'text/plain', lastModified: 1000 }));
-  const fileB = state.inputFiles.registerFile(new File([TWO_RECORDS], 'x.gb', { type: 'text/plain', lastModified: 1000 }));
+  const fileA = state.inputFiles.registerFile(new File([TWO_RECORDS], nameA, { type: 'text/plain', lastModified: 1000 }));
+  const fileB = state.inputFiles.registerFile(new File([TWO_RECORDS], nameB, { type: 'text/plain', lastModified: 1000 }));
   linear().linearSeqs.splice(0, Infinity,
     createLinearSeq({ uid: 'card-a', gb: fileA, region_record_id: 'TESTA' }),
     createLinearSeq({ uid: 'card-a-2', gb: fileA, region_record_id: 'TESTB' }),
@@ -106,6 +107,22 @@ test('two File cards of equal bytes stay two after Save and Load', async () => {
   assert.deepEqual([a.gb.name, b.gb.name], ['x.gb', 'x.gb']);
   // A second Save of the loaded drawing writes the same cards.
   assert.deepEqual(linearBindings(await save()).map(({ fileUid }) => fileUid), ['card-a', 'card-a', 'card-b']);
+});
+
+test('two File cards of equal bytes and different names keep a resource each, and their names, after Save and Load', async () => {
+  await twoCardsOfEqualBytes(['a.gb', 'b.gb']);
+  const document = await save();
+  const rows = linearBindings(document);
+  assert.deepEqual(rows.map(({ fileUid }) => fileUid), ['card-a', 'card-a', 'card-b']);
+  assert.equal(new Set(rows.map(({ gb }) => gb.resourceId)).size, 2, 'files of two names keep a resource each (OV-4123)');
+  // Load reads two cards with their own files, also from rows without `fileUid` (a Session saved before it).
+  for (const withoutFileUid of [false, true]) {
+    const copy = structuredClone(document);
+    if (withoutFileUid) for (const row of linearBindings(copy)) delete row.fileUid;
+    await load(copy);
+    assert.deepEqual(cards(), [['card-a', 'card-a-2'], ['card-b']], `withoutFileUid=${withoutFileUid}`);
+    assert.deepEqual(linear().linearSeqs.map(({ gb }) => gb.name), ['a.gb', 'a.gb', 'b.gb'], `withoutFileUid=${withoutFileUid}`);
+  }
 });
 
 test('after Load, Move, Replace and Remove act on one card, and the LOSAT plan searches each card as its own file', async () => {
