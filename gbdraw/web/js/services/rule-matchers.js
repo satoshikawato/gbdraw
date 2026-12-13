@@ -2,6 +2,7 @@
 import { toRaw } from '../utils/vue-raw.js';
 import { namedFeatureInstance } from './feature-selector.js';
 import { stableFeatureOverrideKey } from './feature-catalog.js';
+import { committedResourceReadNameMap } from './loaded-resource-names.js';
 /** @import { CatalogRuleMatches, FeatureSequenceInput, StoredRuleRow } from '../contracts/rule-synthesis.generated.js' */
 /** @import { CatalogRuleRows } from './diagram-worker-protocol.js' */
 /** @import { CommittedCanonicalSession } from './session-request.js' */
@@ -54,10 +55,19 @@ import { stableFeatureOverrideKey } from './feature-catalog.js';
  * @typedef {{ recordId?: unknown, featureType?: unknown, qualifier?: unknown, value?: unknown }} VisibilityRule
  */
 /**
- * What rule matching reads of a request: the request whose rows Python matches, and its resources (the committed
- * request, or the one a render commits).
- * @typedef {Pick<CommittedCanonicalSession, 'renderRequest' | 'resources'>} RuleRowsRequest
+ * What rule matching reads of a request: the request whose rows Python matches, its resources, and the Web file
+ * bindings that name them (the committed request, or the one a render commits).
+ * @typedef {Pick<CommittedCanonicalSession, 'renderRequest' | 'resources' | 'webFiles'>} RuleRowsRequest
  */
+/**
+ * The rows of `request` Python matches: its request and resources, staged under the names Load gave their files
+ * (`committedResourceReadNameMap`, OV-4149), as every helper run stages them.
+ * @param {RuleRowsRequest} request
+ * @returns {CatalogRuleRows}
+ */
+const requestRows = (request) => ({
+  canonicalRequest: request.renderRequest, resources: request.resources, resourceNames: committedResourceReadNameMap(request)
+});
 /**
  * @param {CatalogRuleRows | null} rows
  * @param {RequestRuleResults['stored']} [stored]
@@ -114,8 +124,7 @@ const resultsOfRequest = (request, features = []) => {
   if (!key) return WITHOUT_ROWS;
   let results = resultsByRequest.get(key);
   if (!results) {
-    results = request
-      ? freshResults({ canonicalRequest: request.renderRequest, resources: request.resources }) : storedResults(features);
+    results = request ? freshResults(requestRows(request)) : storedResults(features);
     resultsByRequest.set(key, results);
   }
   return results;
@@ -139,7 +148,7 @@ const adopted = { features: null, request: null, results: null };
  */
 export const admitRuleRows = (request, features, rowsRevision) => {
   const results = lastAdmitted.revision === rowsRevision && lastAdmitted.results
-    ? lastAdmitted.results : freshResults({ canonicalRequest: request.renderRequest, resources: request.resources });
+    ? lastAdmitted.results : freshResults(requestRows(request));
   Object.assign(lastAdmitted, { revision: rowsRevision, results });
   resultsByRequest.set(request, results);
   features.forEach((feature) => {

@@ -340,3 +340,22 @@ test('a group color edit sends the synthesis its rows by identity and no qualifi
   assert.deepEqual(request.edit.labels, [['first']]);
   assert.deepEqual(answer, await synthesize(request));
 });
+
+// A rule evaluation and a color edit stage the committed request's resources as every helper run does (OV-4149):
+// Python reads each under the name Load gave its file (`committedResourceReadNameMap`), not its stored name, also
+// for the rows a render admits (`admitRuleRows`).
+test('rule evaluation stages the committed resources under the names Load gave their files', async () => {
+  const { committedResourceReadNameMap } = await import('../../gbdraw/web/js/services/loaded-resource-names.js');
+  const { admitRuleRows, requestRuleResults } = await import('../../gbdraw/web/js/services/rule-matchers.js');
+  const sent = [];
+  const { features, committed, preparation } = setup((payload) => { sent.push(payload); return evaluatePythonRules(payload); });
+  committed.request = { renderRequest: {}, resources: { first: { name: 'first-stored.bed' } },
+    webFiles: { bindings: [{ resourceId: 'first', name: 'depth.bed~' }] } };
+  assert.equal(await preparation.prepare([rule('NADH')]), true);
+  assert.deepEqual(sent.map((payload) => payload.resourceNames), [{ first: 'depth.bed~' }]);
+  assert.deepEqual(sent[0].resourceNames, committedResourceReadNameMap(committed.request));
+  const rendered = { ...committed.request, webFiles: { bindings: [{ resourceId: 'first', name: 'other.bed~' }] } };
+  const admitted = features.map((feature) => ({ ...feature }));
+  admitRuleRows(rendered, admitted, 'resource-names-revision');
+  assert.deepEqual(requestRuleResults(rendered, admitted).rows.resourceNames, { first: 'other.bed~' });
+});
