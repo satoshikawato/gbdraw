@@ -46,6 +46,9 @@ import { LEGEND_GROUP_SELECTOR, LENGTH_BAR_ID, PLOT_TITLE_ID } from '../../servi
 /**
  * @typedef {object} CompositionMetadata
  * @property {CompositionLocalTarget | null} legend
+ * @property {LayoutBox | null} legendLocalBounds The box Python placed the
+ *   Legend with, as its planner holds it; null without a Legend, and for a
+ *   Result written before Python recorded it (rebuilt from `legend.localBounds`).
  * @property {CompositionLegendReflow | null} legendReflow
  * @property {string} legendSide
  * @property {CompositionLengthBar | null} lengthBar Null for a Result without
@@ -61,6 +64,8 @@ import { LEGEND_GROUP_SELECTOR, LENGTH_BAR_ID, PLOT_TITLE_ID } from '../../servi
  *   figure size asked for; null for a Result drawn at Auto.
  * @property {CompositionSpacingPx} spacing
  * @property {CompositionLocalTarget | null} title
+ * @property {LayoutBox | null} titleLocalBounds The title's box, as
+ *   `legendLocalBounds` is the Legend's.
  * @property {string} titleSide
  * @property {true} [legacyNormalized]
  */
@@ -302,6 +307,21 @@ const validateObstacleLocalBounds = (value, count) => {
   return value.map((bounds, index) => (
     validateCornerBounds(bounds, `composition.overlayObstacleLocalBounds[${index}]`)
   ));
+};
+
+/**
+ * The box Python placed a Legend or title with (gbdraw/render/composition.py
+ * `legendLocalBounds`, `titleLocalBounds`): absent or null for a Result
+ * written before Python recorded it, else present exactly with its target.
+ * @param {unknown} value
+ * @param {CompositionLocalTarget | null} target
+ * @param {'legend' | 'title'} role
+ * @returns {LayoutBox | null}
+ */
+const validateTargetLocalBounds = (value, target, role) => {
+  if (value === undefined || value === null) return null;
+  if (!target) fail(`composition.${role}LocalBounds needs a composition.${role} target.`);
+  return validateCornerBounds(value, `composition.${role}LocalBounds`);
 };
 
 /**
@@ -609,9 +629,11 @@ export const parseCompositionMetadata = (svg) => {
     fail('composition.overlayObstacles must be an array.');
   }
   const legend = validateOptionalTarget(source.legend, 'legend');
+  const title = validateOptionalTarget(source.title, 'title');
   /** @type {CompositionMetadata} */
   const metadata = {
     legend,
+    legendLocalBounds: validateTargetLocalBounds(source.legendLocalBounds, legend, 'legend'),
     legendReflow: validateLegendReflow(source.legendReflow, {
       required: legend !== null
     }),
@@ -628,7 +650,8 @@ export const parseCompositionMetadata = (svg) => {
     primary: /** @type {CompositionPrimaryTarget} */ (validateTarget(source.primary, 'primary', 'finalBounds')), // carries finalBounds
     requestedCanvas: validateRequestedCanvas(source.requestedCanvas),
     spacing: validateSpacing(source.spacing),
-    title: validateOptionalTarget(source.title, 'title'),
+    title,
+    titleLocalBounds: validateTargetLocalBounds(source.titleLocalBounds, title, 'title'),
     titleSide: /** @type {string} */ (source.titleSide) // a member of TITLE_SIDES
   };
   if (source.legacyNormalized === true) metadata.legacyNormalized = true;
@@ -779,12 +802,14 @@ const toPayloadBounds = (box) => ({
 
 /**
  * Replan the composition. A `legendBox` (min/max, as the Legend layout port
- * returns it) takes precedence over `legendBounds`, a `primaryBox` over
- * `primaryBounds`, and `overlayObstacleBoxes` over `overlayObstacles`, so the
- * planner reads those bounds exactly as Python holds them.
+ * returns it) takes precedence over `legendBounds`, a `titleBox` over
+ * `titleBounds`, a `primaryBox` over `primaryBounds`, and
+ * `overlayObstacleBoxes` over `overlayObstacles`, so the planner reads those
+ * bounds exactly as Python holds them.
  * @param {{
  *   primaryBounds: unknown, legendBounds?: unknown, titleBounds?: unknown,
  *   legendBox?: import('../../services/legend-layout.js').LayoutBox | null,
+ *   titleBox?: import('../../services/legend-layout.js').LayoutBox | null,
  *   primaryBox?: import('../../services/legend-layout.js').LayoutBox | null,
  *   legendSide?: string, titleSide?: string, spacing: unknown, overlayPolicy: unknown, overlayObstacles?: unknown[],
  *   overlayObstacleBoxes?: import('../../services/legend-layout.js').LayoutBox[] | null,
@@ -797,6 +822,7 @@ export const planComposition = ({
   legendBounds = null,
   titleBounds = null,
   legendBox = null,
+  titleBox = null,
   legendSide = 'none',
   titleSide = 'none',
   spacing,
@@ -825,11 +851,18 @@ export const planComposition = ({
   } else if (legendSide !== 'none' && legendBounds) {
     legend = toBox(validateBounds(legendBounds, 'legendBounds'));
   }
-  const title = titleBounds && titleSide !== 'none' ? validateBounds(titleBounds, 'titleBounds') : null;
+  /** @type {import('../../services/legend-layout.js').LayoutBox | null} */
+  let title = null;
+  if (titleSide !== 'none' && titleBox) {
+    validateBounds(toPayloadBounds(titleBox), 'titleBox');
+    title = titleBox;
+  } else if (titleSide !== 'none' && titleBounds) {
+    title = toBox(validateBounds(titleBounds, 'titleBounds'));
+  }
   const plan = planLegendComposition({
     primary,
     legend,
-    title: title ? toBox(title) : null,
+    title,
     legendSide,
     titleSide,
     overlayObstacles: obstacles,
@@ -889,11 +922,15 @@ const localObstacleBoxes = (metadata) => {
 };
 
 /**
+ * The Legend and title replan with the boxes Python placed them with
+ * (`legendLocalBounds`, `titleLocalBounds`); a Result written before Python
+ * recorded them rebuilds each from its `localBounds`, where a max edge can
+ * differ from Python's by one ulp (OV-4291).
  * @param {CompositionMetadata} metadata
  * @param {{
  *   legendSide?: string, titleSide?: string,
  *   legendLocalBounds?: CompositionBounds | null, legendLocalBox?: LayoutBox | null,
- *   titleLocalBounds?: CompositionBounds | null
+ *   titleLocalBounds?: CompositionBounds | null, titleLocalBox?: LayoutBox | null
  * }} [options]
  */
 export const replanCompositionMetadata = (
@@ -902,8 +939,9 @@ export const replanCompositionMetadata = (
     legendSide = metadata.legendSide,
     titleSide = metadata.titleSide,
     legendLocalBounds = metadata.legend?.localBounds || null,
-    legendLocalBox = null,
-    titleLocalBounds = metadata.title?.localBounds || null
+    legendLocalBox = metadata.legendLocalBounds,
+    titleLocalBounds = metadata.title?.localBounds || null,
+    titleLocalBox = metadata.titleLocalBounds
   } = {}
 ) => {
   if (!LEGEND_SIDES.has(legendSide)) fail(`Unknown legend side ${JSON.stringify(legendSide)}.`);
@@ -914,6 +952,7 @@ export const replanCompositionMetadata = (
     legendBounds: legendLocalBounds,
     legendBox: legendLocalBox,
     titleBounds: titleLocalBounds,
+    titleBox: titleLocalBox,
     legendSide,
     titleSide,
     spacing: metadata.spacing,
@@ -1340,11 +1379,14 @@ export const applyCompositionEdit = (svg, options = {}) => {
       ? measureCompositionTargetLocalBounds(target)
       : recorded || null
   );
-  const legendLocalBox = options.legendLocalBox ?? null;
+  // Python's boxes (`legendLocalBounds`, `titleLocalBounds`) unless the edit
+  // gives other bounds.
+  const legendLocalBox = options.legendLocalBox ?? (options.legendLocalBounds ? null : metadata.legendLocalBounds);
+  const titleLocalBox = options.titleLocalBounds ? null : metadata.titleLocalBounds;
   const legendLocalBounds = options.legendLocalBounds
     ?? (legendLocalBox ? toPayloadBounds(legendLocalBox) : localBoundsOf(legendTarget, legendSide, metadata.legend?.localBounds));
   const titleLocalBounds = options.titleLocalBounds
-    ?? localBoundsOf(titleTarget, titleSide, metadata.title?.localBounds);
+    ?? (titleLocalBox ? toPayloadBounds(titleLocalBox) : localBoundsOf(titleTarget, titleSide, metadata.title?.localBounds));
   // Legacy sessions are admitted while detached, where browser geometry APIs
   // return empty boxes. Their renderer-authored canvas geometry is sufficient
   // for a safe, layout-neutral import. The first explicit layout edit happens
@@ -1367,7 +1409,8 @@ export const applyCompositionEdit = (svg, options = {}) => {
     titleSide,
     legendLocalBounds,
     legendLocalBox,
-    titleLocalBounds
+    titleLocalBounds,
+    titleLocalBox
   });
   const primaryPlacement = plan.placements.primary;
   binding.primary.targets.forEach((target, index) => {
@@ -1414,17 +1457,19 @@ export const applyCompositionEdit = (svg, options = {}) => {
     );
   }
 
+  // Keys in Python's (sorted) order. The boxes the plan placed stay with their targets.
   const nextMetadata = {
     legend: legendPayload,
+    ...(legendPayload && legendLocalBox ? { legendLocalBounds: wireBox(legendLocalBox) } : {}),
     legendReflow: metadata.legendReflow,
     legendSide,
     // The scale's bounds precede its leading translate, so a replan keeps them.
     ...(metadata.lengthBar ? { lengthBar: { localBounds: wireBounds(metadata.lengthBar.localBounds) } } : {}),
-    overlayObstacles: plan.overlayObstacles.map(wireBounds),
     // The planner's obstacles precede every automatic translation, so a replan keeps them.
     ...(metadata.overlayObstacleLocalBounds
       ? { overlayObstacleLocalBounds: metadata.overlayObstacleLocalBounds.map(wireBox) }
       : {}),
+    overlayObstacles: plan.overlayObstacles.map(wireBounds),
     overlayPolicy: plan.overlayPolicy,
     primary: targetPayload(
       'primary',
@@ -1436,6 +1481,7 @@ export const applyCompositionEdit = (svg, options = {}) => {
     ...(metadata.requestedCanvas ? { requestedCanvas: { ...metadata.requestedCanvas } } : {}),
     spacing: { ...plan.spacing },
     title: titlePayload,
+    ...(titlePayload && titleLocalBox ? { titleLocalBounds: wireBox(titleLocalBox) } : {}),
     titleSide
   };
   const baseWidth = wireNumber(plan.width);
