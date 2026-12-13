@@ -222,3 +222,57 @@ def test_loading_a_container_whose_descriptors_embed_bytes_is_refused_as_damaged
     path.write_bytes(base64.b64decode(case["file"]))
     with pytest.raises(ValidationError, match="^" + re.escape(SESSION_CONTAINER_DAMAGED_MESSAGE) + "$"):
         load_session_document(path)
+
+
+# What the Web's own container reader states for each refusal (services/session-container.js); the vectors'
+# "web" message is how the Web words it.
+_WEB_REFUSALS = {
+    "damaged": {"field": "schema", "reason": "CONTAINER_DAMAGED"},
+    "no-document": {"field": "schema", "reason": "CONTAINER_NO_DOCUMENT"},
+    "invalid-json": {"field": "schema", "reason": "JSON_FORMAT"},
+    "unsupported-version": {"field": "schema", "reason": "SESSION_VERSION_UNSUPPORTED"},
+}
+
+
+def _web_refusal(error: BaseException) -> tuple[str, dict]:
+    from gbdraw.web_support.error_adapter import serialize_web_error
+
+    payload = serialize_web_error(error, operation="session-load", stage="request-validation")
+    return payload["code"], payload["context"]
+
+
+@pytest.mark.parametrize(
+    "case", [case for case in VECTORS["read"] if not case["expect"]["ok"]], ids=lambda case: case["id"]
+)
+def test_each_container_refusal_states_what_the_web_reader_states(case: dict, tmp_path: Path) -> None:
+    path = tmp_path / "case.gbdraw"
+    path.write_bytes(base64.b64decode(case["file"]))
+
+    with pytest.raises(SessionContainerError) as caught:
+        container = read_session_container(path)
+        check_session_file_version(container)
+        for resource_id in container.resource_ids():
+            with container.resource(resource_id).open_bytes() as stream:
+                stream.read()
+
+    assert caught.value.code == case["expect"]["error"]
+    assert _web_refusal(caught.value) == ("INPUT_INVALID", _WEB_REFUSALS[case["expect"]["error"]])
+
+
+@pytest.mark.parametrize(
+    ("content", "error"),
+    [(b"", "invalid-json"), (b"PK\x03\x04\x14\x00\x00\x00\x08\x00\x00\x00!\x00", "damaged")],
+    ids=["empty file", "container cut off after its first header"],
+)
+def test_an_empty_or_cut_off_session_file_is_refused_as_the_web_reader_refuses_it(
+    content: bytes, error: str, tmp_path: Path
+) -> None:
+    from gbdraw.session import load_session_document
+
+    path = tmp_path / "cut.gbdraw"
+    path.write_bytes(content)
+
+    with pytest.raises(ValidationError) as caught:
+        load_session_document(path)
+
+    assert _web_refusal(caught.value) == ("INPUT_INVALID", _WEB_REFUSALS[error])
