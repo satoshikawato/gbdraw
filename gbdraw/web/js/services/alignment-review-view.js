@@ -542,6 +542,29 @@ export const shortRecordName = (entry) => {
 };
 
 /**
+ * A record the Reset alignment dialog's direction option restores, as its list and the
+ * directions radio read it.
+ * @typedef {object} ResetPreviewTarget
+ * @property {string} recordKey
+ * @property {string} label The record's definition and accession, the shown name's title.
+ * @property {string} name The shown name (`shortRecordName`), which may end with an ellipsis.
+ * @property {string} nameId The id of the shown name, which the directions radio names (`aria-describedby`).
+ * @property {boolean} current Whether the record reads opposite to its source file now.
+ * @property {boolean} restored Whether it reads opposite to its source file after Reset.
+ * @property {string} currentWord
+ * @property {string} restoredWord
+ * @property {boolean} laterManualEdit Whether its direction changed after Align.
+ */
+
+/**
+ * The Reset alignment dialog's direction option.
+ * @typedef {object} ResetPreview
+ * @property {ResetPreviewTarget[]} targets
+ * @property {string} directionsLabel
+ * @property {string} disabledReason Why the option is unavailable; empty while it is available.
+ */
+
+/**
  * The Reset alignment dialog's direction option: the records the latest Align reversed, each
  * with its direction now and the one Reset restores, and why the option is unavailable.
  * @param {object} options
@@ -549,8 +572,10 @@ export const shortRecordName = (entry) => {
  * @param {{ records: readonly (CanonicalRecordOrientation & { recordKey: string })[] } | null} options.request
  *   The committed render request.
  * @param {ReadonlyMap<string, RecordNameEntry>} options.names Record names by record key.
+ * @returns {ResetPreview}
  */
 export const resetPreviewView = ({ receipt, request, names }) => {
+  /** @type {ResetPreviewTarget[]} */
   const targets = (receipt?.directions || []).map((delta) => {
     // The receipt is read against the committed request, so each record it names is there.
     const record = /** @type {CanonicalRecordOrientation} */ (

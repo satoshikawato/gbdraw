@@ -352,13 +352,14 @@ const cutText = (holder, focus) => {
   return texts.length ? texts.join('\n') : null;
 };
 
-// The element under a hovering (not touch) pointer, the element holding the
-// focus, whether that focus came from the keyboard, and the element whose
-// tooltip Escape hid.
+// The element under a hovering (not touch) pointer, the element that holds the
+// focus (its holder is worked out each time the tooltip is shown: a control's
+// own change can render the text it describes after the focus came), whether
+// that focus came from the keyboard, and the element whose tooltip Escape hid.
 /** @type {Element | null} */
 let pointed = null;
 /** @type {Element | null} */
-let focused = null;
+let focusTarget = null;
 let focusedByKeyboard = false;
 /** @type {Element | null} */
 let dismissed = null;
@@ -376,6 +377,7 @@ const hide = () => {
  * cut, placed at the element; hide it otherwise.
  */
 const showCutText = () => {
+  const focused = cutTextHolder(focusTarget, focusedByKeyboard);
   if (dismissed && dismissed !== pointed && dismissed !== focused) dismissed = null;
   /** @type {ReadonlyArray<[Element | null, boolean]>} */
   const holders = [[pointed, false], [focused, focusedByKeyboard]];
@@ -415,17 +417,19 @@ const onPointerOut = (event) => {
 const onFocusIn = (event) => {
   // A described text shows on keyboard focus only (`:focus-visible`): a click
   // also focuses a button or a checkbox, and its title would show as well.
-  focusedByKeyboard = event.target instanceof Element && event.target.matches(':focus-visible');
-  focused = cutTextHolder(event.target, focusedByKeyboard);
+  focusTarget = event.target instanceof Element ? event.target : null;
+  focusedByKeyboard = focusTarget !== null && focusTarget.matches(':focus-visible');
   showCutText();
 };
 /** @param {Event} event */
 const onFocusOut = (event) => {
-  if (cutTextHolder(event.target, focusedByKeyboard) === focused) focused = null;
+  if (event.target === focusTarget) focusTarget = null;
   showCutText();
 };
 // After a key or a press, the page may have removed the element (a dialog that
-// closed) without a pointerout or focusout: check again once it has rendered.
+// closed) without a pointerout or focusout, or rendered a text that the focused
+// control describes (a radio that the arrow keys checked): check again once it
+// has rendered.
 const recheckLater = () => { requestAnimationFrame(showCutText); };
 /** @param {Event} event */
 const onKeyDown = (event) => {

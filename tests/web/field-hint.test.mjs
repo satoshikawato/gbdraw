@@ -337,3 +337,33 @@ test('Escape hides the tooltip, and goes no further only when it was pressed in 
   listener('focusout')(/** @type {Event} */ (/** @type {unknown} */ ({ target: field })));
   leave();
 });
+
+// A radio: no own text, focusable, focused from the keyboard.
+class FakeRadio extends FakeInput {
+  constructor() {
+    super({ type: 'radio', offsetWidth: 16, paddingInClientWidth: false });
+    this.tabIndex = 0;
+    /** @type {never[]} */
+    this.labels = [];
+  }
+  matches(selector) { return selector === ':focus-visible'; }
+  closest() { return null; }
+  querySelectorAll() { return []; }
+}
+
+test('a text that a focused control describes after the focus came shows on the next check', () => {
+  // The arrow keys check a radio after focusing it; its change renders the cut names it describes.
+  const radio = new FakeRadio();
+  const before = appended.length;
+  listener('focusin')(/** @type {Event} */ (/** @type {unknown} */ ({ target: radio })));
+  assert.equal(appended.length, before);
+  const name = new FakeText('cut-reset-target-record-1', 'a-very-long-record-name-that-is-cut:', 100);
+  texts.set(name.id, name);
+  radio.setAttribute('aria-describedby', name.id);
+  listener('input')(/** @type {Event} */ (/** @type {unknown} */ ({ target: radio })));
+  assert.equal(appended.length, before + 1);
+  assert.equal(appended[appended.length - 1].textContent, name.textContent);
+  listener('focusout')(/** @type {Event} */ (/** @type {unknown} */ ({ target: radio })));
+  assert.equal(appended[appended.length - 1].removed, true);
+  texts.delete(name.id);
+});
