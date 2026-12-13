@@ -11,8 +11,11 @@ import assert from 'node:assert/strict';
 // A character of the stub font is 5 px wide, so "Standard" is 40 px.
 const CHARACTER_WIDTH = 5;
 // A 40-digit value scrolls further in a number field (its spin buttons, 15 px) and
-// in a search field (its clear button, 12 px) than in a text field.
+// in a search field (its clear button, 12 px) than in a text field. An
+// automatic-value field (.auto-value-input, css/tailwind.input.css) shows no spin
+// buttons.
 const BUTTONS = { number: 15, search: 12 };
+const NO_SPIN_CLASS = 'auto-value-input';
 
 class FakeInput {
   /** @param {{ type: string, offsetWidth: number, paddingInClientWidth: boolean }} options */
@@ -30,7 +33,7 @@ class FakeInput {
   // Borders 1 px each, padding 4 px each.
   get clientWidth() { return this.offsetWidth - 2 - (this.paddingInClientWidth ? 0 : 8); }
   // Only the button-room probes read it: their 40-digit value overflows a 64 px box.
-  get scrollWidth() { return 160 + (BUTTONS[this.type] ?? 0); }
+  get scrollWidth() { return 160 + (this.className.split(' ').includes(NO_SPIN_CLASS) ? 0 : (BUTTONS[this.type] ?? 0)); }
   hasAttribute(name) { return this.attributes.has(name); }
   getAttribute(name) { return this.attributes.get(name) ?? null; }
   setAttribute(name, value) { this.attributes.set(name, value); }
@@ -133,7 +136,7 @@ test("a search field's hint is judged without its clear button's room", () => {
  * The hidden copy `v-hint-width` writes for a field: its classes, its hint, and the
  * room its buttons take, which the copy reserves (`--hint-button-room`).
  */
-const hintCopyOf = (field) => {
+const hintCopyOf = (field, className = 'gfs-input gfs-query') => {
   /** @type {Map<string, string>} */
   const properties = new Map();
   const copy = {
@@ -141,7 +144,7 @@ const hintCopyOf = (field) => {
     style: { getPropertyValue: (name) => properties.get(name) ?? '', setProperty: (name, value) => { properties.set(name, value); } }
   };
   field.parentElement = { classList: { contains: (name) => name === 'hint-width-field' }, querySelector: () => copy };
-  field.className = 'gfs-input gfs-query';
+  field.className = className;
   hintWidth.mounted(field);
   return { className: copy.className, hint: copy.textContent, buttonRoom: properties.get('--hint-button-room') };
 };
@@ -153,6 +156,16 @@ test("a field's hidden hint copy reserves the room of the field's buttons, whate
     assert.deepEqual(hintCopyOf(new FakeInput({ type, offsetWidth: 64, paddingInClientWidth: false })),
       { className: 'gfs-input gfs-query', hint: 'Standard', buttonRoom: room }, type);
   }
+});
+
+test("a number field without spin buttons reserves no room for them, beside one with them in the same font", () => {
+  // The room is measured per kind, classes and font: an automatic-value field's
+  // copy reserves nothing even after a number field with spin buttons in the same
+  // font was measured, and the other way round.
+  const number = () => new FakeInput({ type: 'number', offsetWidth: 64, paddingInClientWidth: false });
+  assert.equal(hintCopyOf(number()).buttonRoom, '15px');
+  assert.equal(hintCopyOf(number(), `form-input ${NO_SPIN_CLASS}`).buttonRoom, '0px');
+  assert.equal(hintCopyOf(number()).buttonRoom, '15px');
 });
 
 test("a select's hidden copy takes the option it shows and reserves its arrow's room", () => {

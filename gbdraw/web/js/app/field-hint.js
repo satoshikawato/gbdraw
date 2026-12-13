@@ -43,8 +43,8 @@ import { placeTooltip } from '../utils/tooltip-placement.js';
 const HINT_BUTTON_ROOM_PROPERTY = '--hint-button-room';
 
 /**
- * The room a field with buttons loses to them, once measured, by its kind and
- * its font (a clear button grows with the font: 11 px at 10 px, 12 px at 11 px,
+ * The room a field with buttons loses to them, once measured, by its kind,
+ * classes and font (a clear button grows with the font: 11 px at 10 px, 12 px at 11 px,
  * 15 px at 16 px in Chromium; spin buttons stay 15 px; a select's arrow 20 px).
  * @type {Map<string, number>}
  */
@@ -118,7 +118,8 @@ const scrollRoom = (field, font) => {
  * kind over a text field of the same width and font (0 where the browser
  * takes none). The probes take the field's classes and its computed font,
  * which may come from where the field sits (`font: inherit`). Measured once
- * per kind and font.
+ * per kind, classes and font: the classes decide whether the buttons show (an
+ * automatic-value field has no spin buttons, css/tailwind.input.css).
  * @param {HTMLInputElement | HTMLSelectElement} field
  * @returns {number}
  */
@@ -127,7 +128,7 @@ const buttonRoom = (field) => {
   const kind = field.type;
   if (!select && kind !== 'number' && kind !== 'search') return 0;
   const { font } = getComputedStyle(field);
-  const key = `${kind} ${font}`;
+  const key = `${kind} ${field.className} ${font}`;
   const known = buttonRooms.get(key);
   if (known !== undefined) return known;
   const room = select ? arrowRoom(field, font) : scrollRoom(field, font);

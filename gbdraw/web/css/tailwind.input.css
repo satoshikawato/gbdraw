@@ -105,9 +105,9 @@
     .form-input-compact { font-size: max(10px, var(--ui-text-floor, 0px)); padding: 0.2rem 0.5rem; line-height: 1.2; height: 1.5rem; }
     /* A field at least as wide as its hint, a select at least as wide as its shown option: a hidden copy of the hint
        or option, with the field's own classes (so its padding, border and font), shares the field's grid cell and sets
-       its width; it adds the room the field's buttons take (a number field's spin buttons, a search field's clear
-       button, a select's arrow), --hint-button-room, which app/field-hint.js measures and writes on the copy with its
-       text and classes. The field fills the cell. A row of such fields wraps where they do not fit (OV-3900, OV-3901,
+       its width; it adds the room the field's buttons take (a number field's spin buttons unless it hides them, as an
+       .auto-value-input does; a search field's clear button; a select's arrow), --hint-button-room, which
+       app/field-hint.js measures with the field's classes and writes on the copy with its text and classes. The field fills the cell. A row of such fields wraps where they do not fit (OV-3900, OV-3901,
        OV-4014). A row that holds such a field is a .field-pairs row, so a grown field never spills over its neighbour
        (OV-4015). */
     .hint-width-field { display: grid; }
@@ -123,8 +123,13 @@
     .field-pairs-3 { --field-pairs-columns: 3; }
     .field-pairs > * { flex: 0 1 calc((100% - (var(--field-pairs-columns) - 1) * var(--field-pairs-gap)) / var(--field-pairs-columns)); }
     /* An empty field whose automatic value is its hint (`autoValueText`, a placeholder that app/field-hint.js sizes and
-       shows whole): a white ground and the muted text color, so the automatic value reads darker than an example hint. */
-    .auto-value-input { background-color: #ffffff; }
+       shows whole): a white ground and the muted text color, so the automatic value reads darker than an example hint.
+       It shows no spin buttons (the arrow keys still step it): Chromium keeps a number field's spin box beside its
+       placeholder even while the buttons are hidden, so the hint would lose their room and its row would wrap where
+       the automatic value fits. Without them --hint-button-room measures 0 for these fields (OV-4014). */
+    .auto-value-input { background-color: #ffffff; appearance: textfield; }
+    .auto-value-input::-webkit-inner-spin-button,
+    .auto-value-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
     .auto-value-input::placeholder { color: var(--ui-muted); }
     .track-slot-geometry-input { height: 1.5rem; padding-inline-end: 1.55rem !important; background: transparent; position: relative; z-index: 1; }
     /* A disabled field dims like a disabled .btn, and so do a track slot's "(auto)" value and unit drawn with it.
