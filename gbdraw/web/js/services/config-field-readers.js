@@ -1076,7 +1076,7 @@ export const readSessionInputType = exactChoice(SESSION_INPUT_TYPES, 'gb');
  * the default (OV-595). The command line's replay reads the same choices
  * (`read_session_png_dpi` in gbdraw/session.py) and draws an unset or other
  * value at the same default.
- * @type {FieldReader<unknown>}
+ * @type {FieldReader<number | string>}
  */
 export const readDownloadDpi = (value) => {
   if (isUnsetValue(value)) return { value: DEFAULT_PNG_DPI, lost: false };

@@ -2,6 +2,9 @@
 /** @import { WebFontEntry } from './services/font-store.js' */
 /** @import { FileImports, ParsedSpecificRule } from './services/file-imports.js' */
 /** @import { NamedCardRecords } from './services/record-draw-selection.js' */
+/** @import { ResolvedTrackSlotGeometry, SessionAnnotationWarning, SessionComparisonWarning, SessionFeatureIdentityNotice, SessionSvgStroke } from './contracts/session.generated.js' */
+/** @import { FeatureCatalogRow } from './services/feature-catalog.js' */
+/** @import { OrthogroupFeatureIndex } from './services/orthogroup-feature-metadata.js' */
 /** @typedef {import('./services/drawing/inputs.js').LinearSeq} LinearSeq */
 import { msg, numberText, t, tn } from './utils/i18n.js';
 import { COMPARISON_COLOR_KEYS } from './utils/color-utils.js';
@@ -62,6 +65,7 @@ import { allocateDrawingId, defaultDrawingName } from './services/drawing-view.j
 import { FEATURE_EDITOR_STATUS_IDLE } from './services/artifact-slot.js';
 /** @import { FeatureEditorStatus } from './services/artifact-slot.js' */
 /** @import { LosatRuntimeStatus } from './services/losat.js' */
+/** @import { LosatEvidence } from './services/losat-cache.js' */
 import { diagnosticError } from './utils/error-normalization.js';
 import {
   createDefaultAdv,
@@ -71,20 +75,20 @@ import {
   createDefaultLosatExecution
 } from './services/session-active-config-contract.js';
 export { createDefaultAdv, createDefaultCircularConservation, createDefaultForm, createDefaultLosat };
-const { ref, reactive, computed } = window.Vue;
+const { ref, reactive } = window.Vue;
 
 // System State
 const processing = typedRef(false);
-const processingStatus = ref('');
+const processingStatus = typedRef('');
 // The labels that may not fit (CAPACITY-WARN), as Python sends their values, shown under the status line until the
 // run ends; the next run that shows the overlay starts without them.
 const labelCapacityNotices = /** @type {{ value: readonly LabelCapacityNotice[] }} */ (ref([]));
-const generationCancelRequested = ref(false);
+const generationCancelRequested = typedRef(false);
 /** @import { UserFacingError } from './utils/error-normalization.js' */
 // The shown alert: the one diagnostic model the app shows (`normalizeUserFacingError`), or none.
 const errorLog = typedRef(/** @type {UserFacingError | null} */ (null));
-const sessionTitle = ref('');
-const sessionSavePending = ref(false);
+const sessionTitle = typedRef('');
+const sessionSavePending = typedRef(false);
 const sessionImportPending = typedRef(false);
 const semanticFileWatchersSuppressed = typedRef(false);
 const sessionImportRollbackInProgress = typedRef(false);
@@ -92,28 +96,30 @@ const sessionImportRollbackInProgress = typedRef(false);
 const results = typedRef(/** @type {SvgResultEntry[]} */ ([]));
 const selectedResultIndex = typedRef(0);
 const failedGeneratePreservedResult = ref(false);
-const generationFailureRecovery = ref(null);
+// How a failed Generate or Align left the shown Result ('preserved', 'restored', 'restore-failed' or 'no-result'),
+// which the line under its alert reads (`generationRecoveryGuidance`); null while no such failure is shown.
+const generationFailureRecovery = typedRef(/** @type {string | null} */ (null));
 const resultPanelTab = typedRef('preview');
 const lastRunInfo = ref(null);
-const trackSlotResolvedGeometry = ref(null);
-const annotationWarnings = ref([]);
+const trackSlotResolvedGeometry = typedRef(/** @type {ResolvedTrackSlotGeometry | null} */ (null));
+const annotationWarnings = typedRef(/** @type {SessionAnnotationWarning[]} */ ([]));
 // Python's report of the identity-addressed edits a Result does not draw
 // (`featureIdentityNotices`, design Q4 3.4); artifact-owned like annotationWarnings.
-const featureIdentityNotices = ref([]);
+const featureIdentityNotices = typedRef(/** @type {SessionFeatureIdentityNotice[]} */ ([]));
 // The edits the last source-replacing Generate removed (Q3 = A); a notice only.
-const featureEditRemovalCount = ref(0);
-const comparisonWarnings = ref([]);
+const featureEditRemovalCount = typedRef(0);
+const comparisonWarnings = typedRef(/** @type {SessionComparisonWarning[]} */ ([]));
 /** @import { LabelCapacityNotice, ResultLabelFit } from './services/label-fit.js' */
 // Python's label fit report of each drawn Result with crossing label leaders
 // (LP-D46): the notice bar of the shown Result reads it. Artifact-owned like
 // comparisonWarnings; not saved in a Session.
-const labelFitReports = ref(/** @type {readonly ResultLabelFit[]} */ ([]));
+const labelFitReports = typedRef(/** @type {readonly ResultLabelFit[]} */ ([]));
 /** @import { DrawnInputSummary } from './services/input-summary.js' */
 // Python's input summary of each drawn Result: the records and comparison rows
 // it read and drew, and its warnings, with the Feature visibility it drew.
 // Artifact-owned like labelFitReports, so History keeps it with the Result;
 // not saved in a Session.
-const inputSummaries = ref(/** @type {readonly DrawnInputSummary[]} */ ([]));
+const inputSummaries = typedRef(/** @type {readonly DrawnInputSummary[]} */ ([]));
 // Store original pairwise match factors for re-interpolation
 const pairwiseMatchFactors = typedRef(/** @type {Record<string, number>} */ ({})); // { pathId: factor }
 const svgContent = typedComputed(() => {
@@ -155,7 +161,9 @@ const FIRST_DRAWING_ID = allocateDrawingId('circular', []);
 const activeDrawingId = typedRef(FIRST_DRAWING_ID);
 const mode = typedComputed(() => activeDrawing().mode);
 
-const selectedAnnotation = ref(null);
+// The annotation clicked on the Result (app/feature-editor/svg-actions.js writes it), by its ids.
+/** @typedef {{ id: string, setId: string, trackId: string }} AnnotationSelection */
+const selectedAnnotation = typedRef(/** @type {AnnotationSelection | null} */ (null));
 
 export const createDefaultFeatureShapes = () => createDefaultFeatureRenderings();
 
@@ -196,9 +204,9 @@ const defaultEditorDraftState = createDefaultEditorDraftState();
 // settings (Session `ui.losatExecution`) and the rich feature popup
 // (`ui.richFeaturePopup`), PD-OI-090.
 const losatExecution = typedReactive(createDefaultLosatExecution());
-const richFeaturePopup = ref(true);
+const richFeaturePopup = typedRef(true);
 
-const losatCacheInfo = ref([]);
+const losatCacheInfo = typedRef(/** @type {LosatEvidence['losatCacheInfo']} */ ([]));
 const losatThreadingStatus = typedRef(/** @type {LosatRuntimeStatus} */ ({
   state: 'unknown',
   message: ''
@@ -219,21 +227,27 @@ const inputFiles = createInputFileStore({
   residentBytesOf
 });
 const losatCache = ref(new Map());
-const losatDerivedCache = ref(new Map());
-const proteinIdentityManifest = ref({
+const losatDerivedCache = typedRef(/** @type {LosatEvidence['losatDerivedCache']} */ (new Map()));
+const proteinIdentityManifest = typedRef(/** @type {LosatEvidence['proteinIdentityManifest']} */ ({
   schema: PROTEIN_IDENTITY_MANIFEST_SCHEMA,
   proteinSets: {},
   recordAnalyses: {},
   recordInstances: {}
-});
-const legacyProteinRawCandidates = ref({ schema: LEGACY_PROTEIN_CANDIDATE_SCHEMA, entries: [] });
-const legacyProteinDerivedEvidence = ref({ schema: LEGACY_LOSAT_DERIVED_CACHE_SCHEMA, entries: [] });
+}));
+const legacyProteinRawCandidates = typedRef(/** @type {LosatEvidence['legacyProteinRawCandidates']} */ ({
+  schema: LEGACY_PROTEIN_CANDIDATE_SCHEMA,
+  entries: []
+}));
+const legacyProteinDerivedEvidence = typedRef(/** @type {LosatEvidence['legacyProteinDerivedEvidence']} */ ({
+  schema: LEGACY_LOSAT_DERIVED_CACHE_SCHEMA,
+  entries: []
+}));
 // The keys of the searches and payload the shown drawing's Result uses (`LosatEvidence.losatNamedKeys`, OV-3785).
 const losatNamedKeys = typedRef(/** @type {ReadonlySet<string>} */ (new Set()));
 /** @import { OrthogroupGroup } from './services/orthogroup-feature-metadata.js' */
 const orthogroups = typedRef(/** @type {OrthogroupGroup[]} */ ([]));
-const collinearGroups = ref([]);
-const featureOrthogroupIndex = ref(new Map());
+const collinearGroups = typedRef(/** @type {FeatureCatalogRow[]} */ ([]));
+const featureOrthogroupIndex = typedRef(/** @type {OrthogroupFeatureIndex} */ (new Map()));
 const selectedOrthogroupAlignmentFeature = typedRef('');
 /** @import { CanonicalSimilarityAlignmentPlan } from './contracts/request.generated.js' */
 /** @import { StoredRecordTranslation } from './services/linear-record-layout.js' */
@@ -262,7 +276,7 @@ const loadedFonts = typedRef(/** @type {WebFontEntry[]} */ ([]));
 const paletteDefinitions = typedRef(/** @type {Record<string, Record<string, string>>} */ ({}));
 const paletteNames = typedRef(['default']);
 const defaultPaletteDraftState = createDefaultPaletteDraftState();
-const paletteInstantPreviewEnabled = ref(defaultPaletteDraftState.paletteInstantPreviewEnabled);
+const paletteInstantPreviewEnabled = typedRef(defaultPaletteDraftState.paletteInstantPreviewEnabled);
 const appliedPaletteName = typedRef(defaultPaletteDraftState.appliedPaletteName);
 const appliedPaletteColors = typedRef(defaultPaletteDraftState.appliedPaletteColors);
 const newSpecRule = typedReactive(createDefaultSpecificRule());
@@ -284,7 +298,7 @@ const downloadDpi = ref(defaultEditorDraftState.downloadDpi);
 // A choice of the PNG download, as the DPI beside it, kept for the page only:
 // off, the PNG keeps the drawing's transparent background (as the CLI's PNG
 // does); on, it is painted white. Neither a Session nor History holds it.
-const downloadWhiteBackground = ref(false);
+const downloadWhiteBackground = typedRef(false);
 
 // Feature Color Editor state
 /** @import { ExtractedFeature } from './services/feature-metadata-extraction.js' */
@@ -299,8 +313,8 @@ const featureCatalog = typedRef(/** @type {FeatureCatalog | null} */ (null));
 const ruleMatchingPending = typedRef(false);
 // OV-924: the qualifier names of the drawn features, read from the raw rows
 // once per feature list; a rule edit or a mode switch only merges the rules.
-const extractedFeatureQualifierNames = computed(() => collectFeatureQualifierNames(toRaw(extractedFeatures.value)));
-const specificRuleQualifierSuggestions = computed(() =>
+const extractedFeatureQualifierNames = typedComputed(() => collectFeatureQualifierNames(toRaw(extractedFeatures.value)));
+const specificRuleQualifierSuggestions = typedComputed(() =>
   specificColorQualifierSuggestions(extractedFeatureQualifierNames.value, activeDrawing().manualSpecificRules)
 );
 /** @param {ExtractedFeature | null | undefined} feature */
@@ -325,11 +339,11 @@ const featuresBySvgId = typedComputed(() => {
   }
   return indexed;
 });
-const selectedFeatureIds = ref(new Set());
-const selectedFeatureAnchorId = ref('');
-const featureSelectionStatus = ref('');
-const featureSelectionSuppressNextClick = ref(false);
-const featureSelectionDrag = reactive({
+const selectedFeatureIds = typedRef(/** @type {Set<string>} */ (new Set()));
+const selectedFeatureAnchorId = typedRef('');
+const featureSelectionStatus = typedRef('');
+const featureSelectionSuppressNextClick = typedRef(false);
+const featureSelectionDrag = typedReactive({
   active: false,
   committed: false,
   startX: 0,
@@ -338,10 +352,10 @@ const featureSelectionDrag = reactive({
   currentY: 0,
   additive: false
 });
-const selectedFeatureCount = computed(() => selectedFeatureIds.value.size);
+const selectedFeatureCount = typedComputed(() => selectedFeatureIds.value.size);
 const selectedFeatures = typedComputed(() => {
-  const ids = Array.from(selectedFeatureIds.value || [])
-    .map((id) => String(id || '').trim())
+  const ids = Array.from(selectedFeatureIds.value)
+    .map((id) => id.trim())
     .filter(Boolean);
   if (ids.length === 0) return [];
 
@@ -357,10 +371,10 @@ const selectedFeatures = typedComputed(() => {
     .map((id) => bySvgId.get(id) || fallback.get(id) || null)
     .filter((feature) => feature !== null);
 });
-const hasFeatureSelection = computed(() => selectedFeatureCount.value > 0);
+const hasFeatureSelection = typedComputed(() => selectedFeatureCount.value > 0);
 // The shown drawing's feature-editor status: a field of its artifact slot, so a drawing switch swaps it
 // with the drawing's `extractedFeatures` (OV-1764). Never saved in a Session.
-const featureEditorStatus = ref(FEATURE_EDITOR_STATUS_IDLE);
+const featureEditorStatus = typedRef(FEATURE_EDITOR_STATUS_IDLE);
 /**
  * The one writer of the feature-editor status (Generate and Load).
  * @param {FeatureEditorStatus['status']} status
@@ -369,25 +383,31 @@ const featureEditorStatus = ref(FEATURE_EDITOR_STATUS_IDLE);
 const setFeatureEditorStatus = (status, error = null) => {
   featureEditorStatus.value = Object.freeze({ status, error });
 };
-const featureExtractionPending = ref(false);
-const featureRecordIds = ref([]); // Record IDs for multi-record files
+const featureExtractionPending = typedRef(false);
+// Record IDs for multi-record files; unknown items, as a History or rollback restore stores them unread
+// (`applyFeatureArtifactData` in services/config.js).
+const featureRecordIds = typedRef(/** @type {unknown[]} */ ([]));
 const selectedFeatureRecordIdx = typedRef(0); // Currently selected record index
 const resultGenerationKey = typedRef(0);
 const featurePanelTab = typedRef(defaultEditorDraftState.featurePanelTab); // 'colors' | 'labels'
-const featureSearchInput = ref('');
-const featureSearch = ref('');
-const previewFeatureSearchInput = ref('');
-const previewFeatureSearchQuery = ref('');
-const previewFeatureSearchField = ref('all');
-const previewFeatureSearchQualifierKey = ref('');
-const previewFeatureSearchUseRegex = ref(false);
-const previewFeatureSearchMatches = ref([]);
-const previewFeatureSearchMatchDetails = ref({});
-const previewFeatureSearchActiveIndex = ref(-1);
-const previewFeatureSearchError = ref('');
-const previewFeatureSearchRenderedCount = ref(0);
+const featureSearchInput = typedRef('');
+const featureSearch = typedRef('');
+const previewFeatureSearchInput = typedRef('');
+const previewFeatureSearchQuery = typedRef('');
+const previewFeatureSearchField = typedRef('all');
+const previewFeatureSearchQualifierKey = typedRef('');
+const previewFeatureSearchUseRegex = typedRef(false);
+// The rendered SVG IDs of the Preview search's matches, and what each matched (`runFeatureSearch`).
+/** @import { SearchMatchDetail } from './services/feature-utils.js' */
+const previewFeatureSearchMatches = typedRef(/** @type {string[]} */ ([]));
+const previewFeatureSearchMatchDetails = typedRef(
+  /** @type {Record<string, SearchMatchDetail[]>} */ ({})
+);
+const previewFeatureSearchActiveIndex = typedRef(-1);
+const previewFeatureSearchError = typedRef('');
+const previewFeatureSearchRenderedCount = typedRef(0);
 // Whether the Preview search bar is shown; transient view state (search-bar hide D-04).
-const previewFeatureSearchVisible = ref(true);
+const previewFeatureSearchVisible = typedRef(true);
 const labelSearch = typedRef('');
 /** @import { EditableLabelEntry } from './services/label-override-table.js' */
 // The editable labels of the displayed Result (the label actions read them from its SVG).
@@ -403,7 +423,7 @@ const labelReflowLastError = typedRef(
 // The GC and skew hides an Undo took back, per drawing id: the automatic rerender
 // (run-analysis.js) keeps them; its track projection and the note read them.
 /** @import { UndoneTrackHide } from './services/setting-application.js' */
-const undoneTrackHides = ref(/** @type {Map<string, ReadonlySet<UndoneTrackHide>>} */ (new Map()));
+const undoneTrackHides = typedRef(/** @type {Map<string, ReadonlySet<UndoneTrackHide>>} */ (new Map()));
 
 // SVG Feature Click state
 const svgContainer = typedRef(/** @type {HTMLElement | null} */ (null));
@@ -421,20 +441,21 @@ const clickedFeaturePos = /** @type {PopupPosition} */ (reactive({ x: 0, y: 0, m
 // item. A deep ref: a Legend row's popup sets its `matchesReady` in place.
 const clickedPairwiseMatch = typedRef(/** @type {MatchFramePopup | null} */ (null));
 const clickedPairwiseMatchPos = /** @type {PopupPosition} */ (reactive({ x: 0, y: 0, maxHeight: 0, anchor: null }));
-const pairwiseMatchPopupRef = ref(null);
-const pairwiseMatchPopupDrag = reactive({ active: false, offsetX: 0, offsetY: 0 });
-const pairwiseMatchPopupSize = reactive({ width: 0, height: 0 });
-const pairwiseMatchPopupResize = reactive({
+// Each Result popup's element (its template ref), drag, size, and resize from the corner.
+const pairwiseMatchPopupRef = typedRef(/** @type {HTMLElement | null} */ (null));
+const pairwiseMatchPopupDrag = typedReactive({ active: false, offsetX: 0, offsetY: 0 });
+const pairwiseMatchPopupSize = typedReactive({ width: 0, height: 0 });
+const pairwiseMatchPopupResize = typedReactive({
   active: false,
   startX: 0,
   startY: 0,
   startWidth: 0,
   startHeight: 0
 });
-const featurePopupRef = ref(null);
-const featurePopupDrag = reactive({ active: false, offsetX: 0, offsetY: 0 });
-const featurePopupSize = reactive({ width: 0, height: 0 });
-const featurePopupResize = reactive({
+const featurePopupRef = typedRef(/** @type {HTMLElement | null} */ (null));
+const featurePopupDrag = typedReactive({ active: false, offsetX: 0, offsetY: 0 });
+const featurePopupSize = typedReactive({ width: 0, height: 0 });
+const featurePopupResize = typedReactive({
   active: false,
   startX: 0,
   startY: 0,
@@ -624,7 +645,7 @@ const originalLegendColors = typedRef(/** @type {Record<string, string>} */ ({})
 const legendStrokeOptionsOpen = typedReactive(/** @type {Set<PythonLegendKey>} */ (new Set()));
 
 // Original stroke values from SVG generation (gbdraw's auto-determined defaults)
-const originalSvgStroke = ref({ color: null, width: null });
+const originalSvgStroke = typedRef(/** @type {SessionSvgStroke} */ ({ color: null, width: null }));
 
 // Legend Drag state
 const legendDragging = typedRef(false);
@@ -653,7 +674,7 @@ const plotTitleAutoTransform = typedRef({ x: 0, y: 0 });
 const plotTitleUserOffset = typedReactive({ x: 0, y: 0 });
 
 // Canvas size state
-const showCanvasControls = ref(false);
+const showCanvasControls = typedRef(false);
 
 // Track legend position at generation time (for repositioning without regeneration)
 const generatedLegendPosition = typedRef('left');
@@ -661,8 +682,8 @@ const generatedLegendPosition = typedRef('left');
 // installs write it (`installArtifactSlot`, the History owner set), and Load.
 /** @type {import('./utils/reactivity.js').Ref<DrawingId>} */
 const generatedDrawingId = typedRef(FIRST_DRAWING_ID);
-const generatedMultiRecordCanvas = ref(false);
-const generatedCircularPlotTitlePosition = ref('none');
+const generatedMultiRecordCanvas = typedRef(false);
+const generatedCircularPlotTitlePosition = typedRef('none');
 
 // Flag to skip captureBaseConfig when editing SVG (repositioning legend, adding legend entries, etc.)
 // This prevents base config from being overwritten during incremental edits
@@ -768,7 +789,7 @@ const sameListedMetadata = (previous, metadata) => {
   return before === after || (before !== null && after !== null && before.length === after.length
     && before.every((type, index) => type === after[index]));
 };
-const listedResults = computed((/** @type {ListedResults | undefined} */ previous) => {
+const listedResults = typedComputed((/** @type {ListedResults | undefined} */ previous) => {
   /** @type {readonly SvgResultEntry[]} */
   const list = results.value;
   const names = list.map((result) => result?.name);
@@ -777,7 +798,7 @@ const listedResults = computed((/** @type {ListedResults | undefined} */ previou
     && previous.names.every((name, index) => name === names[index])
     ? previous : { list, names, metadata };
 });
-const featureList = computed(() => {
+const featureList = typedComputed(() => {
   void ruleMatchingPending.value;
   const { list, names, metadata } = listedResults.value;
   const drawing = activeDrawing();
@@ -788,6 +809,7 @@ const featureList = computed(() => {
     }));
   }
   const features = extractedFeatures.value;
+  /** @type {ReadonlySet<unknown> | null | undefined} */
   const renderedIds = names.length < 2 ? null : metadata?.renderedFeatureIdentities?.renderedIds;
   return {
     rows: renderedIds instanceof Set ? features.filter((feature) => renderedIds.has(feature.svg_id)) : features,
@@ -799,6 +821,7 @@ const featureList = computed(() => {
 // the Result does not draw it).
 /** @param {VisibilityFeature | null | undefined} feature */
 const featureListState = (feature) => {
+  /** @type {{ drawn: ReadonlyMap<unknown, boolean | null> | null, rendered: ReadonlySet<unknown> | null }} */
   const { drawn, rendered } = featureList.value;
   const raw = toRaw(feature);
   return {
@@ -806,14 +829,15 @@ const featureListState = (feature) => {
     renderedId: !rendered || rendered.has(raw) ? String(feature?.svg_id || '') : ''
   };
 };
-const featureRecordPickerVisible = computed(() => (
+const featureRecordPickerVisible = typedComputed(() => (
   featureRecordIds.value.length > 1
   && new Set(featureList.value.rows.map((/** @type {ExtractedFeature} */ feature) => (
     mode.value === 'circular' ? feature.record_idx : feature.displayRecordId
   ))).size > 1
 ));
 
-const filteredFeatures = computed(() => {
+const filteredFeatures = typedComputed(() => {
+  /** @type {ExtractedFeature[]} */
   let features = [...featureList.value.rows];
 
   // Filter by the selected record when the displayed Result shows several.
@@ -832,13 +856,14 @@ const filteredFeatures = computed(() => {
   // Then apply search filter
   if (featureSearch.value) {
     const q = featureSearch.value.toLowerCase();
+    // A Features list row: Python writes its type and label fields as text (web_support/feature_metadata.py).
     features = features.filter(
-      (f) =>
+      (/** @type {ColorFeature} */ f) =>
         (f.product || '').toLowerCase().includes(q) ||
         (f.gene || '').toLowerCase().includes(q) ||
         (f.locus_tag || '').toLowerCase().includes(q) ||
         (f.note || '').toLowerCase().includes(q) ||
-        f.type.toLowerCase().includes(q)
+        (f.type || '').toLowerCase().includes(q)
     );
   }
   return features;
@@ -849,23 +874,24 @@ const filteredFeatures = computed(() => {
 const FEATURE_ROW_HEIGHT_PX = 36;
 const FEATURE_ROW_EXPANDED_EXTRA_PX = 44;
 const FEATURE_LIST_OVERSCAN = 8;
-const featureListScrollTop = ref(0);
-const featureListViewportHeight = ref(520);
-const featureListExpandedId = ref(null);
+const featureListScrollTop = typedRef(0);
+const featureListViewportHeight = typedRef(520);
+// The `id` of the listed feature whose label editor is open (index.html writes `feat.id`, untyped on the row).
+const featureListExpandedId = typedRef(/** @type {unknown} */ (null));
 const isFeatureDrawerMounted = typedComputed(
   () => Boolean(svgContent.value && showRightDrawer.value && rightDrawerTab.value === 'features')
 );
-const featureListExpandedIndex = computed(() => (
+const featureListExpandedIndex = typedComputed(() => (
   featureListExpandedId.value === null
     ? -1
-    : filteredFeatures.value.findIndex((/** @type {ExtractedFeature} */ feature) => feature.id === featureListExpandedId.value)
+    : filteredFeatures.value.findIndex((feature) => feature.id === featureListExpandedId.value)
 ));
 /** @param {number} index */
 const featureListRowTop = (index) => (
   index * FEATURE_ROW_HEIGHT_PX
   + (featureListExpandedIndex.value >= 0 && index > featureListExpandedIndex.value ? FEATURE_ROW_EXPANDED_EXTRA_PX : 0)
 );
-const featureListStartIndex = computed(() => {
+const featureListStartIndex = typedComputed(() => {
   if (!isFeatureDrawerMounted.value) return 0;
   const top = featureListScrollTop.value;
   const expanded = featureListExpandedIndex.value;
@@ -875,21 +901,21 @@ const featureListStartIndex = computed(() => {
   }
   return Math.max(0, index - FEATURE_LIST_OVERSCAN);
 });
-const featureListEndIndex = computed(() => {
+const featureListEndIndex = typedComputed(() => {
   if (!isFeatureDrawerMounted.value) return 0;
   const visibleCount = Math.ceil(featureListViewportHeight.value / FEATURE_ROW_HEIGHT_PX) + (FEATURE_LIST_OVERSCAN * 2);
   return Math.min(filteredFeatures.value.length, featureListStartIndex.value + visibleCount);
 });
-const visibleFeatureRows = computed(() => {
+const visibleFeatureRows = typedComputed(() => {
   if (!isFeatureDrawerMounted.value) return [];
   return filteredFeatures.value.slice(featureListStartIndex.value, featureListEndIndex.value);
 });
-const featureListTopSpacerPx = computed(() => featureListRowTop(featureListStartIndex.value));
-const featureListBottomSpacerPx = computed(
+const featureListTopSpacerPx = typedComputed(() => featureListRowTop(featureListStartIndex.value));
+const featureListBottomSpacerPx = typedComputed(
   () => Math.max(0, featureListRowTop(filteredFeatures.value.length) - featureListRowTop(featureListEndIndex.value))
 );
 // The count is the shown drawing's: its `extractedFeatures` switch with it (the artifact slot, OV-1762).
-const featureEditorStatusText = computed(() => {
+const featureEditorStatusText = typedComputed(() => {
   const count = extractedFeatures.value.length;
   if (featureExtractionPending.value) {
     return count > 0 ? tn(count, '{count} feature updating...', '{count} features updating...', { count: numberText(count) }) : t('Preparing features...');
@@ -901,15 +927,15 @@ const featureEditorStatusText = computed(() => {
   return t('No features ready');
 });
 
-const filteredEditableLabels = computed(() => {
-  const query = String(labelSearch.value || '').trim().toLowerCase();
+const filteredEditableLabels = typedComputed(() => {
+  const query = labelSearch.value.trim().toLowerCase();
   if (!query) return editableLabels.value;
 
-  return editableLabels.value.filter((/** @type {{ text?: unknown, sourceText?: unknown, featureId?: unknown }} */ entry) => {
+  return editableLabels.value.filter((entry) => {
     return (
-      String(entry.text || '').toLowerCase().includes(query) ||
-      String(entry.sourceText || '').toLowerCase().includes(query) ||
-      String(entry.featureId || '').toLowerCase().includes(query)
+      entry.text.toLowerCase().includes(query) ||
+      entry.sourceText.toLowerCase().includes(query) ||
+      entry.featureId.toLowerCase().includes(query)
     );
   });
 });

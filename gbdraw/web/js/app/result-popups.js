@@ -13,10 +13,11 @@ import { matchPopupOf } from '../services/match-frame-popup.js';
 
 const { computed, onMounted, onUnmounted, watch } = window.Vue;
 
-/** @typedef {{ value: HTMLElement | null }} PopupElementRef */
-/** @typedef {{ active: boolean, offsetX: number, offsetY: number }} PopupDragState */
-/** @typedef {{ width: number, height: number }} PopupSize */
-/** @typedef {{ active: boolean, startX: number, startY: number, startWidth: number, startHeight: number }} PopupResizeState */
+// A popup's members of `state.js`; the feature popup's and the match popup's have one shape.
+/** @typedef {WebState['featurePopupRef']} PopupElementRef */
+/** @typedef {WebState['featurePopupDrag']} PopupDragState */
+/** @typedef {WebState['featurePopupSize']} PopupSize */
+/** @typedef {WebState['featurePopupResize']} PopupResizeState */
 /** @typedef {{ minWidth: number, minHeight: number, maxWidth: number, maxHeight: number }} PopupConstraints */
 /** @typedef {{ start: (event: MouseEvent & { target: Element }) => void, end: () => void, keepInWindow: () => void }} PopupDrag */
 /** @typedef {(opened: MatchFramePopup | null) => void} MarkSelectedPairwiseMatch The SVG owner's mark of the open match's bands. */
