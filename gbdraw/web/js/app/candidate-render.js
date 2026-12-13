@@ -252,23 +252,19 @@ export const namedLegendCaption = (override, rules) => (
 );
 
 // The Legend row a feature color edit puts its feature in, as Generate draws
-// it: the row the edit names (`namedLegendCaption`), else the row of the rule
-// the edit's caption and color are (its key: the allocation's); undefined for
-// an edit without a caption, which leaves the feature in its rule's row. The
-// compile and the feature popup read it.
+// it: the row the edit names (`namedLegendCaption`, an edit no rule draws);
+// undefined for an edit without a caption or one a rule draws, which leaves
+// the feature in the row of the rule it takes, keyed by that rule's id
+// (`ruleRowId`): a caption and color name no row, as two rules of one caption
+// and color draw two rows (OV-3811). The compile and the feature popup read it.
 /**
  * @param {unknown} override A `featureColorOverrides` value.
  * @param {readonly Partial<SpecificColorRule>[]} rules
- * @returns {Exclude<FeatureLegendRow, null> | undefined}
+ * @returns {PythonLegendKey | undefined}
  */
 export const editLegendRow = (override, rules) => {
-  // A color string has no `caption`: the read is undefined.
-  const edit = /** @type {{ caption?: unknown, color?: unknown } | null} */ (override);
-  const caption = text(edit?.caption);
-  if (!caption) return undefined;
-  return namedLegendCaption(override, rules) === caption
-    ? /** @type {PythonLegendKey} */ (caption)
-    : { cap: caption, color: text(edit?.color) };
+  const caption = namedLegendCaption(override, rules);
+  return caption ? /** @type {PythonLegendKey} */ (String(caption)) : undefined;
 };
 
 // What a Legend row stroke reaches in each Result besides the row's own
@@ -345,8 +341,7 @@ const paletteLegendColor = (key, palette, trackRows, drawnTypes) => {
  *   `features`: the features the displayed Result draws, whose rule matches decide the rows Python leaves out (OV-306)
  *   and the rules that draw a row (`drawnRuleMatches`, OV-1988).
  *   `sharedLegendKeys`: `trackLegendRows`'s, of the displayed Result.
- * @returns {{ ruleCaptions: PythonLegendKey[], rowOf: ReturnType<typeof ruleLegendCaptions>,
- *   colorOf: (key: PythonLegendKey) => SwatchColor | null }} `rowOf`: the key of the row a rule is drawn in.
+ * @returns {{ ruleCaptions: PythonLegendKey[], colorOf: (key: PythonLegendKey) => SwatchColor | null }}
  */
 export const draftLegendRowColors = ({ rules, pythonRows = new Map(), features = [], originalLegendOrder, paletteColors, drawnTracks, sharedLegendKeys }) => {
   const trackRows = trackLegendRows(drawnTracks, pythonRows, sharedLegendKeys);
@@ -375,7 +370,6 @@ export const draftLegendRowColors = ({ rules, pythonRows = new Map(), features =
   });
   return {
     ruleCaptions: [...ruleColors.keys()],
-    rowOf,
     colorOf: (key) => {
       const color = normalizePaint(ruleColors.get(key) || paletteLegendColor(key, paletteColors, trackRows, drawnTypes), 'legend color');
       return color ? /** @type {SwatchColor} */ (color) : null;
@@ -603,32 +597,6 @@ const compiledRuleRowContexts = (rules, originalCaptions, livePreview, catalogAd
   });
 };
 
-// The rule rows of a compile in `contexts` (one per Result): a rule's row key
-// in a Result (`rowOf`), `known` (the live draft's) else allocated when a
-// color edit first names a row in that Result (a compile without one reads no
-// feature), and the keys of every row the captioned rules draw in any Result
-// (`keys`: a rule draws a row in each fill it draws, one per drawn type for a
-// rule for every type of the type color value; `resultsRuleRowKeys`).
-/**
- * @param {readonly LegendRowContext[]} contexts
- * @param {ReturnType<typeof ruleLegendCaptions> | null} known
- * @returns {{ rowOf: (resultIndex: number, rule: Partial<SpecificColorRule>) => PythonLegendKey, keys: () => Set<PythonLegendKey> }}
- */
-const compiledRuleRows = (contexts, known) => {
-  /** @type {Map<LegendRowContext, ReturnType<typeof ruleLegendCaptions>>} */
-  const rowOfContext = new Map();
-  /** @param {LegendRowContext} context */
-  const rowsOf = (context) => {
-    let rowOf = rowOfContext.get(context);
-    if (!rowOf) rowOfContext.set(context, rowOf = known || ruleLegendCaptions(context));
-    return rowOf;
-  };
-  return {
-    rowOf: (resultIndex, rule) => rowsOf(contexts[resultIndex])(rule),
-    keys: () => resultsRuleRowKeys([...new Set(contexts)])
-  };
-};
-
 /** @param {EditorPlanOptions} options */
 const compilePlanBundle = ({
   catalogAdmission,
@@ -795,14 +763,13 @@ const compilePlanBundle = ({
   const draftRowColor = (key) => (draftRowColors ? draftRowColors.colorOf(key) : null);
   // The Legend state of each Result its rule rows are keyed in; a Legend row stroke reads it too.
   const ruleRowContexts = compiledRuleRowContexts(rules, originalCaptions, livePreview, catalogAdmission, paletteColors);
-  const tableRows = compiledRuleRows(ruleRowContexts, draftRowColors ? draftRowColors.rowOf : null);
 
   runStage('legend', () => {
     // A listed row is a rule's row by its key, never by the rule's name: a
     // caption written in several colors is the key of none of its rows
     // (OV-643). A rule draws a row in each fill it draws (OV-3803).
     /** @type {Set<string>} */
-    const ruleRowKeys = tableRows.keys();
+    const ruleRowKeys = resultsRuleRowKeys([...new Set(ruleRowContexts)]);
     /** @param {NormalizedLegendEntry} entry */
     const isRuleRow = (entry) => ruleRowKeys.has(entry.originalCaption);
     // D-08 (PD-OI-063): an edited Legend order is replayed over the renderer's
@@ -891,28 +858,23 @@ const compilePlanBundle = ({
   // Category style preferences outlive the current generated entry projection.
   // Apply a returning category's preference without synthesizing a manual row.
   // A row's features excuse a Result that draws none of them from drawing the
-  // row: those a color edit puts in it, by the row's key (an edit carries a
-  // name: the row of the rule that draws it, else the row it names). A row's
-  // stroke reaches only those an edit no rule draws names into it
-  // (`namedLegendCaption`).
+  // row: those a color edit no rule draws names into it, by the row's key
+  // (`editLegendRow`); a row's stroke reaches them too (`namedIds`). A rule's
+  // features are in its row by the rule's id (`drawnFeatureRowKeys`).
   /** @type {Map<string, Set<RenderedFeatureId>>} */
   const renderedIdsByEditRow = new Map();
-  /** @type {Set<RenderedFeatureId>} */
-  const ruleDrawnIds = new Set();
-  /** @type {Map<RenderedFeatureId, FeatureLegendRow>} The row each edit puts its rendered features in. */
+  /** @type {Map<RenderedFeatureId, PythonLegendKey>} The row each edit puts its rendered features in. */
   const editRows = new Map();
   Object.entries(featureColorOverrides || {}).forEach(([key, override]) => {
     const row = editLegendRow(override, rules);
     if (row === undefined) return;
     // Each Result files the features it draws under the edit's row in that Result.
-    overrideKeyTargets(catalogAdmission, key).forEach(({ resultIndex, renderedId }) => {
+    overrideKeyTargets(catalogAdmission, key).forEach(({ renderedId }) => {
       if (!renderedId) return;
-      const rowKey = typeof row === 'string' ? row : tableRows.rowOf(resultIndex, row);
-      const renderedIds = renderedIdsByEditRow.get(rowKey) || new Set();
+      const renderedIds = renderedIdsByEditRow.get(row) || new Set();
       renderedIds.add(/** @type {RenderedFeatureId} */ (renderedId));
       editRows.set(/** @type {RenderedFeatureId} */ (renderedId), row);
-      if (typeof row !== 'string') ruleDrawnIds.add(/** @type {RenderedFeatureId} */ (renderedId));
-      renderedIdsByEditRow.set(rowKey, renderedIds);
+      renderedIdsByEditRow.set(row, renderedIds);
     });
   });
   // The row a style addresses by its key in Python's output, and where a
@@ -922,9 +884,8 @@ const compilePlanBundle = ({
     const row = legendRows.styledRow(caption);
     if (!row) return null;
     const { entry, dormant, isOriginal, targetCaption } = row;
-    const captionIds = [...(renderedIdsByEditRow.get(caption) || [])];
-    const namedIds = captionIds.filter((id) => !ruleDrawnIds.has(id));
-    const legendRenderedIds = entry && entry.featureIds.length > 0 ? entry.featureIds : captionIds;
+    const namedIds = [...(renderedIdsByEditRow.get(caption) || [])];
+    const legendRenderedIds = entry && entry.featureIds.length > 0 ? entry.featureIds : namedIds;
     const allowMissing = !entry || (sourceReplaced && isOriginal) || unrequestedDepth.has(targetCaption)
       || dormant || (rendererDerivedCaptions.has(caption)
       && (legendRenderedIds.length === 0 || legendRenderedIds.every(id => hiddenRenderedIds.has(id))));

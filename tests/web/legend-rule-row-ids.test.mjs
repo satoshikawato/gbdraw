@@ -103,3 +103,35 @@ test('OV-3807: in a batch, a type row rename reaches Python although another Res
   assert.deepEqual(leaves, { 'objects.legends.row_names': [['CDS', 'Genes']] },
     'the leaf names the type row by its key; the rule row is a different key, renamed through its rule');
 });
+
+// OV-3811: a Legend stroke on a rule row reaches the features of that rule, by the row id. Every feature a rule
+// colors carries a fill record of the rule's caption and color (`refreshFeatureOverrides`); under option B that
+// caption and color name no row (two rules of one caption and color draw two rows), so the record leaves the feature
+// in the row of the rule it takes (`editLegendRow`), as Generate draws it.
+test('OV-3811: a stroke on a rule row reaches that rule\'s features; a fill record of the rule names no row', async () => {
+  const { drawnFeatureRowKeys } = await import('../../gbdraw/web/js/services/specific-color-rules.js');
+  const { legendRowFeatureIds } = await import('../../gbdraw/web/js/services/legend-svg.js');
+  const { editLegendRow } = await import('../../gbdraw/web/js/app/candidate-render.js');
+  const { recordRuleMatches, ruleKey } = await import('../../gbdraw/web/js/services/rule-matchers.js');
+  const genes = { f_nd1: '^ND1$', f_cox1: '^COX1$', f_cox2: null };
+  for (const rules of [[{ ...ND1, cap: 'Marker' }], [ND1, COX1]]) {
+    const features = Object.keys(genes).map((svg_id) => ({ svg_id, type: 'CDS' }));
+    const keys = rules.map(ruleKey);
+    recordRuleMatches(features, keys, (index) => {
+      const matched = keys.flatMap((key, at) => (rules[at].val === genes[features[index].svg_id] ? [at] : []));
+      return { matched, priorities: matched.map(() => 0), declined: [] };
+    });
+    const context = { rules, features, palette: FILLS.palette };
+    // The fill record each colored feature carries: the caption and color of the rule it takes.
+    const edits = new Map(rules.map((rule) => [Object.keys(genes).find((id) => genes[id] === rule.val), { color: rule.color, caption: rule.cap }]));
+    const rows = drawnFeatureRowKeys(context, { editRowOf: (feature) => editLegendRow(edits.get(feature.svg_id), rules) });
+    const featureRows = features.map((feature) => [feature.svg_id, rows.keyOf(feature)]);
+    const reach = { listedIds: [], namedIds: [], ownStrokeIds: [] };
+    for (const rule of rules) {
+      const featureId = Object.keys(genes).find((id) => genes[id] === rule.val);
+      assert.deepEqual(legendRowFeatureIds(reach, idOf(rule), featureRows), { reached: [featureId], pending: [] },
+        `${rules.length} rule(s): the stroke on ${idOf(rule)} reaches ${featureId}`);
+    }
+    assert.equal(rows.keyOf(features[2]), 'other proteins', 'a feature of no rule stays in its type\'s other row');
+  }
+});
