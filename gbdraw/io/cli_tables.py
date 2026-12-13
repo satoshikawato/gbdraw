@@ -15,6 +15,7 @@ from ..core.numeric import parse_ascii_integer
 from ..exceptions import ValidationError
 from ..io.input_text import GZIP_ERRORS, open_input_text
 from ..io.regions import parse_region_spec
+from ..io.table_text import table_invalid_diagnostic as _table_invalid
 from ..tracks import (
     normalize_listed_circular_track_slots,
     parse_circular_track_slots,
@@ -905,19 +906,6 @@ def _require_columns(table_path: Path, header: Sequence[str], required: Sequence
             f"{table_path}: missing required column(s): {joined}{hint}.",
             diagnostic=_table_invalid(reason="FIELDS"),
         )
-
-
-def _table_invalid(row: int | None = None, field: str | None = None, reason: str | None = None) -> dict[str, object]:
-    """The diagnostic of a refused table: its line, column and reason, each when known.
-
-    ``field`` is the column name; the Web adapter keeps it only when it is in its field vocabulary.
-    """
-
-    diagnostic: dict[str, object] = {"code": "TABLE_INVALID"}
-    for key, value in (("row", row), ("field", field), ("reason", reason)):
-        if value is not None:
-            diagnostic[key] = value
-    return diagnostic
 
 
 def _cells_are_blank(cells: Sequence[str]) -> bool:
