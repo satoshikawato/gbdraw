@@ -9,6 +9,8 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from Bio.Seq import Seq
+from Bio.SeqRecord import SeqRecord
 
 import gbdraw.api.diagram as diagram_api
 from gbdraw.api.config import apply_config_overrides
@@ -100,6 +102,15 @@ def test_packaged_size_class_boundary(cfg: GbdrawConfig, mode: DiagramMode, boun
 )
 def test_sliding_window_tiers(cfg: GbdrawConfig, length: int, expected: tuple[int, int]) -> None:
     assert sliding_window(length, cfg) == expected
+
+
+def test_a_window_or_step_you_set_replaces_only_that_value(cfg: GbdrawConfig) -> None:
+    # 5 Mbp: Auto (10,000, 1,000). The other value stays Auto, as the track reference states.
+    record = SeqRecord(Seq(None, length=5_000_000))
+    resolve = diagram_api._resolve_circular_window_step
+    assert resolve(record, cfg, window=None, step=None) == (10_000, 1_000)
+    assert resolve(record, cfg, window=500, step=None) == (500, 1_000)
+    assert resolve(record, cfg, window=None, step=50) == (10_000, 50)
 
 
 @pytest.mark.parametrize(
