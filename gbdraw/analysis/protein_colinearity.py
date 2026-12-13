@@ -1654,12 +1654,6 @@ def _protein_location_identity_key(protein: CdsProtein) -> tuple[object, ...]:
     )
 
 
-def _protein_aa_sha256(protein: CdsProtein) -> str:
-    """The SHA-256 hex digest of the protein's amino-acid sequence: its ``aaSha256`` identity field."""
-
-    return _hash_text_sha256(protein.sequence)
-
-
 def _source_feature_position(protein: CdsProtein) -> int:
     """The protein's source feature position, its feature index when it has none."""
 
@@ -1673,7 +1667,7 @@ def _source_feature_position(protein: CdsProtein) -> int:
 def _same_location_sort_key(protein: CdsProtein) -> tuple[object, ...]:
     # Display qualifiers are intentionally excluded; source position only breaks
     # ties between otherwise identical same-location protein sequences.
-    return _protein_aa_sha256(protein), int(_source_feature_position(protein))
+    return _hash_text_sha256(protein.sequence), int(_source_feature_position(protein))
 
 
 def _protein_identity_core(protein: CdsProtein) -> dict[str, object]:
@@ -1811,7 +1805,7 @@ def _identified_protein(protein: CdsProtein, same_location_ordinal: int) -> CdsP
     """``protein`` with its identity fields: source position, same-location ordinal, feature analysis ID, display
     alias and amino-acid hash."""
 
-    aa_sha256 = _protein_aa_sha256(protein)
+    aa_sha256 = _hash_text_sha256(protein.sequence)
     feature_analysis_id = canonical_feature_analysis_id(
         feature_type=protein.feature_type,
         location_operator=protein.location_operator,
