@@ -1909,6 +1909,34 @@ _REGION_CASES = {
                            (2460, 2480, "Region B with a very long label2", {"label_offset": 60}),
                            (2250, 2270, "Rc3", {"label_offset": 24}),
                            (2310, 2330, "Region B with a very long label4", {"label_offset": 6})), 10.0),
+    # Four region labels around 1610-1840; one left in conflict is drawn unbacked by the next figure, on no leader.
+    "unbacked_in_next": (((1150, 1165, "tRNA-Ser long name 0", 1), (1525, 1540, "tRNA-Ser long name 1", 1),
+                          (1800, 1815, "cytochrome b 2", 1), (2475, 2490, "tRNA-Leu with a long product name 3", 1),
+                          (2500, 2515, "tRNA-Leu with a long product name 4", 1), (3000, 3300, "photosystem II protein D1", 1)),
+                         ((1610, 1630, "Rc0", {"label_offset": 45}),
+                          (1810, 1830, "Region B with a very long label1", {"label_offset": 36}),
+                          (1710, 1730, "Rc2", {"label_offset": 0}),
+                          (1820, 1840, "Region B with a very long label3", {"label_offset": 36})), 10.0),
+    # Five region labels around 1030-1630; an earlier one is drawn backed once a later request shifts another off it.
+    "backed_once_shifted": (((575, 590, "tRNA-Ser long name 0", 1), (850, 865, "tRNA-Leu with a long product name 1", 1),
+                             (1100, 1115, "tRNA-Ser long name 2", 1), (1400, 1415, "tRNA-Leu with a long product name 3", 1),
+                             (1475, 1490, "tRNA-Leu with a long product name 4", 1),
+                             (1975, 1990, "tRNA-Pro with a long product name 5", 1), (2550, 2565, "tRNA-Ser long name 6", 1),
+                             (3000, 3300, "photosystem II protein D1", 1)),
+                            ((1330, 1350, "A long region label here0", {"label_offset": 12}),
+                             (1470, 1490, "A long region label here1", {"label_offset": 60}),
+                             (1610, 1630, "A long region label here2", {"label_offset": 12}),
+                             (1030, 1050, "Ra label3", {"label_offset": 12}),
+                             (1190, 1210, "Region B with a very long label4", {"label_offset": 6})), 10.0),
+    # Three region labels around 1740-2110; the last is drawn backed once its own request moves the letters it meets.
+    "backed_once_made_way": (((525, 540, "tRNA-Pro with a long product name 0", 1), (850, 865, "tRNA-Leu with a long product name 1", 1),
+                              (1075, 1090, "tRNA-Pro with a long product name 2", 1), (1250, 1265, "cytochrome b 3", 1),
+                              (1375, 1390, "cytochrome b 4", 1), (2000, 2015, "tRNA-Pro with a long product name 5", 1),
+                              (2250, 2265, "tRNA-Ser long name 6", 1), (2425, 2440, "tRNA-Leu with a long product name 7", 1),
+                              (3000, 3300, "photosystem II protein D1", 1)),
+                             ((2090, 2110, "Ra label0", {"label_offset": 36}),
+                              (2040, 2060, "A long region label here1", {"label_offset": 45}),
+                              (1740, 1760, "Region B with a very long label2", {"label_offset": 12})), 10.0),
 }
 
 
@@ -2430,7 +2458,7 @@ def test_a_region_label_moved_past_others_keeps_its_backing_clear_of_them() -> N
     """A region label moved on past other region labels is drawn by the next figure on its backing where it still
     meets leader lines. Its move, and the feature labels that make way for it, are measured by what it covers there:
     its letters keep the gap and its backing meets nothing but leaders, so the next figure accepts it and every
-    region label reads clear (379.18, one row more than the first figure). Before, the move was measured by its
+    region label reads clear (346.3435, the first figure's height). Before, the move was measured by its
     letters, its backing in the next figure met another label, and the figure kept 2 region label overlaps."""
 
     from gbdraw.api.diagram import label_fit_report
@@ -2438,7 +2466,31 @@ def test_a_region_label_moved_past_others_keeps_its_backing_clear_of_them() -> N
     drawing, messages = _region_case("moved_past_backed", style=RegionAnnotationStyle())
 
     view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
-    assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(379.18, abs=0.01)
+    assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(346.3435, abs=0.01)
+    assert messages == [] and label_fit_report(drawing) is None
+
+
+@pytest.mark.parametrize(
+    ("case", "height"),
+    [("unbacked_in_next", 313.507), ("backed_once_shifted", 379.18), ("backed_once_made_way", 346.3435)],
+)
+def test_a_proposed_region_label_is_measured_backed_only_where_the_next_figure_backs_it(case: str, height: float) -> None:
+    """The later labels' moves pass each earlier region label where the next figure draws it, backed only where
+    the next figure backs it: on the record's leader lines once the feature labels its letters meet make way,
+    measured with the feature labels where the requests so far put them and the region labels placed before it
+    where the next figure draws them. ``unbacked_in_next``: a label left in conflict meets no leader in the next
+    figure, so a later one moves past its letters, and the figure needs no extra row (313.507; before, it was
+    entered at its backing, the later label moved 1 px higher into a feature label, and the figure took a row
+    more). ``backed_once_shifted`` and ``backed_once_made_way``: a label the next figure backs only once a later
+    request shifts another region label off it, or once its own request moves the feature letters it meets, is
+    passed at its backing, so every region label reads clear."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    drawing, messages = _region_case(case, style=RegionAnnotationStyle())
+
+    view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
+    assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(height, abs=0.01)
     assert messages == [] and label_fit_report(drawing) is None
 
 
@@ -2471,7 +2523,7 @@ def test_a_region_label_move_ends_past_the_labels_it_meets_whatever_the_gap(gap:
         "a", "Label", 50.0, -10.0, "middle", 10.0, "#000", Aabb(10.0, -15.0, 90.0, -5.0), ((0.0, 100.0),), -0.3
     )
     obstacles = [LabelObstacle(Aabb(0.0, -14.0, 100.0, -4.0), (0, "region", 0))]
-    moved = _past_region_labels(label, 0.0, obstacles, gap, above=True, may_back=may_back)
+    moved = _past_region_labels(label, 0.0, obstacles, gap, above=True, may_back=may_back, record_index=0)
 
     # One move up past the label it met (ink boxes are slot-local; the origin is 0).
     assert moved is not None and moved.ink.max_y == pytest.approx(-14.0 - max(gap, 1.8 if may_back else 0.0))
