@@ -471,14 +471,15 @@ export const featureParts = (feature) => {
 };
 
 /**
- * Whether display position `position` lies on the way from `from` to `to`: clockwise on a Circular record, as its
- * bases are drawn, and between the two on a Linear one.
+ * Whether display position `position` lies on the way from `from` to `to`: clockwise, as its bases are drawn, on a
+ * Circular record whose spans may cross its origin (`isCircular`), and between the two on any other record, as a
+ * drag stops at its ends (`circularDragSpan`).
  * @param {RegionAxis} axis
  * @param {number} from
  * @param {number} to
  * @param {number} position
  */
-export const onTheWay = (axis, from, to, position) => (axis.kind === 'circular'
+export const onTheWay = (axis, from, to, position) => (axis.kind === 'circular' && axis.source.isCircular
   ? mod(position - from, axis.source.sourceLength) <= mod(to - from, axis.source.sourceLength)
   : position >= Math.min(from, to) && position <= Math.max(from, to));
 

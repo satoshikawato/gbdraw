@@ -195,7 +195,7 @@ test('the band covers the span on the feature tracks', () => {
   assert.match(regionBandPath(mito.axis, { start: 0, length: 100 }), /^M .* A .* L .* A .* Z$/);
 });
 
-test('a Shift+click range runs clockwise on a Circular record and between the two features on a Linear one (OV-2481)', () => {
+test('a Shift+click range runs clockwise on a Circular record that may cross its origin and between the two features elsewhere (OV-2481, OV-4228)', () => {
   const [mito] = caseRecords('circular-display-start');
   const { axis } = mito;
   const middle = (feature) => partsMidpoint(axis.source, featureParts(feature));
@@ -212,6 +212,14 @@ test('a Shift+click range runs clockwise on a Circular record and between the tw
   assert.equal(middle({ location_parts: [{ start: 16_560, end: 16_569 }, { start: 0, end: 9 }] }), mod(displayIndexOfRecordOffset(axis.source, 16_560) + 9, 16_569));
   const [lambda] = caseRecords('linear-single');
   assert.deepEqual([10, 50, 90].map((position) => onTheWay(lambda.axis, 80, 20, position)), [false, true, false]);
+  // On a Circular record whose spans may not cross its origin, the range runs between the two features, as a drag
+  // stops at the record's ends (OV-4228).
+  for (const name of ['circular-linear-topology', 'circular-fasta-only', 'circular-whole-crop']) {
+    const [{ axis: ends }] = caseRecords(name);
+    const length = ends.source.drawnLength;
+    const picked = [100, length / 2, length - 100].map((position) => onTheWay(ends, length - 200, 200, position));
+    assert.deepEqual(picked, [false, true, false], name);
+  }
 });
 
 /** @param {number} value @param {number} modulus */
