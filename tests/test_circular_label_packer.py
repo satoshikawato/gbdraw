@@ -154,7 +154,7 @@ def test_leader_crossing_count_stops_at_its_limit(
 
 
 PACKER_FIXTURES = TEST_INPUTS / "label_packer"
-# The three records need look 1: none packs with every label on its genome half. P1 14 pt's fewest crossings: 7.
+# The three records need look 1: none packs with every label on its genome half. P1 14 px's fewest crossings: 7.
 PACKINGS = ["p1_f13", "tobacco_f12", "p1_f14"]
 
 
@@ -361,7 +361,7 @@ def test_the_packer_is_deterministic() -> None:
 
 
 def test_a_look_without_a_packing_under_the_crossing_limit_gives_none() -> None:
-    """P1 14 pt: look 1's fewest crossings are 7 pairs, so with at most 6 allowed the look has no placement."""
+    """P1 14 px: look 1's fewest crossings are 7 pairs, so with at most 6 allowed the look has no placement."""
 
     labels, total_length, arc, spacing = _packer_fixture("p1_f14")
     assert pack_side(labels, arc, "pole", _outer_rules(total_length, spacing, 6)) is None
@@ -414,7 +414,7 @@ def _draw(tmp_path: Path, args: list[str]) -> Path:
 def test_a_record_that_does_not_fit_today_is_drawn_packed_in_look_1(
     tmp_path: Path, args: list[str], looks: list[tuple[PackerLook, bool]]
 ) -> None:
-    """Today P1 14 pt stops (5 overlaps, 12 crossings) and P1 13 pt and tobacco 12 pt warn of crossings.
+    """Today P1 14 px stops (5 overlaps, 12 crossings) and P1 13 px and tobacco 12 px warn of crossings.
 
     Look 2 is tried first and has no placement (no packing keeps every label on its genome half); look 1
     then packs them without overlaps or crossings.
@@ -439,7 +439,7 @@ def test_a_packed_pair_on_one_text_line_closer_than_its_line_gap_is_too_close() 
 
 @pytest.mark.circular
 def test_the_repair_of_a_packed_record_keeps_the_line_gap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """P1 14 pt is packed with 7 crossing pairs and repaired; two drawn labels on one line stay ``LINE_GAP_EM`` apart.
+    """P1 14 px is packed with 7 crossing pairs and repaired; two drawn labels on one line stay ``LINE_GAP_EM`` apart.
 
     With the repair's 1 px side gap, two "anti-repressor" labels at 6 o'clock ended 0.58 em apart (OV-2037).
     """
@@ -489,7 +489,7 @@ def test_t5_at_12pt_needs_more_room_than_its_ellipse_so_the_packer_is_not_tried(
 def test_a_record_the_packer_cannot_fit_keeps_todays_placement_and_stop(
     tmp_path: Path, looks: list[tuple[PackerLook, bool]]
 ) -> None:
-    """P1 15 pt on one strand: look 2 has no placement, and look 1's placement is rejected after the clearance chain
+    """P1 15 px on one strand: look 2 has no placement, and look 1's placement is rejected after the clearance chain
     and the repair, so the record keeps today's placement and stops with today's counts."""
 
     args = ["--gbk", str(TEST_INPUTS / "NC_005856.1.gb"), *DENSE[1:], "--label_font_size", "15"]
@@ -504,14 +504,14 @@ def test_a_record_with_an_overlap_among_embedded_labels_tries_no_look(
 ) -> None:
     """SARS-CoV-2 with its outer labels: two embedded labels overlap, and its outer leaders cross. The packer and the
     repair move only the horizontal labels, so no look can clear the embedded pair: the record stops with today's
-    counts, and its "smaller font" fix (14 pt down to 6 pt, the pair overlaps at each size) tries no look (OV-2038).
+    counts, and its "smaller font" fix (14 px down to 6 px, the pair overlaps at each size) tries no look (OV-2038).
     Its "separate overlapping features" fix has no embedded overlap, and look 2 packs its crossing leaders."""
 
     args = ["--gbk", str(TEST_INPUTS / "SARS-CoV-2.gbk"), "--separate_strands", "--labels", "out", "--label_blacklist", ""]
     with pytest.raises(LabelsDoNotFitError) as stopped:
         _draw(tmp_path, args)
-    assert "3 embedded labels at 14 pt (1 label pair overlaps, 0 leader pairs cross)" in str(stopped.value)
-    assert "9 outer labels at 14 pt (0 label pairs overlap, 15 leader pairs cross)" in str(stopped.value)
+    assert "3 embedded labels at 14 px (1 label pair overlaps, 0 leader pairs cross)" in str(stopped.value)
+    assert "9 outer labels at 14 px (0 label pairs overlap, 15 leader pairs cross)" in str(stopped.value)
     assert looks == [("half", True)]
 
 
@@ -520,7 +520,7 @@ def test_a_record_with_an_overlap_among_embedded_labels_tries_no_look(
 def test_the_stage_report_of_a_placement_that_skipped_the_packer_reaches_the_label_layout(
     tmp_path: Path, looks: list[tuple[PackerLook, bool]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Under the ``todays_label_placement_only`` fixture (it forces ``packer=False`` in the placement) P1 13 pt is drawn
+    """Under the ``todays_label_placement_only`` fixture (it forces ``packer=False`` in the placement) P1 13 px is drawn
     as today, with its one crossing, and the placement's stage report reaches ``CircularLabelLayout.packer_skipped``
     (what a figure-size search reads, CP-D11). The production "todays" label pass is covered by the cached tests below."""
 
@@ -629,7 +629,7 @@ def test_the_size_search_keeps_todays_figure_unless_the_packed_search_fits(
 @pytest.mark.slow
 @pytest.mark.circular
 def test_a_figure_whose_size_search_fits_today_is_drawn_as_today(tmp_path: Path, request: pytest.FixtureRequest) -> None:
-    """P1 12 pt at 1500 px wide: today's search ends in a radius whose labels fit (no warning, 900.12 px tall). Its
+    """P1 12 px at 1500 px wide: today's search ends in a radius whose labels fit (no warning, 900.12 px tall). Its
     passes at smaller radii do not fit; packing them changed the search and the figure (875.13 px tall)."""
 
     args = [*P1, "--label_font_size", "12", "--figure_width", "1500px"]
@@ -642,7 +642,7 @@ def test_a_figure_whose_size_search_fits_today_is_drawn_as_today(tmp_path: Path,
 @pytest.mark.slow
 @pytest.mark.circular
 def test_a_packed_figure_keeps_the_requested_width(tmp_path: Path, looks: list[tuple[PackerLook, bool]]) -> None:
-    """P1 14 pt at 1700 px wide stops today (6 overlaps, 11 crossings); the packed search draws it 1700 px wide."""
+    """P1 14 px at 1700 px wide stops today (6 overlaps, 11 crossings); the packed search draws it 1700 px wide."""
 
     svg = _draw(tmp_path, [*P1, "--label_font_size", "14", "--figure_width", "1700px"]).read_text()
     assert ("pole", True) in looks and 'width="1700px"' in svg
@@ -700,7 +700,7 @@ def test_the_defects_name_their_labels_past_labels_too_small_to_draw() -> None:
 def test_the_web_render_draws_p1_at_13pt_packed_without_a_fit_report(
     tmp_path: Path, looks: list[tuple[PackerLook, bool]]
 ) -> None:
-    """Generate in the Web runs the same placement: P1 13 pt (one crossing today) is drawn with no label fit report, and
+    """Generate in the Web runs the same placement: P1 13 px (one crossing today) is drawn with no label fit report, and
     its SVG is the CLI's for the same settings."""
 
     record = SeqIO.read(str(TEST_INPUTS / "NC_005856.1.gb"), "genbank")
@@ -739,8 +739,8 @@ def test_the_web_render_draws_p1_at_13pt_packed_without_a_fit_report(
 # ---- the render-stage cache keys the label pass (Worker and Session replay = CLI) ---------------------------
 
 
-# Sized figures today's search keeps with labels that do not fit and the packed search draws: 14 pt at 1700 px stops
-# today (6 overlaps, 11 crossings), 13 pt at 1000 px warns (9 crossings).
+# Sized figures today's search keeps with labels that do not fit and the packed search draws: 14 px at 1700 px stops
+# today (6 overlaps, 11 crossings), 13 px at 1000 px warns (9 crossings).
 SIZED_PACKED = {
     "p1_14pt_1700px_wide": [*P1, "--label_font_size", "14", "--figure_width", "1700px"],
     "p1_13pt_1000px_tall": [*P1, "--label_font_size", "13", "--figure_height", "1000px"],

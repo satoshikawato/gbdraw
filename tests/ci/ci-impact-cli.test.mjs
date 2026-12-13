@@ -1093,6 +1093,11 @@ test('browser jobs seed apt from one verified cache and bound their test steps',
     installAction,
     /sudo cp -t \/var\/cache\/apt\/archives\/ ~\/\.cache\/playwright-apt\/\*\.deb [^\n]*\n[\s\S]*npx playwright install --with-deps chromium[^\n]*\n[\s\S]*python -m playwright install --with-deps chromium[^\n]*\n/
   );
+  // Before the install, only the Ubuntu archive stays in apt's sources: another source failing `apt-get update` fails the install.
+  assert.match(
+    installAction,
+    /sudo find \/etc\/apt\/sources\.list\.d [^\n]*! -name ubuntu\.sources [^\n]*\|\| true\n[\s\S]*case "\$PLAYWRIGHT_RUNNER" in/
+  );
   // A missing or misspelled runner fails the step; the accepted values are the ones the workflows pass.
   assert.match(installAction, /\*\) echo "unknown runner: \$PLAYWRIGHT_RUNNER" >&2; exit 2 ;;/);
   const accepted = [...installAction.matchAll(/^ {10}(\w+)\) /gm)].map((m) => m[1]);

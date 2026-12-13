@@ -32,12 +32,12 @@
     "contract_sha256": "81b9a526f8124d04a52a6402be8442d45c9276014013e6418538899c0220ef67"
   },
   "circular_cli": {
-    "actions_sha256": "62725fd5f2572bddffce25ac2291b5f0777e843a1946158269e44240e2ae4a5e",
+    "actions_sha256": "fac420d4dc82aa366fec36984b34241bebe6f7fad4cc06c572632957d3320e57",
     "defaults_sha256": "06b54af49864c5707e5050d865f89363ca3d8e01b5815b073740f87ddaec57fc",
     "representative_sha256": "30a2f5a787648505e5bb52b16d450deac93fc677bcdd7c967b5481f32335fbc9"
   },
   "linear_cli": {
-    "actions_sha256": "022a8c3ee32753f37194a1059e848bc1ddcf8471cd9d20f98baa0b5b9ceeb567",
+    "actions_sha256": "1a139ffc0815a31ebb02941650d17eeaf6bcaa19179f64b42f1b4632fb4dab3e",
     "defaults_sha256": "4e3634da97c676229b679dac992fbffcf4b743630f59521a700336f6af04dcb0",
     "representative_sha256": "e03fde58bddebbb9047e516ec0795ca505ef47ef8fcb06b772f8c2ec2517623f"
   }

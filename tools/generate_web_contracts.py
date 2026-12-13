@@ -183,6 +183,8 @@ _CONSTANTS: tuple[tuple[str, str, str], ...] = (
     ("AUTOMATIC_ANNOTATION_LANE_SIDES", "gbdraw.annotations.planning", "AUTOMATIC_ANNOTATION_LANE_SIDES"),
     # Input summary warnings of an input drawn in full (OV-2954): no "not drawn" heading.
     ("INPUT_WARNINGS_OF_DRAWN_INPUT", "gbdraw.api.input_summary", "INPUT_WARNINGS_OF_DRAWN_INPUT"),
+    # The warning of an input one circle leaves out: the one-circle notice names those inputs (OV-4086).
+    ("ONE_CIRCLE_INPUT_NOT_DRAWN", "gbdraw.api.input_summary", "ONE_CIRCLE_INPUT_NOT_DRAWN"),
     # The genetic codes LOSAT reads, and how a refusal names them: Generate refuses any other before a search (OV-3326).
     ("LOSAT_GENETIC_CODES", "gbdraw.comparisons.losat_runtime", "LOSAT_GENETIC_CODES"),
     ("LOSAT_GENETIC_CODE_TEXT", "gbdraw.comparisons.losat_runtime", "LOSAT_GENETIC_CODE_TEXT"),

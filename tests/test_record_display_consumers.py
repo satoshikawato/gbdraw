@@ -265,7 +265,8 @@ def test_plan_labels_select_projected_coverage_and_connect_leaders(mode, placeme
             (False, "ordinary"): 8500, (True, "ordinary"): 1501,
             (False, "cut"): 1500, (True, "cut"): 8500.5,
             (False, "multipart"): 3000, (True, "multipart"): 7001,
-            (False, "origin"): 5500, (True, "origin"): 3501,
+            # "origin" touches over the record's origin: one block 5000..7000 with its label in the middle (D-232).
+            (False, "origin"): 6000, (True, "origin"): 4001,
             (False, "tie"): 1000, (True, "tie"): 1000.5,
             (False, "empty"): 0, (True, "empty"): 1,
         }[reverse, shape]
@@ -329,8 +330,10 @@ def test_rotation_preserves_physical_and_value_axes_and_definition_visibility(mo
     overrides = {"canvas.show_gc": True, "canvas.show_skew": True,
                  "objects.gc_content.mode": "percent" if percent else "deviation"}
     roots = [_svg(_request(mode, _record(), start, overrides=overrides))[1] for start in (1, 4001)]
-    axes = lambda root: [[ET.tostring(child) for child in n] for n in root.iter()
-                        if n.get("id", "").endswith("_axis") or n.get("id") == "length_bar"]
+    def axes(root):
+        return [[ET.tostring(child) for child in n] for n in root.iter()
+                if n.get("id", "").endswith("_axis") or n.get("id") == "length_bar"]
+
     assert axes(roots[0]) == axes(roots[1])
     if mode == "linear":
         _, root = _svg(_request(mode, _record(), 4001, overrides={"objects.definition.linear.show_length": False}))

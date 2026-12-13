@@ -1,6 +1,7 @@
 // @ts-check
 // The feature density tracks of the shown drawing (`adv.feature_density_tracks`) as its Feature density section edits
-// them (PD-OI-126): Add, Duplicate, Move, Remove, and the fields of a track. A button or a field the user changes is one History
+// them (PD-OI-126): Add, Duplicate, Move, Remove, and the fields of a track (with its "Leave out when no feature
+// matches" checkbox, the track's `empty`). A button or a field the user changes is one History
 // step (app/history-inputs.js); a Remove that asks runs its chosen removal as its own step. A track is found by its
 // id, never by its place or caption. A track's rows in the drawing's stack follow it: Add and Duplicate put one row
 // for the new track into a stack that draws (Use custom stack on) or that a Session or the user saved, and leave a
@@ -16,8 +17,8 @@
 import { circularFeatureDensitySlot, circularStacksNoSessionSaved } from '../services/circular-track-slot-model.js';
 import { linearFeatureDensitySlot, linearStacksNoSessionSaved } from '../services/linear-track-slot-model.js';
 import {
-  FEATURE_DENSITY_TRACK_CHOICES, copiedFeatureDensityTrack, featureDensitySlotId, insertFeatureDensityRow, newFeatureDensityTrack, removeFeatureDensityRows,
-  writeFeatureDensityTrackField
+  FEATURE_DENSITY_TRACK_CHOICES, copiedFeatureDensityTrack, featureDensitySlotId, featureDensityTrackLeftOutWhenEmpty, insertFeatureDensityRow,
+  newFeatureDensityTrack, removeFeatureDensityRows, writeFeatureDensityTrackField
 } from '../services/feature-density-tracks.js';
 import { isUnsavedDefaultStack, nextNumberedId } from '../services/track-slot-validation.js';
 import { msg } from '../utils/i18n.js';
@@ -167,6 +168,8 @@ export const createFeatureDensityTrackEditor = ({ shownDrawing, busy, askingStac
     // The template's choices: Python's, in its order, with their words.
     featureDensityTrackChoices: FEATURE_DENSITY_TRACK_CHOICES,
     featureDensityChoiceWords: FEATURE_DENSITY_CHOICE_WORDS,
+    // Whether a track's "Leave out when no feature matches" checkbox is on (its `empty` is `omit`).
+    featureDensityTrackLeftOutWhenEmpty,
     addFeatureDensityTrack,
     duplicateFeatureDensityTrack,
     moveFeatureDensityTrack,

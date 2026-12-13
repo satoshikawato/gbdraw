@@ -108,6 +108,7 @@ from gbdraw.api.options import (
     LOSATP_MODE_WIRE,
     LOSATP_NO_SEARCH_MODE,
     LosatSearchOptions,
+    drawn_on_one_circle,
     losatp_analysis_mode,
     resolve_circular_diagram_options,
     resolve_linear_diagram_options,
@@ -326,9 +327,13 @@ from gbdraw.tracks import (
     parse_nonnegative_integer,
 )
 from gbdraw.analysis.feature_density import FeatureDensityLayer, FeatureDensityTrack
-from gbdraw.diagrams.feature_density import feature_density_legend, feature_density_record_layers
+from gbdraw.diagrams.feature_density import (
+    drawn_feature_density_tracks,
+    feature_density_figure_slots,
+    feature_density_legend,
+    feature_density_record_layers,
+)
 from gbdraw.tracks.parsing import (
-    check_feature_density_slots,
     feature_density_slot_id,
     slot_dinucleotide,
     with_feature_density_slots,
@@ -980,19 +985,22 @@ def _depth_track_count_for_render(
 def _with_circular_density_slots(
     slots: list[CircularTrackSlot] | None,
     inputs: CircularAssemblyInputs,
+    drawn: Sequence[FeatureDensityTrack],
     *,
+    axis_index: int | None,
     implicit: bool,
     show_ticks: bool,
     show_depth: bool,
     depth_track_count: int,
     show_gc: bool,
     show_skew: bool,
-) -> list[CircularTrackSlot] | None:
-    """The stack with the feature density tracks: one slot per track after the features slot on a stack the reader
-    did not write (the default stack when there is none yet); a written stack draws only the tracks its slots name.
-    A slot that names no defined track is refused."""
+) -> tuple[list[CircularTrackSlot] | None, int | None]:
+    """The stack with the feature density tracks the figure draws (``drawn``), and its axis index: one slot per track
+    after the features slot on a stack the reader did not write (the default stack when there is none yet); a written
+    stack draws only the drawn tracks its slots name, its axis index lowered by the rows left out before it
+    (``feature_density_figure_slots``)."""
 
-    track_ids = tuple(track.id for track in inputs.feature_density_tracks or ())
+    track_ids = tuple(track.id for track in drawn)
     if implicit and track_ids:
         slots = with_feature_density_slots(
             slots if slots is not None else default_circular_track_slots(
@@ -1004,8 +1012,9 @@ def _with_circular_density_slots(
                 id=feature_density_slot_id(track_id), renderer="feature_density", params={"track": track_id}
             ),
         )
-    check_feature_density_slots(slots, track_ids)
-    return slots
+    if slots is None:
+        return None, axis_index
+    return feature_density_figure_slots(slots, inputs.feature_density_tracks, drawn, axis_index)
 
 
 def _default_circular_depth_slots_if_needed(
@@ -3100,6 +3109,8 @@ class _CircularRecordStack(NamedTuple):
     profile: CircularRenderProfile
     tracks: _CircularTracks
     conservation_rings: tuple[DrawnConservationRing, ...]
+    # The feature density tracks the record's figure draws (``_circular_figure_density_tracks``).
+    feature_density_tracks: tuple[FeatureDensityTrack, ...]
 
 
 class _CircularRecordWindows(NamedTuple):
@@ -3197,11 +3208,13 @@ def _circular_record_stack(
         context.precomputed_depth_track_count,
         missing_depth_message="A circular depth track slot requires a depth_table, depth_file, or depth_track input.",
     )
-    slots = _with_circular_density_slots(
-        tracks.slots, inputs, implicit=tracks.implicit, show_ticks=bool(cfg.objects.scale.show),
-        show_depth=cfg.canvas.show_depth, depth_track_count=tracks.available_depth_track_count,
-        show_gc=cfg.canvas.show_gc, show_skew=cfg.canvas.show_skew,
+    density_tracks = _circular_figure_density_tracks(gb_record, inputs, context)
+    slots, axis_index = _with_circular_density_slots(
+        tracks.slots, inputs, density_tracks, axis_index=tracks.axis_index, implicit=tracks.implicit,
+        show_ticks=bool(cfg.objects.scale.show), show_depth=cfg.canvas.show_depth,
+        depth_track_count=tracks.available_depth_track_count, show_gc=cfg.canvas.show_gc, show_skew=cfg.canvas.show_skew,
     )
+    tracks = tracks._replace(axis_index=axis_index)
     profile = CircularRenderProfile(
         cfg, identity_label_overrides=_shows_identity_labels(inputs._resolved_record_features)
     )
@@ -3230,7 +3243,25 @@ def _circular_record_stack(
         resolve_drawn_conservation_rings(cfg.objects.conservation.color_scheme, slots, conservation_tracks),
         context.conservation_ring_names or {},
     )
-    return _CircularRecordStack(cfg, profile, tracks._replace(slots=slots), conservation_rings)
+    return _CircularRecordStack(cfg, profile, tracks._replace(slots=slots), conservation_rings, density_tracks)
+
+
+def _circular_figure_density_tracks(
+    gb_record: SeqRecord, inputs: CircularAssemblyInputs, context: CircularRecordContext
+) -> tuple[FeatureDensityTrack, ...]:
+    """The feature density tracks the record's figure draws: those of its inputs when its caller decided them for
+    the records drawn together (a Multi-Record Canvas, which hands each record its layers), else those
+    ``drawn_feature_density_tracks`` keeps for the records the one circle draws, or for the record."""
+
+    if context.feature_density is not None:
+        return tuple(inputs.feature_density_tracks or ())
+    one_circle = context.one_circle
+    records = (
+        [gb_record]
+        if one_circle is None
+        else [one_circle.records[unit.record_index] for unit, _place in one_circle.layout.placed]
+    )
+    return drawn_feature_density_tracks(records, inputs.feature_density_tracks)
 
 
 def _circular_record_windows(
@@ -3293,7 +3324,7 @@ def _circular_record_frames(
     )
     one_circle = _one_circle_drawing(
         context.one_circle, str(inputs.dinucleotide), int(window), int(step), requested_nts,
-        float(checked.thresholds.identity), inputs.feature_density_tracks,
+        float(checked.thresholds.identity), stack.feature_density_tracks,
     )
     precomputed_depth_track_list = list(context.precomputed_depth_tracks or [])
     resolved_depth_tracks: list[DepthTrackData] = []
@@ -3382,7 +3413,7 @@ def _compose_circular_record(
             conservation_min_identity=float(checked.thresholds.identity),
             dinucleotide_dataframes=frames.dinucleotide_dataframes,
             feature_density=_record_feature_density(
-                context, frames.one_circle, gb_record, inputs, cfg, frames.record_transform
+                context, frames.one_circle, gb_record, inputs, stack.feature_density_tracks, cfg, frames.record_transform
             ),
         ),
         CircularTrackInputs(
@@ -3489,39 +3520,12 @@ def _canvas_legend_table_and_ring_names(
     return legend_table, ring_names
 
 
-def _has_depth_input(inputs: CircularAssemblyInputs) -> bool:
-    """Whether any depth input reaches the figure: a table or file, a track, a cell of a track table, or a track
-    resolved before (the Web)."""
-
-    cells = (*(inputs.depth_track_tables or ()), *(inputs.depth_track_files or ()))
-    return (
-        inputs.depth_table is not None or bool(inputs.depth_file) or bool(inputs.depth_tracks)
-        or bool(inputs.depth_tables) or bool(inputs.depth_files)
-        or any(cell is not None for row in cells for cell in row)
-        or any(inputs._resolved_depth_tracks or ())
-    )
-
-
-def _refuse_one_circle_tables(inputs: CircularAssemblyInputs) -> None:
-    """Refuse the track tables several records on one circle do not draw yet: depth and conservation."""
-
-    if _has_depth_input(inputs):
-        raise ValidationError(
-            "Depth tracks are not drawn when several records share one circle.",
-            diagnostic={"code": "TRACK_INVALID", "reason": "ONE_CIRCLE_DEPTH"},
-        )
-    if inputs.conservation_blast_files or inputs.conservation_dataframes:
-        raise ValidationError(
-            "Conservation rings are not drawn when several records share one circle.",
-            diagnostic={"code": "TRACK_INVALID", "reason": "ONE_CIRCLE_CONSERVATION"},
-        )
-
-
 def _record_feature_density(
     context: CircularRecordContext,
     one_circle: CircularOneCircle | None,
     gb_record: SeqRecord,
     inputs: CircularAssemblyInputs,
+    tracks: Sequence[FeatureDensityTrack],
     cfg: GbdrawConfig,
     record_transform: RecordDisplayTransform,
 ) -> Mapping[str, FeatureDensityLayer] | None:
@@ -3533,7 +3537,7 @@ def _record_feature_density(
     if one_circle is not None:
         return one_circle.units[0].record.feature_density
     return feature_density_record_layers(
-        [gb_record], inputs.feature_density_tracks,
+        [gb_record], tracks,
         windows=feature_density_windows([len(gb_record.seq)], cfg, window=inputs.window, step=inputs.step),
         transforms=[record_transform],
     )[0]
@@ -3614,7 +3618,6 @@ def _assemble_one_circle(
             "One circle: %s of %s records are under %s bp and not drawn.",
             f"{len(circle_layout.hidden):,}", f"{len(records):,}", f"{layout.one_circle_min_length:,}",
         )
-    _refuse_one_circle_tables(inputs)
     first = circle_layout.placed[0][0].record_index
     drawn_indexes = [unit.record_index for unit, _place in circle_layout.placed]
     record_features = inputs._resolved_record_features
@@ -3694,6 +3697,8 @@ class _CircularGrid(NamedTuple):
     feature_density: list[dict[str, FeatureDensityLayer]]
     record_scales: list[float]
     depth_data: list[list[DepthTrackData]] | None
+    # The feature density tracks the canvas draws (``drawn_feature_density_tracks`` of its records).
+    feature_density_tracks: tuple[FeatureDensityTrack, ...]
 
 
 class _CircularGridLegend(NamedTuple):
@@ -3878,14 +3883,16 @@ def _plan_circular_grid(
         cfg, identity_label_overrides=_shows_identity_labels(inputs._resolved_record_features)
     )
     conservation, slots = _circular_grid_conservation(cfg, inputs, grid_records, tracks, thresholds)
-    slots = _with_circular_density_slots(
-        slots, inputs, implicit=tracks.implicit, show_ticks=bool(cfg.objects.scale.show), show_depth=tracks.show_depth,
+    density_tracks = drawn_feature_density_tracks(grid_records.records, inputs.feature_density_tracks)
+    slots, axis_index = _with_circular_density_slots(
+        slots, inputs, density_tracks, axis_index=tracks.axis_index, implicit=tracks.implicit,
+        show_ticks=bool(cfg.objects.scale.show), show_depth=tracks.show_depth,
         depth_track_count=tracks.available_depth_track_count, show_gc=tracks.show_gc, show_skew=tracks.show_skew,
     )
     # The records share one Legend, so their feature density tracks share one window and one scale.
     record_feature_density = feature_density_record_layers(
         grid_records.records,
-        inputs.feature_density_tracks,
+        density_tracks,
         windows=feature_density_windows(
             [len(record.seq) for record in grid_records.records], cfg, window=inputs.window, step=inputs.step
         ),
@@ -3898,9 +3905,10 @@ def _plan_circular_grid(
     )
     return _CircularGrid(
         inputs, layout, cfg, profile, thresholds, resolved_annotations, resolved_feature_inputs, grid_records,
-        tracks._replace(slots=slots), conservation, record_definition_profile, layout_definition_profile,
+        tracks._replace(slots=slots, axis_index=axis_index), conservation, record_definition_profile,
+        layout_definition_profile,
         show_plot_title, normalized_plot_title, normalized_plot_title_position, record_feature_density, record_scales,
-        _circular_grid_depth_data(cfg, inputs, profile, grid_records, slots),
+        _circular_grid_depth_data(cfg, inputs, profile, grid_records, slots), density_tracks,
     )
 
 
@@ -3991,7 +3999,7 @@ def _grid_record_drawing(
             circular_track_slots=tracks.slots,
             _implicit_track_stack=tracks.implicit,
             _label_pass=inputs._label_pass,
-            feature_density_tracks=inputs.feature_density_tracks,
+            feature_density_tracks=grid.feature_density_tracks,
             circular_track_axis_index=tracks.axis_index,
             _resolved_annotations=grid.annotations,
             evalue=thresholds.evalue,
@@ -4918,9 +4926,10 @@ def build_linear_diagram_result(
 def _one_circle_config(cfg: GbdrawConfig, set_paths: frozenset[str]) -> GbdrawConfig:
     """The geometry several records on one circle take where the caller's config overrides leave it: the GC
     content track half as wide (``one_circle_track_ratio_factors``, D-12); the profile sets their GC defaults
-    (``ONE_CIRCLE_CONFIG_OVERRIDES``). A value the caller sets is kept."""
+    (``ONE_CIRCLE_CONFIG_OVERRIDES``). A value the caller sets is kept, but for the depth track, which one circle
+    does not draw (``drawn_on_one_circle``)."""
 
-    canvas = cfg.canvas
+    canvas = replace(cfg.canvas, show_depth=False)
     if not any(path.startswith("canvas.circular.track_ratio_factors") for path in set_paths):
         factors = one_circle_track_ratio_factors(canvas.circular.track_ratio_factors)
         canvas = replace(canvas, circular=replace(canvas.circular, track_ratio_factors=factors))
@@ -4943,11 +4952,17 @@ def build_circular_multi_diagram(
     options."""
 
     layout = _multi_record_layout(layout)
-    options = _circular_builder_options(options, one_circle=layout.record_layout == "one_circle")
+    one_circle = layout.record_layout == "one_circle"
+    options = _circular_builder_options(options, one_circle=one_circle)
+    if one_circle:
+        # One circle draws no depth, conservation ring or region annotation; the plan names what it left out
+        # (``one_circle_omissions``).
+        options = drawn_on_one_circle(options)
+        _resolved_annotations = None
     output = options.output
     tracks = options.tracks
     cfg = _resolve_diagram_options_config(options)
-    if layout.record_layout == "one_circle":
+    if one_circle:
         cfg = _one_circle_config(cfg, _set_config_paths(options))
     # Read every file once: the label fit rows reassemble the figure, on the
     # Web after its staged files are deleted (OV-720, OV-732).

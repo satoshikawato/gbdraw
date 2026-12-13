@@ -1438,7 +1438,7 @@ export const createAppSetup = () => {
       }));
     },
     openFeatureEditorForFeature: featureActions.openFeatureEditorForFeature, readFeatureSequences: catalogSequences.readFeatures,
-    focusSearchQuery: () => /** @type {HTMLElement | null} */ (document.querySelector('.preview-feature-search .gfs-query'))?.focus(),
+    focusSearchQuery: () => /** @type {HTMLElement | null} */ (document.querySelector('[data-preview-search-query]'))?.focus(),
     focusSearchToggle: () => /** @type {HTMLElement | null} */ (document.querySelector('[data-preview-search-toggle]'))?.focus()
   });
 
@@ -1607,10 +1607,10 @@ export const createAppSetup = () => {
   });
   // The Show Depth, and Linear Show GC Content and Show GC Skew, checkboxes:
   // the drawn tracks and their Legend rows leave and return together through
-  // the Legend port (OV-1198, OV-1215, R10).
+  // the Legend port (OV-1198, OV-1215, R10). Show Depth is off on one circle, which draws no Depth track.
   /** @param {'show_depth' | 'show_gc' | 'show_skew'} key @param {unknown} checked */
   const setTrackShown = (key, checked) => {
-    const sessionBusy = sessionOperationAvailability();
+    const sessionBusy = sessionOperationAvailability() || (key === 'show_depth' ? oneCircleShowRefusal('depth') : null);
     if (sessionBusy) return sessionBusy;
     const drawing = state.activeDrawing();
     const shown = Boolean(checked);
@@ -1622,7 +1622,8 @@ export const createAppSetup = () => {
   };
   const {
     linearRegionNote, linearCardWindowView, linearLayoutCellRows, linearUnitPlacesOf, linearCardRecord, circularRegionNote, circularWindowRows, shownInputSummary,
-    drawnLinearRecordLengths, committedLinearRecordsOf, awaitLinearRecordDiscovery, decorationsMoved, canvasPadded, shownCommittedRequest, shownRecordIds, shownLinearWrapLeaf, shownLinearWrapReading
+    drawnLinearRecordLengths, committedLinearRecordsOf, awaitLinearRecordDiscovery, decorationsMoved, canvasPadded, shownCommittedRequest, shownRecordIds, shownLinearWrapLeaf, shownLinearWrapReading,
+    oneCircleAddRefusal, oneCircleShowRefusal, oneCircleOmitted
   } = createShownDrawingReaders({
     state, shownDrawingOfMode, linearRecordsFor: linearRecordSelector.recordsFor,
     linearRecordStatusFor: linearRecordSelector.statusFor, refreshLinearRecords: linearRecordSelector.refresh,
@@ -1651,7 +1652,7 @@ export const createAppSetup = () => {
   const enabledOptionClass = 'text-slate-700 cursor-pointer';
   const disabledOptionClass = 'text-slate-400 cursor-not-allowed opacity-60';
   const depthToggleOptionClass = computed(() => (
-    canShowDepthTrack.value
+    canShowDepthTrack.value && !oneCircleShowRefusal('depth')
       ? enabledOptionClass
       : disabledOptionClass
   ));
@@ -3627,6 +3628,9 @@ export const createAppSetup = () => {
     labelFitNoticeText,
     labelFitNotice,
     shownInputSummary,
+    oneCircleAddRefusal,
+    oneCircleShowRefusal,
+    oneCircleOmitted,
     shownInputSummaryStale,
     openLabelFitNotice,
     sessionSaveAvailable,
@@ -3718,6 +3722,7 @@ export const createAppSetup = () => {
     annotationSets: drawingMember('annotationSets'),
     selectedAnnotation,
     ...featureDensityTrackEditor,
+    annotationAddRefusal: annotationEditor.addRefusal,
     addAnnotationSet: annotationEditor.addAnnotationSet,
     renameAnnotationSet: annotationEditor.renameAnnotationSet,
     duplicateAnnotationSet: annotationEditor.duplicateAnnotationSet,

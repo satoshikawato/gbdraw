@@ -116,6 +116,10 @@ Each record of a Session 51 drawing's saved track-slot geometry
 record's origin), which the Web app's **Select region** reads. A saved Result without them
 (written before they existed) loads as before; Select region stays off with the
 reason "Generate to enable region selection" until the next Generate.
+A Circular record's `axis` may also list, in `originJoins`, the features its drawing
+draws as one block over the record's origin; a click and Shift+click range selection
+orders such a feature by the middle of that block. A saved Result without the list
+orders it by its parts as written until the next Generate.
 A region annotation's style in a Session 51 request may hold a **gradient**
 (`style.gradient`: `startColor`, `endColor`, `direction`, `forward` or
 `reverse`, and, for a region over a part of its query, `queryStart` and
@@ -220,8 +224,10 @@ and saves them. Its track stacks take `feature_density` rows, each naming a
 track by id, and its Source recipe writes the tracks as
 `--feature_density_track` words. Use custom stack builds a stack that no
 Session saved with a row per track after the features row; it adds no row to
-a stack you changed. It has no editor for the tracks themselves yet and shows
-how many the drawing has under the track switches.
+a stack you changed. Its Feature density section edits the tracks, and the
+track switches show how many the drawing has. Each track of the request holds
+`empty` (`draw` or `omit`); a Session saved by a development build before
+`empty` existed does not load (no released version wrote these tracks).
 
 Each `diagramOptions.depthTracks` entry of request schema 10 may also hold
 how its series is read and drawn: `format`, `agg`, `style`, `negativeColor`,
@@ -822,6 +828,13 @@ maps a `#N` record selector (`#02` and `#+2` are `#2`) to that record where the 
 otherwise the selector stays `#N`, and the Web app places it over the records of
 the cards as they were loaded, taken together in card order. Python validates and preserves a draft binding of a
 Session 41 to 50 without combining its components for rendering.
+
+A Session 51 Linear drawing names the File card of each row: a row of
+`webFiles.bindings.linearSeqs` may hold `fileUid`, the uid of its card. Two
+cards whose files have the same bytes share one stored resource, and the key
+keeps them two File cards when the Session is loaded. A row without it, as in
+a Session written before the key existed, belongs to the File of every row
+that names the same resource.
 
 A Session 51 Circular drawing binds each similarity ring's comparison genome as
 a list of files (`c_conservation_fastas` and `c_conservation_sequence_sources`,

@@ -285,6 +285,7 @@
  * @property {number | null} step
  * @property {CanonicalAnnotationColor | null} color
  * @property {string | null} caption
+ * @property {'draw' | 'omit'} empty
  */
 /**
  * @typedef {object} CanonicalCircularDepthTrack

@@ -635,3 +635,131 @@ def test_annotation_slot_without_sets_draws_the_same_with_underlays(mode: str) -
             )
         )
         assert 'data-gbdraw-slot-id="a"' not in drawing.tostring()
+
+
+# A feature's underlay shades the region the feature covers: the union of its parts, across the origin where the
+# record closes its circle, the same in every view; a display cut of that region rejoins where the drawing meets
+# its pieces, by the run rule the feature blocks read (features.objects.runs). OV-4054.
+_REGION_LENGTH = 2000
+_REGION_CASES = {
+    # A join over the origin: one stretch of the circle.
+    "over": ((1800, 2000), (0, 200)),
+    # Parts that touch in order: one stretch.
+    "inord": ((200, 500), (500, 800)),
+    # Parts that overlap: their union.
+    "overlap": ((0, 50), (49, 100)),
+    # A connector over the origin: two stretches with a gap.
+    "conn": ((1800, 1950), (50, 200)),
+    # One part across the axis end of a display start 1001.
+    "axis": ((800, 1200),),
+}
+
+
+def _region_record(strand: int, record_id: str = "rec") -> SeqRecord:
+    record = SeqRecord(Seq(("ACGTTGCA" * 250)[:_REGION_LENGTH]), id=record_id, name=record_id, annotations={
+        "topology": "circular", "molecule_type": "DNA",
+    })
+    record.features = []
+    for tag, parts in _REGION_CASES.items():
+        ordered = parts if strand == 1 else parts[::-1]
+        locations = [FeatureLocation(start, end, strand=strand) for start, end in ordered]
+        location = locations[0] if len(locations) == 1 else CompoundLocation(locations)
+        record.features.append(SeqFeature(location, type="repeat_region", qualifiers={"locus_tag": [tag]}))
+    return record
+
+
+def _underlay_fills(svg_text: str, record: SeqRecord) -> dict[str, int]:
+    """How many underlay fills each feature of ``record`` draws, by its locus tag."""
+
+    hashes = {
+        feature.qualifiers["locus_tag"][0]: compute_feature_hash(feature, record_id=record.id)
+        for feature in record.features
+    }
+    shapes = _underlay_shapes(svg_text)
+    return {
+        tag: sum(1 for shape in shapes if feature_hash in shape.attrib["data-gbdraw-feature-id"])
+        for tag, feature_hash in hashes.items()
+    }
+
+
+def _region_drawing(mode: str, record: SeqRecord, start: int | None, *, shared: bool = False) -> str:
+    from gbdraw.api.options import CircularDiagramOptions, CircularMultiRecordOptions, LinearDiagramOptions
+    from gbdraw.api.request_render import plan_request
+    from gbdraw.api.requests import (
+        CircularDiagramRequest, InMemoryRecordSource, LinearDiagramRequest, RecordDisplayOptions, RecordInput,
+    )
+
+    cfg = apply_config_overrides(None, {
+        f"labels.{mode}.scope": "none", "canvas.show_gc": False, "canvas.show_skew": False,
+    })
+    display = RecordDisplayOptions(is_circular=True, start_coordinate=start) if start else RecordDisplayOptions()
+    inputs = (RecordInput(InMemoryRecordSource(record), display=display),)
+    if mode == "linear":
+        request = LinearDiagramRequest(records=inputs, options=LinearDiagramOptions(config=cfg))
+    elif shared:
+        other = SeqRecord(Seq(("ACGTTGCA" * 250)[:_REGION_LENGTH]), id="other", name="other", annotations={
+            "topology": "circular", "molecule_type": "DNA",
+        })
+        request = CircularDiagramRequest(
+            records=(*inputs, RecordInput(InMemoryRecordSource(other))),
+            options=CircularDiagramOptions(config=cfg),
+            layout=CircularMultiRecordOptions(record_layout="one_circle"),
+        )
+    else:
+        request = CircularDiagramRequest(records=inputs, options=CircularDiagramOptions(config=cfg))
+    result = plan_request(request).build()
+    drawing = result.drawing if hasattr(result, "drawing") else result
+    return drawing.tostring()
+
+
+@pytest.mark.circular
+@pytest.mark.parametrize("strand", [1, -1])
+@pytest.mark.parametrize("start", [None, 1, 101, 1001, 1901])
+def test_an_underlay_shades_the_union_of_the_parts_in_every_circular_view(strand: int, start: int | None) -> None:
+    record = _region_record(strand)
+
+    fills = _underlay_fills(_region_drawing("circular", record, start), record)
+
+    assert fills == {"over": 1, "inord": 1, "overlap": 1, "conn": 2, "axis": 1}
+
+
+@pytest.mark.circular
+@pytest.mark.parametrize("strand", [1, -1])
+@pytest.mark.parametrize(
+    ("start", "expected"),
+    [
+        # The record's arc ends at its origin: the two sides of the join over it do not meet.
+        (None, {"over": 2, "inord": 1, "overlap": 1, "conn": 2, "axis": 1}),
+        # The origin inside the arc: the join over it is one stretch; the arc ends cut the part across them.
+        (1001, {"over": 1, "inord": 1, "overlap": 1, "conn": 2, "axis": 2}),
+        # The arc ends cut the side of the join and the connector's part that run across them.
+        (1901, {"over": 2, "inord": 1, "overlap": 1, "conn": 3, "axis": 1}),
+    ],
+)
+def test_an_underlay_on_a_shared_circle_is_cut_only_where_the_record_arc_ends(
+    strand: int, start: int | None, expected: dict[str, int]
+) -> None:
+    record = _region_record(strand)
+
+    fills = _underlay_fills(_region_drawing("circular", record, start, shared=True), record)
+
+    assert fills == expected
+
+
+@pytest.mark.linear
+@pytest.mark.parametrize("strand", [1, -1])
+@pytest.mark.parametrize(
+    ("start", "expected"),
+    [
+        # The Linear axis ends at the origin: the join over it lies at both ends.
+        (None, {"over": 2, "inord": 1, "overlap": 1, "conn": 2, "axis": 1}),
+        # The origin inside the axis: one stretch; the axis ends cut the part across them.
+        (1001, {"over": 1, "inord": 1, "overlap": 1, "conn": 2, "axis": 2}),
+    ],
+)
+def test_a_linear_underlay_shades_the_union_of_the_parts(strand: int, start: int | None, expected: dict[str, int]) -> None:
+    record = _region_record(strand)
+
+    fills = _underlay_fills(_region_drawing("linear", record, start), record)
+
+    assert fills == expected

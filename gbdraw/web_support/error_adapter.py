@@ -9,7 +9,7 @@ from contextlib import contextmanager, redirect_stderr, redirect_stdout
 import json
 import logging
 import re
-from typing import Iterator, Protocol, cast, get_args
+from typing import Protocol, cast, get_args
 
 from Bio.Seq import UndefinedSequenceError
 
@@ -17,7 +17,7 @@ from gbdraw.core.figure_length import FIGURE_LENGTH_UNITS
 from gbdraw.diagrams.circular.radial_layout import SWITCHED_TRACK_IDS
 from gbdraw.exceptions import (
     ComparisonIdentityError, ConfigError, ExportError, GbdrawError, InputFileError, ParseError, ValidationError,
-    label_capacity_context_key,
+    explicit_causes, label_capacity_context_key,
 )
 from gbdraw.labels.fit import HorizontalLabelKind
 from gbdraw.layout.figure_size import FIGURE_PRIMARY_ITEMS, FIGURE_SIZE_PARTS, FIGURE_SIZE_REASONS
@@ -67,7 +67,6 @@ LOSAT_OPTION_PROGRAM LOSAT_PLAN LOSAT_TASK UNAVAILABLE FAILED OUTPUT NO_PROTEINS
 RING_LOSAT_PROGRAM RING_LOSAT_INPUT SEQUENCE_MISSING SPLIT_LANES OVERLAY_LANES ANNOTATION_LANE_CONFLICT CIRCULAR_SETTING LINEAR_SETTING
 ORDER ROW_WIDTH ROW_AUTO_GAPS ROW_WINDOW_MARKS RECORD_BOUNDS START_AFTER_END EMPTY_FILE FASTA_IN_GENBANK NOT_GENBANK GENBANK_PARSE SEQUENCE_UNDEFINED GFF_NO_FEATURES FASTA_NO_ENTRIES NOT_NUCLEOTIDE NOT_SEQUENCE EMPTY_SEQUENCE RECORD_ID UNIQUE_IDS OUTFMT7_FIELDS UNDERLAY_FEATURE_SLOTS FONT_FILE FONT_EMBEDDING FONT_RASTER LABEL_CAPACITY WRAP
 WRAP_ANCHOR_FEATURE WRAP_RECORD_POSITION WRAP_TRACK_LAYOUT WRAP_SCALE_STYLE WRAP_NORMALIZE_LENGTH WRAP_GRID_ROW
-ONE_CIRCLE_DEPTH ONE_CIRCLE_CONSERVATION ONE_CIRCLE_REGIONS
 SELECTOR_NO_MATCH SELECTOR_AMBIGUOUS ANCHOR_SHARED_ROW ANCHOR_RECORD_CARDS PNG_SIZE PDF_SIZE GZIP_EXPANDED_SIZE
 JSON_FORMAT""".split()) | frozenset(FIGURE_SIZE_REASONS)
 # The room each side's labels need when they were not placed (CAPACITY-STOP): bounded numbers, by the key the producer
@@ -190,15 +189,6 @@ class WebErrorAttributes(Protocol):
     _web_error_stage: str
     _web_error_secondary: list[dict[str, str]]
     __notes__: list[str]
-
-
-def _chain(error: BaseException) -> Iterator[BaseException]:
-    seen: set[int] = set()
-    current: BaseException | None = error
-    while current is not None and id(current) not in seen and len(seen) < 8:
-        seen.add(id(current))
-        yield current
-        current = current.__cause__  # implicit context is not explicit authority
 
 
 def _regex_reason(error: re.error) -> str:
@@ -376,7 +366,7 @@ def serialize_web_error(error: BaseException, *, operation: str, stage: str) -> 
     actual_stage = getattr(error, "_web_error_stage", None)
     if isinstance(actual_stage, str) and actual_stage in STAGES:
         stage = actual_stage
-    chain = list(_chain(error))
+    chain = list(explicit_causes(error))
     diagnosed = next((found for found in map(_diagnostic, chain) if found is not None), None)
     if diagnosed is not None:
         code, context = diagnosed

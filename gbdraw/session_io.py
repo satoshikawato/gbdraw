@@ -14,7 +14,7 @@ import json
 import math
 import os
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -1027,6 +1027,20 @@ def _validate_circular_source_rows(rows: object, leaf: Callable[[object], None])
                 leaf(row[key])
 
 
+def _validate_linear_rows(rows: Iterable[object], value: Callable[[object], None]) -> None:
+    """Validate each Linear row's file bindings and its File card id."""
+
+    for sequence in rows:
+        if isinstance(sequence, Mapping):
+            for slot in ("gb", "gff", "fasta", "depth", "blast"):
+                value(sequence.get(slot))
+            # The row's Linear File card (OV-3703): a non-empty string, or left out. The Web reader applies the
+            # same rule (``webFileBindingFaults``; tests/fixtures/linear-file-uid-vectors.json).
+            file_uid = sequence.get("fileUid", "-")
+            if not isinstance(file_uid, str) or file_uid == "":
+                raise ValidationError("A Linear row's fileUid must be a non-empty string.", diagnostic=_SESSION_FIELDS_INVALID)
+
+
 def _validate_web_file_bindings(session: Mapping[str, Any]) -> None:
     """Admit the Web draft inventory independently of committed replay."""
     web_files = session.get("webFiles")
@@ -1123,10 +1137,7 @@ def _validate_web_file_bindings(session: Mapping[str, Any]) -> None:
         value(bindings.get(slot), slot == "c_gb")
     if "circularSources" in bindings:
         _validate_circular_source_rows(bindings["circularSources"], leaf)
-    for sequence in bindings.get("linearSeqs", []):
-        if isinstance(sequence, Mapping):
-            for slot in ("gb", "gff", "fasta", "depth", "blast"):
-                value(sequence.get(slot))
+    _validate_linear_rows(bindings.get("linearSeqs", []), value)
     for slot in ("linearComparisons", "linearCanonicalComparisons"):
         entries = bindings.get(slot)
         if isinstance(entries, list):
@@ -5983,14 +5994,53 @@ def _project_web_file_binding(
     return leaf
 
 
+class _WebLinearRowFields(TypedDict):
+    uid: str
+    gb: object
+    gff: object
+    fasta: object
+    depth: object
+    losat_gencode: object
+    definition: str
+    record_subtitle: str
+    file_definition: str
+    file_subtitle: str
+    inferred_definition: str
+    region_record_id: str
+    region_start: object
+    region_end: object
+    region_reverse: bool
+    windows: list[dict[str, object]]
+
+
+class WebLinearRowBinding(_WebLinearRowFields, total=False):
+    """One Linear row binding of a Session 51 (``webFiles.bindings.linearSeqs[i]``), as the Web writes it
+    (``WrittenLinearRowBinding`` of ``linearBindings`` in services/session-resources.js): each file slot is a binding
+    or null (``add_file``), ``depth`` one or a list (``add_value``).
+
+    ``fileUid`` names the row's File card (OV-3703); a row without one keeps none.
+    """
+
+    fileUid: str
+
+
+# The source field of a request record that names the file of each record file slot (a Linear row's or a File
+# card's "gb", "gff", "fasta"), by the record's source kind.
+RECORD_SOURCE_SLOT_FIELDS: Mapping[str, Mapping[str, str]] = {
+    "genbank": {"gb": "resourceId"},
+    "gffFasta": {"gff": "gffResourceId", "fasta": "fastaResourceId"},
+    "fasta": {"fasta": "fastaResourceId"},
+}
+
+
 def _web_card_binding(
     sequence: Mapping[str, object],
     add_file: Callable[[object], object],
     add_value: Callable[[object], object],
-) -> dict[str, object]:
+) -> WebLinearRowBinding:
     """One Linear card's bindings, the card shape the Web writes (``linearBindings`` in services/session-resources.js)."""
 
-    return {
+    binding: WebLinearRowBinding = {
         "uid": str(sequence.get("uid") or ""),
         "gb": add_file(sequence.get("gb")),
         "gff": add_file(sequence.get("gff")),
@@ -6009,6 +6059,10 @@ def _web_card_binding(
         # The card's window list (several windows, or one across the origin), as the Web writes it.
         "windows": [dict(window) for window in _mapping_list(sequence.get("windows"))],
     }
+    file_uid = sequence.get("fileUid")
+    if isinstance(file_uid, str) and file_uid:
+        binding["fileUid"] = file_uid
+    return binding
 
 
 def _circular_input_bindings(

@@ -21,6 +21,8 @@ import {
 import { isAdoptedCanonicalSession } from './session-authority.js';
 import { recordStructuralMetric } from './runtime-test-hooks.js';
 import { losatRecordGencode, ringGenomeIdLists } from './drawing/inputs.js';
+import { linearSourceUidOf } from './linear-sources.js';
+import { INPUT_TYPES, inputSourceSlotFiles } from './input-types.js';
 import {
   collectCanonicalResourceIds,
   isCanonicalResourceReferenceField
@@ -72,9 +74,12 @@ import {
  */
 /**
  * How one set's drawing binds its input files, under the names that set's drawing gives them: `bindFile` allocates a
- * file's resource and returns its binding; `writtenIdOf` returns the resource that already holds its bytes, or null.
+ * file's resource and returns its binding; `bindRecordFile` binds a Linear row's record file to the committed resource
+ * it was described from or reads, else as `bindFile`; `writtenIdOf` returns the resource that already holds its bytes,
+ * or null.
  * @typedef {{
  *   readonly bindFile: (ref: InputFileRef | null | undefined) => Promise<unknown>,
+ *   readonly bindRecordFile: (ref: InputFileRef | null | undefined, slot: 'gb' | 'gff' | 'fasta') => Promise<unknown>,
  *   readonly writtenIdOf: (ref: InputFileRef | null | undefined) => Promise<string | null>
  * }} DrawingBinder
  */
@@ -395,6 +400,34 @@ const keepCommittedReadNames = (sets, written, setAliases, resources, nextResour
  * }} SessionResourceDrawing
  */
 /**
+ * A committed request's resources as Save reads them for the bindings: by the request's own ids, and the id the
+ * Session writes for each (`aliasOf`).
+ * @typedef {{ resources: Readonly<Record<string, unknown>>, aliasOf: ReadonlyMap<string, string> }} CommittedRecordFiles
+ */
+/**
+ * The resource of a committed request's `resources` of this kind that `file` was described from or reads, or null:
+ * `resourceIdOwnedBy` (services/resource-payload-owner.js), which the Session writer passes (R13).
+ * @typedef {(resources: Readonly<Record<string, unknown>>, file: object, kind: string) => string | null} CommittedResourceOf
+ */
+/** The resource kind each Linear record file slot is read as (`inputSourceSlotFiles` of every input type). */
+const RECORD_SLOT_RESOURCE_KINDS = new Map(Object.keys(INPUT_TYPES)
+  .flatMap((inputType) => inputSourceSlotFiles(inputType).map(({ slot, resource }) => /** @type {const} */ ([slot, resource]))));
+/**
+ * The id the Session writes for the committed resource a Linear row's record file (`slot`) was described from or
+ * reads, or undefined when `committed` holds none: each File card then names the resource its drawn record reads,
+ * also where two cards' files have equal bytes (OV-3708).
+ * @param {object | null | undefined} file
+ * @param {'gb' | 'gff' | 'fasta'} slot
+ * @param {CommittedRecordFiles | null} committed
+ * @param {CommittedResourceOf} committedResourceOf
+ * @returns {string | undefined}
+ */
+const committedRecordFileId = (file, slot, committed, committedResourceOf) => {
+  const kind = RECORD_SLOT_RESOURCE_KINDS.get(slot);
+  const committedId = file && committed && kind ? committedResourceOf(committed.resources, file, kind) : null;
+  return committedId === null ? undefined : committed?.aliasOf.get(committedId);
+};
+/**
  * The source of one input file's bytes.
  * @param {FileLike} file
  * @param {Map<object, Promise<ResourceSource>>} storedFileSources The sources a Save read from stored files, by file.
@@ -480,16 +513,31 @@ const circularBindings = async (binder, { files, circularSources }) => ({
   )
 });
 /**
- * @param {DrawingBinder} binder
- * @param {SessionBindingDrawing} drawing
- * @param {unknown} renderRequest The request this drawing's Session entry writes.
+ * One Linear row binding as Save writes it (`webFiles.bindings.linearSeqs[i]`; Python's `WebLinearRowBinding`):
+ * the row's uid and its File card's (`fileUid`), since Save stores equal bytes once and Load would otherwise read
+ * two cards of equal files as one (OV-3703); each record file a binding or null, and the row's own fields.
+ * @typedef {{
+ *   uid: string, fileUid: string, gb: unknown, gff: unknown, fasta: unknown, depth: unknown,
+ *   losat_gencode: number | null, definition: string, record_subtitle: string, file_definition: string,
+ *   file_subtitle: string, inferred_definition: string, region_record_id: string,
+ *   region_start: unknown, region_end: unknown, region_reverse: boolean, windows: object[]
+ * }} WrittenLinearRowBinding
  */
-const linearBindings = async (binder, { files, linearSeqs, linearComparisonPlan }, renderRequest) => ({
-  linearSeqs: await Promise.all(linearSeqs.map(async (sequence) => ({
+/**
+ * @param {DrawingBinder} binder
+ * @param {SessionBindingDrawing} drawing Its rows, one `WrittenLinearRowBinding` each.
+ * @param {unknown} renderRequest The request this drawing's Session entry writes.
+ * @param {(sequence: Readonly<LinearSeq>) => string} [fileUidOf] The File card uid of each row.
+ */
+const linearBindings = async (
+  binder, { files, linearSeqs, linearComparisonPlan }, renderRequest, fileUidOf = linearSourceUidOf(linearSeqs)
+) => ({
+  linearSeqs: await Promise.all(linearSeqs.map(async (sequence) => /** @satisfies {WrittenLinearRowBinding} */ ({
     uid: String(sequence?.uid || ''),
-    gb: await binder.bindFile(sequence?.gb),
-    gff: await binder.bindFile(sequence?.gff),
-    fasta: await binder.bindFile(sequence?.fasta),
+    fileUid: fileUidOf(sequence),
+    gb: await binder.bindRecordFile(sequence?.gb, 'gb'),
+    gff: await binder.bindRecordFile(sequence?.gff, 'gff'),
+    fasta: await binder.bindRecordFile(sequence?.fasta, 'fasta'),
     depth: await bindFileValue(binder, sequence?.depth),
     losat_gencode: losatRecordGencode(sequence),
     definition: String(sequence?.definition || ''),
@@ -543,9 +591,10 @@ const bindingsOf = async (drawing, renderRequest, binder) => {
  * writer streams them into the Session file (`writeSessionDocumentFile` in config.js).
  * @param {Record<string, any>} state
  * @param {readonly SessionResourceSet[]} sets
+ * @param {CommittedResourceOf} committedResourceOf The committed resource a Linear row's record file binds to.
  * @returns {Promise<{ resources: Record<string, RawSessionResourceDescriptor>, written: SessionResourceDrawing[] }>} `written` in the order of `sets`.
  */
-export const buildSessionDrawingResources = async (state, sets) => {
+export const buildSessionDrawingResources = async (state, sets, committedResourceOf) => {
   const primary = sets.find((set) => set.committed !== null) ?? null;
   const committedRequest = primary?.committed ?? null;
   for (const { committed } of sets) {
@@ -832,24 +881,37 @@ export const buildSessionDrawingResources = async (state, sets) => {
   /**
    * A set's binder: a binding names a file by ref (`state.inputFiles`).
    * @param {ResourceScope} scope
+   * @param {CommittedRecordFiles | null} committed The resources of the set's committed request, by the ids the Session
+   *   writes for them: a Linear row's record file binds to the one it was described from or reads (`bindRecordFile`).
    * @returns {DrawingBinder}
    */
-  const binderOf = (scope) => ({
-    bindFile: async (ref) => {
+  const binderOf = (scope, committed) => {
+    /** @type {DrawingBinder['bindFile']} */
+    const bindFile = async (ref) => {
       const file = inputFiles.fileOf(ref);
       if (!file) return null;
       const source = await sourceOfFile(file, storedFileSources);
       return bindingForFile(file, await allocate(source, file, source.resourceId ?? '', String(file.name ?? ''), scope));
-    },
-    // It allocates nothing.
-    writtenIdOf: async (ref) => {
-      const file = inputFiles.fileOf(ref);
-      const candidate = file ? candidateFor(await sourceOfFile(file, storedFileSources)) : null;
-      return file && candidate && /** @type {Promise<string | null>} */ (
-        allocation = allocation.then(() => equivalentId(candidate, String(file.name ?? ''), scope))
-      );
-    }
-  });
+    };
+    return {
+      bindFile,
+      // The committed resource it was described from or reads (`committedRecordFileId`), else the file's own
+      // allocation (`bindFile`), equal bytes of one name once.
+      bindRecordFile: async (ref, slot) => {
+        const file = inputFiles.fileOf(ref);
+        const id = committedRecordFileId(file, slot, committed, committedResourceOf);
+        return id === undefined ? bindFile(ref) : bindingForFile(file, use(id));
+      },
+      // It allocates nothing.
+      writtenIdOf: async (ref) => {
+        const file = inputFiles.fileOf(ref);
+        const candidate = file ? candidateFor(await sourceOfFile(file, storedFileSources)) : null;
+        return file && candidate && /** @type {Promise<string | null>} */ (
+          allocation = allocation.then(() => equivalentId(candidate, String(file.name ?? ''), scope))
+        );
+      }
+    };
+  };
 
   /** @type {SessionResourceDrawing[]} */
   const written = [];
@@ -861,7 +923,8 @@ export const buildSessionDrawingResources = async (state, sets) => {
       : null;
     const webFiles = rewriteOriginalNameHints(set.committed?.webFiles, setAlias);
     written.push({ renderRequest, webFiles: set.drawing
-      ? { ...webFiles, bindings: await bindingsOf(set.drawing, renderRequest, binderOf(scopeOf(set))) }
+      ? { ...webFiles, bindings: await bindingsOf(set.drawing, renderRequest, binderOf(scopeOf(set),
+        set.committed && { resources: set.committed.resources, aliasOf: setAlias })) }
       : webFiles });
   }
   keepCommittedReadNames(sets, written, setAliases, resources, nextResourceId);
@@ -886,7 +949,8 @@ export const buildSessionResources = async (state, committedRequest, drawings = 
       { mode: 'circular', files: {}, linearSeqs: [], circularSources: [] },
       { mode: 'linear', files: {}, linearSeqs: [], circularSources: [] }
     ])).map((drawing) => ({ drawing, committed: null }))
-  ]);
+  // No set binds a drawing with a committed request, so no row binds to one.
+  ], () => null);
   const [top, other] = built.written;
   // One set of bindings: each mode's own fields, and the card files of the
   // first drawing (a test's fixture binds them in one drawing).

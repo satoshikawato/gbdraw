@@ -83,6 +83,8 @@ import { MAX_EXPANDED_INPUT_BYTES } from '../contracts/schema.generated.js';
 const tableBackings = new WeakMap();
 /** @type {WeakMap<WeakKey, LeafBacking>} */
 const fileViewBackings = new WeakMap();
+/** @type {WeakSet<object>} The files Load made as one Linear File card's file (`asLinearFileCardView`). */
+const cardFileViews = new WeakSet();
 
 /**
  * The reader of each file-backed descriptor: a descriptor of the page, never
@@ -513,6 +515,12 @@ export const webFileBindingFaults = (webFiles, resources = {}, inputSlot = 'c_gb
   }
   (Array.isArray(bindings.linearSeqs) ? bindings.linearSeqs : []).forEach((/** @type {WebFileBindingRow} */ sequence, index) => {
     ['gb', 'gff', 'fasta', 'depth', 'blast'].forEach(slot => value(sequence?.[slot], ['linearSeqs', index, slot]));
+    // The row's File card (`fileUid`, OV-3703): a non-empty string, or left out. Python's reader applies the same
+    // rule (`_validate_web_file_bindings`; tests/fixtures/linear-file-uid-vectors.json).
+    const fileUid = object(sequence) && Object.hasOwn(sequence, 'fileUid') ? sequence.fileUid : undefined;
+    if (fileUid !== undefined && (typeof fileUid !== 'string' || fileUid === '')) {
+      faults.push({ at: ['linearSeqs', index, 'fileUid'], field: true });
+    }
   });
   ['linearComparisons', 'linearCanonicalComparisons'].forEach(slot => {
     (Array.isArray(bindings[slot]) ? bindings[slot] : []).forEach((/** @type {WebFileBindingRow} */ row, index) => (
@@ -877,6 +885,42 @@ export const createSessionResourceFileView = (table, resourceId, metadata = {}) 
 };
 
 /**
+ * `view` as the file of one Linear File card (`fileUid`, OV-3703): the source of its refs is the view itself, not
+ * its resource (`sessionResourceSourceKey`), so another card that reads the same stored bytes stays a File of its
+ * own. Load gives every row of the card this one view.
+ * @template {object} T
+ * @param {T} view
+ * @returns {T}
+ */
+export const asLinearFileCardView = (view) => {
+  cardFileViews.add(view);
+  return view;
+};
+
+/**
+ * The stored resource whose bytes `file` reads: the descriptor of its source (`sessionResourceSource`, the one rule
+ * of a clean Session resource view), null for any other file.
+ * Every view of one resource reads it, a Linear File card's view too: what the request names the resource by after
+ * Load (`resourceIdOwnedBy`) and what the History estimate counts once (`storedPayloadIdentity`).
+ * @param {unknown} file
+ * @returns {LeafBacking['descriptor'] | null}
+ */
+export const sessionResourceStoredDescriptor = (file) => sessionResourceSource(file)?.descriptor ?? null;
+
+/**
+ * The source `file` stands for as a File: its stored resource (`sessionResourceStoredDescriptor`), so the views of
+ * one resource are one File, or null (the file is its own source) for any other file and for a view of one Linear
+ * File card (`asLinearFileCardView`), which is a File of its own whatever another card reads. The one rule of both
+ * the refs' `sourceId` (`createInputFileStore`'s `sourceOf`), which the File cards group by, and the request's
+ * resources (`getResourcePayloadIdentity`), which give each File its own resource.
+ * @param {unknown} file
+ * @returns {object | null}
+ */
+export const sessionResourceSourceKey = (file) => (
+  cardFileViews.has(/** @type {object} */ (file)) ? null : sessionResourceStoredDescriptor(file)
+);
+
+/**
  * @param {unknown} file
  * @returns {file is SessionResourceFileView}
  */
@@ -900,7 +944,13 @@ export const matchesSessionResourceDescriptor = (file, descriptor) => {
     && resourcePayloadKey(backing.descriptor) === resourcePayloadKey(descriptor);
 };
 
-/** @param {unknown} file A file slot's value; only a clean Session resource view has a source. */
+/**
+ * The source of a file slot's value: its resource id, stored descriptor and bytes. Only a clean Session resource
+ * view has one. A reader of a view's stored descriptor reads it here or through `sessionResourceStoredDescriptor`;
+ * `matchesSessionResourceDescriptor` (compares a view's backing with a saved descriptor) and
+ * `sessionResourceViewReader` also read `backing.descriptor` directly.
+ * @param {unknown} file
+ */
 export const sessionResourceSource = (file) => {
   // The lookup is by identity. A value that is no key (a missing file, a
   // descriptor, a `File`) has no backing: `get` returns undefined for it.

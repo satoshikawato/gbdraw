@@ -1113,8 +1113,8 @@ export const createFeatureLabelActions = ({
   const refreshEditableList = (svg) => {
     // Text typed in the Features list and not committed stays through a rerender.
     const typed = new Map(editableLabels.value
-      .filter((/** @type {EditableLabelEntry} */ entry) => entry.featureId && entry.draftText !== entry.text)
-      .map((/** @type {EditableLabelEntry} */ entry) => [entry.featureId, entry.draftText]));
+      .filter((entry) => entry.featureId && entry.draftText !== entry.text)
+      .map((entry) => [entry.featureId, entry.draftText]));
     /** @type {EditableLabelEntry[]} */
     const nextEntries = [];
     svg.querySelectorAll(EDITABLE_LABEL_SELECTOR).forEach((textEl, index) => {

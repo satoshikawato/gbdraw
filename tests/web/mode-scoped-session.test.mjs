@@ -2207,6 +2207,9 @@ test('a Session 51 whose track-slot geometry has the axis loads it back for Sele
   const { readRegionAxisRecords } = await import('../../gbdraw/web/js/services/region-axis.js');
   const fixture = v51File('HmmtDNA-region-axis.v51-web.gbdraw');
   const [stored] = fixture.drawings[0].runMetadata.trackSlotGeometry.records;
+  // The fixture's record draws no join over the origin, so Python wrote no `originJoins`: the reader reads it as none.
+  assert.equal('originJoins' in stored.axis, false);
+  const storedAxis = { ...stored.axis, originJoins: [] };
   for (const session of [fixture, null]) {
     const document = session ?? await save('region-axis');
     resetDrawings();
@@ -2215,7 +2218,7 @@ test('a Session 51 whose track-slot geometry has the axis loads it back for Sele
     assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
     const records = readRegionAxisRecords(state.trackSlotResolvedGeometry.value, 0);
     assert.deepEqual(records.map(({ recordKey, recordId, axis }) => ({ recordKey, recordId, axis })),
-      [{ recordKey: 'record-1', recordId: 'NC_012920.1', axis: stored.axis }], session ? 'the fixture' : 'its Save');
+      [{ recordKey: 'record-1', recordId: 'NC_012920.1', axis: storedAxis }], session ? 'the fixture' : 'its Save');
     assert.equal(records[0].axis.source.drawnLength, 16_569);
     assert.deepEqual(loadDialogs.flatMap((dialog) => dialog.items), []);
   }

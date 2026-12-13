@@ -75,10 +75,10 @@ export const watch = (getter, callback, options = {}) => {
 
 /**
  * @template T
- * @param {() => T} getter
+ * @param {(previous: T | undefined) => T} getter Vue passes the value it returned last (undefined the first time).
  * @returns {{ readonly value: T }}
  */
-export const computed = (getter) => vue()?.computed?.(getter) ?? { get value() { return getter(); } };
+export const computed = (getter) => vue()?.computed?.(getter) ?? { get value() { return getter(undefined); } };
 
 /**
  * Resolves after Vue's next flush, when the DOM shows the state written before it (Vue `nextTick`); without a

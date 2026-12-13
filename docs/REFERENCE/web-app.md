@@ -893,7 +893,7 @@ circle, each on its own arc with its own ticks and GC content, as
 `gbdraw circular --one_circle` does. **Multi-Record Canvas** and **One circle**
 are two layouts of the same records, so turning one on turns the other off;
 turning both off draws each record as its own figure. **Gap between records
-(degrees)** defaults to 1, **Shortest record drawn (bp)** to 1000 (shorter
+(degrees)** defaults to 1, **Minimum record length drawn (bp)** to 1000 (shorter
 records are counted in the definition, not drawn), and **Record band**, on by
 default, draws a band outside the tracks that names each record: its
 chromosome, plasmid or organelle; where that does not fit its arc, "mt" for a
@@ -902,8 +902,15 @@ the record's number in the input; and no name only where even the number does
 not fit. Choosing
 **One circle** turns on **Hide GC Skew** and, unless you changed the GC content
 form first, draws GC content in percent, as the command does. Depth tracks,
-conservation rings and region tracks are not drawn on one circle; Generate
-says so. New pages and **Reset Settings** keep **Multi-Record Canvas**.
+conservation rings and region tracks are not drawn on one circle, so while it
+is on, the buttons that would add a region annotation set, a Depth TSV or a
+comparison, **Run LOSAT**, **Show Depth** and **Show Comparison Rings** are
+unavailable and say why; the two switches keep their values. Sets, Depth TSV tracks and comparisons the drawing already
+holds stay, can be edited and removed, and are not drawn: Generate draws the
+figure without them, runs no comparison search, and names them above the
+Result and in the **Region Annotations**, **Depth TSV tracks** and **Pairwise
+Comparisons** sections. Turning **One circle** off draws them again at the
+next Generate. New pages and **Reset Settings** keep **Multi-Record Canvas**.
 
 ## Record selection and layout
 

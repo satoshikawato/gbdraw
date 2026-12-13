@@ -146,9 +146,11 @@ export const createSvgStyles = ({
     const gcContentGroups = findTrackGroups(svg, DINUCLEOTIDE_CONTENT_GROUPS);
     if (gcContentGroups.length > 0 && colors.gc_content) {
       gcContentGroups.forEach((gcContentGroup) => {
-        const gcPaths = gcContentGroup.querySelectorAll('path');
-        gcPaths.forEach((path) => {
-          if (setColorAttributeIfChanged(path, 'fill', colors.gc_content)) updatedCount++;
+        // The drawn area only: the band background, a shared circle's border
+        // arcs and the range label's path are unfilled (OV-4083).
+        gcContentGroup.querySelectorAll('path').forEach((path) => {
+          if ((path.getAttribute('fill') || 'none') !== 'none'
+            && setColorAttributeIfChanged(path, 'fill', colors.gc_content)) updatedCount++;
         });
       });
     }

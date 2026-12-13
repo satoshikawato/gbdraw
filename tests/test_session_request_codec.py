@@ -883,6 +883,7 @@ def test_feature_density_tracks_round_trip_in_both_modes(tmp_path: Path) -> None
             "step": 250,
             "color": "#d08a3a",
             "caption": "Long kinases",
+            "empty": "draw",
         }
         resource_paths = {resource.resource_id: gbk for resource in encoded.resources}
         decoded = decode_canonical_request(

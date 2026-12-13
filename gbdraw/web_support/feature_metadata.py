@@ -505,7 +505,7 @@ def _features_that_fit(records: list[SeqRecord]) -> list[SeqRecord]:
     """``records`` without the features that do not fit in them, by the planner's owner (``fit_features_to_record``),
     so a crop or a reversal reads no feature outside its record. A part past a record's end is kept as Circular draws
     every record (the listing does not know the mode): the listing holds every feature a drawing may draw."""
-    from gbdraw.io.genome import fit_features_to_record
+    from gbdraw.io.record_fit import fit_features_to_record
 
     return [fit_features_to_record(record, over_origin=True).record for record in records]
 
