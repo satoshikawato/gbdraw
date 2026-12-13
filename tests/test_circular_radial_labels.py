@@ -491,9 +491,9 @@ def test_radial_leaders_do_not_run_under_other_features(
 ) -> None:
     """A radial leader leaves its feature straight out and bends toward its label outside the feature band (OV-3841).
 
-    A leader that slanted from its feature's centre ran under the neighbouring features' blocks, which hid it: 351 px
-    in lambda with two feature slots at 8 pt, 530 px in M16-5 at 10 pt. What is left is a few pixels where another
-    gene overlaps the leader's own at the same angle.
+    A leader that slanted from its feature's centre ran under the neighbouring features' blocks, which hid it: by this
+    test's measure, 303 px in lambda with two feature slots at 8 pt and 573 px in M16-5 at 10 pt on dev (6657c87cb).
+    What is left is a few pixels where another gene overlaps the leader's own at the same angle.
     """
 
     svg, _labels = _radial_figure(tmp_path, monkeypatch, gbk, *options)
