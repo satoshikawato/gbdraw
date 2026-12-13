@@ -13,7 +13,7 @@ Layout edit move of the record keeps them right.
 from __future__ import annotations
 
 from collections.abc import MutableMapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal, Mapping, Sequence, TypedDict
 
 from Bio.SeqRecord import SeqRecord
@@ -50,6 +50,21 @@ class AxisSourceMap(TypedDict):
     isCircular: bool
 
 
+class _AxisFeatureFields(TypedDict, total=False):
+    """What either kind of axis says about the features its record draws.
+
+    ``drawnMiddles`` maps the stable feature ID (the catalog's ``stable_feature_id``)
+    of each feature whose catalog row has more than one part to the display
+    position (bases from display index 0, in half bases) of the middle of what the
+    record's drawing draws for it: its blocks and connector lines from its first
+    drawn base to its last, over the origin only where a span may cross it. It is
+    written only when there is one. Both axis kinds carry it, since both modes draw
+    a feature in pieces and the Web orders features the same way in both.
+    """
+
+    drawnMiddles: dict[str, float]
+
+
 class _CircularAxisGeometryFields(TypedDict):
     kind: Literal["circular"]
     radiusPx: float
@@ -60,7 +75,7 @@ class _CircularAxisGeometryFields(TypedDict):
     source: AxisSourceMap
 
 
-class CircularAxisGeometry(_CircularAxisGeometryFields, total=False):
+class CircularAxisGeometry(_CircularAxisGeometryFields, _AxisFeatureFields, total=False):
     """A Circular record's axis: centred on the frame's origin.
 
     Display offset ``d`` (bp from the drawn start) lies at the angle
@@ -88,12 +103,14 @@ class LinearAxisRow(TypedDict):
     displayEnd: int
 
 
-class LinearAxisGeometry(TypedDict):
-    """A Linear record's axis: one row, or one per Wrap Rows row, top to bottom."""
-
+class _LinearAxisGeometryFields(TypedDict):
     kind: Literal["linear"]
     rows: list[LinearAxisRow]
     source: AxisSourceMap
+
+
+class LinearAxisGeometry(_LinearAxisGeometryFields, _AxisFeatureFields):
+    """A Linear record's axis: one row, or one per Wrap Rows row, top to bottom."""
 
 
 class RadialExtent(TypedDict):
@@ -142,12 +159,15 @@ class RecordAxisInput:
     Result (``recordKey``), and the transform it is drawn by (the plan's, or
     ``bind_record_transforms``' for a record no plan bound one to), and the
     stable feature IDs of the features its drawing joins over the origin (the
-    feature factory's ``FeatureBuildResult.origin_joins``; Circular only)."""
+    feature factory's ``FeatureBuildResult.origin_joins``; Circular only), and the
+    record position of the middle of what its drawing draws for each feature whose
+    source has more than one part (``FeatureBuildResult.drawn_middles``)."""
 
     record: SeqRecord
     record_key: str
     transform: RecordDisplayTransform
     origin_joins: frozenset[SourceFeatureHash] = frozenset()
+    drawn_middles: Mapping[SourceFeatureHash, float] = field(default_factory=dict)
 
     @classmethod
     def of_records(
@@ -155,12 +175,15 @@ class RecordAxisInput:
         records: Sequence[SeqRecord],
         record_keys: Sequence[str],
         transforms: Sequence[RecordDisplayTransform],
+        drawn_middles: Sequence[Mapping[SourceFeatureHash, float]],
     ) -> list[RecordAxisInput]:
         """One input per drawn record, in drawing order."""
 
         return [
-            cls(record, str(record_key), transform)
-            for record, record_key, transform in zip(records, record_keys, transforms, strict=True)
+            cls(record, str(record_key), transform, drawn_middles=middles)
+            for record, record_key, transform, middles in zip(
+                records, record_keys, transforms, drawn_middles, strict=True
+            )
         ]
 
     def source(self) -> AxisSourceMap:
@@ -176,6 +199,20 @@ class RecordAxisInput:
             "drawnLength": len(self.record.seq),
             "isCircular": spans_may_cross_origin(self.record, transform),
         }
+
+    def display_middles(self) -> dict[str, float]:
+        """``drawn_middles`` on the display axis, by stable feature ID (the axis's ``drawnMiddles``): a record
+        position maps as the record's base boundaries do (``local_boundary_to_display_offset``), counted from the
+        record's first drawn base on a circle it shares."""
+
+        transform = self.transform
+        first = 0 if transform.circle is None else transform.circle.offset
+        middles: dict[str, float] = {}
+        for stable_id, middle in sorted(self.drawn_middles.items()):
+            boundary = int(middle)
+            display = transform.local_boundary_to_display_offset(boundary) - first + (middle - boundary)
+            middles[stable_id] = int(display) if display.is_integer() else display
+        return middles
 
 
 def circular_axis_geometry(
@@ -206,6 +243,9 @@ def circular_axis_geometry(
     }
     if drawn.origin_joins:
         axis["originJoins"] = sorted(drawn.origin_joins)
+    middles = drawn.display_middles()
+    if middles:
+        axis["drawnMiddles"] = middles
     return axis
 
 
@@ -239,7 +279,11 @@ def linear_axis_geometry(
                 "displayEnd": int(end),
             }
         )
-    return {"kind": "linear", "rows": payload, "source": source}
+    axis: LinearAxisGeometry = {"kind": "linear", "rows": payload, "source": source}
+    middles = drawn.display_middles()
+    if middles:
+        axis["drawnMiddles"] = middles
+    return axis
 
 
 # The attribute a drawing carries its resolved track-slot geometry in.

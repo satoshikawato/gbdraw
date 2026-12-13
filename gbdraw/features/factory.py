@@ -12,6 +12,7 @@ from Bio.SeqFeature import SeqFeature, SimpleLocation
 
 from ..core.record_metadata import (
     location_over_origin,
+    source_part_count,
     _feature_source_index_map,
 )
 from .ids import SourceFeatureHash, compute_source_feature_hash, feature_instances, shared_source_feature_hashes
@@ -31,7 +32,7 @@ from .shapes import (
     normalize_feature_shape_overrides,
 )
 from gbdraw.exceptions import ValidationError
-from .tracks import arrange_feature_tracks
+from .tracks import arrange_feature_tracks, get_feature_ends
 if TYPE_CHECKING:
     from .overrides import ResolvedFeatureOverride
     from .placement import FeaturePlacementSlot, ResolvedRecordFeatureInputs
@@ -277,6 +278,19 @@ def _place_drawn_parts(
     return frozenset((stable_id,)) if geometry.joined_over_origin and stable_id is not None else frozenset()
 
 
+def _drawn_middle(feature_object: FeatureObject, origin_length: int | None) -> float | None:
+    """The record position (0-based, in half bases) of the middle of what ``feature_object`` draws: from its first
+    drawn base to its last, its blocks and connector lines (``get_feature_ends``), read over the origin only when a
+    span may cross it (``origin_length``); None when it draws no block."""
+
+    if not any(part.kind == "block" for part in feature_object.location):
+        return None
+    start, end, _ = get_feature_ends(feature_object, origin_length)
+    if start <= end or origin_length is None:
+        return (start + end) / 2
+    return (start + end + origin_length) / 2 % origin_length
+
+
 def _record_origin(
     gb_record: SeqRecord, record_transform: RecordDisplayTransform | None
 ) -> tuple[RecordDisplayTransform, int | None]:
@@ -299,6 +313,11 @@ class FeatureBuildResult:
     # from builds (several records on one circle, or one record's foreground of them) keeps the IDs of the features
     # it holds; the Circular record axis reads each record's own build and carries them to the Web.
     origin_joins: frozenset[SourceFeatureHash]
+    # The record position of the middle of what each feature this result holds draws (``_drawn_middle``), by its
+    # stable feature ID, for each feature whose source has more than one part (``source_part_count``: the feature
+    # catalog lists those parts, and the Web cannot place the feature from one of them). The record axis of either
+    # mode maps them to the display and carries them to the Web (``RecordAxisInput.drawn_middles``).
+    drawn_middles: Mapping[SourceFeatureHash, float]
 
 
 def _build_feature_layers(
@@ -322,6 +341,7 @@ def _build_feature_layers(
     underlay_features: list[FeatureObject] = []
     used_color_rules: Set[Tuple[str, str]] = set()
     origin_joins: set[SourceFeatureHash] = set()
+    drawn_middles: dict[SourceFeatureHash, float] = {}
     locus_count: int = 0
     repeat_count: int = 0
     feature_count: int = 0
@@ -421,6 +441,9 @@ def _build_feature_layers(
         if feature_object.feature_hash in shared_hashes:
             feature_object.rendered_instance_index = feature_object.source_feature_index
         origin_joins.update(_place_drawn_parts(feature_object, feature, geometry, transform, origin_length))
+        middle = _drawn_middle(feature_object, origin_length)
+        if middle is not None and feature_object.feature_hash is not None and source_part_count(feature, gb_record) > 1:
+            drawn_middles[feature_object.feature_hash] = middle
         if rendering == "underlay":
             underlay_features.append(feature_object)
         else:
@@ -447,6 +470,7 @@ def _build_feature_layers(
         underlay_features=tuple(underlay_features),
         used_color_rules=frozenset(used_color_rules),
         origin_joins=frozenset(origin_joins),
+        drawn_middles=drawn_middles,
     )
 
 

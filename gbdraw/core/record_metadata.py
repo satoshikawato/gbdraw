@@ -413,6 +413,19 @@ def _mapped_feature_location_parts(
     return tuple(parts)
 
 
+def source_part_count(feature: object, record: object) -> int:
+    """How many parts ``feature``, of the drawn ``record``, has in the record's source: one per part, and two for a
+    part that a crop across the origin draws across the source's origin (``_source_intervals``). The feature
+    catalog writes these parts for the feature (``location_parts``)."""
+
+    coord_base, coord_step = _read_coord_map(record)
+    return len(
+        _mapped_feature_location_parts(
+            feature, coord_base=coord_base, coord_step=coord_step, period=_source_period(record)
+        )
+    )
+
+
 def _copy_source_feature_identity(
     source: object,
     target: object,
