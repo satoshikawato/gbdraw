@@ -227,9 +227,10 @@ export const normalizeDefaultColor = (colorValue) => {
 
 /**
  * The arguments of rgb()/rgba()/hsl()/hsla() as `_is_css_color_function`
- * reads them (three channels, the first a hue for hsl, and an optional alpha),
- * or null when `color` is no such function. No color name holds a parenthesis.
- * @typedef {{ hsl: boolean, channels: string[], alpha: string | null }} CssColorFunction
+ * reads them (three channels, the first a hue for hsl, an optional alpha, and
+ * whether commas separate them), or null when `color` is no such function. No
+ * color name holds a parenthesis.
+ * @typedef {{ hsl: boolean, commas: boolean, channels: string[], alpha: string | null }} CssColorFunction
  * @param {string} color trimmed
  * @returns {CssColorFunction | null}
  */
@@ -239,7 +240,8 @@ const cssColorFunction = (color) => {
   const args = fn[2].trim();
   let channels;
   let alpha;
-  if (args.includes(',')) {
+  const commas = args.includes(',');
+  if (commas) {
     const parts = args.split(',').map((part) => part.trim());
     if (args.includes('/') || (parts.length !== 3 && parts.length !== 4)) return null;
     [channels, alpha] = [parts.slice(0, 3), parts.slice(3)];
@@ -253,7 +255,7 @@ const cssColorFunction = (color) => {
   const hsl = fn[1].toLowerCase().startsWith('hsl');
   const first = hsl ? CSS_HUE : CSS_NUMBER_OR_PERCENT;
   return first.test(channels[0]) && [...channels.slice(1), ...alpha].every((part) => CSS_NUMBER_OR_PERCENT.test(part))
-    ? { hsl, channels, alpha: alpha[0] ?? null }
+    ? { hsl, commas, channels, alpha: alpha[0] ?? null }
     : null;
 };
 
@@ -265,8 +267,12 @@ const HUE_DEGREES = Object.freeze({ deg: 1, grad: 0.9, rad: 180 / Math.PI, turn:
  * The #rrggbb an opaque color names, as CSS computes it (OV-4038, OV-4170): a
  * name of the shared table, #RGB, #RRGGBB, #RGBA or #RRGGBBAA of full alpha, or
  * rgb()/rgba()/hsl()/hsla() of the Default colors domain whose alpha is absent
- * or 1 (100%). Null for anything else; a color with alpha below 1 names no
- * #rrggbb. Read where colors are compared or shown in a color input; a value
+ * or 1 (100%) and that CSS reads. Null for anything else; a color with alpha
+ * below 1 names no #rrggbb, and a function CSS does not read draws none,
+ * though Default colors keep it (OV-4173): CSS reads commas only between rgb()
+ * channels of one kind, all numbers or all percentages, and between hsl()
+ * channels whose saturation and lightness are percentages.
+ * Read where colors are compared or shown in a color input; a value
  * that is saved or sent keeps its spelling (`resolveColorToHex`,
  * `normalizeOptionalHexColor`).
  * @param {unknown} value
@@ -278,6 +284,8 @@ export const opaqueColorHex = (value) => {
   const fn = fullAlpha ? null : cssColorFunction(color);
   if (!fn) return normalizeOptionalHexColor(fullAlpha ? fullAlpha[1] ?? fullAlpha[2] : color);
   if (fn.alpha !== null && !(cssAmount(fn.alpha, 1) >= 1)) return null;
+  const percent = fn.channels.map((channel) => channel.endsWith('%'));
+  if (fn.commas && !(fn.hsl ? percent[1] && percent[2] : percent.every((each) => each === percent[0]))) return null;
   let rgb = fn.channels.map((channel) => cssAmount(channel, 255));
   if (fn.hsl) {
     const unit = /** @type {keyof typeof HUE_DEGREES} */ (/[a-z]+$/i.exec(fn.channels[0])?.[0].toLowerCase() ?? 'deg');

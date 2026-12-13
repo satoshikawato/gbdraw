@@ -1081,6 +1081,25 @@ test('a Legend color Python drew as rgb(), hsl() or #RRGGBBAA, changed and set b
   }
 });
 
+// OV-4038: a paint Python drew in a spelling CSS does not read (Default colors
+// keep it as written) draws no color, so #808080 set through the picker is a
+// change from it: the record of Python's value stays.
+test('a Legend color Python drew as rgb() that CSS does not read, changed and set to the color its numbers name, keeps its record', () => {
+  const { admission } = currentFixture();
+  const mounted = buildSvgRoot();
+  mounted.querySelector('g[data-legend-key]').children[0].setAttribute('fill', 'rgb(50%, 128, 128)');
+  /** @param {string} color */
+  const legendColor = (color) => compileDirectEditorMutationPlan({
+    catalogAdmission: admission,
+    legendEntries: [{ caption: 'CDS', originalCaption: 'CDS', color }],
+    legendColorOverrides: { CDS: color },
+    originalLegendOrder: ['CDS']
+  }).operationsByResult[0];
+  reconcileMountedResult(mounted, legendColor('#ff0000'));
+  reconcileMountedResult(mounted, legendColor('#808080'));
+  assert.ok(serializeNode(mounted).includes('<path fill="#808080" data-gbdraw-base-fill="rgb(50%, 128, 128)"></path>'));
+});
+
 // OV-3951: the executor compares as paint, as Load's writer does (one
 // comparison): a stroke set back to a width or color Python drew in another
 // spelling ("2" for "2.0", a hex for its name) keeps no record and gets
