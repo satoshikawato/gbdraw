@@ -1429,3 +1429,19 @@ def test_session_linear_rows_that_are_not_a_list_read_as_no_rows(tmp_path: Path,
     document = load_session_document(_edited_v41_session(tmp_path, edit))
 
     assert document.to_dict()["renderRequest"] == expected
+
+
+@pytest.mark.parametrize("layout", ([], None, "layout"), ids=("list", "null", "text"))
+def test_a_session_request_layout_that_is_not_an_object_holds_no_alignment(tmp_path: Path, layout) -> None:
+    """As the Web reads it (``request?.layout?.similarityAlignment``); the request decoder judges the layout."""
+
+    from gbdraw.session_io import _validate_alignment_reset_receipt
+
+    path = _edited_v41_session(tmp_path, lambda data: data["renderRequest"].update(layout=layout))
+    data = json.loads(path.read_text(encoding="utf-8"))
+
+    assert _validate_alignment_reset_receipt(data, {}) is None
+    try:
+        load_session_document(path)
+    except ValidationError as refused:
+        assert _web_error(refused)["code"] not in {"UNKNOWN", "VALIDATION_UNCLASSIFIED"}

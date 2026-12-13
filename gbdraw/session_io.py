@@ -1763,6 +1763,14 @@ def _validate_current_comparison_authority(
             )
 
 
+def _similarity_alignment_plan(request: object) -> object:
+    """The stored ``renderRequest.layout.similarityAlignment``, or None where a
+    level is not an object, as the Web reads it (services/session-authority.js)."""
+
+    layout = request.get("layout") if isinstance(request, Mapping) else None
+    return layout.get("similarityAlignment") if isinstance(layout, Mapping) else None
+
+
 def _validate_alignment_reset_receipt(
     session: Mapping[str, object],
     sources: Mapping[str, SessionResourceSource],
@@ -1770,7 +1778,7 @@ def _validate_alignment_reset_receipt(
     """Admit optional artifact restoration history without interpreting render policy."""
     editor = session.get("editorState")
     request = session.get("renderRequest")
-    plan = request.get("layout", {}).get("similarityAlignment") if isinstance(request, Mapping) else None
+    plan = _similarity_alignment_plan(request)
     schema = request.get("schema") if isinstance(request, Mapping) else None
     # One rule with services/session-authority.js: request schema 8 and later.
     if (isinstance(schema, int) and not isinstance(schema, bool) and schema >= 8 and plan
@@ -4684,9 +4692,7 @@ def normalize_current_session_artifacts(
 
     request = session.get("renderRequest")
     editor = session.get("editorState")
-    if (isinstance(request, Mapping)
-            and request.get("layout", {}).get("similarityAlignment") is not None
-            and isinstance(editor, dict)):
+    if _similarity_alignment_plan(request) is not None and isinstance(editor, dict):
         editor.setdefault("alignmentResetReceipt", None)
 
     source_manifest = (
