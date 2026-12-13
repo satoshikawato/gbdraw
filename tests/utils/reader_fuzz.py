@@ -33,6 +33,7 @@ import time
 import tracemalloc
 import traceback
 import zipfile
+import zlib
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
@@ -51,11 +52,13 @@ PROFILE = os.environ.get("GBDRAW_FUZZ_PROFILE", "pr")
 if PROFILE not in {"pr", "fresh"}:
     raise ValueError(f"GBDRAW_FUZZ_PROFILE is 'pr' or 'fresh', not {PROFILE!r}")
 
-# Examples per test. The PR tier keeps the five modules near one minute in one
-# process (the step handoff has the timings); the fresh tier runs in the
-# release tier's slow job, which allows 30 minutes for every slow test.
-PR_EXAMPLES = 20
-FRESH_EXAMPLES = 200
+# Examples per test. A mutated example takes about 5 to 30 ms (GenBank, GFF3,
+# FASTA, Session, 2026-12-14), so 50 keep a module's PR-tier test near one
+# second and every module together well under the minute Core PR allows them.
+# The fresh tier runs once per release in the slow job: 1000 examples take
+# 15 to 50 s a test, so every module together stays near ten minutes.
+PR_EXAMPLES = 50
+FRESH_EXAMPLES = 1000
 
 READER_FUZZ = settings(
     max_examples=FRESH_EXAMPLES if PROFILE == "fresh" else PR_EXAMPLES,
@@ -68,15 +71,18 @@ READER_FUZZ = settings(
     suppress_health_check=[HealthCheck.too_slow, HealthCheck.data_too_large, HealthCheck.large_base_example],
 )
 
-# Bounds of one reader call, from the unmutated fixtures (step handoff E-1 A):
-# the slowest read, a Session container, took about 0.1 s under tracemalloc,
-# and the largest traced peak was about 6 MiB. Each bound is at least twenty
-# times that, so a slow runner does not fail it but a read that grows with a
-# mutated number (a coordinate of 10**20) does.
+# Bounds of one reader call, from the unmutated seed fixtures under
+# tracemalloc (2026-12-14): the slowest read, a process's first GFF3/FASTA
+# read with its lazy imports, took 0.16 s (later reads 1 to 9 ms), and the
+# largest traced peak, a Session file, was 2.6 MiB. The bounds are 30 and 50
+# times those, so a loaded runner does not fail them, but a read that grows
+# with a mutated number (a coordinate of 10**20) does. The time is the
+# process's CPU time: on a loaded machine (load 125 on 32 cores) wall time
+# stalled 20 s on a read that fails in 1 ms, twice in 9000 examples.
 TIME_BOUND_SECONDS = 5.0
-MEMORY_BOUND_BYTES = 256 * 1024 * 1024
-# A backstop for a true hang, which the time bound cannot stop: pytest-timeout
-# fails the whole test. The fresh tier's examples get the same per-example time.
+MEMORY_BOUND_BYTES = 128 * 1024 * 1024
+# A backstop for a hang, which the CPU-time bound neither stops nor sees (a
+# read that waits): pytest-timeout fails the whole test. The fresh tier's examples get the same per-example time.
 TEST_TIMEOUT_SECONDS = 60 + int(TIME_BOUND_SECONDS) * (FRESH_EXAMPLES if PROFILE == "fresh" else PR_EXAMPLES)
 
 UNCLASSIFIED = {"UNKNOWN", "VALIDATION_UNCLASSIFIED"}
@@ -111,7 +117,7 @@ def pass_rule_violation(call: Callable[[], object]) -> Violation | None:
         tracemalloc.start()
     tracemalloc.reset_peak()
     floor = tracemalloc.get_traced_memory()[0]
-    started = time.perf_counter()
+    started = time.process_time()
     violation = None
     try:
         call()
@@ -126,12 +132,12 @@ def pass_rule_violation(call: Callable[[], object]) -> Violation | None:
             f"{type(error).__name__} is not a GbdrawError: {str(error)[:300]!r}; {_origin(error)}", error
         )
     finally:
-        elapsed = time.perf_counter() - started
+        elapsed = time.process_time() - started
         peak = tracemalloc.get_traced_memory()[1] - floor
         if not was_tracing:
             tracemalloc.stop()
     if violation is None and elapsed > TIME_BOUND_SECONDS:
-        violation = Violation(f"the read took {elapsed:.1f} s, over {TIME_BOUND_SECONDS} s", None)
+        violation = Violation(f"the read took {elapsed:.1f} s of CPU time, over {TIME_BOUND_SECONDS} s", None)
     if violation is None and peak > MEMORY_BOUND_BYTES:
         violation = Violation(f"the read traced {peak / 2**20:.0f} MiB, over {MEMORY_BOUND_BYTES / 2**20:.0f} MiB", None)
     return violation
@@ -317,27 +323,28 @@ def _zip_member_edit(draw, data: bytes) -> bytes:
 
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as source:
-            members = [(info, source.read(info)) for info in source.infolist()]
-    except (zipfile.BadZipFile, OSError, ValueError, EOFError):
+            members = [(info.filename, source.read(info)) for info in source.infolist()]
+    except (zipfile.BadZipFile, OSError, ValueError, EOFError, zlib.error):
         return data
     if not members:
         return data
     index = draw(st.integers(0, len(members) - 1))
-    info, content = members[index]
+    name, content = members[index]
     how = draw(st.sampled_from(("content", "drop", "duplicate", "rename")))
     if how == "content":
-        members[index] = (info, _mutated_member(draw, info.filename, content))
+        members[index] = (name, _mutated_member(draw, name, content))
     elif how == "drop":
         del members[index]
     elif how == "duplicate":
-        members.insert(index, (info, content))
+        members.insert(index, (name, content))
     else:
-        renamed = zipfile.ZipInfo(draw(st.sampled_from(("", "../x", "a/" + info.filename, info.filename.upper()))))
-        members[index] = (renamed, content)
+        members[index] = (draw(st.sampled_from(("", "../x", "a/" + name, name.upper()))), content)
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as target:
         for member, member_content in members:
-            target.writestr(member.filename, member_content)
+            # ZipInfo's fixed 1980 timestamp, not the clock: the same draws
+            # must give the same bytes, or Hypothesis cannot replay them.
+            target.writestr(zipfile.ZipInfo(member), member_content, compress_type=zipfile.ZIP_DEFLATED)
     return out.getvalue()
 
 
