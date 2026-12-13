@@ -4417,19 +4417,19 @@
                                 </div>
                                 <!-- Each caption over its field in one cell; a cell whose caption word or hint needs more than a third
                                      of the row takes a line of its own (.field-pairs), and the fields of a row share its bottom. The
-                                     0.25rem gap keeps the fields where the 12-column grid put them; the 2 px inset leaves each caption
+                                     0.25rem gap keeps the fields where the 12-column grid put them; the 2 px start inset leaves each caption
                                      at least the room it had in the header row that the grid had (OV-4272). -->
                                 <div class="field-pairs field-pairs-3 [--field-pairs-gap:0.25rem]">
-                                    <label class="flex flex-col justify-between"><span class="block pl-0.5 mb-1 text-[9px] font-semibold uppercase text-slate-500">{{ t('Feature Type') }}</span>
+                                    <label class="flex flex-col justify-between"><span class="block ps-0.5 mb-1 text-[9px] font-semibold uppercase text-slate-500">{{ t('Feature Type') }}</span>
                                         <select :value="track.query.featureType" @change="setFeatureDensityTrackField(track.id, 'featureType', $event.target.value)" :aria-label="t('Track {id} feature type', { id: track.id })" class="form-input form-input-compact" :disabled="!semanticMutationAvailable">
                                             <option v-if="!featureVisibilityFeatureSuggestions.includes(track.query.featureType)" :value="track.query.featureType">{{ track.query.featureType }}</option>
                                             <option v-for="value in featureVisibilityFeatureSuggestions" :key="`fd-type-${value}`" :value="value">{{ value }}</option>
                                         </select></label>
-                                    <label class="flex flex-col justify-between"><span class="block pl-0.5 mb-1 text-[9px] font-semibold uppercase text-slate-500">{{ t('Qualifier') }}</span>
+                                    <label class="flex flex-col justify-between"><span class="block ps-0.5 mb-1 text-[9px] font-semibold uppercase text-slate-500">{{ t('Qualifier') }}</span>
                                         <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
                                             <input v-committed-value="track.query.qualifier ?? ''" @change="setFeatureDensityTrackField(track.id, 'qualifier', $event.target.value)" :aria-label="t('Track {id} qualifier', { id: track.id })" list="feature-visibility-qualifier-options" :placeholder="t('qualifier')" class="form-input form-input-compact" :disabled="!semanticMutationAvailable" v-hint-width>
                                         </span></label>
-                                    <label class="flex flex-col justify-between"><span class="block pl-0.5 mb-1 text-[9px] font-semibold uppercase text-slate-500">{{ t('Value regex') }}</span>
+                                    <label class="flex flex-col justify-between"><span class="block ps-0.5 mb-1 text-[9px] font-semibold uppercase text-slate-500">{{ t('Value regex') }}</span>
                                         <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
                                             <input dir="ltr" v-committed-value="track.query.value ?? ''" @change="setFeatureDensityTrackField(track.id, 'value', $event.target.value)" :aria-label="t('Track {id} value regex', { id: track.id })" :placeholder="t('value regex')" class="form-input form-input-compact font-mono" :disabled="!semanticMutationAvailable" v-hint-width>
                                         </span></label>
