@@ -436,6 +436,11 @@
         .track-slot-field-pairs > .track-slot-field {
             min-width: auto;
         }
+        /* In the row head, the id and the renderer keep their own heights, centred on their line, as in the head's
+           grid (a select is shorter than the id field; stretched, it would grow to the field's height). */
+        .track-slot-row-head > .track-slot-field-pairs {
+            align-items: center;
+        }
         .track-slot-field-pairs .hint-width-field > [data-hint-width] {
             max-width: 100cqi;
             overflow: clip;

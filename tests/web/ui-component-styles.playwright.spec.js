@@ -322,6 +322,49 @@ test('linear: every visible settings text is 11 px or more and 4.5:1 (UI-06)', a
   expect.soft(result.faintIcons, 'icon-only buttons under 3:1').toEqual([]);
 });
 
+// A .hint-width-field's hidden copy sets the field's width only (OV-4014): with the copy at no height or at its own,
+// every shown cell is as tall, so a select keeps its own height (a select draws its text at the normal line height, its copy at the
+// line height of the text classes). The track row head keeps the renderer select at its own height beside the taller id
+// field, as its grid did.
+test('a field sized by its hidden width copy keeps its own height (OV-4014)', async ({ page }) => {
+  test.setTimeout(240_000);
+  for (const mode of ['circular', 'linear']) {
+    await stackWithEveryRowKind(page, mode);
+    await openAllDetails(page);
+    const result = await page.evaluate(() => {
+      const shown = (element) => element.getClientRects().length > 0;
+      const name = (field) => field.getAttribute('aria-label') || field.id || field.className;
+      const grown = [];
+      for (const cell of document.querySelectorAll('.hint-width-field')) {
+        const copy = cell.querySelector(':scope > [data-hint-width]');
+        const field = cell.querySelector(':scope > :is(input, select)');
+        if (!shown(cell) || !copy || !field) continue;
+        const withCopy = cell.getBoundingClientRect().height;
+        // A copy at no height keeps its width, so the cell's width and its row's wrapping stay as they are.
+        copy.style.height = '0px';
+        const flatCopy = cell.getBoundingClientRect().height;
+        copy.style.height = '';
+        if (Math.abs(withCopy - flatCopy) > 0.01) grown.push(`${name(field)}: ${withCopy} px, ${flatCopy} px with its copy at no height`);
+      }
+      const stretched = [];
+      for (const select of document.querySelectorAll('.track-slot-row-head select')) {
+        if (!shown(select)) continue;
+        const alone = select.cloneNode(true);
+        alone.style.width = `${select.getBoundingClientRect().width}px`;
+        select.closest('.track-slot-row-head').parentElement.append(alone);
+        const own = alone.getBoundingClientRect().height;
+        alone.remove();
+        const height = select.getBoundingClientRect().height;
+        if (Math.abs(height - own) > 0.01) stretched.push(`${name(select)}: ${height} px, ${own} px on its own`);
+      }
+      return { cells: document.querySelectorAll('.hint-width-field').length, grown, stretched };
+    });
+    expect(result.cells, `${mode} hint-width fields`).toBeGreaterThan(20);
+    expect.soft(result.grown, `${mode} cells grown by their copy`).toEqual([]);
+    expect.soft(result.stretched, `${mode} row-head selects stretched`).toEqual([]);
+  }
+});
+
 // GX-01, GX-12: while a Session operation runs, the settings setters refuse edits (and a
 // field bound with v-model would write in the middle of the operation), so every control
 // in the settings panel must look and be disabled, as docs/REFERENCE/web-app.md states;
