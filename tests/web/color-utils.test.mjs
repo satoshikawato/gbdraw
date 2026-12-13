@@ -94,16 +94,32 @@ for (const [spelling, painted] of Object.entries({
   'hsl(0grad, 0%, 50%)': '#808080', 'hsl(0turn 0% 50%)': '#808080', 'hsl(0, 0%, 50%, 100%)': '#808080',
   'rgb(128.4, 128.5, 128.6)': '#808181', 'RGB(128,128,128)': '#808080', 'rgb(128, 128, 128 , 1)': '#808080',
   'rgb(+128, 128, 128)': '#808080', 'rgb(1.28e2, 128, 128)': '#808080', 'rgb(.5e3, 0, 0)': '#ff0000',
-  'hsl(1e1 0% 50%)': '#808080', 'hsl(0E0 0% 50%)': '#808080', 'hsl(0 -10% 50%)': '#808080', 'hsl(0 150% 50%)': '#ff0000'
-})) assert.equal(opaqueColorHex(spelling), painted, spelling);
+  'hsl(1e1 0% 50%)': '#808080', 'hsl(0E0 0% 50%)': '#808080', 'hsl(0 -10% 50%)': '#808080', 'hsl(0 150% 50%)': '#ff0000',
+  // CSS whitespace (space, tab, line feed, carriage return, form feed) separates arguments and surrounds a value.
+  'rgb(128\n128\t128)': '#808080', 'rgb(128\r128\f128)': '#808080', 'rgb(\n128,128,128\t)': '#808080',
+  '\t#808080\n': '#808080', ' gray\r': '#808080', '\frgb(128 128 128) ': '#808080', 'rgb(128.0, 128, 128)': '#808080'
+})) assert.equal(opaqueColorHex(spelling), painted, JSON.stringify(spelling));
 // Chromium ignores these (the element keeps its inherited fill): no color. The
 // reader also answers none for an alpha below 1, `none` and an infinite
 // channel, which Chromium paints, so no two such paints compare as one color.
 for (const spelling of [
   'rgb(50%, 128, 128)', 'rgb(128, 50%, 128)', 'rgb(128, 128, 50%)', 'rgb(50%, 50%, 128)', 'hsl(0, 0, 50)',
   'hsl(0, 0%, 50)', 'hsl(0, 0, 50%)', 'rgb(128, 128, 128 / 1)', 'rgb(128 128, 128)', 'rgb(128,128,128,)',
-  'rgb(,128,128,128)', 'rgb(128,128,128,0.999)', 'rgb(none 128 128)', 'hsl(none 0% 50%)', 'rgb(1e400, 0, 0)'
-]) assert.equal(opaqueColorHex(spelling), null, spelling);
+  'rgb(,128,128,128)', 'rgb(128,128,128,0.999)', 'rgb(none 128 128)', 'hsl(none 0% 50%)', 'rgb(1e400, 0, 0)',
+  // A number that ends in "." is no CSS number, and only CSS whitespace
+  // separates arguments or surrounds a value (not U+00A0, U+3000 the
+  // full-width space, U+2003, U+000B, U+FEFF or U+2028, which JavaScript's
+  // trim() and \s read as spaces).
+  'rgb(128., 128, 128)', 'rgb(128 128. 128)', 'hsl(0. 0% 50%)', 'hsl(0, 0%, 50.%)', 'rgb(128.e0, 128, 128)',
+  'rgb(128 128 128 / 1.)', 'hsl(0.deg 0% 50%)', 'rgb(128\u00a0128\u00a0128)', 'rgb(128,\u00a0128,\u00a0128)',
+  'rgb(128\u3000128\u3000128)', 'rgb(128,\u3000128,\u3000128)', 'rgb(128\u2003128\u2003128)',
+  'rgb(128\u000b128\u000b128)', 'rgb(128\ufeff128\ufeff128)', 'rgb(128\u2028128\u2028128)',
+  'rgb(\u3000128 128 128)', '\u00a0#808080', '#808080\u00a0', '\u3000#808080', '\u00a0gray', 'gray\u3000',
+  '\u3000rgb(128,128,128)', 'rgb(128,128,128)\u3000', '\u00a0rgb(128 128 128)', '\ufeff#808080', ' \u00a0#808080'
+]) {
+  assert.equal(opaqueColorHex(spelling), null, JSON.stringify(spelling));
+  assert.equal(samePaint(spelling, '#808080'), false, JSON.stringify(spelling));
+}
 // A value that is saved or sent keeps its spelling: the reader only compares and shows.
 assert.equal(colorSwatchView('rgb(128, 128, 128)', '#54bcf8').fill, 'rgb(128, 128, 128)');
 assert.equal(colorSwatchView('rgb(128, 128, 128)', '#54bcf8').picker, '#808080');

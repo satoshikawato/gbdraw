@@ -136,11 +136,11 @@ export const estimateColorFactor = (currentColor, minColor, maxColor) => {
 // Two paints that name one opaque color (`opaqueColorHex`: a name and its hex,
 // any letter case, #RGB and #RRGGBB, an alpha digit of full alpha, an opaque
 // rgb() or hsl()). A paint that names no such color compares as written, in
-// any letter case.
+// any letter case, without the CSS whitespace around it.
 /** @param {unknown} left @param {unknown} right */
 export const samePaint = (left, right) => {
   /** @param {unknown} value */
-  const color = (value) => opaqueColorHex(value) ?? String(value ?? '').trim().toLowerCase();
+  const color = (value) => opaqueColorHex(value) ?? cssTrim(value).toLowerCase();
   return color(left) === color(right);
 };
 
@@ -198,7 +198,9 @@ export const isTypeColorValue = (color) => typeof color === 'string' && color.tr
 // color name of the shared table resolved to hex, #RGB, #RGBA, #RRGGBB,
 // #RRGGBBAA, or rgb()/rgba()/hsl()/hsla() with the arguments
 // `_is_css_color_function` reads, both as written. Anything else is null.
-const CSS_NUMBER = String.raw`[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?`;
+// A number as that domain reads it; the group captures a "." with no digit
+// after it, which no CSS number token holds (CSS Syntax 3, 4.3.12).
+const CSS_NUMBER = String.raw`[+-]?(?:\d+(?:\.\d+|(\.))?|\.\d+)(?:[eE][+-]?\d+)?`;
 const CSS_NUMBER_OR_PERCENT = new RegExp(`^${CSS_NUMBER}%?$`);
 const CSS_HUE = new RegExp(`^${CSS_NUMBER}(?:deg|grad|rad|turn)?$`, 'i');
 /**
@@ -225,12 +227,20 @@ export const normalizeDefaultColor = (colorValue) => {
   return cssColorFunction(color) ? color : namedColorHex(color) || null;
 };
 
+// CSS whitespace (CSS Syntax 3, 4.2): JavaScript's trim() and \s also take
+// U+00A0, U+3000 and other spaces, around which a browser draws nothing.
+const CSS_SPACE = '[ \\t\\n\\r\\f]';
+const NOT_CSS_SPACE = new RegExp(`(?!${CSS_SPACE})\\s`);
+const CSS_TRIM = new RegExp(`^${CSS_SPACE}+|${CSS_SPACE}+$`, 'g');
+/** A value without the CSS whitespace around it. @param {unknown} value */
+const cssTrim = (value) => String(value ?? '').replace(CSS_TRIM, '');
 /**
  * The arguments of rgb()/rgba()/hsl()/hsla() as `_is_css_color_function`
- * reads them (three channels, the first a hue for hsl, an optional alpha, and
- * whether commas separate them), or null when `color` is no such function. No
- * color name holds a parenthesis.
- * @typedef {{ hsl: boolean, commas: boolean, channels: string[], alpha: string | null }} CssColorFunction
+ * reads them (three channels, the first a hue for hsl, an optional alpha,
+ * whether commas separate them, and whether CSS reads them as written: every
+ * number a CSS number token and only CSS whitespace between them), or null
+ * when `color` is no such function. No color name holds a parenthesis.
+ * @typedef {{ hsl: boolean, commas: boolean, css: boolean, channels: string[], alpha: string | null }} CssColorFunction
  * @param {string} color trimmed
  * @returns {CssColorFunction | null}
  */
@@ -253,10 +263,13 @@ const cssColorFunction = (color) => {
     if (channels.length !== 3 || (slash >= 0 && alpha.length !== 1)) return null;
   }
   const hsl = fn[1].toLowerCase().startsWith('hsl');
-  const first = hsl ? CSS_HUE : CSS_NUMBER_OR_PERCENT;
-  return first.test(channels[0]) && [...channels.slice(1), ...alpha].every((part) => CSS_NUMBER_OR_PERCENT.test(part))
-    ? { hsl, commas, channels, alpha: alpha[0] ?? null }
-    : null;
+  let css = !NOT_CSS_SPACE.test(fn[2]);
+  for (const [index, part] of [...channels, ...alpha].entries()) {
+    const number = (index === 0 && hsl ? CSS_HUE : CSS_NUMBER_OR_PERCENT).exec(part);
+    if (!number) return null;
+    if (number[1] !== undefined) css = false;
+  }
+  return { hsl, commas, css, channels, alpha: alpha[0] ?? null };
 };
 
 /** A number or percentage argument; a percentage is of `whole`. @param {string} text @param {number} whole */
@@ -267,11 +280,13 @@ const HUE_DEGREES = Object.freeze({ deg: 1, grad: 0.9, rad: 180 / Math.PI, turn:
  * The #rrggbb an opaque color names, as CSS computes it (OV-4038, OV-4170): a
  * name of the shared table, #RGB, #RRGGBB, #RGBA or #RRGGBBAA of full alpha, or
  * rgb()/rgba()/hsl()/hsla() of the Default colors domain whose alpha is absent
- * or 1 (100%) and that CSS reads. Null for anything else; a color with alpha
- * below 1 names no #rrggbb, and a function CSS does not read draws none,
- * though Default colors keep it (OV-4173): CSS reads commas only between rgb()
- * channels of one kind, all numbers or all percentages, and between hsl()
- * channels whose saturation and lightness are percentages.
+ * or 1 (100%) and that CSS reads, with only CSS whitespace around it. Null for
+ * anything else; a color with alpha below 1 names no #rrggbb, and a value CSS
+ * does not read draws none, though Default colors keep it (OV-4173): CSS reads
+ * no number that ends in "." and no space but CSS whitespace, and it reads
+ * commas only between rgb() channels of one kind, all numbers or all
+ * percentages, and between hsl() channels whose saturation and lightness are
+ * percentages.
  * Read where colors are compared or shown in a color input; a value
  * that is saved or sent keeps its spelling (`resolveColorToHex`,
  * `normalizeOptionalHexColor`).
@@ -279,11 +294,12 @@ const HUE_DEGREES = Object.freeze({ deg: 1, grad: 0.9, rad: 180 / Math.PI, turn:
  * @returns {string | null}
  */
 export const opaqueColorHex = (value) => {
-  const color = String(value ?? '').trim();
+  const color = cssTrim(value);
+  if (color !== color.trim()) return null;
   const fullAlpha = /^(#[0-9a-f]{3})f$|^(#[0-9a-f]{6})ff$/i.exec(color);
   const fn = fullAlpha ? null : cssColorFunction(color);
   if (!fn) return normalizeOptionalHexColor(fullAlpha ? fullAlpha[1] ?? fullAlpha[2] : color);
-  if (fn.alpha !== null && !(cssAmount(fn.alpha, 1) >= 1)) return null;
+  if (!fn.css || (fn.alpha !== null && !(cssAmount(fn.alpha, 1) >= 1))) return null;
   const percent = fn.channels.map((channel) => channel.endsWith('%'));
   if (fn.commas && !(fn.hsl ? percent[1] && percent[2] : percent.every((each) => each === percent[0]))) return null;
   let rgb = fn.channels.map((channel) => cssAmount(channel, 255));
