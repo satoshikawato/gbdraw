@@ -32,7 +32,7 @@ const { createFeatureColorActions } = await import(
   pathToFileURL(join(tempDir, 'app', 'feature-editor', 'color-actions.js'))
 );
 const { getFeatureColorRuleHash } = await import(pathToFileURL(join(tempDir, 'services', 'feature-utils.js')));
-const { colorRuleLegendGroups, legendRowRules, ruleCommitLegendRows } = await import(pathToFileURL(join(tempDir, 'services', 'specific-color-rules.js')));
+const { colorRuleLegendGroups, legendRowRules, ruleCommitLegendRows, ruleRowId } = await import(pathToFileURL(join(tempDir, 'services', 'specific-color-rules.js')));
 const { diagnosticError } = await import(pathToFileURL(join(tempDir, 'utils', 'error-normalization.js')));
 
 assert.doesNotMatch(colorActionsSource, /serializeCleanSvg|results\.value\[[^\]]+\]\s*=/);
@@ -257,8 +257,10 @@ manualSpecificRules.splice(0);
 legendEntries.value = [{ caption: 'Core', color: '#111111' }];
 Object.assign(featureStyleScopeDialog, { show: true, feat: featureA, color: '#abcdef', legendName: 'Core' });
 await actions.handleColorScopeChoice('caption');
-assert.deepEqual(committedLegendIntents.at(-1), [{ caption: 'Core', color: '#111111' }]);
-assert.equal(legendColorOverrides.Core, '#abcdef');
+assert.deepEqual(committedLegendIntents.at(-1), [{ caption: 'Core' }], 'the listed row, by its key alone (its color is read from the Legend)');
+// The replaced row's color goes to the first row the new rules draw: its selector's id, never the name `Core`.
+assert.equal(legendColorOverrides[ruleRowId(manualSpecificRules[0])], '#abcdef');
+assert.equal(legendColorOverrides.Core, undefined);
 
 // A partial group or a new caption cannot adopt an unrelated existing row.
 manualSpecificRules.splice(0);
