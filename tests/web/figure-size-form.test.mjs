@@ -34,7 +34,7 @@ test('the size labels and help of the page take the unit word of a size from Pyt
   const page = readFileSync(new URL('../../gbdraw/web/index.html', import.meta.url), 'utf8');
   const calls = [...page.matchAll(/\bt\('((?:[^'\\]|\\.)*)'(?:,\s*(\{[^{}]*\}))?\)/g)];
   assert.deepEqual(calls.map(([, key]) => key).filter((key) => /\bin px[.,]|\(px\)|\} px\b/.test(key)), []);
-  const filled = calls.filter(([, key]) => key.includes('{unit}'));
+  const filled = calls.filter(([, key, values]) => key.includes('{unit}') && !/\bCODE_TEXT\.radiusFactorUnit\b/.test(values ?? ''));
   assert.equal(filled.length, 10);
   for (const [, key, values] of filled) assert.match(values ?? '', /\bunit: SVG_SIZE_UNIT\b/, key);
   assert.equal(SVG_SIZE_UNIT, 'px');

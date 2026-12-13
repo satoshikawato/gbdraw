@@ -347,11 +347,11 @@ test('the dialog lists a row\'s settings as the shown language lists items, with
 // a row's settings, reason and note and a record's line when it shows them, from Python's data, never at its opening.
 test('a language that arrives while the dialog is open words its rows and record lines', async () => {
   const japanese = {
-    'Does not fit down to {size} pt': '{size} pt まで小さくしても収まりません',
+    'Does not fit down to {size} {unit}': '{size} {unit} まで小さくしても収まりません',
     '{count} leader pair still crosses.': '引き出し線 {count} 組がまだ交差しています。',
     '{count} leader pairs still cross.': '引き出し線 {count} 組がまだ交差しています。',
-    '{record}: {count} outer label at {size} pt ({counts})': '{record}：外側ラベル {count} 個（{size} pt、{counts}）',
-    '{record}: {count} outer labels at {size} pt ({counts})': '{record}：外側ラベル {count} 個（{size} pt、{counts}）',
+    '{record}: {count} outer label at {size} {unit} ({counts})': '{record}：外側ラベル {count} 個（{size} {unit}、{counts}）',
+    '{record}: {count} outer labels at {size} {unit} ({counts})': '{record}：外側ラベル {count} 個（{size} {unit}、{counts}）',
     '{count} label pair overlaps': 'ラベル {count} 組が重なっています',
     '{count} label pairs overlap': 'ラベル {count} 組が重なっています',
     '{count} leader pair crosses': '引き出し線 {count} 組が交差しています',
@@ -378,14 +378,14 @@ test('a language that arrives while the dialog is open words its rows and record
       return [settings.settingsText(), font.reason?.(), notice.note?.(), failed.reason?.(),
         dialog.labelFitDialog.records[0].line()];
     };
-    assert.deepEqual(texts(), ['Outer Y Offset 1,500 px, Label Mode Out', 'Does not fit down to 6 pt',
-      '3 leader pairs still cross.', 'failed (en)', '{record}: 80 outer labels at 18 pt (3 label pairs overlap and 5 leader pairs cross)']);
+    assert.deepEqual(texts(), ['Outer Y Offset 1,500 px, Label Mode Out', 'Does not fit down to 6 px',
+      '3 leader pairs still cross.', 'failed (en)', '{record}: 80 outer labels at 18 px (3 label pairs overlap and 5 leader pairs cross)']);
     await setUiLocale('fa', async () => ({ default: {} }));
     assert.match(texts()[0], /1,500 px\u2069\u060C \u2068Label Mode Out/u);
     assert.equal(texts()[3], 'failed (fa)');
     await setUiLocale('ja', async () => ({ default: japanese }));
-    assert.deepEqual(texts().slice(1), ['6 pt まで小さくしても収まりません', '引き出し線 3 組がまだ交差しています。', 'failed (ja)',
-      '{record}：外側ラベル 80 個（18 pt、ラベル 3 組が重なっています、引き出し線 5 組が交差しています）']);
+    assert.deepEqual(texts().slice(1), ['6 px まで小さくしても収まりません', '引き出し線 3 組がまだ交差しています。', 'failed (ja)',
+      '{record}：外側ラベル 80 個（18 px、ラベル 3 組が重なっています、引き出し線 5 組が交差しています）']);
   } finally {
     await setUiLocale(SOURCE_LOCALE);
     globalThis.document = page;
