@@ -2073,7 +2073,9 @@ ORIGIN
   expect(linearDrawing.webFiles.bindings.linearSeqs[0].gb.name).toBe(
     'inactive-linear-layout.gbk'
   );
-  expect(circularDrawing.webFiles.bindings.circularSources[0].gb.resourceId).toBe(
+  // Equal bytes under two names are two resources: a resource is shared only between files of one name, the name the
+  // readers read (a depth file's format comes from it).
+  expect(circularDrawing.webFiles.bindings.circularSources[0].gb.resourceId).not.toBe(
     linearDrawing.webFiles.bindings.linearSeqs[0].gb.resourceId
   );
   expect(circularDrawing.editorState).toEqual(expect.any(Object));
