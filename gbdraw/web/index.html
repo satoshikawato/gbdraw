@@ -6073,7 +6073,7 @@
                                     </div>
                                 </div>
 
-                                <specific-rule-rows :rules="manualSpecificRules" :feature-keys="featureKeys" :available="semanticMutationAvailable"
+                                <specific-rule-rows :rules="manualSpecificRules" :feature-keys="featureKeys" :available="semanticMutationAvailable" :type-colors="currentColors"
                                     :pattern-text="specificRulePattern" :pattern-draft="specificRulePatternDraft" :field-id="specificRulePatternFieldId"
                                     @set-field="setSpecificRuleField" @move-up="moveSpecificRuleUp" @move-down="moveSpecificRuleDown" @remove="removeSpecificRule"
                                     @edit-pattern="editSpecificRulePattern" @retry-pattern="retrySpecificRulePattern" @revert-pattern="revertSpecificRulePattern"></specific-rule-rows>
@@ -8083,7 +8083,7 @@
                                                    class="h-7 w-10 cursor-pointer rounded border border-slate-300 p-0">
                                             <span id="preview-legend-color-value" :class="previewItemView.swatch.none ? 'text-xs text-slate-600' : 'match-mono'" :data-color-none="previewItemView.swatch.none ? '' : null">{{ previewItemView.swatch.label }}</span>
                                         </div>
-                                        <p v-if="previewItemView.defaultColorLine || previewItemView.colorSource" class="match-muted mt-1" data-preview-legend-color-source><default-color-scope-line v-if="previewItemView.defaultColorLine" :line="previewItemView.defaultColorLine"></default-color-scope-line><template v-else>{{ previewItemView.colorSource }}</template></p>
+                                        <p v-if="previewItemView.defaultColorLines.length || previewItemView.colorSource" class="match-muted mt-1" data-preview-legend-color-source><template v-if="previewItemView.defaultColorLines.length"><template v-for="(line, lineIndex) in previewItemView.defaultColorLines" :key="line.type"><template v-if="lineIndex">{{ sentenceSeparator() }}</template><default-color-scope-line :line="line"></default-color-scope-line></template></template><template v-else>{{ previewItemView.colorSource }}</template></p>
                                         <ul v-if="previewItemView.ruleLines.length" class="mt-1 space-y-0.5 text-xs text-slate-700">
                                             <li v-for="line in previewItemView.ruleLines" :key="line" class="match-mono flex items-start gap-1"><i class="ph ph-funnel mt-0.5" aria-hidden="true"></i><span>{{ line }}</span></li>
                                         </ul>
@@ -8605,7 +8605,7 @@
                     </choice-dialog>
 
                     <!-- Feature Style Scope Dialog: the narrow scope first, the shared scopes grouped -->
-                    <choice-dialog v-if="featureStyleScopeDialog.show" :busy="dialogChoicePending" labelledby="feature-style-scope-title"
+                    <choice-dialog v-if="featureStyleScopeDialog.show" :busy="dialogChoicePending" :error="errorLog" labelledby="feature-style-scope-title"
                          @cancel="handleFeatureStyleScopeChoice('cancel')" @keydown.tab="trapDialogFocus"
                          class="fixed inset-0 bg-black/50 z-[60] flex items-center justify-center">
                             <h3 id="feature-style-scope-title" class="text-lg font-bold text-slate-800 mb-3">
@@ -8634,13 +8634,13 @@
                                 <button v-if="featureStyleScopeDialog.siblingCount > 0"
                                         @click="handleFeatureStyleScopeChoice('caption')"
                                         data-history-managed
-                                        :aria-describedby="featureStyleScopeDialog.defaultColorType ? 'feature-style-scope-default-color' : null"
+                                        :aria-describedby="featureStyleScopeDialog.defaultColorChanges.length ? 'feature-style-scope-default-color' : null"
                                         class="choice-option" :disabled="!semanticMutationAvailable">
                                     <i class="ph ph-list-bullets" aria-hidden="true"></i>
                                     <span>{{ t('Legend item "{name}" ({count})', { name: shownLegendName(featureStyleScopeDialog.legendName), count: featureStyleScopeDialog.siblingCount + 1 }) }}</span>
                                 </button>
-                                <p v-if="featureStyleScopeDialog.siblingCount > 0 && featureStyleScopeDialog.defaultColorType" id="feature-style-scope-default-color" data-default-color-scope-line class="choice-option-note">
-                                    <default-color-scope-line :line="defaultColorScopeLine(featureStyleScopeDialog.defaultColorType, featureStyleScopeDialog.replacedDefaultColor)"></default-color-scope-line>
+                                <p v-if="featureStyleScopeDialog.siblingCount > 0 && featureStyleScopeDialog.defaultColorChanges.length" id="feature-style-scope-default-color" data-default-color-scope-line class="choice-option-note">
+                                    <template v-for="(change, changeIndex) in featureStyleScopeDialog.defaultColorChanges" :key="change.type"><template v-if="changeIndex">{{ sentenceSeparator() }}</template><default-color-scope-line :line="defaultColorScopeLine(change)"></default-color-scope-line></template>
                                     <template v-if="hasPendingPaletteDraft">{{ sentenceSeparator() }}{{ t('Applies now, also over the queued palette.') }}</template>
                                 </p>
 
@@ -8680,7 +8680,7 @@
                     </choice-dialog>
 
                     <!-- Legend Rename Dialog -->
-                    <choice-dialog v-if="legendRenameDialog.show" :busy="dialogChoicePending" labelledby="legend-rename-title" describedby="legend-rename-description"
+                    <choice-dialog v-if="legendRenameDialog.show" :busy="dialogChoicePending" :error="errorLog" labelledby="legend-rename-title" describedby="legend-rename-description"
                          @cancel="handleLegendRenameChoice('cancel')" @keydown.tab="trapDialogFocus"
                          class="fixed inset-0 bg-black/50 z-[65] flex items-center justify-center">
                             <h3 id="legend-rename-title" class="text-lg font-bold text-slate-800 mb-2">
@@ -8794,7 +8794,7 @@
                     </choice-dialog>
 
                     <!-- Reset Color Dialog -->
-                    <choice-dialog v-if="resetColorDialog.show" :busy="dialogChoicePending" labelledby="reset-color-title" describedby="reset-color-description"
+                    <choice-dialog v-if="resetColorDialog.show" :busy="dialogChoicePending" :error="errorLog" labelledby="reset-color-title" describedby="reset-color-description"
                          @cancel="handleResetColorChoice('cancel')" @keydown.tab="trapDialogFocus"
                          class="fixed inset-0 bg-black/50 z-[60] flex items-center justify-center">
                             <h3 id="reset-color-title" class="text-lg font-bold text-slate-800 mb-2">{{ t('Reset Fill Color') }}</h3>
@@ -10498,6 +10498,7 @@
         <div ref="panel" role="dialog" aria-modal="true" :aria-labelledby="labelledby" :aria-describedby="describedby" tabindex="-1"
              :aria-busy="busy ? 'true' : null" class="bg-white rounded-xl shadow-2xl p-6 mx-4" :class="wide ? 'w-full max-w-4xl' : 'max-w-md'">
             <fieldset :disabled="busy" class="contents [&_button:disabled]:opacity-60 [&_button:disabled]:cursor-wait"><slot></slot></fieldset>
+            <operation-error v-if="choiceError" compact :error="choiceError" class="mt-3"></operation-error>
             <p v-if="busy" role="status" class="mt-3 text-xs text-slate-500">{{ busyStatus || t('Applying an edit…') }}</p>
         </div>
     </div>
@@ -10533,13 +10534,14 @@
 <script type="text/x-template" id="specific-rule-rows-template">
 <div class="space-y-1 mb-3">
     <div v-for="(rule, i) in rules" :key="fieldId(rule)" data-color-rule-row class="flex items-start gap-1 bg-white p-1 rounded border border-slate-200 text-[10px]">
-        <input type="color" v-committed-value="rule.color" @change="$emit('set-field', i, 'color', $event.target.value, $event.target)" :aria-label="t('Color rule {n} color', { n: i + 1 })" class="h-6 w-6 shrink-0 p-0 border rounded cursor-pointer" :disabled="!available">
+        <input type="color" v-committed-value="ruleSwatch(rule)" @change="$emit('set-field', i, 'color', $event.target.value, $event.target)" :aria-label="t('Color rule {n} color', { n: i + 1 })" class="h-6 w-6 shrink-0 p-0 border rounded cursor-pointer" :disabled="!available">
         <div class="min-w-0 flex-1">
         <details data-color-rule-editor>
             <summary class="flex min-w-0 cursor-pointer items-center gap-1 py-1 text-slate-700">
                 <span class="min-w-0 truncate"><span class="text-slate-500">{{ rule.feat }} ·</span> {{ rule.qual }} = <span dir="ltr" class="font-mono">{{ patternText(rule) }}</span></span>
                 <span v-if="patternDraft(rule)" class="shrink-0 font-semibold text-amber-700">{{ t('Not applied') }}</span>
                 <span v-else-if="rule.cap" class="ms-auto max-w-[40%] shrink-0 truncate text-slate-500" :title="rule.cap">{{ rule.cap }}</span>
+                <span v-if="!patternDraft(rule) && followsTypeColor(rule)" data-type-color-tag class="shrink-0 rounded bg-slate-100 px-1 text-slate-600" :class="{ 'ms-auto': !rule.cap }">{{ t('Palette color') }}</span>
             </summary>
             <div class="mt-1 space-y-1">
                 <div class="grid grid-cols-2 gap-1">

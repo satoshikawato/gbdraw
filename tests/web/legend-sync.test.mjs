@@ -15,6 +15,8 @@ await cp(join(repoRoot, 'gbdraw', 'web', 'js', 'contracts'), join(tempRoot, 'con
 await cp(join(repoRoot, 'gbdraw', 'web', 'js', 'config.js'), join(tempRoot, 'config.js'));
 // track-slot-display.js reads the generated size-class boundaries.
 await cp(join(repoRoot, 'gbdraw', 'web', 'js', 'mode-profiles.generated.js'), join(tempRoot, 'mode-profiles.generated.js'));
+// specific-color-rules.js reads the earlier palette rows a saved reset rule may be written in.
+await cp(join(repoRoot, 'gbdraw', 'web', 'js', 'mode-slice-defaults.generated.js'), join(tempRoot, 'mode-slice-defaults.generated.js'));
 await writeFile(join(tempRoot, 'package.json'), '{"type":"module"}\n', 'utf8');
 
 const {
@@ -132,7 +134,7 @@ const rules = [
   { feat: 'CDS', qual: 'gene', val: 'a', color: '#112233', cap: 'Shared' },
   { feat: 'CDS', qual: 'product', val: 'b', color: '#112233', cap: 'Shared' }
 ];
-const desired = buildLegendIntents(rules).intents;
+const desired = buildLegendIntents(rules, { palette: {}, types: [] }).intents;
 assert.deepEqual(desired, [{ caption: 'Shared', color: '#112233' }]);
 
 const first = diffLegendIntents([], desired);
@@ -153,7 +155,7 @@ assert.deepEqual(second, {
 assert.deepEqual(buildLegendIntents([
   { feat: 'CDS', qual: 'gene', val: 'a', color: '#112233', cap: 'Historical [#112233]' },
   { feat: 'CDS', qual: 'gene', val: 'b', color: '#445566', cap: 'Historical [#445566]' }
-]).intents, [
+], { palette: {}, types: [] }).intents, [
   { caption: 'Historical [#112233]', color: '#112233' },
   { caption: 'Historical [#445566]', color: '#445566' }
 ]);
@@ -1060,7 +1062,7 @@ const mockLegendEntry = (caption, color, x) => {
     prepared.apply();
     const leaves = legendEditConfigLeaves({
       legendEntries: state.legendEntries.value, deletedLegendEntries: [], dormantLegendEntries: state.dormantLegendEntries.value,
-      originalLegendOrder: state.originalLegendOrder.value, pythonRowKeys: state.originalLegendOrder.value, rules: [],
+      originalLegendOrder: state.originalLegendOrder.value, pythonRowKeys: state.originalLegendOrder.value, rules: [], results: { renderedFeaturesByResult: [[]], palette: {} },
       canvasPadding: { top: 0, right: 0, bottom: 0, left: 0 }
     });
     return {
@@ -1413,6 +1415,35 @@ const mockLegendEntry = (caption, color, x) => {
   deletedSwatch.removeAttribute('stroke');
   deletedSwatch.removeAttribute('stroke-width');
   assert.deepEqual(keepBoth(), { keepBothName: 'Beta', targetNameAfter: null, restores: true }, 'one swatch: one row, restored');
+}
+
+// OV-4135 (PD-OI-061 scenario revision 5): Keep both names the rows by the
+// swatches the displayed Result shows when the dialog asks. A type's default
+// color set from the Legend item popup recolors the Result's swatch without
+// a Legend row change; the names read before it are not the rows' swatches.
+{
+  const ref = (value) => ({ value });
+  const svg = new MockElement('svg');
+  const legend = new MockElement('g', { id: 'legend' });
+  const featureLegend = new MockElement('g', { id: 'feature_legend' });
+  const typeRow = mockLegendEntry('tRNA', '#e8b441', 0);
+  featureLegend.appendChild(typeRow);
+  featureLegend.appendChild(mockLegendEntry('beta', '#e8b441', 70));
+  legend.appendChild(featureLegend);
+  svg.appendChild(legend);
+  const state = {
+    results: ref([]), selectedResultIndex: ref(0), svgContainer: ref({ querySelector: () => svg }), adv: {},
+    displayedResultMetadata: () => null, legendKeyIsStale: () => false, extractedFeatures: ref([]),
+    legendEntries: ref(['tRNA', 'beta'].map((caption) => ({ caption, originalCaption: caption, color: '#e8b441', featureIds: [] }))),
+    deletedLegendEntries: ref([]), dormantLegendEntries: ref([]), originalLegendOrder: ref(['tRNA', 'beta']), originalLegendColors: ref({}),
+    legendStrokeOverrides: {}, legendColorOverrides: {}, manualSpecificRules: [], skipCaptureBaseConfig: ref(false)
+  };
+  const actions = createLegendEntryActions({ state: withDrawings(state), readLegendRowColors: (drawing) => displayedLegendRowColors(NO_DISPLAYED_RESULT, drawing, []) });
+  actions.readLegendRowNames();
+  typeRow.querySelector('path').setAttribute('fill', '#123456');
+  assert.deepEqual(actions.keepBothNamesOf({ name: 'tRNA', renamedKey: 'beta', targetKey: 'tRNA', color: '#e8b441' }),
+    { keepBothName: 'tRNA (2)', targetNameAfter: 'tRNA (1)', restores: false },
+    'two swatches: two rows, numbered in Legend order');
 }
 
 {

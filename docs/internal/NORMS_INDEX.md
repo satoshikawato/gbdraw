@@ -432,11 +432,13 @@ under "Cited ids without a record".
   - `tests/web/feature-color-actions.test.mjs`
   - `tests/web/feature-identity-overrides.playwright.spec.js`
   - `tests/web/legend-row-names.test.mjs`
+  - `tests/web/legend-sync.test.mjs`
   - `tests/web/legend-zero-shift.playwright.spec.js`
   - `tests/web/live-generate-parity-legend.playwright.spec.js`
   - `tests/web/mode-scoped-session.test.mjs`
   - `tests/web/preview-item-popup.test.mjs`
   - `tests/web/source-legend-reconciliation.playwright.spec.js`
+  - `tests/web/specific-color-actions.test.mjs`
   - `tests/web/svg-result-ingestion.test.mjs`
 
 - [PD-OI-062](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-062-batch-live-edits-projected-on-result-mount): Batch live edits projected on Result mount. ACCEPTED, concern `web.batch.live-edit-projection`, scenario revision 1.
@@ -975,6 +977,10 @@ under "Cited ids without a record".
 - [PD-OI-2193](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2193-load-drops-a-session-27-50-circular-requests-linear-comparisons-with-one-dialog-line): Load drops a Session 27-50 Circular request's Linear comparisons with one dialog line. ACCEPTED, concern `web.session.legacy-circular-linear-comparisons`, scenario revision 1.
 
 - [PD-OI-2194](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2194-leave-out-a-feature-density-track-that-no-feature-matches): Leave out a feature density track that no feature matches. ACCEPTED, concern `diagram-generation.feature-density-empty-track`, scenario revision 1.
+
+- [PD-OI-2201](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2201-the-types-palette-color-is-a-value-of-the-color-column): The type's palette color is a value of the color column. ACCEPTED, concern `styles.specific-color-type-color-value`, scenario revision 1.
+  - `tests/web/linear-multi-record.playwright.spec.js`
+  - `tests/web/specific-color-actions.test.mjs`
 
 ### Cited ids without a record
 

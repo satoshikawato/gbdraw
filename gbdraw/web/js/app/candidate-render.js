@@ -3,14 +3,14 @@
 /** @import { GenerationResponse } from '../services/diagram-generation.js' */
 /** @import { LegendStrokeOperation, LegendStrokeReach, SavedFeatureColorEdit, SavedStrokeEdit, SvgAdmissionRuntime, SvgResultEntry, SvgResultTransform } from '../services/svg-result-ingestion.js' */
 /** @import { PythonLegendKey, PythonLegendRow, RenderedFeatureId, SwatchColor } from '../services/legend-svg.js' */
-/** @import { FeatureLegendRow, LegendRowContext, LegendRowFeature, SpecificColorRule } from '../services/specific-color-rules.js' */
+/** @import { FeatureLegendRow, FeatureTypeColors, LegendRowContext, LegendRowFeature, SpecificColorRule } from '../services/specific-color-rules.js' */
 /** @import { DrawnTrack, TrackLegendRows } from '../services/track-legend-rows.js' */
 /** @import { DrawingState, WebState } from '../state.js' */
 /** @import { ShownSetLegend } from '../services/artifact-slot.js' */
 /** @import { LegendCaption, UserLegendColor } from '../services/drawing/paint.js' */
 /** @import { DisplayedLegendState } from '../services/feature-visibility.js' */
 /** @import { AddressedFeature } from '../services/feature-override-identity.js' */
-import { appliedFeatureColors, paletteFeatureColor, readCommittedPaint, samePaint } from '../utils/color-utils.js';
+import { appliedFeatureColors, paletteFeatureColor, readCommittedPaint, ruleFill, samePaint } from '../utils/color-utils.js';
 import { hasOwnEntry } from '../utils/own-entry.js';
 import { defaultLegendKeyOrder, isLegendOrderEdited, ownLegendColor } from '../services/legend-svg.js';
 import { legendEntryKey } from '../services/drawing/paint.js';
@@ -18,7 +18,7 @@ import { cloneJsonValue } from '../services/json-clone.js';
 import { featureRowTargets, overrideKeyTargets } from '../services/feature-catalog.js';
 import { labelSourceTextsByResult, recordLabelSourceTexts } from '../services/preview-affordances.js';
 import { ruleMatcher } from '../services/rule-matchers.js';
-import { NO_DRAWN_FEATURES, drawnFeatureRowKeys, drawnRuleMatches, featureColorEditColor, inRuleGroup, legendRowType, ruleLegendCaptions } from '../services/specific-color-rules.js';
+import { drawnFeatureRowKeys, drawnRuleMatches, featureColorEditColor, inRuleGroup, legendRowType, resultLegendRowContexts, resultsRuleRowKeys, ruleLegendCaptions, ruleRowFills } from '../services/specific-color-rules.js';
 import { trackLegendRows, trackRowColor } from '../services/track-legend-rows.js';
 import { recordStructuralMetric } from '../services/runtime-test-hooks.js';
 import { displayedLegendRowContext, resolveFeatureDrawn } from '../services/feature-visibility.js';
@@ -51,9 +51,10 @@ import { draftLegendRows, normalizedLegendEntries } from '../services/legend-dra
  * @property {Record<string, unknown>} [legendColorOverrides]
  * @property {Record<string, SavedStrokeEdit>} [legendStrokeOverrides]
  * @property {readonly Partial<SpecificColorRule>[]} [manualSpecificRules]
- * @property {Record<string, string>} [paletteColors] The type colors the Results are drawn with
- *   (`appliedFeatureColors` of the palette the render draws), which decide the Legend row of a feature
- *   whose rule is named like its type's "other" row; a live preview reads its own.
+ * @property {FeatureTypeColors} paletteColors The type colors the Results were drawn in (Generate's: its request's,
+ *   `appliedFeatureColors` of the palette the render draws), in which each Result's rule rows are keyed with the
+ *   features it renders (`resultLegendRowContexts`) and the Legend row of each feature is decided (a rule named like
+ *   its type's "other" row); a live preview keys them in its own palette and features, read from the same owners.
  * @property {string[] | null} [replayDefaultLegendOrder]
  * @property {SvgResultTransform[]} [resultTransforms] One transform per Result, by index.
  * @property {SvgResultTransform | null} [transformSvg] A transform applied to every Result.
@@ -123,11 +124,13 @@ const normalizePaint = (value, label) => {
   throw new Error(`Invalid ${label} override in the committed editor state.`);
 };
 
-// A feature's palette fill (`paletteFeatureColor`); null keeps what Python
-// drew, for a palette with neither the type nor a `default`.
-/** @param {Readonly<Record<string, string>>} palette @param {unknown} type */
-const paletteFill = (palette, type) => {
-  const color = paletteFeatureColor(palette, type);
+// A feature's fill: the one its rule draws it in (`ruleFill`: a rule of the
+// type color value, its type's), else, without a rule, its palette fill
+// (`paletteFeatureColor`); null keeps what Python drew, for a palette with
+// neither the type nor a `default`.
+/** @param {Readonly<Record<string, string>>} palette @param {unknown} type @param {Partial<SpecificColorRule> | null} rule */
+const featureFill = (palette, type, rule) => {
+  const color = rule ? ruleFill(rule.color, type, palette) : paletteFeatureColor(palette, type);
   return color === undefined ? null : normalizePaint(color, 'feature fill');
 };
 
@@ -272,17 +275,17 @@ export const editLegendRow = (override, rules) => {
 // lists (`LegendStrokeReach`): the features with a stroke edit of their own,
 // and the row each feature the Result draws is in (`drawnFeatureRowKeys`),
 // keyed by the executor against the Result's own Python rows. The features
-// are the live preview's (the displayed Result's, whose matches the rule
-// preparation holds), else each Result's catalog features, whose matches a
-// render prepares before its commit (app/run-analysis.js).
+// and type colors are the Result's Legend state (`compiledRuleRowContexts`:
+// the live preview's, else each Result's catalog features, whose matches a
+// render prepares before its commit, app/run-analysis.js).
 /**
- * @param {{ operationsByResult: readonly MutableOperations[], catalogAdmission: EditorAddressing,
- *   livePreview: LivePreview | null, rules: readonly Partial<SpecificColorRule>[], originalLegendOrder: readonly string[],
- *   paletteColors: Record<string, string>, editRows: ReadonlyMap<RenderedFeatureId, FeatureLegendRow> }} source
- *   `editRows`: the row a color edit puts each rendered feature in (`editLegendRow`).
+ * @param {{ operationsByResult: readonly MutableOperations[], contexts: readonly LegendRowContext[],
+ *   editRows: ReadonlyMap<RenderedFeatureId, FeatureLegendRow> }} source
+ *   `contexts`: each Result's Legend state, by index; `editRows`: the row a color edit puts each rendered feature in
+ *   (`editLegendRow`).
  * @returns {(resultIndex: number) => Pick<LegendStrokeReach, 'ownStrokeIds' | 'featureRows'>}
  */
-const strokeReachesOf = ({ operationsByResult, catalogAdmission, livePreview, rules, originalLegendOrder, paletteColors, editRows }) => {
+const strokeReachesOf = ({ operationsByResult, contexts, editRows }) => {
   /** @type {Map<number, Pick<LegendStrokeReach, 'ownStrokeIds' | 'featureRows'>>} */
   const byResult = new Map();
   /** @param {LegendRowFeature} feature */
@@ -290,17 +293,14 @@ const strokeReachesOf = ({ operationsByResult, catalogAdmission, livePreview, ru
   return (resultIndex) => {
     const known = byResult.get(resultIndex);
     if (known) return known;
+    const context = contexts[resultIndex];
     /** @type {LegendRowFeature[]} */
-    const features = [...(livePreview
-      ? livePreview.features ?? []
-      : catalogAdmission.renderedFeaturesByResult[resultIndex]?.values() ?? [])];
+    const features = [...(context.features ?? [])];
     const reach = {
       ownStrokeIds: operationsByResult[resultIndex].featureStrokes.map(({ renderedId }) => /** @type {RenderedFeatureId} */ (renderedId)),
       /** @param {ReadonlyMap<PythonLegendKey, PythonLegendRow>} pythonRows */
       featureRows: (pythonRows) => {
-        const rows = drawnFeatureRowKeys({
-          rules, pythonRows, features, palette: paletteColors, originalLegendOrder: [...originalLegendOrder]
-        }, { editRowOf });
+        const rows = drawnFeatureRowKeys({ ...context, pythonRows, features }, { editRowOf });
         return features.flatMap((feature) => {
           const id = /** @type {RenderedFeatureId} */ (text(feature.svg_id));
           return id ? [/** @type {const} */ ([id, rows.keyOf(feature)])] : [];
@@ -364,9 +364,14 @@ export const draftLegendRowColors = ({ rules, pythonRows = new Map(), features =
   // is never read as a miss.
   /** @type {(rule: Partial<SpecificColorRule>) => boolean} */
   const draws = ruleMatches ? (rule) => !ruleMatches.known || ruleMatches.rows.drawsRow(rule) : () => false;
+  // A rule of the type color value colors its row in its type's color (`ruleRowFills`).
+  const fills = { palette: paletteColors, types: [...drawnTypes] };
   rules.forEach((rule) => {
-    const key = text(rule?.cap) && draws(rule) ? rowOf(rule) : null;
-    if (key && !ruleColors.has(key)) ruleColors.set(key, text(rule.color));
+    if (!text(rule?.cap) || !draws(rule)) return;
+    ruleRowFills(rule, fills).forEach((row) => {
+      const key = rowOf(row);
+      if (!ruleColors.has(key)) ruleColors.set(key, text(row.color));
+    });
   });
   return {
     ruleCaptions: [...ruleColors.keys()],
@@ -562,13 +567,74 @@ const renderedResultIndexes = (catalogAdmission, renderedId) => (
 );
 
 
+// The Legend state of each Result a compile keys its rule rows in: the live
+// draft's displayed Result (one state for every Result), else (Generate
+// compiles before it reads Python's rows) each Result in the features its
+// catalog admission renders and the type colors it was drawn in, keyed alone,
+// as Python keys each Result of a batch (`resultLegendRowContexts`, which
+// reads a Result's features when a key reads them: a compile without a
+// captioned rule reads none). Without Python's rows, the key is the one the
+// rule table allocates, which is the key of every caption written in several
+// fills.
+/**
+ * @param {readonly Partial<SpecificColorRule>[]} rules
+ * @param {Iterable<string>} originalCaptions
+ * @param {LivePreview | null | undefined} livePreview
+ * @param {EditorAddressing} catalogAdmission
+ * @param {FeatureTypeColors} paletteColors
+ * @returns {LegendRowContext[]} One per Result, by index.
+ */
+const compiledRuleRowContexts = (rules, originalCaptions, livePreview, catalogAdmission, paletteColors) => {
+  const table = { rules: [...rules], originalLegendOrder: [...originalCaptions] };
+  if (livePreview) {
+    const features = livePreview.features ?? [];
+    const [live] = resultLegendRowContexts(table, {
+      renderedFeaturesByResult: [{ values: () => features }], palette: livePreview.paletteColors, pythonRowsByResult: [livePreview.pythonRows ?? new Map()]
+    });
+    return catalogAdmission.resultNames.map(() => live);
+  }
+  // One per Result the compile writes, by index, read from the admission when a key reads it; a Result the
+  // addressing holds no rendered features of draws none.
+  return resultLegendRowContexts(table, {
+    renderedFeaturesByResult: catalogAdmission.resultNames.map((_, resultIndex) => ({
+      values: () => catalogAdmission.renderedFeaturesByResult[resultIndex]?.values() ?? []
+    })),
+    palette: paletteColors
+  });
+};
+
+// The rule rows of a compile in `contexts` (one per Result): a rule's row key
+// in a Result (`rowOf`), `known` (the live draft's) else allocated when a
+// color edit first names a row in that Result (a compile without one reads no
+// feature), and the keys of every row the captioned rules draw in any Result
+// (`keys`: a rule draws a row in each fill it draws, one per drawn type for a
+// rule for every type of the type color value; `resultsRuleRowKeys`).
+/**
+ * @param {readonly LegendRowContext[]} contexts
+ * @param {ReturnType<typeof ruleLegendCaptions> | null} known
+ * @returns {{ rowOf: (resultIndex: number, rule: Partial<SpecificColorRule>) => PythonLegendKey, keys: () => Set<PythonLegendKey> }}
+ */
+const compiledRuleRows = (contexts, known) => {
+  /** @type {Map<LegendRowContext, ReturnType<typeof ruleLegendCaptions>>} */
+  const rowOfContext = new Map();
+  /** @param {LegendRowContext} context */
+  const rowsOf = (context) => {
+    let rowOf = rowOfContext.get(context);
+    if (!rowOf) rowOfContext.set(context, rowOf = known || ruleLegendCaptions(context));
+    return rowOf;
+  };
+  return {
+    rowOf: (resultIndex, rule) => rowsOf(contexts[resultIndex])(rule),
+    keys: () => resultsRuleRowKeys([...new Set(contexts)])
+  };
+};
+
 /** @param {EditorPlanOptions} options */
 const compilePlanBundle = ({
   catalogAdmission,
   featureColorOverrides = {},
   featureStrokeOverrides = {},
   featureOverrides = {},
-  paletteColors = {},
   legendEntries = [],
   deletedLegendEntries = [],
   originalLegendOrder = [],
@@ -579,6 +645,7 @@ const compilePlanBundle = ({
   legendColorOverrides = {},
   legendStrokeOverrides = {},
   manualSpecificRules = [],
+  paletteColors,
   replayDefaultLegendOrder = null,
   resultTransforms = [],
   transformSvg = null,
@@ -650,7 +717,7 @@ const compilePlanBundle = ({
           operations.featureFills.push({ renderedId, color: null });
           return;
         }
-        const color = rule ? normalizePaint(rule.color, 'feature fill') : paletteFill(paletteColors, feature.type);
+        const color = featureFill(paletteColors, feature.type, rule);
         if (color && !samePaint(color, pythonFill(renderedId, feature))) operations.featureFills.push({ renderedId, color });
       });
     });
@@ -726,17 +793,16 @@ const compilePlanBundle = ({
   });
   /** @param {PythonLegendKey} key */
   const draftRowColor = (key) => (draftRowColors ? draftRowColors.colorOf(key) : null);
-  // The key of the row a rule is drawn in: the live draft's, else (Generate
-  // compiles before it reads Python's rows) the key the rule table alone
-  // allocates, which is the key of every caption written in several colors.
-  const ruleRowOf = draftRowColors?.rowOf
-    || ruleLegendCaptions({ rules: [...rules], pythonRows: new Map(), ...NO_DRAWN_FEATURES, originalLegendOrder: [...originalCaptions] });
+  // The Legend state of each Result its rule rows are keyed in; a Legend row stroke reads it too.
+  const ruleRowContexts = compiledRuleRowContexts(rules, originalCaptions, livePreview, catalogAdmission, paletteColors);
+  const tableRows = compiledRuleRows(ruleRowContexts, draftRowColors ? draftRowColors.rowOf : null);
 
   runStage('legend', () => {
     // A listed row is a rule's row by its key, never by the rule's name: a
-    // caption written in several colors is the key of none of its rows (OV-643).
+    // caption written in several colors is the key of none of its rows
+    // (OV-643). A rule draws a row in each fill it draws (OV-3803).
     /** @type {Set<string>} */
-    const ruleRowKeys = new Set(rules.filter((rule) => text(rule?.cap)).map(ruleRowOf));
+    const ruleRowKeys = tableRows.keys();
     /** @param {NormalizedLegendEntry} entry */
     const isRuleRow = (entry) => ruleRowKeys.has(entry.originalCaption);
     // D-08 (PD-OI-063): an edited Legend order is replayed over the renderer's
@@ -838,15 +904,16 @@ const compilePlanBundle = ({
   Object.entries(featureColorOverrides || {}).forEach(([key, override]) => {
     const row = editLegendRow(override, rules);
     if (row === undefined) return;
-    const rowKey = typeof row === 'string' ? row : ruleRowOf(row);
-    const renderedIds = renderedIdsByEditRow.get(rowKey) || new Set();
-    overrideKeyTargets(catalogAdmission, key).forEach(({ renderedId }) => {
+    // Each Result files the features it draws under the edit's row in that Result.
+    overrideKeyTargets(catalogAdmission, key).forEach(({ resultIndex, renderedId }) => {
       if (!renderedId) return;
+      const rowKey = typeof row === 'string' ? row : tableRows.rowOf(resultIndex, row);
+      const renderedIds = renderedIdsByEditRow.get(rowKey) || new Set();
       renderedIds.add(/** @type {RenderedFeatureId} */ (renderedId));
       editRows.set(/** @type {RenderedFeatureId} */ (renderedId), row);
       if (typeof row !== 'string') ruleDrawnIds.add(/** @type {RenderedFeatureId} */ (renderedId));
+      renderedIdsByEditRow.set(rowKey, renderedIds);
     });
-    renderedIdsByEditRow.set(rowKey, renderedIds);
   });
   // The row a style addresses by its key in Python's output, and where a
   // Result may lack it; null for a deleted category.
@@ -922,10 +989,7 @@ const compilePlanBundle = ({
     // A Legend row's stroke reaches the features the executor finds in each
     // Result in the row (`legendRowFeatureIds`, OV-123, OV-288); the compile
     // gives what the editor intent says of the row and each feature's row.
-    const reachIn = strokeReachesOf({
-      operationsByResult, catalogAdmission, livePreview, rules, originalLegendOrder: [...originalCaptions],
-      paletteColors: livePreview ? livePreview.paletteColors : paletteColors, editRows
-    });
+    const reachIn = strokeReachesOf({ operationsByResult, contexts: ruleRowContexts, editRows });
     styledCaptions.forEach((caption) => {
       const stroke = legendStrokeOverrides[caption];
       if (!stroke || typeof stroke !== 'object') return;

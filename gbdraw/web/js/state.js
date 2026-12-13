@@ -466,6 +466,11 @@ const featurePopupResize = typedReactive({
 // Feature style scope dialog state (app/feature-editor/color-actions.js writes it).
 /** @import { ColorFeature } from './services/feature-utils.js' */
 /** @import { ColorRuleLegendGroup, SpecificColorRule } from './services/specific-color-rules.js' */
+/**
+ * OIC-029: a feature type's default color that a Legend row's color edit sets, and the user default color of the type
+ * it replaces (null: the user set none).
+ * @typedef {{ type: string, replacedColor: string | null }} DefaultColorChange
+ */
 const featureStyleScopeDialog = typedReactive({
   show: false,
   kind: /** @type {'fill' | 'stroke'} */ ('fill'),
@@ -486,10 +491,8 @@ const featureStyleScopeDialog = typedReactive({
   displayLabelOffered: false,
   annotationLabelOffered: false,
   existingCaptionColor: /** @type {string | null} */ (null), // Color of existing caption rule
-  // D-15: the feature type whose default color "Apply to all" sets
-  defaultColorType: /** @type {string | null} */ (null),
-  // D-15: the user default color of that type it replaces
-  replacedDefaultColor: /** @type {string | null} */ (null)
+  // D-15: the default colors "Apply to all" sets, one per feature type
+  defaultColorChanges: /** @type {DefaultColorChange[]} */ ([])
 });
 
 /**

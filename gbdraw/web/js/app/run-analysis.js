@@ -1722,7 +1722,9 @@ const mergeCircularRecordPositions = (records, currentPositions) => {
  * @property {((payload: Record<string, any>, options?: { onProgress?: ((progress: any) => void) | null, held?: ReturnType<typeof selectHeldRenderState> }) => Promise<any>) | null} [generationExecutor] Test seam.
  * @property {typeof admitFeatureCatalog} [catalogAdmission]
  * @property {typeof prepareCandidateRenderCommit} [prepareCommit]
- * @property {Record<string, any>} [prepareCommitInput]
+ * @property {Omit<import('./candidate-render.js').EditorPlanOptions, 'catalogAdmission'>
+ *   & { manualSpecificRules?: readonly SpecificColorRule[] }} prepareCommitInput The editor state the
+ *   commit compiles onto the new Results, with the type colors they are drawn in.
  * @property {((canonical: Record<string, any>, catalogState: any) => any) | null} [decorationContinuity]
  * @property {any[]} [timingEntries]
  * @property {readonly string[] | null} [resultNames] The names of the Results a rerender draws again,
@@ -1790,7 +1792,7 @@ export const executeCanonicalRenderCandidate = async ({
   generationExecutor = null,
   catalogAdmission = admitFeatureCatalog,
   prepareCommit = prepareCandidateRenderCommit,
-  prepareCommitInput = {},
+  prepareCommitInput,
   decorationContinuity = null,
   timingEntries = [],
   resultNames = null,
@@ -5530,8 +5532,10 @@ export const createRunAnalysis = ({
           legendColorOverrides: drawing.legendColorOverrides,
           legendStrokeOverrides: drawing.legendStrokeOverrides,
           manualSpecificRules: candidateRules,
+          // The type colors the request draws in, which its commit applies.
           paletteColors: appliedFeatureColors({
-            paletteDefinitions: state.paletteDefinitions, appliedPaletteName: { value: requestPaint.palette.name },
+            paletteDefinitions: state.paletteDefinitions,
+            appliedPaletteName: { value: requestPaint.palette.name },
             appliedPaletteColors: { value: requestPaint.palette.colors }
           })
         },
@@ -6126,6 +6130,7 @@ export const createRunAnalysis = ({
           legendColorOverrides: drawing.legendColorOverrides,
           legendStrokeOverrides: drawing.legendStrokeOverrides,
           manualSpecificRules: paint.rules,
+          // A render of the committed Session draws in the applied palette (`prepareCommittedPaintCandidate`).
           paletteColors: appliedFeatureColors(state)
         },
         timingEntries
@@ -6520,6 +6525,7 @@ export const createRunAnalysis = ({
           legendColorOverrides: drawing.legendColorOverrides,
           legendStrokeOverrides: drawing.legendStrokeOverrides,
           manualSpecificRules: candidateRules,
+          // A render of the committed Session draws in the applied palette (`prepareCommittedPaintCandidate`).
           paletteColors: appliedFeatureColors(state)
         },
         timingEntries,
