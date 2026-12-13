@@ -134,12 +134,18 @@ const rules = [
   { feat: 'CDS', qual: 'gene', val: 'a', color: '#112233', cap: 'Shared' },
   { feat: 'CDS', qual: 'product', val: 'b', color: '#112233', cap: 'Shared' }
 ];
+// Two rules of one caption and color draw two rows, each keyed by its own selector (`rule:` + [type, qualifier, pattern]).
 const desired = buildLegendIntents(rules, { palette: {}, types: [] }).intents;
-assert.deepEqual(desired, [{ caption: 'Shared', color: '#112233' }]);
+const keyA = 'rule:["CDS","gene","a"]';
+const keyB = 'rule:["CDS","product","b"]';
+assert.deepEqual(desired, [
+  { caption: keyA, color: '#112233', name: 'Shared' },
+  { caption: keyB, color: '#112233', name: 'Shared' }
+]);
 
 const first = diffLegendIntents([], desired);
 assert.deepEqual(first, {
-  add: [{ caption: 'Shared', color: '#112233' }],
+  add: [{ caption: keyA, color: '#112233' }, { caption: keyB, color: '#112233' }],
   update: [],
   remove: [],
   unchanged: []
@@ -149,15 +155,15 @@ assert.deepEqual(second, {
   add: [],
   update: [],
   remove: [],
-  unchanged: [{ caption: 'Shared', color: '#112233' }]
+  unchanged: [{ caption: keyA, color: '#112233' }, { caption: keyB, color: '#112233' }]
 });
 
 assert.deepEqual(buildLegendIntents([
   { feat: 'CDS', qual: 'gene', val: 'a', color: '#112233', cap: 'Historical [#112233]' },
   { feat: 'CDS', qual: 'gene', val: 'b', color: '#445566', cap: 'Historical [#445566]' }
 ], { palette: {}, types: [] }).intents, [
-  { caption: 'Historical [#112233]', color: '#112233' },
-  { caption: 'Historical [#445566]', color: '#445566' }
+  { caption: 'rule:["CDS","gene","a"]', color: '#112233', name: 'Historical [#112233]' },
+  { caption: 'rule:["CDS","gene","b"]', color: '#445566', name: 'Historical [#445566]' }
 ]);
 
 class MockElement {
@@ -1008,10 +1014,18 @@ const mockLegendEntry = (caption, color, x) => {
   assert.equal(state.legendEntries.value[1], listedRows[1]);
   const rules = state.manualSpecificRules;
   state.manualSpecificRules = [{ feat: 'CDS', qual: 'gene', val: 'new', color: '#00aa00', cap: 'New' }];
-  const shownOnResult = displayedLegendRowColors({
+  // The row is keyed by its rule's selector, whatever name it shows; Python's row of that key is in the inventory.
+  const ruleKey = 'rule:["CDS","gene","new"]';
+  const ruleRow = { ...state.legendEntries.value[1], originalCaption: ruleKey };
+  const inventoryBefore = state.originalLegendOrder.value;
+  state.legendEntries.value = [state.legendEntries.value[0], ruleRow, state.legendEntries.value[2]];
+  state.originalLegendOrder.value = [inventoryBefore[0], ruleKey, ...inventoryBefore.slice(1)];
+  const shownByKey = displayedLegendRowColors({
     ...state, svgContent: { value: '<svg/>' }, extractedFeatures: ref([{ type: 'CDS', svg_id: 'cds', qualifiers: { gene: ['new'] } }])
   }, withDrawings(state).activeDrawing(), []);
-  assert.deepEqual(shownOnResult.listed(state.legendEntries.value[1]), '#00aa00');
+  assert.deepEqual(shownByKey.listed(ruleRow), '#00aa00');
+  state.legendEntries.value = listedRows;
+  state.originalLegendOrder.value = inventoryBefore;
   state.manualSpecificRules = rules;
   await assert.rejects(
     actions.prepareFileLegendEntries([{ caption: 'tRNA', color: '#000000' }]),
@@ -1316,7 +1330,8 @@ const mockLegendEntry = (caption, color, x) => {
     results: ref([{ name: 'diagram.svg', content: 'unchanged' }]), selectedResultIndex: ref(0),
     svgContainer: ref({ querySelector: () => svg }), displayedResultMetadata: () => null, legendKeyIsStale: () => false, extractedFeatures: ref([]), adv: {},
     legendEntries: ref([]),
-    deletedLegendEntries: ref([{ caption: 'Phage', originalCaption: 'Phage', color: '#ff0000', featureIds: [] }]),
+    // The deleted row is keyed by its rule's selector, whatever name it shows.
+    deletedLegendEntries: ref([{ caption: 'Phage', originalCaption: 'rule:["CDS","gene","phage"]', color: '#ff0000', featureIds: [] }]),
     dormantLegendEntries: ref([]), originalLegendOrder: ref(['CDS']), originalLegendColors: ref({ CDS: '#84b9ec' }),
     legendStrokeOverrides: {}, legendColorOverrides: {},
     // The rule was recolored blue while its row was deleted; the commit maps only the listed rows.
