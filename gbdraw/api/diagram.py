@@ -4348,7 +4348,8 @@ def _fitted_circular_pass(
     The search draws its passes with today's label placement first (``"todays"``), as the probes place them, so a
     figure whose search ends in labels that fit today is drawn as today (CP-D11). Only when its kept pass does not
     fit (the box or the labels) and a pass skipped the packer (its label layout says so), the search runs again with
-    the packer (``"packed"``). That figure is kept when it fits the box and its labels fit; otherwise today's figure
+    the packer (``"packed"``); at a radius whose today's pass did not skip the packer it keeps that pass, the same
+    drawing, with its warnings. That figure is kept when it fits the box and its labels fit; otherwise today's figure
     (or refusal) stands. Only the kept search's warnings reach the caller.
     """
 
@@ -4371,13 +4372,22 @@ def _fitted_circular_pass(
             left_out=labels_not_placed(_circular_label_layouts(built.drawing)),
         )
 
-    todays: dict[int, MeasuredBase[_CircularPass] | None] = {}
+    # Today's passes, each with the Python warnings it raised, which the search keeps with the pass.
+    todays: dict[int, tuple[MeasuredBase[_CircularPass] | None, tuple[warnings.WarningMessage, ...]]] = {}
 
     def today(base: int) -> MeasuredBase[_CircularPass] | None:
-        todays[base] = measure(base, "todays")
-        return todays[base]
+        with warnings.catch_warnings(record=True) as caught:
+            measured = measure(base, "todays")
+        todays[base] = (measured, tuple(caught))
+        emit_caught_warnings(caught)
+        return measured
 
     def packed(base: int) -> MeasuredBase[_CircularPass] | None:
+        # A pass today's placement drew without skipping the packer is the packed pass (``PlacedCircularLabels``).
+        measured, caught = todays.get(base, (None, ()))
+        if measured is not None and not _packer_skipped(measured):
+            emit_caught_warnings(caught)
+            return measured
         return measure(base, "packed")
 
     def search(
@@ -4391,7 +4401,7 @@ def _fitted_circular_pass(
         return fit.fits and circular_label_outcome(_circular_label_layouts(fit.built.drawing)) == "fits"
 
     fit, caught = search(today)
-    if not fits_with_labels(fit) and any(_packer_skipped(measured) for measured in todays.values()):
+    if not fits_with_labels(fit) and any(_packer_skipped(measured) for measured, _caught in todays.values()):
         packed_fit, packed_caught = search(packed)
         if fits_with_labels(packed_fit):
             fit, caught = packed_fit, packed_caught
