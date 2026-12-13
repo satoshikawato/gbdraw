@@ -258,7 +258,7 @@ def test_annotation_table_integer_coordinates_refuse_non_ascii_digits() -> None:
 
     assert _number(" +12 ", row_number=1, column="start", integer=True) == 12
     for text in ("١٢", "1_2", "1.0"):
-        with pytest.raises(ValidationError, match="expected a integer"):
+        with pytest.raises(ValidationError, match="expected an integer"):
             _number(text, row_number=1, column="start", integer=True)
 
 

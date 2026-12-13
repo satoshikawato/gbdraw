@@ -80,6 +80,21 @@ def table_text_stream(lines: list[str]) -> io.StringIO:
     return io.StringIO("".join(lines))
 
 
+def table_invalid_diagnostic(
+    row: int | None = None, field: str | None = None, reason: str | None = None
+) -> dict[str, object]:
+    """The diagnostic of a refused table: its line, column and reason, each when known.
+
+    ``field`` is the column name; the Web adapter keeps it only when it is in its field vocabulary.
+    """
+
+    diagnostic: dict[str, object] = {"code": "TABLE_INVALID"}
+    for key, value in (("row", row), ("field", field), ("reason", reason)):
+        if value is not None:
+            diagnostic[key] = value
+    return diagnostic
+
+
 class LegacyRows(NamedTuple):
     """How a Session 31-39 table reads a row: the cells it requires, whether ``[`` lines are
     skipped, and which complete rows hold valid values (``None``: every one)."""

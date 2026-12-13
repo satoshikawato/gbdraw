@@ -395,7 +395,9 @@ class AnnotationSet:
         ids = [item.id for item in annotations]
         if len(set(ids)) != len(ids):
             duplicate = next(item for item in ids if ids.count(item) > 1)
-            raise ValidationError(f"Duplicate annotation id {duplicate!r} in set {set_id!r}.")
+            raise ValidationError(
+                f"Duplicate annotation id {duplicate!r} in set {set_id!r}.", diagnostic={"code": "INPUT_INVALID"}
+            )
         if not isinstance(self.default_style, RegionAnnotationStyle):
             raise ValidationError("AnnotationSet default_style must be RegionAnnotationStyle.")
         if not isinstance(self.keep_highlight_overlay, bool):

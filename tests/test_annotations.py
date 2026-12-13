@@ -299,6 +299,46 @@ def test_annotation_file_keeps_quotes_literally_and_skips_blank_lines(tmp_path) 
     assert labels == ['"lead', '"quoted"', 'a"b', '"two words"']
 
 
+_HEADER = "set_id\tid\tmark\tstart\tend"
+# Each refusal of the annotation table reader: the table, the Web code and the Web context of its diagnostic.
+_ANNOTATION_TABLE_REFUSALS = {
+    "missing-columns": ("set_id\tid\n", "TABLE_INVALID", {"reason": "FIELDS"}),
+    "duplicate-columns": ("set_id\tid\tmark\tid\n", "TABLE_INVALID", {}),
+    "column-count": (f"{_HEADER}\ns\ta\tband\t1\n", "TABLE_INVALID", {"row": 2, "columnCount": 5}),
+    "empty-set-id": (f"{_HEADER}\n\ta\tband\t1\t2\n", "TABLE_INVALID", {"row": 2, "field": "set_id", "reason": "REQUIRED"}),
+    "empty-id": (f"{_HEADER}\ns\t\tband\t1\t2\n", "TABLE_INVALID", {"row": 2, "reason": "REQUIRED"}),
+    "empty-mark": (f"{_HEADER}\ns\ta\t\t1\t2\n", "TABLE_INVALID", {"row": 2, "reason": "REQUIRED"}),
+    "start-not-integer": (f"{_HEADER}\ns\ta\tband\tx\t2\n", "TABLE_INVALID", {"row": 2, "field": "start", "reason": "INTEGER"}),
+    "end-missing": (f"{_HEADER}\ns\ta\tband\t1\t\n", "TABLE_INVALID", {"row": 2, "field": "end", "reason": "REQUIRED"}),
+    "no-target": (f"{_HEADER}\ns\ta\tband\t\t\n", "TABLE_INVALID", {"row": 2}),
+    "record-selector": (f"{_HEADER}\trecord\ns\ta\tband\t1\t2\t#x\n", "RECORD_SELECTION", {"reason": "SELECTOR_FORMAT"}),
+    "wraps-not-boolean": (f"{_HEADER}\twraps_origin\ns\ta\tband\t1\t2\tmaybe\n", "TABLE_INVALID", {"row": 2, "reason": "BOOLEAN"}),
+    "width-not-number": (f"{_HEADER}\tstroke_width\ns\ta\tband\t1\t2\tx\n", "TABLE_INVALID", {"row": 2, "reason": "FINITE"}),
+    "style-color": (f"{_HEADER}\tstroke\ns\ta\tband\t1\t2\tnot-a-color\n", "TABLE_INVALID", {"row": 2}),
+    "style-opacity": (f"{_HEADER}\tfill_opacity\ns\ta\tband\t1\t2\t2\n", "TABLE_INVALID", {"row": 2}),
+    "unknown-mark": (f"{_HEADER}\ns\ta\tzigzag\t1\t2\n", "TABLE_INVALID", {"row": 2}),
+    "coordinate-below-one": (f"{_HEADER}\ns\ta\tband\t0\t2\n", "TABLE_INVALID", {"row": 2}),
+    # A refusal of the row's values keeps the reason its producer states.
+    "selector-value-empty": ("set_id\tid\tmark\tfeature_selector\ns\ta\tband\tlocus_tag=\n", "TABLE_INVALID", {"row": 2, "reason": "REQUIRED"}),
+    "duplicate-id": (f"{_HEADER}\ns\ta\tband\t1\t2\ns\ta\tband\t3\t4\n", "INPUT_INVALID", {}),
+}
+
+
+@pytest.mark.parametrize("case", sorted(_ANNOTATION_TABLE_REFUSALS))
+def test_annotation_table_refusals_carry_a_diagnostic(tmp_path: Path, case: str) -> None:
+    from gbdraw.web_support.error_adapter import serialize_web_error
+
+    text, code, context = _ANNOTATION_TABLE_REFUSALS[case]
+    path = tmp_path / "annotations.tsv"
+    path.write_text(text, encoding="utf-8")
+
+    with pytest.raises(ValidationError) as caught:
+        read_annotation_table(path)
+
+    payload = serialize_web_error(caught.value, operation="generate", stage="request-validation")
+    assert (payload["code"], payload["context"]) == (code, context), str(caught.value)
+
+
 def test_annotation_file_read_failure_has_context(tmp_path) -> None:
     with pytest.raises(ValidationError, match="Unable to read annotation table"):
         read_annotation_table(tmp_path / "missing.tsv")

@@ -12,9 +12,9 @@ import pandas as pd
 from pandas import DataFrame
 
 from gbdraw.core.numeric import parse_ascii_float, parse_ascii_integer
-from gbdraw.exceptions import ValidationError
+from gbdraw.exceptions import ValidationError, stated_diagnostic
 from gbdraw.io.record_select import parse_record_selector
-from gbdraw.io.table_text import read_table_lines
+from gbdraw.io.table_text import read_table_lines, table_invalid_diagnostic
 
 from .models import (
     AnnotationSet,
@@ -75,8 +75,28 @@ def _text(row: pd.Series, column: str) -> str:
     return str(value).strip()
 
 
-def _error(row_number: int, column: str, message: str) -> ValidationError:
-    return ValidationError(f"Annotation table row {row_number}, column {column!r}: {message}")
+def _error(
+    row_number: int, column: str, message: str, reason: str | None = None, *, diagnosed: bool = True
+) -> ValidationError:
+    """The refusal of one cell; ``diagnosed=False`` leaves its meaning to the cause it is raised from."""
+
+    diagnostic = table_invalid_diagnostic(row_number, column, reason) if diagnosed else None
+    return ValidationError(f"Annotation table row {row_number}, column {column!r}: {message}", diagnostic=diagnostic)
+
+
+def _row_error(row_number: int, exc: ValidationError) -> ValidationError:
+    """``exc``, a refusal of a row's values, located at that row; it keeps the field and reason ``exc`` states."""
+
+    stated = stated_diagnostic(exc) or {}
+    field, reason = stated.get("field"), stated.get("reason")
+    return ValidationError(
+        f"Annotation table row {row_number}: {exc}",
+        diagnostic=table_invalid_diagnostic(
+            row_number,
+            field if isinstance(field, str) else None,
+            reason if isinstance(reason, str) else None,
+        ),
+    )
 
 
 def _bool(text: str, *, row_number: int, column: str, default: bool = False) -> bool:
@@ -87,14 +107,14 @@ def _bool(text: str, *, row_number: int, column: str, default: bool = False) -> 
         return True
     if normalized in {"0", "false", "no", "off"}:
         return False
-    raise _error(row_number, column, "expected true/false")
+    raise _error(row_number, column, "expected true/false", "BOOLEAN")
 
 
 def _number(text: str, *, row_number: int, column: str, integer: bool = False):
     value = parse_ascii_integer(text.strip()) if integer else parse_ascii_float(text)
     if value is None:
-        kind = "integer" if integer else "number"
-        raise _error(row_number, column, f"expected a {kind}, got {text!r}")
+        kind, reason = ("an integer", "INTEGER") if integer else ("a number", "FINITE")
+        raise _error(row_number, column, f"expected {kind}, got {text!r}", reason)
     return value
 
 
@@ -174,7 +194,7 @@ def _style(row: pd.Series, row_number: int) -> RegionAnnotationStyle | None:
     try:
         return RegionAnnotationStyle(**kwargs)
     except ValidationError as exc:
-        raise ValidationError(f"Annotation table row {row_number}: {exc}") from exc
+        raise _row_error(row_number, exc) from exc
 
 
 def _target(
@@ -195,11 +215,13 @@ def _target(
     try:
         record = parse_record_selector(record_text or None)
     except ValueError as exc:
-        raise _error(row_number, "record", str(exc)) from exc
+        # The record selector's refusal states what the cell needs (classified from the cause).
+        raise _error(row_number, "record", str(exc), diagnosed=False) from exc
 
     if has_coordinates:
-        if not _text(row, "start") or not _text(row, "end"):
-            raise _error(row_number, "start/end", "both start and end are required")
+        missing = next((column for column in ("start", "end") if not _text(row, column)), None)
+        if missing is not None:
+            raise _error(row_number, missing, "both start and end are required", "REQUIRED")
         wraps = _bool(
             _text(row, "wraps_origin"),
             row_number=row_number,
@@ -242,9 +264,14 @@ def _validate_header(columns) -> list[str]:
     header = [str(column).strip().lstrip("\ufeff").strip() for column in columns]
     missing = ANNOTATION_TABLE_REQUIRED_COLUMNS - set(header)
     if missing:
-        raise ValidationError(f"Annotation table is missing required columns: {', '.join(sorted(missing))}.")
+        raise ValidationError(
+            f"Annotation table is missing required columns: {', '.join(sorted(missing))}.",
+            diagnostic=table_invalid_diagnostic(reason="FIELDS"),
+        )
     if len(set(header)) != len(header):
-        raise ValidationError("Annotation table has duplicate columns after normalization.")
+        raise ValidationError(
+            "Annotation table has duplicate columns after normalization.", diagnostic=table_invalid_diagnostic()
+        )
     return header
 
 
@@ -268,12 +295,12 @@ def annotation_sets_from_dataframe(
         set_id = _text(row, "set_id")
         annotation_id = _text(row, "id")
         if not set_id:
-            raise _error(row_number, "set_id", "value cannot be empty")
+            raise _error(row_number, "set_id", "value cannot be empty", "REQUIRED")
         if not annotation_id:
-            raise _error(row_number, "id", "value cannot be empty")
+            raise _error(row_number, "id", "value cannot be empty", "REQUIRED")
         mark = _text(row, "mark").lower()
         if not mark:
-            raise _error(row_number, "mark", "value cannot be empty")
+            raise _error(row_number, "mark", "value cannot be empty", "REQUIRED")
         lane_text = _text(row, "lane")
         try:
             annotation = RegionAnnotation(
@@ -293,7 +320,7 @@ def annotation_sets_from_dataframe(
         except ValidationError as exc:
             if str(exc).startswith("Annotation table row"):
                 raise
-            raise ValidationError(f"Annotation table row {row_number}: {exc}") from exc
+            raise _row_error(row_number, exc) from exc
         grouped.setdefault(set_id, []).append(annotation)
 
     sets = tuple(AnnotationSet(id=set_id, annotations=tuple(items)) for set_id, items in grouped.items())
@@ -322,7 +349,8 @@ def read_annotation_table(
         for row_number, row in enumerate(rows, start=2):
             if len(row) != len(header):
                 raise ValidationError(
-                    f"Annotation table row {row_number}: expected {len(header)} columns, got {len(row)}."
+                    f"Annotation table row {row_number}: expected {len(header)} columns, got {len(row)}.",
+                    diagnostic={"code": "TABLE_INVALID", "row": row_number, "columnCount": len(header)},
                 )
             values.append(row)
     except ValidationError:
