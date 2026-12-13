@@ -52,7 +52,7 @@ from gbdraw.config.models.objects import (
     normalize_pairwise_match_style,
 )
 from gbdraw.config.modify import checked_config_overrides
-from gbdraw.exceptions import ValidationError
+from gbdraw.exceptions import ValidationError, stated_diagnostic
 from gbdraw.io.colors import current_palette_name
 from gbdraw.features.shapes import (
     normalize_feature_shape_overrides,
@@ -277,15 +277,24 @@ def _validate_track_configuration(
     slots_field_name: str,
     axis_field_name: str,
 ) -> int | None:
+    """Parse a mode's track slots and check its axis index against them.
+
+    Every refusal is a ``ValidationError`` with a diagnostic, whichever surface
+    built the options (Python API, Session replay, the Web Worker's request):
+    ``TRACK_INVALID``, except that a refusal whose cause already states a
+    diagnostic (the Dinucleotide check, an annotation number) keeps that one.
+    """
+
     if isinstance(values, (str, bytes)) or not isinstance(values, Sequence):
         if values is not None:
-            raise ValidationError(f"{slots_field_name} must be a sequence.")
+            raise ValidationError(f"{slots_field_name} must be a sequence.", diagnostic={"code": "TRACK_INVALID"})
         parsed_slots = None
     else:
         if not all(isinstance(value, (str, expected_type)) for value in values):
             raise ValidationError(
                 f"{slots_field_name} must contain strings or "
-                f"{expected_type.__name__} values."
+                f"{expected_type.__name__} values.",
+                diagnostic={"code": "TRACK_INVALID"},
             )
         parser: Callable[[Sequence[Any]], Sequence[Any]] = (
             parse_circular_track_slots
@@ -295,14 +304,22 @@ def _validate_track_configuration(
         try:
             parsed_slots = parser(values)
         except (TypeError, ValueError) as exc:
-            raise ValidationError(f"{slots_field_name}: {exc}") from exc
+            raise ValidationError(
+                f"{slots_field_name}: {exc}", diagnostic=stated_diagnostic(exc) or {"code": "TRACK_INVALID"}
+            ) from exc
 
     if axis_index is None:
         return None
     if isinstance(axis_index, bool) or not isinstance(axis_index, Integral):
-        raise ValidationError(f"{axis_field_name} must be an integer.")
+        raise ValidationError(
+            f"{axis_field_name} must be an integer.",
+            diagnostic={"code": "TRACK_INVALID", "reason": "INTEGER", "field": "axis"},
+        )
     if parsed_slots is None:
-        raise ValidationError(f"{axis_field_name} requires {slots_field_name}.")
+        raise ValidationError(
+            f"{axis_field_name} requires {slots_field_name}.",
+            diagnostic={"code": "TRACK_INVALID", "reason": "REQUIRED"},
+        )
     normalized_axis_index = int(axis_index)
     normalizer: Callable[[Sequence[Any], int], object] = (
         normalize_listed_circular_track_slots
@@ -312,7 +329,10 @@ def _validate_track_configuration(
     try:
         normalizer(parsed_slots, normalized_axis_index)
     except (TypeError, ValueError) as exc:
-        raise ValidationError(f"{axis_field_name}: {exc}") from exc
+        raise ValidationError(
+            f"{axis_field_name}: {exc}",
+            diagnostic=stated_diagnostic(exc) or {"code": "TRACK_INVALID", "field": "axis"},
+        ) from exc
     return normalized_axis_index
 
 

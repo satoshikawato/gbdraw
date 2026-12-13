@@ -19,18 +19,25 @@ from gbdraw.io.colors import COLOR_NAMES, resolve_color_to_hex
 from gbdraw.io.record_select import RecordSelector
 
 
-def _finite(value: object, name: str, *, positive: bool = False, nonnegative: bool = False) -> float:
+def _finite(
+    value: object, name: str, *, positive: bool = False, nonnegative: bool = False, field: str | None = None
+) -> float:
+    """``value`` as a finite number; ``field``, when given, is the input field a refusal names in its diagnostic."""
+
+    def diagnostic_for(reason: str) -> dict[str, object] | None:
+        return None if field is None else {"code": "INPUT_INVALID", "field": field, "reason": reason}
+
     try:
         # TypeError/ValueError from non-numeric input is reported below.
         number = ascii_float(cast("float | str", value))
     except (TypeError, ValueError) as exc:
         raise ValidationError(f"{name} must be numeric.") from exc
     if not isfinite(number):
-        raise ValidationError(f"{name} must be finite.")
+        raise ValidationError(f"{name} must be finite.", diagnostic=diagnostic_for("FINITE"))
     if positive and number <= 0:
-        raise ValidationError(f"{name} must be positive.")
+        raise ValidationError(f"{name} must be positive.", diagnostic=diagnostic_for("POSITIVE"))
     if nonnegative and number < 0:
-        raise ValidationError(f"{name} must be non-negative.")
+        raise ValidationError(f"{name} must be non-negative.", diagnostic=diagnostic_for("NONNEGATIVE"))
     return number
 
 
@@ -452,8 +459,8 @@ class AnnotationTrackParams:
             if not marks:
                 raise ValidationError("Annotation track marks filter cannot be empty.")
             object.__setattr__(self, "marks", marks)
-        object.__setattr__(self, "lane_gap_px", _finite(self.lane_gap_px, "lane_gap_px", nonnegative=True))
-        object.__setattr__(self, "padding_px", _finite(self.padding_px, "padding_px", nonnegative=True))
+        for name in ("lane_gap_px", "padding_px"):
+            object.__setattr__(self, name, _finite(getattr(self, name), name, nonnegative=True, field=name))
         if self.overflow not in {"error", "compress", "clip"}:
             raise ValidationError("overflow must be 'error', 'compress', or 'clip'.")
         if self.layer not in {"underlay", "foreground"}:

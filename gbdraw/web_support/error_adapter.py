@@ -9,7 +9,7 @@ from contextlib import contextmanager, redirect_stderr, redirect_stdout
 import json
 import logging
 import re
-from typing import Iterator, Protocol, cast, get_args
+from typing import Protocol, cast, get_args
 
 from Bio.Seq import UndefinedSequenceError
 
@@ -17,7 +17,7 @@ from gbdraw.core.figure_length import FIGURE_LENGTH_UNITS
 from gbdraw.diagrams.circular.radial_layout import SWITCHED_TRACK_IDS
 from gbdraw.exceptions import (
     ComparisonIdentityError, ConfigError, ExportError, GbdrawError, InputFileError, ParseError, ValidationError,
-    label_capacity_context_key,
+    explicit_causes, label_capacity_context_key,
 )
 from gbdraw.labels.fit import HorizontalLabelKind
 from gbdraw.layout.figure_size import FIGURE_PRIMARY_ITEMS, FIGURE_SIZE_PARTS, FIGURE_SIZE_REASONS
@@ -189,15 +189,6 @@ class WebErrorAttributes(Protocol):
     _web_error_stage: str
     _web_error_secondary: list[dict[str, str]]
     __notes__: list[str]
-
-
-def _chain(error: BaseException) -> Iterator[BaseException]:
-    seen: set[int] = set()
-    current: BaseException | None = error
-    while current is not None and id(current) not in seen and len(seen) < 8:
-        seen.add(id(current))
-        yield current
-        current = current.__cause__  # implicit context is not explicit authority
 
 
 def _regex_reason(error: re.error) -> str:
@@ -375,7 +366,7 @@ def serialize_web_error(error: BaseException, *, operation: str, stage: str) -> 
     actual_stage = getattr(error, "_web_error_stage", None)
     if isinstance(actual_stage, str) and actual_stage in STAGES:
         stage = actual_stage
-    chain = list(_chain(error))
+    chain = list(explicit_causes(error))
     diagnosed = next((found for found in map(_diagnostic, chain) if found is not None), None)
     if diagnosed is not None:
         code, context = diagnosed
