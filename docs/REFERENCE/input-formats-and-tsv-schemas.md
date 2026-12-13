@@ -51,7 +51,8 @@ sequence that a GFF3 record names; such a repeat is an error that names the
 file and the ID. Repeats among sequences without GFF3 rows are ignored. Sequence
 letters may be upper or lower case: GC content, GC skew, and the GC percent of
 a circular definition count soft-masked (lower-case) bases like upper-case
-ones.
+ones. The [GC content and skew formulas](./palettes-feature-rules-labels-shapes-and-tracks.md#gc-content-and-skew-formulas)
+state which letters count.
 
 A FASTA given without GFF3 (`--fasta` alone, a records-table row with only
 `fasta`, `read_fasta()` or `FastaInputSource` in Python, or the **FASTA** input

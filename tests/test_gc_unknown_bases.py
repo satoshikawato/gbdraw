@@ -53,20 +53,32 @@ def _record(sequence: str, topology: str = "circular") -> SeqRecord:
     return SeqRecord(Seq(sequence), id="gap", annotations={"topology": topology, "molecule_type": "DNA"})
 
 
-def _expected(sequence: str, *, circular: bool) -> pd.DataFrame:
-    """Content and skew of each sample's window, counted base by base over the known bases."""
+def _expected(sequence: str, *, circular: bool, pair: str = "GC") -> pd.DataFrame:
+    """Content, skew and normalized cumulative skew of each sample's window, counted base by base over the known
+    bases (A, C, G, T; U as T), as the track reference states them."""
 
+    first, second = pair.replace("U", "T")
     rows = {}
     length = len(sequence)
     for p in range(0, length, STEP):
         indices = range(p - WINDOW // 2, p - WINDOW // 2 + WINDOW)
-        bases = "".join(sequence[i % length] for i in indices if circular or 0 <= i < length).upper()
-        g, c = bases.count("G"), bases.count("C")
-        known = sum(bases.count(base) for base in "ACGTU")
-        content = math.nan if known == 0 else (g + c) / known
-        skew = math.nan if known == 0 else 0.0 if g + c == 0 else (g - c) / (g + c)
+        bases = "".join(sequence[i % length] for i in indices if circular or 0 <= i < length).upper().replace("U", "T")
+        n1, n2 = bases.count(first), bases.count(second)
+        known = sum(bases.count(base) for base in "ACGT")
+        content = math.nan if known == 0 else (n1 + n2) / known
+        skew = math.nan if known == 0 else 0.0 if n1 + n2 == 0 else (n1 - n2) / (n1 + n2)
         rows[p] = (content, skew)
-    return pd.DataFrame.from_dict(rows, orient="index", columns=["GC content", "GC skew"])
+    frame = pd.DataFrame.from_dict(rows, orient="index", columns=[f"{pair} content", f"{pair} skew"])
+    skews = frame[f"{pair} skew"]
+    running, total = 0.0, []
+    for value in skews:
+        running += 0.0 if math.isnan(value) else value
+        total.append(math.nan if math.isnan(value) else running)
+    peak_sum = max((abs(v) for v in total if not math.isnan(v)), default=0.0)
+    peak_skew = max((abs(v) for v in skews if not math.isnan(v)), default=0.0)
+    factor = 0.0 if peak_sum == 0 else peak_skew / peak_sum
+    frame[f"Cumulative {pair} skew, normalized"] = [v * factor for v in total]
+    return frame
 
 
 @pytest.mark.parametrize("topology", ["circular", "linear"])
@@ -76,10 +88,37 @@ def test_a_window_counts_only_its_known_bases(topology: str, unknown: str) -> No
     frame = skew_df(_record(sequence, topology), WINDOW, STEP, "GC", circular=topology == "circular")
     expected = _expected(sequence, circular=topology == "circular")
 
-    pd.testing.assert_frame_equal(frame[["GC content", "GC skew"]], expected, check_exact=False, rtol=1e-12)
+    columns = ["GC content", "GC skew"]
+    pd.testing.assert_frame_equal(frame[columns], expected[columns], check_exact=False, rtol=1e-12)
     no_value = frame.index[frame["GC content"].isna()]
     assert list(no_value) == list(range(3_500, 5_501, STEP))
     assert frame.loc[no_value].isna().all().all()
+
+
+@pytest.mark.parametrize("topology", ["circular", "linear"])
+@pytest.mark.parametrize("pair", ["GC", "CG", "AT", "TA", "AU", "gc"])
+def test_every_formula_of_the_track_reference_matches_the_base_by_base_count(topology: str, pair: str) -> None:
+    # Soft-masked bases, U and unknown codes in one record; each pair follows the same formulas, a reversed pair
+    # reverses the skew and keeps the content, and the cumulative skew is the scaled running sum.
+    sequence = _gapped_sequence().replace("T", "U", 400).lower()[:6_000] + _known(4_000, 5).replace("T", "U")
+    circular = topology == "circular"
+    frame = skew_df(_record(sequence, topology), WINDOW, STEP, pair, circular=circular)
+    expected = _expected(sequence, circular=circular, pair=pair.upper())
+    expected.columns = frame.columns
+
+    pd.testing.assert_frame_equal(frame, expected, check_exact=False, rtol=1e-12)
+    if pair in ("GC", "AT"):
+        reversed_frame = skew_df(_record(sequence, topology), WINDOW, STEP, pair[::-1], circular=circular)
+        np.testing.assert_allclose(reversed_frame.iloc[:, 0], frame.iloc[:, 0], rtol=1e-12)
+        np.testing.assert_allclose(reversed_frame.iloc[:, 1], -frame.iloc[:, 1], rtol=1e-12)
+
+
+def test_the_cumulative_skew_of_a_record_without_skew_stays_zero() -> None:
+    frame = skew_df(_record("AT" * 2_000 + "GC" * 2_000), WINDOW, STEP, "GC", circular=False)
+    expected = _expected("AT" * 2_000 + "GC" * 2_000, circular=False)
+
+    assert (frame["Cumulative GC skew, normalized"] == 0.0).all()
+    np.testing.assert_allclose(frame["Cumulative GC skew, normalized"], expected["Cumulative GC skew, normalized"])
 
 
 def test_a_window_of_known_bases_without_g_or_c_has_skew_zero() -> None:
@@ -176,7 +215,10 @@ def test_the_percent_track_draws_a_window_without_value_on_its_axis_minimum() ->
     assert percent["value_normalized"][~no_value].between(0.0, 1.0).all()
 
 
-@pytest.mark.parametrize(("sequence", "expected"), [("GCNN", 100.0), ("gcatRYNN", 50.0), ("NNNN", 0.0)])
+@pytest.mark.parametrize(
+    ("sequence", "expected"),
+    [("GCNN", 100.0), ("gcatRYNN", 50.0), ("NNNN", 0.0), ("GCAUUUN", 33.33), ("GAT" * 3, 33.33)],
+)
 def test_the_record_gc_percent_reads_its_known_bases(sequence: str, expected: float) -> None:
     assert calculate_gc_percent(Seq(sequence)) == expected
 

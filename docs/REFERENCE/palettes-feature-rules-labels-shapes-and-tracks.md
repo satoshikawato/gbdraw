@@ -188,6 +188,40 @@ labels that needed that room, the labels whose letters that size would
 cut, and the labels whose own mark lies wholly past it, and warns. The lanes alone can still pass it and be clipped. Increase the slot extent or reduce padding and label offset
 when the content must remain fully visible.
 
+### GC content and skew formulas
+
+The `dinucleotide_content` and `dinucleotide_skew` tracks count each sample's
+window as follows. The configured base pair is `GC` unless you choose another
+(for example `AT`); the formulas below name its two letters first and second.
+
+- **Window and step.** Samples lie every step bases from the start of the
+  record. If you give no window and step, gbdraw picks them from the length
+  of the drawn record, and a window is never longer than a tenth of it.
+- **Where a window lies.** A window is centred on its sample. On a circular
+  record it wraps round the origin. On a linear record it is clipped at the
+  ends, so the first and last windows are shorter.
+- **Known bases.** Only A, C, G, and T are counted, in upper or lower case;
+  U counts as T. N, the other IUPAC codes, and gaps are unknown and count in
+  nothing below.
+- **Content** is the number of first and second bases in the window divided
+  by the number of known bases in it.
+- **Skew** is (first - second) / (first + second). A window that has known
+  bases but neither of the pair has skew 0.
+- **No value.** A window with no known base has no value in content, skew,
+  and cumulative skew. The tracks break there, and the scale reads only
+  windows with a value. A record of only unknown bases draws no GC track.
+- **Cumulative skew** is the running sum of the skew of the windows with a
+  value, in sample order. A window with no value adds nothing. The sum is
+  then scaled so that its largest absolute value equals the largest absolute
+  skew; when the sum is zero everywhere, it stays zero.
+- **Other pairs.** `AT`, `CG`, and the other pairs follow the same formulas
+  with their own letters. Reversing a pair reverses the sign of its skew and
+  leaves its content unchanged.
+- **GC percent in a Circular definition line.** It covers the whole record,
+  not a window: 100 x (G + C) / (known bases), rounded to two decimals, and 0
+  when the record has no known base. It always uses G and C, whatever pair
+  the tracks use.
+
 ## Feature presentation
 
 Presentation rules do not edit the input annotation. Their order is:

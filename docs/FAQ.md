@@ -295,7 +295,9 @@ gives the relationship.
 
 Yes. Select the `AT` dinucleotide. [Tracks, axes, and
 annotations](./REFERENCE/palettes-feature-rules-labels-shapes-and-tracks.md#tracks-axes-and-annotations)
-describes content and skew for reversed pairs.
+describes content and skew for reversed pairs. The [GC content and skew
+formulas](./REFERENCE/palettes-feature-rules-labels-shapes-and-tracks.md#gc-content-and-skew-formulas)
+give the exact counts for `AT` and every other pair.
 
 ## Output and limitations
 
