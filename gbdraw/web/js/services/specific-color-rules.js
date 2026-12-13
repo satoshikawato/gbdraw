@@ -204,24 +204,6 @@ export const savedFeatureColorEdits = (edits) => Object.fromEntries(Object.entri
   const read = savedRuleCaption(caption, color);
   return [key, read === caption ? edit : { ...edit, caption: read }];
 }));
-/**
- * @param {string} caption
- * @param {Pick<SpecificColorRule, 'cap' | 'color'>} rule
- */
-const isAllocatedRow = (caption, rule) => {
-  const base = allocatedRowBase(rule);
-  return caption === base || (caption.startsWith(`${base} (`) && /^\d+\)$/.test(caption.slice(base.length + 2)));
-};
-// Whether a row has the swatch a rule row of `color` is drawn with: that fill,
-// and a rule row's line (Python's `legend_swatch` of both, D-13).
-/** @param {RendererLegendRow} row @param {unknown} color */
-const hasRuleSwatch = (row, color) => row.color === fillIdentity(color) && row.ruleLine !== false;
-/**
- * @param {RendererLegendRow} row
- * @param {Pick<SpecificColorRule, 'cap' | 'color'>} rule
- */
-const drawsRow = (row, rule) => hasRuleSwatch(row, rule.color)
-  && (row.caption === rule.cap || isAllocatedRow(row.caption, rule));
 
 /**
  * A displayed feature as the allocation reads it: its type and the fill Python
@@ -261,7 +243,6 @@ const drawsRow = (row, rule) => hasRuleSwatch(row, rule.color)
  *   match read as `options.unknownMatch` says.
  * @property {(feature: LegendRowFeature) => SpecificRuleInput | null | undefined} winnerOf The rule a feature
  *   takes as its first rule: null for none, undefined while its match is not known.
- * @property {readonly LegendRowUse[]} uses The drawn features as `rows` read them, in `features` order.
  */
 
 /**
@@ -477,7 +458,7 @@ export const drawnRuleMatches = ({ rules = [], features = [], palette }, { unkno
     if (colored) colored.push(feature);
     else takenBy.set(rule, [feature]);
   }
-  return { known, takenBy, rows: featureLegendRows(rules, drawn, palette), winnerOf, uses: drawn };
+  return { known, takenBy, rows: featureLegendRows(rules, drawn, palette), winnerOf };
 };
 
 /**
@@ -504,7 +485,7 @@ export const drawnRuleMatches = ({ rules = [], features = [], palette }, { unkno
  */
 export const drawnFeatureRowKeys = (context, { editRowOf = () => undefined } = {}) => {
   const matches = drawnRuleMatches(context);
-  const ruleRowKey = ruleLegendCaptions(context, matches);
+  const ruleRowKey = ruleLegendCaptions(context);
   const targeted = new Set((context.rules || []).map((rule) => normalizeSpecificRule(rule).feat));
   /** @param {FeatureLegendRow} row */
   const keyOfRow = (row) => (row === null || typeof row === 'string' ? row : ruleRowKey(row));
@@ -582,9 +563,8 @@ export const revisesWholeRuleRows = (current, next, rows, fills) => /** @type {c
   [current, (/** @type {Partial<SpecificColorRule>} */ rule) => rows.includes(rule)],
   [next, (/** @type {Partial<SpecificColorRule>} */ rule) => !current.includes(rule)]
 ]).every(([table, revised]) => {
-  const rowKey = createRuleLegendCaptions(table, fills);
   /** @param {Partial<SpecificColorRule>} rule */
-  const keysOf = (rule) => ruleRowFills(rule, fills).map((row) => rowKey(row));
+  const keysOf = (rule) => ruleRowFills(rule, fills).map((row) => ruleRowId(row));
   const captioned = table.filter((rule) => String(rule.cap ?? '').trim());
   const touched = new Set(captioned.filter(revised).flatMap(keysOf));
   return !captioned.some((rule) => !revised(rule) && keysOf(rule).some((key) => touched.has(key)));
@@ -716,19 +696,6 @@ const pythonRowsOf = (context, ruleMatches) => {
 };
 
 /**
- * @param {RendererLegendRow[]} rows
- * @param {LegendRowContext} context
- * @returns {RendererLegendRow[]}
- */
-const rendererRowsOf = (rows, context) => {
-  const { originalLegendOrder = [], rules = [] } = context;
-  const generated = new Set(originalLegendOrder.map(normalizeText).filter(Boolean));
-  const normalizedRules = rulesInFills(rules, ruleFillsOf(context)).filter((rule) => rule.cap);
-  return rows.filter((row) => row.caption && generated.has(row.caption)
-    && !normalizedRules.some((rule) => drawsRow(row, rule)));
-};
-
-/**
  * A feature row Generate draws for a rule table: the rows of one name and one swatch joined into one, under the
  * key of the first (Python's `LegendTable._add`).
  * @typedef {object} TableLegendJoinRow
@@ -742,16 +709,12 @@ const rendererRowsOf = (rows, context) => {
 /**
  * The feature rows Generate draws for one rule table on the displayed features (`tableLegendRows`).
  * @typedef {object} TableLegendRows
- * @property {RendererLegendRow[]} rendererRows The renderer rows the table's rule keys are allocated against
- *   (Python's `rule_legend_keys` reads the rows of the same table): its types' own and "other" rows, and the others.
  * @property {TableLegendJoinRow[]} rows In Legend order.
- * @property {(PythonLegendKey | null)[]} featureKeys The key of the row each drawn feature is in, in
- *   `context.features` order: the key of the row it joins; null for none.
  * @property {readonly string[]} types The drawn feature types (`FeatureLegendRows.present`).
  * @property {boolean} known Whether every drawn feature's match is known.
  */
 
-// The swatch of a row: its fill, and whether it has a rule row's line (`hasRuleSwatch`).
+// The swatch of a row: its fill, and whether it has a rule row's line.
 /** @param {SwatchColor} color @param {boolean | undefined} ruleLine */
 const swatchOf = (color, ruleLine) => `${color}|${ruleLine !== false}`;
 
@@ -775,43 +738,30 @@ const typeRendererRows = (context, rows) => rows.present.flatMap((type) => {
 /**
  * @param {LegendRowContext} context
  * @param {readonly Partial<SpecificColorRule>[]} rules
- * @param {readonly RendererLegendRow[]} otherRows
  * @returns {TableLegendRows}
  */
-const tableLegendRows = (context, rules, otherRows) => {
+const tableLegendRows = (context, rules) => {
   const matches = drawnRuleMatches({ rules, features: context.features, palette: context.palette }, { unknownMatch: 'bestKnown' });
   const typeRows = typeRendererRows(context, matches.rows);
-  const typeKeys = new Set(matches.rows.present.flatMap((type) => [captionRowKey(type), otherFeatureRowKey(type)]));
-  const rendererRows = [...typeRows, ...otherRows.filter((row) => !typeKeys.has(row.caption))];
-  const keyOf = createRuleLegendCaptions([...rules], ruleFillsOf(context), rendererRows);
   const typeRowOf = new Map(typeRows.map((row) => [row.caption, row]));
   /** @type {TableLegendJoinRow[]} */
   const joined = [];
-  /** @type {Map<PythonLegendKey, PythonLegendKey>} Each row's key, and the key of the row it joins. */
-  const joinedKey = new Map();
   for (const entry of matches.rows.rows()) {
     const row = typeof entry === 'string' ? typeRowOf.get(entry) : undefined;
     const source = typeof entry === 'string'
       ? { key: entry, name: entry, swatch: row ? swatchOf(row.color, row.ruleLine) : '', rule: null }
-      : { key: keyOf(entry), name: entry.cap, swatch: swatchOf(fillOf(entry.color), true), rule: entry };
+      : { key: ruleRowId(entry), name: entry.cap, swatch: swatchOf(fillOf(entry.color), true), rule: entry };
     const into = source.rule ? joined.find((each) => each.key === source.key)
       : source.swatch ? joined.find((each) => !each.rule && each.name === source.name && each.swatch === source.swatch) : undefined;
     if (!into) joined.push({ ...source, rendererKeys: source.rule ? [] : [source.key] });
     else if (!source.rule) into.rendererKeys.push(source.key);
-    joinedKey.set(source.key, into ? into.key : source.key);
   }
-  const featureKeys = matches.uses.map(({ type, winner }) => {
-    const row = matches.rows.rowOf(type, winner);
-    const key = row === null || typeof row === 'string' ? row : keyOf(row);
-    return key === null ? null : joinedKey.get(key) ?? key;
-  });
-  return { rendererRows, rows: joined, featureKeys, types: matches.rows.present, known: matches.known };
+  return { rows: joined, types: matches.rows.present, known: matches.known };
 };
 
 /**
  * The Legend rows a rule commit reads (`ruleCommitLegendRows`).
  * @typedef {object} RuleCommitLegendRows
- * @property {RendererLegendRow[]} rendererRows The renderer rows the candidate table's rule keys are allocated against.
  * @property {Set<PythonLegendKey>} takenKeys The keys of the rows Python drew that the candidate rules take, whose
  *   listed rows the commit replaces.
  * @property {RuleLegendIntent[]} intents The candidate table's rule rows: the rows whose first row joined is a
@@ -838,10 +788,9 @@ const tableLegendRows = (context, rules, otherRows) => {
  * @returns {RuleCommitLegendRows}
  */
 export const ruleCommitLegendRows = (context, current, candidate) => {
-  const { compared, taken } = pythonRowsOf(context);
-  const otherRows = rendererRowsOf(compared, context);
-  const before = tableLegendRows(context, current, otherRows);
-  const after = tableLegendRows(context, candidate, otherRows);
+  const { taken } = pythonRowsOf(context);
+  const before = tableLegendRows(context, current);
+  const after = tableLegendRows(context, candidate);
   const ruleRows = after.rows.filter((row) => row.rule !== null);
   const fills = ruleFillsOf(context);
   const rekeyed = movedRuleRows(current, candidate, fills);
@@ -851,7 +800,6 @@ export const ruleCommitLegendRows = (context, current, candidate) => {
   const dropped = before.known && after.known ? before.rows.filter((row) => row.rule === null && !drawnKeys.has(row.key)
     && !rowTypes.has(legendRowType(row.key, before.types))).map((row) => row.key) : [];
   return {
-    rendererRows: after.rendererRows,
     takenKeys: new Set([...taken, ...dropped]),
     intents: ruleRows.map(({ key, rule }) => {
       const { cap, color } = /** @type {SpecificColorRule} */ (rule);
@@ -924,17 +872,6 @@ export const inRuleGroup = (group, rule) => (
   legendGroupKey(normalizeSpecificRule(group)) === legendGroupKey(normalizeSpecificRule(rule))
 );
 
-// The fills each non-blank caption of a rule table is written with.
-/** @param {readonly Pick<SpecificColorRule, 'cap' | 'color'>[]} rules @returns {Map<string, Set<string>>} */
-const captionFills = (rules) => {
-  /** @type {Map<string, Set<string>>} */
-  const fills = new Map();
-  rules.forEach((rule) => {
-    if (rule.cap) fills.set(rule.cap, (fills.get(rule.cap) || new Set()).add(fillIdentity(rule.color)));
-  });
-  return fills;
-};
-
 /**
  * The name of a color-rule Legend group: the caption its rules carry, never
  * the key of the row Generate draws for them (N-06).
@@ -983,18 +920,6 @@ export const colorRuleLegendGroups = (rules, fills, type) => {
   return [...groups.values()].filter((group) => type === undefined || colorRuleGroupTakes(group, type));
 };
 
-/**
- * Returns (rule, type) -> the key of the Legend row Generate draws for that
- * rule, for a feature of `type`: its id (`ruleRowId`, Python's `rule_row_id`;
- * vector tests/fixtures/legend_generated_rows.json `ids`). A rule for every
- * type of the type color value draws a row per drawn type, so it is keyed only
- * with the type of the row's feature (without one the read throws).
- * @param {readonly SpecificRuleInput[] | null | undefined} _rules Unused since rule rows are keyed by their selector (prototype).
- * @param {RuleFills} _fills Unused (prototype).
- * @param {RendererLegendRow[]} [_rendererRows]
- * @returns {(rule: SpecificRuleInput, type?: unknown) => PythonLegendKey}
- */
-export const createRuleLegendCaptions = (_rules, _fills, _rendererRows = []) => (rule, type) => ruleRowId(rule, type);
 
 // THE move of a rule row's records when a commit changes its rule's selector: a rule at the same place of both
 // tables (a field or pattern edit keeps the table's length and order) whose row id changes, old id to new id, when
@@ -1041,49 +966,23 @@ export const retiredRuleRows = (current, candidate, fills, moved) => {
 
 // The Legend rows a take-back of rules removes from a drawing (Delete
 // settings: rows that name a feature instance of a turned-off record, which
-// no Result draws), and the rows it re-keys, read from the keys the drawing's
-// Legend stores (OV-1280). Python's fills and swatch lines of those rows are
-// not read, and no key is allocated again from the colors its rows list: a Legend
-// recolor, or a type row drawn in a rule's fill with its own line (D-13),
-// would read as a rule row. A rule group's row is its allocated key
-// ("<cap> [<fill>]", or "<cap> [<fill>] (n)") when the drawing lists one,
-// else its caption. `listedKeys` are the keys of every row the drawing lists,
-// deleted and dormant rows too, which Python still draws. `gone`: the rows
-// only removed groups drew; `rekeyed`: a kept group whose caption is now
-// written in one color moves to the caption, unless a row that is no rule
-// row has it (as `rekeyedRuleRows` allocates).
+// no Result draws, OV-1280): the rows of the removed rules, by their ids
+// (`ruleRowId`), that no kept rule draws, each in its rule's fill.
 /**
  * @param {readonly Partial<SpecificColorRule>[]} before
  * @param {readonly Partial<SpecificColorRule>[]} after The rules of `before` that stay.
- * @param {Iterable<string>} listedKeys
  * @param {RuleFills} fills The type colors and drawn types the rows are drawn with (`ruleRowFills`).
- * @returns {{ gone: RuleRowColor[], rekeyed: Map<PythonLegendKey, PythonLegendKey> }}
+ * @returns {RuleRowColor[]}
  */
-export const listedRuleRowRemoval = (before, after, listedKeys, fills) => {
-  const listed = [...listedKeys].map(captionRowKey);
-  /** @param {readonly Partial<SpecificColorRule>[]} rules @returns {Map<string, SpecificColorRule>} */
-  const groupsOf = (rules) => new Map(rulesInFills(rules, fills)
-    .filter((rule) => rule.cap).map((rule) => [legendGroupKey(rule), rule]));
-  const removed = groupsOf(before);
-  const kept = groupsOf(after);
-  kept.forEach((_group, id) => removed.delete(id));
-  const captions = new Set([...removed.values(), ...kept.values()].map((group) => group.cap));
-  /** @param {SpecificColorRule} group @returns {PythonLegendKey} */
-  const storedKey = (group) => captionRowKey(listed.find((key) => !captions.has(key) && isAllocatedRow(key, group)) ?? group.cap);
-  const ruleRows = new Set([...removed.values(), ...kept.values()].map(storedKey));
-  const keptFills = captionFills([...kept.values()]);
-  /** @type {Map<PythonLegendKey, PythonLegendKey>} */
-  const rekeyed = new Map();
-  kept.forEach((group) => {
-    const from = storedKey(group);
-    if (from !== group.cap && keptFills.get(group.cap)?.size === 1 && !listed.some((key) => key === group.cap && !ruleRows.has(key))) {
-      rekeyed.set(from, captionRowKey(group.cap));
-    }
-  });
-  const held = new Set([...[...kept.values()].map(storedKey), ...rekeyed.values()]);
-  const gone = [...removed.values()].map((group) => ({ caption: storedKey(group), color: group.color }))
-    .filter(({ caption }) => !held.has(caption));
-  return { gone, rekeyed };
+export const listedRuleRowRemoval = (before, after, fills) => {
+  const kept = new Set(rulesInFills(after, fills).map((row) => ruleRowId(row)));
+  /** @type {Map<PythonLegendKey, RuleRowColor>} */
+  const gone = new Map();
+  for (const row of rulesInFills(before, fills).filter((each) => each.cap)) {
+    const caption = ruleRowId(row);
+    if (!kept.has(caption) && !gone.has(caption)) gone.set(caption, { caption, color: row.color });
+  }
+  return [...gone.values()];
 };
 
 /**
@@ -1158,17 +1057,14 @@ const changedRowKeys = (pairs, keyBefore, keyAfter) => {
 };
 
 
-// The key of the Legend row Generate draws for a rule of `context.rules`, for
-// a feature of `type` (`createRuleLegendCaptions`, with the context's type
-// colors and drawn types), read for many rules: the keys are allocated once,
-// when a rule first needs it. A rule for every type of the type color value
-// takes its row's type, as there.
+// The key of the Legend row Generate draws for a rule, for a feature of `type`: its id (`ruleRowId`), the rule
+// resolved in the context's type colors and drawn types (`ruleInFills`). A rule for every type of the type color
+// value takes its row's type.
 /**
  * @param {LegendRowContext} context
- * @param {DrawnRuleMatches} [_ruleMatches] Unused (prototype).
  * @returns {(rule: Partial<SpecificColorRule> | null | undefined, type?: unknown) => PythonLegendKey}
  */
-export const ruleLegendCaptions = (context, _ruleMatches) => {
+export const ruleLegendCaptions = (context) => {
   const fills = ruleFillsOf(context);
   return (rule, type) => ruleRowId(ruleInFills(rule ?? {}, fills, type), type);
 };
@@ -1181,15 +1077,13 @@ export const ruleLegendCaptions = (context, _ruleMatches) => {
 // (OV-3803). `context.features` is read more than once.
 /**
  * @param {LegendRowContext} context
- * @param {DrawnRuleMatches} [ruleMatches] As for `ruleLegendCaptions`.
  * @returns {{ key: PythonLegendKey, name: string }[]}
  */
-export const captionedRuleRows = (context, ruleMatches) => {
+export const captionedRuleRows = (context) => {
   const captioned = (context.rules || []).filter((rule) => normalizeText(rule?.cap));
   if (captioned.length === 0) return [];
-  const keyOf = ruleLegendCaptions(context, ruleMatches);
   const fills = ruleFillsOf(context);
-  return captioned.flatMap((rule) => typedRowFills(rule, fills)).map(({ row }) => ({ key: keyOf(row), name: row.cap }));
+  return captioned.flatMap((rule) => typedRowFills(rule, fills)).map(({ row }) => ({ key: ruleRowId(row), name: row.cap }));
 };
 
 // THE Legend states of the Results of a drawing that its rule rows are keyed
@@ -1258,22 +1152,19 @@ export const groupLegendRowKeys = (context) => {
  * @typedef {{ caption: PythonLegendKey, name?: string, color: string }} RuleLegendIntent
  */
 
-// The Legend rows of a rule table: one per row key. The keys are allocated
-// from the whole table, as Python allocates them, whichever rules draw a row.
+// The Legend rows of a rule table: one per row id (`ruleRowId`), whichever rules draw a row.
 /**
  * @param {readonly Partial<SpecificColorRule>[] | null | undefined} rules
  * @param {RuleFills} fills The type colors and drawn types the rows are drawn with (`ruleRowFills`).
- * @param {RendererLegendRow[]} [rendererRows]
  */
-export const buildLegendIntents = (rules, fills, rendererRows = []) => {
-  const legendCaption = createRuleLegendCaptions(rules, fills, rendererRows);
+export const buildLegendIntents = (rules, fills) => {
   // An intent is a rule's Legend row: its key (`caption`), its color, and its
   // name (the rule's caption) where that is not the key, as `data-legend-name`.
   /** @type {Map<PythonLegendKey, RuleLegendIntent>} */
   const byCaption = new Map();
   for (const rule of rules || []) {
     for (const normalized of ruleRowFills(rule, fills)) {
-      const caption = legendCaption(normalized);
+      const caption = ruleRowId(normalized);
       if (caption && !byCaption.has(caption)) {
         byCaption.set(caption, { caption, color: normalized.color, ...(normalized.cap === caption ? {} : { name: normalized.cap }) });
       }
@@ -1294,12 +1185,8 @@ export const legendRowRules = (key, context) => {
   const target = normalizeText(key);
   if (!target) return [];
   const fills = ruleFillsOf(context);
-  const keyOf = legendRowKeyOf(context, fills);
-  return (context.rules || []).filter((rule) => ruleRowFills(rule, fills).some((each) => keyOf(each) === target));
+  return (context.rules || []).filter((rule) => ruleRowFills(rule, fills).some((each) => ruleRowId(each) === target));
 };
-// The key of the Legend row a rule draws in the Legend state `context` (its rules, Python's rows, its fills).
-/** @param {LegendRowContext} context @param {RuleFills} fills */
-const legendRowKeyOf = (context, fills) => createRuleLegendCaptions(context.rules || [], fills, rendererRowsOf(pythonRowsOf(context).compared, context));
 
 // The table after the rules `rows` of the Legend rows of `keys` take `patch` (a Legend color or name), each in its
 // row (Q5 (i), Owner 2026-11-19). A named rule for every type of the type color value draws one row per type
@@ -1326,12 +1213,11 @@ export const reviseLegendRowRules = (current, rows, keys, legendRows, patch, rev
     if (!editedTypes) {
       const context = legendRows();
       const fills = ruleFillsOf(context);
-      const keyOf = legendRowKeyOf(context, fills);
       const { takenBy } = drawnRuleMatches(context);
       const edited = new Set(keys.map(normalizeText));
       editedTypes = (each) => {
         const colored = new Set((takenBy.get(each) ?? []).map((feature) => normalizeText(feature.type)));
-        return typedRowFills(each, fills).filter(({ type, row }) => colored.has(type) && edited.has(keyOf(row))).map(({ type }) => type);
+        return typedRowFills(each, fills).filter(({ type, row }) => colored.has(type) && edited.has(ruleRowId(row))).map(({ type }) => type);
       };
     }
     return editedTypes(rule);

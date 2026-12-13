@@ -349,11 +349,11 @@ const paletteLegendColor = (key, palette, trackRows, drawnTypes) => {
 export const draftLegendRowColors = ({ rules, pythonRows = new Map(), features = [], originalLegendOrder, paletteColors, drawnTracks, sharedLegendKeys }) => {
   const trackRows = trackLegendRows(drawnTracks, pythonRows, sharedLegendKeys);
   const drawnTypes = new Set(Array.from(features, (feature) => text(feature?.type)));
-  // Read once for both readers: the row keys (`rowsLeftOut`) and the rules that draw a row.
+  // The rules that draw a row (`drawnRuleMatches`), read once.
   const ruleMatches = rules.some((rule) => text(rule?.cap)) ? drawnRuleMatches({ rules, features, palette: paletteColors }) : undefined;
   const rowOf = ruleLegendCaptions({
     rules: [...rules], pythonRows, features, palette: paletteColors, originalLegendOrder: [...originalLegendOrder]
-  }, ruleMatches);
+  });
   /** @type {Map<PythonLegendKey, string>} */
   const ruleColors = new Map();
   // A rule whose group colors no drawn feature draws no row: its caption's
