@@ -11,7 +11,10 @@ opened as text (gzip expanded), as the reader's pass handed them to Biopython.
 
 gbdraw does not import this module, and this module imports nothing from
 ``gbdraw``: the reader it pins may change, the oracle may not. Change it only to
-follow a Biopython change, never to follow gbdraw.
+follow a Biopython change, never to follow gbdraw. ``normalized_flat_line`` (one
+line of ``_normalized_flat_lines``) and ``oracle_flat_lines`` (the lines Biopython
+read, each with the repair state it was read in) only expose steps of the same
+read, for tests that feed Biopython part of it.
 """
 
 from __future__ import annotations
@@ -22,15 +25,16 @@ import io
 import itertools
 import locale
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from os import PathLike
-from typing import Literal, TextIO
+from typing import Literal, TextIO, TypeVar
 
 from Bio import SeqIO
 from Bio.SeqFeature import SeqFeature
 from Bio.SeqRecord import SeqRecord
 
 FlatFileFormat = Literal["genbank", "embl"]
+_T = TypeVar("_T")
 
 _BYTE_ORDER_MARK = "﻿"
 _EMBL_RECORD_START = "ID   "
@@ -91,6 +95,25 @@ def _locus_line(line: str) -> str:
     return prefix + "_".join(name.split()) + rest
 
 
+def normalized_flat_line(line: str, fmt: FlatFileFormat, in_genbank_features: bool) -> tuple[str, bool]:
+    """One line as dev normalized it, and whether the GenBank tab repair is on after it."""
+
+    if fmt == "embl":
+        if "\t" in line and line.startswith(_EMBL_FEATURE_LINE):
+            line = _EMBL_FEATURE_LINE + _feature_table_line("  " + line[2:])[2:]
+    elif line.startswith("LOCUS"):
+        in_genbank_features = False
+        line = _locus_line(line)
+    elif line.startswith(_GENBANK_FEATURES):
+        in_genbank_features = True
+    elif in_genbank_features:
+        if line[:1] not in (" ", "\t"):
+            in_genbank_features = False
+        elif "\t" in line:
+            line = _feature_table_line(line)
+    return line, in_genbank_features
+
+
 def _normalized_flat_lines(pieces: Iterator[str], fmt: FlatFileFormat) -> Iterator[str]:
     in_genbank_features = False
     for piece in pieces:
@@ -98,19 +121,7 @@ def _normalized_flat_lines(pieces: Iterator[str], fmt: FlatFileFormat) -> Iterat
             yield piece
             continue
         for line in _LINE.findall(piece) if piece.count("\n") > 1 else (piece,):
-            if fmt == "embl":
-                if "\t" in line and line.startswith(_EMBL_FEATURE_LINE):
-                    line = _EMBL_FEATURE_LINE + _feature_table_line("  " + line[2:])[2:]
-            elif line.startswith("LOCUS"):
-                in_genbank_features = False
-                line = _locus_line(line)
-            elif line.startswith(_GENBANK_FEATURES):
-                in_genbank_features = True
-            elif in_genbank_features:
-                if line[:1] not in (" ", "\t"):
-                    in_genbank_features = False
-                elif "\t" in line:
-                    line = _feature_table_line(line)
+            line, in_genbank_features = normalized_flat_line(line, fmt, in_genbank_features)
             yield line
 
 
@@ -174,17 +185,51 @@ def _text_lines(handle: TextIO) -> Iterator[str]:
         yield from lines
 
 
+def _head_and_format(lines: Iterator[str]) -> tuple[list[str], FlatFileFormat]:
+    head: list[str] = []
+    for line in lines:
+        head.append(line)
+        if line.strip():
+            break
+    return head, "embl" if head and head[-1].startswith(_EMBL_RECORD_START) else "genbank"
+
+
 def _read_in(path: str | PathLike[str], encoding: str, first_only: bool) -> list[SeqRecord]:
     with _open_text(path, encoding) as handle:
         lines = _text_lines(handle)
-        head: list[str] = []
-        for line in lines:
-            head.append(line)
-            if line.strip():
-                break
-        fmt: FlatFileFormat = "embl" if head and head[-1].startswith(_EMBL_RECORD_START) else "genbank"
+        head, fmt = _head_and_format(lines)
         stream = flat_file_stream(itertools.chain(head, lines), fmt)
         return list(itertools.islice(SeqIO.parse(stream, fmt), 1 if first_only else None))
+
+
+def _lines_in(path: str | PathLike[str], encoding: str) -> tuple[list[tuple[str, bool]], FlatFileFormat]:
+    with _open_text(path, encoding) as handle:
+        lines = _text_lines(handle)
+        head, fmt = _head_and_format(lines)
+        normalized: list[tuple[str, bool]] = []
+        repair = False
+        for line in itertools.chain(head, lines):
+            text, after = normalized_flat_line(line, fmt, repair)
+            normalized.append((text, repair or fmt == "embl"))
+            repair = after
+        return normalized, fmt
+
+
+def _in_file_encoding(read: Callable[[str], _T]) -> _T:
+    try:
+        return read("utf-8")
+    except UnicodeDecodeError:
+        encoding = locale.getpreferredencoding(False)
+        if codecs.lookup(encoding).name == "utf-8":
+            raise
+        return read(encoding)
+
+
+def oracle_flat_lines(path: str | PathLike[str]) -> tuple[list[tuple[str, bool]], FlatFileFormat]:
+    """The lines of ``path`` as dev handed them to Biopython (read one line at a time), each with whether the
+    GenBank tab repair was on when it was read (always true for EMBL), and the file's format."""
+
+    return _in_file_encoding(lambda encoding: _lines_in(path, encoding))
 
 
 def oracle_flat_records(path: str | PathLike[str], *, first_only: bool = False) -> list[SeqRecord]:
@@ -195,13 +240,7 @@ def oracle_flat_records(path: str | PathLike[str], *, first_only: bool = False) 
     ``ParseError`` and ``ValidationError``.
     """
 
-    try:
-        records = _read_in(path, "utf-8", first_only)
-    except UnicodeDecodeError:
-        encoding = locale.getpreferredencoding(False)
-        if codecs.lookup(encoding).name == "utf-8":
-            raise
-        records = _read_in(path, encoding, first_only)
+    records = _in_file_encoding(lambda encoding: _read_in(path, encoding, first_only))
     for record in records:
         canonicalize_feature_types(record.features)
     return records
