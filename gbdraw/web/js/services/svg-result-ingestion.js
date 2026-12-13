@@ -149,9 +149,10 @@ const text = (value) => String(value ?? '').trim();
 
 /**
  * What a Legend row stroke reaches in one Result: the editor intent's lists,
- * and the row each feature the Result draws is in, keyed against Python's rows
- * of the Result the executor styles (`pythonLegendRows`, read once per pass).
- * @typedef {LegendRowReach & { featureRows: (pythonRows: ReadonlyMap<PythonLegendKey, PythonLegendRow>) => FeatureRowKeys }} LegendStrokeReach
+ * and the row each feature the Result draws is in, by the row's key, read
+ * when a stroke reaches features (a rule row's key is the rule's id, which
+ * does not depend on Python's rows).
+ * @typedef {LegendRowReach & { featureRows: () => FeatureRowKeys }} LegendStrokeReach
  */
 
 /**
@@ -1425,7 +1426,7 @@ const legendStrokeRowsOf = (index, strokes) => {
     featureRows: ({ featureRows }) => {
       const known = keyed.get(featureRows);
       if (known) return known;
-      const keys = new Map(featureRows(pythonRows));
+      const keys = new Map(featureRows());
       const rows = [...index.features().keys()].map((id) => /** @type {const} */ ([/** @type {RenderedFeatureId} */ (id), keys.get(/** @type {RenderedFeatureId} */ (id))]));
       keyed.set(featureRows, rows);
       return rows;

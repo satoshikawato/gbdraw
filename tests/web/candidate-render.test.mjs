@@ -315,37 +315,59 @@ test('an identity row projects onto every Result that draws its feature', () => 
   ]);
 });
 
-// OV-45: a batch Result that draws none of a styled Legend row's features draws
-// no row for it, so its Legend style may find the row absent; the Result that
-// draws them still requires it.
-test('a Legend style may miss its row only in a Result that draws none of its features', () => {
+// OV-45, D-38: a batch Result that draws none of a styled Legend row's
+// features draws no row for it, so its Legend style may find the row absent;
+// the Result that draws them still requires it, and so does a Result whose
+// features' matches are not known yet. A rule row's features are those each
+// Result draws in it, by the rule's id.
+test('a Legend style may miss its row only in a Result that draws none of its features', async () => {
+  const { recordRuleMatches, ruleKey } = await import('../../gbdraw/web/js/services/rule-matchers.js');
+  const rule = { feat: 'CDS', qual: 'hash', val: 'fef810304', color: '#123456', cap: 'codon start two' };
+  const row = 'rule:["CDS","hash","fef810304"]';
+  // Result a draws the rule's feature, b a CDS the rule does not take, c a CDS whose match is not known.
+  const [taken, untaken, pending] = ['f0001', 'f0002', 'f0003'].map((svg_id) => ({ svg_id, type: 'CDS', fill_color: '#94a3b8' }));
+  recordRuleMatches([taken, untaken], [ruleKey(rule)], (index) => {
+    const matched = index === 0 ? [0] : [];
+    return { matched, priorities: matched.map(() => 0), declined: [] };
+  });
   const options = {
-    catalogAdmission: { ...admission(), resultNames: ['record-a.svg', 'record-b.svg'] },
+    catalogAdmission: {
+      ...admission(), resultNames: ['record-a.svg', 'record-b.svg', 'record-c.svg'],
+      renderedFeaturesByResult: [taken, untaken, pending].map((feature) => new Map([[feature.svg_id, feature]]))
+    },
     featureColorOverrides: { [stableKey]: { color: '#123456', caption: 'codon start two' } },
-    manualSpecificRules: [{ feat: 'CDS', qual: 'hash', val: 'fef810304', color: '#123456', cap: 'codon start two' }],
+    manualSpecificRules: [rule],
+    legendEntries: [{ caption: row, originalCaption: row, color: '#123456' }],
+    originalLegendOrder: [row, 'CDS'],
+    legendColorOverrides: { [row]: '#123456' },
+    legendStrokeOverrides: { [row]: { strokeColor: '#445566', strokeWidth: 2 } }
+  };
+  const plan = compileDirectEditorMutationPlan(options);
+  assert.deepEqual(plan.operationsByResult.map(({ legendFills }) => legendFills), [
+    [{ caption: row, color: '#123456', allowMissing: false }],
+    [{ caption: row, color: '#123456', allowMissing: true }],
+    [{ caption: row, color: '#123456', allowMissing: false }]
+  ]);
+  // A rule draws the feature's color edit, so the edit names no row: the
+  // stroke reaches the feature in the rule's row by the rule's id (OV-3811).
+  assert.deepEqual(plan.operationsByResult.map(({ legendStrokes }) => legendStrokes.map(
+    ({ allowMissing, reach }) => ({ allowMissing, namedIds: reach.namedIds, featureRows: [...reach.featureRows()] })
+  )), [
+    [{ allowMissing: false, namedIds: [], featureRows: [['f0001', row]] }],
+    [{ allowMissing: true, namedIds: [], featureRows: [['f0002', 'CDS']] }],
+    [{ allowMissing: false, namedIds: [], featureRows: [['f0003', undefined]] }]
+  ]);
+  // A color edit no rule draws names its feature into the row by its caption.
+  const direct = compileDirectEditorMutationPlan({
+    ...options,
+    manualSpecificRules: [],
     legendEntries: [{ caption: 'codon start two', originalCaption: 'codon start two', color: '#123456' }],
     originalLegendOrder: ['codon start two', 'CDS'],
     legendColorOverrides: { 'codon start two': '#123456' },
     legendStrokeOverrides: { 'codon start two': { strokeColor: '#445566', strokeWidth: 2 } }
-  };
-  const plan = compileDirectEditorMutationPlan(options);
-  assert.deepEqual(plan.operationsByResult.map(({ legendFills }) => legendFills), [
-    [{ caption: 'codon start two', color: '#123456', allowMissing: false }],
-    [{ caption: 'codon start two', color: '#123456', allowMissing: true }]
-  ]);
-  // A rule draws the feature's color edit, so the stroke reaches the feature
-  // by the color of the row Python draws for the rule, not by its caption
-  // (OV-292); the caption still excuses a Result that draws none of them.
-  assert.deepEqual(plan.operationsByResult.map(({ legendStrokes }) => legendStrokes.map(
-    ({ allowMissing, reach }) => ({ allowMissing, namedIds: reach.namedIds })
-  )), [
-    [{ allowMissing: false, namedIds: [] }],
-    [{ allowMissing: true, namedIds: [] }]
-  ]);
-  // A color edit no rule draws names its feature into the row by its caption.
-  const direct = compileDirectEditorMutationPlan({ ...options, manualSpecificRules: [] });
-  assert.deepEqual(direct.operationsByResult.map(({ legendStrokes }) => legendStrokes.map(({ reach }) => reach.namedIds)), [
-    [['f0001']], [['f0001']]
+  });
+  assert.deepEqual(direct.operationsByResult.map(({ legendStrokes }) => legendStrokes.map(({ allowMissing, reach }) => [allowMissing, reach.namedIds])), [
+    [[false, ['f0001']]], [[true, ['f0001']]], [[true, ['f0001']]]
   ]);
 });
 

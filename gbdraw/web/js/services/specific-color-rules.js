@@ -473,8 +473,8 @@ export const drawnRuleMatches = ({ rules = [], features = [], palette }, { unkno
 // THE one owner of the Legend row each drawn feature is in, by the row's key,
 // as Generate draws it: a feature with a color edit that names a row is in
 // that row (`editRowOf`), any other in the row of the rule it takes
-// (`featureLegendRows().rowOf`), a rule's row by the key the allocation gives
-// it against `context.pythonRows` (`ruleLegendCaptions`). It reads no paint:
+// (`featureLegendRows().rowOf`), a rule's row by the rule's id
+// (`ruleLegendCaptions`), which does not read Python's rows. It reads no paint:
 // two rows of one color keep their own features (a Legend row stroke reaches
 // only its row's, Owner 2026-11-14). One pass of the matches.
 /**
