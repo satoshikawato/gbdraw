@@ -25,9 +25,10 @@ lane, and an overlay over the feature lanes puts every label at its edge) moves
 on away from its mark, past those letters, along its span: the figure proposes
 that place too, past the places proposed for the labels before it, and the
 next assembly draws the label there with room for it. When that figure is
-refused, the requests on either side of each conflict it still has are left out,
-and the others are proposed again, each past the labels before it where they are
-then drawn. The font never changes, and the label keeps one line. A
+refused, one request per conflict it still has is left out (the request of the
+label in conflict, or, when it requested nothing, those that moved something
+over it), and the others are proposed again, each past the labels before it
+where they are then drawn. The font never changes, and the label keeps one line. A
 conflict that remains is drawn and counted: one pair per label and each thing
 it overlaps (a feature label with its leader, a text band, a bar, an
 annotation label), which the label fit warns about (OV-1155, LP-D68).

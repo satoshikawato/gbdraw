@@ -1558,8 +1558,8 @@ class FeatureLabelRows:
     """Label rows a figure needs room for: the feature labels its first assembly moved within their rows
     (``moved``) and the region labels' requests for more room (``requests``). The figure is assembled again
     with them and kept when that clears the overlaps of every requesting label and makes no other count larger
-    (``keeps_feature_label_rows``); otherwise the requests on either side of its conflicts are left out
-    (``left_out_by``) and the others proposed again (``LabelRoomProposal``)."""
+    (``keeps_feature_label_rows``); otherwise one side of each conflict it still has is left out (``left_out_by``)
+    and the others are proposed again (``LabelRoomProposal``)."""
 
     moved: tuple[FeatureLabelRow, ...]
     requests: tuple[LabelRoomRequest, ...]

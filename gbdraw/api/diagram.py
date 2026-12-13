@@ -4871,10 +4871,11 @@ def _checked_linear_build(
     A figure whose region labels request room (feature labels in a new row,
     LP-D82 ``RGN-YIELD-ROW``, or a region label moved past the letters of
     another) is assembled once more with it, and that figure is kept when
-    ``keeps_feature_label_rows`` accepts it. Otherwise the requests on either
-    side of each conflict that figure still has are left out
-    (``FeatureLabelRows.left_out_by``: the label in conflict, and the region
-    label or the feature label row it meets), the other labels propose their
+    ``keeps_feature_label_rows`` accepts it. Otherwise one request per
+    conflict that figure still has is left out
+    (``FeatureLabelRows.left_out_by``: the request of the label in conflict,
+    or, when it requested nothing, the requests that moved a region label or a
+    feature label over it), the other labels propose their
     requests again past the labels before them where these are drawn
     (``LabelRoomProposal``), and those are tried the same way, so a request
     that clears its label is kept whatever another request does. Each try
