@@ -31,6 +31,9 @@ import { numberText, t } from '../utils/i18n.js';
  * @property {number} startAngleDeg The angle of display index 0, in SVG degrees (clockwise from +x).
  * @property {number} degreesPerBp
  * @property {AxisSourceMap} source
+ * @property {readonly string[]} originJoins The stable feature ids (the catalog's `stable_feature_id`) of the features
+ *   this drawn unit draws as one block over the record's origin: Python's decision for the unit (`origin_join_order`,
+ *   where its drawing meets at the origin). Empty for a Result saved before Python wrote the list (OV-3865).
  */
 
 /**
@@ -104,6 +107,7 @@ import { numberText, t } from '../utils/i18n.js';
  * parts in the input file's coordinates (fields of a row of `extractedFeatures`, an `ExtractedFeature`, read by name).
  * @typedef {object} RegionFeatureRow
  * @property {unknown} [svg_id]
+ * @property {unknown} [stable_feature_id] The feature's identity in its record's axis (`originJoins`).
  * @property {unknown} [record_key]
  * @property {unknown} [drawn_record_index] The unit's index in the Result, as `RegionAxisRecord.recordIndex`.
  * @property {unknown} [start]
@@ -142,6 +146,19 @@ const readRow = (value) => {
   return /** @type {LinearAxisRow} */ ({ xStartPx, xEndPx, yPx, bandTopPx, bandBottomPx, displayStart, displayEnd });
 };
 
+/**
+ * The stable feature ids of the features a drawn unit joins over its origin; none when Python did not write the
+ * list (a Result saved before it did reads every join as written until its next Generate), null when the list is not
+ * one of ids.
+ * @param {unknown} value
+ * @returns {string[] | null}
+ */
+const readOriginJoins = (value) => {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || !value.every((id) => typeof id === 'string' && id)) return null;
+  return [...value];
+};
+
 /** @param {unknown} value @returns {RegionAxis | null} */
 const readAxis = (value) => {
   if (!isObject(value)) return null;
@@ -150,8 +167,10 @@ const readAxis = (value) => {
   if (value.kind === 'circular') {
     const { radiusPx, bandInnerPx, bandOuterPx, startAngleDeg, degreesPerBp } = value;
     if (![radiusPx, bandInnerPx, bandOuterPx, startAngleDeg, degreesPerBp].every(finite)) return null;
+    const originJoins = readOriginJoins(value.originJoins);
+    if (!originJoins) return null;
     return /** @type {CircularAxisGeometry} */ ({
-      kind: 'circular', radiusPx, bandInnerPx, bandOuterPx, startAngleDeg, degreesPerBp, source
+      kind: 'circular', radiusPx, bandInnerPx, bandOuterPx, startAngleDeg, degreesPerBp, source, originJoins
     });
   }
   if (value.kind !== 'linear' || !Array.isArray(value.rows) || value.rows.length === 0) return null;
@@ -403,18 +422,38 @@ export const partsInsideSpan = (source, span, parts) => parts.length > 0 && part
 });
 
 /**
- * The display position of the middle of a feature's parts (its first to its last part along the axis), in bases.
+ * The display position of the middle of a feature's parts, in bases: from its first part as written to its last
+ * along the axis, or, for parts drawn as one block (`oneBlock`), the middle of that block.
  * @param {AxisSourceMap} source
  * @param {readonly RecordPart[]} parts
+ * @param {boolean} [oneBlock] Whether the drawing joins the parts into one block (the axis's `originJoins`).
  * @returns {number | null}
  */
-export const partsMidpoint = (source, parts) => {
+export const partsMidpoint = (source, parts, oneBlock = false) => {
   if (parts.length === 0) return null;
   const starts = parts.map((part) => displayIndexOfPart(source, part));
-  const first = starts[0];
-  // Each part's extent along the axis measured from the first part's start.
-  const reach = Math.max(...parts.map(({ start, end }, index) => mod(starts[index] - first, source.sourceLength) + (end - start)));
-  return mod(first + reach / 2, source.sourceLength);
+  // Each part's extent along the axis measured from the start `first`.
+  /** @param {number} first */
+  const reachFrom = (first) => Math.max(
+    ...parts.map(({ start, end }, index) => mod(starts[index] - first, source.sourceLength) + (end - start))
+  );
+  // One drawn block is the shortest run along the axis that holds every part: it starts where one part does.
+  const first = oneBlock ? starts.reduce((best, start) => (reachFrom(start) < reachFrom(best) ? start : best)) : starts[0];
+  return mod(first + reachFrom(first) / 2, source.sourceLength);
+};
+
+/**
+ * The display position of the middle of a feature as its record's drawn unit draws it, in bases (OV-3865): a feature
+ * the unit lists as joined over its origin (`originJoins`, by its stable feature id) has its middle at the middle of
+ * that block. A Linear axis lists none.
+ * @param {RegionAxis} axis
+ * @param {RegionFeatureRow} feature
+ * @returns {number | null}
+ */
+export const featureMidpoint = (axis, feature) => {
+  const id = feature.stable_feature_id;
+  const joined = axis.kind === 'circular' && typeof id === 'string' && axis.originJoins.includes(id);
+  return partsMidpoint(axis.source, featureParts(feature), joined);
 };
 
 /**
@@ -432,14 +471,15 @@ export const featureParts = (feature) => {
 };
 
 /**
- * Whether display position `position` lies on the way from `from` to `to`: clockwise on a Circular record, as its
- * bases are drawn, and between the two on a Linear one.
+ * Whether display position `position` lies on the way from `from` to `to`: clockwise, as its bases are drawn, on a
+ * Circular record whose spans may cross its origin (`isCircular`), and between the two on any other record, as a
+ * drag stops at its ends (`circularDragSpan`).
  * @param {RegionAxis} axis
  * @param {number} from
  * @param {number} to
  * @param {number} position
  */
-export const onTheWay = (axis, from, to, position) => (axis.kind === 'circular'
+export const onTheWay = (axis, from, to, position) => (axis.kind === 'circular' && axis.source.isCircular
   ? mod(position - from, axis.source.sourceLength) <= mod(to - from, axis.source.sourceLength)
   : position >= Math.min(from, to) && position <= Math.max(from, to));
 
