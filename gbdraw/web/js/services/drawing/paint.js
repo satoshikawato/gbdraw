@@ -241,17 +241,19 @@ export const orderLegendRows = (slice, rows, edited) => {
 };
 
 /**
- * Deletes the listed row at `index`: the deleted list keeps it.
+ * Deletes the listed rows at `indexes` (a drawn row and the rows merged into
+ * it): the deleted list keeps them, in that order.
  * @param {PaintSlice} slice
- * @param {number} index
+ * @param {readonly number[]} indexes
  * @returns {boolean} Whether a row was deleted.
  */
-export const deleteLegendRow = (slice, index) => {
+export const deleteLegendRows = (slice, indexes) => {
   const { legendEntries, deletedLegendEntries } = membersOf(slice);
-  const entry = legendEntries.value[index];
-  if (!entry) return false;
-  deletedLegendEntries.value = [...deletedLegendEntries.value, { ...entry }];
-  legendEntries.value = legendEntries.value.filter((_, at) => at !== index);
+  const rows = legendEntries.value;
+  const deleted = indexes.filter((index) => rows[index]);
+  if (deleted.length === 0) return false;
+  deletedLegendEntries.value = [...deletedLegendEntries.value, ...deleted.map((index) => ({ ...rows[index] }))];
+  legendEntries.value = rows.filter((_, at) => !deleted.includes(at));
   return true;
 };
 

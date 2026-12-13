@@ -9284,7 +9284,7 @@
                                     </button>
                                 </div>
                                 <ul aria-labelledby="deleted-legend-items-label" class="space-y-1">
-                                    <li v-for="(entry, idx) in deletedLegendEntries" :key="`deleted-${idx}-${entry.caption}`" class="flex items-center gap-2 p-1.5 bg-slate-50 rounded border border-slate-100">
+                                    <li v-for="(entry, idx) in deletedLegendEntries" :key="`deleted-${idx}-${entry.caption}`" v-show="!deletedLegendEntryMerged(idx)" class="flex items-center gap-2 p-1.5 bg-slate-50 rounded border border-slate-100">
                                         <color-swatch class="w-4 h-4 rounded border border-slate-300 shrink-0" :color="deletedLegendEntryColor(entry)"></color-swatch>
                                         <span class="flex-1 text-xs text-slate-500 truncate min-w-0">{{ shownLegendEntryName(entry) }}</span>
                                         <button :aria-label="t('Restore {name}', { name: shownLegendEntryName(entry) })" @click="restoreDeletedLegendEntry(idx)" class="text-[10px] text-blue-600 hover:text-blue-800 shrink-0 px-1" :title="t('Restore this item')" :disabled="!semanticMutationAvailable">{{ t('Restore') }}</button>

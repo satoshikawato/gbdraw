@@ -2610,6 +2610,29 @@ test('rows of one name and one swatch are one row: the later row is hidden until
   assert.deepEqual(legendRows(svg), [['CDS', 'CDS', null], ['tRNA', 'tRNA', null], ['rRNA', 'rRNA', null]], 'without the rename, Python\'s rows');
 });
 
+// D-43: a delete of a merged row is written for every row it stands for
+// (app/legend/entry-actions.js `deleteLegendEntry`); the executor hides each
+// deleted row, so no row of the name is drawn, also after a recolor splits
+// them. A delete of the first row alone leaves the other drawn.
+test('a merged row is drawn by none of its rows once each is deleted, before and after a split (D-43)', () => {
+  const nd1 = 'rule:["CDS","gene","^ND1$"]';
+  const cox1 = 'rule:["CDS","gene","^COX1$"]';
+  const svg = legendSvg([legendRow(nd1, 7, { 'data-legend-name': 'Hits' }), legendRow(cox1, 31, { 'data-legend-name': 'Hits' }),
+    legendRow('CDS', 55)]);
+  const shown = () => legendRows(svg).filter(([, , display]) => display !== 'none').map(([key]) => key);
+  reconcileMountedResult(svg, legendOperations());
+  assert.deepEqual(shown(), [nd1, 'CDS'], 'one "Hits" row');
+  reconcileMountedResult(svg, legendOperations({ legendDeletes: [{ caption: nd1, allowMissing: false }] }));
+  assert.deepEqual(shown(), [cox1, 'CDS'], 'a delete of one key draws the other row of the name');
+  const both = [{ caption: nd1, allowMissing: false }, { caption: cox1, allowMissing: false }];
+  reconcileMountedResult(svg, legendOperations({ legendDeletes: both }));
+  assert.deepEqual(shown(), ['CDS'], 'no "Hits" row');
+  reconcileMountedResult(svg, legendOperations({ legendDeletes: both, legendFills: [{ caption: cox1, color: '#2a9d8f' }] }));
+  assert.deepEqual(shown(), ['CDS'], 'split by a recolor, both rows stay deleted');
+  reconcileMountedResult(svg, legendOperations());
+  assert.deepEqual(shown(), [nd1, 'CDS'], 'without the deletes, one row again');
+});
+
 // U3a H1: main's writer renamed a generated row (GC content to "GC %") by
 // rewriting its key without a record; Load records Python's key on that row
 // once, so a live fill addressed by Python's key reaches it and a reconcile

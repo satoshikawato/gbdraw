@@ -90,6 +90,8 @@ export const createLegendManager = ({
       shownLegendName: entryActions.shownLegendName,
       shownLegendEntryName: entryActions.shownLegendEntryName,
       legendEntryMerged: entryActions.legendEntryMerged,
+      // Restore lists deleted rows that would be one row once, and returns them together (D-43).
+      deletedLegendEntryMerged: entryActions.deletedLegendEntryMerged,
       // The ids the list keys the shown drawing's rows by (OV-3070), never their places.
       legendRowIds: computed(() => legendRowIds(state.activeDrawing().legendEntries.value.map(legendEntryKey)))
     },

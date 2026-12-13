@@ -27,7 +27,7 @@
  */
 import { normalizeOptionalHexColor, resolveColorToHex, toNativeColorInputValue } from '../../utils/color-utils.js';
 import { diagnosticError } from '../../utils/error-normalization.js';
-import { keepBothNames, legendSwatch } from '../../services/legend-row-names.js';
+import { keepBothNames, legendRowIdentity, legendSwatch } from '../../services/legend-row-names.js';
 import {
   defaultLegendKeyOrder,
   drawnBlockStroke,
@@ -41,7 +41,7 @@ import {
   withOwnLegendColor
 } from '../../services/legend-svg.js';
 import {
-  deleteLegendRow,
+  deleteLegendRows,
   legendEntryKey,
   orderLegendRows,
   recolorLegendRows,
@@ -114,6 +114,45 @@ const listedOnRestore = (returning, inventory, isStale) => returning.filter((ent
   const key = legendEntryKey(entry);
   return !inventory.includes(key) || !isStale(key);
 });
+// D-43: the indexes of the listed rows the listed row at `index` stands for on
+// the displayed Result: its own, then each row merged into it (`legendRowKeys`).
+/**
+ * @param {readonly EntryRecord[]} listed
+ * @param {number} index
+ * @param {SVGSVGElement | null | undefined} svg
+ * @returns {number[]}
+ */
+const rowsStoodFor = (listed, index, svg) => {
+  const entry = listed[index];
+  if (!entry) return [];
+  return [index, ...legendRowKeys(svg, legendEntryKey(entry)).slice(1)
+    .map((key) => listed.findIndex((each) => legendEntryKey(each) === key)).filter((at) => at >= 0)];
+};
+// D-43: each deleted row as Restore groups it: rows the displayed Result holds
+// (hidden) of one name and one swatch would be one row (D-28,
+// `legendRowIdentity`); a row the Result does not hold is its own (null).
+/**
+ * @param {readonly EntryRecord[]} deleted
+ * @param {ReadonlyMap<PythonLegendKey, ShownLegendRowNames>} names The displayed Result's rows (`shownLegendRowNames`).
+ * @returns {(string | null)[]}
+ */
+const deletedRowIdentities = (deleted, names) => deleted.map((entry) => {
+  const row = names.get(legendEntryKey(entry));
+  return row ? legendRowIdentity(row) : null;
+});
+// Whether the deleted row at `index` would be drawn as one row with an earlier
+// one: Restore lists that earlier row for both.
+/** @param {readonly (string | null)[]} identities @param {number} index */
+const mergedIntoEarlier = (identities, index) => {
+  const identity = identities[index] ?? null;
+  return identity !== null && identities.indexOf(identity) < index;
+};
+// The chosen deleted rows and every deleted row that would be one row with one of them: a Restore returns them together.
+/** @param {readonly (string | null)[]} identities @param {readonly number[]} chosen @returns {Set<number>} */
+const withRowsTogether = (identities, chosen) => {
+  const together = new Set(chosen.map((index) => identities[index] ?? null).filter((identity) => identity !== null));
+  return new Set([...chosen, ...identities.flatMap((identity, index) => (identity !== null && together.has(identity) ? [index] : []))]);
+};
 // The rows this owner builds from a Result's rows (`listLegendRows`), the
 // rows of the drawing's lists, and rows made from them are Legend rows (the
 // casts: `EntryRecord` is their shape as this owner reads it).
@@ -1169,12 +1208,15 @@ export const createLegendEntryActions = ({
   };
 
   // Delete a Legend row: the deleted list keeps it for Restore and Generate.
+  // It deletes every row the shown row stands for (D-43: the keys a merged row
+  // stands for, `legendRowKeys`), so neither is drawn, and each stays deleted
+  // when a recolor splits them.
   /** @param {number} idx */
   const deleteLegendEntry = (idx) => {
     const drawing = state.activeDrawing();
     const sessionBusy = state.sessionOperationAvailability();
     if (sessionBusy) return sessionBusy;
-    return deleteLegendRow(drawing.slices.paint, idx);
+    return deleteLegendRows(drawing.slices.paint, rowsStoodFor(drawing.legendEntries.value, idx, svgContainer.value?.querySelector?.('svg')));
   };
 
   // The editor list with `entry` at its place in the default order: before the
@@ -1212,7 +1254,8 @@ export const createLegendEntryActions = ({
     if (sessionBusy) return sessionBusy;
     /** @type {readonly EntryRecord[]} */
     const deleted = drawing.deletedLegendEntries.value;
-    const picked = new Set(indexes ?? deleted.map((/** @type {unknown} */ _, /** @type {number} */ index) => index));
+    const picked = withRowsTogether(deletedRowIdentities(deleted, legendRowNames.value),
+      indexes ?? deleted.map((/** @type {unknown} */ _, /** @type {number} */ index) => index));
     const returning = deleted.filter((/** @type {unknown} */ _, /** @type {number} */ index) => picked.has(index));
     if (!svgContainer.value?.querySelector?.('svg') || returning.length === 0) return false;
     const inventory = originalLegendOrder.value.map((/** @type {unknown} */ caption) => String(caption || '').trim());
@@ -1229,6 +1272,9 @@ export const createLegendEntryActions = ({
     adoptResultInventory,
     captureResultInventory,
     deleteLegendEntry,
+    // Whether Restore leaves out the deleted row at `index` (D-43, `mergedIntoEarlier`).
+    deletedLegendEntryMerged: (/** @type {number} */ index) => (
+      mergedIntoEarlier(deletedRowIdentities(state.activeDrawing().deletedLegendEntries.value, legendRowNames.value), index)),
     extractLegendEntries,
     findLegendRowNamed,
     keepBothNamesOf,

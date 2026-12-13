@@ -89,3 +89,13 @@ def test_a_renamed_type_row_leaves_a_rule_row_of_its_caption_in_its_own_row():
 def test_a_deleted_type_row_leaves_a_rule_row_of_its_caption_shown():
     table, rule = rrna_table()
     assert drawn(apply_legend_row_edits(table, edits(hidden=("rRNA",)))) == {rule: "rRNA"}
+
+
+def test_a_hidden_record_for_each_row_of_a_merged_row_draws_none_of_them_before_and_after_a_split():
+    """D-43: the Web writes a delete of a merged row for every row it stands for; Python hides each, so no row of
+    the name is drawn, and a recolor that splits the rows leaves both hidden."""
+    for cox1_fill in (RED, TEAL):
+        assert drawn(apply_legend_row_edits(hits_table(cox1_fill), edits(hidden=(ND1, COX1)))) == {
+            "other proteins": "other proteins"}
+    table, rule = rrna_table()
+    assert drawn(apply_legend_row_edits(table, edits(hidden=("rRNA", rule)))) == {}

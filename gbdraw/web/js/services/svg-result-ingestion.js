@@ -40,7 +40,7 @@ import {
 import { legendEntryKey } from './drawing/paint.js';
 import { isCurrentWorkerGenerationResponse, SEGMENTS } from './current-worker-result-source.js';
 import { diagnosticError } from '../utils/error-normalization.js';
-import { drawnLegendNames } from './legend-row-names.js';
+import { drawnLegendNames, legendRowIdentity } from './legend-row-names.js';
 import { captionedRuleRows, drawnFeatureRowKeys, otherFeatureRowKey, resultLegendRowContexts } from './specific-color-rules.js';
 import { sanitizeSvgContent, unwrapSvgFragment, wrapSvgFragment } from './svg-sanitization.js';
 import { LEGEND_ORDER_RECORD, RESULT_BASE_SELECTOR, resultBaseAttribute } from './result-paint-bases.js';
@@ -1030,7 +1030,7 @@ const nameLegendRows = (svg) => {
     /** @type {Map<string, string>} A name and swatch, and the key of the row that draws them. */
     const seen = new Map();
     const rows = all.filter(legendRowShown).filter((row) => {
-      const identity = JSON.stringify([legendRowName(row), legendRowSwatch(row)]);
+      const identity = legendRowIdentity({ name: legendRowName(row), swatch: legendRowSwatch(row) });
       const into = seen.get(identity);
       if (into === undefined) return Boolean(seen.set(identity, pythonLegendKey(row)));
       row.setAttribute('display', 'none');
