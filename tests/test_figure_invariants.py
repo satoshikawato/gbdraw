@@ -1,8 +1,8 @@
 """Generated Circular figures (``tests.utils.svg_figure_configs``) drawn through the request path the CLI and the Web
 use, checked for gbdraw's refusal rule: every configuration draws a figure the reader can read, or gbdraw refuses it
-with a coded ``GbdrawError``; anything else raised is a violation. The sub-areas of the exact checker
-(``tests.utils.svg_figure_checks``), each the texts it checks against every other text, every visible paint and the
-frame, are defined here and pinned on hand-made figures.
+with a coded ``GbdrawError``; anything else raised is a violation. The figures drawn are then checked sub-area by
+sub-area with the exact checker (``tests.utils.svg_figure_checks``): the selected texts against every other text and
+every visible paint, and the frame.
 
 The PR tier draws the fixed seeds ``PR_SEEDS``; the ``slow`` sweep draws fresh seeds (or ``GBDRAW_FIGURE_SEED``) and
 runs only in the release tier and the campaign's weekly run. Every failure names its seed and the configuration
@@ -11,6 +11,7 @@ literal that rebuilds it; ``shrink`` reduces a failing one to its smallest form.
 
 from __future__ import annotations
 
+import functools
 import os
 import random
 import shlex
@@ -51,13 +52,14 @@ SWEEP_DEADLINE_S = 420.0
 
 @dataclass(frozen=True)
 class _Drawing:
-    """One seed drawn: its configuration; gbdraw's outcome (None when it raised outside the refusal rule); and what
-    broke the refusal rule or the reader, if anything."""
+    """One seed drawn: its configuration; gbdraw's outcome (None when it raised outside the refusal rule); what broke
+    the refusal rule or the reader, if anything; and the figure the reader read from a drawn SVG."""
 
     seed: int
     config: CircularFigureConfig
     outcome: FigureOutcome | None
     broken: str | None
+    figure: DrawnFigure | None
 
 
 def _draw(seed: int) -> _Drawing:
@@ -65,14 +67,24 @@ def _draw(seed: int) -> _Drawing:
     try:
         outcome = render_figure(config)
     except RefusalInvariantViolation as error:
-        return _Drawing(seed, config, None, f"seed {seed}: {error}\n  command: {figure_command(config)}")
-    if outcome.svg is not None:
-        try:
-            read_figure(outcome.svg)
-        except ValueError as error:
-            broken = f"seed {seed}: the reader cannot read the figure ({error}) of {config!r}"
-            return _Drawing(seed, config, outcome, broken)
-    return _Drawing(seed, config, outcome, None)
+        return _Drawing(seed, config, None, f"seed {seed}: {error}\n  command: {figure_command(config)}", None)
+    if outcome.svg is None:
+        return _Drawing(seed, config, outcome, None, None)
+    try:
+        figure = read_figure(outcome.svg)
+    except ValueError as error:
+        broken = f"seed {seed}: the reader cannot read the figure ({error}) of {config!r}"
+        return _Drawing(seed, config, outcome, broken, None)
+    return _Drawing(seed, config, outcome, None, figure)
+
+
+# Each fixed seed is drawn and read once per test process; the refusal test and every sub-area test share it (Core
+# PR runs ``-n auto --dist loadfile``, so this file's tests run in one worker).
+_fixed_drawing = functools.cache(_draw)
+
+
+def _fixed_drawings() -> list[_Drawing]:
+    return [_fixed_drawing(seed) for seed in PR_SEEDS]
 
 
 def _failures(drawings: Iterable[_Drawing]) -> tuple[list[str], Counter[str]]:
@@ -90,7 +102,7 @@ def _failures(drawings: Iterable[_Drawing]) -> tuple[list[str], Counter[str]]:
 
 @pytest.mark.circular
 def test_fixed_seeds_draw_or_refuse_with_a_code() -> None:
-    violations, refusals = _failures(_draw(seed) for seed in PR_SEEDS)
+    violations, refusals = _failures(_fixed_drawings())
     assert not violations, f"{len(violations)} of {len(PR_SEEDS)} seeds broke the refusal rule:\n" + "\n".join(
         violations
     )
@@ -116,10 +128,13 @@ def test_fresh_seeds_draw_or_refuse_with_a_code() -> None:
         found, refused = _failures([drawing])
         violations += found
         refusals += refused
+        for name in _SWEPT_SUB_AREAS:
+            violations += _sub_area_failures(name, drawing)
         seeds_tried += 1
     print(f"figure sweep: seeds {first}..{first + seeds_tried - 1} ({seeds_tried} of {count}), refused {dict(refusals)}")
     assert not violations, (
-        f"seeds from {first}: {len(violations)} of {seeds_tried} seeds broke the refusal rule "
+        f"seeds from {first}: {len(violations)} failures in {seeds_tried} seeds, of the refusal rule or of "
+        f"{', '.join(_SWEPT_SUB_AREAS) or 'no sub-area'} "
         "(rerun one with GBDRAW_FIGURE_SEED=<seed> GBDRAW_FIGURE_COUNT=1):\n" + "\n".join(violations)
     )
 
@@ -146,11 +161,49 @@ _SUB_AREAS: dict[str, _SubArea] = {
     # Region-annotation labels (the generator draws Circular figures only).
     "region labels": (lambda text: text.kind == "region-label", _region_paints),
 }
+# The sub-areas the fresh sweep checks too, besides the refusal rule.
+_SWEPT_SUB_AREAS: tuple[str, ...] = ("region labels",)
 
 
 def _sub_area_violations(name: str, figure: DrawnFigure) -> tuple[Violation, ...]:
     texts, paints = _SUB_AREAS[name]
     return figure_violations(figure, mode="circular", texts=texts, paints=paints(figure))
+
+
+def _named(element: DrawnText | DrawnPaint | None) -> str:
+    if element is None:
+        return "the frame"
+    if isinstance(element, DrawnText):
+        return f"{element.kind} {element.text!r}"
+    return f"{element.kind} {element.identity}"
+
+
+def _sub_area_failures(name: str, drawing: _Drawing) -> list[str]:
+    """One entry per seed whose figure breaks the sub-area: seed, configuration, command, and each violation."""
+
+    if drawing.figure is None:
+        return []
+    found = _sub_area_violations(name, drawing.figure)
+    if not found:
+        return []
+    lines = [f"seed {drawing.seed} ({name}): {drawing.config!r}", f"  command: {figure_command(drawing.config)}"]
+    lines += [
+        f"  {v.invariant}: {_named(v.subject)} on {_named(v.other)}, depth {v.depth_px:.3f} px at {v.where}" for v in found
+    ]
+    return ["\n".join(lines)]
+
+
+def _assert_fixed_seeds_meet(name: str) -> None:
+    failures = [failure for drawing in _fixed_drawings() for failure in _sub_area_failures(name, drawing)]
+    assert not failures, (
+        f"{name}: {len(failures)} of {len(PR_SEEDS)} fixed seeds draw a figure that breaks the invariants "
+        "(rerun one with GBDRAW_FIGURE_SEED=<seed> GBDRAW_FIGURE_COUNT=1):\n" + "\n".join(failures)
+    )
+
+
+@pytest.mark.circular
+def test_fixed_seeds_draw_region_labels_clear_of_other_texts_visible_paint_and_the_frame() -> None:
+    _assert_fixed_seeds_meet("region labels")
 
 
 _LABEL = '<text x="100" y="100" font-family="\'Liberation Sans\', sans-serif" font-size="20">10 kbp</text>'
