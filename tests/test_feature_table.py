@@ -44,7 +44,7 @@ from Bio.SeqFeature import (
 )
 from Bio.SeqRecord import SeqRecord
 
-from gbdraw.exceptions import ParseError
+from gbdraw.exceptions import ParseError, ValidationError
 from gbdraw.io.feature_table import (
     FeatureTable,
     LocationContext,
@@ -56,6 +56,10 @@ from gbdraw.io.feature_table import (
     record_feature_table,
     seq_feature,
 )
+from gbdraw.io.genome import load_gbks, read_flat_file_records
+from gbdraw.io.record_fit import fit_features_to_record
+from gbdraw.io.record_select import parse_record_selector
+from gbdraw.io.record_sequences import detached_records
 from tests.test_feature_table_oracle import (
     CORPUS,
     GENERATED,
@@ -381,3 +385,78 @@ def test_bytes_per_feature(name: str) -> None:
     size = sum(getattr(table, column).nbytes for table in tables if table is not None for column in COLUMNS)
     print(f"{path.name}: {rows} features, {size / rows:.2f} B per feature")
     assert rows > 4000 and size / rows <= 48
+
+
+# --- The reader -----------------------------------------------------------------------------------------------------
+
+_TWO_RECORDS = """\
+LOCUS       FIRST                     40 bp    DNA     linear   UNK 01-JAN-1980
+DEFINITION  first.
+FEATURES             Location/Qualifiers
+     gene            1..10
+                     /gene="a"
+ORIGIN
+        1 acgtacgtac gtacgtacgt acgtacgtac gtacgtacgt
+//
+LOCUS       SECOND                    40 bp    DNA     linear   UNK 01-JAN-1980
+DEFINITION  second.
+FEATURES             Location/Qualifiers
+     gene            {location}
+                     /gene="b"
+ORIGIN
+        1 acgtacgtac gtacgtacgt acgtacgtac gtacgtacgt
+//
+"""
+
+
+def _two_records(tmp_path: Path, location: str) -> Path:
+    path = tmp_path / "two.gb"
+    path.write_text(_TWO_RECORDS.format(location=location), encoding="utf-8")
+    return path
+
+
+def test_a_selector_reads_the_features_of_the_record_it_names_only(tmp_path: Path) -> None:
+    """The second record's feature table stops Biopython (a join without its closing parenthesis): the whole file
+    is refused, and so is a selector that names that record, but a selector that names the first reads it."""
+
+    path = _two_records(tmp_path, "join(1..10,20..30")
+    with pytest.raises(ParseError):
+        read_flat_file_records(str(path))
+    with pytest.raises(ParseError):
+        read_flat_file_records(str(path), selector=parse_record_selector("SECOND"))
+    (record,) = read_flat_file_records(str(path), selector=parse_record_selector("#1"))
+    assert record.id == "FIRST" and [feature.qualifiers["gene"] for feature in record.features] == [["a"]]
+    assert len(record_feature_table(record)) == 1
+
+
+@pytest.mark.parametrize(("text", "message"), [
+    ("#3", "Record selector #3 is out of range (loaded 2 record(s))."),
+    ("THIRD", "Record selector 'THIRD' did not match any record ID."),
+])
+def test_a_selector_that_names_no_record_is_refused_as_a_request(tmp_path: Path, text: str, message: str) -> None:
+    path = _two_records(tmp_path, "20..30")
+    with pytest.raises(ValidationError) as raised:
+        read_flat_file_records(str(path), selector=parse_record_selector(text))
+    assert str(raised.value) == message
+    with pytest.raises(ValidationError) as loaded:
+        load_gbks([str(path)], record_selectors=[text])
+    assert str(loaded.value) == message
+
+
+def test_records_handed_out_hold_no_table(tmp_path: Path) -> None:
+    """The reader's records carry a table whose blocks are read from the file; records detached for a caller, and a
+    record fitted to its length (a copy with other features), carry none."""
+
+    path = _two_records(tmp_path, "20..50")
+    records = read_flat_file_records(str(path))
+    second = records[1]
+    table = record_feature_table(second)
+    assert [seq_feature(table, row).qualifiers for row in range(len(table))] == [{"gene": ["b"]}]
+    for detached in detached_records(records):
+        with pytest.raises(LookupError):
+            record_feature_table(detached)
+    assert record_feature_table(second) is table  # the reader's record stays as it was
+    fitted = fit_features_to_record(second, over_origin=False).record
+    assert fitted is not second
+    with pytest.raises(LookupError):
+        record_feature_table(fitted)

@@ -2,9 +2,12 @@
 
 Every sequence input (a GenBank, DDBJ or EMBL flat file, a FASTA file, the FASTA
 part of a GFF3 file) is read in one pass over its bytes. The pass hands the lines
-that are not sequence to Biopython or BCBio-GFF, which build the record headers and
-features as before, and records, for each record, where its sequence lies in the
-file (``_SequenceTable``) instead of building it. A record's ``seq`` is then a
+that are not sequence to Biopython or BCBio-GFF, which build the records as before,
+and records, for each record, where its sequence lies in the file
+(``_SequenceTable``) instead of building it. A flat file's feature regions are left
+out of the lines too: the pass records where each lies, and the region of a record
+the caller keeps is read again to build its feature table
+(:mod:`gbdraw.io.feature_table`). A record's ``seq`` is then a
 ``Seq`` over a :class:`RecordSequence`, which reads bases on demand from the file
 through one block cache (``_BlockCache``). Its bytes equal the ``Seq``
 Biopython builds from the same lines: a flat file's sequence in upper case, without
@@ -48,8 +51,8 @@ import warnings
 import weakref
 from array import array
 from collections import OrderedDict, deque
-from collections.abc import Callable, Generator, Iterable, Iterator
-from dataclasses import dataclass
+from collections.abc import Callable, Generator, Iterable, Iterator, Sequence
+from dataclasses import dataclass, replace
 from os import PathLike, fspath
 from typing import IO, Literal, NamedTuple, TypeVar
 
@@ -57,6 +60,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from Bio import BiopythonParserWarning
+from Bio.GenBank.Scanner import EmblScanner, GenBankScanner, InsdcScanner
 from Bio.Seq import MutableSeq, Seq, SequenceDataAbstractBaseClass, _dna_complement_table, _rna_complement_table
 from Bio.SeqRecord import SeqRecord
 
@@ -81,10 +85,20 @@ from ..core.base_counts import (
 from ..core.sequence_spans import sequence_spans
 from ..exceptions import InputFileError
 from . import input_text
+from .feature_table import (
+    LocationContext,
+    RegionLine,
+    attach_feature_table,
+    drop_feature_table,
+    from_flat_region,
+    record_feature_table,
+    seq_feature,
+)
 from .input_text import (
     GZIP_ERRORS,
     GZIP_START,
     FlatFileFormat,
+    FlatLineRepair,
     GzipExpansion,
     GzipPoint,
     in_sequence_encoding,
@@ -139,11 +153,6 @@ def _alphabets(totals: NDArray[np.int64]) -> NDArray[np.uint8]:
     return np.where(totals[:, BEYOND_PROTEIN] > 0, OTHER,
                     np.where(totals[:, BEYOND_NUCLEOTIDE] > 0, PROTEIN, NUCLEOTIDE)).astype(np.uint8)
 
-# Biopython's record start and sequence headers (Bio.GenBank.Scanner).
-_GENBANK_RECORD_START = "LOCUS       "
-_GENBANK_SEQUENCE_HEADERS = ("CONTIG", "ORIGIN", "BASE COUNT", "WGS", "TSA", "TLS")
-_EMBL_RECORD_START = "ID   "
-_EMBL_SEQUENCE_HEADERS = ("SQ", "CO")
 
 _Read = TypeVar("_Read")
 
@@ -1445,9 +1454,11 @@ class _RegionEnd:
 
 @dataclass
 class _Slot:
-    """One record the pass met, and the table of its sequence when it has one."""
+    """One record the pass met, the table of its sequence when it has one, and the span of its feature region (the
+    lines after the feature table's start markers, up to the line that ends the table) when it has one."""
 
     table: _SequenceTable | None = None
+    features: tuple[int, int] | None = None
 
 
 class _Scan:
@@ -1473,20 +1484,32 @@ class _Scan:
         self.slots[-1].table = table
         return table
 
-    def flat_lines(self) -> Iterator[str]:
-        """A flat file's lines without its sequence lines (Biopython reads an empty sequence): a line at a time, or
-        a block of indented lines (header continuations, a feature table) as one piece."""
+    def flat_lines(self, fmt: FlatFileFormat) -> Iterator[str]:
+        """A flat file's lines for the parser, repaired (:class:`FlatLineRepair`), without its sequence lines
+        (Biopython reads an empty sequence) and without each record's feature region (the record's slot keeps its
+        span): a line at a time, or a block of indented lines (header continuations) as one piece."""
 
-        genbank = self.fmt == "genbank"
-        width = 12 if genbank else 5
-        record_start = _GENBANK_RECORD_START if genbank else _EMBL_RECORD_START
-        headers = _GENBANK_SEQUENCE_HEADERS if genbank else _EMBL_SEQUENCE_HEADERS
-        footer = False
+        scanner = _flat_scanner(fmt)
+        width, record_start, headers = scanner.HEADER_WIDTH, scanner.RECORD_START, scanner.SEQUENCE_HEADERS
+        repair = FlatLineRepair(fmt)
+        footer = header = markers = False
         while True:
-            if not footer and not self._first:  # header continuations and the feature table, as blocks
+            if markers:  # after a start marker of the feature table: another one, else the feature region
+                markers = False
+                line = self._lines.readline()
+                if not line:
+                    return
+                if line[:1] != b" " and (text := self._decode(line)).rstrip() in scanner.FEATURE_START_MARKERS:
+                    markers = True
+                    yield repair.line(text)
+                    continue
+                self._lines.unread()
+                self._feature_region(scanner, repair)
+                continue
+            if not footer and not self._first:  # header continuations, as blocks
                 block = self._lines.indented_block()
                 if block:
-                    yield _text_mode_endings(block.decode(self.source.encoding))
+                    yield repair.piece(_text_mode_endings(block.decode(self.source.encoding)))
                     continue
             line = self._lines.readline()
             if not line:
@@ -1494,15 +1517,15 @@ class _Scan:
             text = self._decode(line)
             if text[:width] == record_start:
                 self.slots.append(_Slot())
-                footer = False
+                footer, header = False, True
             elif not self.slots:  # Biopython skips the lines before the first record
                 pass
             elif text[:width].rstrip() in headers:
-                footer = True
-            elif footer and not (genbank and (text[:width] == " " * width or text[:3] == "WGS")):
+                footer, header = True, False
+            elif footer and not (fmt == "genbank" and (text[:width] == " " * width or text[:3] == "WGS")):
                 footer = False
                 self._lines.unread()
-                if genbank:
+                if fmt == "genbank":
                     if not self._index_region(_RegionEnd((b"//", b"CONTIG"), self._genbank_end)):
                         # Biopython ends a record cut off in its sequence as if "//" followed.
                         warnings.warn("Premature end of file in sequence data", BiopythonParserWarning)
@@ -1517,7 +1540,42 @@ class _Scan:
                 if not self._index_region(_RegionEnd((b"//",), _embl_end, anchored=False)):
                     raise ValueError("Premature end of file in sequence data")
                 continue
-            yield text
+            elif header and text.rstrip() in scanner.FEATURE_START_MARKERS:
+                header, markers = False, True
+            yield repair.line(text)
+
+    def _feature_region(self, scanner: type[InsdcScanner], repair: FlatLineRepair) -> None:
+        """Pass over the current record's feature region, from here to the line that ends the table (a sequence
+        header, ``//`` or an end marker, tested on the repaired line as the parser reads it; left unread) or to the
+        end of the file, and give its span to the record's slot.
+
+        The parser does not read the region: the feature table is built from it again
+        (:func:`read_flat_records`). An indented block is not decoded here; an
+        unindented line is decoded and repaired, so the repair state is the one the
+        parser's lines leave, and a record start in it is a record of its own (the
+        parser then reads fewer records than the pass found, and the file is refused,
+        as before).
+        """
+
+        slot = self.slots[-1]
+        width = scanner.HEADER_WIDTH
+        start = end = self._lines.offset
+        while True:
+            if self._lines.indented_block():
+                end = self._lines.offset
+                continue
+            line = self._lines.readline()
+            if not line:
+                break
+            text = repair.line(self._decode(line))
+            if (text[:width].rstrip() in scanner.SEQUENCE_HEADERS or text.rstrip() == "//"
+                    or text.rstrip() in scanner.FEATURE_END_MARKERS):
+                self._lines.unread()  # the parser reads it (repairing it again changes nothing: it is unindented)
+                break
+            if text[:width] == scanner.RECORD_START:
+                self.slots.append(_Slot())
+            end = self._lines.offset
+        slot.features = (start, end)
 
     def _genbank_end(self, line: bytes) -> bool:
         return line.startswith(b"CONTIG") or line.decode(self.source.encoding).rstrip() == "//"
@@ -1554,6 +1612,12 @@ class _Scan:
                 yield text
             for _offset, raw in self._lines.region(_FASTA_ENTRY):
                 raw.decode(self.source.encoding)  # text that is not in the encoding stops the read, as before
+
+
+def _flat_scanner(fmt: FlatFileFormat) -> type[InsdcScanner]:
+    """Biopython's scanner of ``fmt``: its record start, feature table markers and sequence headers."""
+
+    return GenBankScanner if fmt == "genbank" else EmblScanner
 
 
 def _text_mode_endings(text: str) -> str:
@@ -1612,14 +1676,79 @@ def _attach(records: list[SeqRecord], slots: list[_Slot]) -> list[SeqRecord]:
     return records
 
 
-def read_flat_records(
-    path: str | PathLike[str], parse: Callable[[Iterator[str], FlatFileFormat], list[SeqRecord]],
-    fmt_of: Callable[[str], FlatFileFormat],
-) -> list[SeqRecord]:
-    """The records ``parse`` builds from a flat file's lines, each with its sequence read from the file.
+def _region_lines(source: _SequenceFile, fmt: FlatFileFormat, start: int, end: int, *,
+                  repair: bool) -> Iterator[RegionLine]:
+    """The whole lines of the file's bytes ``start`` to ``end``, as the parser reads them: decoded, line ends as
+    ``\\n``, repaired from the repair state ``repair`` on; read through ``read_at`` in blocks of whole lines."""
 
-    ``fmt_of`` names the format from the first non-blank line, read from the
-    blocks the parse pass reads (the file is read once).
+    repairer = FlatLineRepair(fmt, on=repair)
+    offset = position = start
+    carry = b""
+    while position < end or carry:
+        size = min(_BLOCK_BYTES, end - position)
+        data = carry + source.read_at(position, size) if size else carry
+        position += size
+        lines = data.splitlines(keepends=True)  # bytes split at "\n", "\r\n" and "\r" only, as the pass reads lines
+        carry = lines.pop() if position < end and lines else b""  # it may go on (or end in "\r" before "\n")
+        for raw in lines:
+            before = repairer.on
+            yield RegionLine(repairer.line(_text_mode_endings(raw.decode(source.encoding))), offset, len(raw), before)
+            offset += len(raw)
+
+
+class _FileBlocks:
+    """The feature blocks of a flat file, read again from the file (a :class:`FeatureBlockSource`)."""
+
+    def __init__(self, source: _SequenceFile, fmt: FlatFileFormat) -> None:
+        self._source = source
+        self._fmt = fmt
+
+    def feature_block(self, offset: int, size: int, *, repair: bool) -> list[str]:
+        return [line.text for line in _region_lines(self._source, self._fmt, offset, offset + size, repair=repair)]
+
+
+class _HeldBlocks:
+    """The feature blocks of a region whose lines are in memory (a :class:`FeatureBlockSource`): the read builds
+    every feature of a record from them, without reading the file once per feature."""
+
+    def __init__(self, lines: list[RegionLine]) -> None:
+        self._lines = lines
+        self._at = {line.offset: number for number, line in enumerate(lines)}
+
+    def feature_block(self, offset: int, size: int, *, repair: bool) -> list[str]:
+        first = last = self._at[offset]
+        while last < len(self._lines) and self._lines[last].offset < offset + size:
+            last += 1
+        return [line.text for line in self._lines[first:last]]
+
+
+def _read_features(source: _SequenceFile, fmt: FlatFileFormat, record: SeqRecord, context: LocationContext,
+                   span: tuple[int, int] | None) -> None:
+    """Give ``record`` the feature table of its feature region (``span``, read again from the file) and its
+    features, each built from its row."""
+
+    lines = [] if span is None else list(_region_lines(source, fmt, *span, repair=True))
+    table = from_flat_region(lines, fmt, context, _FileBlocks(source, fmt))
+    held = replace(table, source=_HeldBlocks(lines))
+    record.features = [seq_feature(held, row) for row in range(len(held))]
+    attach_feature_table(record, table)
+
+
+FlatRecords = Callable[[Iterator[str], FlatFileFormat], list[tuple[SeqRecord, LocationContext]]]
+
+
+def read_flat_records(
+    path: str | PathLike[str], parse: FlatRecords, fmt_of: Callable[[str], FlatFileFormat],
+    select: Callable[[list[SeqRecord]], Sequence[int]],
+) -> list[SeqRecord]:
+    """The records ``select`` chooses (their indexes, in the order to return them) of those ``parse`` builds from a
+    flat file's lines, each with its sequence read from the file and its features from its feature table.
+
+    ``parse`` reads the records' headers (the pass leaves each feature region out)
+    and gives, for each, what its feature locations are parsed with. ``fmt_of``
+    names the format from the first non-blank line, read from the blocks the
+    parse pass reads. Only a chosen record's feature region is read again and
+    parsed, in the same read (an encoding retry reads it again too).
     """
 
     source = _SequenceFile(path)
@@ -1628,7 +1757,15 @@ def read_flat_records(
         first, blocks = _first_text_line(source, pass_blocks)
         fmt = fmt_of(first)
         scan = _Scan(source, fmt, blocks)
-        return _attach(parse(scan.flat_lines(), fmt), scan.slots)
+        parsed = parse(scan.flat_lines(fmt), fmt)
+        records = _attach([record for record, _context in parsed], scan.slots)
+        chosen = select(records)
+        try:
+            for index in chosen:
+                _read_features(source, fmt, records[index], parsed[index][1], scan.slots[index].features)
+        finally:
+            _OPEN.close(source.key)  # the read leaves the file closed, as the pass does: a later read opens it again
+        return [records[index] for index in chosen]
 
     return _with_encoding(source, read)
 
@@ -1696,26 +1833,39 @@ def _file_table(seq: object) -> _SequenceTable | None:
 
 
 def detached_records(records: Iterable[SeqRecord]) -> list[SeqRecord]:
-    """The records, each holding its sequence in memory instead of reading it from its input file.
+    """The records, each holding its sequence in memory instead of reading it from its input file, and holding its
+    features only (no feature table, which reads its input file too).
 
     Records handed to a caller (the public readers) are detached: the caller may
     rewrite or delete the file, which a record sequence would then refuse to read.
-    A record that reads its file is copied (a shallow copy, with its own
-    sequence), so records a cache owns stay as they are. A whole record keeps the
+    A record that reads its file or holds a table is copied (a shallow copy, with its
+    own sequence), so records a cache owns stay as they are. A whole record keeps the
     count rows its parse pass counted, so its bases are not counted again.
     """
 
     detached: list[SeqRecord] = []
     for record in records:
-        if _file_table(record.seq) is not None:
+        reads_file = _file_table(record.seq) is not None
+        if reads_file or _holds_feature_table(record):
             table = _whole_table(record.seq)
-            bases = bytes(record.seq)
+            original = record
             record = copy.copy(record)
-            record.seq = Seq(bases)
-            if table is not None:
-                _held(record.seq, bases, table.index.counts, table.first_row)
+            drop_feature_table(record)
+            if reads_file:
+                bases = bytes(original.seq)
+                record.seq = Seq(bases)
+                if table is not None:
+                    _held(record.seq, bases, table.index.counts, table.first_row)
         detached.append(record)
     return detached
+
+
+def _holds_feature_table(record: SeqRecord) -> bool:
+    try:
+        record_feature_table(record)
+    except LookupError:
+        return False
+    return True
 
 
 def sequence_files_unchanged(records: Iterable[SeqRecord]) -> bool:
