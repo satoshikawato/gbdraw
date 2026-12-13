@@ -133,13 +133,14 @@ export const estimateColorFactor = (currentColor, minColor, maxColor) => {
   return Math.max(0, Math.min(1, currentDist / totalDist));
 };
 
-// Two paints that resolve to one color (a name and its hex, any letter case,
-// #RGB and #RRGGBB). A paint that is no such color compares as written,
-// in any letter case.
+// Two paints that name one opaque color (`opaqueColorHex`: a name and its hex,
+// any letter case, #RGB and #RRGGBB, an alpha digit of full alpha, an opaque
+// rgb() or hsl()). A paint that names no such color compares as written, in
+// any letter case.
 /** @param {unknown} left @param {unknown} right */
 export const samePaint = (left, right) => {
   /** @param {unknown} value */
-  const color = (value) => normalizeOptionalHexColor(value) ?? String(resolveColorToHex(String(value ?? '').trim())).trim().toLowerCase();
+  const color = (value) => opaqueColorHex(value) ?? String(value ?? '').trim().toLowerCase();
   return color(left) === color(right);
 };
 
@@ -221,8 +222,20 @@ export const normalizeDefaultColor = (colorValue) => {
   const keyword = color.toLowerCase();
   if (keyword === 'none' || keyword === 'transparent') return keyword;
   if (/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(color)) return color;
+  return cssColorFunction(color) ? color : namedColorHex(color) || null;
+};
+
+/**
+ * The arguments of rgb()/rgba()/hsl()/hsla() as `_is_css_color_function`
+ * reads them (three channels, the first a hue for hsl, and an optional alpha),
+ * or null when `color` is no such function. No color name holds a parenthesis.
+ * @typedef {{ hsl: boolean, channels: string[], alpha: string | null }} CssColorFunction
+ * @param {string} color trimmed
+ * @returns {CssColorFunction | null}
+ */
+const cssColorFunction = (color) => {
   const fn = /^(rgba?|hsla?)\(([\s\S]*)\)$/i.exec(color);
-  if (!fn) return namedColorHex(color) || null;
+  if (!fn) return null;
   const args = fn[2].trim();
   let channels;
   let alpha;
@@ -237,10 +250,47 @@ export const normalizeDefaultColor = (colorValue) => {
     alpha = slash < 0 ? [] : words(args.slice(slash + 1));
     if (channels.length !== 3 || (slash >= 0 && alpha.length !== 1)) return null;
   }
-  const first = fn[1].toLowerCase().startsWith('hsl') ? CSS_HUE : CSS_NUMBER_OR_PERCENT;
+  const hsl = fn[1].toLowerCase().startsWith('hsl');
+  const first = hsl ? CSS_HUE : CSS_NUMBER_OR_PERCENT;
   return first.test(channels[0]) && [...channels.slice(1), ...alpha].every((part) => CSS_NUMBER_OR_PERCENT.test(part))
-    ? color
+    ? { hsl, channels, alpha: alpha[0] ?? null }
     : null;
+};
+
+/** A number or percentage argument; a percentage is of `whole`. @param {string} text @param {number} whole */
+const cssAmount = (text, whole) => (text.endsWith('%') ? (parseFloat(text) * whole) / 100 : parseFloat(text));
+const HUE_DEGREES = Object.freeze({ deg: 1, grad: 0.9, rad: 180 / Math.PI, turn: 360 });
+
+/**
+ * The #rrggbb an opaque color names, as CSS computes it (OV-4038, OV-4170): a
+ * name of the shared table, #RGB, #RRGGBB, #RGBA or #RRGGBBAA of full alpha, or
+ * rgb()/rgba()/hsl()/hsla() of the Default colors domain whose alpha is absent
+ * or 1 (100%). Null for anything else; a color with alpha below 1 names no
+ * #rrggbb. Read where colors are compared or shown in a color input; a value
+ * that is saved or sent keeps its spelling (`resolveColorToHex`,
+ * `normalizeOptionalHexColor`).
+ * @param {unknown} value
+ * @returns {string | null}
+ */
+export const opaqueColorHex = (value) => {
+  const color = String(value ?? '').trim();
+  const fullAlpha = /^(#[0-9a-f]{3})f$|^(#[0-9a-f]{6})ff$/i.exec(color);
+  const fn = fullAlpha ? null : cssColorFunction(color);
+  if (!fn) return normalizeOptionalHexColor(fullAlpha ? fullAlpha[1] ?? fullAlpha[2] : color);
+  if (fn.alpha !== null && !(cssAmount(fn.alpha, 1) >= 1)) return null;
+  let rgb = fn.channels.map((channel) => cssAmount(channel, 255));
+  if (fn.hsl) {
+    const unit = /** @type {keyof typeof HUE_DEGREES} */ (/[a-z]+$/i.exec(fn.channels[0])?.[0].toLowerCase() ?? 'deg');
+    const hue = (((parseFloat(fn.channels[0]) * HUE_DEGREES[unit]) % 360) + 360) % 360;
+    const [saturation, lightness] = fn.channels.slice(1).map((channel) => Math.min(1, Math.max(0, cssAmount(channel, 100) / 100)));
+    const chroma = saturation * Math.min(lightness, 1 - lightness);
+    rgb = [0, 8, 4].map((n) => {
+      const k = (n + hue / 30) % 12;
+      return 255 * (lightness - chroma * Math.max(-1, Math.min(k - 3, 9 - k, 1)));
+    });
+  }
+  const [red, green, blue] = rgb.map((channel) => Math.round(channel));
+  return rgb.every(Number.isFinite) ? rgbToHex(red, green, blue) : null;
 };
 
 /**
@@ -259,18 +309,8 @@ export const colorValueMode = (colorValue) => {
  * @param {unknown} [fallback]
  * @returns {string}
  */
-export const toNativeColorInputValue = (colorValue, fallback = '#000000') => {
-  const resolved = String(resolveColorToHex(colorValue) || '').trim();
-  const shortHex = resolved.match(/^#([0-9a-f]{3})$/i);
-  if (shortHex) {
-    return `#${shortHex[1].split('').map((value) => `${value}${value}`).join('')}`.toLowerCase();
-  }
-  if (/^#[0-9a-f]{6}$/i.test(resolved)) return resolved.toLowerCase();
-  const normalizedFallback = String(resolveColorToHex(fallback) || '#000000').trim();
-  return /^#[0-9a-f]{6}$/i.test(normalizedFallback)
-    ? normalizedFallback.toLowerCase()
-    : '#000000';
-};
+export const toNativeColorInputValue = (colorValue, fallback = '#000000') =>
+  opaqueColorHex(colorValue) ?? opaqueColorHex(fallback) ?? '#000000';
 
 /**
  * How a view shows a color it draws as a swatch (the Legend rows, the Legend

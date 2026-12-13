@@ -1058,6 +1058,29 @@ test('a Legend color changed and changed back leaves the Result as Python drew i
   assert.equal(serializeNode(mounted), python);
 });
 
+// OV-4038: a paint Python drew as a CSS color function or with an opaque alpha
+// (Default colors keep them as written) and set back through the color picker,
+// which gives #rrggbb, keeps no record and gets Python's spelling back.
+test('a Legend color Python drew as rgb(), hsl() or #RRGGBBAA, changed and set back by the picker, leaves the Result as Python drew it', () => {
+  const { admission } = currentFixture();
+  for (const drawn of ['rgb(128, 128, 128)', 'hsl(0 0% 50%)', '#808080ff']) {
+    const mounted = buildSvgRoot();
+    mounted.querySelector('g[data-legend-key]').children[0].setAttribute('fill', drawn);
+    const python = serializeNode(mounted);
+    /** @param {string} color */
+    const legendColor = (color) => compileDirectEditorMutationPlan({
+      catalogAdmission: admission,
+      legendEntries: [{ caption: 'CDS', originalCaption: 'CDS', color }],
+      legendColorOverrides: { CDS: color },
+      originalLegendOrder: ['CDS']
+    }).operationsByResult[0];
+    reconcileMountedResult(mounted, legendColor('#ff0000'));
+    assert.ok(serializeNode(mounted).includes(`<path fill="#ff0000" data-gbdraw-base-fill="${drawn}"></path>`), drawn);
+    reconcileMountedResult(mounted, legendColor('#808080'));
+    assert.equal(serializeNode(mounted), python, drawn);
+  }
+});
+
 // OV-3951: the executor compares as paint, as Load's writer does (one
 // comparison): a stroke set back to a width or color Python drew in another
 // spelling ("2" for "2.0", a hex for its name) keeps no record and gets

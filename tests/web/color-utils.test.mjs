@@ -33,6 +33,44 @@ assert.equal(samePaint('none', 'NONE'), true);
 assert.equal(samePaint('#fff', '#fffffe'), false);
 assert.equal(samePaint('none', '#000000'), false);
 
+// OV-4038: an opaque CSS color function, and #RGBA or #RRGGBBAA with full
+// alpha, are the #rrggbb they name; a color with alpha below 1 names none.
+assert.equal(samePaint('rgb(128, 128, 128)', '#808080'), true);
+assert.equal(samePaint('rgb(50% 50% 50%)', '#808080'), true);
+assert.equal(samePaint('rgba(128, 128, 128, 1)', 'gray'), true);
+assert.equal(samePaint('rgb(128 128 128 / 100%)', '#808080'), true);
+assert.equal(samePaint('hsl(0 0% 50%)', 'gray'), true);
+assert.equal(samePaint('hsla(120deg, 100%, 25%, 1)', 'green'), true);
+assert.equal(samePaint('hsl(0.5turn 100% 50%)', 'cyan'), true);
+assert.equal(samePaint('#808080ff', '#808080'), true);
+assert.equal(samePaint('#FFFF', 'white'), true);
+assert.equal(samePaint('rgb(128 128 128 / 0.5)', '#808080'), false);
+assert.equal(samePaint('#80808080', '#808080'), false);
+assert.equal(samePaint('#000a', '#000'), false);
+assert.equal(samePaint('rgb(128 128 128 / 0.5)', 'rgba(128, 128, 128, 0.5)'), false);
+assert.equal(samePaint('rgb(128 128 128 / 0.5)', 'RGB(128 128 128 / 0.5)'), true);
+assert.equal(samePaint('rgb(1, 2)', '#010200'), false);
+
+// OV-4170: a color picker shows the color an opaque function or alpha spelling
+// names, not black; a color with alpha below 1 shows the fallback.
+assert.equal(toNativeColorInputValue('rgb(128, 128, 128)'), '#808080');
+assert.equal(toNativeColorInputValue('rgba(255, 0, 0, 100%)'), '#ff0000');
+assert.equal(toNativeColorInputValue('hsl(0 0% 50%)'), '#808080');
+assert.equal(toNativeColorInputValue('HSL(240, 100%, 50%)'), '#0000ff');
+assert.equal(toNativeColorInputValue('#808080FF'), '#808080');
+assert.equal(toNativeColorInputValue('#abcf'), '#aabbcc');
+assert.equal(toNativeColorInputValue('rgb(128 128 128 / 0.5)', '#aabbcc'), '#aabbcc');
+assert.equal(toNativeColorInputValue('#80808080', '#aabbcc'), '#aabbcc');
+assert.equal(toNativeColorInputValue('nonsense', 'rgb(128, 128, 128)'), '#808080');
+assert.equal(toNativeColorInputValue('hsl(-120 100% 50%)'), '#0000ff');
+assert.equal(toNativeColorInputValue('hsl(400grad 100% 50%)'), '#ff0000');
+assert.equal(toNativeColorInputValue('hsl(3.14159265rad 100% 50%)'), '#00ffff');
+assert.equal(toNativeColorInputValue('rgb(300 -5 127.5)'), '#ff0080');
+assert.equal(toNativeColorInputValue('rgba(0, 0, 255, 2)'), '#0000ff');
+// A value that is saved or sent keeps its spelling: the reader only compares and shows.
+assert.equal(colorSwatchView('rgb(128, 128, 128)', '#54bcf8').fill, 'rgb(128, 128, 128)');
+assert.equal(colorSwatchView('rgb(128, 128, 128)', '#54bcf8').picker, '#808080');
+
 // OV-1386: a color of none shows an empty swatch and None, never a stale fill or a
 // black picker; its picker starts at the fallback. Any other color shows itself.
 assert.deepEqual(colorSwatchView('none', '#54bcf8'), { none: true, fill: 'transparent', picker: '#54bcf8', label: 'None' });
@@ -43,6 +81,9 @@ assert.deepEqual(colorSwatchView('red'), { none: false, fill: 'red', picker: '#f
 assert.equal(colorValueForMode('auto', '#123456'), null);
 assert.equal(colorValueForMode('none', '#123456'), 'none');
 assert.equal(colorValueForMode('color', '#000080'), '#000080');
+// OV-4170: switching a row drawn rgb() to Color writes the color it shows, not the fallback.
+assert.equal(colorValueForMode('color', 'rgb(128, 128, 128)', '#54bcf8'), '#808080');
+assert.equal(colorValueForMode('color', 'rgb(128 128 128 / 0.5)', '#54bcf8'), '#54bcf8');
 
 const colors = {
   pairwise_match_min: '#ffffff',
