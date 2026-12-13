@@ -303,7 +303,7 @@ test('a Record Order token whose row the renderer refuses leaves no request to d
 // and a token list it reads stays the request's (it was turned into each card's gridRow, by token place, and dropped).
 // A schema 2 to 5 Linear request turns its tokens into card rows; when some cards get a row and some none, the CLI
 // refuses it ("If one Linear record has grid_row, every record must have it."); when none gets one, it draws the order
-// of its cards. A one-circle layout draws without reading its tokens (`_assemble_one_circle`), so it keeps them.
+// of its cards. One circle reads its tokens as the canvas does (`_assemble_one_circle`, C4), so it refuses the same row.
 test('a Record Order token refuses a request where the command line reads it and nowhere else (OV-3313)', () => {
   const linear = (name, tokens) => {
     const session = fixture(name);
@@ -338,7 +338,7 @@ test('a Record Order token refuses a request where the command line reads it and
     };
   });
   assert.deepEqual(circular('grid'), dropped(0));
-  assert.deepEqual(circular('one_circle').value.layout.multiRecordPositions, ['#1@1.0']);
+  assert.deepEqual(circular('one_circle'), dropped(0));
 });
 
 // OV-3473: a CLI Linear Session keeps the tokens its `--multi_record_position` names, and the renderer places each
@@ -414,8 +414,8 @@ test('a CLI records table Session keeps each record on its own row at Load (OV-3
 // files hold the vector's record IDs: Load places each window as the renderer does (`storedLinearCellPlaces`) and
 // refuses the Circular lists the renderer refuses (`refusedRecordPlacement`).
 const RECORD_ORDER_VECTORS = JSON.parse(readFileSync(new URL('../fixtures/record_order_row_vectors.json', import.meta.url), 'utf8'));
-/** @param {string} name @param {{ windows: number[][][], tokens: string[] }} vector */
-const vectorSession = async (name, { windows, tokens }) => {
+/** @param {string} name @param {{ windows: number[][][], tokens: string[], recordLayout?: string }} vector */
+const vectorSession = async (name, { windows, tokens, recordLayout }) => {
   const document = await fixtureSession(name);
   const request = document.drawings[0].renderRequest;
   request.records.forEach((record, index) => {
@@ -423,6 +423,7 @@ const vectorSession = async (name, { windows, tokens }) => {
     record.windows = windows[index].map(([start, end]) => ({ start, end, reverseComplement: false, column: null }));
   });
   request.layout.multiRecordPositions = tokens;
+  if (recordLayout !== undefined) request.layout.recordLayout = recordLayout;
   return document;
 };
 test('Load places Record Order windows and refuses Circular counts as the renderer does (shared vector, OV-3313 review 3 M2)', async () => {
