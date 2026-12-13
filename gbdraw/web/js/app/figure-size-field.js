@@ -47,7 +47,7 @@ const largerSentence = ({ sides, causes }) => {
     side === 'width' ? t('{length} width', { length }) : t('{length} height', { length })
   )));
   if (causes.some((cause) => FITTED_CAUSES.includes(cause))) {
-    return t('Larger than the requested {size}: the edit could not be fitted (see the note above the preview).', { size });
+    return t('Larger than the requested {size}: the figure could not be fitted to it after the edit (see the note above the preview).', { size });
   }
   return causes.includes('moved-items')
     ? t('Larger than the requested {size} after {causes}, which the fit does not include.', { size, causes: tm(MOVED_ITEMS) })

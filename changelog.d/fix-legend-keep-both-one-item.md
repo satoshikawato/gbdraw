@@ -7,3 +7,7 @@
   field and a Rename button, so you can give the row a different name without
   closing the dialog. A name that is taken too opens the dialog for that name,
   and one Undo returns the old name.
+- Changed: in the Web app, the note under Figure size for a figure the edit
+  left larger than requested now says that the figure could not be fitted to
+  the requested size after the edit, instead of that the edit could not be
+  fitted.
