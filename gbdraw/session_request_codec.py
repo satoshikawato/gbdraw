@@ -1190,6 +1190,17 @@ def _crop_in_source(record: SeqRecord) -> tuple[SeqRecord, RecordWindow] | None:
     return None if edited is None else (edited, window)
 
 
+def _qualifiers_with_crop_edits(
+    source: Mapping[str, object], cut: Mapping[str, object], edited: Mapping[str, object],
+) -> dict[str, object]:
+    """The qualifiers of a source feature with only what an edit of its cut changed, added or removed: a qualifier
+    the cut writes as the crop reads it (the frame of a CDS cut at its 5' end, OV-4295) keeps the source's value
+    unless the edit changed it."""
+
+    kept = {key: value for key, value in source.items() if key not in cut or key in edited}
+    return deepcopy({**kept, **{key: value for key, value in edited.items() if cut.get(key) != value}})
+
+
 def _with_crop_edits(source: SeqRecord, crop: SeqRecord, window: RecordWindow) -> SeqRecord | None:
     """``source`` with the edits of ``crop``, its crop through ``window`` edited since the cut (OV-3034, D-84).
 
@@ -1263,7 +1274,8 @@ def _with_crop_edits(source: SeqRecord, crop: SeqRecord, window: RecordWindow) -
                 feature = in_source(edited)
             elif (edited.type, edited.qualifiers, edited.id) != (original.type, original.qualifiers, original.id):
                 feature = SeqFeature(feature.location, type=edited.type, id=edited.id,
-                                     qualifiers=deepcopy(edited.qualifiers))
+                                     qualifiers=_qualifiers_with_crop_edits(
+                                         feature.qualifiers, original.qualifiers, edited.qualifiers))
         elif index in cut:
             continue
         features.append(feature)

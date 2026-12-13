@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any, List, Union
 
 from Bio.Data.CodonTable import unambiguous_dna_by_id
@@ -79,7 +79,7 @@ def get_coordinates_of_longest_segment(feature_object):
     return longest_segment_info, max_length
 
 
-def _first_qualifier(qualifiers: dict, key: str) -> str | None:
+def _first_qualifier(qualifiers: Mapping[str, object], key: str) -> str | None:
     values = qualifiers.get(key)
     if isinstance(values, (list, tuple)):
         values = values[0] if values else None
@@ -87,7 +87,29 @@ def _first_qualifier(qualifiers: dict, key: str) -> str | None:
     return text or None
 
 
-def _cds_reading_frame(qualifiers: dict) -> int:
+def cds_qualifiers_after_five_prime_cut(
+    qualifiers: Mapping[str, object], cut: int, kept_parts: Sequence[int],
+) -> Mapping[str, object]:
+    """The qualifiers of a CDS whose location lost ``cut`` bases at its 5' end and keeps the location parts
+    ``kept_parts`` (their indexes, in biological order), with the reading frame moved by the cut (OV-4295).
+
+    The frame is written where ``_cds_reading_frame`` reads it: /codon_start, or for a GFF3 CDS without one the phase
+    of each kept part, the first moved. Qualifiers whose frame does not move are returned as they are, and so are
+    those whose frame does not parse: the reader reports that value where it reads it.
+    """
+
+    try:
+        frame = _cds_reading_frame(qualifiers)
+    except ValueError:
+        return qualifiers
+    moved = (frame - 1 - cut) % 3 + 1
+    if "codon_start" not in qualifiers and isinstance(phases := qualifiers.get("phase"), list):
+        kept = [str(moved - 1), *(phases[index] for index in kept_parts[1:] if index < len(phases))]
+        return qualifiers if kept == phases else {**qualifiers, "phase": kept}
+    return qualifiers if moved == frame else {**qualifiers, "codon_start": [str(moved)]}
+
+
+def _cds_reading_frame(qualifiers: Mapping[str, object]) -> int:
     """Return /codon_start, or the GFF3 phase of the 5'-most part plus one."""
 
     raw = _first_qualifier(qualifiers, "codon_start")
@@ -163,6 +185,7 @@ def translate_cds(
 
 
 __all__ = [
+    "cds_qualifiers_after_five_prime_cut",
     "check_feature_presence",
     "create_dict_for_sequence_lengths",
     "get_coordinates_of_longest_segment",

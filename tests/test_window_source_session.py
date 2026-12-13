@@ -1077,3 +1077,24 @@ def test_a_file_qualified_region_selects_an_in_memory_record_read_from_that_file
     drawn = resolved.records[0].source.record  # type: ignore[union-attr]
     assert len(drawn.seq) == 4001
     assert drawn.annotations.get("gbdraw_source_basename") == "HmmtDNA.gbk"
+
+
+@pytest.mark.parametrize("spec", ["src:20001-40000", "src:20001-40000:rc"], ids=["forward", "reversed"])
+def test_an_edited_crop_saves_the_source_frame_of_a_cds_it_cut_at_its_5_prime_end(spec: str, tmp_path: Path) -> None:
+    """The crop moves the frame of a CDS it cuts at its 5' end (its /codon_start, OV-4295); an edit of another
+    qualifier of that CDS is saved on the whole source CDS with the source's frame, not the crop's."""
+
+    crop = apply_region_specs([_flanked_source()], parse_region_specs([spec]))[0]
+    cut = next(feature for feature in crop.features if _locus(feature) == "S1")
+    assert cut.qualifiers["codon_start"] == ["3"]  # 1,000 bases cut from its 5' end
+    cut.qualifiers = {**cut.qualifiers, "product": ["edited"]}
+    record = RecordInput(source=InMemoryRecordSource(crop), record_key="r")
+    live, replay = _replayed(
+        LinearDiagramRequest(records=(record,), options=LinearDiagramOptions(config_overrides=_TRACKS),
+                             output=_output(tmp_path)),
+        tmp_path,
+    )
+    assert replay == live
+    source = next(feature for feature in _saved_source(tmp_path).features if _locus(feature) == "S1")
+    assert str(source.location) == "[19000:21000](+)"
+    assert source.qualifiers == {"locus_tag": ["S1"], "product": ["edited"]}
