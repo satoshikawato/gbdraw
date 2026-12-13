@@ -577,6 +577,13 @@ const legendRenameDialog = typedReactive({
   // D-28: "Keep both" onto a deleted row in the renamed row's color restores
   // that row first, as Merge does: rows of one name and one swatch are one row.
   keepBothRestores: false,
+  // PD-OI-061 scenario revision 6: "Keep both" makes the renamed row and the
+  // target one Legend item (one name, one swatch), which the dialog says
+  // instead of `reason`; the Legend owner's naming rule decides it.
+  joinsTarget: false,
+  // The dialog's Another name field: the name its Rename choice renames to,
+  // the typed name when the dialog opens.
+  renameTo: '',
   pendingRequest: /** @type {LegendRenameRequest | null} */ (null)
 });
 

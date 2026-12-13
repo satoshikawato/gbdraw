@@ -244,9 +244,14 @@ import { normalizeCaughtError, retryCanSucceed } from '../../utils/error-normali
  * target is drawn and that name changes, else null. `renamedKey` is the row renamed in place; null
  * for features split off their row, which are placed right after `targetKey` (D-29) in `color`.
  * `restores`: Keep both restores the deleted target `deletedKey` first, as the two rows have one
- * swatch and so are one row (D-28).
+ * swatch and so are one row (D-28). `rule`: the color rule whose name the rename takes when no row
+ * has the name. `joinsTarget` (PD-OI-061 scenario revision 6): after Keep both the renamed row and
+ * the target are one Legend item, as they have one name and one swatch.
  * @typedef {(rename: { name: string, renamedKey: PythonLegendKey | null, targetKey: PythonLegendKey | null, color: string,
- *   deletedKey?: PythonLegendKey | null }) => { keepBothName: string, targetNameAfter: string | null, restores: boolean }} KeepBothNamesPort
+ *   deletedKey?: PythonLegendKey | null, rule?: { name: string, color: string } | null }) => KeepBothNames} KeepBothNamesPort
+ */
+/**
+ * @typedef {{ keepBothName: string, targetNameAfter: string | null, restores: boolean, joinsTarget: boolean }} KeepBothNames
  */
 /**
  * The tracks of the request that drew the displayed Result (`drawnTracks`), which give a track's
@@ -407,7 +412,7 @@ export const createFeatureColorActions = ({
   legendRowName = (caption) => /** @type {LegendRowName} */ (String(caption ?? '')),
   legendEntryName = (entry) => legendRowName(entry.caption),
   findLegendRowNamed,
-  keepBothNamesOf = ({ name }) => ({ keepBothName: name, targetNameAfter: null, restores: false }),
+  keepBothNamesOf = ({ name }) => ({ keepBothName: name, targetNameAfter: null, restores: false, joinsTarget: false }),
   writeLegendRowColor
 }) => {
   const {
@@ -893,9 +898,7 @@ export const createFeatureColorActions = ({
     legendRenameDialog.mergeAvailable = true;
     legendRenameDialog.deletedTargetKey = '';
     legendRenameDialog.reason = '';
-    legendRenameDialog.keepBothName = '';
-    legendRenameDialog.targetNameAfter = '';
-    legendRenameDialog.keepBothRestores = false;
+    Object.assign(legendRenameDialog, { keepBothName: '', targetNameAfter: '', keepBothRestores: false, joinsTarget: false, renameTo: '' });
     legendRenameDialog.pendingRequest = null;
   });
 
@@ -1045,8 +1048,9 @@ export const createFeatureColorActions = ({
    * @param {RenameTarget} target
    * @param {boolean} mergeAvailable
    * @param {PythonLegendKey | ''} deletedTargetKey The key of a deleted target row, else ''.
-   * @param {{ keepBothName: string, targetNameAfter: string | null, keepBothRestores: boolean }} keepBoth
-   *   What "Keep both" names the rows, and whether it restores the deleted target first.
+   * @param {KeepBothNames} keepBoth What "Keep both" names the rows, whether it restores the deleted target first,
+   *   and whether it makes the two one Legend item, which the dialog says instead of a reason (PD-OI-061 scenario
+   *   revision 6).
    */
   const openLegendRenameTargetDialog = (request, target, mergeAvailable, deletedTargetKey, keepBoth) => {
     legendRenameDialog.show = true;
@@ -1060,11 +1064,11 @@ export const createFeatureColorActions = ({
     legendRenameDialog.siblingCount = request.siblingCount || 0;
     legendRenameDialog.mergeAvailable = mergeAvailable;
     legendRenameDialog.deletedTargetKey = deletedTargetKey;
-    legendRenameDialog.reason = legendNameConflictReason({ name: request.newCaption, ruleOnly: target.ruleOnly,
+    legendRenameDialog.reason = keepBoth.joinsTarget ? '' : legendNameConflictReason({ name: request.newCaption, ruleOnly: target.ruleOnly,
       deleted: deletedTargetKey !== '', mergeAvailable, sameColor: colorsMatch(target.color, request.currentColor) });
-    legendRenameDialog.keepBothName = keepBoth.keepBothName;
-    legendRenameDialog.targetNameAfter = keepBoth.targetNameAfter ?? '';
-    legendRenameDialog.keepBothRestores = keepBoth.keepBothRestores;
+    // What Keep both gives, and the Another name field of the Rename choice, which starts as the typed name.
+    Object.assign(legendRenameDialog, { keepBothName: keepBoth.keepBothName, targetNameAfter: keepBoth.targetNameAfter ?? '',
+      keepBothRestores: keepBoth.restores, joinsTarget: keepBoth.joinsTarget, renameTo: request.newCaption });
     legendRenameDialog.pendingRequest = request;
   };
 
@@ -1203,11 +1207,12 @@ export const createFeatureColorActions = ({
           target,
           mergeAllowed,
           deletedTarget ? legendEntryKey(deletedTarget) : '',
-          (({ restores, ...names }) => ({ ...names, keepBothRestores: restores }))(keepBothNamesOf({
+          keepBothNamesOf({
             name: newCaption, renamedKey: splitsRow ? null : request.sourceKey,
             targetKey: listedTarget ? legendEntryKey(listedTarget) : null, color: currentColor,
-            deletedKey: deletedTarget ? legendEntryKey(deletedTarget) : null
-          }))
+            deletedKey: deletedTarget ? legendEntryKey(deletedTarget) : null,
+            rule: target.ruleOnly ? { name: target.caption, color: target.color } : null
+          })
         );
         return;
       }
@@ -1515,6 +1520,19 @@ export const createFeatureColorActions = ({
         await continueLegendRenameRequest(drawing, {
           ...pendingRequest,
           targetResolution: 'keep-both'
+        });
+        return;
+      }
+
+      // PD-OI-061 scenario revision 6: Rename runs the rename again with the dialog's other name, in the scope
+      // chosen before; a name that conflicts too asks again, in this dialog. A pick from the popup's list named
+      // the group it joins; another name joins none.
+      if (choice === 'rename') {
+        await continueLegendRenameRequest(drawing, {
+          ...pendingRequest,
+          newCaption: normalizeCaption(legendRenameDialog.renameTo),
+          joinGroup: undefined,
+          targetResolution: null
         });
         return;
       }

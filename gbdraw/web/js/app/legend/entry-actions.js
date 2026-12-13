@@ -1,7 +1,8 @@
 // @ts-check
 /** @import { DrawingState, WebState } from '../../state.js' */
 /** @import { LegendRowName } from '../../services/legend-row-names.js' */
-/** @import { PythonLegendKey, ResultLegendRow, SwatchColor } from '../../services/legend-svg.js' */
+/** @import { PythonLegendKey, ResultLegendRow, ShownLegendRowNames, SwatchColor } from '../../services/legend-svg.js' */
+/** @import { KeepBothNames, KeepBothNamesPort } from '../feature-editor/color-actions.js' */
 /** @import { LegendRowContext, RuleRowColor } from '../../services/specific-color-rules.js' */
 /**
  * A Legend row record as the editor lists, restores, and compares it.
@@ -381,6 +382,34 @@ const inAnsweredLegendOrder = (items, added, legendOrder, keyOf, reorder) => {
   return { items: rows, placed };
 };
 
+/**
+ * What Keep both gives over the Legend row names `rowNames` (the Legend owner's `keepBothNamesOf`): the
+ * names, whether it restores the deleted target first, and `joinsTarget` (PD-OI-061 scenario revision 6):
+ * after Keep both the renamed row and the target are one Legend item, as they have one name and one swatch:
+ * a drawn target whose drawn name the renamed row takes, a deleted one restored as having its swatch and
+ * name, or the color rule `rule` whose name no row draws, whose row would be drawn in its color with the
+ * block stroke.
+ * @param {ReadonlyMap<PythonLegendKey, ShownLegendRowNames>} rowNames
+ * @param {(fill: string) => ReturnType<typeof legendSwatch>} blockSwatch The swatch of a row drawn in `fill`
+ *   with the drawn block stroke; read only when needed.
+ * @param {Parameters<KeepBothNamesPort>[0]} rename
+ * @returns {KeepBothNames}
+ */
+const keepBothOutcome = (rowNames, blockSwatch, { name, renamedKey, targetKey, color, deletedKey = null, rule = null }) => {
+  const rows = [...rowNames].filter(([, names]) => names.shown)
+    .map(([key, names]) => ({ key, name: names.name, swatch: names.swatch }));
+  const renamed = rows.find((row) => row.key === renamedKey);
+  const swatch = renamed?.swatch ?? blockSwatch(color);
+  const names = keepBothNames(rows, { name: /** @type {LegendRowName} */ (name), swatch, renamedKey: renamed ? renamed.key : null, targetKey });
+  const target = targetKey === null ? undefined : rowNames.get(targetKey);
+  const deleted = deletedKey === null ? undefined : rowNames.get(deletedKey);
+  const restores = deleted?.swatch === swatch;
+  const joinsTarget = target?.shown ? (names.targetNameAfter ?? target.drawnName) === names.keepBothName
+    : deleted ? restores && deleted.name === name
+      : rule !== null && rule.name === name && blockSwatch(rule.color) === swatch;
+  return { ...names, restores, joinsTarget };
+};
+
 // The Legend entry owner (U3a, R1): its writers edit the drawing's Legend
 // intent (`legendEntries`, `deletedLegendEntries`, the override stores) and
 // write no row; the editor intent shows the intent on the displayed Result
@@ -508,17 +537,14 @@ export const createLegendEntryActions = ({
   // the swatch its hidden row holds is the renamed row's (review L-1). The
   // swatches are those the Result shows now: a palette recolor changes them
   // and no Legend row, so the names read at the last row change may hold
-  // older ones (OV-4135).
-  /** @type {import('../feature-editor/color-actions.js').KeepBothNamesPort} */
-  const keepBothNamesOf = ({ name, renamedKey, targetKey, color, deletedKey = null }) => {
+  // older ones (OV-4135). `joinsTarget`: `keepBothOutcome`.
+  /** @type {KeepBothNamesPort} */
+  const keepBothNamesOf = (rename) => {
     readLegendRowNames();
-    const rows = [...legendRowNames.value].filter(([, names]) => names.shown)
-      .map(([key, names]) => ({ key, name: names.name, swatch: names.swatch }));
-    const renamed = rows.find((row) => row.key === renamedKey);
-    const block = renamed ? null : drawnBlockStroke(svgContainer.value?.querySelector?.('svg') || null);
-    const swatch = renamed?.swatch ?? legendSwatch({ fill: color, stroke: block?.color, width: block?.width });
-    const names = keepBothNames(rows, { name: /** @type {LegendRowName} */ (name), swatch, renamedKey: renamed ? renamed.key : null, targetKey });
-    return { ...names, restores: deletedKey !== null && legendRowNames.value.get(deletedKey)?.swatch === swatch };
+    return keepBothOutcome(legendRowNames.value, (fill) => {
+      const block = drawnBlockStroke(svgContainer.value?.querySelector?.('svg') || null);
+      return legendSwatch({ fill, stroke: block?.color, width: block?.width });
+    }, rename);
   };
 
   /** @param {(options?: { commit?: boolean }) => unknown} handler The root's refresh of the Legend geometry. */

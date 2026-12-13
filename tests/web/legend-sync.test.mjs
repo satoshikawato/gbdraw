@@ -1410,11 +1410,11 @@ const mockLegendEntry = (caption, color, x) => {
     actions.readLegendRowNames();
     return actions.keepBothNamesOf({ name: 'Beta', renamedKey: 'Alpha', targetKey: null, color: '#112233', deletedKey: 'Beta' });
   };
-  assert.deepEqual(keepBoth(), { keepBothName: 'Beta', targetNameAfter: null, restores: false },
+  assert.deepEqual(keepBoth(), { keepBothName: 'Beta', targetNameAfter: null, restores: false, joinsTarget: false },
     'one fill, another line: two rows, so Keep both leaves the deleted row deleted');
   deletedSwatch.removeAttribute('stroke');
   deletedSwatch.removeAttribute('stroke-width');
-  assert.deepEqual(keepBoth(), { keepBothName: 'Beta', targetNameAfter: null, restores: true }, 'one swatch: one row, restored');
+  assert.deepEqual(keepBoth(), { keepBothName: 'Beta', targetNameAfter: null, restores: true, joinsTarget: true }, 'one swatch: one row, restored');
 }
 
 // OV-4135 (PD-OI-061 scenario revision 5): Keep both names the rows by the
@@ -1442,8 +1442,59 @@ const mockLegendEntry = (caption, color, x) => {
   actions.readLegendRowNames();
   typeRow.querySelector('path').setAttribute('fill', '#123456');
   assert.deepEqual(actions.keepBothNamesOf({ name: 'tRNA', renamedKey: 'beta', targetKey: 'tRNA', color: '#e8b441' }),
-    { keepBothName: 'tRNA (2)', targetNameAfter: 'tRNA (1)', restores: false },
+    { keepBothName: 'tRNA (2)', targetNameAfter: 'tRNA (1)', restores: false, joinsTarget: false },
     'two swatches: two rows, numbered in Legend order');
+}
+
+// PD-OI-061 scenario revision 6: a row renamed onto the name of a row of
+// another feature type in its swatch is one Legend item with Keep both (rows
+// of one name and one swatch are one row, PD-OI-095). The Legend owner's
+// naming rule says so (`joinsTarget`), for a listed target, a deleted one,
+// and a color rule's name that no row draws; the dialog only reads it.
+{
+  const ref = (value) => ({ value });
+  /** @param {string} rrnaColor @param {{ deletedTarget?: boolean }} [options] */
+  const keepBothOnto = (rrnaColor, { deletedTarget = false } = {}) => {
+    const svg = new MockElement('svg');
+    const legend = new MockElement('g', { id: 'legend' });
+    const featureLegend = new MockElement('g', { id: 'feature_legend' });
+    const trnaRow = mockLegendEntry('tRNA', '#e8b441', 0);
+    if (deletedTarget) trnaRow.setAttribute('display', 'none');
+    featureLegend.appendChild(trnaRow);
+    featureLegend.appendChild(mockLegendEntry('rRNA', rrnaColor, 70));
+    legend.appendChild(featureLegend);
+    svg.appendChild(legend);
+    const row = (caption, color) => ({ caption, originalCaption: caption, color, featureIds: [] });
+    const state = {
+      results: ref([]), selectedResultIndex: ref(0), svgContainer: ref({ querySelector: () => svg }), adv: {},
+      displayedResultMetadata: () => null, legendKeyIsStale: () => false, extractedFeatures: ref([]),
+      legendEntries: ref(deletedTarget ? [row('rRNA', rrnaColor)] : [row('tRNA', '#e8b441'), row('rRNA', rrnaColor)]),
+      deletedLegendEntries: ref(deletedTarget ? [row('tRNA', '#e8b441')] : []), dormantLegendEntries: ref([]),
+      originalLegendOrder: ref(['tRNA', 'rRNA']), originalLegendColors: ref({}),
+      legendStrokeOverrides: {}, legendColorOverrides: {}, manualSpecificRules: [], skipCaptureBaseConfig: ref(false)
+    };
+    const actions = createLegendEntryActions({ state: withDrawings(state), readLegendRowColors: (drawing) => displayedLegendRowColors(NO_DISPLAYED_RESULT, drawing, []) });
+    actions.readLegendRowNames();
+    return actions;
+  };
+  assert.deepEqual(keepBothOnto('#e8b441').keepBothNamesOf({ name: 'tRNA', renamedKey: 'rRNA', targetKey: 'tRNA', color: '#e8b441', rule: null }),
+    { keepBothName: 'tRNA', targetNameAfter: null, restores: false, joinsTarget: true }, 'one swatch: one Legend item');
+  assert.deepEqual(keepBothOnto('#71ee7d').keepBothNamesOf({ name: 'tRNA', renamedKey: 'rRNA', targetKey: 'tRNA', color: '#71ee7d', rule: null }),
+    { keepBothName: 'tRNA (2)', targetNameAfter: 'tRNA (1)', restores: false, joinsTarget: false }, 'two swatches: two items');
+  assert.deepEqual(keepBothOnto('#e8b441').keepBothNamesOf({ name: 'trna', renamedKey: 'rRNA', targetKey: 'tRNA', color: '#e8b441', rule: null }),
+    { keepBothName: 'trna', targetNameAfter: null, restores: false, joinsTarget: false }, 'another name in one swatch: two items');
+  assert.deepEqual(keepBothOnto('#e8b441', { deletedTarget: true }).keepBothNamesOf({ name: 'tRNA', renamedKey: 'rRNA', targetKey: null,
+    color: '#e8b441', deletedKey: 'tRNA', rule: null }),
+  { keepBothName: 'tRNA', targetNameAfter: null, restores: true, joinsTarget: true }, 'a deleted target in one swatch: restored, one item');
+  assert.deepEqual(keepBothOnto('#71ee7d', { deletedTarget: true }).keepBothNamesOf({ name: 'tRNA', renamedKey: 'rRNA', targetKey: null,
+    color: '#71ee7d', deletedKey: 'tRNA', rule: null }),
+  { keepBothName: 'tRNA', targetNameAfter: null, restores: false, joinsTarget: false }, 'a deleted target in another swatch: two items');
+  // A color rule's name that no row draws: the rule's row would be drawn in its color with the Result's block stroke.
+  const ruleOnly = keepBothOnto('#e8b441', { deletedTarget: true });
+  assert.equal(ruleOnly.keepBothNamesOf({ name: 'Leu', renamedKey: 'rRNA', targetKey: null, color: '#e8b441', rule: { name: 'Leu', color: '#e8b441' } }).joinsTarget,
+    true, 'a rule of the name in one swatch: one item');
+  assert.equal(ruleOnly.keepBothNamesOf({ name: 'Leu', renamedKey: 'rRNA', targetKey: null, color: '#e8b441', rule: { name: 'Leu', color: '#123456' } }).joinsTarget,
+    false, 'a rule of the name in another color: two items');
 }
 
 {
