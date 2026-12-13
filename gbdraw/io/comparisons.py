@@ -85,6 +85,12 @@ _FIELD_NAMES = {
 _STANDARD_POSITIONS = tuple(range(len(COMPARISON_COLUMNS)))
 
 
+def _value_reason(column: str) -> str:
+    """The diagnostic reason for an invalid value of the numeric ``column``."""
+
+    return "INTEGER" if column in _INTEGER_COLUMNS else "FINITE"
+
+
 class _InvalidCell(Exception):
     """One invalid value, located by data-row position before it is reported."""
 
@@ -155,7 +161,7 @@ def _normalize(frame: DataFrame) -> DataFrame:
             np.flatnonzero(invalid),
             order,
             column,
-            "INTEGER" if integer else "FINITE",
+            _value_reason(column),
             lambda row, series=series, kind=kind: f"{str(series.iloc[row])!r} {kind}",
         )
         if integer and numeric.dtype.kind != "i" and not invalid.any():
@@ -306,17 +312,34 @@ def _is_strict_outfmt6_numeric_field(column: str, value: str) -> bool:
 
 
 def check_strict_outfmt6_lines(data_lines: Sequence[str], *, label: str) -> None:
-    """Raise ParseError at the first data line that is not 12 fields of the strict grammar with finite values."""
+    """Raise ParseError at the first data line that is not 12 fields of the strict grammar with finite values.
+
+    Its ``diagnostic`` carries the code and reason that read_comparison_table
+    gives a BLAST table, and the first failing column; it has no ``row``, as
+    ``data_lines`` holds only the data lines of the output.
+    """
 
     for line in data_lines:
         fields = line.split("\t")
         if len(fields) != len(COMPARISON_COLUMNS):
-            raise ParseError(f"{label} does not match outfmt 6 columns.")
-        if any(
-            not _is_strict_outfmt6_numeric_field(column, fields[index])
-            for index, column in enumerate(_NUMERIC_COLUMNS, start=len(_ID_COLUMNS))
-        ):
-            raise ParseError(f"{label} contains non-numeric outfmt 6 fields.")
+            raise ParseError(
+                f"{label} does not match outfmt 6 columns.",
+                diagnostic={
+                    "code": "COMPARISON_INPUT",
+                    "reason": "FIELDS",
+                    "columnCount": len(COMPARISON_COLUMNS),
+                },
+            )
+        for index, column in enumerate(_NUMERIC_COLUMNS, start=len(_ID_COLUMNS)):
+            if not _is_strict_outfmt6_numeric_field(column, fields[index]):
+                raise ParseError(
+                    f"{label} contains non-numeric outfmt 6 fields.",
+                    diagnostic={
+                        "code": "COMPARISON_INPUT",
+                        "reason": _value_reason(column),
+                        "column": index + 1,
+                    },
+                )
 
 
 def read_comparison_table(
