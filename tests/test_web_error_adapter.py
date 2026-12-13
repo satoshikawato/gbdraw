@@ -14,6 +14,7 @@ from gbdraw.api import DepthTrackInput
 from gbdraw.exceptions import ComparisonIdentityError, ExportError, ParseError, ValidationError
 from gbdraw.features.visibility import compile_feature_visibility_rules
 from gbdraw.io.record_select import parse_record_selector, select_record
+from gbdraw.io.table_text import read_literal_table, table_text_stream
 from gbdraw.labels.filtering import _build_label_override_rules
 from tests.utils.comparison_tables import ribbon_group
 from gbdraw.web_support.error_adapter import serialize_web_error, private_web_execution
@@ -89,12 +90,27 @@ def test_known_native_validation_correction_is_not_unknown(call, code, context):
 
 @pytest.mark.parametrize(('message', 'code', 'context'), [
     ('bitscore must be a finite value >= 0', 'INPUT_INVALID', {'field': 'bitscore', 'reason': 'NONNEGATIVE'}),
-    ('Malformed line in label override file \'PRIVATE_PATH_SENTINEL\' at line 4: expected 5 columns.', 'TABLE_INVALID', {'row': 4, 'columnCount': 5}),
 ])
 def test_known_template_adapter_keeps_only_allowlisted_facts(message, code, context):
     result = serialize_web_error(ValidationError(message), operation='generate', stage='render')
     assert result['code'] == code
     assert result['context'] == context
+    assert 'PRIVATE_' not in json.dumps(result)
+
+
+@pytest.mark.parametrize(('label', 'columns'), [
+    ('label override file', 5), ('feature visibility file', 5), ('filter list file', 3),
+    ('qualifier priority file', 2), ('default colors file', 2), ('color table', 5),
+])
+def test_a_styling_table_row_with_extra_cells_names_its_row_and_column_count(label, columns):
+    with pytest.raises(ParseError) as caught:
+        read_literal_table(
+            table_text_stream(['ok\n', '\t'.join(['cell'] * (columns + 1)) + '\n']),
+            names=[f'c{index}' for index in range(columns)], label=label, filepath='PRIVATE_PATH_SENTINEL',
+        )
+    result = serialize_web_error(caught.value, operation='generate', stage='render')
+    assert result['code'] == 'TABLE_INVALID'
+    assert result['context'] == {'row': 2, 'columnCount': columns}
     assert 'PRIVATE_' not in json.dumps(result)
 
 

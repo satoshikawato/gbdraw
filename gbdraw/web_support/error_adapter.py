@@ -305,9 +305,6 @@ def _validation(error: BaseException) -> tuple[str, dict]:
     missing = re.fullmatch(r"Missing (record_id|feature_type|qualifier|value regex) token in (?:label override|feature visibility) table at row ([0-9]+)\.", message)
     if missing:
         return "TABLE_INVALID", {"field": "pattern" if missing[1] == "value regex" else missing[1], "row": int(missing[2]), "reason": "REQUIRED"}
-    columns = re.fullmatch(r"Malformed line in (?:label override|feature visibility) file '[\s\S]*' at line ([0-9]+): expected ([0-9]+) columns\.", message)
-    if columns:
-        return "TABLE_INVALID", {"row": int(columns[1]), "columnCount": int(columns[2])}
     if re.fullmatch(r"Missing values in '[\s\S]*'\. See log for details\.", message):
         return "TABLE_INVALID", {"reason": "REQUIRED"}
     # Native field paths contain document IDs elsewhere. Only known final fields
