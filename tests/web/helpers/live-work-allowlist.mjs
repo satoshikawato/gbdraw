@@ -40,7 +40,9 @@ const applyToAllOnPaletteRow = (page, type, color) => evaluateWithRetainedPromis
   await app.openFeatureEditorFromList(app.filteredFeatures.find((item) => item.type === featureType), null);
   await window.Vue.nextTick();
   await app.updateClickedFeatureColor(value);
-  if (app.featureStyleScopeDialog.defaultColorType !== featureType) throw new Error(`${featureType} is no palette row`);
+  if (app.featureStyleScopeDialog.defaultColorChanges.map((change) => change.type).join() !== featureType) {
+    throw new Error(`${featureType} is no palette row`);
+  }
   await app.handleFeatureStyleScopeChoice('caption');
   app.clickedFeature = null;
 }, { featureType: type, value: color }).then(() => settleLive(page));
