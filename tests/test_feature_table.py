@@ -1,0 +1,383 @@
+"""The feature table (``gbdraw.io.feature_table``) gives back the features Biopython builds, from its columns.
+
+Two builders are checked against the flat-file oracle of
+``tests/test_feature_table_oracle.py`` (dev e25d534db's read), over its corpus and
+its generated inputs:
+
+- ``from_seq_features`` of the oracle's features: every row's ``seq_feature``
+  equals the oracle's feature.
+- ``from_flat_region`` of each record's feature region, cut from the lines the
+  oracle handed Biopython: every row's ``seq_feature`` equals the oracle's
+  feature, and the warnings of the build together with those of the record's
+  header-only read are the oracle's warnings (as a multiset: the builder gives a
+  feature's warnings together, Biopython gives a record's feature-loop warnings
+  before its location and qualifier warnings).
+
+Equal means ``feature_signature`` of the oracle test. The column tests pin what
+the columns hold: 64-bit positions, a strand of None apart from 0, the
+locations kept as Biopython's objects, long joins, and the bytes per feature.
+"""
+
+from __future__ import annotations
+
+import copy
+import io
+import warnings
+from collections import Counter
+from collections.abc import Sequence
+from pathlib import Path
+
+import numpy as np
+import pytest
+from Bio.GenBank import _FeatureConsumer
+from Bio.GenBank.Scanner import EmblScanner, GenBankScanner
+from Bio.SeqFeature import (
+    AfterPosition,
+    BeforePosition,
+    CompoundLocation,
+    ExactPosition,
+    OneOfPosition,
+    SeqFeature,
+    SimpleLocation,
+    UnknownPosition,
+    WithinPosition,
+)
+from Bio.SeqRecord import SeqRecord
+
+from gbdraw.exceptions import ParseError
+from gbdraw.io.feature_table import (
+    FeatureTable,
+    LocationContext,
+    RegionLine,
+    attach_feature_table,
+    drop_feature_table,
+    from_flat_region,
+    from_seq_features,
+    record_feature_table,
+    seq_feature,
+)
+from tests.test_feature_table_oracle import (
+    CORPUS,
+    GENERATED,
+    PROJECT_ROOT,
+    FeatureSignature,
+    feature_signature,
+    generated_input,  # noqa: F401 - the fixture of the generated inputs
+    embl_text,
+    genbank_text,
+)
+from tests.utils.flat_file_oracle import FlatFileFormat, oracle_flat_lines, oracle_flat_records
+
+WarningCount = Counter[tuple[str, str]]
+COLUMNS = ("type_index", "first_part", "part_start", "part_end", "part_strand", "part_flags", "operator", "parent",
+           "block_offset", "block_size")
+
+
+def _count(caught: list[warnings.WarningMessage]) -> WarningCount:
+    return Counter((item.category.__name__, str(item.message)) for item in caught)
+
+
+def _rows(table: FeatureTable, length: int) -> list[FeatureSignature]:
+    return [feature_signature(seq_feature(table, row), length) for row in range(len(table))]
+
+
+# --- Cutting a file into header text and feature regions, as Biopython's scanner does ------------------------------
+
+
+class _MemoryBlocks:
+    """A block source over a region's lines: it hands back the lines a block covers, and checks that the repair state
+    it is asked to start in is the one the block's first line was read in."""
+
+    def __init__(self, lines: list[RegionLine]) -> None:
+        self._lines = lines
+        self._at = {line.offset: number for number, line in enumerate(lines)}
+
+    def feature_block(self, offset: int, size: int, *, repair: bool) -> Sequence[str]:
+        first = last = self._at[offset]
+        while last < len(self._lines) and self._lines[last].offset < offset + size:
+            last += 1
+        block = self._lines[first:last]
+        assert block[-1].offset + block[-1].size == offset + size, "a block ends inside a line"
+        assert repair == block[0].repair, f"block at {offset}: repair {repair}, the line was read with {block[0].repair}"
+        return [line.text for line in block]
+
+
+def _cut(lines: list[tuple[str, bool]], fmt: FlatFileFormat) -> tuple[str, list[list[RegionLine] | None]]:
+    """The text of the file without its feature regions, and each record's region (None: the header ends without a
+    feature table). A region is the lines after the start marker lines up to the line that ends the table: a sequence
+    header, ``//``, an end marker, or the end of the file."""
+
+    scanner = GenBankScanner if fmt == "genbank" else EmblScanner
+    width = scanner.HEADER_WIDTH
+    kept: list[str] = []
+    regions: list[list[RegionLine] | None] = []
+    region: list[RegionLine] | None = None
+    state, offset = "out", 0
+    for text, repair in lines:
+        size = len(text.encode("utf-8"))
+        if state == "markers" and text.rstrip() not in scanner.FEATURE_START_MARKERS:
+            state, region = "region", []
+        if state == "region":
+            assert region is not None, "a region without a list"
+            if text[:width].rstrip() in scanner.SEQUENCE_HEADERS or text.rstrip() == "//" or (
+                    text.rstrip() in scanner.FEATURE_END_MARKERS):
+                regions.append(region)
+                state = "out"
+            else:
+                region.append(RegionLine(text, offset, size, repair))
+                offset += size
+                continue
+        elif state == "out" and text[:width] == scanner.RECORD_START:
+            state = "header"
+        elif state == "header" and text.rstrip() in scanner.FEATURE_START_MARKERS:
+            state = "markers"
+        elif state == "header" and (text[:width].rstrip() in scanner.SEQUENCE_HEADERS or text.rstrip() == "//"):
+            regions.append(None)
+            state = "out"
+        kept.append(text)
+        offset += size
+    if state == "region":
+        assert region is not None, "a region without a list"
+        regions.append(region)
+    return "".join(kept), regions
+
+
+def _header_contexts(text: str, fmt: FlatFileFormat) -> list[LocationContext]:
+    """The location context of each record of ``text`` (a file without its feature regions), as SeqIO.parse reads it."""
+
+    contexts: list[LocationContext] = []
+    base = GenBankScanner if fmt == "genbank" else EmblScanner
+
+    class HeaderScanner(base):  # type: ignore[valid-type,misc]
+        def _feed_feature_table(self, consumer: _FeatureConsumer, feature_tuples: list[object]) -> None:
+            assert not feature_tuples, "the header-only text holds features"
+            contexts.append(LocationContext.of_consumer(consumer))
+
+    for _ in HeaderScanner(debug=0).parse_records(io.StringIO(text)):
+        pass
+    return contexts
+
+
+def built_tables(path: Path) -> tuple[list[FeatureTable | None], WarningCount, WarningCount]:
+    """The table of each record of ``path`` built from its feature region, and the warnings of the header-only read
+    and of the builds."""
+
+    lines, fmt = oracle_flat_lines(path)
+    text, regions = _cut(lines, fmt)
+    with warnings.catch_warnings(record=True) as header_caught:
+        warnings.simplefilter("always")
+        contexts = _header_contexts(text, fmt)
+    assert len(contexts) == len(regions), f"{path.name}: records of the header-only read"
+    tables: list[FeatureTable | None] = []
+    with warnings.catch_warnings(record=True) as built_caught:
+        warnings.simplefilter("always")
+        for region, context in zip(regions, contexts):
+            tables.append(None if region is None else from_flat_region(region, fmt, context, _MemoryBlocks(region)))
+    return tables, _count(header_caught), _count(built_caught)
+
+
+def _oracle(path: Path) -> tuple[list[SeqRecord] | Exception, WarningCount]:
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        try:
+            records: list[SeqRecord] | Exception = oracle_flat_records(path)
+        except Exception as error:  # noqa: BLE001 - the oracle's refusal is compared with the builder's
+            records = error
+    return records, _count(caught)
+
+
+# --- Both builders give the oracle's features ----------------------------------------------------------------------
+
+
+def check_tables(path: Path) -> None:
+    expected, expected_warnings = _oracle(path)
+    if isinstance(expected, Exception):
+        with pytest.raises(type(expected)) as raised:
+            built_tables(path)
+        assert str(raised.value) == str(expected), f"{path.name}: refusal"
+        return
+    tables, header_warnings, built_warnings = built_tables(path)
+    assert len(tables) == len(expected), f"{path.name}: records"
+    assert header_warnings + built_warnings == expected_warnings, f"{path.name}: warnings"
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        for number, (record, table) in enumerate(zip(expected, tables)):
+            want = [feature_signature(feature, len(record)) for feature in record.features]
+            where = f"{path.name} record {number} ({record.id})"
+            assert _rows(from_seq_features(record.features), len(record)) == want, f"{where}: from_seq_features"
+            assert (_rows(table, len(record)) if table is not None else []) == want, f"{where}: from_flat_region"
+    assert not caught, f"{path.name}: seq_feature warned again: {_count(caught)}"
+
+
+@pytest.mark.parametrize("path", CORPUS)
+def test_tables_give_the_oracle_features(path: Path) -> None:
+    check_tables(path)
+
+
+@pytest.mark.parametrize("generated_input", sorted(GENERATED), indirect=True)
+def test_tables_give_the_oracle_features_of_generated_input(generated_input: Path) -> None:  # noqa: F811
+    check_tables(generated_input)
+
+
+@pytest.mark.parametrize("suffix", ["gb", "embl"])
+def test_a_qualifier_warning_is_given_by_the_build_once(suffix: str, tmp_path: Path) -> None:
+    """Biopython warns of an unescaped quote in a qualifier value as it parses it; the builder parses the qualifiers
+    once, so the warning comes with the build and not again from ``seq_feature``."""
+
+    features = [("gene", "1..30", ['/note="an "unescaped" quote"', '/gene="abcA"'])]
+    path = tmp_path / f"quote.{suffix}"
+    path.write_text((genbank_text if suffix == "gb" else embl_text)("QUOTE", features), encoding="utf-8")
+    _, expected = _oracle(path)
+    assert any("double-quote" in message for _, message in expected), "the input does not reach the warning"
+    check_tables(path)
+
+
+# --- The columns ---------------------------------------------------------------------------------------------------
+
+
+def _one(location: object) -> FeatureTable:
+    return from_seq_features([SeqFeature(location, type="misc_feature", qualifiers={"note": ["x"]})])
+
+
+def _round_trip(location: object) -> SeqFeature:
+    feature = seq_feature(_one(location), 0)
+    assert feature_signature(feature, 10**12) == feature_signature(
+        SeqFeature(location, type="misc_feature", qualifiers={"note": ["x"]}), 10**12)
+    return feature
+
+
+def test_positions_past_two_to_the_31_stay_exact() -> None:
+    start, end = 2**31 + 5, 2**40 + 7
+    table = _one(SimpleLocation(start, end, -1))
+    assert table.part_start.dtype == np.int64 and int(table.part_start[0]) == start and int(table.part_end[0]) == end
+    assert not table.rare
+    _round_trip(SimpleLocation(BeforePosition(start), AfterPosition(end), 1))
+    line = f"     gene            <{start + 1}..>{end}\n"
+    gene = '                     /gene="far"\n'
+    region = [RegionLine(line, 0, len(line), True), RegionLine(gene, len(line), len(gene), True)]
+    big = from_flat_region(region, "genbank", LocationContext(2**41, "linear", "DNA"), _MemoryBlocks(region))
+    location = seq_feature(big, 0).location
+    assert (type(location.start), int(location.start), type(location.end), int(location.end)) == (
+        BeforePosition, start, AfterPosition, end)
+
+
+def test_strand_none_stays_apart_from_zero() -> None:
+    table = from_seq_features([SeqFeature(SimpleLocation(1, 9, strand), type="gene") for strand in (None, 0, 1, -1)])
+    assert table.part_strand.tolist() == [2, 0, 1, -1]
+    features = [seq_feature(table, row) for row in range(4)]
+    assert [feature.location.strand for feature in features] == [None, 0, 1, -1]
+    assert repr(features[0].location) != repr(features[1].location)
+
+
+@pytest.mark.parametrize("location", [
+    pytest.param(SimpleLocation(WithinPosition(3, left=3, right=8), ExactPosition(20), 1), id="within"),
+    pytest.param(SimpleLocation(OneOfPosition(3, [ExactPosition(3), ExactPosition(5)]), ExactPosition(20)), id="one-of"),
+    pytest.param(SimpleLocation(UnknownPosition(), ExactPosition(20), 1), id="unknown"),
+    pytest.param(SimpleLocation(ExactPosition(2**70), ExactPosition(2**70 + 9)), id="past-int64"),
+    pytest.param(SimpleLocation(4, 20, 1, ref="AB000001.1"), id="ref"),
+    pytest.param(SimpleLocation(4, 20, 1, ref="AB000001.1", ref_db="ddbj"), id="ref-db"),
+    pytest.param(CompoundLocation([SimpleLocation(4, 5, 1), SimpleLocation(8, 9, 1)], "bond"), id="bond"),
+    pytest.param(CompoundLocation([SimpleLocation(4, 10, 1), SimpleLocation(19, 30, 1, ref="AB000001.1")], "join"),
+                 id="join-with-remote-part"),
+])
+def test_rare_locations_come_back_as_copies_of_biopythons_objects(location: object) -> None:
+    table = _one(location)
+    assert set(table.rare) == {0}
+    assert int(table.first_part[1]) == len(location.parts)  # type: ignore[attr-defined]
+    feature = _round_trip(location)
+    assert feature.location is not table.rare[0]  # equal: _round_trip compared their signatures
+
+
+@pytest.mark.parametrize("location", [
+    pytest.param(SimpleLocation(4, 5, 1), id="single-position"),
+    pytest.param(SimpleLocation(5, 5, 1), id="between"),
+    pytest.param(SimpleLocation(BeforePosition(0), AfterPosition(30), -1), id="before-after"),
+    pytest.param(CompoundLocation([SimpleLocation(990, 1000, 1), SimpleLocation(0, 10, 1)], "join"), id="join"),
+    pytest.param(CompoundLocation([SimpleLocation(20, 30, -1), SimpleLocation(0, 10, -1)], "order"), id="order"),
+])
+def test_common_locations_live_in_the_columns(location: object) -> None:
+    assert not _one(location).rare
+    _round_trip(location)
+
+
+def test_a_join_of_more_than_100_parts() -> None:
+    parts = [SimpleLocation(at * 10, at * 10 + 5, -1) for at in range(150)]
+    table = _one(CompoundLocation(parts, "join"))
+    assert not table.rare and table.first_part.tolist() == [0, 150]
+    assert table.part_start.tolist() == [at * 10 for at in range(150)]
+    _round_trip(CompoundLocation(parts, "join"))
+
+
+def test_no_location_is_zero_parts() -> None:
+    table = from_seq_features([SeqFeature(None, type="source")])
+    assert table.first_part.tolist() == [0, 0] and not table.rare
+    assert seq_feature(table, 0).location is None
+
+
+def test_type_index_widens_past_65536_type_names() -> None:
+    features = [SeqFeature(None, type=f"t{number}") for number in range(2**16 + 1)]
+    table = from_seq_features(features)
+    assert table.type_index.dtype == np.uint32
+    assert seq_feature(table, 2**16).type == f"t{2**16}"
+    assert from_seq_features(features[:3]).type_index.dtype == np.uint16
+
+
+def test_the_table_is_immutable_and_hands_out_copies() -> None:
+    qualifiers = {"gene": ["abcA"]}
+    table = from_seq_features([SeqFeature(SimpleLocation(1, 9, 1), type="gene", id="g1", qualifiers=qualifiers)])
+    assert copy.copy(table) is table and copy.deepcopy(table) is table and len(table) == 1
+    for name in COLUMNS:
+        with pytest.raises(ValueError):
+            getattr(table, name)[0] = 0
+    feature = seq_feature(table, 0)
+    feature.qualifiers["gene"].append("changed")
+    assert seq_feature(table, 0).qualifiers == {"gene": ["abcA"]} and seq_feature(table, 0).id == "g1"
+    with pytest.raises(IndexError):
+        seq_feature(table, 1)
+    with pytest.raises(IndexError):
+        seq_feature(table, -1)
+
+
+def test_a_region_holding_a_line_that_ends_the_table_is_refused() -> None:
+    lines = ["     gene            1..30\n", "ORIGIN\n", "     gene            40..50\n"]
+    region = [RegionLine(line, at * 100, len(line), True) for at, line in enumerate(lines)]
+    with pytest.raises(ValueError, match="ends the feature table"):
+        from_flat_region(region, "genbank", LocationContext(1000, "linear", "DNA"), _MemoryBlocks(region))
+
+
+def test_a_block_that_no_longer_holds_its_feature_is_a_parse_error() -> None:
+    class Changed:
+        def feature_block(self, offset: int, size: int, *, repair: bool) -> Sequence[str]:
+            return ["     gene            1..30\n", "     gene            40..50\n"]
+
+    region = [RegionLine("     gene            1..30\n", 0, 26, True)]
+    table = from_flat_region(region, "genbank", LocationContext(1000, "linear", "DNA"), Changed())
+    with pytest.raises(ParseError, match="no longer holds one feature"):
+        seq_feature(table, 0)
+
+
+def test_a_record_carries_its_table() -> None:
+    record = SeqRecord(None, id="r1")
+    with pytest.raises(LookupError, match="no feature table"):
+        record_feature_table(record)
+    table = from_seq_features([])
+    attach_feature_table(record, table)
+    assert record_feature_table(record) is table and len(table) == 0
+    drop_feature_table(record)
+    drop_feature_table(record)
+    with pytest.raises(LookupError):
+        record_feature_table(record)
+
+
+@pytest.mark.parametrize("name", ["tests/test_inputs/MG1655.gbk", "examples/NC_010162.gb"])
+def test_bytes_per_feature(name: str) -> None:
+    """The columns of the region builder hold a large bacterial genome's features in at most 48 bytes each."""
+
+    path = PROJECT_ROOT / name
+    if not path.is_file():
+        pytest.skip(f"test data {path.name} is missing: run python tools/test_data.py fetch")
+    tables, _, _ = built_tables(path)
+    rows = sum(len(table) for table in tables if table is not None)
+    size = sum(getattr(table, column).nbytes for table in tables if table is not None for column in COLUMNS)
+    print(f"{path.name}: {rows} features, {size / rows:.2f} B per feature")
+    assert rows > 4000 and size / rows <= 48
