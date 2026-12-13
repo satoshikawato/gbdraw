@@ -258,6 +258,41 @@ def test_composition_metadata_schema_one_is_exact_and_deterministic() -> None:
     }
 
 
+def test_overlay_obstacles_are_recorded_as_the_planner_holds_them() -> None:
+    """The metadata carries each obstacle's own edges before the automatic translation, so the Web replan reads them
+    instead of rebuilding a max edge from the final x and width, which can move it by an ulp (OV-4186)."""
+
+    obstacles = (Aabb(70.1, 70.3, 90.7, 90.9), Aabb(0.2, 0.4, 30.6, 30.8))
+    plan = plan_composition(
+        CompositionRequest(
+            primary=CompositionItem("primary", Aabb(0.3, 0.1, 100.7, 100.9)),
+            legend=CompositionItem("legend", Aabb(0.0, 0.0, 20.0, 20.0)),
+            legend_placement=LegendPlacement.UPPER_LEFT,
+            overlay_obstacles=obstacles,
+        )
+    )
+    assert plan.overlay_obstacle_local_bounds == obstacles
+    drawing = Drawing(debug=False)
+    primary = drawing.g(id="primary")
+    legend = drawing.g(id="legend")
+    drawing.add(primary)
+    drawing.add(legend)
+    apply_composition_plan(
+        drawing,
+        plan,
+        primary_targets=(primary,),
+        legend_target=legend,
+        legend_side=LegendPlacement.UPPER_LEFT,
+        legend_reflow_metrics=_LEGEND_REFLOW_METRICS,
+    )
+
+    payload = json.loads(drawing.attribs[COMPOSITION_METADATA_ATTRIBUTE])
+    assert payload["overlayObstacleLocalBounds"] == [
+        {"maxX": box.max_x, "maxY": box.max_y, "minX": box.min_x, "minY": box.min_y} for box in obstacles
+    ]
+    assert len(payload["overlayObstacles"]) == len(obstacles)
+
+
 def test_apply_plan_preserves_defs_ids_and_local_references() -> None:
     drawing, first, second, legend, title = _drawing_with_targets()
     pattern = drawing.pattern(id="stripe-pattern")
@@ -322,6 +357,7 @@ def test_absent_decorations_are_explicit_in_metadata() -> None:
     assert payload["legend"] is None
     assert payload["legendReflow"] is None
     assert payload["legendSide"] == "right"
+    assert "overlayObstacleLocalBounds" not in payload
     assert payload["title"] is None
     assert payload["titleSide"] == "bottom"
     assert primary.attribs[COMPOSITION_ROLE_ATTRIBUTE] == "primary"
