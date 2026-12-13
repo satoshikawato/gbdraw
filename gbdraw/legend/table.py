@@ -167,6 +167,9 @@ class LegendTable(Mapping[LegendRowKey, LegendEntry]):
         self._sources: dict[LegendRowKey, int] = {}
         self._shared_keys: list[LegendRowKey] = []
         self._default_tracks: dict[LegendRowKey, LegendRowKey] = {}
+        # The rule rows, by id (``rule_row_id``): a rule row joins only the row of its own id, and no other row joins
+        # it; rows of one drawn name and one swatch are one row after the edits (``apply_legend_row_edits``).
+        self._rule_rows: set[LegendRowKey] = set()
         # The request's Legend row edits (``apply_legend_row_edits``): the rows drawn hidden, each with the key of
         # the row it merges into (None: a hidden row), the names the edits give, the text each row had before the
         # edits, and Python's order of the feature rows when the edits reorder them.
@@ -181,6 +184,16 @@ class LegendTable(Mapping[LegendRowKey, LegendEntry]):
         """Add a row under its key (its name unless given); one of the same name and swatch is shared."""
 
         self._add(name, entry, _key_of_name(name) if key is None else key)
+
+    def add_rule(self, name: str, entry: LegendEntry, key: LegendRowKey) -> None:
+        """Add a rule's row under its id (``rule_row_id``); a rule for every type drawn in one fill is one row."""
+
+        if key in self._rows:
+            self._sources[key] += 1
+            return
+        self._rule_rows.add(key)
+        self._rows[key] = _LegendRow(LegendRowName(name), legend_swatch(entry), entry)
+        self._sources[key] = 1
 
     def add_source(self, name: str, entry: LegendEntry) -> None:
         """Add the row of a track or annotation source, which has no key of its own.
@@ -223,7 +236,7 @@ class LegendTable(Mapping[LegendRowKey, LegendEntry]):
 
         swatch = legend_swatch(entry)
         for row_key, row in self._rows.items():
-            if row.name == name and row.swatch == swatch:
+            if row_key not in self._rule_rows and row.name == name and row.swatch == swatch:
                 self._sources[row_key] += 1
                 if key not in self._rows:
                     self._shared_keys.append(key)
@@ -420,6 +433,21 @@ def _type_names_of_other_rows(
     }
 
 
+def resolve_legend_row_key(legend_table: LegendTable, key: LegendRowKey) -> tuple[LegendRowKey, ...]:
+    """THE reading of a row key of a request's Legend row edits (the Web's, a Session's, the CLI's
+    ``--legend_rows``): the row of that id (``data-legend-key``); else the rows drawn with that name before the edits
+    (``Hits (2)``); else every row written with that name (a rule's caption, ``Hits``). None when no row has it."""
+
+    if key in legend_table._rows:
+        return (key,)
+    names = legend_table.names()
+    for reading in (lambda row: names[row].drawn if row in names else None, lambda row: legend_table._rows[row].name):
+        rows = tuple(row for row in legend_table._rows if reading(row) == key)
+        if rows:
+            return rows
+    return ()
+
+
 def apply_legend_row_edits(legend_table: LegendTable, edits: LegendRowEdits) -> LegendTable:
     """THE one place Python applies a request's Legend row edits; returns the table the legend measures and draws.
 
@@ -439,21 +467,22 @@ def apply_legend_row_edits(legend_table: LegendTable, edits: LegendRowEdits) -> 
     4. Then the shown rows of one name and one swatch are one row (D-28): a later one is hidden and names the
        earlier one's key. A hidden row keeps the text it had before the edits.
 
-    A key the table lacks is ignored.
+    Each key is read once (``resolve_legend_row_key``); a key no row has is ignored. Step 4 runs without edits too:
+    rule rows are never joined by name before it.
     """
 
-    if not edits:
-        return legend_table
     solid = [key for key, row in legend_table._rows.items() if row.swatch[0] == "solid"]
     edited = LegendTable()
     edited._sources = dict(legend_table._sources)
     edited._shared_keys = list(legend_table._shared_keys)
     edited._default_tracks = dict(legend_table._default_tracks)
+    edited._rule_rows = set(legend_table._rule_rows)
     # The executor ranks a row by its key among the listed keys, trimmed; an unlisted row comes after the listed
     # ones, in its place.
     rank: dict[str, int] = {}
     for key in edits.order:
-        rank.setdefault(key.strip(), len(rank))
+        for row in resolve_legend_row_key(legend_table, LegendRowKey(key.strip())):
+            rank.setdefault(row, len(rank))
     ordered = sorted(solid, key=lambda key: rank.get(key, len(rank)))
     rows = dict(legend_table._rows)
     if ordered != solid:
@@ -462,12 +491,18 @@ def apply_legend_row_edits(legend_table: LegendTable, edits: LegendRowEdits) -> 
         edited._python_order = tuple(solid)
     edited._rows = rows
     edited._unedited_texts = {key: names.drawn for key, names in legend_table.names().items()}
-    names = dict(edits.names)
+    names: dict[LegendRowKey, LegendRowName] = {}
+    unresolved: dict[LegendRowKey, LegendRowName] = {}
+    for key, name in edits.names:
+        resolved = resolve_legend_row_key(legend_table, key)
+        names.update(dict.fromkeys(resolved, name))
+        if not resolved:
+            unresolved[key] = name
     edited._renamed = {
-        key: name for key, name in {**_type_names_of_other_rows(names, solid), **names}.items()
+        key: name for key, name in {**_type_names_of_other_rows(unresolved, solid), **names}.items()
         if key in solid and name != key
     }
-    edited._hidden = {key: None for key in edits.hidden if key in solid}
+    edited._hidden = {row: None for key in edits.hidden for row in resolve_legend_row_key(legend_table, key) if row in solid}
     seen: dict[tuple[LegendRowName, tuple[object, ...]], LegendRowKey] = {}
     for key in ordered:
         if key in edited._hidden:
@@ -478,12 +513,6 @@ def apply_legend_row_edits(legend_table: LegendTable, edits: LegendRowEdits) -> 
         else:
             seen[identity] = key
     return edited
-
-
-def _rule_fill_key(caption: str, fill: str) -> str:
-    """The key of a rule row that its fill tells apart: ``caption [fill]``."""
-
-    return f"{caption} [{fill}]"
 
 
 def saved_rule_caption(caption: str, color: object) -> str:
@@ -497,7 +526,7 @@ def saved_rule_caption(caption: str, color: object) -> str:
     as written (PD-OI-042 scenario revision 2, accepted residual risk).
     """
 
-    name = caption.removesuffix(_rule_fill_key("", _legend_fill_identity(color)))
+    name = caption.removesuffix(f" [{_legend_fill_identity(color)}]")
     return name if name.strip() else caption
 
 
@@ -554,40 +583,6 @@ def saved_rule_captions(color_table: DataFrame, type_colors: SavedTypeColors | N
     if captions == color_table["caption"].tolist() and colors == color_table["color"].tolist():
         return color_table
     return color_table.assign(caption=captions, color=colors)
-
-
-def rule_legend_keys(
-    rules: Iterable[tuple[object, object]],
-    renderer_swatches: Mapping[str, tuple[object, ...]],
-    rule_swatch: Callable[[str], tuple[object, ...]],
-) -> dict[tuple[str, str], LegendRowKey]:
-    """Row keys for the captions of the color table, by caption and fill identity.
-
-    A rule row's key is its caption. A caption written with several colors in
-    the table, or naming a renderer row of another swatch (``renderer_swatches``
-    against ``rule_swatch``, the swatch a rule row of a fill is drawn with),
-    takes ``caption [fill]`` instead, made unique against every caption and
-    renderer row. The allocation reads the whole table, never its row order.
-    The key is an identity only: the legend draws the caption
-    (``drawn_legend_names``).
-    """
-
-    fills: dict[str, set[str]] = {}
-    for caption, color in rules:
-        if str(caption or "").strip():
-            fills.setdefault(str(caption), set()).add(_legend_fill_identity(color))
-    reserved = {*renderer_swatches, *fills}
-    keys: dict[tuple[str, str], LegendRowKey] = {}
-    for caption in sorted(fills):
-        renderer_swatch = renderer_swatches.get(caption)
-        for fill in sorted(fills[caption]):
-            if len(fills[caption]) > 1 or renderer_swatch not in (None, rule_swatch(fill)):
-                key = _unique_legend_key(reserved, _rule_fill_key(caption, fill))
-                reserved.add(key)
-            else:
-                key = _key_of_name(caption)
-            keys[caption, fill] = key
-    return keys
 
 
 def _normalize_collinearity_legend_color_mode(value: object) -> str | None:
@@ -709,19 +704,33 @@ def series_legend_rows(name: str, paint: SeriesPaint) -> tuple[tuple[str, dict[s
 
 
 # A color table row as the Legend reads it: the feature type it is for (``*``:
-# every type), its caption, and its color.
-LegendRule = tuple[str, str, str]
+# every type), its caption, its color, and the qualifier and pattern of its selector (a reader that keys no rule row,
+# such as the Legend order of a rule synthesis, may give the first three only).
+LegendRule = tuple[str, str, str] | tuple[str, str, str, str, str]
+
+
+def rule_row_id(rule: LegendRule, drawn_type: str) -> LegendRowKey:
+    """THE id of the Legend row a rule draws for features of ``drawn_type``: ``rule:`` and the JSON of its selector
+    (feature type, qualifier, pattern), and ``@<type>`` for a rule for every type in the type color value, which draws
+    a row per type. It never depends on the caption, the color or the other rules (the Web's twin: ``ruleRowId``)."""
+
+    feature_type, _caption, color, *selector = rule
+    qualifier, pattern = (selector + ["", ""])[:2]
+    key = "rule:" + json.dumps([str(feature_type).strip(), str(qualifier).strip(), str(pattern).strip()],
+                               ensure_ascii=False, separators=(",", ":"))
+    return LegendRowKey(f"{key}@{drawn_type}" if feature_type == "*" and is_type_color_value(color) else key)
 
 
 class LegendRuleRow(NamedTuple):
     """A rule row of the feature rows of a Legend, for one drawn type: the
     index of its rule in the table, its caption, the fill the rule draws
-    features of that type in (``rule_color``), and that type."""
+    features of that type in (``rule_color``), that type, and the row's id (``rule_row_id``)."""
 
     rule: int
     caption: str
     fill: str
     feature_type: str
+    key: LegendRowKey
 
 
 @dataclass(frozen=True)
@@ -773,22 +782,11 @@ class FeatureLegendRows:
         draws the type in."""
 
         return [
-            LegendRuleRow(index, rule[1], rule_color(feature_type, rule[2], self.palette), feature_type)
+            LegendRuleRow(index, rule[1], rule_color(feature_type, rule[2], self.palette), feature_type,
+                          rule_row_id(rule, feature_type))
             for index, rule in enumerate(self.rules)
             if rule[0] in (feature_type, "*") and str(rule[1] or "").strip()
         ]
-
-    def rule_fills(self) -> Iterator[tuple[str, str]]:
-        """The caption and fill of each row the color table can draw, as the row keys read them
-        (``rule_legend_keys``): a rule of ``TYPE_COLOR_VALUE`` in its type's color, a ``*`` one in the color of
-        each drawn type."""
-
-        for feature_type, caption, color in self.rules:
-            if not is_type_color_value(color):
-                yield caption, color
-            else:
-                for each in self.present if feature_type == "*" else (feature_type,):
-                    yield caption, rule_color(each, color, self.palette)
 
     def _drawn(self, feature_type: str, rule: LegendRuleRow) -> bool:
         return self.used is None or (feature_type, rule.caption, rule.fill) in self.used
@@ -816,8 +814,7 @@ class FeatureLegendRows:
     def row_of(self, feature_type: str, winner: RuleUse | None) -> LegendRowKey | RuleUse | None:
         """The row a feature of the type is in, by the rule it takes, as written
         (None: no rule): a captioned rule's row, as (caption, the fill it draws
-        the type in), whose key the whole table allocates
-        (``rule_legend_keys``); else its type's row or its "other" row, also for
+        the type in); else its type's row or its "other" row, also for
         a rule of ``TYPE_COLOR_VALUE`` without a caption (``rule_use``); no row
         for another uncaptioned rule once captioned rules of the type are used.
         A feature that is not drawn gets the row it would join."""
@@ -909,7 +906,10 @@ def prepare_legend_table(
     block_stroke = (features.block_stroke_color, features.block_stroke_width)
     rules: list[LegendRule] = []
     if color_table is not None and not color_table.empty:
-        rules = [(row["feature_type"], row["caption"], row["color"]) for _, row in color_table.iterrows()]
+        rules = [
+            (row["feature_type"], row["caption"], row["color"], row.get("qualifier_key", ""), row.get("value", ""))
+            for _, row in color_table.iterrows()
+        ]
     feature_rows = FeatureLegendRows(
         tuple(rules),
         tuple(features_present),
@@ -919,8 +919,7 @@ def prepare_legend_table(
         features.default_color_map,
     )
     # The renderer's own rows (feature types, "other ..." and numeric tracks)
-    # keep their keys; a rule row takes its key from the whole color table and
-    # these rows (``rule_legend_keys``). The legend draws names, never keys.
+    # keep their keys; a rule row's key is its rule's id (``rule_row_id``). The legend draws names, never keys.
     generated = _generated_legend_rows(
         feature_rows,
         features.default_colors,
@@ -932,18 +931,9 @@ def prepare_legend_table(
         show_depth=show_depth,
         block_stroke=block_stroke,
     )
-    rule_keys = rule_legend_keys(
-        feature_rows.rule_fills(),
-        {key: legend_swatch(entry) for key, entry in generated.items()},
-        lambda fill: legend_swatch(_solid_legend_entry(fill, *block_stroke)),
-    )
     for row in feature_rows.rows():
         if isinstance(row, LegendRuleRow):
-            legend_table.add(
-                row.caption,
-                _solid_legend_entry(row.fill, *block_stroke),
-                key=rule_keys[row.caption, _legend_fill_identity(row.fill)],
-            )
+            legend_table.add_rule(row.caption, _solid_legend_entry(row.fill, *block_stroke), row.key)
         else:
             legend_table.add(row, generated.pop(row))
     for key, entry in generated.items():
@@ -1032,7 +1022,8 @@ __all__ = [
     "legend_swatch",
     "pairwise_identity_legend_from_comparisons",
     "prepare_legend_table",
-    "rule_legend_keys",
+    "resolve_legend_row_key",
+    "rule_row_id",
     "series_legend_rows",
     "write_legend_row_names",
 ]
