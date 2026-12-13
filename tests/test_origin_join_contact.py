@@ -29,6 +29,7 @@ from gbdraw.config.models import CircularRenderProfile, GbdrawConfig
 from gbdraw.config.modify import modify_config_dict
 from gbdraw.config.toml import load_config_toml
 from gbdraw.features.factory import FeatureLayerMode, create_feature_layers
+from gbdraw.features.ids import compute_source_feature_hash
 from gbdraw.labels.circular import _is_label_embedded_in_segment, prepare_label_list
 from gbdraw.labels.circular_candidates import _candidate_segment
 from gbdraw.labels.coordinates import display_label_segment
@@ -1302,3 +1303,43 @@ def test_parts_that_do_not_touch_at_the_arc_cut_of_a_record_on_a_shared_circle_k
     feature = _on_a_shared_circle(_feature_record(_LENGTH, _cut_join(parts, strand), "circular"), start)["f"]
     assert not feature.part_contacts
     assert _open_ends(feature, 5200) == []
+
+
+def _record_axes(record: SeqRecord, start: int | None, *, one_circle: bool) -> dict[str, dict]:
+    """The drawn axis of each record (by record ID) in the track-slot geometry of ``record`` drawn on its own circle,
+    or on one circle with a 2,000 bp record (``one_circle``), from display start ``start``."""
+    other = SeqRecord(Seq(_SEQUENCE[:2000]), id="other", name="other", annotations={
+        "topology": "circular", "molecule_type": "DNA",
+    })
+    drawing = plan_request(CircularDiagramRequest(
+        records=(
+            RecordInput(InMemoryRecordSource(record), display=RecordDisplayOptions(start_coordinate=start)),
+            *((RecordInput(InMemoryRecordSource(other)),) if one_circle else ()),
+        ),
+        options=CircularDiagramOptions(config=apply_config_overrides(None, {"labels.circular.scope": "none"})),
+        layout=CircularMultiRecordOptions(record_layout="one_circle") if one_circle else None,
+    )).build()
+    return {entry["recordId"]: entry["axis"] for entry in drawing._gbdraw_track_slot_geometry["records"]}
+
+
+@pytest.mark.parametrize("strand", [1, -1])
+@pytest.mark.parametrize("written", ["in order", "over the origin"])
+@pytest.mark.parametrize(("start", "one_circle"), [(None, False), (1001, False), (1001, True)])
+def test_the_record_axis_lists_the_joins_its_drawing_draws_as_one_block_over_the_origin(
+    strand, written, start, one_circle
+):
+    # OV-3865: the Web orders a range selection by the middle of each feature's drawn block. It read the written
+    # parts, so join(1..300,2701..3000) on 3,000 bp, one block over the origin, measured from base 1501. The axis
+    # carries the factory's decision for that drawing: the stable feature IDs of the joins it draws over the origin.
+    parts = ((0, 300), (2700, 3000)) if written == "in order" else ((2700, 3000), (0, 300))
+    record = _record(("ends", _join(*parts, strand=strand)), _MID)
+    axis = _record_axes(record, start, one_circle=one_circle)["rec"]
+    joined = next(feature for feature in record.features if feature.qualifiers["locus_tag"] == ["ends"])
+    assert axis["originJoins"] == [compute_source_feature_hash(joined, record)]
+
+
+def test_a_record_axis_on_a_shared_circle_without_a_display_start_lists_no_join_over_the_origin():
+    # The record's ends lie next to the gaps to the other record: its origin is no point of the drawing, the join is
+    # drawn as written, and the axis writes no list (as no Result before OV-3865 did).
+    axes = _record_axes(_record(_IN_ORDER, _MID), None, one_circle=True)
+    assert "originJoins" not in axes["rec"] and "originJoins" not in axes["other"]

@@ -3803,9 +3803,12 @@ def _unit_track_ink_sources(
     )
 
 
-def _unit_axis_inputs(units: Sequence[_DrawnUnit], *, shared: bool) -> list[tuple[int, RecordAxisInput]]:
+def _unit_axis_inputs(
+    units: Sequence[_DrawnUnit], unit_layers: Sequence[FeatureBuildResult], *, shared: bool
+) -> list[tuple[int, RecordAxisInput]]:
     """The track-slot metadata's record index and axis input of each record the circle draws (index 0 for a record
-    alone on its canvas, its index among the inputs on a shared circle)."""
+    alone on its canvas, its index among the inputs on a shared circle), with the joins over the origin its own
+    feature layers (``unit_layers``, in drawing order) draw."""
 
     return [
         (
@@ -3814,9 +3817,10 @@ def _unit_axis_inputs(units: Sequence[_DrawnUnit], *, shared: bool) -> list[tupl
                 unit.record.gb_record,
                 unit.record_key,
                 bind_record_transforms((unit.record.gb_record,), None if unit.transform is None else (unit.transform,))[0],
+                layers.origin_joins,
             ),
         )
-        for unit in units
+        for unit, layers in zip(units, unit_layers, strict=True)
     ]
 
 
@@ -3878,7 +3882,8 @@ def _merged_feature_layers(layers: Sequence[FeatureBuildResult]) -> tuple[Featur
         keys.append(unit_keys)
     rules = frozenset(rule for layer in layers for rule in layer.used_color_rules)
     underlays = tuple(feature for layer in layers for feature in layer.underlay_features)
-    return FeatureBuildResult(merged, underlays, rules), tuple(keys)
+    joins = frozenset(join for layer in layers for join in layer.origin_joins)
+    return FeatureBuildResult(merged, underlays, rules, joins), tuple(keys)
 
 
 def _unit_feature_layers(
@@ -3888,10 +3893,9 @@ def _unit_feature_layers(
 
     if unit_keys is None:
         return layers
-    features = layers.foreground_features
-    return FeatureBuildResult(
-        {key: features[key] for key in unit_keys[position] if key in features}, (), layers.used_color_rules
-    )
+    features = {key: layers.foreground_features[key] for key in unit_keys[position] if key in layers.foreground_features}
+    joins = layers.origin_joins & {feature.feature_hash for feature in features.values()}
+    return FeatureBuildResult(features, (), layers.used_color_rules, joins)
 
 
 def _walk_ids(element: object) -> Iterator[dict[str, object]]:
@@ -4313,7 +4317,7 @@ def add_record_on_circular_canvas(
 
     resolved_track_slots = list(radial_layout.slots)
     track_slot_geometry = _serialize_circular_track_slot_geometry(
-        drawn=_unit_axis_inputs(units, shared=one_circle is not None),
+        drawn=_unit_axis_inputs(units, unit_layers, shared=one_circle is not None),
         radial_layout=radial_layout,
         layout_slots=layout_slots,
         base_radius_px=float(canvas_config.radius),
