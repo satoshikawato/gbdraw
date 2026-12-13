@@ -374,14 +374,14 @@ test('linear: a Depth row height edit gives a series without settings the owner 
 // and Add Depth read it as claiming no series and added a second row of series 0.
 const seriesOf = (slots) => slots.filter((slot) => slot.renderer === 'depth' && slot.enabled !== false)
   .map((slot) => [slot.id, depthSlotTrackIndex(slot)]);
-const twoSeriesFromResetRow = () => {
+const twoSeriesFromRowWithoutSeries = () => {
   const opened = MODES.circular.create([{ id: 'depth' }], [0]);
   assert.deepEqual(opened.slots().filter((slot) => slot.renderer === 'depth').map(({ params }) => params), [{}]);
   opened.change([0, 1]);
   return opened;
 };
 test('circular: Generate keeps the series the editor shows for a Depth row without track_index moved below another (OV-4250)', () => {
-  const opened = twoSeriesFromResetRow();
+  const opened = twoSeriesFromRowWithoutSeries();
   const ids = opened.slots().map(({ id }) => id);
   opened.editor.moveCircularTrackSlot(ids.indexOf('depth_2'), ids.indexOf('depth'));
   const shown = seriesOf(opened.slots());
@@ -392,7 +392,7 @@ test('circular: Generate keeps the series the editor shows for a Depth row witho
   assert.deepEqual(seriesOf(placed.slots), shown);
 });
 test('circular: Add Depth counts a Depth row without track_index as drawing series 0 (OV-4250)', () => {
-  const opened = twoSeriesFromResetRow();
+  const opened = twoSeriesFromRowWithoutSeries();
   opened.state.adv.feature_density_tracks = []; // Add track reads them.
   opened.slots().find((slot) => slot.id === 'depth_2').enabled = false;
   opened.editor.addCircularTrackSlot('depth');
