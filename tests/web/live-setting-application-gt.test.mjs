@@ -752,10 +752,10 @@ test('N19: the placement owners write what the Generate placement wrote', async 
     nt: 'GC', trackType: 'tuckin', axisIndex: 99, form: { suppress_gc: true, suppress_skew: false }
   });
   const byId = new Map(circular.slots.map((slot) => [slot.id, slot]));
-  assert.equal(byId.get('depth_off').params.track_index, undefined, 'a Depth row off takes no ordinal');
-  // A Depth row without a series draws series 0, as Python reads it; Generate gives it no ordinal.
-  assert.deepEqual([byId.get('depth_a').params.track_index, byId.get('depth_b').params.track_index], [undefined, undefined]);
-  assert.deepEqual([byId.get('depth_a'), byId.get('depth_b')].map(depthSlotTrackIndex), [0, 0]);
+  // A Depth row without a series, on or off, keeps none: it draws series 0, as Python reads it, not its ordinal.
+  assert.deepEqual(['depth_off', 'depth_a', 'depth_b'].map((id) => byId.get(id).params.track_index), [undefined, undefined, undefined],
+    'the placement writes no series into a Depth row');
+  assert.deepEqual(['depth_a', 'depth_b'].map((id) => depthSlotTrackIndex(byId.get(id))), [0, 0]);
   assert.equal(byId.get('gc_content').enabled, false, 'Hide GC Content marks the GC row');
   assert.ok(circular.axisIndex >= 0 && circular.axisIndex <= circular.slots.length, 'the Axis boundary is clamped');
   const linear = placeLinearStackForGenerate({
