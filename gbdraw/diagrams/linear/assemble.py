@@ -173,6 +173,7 @@ from ...labels.linear_types import LinearLabel
 from ...labels.linear import (
     LINEAR_LABEL_FIT_ATTR,
     FeatureLabelRows,
+    LabelRoomProposal,
     LinearLabelFrame,
     calculate_label_bounds,
     linear_label_fit,
@@ -1838,7 +1839,7 @@ def _place_linear_annotation_labels_by_record(
     font_family: str,
     label_style: FeatureLabelStyle,
     gap: float,
-    new_rows: bool,
+    proposal: LabelRoomProposal | None,
     label_frames: Sequence[LinearLabelFrame] | None,
     definition_boxes: Sequence[tuple[Aabb, ...]],
 ) -> tuple[list[PlacedAnnotationLabels], list[list[LinearLabel]]]:
@@ -1907,7 +1908,7 @@ def _place_linear_annotation_labels_by_record(
                 font_family=font_family,
                 label_style=label_style,
                 gap=gap,
-                new_rows=new_rows,
+                proposal=proposal,
                 row=[(labels_of(other), x) for other, x in label_row],
                 row_position=next(position for position, (other, _x) in enumerate(label_row) if other == index),
                 definition_boxes=definition_boxes[index],
@@ -3879,7 +3880,7 @@ def _linear_annotation_labels(
     configurators: DiagramConfigurators,
     record_inputs: LinearRecordInputs,
     plan: _LinearPlan,
-    feature_label_rows: FeatureLabelRows | None,
+    proposal: LabelRoomProposal | None,
 ) -> _LinearAnnotationLabels:
     """Place the annotation labels along their spans, off the feature labels and leaders (OV-845), and count
     the drawn labels' fit, which the API checks and offers rows from (LP-D48, LP-D52)."""
@@ -3914,8 +3915,8 @@ def _linear_annotation_labels(
         font_family=str(cfg.objects.text.font_family),
         label_style=tracks.render_context.profile.label_style,
         gap=float(cfg.labels.spacing.linear),
-        # One assembly more at most: one that places proposed rows proposes none.
-        new_rows=feature_label_rows is None,
+        # An assembly that places proposed rows proposes none.
+        proposal=proposal,
         label_frames=plan.frame.label_frames,
         definition_boxes=definition_label_boxes,
     )
@@ -4615,14 +4616,15 @@ def assemble_linear_diagram(
     comparison_inputs: LinearComparisonInputs,
     alignment: LinearAlignmentInputs,
     composition: CompositionInputs,
-    feature_label_rows: FeatureLabelRows | None,
+    label_rooms: LabelRoomProposal | FeatureLabelRows,
 ) -> Drawing:
     """
     Assembles a linear diagram of genomic records with optional BLAST comparison data,
     and returns the SVG canvas (not saved).
 
     ``record_inputs.record_presentations`` hold each record's label and subtitle.
-    ``feature_label_rows`` are feature label rows an earlier assembly of the
+    ``label_rooms`` is a ``LabelRoomProposal``, under which the region labels
+    may propose room, or the feature label rows an earlier assembly of the
     same figure proposed for its region labels (``LinearLabelFit.new_rows``,
     LP-D82), and region labels it moved past another region label's letters:
     this assembly places those labels there and plans room for them.
@@ -4631,6 +4633,7 @@ def assemble_linear_diagram(
     column gap, vertical offset, plot width and heights are set by the
     phases that name them, and the later phases read them.
     """
+    feature_label_rows = label_rooms if isinstance(label_rooms, FeatureLabelRows) else None
     frame = _linear_row_frame(canvas_config, record_inputs)
     # One feature label font size for the diagram; region labels without their own font take it too.
     label_font_size = _resolve_linear_diagram_label_font_size(
@@ -4677,7 +4680,9 @@ def assemble_linear_diagram(
     )
 
     canvas, primary_target_start = _linear_canvas(canvas_config, blast_config, record_inputs, plan)
-    labels = _linear_annotation_labels(canvas_config, configurators, record_inputs, plan, feature_label_rows)
+    labels = _linear_annotation_labels(
+        canvas_config, configurators, record_inputs, plan, label_rooms if isinstance(label_rooms, LabelRoomProposal) else None
+    )
     # The label rows were placed for this order (``linear_label_rows``).
     for record_index in linear_paint_order(len(record_inputs.records)):
         canvas = _draw_linear_record(

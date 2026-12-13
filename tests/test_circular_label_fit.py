@@ -26,6 +26,7 @@ from gbdraw.labels.linear import (
     FeatureLabelRows,
     LabelRoomRequest,
     RecordRegionLabels,
+    RegionLabelConflict,
     check_linear_label_fit,
     keeps_feature_label_rows,
     linear_label_fit,
@@ -1329,11 +1330,45 @@ def test_feature_label_rows_are_kept_only_when_the_region_label_that_asked_for_t
     region label 1 instead, with the same total, is not kept. One that clears label 0 is."""
 
     rows = FeatureLabelRows((), (LabelRoomRequest((0, 0), 1, (FeatureLabelRow(0, 3, 4),)),))
-    before = linear_label_fit([("rec", [])], 8.0, [RecordRegionLabels((10.0, 10.0), 2, conflicted=(0, 1))], rows)
-    still_asking = linear_label_fit([("rec", [])], 8.0, [RecordRegionLabels((10.0, 10.0), 1, conflicted=(0,))])
-    cleared = linear_label_fit([("rec", [])], 8.0, [RecordRegionLabels((10.0, 10.0), 1, conflicted=(1,))])
+    before = linear_label_fit([("rec", [])], 8.0, [RecordRegionLabels((10.0, 10.0), 2, conflicts=(RegionLabelConflict((0, 0)), RegionLabelConflict((0, 1))))], rows)
+    still_asking = linear_label_fit([("rec", [])], 8.0, [RecordRegionLabels((10.0, 10.0), 1, conflicts=(RegionLabelConflict((0, 0)),))])
+    cleared = linear_label_fit([("rec", [])], 8.0, [RecordRegionLabels((10.0, 10.0), 1, conflicts=(RegionLabelConflict((0, 1)),))])
     assert not keeps_feature_label_rows(before, still_asking)
     assert keeps_feature_label_rows(before, cleared)
+
+
+def test_a_refused_figure_leaves_out_one_side_of_each_conflict() -> None:
+    """A region label in conflict names the region labels and feature labels it meets. The request left out for
+    each conflict is the label's own; for a label that requested nothing, those whose moves put something over it:
+    a region label it meets moved past other letters, a feature label it meets moved to a new row. Other requests
+    are kept: a region label met that moved nothing, a feature label met that no request moved."""
+
+    from gbdraw.annotations.layout import RegionLabelShift
+
+    def shift(record_index: int) -> RegionLabelShift:
+        return RegionLabelShift("regions", record_index, "a", -12.0)
+
+    rows = FeatureLabelRows(
+        (),
+        (
+            LabelRoomRequest((0, 0), 1, (FeatureLabelRow(0, 3, 4),)),
+            LabelRoomRequest((0, 1), 1, shift=shift(0)),
+            LabelRoomRequest((0, 2), 1, shift=shift(0)),
+            LabelRoomRequest((1, 0), 1, shift=shift(1)),
+            LabelRoomRequest((1, 1), 1, (FeatureLabelRow(1, 5, 2),)),
+        ),
+    )
+    conflicts = (
+        # Requested nothing: the shift and the feature label row that put letters over it are left out.
+        RegionLabelConflict((0, 4), frozenset({(0, 1)}), frozenset({(0, 3)})),
+        # Requested a shift: its own request is left out, not that of the moved label it meets.
+        RegionLabelConflict((1, 0), frozenset({(0, 2)})),
+        # Requested nothing; it meets a label that moved no letters and a feature label no request moved.
+        RegionLabelConflict((1, 2), frozenset({(1, 1)}), frozenset({(0, 5)})),
+    )
+
+    assert rows.left_out_by(conflicts) == {(0, 0), (0, 1), (1, 0)}
+    assert rows.left_out_by(()) == frozenset()
 
 
 def test_overlapping_feature_labels_stop_and_name_the_region_count_too() -> None:

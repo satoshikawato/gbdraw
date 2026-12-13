@@ -24,7 +24,10 @@ before it (two marks at one place: a highlight track draws every mark in one
 lane, and an overlay over the feature lanes puts every label at its edge) moves
 on away from its mark, past those letters, along its span: the figure proposes
 that place too, past the places proposed for the labels before it, and the
-next assembly draws the label there with room for it. The font never changes, and the label keeps one line. A
+next assembly draws the label there with room for it. When that figure is
+refused, the requests on either side of each conflict it still has are left out,
+and the others are proposed again, each past the labels before it where they are
+then drawn. The font never changes, and the label keeps one line. A
 conflict that remains is drawn and counted: one pair per label and each thing
 it overlaps (a feature label with its leader, a text band, a bar, an
 annotation label), which the label fit warns about (OV-1155, LP-D68).
@@ -48,8 +51,10 @@ from gbdraw.labels.label_style import FeatureLabelStyle, label_leader_width_px
 from gbdraw.labels.linear_types import LinearLabel, is_horizontal_label
 from gbdraw.labels.linear import (
     FeatureLabelRow,
+    LabelRoomProposal,
     LabelRoomRequest,
     RecordRegionLabels,
+    RegionLabelConflict,
     calculate_label_bounds,
     linear_label_in_row,
     linear_label_row,
@@ -79,6 +84,8 @@ class LabelObstacle(NamedTuple):
     owner: ObstacleOwner
     # A piece of a feature label's leader line, which a backed region label may cover (LP-D82).
     leader: bool = False
+    # A feature label's source feature, which names it in every assembly of the figure (``FeatureLabelRow``).
+    feature: int | None = None
 
 
 class PlacedAnnotationLabels(NamedTuple):
@@ -131,6 +138,7 @@ def _feature_label_obstacles(
 
     letters = _feature_label_box(label)
     leader = linear_leader_polyline(label)
+    feature = label["source_feature_index"]
     if label_style.draws_from_ink:
         drawn = feature_label_drawn_parts(linear_label_ink(label, leader, label_style), label_style)
         points = [point for part in drawn for point in part]
@@ -139,11 +147,11 @@ def _feature_label_obstacles(
                 min(letters.min_x, *(x for x, _ in points)), min(letters.min_y, *(y for _, y in points)),
                 max(letters.max_x, *(x for x, _ in points)), max(letters.max_y, *(y for _, y in points)),
             )
-    obstacles = [LabelObstacle(letters.translated(0.0, origin_y), owner)]
+    obstacles = [LabelObstacle(letters.translated(0.0, origin_y), owner, feature=feature)]
     leader_half_width = 0.5 * label_leader_width_px(label)
     for (x1, y1), (x2, y2) in zip(leader, leader[1:]):
         obstacles.append(
-            LabelObstacle(Aabb(x1, origin_y + y1, x2, origin_y + y2).expanded(leader_half_width), owner, True)
+            LabelObstacle(Aabb(x1, origin_y + y1, x2, origin_y + y2).expanded(leader_half_width), owner, True, feature)
         )
     return obstacles
 
@@ -326,6 +334,21 @@ def _conflicts(label: LinearAnnotationLabel, origin_y: float, obstacles: Sequenc
     """The pairs ``label`` makes: one per obstacle owner its letters overlap."""
 
     return len(_hits(label.ink.translated(0.0, origin_y), obstacles))
+
+
+def _conflict(
+    label: LinearAnnotationLabel, key: tuple[int, int], origin_y: float, obstacles: Sequence[LabelObstacle]
+) -> RegionLabelConflict:
+    """The region label ``label`` (``key``: record index, placement order) in conflict, with the region labels and
+    feature labels its letters overlap."""
+
+    ink = label.ink.translated(0.0, origin_y)
+    met = [obstacle for obstacle in obstacles if obstacle.box.intersects(ink)]
+    return RegionLabelConflict(
+        key,
+        frozenset((obstacle.owner[0], obstacle.owner[2]) for obstacle in met if obstacle.owner[1] == "region"),
+        frozenset((obstacle.owner[0], obstacle.feature) for obstacle in met if obstacle.feature is not None),
+    )
 
 
 def _track_inks(plan: LinearRecordVerticalPlan, slot_id: str, glyphs: Sequence[Aabb], width: float) -> list[Aabb]:
@@ -550,7 +573,7 @@ def place_linear_annotation_labels(
     font_family: str,
     label_style: FeatureLabelStyle,
     gap: float,
-    new_rows: bool,
+    proposal: LabelRoomProposal | None,
     row: Sequence[tuple[Sequence[LinearLabel], float]],
     row_position: int,
     definition_boxes: Sequence[Aabb],
@@ -562,8 +585,8 @@ def place_linear_annotation_labels(
     records of its row), from this record's bar start and axis; ``glyphs``
     the record's feature glyph boxes (``linear_feature_glyph_boxes``). The
     record's ``feature_labels`` may make way (LP-D82), with what their
-    ``label_style`` draws with their letters; ``new_rows`` allows a move to
-    a new row. ``row`` and ``row_position`` are where the label fit counts the row's feature labels
+    ``label_style`` draws with their letters; a ``proposal`` lets the labels it does not leave out request
+    room (a move to a new row, a move past other region labels); without one, none does. ``row`` and ``row_position`` are where the label fit counts the row's feature labels
     (each record's labels with its start, in the order the figure draws them, and this record's place in
     that order), with the record's ``definition_boxes`` (its definition text in its
     feature labels' coordinates; required, as without them a move could cover that text, OV-1436); no
@@ -592,7 +615,7 @@ def place_linear_annotation_labels(
     # The region labels as the next assembly draws them: each moved past other region labels at its proposed
     # place, which the later labels' moves pass (the counts of this figure stay at the places it draws).
     proposed_places: dict[ObstacleOwner, Aabb] = {}
-    conflicted: list[int] = []
+    conflicts_left: list[RegionLabelConflict] = []
     overlaps = 0
     rooms_left_out = FITS
     left_out_sizes: list[float] = []
@@ -618,6 +641,8 @@ def place_linear_annotation_labels(
         origin_y = float(slot.origin_y)
         hard = _track_inks(plan, slot.id, glyphs, sequence_width)
         for label in labels:
+            key = (record_index, len(font_sizes))
+            requests_room = proposal is not None and key not in proposal.left_out
             moved = _choose_candidate(label, origin_y=origin_y, obstacles=obstacles, hard=hard, gap=gap)
             conflicts = _conflicts(moved, origin_y, obstacles)
             way = (
@@ -628,7 +653,7 @@ def place_linear_annotation_labels(
                     hard=hard,
                     record=record,
                     gap=gap,
-                    new_rows=new_rows,
+                    new_rows=requests_room,
                     # A clipped track's letters are clipped with it, so they cannot come in front.
                     may_back=not track.clipped,
                 )
@@ -640,7 +665,7 @@ def place_linear_annotation_labels(
                 _past_region_labels(
                     moved, origin_y, _at_places(obstacles, proposed_places), gap, above=track.labels_above
                 )
-                if way is None and conflicts and new_rows and not track.clipped
+                if way is None and conflicts and requests_room and not track.clipped
                 else None
             )
             if way is not None and not way.new_row:
@@ -651,14 +676,12 @@ def place_linear_annotation_labels(
             elif way is not None or past is not None:
                 # The next assembly places them, and the figure keeps it when it is better (``keeps_feature_label_rows``).
                 shift = None if past is None else RegionLabelShift(slot.id, record_index, moved.annotation_id, past.y - moved.y)
-                requests.append(
-                    LabelRoomRequest((record_index, len(font_sizes)), conflicts, way.rows if way is not None else (), shift)
-                )
+                requests.append(LabelRoomRequest(key, conflicts, way.rows if way is not None else (), shift))
                 if past is not None:
                     proposed_places[(record_index, "region", len(font_sizes))] = past.footprint.translated(0.0, origin_y)
             overlaps += conflicts
             if conflicts:
-                conflicted.append(len(font_sizes))
+                conflicts_left.append(_conflict(moved, key, origin_y, obstacles))
             obstacles.append(
                 LabelObstacle(moved.footprint.translated(0.0, origin_y), (record_index, "region", len(font_sizes)))
             )
@@ -667,7 +690,7 @@ def place_linear_annotation_labels(
         placed[slot.id] = tuple(slot_labels)
     return PlacedAnnotationLabels(
         placed,
-        RecordRegionLabels(tuple(font_sizes), overlaps, tuple(conflicted), rooms_left_out, tuple(left_out_sizes)),
+        RecordRegionLabels(tuple(font_sizes), overlaps, tuple(conflicts_left), rooms_left_out, tuple(left_out_sizes)),
         tuple(rows),
         tuple(requests),
     )

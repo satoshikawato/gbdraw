@@ -218,6 +218,7 @@ from gbdraw.labels.fit import (
 from gbdraw.labels.linear import (
     LINEAR_LABEL_FIT_ATTR,
     FeatureLabelRows,
+    LabelRoomProposal,
     LinearLabelFit,
     check_linear_label_fit,
     keeps_feature_label_rows,
@@ -2916,7 +2917,7 @@ def _draw_linear_records(
         composition=_composition_inputs(
             cfg, _linear_plot_title_content(cfg, normalized_plot_title, resolved_plot_title_font_size), normalized_plot_title_position
         ),
-        feature_label_rows=inputs._feature_label_rows,
+        label_rooms=inputs._label_rooms,
     )
 
 
@@ -4757,7 +4758,7 @@ def _build_linear_diagram(
     )
 
     def assemble(
-        overrides: Mapping[str, LabelFitValue], feature_label_rows: FeatureLabelRows | None
+        overrides: Mapping[str, LabelFitValue], label_rooms: LabelRoomProposal | FeatureLabelRows
     ) -> Drawing | LinearDiagramBuildResult:
         return assemble_linear_diagram_from_records(
             records,
@@ -4812,7 +4813,7 @@ def _build_linear_diagram(
             _resolved_record_features=_resolved_record_features,
             _alignment_anchor_centers=_alignment_anchor_centers,
             _feature_anchor=_feature_anchor,
-            _feature_label_rows=feature_label_rows,
+            _label_rooms=label_rooms,
             ),
             layout=layout,
             _record_transforms=_record_transforms,
@@ -4855,7 +4856,7 @@ def _linear_label_fit(drawing: Drawing) -> LinearLabelFit:
 
 
 _LinearAssemble: TypeAlias = Callable[
-    [Mapping[str, LabelFitValue], FeatureLabelRows | None], Drawing | LinearDiagramBuildResult
+    [Mapping[str, LabelFitValue], LabelRoomProposal | FeatureLabelRows], Drawing | LinearDiagramBuildResult
 ]
 
 
@@ -4870,12 +4871,15 @@ def _checked_linear_build(
     A figure whose region labels request room (feature labels in a new row,
     LP-D82 ``RGN-YIELD-ROW``, or a region label moved past the letters of
     another) is assembled once more with it, and that figure is kept when
-    ``keeps_feature_label_rows`` accepts it; otherwise the requests of the
-    region labels still in conflict in that figure are left out
-    (``FeatureLabelRows.without``) and the rest are tried the same way, so a
-    request that clears its label is kept whatever another request does.
-    Each try leaves out at least one request; when none is left, or none of
-    those still in conflict requested room, the first figure is drawn. A
+    ``keeps_feature_label_rows`` accepts it. Otherwise the requests on either
+    side of each conflict that figure still has are left out
+    (``FeatureLabelRows.left_out_by``: the label in conflict, and the region
+    label or the feature label row it meets), the other labels propose their
+    requests again past the labels before them where these are drawn
+    (``LabelRoomProposal``), and those are tried the same way, so a request
+    that clears its label is kept whatever another request does. Each try
+    leaves out at least one request more; when none can be named, or no label
+    requests room, the first figure is drawn. A
     requested figure width sets the sequence width (D-09) by measuring that
     kept figure, which is then the drawn one; label fit rows draw at the
     same sequence width. The
@@ -4884,17 +4888,21 @@ def _checked_linear_build(
     """
 
     def build(overrides: Mapping[str, LabelFitValue]) -> Drawing | LinearDiagramBuildResult:
-        first = assemble(overrides, None)
+        first = assemble(overrides, LabelRoomProposal())
         label_fit = _linear_label_fit(_linear_drawing(first))
-        if label_fit.new_rows is None:
-            return first
-        rows: FeatureLabelRows | None = label_fit.new_rows
+        rows = label_fit.new_rows
+        left_out: frozenset[tuple[int, int]] = frozenset()
         while rows is not None:
             second = assemble(overrides, rows)
             after = _linear_label_fit(_linear_drawing(second))
             if keeps_feature_label_rows(replace(label_fit, new_rows=rows), after):
                 return second
-            rows = rows.without(after.region_conflicts)
+            named = rows.left_out_by(after.region_conflicts)
+            if not named:
+                break
+            # The labels left out request nothing, so each try leaves out more of them, and the tries end.
+            left_out |= named
+            rows = _linear_label_fit(_linear_drawing(assemble(overrides, LabelRoomProposal(left_out)))).new_rows
         return first
 
     fitted: dict[str, LabelFitValue] = {}

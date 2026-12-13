@@ -1507,17 +1507,27 @@ def linear_row_label_fit(
 LINEAR_LABEL_FIT_ATTR = "_gbdraw_linear_label_fit"
 
 
+class RegionLabelConflict(NamedTuple):
+    """A drawn region label still over other labels or lines (``region_label``: record index, placement order),
+    with the labels among them that a request for room may have moved there: region labels (record index,
+    placement order) and feature labels (record index, source feature index)."""
+
+    region_label: tuple[int, int]
+    region_labels_met: frozenset[tuple[int, int]] = frozenset()
+    feature_labels_met: frozenset[tuple[int, int]] = frozenset()
+
+
 @dataclass(frozen=True)
 class RecordRegionLabels:
     """One record's drawn region (annotation) labels: their font sizes, how many pairs of
-    them and other labels or lines still overlap (LP-D68), which labels (by placement
-    order) those are, and the labels left without the room between lanes they need
+    them and other labels or lines still overlap (LP-D68), the labels in those pairs with
+    what they meet (``conflicts``), and the labels left without the room between lanes they need
     (``rooms_left_out``, ``region_rooms_left_out``) with their font sizes
     (``left_out_font_sizes``, ``region_left_out_font_sizes``)."""
 
     font_sizes: tuple[float, ...] = ()
     overlaps: int = 0
-    conflicted: tuple[int, ...] = ()
+    conflicts: tuple[RegionLabelConflict, ...] = ()
     rooms_left_out: LabelFit = FITS
     left_out_font_sizes: tuple[float, ...] = ()
 
@@ -1535,12 +1545,21 @@ class LabelRoomRequest(NamedTuple):
 
 
 @dataclass(frozen=True)
+class LabelRoomProposal:
+    """An assembly that proposes room for its region labels (``LinearLabelFit.new_rows``) and draws none of it:
+    every region label may request room but those ``left_out`` (record index, placement order), whose requests a
+    refused figure left out (``FeatureLabelRows.left_out_by``). Its figure is the same whatever it leaves out."""
+
+    left_out: frozenset[tuple[int, int]] = frozenset()
+
+
+@dataclass(frozen=True)
 class FeatureLabelRows:
     """Label rows a figure needs room for: the feature labels its first assembly moved within their rows
     (``moved``) and the region labels' requests for more room (``requests``). The figure is assembled again
     with them and kept when that clears the overlaps of every requesting label and makes no other count larger
-    (``keeps_feature_label_rows``); a request that does not clear its label is left out and the rest are tried
-    again (``without``)."""
+    (``keeps_feature_label_rows``); otherwise the requests on either side of its conflicts are left out
+    (``left_out_by``) and the others proposed again (``LabelRoomProposal``)."""
 
     moved: tuple[FeatureLabelRow, ...]
     requests: tuple[LabelRoomRequest, ...]
@@ -1569,12 +1588,27 @@ class FeatureLabelRows:
 
         return tuple(request.shift for request in self.requests if request.shift is not None)
 
-    def without(self, region_labels: Collection[tuple[int, int]]) -> "FeatureLabelRows | None":
-        """The rows without the requests of ``region_labels``; ``None`` when that leaves out none of them (nothing
-        new to try) or all of them."""
+    def left_out_by(self, conflicts: Collection[RegionLabelConflict]) -> frozenset[tuple[int, int]]:
+        """The region labels whose requests a figure drawn with these rows and still in ``conflicts`` leaves out, one
+        side of each conflict: the request of the label in conflict; for a label that requested nothing, the
+        requests whose moves put something over it (a region label it meets moved past other letters, a feature
+        label it meets moved to a new row)."""
 
-        kept = tuple(request for request in self.requests if request.region_label not in region_labels)
-        return FeatureLabelRows(self.moved, kept) if kept and len(kept) < len(self.requests) else None
+        requesters = set(self.region_labels)
+
+        def movers(conflict: RegionLabelConflict) -> set[tuple[int, int]]:
+            return {
+                request.region_label
+                for request in self.requests
+                if (request.shift is not None and request.region_label in conflict.region_labels_met)
+                or any((row.record_index, row.source_feature_index) in conflict.feature_labels_met for row in request.rows)
+            }
+
+        return frozenset(
+            label
+            for conflict in conflicts
+            for label in ({conflict.region_label} if conflict.region_label in requesters else movers(conflict))
+        )
 
 
 @dataclass(frozen=True)
@@ -1584,13 +1618,13 @@ class LinearLabelFit:
     ``embedded_overlap`` marks an overlapping pair with a label drawn on its
     feature: the features are drawn on top of each other. ``new_rows`` are the
     feature label rows this figure has no room for yet; ``region_conflicts`` the
-    region labels (record index, placement order) still over other labels or lines.
+    region labels still over other labels or lines, with the labels they meet.
     """
 
     records: tuple[LabelFitRecord, ...] = ()
     embedded_overlap: bool = False
     new_rows: FeatureLabelRows | None = None
-    region_conflicts: frozenset[tuple[int, int]] = frozenset()
+    region_conflicts: tuple[RegionLabelConflict, ...] = ()
 
     @property
     def fit(self) -> LabelFit:
@@ -1648,7 +1682,7 @@ def linear_label_fit(
                     region_fit,
                 )
             )
-    conflicts = frozenset((index, label) for index, region in enumerate(regions) for label in region.conflicted)
+    conflicts = tuple(conflict for region in regions for conflict in region.conflicts)
     return LinearLabelFit(tuple(failing), embedded_overlap, new_rows, conflicts)
 
 
@@ -1660,7 +1694,7 @@ def keeps_feature_label_rows(before: LinearLabelFit, after: LinearLabelFit) -> b
         return False
     old, new = before.fit, after.fit
     return (
-        after.region_conflicts.isdisjoint(before.new_rows.region_labels)
+        {conflict.region_label for conflict in after.region_conflicts}.isdisjoint(before.new_rows.region_labels)
         and new.region_overlaps <= old.region_overlaps - before.new_rows.overlaps
         and new.overlap_pairs <= old.overlap_pairs
         and new.crossing_pairs <= old.crossing_pairs
@@ -1699,11 +1733,13 @@ __all__ = [
     "LINEAR_LABEL_FIT_ATTR",
     "FeatureLabelRow",
     "FeatureLabelRows",
+    "LabelRoomProposal",
     "LabelRoomRequest",
     "LinearLabelFit",
     "LinearLabelFrame",
     "LinearRecordLabels",
     "RecordRegionLabels",
+    "RegionLabelConflict",
     "calculate_label_bounds",
     "check_linear_label_fit",
     "keeps_feature_label_rows",

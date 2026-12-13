@@ -1815,6 +1815,19 @@ _REGION_CASES = {
     # The tRNA-Pro letters and the tRNA-Leu leader meet the 20 px label.
     "combo20": (((150, 170, "tRNA-Leu", 1), (420, 440, "tRNA-Pro", 1), (3000, 3300, "photosystem II protein D1", 1)),
                 ((1, 500, "Mitochondrial control region"),), 20.0),
+    # The "adjacent" pair with a short label between them, drawn higher (its ``label_offset``) so that it stands
+    # clear of both, where the second label's move would put it; and a pair far from them whose labels meet.
+    "pair_short_label_far_pair": (((3000, 3300, "photosystem II protein D1", 1),),
+                                  ((1000, 1100, "First region with a long label"), (1120, 1220, "Second region with a long label"),
+                                   (1150, 1200, "Short label L", {"label_offset": 16.32}),
+                                   (4000, 4100, "Third region with a long label"), (4120, 4220, "Fourth region with a long label")), 10.0),
+    "pair_short_label": (((3000, 3300, "photosystem II protein D1", 1),),
+                         ((1000, 1100, "First region with a long label"), (1120, 1220, "Second region with a long label"),
+                          (1150, 1200, "Short label L", {"label_offset": 16.32})), 10.0),
+    # The "adjacent_feature" pair and a third label whose letters meet the second's.
+    "adjacent_feature_third": (((1000, 1015, "tRNA-Leu with a long product name", 1), (3000, 3300, "photosystem II protein D1", 1)),
+                               ((1000, 1100, "First region with a long label"), (1120, 1220, "Second region with a long label"),
+                                (1200, 1300, "Third region with a long label")), 10.0),
 }
 
 
@@ -1828,9 +1841,16 @@ def _region_case(name: str, overrides: dict[str, object] | None = None, style: R
         for start, end, product, strand in features
     ]
     style = RegionAnnotationStyle(**{**style.__dict__, "label_font_size": font})
+    # A region may give style fields of its own after its label.
     annotations = tuple(
-        RegionAnnotation(f"r{index}", CoordinateSpan(None, start, end), label=label, mark="highlight", style=style)
-        for index, (start, end, label) in enumerate(regions)
+        RegionAnnotation(
+            f"r{index}",
+            CoordinateSpan(None, start, end),
+            label=label,
+            mark="highlight",
+            style=RegionAnnotationStyle(**{**style.__dict__, **(own[0] if own else {})}),
+        )
+        for index, (start, end, label, *own) in enumerate(regions)
     )
     options = LinearDiagramOptions(
         config_overrides={"labels.linear.scope": "all", "canvas.linear.track_layout": "above", **(overrides or {})},
@@ -2116,6 +2136,58 @@ def test_a_region_label_move_that_clears_is_kept_when_another_labels_move_cannot
     assert report is not None and report.drawn and report.region_overlaps == 2 and report.rows == ()
     assert messages == [
         "pair_plus_feature_pair: 4 region labels do not fit at 10 px (2 region label overlaps). The figure is drawn."
+    ]
+
+
+def test_a_region_label_move_that_puts_its_letters_over_another_label_is_left_out_and_the_others_are_kept() -> None:
+    """The second label of the pair at 1000 can move past the first label's letters, but there it stands over
+    the short label, which the first figure draws clear. That move is left out, and the far pair's move, which
+    clears alone, is kept: the far labels stand apart, the labels at 1000 are drawn as without the far pair (no
+    move), and the warning counts only the overlap left there."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    drawing, messages = _region_case("pair_short_label_far_pair")
+    near, near_messages = _region_case("pair_short_label")
+    labels = _region_labels_with_their_marks(drawing)
+    report = label_fit_report(drawing)
+
+    assert labels["r4"][0][3] <= labels["r3"][0][1]
+    (left, _top, right, _bottom), spans = labels["r4"]
+    assert any(left < end and right > start for start, end in spans)
+    near_labels = _region_labels_with_their_marks(near)
+
+    def from_mark(found, name: str) -> tuple[float, ...]:
+        # The record names differ in width, so the bars start at different x.
+        (left, top, right, bottom), spans = found[name]
+        return tuple(round(value, 6) for value in (left - spans[0][0], top, right - spans[0][0], bottom))
+
+    assert [from_mark(labels, name) for name in ("r0", "r1", "r2")] == [from_mark(near_labels, name) for name in ("r0", "r1", "r2")]
+    assert report is not None and report.drawn and report.region_overlaps == 1
+    assert near_messages == [
+        "pair_short_label: 3 region labels do not fit at 10 px (1 region label overlap). The figure is drawn."
+    ]
+    assert messages == [
+        "pair_short_label_far_pair: 5 region labels do not fit at 10 px (1 region label overlap). The figure is drawn."
+    ]
+
+
+def test_a_region_label_move_kept_after_an_earlier_move_is_left_out_passes_only_the_letters_drawn() -> None:
+    """The third label's letters meet the second label's. The second label cannot clear its overlap (as in
+    "adjacent_feature"), so its move is left out; the third label's move is then measured past the letters where
+    the figure draws them, not past the place the second label's move would have taken: it moves one row, and
+    the figure has no empty row under it."""
+
+    drawing, messages = _region_case("adjacent_feature_third", style=RegionAnnotationStyle())
+    labels = _region_labels_with_their_marks(drawing)
+    (_left, third_top, _right, third_bottom), spans = labels["r2"]
+
+    # Ink boxes (left, top, right, bottom): the third label stands clear above the second, less than its own
+    # height above it.
+    assert 0.0 <= labels["r1"][0][1] - third_bottom < third_bottom - third_top
+    assert any(_left < end and _right > start for start, end in spans)
+    assert messages == [
+        "adjacent_feature_third: 3 region labels do not fit at 10 px (2 region label overlaps). The figure is drawn."
     ]
 
 
