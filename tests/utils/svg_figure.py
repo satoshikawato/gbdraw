@@ -9,12 +9,15 @@ places it elsewhere reads it again there. Text ink comes from gbdraw's measureme
 straight text's ink box from ``text_runs_ink_offsets``, a text on a path one box per glyph from
 ``text_runs_glyph_outlines``, each glyph standing at its advance middle on the path (a closed path including its
 closing segment) and turned to the path's tangent there. Paint is each subpath flattened (arcs and curves sampled to
-at most 0.25 px from the drawn curve), never a hull. Clipping (``clip-path``) is not applied: the geometry of a
-clipped text or paint is the unclipped superset of what is drawn, and its record says ``clipped``.
+about 0.25 px from the drawn curve, each curve kept with its samples), never a hull, with what decides where and how
+it paints: its effective fill and stroke opacity, fill rule, stroke caps and joins, and its clip region
+(``clip-path``: each clip path's areas in canvas px; an element's and its ancestors' clips all apply). Texts and
+paints share one drawing order.
 
 Kinds come from the markers gbdraw writes (never from colour or text), the nearest marked ancestor winning. What the
 reader cannot read exactly (an unknown transform function, path command or element, a malformed number, a ``tspan``
-placed or hidden on its own, a ``<use>`` of a ``<symbol>``, a marker or mask, a font it cannot measure) raises
+placed or hidden on its own, a ``<use>`` of a ``<symbol>``, a marker or mask, a dashed stroke, a clip path in
+object-bounding-box units or holding anything but shapes, a colour with its own alpha, a font it cannot measure) raises
 ``ValueError`` naming the element, so a figure is never read with something left out.
 """
 
@@ -27,7 +30,7 @@ import xml.etree.ElementTree as ET
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Literal, NamedTuple, TypeVar
 
 from gbdraw.core.text import (
     TEXT_ANCHOR_SHARE,
@@ -41,6 +44,46 @@ from gbdraw.core.text import (
 Point = tuple[float, float]
 # A convex polygon on the canvas: three or more points in order (clockwise or counter-clockwise), canvas px.
 ConvexPolygon = tuple[Point, ...]
+FillRule = Literal["nonzero", "evenodd"]
+LineCap = Literal["butt", "round", "square"]
+LineJoin = Literal["miter", "round", "bevel"]
+
+
+@dataclass(frozen=True)
+class CircleArc:
+    """A circular arc on the canvas: its centre and radius (px), and the angles (radians) of its two ends."""
+
+    centre: Point
+    radius: float
+    start: float
+    end: float
+
+
+@dataclass(frozen=True)
+class Curve:
+    """The points ``first`` to ``last`` (indices into an outline) sample a curve, which lies within ``deviation``
+    canvas px of each chord between them. ``circle`` is the circular arc they sample, which a checker may sample
+    again closer; None for a Bezier curve or an elliptical arc, which it cannot."""
+
+    first: int
+    last: int
+    deviation: float
+    circle: CircleArc | None
+
+
+@dataclass(frozen=True)
+class Area:
+    """A filled area: closed outlines (each ends with its first point again), canvas px, the curves each outline
+    samples, and the rule that says which points they enclose."""
+
+    outlines: tuple[tuple[Point, ...], ...]
+    curves: tuple[tuple[Curve, ...], ...]
+    rule: FillRule
+
+
+# What one clip path lets through: the union of its children's areas. An element is drawn only inside every clip
+# path that applies to it (its own and its ancestors').
+ClipArea = tuple[Area, ...]
 
 TextKind = Literal[
     "feature-label",  # a <text> with data-label-feature-id, on a path or not
@@ -55,7 +98,11 @@ TextKind = Literal[
 ]
 PaintKind = Literal[
     "feature",  # an element (or its group) with data-gbdraw-feature-id
-    "region-mark",  # paint in an annotation item (data-gbdraw-annotation-mark)
+    "region-mark",  # paint in an annotation item (data-gbdraw-annotation-mark) other than a band or a highlight
+    "region-band",  # paint in a band item (data-gbdraw-annotation-mark="band")
+    "region-highlight",  # paint in a highlight item (data-gbdraw-annotation-mark="highlight"): a tint over a
+    # region of the figure, drawn behind the features (or in front of them for a sequence search's), never a mark a
+    # text is placed against
     "leader",  # a line or polyline with data-label-feature-id and no aria-hidden="true": a feature label's leader
     # or underline
     "label-backing",  # any other shape with data-label-feature-id: a box behind a label, or an underline's white
@@ -89,9 +136,16 @@ class DrawnText:
     slot_id: str | None
     # The nearest ancestor's data-gbdraw-record-index, or None.
     record_index: int | None
-    # True when the text or an ancestor (or a <use> that draws it, or one of its ancestors) has a clip-path: the
-    # parts are then the unclipped superset of the drawn ink.
-    clipped: bool
+    # The clip paths that apply (the text's, its ancestors', and those of a <use> that draws it): its ink is drawn
+    # only inside all of them. Empty when nothing clips it.
+    clip: tuple[ClipArea, ...]
+    # Its identity without the ordinal: the marker's value (feature id, slot id, item id, ...).
+    key: str
+    # Its place in the one drawing order of the figure's texts and paints (a <use> drawing it again: the use's place).
+    order: int
+    # Its effective opacity: fill-opacity times its own and every ancestor's opacity (above 0: a text drawn at 0 is
+    # not read).
+    opacity: float
 
 
 @dataclass(frozen=True)
@@ -104,11 +158,11 @@ class DrawnPaint:
     # backing, the slot id of a track or tick mark, the legend key of a legend entry, the axis group's id ("Axis" or
     # "Axis_<n>"), or the nearest ancestor id (or "figure") of other paint. The n-th paint (n >= 2) of one kind with one identity gets "#n" appended.
     identity: str
-    # Each subpath flattened (arcs and curves sampled to at most 0.25 px from the drawn curve), canvas px. A closed
-    # subpath (Z, a rect, circle, ellipse or polygon) ends with its first point again.
+    # Each subpath flattened (arcs and curves sampled to about 0.25 px from the drawn curve; ``curves`` says how far
+    # exactly), canvas px. A closed subpath (Z, a rect, circle, ellipse or polygon) ends with its first point again.
     outlines: tuple[tuple[Point, ...], ...]
-    # The fill is not "none" or "transparent" and its fill-opacity is above 0.
-    filled: bool
+    # Per outline, the curves its points sample (the drawn shape differs from the outline only near them).
+    curves: tuple[tuple[Curve, ...], ...]
     # The drawn stroke width in canvas px (the stroke-width scaled by the transform's mean scale), 0 when the stroke
     # is none, transparent or of width 0.
     stroke_px: float
@@ -116,9 +170,35 @@ class DrawnPaint:
     slot_id: str | None
     # The nearest ancestor's data-gbdraw-record-index, or None.
     record_index: int | None
-    # True when the shape or an ancestor (or a <use> that draws it, or one of its ancestors) has a clip-path: the
-    # outlines are then the unclipped superset of the drawn paint.
-    clipped: bool
+    # The clip paths that apply (the shape's, its ancestors', and those of a <use> that draws it): it paints only
+    # inside all of them. Empty when nothing clips it.
+    clip: tuple[ClipArea, ...]
+    # Its identity without the ordinal: the marker's value (feature id, slot id, item id, ...).
+    key: str
+    # Its place in the one drawing order of the figure's texts and paints (a <use> drawing it again: the use's place).
+    order: int
+    # True when each subpath is closed (Z, or a rect, circle, ellipse or polygon), one per outline: a closed subpath's
+    # stroke joins at its start, an open one's ends in caps.
+    closed: tuple[bool, ...]
+    # The fill's effective opacity: fill-opacity times its own and every ancestor's opacity; 0 when the fill is
+    # none or transparent (always for a line).
+    fill_opacity: float
+    # The fill is a paint server (url(#...): a gradient or a pattern), whose own opacity may vary over the area.
+    fill_server: bool
+    # Which points of a self-overlapping or nested outline the fill paints.
+    fill_rule: FillRule
+    # The stroke's effective opacity (stroke-opacity times every opacity), 0 when there is no stroke.
+    stroke_opacity: float
+    # How the stroke ends an open subpath, joins two segments, and how far a miter join may reach (in stroke widths).
+    linecap: LineCap
+    linejoin: LineJoin
+    miterlimit: float
+
+    @property
+    def filled(self) -> bool:
+        """The fill paints: not none or transparent, at an effective opacity above 0."""
+
+        return self.fill_opacity > 0.0
 
 
 @dataclass(frozen=True)
@@ -197,32 +277,46 @@ _SHAPES = frozenset({"path", "line", "polyline", "polygon", "rect", "circle", "e
 # Presentation properties a child inherits.
 _INHERITED = (
     "fill", "fill-opacity", "stroke", "stroke-width", "stroke-opacity", "font-family", "font-size", "font-weight",
-    "font-style", "text-anchor", "dominant-baseline", "visibility",
+    "font-style", "text-anchor", "dominant-baseline", "visibility", "fill-rule", "clip-rule", "stroke-linecap",
+    "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray",
 )
 _INITIAL: dict[str, str] = {
     "fill": "black", "fill-opacity": "1", "stroke": "none", "stroke-width": "1", "stroke-opacity": "1",
     "font-family": "", "font-size": "16", "font-weight": "normal", "font-style": "normal", "text-anchor": "start",
-    "dominant-baseline": "auto", "visibility": "visible",
+    "dominant-baseline": "auto", "visibility": "visible", "fill-rule": "nonzero", "clip-rule": "nonzero",
+    "stroke-linecap": "butt", "stroke-linejoin": "miter", "stroke-miterlimit": "4", "stroke-dasharray": "none",
 }
+_FILL_RULES: dict[str, FillRule] = {"nonzero": "nonzero", "evenodd": "evenodd"}
+_LINE_CAPS: dict[str, LineCap] = {"butt": "butt", "round": "round", "square": "square"}
+_LINE_JOINS: dict[str, LineJoin] = {"miter": "miter", "round": "round", "bevel": "bevel"}
+# A colour that carries its own alpha, which the reader does not read.
+_ALPHA_COLOUR_RE = re.compile(r"(?:rgba|hsla)\s*\(|#(?:[0-9a-fA-F]{4}|[0-9a-fA-F]{8})$")
 # Properties that draw something the reader does not read (a marker's or mask's content, a filter's result);
 # markers inherit.
 _UNREAD_PROPERTIES = ("marker", "marker-start", "marker-mid", "marker-end", "mask", "filter")
 
+_T = TypeVar("_T")
 Affine = tuple[float, float, float, float, float, float]
 _IDENTITY: Affine = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
 # The marker of the nearest marked ancestor.
 _Marker = Literal[
-    "none", "ticks", "slot", "annotation-item", "region-label", "definition", "title", "legend", "length-bar",
-    "axis", "feature",
+    "none", "ticks", "slot", "annotation-item", "annotation-band", "annotation-highlight", "region-label", "definition",
+    "title", "legend", "length-bar", "axis", "feature",
 ]
 _TEXT_KIND: dict[_Marker, TextKind] = {
-    "ticks": "tick-label", "annotation-item": "region-label", "region-label": "region-label",
+    "ticks": "tick-label", "annotation-item": "region-label", "annotation-band": "region-label",
+    "annotation-highlight": "region-label",
+    "region-label": "region-label",
     "definition": "definition", "title": "title", "legend": "legend", "length-bar": "length-bar",
 }
 _PAINT_KIND: dict[_Marker, PaintKind] = {
-    "feature": "feature", "annotation-item": "region-mark", "region-label": "label-backing", "ticks": "tick-mark",
+    "feature": "feature", "annotation-item": "region-mark", "annotation-band": "region-band",
+    "annotation-highlight": "region-highlight",
+    "region-label": "label-backing", "ticks": "tick-mark",
     "axis": "axis", "slot": "track", "legend": "legend",
 }
+# The annotation item markers that a mark value of their own gives (others: "annotation-item").
+_ANNOTATION_MARKERS: dict[str, _Marker] = {"band": "annotation-band", "highlight": "annotation-highlight"}
 _DEFINITION_ROLES = frozenset({"record-definition", "record-definition-row"})
 
 
@@ -236,7 +330,8 @@ class _Scope:
     track: int | None  # index of the nearest slot element in the reader's tracks
     slot_id: str | None
     record_index: int | None
-    clipped: bool  # the element or an ancestor has a clip-path
+    clip: tuple[ClipArea, ...]  # the clip paths of the element and its ancestors
+    opacity: float  # the product of the element's and its ancestors' opacity
 
 
 @dataclass
@@ -278,6 +373,26 @@ def _hidden(element: ET.Element) -> bool:
 
     opacity = _own(element, "opacity")
     return _own(element, "display") == "none" or (opacity is not None and _length(opacity, "opacity", element) <= 0.0)
+
+
+def _choice(properties: dict[str, str], name: str, choices: dict[str, _T], element: ET.Element) -> _T:
+    value = properties[name].strip()
+    if value not in choices:
+        raise ValueError(f"cannot read {name}={value!r} of {_describe(element)}")
+    return choices[value]
+
+
+def _colour(properties: dict[str, str], name: str, element: ET.Element) -> str:
+    """The paint ``name`` (fill or stroke): "none" for none or transparent."""
+
+    value = properties[name].strip()
+    if _ALPHA_COLOUR_RE.match(value):
+        raise ValueError(f"cannot read {name}={value!r} of {_describe(element)}: a colour with its own alpha")
+    return "none" if value in ("none", "transparent") else value
+
+
+def _opacity(value: str, name: str, element: ET.Element) -> float:
+    return min(1.0, max(0.0, _length(value, name, element)))
 
 
 def _shown(properties: dict[str, str], element: ET.Element) -> bool:
@@ -401,15 +516,16 @@ def _ellipse_points(
 def _arc(
     start: Point, rx: float, ry: float, rotation: float, large: bool, sweep_positive: bool, end: Point,
     tolerance: float,
-) -> list[Point]:
-    """An SVG elliptical arc as points after ``start`` (SVG 1.1 F.6.5, endpoint to centre)."""
+) -> tuple[list[Point], CircleArc | None]:
+    """An SVG elliptical arc as points after ``start`` (SVG 1.1 F.6.5, endpoint to centre), and the circular arc
+    they sample when its radii are equal (None for an elliptical arc or none: a missing or straight arc)."""
 
     (x1, y1), (x2, y2) = start, end
     if (x1, y1) == (x2, y2):
-        return []
+        return [], None
     rx, ry = abs(rx), abs(ry)
     if rx == 0.0 or ry == 0.0:
-        return [end]
+        return [end], None
     phi = math.radians(rotation)
     cos, sin = math.cos(phi), math.sin(phi)
     dx, dy = (x1 - x2) / 2, (y1 - y2) / 2
@@ -432,7 +548,7 @@ def _arc(
         sweep += 2 * math.pi
     points = _ellipse_points(cx, cy, rx, ry, phi, theta, sweep, tolerance)
     points[-1] = end
-    return points
+    return points, (CircleArc((cx, cy), rx, phi + theta, phi + theta + sweep) if rx == ry else None)
 
 
 def _bezier(control: Sequence[Point], tolerance: float) -> list[Point]:
@@ -479,11 +595,21 @@ def _path_tokens(d: str, element: ET.Element) -> list[str | float]:
     return tokens
 
 
-def _path_subpaths(d: str, element: ET.Element, tolerance: float) -> list[tuple[list[Point], bool]]:
-    """The subpaths of path data ``d``, flattened: (points, closed)."""
+class _Subpath(NamedTuple):
+    """A subpath flattened in user space: its points, whether it is closed, and its curves (first and last point
+    index, and the circular arc they sample or None)."""
 
-    subpaths: list[tuple[list[Point], bool]] = []
+    points: list[Point]
+    closed: bool
+    curves: list[tuple[int, int, CircleArc | None]]
+
+
+def _path_subpaths(d: str, element: ET.Element, tolerance: float) -> list[_Subpath]:
+    """The subpaths of path data ``d``, flattened."""
+
+    subpaths: list[_Subpath] = []
     points: list[Point] | None = None
+    curves: list[tuple[int, int, CircleArc | None]] = []
     current = start = (0.0, 0.0)
     previous_control: Point | None = None  # the last control point of a C/S (cubic) or Q/T (quadratic) command
     previous_kind = ""
@@ -498,8 +624,8 @@ def _path_subpaths(d: str, element: ET.Element, tolerance: float) -> list[tuple[
             if command in "Zz":
                 if points is None:
                     raise ValueError(f"path closes before it starts in {_describe(element)}")
-                subpaths.append((points, True))
-                points, current, previous_kind = None, start, ""
+                subpaths.append(_Subpath(points, True, curves))
+                points, curves, current, previous_kind = None, [], start, ""
                 continue
             if index >= len(tokens) or isinstance(tokens[index], str):
                 raise ValueError(f"path command {command!r} without numbers in {_describe(element)}")
@@ -516,9 +642,9 @@ def _path_subpaths(d: str, element: ET.Element, tolerance: float) -> list[tuple[
         ox, oy = current if relative else (0.0, 0.0)
         if upper == "M":
             if points is not None:
-                subpaths.append((points, False))
+                subpaths.append(_Subpath(points, False, curves))
             current = start = (args[0] + ox, args[1] + oy)
-            points = [current]
+            points, curves = [current], []
             previous_kind = ""
             command = "l" if relative else "L"
             continue
@@ -542,7 +668,10 @@ def _path_subpaths(d: str, element: ET.Element, tolerance: float) -> list[tuple[
             if args[3] not in (0.0, 1.0) or args[4] not in (0.0, 1.0):
                 raise ValueError(f"arc flags must be 0 or 1 in {_describe(element)}")
             target = (args[5] + ox, args[6] + oy)
-            points.extend(_arc(current, args[0], args[1], args[2], args[3] == 1.0, args[4] == 1.0, target, tolerance))
+            arc, circle = _arc(current, args[0], args[1], args[2], args[3] == 1.0, args[4] == 1.0, target, tolerance)
+            if arc and args[0] != 0.0 and args[1] != 0.0:  # else none, or a straight line (SVG F.6.2)
+                curves.append((len(points) - 1, len(points) - 1 + len(arc), circle))
+            points.extend(arc)
         else:
             if upper in "ST":
                 reflected = (
@@ -556,42 +685,69 @@ def _path_subpaths(d: str, element: ET.Element, tolerance: float) -> list[tuple[
                 control = [current, *((args[i] + ox, args[i + 1] + oy) for i in range(0, count, 2))]
             target = control[-1]
             kind, previous_control = ("C" if upper in "CS" else "Q"), control[-2]
-            points.extend(_bezier(control, tolerance))
+            curve = _bezier(control, tolerance)
+            curves.append((len(points) - 1, len(points) - 1 + len(curve), None))
+            points.extend(curve)
         previous_kind = kind
         current = target
     if points is not None:
-        subpaths.append((points, False))
-    return [(subpath, closed) for subpath, closed in subpaths if len(subpath) > 1]
+        subpaths.append(_Subpath(points, False, curves))
+    return [subpath for subpath in subpaths if len(subpath.points) > 1]
 
 
 def _numbers(element: ET.Element, name: str) -> list[float]:
     return _number_list(element.get(name) or "", name, element)
 
 
-def _shape_subpaths(element: ET.Element, tag: str, tolerance: float) -> list[tuple[list[Point], bool]]:
+def _shape_subpaths(element: ET.Element, tag: str, tolerance: float) -> list[_Subpath]:
     def number(name: str) -> float:
         return _single(element, name)
 
     if tag == "path":
         return _path_subpaths(element.get("d") or "", element, tolerance)
     if tag == "line":
-        return [([(number("x1"), number("y1")), (number("x2"), number("y2"))], False)]
+        return [_Subpath([(number("x1"), number("y1")), (number("x2"), number("y2"))], False, [])]
     if tag in ("polyline", "polygon"):
         values = _numbers(element, "points")
         if len(values) % 2:
             raise ValueError(f"odd number of coordinates in {_describe(element)}")
         points = list(zip(values[0::2], values[1::2]))
-        return [(points, tag == "polygon")] if len(points) > 1 else []
+        return [_Subpath(points, tag == "polygon", [])] if len(points) > 1 else []
     if tag == "rect":
         x, y, width, height = number("x"), number("y"), number("width"), number("height")
         if width <= 0.0 or height <= 0.0:
             return []
-        return [([(x, y), (x + width, y), (x + width, y + height), (x, y + height)], True)]
+        return [_Subpath([(x, y), (x + width, y), (x + width, y + height), (x, y + height)], True, [])]
     cx, cy = number("cx"), number("cy")
     rx, ry = (number("r"), number("r")) if tag == "circle" else (number("rx"), number("ry"))
     if rx <= 0.0 or ry <= 0.0:
         return []
-    return [(_ellipse_points(cx, cy, rx, ry, 0.0, 0.0, 2 * math.pi, tolerance), True)]
+    points = _ellipse_points(cx, cy, rx, ry, 0.0, 0.0, 2 * math.pi, tolerance)
+    # The closed outline's points 0 .. n sample the angles 2 pi / n .. 2 pi + 2 pi / n.
+    first = 2 * math.pi / len(points)
+    circle = CircleArc((cx, cy), rx, first, 2 * math.pi + first) if rx == ry else None
+    return [_Subpath(points, True, [(0, len(points), circle)])]
+
+
+def _canvas_curves(m: Affine, curves: Sequence[tuple[int, int, CircleArc | None]], tolerance: float) -> tuple[Curve, ...]:
+    """``curves`` (in user space, sampled within ``tolerance`` of their chords) placed on the canvas by ``m``: a
+    circular arc stays one under a similarity (rotation, uniform scale, reflection); the deviation grows by the
+    transform's largest stretch."""
+
+    a, b, c, d = m[0], m[1], m[2], m[3]
+    squares, det = a * a + b * b + c * c + d * d, a * d - b * c
+    stretch = math.sqrt((squares + math.sqrt(max(0.0, squares * squares - 4.0 * det * det))) / 2.0)
+    similar = det != 0.0 and abs(a * a + b * b - c * c - d * d) <= 1e-12 * squares and abs(a * c + b * d) <= 1e-12 * squares
+    turn, sign = math.atan2(b, a), math.copysign(1.0, det)
+    placed = []
+    for first, last, circle in curves:
+        canvas = (
+            CircleArc(_apply(m, circle.centre), circle.radius * math.sqrt(abs(det)), turn + sign * circle.start,
+                      turn + sign * circle.end)
+            if circle is not None and similar else None
+        )
+        placed.append(Curve(first, last, tolerance * stretch, canvas))
+    return tuple(placed)
 
 
 # ---- texts ----------------------------------------------------------------------------------------------------
@@ -673,7 +829,7 @@ def _path_glyph_parts(
     if len(subpaths) != 1:
         raise ValueError(f"cannot read a text path of {len(subpaths)} subpaths: {_describe(path)}")
     placement = _transform(path)
-    flattened, closed = subpaths[0]
+    flattened, closed, _curves = subpaths[0]
     # A closed path runs on along its closing segment back to its start.
     points = [_apply(placement, point) for point in (flattened + flattened[:1] if closed else flattened)]
     lengths = [0.0]
@@ -741,6 +897,58 @@ class _Reader:
         self.tracks: list[_TrackDraft] = []
         self.ordinals: dict[tuple[str, str, str], int] = {}
         self.using: set[str] = set()
+        self.order = 0
+
+    def next_order(self) -> int:
+        self.order += 1
+        return self.order - 1
+
+    def properties_of(self, element: ET.Element) -> dict[str, str]:
+        """The presentation properties ``element`` inherits from the document's root down to itself."""
+
+        properties = dict(_INITIAL)
+        for node in self.chain(element):
+            properties = _inherit(node, properties)
+        return properties
+
+    def clip_area(self, value: str, matrix: Affine, element: ET.Element) -> ClipArea:
+        """The areas of the clip path ``value`` (``url(#id)``) on ``element``, whose user space ``matrix`` places
+        on the canvas (clipPathUnits="userSpaceOnUse", the default)."""
+
+        match = re.fullmatch(r"\s*url\(\s*#([^)\s]+)\s*\)\s*", value)
+        clip_path = self.ids.get(match.group(1)) if match else None
+        if clip_path is None or _local(clip_path.tag) != "clipPath":
+            raise ValueError(f"cannot read clip-path={value!r} of {_describe(element)}")
+        if clip_path.get("clipPathUnits", "userSpaceOnUse") != "userSpaceOnUse":
+            raise ValueError(f"cannot read a clip path in object bounding box units: {_describe(clip_path)}")
+        own = _own(clip_path, "clip-path")
+        if own is not None and own.strip() != "none":
+            raise ValueError(f"cannot read a clip path that is clipped itself: {_describe(clip_path)}")
+        placement = _compose(matrix, _transform(clip_path))
+        areas: list[Area] = []
+        for child in clip_path:
+            tag = _local(child.tag)
+            if tag in ("title", "desc") or _hidden(child):
+                continue
+            if tag not in _SHAPES:
+                raise ValueError(f"cannot read <{tag}> in a clip path: {_describe(child)}")
+            child_clip = _own(child, "clip-path")
+            if child_clip is not None and child_clip.strip() != "none":
+                raise ValueError(f"cannot read a clipped child of a clip path: {_describe(child)}")
+            properties = self.properties_of(child)
+            if not _shown(properties, child):
+                continue
+            child_placement = _compose(placement, _transform(child))
+            tolerance = _PAINT_TOLERANCE / max(_mean_scale(child_placement), 1e-12)
+            subpaths = _shape_subpaths(child, tag, tolerance)
+            outlines = tuple(
+                tuple(_apply(child_placement, point) for point in subpath.points + subpath.points[:1])
+                for subpath in subpaths
+            )
+            if outlines:
+                curves = tuple(_canvas_curves(child_placement, subpath.curves, tolerance) for subpath in subpaths)
+                areas.append(Area(outlines, curves, _choice(properties, "clip-rule", _FILL_RULES, child)))
+        return tuple(areas)
 
     def identity(self, record: Literal["text", "paint"], kind: str, base: str) -> str:
         """``base``, with "#n" for the n-th (n >= 2) text, or paint, of one kind with that base."""
@@ -771,13 +979,17 @@ class _Reader:
                 matrix = _compose(matrix, _transform(node))
         return matrix if _shown(properties, element) else None
 
-    def enter(self, element: ET.Element, scope: _Scope) -> _Scope:
+    def enter(self, element: ET.Element, scope: _Scope, matrix: Affine) -> _Scope:
         get = element.get
         marker, base = scope.marker, scope.base
         track, slot_id, record_index = scope.track, scope.slot_id, scope.record_index
         nearest_id = get("id") or scope.nearest_id
-        clip = _own(element, "clip-path")
-        clipped = scope.clipped or (clip is not None and clip.strip() != "none")
+        clip_value = _own(element, "clip-path")
+        clip = scope.clip
+        if clip_value is not None and clip_value.strip() != "none":
+            clip = (*clip, self.clip_area(clip_value, matrix, element))
+        own_opacity = _own(element, "opacity")
+        opacity = scope.opacity * (1.0 if own_opacity is None else _opacity(own_opacity, "opacity", element))
         if get("data-gbdraw-record-index") is not None:
             record_index = int(get("data-gbdraw-record-index") or "")
         slot = get("data-gbdraw-slot-id")
@@ -801,13 +1013,15 @@ class _Reader:
             marker, base = "length-bar", "length_bar"
         if _AXIS_ID_RE.fullmatch(get("id") or ""):
             marker, base = "axis", get("id") or ""
-        if get("data-gbdraw-annotation-mark") is not None:
-            marker, base = "annotation-item", get("id") or get("data-gbdraw-annotation-id") or nearest_id
+        mark = get("data-gbdraw-annotation-mark")
+        if mark is not None:
+            marker = _ANNOTATION_MARKERS.get(mark, "annotation-item")
+            base = get("id") or get("data-gbdraw-annotation-id") or nearest_id
         if get("data-gbdraw-region-label-for") is not None:
             marker, base = "region-label", get("data-gbdraw-region-label-for") or ""
         if get("data-gbdraw-feature-id") is not None:
             marker, base = "feature", get("data-gbdraw-feature-id") or ""
-        return _Scope(marker, base, nearest_id, track, slot_id, record_index, clipped)
+        return _Scope(marker, base, nearest_id, track, slot_id, record_index, clip, opacity)
 
     def walk(self, element: ET.Element, matrix: Affine, properties: dict[str, str], scope: _Scope) -> None:
         tag = _local(element.tag)
@@ -825,7 +1039,7 @@ class _Reader:
             raise ValueError(f"cannot read a transform given in style: {_describe(element)}")
         matrix = _compose(matrix, _transform(element))
         properties = _inherit(element, properties)
-        scope = self.enter(element, scope)
+        scope = self.enter(element, scope, matrix)
         if tag in ("svg", "g"):
             for child in element:
                 self.walk(child, matrix, properties, scope)
@@ -857,9 +1071,9 @@ class _Reader:
         self.using.discard(reference)
 
     def add_text(self, kind: TextKind, base: str, text: str, parts: Sequence[ConvexPolygon], on_path: bool,
-                 scope: _Scope) -> None:
+                 scope: _Scope, opacity: float) -> None:
         drawn = DrawnText(kind, self.identity("text", kind, base), text, tuple(parts), on_path, scope.slot_id,
-                          scope.record_index, scope.clipped)
+                          scope.record_index, scope.clip, base, self.next_order(), opacity)
         self.texts.append(drawn)
         if scope.track is not None:
             self.tracks[scope.track].texts.append(drawn)
@@ -868,6 +1082,14 @@ class _Reader:
         for name in ("dx", "dy", "rotate", "textLength"):
             if element.get(name) is not None:
                 raise ValueError(f"cannot read {name} of {_describe(element)}")
+        if _colour(properties, "stroke", element) != "none":
+            raise ValueError(f"cannot read a stroked text: {_describe(element)}")
+        opacity = (
+            0.0 if _colour(properties, "fill", element) == "none"
+            else scope.opacity * _opacity(properties["fill-opacity"], "fill-opacity", element)
+        )
+        if opacity <= 0.0:
+            return  # draws no ink
         label = element.get("data-label-feature-id")
         kind: TextKind = "feature-label" if label else _TEXT_KIND.get(scope.marker, "unmarked")
         base = label or (scope.base if kind != "unmarked" else scope.nearest_id)
@@ -877,7 +1099,9 @@ class _Reader:
             drawn = "".join(text for text, _style in collapse_runs_white_space(runs))
             if drawn and _shown(properties, element):
                 part = _straight_text_part(element, runs, _font(element, properties))
-                self.add_text(kind, base, drawn, [tuple(_apply(matrix, point) for point in part)], False, scope)
+                self.add_text(
+                    kind, base, drawn, [tuple(_apply(matrix, point) for point in part)], False, scope, opacity
+                )
             return
         others = [child for child in element if _local(child.tag) not in ("textPath", "title", "desc")]
         loose = (element.text or "") + "".join(child.tail or "" for child in element)
@@ -897,32 +1121,41 @@ class _Reader:
             raise ValueError(f"a <textPath> without its path: {_describe(text_path)}")
         parts = _path_glyph_parts(text_path, path, runs, _font(text_path, path_properties), _mean_scale(matrix))
         self.add_text(kind, base, drawn, [tuple(_apply(matrix, point) for point in part) for part in parts], True,
-                      scope)
+                      scope, opacity)
 
     def read_shape(self, element: ET.Element, tag: str, matrix: Affine, properties: dict[str, str],
                    scope: _Scope) -> None:
         if not _shown(properties, element):
             return
-        fill = properties["fill"].strip()
-        fill_opacity = _length(properties["fill-opacity"], "fill-opacity", element)
-        filled = tag != "line" and fill not in ("none", "transparent") and fill_opacity > 0.0
-        stroke = properties["stroke"].strip()
-        stroke_width = _length(properties["stroke-width"], "stroke-width", element)
-        stroke_opacity = _length(properties["stroke-opacity"], "stroke-opacity", element)
-        stroke_px = (
-            stroke_width * _mean_scale(matrix)
-            if stroke not in ("none", "transparent") and stroke_opacity > 0.0
-            else 0.0
+        fill = _colour(properties, "fill", element)
+        fill_opacity = (
+            0.0 if tag == "line" or fill == "none"
+            else scope.opacity * _opacity(properties["fill-opacity"], "fill-opacity", element)
         )
-        if not filled and stroke_px <= 0.0:
+        stroke = _colour(properties, "stroke", element)
+        stroke_width = _length(properties["stroke-width"], "stroke-width", element)
+        stroke_opacity = (
+            0.0 if stroke == "none" or stroke_width <= 0.0
+            else scope.opacity * _opacity(properties["stroke-opacity"], "stroke-opacity", element)
+        )
+        stroke_px = stroke_width * _mean_scale(matrix) if stroke_opacity > 0.0 else 0.0
+        if stroke_opacity <= 0.0:
+            stroke_opacity = 0.0
+        if fill_opacity <= 0.0 and stroke_px <= 0.0:
             return  # paints nothing (a text's path, an empty backdrop)
-        subpaths = _shape_subpaths(element, tag, _PAINT_TOLERANCE / max(_mean_scale(matrix), 1e-12))
+        if stroke_px > 0.0 and properties["stroke-dasharray"].strip() != "none":
+            raise ValueError(f"cannot read a dashed stroke: {_describe(element)}")
+        tolerance = _PAINT_TOLERANCE / max(_mean_scale(matrix), 1e-12)
+        subpaths = _shape_subpaths(element, tag, tolerance)
         if not subpaths:
             return
         outlines = tuple(
             tuple(_apply(matrix, point) for point in (points + points[:1] if closed else points))
-            for points, closed in subpaths
+            for points, closed, _curves in subpaths
         )
+        miterlimit = _length(properties["stroke-miterlimit"], "stroke-miterlimit", element)
+        if miterlimit < 1.0:
+            raise ValueError(f"cannot read stroke-miterlimit below 1 of {_describe(element)}")
         feature = element.get("data-gbdraw-feature-id")
         label = element.get("data-label-feature-id")
         kind: PaintKind
@@ -935,8 +1168,15 @@ class _Reader:
         else:
             kind = _PAINT_KIND.get(scope.marker, "other")
             base = scope.base if kind != "other" else scope.nearest_id
-        drawn = DrawnPaint(kind, self.identity("paint", kind, base), outlines, filled, stroke_px, scope.slot_id,
-                           scope.record_index, scope.clipped)
+        drawn = DrawnPaint(
+            kind, self.identity("paint", kind, base), outlines,
+            tuple(_canvas_curves(matrix, subpath.curves, tolerance) for subpath in subpaths), stroke_px, scope.slot_id,
+            scope.record_index, scope.clip, base, self.next_order(), tuple(subpath.closed for subpath in subpaths),
+            fill_opacity,
+            fill.startswith("url("), _choice(properties, "fill-rule", _FILL_RULES, element), stroke_opacity,
+            _choice(properties, "stroke-linecap", _LINE_CAPS, element),
+            _choice(properties, "stroke-linejoin", _LINE_JOINS, element), miterlimit,
+        )
         self.paints.append(drawn)
         if scope.track is not None:
             self.tracks[scope.track].paints.append(drawn)
@@ -970,7 +1210,7 @@ def read_figure(svg: Path | str) -> DrawnFigure:
     if root.get("transform"):
         raise ValueError("cannot read a transform on the root <svg>")
     reader = _Reader(root)
-    reader.walk(root, _IDENTITY, dict(_INITIAL), _Scope("none", "figure", "figure", None, None, None, False))
+    reader.walk(root, _IDENTITY, dict(_INITIAL), _Scope("none", "figure", "figure", None, None, None, (), 1.0))
     return DrawnFigure(
         frame=_frame(root),
         texts=tuple(reader.texts),
@@ -983,11 +1223,18 @@ def read_figure(svg: Path | str) -> DrawnFigure:
 
 
 __all__ = [
+    "Area",
+    "CircleArc",
+    "Curve",
+    "ClipArea",
     "ConvexPolygon",
     "DrawnFigure",
     "DrawnPaint",
     "DrawnText",
     "DrawnTrack",
+    "FillRule",
+    "LineCap",
+    "LineJoin",
     "PaintKind",
     "Point",
     "TextKind",
