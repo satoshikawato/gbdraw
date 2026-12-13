@@ -11,12 +11,13 @@ import { normalizeUserFacingError } from '../../utils/error-normalization.js';
 import { joinedLegendRow, runWhenPrepared, synthesizedRuleTable } from '../rule-matching.js';
 import { settleCommittedField } from '../committed-value.js';
 import { ruleMatcher, ruleMatchesFeature } from '../../services/rule-matchers.js';
-import { appliedFeatureColorOf, appliedFeatureColors, resolveColorToHex } from '../../utils/color-utils.js';
+import { appliedFeatureColorOf, appliedFeatureColors, isTypeColorValue, resolveColorToHex } from '../../utils/color-utils.js';
 import { isCardRow, serializeSpecificRules, withoutImportedRows } from '../../services/file-imports.js';
 import { formatFeatureRange, getFeatureColorRuleHash } from '../../services/feature-utils.js';
 import {
   buildLegendIntents, createRuleLegendCaptions, drawnRuleMatches, legendColorCopies, legendRowRules, listedRuleRowRemoval,
-  prepareSpecificColorImport, ruleCommitLegendRows, ruleLegendCaptions, specificRuleHasQualifier
+  prepareSpecificColorImport, reviseLegendRowRules, revisesWholeRuleRows, ruleCommitLegendRows, ruleFillsOf, ruleLegendCaptions, ruleRowColors,
+  rulesInFills, specificRuleHasQualifier
 } from '../../services/specific-color-rules.js';
 import { downloadTextFile } from '../../services/text-download.js';
 import {
@@ -37,7 +38,7 @@ import {
 /** @import { StoredWhitelistRule } from '../../services/config-field-readers.js' */
 import { hasOwnEntry, ownEntry } from '../../utils/own-entry.js';
 import {
-  displayedDrawnFeatures, displayedLegendRowContext, featureDrawnContext, legendRowsShowable, legendRuleOrder,
+  displayedDrawnFeatures, displayedLegendRowContext, displayedRuleFills, featureDrawnContext, legendRowsShowable, legendRuleOrder,
   resultLegendRowKeys
 } from '../../services/feature-visibility.js';
 import { legendRowTakesPlace, shownLegendKeys, shownPythonLegendRow } from '../../services/legend-svg.js';
@@ -159,6 +160,32 @@ import {
 const NO_COLOR_RULES_NOTICE = Object.freeze({ text: () => t('There are no color rules to export.') });
 /** @type {NoticeRequest} */
 const PRESET_UNAVAILABLE_NOTICE = Object.freeze({ text: () => t('That rule preset is not available.'), tone: 'warning' });
+// A rule write's build (`runSpecificRuleWrite`) whose reads of the drawn features or the Legend rows, which
+// depend on the rule matches of its table, found those matches not prepared: it stops at that read, and the
+// write prepares the table and builds again.
+const UNKNOWN_RULE_MATCHES = Symbol('unknown rule matches');
+/**
+ * @param {() => boolean} prepared Whether the rule matches of the table `build` reads are prepared.
+ * @param {(drawnFeatures: Parameters<SpecificRuleBuild>[2], legendRows: Parameters<SpecificRuleBuild>[3]) => ReturnType<SpecificRuleBuild>} build
+ * @param {Parameters<SpecificRuleBuild>[2]} drawnFeatures
+ * @param {Parameters<SpecificRuleBuild>[3]} legendRows
+ * @returns {Promise<Awaited<ReturnType<SpecificRuleBuild>> | typeof UNKNOWN_RULE_MATCHES>}
+ */
+const buildOnPreparedMatches = async (prepared, build, drawnFeatures, legendRows) => {
+  /** @type {boolean | undefined} */
+  let known;
+  /** @type {<T>(read: () => T) => () => T} */
+  const reading = (read) => () => {
+    if (!(known ??= prepared())) throw UNKNOWN_RULE_MATCHES;
+    return read();
+  };
+  try {
+    return await build(reading(drawnFeatures), reading(legendRows));
+  } catch (error) {
+    if (error === UNKNOWN_RULE_MATCHES) return error;
+    throw error;
+  }
+};
 
 /** @param {unknown} caption A row whose key is its caption. */
 const captionKey = (caption) => /** @type {PythonLegendKey} */ (String(caption || '').trim());
@@ -166,8 +193,8 @@ const captionKey = (caption) => /** @type {PythonLegendKey} */ (String(caption |
 /**
  * The row Generate draws a feature in, by the rule it takes, as
  * `featureLegendRows` says: null for its captioned rule's row; else its
- * type's own row, its type's "other" row (also for a rule drawn as that row,
- * OV-3350), or no row (''); a feature without a type, its captioned rule's row
+ * type's own row, its type's "other" row (also for an uncaptioned rule of the
+ * type color value), or no row (''); a feature without a type, its captioned rule's row
  * (null) or the row its label names. The drawn features' rows are read once,
  * when the first typed feature asks.
  * @param {Parameters<typeof drawnRuleMatches>[0]} context
@@ -281,11 +308,13 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
       rules: [...drawing.manualSpecificRules, ...candidateRules,
         ...retiredLegendIntents.map(intent => ({ cap: intent.caption, color: intent.color }))]
     }, drawing.manualSpecificRules, candidateRules);
+    // A rule of the type color value draws its rows in its type's color (`ruleRowFills`).
+    const fills = ruleFillsOf(displayed);
     const currentMatches = drawnRuleMatches({ rules: drawing.manualSpecificRules, features: displayed.features, palette: displayed.palette });
     const displayedKey = ruleLegendCaptions(displayed, currentMatches);
     /** @type {SpecificColorRule[]} */
     const captioned = drawing.manualSpecificRules.filter((/** @type {SpecificColorRule} */ rule) => rule.cap);
-    const ruleRows = captioned.map((rule) => ({ caption: displayedKey(rule), color: rule.color }));
+    const ruleRows = ruleRowColors(captioned, fills, displayedKey);
     // OV-2265 (OV-61): a rule row with a Legend color of its own shows that
     // color, as Generate draws it, until a commit recolors the row's rule:
     // that commit retires the Legend color (`supersededLegendColors`).
@@ -296,13 +325,14 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
       return Object.hasOwn(overrides, row.caption) && current && resolveColorToHex(current.color) === resolveColorToHex(row.color)
         ? { ...row, color: overrides[row.caption] } : row;
     };
-    const drawnRuleKeys = (currentMatches.known ? captioned.filter(currentMatches.rows.drawsRow) : captioned).map(displayedKey)
-      .filter((key) => !typeRowKeys.has(key));
+    // Each drawn rule row in the fill it draws (`ruleRowFills`): a rule of the type color value in its type's color.
+    const drawnRuleKeys = rulesInFills(currentMatches.known ? captioned.filter(currentMatches.rows.drawsRow) : captioned, fills)
+      .map(row => displayedKey(row)).filter((key) => !typeRowKeys.has(key));
     /** @type {readonly LegendRow[]} */
     const listed = drawing.legendEntries.value;
     const takenRowKeys = listed.map(entry => legendEntryKey(entry)).filter(key => takenKeys.has(key));
     const retiredKeys = retiredLegendIntents.map(intent => intent.caption);
-    const candidateCaptions = new Set(buildLegendIntents(candidateRules, rendererRows).intents.map(intent => intent.caption));
+    const candidateCaptions = new Set(buildLegendIntents(candidateRules, fills, rendererRows).intents.map(intent => intent.caption));
     /** @type {ReadonlySet<string>} The Legend editor's record of added rows holds captions. */
     const ownedCaptions = new Set([...ruleRows.map(row => row.caption), ...takenRowKeys, ...retiredKeys]);
     return {
@@ -314,6 +344,7 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
       typeRowsTakenOver,
       rowSources,
       rendererRows,
+      fills,
       defaultRowOf: nextDefaultRowOf({ rules: candidateRules, features: displayed.features, palette: displayed.palette }),
       rowTypeOf: currentRowTypeOf(currentMatches)
     };
@@ -375,7 +406,7 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
         displayed: state.selectedResultIndex.value,
         shows,
         placed,
-        firstRule: legendRuleOrder(before, { byColor }),
+        firstRule: legendRuleOrder(before, displayedRuleFills(state, drawing), { byColor }),
         restored: rows ? null : (/** @type {string} */ key) => shownPythonLegendRow(svg, key)
       }
     ) || [...typeRowCaptions(before)].some(caption => !kept.has(caption) && !holdsRow(caption));
@@ -508,6 +539,8 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
     if (busy) return busy;
     if (commitOptions.isCurrent?.() === false) return false;
     await rerenderIdle();
+    let readUnknownMatches = false;
+    let lastAttempt = 2;
     for (let attempt = 0; ; attempt += 1) {
       // The table and the inputs the build reads. A build Python answers
       // (`groupColorRules`) spans an await, and the table is one array that a
@@ -523,31 +556,46 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
         && current.every((row, index) => drawing.manualSpecificRules[index] === row);
       const results = state.results.value;
       const inputs = snapshotRuleInputs();
+      // The drawn features and the Legend rows a build reads depend on the
+      // rule matches of its table, which live on the displayed features and
+      // are unknown until prepared (a Session or Gallery example just
+      // loaded). A build that reads them unknown stops at that read: this
+      // owner prepares the table and builds again (one more attempt), so no
+      // build runs on unknown matches, and a build that reads none (a
+      // pattern fix, Remove, Clear) prepares nothing of the table it
+      // replaces. A pattern Python rejects ends the write with its error.
+      if (readUnknownMatches) await prepareRules(current, { asGiven: true });
       /** @type {Map<Partial<SpecificColorRule>, SpecificColorRule>} */
       const revised = new Map();
-      const built = await build(current, (row, patch) => {
-        const next = { ...row, ...patch };
-        revised.set(next, row);
-        return next;
-      }, () => displayedDrawnFeatures(state, drawing));
+      const builtOrUnknown = await buildOnPreparedMatches(() => isRulePrepared(current), (drawnFeatures, legendRows) => (
+        build(current, (row, patch) => {
+          const next = { ...row, ...patch };
+          revised.set(next, row);
+          return next;
+        }, drawnFeatures, legendRows)
+      ), () => displayedDrawnFeatures(state, drawing), () => displayedLegendRowContext(state, drawing));
+      readUnknownMatches = builtOrUnknown === UNKNOWN_RULE_MATCHES;
+      if (readUnknownMatches) lastAttempt = 3;
+      const built = builtOrUnknown === UNKNOWN_RULE_MATCHES ? null : builtOrUnknown;
       const answered = built && !Array.isArray(built) ? built : null;
       const rules = Array.isArray(built) ? built : answered ? answered.rules : null;
-      if (!rules || contentChanged()) return false;
+      if ((!rules && !readUnknownMatches) || contentChanged()) return false;
       // The row each rule is written into, so a kept or revised row keeps its identity.
-      const sourceRows = rules.map(rule => revised.get(rule) || (current.find(row => row === rule) ?? null));
+      const sourceRows = (rules || []).map(rule => revised.get(rule) || (current.find(row => row === rule) ?? null));
       const reinstalled = !sameRows();
-      const outcome = !reinstalled && isRuleInputCurrent(inputs)
+      const outcome = rules !== null && !reinstalled && isRuleInputCurrent(inputs)
         && await commitOnce(drawing, rules, sourceRows, label, commitOptions, answered ? answered.legend : null);
-      const stale = reinstalled || state.results.value !== results || !isRuleInputCurrent(inputs);
-      if (outcome || attempt === 2 || !stale || contentChanged()
+      const stale = readUnknownMatches || reinstalled || state.results.value !== results || !isRuleInputCurrent(inputs);
+      if (outcome || attempt === lastAttempt || !stale || contentChanged()
         || commitOptions.isCurrent?.() === false
         || state.sessionOperationAvailability()) return outcome;
       await rerenderIdle();
     }
   };
   // R13: this owner builds the candidate rules, so it is the one place that asks
-  // the rule preparation for their matches: a commit prepares the candidate
-  // rows, a color action prepares the rules it reads as they are.
+  // the rule preparation for their matches: a write prepares the table its
+  // build reads, a commit the candidate rows, and a color action the rules it
+  // reads before it writes, as they are.
   /**
    * @param {readonly Partial<SpecificColorRule>[]} rules
    * @param {Parameters<import('../rule-matching.js').RulePreparation['prepareCandidate']>[1]} [options]
@@ -588,11 +636,13 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
     const current = () => !state.sessionOperationAvailability() && isCurrent()
       && isRuleInputCurrent(candidate.snapshot);
     if (!current()) return false;
-    const { intents, ownedKeys, ownedCaptions, removedRuleRows, rekeyed, typeRowsTakenOver, rowSources, rendererRows, defaultRowOf, rowTypeOf } = candidateLegendIntents(drawing, candidate.rules, previousLegendIntents);
+    const { intents, ownedKeys, ownedCaptions, removedRuleRows, rekeyed, typeRowsTakenOver, rowSources, rendererRows, fills, defaultRowOf, rowTypeOf } = candidateLegendIntents(drawing, candidate.rules, previousLegendIntents);
     // OV-2194, OV-2247, OV-2248 (Owner 2026-10-29): Python's answer is where
     // Generate draws each row from the next table; its rule rows are keyed as
-    // the commit keys them. A row Keep both places stays where it goes (D-29).
-    const commitKey = createRuleLegendCaptions(candidate.rules, rendererRows);
+    // the commit keys them, each for the type Python names (a rule for every
+    // type of the type color value draws a row per type). A row Keep both
+    // places stays where it goes (D-29).
+    const commitKey = createRuleLegendCaptions(candidate.rules, fills, rendererRows);
     // The placed row is the group of its name and color, by the key the
     // commit allocates to it (`X [<fill>]` while another row shows `X`), never
     // by the color an intent shows, which may be a Legend color of its key.
@@ -606,7 +656,7 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
     const placement = !placedKey || !legendPlacement || legendPlacement.replaces ? null
       : { caption: placedKey, after: legendPlacement.at };
     const order = !legendOrder || placement ? null : legendOrder.map((row) => (
-      typeof row === 'number' ? commitKey(candidate.rules[row]) : /** @type {PythonLegendKey} */ (row)));
+      typeof row === 'string' ? /** @type {PythonLegendKey} */ (row) : commitKey(candidate.rules[row.rule], row.type)));
     // The Legend owner leaves out the rows deleted after the commit (OV-4130).
     const legend = await prepareFileLegendEntries(intents, {
       drawing,
@@ -826,10 +876,11 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
     return normalizeCaption(getIndividualFeatureLabel(feat));
   };
 
-  // The rules a legend row draws, by its Python key (`legendEntryKey`);
-  // editing the row edits them (N-06).
-  /** @param {PythonLegendKey} key */
-  const getLegendRowRules = (key) => legendRowRules(key, displayedLegendRowContext(state, state.activeDrawing()));
+  // The rules a legend row of `drawing` draws, by its Python key
+  // (`legendEntryKey`); editing the row edits them (N-06). The drawing is the
+  // one the action resolved (R15).
+  /** @param {DrawingState} drawing @param {PythonLegendKey} key */
+  const getLegendRowRules = (drawing, key) => legendRowRules(key, displayedLegendRowContext(state, drawing));
 
   // Resolve the effective legend item label used by current SVG coloring
   // priority: a rule's feature belongs to the row Generate draws for it (N-06);
@@ -848,7 +899,7 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
     return (feat) => {
       if (!feat) return captionKey('');
       const rule = ruleMatches.first(feat);
-      if (rule && normalizeCaption(rule.cap)) return featureRow(feat, rule) ?? legendCaption(rule);
+      if (rule && normalizeCaption(rule.cap)) return featureRow(feat, rule) ?? legendCaption(rule, feat.type);
 
       // A color edit carries a name (its rule's caption): its row is the one
       // the rules of that caption and color draw, else the row it names. A
@@ -1006,7 +1057,7 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
     const kept = keep(before);
     const entries = drawing.legendEntries.value;
     const listedKeys = [...entries, ...drawing.deletedLegendEntries.value, ...drawing.dormantLegendEntries.value].map(legendEntryKey);
-    const { gone, rekeyed } = listedRuleRowRemoval(before, kept, listedKeys);
+    const { gone, rekeyed } = listedRuleRowRemoval(before, kept, listedKeys, displayedRuleFills(state, drawing));
     replaceColorRules(drawing.slices.colorRules, kept);
     moveLegendRecords(drawing, entries, rekeyed, { removed: gone });
   };
@@ -1146,53 +1197,42 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
    * @param {PythonLegendKey | null} [joins]
    * @returns {SpecificRuleBuild}
    */
-  const groupColorRules = (features, color, caption, scope, joins = null) => async (current, _revise, drawnFeatures) => {
+  const groupColorRules = (features, color, caption, scope, joins = null) => async (current, _revise, drawnFeatures, legendRows) => {
     const labels = features.map((feature) => [getDisplayedFeatureLabel(feature), getIndividualFeatureLabel(feature)]);
-    const joined = joins === null ? null : joinedLegendRow(getLegendRowRules(joins), current, []);
+    const joined = joins === null ? null : joinedLegendRow(legendRowRules(joins, legendRows()), current, []);
     const { table, legend } = await synthesizeGroupRules({
       scope, features, labels, color, caption, joins: joined, drawn: drawnFeatures()
     }, current);
     return { rules: synthesizedRuleTable(table, current), legend };
   };
 
-  // Whether revising `rows` of `current` into `next` keeps each Legend row it
-  // touches whole: no other rule draws a row with a revised rule, before or
-  // after. Such a revision moves no row, since its rules keep their places
-  // (OV-158). One that takes part of a row, or meets another row's rules, can
-  // move a row: the row's first drawing rule changes (OV-2264).
-  /**
-   * @param {readonly Partial<SpecificColorRule>[]} current
-   * @param {readonly Partial<SpecificColorRule>[]} next
-   * @param {readonly Partial<SpecificColorRule>[]} rows
-   */
-  const revisesWholeRows = (current, next, rows) => /** @type {const} */ ([
-    [current, (/** @type {Partial<SpecificColorRule>} */ rule) => rows.includes(rule)],
-    [next, (/** @type {Partial<SpecificColorRule>} */ rule) => !current.includes(rule)]
-  ]).every(([table, revised]) => {
-    const rowKey = createRuleLegendCaptions(table);
-    const captioned = table.filter((rule) => String(rule.cap ?? '').trim());
-    const touched = new Set(captioned.filter(revised).map(rowKey));
-    return !captioned.some((rule) => !revised(rule) && touched.has(rowKey(rule)));
-  });
-
   // The revision of rules in their rows (the Legend editor's rename, "All" in
   // the popup, the popup's "rule" scope): `rows` take `patch`, each in its row.
-  // When they join the listed row of key `joins`, Python moves the ones before
-  // that row's first rule just before it, so the joined row keeps its place,
-  // unless that changes the rule that colors a feature (OV-2193). Python
+  // When they join the listed row of key `joins`, Python moves the rules the
+  // revision writes (the revised rows, and a type's copy of a `*` rule) that
+  // stand before that row's first rule just before it, so the joined row keeps
+  // its place, unless that changes the rule that colors a feature (OV-2193). Python
   // answers every join, also one that moves no rule, and every revision that
-  // does not keep its rows whole (`revisesWholeRows`), so a row it splits or
+  // does not keep its rows whole (`revisesWholeRuleRows`), so a row it splits or
   // re-keys goes where Generate draws it (OV-2264).
   /**
    * @param {readonly Partial<SpecificColorRule>[]} rows
    * @param {{ cap: string, color: string }} patch
    * @param {PythonLegendKey | null} joins
+   * @param {boolean} [keepsColors] The edit keeps the row's color (a rename): each rule takes only the caption and
+   *   keeps its own color, so a rule of the type color value stays one (OV-3806). Rules Python writes for a revision
+   *   that splits rows take `patch.color`.
+   * @param {readonly PythonLegendKey[]} [keys] The Legend rows `rows` draw that the edit is for: a named rule for every
+   *   type of the type color value keeps its other types' rows, and a copy for the types of these rows takes `patch`
+   *   (`reviseLegendRowRules`, Q5 (i)); a join too (D-23). The rule scope has none.
    * @returns {SpecificRuleBuild}
    */
-  const reviseColorRules = (rows, patch, joins) => async (current, revise, drawnFeatures) => {
-    const next = current.map((rule) => (rows.includes(rule) ? revise(rule, patch) : rule));
-    const joined = joins === null ? null : joinedLegendRow(getLegendRowRules(joins), current, rows);
-    if (!joined && revisesWholeRows(current, next, rows)) return next;
+  const reviseColorRules = (rows, patch, joins, keepsColors = false, keys = []) => async (current, revise, drawnFeatures, legendRows) => {
+    const own = keepsColors ? { cap: patch.cap } : patch;
+    const next = reviseLegendRowRules(current, rows, keys, legendRows, own, revise);
+    const joined = joins === null ? null
+      : joinedLegendRow(legendRowRules(joins, legendRows()), next, next.filter((rule) => !current.includes(rule)));
+    if (!joined && revisesWholeRuleRows(current, next, rows, ruleFillsOf(legendRows()))) return next;
     const { table, legend } = await synthesizeGroupRules({
       scope: 'group', features: [], labels: [], color: patch.color, caption: patch.cap, joins: joined, drawn: drawnFeatures()
     }, next);
@@ -1207,10 +1247,12 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
     const fills = { ...drawing.featureColorOverrides };
     if (migrateLegacyFeatureOverrides(fills, features).migrated > 0) replaceFeatureFills(drawing.slices.paint, fills);
 
+    // A rule of the type color value keeps no fill record: its feature's fill
+    // is its type's at each draw, which the rule gives (a record holds a paint).
     for (const feat of features) {
       const rule = ruleMatches.first(feat);
       const key = featureOverrideKey(feat);
-      if (key) setFeatureFill(drawing.slices.paint, key, rule ? { color: rule.color, caption: rule.cap } : null);
+      if (key) setFeatureFill(drawing.slices.paint, key, rule && !isTypeColorValue(rule.color) ? { color: rule.color, caption: rule.cap } : null);
     }
   };
 

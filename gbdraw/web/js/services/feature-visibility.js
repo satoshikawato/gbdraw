@@ -20,7 +20,7 @@ import { featureEditsOf, setFeatureOverrideRow, setFeaturePlacementRow } from '.
 import { paintOf, setFeatureStroke } from './drawing/paint.js';
 import { replaceAnnotationTarget } from './drawing/annotation-sets.js';
 import { featureOverrideKey } from './feature-override-identity.js';
-import { createRuleLegendCaptions, featureLegendRows } from './specific-color-rules.js';
+import { createRuleLegendCaptions, featureLegendRows, ruleFillsOf, ruleRowFills } from './specific-color-rules.js';
 /** @import { PaintSlice } from './drawing/paint.js' */
 /** @import { ExtractedFeature } from './feature-metadata-extraction.js' */
 /** @import { FeatureEditsSlice } from './drawing/feature-edits.js' */
@@ -28,8 +28,8 @@ import { createRuleLegendCaptions, featureLegendRows } from './specific-color-ru
 /** @import { AnnotationTarget } from './annotation-state.js' */
 /** @import { FeatureOverrideDraft, FeatureRequestRecord } from './feature-placement.js' */
 /** @import { RuleMatcher } from './rule-matchers.js' */
-/** @import { LegendRowContext, SpecificColorRule } from './specific-color-rules.js' */
-/** @import { PythonLegendKey } from './legend-svg.js' */
+/** @import { DrawingResults, DrawnLegendState, LegendRowContext, RuleFills, SpecificColorRule } from './specific-color-rules.js' */
+/** @import { PythonLegendKey, PythonLegendRow } from './legend-svg.js' */
 /** @import { WebState } from '../state.js' */
 export { escapeRegexLiteral, exactRegexValue } from './feature-selector.js';
 
@@ -826,6 +826,43 @@ export const displayedDrawnFeatures = (state, drawing) => ({
   }
 });
 
+// What the shown drawing holds of its Results, in which its rule rows are
+// keyed (`DrawingResults`, paired by `resultLegendRowContexts`): each Result's
+// features its catalog renders that are still drawn (`resolveFeatureDrawn`),
+// in the applied type colors, with Python's rows of that Result, as Generate's
+// compile keys each Result (app/candidate-render.js `compiledRuleRowContexts`).
+// A Result's catalog features are admitted when a key first reads them (a
+// request without a captioned rule admits none). Without a catalog (a Session
+// older than 40 until its first Generate) or a Result, the displayed Result
+// alone: its drawn features with the shown Result's rows.
+/**
+ * @param {DisplayedDrawnInputs & Parameters<typeof resultCatalogFeatures>[0]} state
+ * @param {Parameters<typeof displayedDrawnFeatures>[1]} drawing
+ * @param {string} mode The drawing's mode, whose catalog the Results are admitted in.
+ * @param {readonly ReadonlyMap<PythonLegendKey, PythonLegendRow>[]} pythonRowsByResult Python's rows of each of
+ *   `state.results`, by index.
+ * @returns {DrawingResults}
+ */
+export const drawingDrawnResults = (state, drawing, mode, pythonRowsByResult) => {
+  const palette = appliedFeatureColors(state);
+  if (pythonRowsByResult.length === 0 || !state.featureCatalog?.value) {
+    const shown = Number(state.selectedResultIndex?.value) || 0;
+    const shownRows = pythonRowsByResult.length === 0 ? new Map() : pythonRowsByResult[shown];
+    if (!shownRows) throw new Error(`The shown Result ${shown} is not one of the drawing's ${pythonRowsByResult.length} Results.`);
+    return { renderedFeaturesByResult: [{ values: () => displayedDrawnFeatures(state, drawing) }], palette, pythonRowsByResult: [shownRows] };
+  }
+  /** @type {FeatureDrawnContext | null} One pass of the request over the features. */
+  let context = null;
+  return {
+    renderedFeaturesByResult: pythonRowsByResult.map((_, index) => ({
+      values: () => resultCatalogFeatures(state, mode, index)?.rendered.values() ?? []
+    })),
+    palette,
+    pythonRowsByResult,
+    drawn: (feature) => resolveFeatureDrawn(feature, context ??= featureDrawnContext(drawing)) !== false
+  };
+};
+
 /**
  * What `displayedLegendRowContext` reads of the app state.
  * @typedef {Parameters<typeof displayedDrawnFeatures>[0] & Parameters<typeof appliedFeatureColors>[0]
@@ -852,12 +889,38 @@ const NO_LEGEND_KEYS = new Set();
 export const displayedLegendRowContext = (state, drawing) => ({
   rules: drawing.manualSpecificRules,
   pythonRows: pythonLegendRows(state.svgContainer.value?.querySelector('svg')),
-  features: displayedDrawnFeatures(state, drawing),
-  palette: appliedFeatureColors(state),
+  ...displayedDrawnState(state, drawing),
   originalLegendOrder: state.originalLegendOrder.value,
   sharedLegendKeys: /** @type {ReadonlySet<PythonLegendKey> | undefined} */ (state.displayedResultMetadata()?.legendRowFacts?.suppressed)
     ?? NO_LEGEND_KEYS
 });
+
+/**
+ * What `displayedDrawnState` reads of the app state.
+ * @typedef {Parameters<typeof displayedDrawnFeatures>[0] & Parameters<typeof appliedFeatureColors>[0]} DisplayedDrawnInputs
+ */
+
+// The drawn state of the shown drawing that a rule row's key reads
+// (`DrawnLegendState`): the features its displayed Result draws and the type
+// colors it applies; the part of `displayedLegendRowContext` that needs no
+// Result's rows.
+/**
+ * @param {DisplayedDrawnInputs} state
+ * @param {Parameters<typeof displayedDrawnFeatures>[1]} drawing
+ * @returns {DrawnLegendState}
+ */
+export const displayedDrawnState = (state, drawing) => ({
+  features: displayedDrawnFeatures(state, drawing), palette: appliedFeatureColors(state)
+});
+
+// The type colors and drawn types of the shown drawing a rule of the type
+// color value is read with (`RuleFills`).
+/**
+ * @param {DisplayedDrawnInputs} state
+ * @param {Parameters<typeof displayedDrawnFeatures>[1]} drawing
+ * @returns {RuleFills}
+ */
+export const displayedRuleFills = (state, drawing) => ruleFillsOf(displayedDrawnState(state, drawing));
 
 // Whether a Result draws a catalog feature (R-5): the resolver's answer, else
 // (unknown) whether the Result's catalog (`resultCatalogFeatures`) renders it,
@@ -1059,7 +1122,9 @@ const legendRowKeysOf = (catalogFeatures, context, { byColor }) => {
   // A feature whose match was not read is of a type no captioned rule is for: its row is its type's.
   const rows = featureLegendRows(context.colorRules, drawn.map(({ type, winner }) => ({ type, winner: winner ?? null })),
     context.palette);
-  const ruleRowKey = byColor ? createRuleLegendCaptions(context.colorRules) : legendRuleCaption;
+  // A row of `rows.rowOf` comes in the fill its rule draws the type in, as the key function reads it.
+  const fills = { palette: context.palette, types: [...new Set(drawn.map(({ type }) => type))] };
+  const ruleRowKey = byColor ? createRuleLegendCaptions(context.colorRules, fills) : legendRuleCaption;
   /** @type {Map<string, string | null>} */
   const keys = new Map();
   const generated = new Set();
@@ -1093,15 +1158,20 @@ export const resultLegendRowKeys = (state, mode, context, { byColor = true } = {
 // The place of each rule row in Python's Legend: the index of the first rule
 // drawn in the row of the key, by the key the rule table allocates to its
 // rule rows (`legendRowKeysOf`; prepare_legend_table walks the rules in table
-// order and skips a row it has drawn); -1 for a row no rule names.
-// `byColor`: as `legendRowKeysOf`.
+// order and skips a row it has drawn); -1 for a row no rule names. A rule
+// names each row it can draw in the type colors and drawn types `fills` give
+// (`ruleRowFills`). `byColor`: as `legendRowKeysOf`.
 /**
- * @param {readonly Partial<SpecificColorRule>[]} rules @param {{ byColor?: boolean }} [options]
+ * @param {readonly Partial<SpecificColorRule>[]} rules
+ * @param {import('./specific-color-rules.js').RuleFills} fills
+ * @param {{ byColor?: boolean }} [options]
  * @returns {(key: string) => number}
  */
-export const legendRuleOrder = (rules, { byColor = true } = {}) => {
-  const ruleRowKey = byColor ? createRuleLegendCaptions(rules) : legendRuleCaption;
-  return (key) => rules.findIndex((rule) => Boolean(legendRuleCaption(rule)) && ruleRowKey(rule) === key);
+export const legendRuleOrder = (rules, fills, { byColor = true } = {}) => {
+  const ruleRowKey = createRuleLegendCaptions(rules, fills);
+  /** @param {Partial<SpecificColorRule>} rule @param {string} key */
+  const names = (rule, key) => (byColor ? ruleRowFills(rule, fills).some((row) => ruleRowKey(row) === key) : legendRuleCaption(rule) === key);
+  return (key) => rules.findIndex((rule) => Boolean(legendRuleCaption(rule)) && names(rule, key));
 };
 
 // Whether the displayed Result shows the Legend rows a change of the row keys

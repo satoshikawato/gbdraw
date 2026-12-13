@@ -340,6 +340,8 @@ under "Cited ids without a record".
   - `tests/web/preview-item-popup.playwright.spec.js`
   - `tests/web/rule-matching.test.mjs`
   - `tests/web/specific-color-actions.test.mjs`
+  - `tests/web/specific-color-actions.test.mjs`
+  - `tests/web/specific-color-actions.test.mjs`
   - `tests/web/svg-result-ingestion.test.mjs`
 
 - [PD-OI-043](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-043-pure-pixel-track-text-inputs): Pure pixel track text inputs. ACCEPTED, concern `tracks.pixel-text-input-domain`, scenario revision 1.
@@ -439,6 +441,8 @@ under "Cited ids without a record".
   - `tests/web/preview-item-popup.test.mjs`
   - `tests/web/source-legend-reconciliation.playwright.spec.js`
   - `tests/web/specific-color-actions.test.mjs`
+  - `tests/web/specific-color-actions.test.mjs`
+  - `tests/web/specific-color-actions.test.mjs`
   - `tests/web/svg-result-ingestion.test.mjs`
 
 - [PD-OI-062](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-062-batch-live-edits-projected-on-result-mount): Batch live edits projected on Result mount. ACCEPTED, concern `web.batch.live-edit-projection`, scenario revision 1.
@@ -452,6 +456,8 @@ under "Cited ids without a record".
   - `tests/web/legend-sync.test.mjs`
   - `tests/web/live-generate-parity-legend.playwright.spec.js`
   - `tests/web/source-legend-reconciliation.playwright.spec.js`
+  - `tests/web/specific-color-actions.test.mjs`
+  - `tests/web/specific-color-actions.test.mjs`
   - `tests/web/specific-color-actions.test.mjs`
 
 - [PD-OI-064](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-064-canvas-padding-continuity-across-generate): Canvas padding continuity across Generate. ACCEPTED, concern `web.canvas.padding-continuity`, scenario revision 1.
@@ -479,6 +485,8 @@ under "Cited ids without a record".
   - `tests/web/live-setting-application.playwright.spec.js`
   - `tests/web/per-mode-results.playwright.spec.js`
   - `tests/web/source-legend-reconciliation.playwright.spec.js`
+  - `tests/web/specific-color-actions.test.mjs`
+  - `tests/web/specific-color-actions.test.mjs`
   - `tests/web/specific-color-actions.test.mjs`
 
 - [PD-OI-067](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-067-per-record-inferred-linear-definitions): Per-record inferred Linear definitions. ACCEPTED, concern `web.linear.file-default-definition`, scenario revision 4, supersedes scenario revision 1.
@@ -597,6 +605,8 @@ under "Cited ids without a record".
   - `tests/web/palette-default-colors.playwright.spec.js`
   - `tests/web/palette-default-colors.test.mjs`
   - `tests/web/popup-color-work.test.mjs`
+  - `tests/web/specific-color-actions.test.mjs`
+  - `tests/web/specific-color-actions.test.mjs`
   - `tests/web/specific-color-actions.test.mjs`
 
 - [PD-OI-089](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-089-default-colors-a-user-edits-win-over-the-palette): Default colors a user edits win over the palette. ACCEPTED, concern `web.default-colors-over-palette`, scenario revision 3, supersedes scenario revision 2.
@@ -977,6 +987,9 @@ under "Cited ids without a record".
 - [PD-OI-2193](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2193-load-drops-a-session-27-50-circular-requests-linear-comparisons-with-one-dialog-line): Load drops a Session 27-50 Circular request's Linear comparisons with one dialog line. ACCEPTED, concern `web.session.legacy-circular-linear-comparisons`, scenario revision 1.
 
 - [PD-OI-2194](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2194-leave-out-a-feature-density-track-that-no-feature-matches): Leave out a feature density track that no feature matches. ACCEPTED, concern `diagram-generation.feature-density-empty-track`, scenario revision 1.
+
+- [PD-OI-2201](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2201-the-types-palette-color-is-a-value-of-the-color-column): The type's palette color is a value of the color column. ACCEPTED, concern `styles.specific-color-type-color-value`, scenario revision 1.
+  - `tests/web/linear-multi-record.playwright.spec.js`
 
 ### Cited ids without a record
 
