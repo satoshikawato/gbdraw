@@ -3604,12 +3604,15 @@ def _assemble_one_circle(
     record_transforms: Sequence[RecordDisplayTransform] | None,
     record_presentations: Sequence[RecordPresentation] | None,
 ) -> Drawing:
-    """Draw ``records`` one after another on one circle: the one-record assembly of the first drawn record, with
-    the others on the same circle (``CircularRecordContext.one_circle``)."""
+    """Draw ``records`` one after another on one circle, in the drawn order the layout's positions give
+    (``_circular_drawn_order``, as the grid reads it): the one-record assembly of the first drawn record, with the
+    others on the same circle (``CircularRecordContext.one_circle``)."""
 
     transforms = tuple(bind_record_transforms(records, record_transforms))
+    units = record_units(records, transforms)
+    ordered_indices, _row_counts = _circular_drawn_order(records, layout.multi_record_positions)
     circle_layout = circle_units(
-        record_units(records, transforms),
+        [units[index] for index in ordered_indices],
         gap_degrees=layout.one_circle_gap_degrees,
         min_length_bp=layout.one_circle_min_length,
     )
