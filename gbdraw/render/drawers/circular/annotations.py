@@ -712,7 +712,10 @@ def circular_annotation_labels(
     a place where it keeps a letter. A label whose letters meet only leader
     lines there is drawn in front of them on a backing (``_backed``,
     CIR-RGN-FRONT) unless the backing would cover another label's letters or
-    backing. A label whose letters still meet a feature label's letters there
+    backing. A label that still overlaps an earlier label of this track has
+    that earlier label re-placed along its own region, the later one an
+    obstacle, kept when the track's overlaps fall
+    (``_TrackLabelPlacing.replaced``, OV-4108). A label whose letters still meet a feature label's letters there
     is reported
     (``CircularAnnotationLabels.over_feature_letters``); a label the feature
     labels then made way for is drawn at that place
@@ -782,53 +785,22 @@ def circular_annotation_labels(
     if obstacles is None:
         return CircularAnnotationLabels(tuple(label for _entry, label in kept), without_letters)
     room = max((_reach(label, inner_radius_px, outer_radius_px, outward) for _entry, label in kept), default=0.0)
-    placed: list[CircularAnnotationLabel] = []
-    index = _ObstacleIndex(obstacles)
-    overlapped: dict[str, frozenset[int]] = {}
-    over_letters: list[RegionLabelPlace] = []
-    other_places: dict[str, tuple[RegionLabelOtherPlace, ...]] = {}
-    made_way = {place.annotation_id: place.place_bp for place in obstacles.made_way}
-    for (annotation, label_at), default in kept:
-        # A place the feature labels made way at is kept while its letters still meet neither theirs nor an earlier
-        # region label's (a legend may have moved feature labels since); else the label moves along its region.
-        pinned = label_at(made_way[annotation.id] % max(1, record_length)) if annotation.id in made_way else None
-        # What the placed letters still overlap, without the clearance the places keep (OV-3015).
-        met = index.overlaps(pinned) if pinned is not None else None
-        ties: tuple[tuple[float, CircularAnnotationLabel], ...] = ()
-        if pinned is not None and met is not None and not (met.feature_letters or met.region_letters):
-            place, label = made_way[annotation.id], pinned
-        else:
-            place, label, ties = _along_region(
-                annotation,
-                default,
-                label_at,
-                record_length=record_length,
-                fits=lambda label: not label.keeps_no_letter
-                and _reach(label, inner_radius_px, outer_radius_px, outward) <= room + 1e-9,
-                conflicts=index.conflicts,
-                join_origin=track.join_origin,
-            )
-            met = index.overlaps(label)
-        if met.only_leaders:
-            # Only leader lines run behind the letters: the label is drawn in front of them on a backing that covers
-            # no other label's letters or backing (CIR-RGN-FRONT), and a leader behind it is no conflict.
-            backed = _backed(label, outward=outward)
-            behind = index.overlaps(replace(label, parts=backed.backing))
-            if not (behind.feature_letters or behind.region_letters):
-                label, met = backed, met._replace(met=frozenset())
-        overlapped[annotation.id] = met.met
-        if met.feature_letters:
-            over_letters.append(RegionLabelPlace(annotation.id, place))
-            other_places[annotation.id] = _other_places(annotation.id, met.met, ties, index, obstacles.clearance)
-        placed.append(label)
-        index.add(label)
+    placing = _TrackLabelPlacing(
+        tuple(_TrackLabelEntry(annotation, label_at, default) for (annotation, label_at), default in kept),
+        obstacles,
+        lambda label: not label.keeps_no_letter and _reach(label, inner_radius_px, outer_radius_px, outward) <= room + 1e-9,
+        record_length=record_length,
+        join_origin=track.join_origin,
+        outward=outward,
+    )
+    track_labels = placing.replaced()
     return CircularAnnotationLabels(
-        tuple(placed),
+        track_labels.drawn,
         without_letters,
-        overlapped,
-        {label.annotation_id: _kept_letters(label, obstacles.clearance) for label in placed},
-        tuple(over_letters),
-        other_places,
+        track_labels.overlapped,
+        {label.annotation_id: _kept_letters(label, obstacles.clearance) for label in track_labels.drawn},
+        track_labels.over_feature_letters,
+        track_labels.other_places,
     )
 
 
@@ -853,6 +825,144 @@ def _other_places(
         seen.add(overlaps.met)
         found.append(RegionLabelOtherPlace(RegionLabelPlace(annotation_id, place), _kept_letters(label, clearance)))
     return tuple(found)
+
+
+class _TrackLabelEntry(NamedTuple):
+    """One label of a track to place: its annotation, its letters at a place along the circle (``_label_at``), and
+    those letters at its midpoint."""
+
+    annotation: ResolvedRegionAnnotation
+    label_at: Callable[[float], CircularAnnotationLabel]
+    default: CircularAnnotationLabel
+
+
+class _TrackLabelPlacement(NamedTuple):
+    """A track's labels as one pass places them (``_TrackLabelPlacing.place``), in the track's order: the drawn
+    labels, what each still overlaps by annotation id (``CircularAnnotationLabels.overlapped``), and the places of
+    those whose letters meet a feature label's letters, with the other places of each of those
+    (``CircularAnnotationLabels.other_places``)."""
+
+    drawn: tuple[CircularAnnotationLabel, ...]
+    overlapped: dict[str, frozenset[int]]
+    over_feature_letters: tuple[RegionLabelPlace, ...]
+    other_places: dict[str, tuple[RegionLabelOtherPlace, ...]]
+
+    @property
+    def overlaps(self) -> int:
+        return sum(len(met) for met in self.overlapped.values())
+
+
+@dataclass(frozen=True)
+class _TrackLabelPlacing:
+    """How one record's track labels are placed off ``obstacles`` (``circular_annotation_labels``): each label in
+    the track's order moves along its own region (``_along_region``) to a place that ``fits`` its room, clear of the
+    obstacles and of the labels placed before it (OV-1173)."""
+
+    entries: tuple[_TrackLabelEntry, ...]
+    obstacles: CircularLabelObstacles
+    fits: Callable[[CircularAnnotationLabel], bool]
+    record_length: int
+    join_origin: bool
+    outward: bool
+
+    def _along(
+        self, entry: _TrackLabelEntry, conflicts: Callable[[CircularAnnotationLabel], int]
+    ) -> tuple[float, CircularAnnotationLabel, tuple[tuple[float, CircularAnnotationLabel], ...]]:
+        return _along_region(
+            entry.annotation,
+            entry.default,
+            entry.label_at,
+            record_length=self.record_length,
+            fits=self.fits,
+            conflicts=conflicts,
+            join_origin=self.join_origin,
+        )
+
+    def place(self, pins: Mapping[str, float]) -> _TrackLabelPlacement:
+        """One pass in the track's order; a label of ``pins`` (annotation id, place in bp) is drawn at its place."""
+
+        placed: list[CircularAnnotationLabel] = []
+        index = _ObstacleIndex(self.obstacles)
+        overlapped: dict[str, frozenset[int]] = {}
+        over_letters: list[RegionLabelPlace] = []
+        other_places: dict[str, tuple[RegionLabelOtherPlace, ...]] = {}
+        made_way = {place.annotation_id: place.place_bp for place in self.obstacles.made_way}
+        length = max(1, self.record_length)
+        for entry in self.entries:
+            annotation = entry.annotation
+            # A place the feature labels made way at is kept while its letters still meet neither theirs nor an
+            # earlier region label's (a legend may have moved feature labels since); else the label moves along its
+            # region.
+            pinned = entry.label_at(made_way[annotation.id] % length) if annotation.id in made_way else None
+            # What the placed letters still overlap, without the clearance the places keep (OV-3015).
+            met = index.overlaps(pinned) if pinned is not None else None
+            ties: tuple[tuple[float, CircularAnnotationLabel], ...] = ()
+            if annotation.id in pins:
+                place = pins[annotation.id]
+                label = entry.label_at(place % length)
+                met = index.overlaps(label)
+            elif pinned is not None and met is not None and not (met.feature_letters or met.region_letters):
+                place, label = made_way[annotation.id], pinned
+            else:
+                place, label, ties = self._along(entry, index.conflicts)
+                met = index.overlaps(label)
+            if met.only_leaders:
+                # Only leader lines run behind the letters: the label is drawn in front of them on a backing that
+                # covers no other label's letters or backing (CIR-RGN-FRONT), and a leader behind it is no conflict.
+                backed = _backed(label, outward=self.outward)
+                behind = index.overlaps(replace(label, parts=backed.backing))
+                if not (behind.feature_letters or behind.region_letters):
+                    label, met = backed, met._replace(met=frozenset())
+            overlapped[annotation.id] = met.met
+            if met.feature_letters:
+                over_letters.append(RegionLabelPlace(annotation.id, place))
+                other_places[annotation.id] = _other_places(
+                    annotation.id, met.met, ties, index, self.obstacles.clearance
+                )
+            placed.append(label)
+            index.add(label)
+        return _TrackLabelPlacement(tuple(placed), overlapped, tuple(over_letters), other_places)
+
+    def _earlier_moves(self, placement: _TrackLabelPlacement) -> list[tuple[str, float]]:
+        """For each earlier label of the track that a later one still overlaps, the place along its own region it
+        would take with every other drawn label, the later one included, as an obstacle (annotation id, place)."""
+
+        first = len(self.obstacles.labels)
+        made_way = {place.annotation_id for place in self.obstacles.made_way}
+        earlier = sorted(
+            {
+                at - first
+                for entry in self.entries
+                for at in placement.overlapped[entry.annotation.id]
+                if at >= first and self.entries[at - first].annotation.id not in made_way
+            }
+        )
+        moves: list[tuple[str, float]] = []
+        for at in earlier:
+            index = _ObstacleIndex(self.obstacles)
+            for other, label in enumerate(placement.drawn):
+                if other != at:
+                    index.add(label)
+            place, _label, _ties = self._along(self.entries[at], index.conflicts)
+            moves.append((self.entries[at].annotation.id, place))
+        return moves
+
+    def replaced(self) -> _TrackLabelPlacement:
+        """The labels placed in the track's order, then, while a later label still overlaps an earlier one, that
+        earlier label re-placed along its own region with the later one as an obstacle, kept only when the track's
+        overlaps fall (OV-4108). A track whose labels overlap nothing of their own is placed by one pass."""
+
+        pins: dict[str, float] = {}
+        placement = self.place(pins)
+        while placement.overlaps:
+            for annotation_id, place in self._earlier_moves(placement):
+                candidate = self.place({**pins, annotation_id: place})
+                if candidate.overlaps < placement.overlaps:
+                    pins, placement = {**pins, annotation_id: place}, candidate
+                    break
+            else:
+                break
+        return placement
 
 
 class CircularLaneLabels(NamedTuple):

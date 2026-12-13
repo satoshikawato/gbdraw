@@ -1568,6 +1568,70 @@ def test_circular_annotation_label_without_a_clear_place_takes_the_fewest_confli
 
 
 
+def _region_label_overlap_warnings(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    length: int,
+    regions: tuple[tuple[int, int, str, str], ...],
+) -> list[str]:
+    """The region label overlap warnings ``gbdraw circular`` prints for a record of ``length`` bp without features
+    drawn with ``regions`` (start, end, mark, label) as an overlay on the features slot."""
+
+    import sys
+
+    from gbdraw import cli
+
+    record = SeqRecord(Seq(("ACGT" * (length // 4 + 1))[:length]), id="r1", name="r1")
+    record.annotations.update(molecule_type="DNA", topology="circular")
+    gbk = tmp_path / "r1.gb"
+    SeqIO.write(record, gbk, "genbank")
+    table = tmp_path / "regions.tsv"
+    table.write_text(
+        "set_id\tid\trecord\tstart\tend\twraps_origin\tmark\tlabel\n"
+        + "".join(
+            f"regions\tregion{number}\tr1\t{start}\t{end}\t{'true' if start > end else 'false'}\t{mark}\t{label}\n"
+            for number, (start, end, mark, label) in enumerate(regions, start=1)
+        )
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "gbdraw", "circular", "--gbk", str(gbk), "-o", str(tmp_path / "figure"), "-f", "svg",
+            "--track_type", "tuckin", "--labels", "none", "--no-gc", "--no-skew", "--hide_scale", "--hide_definition",
+            "--annotation_table", str(table), "--circular_track_slot", "features:features",
+            "--circular_track_slot", "regions:annotations@set_id=regions,side=overlay,anchor_slot=features,layer=foreground,z=1",
+            "--circular_track_axis_index", "1",
+        ],
+    )
+    capsys.readouterr()
+    cli.main()
+    return [line for line in capsys.readouterr().err.splitlines() if "region label overlap" in line]
+
+
+def test_circular_region_label_moves_an_earlier_label_it_cannot_clear(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """OV-4108: "oper" (a region across the origin, placed first) stood at its midpoint and "terC", whose region is
+    too short to move along, was drawn over it. The earlier label moves along its own region, the later one an
+    obstacle: both are drawn clear and nothing warns."""
+
+    regions = ((3727, 68, "line", "oper"), (3742, 3747, "line", "terC"))
+    assert _region_label_overlap_warnings(tmp_path, monkeypatch, capsys, 3762, regions) == []
+
+
+def test_circular_region_label_that_no_place_clears_is_drawn_and_warned(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """OV-3008: a label too long to clear "terC" anywhere along its own region stays drawn over it, and the label
+    fit warning counts the one overlap."""
+
+    regions = ((3727, 68, "line", "operon terC region"), (3742, 3747, "line", "terC"))
+    (message,) = _region_label_overlap_warnings(tmp_path, monkeypatch, capsys, 3762, regions)
+    assert "(1 region label overlap)" in message
+
+
 def test_circular_region_label_over_a_feature_label_and_its_leader_counts_one_overlap() -> None:
     """OV-3016: a feature label and its leader line are one obstacle, as in Linear (one owner per label): a region
     label whose letters meet both counts one overlap, and two labels met count two."""
