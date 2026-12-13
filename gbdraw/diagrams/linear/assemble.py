@@ -8,7 +8,7 @@ This module was extracted from `gbdraw.linear_diagram_components` to improve coh
 
 from __future__ import annotations
 
-from gbdraw.features.placement import FeaturePlacementSlot
+from gbdraw.features.placement import FeaturePlacementSlot, with_label_edits
 from gbdraw.render_stages import render_stage
 from ...layout.linear_wrap import drawn_axis_length, refuse_feature_track_on_the_axis, refuse_wrapped_anchor_moves
 from ...render.track_slot_metadata import (
@@ -3084,7 +3084,15 @@ def _linear_feature_labels(
         configurators.feature,
         canvas_config,
         render_context=tracks.render_context,
-        precomputed_feature_dicts=tracks.record_feature_dicts,
+        # The feature layers hold the feature part only; the labels read each record's label edits, found by
+        # drawing position as the feature layers are (an empty tuple: no record has an edit).
+        precomputed_feature_dicts=[
+            with_label_edits(
+                features,
+                configurators.record_features[index] if index < len(configurators.record_features) else None,
+            )
+            for index, features in enumerate(tracks.record_feature_dicts)
+        ],
         orthogroup_label_eligibility=comparisons.orthogroup_label_eligibility,
         feature_lane_geometries=tracks.record_feature_lane_geometries,
         sequence_widths=frame.sequence_widths,

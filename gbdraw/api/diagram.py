@@ -177,7 +177,7 @@ from gbdraw.diagrams.linear.parts import (
 )
 from gbdraw.exceptions import LabelLayoutError, LabelsDoNotFitError, ValidationError
 from gbdraw.features.colors import build_default_color_map, build_specific_color_rules, is_type_color_value
-from gbdraw.features.placement import ResolvedRecordFeatureInputs
+from gbdraw.features.placement import ResolvedRecordFeatureInputs, feature_parts
 from gbdraw.features.visibility import (
     compile_feature_visibility_rules,
     read_feature_visibility_file,
@@ -2332,7 +2332,11 @@ def _feature_configurator(
     canvas_config: CircularCanvasConfigurator | LinearCanvasConfigurator,
     record_features: tuple[ResolvedRecordFeatureInputs, ...],
 ) -> FeatureDrawingConfigurator:
-    """The feature configurator of an assembly, from its resolved colors and feature visibility."""
+    """The feature configurator of an assembly, from its resolved colors and feature visibility.
+
+    It holds the feature part of ``record_features`` only: a stage keyed by it
+    is not rebuilt for a label edit.
+    """
 
     return FeatureDrawingConfigurator(
         color_table=features.color_table,
@@ -2345,7 +2349,7 @@ def _feature_configurator(
         specific_color_rules=features.specific_color_rules,
         default_color_map=features.default_color_map,
         canvas_config=canvas_config,
-        record_features=record_features,
+        record_features=feature_parts(record_features),
     )
 
 
@@ -2839,6 +2843,7 @@ def _linear_drawing_config(
     configurators = DiagramConfigurators(
         feature=feature_config, gc=gc_config, skew=skew_config, depth=depth_config,
         legend=LegendDrawingConfigurator(profile=profile, canvas_config=canvas_config),
+        record_features=inputs._resolved_record_features,
     )
     return _LinearDrawingConfig(canvas_config, configurators, blast_config, protein_identity_legend)
 
@@ -3400,7 +3405,8 @@ def _compose_circular_record(
     return _assemble_circular_diagram_result(
         canvas_config,
         DiagramConfigurators(
-            feature=feature_config, gc=windows.gc, skew=windows.skew, legend=legend_config, depth=windows.depth
+            feature=feature_config, gc=windows.gc, skew=windows.skew, legend=legend_config, depth=windows.depth,
+            record_features=inputs._resolved_record_features,
         ),
         CircularRecordData(
             gb_record=gb_record,

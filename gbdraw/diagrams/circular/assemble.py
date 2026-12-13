@@ -8,7 +8,7 @@ This module was extracted from `gbdraw.circular_diagram_components` to improve c
 
 from __future__ import annotations
 
-from gbdraw.features.placement import FeaturePlacementSlot, ResolvedRecordFeatureInputs
+from gbdraw.features.placement import FeaturePlacementSlot, ResolvedRecordFeatureInputs, with_label_edits
 
 import logging
 import math
@@ -3463,7 +3463,8 @@ def circular_labels(
 
     def state() -> _CircularLabelState:
         return _CircularLabelState(
-            feature_dict=feature_layers.foreground_features,
+            # The layers are built from the records' feature part; the labels read the label edits here.
+            feature_dict=with_label_edits(feature_layers.foreground_features, record_features),
             total_length=total_length,
             geometry=geometry,
             strandedness=profile.strandedness,
@@ -3751,15 +3752,26 @@ class _CircleFeatureLayers(NamedTuple):
 
     @classmethod
     def build(
-        cls, units: Sequence[_DrawnUnit], build_layers: Callable[[int, _DrawnUnit], FeatureBuildResult], *, shared: bool
+        cls,
+        units: Sequence[_DrawnUnit],
+        build_layers: Callable[[int, _DrawnUnit], FeatureBuildResult],
+        *,
+        shared: bool,
+        record_features: tuple[ResolvedRecordFeatureInputs, ...],
     ) -> _CircleFeatureLayers:
         """Each unit's layers from ``build_layers`` (its place in drawing order, the unit), merged when the units
-        share one circle (``shared``)."""
+        share one circle (``shared``). The merged layers carry each unit's label edits (``record_features``, one
+        per unit in drawing order): a shared circle places its labels from them."""
 
         unit_layers = tuple(build_layers(position, unit) for position, unit in enumerate(units))
         if not shared:
             return cls(unit_layers[0], unit_layers, None)
-        merged, keys = _merged_feature_layers(unit_layers)
+        merged, keys = _merged_feature_layers(tuple(
+            replace(layer, foreground_features=dict(with_label_edits(
+                layer.foreground_features, record_features[position] if position < len(record_features) else None
+            )))
+            for position, layer in enumerate(unit_layers)
+        ))
         return cls(merged, unit_layers, keys)
 
 
@@ -4118,7 +4130,9 @@ def add_record_on_circular_canvas(
         ) if feature_slot is not None else None),
         compute_label_text=compute_label_text,
     )
-    circle_layers = _CircleFeatureLayers.build(units, record_feature_layers, shared=one_circle is not None)
+    circle_layers = _CircleFeatureLayers.build(
+        units, record_feature_layers, shared=one_circle is not None, record_features=configurators.record_features
+    )
     feature_layers, unit_layers, unit_feature_keys = circle_layers
     # The layers the radial layout measures; the definition count reads their blocks (OV-2088).
     layout_feature_layers = feature_layers
@@ -4284,7 +4298,8 @@ def add_record_on_circular_canvas(
             resolved_feature_anchor_radius_px=resolved_feature_anchor_radius_px,
             feature_track_ratio_factor_override=feature_track_ratio_factor_override,
             feature_width_override_requested=feature_width_override_requested,
-            record_features=None if one_circle is not None else next(iter(configurators.feature.record_features or ()), None),
+            # A shared circle's merged layers carry their label edits already (``_CircleFeatureLayers.build``).
+            record_features=None if one_circle is not None else next(iter(configurators.record_features), None),
             # The radial replan reads the scalar axes and ticks only.
             radial_growth=CircularRadialGrowthInputs(
                 circular_preset=circular_preset,

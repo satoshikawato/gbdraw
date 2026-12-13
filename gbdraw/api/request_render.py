@@ -109,6 +109,7 @@ from gbdraw.features.overrides import (
 )
 from gbdraw.features.placement import (
     ResolvedRecordFeatureInputs,
+    feature_parts,
     read_feature_placement_table,
     resolve_record_feature_inputs,
 )
@@ -3068,7 +3069,8 @@ def _extract_linear_request_proteins(
             for item, _record in zip(provenance, records, strict=True)
         ),
         feature_visibility_rules=inputs.features.feature_visibility_rules,
-        feature_overrides=tuple(item.overrides for item in inputs.record_features) or None,
+        # The extraction reads only the Feature visibility edits: a label edit keeps it and the protein analysis.
+        feature_overrides=tuple(item.overrides for item in feature_parts(inputs.record_features)) or None,
         record_transforms=tuple(transforms),
     )
     if extraction.identity_manifest is None:
@@ -3750,14 +3752,16 @@ def build_prepared_interactive_context(
                 options.collinearity_search_scope
             )
         # Keyed by the annotation rows the context reads, by value: a Region
-        # Annotation style change keeps the context and the catalog.
+        # Annotation style change keeps the context and the catalog. It reads
+        # only the Feature visibility edits (``feature_part``): a label edit
+        # keeps the context, the catalog and its revision.
         return render_stage(
             "interactive_context",
             interactive_svg_context,
             tuple(prepared.records),
             selected_features_set=options.selected_features_set,
             feature_visibility_rules=inputs.features.feature_visibility_rules,
-            record_features=inputs.record_features,
+            record_features=feature_parts(inputs.record_features),
             specific_color_rules=inputs.features.specific_color_rules,
             orthogroups=computed_orthogroups,
             linear_rendered_feature_ids=prepared.mode == "linear",

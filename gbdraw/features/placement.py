@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+import copy
+from dataclasses import dataclass, field, replace
 from numbers import Integral
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
@@ -170,6 +171,67 @@ class ResolvedRecordFeatureInputs:
     @property
     def foreground(self) -> tuple[ResolvedFeaturePlacement, ...]:
         return tuple(item for item in self.placements if item.status == "foreground")
+
+    @property
+    def feature_part(self) -> ResolvedRecordFeatureInputs:
+        """What the features read: the placements and the Feature visibility edits, without the label edits.
+
+        The feature layers, the interactive context, the legend and every stage
+        keyed by the feature configurator take this part, so a label text or
+        Label visibility edit leaves their keys unchanged; the labels read the
+        label edits through ``with_label_edits``.
+        """
+
+        overrides = {
+            index: replace(override, label_visibility=None, label_text=None, default_label="")
+            for index, override in self.overrides.items()
+            if override.feature_visibility is not None
+        }
+        return ResolvedRecordFeatureInputs(self.record_key, self.placements, overrides)
+
+
+def feature_parts(
+    record_features: Sequence[ResolvedRecordFeatureInputs],
+) -> tuple[ResolvedRecordFeatureInputs, ...]:
+    """Each record's ``feature_part``, or ``()`` when none holds a placement or a Feature visibility edit.
+
+    ``()`` is what a request without identity inputs carries, so the first
+    label edit after such a request keeps the keys of what the features read.
+    """
+
+    parts = tuple(item.feature_part for item in record_features)
+    return parts if any(part.placements or part.overrides for part in parts) else ()
+
+
+def with_label_edits(
+    features: Mapping[str, FeatureObject],
+    record_features: ResolvedRecordFeatureInputs | None,
+) -> Mapping[str, FeatureObject]:
+    """The features as the labels read them: a feature with a label edit is a copy carrying its whole override.
+
+    The feature layers are built from ``feature_part`` and may be a stored
+    stage result, so they are not changed; the features without a label edit
+    are the same objects. ``features`` itself is returned when no feature has
+    a label edit.
+    """
+
+    if record_features is None:
+        return features
+    edits = {
+        index: override
+        for index, override in record_features.overrides.items()
+        if override.label_visibility is not None or override.label_text is not None
+    }
+    if not edits:
+        return features
+    labeled = dict(features)
+    for key, feature in features.items():
+        override = edits.get(feature.source_feature_index) if feature.source_feature_index is not None else None
+        if override is not None:
+            copied = copy.copy(feature)
+            copied.feature_override = override
+            labeled[key] = copied
+    return labeled
 
 
 @dataclass(frozen=True)

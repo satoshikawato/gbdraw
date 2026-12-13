@@ -1101,6 +1101,13 @@ def test_dormant_bindings_reserve_no_foreground_lane_and_reactivate(status):
         assert _assignments(_planned_layers(active))[target_index].requested_target == exact.target
 
 
+def _placement_record_key(record_features):
+    """The record a placement plan was given, or None when its drawing carries no feature inputs: a drawing
+    without a placement or a Feature visibility edit carries none (``feature_parts``)."""
+
+    return None if record_features is None else record_features.record_key
+
+
 @pytest.mark.parametrize("mode,direction", [("circular", "split"), ("linear", "overlay")])
 def test_actual_typed_build_transports_instance_context_and_custom_slot(monkeypatch, mode, direction):
     from gbdraw.features import placement
@@ -1127,7 +1134,7 @@ def test_actual_typed_build_transports_instance_context_and_custom_slot(monkeypa
 
     def capture(features, **kwargs):
         result = actual(features, **kwargs)
-        calls.append((kwargs["record_features"].record_key, kwargs["slot"], {
+        calls.append((_placement_record_key(kwargs["record_features"]), kwargs["slot"], {
             f.source_feature_index: f.placement for f in features.values()
         }))
         return result
@@ -1143,7 +1150,8 @@ def test_actual_typed_build_transports_instance_context_and_custom_slot(monkeypa
     assert paths["1"][0] == paths["2"][1]
     assert paths["1"][1] == paths["2"][0]
     assert paths["1"][0] != paths["1"][1]
-    assert [key for key, _, _ in calls] == ["left", "right"]
+    # A Circular record is drawn alone, so the record without a placement carries no feature inputs.
+    assert [key for key, _, _ in calls] == [None if mode == "circular" else "left", "right"]
     assert [slot.direction for _, slot, _ in calls] == [direction, direction]
     assert [(values[1].level, values[2].level) for _, _, values in calls] == [(0, 1), (1, 0)]
 
@@ -1229,7 +1237,7 @@ def test_circular_batch_uses_each_item_placement_context(monkeypatch):
 
     def capture(features, **kwargs):
         result = actual(features, **kwargs)
-        calls.append((kwargs["record_features"].record_key,
+        calls.append((_placement_record_key(kwargs["record_features"]),
                       [f.placement.level for f in features.values()]))
         return result
 
@@ -1245,7 +1253,8 @@ def test_circular_batch_uses_each_item_placement_context(monkeypatch):
     assert paths[0]["1"] == paths[1]["2"]
     assert paths[0]["2"] == paths[1]["1"]
     assert paths[0]["1"] != paths[0]["2"]
-    assert calls == [("left", [0, 1, 0]), ("right", [1, 0, 0])]
+    # Each item is drawn alone: the item without a placement carries no feature inputs.
+    assert calls == [(None, [0, 1, 0]), ("right", [1, 0, 0])]
 
 
 @pytest.mark.parametrize("mode,side,direction", [

@@ -272,6 +272,15 @@ def stroke_meets_ink(start: tuple[float, float], end: tuple[float, float], half_
     return bool(np.any(np.maximum(stroke_inner, ink_inner) <= np.minimum(stroke_outer, ink_outer)))
 
 
+def stroke_radial_reach(start: tuple[float, float], end: tuple[float, float], half_width: float) -> tuple[float, float]:
+    """The radii a straight stroke from ``start`` to ``end`` (``half_width`` to each side) stays between: every
+    point of it is within ``half_width`` of the segment. A ring of paint outside them cannot meet the stroke
+    (``stroke_meets_ink``), so a caller may skip that test."""
+
+    farthest = max(math.hypot(*start), math.hypot(*end))
+    return _segment_distance(start, end) - half_width, farthest + half_width
+
+
 def box_meets_ink(box: Aabb, inks: Sequence[CircularInk], *, threshold_px: float) -> bool:
     """Whether ``box`` (centred on the circle) reaches more than ``threshold_px`` into any of ``inks``."""
 
@@ -303,4 +312,5 @@ __all__ = [
     "paint_shows",
     "stroke_meets_ink",
     "stroke_pad_px",
+    "stroke_radial_reach",
 ]
