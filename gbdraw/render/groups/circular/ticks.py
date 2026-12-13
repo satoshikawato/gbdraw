@@ -16,14 +16,15 @@ from ....layout.circular import RadialBand
 from ....layout.circular_ink import CircularInk, CircularInkPolygon, CircularInkRing, stroke_meets_ink
 from ....render.drawers.circular.annotations import LeaderSegment
 from ....render.drawers.label_backing import BACKING_PADDING_EM, SectorBacking, sector_backing
-from ....render.group_content import GroupContent
+from ....render.group_content import GroupContent, ScaleMarksThinned
 from ....svg.circular_arcs import position_angle_rad, position_turn_rad
 from ....svg.ids import track_slot_svg_id
 from ....svg.circular_ticks import (
     CircularTickLabelGeometry,
     circular_tick_labels,
+    CircularMarkRing,
+    circular_scale_marks,
     circular_tick_marks,
-    get_circular_tick_intervals,
     generate_circular_tick_paths,
     generate_circular_tick_labels,
 )
@@ -167,14 +168,31 @@ class TickGroup:
         self.add_elements_to_group()
 
     def set_tick_size(self) -> None:
-        tick_large, tick_small = get_circular_tick_intervals(
-            self.scale_length,
-            manual_interval=self.manual_interval,
+        """The interval the large marks are drawn at and the bases they run over (``circular_scale_marks``)."""
+
+        ring = CircularMarkRing(
+            self.radius,
+            self.total_len,
+            self.track_type,
+            self.separate_strands,
+            self.tick_side,
+            self.tick_length_px,
+            float(self.tick_width),
+            float(self.geometry.radius),
+            self.length_threshold,
         )
-        self.tick_large: int = tick_large
-        self.tick_small: int = tick_small
+        scale_marks = circular_scale_marks(
+            ring,
+            self.manual_interval,
+            scale_length=self.scale_length,
+            extent=self.tick_extent,
+            closes=self.scale_length == self.total_len,
+        )
+        self.tick_large: int = scale_marks.interval
+        self.tick_extent = scale_marks.end
+        self.scale_marks_thinned = ScaleMarksThinned.of(self.manual_interval, self.tick_large, self.scale_length)
         if self.scale_length != self.total_len:
-            self.first_tick = tick_large
+            self.first_tick = self.tick_large
 
     def _tick_labels(self, ticks: list[int]) -> list[tuple[str, float, CircularTickLabelGeometry]]:
         return circular_tick_labels(
@@ -349,7 +367,7 @@ class TickGroup:
         """The group's content, its numbers and their backings, before any number is backed."""
 
         return TickSlotLayout(
-            GroupContent.of(self.tick_group),
+            GroupContent.of(self.tick_group, scale_marks_thinned=self.scale_marks_thinned),
             self.mark_count,
             self._numbers(),
             BACKING_PADDING_EM * float(self.font_size),

@@ -141,7 +141,7 @@ from gbdraw.labels.filtering import (
 )
 from gbdraw.labels.fit import WARN_SEARCH_SECONDS, LabelFitReport
 from gbdraw.legend.row_facts import LeftOutRecord, cover_records_left_out
-from gbdraw.layout.linear_multi_record import drawn_unit_rows, grid_display_pairs
+from gbdraw.layout.linear_multi_record import drawn_unit_rows, grid_display_pairs, record_key_at
 from gbdraw.layout.record_coordinates import RecordDisplayTransform
 from gbdraw.layout.record_transform import detected_topology, reads_over_origin, unset_record_transform
 from gbdraw.layout.record_units import left_off_circle, record_units
@@ -161,6 +161,7 @@ from gbdraw.layout.similarity_alignment import (
     resolve_similarity_alignment,
 )
 from gbdraw.render.formats import resolve_output_paths
+from gbdraw.render.group_content import drawn_scale_marks_thinned
 from gbdraw.render.interactive_context import (
     interactive_annotation_rows,
     interactive_svg_context,
@@ -187,7 +188,13 @@ from .diagram import (
     resolve_default_colors,
     resolve_feature_inputs,
 )
-from .input_summary import InputSummary, log_one_circle_omissions, source_record_subject, summarize_inputs
+from .input_summary import (
+    InputSummary,
+    log_one_circle_omissions,
+    source_record_subject,
+    summarize_inputs,
+    with_scale_marks_thinned,
+)
 from .io import load_render_gbks as load_gbks  # the render's reader; tests replace it under this name
 from .migration_report import SessionMigrationReport
 from .options import (
@@ -3518,17 +3525,17 @@ def _build_request_plan_diagram(
                     mode="circular",
                     request=item_plan.request,
                     records=item_plan.records,
-                    drawing=cover_records_left_out(
+                    drawing=(item_drawing := cover_records_left_out(
                         item_plan.build(label_fit_warn_search_seconds=label_fit_warn_search_seconds),
                         item_plan.inputs.records_left_out if item_plan.inputs is not None else (),
-                    ),
+                    )),
                     inputs=item_plan.inputs,
                     transforms=item_plan.transforms,
                     # Filled by CircularRequestPlan.__post_init__.
                     resolved_annotations=cast(
                         ResolvedAnnotationBundle, item_plan.resolved_annotations
                     ),
-                    input_summary=_plan_input_summary(item_plan),
+                    input_summary=_plan_input_summary(item_plan, item_drawing),
                 )
                 for item_plan in plan.item_plans()
             )
@@ -3624,16 +3631,18 @@ def _build_request_plan_diagram(
         losat_cache_entries=losat_cache_entries,
         losat_derived_cache_entries=losat_derived_cache_entries,
         protein_identity_manifest=protein_identity_manifest,
-        input_summary=_plan_input_summary(plan, linear_metadata),
+        input_summary=_plan_input_summary(plan, drawing, linear_metadata),
     )
 
 
 def _plan_input_summary(
     plan: CircularRequestPlan | LinearRequestPlan,
+    drawing: Drawing,
     linear_metadata: LinearDiagramMetadata | None = None,
 ) -> InputSummary:
-    """The input summary of a built plan, from the feature inputs and the track stack its drawing read, and what a
-    Linear drawing recorded: the rows its comparison tables kept and the record captions its rows left out."""
+    """The input summary of a built plan, from the feature inputs and the track stack its drawing read, the scale
+    marks ``drawing`` draws wider apart than asked, and what a Linear drawing recorded: the rows its comparison tables
+    kept and the record captions its rows left out."""
 
     slots = _plan_track_slots(plan)
     bundle = cast(ResolvedAnnotationBundle, plan.resolved_annotations)
@@ -3660,7 +3669,14 @@ def _plan_input_summary(
         annotation_sets_left_out=left_out,
         left_off_circle=_plan_records_left_off_circle(plan),
     )
-    return replace(summary, record_captions_left_out=captions_left_out, one_circle_omitted=omitted)
+    # The record keys the drawing's groups carry, of the drawn records in order: whose scale marks each fact is.
+    keys = [str(record_key_at(record, index)) for index, record in enumerate(plan.records)]
+    thinned = drawn_scale_marks_thinned(drawing, keys)
+    return replace(
+        with_scale_marks_thinned(summary, plan.records, plan.provenance, thinned),
+        record_captions_left_out=captions_left_out,
+        one_circle_omitted=omitted,
+    )
 
 
 def _plan_records_left_off_circle(plan: CircularRequestPlan | LinearRequestPlan) -> dict[int, int]:
