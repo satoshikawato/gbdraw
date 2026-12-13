@@ -520,8 +520,8 @@ def python_joined_rows(case: dict) -> dict[str, list]:
     drawn = [(feature_type, None if winner is None else rules[winner][1:]) for feature_type, winner in case["drawn"]]
     feature_rows = FeatureLegendRows.of(rules, drawn, palette)
     default_colors = pd.DataFrame(list(palette.items()), columns=["feature_type", "color"])
-    gc = GcContentLegendSource("GC", SeriesPaint(*(case["gc"] or ("#000000", "none", 0)), 1.0, None))
-    skew = GcSkewLegendSource("GC", SeriesPaint("#000000", "none", 0, 1.0, None))
+    gc = GcContentLegendSource("GC", SeriesPaint(*(case["gc"] or ("#000000", "none", 0)), 1.0, None, None))
+    skew = GcSkewLegendSource("GC", SeriesPaint("#000000", "none", 0, 1.0, None, None))
     source = FeatureLegendSource(
         color_table=pd.DataFrame(rules, columns=["feature_type", "caption", "color"]) if rules else None,
         default_colors=default_colors, block_stroke_color=block_stroke[0], block_stroke_width=block_stroke[1],
