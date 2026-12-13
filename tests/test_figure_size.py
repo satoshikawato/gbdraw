@@ -1121,12 +1121,16 @@ def _composition_metadata(svg: str) -> dict:
 
 
 def test_only_a_sized_figure_carries_its_requested_canvas_in_the_composition_metadata() -> None:
-    """Section 6: the Web replans a Legend edit within the requested canvas; Auto metadata keeps its keys and bytes."""
+    """Section 6: the Web replans a Legend edit within the requested canvas; an Auto figure carries no requestedCanvas.
+
+    Its other keys are the Auto set, with the recorded Legend box (legendLocalBounds) the Owner accepted on 2026-12-13;
+    this figure has no title and no overlay obstacles, so titleLocalBounds and overlayObstacleLocalBounds are absent.
+    """
 
     auto = _composition_metadata(gbdraw.draw_linear(_mito()).to_svg())
     assert "requestedCanvas" not in auto
-    assert sorted(auto) == ["legend", "legendReflow", "legendSide", "lengthBar", "overlayObstacles", "overlayPolicy",
-                            "primary", "spacing", "title", "titleSide"]
+    assert sorted(auto) == ["legend", "legendLocalBounds", "legendReflow", "legendSide", "lengthBar",
+                            "overlayObstacles", "overlayPolicy", "primary", "spacing", "title", "titleSide"]
     sized = _composition_metadata(
         gbdraw.draw_linear(_mito(), options=gbdraw.LinearOptions(figure_width="180mm")).to_svg())
     assert sized["requestedCanvas"] == {"widthPx": pytest.approx(MM_180_PX), "heightPx": None}

@@ -963,4 +963,4 @@ def test_linear_figure_bound_is_the_drawn_scalar_axis_tick_labels() -> None:
     _definition_right, axis_label_left = _drawn_text_edges(drawing.tostring(), cfg, composed=False)
 
     assert axis_label_left
-    assert applied_composition_plan(drawing).primary_local_bounds.min_x == pytest.approx(min(axis_label_left))
+    assert applied_composition_plan(drawing).placement_for("primary").local_bounds.min_x == pytest.approx(min(axis_label_left))
