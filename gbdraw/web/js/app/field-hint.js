@@ -344,10 +344,9 @@ const showCutText = () => {
     if (!holder || whole === null) continue;
     if (!shown) {
       const element = document.createElement('div');
-      element.className = 'ui-tooltip';
+      element.className = 'ui-tooltip is-whole-text';
       element.setAttribute('role', 'tooltip');
       element.setAttribute('aria-hidden', 'true');
-      element.style.whiteSpace = 'pre-line';
       document.body.append(element);
       shown = { element, holder };
     }

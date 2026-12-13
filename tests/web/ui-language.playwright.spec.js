@@ -880,6 +880,13 @@ test('a cut file name or record ID shows whole in the house tooltip on pointer a
   const tip = page.locator('.ui-tooltip');
   const name = `${'a-genbank-file-name-much-longer-than-its-row-'.repeat(3)}.gb`;
   const ids = [1, 2].map((n) => `A_RECORD_ID_MUCH_LONGER_THAN_THE_RECORD_LIST_ROW_HOLDS_${'X'.repeat(40)}_${n}`);
+  // An ID with no break point stays inside the tooltip's box, and the box inside the window (OV-4018).
+  const tipFits = () => tip.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    return { textInsideBox: element.scrollWidth <= element.clientWidth,
+      boxInsideWindow: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight };
+  });
+  const fits = { textInsideBox: true, boxInsideWindow: true };
   const record = (id) => [`LOCUS       ${id} 120 bp    DNA     linear   SYN 30-SEP-2026`, 'DEFINITION  cut text fixture.',
     `ACCESSION   ${id}`, `VERSION     ${id}`, 'FEATURES             Location/Qualifiers', '     source          1..120',
     'ORIGIN', `        1 ${'acgtacgtac '.repeat(6).trim()}`, `       61 ${'acgtacgtac '.repeat(6).trim()}`, '//', ''].join('\n');
@@ -906,6 +913,7 @@ test('a cut file name or record ID shows whole in the house tooltip on pointer a
   await topology.focus();
   await expect.soft(tip, 'keyboard focus on the topology checkbox shows the cut record ID it describes whole')
     .toContainText(ids[0]);
+  expect.soft(await tipFits(), 'the record ID shown on focus stays inside the tooltip').toEqual(fits);
   await topology.evaluate((checkbox) => checkbox.blur());
   await expect.soft(tip, 'the focus gone: no tooltip').toHaveCount(0);
   await page.locator('[data-record-list-open=circular]').click();
@@ -915,12 +923,19 @@ test('a cut file name or record ID shows whole in the house tooltip on pointer a
   await expect.soft(row.locator('span'), 'the cut record ID has no title').not.toHaveAttribute('title');
   await row.locator('span').hover();
   await expect.soft(tip, 'the pointer on a cut record ID shows it whole').toHaveText(ids[0]);
+  expect.soft(await tipFits(), 'the record ID shown on pointer stays inside the tooltip').toEqual(fits);
   await page.mouse.move(0, 0);
   await expect.soft(tip, 'the pointer gone: no tooltip').toHaveCount(0);
   await row.locator('input').focus();
   await expect.soft(tip, 'keyboard focus on the row\'s checkbox shows its cut record ID whole').toHaveText(ids[0]);
   await page.keyboard.press('Tab');
   await expect.soft(tip, 'focus on the next row shows its record ID').toHaveText(ids[1]);
+  expect.soft(await tipFits(), 'the next record ID stays inside the tooltip').toEqual(fits);
+  // At a phone width the tooltip is narrower than the window and stays inside it.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await row.locator('input').focus();
+  await expect.soft(tip, 'at a phone width, focus on the row shows its record ID').toHaveText(ids[0]);
+  expect.soft(await tipFits(), 'at a phone width, the record ID stays inside the tooltip and the window').toEqual(fits);
 });
 
 // Each locale row names its text style (UI_LOCALES textStyle), and the page

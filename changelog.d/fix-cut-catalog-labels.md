@@ -5,6 +5,8 @@
   now shows its whole text in a tooltip on pointer and on keyboard focus. A file name, record ID, query, track ID, group
   name or other name from your files that ends with an ellipsis shows whole in the same tooltip on pointer, and on keyboard
   focus of its row or of a checkbox, field or button in that row, which screen readers now read together with the name.
+  The tooltip takes more width for a long name, without leaving the window, and a name with no space or hyphen that is
+  still too long wraps inside the tooltip instead of running past its edge.
 - Fixed: in the Web app, the Preset scheme, Record size mode, title Position, Label rendering and color mode menus show
   their chosen option whole in every interface language; a row that cannot hold it wraps instead of cutting the text.
 - Fixed: in the Web app, an empty field's automatic value (Auto (by genome size), by record length (auto), 14 px (auto)

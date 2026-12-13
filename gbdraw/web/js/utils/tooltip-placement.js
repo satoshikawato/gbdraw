@@ -1,7 +1,8 @@
 // @ts-check
 // Where the house tooltip (`.ui-tooltip`, css/tailwind.input.css) sits: centred
 // above its anchor at viewport coordinates, moved sideways only as far as it
-// takes to keep the shown tooltip 15 px inside the viewport's sides, and below
+// takes to keep the shown tooltip 15 px inside the viewport's sides (centred in
+// the viewport when it is wider than the room that leaves), and below
 // the anchor when the anchor is within 60 px of the top (header and browser
 // frame) or the tooltip would not fit above (OV-2449: a long timing note). A help tip (HelpTip, components.js) and the whole hint of
 // a cut field (app/field-hint.js) are placed here.
@@ -35,7 +36,8 @@ export const placeTooltip = (anchor, tooltip, viewportWidth) => {
   const [width, height] = tooltip ? [tooltip.offsetWidth, tooltip.offsetHeight] : [0, 0];
   const halfWidth = width / 2 + SIDE_GAP;
   let left = anchor.left + anchor.width / 2;
-  if (left < halfWidth) left = halfWidth;
+  if (2 * halfWidth > viewportWidth) left = viewportWidth / 2;
+  else if (left < halfWidth) left = halfWidth;
   else if (left > viewportWidth - halfWidth) left = viewportWidth - halfWidth;
   const below = anchor.top < 60 || anchor.top - GAP - height < 8;
   return {
