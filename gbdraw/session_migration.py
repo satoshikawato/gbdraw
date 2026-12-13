@@ -26,6 +26,7 @@ from gbdraw.session_io import (
     CANONICAL_SESSION_MIN_VERSION,
     CURRENT_AUTHORITY_SESSION_MIN_VERSION,
     FLAT_DRAFT_TOP_LEVEL_FIELDS,
+    MODE_SCOPED_SESSION_MAX_VERSION,
     MODE_SCOPED_SESSION_MIN_VERSION,
     RECORD_SOURCE_SLOT_FIELDS,
     RETIRED_RENDERED_ID_FEATURE_FIELDS,
@@ -186,6 +187,15 @@ def _project_web_file_inventory(
 # Circular record's file, and the file of the i-th record of a Circular composite (``c_gb.components[i]``).
 _LINEAR_FILE_BINDING_SLOT = re.compile(r"(?:files\.)?linearSeqs\[(\d+)\]\.(gb|gff|fasta)")
 _CIRCULAR_FILE_BINDING_SLOT = re.compile(r"(?:files\.)?c_(gb|gff|fasta)(?:\.components\[(\d+)\])?")
+# The table slots of a CLI file binding and, for each, the ``renderRequest.diagramOptions`` references of the table the
+# request reads from that file (the CLI writer stores the table derived from it, under another resource than the file's).
+_CLI_TABLE_BINDING_SLOT = re.compile(r"(?:files\.)?(d_color|t_color|whitelist|qualifier_priority)")
+_REQUEST_TABLE_REFS: Mapping[str, tuple[tuple[str, ...], ...]] = {
+    "d_color": (("colors", "defaultColorsFile"), ("colors", "defaultColors")),
+    "t_color": (("colors", "colorTableFile"), ("colors", "colorTable")),
+    "whitelist": (("labelWhitelistTable",), ("labelWhitelistFile",)),
+    "qualifier_priority": (("qualifierPriorityTable",), ("qualifierPriorityFile",)),
+}
 
 
 def _each_binding_name(value: object) -> Iterator[tuple[str, str]]:
@@ -211,21 +221,60 @@ def _binding_names(value: object, names: dict[str, str]) -> None:
         names.setdefault(resource_id, name)
 
 
-def _cli_binding_names(session: Mapping[str, object]) -> dict[str, str]:
-    """The record files a CLI file binding of the Session names by its slot (written by first-parent ``main``
-    10d3a3d28, be13a5c03, 6b89c7814 for Sessions 31-33, and the CLI writer of Sessions 40-44): the slot's input
-    is the CLI input of that position (:func:`cli_input_record_key`), the Circular one the first."""
+def _request_table_resource_id(request: object, slot: str) -> str | None:
+    """The resource of the table the render request ``request`` reads for the CLI table ``slot``, or None."""
 
-    invocation, request = session.get("cliInvocation"), session.get("renderRequest")
+    for path in _REQUEST_TABLE_REFS[slot]:
+        value: object = request.get("diagramOptions") if isinstance(request, Mapping) else None
+        for key in path:
+            value = value.get(key) if isinstance(value, Mapping) else None
+        resource_id = value.get("resourceId") if isinstance(value, Mapping) else None
+        if isinstance(resource_id, str) and resource_id:
+            return resource_id
+    return None
+
+
+def _cli_file_bindings(session: Mapping[str, object]) -> list[tuple[str, str]]:
+    """The slot and the file name of each named CLI file binding of the Session (``cliInvocation.fileBindings``)."""
+
+    invocation = session.get("cliInvocation")
     bindings = invocation.get("fileBindings") if isinstance(invocation, Mapping) else None
-    records = request.get("records") if isinstance(request, Mapping) else None
-    if not isinstance(bindings, list) or not isinstance(records, list):
-        return {}
+    return [
+        (str(binding.get("slot") or ""), binding["name"])
+        for binding in (bindings if isinstance(bindings, list) else ())
+        if isinstance(binding, Mapping) and isinstance(binding.get("name"), str) and binding["name"]
+    ]
+
+
+def cli_table_file_names(session: Mapping[str, object]) -> dict[str, str]:
+    """The file each table option of the Session's command (``-d``, ``-t``, ``--label_whitelist``,
+    ``--qualifier_priority``) read, by the resource of the table the request reads from it. The CLI writer stores
+    these names in ``webFiles.resourceOriginalNames``, as Web Generate stores the name of a table's card file: a
+    later Web Save keeps them, while the slot's Web binding follows the File card."""
+
+    request = session.get("renderRequest")
     names: dict[str, str] = {}
-    for binding in bindings:
-        if not isinstance(binding, Mapping) or not isinstance(binding.get("name"), str) or not binding["name"]:
-            continue
-        slot = str(binding.get("slot") or "")
+    for slot, name in _cli_file_bindings(session):
+        if (table := _CLI_TABLE_BINDING_SLOT.fullmatch(slot)) and (
+            table_id := _request_table_resource_id(request, table.group(1))
+        ):
+            names.setdefault(table_id, name)
+    return names
+
+
+def _cli_binding_names(session: Mapping[str, object]) -> dict[str, str]:
+    """The files a CLI file binding of the Session names by its slot (written by first-parent ``main``
+    10d3a3d28, be13a5c03, 6b89c7814 for Sessions 31-33, cdd310134 for Session 39, the CLI writer of Sessions 40-44,
+    and the v0.14.5 CLI for Session 50): a record slot's input is the CLI input of that position
+    (:func:`cli_input_record_key`), the Circular one the first; a table slot's file is the table the request reads
+    (:func:`cli_table_file_names`)."""
+
+    request = session.get("renderRequest")
+    records = request.get("records") if isinstance(request, Mapping) else None
+    if not isinstance(records, list):
+        return {}
+    names = cli_table_file_names(session)
+    for slot, name in _cli_file_bindings(session):
         if linear := _LINEAR_FILE_BINDING_SLOT.fullmatch(slot):
             index, field_name = int(linear.group(1)), linear.group(2)
         elif circular := _CIRCULAR_FILE_BINDING_SLOT.fullmatch(slot):
@@ -233,7 +282,7 @@ def _cli_binding_names(session: Mapping[str, object]) -> dict[str, str]:
         else:
             continue
         if resource_id := record_file_resource_id(records, cli_input_record_key(index), field_name):
-            names.setdefault(resource_id, binding["name"])
+            names.setdefault(resource_id, name)
     return names
 
 
@@ -271,9 +320,9 @@ def _without_resource_id_prefix(resource_id: str, name: str) -> str:
 
 def loaded_resource_file_name(resource_id: str, stored_name: str, original: object = None, *, cli_name: str = "") -> str:
     """The name Web Load gives the file of a resource where no Web file binding names it (``loadedResourceFileName``
-    in ``services/loaded-resource-names.js``): its ``webFiles.resourceOriginalNames`` entry ``original``, else (a
-    Session 31-45, which Python moves to the current writer) ``cli_name``, the CLI file binding of its record slot,
-    else its stored name without the "<resource ID>-" prefix its writer gave it."""
+    in ``services/loaded-resource-names.js``): its ``webFiles.resourceOriginalNames`` entry ``original``, else
+    (:func:`reads_cli_file_bindings`) ``cli_name``, the CLI file binding of its record or table slot, else its stored
+    name without the "<resource ID>-" prefix its writer gave it."""
 
     return (original if isinstance(original, str) else "") or cli_name or _without_resource_id_prefix(
         resource_id, stored_name,
@@ -307,14 +356,26 @@ def held_resource_names(
     }
 
 
-def drawing_loaded_resource_names(view: Mapping[str, object]) -> dict[str, str]:
-    """:func:`loaded_resource_names` of one drawing's view (of a Session 51, or a Session 31-50): a Session 31-45 is
-    read as Web Load reads Python's move of it to the current writer (OV-3660), with its CLI file bindings."""
+def reads_cli_file_bindings(view: Mapping[str, object]) -> bool:
+    """Whether Web Load names the files of one drawing's view (of a Session 51, or a Session 31-50) by its CLI file
+    bindings where no other name is stored (:func:`loaded_resource_names` with ``cli_file_bindings``): a Session 31-45,
+    which Python moves to the current writer (OV-3660), and a Session 46-50 that stores no file name (a CLI Session),
+    whose Web Load stores the names Python gives (:func:`gbdraw.session.mode_scoped_file_names`). The Web names the
+    files of any other Session itself, and reads no CLI file binding."""
 
     version = view.get("version")
-    return loaded_resource_names(
-        view, cli_file_bindings=isinstance(version, int) and version < MODE_SCOPED_SESSION_MIN_VERSION,
+    if not isinstance(version, int):
+        return False
+    return version < MODE_SCOPED_SESSION_MIN_VERSION or (
+        version <= MODE_SCOPED_SESSION_MAX_VERSION and not _stored_original_names(view.get("webFiles"))
     )
+
+
+def drawing_loaded_resource_names(view: Mapping[str, object]) -> dict[str, str]:
+    """:func:`loaded_resource_names` of one drawing's view (of a Session 51, or a Session 31-50), with its CLI file
+    bindings where Web Load reads them (:func:`reads_cli_file_bindings`)."""
+
+    return loaded_resource_names(view, cli_file_bindings=reads_cli_file_bindings(view))
 
 
 def loaded_resource_names(session: Mapping[str, object], *, cli_file_bindings: bool) -> dict[str, str]:
@@ -322,14 +383,17 @@ def loaded_resource_names(session: Mapping[str, object], *, cli_file_bindings: b
     the request decoder reads a file's name rules from (a depth file named .bed) and the replay's input summary
     shows (OV-3660, OV-3686).
 
-    Each resource is named in the order Web Load names it (``resolveResourceFile`` in
-    ``services/session-request.js``): by the name its Web file binding gives it, else
-    (:func:`loaded_resource_file_name`) by its ``webFiles.resourceOriginalNames`` entry, else (``cli_file_bindings``:
-    a Session 31-45, which Python moves to the current writer for Web Load) by the CLI file binding of its record
-    slot, else by its stored name without the "<resource ID>-" prefix its writer gave it (Sessions 31-33 stored no
-    name: 06e131414 added them for Session 34). A resource that gets no name is left out. The Web also takes the base
-    name of each name and drops control characters (``normalizeOriginalResourceName``); its writer stores names so,
-    and this function returns them as stored.
+    Each resource is named in the order Web Load names it (``resolveResourceFile`` and, for a table the request
+    reads, ``requestTableFile`` in ``services/session-request.js``): by the name its Web file binding gives it, else
+    (:func:`loaded_resource_file_name`) by its ``webFiles.resourceOriginalNames`` entry (the CLI writer stores the
+    file each table option read, :func:`cli_table_file_names`), else (``cli_file_bindings``: a Session 31-45, which
+    Python moves to the current writer for Web Load, storing these names, and a Session 46-50 that stores no name,
+    whose Web Load stores them, :func:`gbdraw.session.mode_scoped_file_names`; :func:`reads_cli_file_bindings`) by
+    the CLI file binding of its record or table slot, else by its stored name without the "<resource ID>-" prefix
+    its writer gave it (Sessions 31-33 stored no name: 06e131414 added them for Session 34). The Web reads no CLI
+    file binding. A resource that gets no name is left out. The Web also takes the base name of each name and drops
+    control characters (``normalizeOriginalResourceName``); its writer stores names so, and this function returns
+    them as stored.
     """
 
     web_files, resources = session.get("webFiles"), session.get("resources")
@@ -1082,11 +1146,13 @@ __all__ = [
     "DraftMigrationRepair",
     "DraftMigrationReport",
     "LegacySourceRead",
+    "cli_table_file_names",
     "drawing_loaded_resource_names",
     "held_resource_names",
     "legacy_source_reads",
     "loaded_resource_display_names",
     "loaded_resource_names",
+    "reads_cli_file_bindings",
     "record_file_resource_id",
     "loaded_resource_file_name",
     "log_session_draft_migration",

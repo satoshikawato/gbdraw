@@ -39,6 +39,7 @@ from gbdraw.session_io import (  # noqa: E402
     CURRENT_SESSION_VERSION,
     DRAWINGS_SESSION_MIN_VERSION,
     LOSAT_DERIVED_CACHE_SCHEMA,
+    MODE_SCOPED_SESSION_VERSIONS,
     PROTEIN_IDENTITY_MANIFEST_SCHEMA,
     SessionFileBinding,
     _write_validated_session_file,
@@ -52,7 +53,7 @@ from gbdraw.session_io import (  # noqa: E402
     written_file_metadata,
 )
 from gbdraw.session_container import is_session_container, read_session_container, write_session_container  # noqa: E402
-from gbdraw.session import _keep_resources, _resource_original_names  # noqa: E402
+from gbdraw.session import _keep_resources, _resource_original_names, mode_scoped_file_names  # noqa: E402
 from gbdraw.session_drawings import (  # noqa: E402
     _drawing_view,
     active_session_drawing,
@@ -1182,14 +1183,15 @@ def _canonicalize_recorded_cli_invocation(
 def _read_session_file(session_path: Path) -> dict[str, Any]:
     """A Session file, or an older JSON Session, as one JSON payload whose
     resources hold their bytes (base64), the form this tool and the
-    publication bridge (``tools/publish_gallery_session.mjs``) edit.
+    publication bridge (``tools/publish_gallery_session.mjs``) edit. A
+    Session 46-50 stores the names Web Load stores (:func:`_with_mode_scoped_file_names`).
     """
 
     with session_path.open("rb") as session_file:
         head = session_file.read(4)
     if not is_session_container(head):
         payload = session_path.read_bytes()
-        return json.loads(gzip.decompress(payload) if payload[:2] == b"\x1f\x8b" else payload)
+        return _with_mode_scoped_file_names(json.loads(gzip.decompress(payload) if payload[:2] == b"\x1f\x8b" else payload))
     container = read_session_container(session_path)
     document = dict(container.document)
     resources = {}
@@ -1197,6 +1199,20 @@ def _read_session_file(session_path: Path) -> dict[str, Any]:
         with container.resource(resource_id).open_bytes() as stream:
             resources[resource_id] = _embedded_descriptor(descriptor, stream.read())
     return {**document, "resources": resources}
+
+
+def _with_mode_scoped_file_names(payload: dict[str, Any]) -> dict[str, Any]:
+    """``payload`` (a JSON Session) storing, if it is a Session 46-50 that stores no file name (a CLI Session), the
+    name each file is shown by, as Web Load stores it: the file the command read for each table
+    (:func:`gbdraw.session.mode_scoped_file_names`)."""
+
+    if payload.get("version") not in MODE_SCOPED_SESSION_VERSIONS:
+        return payload
+    names = mode_scoped_file_names(_session_document(payload))
+    if not names:
+        return payload
+    web_files = payload.get("webFiles")
+    return {**payload, "webFiles": {**(web_files if isinstance(web_files, Mapping) else {}), "resourceOriginalNames": names}}
 
 
 def _embedded_descriptor(descriptor: Mapping[str, Any], data: bytes) -> dict[str, Any]:
