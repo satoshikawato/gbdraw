@@ -1445,3 +1445,17 @@ def test_a_session_request_layout_that_is_not_an_object_holds_no_alignment(tmp_p
         load_session_document(path)
     except ValidationError as refused:
         assert _web_error(refused)["code"] not in {"UNKNOWN", "VALIDATION_UNCLASSIFIED"}
+
+
+def _v41_resource(data: dict) -> dict:
+    return data["resources"]["resource-0001"]
+
+
+@pytest.mark.parametrize("encoding", ({}, [], "base32", None), ids=("object", "list", "unknown", "null"))
+def test_a_session_resource_of_an_unsupported_encoding_is_refused(tmp_path: Path, encoding) -> None:
+    path = _edited_v41_session(tmp_path, lambda data: _v41_resource(data).update(encoding=encoding))
+
+    with pytest.raises(SessionResourceError) as refused:
+        load_session_document(path)
+
+    assert str(refused.value) == f"Canonical resource 'resource-0001' has unsupported encoding {encoding!r}."

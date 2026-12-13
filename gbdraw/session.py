@@ -2689,7 +2689,8 @@ def _check_embedded_resource(resource_id: object, entry: Mapping[str, object]) -
             f"Canonical resource {resource_id!r} has unknown field(s): " + ", ".join(sorted(unknown)) + "."
         )
     encoding = entry.get("encoding")
-    if encoding not in {"base64", DEPTH_FILE_ENCODING}:
+    # A tuple compares by equality: a stored encoding need not be hashable.
+    if encoding not in ("base64", DEPTH_FILE_ENCODING):
         raise SessionResourceError(
             f"Canonical resource {resource_id!r} has unsupported encoding {encoding!r}."
         )
