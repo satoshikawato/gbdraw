@@ -2,6 +2,7 @@ import math
 import random
 import re
 import warnings
+from collections.abc import Sequence
 from pathlib import Path
 from typing import NamedTuple
 
@@ -1627,11 +1628,16 @@ _LAMBDA_REGIONS = (
 
 
 def _lambda_region_passes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, labels: str, rows: tuple[tuple[str, int, int, str, int, str], ...]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    labels: str,
+    rows: tuple[tuple[str, int, int, str, int, str], ...],
+    arguments: Sequence[str] | None = None,
 ) -> tuple[list[tuple], list]:
     """Each placement of the region labels when lambda is drawn with ``rows`` (id, start, end, label, font size,
-    orientation) as outside region labels: the feature labels as obstacles, the drawn region labels by slot, and what
-    they could not draw clear (``_RecordRegionLabels.place``); and the warnings."""
+    orientation) as outside region labels, or with the command line ``arguments`` instead: the feature labels as
+    obstacles, the drawn region labels by slot, and what they could not draw clear (``_RecordRegionLabels.place``);
+    and the warnings."""
 
     import gbdraw.api.diagram as api_diagram
     import gbdraw.diagrams.circular.assemble as circular_assemble
@@ -1675,9 +1681,15 @@ def _lambda_region_passes(
                 [
                     "--gbk", str(Path(__file__).parent / "test_inputs" / "NC_001416.gb"),
                     "--labels", labels,
-                    "--annotation_table", str(table),
-                    "--circular_track_slot", "features:features",
-                    "--circular_track_slot", "regions:annotations@set_id=regions,side=outside",
+                    *(
+                        arguments
+                        if arguments is not None
+                        else (
+                            "--annotation_table", str(table),
+                            "--circular_track_slot", "features:features",
+                            "--circular_track_slot", "regions:annotations@set_id=regions,side=outside",
+                        )
+                    ),
                     "-f", "svg", "-o", str(tmp_path / "lambda"),
                 ]
             )
@@ -1855,6 +1867,40 @@ def test_circular_feature_labels_keep_no_way_that_moves_another_region_label_ove
     assert len(passes) >= 2
     first, drawn_counts = _region_label_overlaps(passes[0]), _region_label_overlaps(passes[-1])
     assert all(drawn_counts[id_] <= first[id_] for id_ in first), (first, drawn_counts)
+
+
+def test_circular_region_label_takes_a_place_of_its_fewest_conflicts_where_the_feature_labels_make_way(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """OV-2041, CIR-RGN-YIELD: on lambda with an inside region track under the inner labels, every place along "Late
+    region" meets one inner label's letters. At the place nearest its midpoint the feature labels could not make way
+    ("AAA family ATPase" can move neither inward, onto "Early", nor outward, onto "HNH endonuclease"), so the label
+    was drawn over "AAA family ATPase" and warned. Another place along its region with as few conflicts lets the
+    feature labels make way: the label is drawn there, clear of every feature label's letters, and nothing warns."""
+
+    from gbdraw.layout.text_geometry import convex_polygons_intersect
+
+    inputs = Path(__file__).parent / "test_inputs"
+    passes, caught = _lambda_region_passes(
+        tmp_path,
+        monkeypatch,
+        "both",
+        (),
+        (
+            "--annotation_table", str(inputs / "lambda_wrap_regions.tsv"), "--track_type", "spreadout",
+            "--circular_track_slot", "features:features", "--circular_track_slot", "ticks:ticks@side=inside",
+            "--circular_track_slot", "regions:annotations@set_id=regions,side=inside,overflow=compress",
+            "--circular_track_slot", "gc_content:dinucleotide_content@side=inside",
+        ),
+    )
+    obstacles, drawn_by_slot, not_clear = passes[-1]
+    letters = [part for label in obstacles.labels for part in label.parts]
+    drawn = {label.annotation_id: label for labels in drawn_by_slot.values() for label in labels}
+    assert drawn.keys() == {"late", "early", "third"}
+    assert not not_clear.over_feature_letters
+    assert not any(convex_polygons_intersect(a, b) for label in drawn.values() for a in label.parts for b in letters)
+    messages = [str(warning.message) for warning in caught]
+    assert not any("region label overlap" in message for message in messages), messages
 
 
 # Curved region labels on lambda (found by a seeded search): "Early left" (r6, arc) is drawn over feature letters on
