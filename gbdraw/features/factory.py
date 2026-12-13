@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Dict, List, NamedTuple, Optional, Set, Tuple
 
 from Bio.SeqRecord import SeqRecord
@@ -305,8 +305,9 @@ class FeatureBuildResult:
     # The record position of the middle of what each feature this result holds draws (``_drawn_middle``), by its
     # stable feature ID, for each feature whose source has more than one part (``source_part_count``: the feature
     # catalog lists those parts, and the Web cannot place the feature from one of them). The record axis of either
-    # mode maps them to the display and carries them to the Web (``RecordAxisInput.drawn_middles``).
-    drawn_middles: Mapping[SourceFeatureHash, float]
+    # mode maps them to the display and carries them to the Web (``RecordAxisInput.drawn_middles``). A view made from
+    # builds (the records of one circle together, or one record of them) holds none: the axis reads each record's own build.
+    drawn_middles: Mapping[SourceFeatureHash, float] = field(default_factory=dict)
 
 
 def _build_feature_layers(
