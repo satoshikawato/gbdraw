@@ -1,0 +1,32 @@
+{
+ "format": "gbdraw-session",
+ "version": 41,
+ "renderRequest": {
+  "schema": 7,
+  "records": [
+   {
+    "disesn": {}
+   }
+  ],
+  "diagras": {
+   "": {},
+   "slicy": "auto"
+  }
+ },
+ "resources": {
+  "resource-0001": {
+   "data": "gICAQKLy8K"
+  }
+ },
+ "results": [],
+ "editorState": {
+  "featureCatalog": null
+ },
+ "losatCache": {},
+ "webFiles": {
+  "bindings": {
+   "schema": 1,
+   "linearComparisons": []
+  }
+ }
+}
