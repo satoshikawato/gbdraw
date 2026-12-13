@@ -62,6 +62,7 @@ from .circular import (
     _label_bbox_max_radius,
     _label_bbox_min_radius,
     _label_bbox_rect,
+    _label_fit_bounds_at,
     _label_fit_box,
     _leader_start_point,
     _segment_intersects_rect_interior,
@@ -629,29 +630,29 @@ class _Repair:
             if following in moved:
                 break
             previous_box = self._fit_box(moved[previous])
-            # The following label turns on its circle as `_arc` turns it; only its fit box is tested,
-            # on one copy (no label copy per test).
-            turned = self.labels[following].copy()
-            x, y = float(turned["start_x"]), float(turned["start_y"])
+            if not aabbs_touch(self.geometry[following].box, previous_box):
+                break
+            if within is not None and following not in within:
+                return {}
+            # The following label turns on its circle as `_arc` turns it; only its fit box is tested, from the
+            # offsets looked up once (no label copy per test).
+            label = self.labels[following]
+            x, y = float(label["start_x"]), float(label["start_y"])
             radius, angle = math.hypot(x, y), _angle(x, y)
+            fit_bounds_at = _label_fit_bounds_at(label, self.total_length)
 
             def hits(
                 turn: float,
                 following: int = following,
                 previous_box: Aabb | None = previous_box,
-                turned: CircularLabel = turned,
+                fit_bounds_at: Callable[[float, float], tuple[float, float, float, float]] = fit_bounds_at,
                 radius: float = radius,
                 angle: float = angle,
             ) -> bool:
                 if not turn:
                     return aabbs_touch(self.geometry[following].box, previous_box)
-                turned["start_x"], turned["start_y"] = circle_point(radius, angle + turn)
-                return aabbs_touch(self._fit_box(turned), previous_box)
+                return aabbs_touch(finite_aabb(*fit_bounds_at(*circle_point(radius, angle + turn))), previous_box)
 
-            if not hits(0.0):
-                break
-            if within is not None and following not in within:
-                return {}
             low, high = 0.0, delta
             while hits(high) and abs(high) < 3.0 * abs(delta):  # neighbours on a turning arc may need more
                 low, high = high, high + delta

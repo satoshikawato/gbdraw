@@ -469,6 +469,27 @@ def _label_fit_box(label: CircularLabel, total_length: int) -> Polygon:
     return ((min_x, min_y), (max_x, min_y), (max_x, max_y), (min_x, max_y))
 
 
+def _label_fit_bounds_at(label: CircularLabel, total_length: int) -> Callable[[float, float], tuple[float, float, float, float]]:
+    """The horizontal label's fit box (`_label_fit_box`) with its text start at ``(x, y)``, as (min_x, min_y, max_x,
+    max_y): the bounds `_label_x_bounds` and `_label_y_bounds` give a copy of ``label`` started there.
+
+    The offsets depend on the label's width, height, side and feature position, not on its start, so a search that
+    turns one label on its circle looks them up once; the additions are those of the two bounds functions.
+    """
+
+    is_outer = label.get("is_inner", False) is False
+    right, left = _label_x_offsets(float(label["width_px"]), float(LABEL_FIT_X_MARGIN_PX), is_outer)
+    low_y, low_y_margin, high_y, high_y_margin = _label_y_offsets(
+        float(label["middle"]), int(total_length), float(label["height_px"]), float(LABEL_FIT_Y_MARGIN_PX), is_outer
+    )
+
+    def bounds(x: float, y: float) -> tuple[float, float, float, float]:
+        low, low_margin, high, high_margin = right if x > 0 else left
+        return (x + low) + low_margin, (y + low_y) + low_y_margin, (x + high) + high_margin, (y + high_y) + high_y_margin
+
+    return bounds
+
+
 def _embedded_label_parts(label: CircularLabel, total_length: int) -> tuple[Polygon, ...]:
     """An embedded label as the annular sector its text path covers, cut into nearly flat parts."""
 
