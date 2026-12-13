@@ -644,8 +644,14 @@ def _make_way(
     (``past_requests``: the feature labels the requests before it moved in the
     rows asked for, the region labels at their next places): it meets such a
     label only where its letters meet the place asked for, and moves a feature
-    label on from there, so a feature label has one row in a proposal. A way the
-    figure draws now is measured in it only, as when no label requests room.
+    label on from there, so a feature label has one row in a proposal. A
+    request that moves no feature label to a new row and leaves ``label`` on
+    leader lines there is made only where the next assembly's backing test
+    passes in ``next_view`` (its backing covers nothing there but those
+    leaders), as that assembly backs it only then; one with a new row is left
+    to the next assembly, whose plan makes that row's room, so ``next_view``
+    does not have the places it draws. A way the figure draws now is measured
+    in it only, as when no label requests room.
     """
 
     ink = label.footprint.translated(0.0, origin_y)
@@ -653,7 +659,7 @@ def _make_way(
     proposed = record.proposed()
     obstacles = list(obstacles)
     rows: list[FeatureLabelRow] = []
-    new_row = past_requests
+    new_row = False
     for owner, letters in sorted(_hits(ink, obstacles).items()):
         if not letters:
             continue
@@ -677,8 +683,10 @@ def _make_way(
             label, origin_y=origin_y, obstacles=next_view, hard=hard, record=record, gap=gap,
             next_view=next_view, may_back=may_back, past_requests=True,
         )
+    # From here a way with a new row is one of the second search (``past_requests``), a request: the next
+    # assembly's plan makes that row's room and places the label there again.
     if new_row or not _hits(ink, obstacles):
-        return _Way(label, proposed if new_row else labels, obstacles, tuple(rows), new_row)
+        return _Way(label, proposed if past_requests else labels, obstacles, tuple(rows), past_requests)
     if not (may_back and _on_leaders(label, origin_y, obstacles, record.record_index)):
         return None
     # The backing is wider than the letters: it keeps clear of what is not behind it, as the letters do.
@@ -688,7 +696,7 @@ def _make_way(
     backing = backed.backing.translated(0.0, origin_y)
     if any(obstacle.box.intersects(backing) for obstacle in front) or any(box.intersects(backing) for box in hard):
         return None
-    return _Way(backed, labels, obstacles, tuple(rows), False)
+    return _Way(backed, proposed if past_requests else labels, obstacles, tuple(rows), past_requests)
 
 
 def _past_way(
@@ -715,7 +723,7 @@ def _past_way(
     # A request draws no backing: the next assembly places the label again, and may back it there.
     way = _make_way(
         replace(past, backed=may_back), origin_y=origin_y, obstacles=obstacles, hard=(), record=record, gap=gap,
-        next_view=obstacles, may_back=False, past_requests=True,
+        next_view=obstacles, may_back=may_back, past_requests=True,
     )
     return way if way is not None else _Way(past, record.proposed(), list(obstacles), (), True)
 

@@ -1947,6 +1947,15 @@ _REGION_CASES = {
                            (1700, 1720, "A long region label here1", {"label_offset": 12}),
                            (1860, 1880, "Region B with a very long label2", {"label_offset": 24}),
                            (1690, 1710, "Region B with a very long label3", {"label_offset": 6})), 10.0),
+    # Five region labels around 1580-1910; one request leaves a label on leader lines, its backing meeting another's.
+    "backed_in_next_view": (((1150, 1165, "cytochrome b 0", 1), (1475, 1490, "tRNA-Leu with a long product name 1", 1),
+                             (1825, 1840, "tRNA-Ser long name 2", 1), (1850, 1865, "NADH dehydrogenase subunit 4L 3", 1),
+                             (1925, 1940, "tRNA-Leu with a long product name 4", 1),
+                             (2150, 2165, "tRNA-Leu with a long product name 5", 1), (3000, 3300, "photosystem II protein D1", 1)),
+                            ((1630, 1650, "Region B with a very long label0", {"label_offset": 36}),
+                             (1750, 1770, "Rc1", {"label_offset": 24}), (1780, 1800, "Ra label2", {"label_offset": 45}),
+                             (1580, 1600, "Region B with a very long label3", {"label_offset": 6}),
+                             (1890, 1910, "A long region label here4", {"label_offset": 60})), 10.0),
 }
 
 
@@ -2518,6 +2527,22 @@ def test_a_later_region_label_request_meets_the_earlier_labels_where_the_next_fi
 
     view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
     assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(412.0165, abs=0.01)
+    assert messages == [] and label_fit_report(drawing) is None
+
+
+def test_a_region_label_request_on_leader_lines_is_made_only_where_its_backing_clears_in_the_next_figure() -> None:
+    """A request that leaves a region label on leader lines of the next figure is made only where that figure's
+    backing test passes there: the next assembly backs the label only then, so a request whose backing meets
+    another label's next backing would leave it over that label. Here such a request is not made, another way is
+    taken, and every region label reads clear (379.18). Before, the request was made, the next figure left the
+    label in conflict with the other's backing, and the figure kept three region labels over others."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    drawing, messages = _region_case("backed_in_next_view", style=RegionAnnotationStyle())
+
+    view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
+    assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(379.18, abs=0.01)
     assert messages == [] and label_fit_report(drawing) is None
 
 
