@@ -144,7 +144,9 @@ def oracle_read(path: Path, *, first_only: bool = False) -> tuple[list[SeqRecord
             records = oracle_flat_records(path, first_only=first_only)
         except (ValueError, EOFError, zlib.error, gzip.BadGzipFile):
             return UNREADABLE, _warned(caught)
-        except Exception as error:  # noqa: BLE001 - dev let any other error through (OV-4075)
+        except (AssertionError, IndexError):  # dev let Biopython's own stops through; gbdraw refuses the file (OV-4075)
+            return UNREADABLE, _warned(caught)
+        except Exception as error:  # noqa: BLE001 - compared with gbdraw's outcome
             return f"raised {type(error).__name__}", _warned(caught)
     if not records:
         return NO_RECORDS, _warned(caught)

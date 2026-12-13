@@ -44,6 +44,9 @@ logger = logging.getLogger(__name__)
 _UNREADABLE_INPUT = {"code": "INPUT_UNREADABLE"}
 # A flat file the parser refused: cut off or damaged (OV-1258).
 _UNREADABLE_FLAT_FILE = {"code": "INPUT_UNREADABLE", "reason": "GENBANK_PARSE"}
+# Biopython's flat-file parser stops on some malformed feature tables with an assertion or an index past a line,
+# not a ValueError: the file is unreadable all the same (OV-4075).
+_BIOPYTHON_STOPS = (AssertionError, IndexError)
 _DUPLICATE_FASTA_IDS = {"code": "INPUT_INVALID", "field": "fasta", "reason": "UNIQUE_IDS"}
 # OV-1257: a GFF3/FASTA pair whose slot file holds no entry says which slot.
 _GFF_WITHOUT_FEATURES = {"code": "NO_RECORDS", "reason": "GFF_NO_FEATURES"}
@@ -72,9 +75,10 @@ _ABSENCE_MESSAGES = {
 
 
 def _parser_reason(error: BaseException) -> str:
-    """The parser's own reason, carried in the raised error (OV-1241)."""
+    """The parser's own reason, carried in the raised error (OV-1241); Biopython's own stops (an assertion, an index
+    past a line) carry none, so their kind is named (OV-4075)."""
 
-    return str(error).strip().rstrip(".")
+    return str(error).strip().rstrip(".") or f"a line it could not read ({type(error).__name__})"
 
 
 def genbank_absence_diagnostic(path: str) -> dict[str, str]:
@@ -113,7 +117,7 @@ def read_flat_file_records(path: str, *, first_only: bool = False) -> list[SeqRe
 
     try:  # A file that is not text stops at its first line: UnicodeDecodeError is a ValueError.
         records = read_flat_records(path, parse, flat_file_format)
-    except (ValueError, *GZIP_ERRORS) as e:
+    except (ValueError, *_BIOPYTHON_STOPS, *GZIP_ERRORS) as e:
         name = FLAT_FILE_FORMAT_NAMES[fmt]
         raise ParseError(
             f"The {name} parser stopped: {_parser_reason(e)}. "
