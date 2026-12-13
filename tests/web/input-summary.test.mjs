@@ -137,13 +137,13 @@ test('a Result on one circle names what it did not draw in one notice, and each 
   // The one-circle notice names these inputs: the warnings that left part of the input out do not repeat them.
   assert.deepEqual(drawn.warningGroups, []);
   assert.equal(oneCircleOmittedText(drawn),
-    'Not drawn on one circle: region annotation set "islands", Depth TSV "cover.depth.tsv", comparison "ring.fasta", '
+    'Not drawn on one circle: region annotation set "islands", numeric series "cover.depth.tsv", comparison "ring.fasta", '
     + 'region annotation set "genes". They stay in this drawing and are drawn again when One circle is off.');
   assert.equal(oneCircleOmittedText(drawn, 'regions'),
     'Not drawn on one circle: region annotation set "islands", region annotation set "genes". They stay in this drawing '
     + 'and are drawn again when One circle is off.');
   assert.equal(oneCircleOmittedText(drawn, 'depth'),
-    'Not drawn on one circle: Depth TSV "cover.depth.tsv". They stay in this drawing and are drawn again when One circle is off.');
+    'Not drawn on one circle: numeric series "cover.depth.tsv". They stay in this drawing and are drawn again when One circle is off.');
   assert.equal(oneCircleOmittedText(summary(), 'depth'), '');
   assert.equal(oneCircleOmittedText(null), '');
 });
