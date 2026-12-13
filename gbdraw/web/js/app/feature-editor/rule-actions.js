@@ -46,6 +46,7 @@ import {
   legendEntryKey,
   replaceAddedLegendCaptions,
   replaceFeatureFills,
+  retireRuleRowRecords,
   setFeatureFill,
   setLegendColor
 } from '../../services/drawing/paint.js';
@@ -300,7 +301,7 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
    */
   const candidateLegendIntents = (drawing, candidateRules, retiredLegendIntents) => {
     const displayed = displayedLegendRowContext(state, drawing);
-    const { rendererRows, takenKeys, intents, rekeyed, typeRowsTakenOver } = ruleCommitLegendRows({
+    const { rendererRows, takenKeys, intents, rekeyed, retired } = ruleCommitLegendRows({
       ...displayed,
       rules: [...drawing.manualSpecificRules, ...candidateRules,
         ...retiredLegendIntents.map(intent => ({ cap: intent.caption, color: intent.color }))]
@@ -338,7 +339,7 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
       ownedCaptions,
       removedRuleRows: ruleRows.filter(row => !candidateCaptions.has(row.caption)),
       rekeyed,
-      typeRowsTakenOver,
+      retired,
       rendererRows,
       fills,
       defaultRowOf: nextDefaultRowOf({ rules: candidateRules, features: displayed.features, palette: displayed.palette }),
@@ -632,7 +633,7 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
     const current = () => !state.sessionOperationAvailability() && isCurrent()
       && isRuleInputCurrent(candidate.snapshot);
     if (!current()) return false;
-    const { intents, ownedKeys, ownedCaptions, removedRuleRows, rekeyed, typeRowsTakenOver, rendererRows, fills, defaultRowOf, rowTypeOf } = candidateLegendIntents(drawing, candidate.rules, previousLegendIntents);
+    const { intents, ownedKeys, ownedCaptions, removedRuleRows, rekeyed, retired, rendererRows, fills, defaultRowOf, rowTypeOf } = candidateLegendIntents(drawing, candidate.rules, previousLegendIntents);
     // OV-2194, OV-2247, OV-2248 (Owner 2026-10-29): Python's answer is where
     // Generate draws each row from the next table; its rule rows are keyed as
     // the commit keys them, each for the type Python names (a rule for every
@@ -660,7 +661,6 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
       isCurrent: current,
       placement,
       rekeyed: inPlace,
-      typeRowsTakenOver,
       legendOrder: order,
       defaultRowOf,
       rowTypeOf
@@ -696,6 +696,7 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
       ]);
       refreshFeatureOverrides(drawing, extractedFeatures.value);
       supersededLegendColors(drawing, intents, removedRuleRows).forEach((key) => setLegendColor(drawing.slices.paint, key, null));
+      retireRuleRowRecords(drawing.slices.paint, retired);
       afterCommit(intents);
       applied = true;
       const legendRows = legend.apply();

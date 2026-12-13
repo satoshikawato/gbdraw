@@ -347,6 +347,23 @@ export const retireLegendPaint = (slice, keys) => {
 };
 
 /**
+ * THE retirement of the records of rule rows a rule commit removes (`retiredRuleRows`): their color and stroke edits,
+ * their renames and dormant renames (`retireLegendPaint`), and their deletions. A rule added
+ * again starts its row without them (V7, prototype reading); History keeps the slice for Undo.
+ * @param {PaintSlice} slice
+ * @param {ReadonlySet<string>} keys
+ */
+export const retireRuleRowRecords = (slice, keys) => {
+  if (keys.size === 0) return;
+  retireLegendPaint(slice, keys);
+  const { deletedLegendEntries } = membersOf(slice);
+  /** @param {unknown} value */
+  const text = (value) => String(value ?? '').trim();
+  const deleted = deletedLegendEntries.value.filter((entry) => !keys.has(text(entry.originalCaption || entry.caption)));
+  if (deleted.length !== deletedLegendEntries.value.length) deletedLegendEntries.value = deleted;
+};
+
+/**
  * Settings Reset: the Legend and feature paint edits go, every renamed row
  * shows the caption Python draws, its key (R15-14), and the rows stay listed.
  * @param {PaintSlice} slice
