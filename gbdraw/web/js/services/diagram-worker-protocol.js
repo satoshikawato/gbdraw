@@ -337,10 +337,12 @@ const STAGED_HELPER_REFERENCES = Object.freeze({
  */
 
 /**
- * The rows a rule evaluation or a color edit is matched over: those of a request, with its resources, or, for a
- * Result without its request (`canonicalRequest` null), its stored catalog rows as stored, which Python reads as the
- * page read them before E6 (gbdraw/web_support/catalog_sequences.py `_stored_rule_rows`).
- * @typedef {{ canonicalRequest: CanonicalRenderRequest, resources: CommittedCanonicalSession['resources'] }
+ * The rows a rule evaluation or a color edit is matched over: those of a request, with its resources and the name
+ * each is read by (`committedResourceReadNameMap`), or, for a Result without its request (`canonicalRequest` null),
+ * its stored catalog rows as stored, which Python reads as the page read them before E6
+ * (gbdraw/web_support/catalog_sequences.py `_stored_rule_rows`).
+ * @typedef {{ canonicalRequest: CanonicalRenderRequest, resources: CommittedCanonicalSession['resources'],
+ *   resourceNames: Readonly<Record<string, string>> }
  *   | { canonicalRequest: null, storedRows: readonly StoredRuleRow[] }} CatalogRuleRows
  */
 /**
