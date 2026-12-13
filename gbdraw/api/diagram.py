@@ -4876,8 +4876,8 @@ def _checked_linear_build(
     ``keeps_feature_label_rows`` accepts it. Otherwise one request per
     conflict that figure still has is left out
     (``FeatureLabelRows.left_out_by``: the request of the label in conflict,
-    or, when it requested nothing, the requests that moved a region label or a
-    feature label over it), the other labels propose their
+    or, when it requested nothing, the last placed of the requests that moved a
+    region label or a feature label over it), the other labels propose their
     requests again past the labels before them where these are drawn
     (``LabelRoomProposal``), and those are tried the same way. Each try
     leaves out at least one request more; when none can be named, or no label

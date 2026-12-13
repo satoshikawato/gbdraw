@@ -1339,9 +1339,10 @@ def test_feature_label_rows_are_kept_only_when_the_region_label_that_asked_for_t
 
 def test_a_refused_figure_leaves_out_one_side_of_each_conflict() -> None:
     """A region label in conflict names the region labels and feature labels it meets. The request left out for
-    each conflict is the label's own; for a label that requested nothing, those whose moves put something over it:
-    a region label it meets moved past other letters, a feature label it meets moved to a new row. Other requests
-    are kept: a region label met that moved nothing, a feature label met that no request moved."""
+    each conflict is the label's own; for a label that requested nothing, the last placed of those whose moves put
+    something over it (a region label it meets moved past other letters, a feature label it meets moved to a new
+    row), so the requests placed before it are proposed again. Other requests are kept: a region label met that
+    moved nothing, a feature label met that no request moved."""
 
     from gbdraw.annotations.layout import RegionLabelShift
 
@@ -1359,7 +1360,8 @@ def test_a_refused_figure_leaves_out_one_side_of_each_conflict() -> None:
         ),
     )
     conflicts = (
-        # Requested nothing: the shift and the feature label row that put letters over it are left out.
+        # Requested nothing: of the feature label row and the shift that put letters over it, the shift, placed
+        # last, is left out.
         RegionLabelConflict((0, 4), frozenset({(0, 1)}), frozenset({(0, 3)})),
         # Requested a shift: its own request is left out, not that of the moved label it meets.
         RegionLabelConflict((1, 0), frozenset({(0, 2)})),
@@ -1367,7 +1369,7 @@ def test_a_refused_figure_leaves_out_one_side_of_each_conflict() -> None:
         RegionLabelConflict((1, 2), frozenset({(1, 1)}), frozenset({(0, 5)})),
     )
 
-    assert rows.left_out_by(conflicts) == {(0, 0), (0, 1), (1, 0)}
+    assert rows.left_out_by(conflicts) == {(0, 1), (1, 0)}
     assert rows.left_out_by(()) == frozenset()
 
 

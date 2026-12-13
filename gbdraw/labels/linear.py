@@ -1600,24 +1600,26 @@ class FeatureLabelRows:
 
     def left_out_by(self, conflicts: Collection[RegionLabelConflict]) -> frozenset[tuple[int, int]]:
         """The region labels whose requests a figure drawn with these rows and still in ``conflicts`` leaves out, one
-        side of each conflict: the request of the label in conflict; for a label that requested nothing, the
-        requests whose moves put something over it (a region label it meets moved past other letters, a feature
-        label it meets moved to a new row)."""
+        request per conflict: the request of the label in conflict; for a label that requested nothing, the last
+        placed of the requests whose moves put something over it (a region label it meets moved past other
+        letters, a feature label it meets moved to a new row). The requests placed before it were measured
+        without it, so the next proposal still asks for them and the figure may keep them."""
 
         requesters = set(self.region_labels)
 
-        def movers(conflict: RegionLabelConflict) -> set[tuple[int, int]]:
-            return {
+        def mover(conflict: RegionLabelConflict) -> set[tuple[int, int]]:
+            movers = [
                 request.region_label
                 for request in self.requests
                 if (request.shift is not None and request.region_label in conflict.region_labels_met)
                 or any((row.record_index, row.source_feature_index) in conflict.feature_labels_met for row in request.rows)
-            }
+            ]
+            return {max(movers)} if movers else set()
 
         return frozenset(
             label
             for conflict in conflicts
-            for label in ({conflict.region_label} if conflict.region_label in requesters else movers(conflict))
+            for label in ({conflict.region_label} if conflict.region_label in requesters else mover(conflict))
         )
 
 

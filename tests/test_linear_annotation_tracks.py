@@ -1871,6 +1871,16 @@ _REGION_CASES = {
                                    (1200, 1220, "Region B with a very long label2", {"label_offset": 0}),
                                    (1030, 1050, "A long region label here3", {"label_offset": 0}),
                                    (670, 690, "Ra label4", {"label_offset": 60})), 10.0),
+    # "Rc0" asks for a new row for "tRNA-Pro with a long product name 2" and "Region B with a very long label2"
+    # moves on past "Rc0"; "A long region label here1", which then asks for nothing, still meets both moves.
+    "two_moves_one_conflict": (((725, 740, "tRNA-Ser long name 0", 1), (1025, 1040, "tRNA-Ser long name 1", 1),
+                                (1350, 1365, "tRNA-Pro with a long product name 2", 1),
+                                (1525, 1540, "tRNA-Leu with a long product name 3", 1), (2325, 2340, "cytochrome b 4", 1),
+                                (2575, 2590, "tRNA-Leu with a long product name 5", 1), (3000, 3300, "photosystem II protein D1", 1)),
+                               ((1180, 1200, "Rc0", {"label_offset": 24}),
+                                (1190, 1210, "A long region label here1", {"label_offset": 12}),
+                                (900, 920, "Region B with a very long label2", {"label_offset": 0}),
+                                (910, 930, "Rc3", {"label_offset": 0}), (640, 660, "Ra label4", {"label_offset": 0})), 10.0),
 }
 
 
@@ -2342,6 +2352,23 @@ def test_a_region_label_moved_past_other_region_labels_asks_room_for_the_feature
     view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
     assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(313.507, abs=0.01)
     assert messages == [] and label_fit_report(drawing) is None
+
+
+def test_a_refused_figure_leaves_out_one_of_the_requests_that_moved_labels_over_a_label_that_asked_for_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """"A long region label here1" asks for nothing once a refused figure left its request out, and still meets
+    "Region B with a very long label2", moved past "Rc0", and the feature label "Rc0" asks a new row for. The
+    next try leaves out the later of those two requests only, so the figure keeps the earlier one: 4 region
+    label overlaps (the first figure has 6) and one row more."""
+
+    proposals = _proposed_rows(monkeypatch)
+    drawing, messages = _region_case("two_moves_one_conflict", style=RegionAnnotationStyle())
+
+    assert proposals[-1] == {(0, 2): [5]}
+    view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
+    assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(313.507, abs=0.01)
+    assert messages == ["two_moves_one_conflict: 5 region labels do not fit at 10 px (4 region label overlaps). The figure is drawn."]
 
 
 @pytest.mark.timeout(60)
