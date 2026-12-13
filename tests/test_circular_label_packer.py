@@ -626,6 +626,16 @@ def test_the_size_search_keeps_todays_figure_unless_the_packed_search_fits(
     assert drawn.search == kept and caught == [f"pass 0 {passes[kept]}", f"search {kept}"]
 
 
+def test_the_packed_search_keeps_todays_passes_that_did_not_skip_the_packer(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A today's pass that did not skip the packer is the packed pass at its radius: the packed search keeps it,
+    with its warnings, and draws only the radii where today's placement skipped the packer."""
+
+    fake = _FakeSizeSearch(monkeypatch, [(True, "warn"), (True, "fits")], bases=(1, 0), skipping=frozenset({0}))
+    drawn, caught = fake.run()
+    assert fake.drawn == [(1, "todays"), (0, "todays"), (0, "packed")]
+    assert drawn.search == 1 and caught == ["pass 1 todays", "pass 0 packed", "search 1"]
+
+
 @pytest.mark.slow
 @pytest.mark.circular
 def test_a_figure_whose_size_search_fits_today_is_drawn_as_today(tmp_path: Path, request: pytest.FixtureRequest) -> None:
