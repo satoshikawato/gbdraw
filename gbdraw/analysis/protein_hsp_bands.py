@@ -45,6 +45,10 @@ from gbdraw.exceptions import ValidationError
 _BTOP_TOKEN = re.compile(r"(\d+)|([A-Za-z*-])([A-Za-z*-])")
 _OUTPUT_DIAGNOSTIC = {"code": "LOSAT_RUNTIME", "reason": "OUTPUT"}
 
+# The LOSATP Pairwise option ``match extent``: ``cds`` draws each kept protein pair over both whole CDSs from the
+# pair's best HSP; ``hsp`` draws each kept HSP over the CDS bases of its aligned residues (:func:`hsp_bands`).
+LosatpMatchExtent = Literal["cds", "hsp"]
+
 
 class CdsPart(NamedTuple):
     """One CDS location part: 0-based half-open source coordinates and its strand."""

@@ -66,7 +66,9 @@ from .analysis.collinearity import (
 from .analysis.protein_colinearity import (
     hydrate_protein_losat_tsv,
     is_protein_losat_cache_entry,
+    protein_losat_entry_outfmt,
 )
+from .io.comparisons import losat_outfmt_columns
 from .config.modify import modify_config_dict
 from .config.models.objects import normalize_pairwise_match_style
 from .config.models.canvas import LINEAR_WRAP_LENGTH_PATH, linear_axis_ruler_applies
@@ -1418,16 +1420,23 @@ def _losatp_raw_output_text(run_result: DiagramRunResult) -> str:
             "Protein-search output requested, but no raw protein evidence was produced."
         )
 
-    sections = [
-        "# gbdraw raw protein-search evidence",
-        "# Non-comment lines use the 12 BLAST outfmt 6 columns.",
+    # Each entry's text is the columns of its search's outfmt; the header names them once when every entry shares
+    # them, else each entry line does.
+    columns = [
+        f"the {len(losat_outfmt_columns(outfmt))} BLAST outfmt {outfmt} columns"
+        for outfmt in map(protein_losat_entry_outfmt, entries)
     ]
-    for index, entry in enumerate(entries, start=1):
+    shared = len(set(columns)) == 1
+    sections = ["# gbdraw raw protein-search evidence"]
+    if shared:
+        sections.append(f"# Non-comment lines use {columns[0]}.")
+    for index, (entry, entry_columns) in enumerate(zip(entries, columns), start=1):
         filename = losat_pair_filename(entry, index)
         if "\n" in filename or "\r" in filename:
             raise ValidationError("Protein-search evidence filename contains a newline.")
         hydrated = hydrate_protein_losat_tsv(entry, manifest).rstrip("\r\n")
-        sections.extend((f"# entry {index}: {filename}", hydrated))
+        note = "" if shared else f"; non-comment lines use {entry_columns}"
+        sections.extend((f"# entry {index}: {filename}{note}", hydrated))
     return "\n".join(sections) + "\n"
 
 

@@ -41,11 +41,13 @@ from Bio.SeqFeature import Location, SeqFeature
 from pandas import DataFrame
 
 from gbdraw.analysis.origin_arcs import Arc, LinkSide, directed_arc, location_origin_arc, rows_inside_records
+from gbdraw.analysis.protein_hsp_bands import LosatpMatchExtent
 from gbdraw.analysis.ortholog_paths import OrthologPath, OrthologPathCollection, ortholog_edge_id
 from gbdraw.contract_shapes import Spellings, read_spelling
 from gbdraw.comparisons.losat_jobs import (
     GenomeDatabaseSizes,
     LosatBatch,
+    LosatOutfmt,
     RecordPair,
     losat_entry_filename,
     losat_record_uids,
@@ -76,10 +78,13 @@ from gbdraw.io.comparisons import (
     COMPARISON_COLUMNS,
     check_strict_outfmt6_lines,
     is_strict_outfmt6,
+    losat_outfmt,
+    losat_outfmt_columns,
     read_comparison_table,
 )
 from gbdraw.layout.record_coordinates import RecordDisplayTransform
 from gbdraw.layout.record_transform import records_as_drawn
+from gbdraw.mode_profiles import ComparisonThresholds
 
 # Historical internal import; edge identity is owned by ortholog_paths.
 _edge_id = ortholog_edge_id
@@ -2268,23 +2273,24 @@ def _fasta_record_instance_key(
 # text's digest and both hashes, so the memo does not keep the (possibly
 # multi-megabyte) texts alive and an entry that several layers check reads its
 # rows once; bound it.
-_RAW_TSV_VERDICTS: dict[tuple[bytes, str, str], bool] = {}
+_RAW_TSV_VERDICTS: dict[tuple[bytes, str, str, LosatOutfmt], bool] = {}
 _RAW_TSV_VERDICTS_MAX = 1024
 
 
-def _raw_tsv_verdict(text: str, query_ids: set[str], subject_ids: set[str]) -> bool:
+def _raw_tsv_verdict(text: str, query_ids: set[str], subject_ids: set[str], outfmt: LosatOutfmt) -> bool:
+    column_count = len(losat_outfmt_columns(outfmt))
     for raw_line in text.splitlines():
         if not raw_line.strip() or raw_line.lstrip().startswith("#"):
             continue
         columns = raw_line.split("\t")
         if (
-            len(columns) != len(COMPARISON_COLUMNS)
+            len(columns) != column_count
             or columns[0] not in query_ids
             or columns[1] not in subject_ids
         ):
             return False
     try:
-        parse_losatp_outfmt6(text)
+        parse_losatp_outfmt6(text, outfmt)
     except ParseError:
         return False
     return True
@@ -2296,14 +2302,16 @@ def raw_protein_tsv_matches_bindings(
     *,
     query_record_instance_key: str,
     subject_record_instance_key: str,
+    outfmt: LosatOutfmt = "6",
 ) -> bool:
-    """Return whether the TSV parses and every non-comment row belongs to the directional pair."""
+    """Return whether the TSV parses as ``outfmt`` and every non-comment row belongs to the directional pair."""
 
     text = str(text)
     key = (
         hashlib.sha256(text.encode("utf-8", "surrogatepass")).digest(),
         str(manifest.binding_for(query_record_instance_key)["runtimeBindingHash"]),
         str(manifest.binding_for(subject_record_instance_key)["runtimeBindingHash"]),
+        outfmt,
     )
     verdict = _RAW_TSV_VERDICTS.get(key)
     if verdict is None:
@@ -2311,6 +2319,7 @@ def raw_protein_tsv_matches_bindings(
             text,
             _binding_runtime_ids(manifest, query_record_instance_key),
             _binding_runtime_ids(manifest, subject_record_instance_key),
+            outfmt,
         )
         if len(_RAW_TSV_VERDICTS) >= _RAW_TSV_VERDICTS_MAX:
             _RAW_TSV_VERDICTS.clear()
@@ -2358,6 +2367,13 @@ def is_legacy_protein_losat_cache_entry(
     )
 
 
+def protein_losat_entry_outfmt(entry: Mapping[str, object]) -> LosatOutfmt:
+    """The outfmt of a stored protein raw entry's text (an entry written before the field reads as ``"6"``);
+    ValidationError for one gbdraw does not read."""
+
+    return losat_outfmt(str(entry.get("outfmt") or "6"))
+
+
 def validate_protein_raw_entry_references(
     entry: Mapping[str, object] | object,
     manifest: ProteinIdentityManifest | Mapping[str, object],
@@ -2385,11 +2401,12 @@ def validate_protein_raw_entry_references(
         args = entry.get("args")
         if not isinstance(args, list):
             return False
+        outfmt = protein_losat_entry_outfmt(entry)
         expected_key = build_protein_losat_cache_key(
             pair_identity,
             args=args,
             program=str(entry.get("program") or "blastp"),
-            outfmt=str(entry.get("outfmt") or "6"),
+            outfmt=outfmt,
             # A non-string context raises TypeError in the key builder, handled below.
             search_context=cast("str | None", entry.get("searchContext")),
         )
@@ -2400,6 +2417,7 @@ def validate_protein_raw_entry_references(
             authority,
             query_record_instance_key=pair_identity.query_record_instance_key,
             subject_record_instance_key=pair_identity.subject_record_instance_key,
+            outfmt=outfmt,
         )
     except (KeyError, TypeError, ValueError, ValidationError):
         return False
@@ -2467,9 +2485,8 @@ def hydrate_protein_losat_tsv(
         if not body.strip() or body.lstrip().startswith("#"):
             hydrated.append(raw_line)
             continue
+        # The entry validated above: every data line has the columns of its outfmt.
         columns = body.split("\t")
-        if len(columns) != len(COMPARISON_COLUMNS):
-            raise ValidationError("Protein LOSAT TSV must contain exactly 12 columns.")
         try:
             columns[0] = query_ids[columns[0]]
             columns[1] = subject_ids[columns[1]]
@@ -3145,7 +3162,7 @@ class LosatpCacheManager(LosatRawCache):
         cache_key: str,
         pair_identity: ProteinLosatPairIdentity,
         program: str,
-        outfmt: str,
+        outfmt: LosatOutfmt,
         args: Sequence[str],
     ) -> dict[str, object] | None:
         cached = self._cached_entry(cache_key)
@@ -3173,6 +3190,7 @@ class LosatpCacheManager(LosatRawCache):
             self.identity_manifest,
             query_record_instance_key=pair_identity.query_record_instance_key,
             subject_record_instance_key=pair_identity.subject_record_instance_key,
+            outfmt=outfmt,
         ):
             return None
         return cached
@@ -3184,24 +3202,25 @@ class LosatpCacheManager(LosatRawCache):
         *,
         args: Sequence[str],
         search_context: str | None,
+        outfmt: LosatOutfmt,
         display: bool = False,
         filename: str = "",
     ) -> str | None:
-        """Raw TSV of one record pair from a current entry, if any."""
+        """Raw TSV of one record pair from a current entry of the search that wrote ``outfmt``, if any."""
 
         pair_identity = self._pair_identity(query_record_instance_key, subject_record_instance_key)
         cache_key = build_protein_losat_cache_key(
             pair_identity,
             args=args,
             program="blastp",
-            outfmt="6",
+            outfmt=outfmt,
             search_context=search_context,
         )
         cached = self._find_cached_entry(
             cache_key=cache_key,
             pair_identity=pair_identity,
             program="blastp",
-            outfmt="6",
+            outfmt=outfmt,
             args=args,
         )
         if cached is None:
@@ -3217,12 +3236,13 @@ class LosatpCacheManager(LosatRawCache):
         *,
         args: Sequence[str],
         search_context: str | None,
+        outfmt: LosatOutfmt,
         text: str,
         runtime: Mapping[str, object] | None,
         display: bool = False,
         filename: str = "",
     ) -> None:
-        """Store the raw TSV that a source job produced for one record pair."""
+        """Store the raw TSV of ``outfmt`` that a source job produced for one record pair."""
 
         pair_identity = self._pair_identity(query_record_instance_key, subject_record_instance_key)
         entry: dict[str, object] = {
@@ -3234,14 +3254,14 @@ class LosatpCacheManager(LosatRawCache):
                 pair_identity,
                 args=args,
                 program="blastp",
-                outfmt="6",
+                outfmt=outfmt,
                 search_context=search_context,
             ),
             "filename": filename if display else "",
             "display": bool(display),
             "text": str(text),
             "program": "blastp",
-            "outfmt": "6",
+            "outfmt": outfmt,
             "args": [str(arg) for arg in args],
             **({"searchContext": search_context} if search_context else {}),
             "queryProteinSetHash": pair_identity.query_protein_set_hash,
@@ -3256,8 +3276,11 @@ class LosatpCacheManager(LosatRawCache):
             cast(ProteinIdentityManifest, self.identity_manifest),
             query_record_instance_key=pair_identity.query_record_instance_key,
             subject_record_instance_key=pair_identity.subject_record_instance_key,
+            outfmt=outfmt,
         ):
-            raise ValidationError("LOSAT output references IDs outside the current protein bindings.")
+            raise ValidationError(
+                f"LOSAT output is not {len(losat_outfmt_columns(outfmt))}-column outfmt {outfmt} rows of the current protein bindings."
+            )
         self._add_search_entry(
             str(entry["key"]),
             entry,
@@ -3784,28 +3807,39 @@ def _coerce_outfmt6_numeric_columns(df: DataFrame) -> DataFrame:
     return coerced
 
 
-def parse_losatp_outfmt6(text: str) -> DataFrame:
-    """Parse LOSATP blastp outfmt 6 text into the standard comparison columns."""
+def parse_losatp_outfmt6(text: str, outfmt: LosatOutfmt = "6") -> DataFrame:
+    """Parse LOSATP blastp output of ``-outfmt <outfmt>`` into its columns (:func:`losat_outfmt_columns`): the
+    standard comparison columns, then ``btop`` for ``"6 std btop"``. A line with another number of columns raises
+    ParseError."""
 
+    label = "LOSATP blastp output"
+    columns = losat_outfmt_columns(outfmt)
     data_lines = [
         line
         for line in text.splitlines()
         if line.strip() and not line.lstrip().startswith("#")
     ]
     if not data_lines:
-        return pd.DataFrame(columns=COMPARISON_COLUMNS)
+        return pd.DataFrame(columns=columns)
     data = "\n".join(data_lines)
     # One regex pass accepts the strict grammar. The line-by-line check runs
     # only to choose the error that the first failing line raises, and to
     # settle a value whose float is not finite, for which read_comparison_table
     # raises.
-    if not is_strict_outfmt6(data):
-        check_strict_outfmt6_lines(data_lines, label="LOSATP blastp output")
+    if not is_strict_outfmt6(data, outfmt=outfmt):
+        check_strict_outfmt6_lines(data_lines, label=label, outfmt=outfmt)
+    # Every line has the outfmt's columns now. The standard ones go to the comparison reader, which would only log
+    # the others as ignored; they are strings, added after it. Lines without others go as they are (no copy).
+    extra = columns[len(COMPARISON_COLUMNS) :]
+    split = [line.rsplit("\t", len(extra)) for line in data_lines] if extra else []
+    standard = "\n".join(fields[0] for fields in split) if extra else data
     try:
-        table = read_comparison_table(StringIO(data), label="LOSATP blastp output")
+        table = read_comparison_table(StringIO(standard), label=label)
     except ValidationError as exc:
-        check_strict_outfmt6_lines(data_lines, label="LOSATP blastp output")
+        check_strict_outfmt6_lines(data_lines, label=label, outfmt=outfmt)
         raise ParseError(f"Failed to parse LOSATP blastp output: {exc}") from exc
+    for offset, column in enumerate(extra, start=1):
+        table[column] = [fields[offset] for fields in split]
     return table
 
 
@@ -6469,39 +6503,38 @@ def convert_pair_protein_hits_to_genomic_links(
     return pd.DataFrame.from_records(rows, columns=LOSATP_COMPARISON_COLUMNS)
 
 
+# The search that keeps the best HSP of each protein pair: the Pairwise cds extent and a direct run's default.
+_BEST_HSP_SEARCH = LosatSearchArgs(max_hsps=1)
+
+
 def run_losatp_blastp(
     query_fasta: str,
     subject_fasta: str,
     *,
     losatp_bin: str = "losat",
     ncbi_blastp_bin: str | None = None,
-    max_hits: int | None = None,
-    max_hsps_per_subject: int | None = 1,
+    options: LosatSearchArgs = _BEST_HSP_SEARCH,
     threads: int | None = None,
     raw_output_callback: Callable[[str], None] | None = None,
     runtime_callback: LosatRuntimeCallback | None = None,
-    dbsize: int | None = None,
 ) -> DataFrame:
-    """Run LOSATP through the shared LOSAT runtime and parse outfmt 6 output.
+    """Run LOSATP through the shared LOSAT runtime with ``options`` and parse its output by ``options.outfmt``.
 
-    ``dbsize`` is the database size LOSAT scales E-values by (``-dbsize``);
-    omitted, the subject FASTA's own.
+    ``options.max_target_seqs`` is the candidate limit, ``options.max_hsps`` the HSPs kept per subject, and
+    ``options.dbsize`` the database size LOSAT scales E-values by (``-dbsize``); unset, each is omitted (the
+    subject FASTA's own size for ``dbsize``).
     """
 
-    if max_hits is not None:
-        _validate_max_hits(max_hits, option_name="protein_blastp_candidate_limit")
-    if max_hsps_per_subject is not None:
-        _validate_max_hits(max_hsps_per_subject, option_name="max_hsps_per_subject")
+    if options.max_target_seqs is not None:
+        _validate_max_hits(options.max_target_seqs, option_name="protein_blastp_candidate_limit")
+    if options.max_hsps is not None:
+        _validate_max_hits(options.max_hsps, option_name="max_hsps_per_subject")
     _validate_losatp_threads(threads)
     raw_text = run_losat_search(
         "losatp",
         query_fasta,
         subject_fasta,
-        options=LosatSearchArgs(
-            max_hsps=max_hsps_per_subject,
-            max_target_seqs=max_hits,
-            dbsize=dbsize,
-        ),
+        options=options,
         losat_bin=losatp_bin,
         ncbi_blast_bin=ncbi_blastp_bin,
         threads=threads,
@@ -6509,7 +6542,7 @@ def run_losatp_blastp(
     )
     if raw_output_callback is not None:
         raw_output_callback(raw_text)
-    return parse_losatp_outfmt6(raw_text)
+    return parse_losatp_outfmt6(raw_text, options.outfmt)
 
 
 def require_comparable_proteins(
@@ -6610,13 +6643,15 @@ def _search_losatp_record_pairs(
     losatp_bin: str,
     ncbi_blastp_bin: str | None,
     losatp_threads: int | None,
-    candidate_limit: int | None,
-    max_hsps_per_subject: int | None,
+    search: LosatSearchArgs,
     runner: LosatpRunner | None,
     losatp_cache: LosatpCacheManager | None,
     display_filenames: Mapping[RecordPair, str] | None = None,
 ) -> dict[RecordPair, DataFrame]:
     """Answer directed record-pair searches with the LOSAT job plan (design D7).
+
+    ``search`` holds the options every pair's search runs with (outfmt, candidate limit, HSPs per subject); this
+    function fills in each pair's ``dbsize``.
 
     A source file is one database: each source job of
     :func:`gbdraw.comparisons.losat_jobs.plan_losat_jobs` runs once, and its
@@ -6643,9 +6678,10 @@ def _search_losatp_record_pairs(
 
     sizes = losatp_cache.database_sizes if losatp_cache is not None else None
 
+    outfmt = search.outfmt
+
     def search_args(query: int, subject: int) -> LosatSearchArgs:
-        dbsize = sizes(query, subject) if sizes is not None else None
-        return LosatSearchArgs(max_hsps=max_hsps_per_subject, max_target_seqs=candidate_limit, dbsize=dbsize)
+        return replace(search, dbsize=sizes(query, subject) if sizes is not None else None)
 
     def plan() -> tuple[LosatBatch, ...]:
         return prepare_losat_batches(
@@ -6668,7 +6704,11 @@ def _search_losatp_record_pairs(
         and any(sizes(*pair) is not None for pair in specs)
         and not all(
             cache is not None and cache.cached_text(
-                record_key(query), record_key(subject), args=batch.job.args, search_context=batch.search_context,
+                record_key(query),
+                record_key(subject),
+                args=batch.job.args,
+                search_context=batch.search_context,
+                outfmt=outfmt,
             ) is not None
             for batch in batches for query, subject in batch.job.specs
         )
@@ -6688,13 +6728,14 @@ def _search_losatp_record_pairs(
                     record_key(pair[1]),
                     args=args,
                     search_context=batch.search_context,
+                    outfmt=outfmt,
                     display=pair in displayed,
                     filename=displayed.get(pair, ""),
                 )
                 if text is not None:
                     texts[pair] = text
         for pair, text in texts.items():
-            hits[pair] = parse_losatp_outfmt6(text)
+            hits[pair] = parse_losatp_outfmt6(text, outfmt)
         missing = [pair for pair in batch.job.specs if pair not in texts]
         if not missing:
             continue
@@ -6702,7 +6743,7 @@ def _search_losatp_record_pairs(
         runtime_records: list[LosatRuntimeRecord] = []
         if not batch.searchable:
             # A side without a sequence (records without a CDS protein) has nothing to search (OV-3493).
-            batch_hits = parse_losatp_outfmt6("")
+            batch_hits = parse_losatp_outfmt6("", outfmt)
         elif runner is not None:
             batch_hits = runner(batch.query.fasta, batch.subject.fasta)
         else:
@@ -6711,24 +6752,23 @@ def _search_losatp_record_pairs(
                 batch.subject.fasta,
                 losatp_bin=losatp_bin,
                 ncbi_blastp_bin=ncbi_blastp_bin,
-                max_hits=candidate_limit,
-                max_hsps_per_subject=max_hsps_per_subject,
+                # One job is one subject genome, so its pairs share one database size.
+                options=search_args(*batch.job.specs[0]),
                 threads=losatp_threads,
                 raw_output_callback=raw_text.append,
                 runtime_callback=runtime_records.append,
-                # One job is one subject genome, so its pairs share one database size.
-                dbsize=search_args(*batch.job.specs[0]).dbsize,
             )
         hits.update(_split_protein_hits(batch_hits, batch, missing))
         if cache is None:
             continue
-        split = split_losat_batch_result("".join(raw_text), batch, missing)
+        split = split_losat_batch_result("".join(raw_text), batch, missing, outfmt=outfmt)
         for pair in missing:
             cache.store_search(
                 record_key(pair[0]),
                 record_key(pair[1]),
                 args=args,
                 search_context=batch.search_context,
+                outfmt=outfmt,
                 text=split[pair],
                 runtime=runtime_records[0] if runtime_records else None,
                 display=pair in displayed,
@@ -7191,6 +7231,15 @@ def select_rbh_orthogroup_edges_from_directional_hits(
     return result
 
 
+# The search each LOSATP Pairwise match extent runs: cds keeps the best HSP of each protein pair in outfmt 6 (the
+# search before match extent existed); hsp keeps every HSP with its BTOP, which its bands are cut by.
+_PAIRWISE_SEARCH_BY_MATCH_EXTENT: Mapping[LosatpMatchExtent, LosatSearchArgs] = {
+    "cds": _BEST_HSP_SEARCH,
+    "hsp": LosatSearchArgs(outfmt="6 std btop"),
+}
+_PAIRWISE_DEFAULT_THRESHOLDS = ComparisonThresholds(evalue=1e-5, bitscore=50.0, identity=70.0)
+
+
 def build_pairwise_protein_blastp_comparisons(
     records: Sequence[SeqRecord],
     *,
@@ -7199,22 +7248,23 @@ def build_pairwise_protein_blastp_comparisons(
     losatp_threads: int | None = None,
     max_hits: int = 5,
     candidate_limit: int | None = None,
-    evalue: float = 1e-5,
-    bitscore: float = 50.0,
-    identity: float = 70.0,
-    alignment_length: int = 0,
+    thresholds: ComparisonThresholds = _PAIRWISE_DEFAULT_THRESHOLDS,
     runner: LosatpRunner | None = None,
     losatp_cache: LosatpCacheManager | None = None,
     protein_extraction: ProteinExtractionResult | None = None,
     feature_visibility_rules: list[dict[str, object]] | None = None,
     cache_filenames: Sequence[str] | None = None,
     pairs: Sequence[RecordPair] | None = None,
+    match_extent: LosatpMatchExtent = "cds",
 ) -> ProteinBlastpResult:
     """Generate LOSATP blastp display comparisons for record pairs.
 
     ``pairs`` are directed (query, subject) record indexes; omitted, they are
     the consecutive records. ``comparisons`` follows ``pairs`` and
-    ``cache_filenames`` names the raw TSV of each pair.
+    ``cache_filenames`` names the raw TSV of each pair. ``match_extent``
+    chooses the search: ``cds`` the best HSP of each protein pair in outfmt 6,
+    ``hsp`` every HSP with its BTOP. ``thresholds`` filter the hits before
+    the ``max_hits`` best of each query are drawn.
     """
 
     if len(records) < 2:
@@ -7222,8 +7272,6 @@ def build_pairwise_protein_blastp_comparisons(
     _validate_max_hits(max_hits)
     _validate_losatp_threads(losatp_threads)
     _validate_candidate_limit(candidate_limit)
-    if int(alignment_length) < 0:
-        raise ValidationError("alignment_length must be >= 0")
 
     extraction = protein_extraction or extract_cds_proteins(
         records,
@@ -7242,8 +7290,7 @@ def build_pairwise_protein_blastp_comparisons(
         losatp_bin=losatp_bin,
         ncbi_blastp_bin=ncbi_blastp_bin,
         losatp_threads=losatp_threads,
-        candidate_limit=candidate_limit,
-        max_hsps_per_subject=1,
+        search=replace(_PAIRWISE_SEARCH_BY_MATCH_EXTENT[match_extent], max_target_seqs=candidate_limit),
         runner=runner,
         losatp_cache=losatp_cache,
         display_filenames=_display_filenames(specs, cache_filenames),
@@ -7252,10 +7299,10 @@ def build_pairwise_protein_blastp_comparisons(
     for pair in specs:
         filtered_hits = filter_protein_hits_by_thresholds(
             hits_by_pair[pair],
-            evalue=evalue,
-            bitscore=bitscore,
-            identity=identity,
-            alignment_length=alignment_length,
+            evalue=thresholds.evalue,
+            bitscore=thresholds.bitscore,
+            identity=thresholds.identity,
+            alignment_length=thresholds.alignment_length,
         )
         display_hits = select_top_hits_per_query(
             filtered_hits, max_hits=max_hits, protein_map=extraction.protein_map
@@ -7334,8 +7381,7 @@ def build_rbh_orthogroup_protein_blastp_comparisons(
         losatp_bin=losatp_bin,
         ncbi_blastp_bin=ncbi_blastp_bin,
         losatp_threads=losatp_threads,
-        candidate_limit=candidate_limit,
-        max_hsps_per_subject=None,
+        search=LosatSearchArgs(max_target_seqs=candidate_limit),
         runner=runner,
         losatp_cache=losatp_cache,
         display_filenames=_display_filenames(display_pairs, cache_filenames),

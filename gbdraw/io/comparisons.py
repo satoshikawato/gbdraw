@@ -21,6 +21,7 @@ import pandas as pd
 from pandas import DataFrame
 from pandas.api.types import is_bool_dtype, is_numeric_dtype
 
+from ..comparisons.losat_jobs import LOSAT_OUTFMT_EXTRA_COLUMNS, LosatOutfmt
 from ..exceptions import CopiedInputError, ParseError, ValidationError
 from .input_text import GZIP_ERRORS, read_input_bytes
 from .table_text import EXACT_FLOAT_READ_OPTIONS
@@ -54,20 +55,33 @@ _STRICT_DECIMAL_INTEGER = r"[+-]?[0-9]+"
 _STRICT_DECIMAL_NUMBER = r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?"
 _STRICT_DECIMAL_INTEGER_RE = re.compile(rf"^{_STRICT_DECIMAL_INTEGER}$")
 _STRICT_DECIMAL_NUMBER_RE = re.compile(rf"^{_STRICT_DECIMAL_NUMBER}$")
-# The start of a data line that is not 12 tab-separated fields of the strict
-# grammar above, searched in "\n" + data: a literal "\n" lets re skip to each line
-# start, where "^" with re.MULTILINE would try every character.
-_NON_STRICT_OUTFMT6_LINE_RE = re.compile(
-    "\n(?!"
-    + "\t".join(
-        [r"[^\t\n]*", r"[^\t\n]*"]
-        + [
-            _STRICT_DECIMAL_INTEGER if column in _INTEGER_COLUMNS else _STRICT_DECIMAL_NUMBER
-            for column in _NUMERIC_COLUMNS
-        ]
+# The strict grammar of each column a LOSAT outfmt writes after the 12 standard ones (LOSAT_OUTFMT_EXTRA_COLUMNS):
+# a BTOP string is runs of identical residues as numbers and other alignment columns as residue pairs, "-" a gap.
+_EXTRA_COLUMN_GRAMMAR = {"btop": r"[0-9A-Za-z*-]+"}
+
+
+def _non_strict_line_re(outfmt: LosatOutfmt) -> re.Pattern[str]:
+    """The start of a data line that is not the tab-separated fields of ``outfmt`` in the strict grammar above,
+    searched in "\n" + data: a literal "\n" lets re skip to each line start, where "^" with re.MULTILINE would try
+    every character."""
+
+    return re.compile(
+        "\n(?!"
+        + "\t".join(
+            [r"[^\t\n]*", r"[^\t\n]*"]
+            + [
+                _STRICT_DECIMAL_INTEGER if column in _INTEGER_COLUMNS else _STRICT_DECIMAL_NUMBER
+                for column in _NUMERIC_COLUMNS
+            ]
+            + [_EXTRA_COLUMN_GRAMMAR[column] for column in LOSAT_OUTFMT_EXTRA_COLUMNS[outfmt]]
+        )
+        + "(?:\n|\\Z))"
     )
-    + "(?:\n|\\Z))"
-)
+
+
+_NON_STRICT_LINE_RES = {outfmt: _non_strict_line_re(outfmt) for outfmt in LOSAT_OUTFMT_EXTRA_COLUMNS}
+# The diagnostic of LOSAT output that is not the columns its search asked for.
+_LOSAT_OUTPUT = {"code": "LOSAT_RUNTIME", "reason": "OUTPUT"}
 # Producer diagnostics (gbdraw.web_support.error_adapter): identifiers and
 # 1-based line/column locators only, never a file name or cell value.
 _UNREADABLE = {"code": "INPUT_UNREADABLE", "field": "comparison"}
@@ -319,13 +333,30 @@ def _scan_lines(lines: list[bytes], table: _Table) -> tuple[list[int], int, tupl
     return skipped, widest, positions
 
 
-def is_strict_outfmt6(data: str) -> bool:
-    """Whether every line of ``data`` (outfmt 6 data lines joined by newlines) is of the strict grammar.
+def losat_outfmt_columns(outfmt: LosatOutfmt) -> tuple[str, ...]:
+    """The columns a LOSAT search with ``-outfmt <outfmt>`` writes: the 12 comparison columns, then BTOP for
+    ``"6 std btop"``."""
+
+    return COMPARISON_COLUMNS + LOSAT_OUTFMT_EXTRA_COLUMNS[outfmt]
+
+
+def losat_outfmt(value: object) -> LosatOutfmt:
+    """``value``, a stored raw entry's ``outfmt``, as an outfmt gbdraw reads; ValidationError for any other."""
+
+    for outfmt in LOSAT_OUTFMT_EXTRA_COLUMNS:
+        if value == outfmt:
+            return outfmt
+    raise ValidationError(f"LOSAT outfmt {value!r} is not one gbdraw reads.", diagnostic=_LOSAT_OUTPUT)
+
+
+def is_strict_outfmt6(data: str, *, outfmt: LosatOutfmt = "6") -> bool:
+    """Whether every line of ``data`` (outfmt data lines joined by newlines) is the columns of ``outfmt`` in the
+    strict grammar.
 
     One regex pass; a value of the grammar whose float is not finite still passes.
     """
 
-    return _NON_STRICT_OUTFMT6_LINE_RE.search("\n" + data) is None
+    return _NON_STRICT_LINE_RES[outfmt].search("\n" + data) is None
 
 
 def _is_strict_outfmt6_numeric_field(column: str, value: str) -> bool:
@@ -338,23 +369,26 @@ def _is_strict_outfmt6_numeric_field(column: str, value: str) -> bool:
         return False
 
 
-def check_strict_outfmt6_lines(data_lines: Sequence[str], *, label: str) -> None:
-    """Raise ParseError at the first data line that is not 12 fields of the strict grammar with finite values.
+def check_strict_outfmt6_lines(data_lines: Sequence[str], *, label: str, outfmt: LosatOutfmt = "6") -> None:
+    """Raise ParseError at the first data line that is not the fields of ``outfmt`` in the strict grammar with
+    finite values: a line with another number of columns is refused, never read as another outfmt.
 
-    Its ``diagnostic`` carries the code and reason that read_comparison_table
-    gives a BLAST table, and the first failing column; it has no ``row``, as
-    ``data_lines`` holds only the data lines of the output.
+    A wrong column count or a non-numeric field carries the ``diagnostic`` code and reason that
+    read_comparison_table gives a BLAST table, and the first failing column; it has no ``row``, as
+    ``data_lines`` holds only the data lines of the output. An invalid extra field carries the LOSAT output
+    diagnostic.
     """
 
+    extra = LOSAT_OUTFMT_EXTRA_COLUMNS[outfmt]
     for line in data_lines:
         fields = line.split("\t")
-        if len(fields) != len(COMPARISON_COLUMNS):
+        if len(fields) != len(COMPARISON_COLUMNS) + len(extra):
             raise ParseError(
-                f"{label} does not match outfmt 6 columns.",
+                f"{label} does not match outfmt {outfmt} columns.",
                 diagnostic={
                     "code": "COMPARISON_INPUT",
                     "reason": "FIELDS",
-                    "columnCount": len(COMPARISON_COLUMNS),
+                    "columnCount": len(COMPARISON_COLUMNS) + len(extra),
                 },
             )
         for index, column in enumerate(_NUMERIC_COLUMNS, start=len(_ID_COLUMNS)):
@@ -367,6 +401,9 @@ def check_strict_outfmt6_lines(data_lines: Sequence[str], *, label: str) -> None
                         "column": index + 1,
                     },
                 )
+        for index, column in enumerate(extra, start=len(COMPARISON_COLUMNS)):
+            if re.fullmatch(_EXTRA_COLUMN_GRAMMAR[column], fields[index]) is None:
+                raise ParseError(f"{label} contains an invalid {column} field.", diagnostic=_LOSAT_OUTPUT)
 
 
 def read_comparison_table(
@@ -574,6 +611,8 @@ __all__ = [
     "comparison_row_tally",
     "comparison_table_text",
     "filter_comparison_dataframe",
+    "losat_outfmt",
+    "losat_outfmt_columns",
     "normalize_comparison_dataframe",
     "read_comparison_resource",
     "read_comparison_table",

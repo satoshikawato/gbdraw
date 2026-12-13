@@ -547,6 +547,7 @@ def test_a_losatp_cache_that_answers_every_pair_needs_no_runtime(tmp_path: Path)
         extract_web_stable_cds_proteins,
     )
     from gbdraw.comparisons.losat_jobs import GenomeDatabaseSizes
+    from gbdraw.comparisons.losat_runtime import LosatSearchArgs
 
     records = [SeqIO.read(LAMBDA, "genbank"), SeqIO.read(DE3, "genbank")]
     extraction = extract_web_stable_cds_proteins(records)
@@ -555,7 +556,7 @@ def test_a_losatp_cache_that_answers_every_pair_needs_no_runtime(tmp_path: Path)
     def search(cache: LosatpCacheManager, losat_bin: str) -> dict:
         return _search_losatp_record_pairs(
             records, extraction, [(0, 1)], losatp_bin=losat_bin, ncbi_blastp_bin=None, losatp_threads=None,
-            candidate_limit=None, max_hsps_per_subject=1, runner=None, losatp_cache=cache,
+            search=LosatSearchArgs(max_hsps=1), runner=None, losatp_cache=cache,
         )
 
     losat, log = _fake_losat(tmp_path)

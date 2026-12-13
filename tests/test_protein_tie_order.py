@@ -26,6 +26,7 @@ from gbdraw.analysis.protein_colinearity import (
     select_top_hits_per_query,
 )
 from gbdraw.io.comparisons import COMPARISON_COLUMNS
+from gbdraw.mode_profiles import ComparisonThresholds
 
 pytestmark = pytest.mark.linear
 
@@ -88,7 +89,7 @@ def _pairwise_spans(keys: tuple[str, str]) -> list[tuple[int, int, int, int]]:
     records, extraction = _extraction(keys)
     result = build_pairwise_protein_blastp_comparisons(
         records, runner=_tied_runner, protein_extraction=extraction,
-        max_hits=1, evalue=1.0, bitscore=0.0, identity=0.0,
+        max_hits=1, thresholds=ComparisonThresholds(evalue=1.0, bitscore=0.0, identity=0.0),
     )
     return _link_spans(result.comparisons[0])
 

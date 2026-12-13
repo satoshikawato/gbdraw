@@ -1215,6 +1215,7 @@ def convert_losatp_blastp_pairs_to_genomic_payload(
             select_rbh_orthogroup_edges_from_directional_hits,
             select_top_hits_per_query,
         )
+        from gbdraw.io.comparisons import losat_outfmt
 
         with open(str(pairs_path), "r", encoding="utf-8") as pairs_handle:
             raw_payload = json.load(pairs_handle)
@@ -1300,6 +1301,8 @@ def convert_losatp_blastp_pairs_to_genomic_payload(
                     "subject_index": subject_index,
                     "display_pair": item.get("displayPair") is True,
                     "cache_key": cache_key,
+                    # The outfmt of the search that wrote the raw TSV, as its raw entry stores it.
+                    "outfmt": losat_outfmt(item.get("outfmt", "6")),
                     "raw_tsv_offset": raw_offset,
                     "raw_tsv_bytes": raw_bytes,
                 }
@@ -1402,7 +1405,7 @@ def convert_losatp_blastp_pairs_to_genomic_payload(
                 with open(str(raw_tsv_path), "rb") as raw_tsv_handle:
                     raw_tsv_handle.seek(item["raw_tsv_offset"])
                     blast_text = raw_tsv_handle.read(item["raw_tsv_bytes"]).decode("utf-8")
-                table = {"hits": parse_losatp_outfmt6(blast_text), "thresholds": None, "filtered": None}
+                table = {"hits": parse_losatp_outfmt6(blast_text, item["outfmt"]), "thresholds": None, "filtered": None}
             if table["thresholds"] == thresholds:
                 filtered_cache_hits += 1
             else:
