@@ -213,6 +213,16 @@ class RegionLabelPlace(NamedTuple):
     place_bp: float
 
 
+class RegionLabelOtherPlace(NamedTuple):
+    """Another place along its region where a label drawn over a feature label's letters meets as few labels
+    (``_along_region``), and its letters there with their height, grown by the obstacles' clearance, as
+    ``CircularAnnotationLabels.letters`` holds them: the feature labels may make way for it there (CIR-RGN-YIELD,
+    OV-2041)."""
+
+    place: RegionLabelPlace
+    letters: BoxedLetters
+
+
 @dataclass(frozen=True)
 class CircularAnnotationLabels:
     """The labels of one record's annotation track (``circular_annotation_labels``): those drawn, and those left
@@ -225,13 +235,15 @@ class CircularAnnotationLabels:
     their index, that its letters meet with no clearance kept (REGION-WARN, OV-3015); and its letters and their
     height grown by the obstacles' clearance (``letters``), which the feature labels keep clear when they make way
     (CIR-RGN-YIELD). Both are keyed by annotation id. ``over_feature_letters`` are the places of the drawn labels whose
-    letters meet a feature label's letters (OV-3017)."""
+    letters meet a feature label's letters (OV-3017), and ``other_places`` the other places of each of those labels
+    with as few conflicts, nearest its default first, one for each set of labels met, by annotation id (OV-2041)."""
 
     drawn: tuple[CircularAnnotationLabel, ...]
     without_letters: tuple[CircularAnnotationLabel, ...]
     overlapped: Mapping[str, frozenset[int]] = field(default_factory=dict)
     letters: Mapping[str, BoxedLetters] = field(default_factory=dict)
     over_feature_letters: tuple[RegionLabelPlace, ...] = ()
+    other_places: Mapping[str, tuple[RegionLabelOtherPlace, ...]] = field(default_factory=dict)
 
     @property
     def overlaps(self) -> int:
@@ -622,9 +634,9 @@ def _along_region(
     fits: Callable[[CircularAnnotationLabel], bool],
     conflicts: Callable[[CircularAnnotationLabel], int],
     join_origin: bool,
-) -> tuple[float, CircularAnnotationLabel]:
-    """The label moved along its own region to the clear place nearest its default (OV-1173, the Linear rule), and
-    that place.
+) -> tuple[float, CircularAnnotationLabel, tuple[tuple[float, CircularAnnotationLabel], ...]]:
+    """The label moved along its own region to the clear place nearest its default (OV-1173, the Linear rule), that
+    place, and the other places with as many conflicts, nearest the default first (none at a clear place).
 
     Its centre stays over one of the region's segments, sampled every pixel of
     arc at the label's radius; a place whose letters would reach past the
@@ -643,15 +655,23 @@ def _along_region(
             # Positions are unwrapped around the default so that "nearest" is measured along the circle.
             candidates.add(centre + ((position - centre + 0.5 * length) % length - 0.5 * length))
     labels: dict[float, CircularAnnotationLabel] = {centre: default}
+    counts: dict[float, int] = {}
 
     def count(position: float) -> int:
-        if position not in labels:
-            labels[position] = label_at(position % length)
-        label = labels[position]
-        return conflicts(label) if fits(label) else sys.maxsize
+        if position not in counts:
+            if position not in labels:
+                labels[position] = label_at(position % length)
+            label = labels[position]
+            counts[position] = conflicts(label) if fits(label) else sys.maxsize
+        return counts[position]
 
     place = nearest_fewest_conflicts(centre, candidates, count)
-    return place, labels[place]
+    fewest = counts[place]
+    ties = sorted(
+        (position for position, found in counts.items() if found == fewest and 0 < found < sys.maxsize and position != place),
+        key=lambda position: (abs(position - centre), position),
+    )
+    return place, labels[place], tuple((position, labels[position]) for position in ties)
 
 
 def circular_annotation_labels(
@@ -759,6 +779,7 @@ def circular_annotation_labels(
     index = _ObstacleIndex(obstacles)
     overlapped: dict[str, frozenset[int]] = {}
     over_letters: list[RegionLabelPlace] = []
+    other_places: dict[str, tuple[RegionLabelOtherPlace, ...]] = {}
     made_way = {place.annotation_id: place.place_bp for place in obstacles.made_way}
     for (annotation, label_at), default in kept:
         # A place the feature labels made way at is kept while its letters still meet neither theirs nor an earlier
@@ -766,10 +787,11 @@ def circular_annotation_labels(
         pinned = label_at(made_way[annotation.id] % max(1, record_length)) if annotation.id in made_way else None
         # What the placed letters still overlap, without the clearance the places keep (OV-3015).
         met = index.overlaps(pinned) if pinned is not None else None
+        ties: tuple[tuple[float, CircularAnnotationLabel], ...] = ()
         if pinned is not None and met is not None and not (met.feature_letters or met.region_letters):
             place, label = made_way[annotation.id], pinned
         else:
-            place, label = _along_region(
+            place, label, ties = _along_region(
                 annotation,
                 default,
                 label_at,
@@ -790,6 +812,7 @@ def circular_annotation_labels(
         overlapped[annotation.id] = met.met
         if met.feature_letters:
             over_letters.append(RegionLabelPlace(annotation.id, place))
+            other_places[annotation.id] = _other_places(annotation.id, met.met, ties, index, obstacles.clearance)
         placed.append(label)
         index.add(label)
     return CircularAnnotationLabels(
@@ -803,7 +826,36 @@ def circular_annotation_labels(
             for label in placed
         },
         tuple(over_letters),
+        other_places,
     )
+
+
+def _other_places(
+    annotation_id: str,
+    met: frozenset[int],
+    ties: Sequence[tuple[float, CircularAnnotationLabel]],
+    index: _ObstacleIndex,
+    clearance: float,
+) -> tuple[RegionLabelOtherPlace, ...]:
+    """The other places of a label drawn over a feature label's letters, among ``ties`` (as many conflicts, nearest
+    its default first), where its letters meet a feature label's letters and another set of labels than ``met`` (the
+    labels met where it is drawn), the nearest for each set: each is a different way for the feature labels to make
+    (OV-2041)."""
+
+    seen = {met}
+    found: list[RegionLabelOtherPlace] = []
+    for place, label in ties:
+        overlaps = index.overlaps(label)
+        if not overlaps.feature_letters or overlaps.met in seen:
+            continue
+        seen.add(overlaps.met)
+        found.append(
+            RegionLabelOtherPlace(
+                RegionLabelPlace(annotation_id, place),
+                BoxedLetters(tuple(_grown_label_parts(label.parts, clearance)), label.height + 2.0 * clearance),
+            )
+        )
+    return tuple(found)
 
 
 class CircularLaneLabels(NamedTuple):
@@ -1668,6 +1720,7 @@ __all__ = [
     "CircularAnnotationLabels",
     "CircularLabelArc",
     "CircularLabelObstacles",
+    "RegionLabelOtherPlace",
     "RegionLabelPlace",
     "CircularObstacleLabel",
     "CircularLabelRoom",
