@@ -92,6 +92,12 @@ DepthArray: TypeAlias = (
     | NDArray[np.float64]
 )
 _UNREADABLE = {"code": "INPUT_UNREADABLE"}
+# A file that does not read: missing or not a file, cut off or damaged (gzip), or bytes that are not UTF-8.
+_READ_ERRORS = (OSError, UnicodeDecodeError, *GZIP_ERRORS)
+
+
+def _unreadable(path: object, exc: BaseException) -> ParseError:
+    return ParseError(f"Unable to read depth file '{path}': {exc}", diagnostic=_UNREADABLE)
 
 
 def _invalid_depth(reason: str) -> dict[str, str]:
@@ -209,10 +215,8 @@ def _depth_form(path: Path, file_format: DepthFileFormat = "auto") -> _DepthForm
                 skipped += 1
             else:
                 line = ""
-    except (OSError, *GZIP_ERRORS) as exc:
-        raise ParseError(
-            f"Unable to read depth file '{path}': {exc}", diagnostic=_UNREADABLE
-        ) from exc
+    except _READ_ERRORS as exc:
+        raise _unreadable(path, exc) from exc
 
     stacks = file_format == "bed"
     if file_format != "auto":
@@ -248,9 +252,7 @@ def _depth_tsv_cache_key(path: str) -> tuple[str, int, int]:
     try:
         file_stat = depth_path.stat()
     except OSError as exc:
-        raise ParseError(
-            f"Unable to read depth file '{path}': {exc}", diagnostic=_UNREADABLE
-        ) from exc
+        raise _unreadable(path, exc) from exc
     try:
         resolved_path = str(depth_path.resolve())
     except OSError:
@@ -549,7 +551,10 @@ def _depth_chunks(resolved_path: str, file_format: DepthFileFormat = "auto") -> 
                         yield from _interval_bases(chunk)
                     else:
                         yield chunk
-    except (ValueError, *GZIP_ERRORS) as exc:
+    except _READ_ERRORS as exc:
+        # Before ValueError: a UnicodeDecodeError is one.
+        raise _unreadable(resolved_path, exc) from exc
+    except ValueError as exc:
         raise ParseError(
             f"Unable to parse depth file '{resolved_path}': {exc}",
             diagnostic=_invalid_depth("DEPTH_VALUES"),
