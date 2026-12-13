@@ -834,6 +834,10 @@ def _read_tsv_table(
         raise ValidationError(
             f"Could not read {table_name}: {table_path}: {exc}", diagnostic={"code": "INPUT_UNREADABLE"}
         ) from exc
+    except csv.Error as exc:  # A cell longer than the csv module's field limit.
+        raise ValidationError(
+            f"Could not read {table_name}: {table_path}: {exc}", diagnostic={"code": "TABLE_INVALID"}
+        ) from exc
 
     header: tuple[str, ...] | None = None
     raw_rows: list[_RawRow] = []
