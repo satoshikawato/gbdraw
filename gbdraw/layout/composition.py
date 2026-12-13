@@ -302,6 +302,9 @@ class CompositionPlan:
 
     ``primary_local_bounds`` is the request's primary bounds, kept exactly as
     given; ``primary_bounds`` is the same box after the automatic translation.
+    ``overlay_obstacle_local_bounds`` are the request's overlay obstacles, kept
+    exactly as given, and ``overlay_obstacles`` the same boxes, in the same
+    order, after the primary's automatic translation.
     ``content_bounds`` is the padded content: the canvas itself unless a
     requested canvas side is larger, in which case it is centred in the canvas.
     ``requested_width_px`` and ``requested_height_px`` are the request's, so the
@@ -316,6 +319,7 @@ class CompositionPlan:
     spacing: CompositionSpacing
     content_bounds: Aabb
     overlay_obstacles: tuple[Aabb, ...] = ()
+    overlay_obstacle_local_bounds: tuple[Aabb, ...] = ()
     overlay_conflict_indices: tuple[int, ...] = ()
     overlay_resolution: OverlayResolution | None = None
     requested_width_px: float | None = None
@@ -336,9 +340,13 @@ class CompositionPlan:
         object.__setattr__(self, "view_box", view_box)
         object.__setattr__(self, "placements", tuple(self.placements))
         obstacles = tuple(self.overlay_obstacles)
-        if any(not isinstance(obstacle, Aabb) for obstacle in obstacles):
+        local_obstacles = tuple(self.overlay_obstacle_local_bounds)
+        if any(not isinstance(obstacle, Aabb) for obstacle in (*obstacles, *local_obstacles)):
             raise TypeError("overlay_obstacles must be Aabb instances")
+        if len(local_obstacles) != len(obstacles):
+            raise ValueError("overlay_obstacle_local_bounds must hold one box per overlay obstacle")
         object.__setattr__(self, "overlay_obstacles", obstacles)
+        object.__setattr__(self, "overlay_obstacle_local_bounds", local_obstacles)
         object.__setattr__(
             self,
             "overlay_conflict_indices",
@@ -800,6 +808,7 @@ def plan_composition(request: CompositionRequest) -> CompositionPlan:
             obstacle.translated(outer_dx, outer_dy)
             for obstacle in request.overlay_obstacles
         ),
+        overlay_obstacle_local_bounds=request.overlay_obstacles,
         overlay_conflict_indices=overlay_conflict_indices,
         overlay_resolution=overlay_resolution,
         requested_width_px=request.requested_width_px,

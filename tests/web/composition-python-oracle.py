@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import random
 import sys
 from pathlib import Path
 
@@ -49,6 +50,10 @@ def _bounds(bounds: Aabb) -> dict[str, float]:
     }
 
 
+def _corners(bounds: Aabb) -> dict[str, float]:
+    return {"minX": bounds.min_x, "minY": bounds.min_y, "maxX": bounds.max_x, "maxY": bounds.max_y}
+
+
 def _case(name: str, request: CompositionRequest) -> dict[str, object]:
     plan = plan_composition(request)
     drawing = Drawing(debug=False)
@@ -91,6 +96,43 @@ def _case(name: str, request: CompositionRequest) -> dict[str, object]:
             "spacing": metadata["spacing"],
         },
     }
+
+
+OBSTACLE_EDGE_CASES = 40
+_CORNERS = (
+    LegendPlacement.UPPER_LEFT,
+    LegendPlacement.UPPER_RIGHT,
+    LegendPlacement.LOWER_LEFT,
+    LegendPlacement.LOWER_RIGHT,
+)
+
+
+def _obstacle_edge_requests() -> list[CompositionRequest]:
+    """Seeded corner Legends among obstacles whose edges are not integers (OV-4186).
+
+    The automatic translation moves such an edge by a non-integer, so a replay
+    that rebuilds a max edge from the final x and width can land one ulp away
+    from the planner's, and a placement that starts at that edge moves with it.
+    """
+
+    rng = random.Random(4186)
+    requests = []
+    for _ in range(OBSTACLE_EDGE_CASES):
+        min_x, min_y = rng.uniform(-50.0, 50.0), rng.uniform(-50.0, 50.0)
+        max_x, max_y = min_x + rng.uniform(100.0, 600.0), min_y + rng.uniform(100.0, 600.0)
+        obstacles = []
+        for _ in range(rng.randint(1, 6)):
+            x, y = rng.uniform(min_x - 80.0, max_x), rng.uniform(min_y - 80.0, max_y)
+            obstacles.append(Aabb(x, y, x + rng.uniform(5.0, 200.0), y + rng.uniform(5.0, 200.0)))
+        requests.append(
+            CompositionRequest(
+                primary=CompositionItem("primary", Aabb(min_x, min_y, max_x, max_y)),
+                legend=CompositionItem("legend", Aabb(0.0, 0.0, rng.uniform(20.0, 150.0), rng.uniform(20.0, 150.0))),
+                legend_placement=rng.choice(_CORNERS),
+                overlay_obstacles=tuple(obstacles),
+            )
+        )
+    return requests
 
 
 def main() -> None:
@@ -163,6 +205,30 @@ def main() -> None:
             ),
         ),
     ]
+    # A Legend shifted off obstacle 4 starts at that obstacle's max x: a replay that rebuilds the edge from the
+    # final x and width moves the Legend's final bounds by an ulp (OV-4186).
+    shifted = CompositionRequest(
+        primary=CompositionItem("primary", Aabb(-3.2314574458047645, 49.561465087301684, 377.6112307867917, 366.0705608465016)),
+        legend=CompositionItem("legend", Aabb(0.0, 0.0, 121.87060555624524, 69.89232739158498)),
+        legend_placement=LegendPlacement.UPPER_LEFT,
+        overlay_obstacles=(
+            Aabb(188.58645784991666, -22.882056932939797, 293.9437317204543, 27.314449430838216),
+            Aabb(145.5515015833451, 129.83412170306187, 160.26840890742955, 146.86778151508406),
+            Aabb(196.0665435399514, 202.44347648463955, 231.719853210834, 235.73255003733732),
+            Aabb(4.6276424204137925, 164.5696613976325, 90.22594752017395, 316.5996524768176),
+            Aabb(-80.48636904220189, 114.49023913161662, 111.19129827530921, 261.7688725146745),
+        ),
+    )
+    for name, request in (
+        ("shifted_obstacle_edge", shifted),
+        *((f"obstacle_edges_{index}", request) for index, request in enumerate(_obstacle_edge_requests())),
+    ):
+        case = _case(name, request)
+        # The Legend's own box, as a Legend edit gives the replan: the metadata's Legend bounds are its final
+        # bounds less the translation, which can move a max edge by an ulp (OV-4291, outside these cases).
+        assert request.legend is not None
+        case["legendLocalBox"] = _corners(request.legend.local_bounds)
+        cases.append(case)
     print(json.dumps(cases, allow_nan=False, separators=(",", ":")))
 
 

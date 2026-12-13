@@ -241,10 +241,16 @@ def _gallery_cases() -> list[dict[str, Any]]:
                     "primary": primary,
                     "title": _box_from_payload(title["localBounds"]) if title else None,
                     "titleSide": meta.get("titleSide", "none") if title else "none",
-                    "overlayObstacles": [
-                        [o["x"] - auto[0], o["y"] - auto[1], o["x"] - auto[0] + o["width"], o["y"] - auto[1] + o["height"]]
-                        for o in meta.get("overlayObstacles", [])
-                    ],
+                    # The obstacles Python planned with (`overlayObstacleLocalBounds`), or for a Result written
+                    # before Python recorded them, the Web's fallback.
+                    "overlayObstacles": (
+                        [[o["minX"], o["minY"], o["maxX"], o["maxY"]] for o in meta["overlayObstacleLocalBounds"]]
+                        if "overlayObstacleLocalBounds" in meta
+                        else [
+                            [o["x"] - auto[0], o["y"] - auto[1], o["x"] - auto[0] + o["width"], o["y"] - auto[1] + o["height"]]
+                            for o in meta.get("overlayObstacles", [])
+                        ]
+                    ),
                     "spacing": meta["spacing"],
                 },
             })
