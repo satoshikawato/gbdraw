@@ -699,6 +699,69 @@ const editLegendSide = (svg) => applyCompositionEdit(svg, {
   );
 }
 
+// A replan places the Legend and the title with the boxes Python placed them
+// with (`legendLocalBounds`, `titleLocalBounds`, OV-4291): rebuilt from x and
+// width, a max edge can differ by one ulp. A composition edit keeps them, a
+// Legend edit writes the Legend layout's box, and a box needs its target.
+{
+  const legendBox = { minX: -1.7, minY: -5.3, maxX: 31.1, maxY: 14.7 };
+  const titleBox = { minX: -2.3, minY: -5.3, maxX: 54.7, maxY: 9.9 };
+  // The bounds Python wrote before it recorded the boxes: x, y, width, height.
+  const boundsOf = (box) => ({ x: box.minX, y: box.minY, width: box.maxX - box.minX, height: box.maxY - box.minY });
+  const legendBounds = boundsOf(legendBox);
+  const titleBounds = boundsOf(titleBox);
+  assert.notEqual(legendBounds.x + legendBounds.width, legendBox.maxX, 'x + width is not the max edge');
+  assert.notEqual(titleBounds.y + titleBounds.height, titleBox.maxY, 'y + height is not the max edge');
+  const withBoxes = (boxes) => {
+    const fixture = schemaOneSvg();
+    const metadata = JSON.parse(fixture.svg.getAttribute(COMPOSITION_METADATA_ATTRIBUTE));
+    metadata.legend.localBounds = legendBounds;
+    metadata.title.localBounds = titleBounds;
+    Object.assign(metadata, boxes);
+    fixture.svg.setAttribute(COMPOSITION_METADATA_ATTRIBUTE, JSON.stringify(metadata));
+    return fixture.svg;
+  };
+  const request = {
+    primaryBounds: { x: 10, y: 20, width: 100, height: 80 },
+    legendSide: 'right',
+    titleSide: 'top',
+    spacing: compositionSpacing,
+    overlayPolicy
+  };
+  const recorded = planComposition({ ...request, legendBox, titleBox });
+  const derived = planComposition({ ...request, legendBounds, titleBounds });
+  assert.notDeepEqual(recorded, derived, 'the ulp reaches the plan');
+  const recordedSvg = withBoxes({ legendLocalBounds: legendBox, titleLocalBounds: titleBox });
+  assert.deepEqual(replanCompositionMetadata(parseCompositionMetadata(recordedSvg)), recorded);
+  assert.deepEqual(replanCompositionMetadata(parseCompositionMetadata(withBoxes({}))), derived);
+
+  applyCompositionEdit(recordedSvg);
+  const kept = JSON.parse(recordedSvg.getAttribute(COMPOSITION_METADATA_ATTRIBUTE));
+  assert.deepEqual(kept.legendLocalBounds, { maxX: 31.1, maxY: 14.7, minX: -1.7, minY: -5.3 });
+  assert.deepEqual(kept.titleLocalBounds, { maxX: 54.7, maxY: 9.9, minX: -2.3, minY: -5.3 });
+  assert.deepEqual(kept.title.automaticTranslation, recorded.placements.title.automaticTranslation);
+
+  const laidOut = { minX: 0.5, minY: 0.25, maxX: 40.75, maxY: 30.125 };
+  applyCompositionEdit(recordedSvg, { legendSide: 'left', legendLocalBox: laidOut });
+  const edited = JSON.parse(recordedSvg.getAttribute(COMPOSITION_METADATA_ATTRIBUTE));
+  assert.deepEqual(edited.legendLocalBounds, { maxX: 40.75, maxY: 30.125, minX: 0.5, minY: 0.25 });
+  assert.deepEqual(edited.legend.localBounds, { height: 29.875, width: 40.25, x: 0.5, y: 0.25 });
+
+  applyCompositionEdit(recordedSvg, { legendLocalBounds: { x: 1, y: 2, width: 3, height: 4 } });
+  assert.equal(Object.hasOwn(JSON.parse(recordedSvg.getAttribute(COMPOSITION_METADATA_ATTRIBUTE)), 'legendLocalBounds'), false,
+    'bounds without a box drop the stale box');
+
+  const noTitle = withBoxes({ titleLocalBounds: titleBox });
+  const metadata = JSON.parse(noTitle.getAttribute(COMPOSITION_METADATA_ATTRIBUTE));
+  metadata.title = null;
+  noTitle.setAttribute(COMPOSITION_METADATA_ATTRIBUTE, JSON.stringify(metadata));
+  assert.throws(() => parseCompositionMetadata(noTitle), /titleLocalBounds needs a composition.title target/);
+  assert.throws(
+    () => parseCompositionMetadata(withBoxes({ legendLocalBounds: { ...legendBox, maxX: -3 } })),
+    /legendLocalBounds must not be inverted/
+  );
+}
+
 // A Result written before Python recorded the obstacles' local boxes (here a
 // v0.14 Session's stored Circular Result) replans with them rebuilt from the
 // final bounds less the primary's translation.
@@ -716,6 +779,7 @@ const editLegendSide = (svg) => applyCompositionEdit(svg, {
   const metadata = parseCompositionMetadata(svg);
   assert.ok(metadata.overlayObstacles.length > 0);
   assert.equal(metadata.overlayObstacleLocalBounds, null);
+  assert.equal(metadata.legendLocalBounds, null);
   const [dx, dy] = metadata.primary.automaticTranslation;
   const rebuilt = metadata.overlayObstacles.map((bounds) => (
     { minX: bounds.x - dx, minY: bounds.y - dy, maxX: bounds.x - dx + bounds.width, maxY: bounds.y - dy + bounds.height }

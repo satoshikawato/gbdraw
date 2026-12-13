@@ -55,10 +55,7 @@ for (const parityCase of cases) {
     getAttribute: (name) => attributes.has(name) ? attributes.get(name) : null
   };
   const metadata = parseCompositionMetadata(svg);
-  const replayed = replanCompositionMetadata(
-    metadata,
-    parityCase.legendLocalBox ? { legendLocalBox: parityCase.legendLocalBox } : {}
-  );
+  const replayed = replanCompositionMetadata(metadata);
   assertEquivalent(replayed, parityCase.expected, parityCase.name);
   assert.equal(Object.hasOwn(parityCase.metadata, 'requestedCanvas'), parityCase.name === 'requested_canvas',
     `${parityCase.name}: requestedCanvas only for a requested size`);
@@ -70,7 +67,10 @@ assert.deepEqual(
     'dock', 'overlay', 'title_stack', 'no_legend', 'canvas_growth', 'canvas_growth_title', 'requested_canvas',
     // Corner Legends among obstacles with non-integer edges (OV-4186).
     'shifted_obstacle_edge',
-    ...Array.from({ length: 40 }, (_, index) => `obstacle_edges_${index}`)
+    ...Array.from({ length: 40 }, (_, index) => `obstacle_edges_${index}`),
+    // Legends and titles whose own boxes start at non-integer edges (OV-4291).
+    'shifted_legend_edge',
+    ...Array.from({ length: 40 }, (_, index) => `local_edges_${index}`)
   ]
 );
 

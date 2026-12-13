@@ -50,10 +50,6 @@ def _bounds(bounds: Aabb) -> dict[str, float]:
     }
 
 
-def _corners(bounds: Aabb) -> dict[str, float]:
-    return {"minX": bounds.min_x, "minY": bounds.min_y, "maxX": bounds.max_x, "maxY": bounds.max_y}
-
-
 def _case(name: str, request: CompositionRequest) -> dict[str, object]:
     plan = plan_composition(request)
     drawing = Drawing(debug=False)
@@ -129,6 +125,53 @@ def _obstacle_edge_requests() -> list[CompositionRequest]:
                 primary=CompositionItem("primary", Aabb(min_x, min_y, max_x, max_y)),
                 legend=CompositionItem("legend", Aabb(0.0, 0.0, rng.uniform(20.0, 150.0), rng.uniform(20.0, 150.0))),
                 legend_placement=rng.choice(_CORNERS),
+                overlay_obstacles=tuple(obstacles),
+            )
+        )
+    return requests
+
+
+LOCAL_EDGE_CASES = 40
+_TITLE_SIDES = (TitlePlacement.TOP, TitlePlacement.BOTTOM, TitlePlacement.NONE)
+
+
+def _local_edge_requests() -> list[CompositionRequest]:
+    """Seeded Legends and titles whose own boxes start at non-integer edges (OV-4291).
+
+    Rebuilt as the final bounds less the translation, x plus width, such a
+    box's max edge can land one ulp away from the planner's, and the Legend or
+    title placed after it moves with it.
+    """
+
+    rng = random.Random(4291)
+    sides = tuple(side for side in LegendPlacement if side is not LegendPlacement.NONE)
+    requests = []
+    for _ in range(LOCAL_EDGE_CASES):
+        min_x, min_y = rng.uniform(-50.0, 50.0), rng.uniform(-50.0, 50.0)
+        max_x, max_y = min_x + rng.uniform(100.0, 600.0), min_y + rng.uniform(100.0, 600.0)
+        legend_x, legend_y = rng.uniform(-9.0, 3.0), rng.uniform(-9.0, 3.0)
+        title_x, title_y = rng.uniform(-200.0, 0.0), rng.uniform(-30.0, 0.0)
+        obstacles = []
+        for _ in range(rng.randint(0, 4)):
+            x, y = rng.uniform(min_x - 80.0, max_x), rng.uniform(min_y - 80.0, max_y)
+            obstacles.append(Aabb(x, y, x + rng.uniform(5.0, 200.0), y + rng.uniform(5.0, 200.0)))
+        title_side = rng.choice(_TITLE_SIDES)
+        requests.append(
+            CompositionRequest(
+                primary=CompositionItem("primary", Aabb(min_x, min_y, max_x, max_y)),
+                legend=CompositionItem(
+                    "legend",
+                    Aabb(legend_x, legend_y, legend_x + rng.uniform(20.0, 150.0), legend_y + rng.uniform(20.0, 150.0)),
+                ),
+                title=(
+                    CompositionItem(
+                        "title", Aabb(title_x, title_y, title_x + rng.uniform(40.0, 400.0), title_y + rng.uniform(8.0, 30.0))
+                    )
+                    if title_side is not TitlePlacement.NONE
+                    else None
+                ),
+                legend_placement=rng.choice(sides),
+                title_placement=title_side,
                 overlay_obstacles=tuple(obstacles),
             )
         )
@@ -219,16 +262,24 @@ def main() -> None:
             Aabb(-80.48636904220189, 114.49023913161662, 111.19129827530921, 261.7688725146745),
         ),
     )
-    for name, request in (
-        ("shifted_obstacle_edge", shifted),
-        *((f"obstacle_edges_{index}", request) for index, request in enumerate(_obstacle_edge_requests())),
-    ):
-        case = _case(name, request)
-        # The Legend's own box, as a Legend edit gives the replan: the metadata's Legend bounds are its final
-        # bounds less the translation, which can move a max edge by an ulp (OV-4291, outside these cases).
-        assert request.legend is not None
-        case["legendLocalBox"] = _corners(request.legend.local_bounds)
-        cases.append(case)
+    # A Legend and a title whose own boxes start at non-integer edges: a replay that rebuilds a max edge from the
+    # final bounds less the translation moves the Legend's final bounds by an ulp (OV-4291).
+    shifted_legend = CompositionRequest(
+        primary=CompositionItem("primary", Aabb(-37.14620425915485, 21.68530906587224, 503.2471478398463, 349.3404296542711)),
+        legend=CompositionItem("legend", Aabb(-6.307203418729335, -2.4096117420364717, 99.50146402633413, 103.2883140285408)),
+        title=CompositionItem("title", Aabb(-153.0418342287046, -21.33140453215237, 141.5807006427089, -1.2716224458034582)),
+        legend_placement=LegendPlacement.UPPER_RIGHT,
+        title_placement=TitlePlacement.TOP,
+    )
+    cases.extend(
+        _case(name, request)
+        for name, request in (
+            ("shifted_obstacle_edge", shifted),
+            *((f"obstacle_edges_{index}", request) for index, request in enumerate(_obstacle_edge_requests())),
+            ("shifted_legend_edge", shifted_legend),
+            *((f"local_edges_{index}", request) for index, request in enumerate(_local_edge_requests())),
+        )
+    )
     print(json.dumps(cases, allow_nan=False, separators=(",", ":")))
 
 

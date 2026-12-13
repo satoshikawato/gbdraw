@@ -330,6 +330,7 @@ def _with_mock_circular_result(
                 role="primary",
                 translation=(0.0, 0.0),
                 final_bounds=resolved_bounds,
+                local_bounds=resolved_bounds,
             ),
         ),
         spacing=DEFAULT_COMPOSITION_SPACING,

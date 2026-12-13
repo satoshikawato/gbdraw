@@ -189,6 +189,7 @@ def test_composition_metadata_schema_one_is_exact_and_deterministic() -> None:
         '{"legend":{"automaticTranslation":[142.0,91.0],"localBounds":'
         '{"height":20.0,"width":30.0,"x":-2.0,"y":-5.0},"role":"legend",'
         '"selector":"[data-gbdraw-composition-role=\\"legend\\"]"},'
+        '"legendLocalBounds":{"maxX":28.0,"maxY":15.0,"minX":-2.0,"minY":-5.0},'
         '"legendReflow":{"colorRectSize":14.0,'
         '"fontFile":"LiberationSans-Regular","fontSize":14.0,'
         '"lineHeight":24.0,"primaryLocalBounds":{"maxX":110.0,'
@@ -208,6 +209,7 @@ def test_composition_metadata_schema_one_is_exact_and_deterministic() -> None:
         '"title":{"automaticTranslation":[41.0,26.0],"localBounds":'
         '{"height":20.0,"width":60.0,"x":-5.0,"y":-10.0},"role":"title",'
         '"selector":"[data-gbdraw-composition-role=\\"title\\"]"},'
+        '"titleLocalBounds":{"maxX":55.0,"maxY":10.0,"minX":-5.0,"minY":-10.0},'
         '"titleSide":"top"}'
     )
     emitted: list[str] = []
@@ -358,6 +360,8 @@ def test_absent_decorations_are_explicit_in_metadata() -> None:
     assert payload["legendReflow"] is None
     assert payload["legendSide"] == "right"
     assert "overlayObstacleLocalBounds" not in payload
+    assert "legendLocalBounds" not in payload
+    assert "titleLocalBounds" not in payload
     assert payload["title"] is None
     assert payload["titleSide"] == "bottom"
     assert primary.attribs[COMPOSITION_ROLE_ATTRIBUTE] == "primary"
@@ -436,6 +440,7 @@ def test_an_empty_legend_is_bound_with_no_room() -> None:
     metadata = json.loads(drawing.attribs[COMPOSITION_METADATA_ATTRIBUTE])
     assert metadata["legend"]["automaticTranslation"] == [0.0, 0.0]
     assert metadata["legend"]["localBounds"] == {"x": 0.0, "y": 0.0, "width": 0.0, "height": 0.0}
+    assert metadata["legendLocalBounds"] == {"maxX": 0.0, "maxY": 0.0, "minX": 0.0, "minY": 0.0}
     assert legend.attribs[COMPOSITION_ROLE_ATTRIBUTE] == "legend"
     assert str(legend.attribs["transform"]).startswith("translate(0.0,0.0)")
     assert drawing.attribs["width"] == f"{plan.width}px"
