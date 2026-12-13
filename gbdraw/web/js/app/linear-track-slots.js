@@ -1170,12 +1170,13 @@ export const createLinearTrackSlotEditor = ({
     slot?.enabled !== false ? resolvedLinearSlotGeometry(slot?.id) : null
   );
 
-  // The row index is part of the shared template call; Linear geometry is
-  // found by slot ID alone.
+  // The text of a row's height or spacing as the drawing resolves it (or its estimate), also while the field holds a
+  // value: the field's hidden width copy measures it (`v-hint-width`), so typing a value does not move the row. The
+  // row index is part of the shared template call; Linear geometry is found by slot ID alone.
   /** @param {OptionalLinearSlot} slot @param {unknown} _slotIndex @param {string} field */
-  const linearTrackSlotGeometryAutoText = (slot, _slotIndex, field) => {
+  const linearTrackSlotGeometryValueText = (slot, _slotIndex, field) => {
     const drawing = shownLinearDrawing();
-    if (drawing === null || isManualSlotValue(linearSlotManualValue(drawing, slot, field))) return '';
+    if (drawing === null) return '';
     const resolved = linearResolvedSlotGeometry(slot);
     const follows = !resolved && field === 'height' ? overlayFollowsNote(slot) : '';
     if (follows) return follows;
@@ -1189,6 +1190,14 @@ export const createLinearTrackSlotEditor = ({
     if (variesByRecord) return autoText || t('record-specific (auto)');
     if (field === 'height' || field === 'spacing') return autoText;
     return '';
+  };
+
+  // The automatic value an empty height or spacing field shows over itself; none while it holds a value.
+  /** @param {OptionalLinearSlot} slot @param {unknown} slotIndex @param {string} field */
+  const linearTrackSlotGeometryAutoText = (slot, slotIndex, field) => {
+    const drawing = shownLinearDrawing();
+    if (drawing === null || isManualSlotValue(linearSlotManualValue(drawing, slot, field))) return '';
+    return linearTrackSlotGeometryValueText(slot, slotIndex, field);
   };
 
   /** @param {OptionalLinearSlot} slot @param {string} field */
@@ -1313,6 +1322,7 @@ export const createLinearTrackSlotEditor = ({
     setLinearOverlayAnnotationParam,
     linearTrackSlotHeightValue,
     linearTrackSlotGeometryAutoText,
+    linearTrackSlotGeometryValueText,
     linearTrackSlotGeometryHasManual,
     linearTrackSlotGeometryUnitSuffix,
     setLinearTrackSlotHeight,
