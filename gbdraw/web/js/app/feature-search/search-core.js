@@ -8,7 +8,7 @@ import {
 import { uniqueOrthogroupMemberResolver } from '../../services/feature-identity.js';
 import { featureSequenceIdentity, featureSequenceKey } from '../../services/catalog-sequences.js';
 import { msg, t, tm } from '../../utils/i18n.js';
-/** @import { FeatureLike } from '../../services/feature-utils.js' */
+/** @import { FeatureLike, SearchMatchDetail } from '../../services/feature-utils.js' */
 /** @import { FeatureSequencesOf } from '../../services/diagram-worker-protocol.js' */
 
 /**
@@ -44,13 +44,6 @@ import { msg, t, tm } from '../../utils/i18n.js';
  * @property {string} value
  * @property {string} normalizedValue Empty for a sequence, which a pattern matches.
  * @property {string} alphabet
- */
-
-/**
- * @typedef {object} SearchMatchDetail
- * @property {string} label
- * @property {string} value
- * @property {string} match
  */
 
 /**

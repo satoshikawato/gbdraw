@@ -52,13 +52,7 @@ const TOOLBAR_EDGE_MARGIN_PX = 8;
 /** @typedef {ScreenRect & { centerX: number, centerY: number }} UnionRect */
 /** @typedef {{ id: string, feature: SelectionFeature, scope: string, rect: UnionRect }} RenderedFeatureGeometry */
 
-/**
- * The marquee `featureSelectionDrag` of `state.js`.
- * @typedef {{
- *   active: boolean, committed: boolean, startX: number, startY: number,
- *   currentX: number, currentY: number, additive: boolean
- * }} FeatureSelectionDrag
- */
+/** The marquee `featureSelectionDrag` of `state.js`. @typedef {WebState['featureSelectionDrag']} FeatureSelectionDrag */
 
 /** @typedef {{ clientX: number, clientY: number }} PointerPosition */
 
@@ -346,10 +340,10 @@ const angleOnClockwiseInterval = (startAngle, endAngle, angle) => {
  * The members of the `state.js` state that the selection reads and writes; a
  * ref is `{ value }` because Vue comes from `window.Vue`.
  * @typedef {object} FeatureSelectionState
- * @property {{ value: Set<string> }} selectedFeatureIds
- * @property {{ value: string }} selectedFeatureAnchorId
- * @property {{ value: string }} featureSelectionStatus
- * @property {{ value: boolean }} featureSelectionSuppressNextClick
+ * @property {WebState['selectedFeatureIds']} selectedFeatureIds
+ * @property {WebState['selectedFeatureAnchorId']} selectedFeatureAnchorId
+ * @property {WebState['featureSelectionStatus']} featureSelectionStatus
+ * @property {WebState['featureSelectionSuppressNextClick']} featureSelectionSuppressNextClick
  * @property {FeatureSelectionDrag} featureSelectionDrag
  * @property {{ value: SelectionFeature[] }} extractedFeatures
  * @property {{ value: Map<string, SelectionFeature> }} featuresBySvgId

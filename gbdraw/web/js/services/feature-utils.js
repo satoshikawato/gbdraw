@@ -26,7 +26,15 @@ import { classifyOptionalNumber } from '../utils/optional-positive-number.js';
  * rendered id (null for the row-less placeholder of the Legend popup's count),
  * and the label fields Python writes as text, beside the Python fields that rule
  * matching reads by name.
- * @typedef {Readonly<Record<string, unknown>> & { type?: string, svg_id?: string | null, product?: string, gene?: string, locus_tag?: string }} ColorFeature
+ * @typedef {Readonly<Record<string, unknown>> & { type?: string, svg_id?: string | null, product?: string, gene?: string, locus_tag?: string, note?: string }} ColorFeature
+ */
+/**
+ * What a feature search matched in one feature: the field's label, its value, and the matched text
+ * (`runFeatureSearch` of app/feature-search/search-core.js writes it; the Web state keeps it per match).
+ * @typedef {object} SearchMatchDetail
+ * @property {string} label
+ * @property {string} value
+ * @property {string} match
  */
 
 /**
