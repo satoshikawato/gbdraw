@@ -1899,6 +1899,16 @@ _REGION_CASES = {
                                      (1770, 1790, "Region B with a very long label1", {"label_offset": 24}),
                                      (1730, 1750, "Ra label2", {"label_offset": 24}),
                                      (1510, 1530, "Region B with a very long label3", {"label_offset": 36})), 10.0),
+    # Five region labels around 2000-2480; later ones move on past earlier ones and are backed in the next figure.
+    "moved_past_backed": (((675, 690, "tRNA-Leu with a long product name 0", 1), (1000, 1015, "tRNA-Ser long name 1", 1),
+                           (1600, 1615, "cytochrome b 2", 1), (1650, 1665, "cytochrome b 3", 1),
+                           (1675, 1690, "tRNA-Leu with a long product name 4", 1), (1975, 1990, "cytochrome b 5", 1),
+                           (2125, 2140, "NADH dehydrogenase subunit 4L 6", 1), (3000, 3300, "photosystem II protein D1", 1)),
+                          ((2230, 2250, "A long region label here0", {"label_offset": 6}),
+                           (1990, 2010, "Rc1", {"label_offset": 24}),
+                           (2460, 2480, "Region B with a very long label2", {"label_offset": 60}),
+                           (2250, 2270, "Rc3", {"label_offset": 24}),
+                           (2310, 2330, "Region B with a very long label4", {"label_offset": 6})), 10.0),
 }
 
 
@@ -2416,6 +2426,22 @@ def test_a_later_region_label_moves_clear_of_the_backing_an_earlier_label_left_i
     assert messages == [] and label_fit_report(drawing) is None
 
 
+def test_a_region_label_moved_past_others_keeps_its_backing_clear_of_them() -> None:
+    """A region label moved on past other region labels is drawn by the next figure on its backing where it still
+    meets leader lines. Its move, and the feature labels that make way for it, are measured by what it covers there:
+    its letters keep the gap and its backing meets nothing but leaders, so the next figure accepts it and every
+    region label reads clear (379.18, one row more than the first figure). Before, the move was measured by its
+    letters, its backing in the next figure met another label, and the figure kept 2 region label overlaps."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    drawing, messages = _region_case("moved_past_backed", style=RegionAnnotationStyle())
+
+    view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
+    assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(379.18, abs=0.01)
+    assert messages == [] and label_fit_report(drawing) is None
+
+
 @pytest.mark.timeout(60)
 @pytest.mark.parametrize("spacing", [-2.0, 0.0])
 def test_a_linear_label_spacing_that_is_not_positive_still_draws_the_figure(spacing: float) -> None:
@@ -2429,11 +2455,13 @@ def test_a_linear_label_spacing_that_is_not_positive_still_draws_the_figure(spac
 
 
 @pytest.mark.timeout(60)
+@pytest.mark.parametrize("may_back", [False, True])
 @pytest.mark.parametrize("gap", [-2.0, 0.0, 3.0])
-def test_a_region_label_move_ends_past_the_labels_it_meets_whatever_the_gap(gap: float) -> None:
-    """The move past other region labels' letters passes each label it meets once, so it ends after as many
-    moves as there are such labels, also with a gap that gives a move no room (a caller that does not read
-    the config)."""
+def test_a_region_label_move_ends_past_the_labels_it_meets_whatever_the_gap(gap: float, may_back: bool) -> None:
+    """The move past other region labels passes each label it meets once, so it ends after as many moves as there
+    are such labels, also with a gap that gives a move no room (a caller that does not read the config). Its
+    letters end ``gap`` past the label it met, and what it covers in the next figure clear of it too: its backing
+    (padded 1.8 px at 10 px) in a track that may back it, else its letters."""
 
     from gbdraw.diagrams.linear.annotation_labels import LabelObstacle, _past_region_labels
     from gbdraw.layout.spatial import Aabb
@@ -2443,10 +2471,10 @@ def test_a_region_label_move_ends_past_the_labels_it_meets_whatever_the_gap(gap:
         "a", "Label", 50.0, -10.0, "middle", 10.0, "#000", Aabb(10.0, -15.0, 90.0, -5.0), ((0.0, 100.0),), -0.3
     )
     obstacles = [LabelObstacle(Aabb(0.0, -14.0, 100.0, -4.0), (0, "region", 0))]
-    moved = _past_region_labels(label, 0.0, obstacles, gap, above=True)
+    moved = _past_region_labels(label, 0.0, obstacles, gap, above=True, may_back=may_back)
 
-    # One move up, ``gap`` past the letters it met (ink boxes are slot-local; the origin is 0).
-    assert moved is not None and moved.ink.max_y == pytest.approx(-14.0 - gap)
+    # One move up past the label it met (ink boxes are slot-local; the origin is 0).
+    assert moved is not None and moved.ink.max_y == pytest.approx(-14.0 - max(gap, 1.8 if may_back else 0.0))
 
 
 def _region_label_crossings(svg: str) -> list[tuple[str, str]]:
