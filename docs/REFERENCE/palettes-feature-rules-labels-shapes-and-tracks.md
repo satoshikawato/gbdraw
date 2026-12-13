@@ -216,15 +216,16 @@ window as follows. The configured base pair is `GC` unless you choose another
   by the number of known bases in it. A pair of one letter (`GG`, or `TU`,
   where U counts as T) counts that letter once.
 - **Skew** is (first - second) / (first + second). A window that has known
-  bases but neither of the pair has skew 0, and so does every window of a
-  pair of one letter.
+  bases but neither of the pair has skew 0, and so does every window with
+  known bases of a pair of one letter.
 - **No value.** A window with no known base has no content and no skew. A
   record of only unknown bases draws no GC track.
 - **Drawing.** The skew track draws each window's distance from the mean skew
   of the windows with a value, in one colour above the mean and another below
   it; the window farthest from the mean reaches the edge of the track. The
-  content track draws its distance from the mean content the same way, or,
-  in percent mode, the content in percent on its axis. A window with no value
+  content track has one colour: it draws each window's distance from the
+  mean content of the windows with a value, the farthest window at the edge
+  of the track, or, in percent mode, the content in percent on its axis. A window with no value
   lies on the mean, or in percent mode on the axis minimum, so the trace
   breaks there.
 - **Other pairs.** `AT`, `CG`, and the other pairs follow the same formulas

@@ -104,8 +104,9 @@ def test_sliding_window_tiers(cfg: GbdrawConfig, length: int, expected: tuple[in
     assert sliding_window(length, cfg) == expected
 
 
-def test_a_window_or_step_you_set_replaces_only_that_value(cfg: GbdrawConfig) -> None:
+def test_a_circular_window_or_step_you_set_replaces_only_that_value(cfg: GbdrawConfig) -> None:
     # 5 Mbp: Auto (10,000, 1,000). The other value stays Auto, as the track reference states.
+    # Only the Circular site is tested; Linear and one circle apply the rule inline.
     record = SeqRecord(Seq(None, length=5_000_000))
     resolve = diagram_api._resolve_circular_window_step
     assert resolve(record, cfg, window=None, step=None) == (10_000, 1_000)
