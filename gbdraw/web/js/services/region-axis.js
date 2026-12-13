@@ -422,8 +422,13 @@ export const partsInsideSpan = (source, span, parts) => parts.length > 0 && part
 });
 
 /**
- * The display position of the middle of a feature's parts, in bases: from its first part as written to its last
- * along the axis, or, for parts drawn as one block (`oneBlock`), the middle of that block.
+ * The display position of the middle of a feature's parts as the record is drawn, in bases. On an axis whose spans
+ * may not cross display index 0 (`isCircular` false) every part lies in the drawn record and each connector line
+ * runs between two parts, so the drawing runs from the parts' smallest drawn position to their largest, whatever
+ * order the parts are written in (a reverse-complemented record draws them in the other order, and the catalog
+ * splits a part over the source origin into its two pieces in source order, OV-4229). On an axis whose spans may
+ * cross it, the middle runs from the first part as written to the last along the axis, or, for parts drawn as one
+ * block (`oneBlock`), lies at the middle of that block.
  * @param {AxisSourceMap} source
  * @param {readonly RecordPart[]} parts
  * @param {boolean} [oneBlock] Whether the drawing joins the parts into one block (the axis's `originJoins`).
@@ -432,6 +437,10 @@ export const partsInsideSpan = (source, span, parts) => parts.length > 0 && part
 export const partsMidpoint = (source, parts, oneBlock = false) => {
   if (parts.length === 0) return null;
   const starts = parts.map((part) => displayIndexOfPart(source, part));
+  if (!source.isCircular) {
+    const ends = parts.map(({ start, end }, index) => starts[index] + (end - start));
+    return (Math.min(...starts) + Math.max(...ends)) / 2;
+  }
   // Each part's extent along the axis measured from the start `first`.
   /** @param {number} first */
   const reachFrom = (first) => Math.max(
