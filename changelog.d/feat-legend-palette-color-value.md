@@ -3,8 +3,9 @@
   palette or Default colors change reaches them. Without a caption, its
   features are in their type's legend row. In the Web app, changing the
   legend color or name of one type's row of such a rule for every type (`*`)
-  with a caption writes a rule for that type alone just before the `*` rule,
-  so the other types' rows stay. A legend **Merge**, or a legend name picked in the feature
+  with a caption writes a rule for that type alone just before the `*` rule
+  (or, when the row joins another legend row, just before that row's first
+  rule, so the joined row keeps its place), so the other types' rows stay. A legend **Merge**, or a legend name picked in the feature
   popup, that moves a feature into a row drawn in its type's palette color
   keeps that feature on the palette color. See
   [Palettes and feature rules](./docs/REFERENCE/palettes-feature-rules-labels-shapes-and-tracks.md).

@@ -15719,7 +15719,13 @@ Decision Owner `satoshikawato`'s replies to the campaign
 - Status: `ACCEPTED`
 - Selected outcome: `A / PALETTE-KEYWORD`
 - Normative outcome: exactly the complete approved `PRODUCT_DECISION` receipt
-  and its nine-field JSON representation below.
+  and its nine-field JSON representation below, with one placement the Owner
+  decided later (`2026-12-13`, its Revision #2201 entry): when the edit of a
+  row that a named `*` palette rule draws joins that row to another listed
+  Legend row that a rule draws (a Merge, or a new name and color that are that
+  row's), the rule for the row's type goes just before that row's first rule,
+  wherever the `*` rule is, so the joined row keeps its place in the Legend.
+  The colors are the same either way.
 - Decision source: its Revision #2201 entry below. The receipt and JSON below
   reproduce all nine fields of the approved receipt without translation or
   additional terms. The runtime that implements it merges with it (static
@@ -15777,6 +15783,22 @@ Owner `satoshikawato`'s replies to the campaign `legend-row-identity-20261117`
   in Q6, and chose i for Q8 (a rule for the row's type before the `*` rule).
   Q7 approves a later change to `tools/twins.json`, outside this record; the
   other answers concern other changes.
+- Q8 and Q8b (`2026-12-13`). The receipt's 「その * のルールの前に」 did not
+  settle where the rule for the row's type goes when the edit joins the row to
+  another listed Legend row; the runtime places it just before the joined
+  row's first rule. The Claude Code session `1c2dafdd` showed one page of
+  questions for several campaigns, with images of the color rule table in both
+  orders. Its Q8 was
+  「凡例の Merge で作る CDS の色ルールを、色ルール表のどこに置くか（D-24）」,
+  with b 「「Other」の行（CDS · gene = ^ND1$）のすぐ隣に置く。今の実装のまま。」
+  and a 「* ルールの前に置く。受領文の言葉どおり。」; Q8b asked whether the
+  pull request may merge by itself once its conflict is fixed and its checks
+  pass. The Owner answered
+  「Q1=C Q1b=1本 Q2=A Q3=A Q4=ハローなしでも文字の背景を半透明の塗りつぶしにすればよくね？てか前そうだったよね？ Q5=A 受領文1=承認 Q6=A Q7=Aというか、リネームする選択肢を設けて。 Q8=b Q8b=A Q9=B 受領文2=承認 受領文3=承認 Q10=B Q11=A Q12=A Q13=A」
+  (12:22 JST, typed in that session), which chose b for Q8 and A for Q8b
+  (`DECISIONS.md` `D-34`, `D-35`); the Normative outcome line above records
+  Q8. The approved receipt and its SHA-256 are unchanged; the other answers
+  concern other changes.
 - The receipt's SHA-256 is `3c2b4fdc027241a511c4f1e3202fe2485580e0fbf36d6bcd88d1c07e9cb65bd4`. It narrows one preservation term of
   `PD-OI-2108`, as the Revision #2201 entry of that record says. No other
   record is amended or retired.

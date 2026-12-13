@@ -257,7 +257,10 @@ caption, the rule's row is drawn in the type's color; a `*` rule with a
 caption draws a row in the color of each type it colors. In the Web app,
 changing the legend color or name of one type's row of such a rule writes a
 rule for that type alone, just before the `*` rule; the `*` rule and the rows
-of the other types stay as they are.
+of the other types stay as they are. When the edit joins the row to another
+legend row (a **Merge**, or that row's name and color), the new rule goes just
+before that row's first rule instead, so the joined row keeps its place in the
+legend.
 
 **Reset fill color** in the Web app gives a feature its palette color back.
 When another rule still colors that feature, the reset writes a rule for it
