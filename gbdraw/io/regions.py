@@ -41,6 +41,14 @@ _REGION_COORD_RE = re.compile(
 _REGION_APPLIED_KEY = "gbdraw_region_applied"
 
 
+class RegionSpecError(ValidationError, ValueError):
+    """A region spec that does not parse (``REGION_INVALID``); remains catchable as ``ValueError``, which callers
+    that test whether a text is a region spec catch."""
+
+    def __init__(self, message: str, reason: str) -> None:
+        super().__init__(message, diagnostic={"code": "REGION_INVALID", "reason": reason})
+
+
 def region_text(start: int, end: int, reverse_complement: bool) -> str:
     """The region string of a span without a record selector: the one writer of the ``START-END[:origin][:rc]`` form.
 
@@ -152,10 +160,10 @@ def _extract_parenthetical(selector: str) -> str | None:
 
 def parse_region_spec(spec: str) -> RegionSpec:
     if spec is None:
-        raise ValueError("Region spec is missing.")
+        raise RegionSpecError("Region spec is missing.", "REQUIRED")
     text = str(spec).strip()
     if not text:
-        raise ValueError("Region spec is empty.")
+        raise RegionSpecError("Region spec is empty.", "REQUIRED")
 
     match = _REGION_COORD_RE.search(text)
     start = end = None
@@ -163,14 +171,15 @@ def parse_region_spec(spec: str) -> RegionSpec:
         start = parse_ascii_nonnegative_integer(match.group("start"))
         end = parse_ascii_nonnegative_integer(match.group("end"))
     if match is None or start is None or end is None:
-        raise ValueError(
+        raise RegionSpecError(
             "Invalid region spec: '{0}'. Expected format: record_id:start-end[:origin][:rc], "
             "#index:start-end[:origin][:rc], or file:record_selector:start-end[:origin][:rc]; "
-            ":origin marks a span across the origin of a circular record.".format(text)
+            ":origin marks a span across the origin of a circular record.".format(text),
+            "REGION_FORMAT",
         )
 
     if start < 1 or end < 1:
-        raise ValueError(f"Region coordinates must be >= 1: '{text}'.")
+        raise RegionSpecError(f"Region coordinates must be >= 1: '{text}'.", "POSITIVE_INTEGER")
 
     reverse = False
     strand_raw = match.group("strand")
@@ -186,8 +195,8 @@ def parse_region_spec(spec: str) -> RegionSpec:
             file_part = file_part.strip()
             record_part = record_part.strip()
             if not record_part:
-                raise ValueError(
-                    f"File-scoped region spec '{text}' is missing a record selector."
+                raise RegionSpecError(
+                    f"File-scoped region spec '{text}' is missing a record selector.", "SELECTOR_FORMAT"
                 )
             file_selector = file_part or None
             record_selector = record_part
@@ -200,13 +209,13 @@ def parse_region_spec(spec: str) -> RegionSpec:
         if record_selector.startswith("#"):
             number = record_index_number(record_selector)
             if number is None:
-                raise ValueError(
-                    f"Invalid record index in region spec '{text}'. Use #<number>:start-end."
+                raise RegionSpecError(
+                    f"Invalid record index in region spec '{text}'. Use #<number>:start-end.", "SELECTOR_FORMAT"
                 )
             record_index = number - 1
             if record_index < 0:
-                raise ValueError(
-                    f"Record index must be >= 1 in region spec '{text}'."
+                raise RegionSpecError(
+                    f"Record index must be >= 1 in region spec '{text}'.", "SELECTOR_FORMAT"
                 )
         else:
             record_id = _extract_parenthetical(record_selector) or record_selector
@@ -214,9 +223,10 @@ def parse_region_spec(spec: str) -> RegionSpec:
     if match.group("origin"):
         # A span across the origin keeps its start after its end (D-28); the crop checks the record is circular.
         if start <= end:
-            raise ValueError(
+            raise RegionSpecError(
                 f"Region '{text}' is marked :origin, but its start ({start}) is not greater than its end ({end}); "
-                "a span across the origin starts after it ends."
+                "a span across the origin starts after it ends.",
+                "ORIGIN_ORDER",
             )
     elif start > end:
         # Without :origin the larger number first is the reversed span, as in v0.14.5.
