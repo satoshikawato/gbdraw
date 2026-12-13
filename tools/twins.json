@@ -1579,6 +1579,25 @@
       "whyNotGenerate": "The rule is one field check (a non-empty string, or left out) with different outcomes on each side: the Web drops the value and lists a repair row, Python refuses the Session; there is no Python value to generate from.",
       "retireBy": "2027-02-28",
       "waiver": "The row registers the check pair of a fix pull request in the same change; no row was retired first because this authority-only pull request holds no production change. The row retires with the Web Load check when Load reads file bindings through Python."
+    },
+    {
+      "id": "vector:tests/fixtures/circular-definition-font-set-vectors.json",
+      "concern": "Whether a Circular request's definition font size is set or Auto: set when its config overrides set it, or when its full config holds a size other than the packaged start size (`circular_definition_auto_start_px`, generated as `circularDefinitionStartPx`); Auto otherwise (OV-3323)",
+      "pythonOwner": [
+        "gbdraw/api/diagram.py:_requested_definition_font"
+      ],
+      "jsOwner": [
+        "gbdraw/web/js/services/session-request.js:projectFullConfigOverrides"
+      ],
+      "vector": "tests/fixtures/circular-definition-font-set-vectors.json",
+      "reason": "Web Load reads a Session's full config without Python (a saved preview loads without starting the Worker), and released Sessions (older Web Sessions with a stored full config, Python API Sessions 46-50) hold a set size only in their full config. Both sides read the start size from Python's one value (`circular_definition_auto_start_px`, generated as `circularDefinitionStartPx`); the vector's Python API Session cases run through the command-line replay (tests/test_circular_auto_definition_font.py) and Web Load (tests/web/session-cli-compatibility.test.mjs).",
+      "retireWhen": "the Web reads a stored request's set and Auto sizes through the Python owner (Worker), or no supported Session holds a set size only in its full config",
+      "source": "OV-3323 review r4 (N1): the Web read only the overrides while Python also read the full config",
+      "whyNotAskPython": "Web Load reads a stored Circular request's full config before any Worker is started: a saved Session loads its definition font field without Python (a Load that needs no Python leaves the Worker unconstructed).",
+      "whyNotGenerate": "The start size the rule compares with is generated from Python (`circularDefinitionStartPx`); the rule itself is a comparison each side makes on its own form of the request (Python on the parsed config, the Web on the stored JSON), so there is no further Python value to generate from.",
+      "retireBy": "2027-03-31",
+      "waiver": "The row registers the twin of a fix pull request before that fix lands; no row was retired first because this authority-only pull request holds no production change. The row retires when Web Load reads a stored request's set and Auto sizes through Python.",
+      "pending": true
     }
   ]
 }
