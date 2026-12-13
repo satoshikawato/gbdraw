@@ -25,7 +25,9 @@ again with it. A label that still meets the letters of a region label placed
 before it (two marks at one place: a highlight track draws every mark in one
 lane, and an overlay over the feature lanes puts every label at its edge) moves
 on away from its mark, past those letters, along its span: the figure proposes
-that place too, past the places proposed for the labels before it, with the
+that place too, past the places proposed for the labels before it (a label
+left in conflict, which the next assembly may draw in place on its backing,
+at that backing), with the
 feature labels whose letters it meets there moved to other rows as for any
 request, and the next assembly draws the label there with room for it. When that figure is
 refused, one request per conflict it still has is left out (the request of the
@@ -705,8 +707,9 @@ def place_linear_annotation_labels(
     # One row per feature label, by source feature: a later move moves it on from the row an earlier one gave it.
     rows: dict[int, FeatureLabelRow] = {}
     requests: list[LabelRoomRequest] = []
-    # The region labels as the next assembly draws them: each moved past other region labels at its proposed
-    # place, which the later labels' moves pass (the counts of this figure stay at the places it draws).
+    # The region labels as the next assembly may draw them: each moved past other region labels at its proposed
+    # place, and each left in conflict in a track that may back it at its backing, which the later labels' moves
+    # pass (the counts of this figure stay at the places it draws).
     proposed_places: dict[ObstacleOwner, Aabb] = {}
     conflicts_left: list[RegionLabelConflict] = []
     overlaps = 0
@@ -733,8 +736,11 @@ def place_linear_annotation_labels(
         slot_labels: list[LinearAnnotationLabel] = []
         origin_y = float(slot.origin_y)
         hard = _track_inks(plan, slot.id, glyphs, sequence_width)
+        # A clipped track's letters are clipped with it, so they cannot come in front on a backing.
+        may_back = not track.clipped
         for label in labels:
             key = (record_index, len(font_sizes))
+            owner: ObstacleOwner = (record_index, "region", len(font_sizes))
             requests_room = proposal is not None and key not in proposal.left_out
             moved = _choose_candidate(label, origin_y=origin_y, obstacles=obstacles, hard=hard, gap=gap)
             conflicts = _conflicts(moved, origin_y, obstacles)
@@ -747,8 +753,7 @@ def place_linear_annotation_labels(
                     record=record,
                     gap=gap,
                     new_rows=requests_room,
-                    # A clipped track's letters are clipped with it, so they cannot come in front.
-                    may_back=not track.clipped,
+                    may_back=may_back,
                 )
                 if conflicts
                 else None
@@ -775,13 +780,15 @@ def place_linear_annotation_labels(
                     requested={index: item for index, (item, drawn) in enumerate(zip(way.labels, record.labels)) if item is not drawn}
                 )
                 if shift is not None:
-                    proposed_places[(record_index, "region", len(font_sizes))] = way.label.footprint.translated(0.0, origin_y)
+                    proposed_places[owner] = way.label.footprint.translated(0.0, origin_y)
             overlaps += conflicts
             if conflicts:
                 conflicts_left.append(_conflict(moved, key, origin_y, obstacles))
-            obstacles.append(
-                LabelObstacle(moved.footprint.translated(0.0, origin_y), (record_index, "region", len(font_sizes)))
-            )
+            if conflicts and may_back:
+                # Once the requests move what it meets, the next assembly may draw it in place on its backing
+                # (``_make_way``): the later labels' moves pass that backing, not its letters.
+                proposed_places.setdefault(owner, replace(moved, backed=True).footprint.translated(0.0, origin_y))
+            obstacles.append(LabelObstacle(moved.footprint.translated(0.0, origin_y), owner))
             slot_labels.append(moved)
             font_sizes.append(moved.font_size)
         placed[slot.id] = tuple(slot_labels)
