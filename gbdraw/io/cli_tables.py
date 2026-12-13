@@ -830,8 +830,10 @@ def _read_tsv_table(
     try:
         with open_input_text(table_path, encoding="utf-8-sig", newline="") as handle:
             rows = list(enumerate(csv.reader(handle, delimiter="\t"), start=1))
-    except (OSError, *GZIP_ERRORS) as exc:  # Also a gzip table cut off or damaged.
-        raise ValidationError(f"Could not read {table_name}: {table_path}") from exc
+    except (OSError, UnicodeError, *GZIP_ERRORS) as exc:  # Also not UTF-8 text, or a gzip table cut off or damaged.
+        raise ValidationError(
+            f"Could not read {table_name}: {table_path}: {exc}", diagnostic={"code": "INPUT_UNREADABLE"}
+        ) from exc
 
     header: tuple[str, ...] | None = None
     raw_rows: list[_RawRow] = []
