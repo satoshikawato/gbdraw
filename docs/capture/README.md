@@ -39,7 +39,7 @@ python -m playwright install chromium
 The authoritative environment is:
 
 - Python Playwright 1.65.2
-- Node Playwright 1.65.1 (the paired JavaScript test environment)
+- Node Playwright 1.65.2 (the paired JavaScript test environment)
 - Chrome for Testing 159.0.8154.6, Playwright Chromium revision v1255
 - 1440 × 900 viewport at device scale 1
 - `en-US`, UTC, light color scheme, reduced motion, and vendored fonts
