@@ -403,54 +403,64 @@ class _Repair:
         self._through_cache: dict[tuple[int, ...], Through] = {}
 
     # ---- counts (the fit check's predicates) ------------------------------
-    def _pair_defects(self, first: int, first_geometry: _Geometry, second: int, second_geometry: _Geometry) -> list[Defect]:
-        low, high = (first, second) if first < second else (second, first)
-        found: list[Defect] = []
-        if first_geometry.line is not None and second_geometry.line is not None and _too_close(
-            first_geometry.line, second_geometry.line
-        ):
-            found.append(("line", low, high))
+    def _pair_defects(
+        self, found: set[Defect], first: int, first_geometry: _Geometry, second: int, second_geometry: _Geometry
+    ) -> None:
+        """Add the defects of one pair to ``found``: two packed labels too close on one text line, overlapping letters,
+        crossing leaders. A pair whose reaches do not touch has only the first."""
+
+        first_line, second_line = first_geometry.line, second_geometry.line
+        if first_line is not None and second_line is not None and _too_close(first_line, second_line):
+            found.add(("line", first, second) if first < second else ("line", second, first))
         if not aabbs_touch(first_geometry.reach, second_geometry.reach):
-            return found
+            return
+        first_shape, second_shape = first_geometry.shape, second_geometry.shape
         if (
-            first_geometry.shape.parts
-            and second_geometry.shape.parts
+            first_shape.parts
+            and second_shape.parts
             and aabbs_touch(first_geometry.box, second_geometry.box)
-            and shapes_overlap(first_geometry.shape.parts, second_geometry.shape.parts)
+            and shapes_overlap(first_shape.parts, second_shape.parts)
         ):
-            found.append(("overlap", low, high))
+            found.add(("overlap", first, second) if first < second else ("overlap", second, first))
         if (
-            first_geometry.shape.leader
-            and second_geometry.shape.leader
+            first_shape.leader
+            and second_shape.leader
             and aabbs_touch(first_geometry.leader_box, second_geometry.leader_box)
-            and polylines_cross(first_geometry.shape.leader, second_geometry.shape.leader)
+            and polylines_cross(first_shape.leader, second_shape.leader)
         ):
-            found.append(("crossing", low, high))
-        return found
+            found.add(("crossing", first, second) if first < second else ("crossing", second, first))
 
     def defects(self) -> set[Defect]:
         found: set[Defect] = set()
+        geometries = self.geometry
         for index in range(self.count):
+            own = geometries[index]
             for other in self.peers[index]:
                 if other > index:
-                    found.update(self._pair_defects(index, self.geometry[index], other, self.geometry[other]))
-            if self.geometry[index].covers(self.definition_text):
+                    self._pair_defects(found, index, own, other, geometries[other])
+            if own.covers(self.definition_text):
                 found.add(("definition", index, index))
-            found.update(self._region_defects(index, self.geometry[index]))
+            if own.drawn_box is not None:
+                found.update(self._region_defects(index, own))
         return found
 
     def _local(self, geometry: dict[int, _Geometry]) -> frozenset[Defect]:
         """Defects that involve a label of ``geometry``, with those labels in their candidate places."""
 
         found: set[Defect] = set()
+        current = self.geometry
+        pair_defects = self._pair_defects
         for index, own in geometry.items():
             for other in self.peers[index]:
-                if other in geometry and other < index:
-                    continue
-                found.update(self._pair_defects(index, own, other, geometry.get(other, self.geometry[other])))
+                moved = geometry.get(other)
+                if moved is None:
+                    pair_defects(found, index, own, other, current[other])
+                elif other > index:
+                    pair_defects(found, index, own, other, moved)
             if own.covers(self.definition_text):
                 found.add(("definition", index, index))
-            found.update(self._region_defects(index, own))
+            if own.drawn_box is not None:
+                found.update(self._region_defects(index, own))
         return frozenset(found)
 
     def _current_local(self, indices: Sequence[int]) -> frozenset[Defect]:
