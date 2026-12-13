@@ -9050,7 +9050,8 @@
                         </button>
                     </div>
 
-                    <div class="grid grid-cols-3 gap-1 p-2 border-b border-slate-200 bg-white shrink-0">
+                    <!-- Three equal tabs; a tab whose name has a word longer than its third takes that word's width (OV-4282). -->
+                    <div class="grid grid-cols-[repeat(3,minmax(min-content,1fr))] gap-1 p-2 border-b border-slate-200 bg-white shrink-0">
                         <button @click="openRightDrawerTab('legend')" data-history-ignore :aria-pressed="rightDrawerTab === 'legend'" aria-controls="right-drawer-panel-legend"
                                 :class="[
                                   'text-xs rounded px-2 py-1.5 flex items-center justify-center gap-1',
