@@ -3,6 +3,7 @@ import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { makeTempDir } from './helpers/temp-dir.cjs';
+import { isSingleThreadedCheck, runSingleThreadedCheck } from './helpers/single-threaded-check.mjs';
 
 const repoRoot = process.cwd();
 const sourcePath = join(repoRoot, 'gbdraw', 'web', 'js', 'app', 'preview-runtime.js');
@@ -99,6 +100,14 @@ const makeSvg = (elements) => ({
   querySelector: () => null,
   getElementById: (id) => elements.find((element) => element.id === id) || null
 });
+
+// The released-root check alone, in its own process (end of this file).
+const RELEASED_ROOT_CHECK = 'released root';
+if (isSingleThreadedCheck(RELEASED_ROOT_CHECK)) {
+  await checkReleasedRootIsDropped();
+  console.log('released root check passed');
+  process.exit(0);
+}
 
 const featureA = new FakeFeatureElement('feature-a');
 const featureBBlock = new FakeFeatureElement('feature-b__part1', {
@@ -678,6 +687,54 @@ assert.equal(keptRuntime.isActiveResultReady(), true);
   keptRuntime.selectResult(1);
   assert.equal(keptBindCount, switchedBefore + 1);
   assert.equal(await settleWithin(keptRuntime.pendingReadiness()), 'unsettled');
+}
+
+// OV-3737: a root released with its Result is kept only while it is the mounted
+// root. Once the binder adopts the next render's root, nothing holds the
+// released one. The check runs in a single-threaded process
+// (helpers/single-threaded-check.mjs), started at the end of this file, where
+// one turn and one full collection free whatever no JavaScript reference holds.
+async function checkReleasedRootIsDropped() {
+  assert.equal(typeof globalThis.gc, 'function', 'the check runs with --expose-gc');
+  const ownResults = { value: [{ name: 'first.svg', content: '<svg id="first"></svg>' }] };
+  let mounted = null;
+  const ownState = {
+    results: ownResults,
+    selectedResultIndex: ref(0),
+    skipCaptureBaseConfig: ref(false),
+    featureCatalog: ref(null),
+    sessionOperationAvailability: () => null,
+    svgContainer: ref({ querySelector: (selector) => (selector === 'svg' ? mounted : null) })
+  };
+  const own = createPreviewRuntime({ state: ownState, serializeSvg: () => '<svg></svg>' });
+  own.configureMountedResultBinder({});
+  const releasedRoot = (() => {
+    const root = makeSvg([new FakeFeatureElement('feature-r')]);
+    mounted = root;
+    own.mountResultSvg(0, root);
+    // A Session reset or a mode switch releases the displayed Result.
+    own.clearActiveRuntime();
+    return new WeakRef(root);
+  })();
+  // The next render mounts its own root, which the binder adopts.
+  const next = { name: 'next.svg', content: '<svg id="next"></svg>' };
+  ownResults.value = [next];
+  mounted = makeSvg([]);
+  own.registerReadinessExpectation({
+    result: next, resultIndex: 0, artifactIdentity: 'artifact-next', generationToken: 'generation-next',
+    catalogState: null, phase: 'generate', isCurrent: () => true
+  });
+  await own.bindMountedResult(own.createMountedResultContext({ root: mounted, result: next, resultIndex: 0 }));
+  assert.equal(own.getActiveRuntime().svg, mounted);
+  // A new WeakRef keeps its target until the turn ends; then one collection.
+  await new Promise((resolve) => { setImmediate(resolve); });
+  globalThis.gc();
+  assert.equal(releasedRoot.deref(), undefined, 'the released root is not held after the next root is adopted');
+}
+{
+  const check = runSingleThreadedCheck(import.meta.url, RELEASED_ROOT_CHECK);
+  assert.equal(check.status, 0, check.output);
+  assert.match(check.output, /^released root check passed$/m, check.output);
 }
 
 console.log('preview runtime tests passed');
