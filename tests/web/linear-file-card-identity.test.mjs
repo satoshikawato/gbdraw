@@ -75,13 +75,14 @@ const cards = () => groupLinearSourceRecords(linear().linearSeqs).map(({ records
 const linearBindings = (document) => document.drawings.find((drawing) => drawing.mode === 'linear').webFiles.bindings.linearSeqs;
 
 /**
- * The Linear drawing with card A (a.gb, its two records) and card B (b.gb, one record), the two files chosen
- * separately with the same bytes; Save then stores one resource for them.
+ * The Linear drawing with card A (its two records) and card B (one record), two files chosen separately with the same
+ * name and bytes; Save then stores one resource for them (it shares a resource only between files of one name,
+ * OV-4123), and only `fileUid` tells the two cards apart.
  */
 const twoCardsOfEqualBytes = async () => {
   await load(structuredClone(LAMBDA));
-  const fileA = state.inputFiles.registerFile(new File([TWO_RECORDS], 'a.gb', { type: 'text/plain', lastModified: 1000 }));
-  const fileB = state.inputFiles.registerFile(new File([TWO_RECORDS], 'b.gb', { type: 'text/plain', lastModified: 1000 }));
+  const fileA = state.inputFiles.registerFile(new File([TWO_RECORDS], 'x.gb', { type: 'text/plain', lastModified: 1000 }));
+  const fileB = state.inputFiles.registerFile(new File([TWO_RECORDS], 'x.gb', { type: 'text/plain', lastModified: 1000 }));
   linear().linearSeqs.splice(0, Infinity,
     createLinearSeq({ uid: 'card-a', gb: fileA, region_record_id: 'TESTA' }),
     createLinearSeq({ uid: 'card-a-2', gb: fileA, region_record_id: 'TESTB' }),
@@ -102,7 +103,7 @@ test('two File cards of equal bytes stay two after Save and Load', async () => {
   assert.notEqual(a.gb.sourceId, b.gb.sourceId);
   // The page holds the stored bytes once: the History estimate counts the two cards' files as one payload.
   assert.equal(sessionConfig.inputFilePayload(state.inputFiles.fileOf(a.gb)), sessionConfig.inputFilePayload(state.inputFiles.fileOf(b.gb)));
-  assert.deepEqual([a.gb.name, b.gb.name], ['a.gb', 'b.gb']);
+  assert.deepEqual([a.gb.name, b.gb.name], ['x.gb', 'x.gb']);
   // A second Save of the loaded drawing writes the same cards.
   assert.deepEqual(linearBindings(await save()).map(({ fileUid }) => fileUid), ['card-a', 'card-a', 'card-b']);
 });
@@ -136,7 +137,7 @@ test('after Load, Move, Replace and Remove act on one card, and the LOSAT plan s
   });
   replaceLinearSourceFile(linear(), 'card-b', 'gb', new File(['LOCUS other\n//\n'], 'c.gb'));
   assert.deepEqual(cards(), [['card-a', 'card-a-2'], ['card-b']]);
-  assert.deepEqual(linear().linearSeqs.map(({ gb }) => gb.name), ['a.gb', 'a.gb', 'c.gb']);
+  assert.deepEqual(linear().linearSeqs.map(({ gb }) => gb.name), ['x.gb', 'x.gb', 'c.gb']);
 });
 
 test('the request after Load reads each File card from a resource of its own, as before Save', async () => {
@@ -157,7 +158,7 @@ test('the request after Load reads each File card from a resource of its own, as
   const after = await sources();
   assert.equal(after.ids[0], after.ids[1], 'the records of card A read one resource');
   assert.notEqual(after.ids[0], after.ids[2], JSON.stringify(after));
-  assert.deepEqual(after.names, ['a.gb', 'b.gb']);
+  assert.deepEqual(after.names, ['x.gb', 'x.gb']);
 });
 
 /** The committed Session a Linear Generate builds and adopts (run-analysis.js), without a comparison. */
