@@ -567,6 +567,40 @@ def test_the_cli_replay_names_an_older_sessions_records_as_web_load_does(tmp_pat
     assert _record_names(lines) == _LOADED_RECORD_NAMES[fixture]
 
 
+# The CLI Sessions of the ``linear_tables`` case written by Sessions 39 (first-parent ``main``; it binds its tables
+# only in ``cliInvocation.fileBindings``) to 44, and the file each table option read: the request's table refs, by
+# option. The README of tests/fixtures/sessions names the writer of each.
+_CLI_TABLE_SESSIONS = [
+    f"cli-linear-tables.{version}.gbdraw-session.json.gz" for version in ("v39", "v40-early", "v40", "v41", "v42", "v44")
+]
+_CLI_TABLE_FILES = {
+    ("colors", "defaultColors"): "default_colors.tsv",
+    ("colors", "colorTable"): "colors.tsv",
+    ("labelWhitelistTable",): "whitelist.tsv",
+    ("qualifierPriorityTable",): "priority.tsv",
+}
+
+
+@pytest.mark.parametrize("fixture", _CLI_TABLE_SESSIONS)
+def test_an_older_cli_session_names_each_table_by_the_file_the_cli_read(fixture: str) -> None:
+    """A CLI Session 31-44 bound the file of each table option (``-d``, ``-t``, ``--label_whitelist``,
+    ``--qualifier_priority``) in ``cliInvocation.fileBindings``; Python's move to the current writer names the table
+    the request reads by that file, which Web Load, a Save and a Gallery publication show, not by its resource ID."""
+
+    from gbdraw.session import upgrade_session_document
+
+    document = upgrade_session_document(_SESSIONS / fixture).document.to_dict()
+    options = document["drawings"][0]["renderRequest"]["diagramOptions"]
+    names = document["webFiles"]["resourceOriginalNames"]
+    expected: dict[str, str] = {}
+    for path, name in _CLI_TABLE_FILES.items():
+        ref = options
+        for key in path:
+            ref = ref[key]
+        expected[ref["resourceId"]] = name
+    assert {resource_id: names.get(resource_id) for resource_id in expected} == expected
+
+
 _RESOURCE_ID_PREFIX_VECTORS = json.loads(
     (ROOT / "tests" / "fixtures" / "resource-id-prefix-vectors.json").read_text(encoding="utf-8")
 )["cases"]

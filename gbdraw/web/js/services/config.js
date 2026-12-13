@@ -209,7 +209,7 @@ import { importSessionFile } from './session-import-client.js';
 import {
   convertStoredProteinResultFrames, withConvertedResources
 } from './main-session-comparison-frame.js';
-import { readSavedProteinResults, upgradeLegacySession } from './legacy-session-upgrade.js';
+import { readSavedProteinResults, upgradeLegacySession, withShownResourceNames } from './legacy-session-upgrade.js';
 /** @import { StoredLeafReadings } from './stored-leaf-readings.js' */
 import { LINEAR_WRAP_LENGTH_PATH, wrapFormValue } from './linear-wrap-form.js';
 import { FIGURE_HEIGHT_PATH, FIGURE_WIDTH_PATH, figureLengthFormValue } from './figure-size-form.js';
@@ -8198,36 +8198,46 @@ const withStoredBlastTables = (document) => {
 };
 
 /**
- * A Session 46-50 as Load reads it (OV-3545): each Linear drawing whose
- * committed LOSATP search the file's saved LOSAT rows answer holds their
- * results, as a Generate commits them, so the browser's render redraws it
- * before the first Generate. Python decides and builds them in one Worker
- * call (`readSavedProteinResults`), made only for a file whose Linear request
- * holds a search and that saved LOSAT rows; each returned request replaces the
- * request of the set whose drawing it names (a Session 46-50's drawing ID is
- * its mode), and the tables join the file's resources. The rows Load's
- * request reader lists for a replaced request are read from the request the
- * file stored, at its paths, as a Session 27-44's readers read the file before
- * Python's move. A file Python refuses is returned as given, with its search
- * and one row; any other document as given, with no row. A protocol failure
- * throws, and the Load changes nothing.
+ * A Session 46-50 as Load reads it: each Linear drawing whose committed LOSATP
+ * search the file's saved LOSAT rows answer holds their results, as a Generate
+ * commits them, so the browser's render redraws it before the first Generate
+ * (OV-3545); and each file the Session stores no name for is named as Python
+ * shows it, a CLI Session's table by the file the command read. Python decides
+ * and builds both in one Worker call (`readSavedProteinResults`), made only for
+ * a file whose Linear request holds a search and that saved LOSAT rows, or that
+ * a CLI wrote (a set with a `cliInvocation`); each returned request replaces
+ * the request of the set whose drawing it names (a Session 46-50's drawing ID
+ * is its mode), the tables join the file's resources, and the names join
+ * `webFiles.resourceOriginalNames`, where a stored name wins
+ * (`withShownResourceNames`). The rows Load's request reader lists for a
+ * replaced request are read from the request the file stored, at its paths, as
+ * a Session 27-44's readers read the file before Python's move. A file Python
+ * refuses is returned as given, with its search and one row when its rows
+ * answered a search; any other document as given, with no row. A protocol
+ * failure throws, and the Load changes nothing.
  * @param {SessionEnvelope} document The file's document as the file holds it.
  * @returns {Promise<{ document: SessionEnvelope, repairs: readonly LoadRepair[] }>}
  */
 const withSavedProteinResults = async (document) => {
   const unchanged = { document, repairs: [] };
   if (!isModeScopedBand(/** @type {SessionChecked} */ (/** @type {unknown} */ (document)))) return unchanged;
-  const searches = storedResultSets(document).filter(({ set }) => requestRunsProteinSearch(set.renderRequest));
+  const sets = storedResultSets(document);
+  const searches = sets.filter(({ set }) => requestRunsProteinSearch(set.renderRequest));
   // A Session 46-50 keeps its LOSAT caches at the top level, which every drawing reads.
   const { losatCache } = /** @type {{ losatCache?: unknown }} */ (document);
   const rows = /** @type {UnvalidatedFields<'entries'>} */ (losatCache)?.entries;
-  if (searches.length === 0 || !Array.isArray(rows) || rows.length === 0) return unchanged;
+  const answersSearches = searches.length > 0 && Array.isArray(rows) && rows.length > 0;
+  // Only its presence is read here: Python reads the invocation's file bindings.
+  const cliWritten = sets.some(({ set }) => isPlainObject(set.cliInvocation));
+  if (!answersSearches && !cliWritten) return unchanged;
   const saved = await readSavedProteinResults(document);
   // Python refused the file: it loads as before, with its search and a row.
   if (saved === null) {
-    return { document, repairs: [loadRepair({ code: 'saved-comparison-results-unread', path: 'losatCache', effect: 'kept' })] };
+    return answersSearches
+      ? { document, repairs: [loadRepair({ code: 'saved-comparison-results-unread', path: 'losatCache', effect: 'kept' })] }
+      : unchanged;
   }
-  const { requests, resources } = saved;
+  const { requests, resources, resourceOriginalNames } = saved;
   // The projected set comes first (`storedResultSets`), so replacing it keeps the other mode's set.
   let next = document;
   /** @type {string[]} */
@@ -8243,12 +8253,14 @@ const withSavedProteinResults = async (document) => {
   if (replacedAt.length !== Object.keys(requests).length) {
     throw diagnosticError('RESULT_INVALID', {}, { stage: 'helper', operation: 'storeSavedProteinResults' });
   }
-  if (replacedAt.length === 0) return unchanged;
+  // After the requests: the top-level set is the document itself, which a replaced request rebuilds from the file.
+  const named = withShownResourceNames(next, resourceOriginalNames);
+  if (replacedAt.length === 0) return named === document ? unchanged : { document: named, repairs: [] };
   /** @type {LoadRepair[]} */
   const stored = [];
   readSessionRequests(document, document.version, stored);
   return {
-    document: { ...next, resources: { .../** @type {Record<string, unknown>} */ (next.resources), ...resources } },
+    document: { ...named, resources: { .../** @type {Record<string, unknown>} */ (named.resources), ...resources } },
     repairs: stored.filter(({ path }) => replacedAt.some((at) => path === at || path.startsWith(`${at}.`)))
   };
 };
@@ -8516,7 +8528,8 @@ const importSessionDocument = async (e, options = {}) => {
       };
     }
     // The document as the file holds it (R4 reads it); a Session 46-50's Linear LOSATP search takes the results of
-    // its saved rows, as a 27-44's does above (OV-3545). Each comes with the rows its readers listed before.
+    // its saved rows, and its files the names Python shows, as a 27-44's do above (OV-3545). Each comes with the
+    // rows its readers listed before.
     const { document: storedDocument, repairs: storedRepairs } = legacyRead
       ? { document: readSessionInput(legacyRead.upgrade.document), repairs: legacyRead.repairs }
       : await withSavedProteinResults(fileDocument);
