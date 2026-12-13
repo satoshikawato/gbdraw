@@ -15468,6 +15468,17 @@ Owner `satoshikawato`'s replies to the campaign `ci-review-20261110/D`
   that implement it are in the same pull request, and the Review is
   `REQUIRED`.
 
+#### Revision #2201
+
+`PD-OI-2201` (concern `styles.specific-color-type-color-value`) narrows the
+preservation term 「Session の形式」 of this record: the color value that
+Reset fill color writes now follows that decision (the value `palette`
+instead of the palette color's hex with the name `other <type>s`), and the
+Session version number does not change. The dialog's choices and their
+results, the counting by the feature's Legend row, and one History step per
+choice stay as this record says. The approval is quoted in the Revision #2201
+entry of `PD-OI-2201`. No other part of this record is amended.
+
 ### PD-OI-2173: Record captions that would overlap in a Linear row
 
 - Concern key: `diagram-generation.linear-row-record-captions`
@@ -15711,6 +15722,103 @@ Decision Owner `satoshikawato`'s replies to the campaign
 - The receipt's SHA-256 is `69790015d35a2bd0f73922f1da7d6318c9b4581a78e2fa0f2eaed56b3d28b586`. It adds one control to the Feature
   density section of `PD-OI-126`, as the Revision #2194 entry of that record
   says. No other record is amended or retired.
+- This change is a static Product Contract co-change: the runtime and tests
+  that implement it are in the same pull request, and the Review is
+  `REQUIRED`.
+
+### PD-OI-2201: The type's palette color is a value of the color column
+
+- Concern key: `styles.specific-color-type-color-value`
+- Scenario revision: `1`
+- Supersedes: none. It narrows one preservation term of `PD-OI-2108` (the
+  Session format) as its receipt's May retire says; the Revision #2201 entry
+  of `PD-OI-2108` records this.
+- Status: `ACCEPTED`
+- Selected outcome: `A / PALETTE-KEYWORD`
+- Normative outcome: exactly the complete approved `PRODUCT_DECISION` receipt
+  and its nine-field JSON representation below, with one placement the Owner
+  decided later (`2026-12-13`, its Revision #2201 entry): when the edit of a
+  row that a named `*` palette rule draws joins that row to another listed
+  Legend row that a rule draws (a Merge, or a new name and color that are that
+  row's), the rule for the row's type goes just before that row's first rule,
+  wherever the `*` rule is, so the joined row keeps its place in the Legend.
+  The colors are the same either way.
+- Decision source: its Revision #2201 entry below. The receipt and JSON below
+  reproduce all nine fields of the approved receipt without translation or
+  additional terms. The runtime that implements it merges with it (static
+  Product Contract co-change); this record supplies no runtime acceptance
+  evidence.
+- Receipt SHA-256 (UTF-8, excluding the final newline):
+  `3c2b4fdc027241a511c4f1e3202fe2485580e0fbf36d6bcd88d1c07e9cb65bd4`.
+
+```text
+PRODUCT_DECISION
+Concern: styles.specific-color-type-color-value
+Scenario revision: 1
+Choice: A / PALETTE-KEYWORD。色ルール（Specific colors）の色の欄に、色の代わりに palette と書ける（大文字小文字は問わず、書き出しは小文字）。palette のルールが当たる feature は、その feature type の色（選んだパレットに利用者の Default colors を重ねた色）で描き、パレットや Default colors を変えるとその色に従う。type が * のルールでは feature ごとにその type の色。type が * の名前のある palette のルールが描く、ある type の行で凡例の色や名前を変えると、その type だけのルール（* のルールを写して type をその行の type にし、新しい色か名前にしたもの）をその * のルールの前に書き、ほかの type の行と feature は変わらない。凡例名を変えても（凡例の行でも feature のポップアップでも）、palette のルールの色は palette のままで、ルールに当たらない feature に名前のルールを書くときもその色は palette。凡例名のない palette のルールの feature は、ルールに当たらない feature と同じ凡例行（その type の行。名前のあるルールがその type を描くときはその type の other 行）に入り、ルール自身の行はない。凡例名のある palette のルールは、その名前の行をその type の色で描く。Reset fill color では、ほかのルールがまだその feature を塗るとき、This feature only は凡例名のない palette のルールを、This only + add legend entry はその行の名前の palette のルールを書き、パレットの色の hex と名前 other <type>s を書かない。SPECIFIC RULES の表では、palette のルールの見本にその type の色を示し、名前の横に Palette color と表示する。見本で色を選ぶとその色のルールになり、パレットに従わなくなる。Default colors には palette を書けない。CLI の色表（-t）、Python API、Web で同じ規則。
+Rationale: 「パレットの色に戻す」という意図を色の値として保存し、色と名前から推測し直さない。パレットや Default colors を変えても、リセットした feature はその type の色に従い、凡例の行が分かれない。利用者が自分で other <type>s と名付けたルールを、Reset が書いたものと取り違えない。
+Must preserve: Reset fill color の 3 つの選択肢と Cancel、各選択の結果と 1 回の選択が History の 1 ステップであること（PD-OI-2108）。ルールに当たらない feature の凡例行（05A4-04 の L-C1..L-C4）。同じ名前と見本の行は 1 つにまとめ、見本の違う同じ名前には番号を付け、名前のないルールは凡例行を持たず、使った色をすべて凡例に示すこと（PD-OI-042）。利用者が編集した Default colors がパレットに勝つこと（PD-OI-089）。Session の版番号。Undo/Redo、Session と Generate での保持。
+May retire: Reset fill color がパレットの色を hex で、名前 other <type>s を付けて書くこと。凡例名が other <type>s で色がその type のパレットの色と同じルールを、Reset が書いたものとみなしてその type の行に入れること（v0.15.0 の開発版だけの動き。0.14.5 はそのルールの行を描いた）。PD-OI-2108 が保つ「Session の形式」は、Reset が書く色の値がこの決定に従う範囲で変わる（版番号は変えない）。
+Accepted residual risk: 0.14.5 以前に書き出した色表の TSV ファイルにある Reset の行（パレットの色の hex と名前 other <type>s）は書かれたとおりに読むので、other <type>s の行として描かれ、パレットを変えても色は変わらない。その行の色を palette に書き換えれば従う。保存済みの Session では、名前が other <type>s（CDS では other proteins）で、色がその type の色（その Session が保存した色、または 0.14.5 のそのパレットが持っていた色。misc_feature と一覧にない type の色はその後の版で変わった）と同じ hash のルールを、読み込むとき（Web の Load と gbdraw render --session）に名前のない palette のルールとして読む。利用者が This feature only でその名前とその色を自分で選んでいた場合もそう読まれ、その feature は凡例でその type の行に入り、後のパレットの変更に従う。palette を含む色表や Session は 0.14.5 以前では読めない。
+Owner: satoshikawato
+Decision date: 2026-11-19
+```
+
+```json
+{
+  "concern": "styles.specific-color-type-color-value",
+  "scenarioRevision": 1,
+  "choice": "A / PALETTE-KEYWORD。色ルール（Specific colors）の色の欄に、色の代わりに palette と書ける（大文字小文字は問わず、書き出しは小文字）。palette のルールが当たる feature は、その feature type の色（選んだパレットに利用者の Default colors を重ねた色）で描き、パレットや Default colors を変えるとその色に従う。type が * のルールでは feature ごとにその type の色。type が * の名前のある palette のルールが描く、ある type の行で凡例の色や名前を変えると、その type だけのルール（* のルールを写して type をその行の type にし、新しい色か名前にしたもの）をその * のルールの前に書き、ほかの type の行と feature は変わらない。凡例名を変えても（凡例の行でも feature のポップアップでも）、palette のルールの色は palette のままで、ルールに当たらない feature に名前のルールを書くときもその色は palette。凡例名のない palette のルールの feature は、ルールに当たらない feature と同じ凡例行（その type の行。名前のあるルールがその type を描くときはその type の other 行）に入り、ルール自身の行はない。凡例名のある palette のルールは、その名前の行をその type の色で描く。Reset fill color では、ほかのルールがまだその feature を塗るとき、This feature only は凡例名のない palette のルールを、This only + add legend entry はその行の名前の palette のルールを書き、パレットの色の hex と名前 other <type>s を書かない。SPECIFIC RULES の表では、palette のルールの見本にその type の色を示し、名前の横に Palette color と表示する。見本で色を選ぶとその色のルールになり、パレットに従わなくなる。Default colors には palette を書けない。CLI の色表（-t）、Python API、Web で同じ規則。",
+  "rationale": "「パレットの色に戻す」という意図を色の値として保存し、色と名前から推測し直さない。パレットや Default colors を変えても、リセットした feature はその type の色に従い、凡例の行が分かれない。利用者が自分で other <type>s と名付けたルールを、Reset が書いたものと取り違えない。",
+  "mustPreserve": "Reset fill color の 3 つの選択肢と Cancel、各選択の結果と 1 回の選択が History の 1 ステップであること（PD-OI-2108）。ルールに当たらない feature の凡例行（05A4-04 の L-C1..L-C4）。同じ名前と見本の行は 1 つにまとめ、見本の違う同じ名前には番号を付け、名前のないルールは凡例行を持たず、使った色をすべて凡例に示すこと（PD-OI-042）。利用者が編集した Default colors がパレットに勝つこと（PD-OI-089）。Session の版番号。Undo/Redo、Session と Generate での保持。",
+  "mayRetire": "Reset fill color がパレットの色を hex で、名前 other <type>s を付けて書くこと。凡例名が other <type>s で色がその type のパレットの色と同じルールを、Reset が書いたものとみなしてその type の行に入れること（v0.15.0 の開発版だけの動き。0.14.5 はそのルールの行を描いた）。PD-OI-2108 が保つ「Session の形式」は、Reset が書く色の値がこの決定に従う範囲で変わる（版番号は変えない）。",
+  "acceptedResidualRisk": "0.14.5 以前に書き出した色表の TSV ファイルにある Reset の行（パレットの色の hex と名前 other <type>s）は書かれたとおりに読むので、other <type>s の行として描かれ、パレットを変えても色は変わらない。その行の色を palette に書き換えれば従う。保存済みの Session では、名前が other <type>s（CDS では other proteins）で、色がその type の色（その Session が保存した色、または 0.14.5 のそのパレットが持っていた色。misc_feature と一覧にない type の色はその後の版で変わった）と同じ hash のルールを、読み込むとき（Web の Load と gbdraw render --session）に名前のない palette のルールとして読む。利用者が This feature only でその名前とその色を自分で選んでいた場合もそう読まれ、その feature は凡例でその type の行に入り、後のパレットの変更に従う。palette を含む色表や Session は 0.14.5 以前では読めない。",
+  "owner": "satoshikawato",
+  "decisionDate": "2026-11-19"
+}
+```
+
+#### Revision #2201
+
+`PD-OI-2201` is added (`A / PALETTE-KEYWORD`, concern
+`styles.specific-color-type-color-value`). It comes from the Product Decision
+Owner `satoshikawato`'s replies to the campaign `legend-row-identity-20261117`
+(`DECISIONS.md` `D-15`).
+
+- Q4 to Q8 (`2026-11-19`). The Claude Code session `c6b93fb6` showed one page
+  of questions for several campaigns, with images of each state and the
+  complete text of the receipt below. Its questions Q4 to Q8 were
+  「色ルールの新しい値の名前（palette / default）」,
+  「ルール表での表示（文字のタグ / アイコン）」,
+  「「パレットの色」を色ルールの値にする変更の受領文（Q4=A、Q5=A、Q8=i のときの全文）」,
+  「tools/twins.json の登録（権限の変更）」 and
+  「type が * の palette ルールが描く 1 行だけを、凡例で編集したとき」.
+  The Owner answered
+  「Q1=B Q2=承認 Q3=A Q4=A Q5=A Q6=承認 Q7=承認 Q8=i Q9=A Q10=OK Q11=OK Q12=A Q13=A Q14=A」
+  (20:04 JST, typed in that session), which chose A for Q4 (the value
+  `palette`), A for Q5 (the text tag "Palette color"), approved the receipt
+  in Q6, and chose i for Q8 (a rule for the row's type before the `*` rule).
+  Q7 approves a later change to `tools/twins.json`, outside this record; the
+  other answers concern other changes.
+- Q8 and Q8b (`2026-12-13`). The receipt's 「その * のルールの前に」 did not
+  settle where the rule for the row's type goes when the edit joins the row to
+  another listed Legend row; the runtime places it just before the joined
+  row's first rule. The Claude Code session `1c2dafdd` showed one page of
+  questions for several campaigns, with images of the color rule table in both
+  orders. Its Q8 was
+  「凡例の Merge で作る CDS の色ルールを、色ルール表のどこに置くか（D-24）」,
+  with b 「「Other」の行（CDS · gene = ^ND1$）のすぐ隣に置く。今の実装のまま。」
+  and a 「* ルールの前に置く。受領文の言葉どおり。」; Q8b asked whether the
+  pull request may merge by itself once its conflict is fixed and its checks
+  pass. The Owner answered
+  「Q1=C Q1b=1本 Q2=A Q3=A Q4=ハローなしでも文字の背景を半透明の塗りつぶしにすればよくね？てか前そうだったよね？ Q5=A 受領文1=承認 Q6=A Q7=Aというか、リネームする選択肢を設けて。 Q8=b Q8b=A Q9=B 受領文2=承認 受領文3=承認 Q10=B Q11=A Q12=A Q13=A」
+  (12:22 JST, typed in that session), which chose b for Q8 and A for Q8b
+  (`DECISIONS.md` `D-34`, `D-35`); the Normative outcome line above records
+  Q8. The approved receipt and its SHA-256 are unchanged; the other answers
+  concern other changes.
+- The receipt's SHA-256 is `3c2b4fdc027241a511c4f1e3202fe2485580e0fbf36d6bcd88d1c07e9cb65bd4`. It narrows one preservation term of
+  `PD-OI-2108`, as the Revision #2201 entry of that record says. No other
+  record is amended or retired.
 - This change is a static Product Contract co-change: the runtime and tests
   that implement it are in the same pull request, and the Review is
   `REQUIRED`.

@@ -976,6 +976,9 @@ under "Cited ids without a record".
 
 - [PD-OI-2194](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2194-leave-out-a-feature-density-track-that-no-feature-matches): Leave out a feature density track that no feature matches. ACCEPTED, concern `diagram-generation.feature-density-empty-track`, scenario revision 1.
 
+- [PD-OI-2201](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2201-the-types-palette-color-is-a-value-of-the-color-column): The type's palette color is a value of the color column. ACCEPTED, concern `styles.specific-color-type-color-value`, scenario revision 1.
+  - `tests/web/linear-multi-record.playwright.spec.js`
+
 - [PD-OI-2203](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2203-use-custom-stack-rebuilds-a-track-stack-nobody-touched-a-loaded-one-included): Use custom stack rebuilds a track stack nobody touched, a loaded one included. ACCEPTED, concern `web.track-stack.rebuild-untouched-stack`, scenario revision 1.
 
 ### Cited ids without a record

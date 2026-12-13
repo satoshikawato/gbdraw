@@ -2792,8 +2792,10 @@ ${origin}
     qual: 'hash',
     // PD-OI-069 revision 2: "this" names the feature instance.
     val: `^${reset.targetInstance}$`,
-    color: reset.defaultColor,
-    cap: 'other proteins'
+    // PD-OI-2201: "This feature only" writes the type color value without a Legend name, never the palette's hex
+    // named "other proteins"; Generate draws it in the type's color (below).
+    color: 'palette',
+    cap: ''
   });
   expect(reset.rules).toContainEqual(edited.rules[0]);
 
