@@ -8,7 +8,7 @@ import { TYPE_COLOR_VALUE } from '../../gbdraw/web/js/contracts/schema.generated
 import { sameLegendLine } from '../../gbdraw/web/js/services/legend-row-names.js';
 import { recordRuleMatches, ruleKey } from '../../gbdraw/web/js/services/rule-matchers.js';
 import {
-  featureLegendRows, isTrackLegendKey, legendRowType, ruleCommitLegendRows
+  featureLegendRows, isTrackLegendKey, legendRowType, ruleCommitLegendRows, ruleRowId
 } from '../../gbdraw/web/js/services/specific-color-rules.js';
 
 const fixture = JSON.parse(readFileSync(new URL('../fixtures/legend_generated_rows.json', import.meta.url), 'utf8'));
@@ -94,5 +94,15 @@ test('rows of one name and one swatch are one row, as Python joins them', () => 
     ofKind('type').forEach(([key, written]) => assert.equal(written, key, `${name}: a type row is named by its key`));
     const rowOf = (/** @type {number} */ index) => [...result.rowSources].find(([, sources]) => sources.has(`f${index}`))?.[0] ?? null;
     assert.deepEqual(drawn.map((_, index) => rowOf(index)), featureRows, `${name}: the row of each drawn feature`);
+  }
+});
+
+// A color rule's row id (`ruleRowId`) is Python's (gbdraw/legend/table.py::rule_row_id,
+// tests/test_legend_row_facts.py): its trimmed selector as JSON, and the drawn type for a rule
+// for every type in the type color value; never its caption or color.
+test('a color rule\'s Legend row id is the id Python gives it', () => {
+  assert.ok(fixture.rule_row_ids.length > 0);
+  for (const { name, rule: [feat, cap, color, qual, val], type, id } of fixture.rule_row_ids) {
+    assert.equal(ruleRowId({ feat, cap, color, qual, val }, type), id, name);
   }
 });

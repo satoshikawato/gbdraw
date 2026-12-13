@@ -371,10 +371,10 @@ test('a Legend style may miss its row only in a Result that draws none of its fe
   ]);
 });
 
-// A caption written in two colors draws one row per color, each under its own
-// key; the rules keep the caption as written, and so does the color edit a
-// rule's feature carries. The edit reaches its row through the key the rules
-// allocate, live and at Generate.
+// A caption written in two colors draws one row per rule, each under its
+// rule's id (`rule:` + its selector); the rules keep the caption as written,
+// and so does the color edit a rule's feature carries. The edit reaches its row
+// through the rule's id, live and at Generate.
 test('a Legend style on a row of a caption written in two colors knows the row\'s features by its key', () => {
   const options = {
     catalogAdmission: { ...admission(), resultNames: ['record-a.svg', 'record-b.svg'] },
@@ -384,12 +384,12 @@ test('a Legend style on a row of a caption written in two colors knows the row\'
       { feat: 'CDS', qual: 'gene', val: '^b$', color: '#445566', cap: 'Shared' }
     ],
     legendEntries: [
-      { caption: 'Shared [#112233]', originalCaption: 'Shared [#112233]', color: '#112233' },
-      { caption: 'Shared [#445566]', originalCaption: 'Shared [#445566]', color: '#445566' }
+      { caption: 'rule:["CDS","hash","fef810304"]', originalCaption: 'rule:["CDS","hash","fef810304"]', color: '#112233' },
+      { caption: 'rule:["CDS","gene","^b$"]', originalCaption: 'rule:["CDS","gene","^b$"]', color: '#445566' }
     ],
-    originalLegendOrder: ['Shared [#112233]', 'Shared [#445566]', 'CDS'],
-    legendColorOverrides: { 'Shared [#112233]': '#123456' },
-    legendStrokeOverrides: { 'Shared [#112233]': { strokeColor: '#445566', strokeWidth: 2 } }
+    originalLegendOrder: ['rule:["CDS","hash","fef810304"]', 'rule:["CDS","gene","^b$"]', 'CDS'],
+    legendColorOverrides: { 'rule:["CDS","hash","fef810304"]': '#123456' },
+    legendStrokeOverrides: { 'rule:["CDS","hash","fef810304"]': { strokeColor: '#445566', strokeWidth: 2 } }
   };
   const live = { drawnTracks: [], domains: ['legendFills', 'legendStrokes'], paletteColors: {}, drawnContext: null };
   for (const livePreview of [null, live]) {
@@ -397,21 +397,21 @@ test('a Legend style on a row of a caption written in two colors knows the row\'
     const state = livePreview ? 'live' : 'at Generate';
     // (Live, the other row also shows its rule's color.)
     assert.deepEqual(plan.operationsByResult.map(({ legendFills }) => legendFills
-      .filter(({ caption }) => caption === 'Shared [#112233]').map(({ color, allowMissing }) => [color, allowMissing])), [
+      .filter(({ caption }) => caption === 'rule:["CDS","hash","fef810304"]').map(({ color, allowMissing }) => [color, allowMissing])), [
       [['#123456', false]], [['#123456', true]]
     ], `${state}: the Result that draws none of the row's features may lack the row`);
     assert.deepEqual(plan.operationsByResult.map(({ legendStrokes }) => legendStrokes.map(
       ({ caption, allowMissing, reach }) => ({ caption, allowMissing, namedIds: reach.namedIds })
     )), [
-      [{ caption: 'Shared [#112233]', allowMissing: false, namedIds: [] }],
-      [{ caption: 'Shared [#112233]', allowMissing: true, namedIds: [] }]
+      [{ caption: 'rule:["CDS","hash","fef810304"]', allowMissing: false, namedIds: [] }],
+      [{ caption: 'rule:["CDS","hash","fef810304"]', allowMissing: true, namedIds: [] }]
     ], `${state}: the rule draws the edit, so the stroke reaches the feature by the row's color`);
   }
 });
 
 // OV-643: a listed row is a rule's row by its key, never by the rule's name.
-// The rows of a caption written in two colors are keyed "<caption> [<color>]"
-// and Python draws them, so the compile adds neither, also when neither the
+// The rows of a caption written in two colors are keyed by their rules' ids
+// (`rule:` + the selector) and Python draws them, so the compile adds neither, also when neither the
 // generated order nor the renderer-drawn set holds them. Added, a row would be
 // drawn by its key.
 test('a listed row of a caption written in two colors is its rule\'s row by its key', () => {
@@ -423,8 +423,8 @@ test('a listed row of a caption written in two colors is its rule\'s row by its 
     ],
     legendEntries: [
       { caption: 'CDS', originalCaption: 'CDS', color: '#aaaaaa' },
-      { caption: 'Shared [#112233]', originalCaption: 'Shared [#112233]', color: '#112233' },
-      { caption: 'Shared [#445566]', originalCaption: 'Shared [#445566]', color: '#445566' },
+      { caption: 'rule:["CDS","gene","^a$"]', originalCaption: 'rule:["CDS","gene","^a$"]', color: '#112233' },
+      { caption: 'rule:["CDS","gene","^b$"]', originalCaption: 'rule:["CDS","gene","^b$"]', color: '#445566' },
       { caption: 'Mine', originalCaption: 'Mine', color: '#778899' }
     ],
     originalLegendOrder: ['CDS']
@@ -437,22 +437,22 @@ test('a listed row of a caption written in two colors is its rule\'s row by its 
   }
 });
 
-// OV-3803: the rows of a rule of the type color value are keyed in the type
-// colors and the drawn types, live and at Generate (where the features each
-// Result renders and the type colors it was drawn in give them), as Python
-// keys them (tests/fixtures/legend_rule_keys.json): a rule for every type
-// draws a row per drawn type, and a caption also written in a literal color
-// takes the type's color in its key. The compile adds none of them.
+// OV-3803: the rows of a rule of the type color value are keyed by the rule's
+// selector, live and at Generate, as Python keys them
+// (gbdraw/legend/table.py::rule_row_id, tests/fixtures/legend_generated_rows.json):
+// a rule for every type draws a row per drawn type (`@<type>`), and a caption
+// also written in a literal color is another rule's row, under that rule's
+// own selector. The compile adds none of them.
 test('the rows of a rule of the type color value are its rule\'s rows by their keys, live and at Generate', () => {
   const palette = { rRNA: '#71ee7d', CDS: '#54bcf8', default: '#d3d3d3' };
   const rendered = new Map([['f0001', { type: 'rRNA', fill_color: '#71ee7d' }], ['f0002', { type: 'CDS', fill_color: '#54bcf8' }]]);
   for (const [shape, rules, keys] of [
     ['a rule for every type', [{ feat: '*', qual: 'product', val: 'x', color: 'palette', cap: 'Ribosomal' }],
-      ['Ribosomal [#71ee7d]', 'Ribosomal [#54bcf8]']],
+      ['rule:["*","product","x"]@rRNA', 'rule:["*","product","x"]@CDS']],
     ['a caption also written in a literal color', [
       { feat: 'rRNA', qual: 'product', val: 'x', color: 'palette', cap: 'small rRNA' },
-      { feat: 'rRNA', qual: 'product', val: 'x', color: '#ff00ff', cap: 'small rRNA' }
-    ], ['small rRNA [#71ee7d]', 'small rRNA [#ff00ff]']]
+      { feat: 'rRNA', qual: 'product', val: 'y', color: '#ff00ff', cap: 'small rRNA' }
+    ], ['rule:["rRNA","product","x"]', 'rule:["rRNA","product","y"]']]
   ]) {
     const options = {
       catalogAdmission: { ...admission(), renderedFeaturesByResult: [rendered] },
