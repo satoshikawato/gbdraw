@@ -339,6 +339,27 @@ def test_annotation_table_refusals_carry_a_diagnostic(tmp_path: Path, case: str)
     assert (payload["code"], payload["context"]) == (code, context), str(caught.value)
 
 
+@pytest.mark.parametrize(
+    ("text", "line"),
+    [
+        # Comment and blank lines before a bad cell: the row is the cell's file line.
+        (f"{_HEADER}\n# note\n\ns\ta\tband\t1\t2\ns\tb\tband\tx\t2\n", 5),
+        # A comment above the header and a short row.
+        (f"# made by hand\n{_HEADER}\n\ns\ta\tband\t1\n", 4),
+    ],
+)
+def test_annotation_table_refusals_name_the_file_line(tmp_path: Path, text: str, line: int) -> None:
+    from gbdraw.web_support.error_adapter import serialize_web_error
+
+    path = tmp_path / "annotations.tsv"
+    path.write_text(text, encoding="utf-8")
+
+    with pytest.raises(ValidationError, match=rf"^Annotation table row {line}[:,]") as caught:
+        read_annotation_table(path)
+    payload = serialize_web_error(caught.value, operation="generate", stage="request-validation")
+    assert payload["context"]["row"] == line
+
+
 def test_annotation_file_read_failure_has_context(tmp_path) -> None:
     with pytest.raises(ValidationError, match="Unable to read annotation table"):
         read_annotation_table(tmp_path / "missing.tsv")
