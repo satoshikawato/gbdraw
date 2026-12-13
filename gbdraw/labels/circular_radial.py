@@ -21,6 +21,8 @@ from .circular_types import CircularLabel, CircularLabelLayoutResult
 _TAU = 2.0 * math.pi
 _ANGLE_EPSILON = 1e-9
 _RADIAL_CLEARANCE_PX = 4.0
+# A leader whose bend would lie this close to its feature end runs straight to its elbow (OV-3841).
+_BEND_MIN_PX = 0.5
 _CONVERGENCE_LIMIT = 256
 # Radius growth at or below this is none: the assembly stops growing the
 # canvas, and an inner side waits for growth only above it (OV-694).
@@ -72,23 +74,59 @@ def _radius_of_point(x_coord: float, y_coord: float) -> float:
     return math.hypot(float(x_coord), float(y_coord))
 
 
+def _slant_room_px(label: CircularLabel) -> float:
+    """How far, radially, a leader slants toward its label: half its feature's lane, the room the slant took inside
+    the lane when it started at the feature's centre (OV-3841)."""
+
+    return max(_RADIAL_CLEARANCE_PX, label["feature_center_radius_px"] - label["feature_inner_radius_px"])
+
+
+def _band_exit_radius(label: CircularLabel) -> float:
+    """Where a leader leaves its feature band at its feature's angle: ``_RADIAL_CLEARANCE_PX`` past the band's edge on
+    the label's side (OV-3841)."""
+
+    if label.get("is_inner", False):
+        return max(0.0, label["band_inner_radius_px"] - _RADIAL_CLEARANCE_PX)
+    return label["band_outer_radius_px"] + _RADIAL_CLEARANCE_PX
+
+
 def _outer_base_anchor(label: CircularLabel, outer_reserved_radius_px: float) -> float:
+    """The text radius of an outer label: past its elbow, its feature, the reserved rows, and the band's exit by the
+    slant room, so its leader bends outside the band (OV-3841)."""
+
     elbow_radius = _radius_of_point(label.get("middle_x", 0.0), label.get("middle_y", 0.0))
     feature_outer = float(label.get("feature_outer_radius_px", 0.0))
     configured_minimum = float(label.get("min_outer_start_radius_px", 0.0))
     return max(
         elbow_radius + _RADIAL_CLEARANCE_PX,
         feature_outer + _RADIAL_CLEARANCE_PX,
+        _band_exit_radius(label) + _slant_room_px(label) + _RADIAL_CLEARANCE_PX,
         configured_minimum,
         float(outer_reserved_radius_px) + _RADIAL_CLEARANCE_PX,
     )
 
 
-def _inner_base_anchor(label: CircularLabel) -> float:
+def _inner_limit_anchor(label: CircularLabel) -> float:
+    """The text radius nearest the band an inner label takes without asking the canvas to grow: inside its elbow, its
+    feature and its configured maximum."""
+
     elbow_radius = _radius_of_point(label.get("middle_x", 0.0), label.get("middle_y", 0.0))
     feature_inner = float(label.get("feature_inner_radius_px", elbow_radius))
     configured_maximum = float(label.get("max_inner_start_radius_px", feature_inner))
     return max(0.0, min(elbow_radius - _RADIAL_CLEARANCE_PX, feature_inner - _RADIAL_CLEARANCE_PX, configured_maximum))
+
+
+def _inner_base_anchor(label: CircularLabel) -> float:
+    """The text radius of an inner label: the band's exit less the slant room, so its leader bends outside the band
+    (OV-3841), and never nearer the band than ``_inner_limit_anchor``."""
+
+    return max(
+        0.0,
+        min(
+            _inner_limit_anchor(label),
+            _band_exit_radius(label) - _slant_room_px(label) - _RADIAL_CLEARANCE_PX,
+        ),
+    )
 
 
 def _seam_order(labels: Sequence[CircularLabel], total_length: int) -> list[CircularLabel]:
@@ -228,6 +266,18 @@ def _make_placed_label(
         elbow_radius = max(0.0, text_anchor_radius_px - _RADIAL_CLEARANCE_PX)
     elbow_x = elbow_radius * radial_x
     elbow_y = elbow_radius * radial_y
+    # The leader leaves its feature at the feature's angle and slants toward its label only over the slant room before
+    # its elbow; that starts outside the band when the label has the room, else inside it (OV-3841).
+    anchor_x, anchor_y = label["feature_anchor_x"], label["feature_anchor_y"]
+    anchor_radius = math.hypot(anchor_x, anchor_y)
+    exit_radius = _band_exit_radius(label)
+    if is_inner:
+        bend_radius = min(anchor_radius, max(exit_radius, elbow_radius + _slant_room_px(label)))
+    else:
+        bend_radius = max(anchor_radius, min(exit_radius, elbow_radius - _slant_room_px(label)))
+    label.pop("leader_bend", None)
+    if anchor_radius > 0.0 and abs(bend_radius - anchor_radius) > _BEND_MIN_PX:
+        label["leader_bend"] = (anchor_x * bend_radius / anchor_radius, anchor_y * bend_radius / anchor_radius)
 
     label.update(
         {
@@ -337,14 +387,22 @@ def _place_side(
     max_width = max(float(label.get("width_px", 0.0)) for label in ordered)
     density_radius = _required_collision_radius(ordered, spacing_px)
     required_growth = 0.0
+    # An inner side's text moves away from the band (more slant room) to clear its leaders, down to
+    # ``minimum_anchor``; once it moved toward the band for its text, leaders ask the canvas to grow instead.
+    minimum_anchor = 0.0
+    limit_anchor = 0.0
+    moved_toward_band = False
     if is_inner:
         base_anchors = [_inner_base_anchor(label) for label in ordered]
+        limit_anchor = min(_inner_limit_anchor(label) for label in ordered)
         minimum_anchor = max(
             float(inner_reserved_outer_radius_px) + max_width + _RADIAL_CLEARANCE_PX,
             density_radius + max_width + 1.0,
         )
         anchor_radius = max(min(base_anchors), minimum_anchor)
-        required_growth = max(0.0, max(anchor_radius - base for base in base_anchors))
+        # Growth only where the text has to come nearer the band than ``_inner_limit_anchor`` allows: the slant
+        # room is taken only from room the inner side has (OV-3841).
+        required_growth = max(0.0, anchor_radius - limit_anchor)
         collision_radius = max(1.0, anchor_radius - max_width)
     else:
         base_anchors = [_outer_base_anchor(label, outer_reserved_radius_px) for label in ordered]
@@ -383,9 +441,20 @@ def _place_side(
                 + max(0.0, float(spacing_px)),
             ),
         )
-        anchor_radius += radial_deficit
-        collision_radius += radial_deficit
-        if is_inner:
+        if not is_inner:
+            anchor_radius += radial_deficit
+            collision_radius += radial_deficit
+        elif collisions:
+            anchor_radius += radial_deficit
+            collision_radius += radial_deficit
+            moved_toward_band = True
+            required_growth = max(required_growth, anchor_radius - limit_anchor)
+        elif not moved_toward_band and anchor_radius - minimum_anchor > RADIAL_GROWTH_TOLERANCE_PX:
+            # Leaders cross or meet text: the text moves away from the band, which lengthens every slant.
+            step = min(radial_deficit, anchor_radius - minimum_anchor)
+            anchor_radius -= step
+            collision_radius -= step
+        else:
             required_growth += radial_deficit
     raise LabelLayoutError(
         "radial label packing did not converge after deterministic radius expansion; "

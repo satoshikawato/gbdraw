@@ -11,10 +11,16 @@ import gbdraw.labels.circular as circular_labels_module
 from gbdraw.api.config import apply_config_overrides, load_default_config
 from gbdraw.circular import _get_args, run_circular_from_namespace
 from gbdraw.exceptions import ValidationError
+from gbdraw.labels.circular_leaders import leader_polyline
 from gbdraw.labels.circular_radial import place_radial_labels, radial_text_orientation
+from gbdraw.labels.circular_types import CircularLabel
 
 
-def _label(index: int, angle_deg: float, *, inner: bool = False, width: float = 80.0) -> dict:
+def _label(
+    index: int, angle_deg: float, *, inner: bool = False, width: float = 80.0, lane: tuple[float, float] = (290.0, 350.0)
+) -> dict:
+    """A label of a feature on ``lane`` (inner and outer radius) of the feature band from 290 to 350 px."""
+
     middle = (angle_deg % 360.0) / 360.0 * 10_000.0
     radius = 380.0 if not inner else 270.0
     return {
@@ -29,8 +35,11 @@ def _label(index: int, angle_deg: float, *, inner: bool = False, width: float = 
         "middle_y": 0.0,
         "feature_anchor_x": 340.0 if not inner else 300.0,
         "feature_anchor_y": 0.0,
-        "feature_inner_radius_px": 290.0,
-        "feature_outer_radius_px": 350.0,
+        "feature_inner_radius_px": lane[0],
+        "feature_center_radius_px": 0.5 * (lane[0] + lane[1]),
+        "feature_outer_radius_px": lane[1],
+        "band_inner_radius_px": 290.0,
+        "band_outer_radius_px": 350.0,
         "is_inner": inner,
     }
 
@@ -70,12 +79,15 @@ def test_radial_dense_seam_cluster_is_collision_free_and_deterministic() -> None
     assert all(len(label["oriented_corners"]) == 4 for label in first.labels)
 
 
-def _label_on_feature(index: int, angle_deg: float, *, inner: bool) -> dict:
-    """A label whose leader starts on its own feature, at the feature's angle (no shared anchor)."""
+def _label_on_feature(index: int, angle_deg: float, *, inner: bool, lane: tuple[float, float] | None = None) -> dict:
+    """A label whose leader starts on its own feature, at the feature's angle (no shared anchor): on ``lane``'s centre,
+    or on the whole band."""
 
-    label = _label(index, angle_deg, inner=inner)
+    label = _label(index, angle_deg, inner=inner, lane=lane or (290.0, 350.0))
     direction = math.radians(angle_deg) - 0.5 * math.pi
     anchor_radius, elbow_radius = (300.0, 280.0) if inner else (340.0, 380.0)
+    if lane is not None:
+        anchor_radius = label["feature_center_radius_px"]
     label["feature_anchor_x"] = anchor_radius * math.cos(direction)
     label["feature_anchor_y"] = anchor_radius * math.sin(direction)
     label["middle_x"] = elbow_radius * math.cos(direction)
@@ -83,17 +95,23 @@ def _label_on_feature(index: int, angle_deg: float, *, inner: bool) -> dict:
     return label
 
 
+@pytest.mark.parametrize("narrow_lane", [False, True], ids=["band", "narrow-lane"])
 @pytest.mark.parametrize("inner", [False, True])
-def test_radial_crowded_cluster_spreads_to_both_sides_of_its_features(inner: bool) -> None:
+def test_radial_crowded_cluster_spreads_to_both_sides_of_its_features(inner: bool, narrow_lane: bool) -> None:
     """A cluster too crowded for its features' angles spreads around them, not one way only (OV-3648).
 
     Clockwise packing alone keeps the first label on its feature and pushes every other one clockwise, which slants
     the leaders of the whole cluster; whether it ran alone used to depend on whether its leaders crossed, so a small
     change of leader ends turned a cluster by several degrees.
+
+    A leader slants only outside the feature band, over half its lane (OV-3841). On a narrow lane (8 px of a 60 px
+    band, on the label's side) that slant is too short for the cluster's spread and its leaders cross: the inner side
+    moves its text away from the band, which lengthens every slant, and does not ask the canvas to grow.
     """
 
     angles = [90.0 + 0.25 * index for index in range(9)]
-    labels = [_label_on_feature(index, angle, inner=inner) for index, angle in enumerate(angles)]
+    lane = ((290.0, 298.0) if inner else (342.0, 350.0)) if narrow_lane else None
+    labels = [_label_on_feature(index, angle, inner=inner, lane=lane) for index, angle in enumerate(angles)]
     result = place_radial_labels(
         () if inner else labels,
         labels if inner else (),
@@ -103,6 +121,7 @@ def test_radial_crowded_cluster_spreads_to_both_sides_of_its_features(inner: boo
         inner_reserved_outer_radius_px=100.0,
     )
     assert result.collision_free
+    assert result.required_radius_growth_px == 0.0
     offsets = {
         label["stable_id"]: ((label["placed_angle_deg"] - label["preferred_angle_deg"] + 180.0) % 360.0) - 180.0
         for label in result.labels
@@ -177,7 +196,10 @@ def test_radial_solver_keeps_500_labels_without_collisions_or_cutoffs() -> None:
                 "feature_anchor_x": 340.0 * math.cos(angle_rad),
                 "feature_anchor_y": 340.0 * math.sin(angle_rad),
                 "feature_inner_radius_px": 330.0,
+                "feature_center_radius_px": 340.0,
                 "feature_outer_radius_px": 350.0,
+                "band_inner_radius_px": 330.0,
+                "band_outer_radius_px": 350.0,
                 "is_inner": False,
             }
         )
@@ -324,6 +346,61 @@ def test_rotated_tobacco_plastome_keeps_its_south_inner_labels_over_their_featur
     assert abs(sum(offsets) / len(offsets)) < 2.0, offsets
 
 
+_LAMBDA_TWO_SLOTS = (
+    "--circular_track_slot", "outer:features@side=outside,lane_direction=outside",
+    "--circular_track_slot", "ticks:ticks",
+    "--circular_track_slot", "features:features",
+)
+
+
+def _radial_figure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, gbk: str, *options: str
+) -> tuple[str, tuple[CircularLabel, ...]]:
+    """The SVG of a radial-label figure and the labels of its last radial placement (the one drawn)."""
+
+    results = []
+    original = circular_labels_module.place_radial_labels
+
+    def captured(*args, **kwargs):
+        result = original(*args, **kwargs)
+        results.append(result)
+        return result
+
+    monkeypatch.setattr(circular_labels_module, "place_radial_labels", captured)
+    output = tmp_path / "radial"
+    args = _get_args(
+        [
+            "--gbk", str(Path(__file__).parent / "test_inputs" / gbk),
+            "--labels", "both",
+            "--label_placement", "radial",
+            *options,
+            "--format", "svg",
+            "--output", str(output),
+        ]
+    )
+    run_circular_from_namespace(args)
+    return output.with_suffix(".svg").read_text(encoding="utf-8"), results[-1].labels
+
+
+def _group_translation(svg: str, marker: str) -> list[str]:
+    tag = re.search(rf"<g [^>]*{marker}[^>]*>", svg)
+    assert tag is not None, marker
+    return re.findall(r"translate\([^)]*\)", tag.group(0))
+
+
+def _drawn_leaders(svg: str) -> dict[str, list[tuple[tuple[float, float], tuple[float, float]]]]:
+    """The leader lines of the ``label_leaders`` group, by the feature id they are bound to."""
+
+    body = svg.split('id="label_leaders"', 1)[1].split("</g>", 1)[0]
+    leaders: dict[str, list[tuple[tuple[float, float], tuple[float, float]]]] = {}
+    for match in re.finditer(r"<line ([^>]*)/>", body):
+        attrs = dict(re.findall(r'([\w-]+)="([^"]*)"', match.group(1)))
+        leaders.setdefault(attrs["data-label-feature-id"], []).append(
+            ((float(attrs["x1"]), float(attrs["y1"])), (float(attrs["x2"]), float(attrs["y2"])))
+        )
+    return leaders
+
+
 def _block_outlines(svg_text: str) -> list[list[tuple[float, float]]]:
     """The drawn feature blocks of a Circular SVG as polygons: its arcs (about the circle centre) in 0.25 degree steps."""
 
@@ -373,9 +450,7 @@ def _lambda_two_slot_argv(font_size: str, output: Path) -> list[str]:
         "--labels", "both",
         "--label_placement", "radial",
         "--label_font_size", font_size,
-        "--circular_track_slot", "outer:features@side=outside,lane_direction=outside",
-        "--circular_track_slot", "ticks:ticks",
-        "--circular_track_slot", "features:features",
+        *_LAMBDA_TWO_SLOTS,
         "--format", "svg",
         "--output", str(output),
     ]
@@ -487,3 +562,78 @@ def test_label_placement_reads_feature_blocks_where_they_are_drawn(
                 misplaced.append((feature.feature_hash, start, end))
     assert captured and drawn
     assert not misplaced, misplaced[:5]
+
+
+def _leader_length_under_other_features(svg: str) -> float:
+    """How much leader length (px) runs inside another feature's block and outside its own (OV-3841).
+
+    Leaders are drawn below the feature slots, so that length is hidden under the other feature."""
+
+    assert _group_translation(svg, 'id="label_leaders"') == _group_translation(svg, 'data-gbdraw-slot-renderer="features"')
+    blocks: list[tuple[str, list[tuple[float, float]], tuple[float, float, float, float]]] = []
+    for match in re.finditer(r'<path ([^>]*data-gbdraw-feature-part="block"[^>]*)/>', svg):
+        attrs = dict(re.findall(r'([\w-]+)="([^"]*)"', match.group(1)))
+        (outline,) = _block_outlines(match.group(0))
+        xs, ys = [x for x, _ in outline], [y for _, y in outline]
+        blocks.append((attrs["data-gbdraw-feature-id"], outline, (min(xs), min(ys), max(xs), max(ys))))
+    hidden = 0.0
+    for feature_id, lines in _drawn_leaders(svg).items():
+        for (x1, y1), (x2, y2) in lines:
+            length = math.hypot(x2 - x1, y2 - y1)
+            steps = max(1, int(length * 4))
+            for step in range(steps):
+                share = (step + 0.5) / steps
+                point = (x1 + (x2 - x1) * share, y1 + (y2 - y1) * share)
+                covering = {
+                    owner
+                    for owner, outline, (min_x, min_y, max_x, max_y) in blocks
+                    if min_x <= point[0] <= max_x and min_y <= point[1] <= max_y and _inside(point, outline)
+                }
+                if covering and feature_id not in covering:
+                    hidden += length / steps
+    return hidden
+
+
+@pytest.mark.parametrize(
+    ("gbk", "options"),
+    [
+        pytest.param("NC_001416.gb", (*_LAMBDA_TWO_SLOTS, "--label_font_size", "8"), id="lambda-two-slots-8pt"),
+        pytest.param("M16-5.gb", ("--label_font_size", "10"), id="m16-5-10pt"),
+    ],
+)
+def test_radial_leaders_do_not_run_under_other_features(
+    gbk: str, options: tuple[str, ...], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A radial leader leaves its feature straight out and bends toward its label outside the feature band (OV-3841).
+
+    A leader that slanted from its feature's centre ran under the neighbouring features' blocks, which hid it: 351 px
+    in lambda with two feature slots at 8 pt, 530 px in M16-5 at 10 pt. What is left is a few pixels where another
+    gene overlaps the leader's own at the same angle.
+    """
+
+    svg, _labels = _radial_figure(tmp_path, monkeypatch, gbk, *options)
+
+    assert _leader_length_under_other_features(svg) < 15.0
+
+
+def test_radial_leaders_are_drawn_as_the_placement_checks_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The drawn leader of every radial label is its ``leader_polyline``, the polyline the placement checks for
+    crossings and text: one owner of the route, so the checks and the drawing cannot disagree (OV-3841)."""
+
+    svg, labels = _radial_figure(tmp_path, monkeypatch, "NC_001416.gb", *_LAMBDA_TWO_SLOTS, "--label_font_size", "8")
+    drawn = _drawn_leaders(svg)
+
+    assert drawn and set(drawn) == {label["feature_id"] for label in labels}
+    bent = 0
+    for label in labels:
+        points = leader_polyline(label)
+        bent += len(points) > 3
+        expected = sorted(tuple(sorted(segment)) for segment in zip(points, points[1:]))
+        found = sorted(tuple(sorted(segment)) for segment in drawn[label["feature_id"]])
+        assert len(found) == len(expected), label["feature_id"]
+        assert [value for segment in found for point in segment for value in point] == pytest.approx(
+            [value for segment in expected for point in segment for value in point], abs=1e-6
+        ), label["feature_id"]
+    assert bent, "no radial leader bends outside the feature band"
