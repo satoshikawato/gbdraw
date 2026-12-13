@@ -248,8 +248,9 @@ def main() -> None:
             ),
         ),
     ]
-    # A Legend shifted off obstacle 4 starts at that obstacle's max x: a replay that rebuilds the edge from the
-    # final x and width moves the Legend's final bounds by an ulp (OV-4186).
+    # A Legend shifted off obstacle 4 starts at that obstacle's max x (OV-4186). It pins the recorded obstacle box
+    # at a shifted placement; with Python and JavaScript both from dev it happens to replay exactly, and the seeded
+    # obstacle_edges_* cases below are the ones that fail there.
     shifted = CompositionRequest(
         primary=CompositionItem("primary", Aabb(-3.2314574458047645, 49.561465087301684, 377.6112307867917, 366.0705608465016)),
         legend=CompositionItem("legend", Aabb(0.0, 0.0, 121.87060555624524, 69.89232739158498)),
@@ -262,8 +263,8 @@ def main() -> None:
             Aabb(-80.48636904220189, 114.49023913161662, 111.19129827530921, 261.7688725146745),
         ),
     )
-    # A Legend and a title whose own boxes start at non-integer edges: a replay that rebuilds a max edge from the
-    # final bounds less the translation moves the Legend's final bounds by an ulp (OV-4291).
+    # A Legend and a title whose own boxes start at non-integer edges (OV-4291): on dev the replay rebuilds the
+    # title's max edge from its final bounds less the translation and places the title one ulp away.
     shifted_legend = CompositionRequest(
         primary=CompositionItem("primary", Aabb(-37.14620425915485, 21.68530906587224, 503.2471478398463, 349.3404296542711)),
         legend=CompositionItem("legend", Aabb(-6.307203418729335, -2.4096117420364717, 99.50146402633413, 103.2883140285408)),

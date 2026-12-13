@@ -260,7 +260,7 @@ def _metadata_payload(
             {
                 **legend_reflow_metrics,
                 "primaryLocalBounds": _corner_bounds_payload(
-                    plan.primary_local_bounds
+                    primary_placement.local_bounds
                 ),
             }
             if legend_reflow_metrics is not None
@@ -289,13 +289,16 @@ def _metadata_payload(
         ),
         "titleSide": title_side.value,
     }
+    # PD-OI-052 scenario revision 2 admits the Linear scale's size. The Owner
+    # accepted on 2026-12-13 the recorded Legend, title and overlay-obstacle
+    # boxes below, as the record this change adds to the Product Contract
+    # states. Nothing else is admitted.
     if legend_placement is not None:
         payload["legendLocalBounds"] = _corner_bounds_payload(legend_placement.local_bounds)
     if title_placement is not None:
         payload["titleLocalBounds"] = _corner_bounds_payload(title_placement.local_bounds)
     # Only a drawn Linear scale has bounds: the key is absent otherwise, so a
-    # Result without a scale keeps its metadata bytes (PD-OI-052 scenario
-    # revision 2 admits the scale's size and nothing else).
+    # Result without a scale keeps its metadata bytes.
     if length_bar_local_bounds is not None:
         payload["lengthBar"] = {"localBounds": _bounds_payload(length_bar_local_bounds)}
     # Absent without obstacles, so such a Result keeps its metadata bytes.

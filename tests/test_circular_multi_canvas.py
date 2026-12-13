@@ -324,7 +324,6 @@ def _with_mock_circular_result(
         canvas_bounds=Aabb(0.0, 0.0, width, height),
         view_box=(0.0, 0.0, width, height),
         primary_bounds=resolved_bounds,
-        primary_local_bounds=resolved_bounds,
         placements=(
             CompositionPlacement(
                 role="primary",
