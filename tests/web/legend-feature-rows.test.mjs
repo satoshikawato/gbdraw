@@ -10,8 +10,8 @@ import { featureLegendRows, isTrackLegendKey, legendRowType } from '../../gbdraw
 const fixture = JSON.parse(readFileSync(new URL('../fixtures/legend_generated_rows.json', import.meta.url), 'utf8'));
 
 test('each drawn feature is in the row Python draws for it', () => {
-  for (const { name, palette, rules, drawn, feature_rows: featureRows, type_rows: typeRows, rows: order } of fixture.feature_rows) {
-    const table = rules.map(([feat, cap, color]) => ({ feat, qual: 'product', val: '.*', color, cap }));
+  for (const { name, palette, rules, drawn, feature_rows: featureRows, type_rows: typeRows, rows: order, ids } of fixture.feature_rows) {
+    const table = rules.map(([feat, cap, color, qual, val]) => ({ feat, qual, val, color, cap }));
     const uses = drawn.map(([type, winner]) => ({ type, winner: winner === null ? null : table[winner] }));
     const rows = featureLegendRows(table, uses, palette);
     const answer = (/** @type {ReturnType<typeof rows.rowOf>} */ row) => (row && typeof row === 'object' ? [row.cap, row.color] : row);
@@ -23,16 +23,12 @@ test('each drawn feature is in the row Python draws for it', () => {
       assert.equal(rows.otherRowType(other), typeRows[type] === other ? type : null, `${name}: ${other}`);
       assert.equal(rows.otherRowType(type), null, `${name}: ${type} is no "other" row`);
     }
-    // The Legend adds the rows in Python's order (`FeatureLegendRows.rows`): a rule row as the index of its
-    // rule (the first of the table with its type, caption and color, as Python's tuple; a rule of the type color
-    // value in the fill it draws a drawn type in), a renderer row as its key.
-    /** @param {string} feat @param {string} color The fills a rule of `feat` and `color` draws a drawn type in. */
-    const fillsOf = (feat, color) => (String(color).toLowerCase() === TYPE_COLOR_VALUE
-      ? rows.present.filter((type) => feat === '*' || feat === type).map((type) => String(palette[type] ?? palette.default).toLowerCase())
-      : [String(color).toLowerCase()]);
-    const ruleIndex = (/** @type {{ feat: string, cap: string, color: string }} */ rule) => rules.findIndex(
-      ([feat, cap, color]) => feat === rule.feat && cap === rule.cap && fillsOf(feat, color).includes(rule.color));
+    // The Legend adds the rows in Python's order (`FeatureLegendRows.rows`): a rule row as the index of its own
+    // rule (by its selector), a renderer row as its key; and each row's key, a rule row's id (`ruleRowId`).
+    const ruleIndex = (/** @type {{ qual: string, val: string }} */ rule) => rules.findIndex(
+      ([, , , qual, val]) => qual === rule.qual && val === rule.val);
     assert.deepEqual(rows.rows().map((row) => (typeof row === 'string' ? row : ruleIndex(row))), order, `${name}: row order`);
+    assert.deepEqual(rows.rows().map((row) => (typeof row === 'string' ? row : row.rowId)), ids, `${name}: row ids`);
     // A captioned rule draws a row exactly when a drawn feature is in it, in a fill the rule draws a drawn type in
     // (the type color value: each type's own color).
     const drawnRows = new Set(uses.map(({ type, winner }) => JSON.stringify(answer(rows.rowOf(type, winner)))));

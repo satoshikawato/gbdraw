@@ -34,9 +34,6 @@ from gbdraw.api.requests import (
 from gbdraw.features.colors import get_color_with_info
 from gbdraw.io.colors import read_color_table
 from gbdraw.legend.table import (
-    _legend_fill_identity,
-    legend_swatch,
-    rule_legend_keys,
     saved_rule_caption,
     saved_rule_captions,
 )
@@ -56,11 +53,6 @@ def table(rows):
     )
 
 
-RULE_KEYS = json.loads(
-    (Path(__file__).parent / "fixtures" / "legend_rule_keys.json").read_text(encoding="utf-8")
-)["cases"]
-
-
 def legend_rows(svg_path):
     """Each legend row of an SVG by key: its name, the text it draws, and its swatch fill."""
     rows = {}
@@ -78,38 +70,6 @@ def legend_rows(svg_path):
         # A row without a name attribute is named by its key.
         rows[key] = (node.get("data-legend-name", key), text, fill)
     return rows
-
-
-@pytest.mark.parametrize("case", RULE_KEYS, ids=[case["name"] for case in RULE_KEYS])
-def test_rule_row_keys_answer_the_shared_fixture(case):
-    """The Web app allocates the same keys (tests/web/specific-color-actions.test.mjs)."""
-    def swatch(fill, stroke="none", width=0):
-        return legend_swatch({"type": "solid", "fill": fill, "stroke": stroke, "width": width})
-
-    from gbdraw.features.colors import is_type_color_value, rule_color
-    from gbdraw.legend.table import FeatureLegendRows
-
-    renderer = {row[0]: swatch(*row[1:]) for row in case["renderer_rows"]}
-    rule_stroke = case.get("rule_stroke", [])
-    palette = case.get("palette", {})
-    types = case.get("types", [])
-
-    def allocate(rules):
-        # The rows the table can draw, as prepare_legend_table reads them: a rule of the type color value in its
-        # type's color, one for every type in the color of each drawn type.
-        rows = FeatureLegendRows.of([(rule["feat"], rule["cap"], rule["color"]) for rule in rules],
-                                    [(feature_type, None) for feature_type in types], palette)
-        return rule_legend_keys(rows.rule_fills(), renderer, lambda fill: swatch(fill, *rule_stroke))
-
-    def key_of(keys, rule):
-        each = types if rule["feat"] == "*" and is_type_color_value(rule["color"]) else [rule["feat"]]
-        found = [keys.get((rule["cap"], _legend_fill_identity(rule_color(feature_type, rule["color"], palette))), "")
-                 for feature_type in each]
-        return found if len(each) > 1 or rule["feat"] == "*" and is_type_color_value(rule["color"]) else found[0]
-
-    keys = allocate(case["rules"])
-    assert [key_of(keys, rule) for rule in case["rules"]] == case["keys"]
-    assert allocate(case["rules"][::-1]) == keys
 
 
 @pytest.mark.parametrize("mode", ["circular", "grid", "batch", "linear"])
@@ -713,9 +673,9 @@ def test_a_palette_rule_for_every_type_draws_a_row_in_each_type_color():
     rows = FeatureLegendRows.of([("*", "Ribosomal", "palette")], [("rRNA", ("Ribosomal", "palette")),
                                                                  ("CDS", ("Ribosomal", "palette"))],
                                 {"rRNA": "#71ee7d", "CDS": "#54bcf8", "default": "#d3d3d3"})
-    assert list(rows.rule_fills()) == [("Ribosomal", "#71ee7d"), ("Ribosomal", "#54bcf8")]
-    assert rule_legend_keys(rows.rule_fills(), {}, lambda fill: (fill,)) == {
-        ("Ribosomal", "#71ee7d"): "Ribosomal [#71ee7d]", ("Ribosomal", "#54bcf8"): "Ribosomal [#54bcf8]"}
+    # One row per drawn type, each keyed by the rule's selector and its type (rule_row_id).
+    assert [(row.caption, row.fill, row.key) for row in rows.rows() if not isinstance(row, str)] == [
+        ("Ribosomal", "#71ee7d", 'rule:["*","",""]@rRNA'), ("Ribosomal", "#54bcf8", 'rule:["*","",""]@CDS')]
 
 
 RESET_SESSION = SAVED_SESSION.with_name("HmmtDNA-reset-fill-color.v50-web0145.gbdraw-session.json.gz")

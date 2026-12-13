@@ -474,7 +474,7 @@ def test_each_drawn_feature_is_in_a_row_generate_draws(case):
     """The one owner of the feature rows answers the vector the Web's twin answers (featureLegendRows), and
     Generate's rows are the rows of the drawn features: each feature's row is drawn, and each drawn row has one."""
     rules = [tuple(rule) for rule in case["rules"]]
-    drawn = [(feature_type, None if winner is None else rules[winner][1:]) for feature_type, winner in case["drawn"]]
+    drawn = [(feature_type, None if winner is None else rules[winner][1:3]) for feature_type, winner in case["drawn"]]
     rows = FeatureLegendRows.of(rules, drawn, case["palette"])
 
     def answer(row):
@@ -483,8 +483,10 @@ def test_each_drawn_feature_is_in_a_row_generate_draws(case):
     assert [answer(rows.row_of(*feature)) for feature in drawn] == case["feature_rows"]
     assert {feature_type: rows.type_row(feature_type) for feature_type in rows.present} == case["type_rows"]
     drawn_rows = list(rows.rows())
-    # A rule row by the first rule written as its rule is (rules of one caption and color are one row).
-    assert [rules.index(rules[row.rule]) if isinstance(row, LegendRuleRow) else row for row in drawn_rows] == case["rows"]
+    # A rule row by the index of its own rule and its id (rules of one caption and color are each a row here; the
+    # Legend table merges rows of one drawn name and one swatch).
+    assert [row.rule if isinstance(row, LegendRuleRow) else row for row in drawn_rows] == case["rows"]
+    assert [row.key if isinstance(row, LegendRuleRow) else row for row in drawn_rows] == case["ids"]
     grouped = {row for row in (rows.row_of(*feature) for feature in drawn) if row is not None}
     assert grouped == {(row.caption, row.fill) if isinstance(row, LegendRuleRow) else row for row in drawn_rows}
 
