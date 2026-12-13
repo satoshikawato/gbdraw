@@ -50,6 +50,22 @@ export const drawnLinearSequences = (sequences, recordsOff) => {
 };
 
 /**
+ * Each Linear record card's place among all cards, OFF cards counted, by its uid (0-based): its badge shows the place
+ * plus one, and a card turned off keeps it.
+ * @typedef {ReadonlyMap<RecordDrawKey, number>} LinearCardPlaces
+ */
+
+/**
+ * The one owner of a Linear record's number wherever the Web names it by card (a comparison pair, its rows and
+ * dialogs): the card's place among all cards, never among the drawn ones.
+ * @param {readonly { uid?: unknown }[] | null | undefined} sequences Every record card, in card order.
+ * @returns {LinearCardPlaces}
+ */
+export const linearCardPlaces = (sequences) => new Map(
+  (Array.isArray(sequences) ? sequences : []).map((sequence, index) => [cleanKey(sequence?.uid), index])
+);
+
+/**
  * The uids of the OFF cards that still exist.
  * @param {readonly { uid?: unknown }[] | null | undefined} sequences
  * @param {Iterable<unknown> | null | undefined} recordsOff

@@ -375,7 +375,9 @@ export const createLinearLayoutReaders = ({ state, shownDrawingOfMode, losatCach
   /**
    * A side of a window pair as its row names it after `#`: the card's number, and the window's when the card draws
    * several ("1 window 2").
-   * @param {number} cardIndex @param {number | null} window
+   * @param {number} cardIndex The card's place among all cards, OFF cards counted (a pair's `queryCard` or
+   *   `subjectCard`), as its badge shows it less one.
+   * @param {number | null} window
    */
   const linearWindowPairSide = (cardIndex, window) => (
     window === null ? String(cardIndex + 1) : t('{n} window {window}', { n: cardIndex + 1, window })

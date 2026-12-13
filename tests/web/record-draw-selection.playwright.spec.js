@@ -162,6 +162,40 @@ test('a Linear record turned OFF leaves the request, its pairs, and its row, and
   await expect.poll(() => unplaced.locator('option').allTextContents()).toEqual(['From #1', 'From #3']);
 });
 
+test('OV-4225: a pair names its records by their card numbers when a card before them is OFF', async ({ page }) => {
+  test.setTimeout(300_000);
+  await openLinear(page);
+  await uploadLinear(page, 'three.gb', genbank(['R1', 'R2', 'R3']));
+  await expect.poll(() => linearState(page)).toEqual([
+    { id: 'R1', drawn: true }, { id: 'R2', drawn: true }, { id: 'R3', drawn: true }
+  ]);
+  await openRecords(page);
+  await (await drawCheckbox(page, 'R1')).uncheck();
+  await page.evaluate(async () => {
+    const app = window.__GBDRAW_APP__;
+    await app.setLinearRecordLayoutEnabled(true);
+    app.linearSeqs.forEach((seq, index) => app.setLinearRecordRow(seq.uid, index + 1));
+    const [, b, c] = app.linearSeqs.map((seq) => seq.uid);
+    Object.assign(app.linearComparisonPlan, { mode: 'selected', defaultSource: 'upload', edges: [{
+      id: 'bc', queryUid: b, subjectUid: c, included: true, fileActive: false,
+      losatFilenameActive: false, source: 'upload', file: null, losatFilename: ''
+    }] });
+  });
+  // The pair row: its group name and its record prefixes say #2 and #3, as the card badges do.
+  const pairRow = page.locator('[data-linear-comparison-pair-row]');
+  await expect(pairRow).toHaveCount(1);
+  await expect(pairRow.locator(':scope > legend')).toHaveText(/^#2 → #3 /);
+  await expect(pairRow.locator('[data-linear-comparison-pair-names]')).toHaveText(/^#2.*→ #3/);
+
+  // Generate asks about the pair without a BLAST TSV and names it the same way.
+  const result = await evaluateWithRetainedPromise(page, () => window.__GBDRAW_APP__.runAnalysis());
+  expect(result).toEqual({ status: 'blocked', reason: 'missing-blast-tsv' });
+  const dialog = page.getByRole('dialog', { name: 'BLAST TSV missing' });
+  const row = dialog.locator('[data-missing-blast-tsv-row]');
+  await expect(row).toHaveText([/^#2 → #3\s*#2.*→ #3/]);
+  await expect(dialog.getByRole('button', { name: 'Choose BLAST TSV for #2 → #3' })).toBeVisible();
+});
+
 test('an upload with 25 records opens its list; search, sort, bulk OFF, and the D-06 question', async ({ page, browser }) => {
   test.setTimeout(300_000);
   await openLinear(page);
