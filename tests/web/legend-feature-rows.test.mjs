@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { TYPE_COLOR_VALUE } from '../../gbdraw/web/js/contracts/schema.generated.js';
 import { featureLegendRows, isTrackLegendKey, legendRowType } from '../../gbdraw/web/js/services/specific-color-rules.js';
 
 const fixture = JSON.parse(readFileSync(new URL('../fixtures/legend_generated_rows.json', import.meta.url), 'utf8'));
@@ -23,14 +24,23 @@ test('each drawn feature is in the row Python draws for it', () => {
       assert.equal(rows.otherRowType(type), null, `${name}: ${type} is no "other" row`);
     }
     // The Legend adds the rows in Python's order (`FeatureLegendRows.rows`): a rule row as the index of its
-    // rule (the first of the table with its type, caption and color, as Python's tuple), a renderer row as its key.
+    // rule (the first of the table with its type, caption and color, as Python's tuple; a rule of the type color
+    // value in the fill it draws a drawn type in), a renderer row as its key.
+    /** @param {string} feat @param {string} color The fills a rule of `feat` and `color` draws a drawn type in. */
+    const fillsOf = (feat, color) => (String(color).toLowerCase() === TYPE_COLOR_VALUE
+      ? rows.present.filter((type) => feat === '*' || feat === type).map((type) => String(palette[type] ?? palette.default).toLowerCase())
+      : [String(color).toLowerCase()]);
     const ruleIndex = (/** @type {{ feat: string, cap: string, color: string }} */ rule) => rules.findIndex(
-      ([feat, cap, color]) => feat === rule.feat && cap === rule.cap && String(color).toLowerCase() === rule.color);
+      ([feat, cap, color]) => feat === rule.feat && cap === rule.cap && fillsOf(feat, color).includes(rule.color));
     assert.deepEqual(rows.rows().map((row) => (typeof row === 'string' ? row : ruleIndex(row))), order, `${name}: row order`);
-    // A captioned rule draws a row exactly when a drawn feature is in it.
+    // A captioned rule draws a row exactly when a drawn feature is in it, in a fill the rule draws a drawn type in
+    // (the type color value: each type's own color).
     const drawnRows = new Set(uses.map(({ type, winner }) => JSON.stringify(answer(rows.rowOf(type, winner)))));
     for (const rule of table.filter((each) => each.cap)) {
-      assert.equal(rows.drawsRow(rule), drawnRows.has(JSON.stringify([rule.cap, rule.color])), `${name}: ${rule.cap}`);
+      const fills = rule.color.toLowerCase() === TYPE_COLOR_VALUE
+        ? rows.present.filter((type) => rule.feat === '*' || rule.feat === type).map((type) => palette[type] ?? palette.default)
+        : [rule.color];
+      assert.equal(rows.drawsRow(rule), fills.some((fill) => drawnRows.has(JSON.stringify([rule.cap, fill]))), `${name}: ${rule.cap}`);
     }
   }
 });
