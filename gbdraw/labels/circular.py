@@ -31,7 +31,9 @@ from .circular_types import (
     CircularLabel,
     CircularLabelCandidateCache,
 )
-from .fit import FITS, LabelDefect, LabelFit, LabelKind, LabelShape, Polygon, label_defects, label_fits_by_kind
+from .fit import (
+    FITS, LabelDefect, LabelFit, LabelKind, LabelShape, Polygon, label_defects, label_fits_by_kind, overlapping_pairs,
+)
 from .label_style import CIRCULAR_LABEL_GAP_EM, LabelFontStyle
 from ..config.models import (
     CircularRenderProfile,
@@ -5921,7 +5923,17 @@ def _block_can_hold_glyphs(
     return False
 
 
-def embedded_label_middle(
+class EmbeddedPlace(NamedTuple):
+    """Where an embedded label goes inside its feature (``embedded_label_place``): ``middle``, ``None`` when it goes
+    outside; ``hidden_middle``, where its own drawn outline holds its glyphs when only the features drawn over its own
+    keep it outside (``None`` otherwise): those features hide its letters there (OV-4182), and where it would print
+    over another embedded label the record still stops as two overprinted embedded labels (LP-D52, OV-4292)."""
+
+    middle: float | None
+    hidden_middle: float | None = None
+
+
+def embedded_label_place(
     glyphs: EmbeddedGlyphBox,
     center_radius_px: float,
     line_height_px: float,
@@ -5931,12 +5943,13 @@ def embedded_label_middle(
     block_bp: tuple[float, float],
     clearance_px: float,
     obstacles: Callable[[], Sequence[EmbeddedObstacle]] = tuple,
-) -> float | None:
+) -> EmbeddedPlace:
     """Where an embedded label is drawn: centred on ``middle_bp`` when its glyphs lie in the visible part of its
     feature, clear of its drawn outline and of the shapes drawn over it (``obstacles()``, built only for a block that
     may hold the glyphs: ``_block_can_hold_glyphs``) by ``clearance_px``, else the
-    nearest position along the block ``block_bp`` where they do; ``None`` when none does, and the label goes outside
-    (OV-3649, OV-4182).
+    nearest position along the block ``block_bp`` where they do; no ``middle`` when none does, and the label goes
+    outside (OV-3649, OV-4182). When only the shapes drawn over it keep it outside, ``hidden_middle`` is where the
+    outline alone holds it.
 
     Centred, the glyphs of a label near its feature's arrowhead can cross the narrowing outline while the rest of the
     block holds them: the label slides toward the block's other end. The positions step over the block
@@ -5944,39 +5957,94 @@ def embedded_label_middle(
     (``EMBEDDED_SLIDE_REFINEMENTS``), keeping ``EMBEDDED_SLIDE_SPARE_PX`` to spare.
     """
 
-    def clear(position_bp: float, spare_px: float = EMBEDDED_SLIDE_SPARE_PX) -> bool:
-        path = embedded_text_path(center_radius_px, line_height_px, position_bp, total_length)
-        return min(
-            embedded_glyphs_outline_margin_px(path, glyphs, position_bp, total_length, outline_radii_at, block_bp),
-            embedded_glyphs_obstacle_margin_px(path, glyphs, position_bp, total_length, drawn_over),
-        ) >= clearance_px + spare_px
-
     if not _block_can_hold_glyphs(glyphs, center_radius_px, line_height_px, total_length, block_bp, clearance_px):
-        return None
+        return EmbeddedPlace(None)
     drawn_over = obstacles()
-    if clear(middle_bp, 0.0):
-        return float(middle_bp)
-    span_bp = span_over_origin(float(block_bp[0]), float(block_bp[1]), total_length)
-    span_px = 2 * math.pi * float(center_radius_px) * span_bp / float(total_length)
-    if glyphs.along_end_px - glyphs.along_start_px + 2 * clearance_px >= span_px:
+
+    def place(shapes_over: Sequence[EmbeddedObstacle]) -> float | None:
+        def clear(position_bp: float, spare_px: float = EMBEDDED_SLIDE_SPARE_PX) -> bool:
+            path = embedded_text_path(center_radius_px, line_height_px, position_bp, total_length)
+            return min(
+                embedded_glyphs_outline_margin_px(path, glyphs, position_bp, total_length, outline_radii_at, block_bp),
+                embedded_glyphs_obstacle_margin_px(path, glyphs, position_bp, total_length, shapes_over),
+            ) >= clearance_px + spare_px
+
+        if clear(middle_bp, 0.0):
+            return float(middle_bp)
+        span_bp = span_over_origin(float(block_bp[0]), float(block_bp[1]), total_length)
+        span_px = 2 * math.pi * float(center_radius_px) * span_bp / float(total_length)
+        if glyphs.along_end_px - glyphs.along_start_px + 2 * clearance_px >= span_px:
+            return None
+        start_offset = (
+            (float(block_bp[0]) - float(middle_bp) + 0.5 * total_length) % total_length
+        ) - 0.5 * total_length
+        step_bp = span_bp / EMBEDDED_SLIDE_STEPS
+        offsets = sorted(
+            (start_offset + step_bp * step for step in range(EMBEDDED_SLIDE_STEPS + 1)),
+            key=lambda offset: (abs(offset), offset),
+        )
+        for offset in offsets:
+            if offset == 0.0 or not clear(float(middle_bp) + offset):
+                continue
+            near, far = offset - math.copysign(min(step_bp, abs(offset)), offset), offset
+            for _ in range(EMBEDDED_SLIDE_REFINEMENTS):
+                between = 0.5 * (near + far)
+                if clear(float(middle_bp) + between):
+                    far = between
+                else:
+                    near = between
+            return float(middle_bp) + far
         return None
-    start_offset = ((float(block_bp[0]) - float(middle_bp) + 0.5 * total_length) % total_length) - 0.5 * total_length
-    step_bp = span_bp / EMBEDDED_SLIDE_STEPS
-    offsets = sorted(
-        (start_offset + step_bp * step for step in range(EMBEDDED_SLIDE_STEPS + 1)), key=lambda offset: (abs(offset), offset)
+
+    middle = place(drawn_over)
+    if middle is not None or not drawn_over:
+        return EmbeddedPlace(middle)
+    return EmbeddedPlace(None, place(()))
+
+
+def _moved_inside(label: CircularLabel, middle_bp: float, total_length: int, slot_id: str | None) -> CircularLabel:
+    """``label`` as it is drawn embedded at ``middle_bp``, by the features slot ``slot_id`` (OV-4181)."""
+
+    inside = label.copy()
+    shift_bp = float(middle_bp) - float(label["middle"])
+    inside["preferred_middle"] = float(middle_bp)
+    inside["preferred_angle_deg"] = position_turn_angle(middle_bp, total_length) % 360.0
+    inside["middle"] = float(middle_bp)
+    inside["start"] = float(label["start"]) + shift_bp
+    inside["end"] = float(label["end"]) + shift_bp
+    inside["is_embedded"] = True
+    if slot_id is not None:
+        inside["slot_id"] = slot_id
+    return inside
+
+
+def _overprint_hidden_labels(
+    hidden_labels: Sequence[tuple[CircularLabel, CircularLabel]],
+    embedded_labels: list[CircularLabel],
+    outer_labels: list[CircularLabel],
+    inner_labels: list[CircularLabel],
+    total_length: int,
+    *,
+    touching: bool,
+) -> None:
+    """Draw inside, as two overprinted embedded labels, each hidden label (``EmbeddedPlace.hidden_middle``) whose
+    letters inside would meet another embedded or hidden label's, so the fit count stops the record and offers to
+    separate overlapping features (LP-D52, OV-4292); the others stay outside (OV-4182). The labels' lists keep their
+    input order."""
+
+    inside = [label for _outside, label in hidden_labels]
+    shapes = [circular_label_shape(label, total_length).parts for label in (*embedded_labels, *inside)]
+    first = len(embedded_labels)
+    overprinted = sorted(
+        {index - first for pair in overlapping_pairs(shapes, touching=touching) for index in pair if index >= first}
     )
-    for offset in offsets:
-        if offset == 0.0 or not clear(float(middle_bp) + offset):
-            continue
-        near, far = offset - math.copysign(min(step_bp, abs(offset)), offset), offset
-        for _ in range(EMBEDDED_SLIDE_REFINEMENTS):
-            between = 0.5 * (near + far)
-            if clear(float(middle_bp) + between):
-                far = between
-            else:
-                near = between
-        return float(middle_bp) + far
-    return None
+    if not overprinted:
+        return
+    moved = {id(hidden_labels[index][0]) for index in overprinted}
+    outer_labels[:] = [label for label in outer_labels if id(label) not in moved]
+    inner_labels[:] = [label for label in inner_labels if id(label) not in moved]
+    embedded_labels.extend(inside[index] for index in overprinted)
+    embedded_labels.sort(key=lambda label: int(label["input_order"]))
 
 
 class _FeatureLanes(NamedTuple):
@@ -6154,6 +6222,8 @@ def prepare_label_list(
     embedded_labels: list[CircularLabel] = []
     outer_labels: list[CircularLabel] = []
     inner_labels: list[CircularLabel] = []
+    # Labels that only the features drawn over their own keep outside: (outside, as it would be drawn inside).
+    hidden_labels: list[tuple[CircularLabel, CircularLabel]] = []
     if label_filtering is None:
         label_filtering = label_filter_maps(cfg.labels.filtering.as_dict())
     label_rendering = profile.label_rendering
@@ -6311,7 +6381,7 @@ def prepare_label_list(
                     # do not cross over raised feature bodies.
                     feature_anchor_x, feature_anchor_y = circle_point(ink_inner_radius, feature_angle_deg)
                 middle_x, middle_y = circle_point(inner_radius_factor * radius, feature_angle_deg)
-            embedded_middle = None if label_rendering == "external_only" else embedded_label_middle(
+            embedded_place = EmbeddedPlace(None) if label_rendering == "external_only" else embedded_label_place(
                 embedded_glyph_box(
                     feature_label_text, font_family, font_size, candidate.font_style, bbox_width_px, bbox_height_px
                 ),
@@ -6327,8 +6397,9 @@ def prepare_label_list(
                     drawn_over, input_order, (longest_segment_start, longest_segment_end), feature_lanes, outlines,
                 ),
             )
+            embedded_middle = embedded_place.middle
             is_embedded = embedded_middle is not None
-            if label_rendering == "embedded_only" and not is_embedded:
+            if label_rendering == "embedded_only" and not is_embedded and embedded_place.hidden_middle is None:
                 continue
             label_middle = label_middle if embedded_middle is None else embedded_middle
             label_start = label_middle - (label_as_feature_length / 2)
@@ -6388,19 +6459,29 @@ def prepare_label_list(
                     - OUTER_LABEL_FEATURE_CLEARANCE_SAFETY_PX,
                 )
 
+            # The slot whose lanes placed the label draws it when it is embedded (OV-4181).
+            slot_id = label_lanes.outer_slot_id if is_outer_label else label_lanes.inner_slot_id
             if is_embedded:
-                # The slot whose lanes placed the label draws it (OV-4181).
-                slot_id = label_lanes.outer_slot_id if is_outer_label else label_lanes.inner_slot_id
                 if slot_id is not None:
                     label_entry["slot_id"] = slot_id
                 embedded_labels.append(label_entry)
-            else:
+                continue
+            if embedded_place.hidden_middle is not None:
+                hidden_labels.append(
+                    (label_entry, _moved_inside(label_entry, embedded_place.hidden_middle, total_length, slot_id))
+                )
+            if label_rendering != "embedded_only":
                 if is_outer_label:
                     label_entry["is_inner"] = False
                     outer_labels.append(label_entry)
                 else:
                     label_entry["is_inner"] = True
                     inner_labels.append(label_entry)
+    if hidden_labels:
+        _overprint_hidden_labels(
+            hidden_labels, embedded_labels, outer_labels, inner_labels, total_length,
+            touching=profile.label_placement == "horizontal",
+        )
 
     if profile.label_placement == "radial":
         outer_reserved_radius_px = 0.0

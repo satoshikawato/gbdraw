@@ -31,7 +31,7 @@ from gbdraw.config.toml import load_config_toml
 from gbdraw.features.factory import FeatureLayerMode, create_feature_layers
 from gbdraw.features.ids import compute_source_feature_hash
 from gbdraw.labels.circular import (
-    EmbeddedGlyphBox, embedded_label_middle, prepare_label_list,
+    EmbeddedGlyphBox, embedded_label_place, prepare_label_list,
 )
 from gbdraw.labels.circular_candidates import _candidate_segment
 from gbdraw.labels.coordinates import display_label_segment
@@ -302,15 +302,15 @@ def _embedded_middle(
     label_bp: float, middle_bp: float, block_bp: tuple[float, float], total_length: int,
     outline_radii_at=lambda _position: (0.0, 1000.0),
 ) -> float | None:
-    """Where the embed decision of label placement (``embedded_label_middle``) draws a label ``label_bp`` wide, centred
+    """Where the embed decision of label placement (``embedded_label_place``) draws a label ``label_bp`` wide, centred
     on ``middle_bp`` in the block ``block_bp`` (read clockwise round the circle), inside a lane whose outline is
     ``outline_radii_at`` (by default wider than the glyphs); None when it goes outside."""
     radius = 100.0
     half_px = 0.5 * label_bp * 2 * math.pi * radius / total_length
-    return embedded_label_middle(
+    return embedded_label_place(
         EmbeddedGlyphBox(-half_px, half_px, -1.0, 1.0), radius, 0.0, middle_bp, total_length, outline_radii_at,
         block_bp, 0.0,
-    )
+    ).middle
 
 
 @pytest.mark.parametrize(("location", "start", "piece"), [
