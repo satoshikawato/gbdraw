@@ -438,3 +438,15 @@ def test_conservation_table_losat_gencode_refuses_non_ascii_digits(tmp_path: Pat
     bad.write_text(f"comparison_sequence\tlosat_gencode\nref.gb\t{digit}\n", encoding="utf-8")
     with pytest.raises(ValidationError, match="must be a positive integer"):
         read_conservation_table(str(bad), losat=True)
+
+
+def test_a_table_cell_over_the_csv_field_limit_is_refused_as_an_invalid_table(tmp_path: Path) -> None:
+    from gbdraw.web_support.error_adapter import serialize_web_error
+
+    table = tmp_path / "records.tsv"
+    table.write_bytes(b"gbk\n" + b"a" * 131_073 + b"\n")
+
+    with pytest.raises(ValidationError) as caught:
+        read_records_table(str(table))
+
+    assert serialize_web_error(caught.value, operation="generate", stage="request-validation")["code"] == "TABLE_INVALID"
