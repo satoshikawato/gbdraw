@@ -47,6 +47,8 @@ def read_table_lines(filepath: str) -> list[str]:
     readers (``services/file-imports.js``). A blanked line keeps its position,
     so line numbers in later error messages still match the file. A leading
     UTF-8 byte order mark is dropped, so it cannot hide a first-line comment.
+    A file that is not UTF-8 text, or a damaged gzip file, raises
+    :class:`ParseError` with the ``INPUT_UNREADABLE`` diagnostic.
     """
     try:
         with open_input_text(filepath, encoding="utf-8-sig") as handle:
@@ -54,7 +56,7 @@ def read_table_lines(filepath: str) -> list[str]:
                 "\n" if not raw_line.strip() or raw_line.lstrip().startswith("#") else raw_line
                 for raw_line in handle
             ]
-    except GZIP_ERRORS as exc:  # A gzip table cut off or damaged.
+    except (UnicodeError, *GZIP_ERRORS) as exc:  # Not UTF-8 text, or a gzip table cut off or damaged.
         raise ParseError(f"Table {filepath} could not be read: {exc}", diagnostic={"code": "INPUT_UNREADABLE"}) from exc
 
 
