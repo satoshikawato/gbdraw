@@ -4,7 +4,7 @@ GC content, GC skew and Depth take their windows from one rule (``gbdraw.analysi
 sample at ``p`` is ``[p - w // 2, p - w // 2 + w)``, centred on it. Past an end of the drawn record the window
 reads what lies there on the molecule: a circular record's windows wrap round its origin, a crop (a region) reads
 its flanking bases from the record it was cut from, and a linear record's windows stop at its ends, where a value
-is the mean of the bases inside.
+is the mean of the bases inside. A window no shorter than the molecule reads the whole molecule once (OV-4256).
 """
 
 from __future__ import annotations
@@ -44,9 +44,13 @@ def _region(start: int, end: int, reverse: bool = False) -> RegionSpec:
 
 def _window_indices(first: int, length: int, reverse: bool, circular: bool, n: int, window: int, step: int):
     """The source indices each sample's window reads: local ``x`` is source index ``first + x`` (``first - x``
-    for a reverse complement), read round the circle or kept inside ``0 .. n - 1``."""
+    for a reverse complement), read round the circle or kept inside ``0 .. n - 1``. A window no shorter than the
+    molecule reads ``0 .. n - 1``, each index once (OV-4256)."""
 
     for p in range(0, length, step):
+        if window >= n:
+            yield p, list(range(n))
+            continue
         indices = []
         for x in range(p - window // 2, p - window // 2 + window):
             i = first - x if reverse else first + x

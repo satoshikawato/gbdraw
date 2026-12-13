@@ -426,12 +426,11 @@ def feature_density_values(
     window = int(track.window or window)
     step = int(track.step or step)
     wrap = wraps
-    if wrap:
-        # A window cannot read more than the whole circle.
-        window = min(window, length)
     windows = sliding_windows(record, window, step, circular=wrap)
     window_starts, window_ends = windows.starts, windows.ends
     if not wrap:
+        # The track counts the drawn record's own features: a crop keeps none of its source's, so a window reads
+        # only the drawn bases, not the flanks that the shared windows map into the source.
         window_starts = np.clip(window_starts, 0, length)
         window_ends = np.clip(window_ends, 0, length)
     starts, ends, owners = _feature_parts(record, track.query, wrap=wrap)

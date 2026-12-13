@@ -58,6 +58,8 @@ def _old_skew_df(record, window, step, nt) -> pd.DataFrame:
     cumulative_legend = f"Cumulative {nt} skew, normalized"
     if seq_length == 0 or window <= 0 or step <= 0:
         return pd.DataFrame(columns=[content_legend, skew_legend, cumulative_legend])
+    # A window no shorter than the record reads the whole record once (OV-4256), not round it more than once.
+    window = min(int(window), seq_length)
     p1, p2 = _old_prefix(seq_bytes, ord(nt_1)), _old_prefix(seq_bytes, ord(nt_2))
     pn = _old_prefix(seq_bytes, ord("N"))
     starts, content, skews, cumulative = [], [], [], []

@@ -163,7 +163,6 @@ def _reference_values(record: SeqRecord, metric: str, *, wraps: bool, window: in
     from gbdraw.analysis.windows import sliding_windows
 
     length = len(record.seq)
-    window = min(window, length) if wraps else window
     windows = sliding_windows(record, window, step, circular=wraps)
     features = [
         {base for part in feature.location.parts for base in range(int(part.start), int(part.end))}
