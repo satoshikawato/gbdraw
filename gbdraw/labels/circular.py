@@ -8,7 +8,7 @@ from __future__ import annotations
 import heapq
 import math
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cached_property, lru_cache, partial
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypeAlias, cast, get_args
 
@@ -6018,33 +6018,62 @@ def _moved_inside(label: CircularLabel, middle_bp: float, total_length: int, slo
     return inside
 
 
-def _overprint_hidden_labels(
-    hidden_labels: Sequence[tuple[CircularLabel, CircularLabel]],
-    embedded_labels: list[CircularLabel],
-    outer_labels: list[CircularLabel],
-    inner_labels: list[CircularLabel],
-    total_length: int,
-    *,
-    touching: bool,
-) -> None:
-    """Draw inside, as two overprinted embedded labels, each hidden label (``EmbeddedPlace.hidden_middle``) whose
-    letters inside would meet another embedded or hidden label's, so the fit count stops the record and offers to
-    separate overlapping features (LP-D52, OV-4292); the others stay outside (OV-4182). The labels' lists keep their
-    input order."""
+@dataclass
+class _PreparedLabels:
+    """The labels ``prepare_label_list`` builds, each list in input order: ``embedded``, drawn inside their features;
+    ``outer`` and ``inner``, drawn outside; and ``hidden``, the labels that only the features drawn over their own
+    keep outside (``EmbeddedPlace.hidden_middle``), each with the label as it would be drawn inside."""
 
-    inside = [label for _outside, label in hidden_labels]
-    shapes = [circular_label_shape(label, total_length).parts for label in (*embedded_labels, *inside)]
-    first = len(embedded_labels)
-    overprinted = sorted(
-        {index - first for pair in overlapping_pairs(shapes, touching=touching) for index in pair if index >= first}
-    )
-    if not overprinted:
-        return
-    moved = {id(hidden_labels[index][0]) for index in overprinted}
-    outer_labels[:] = [label for label in outer_labels if id(label) not in moved]
-    inner_labels[:] = [label for label in inner_labels if id(label) not in moved]
-    embedded_labels.extend(inside[index] for index in overprinted)
-    embedded_labels.sort(key=lambda label: int(label["input_order"]))
+    embedded: list[CircularLabel] = field(default_factory=list)
+    outer: list[CircularLabel] = field(default_factory=list)
+    inner: list[CircularLabel] = field(default_factory=list)
+    hidden: list[tuple[CircularLabel, CircularLabel]] = field(default_factory=list)
+
+    def add(
+        self,
+        label: CircularLabel,
+        place: EmbeddedPlace,
+        slot_id: str | None,
+        total_length: int,
+        *,
+        outer: bool,
+        drawn_outside: bool,
+    ) -> None:
+        """File ``label`` by where ``place`` puts it: embedded, drawn by the slot ``slot_id`` whose lanes placed it
+        (OV-4181); else outside on its ``outer`` or inner side when labels are ``drawn_outside``, and also as a hidden
+        label where ``place`` has a ``hidden_middle``."""
+
+        if place.middle is not None:
+            if slot_id is not None:
+                label["slot_id"] = slot_id
+            self.embedded.append(label)
+            return
+        if place.hidden_middle is not None:
+            self.hidden.append((label, _moved_inside(label, place.hidden_middle, total_length, slot_id)))
+        if drawn_outside:
+            label["is_inner"] = not outer
+            (self.outer if outer else self.inner).append(label)
+
+    def overprint_hidden(self, total_length: int, *, touching: bool) -> None:
+        """Draw inside, as two overprinted embedded labels, each hidden label whose letters inside would meet another
+        embedded or hidden label's, so the fit count stops the record and offers to separate overlapping features
+        (LP-D52, OV-4292); the others stay outside (OV-4182). The lists keep their input order."""
+
+        if not self.hidden:
+            return
+        inside = [label for _outside, label in self.hidden]
+        shapes = [circular_label_shape(label, total_length).parts for label in (*self.embedded, *inside)]
+        first = len(self.embedded)
+        overprinted = sorted(
+            {index - first for pair in overlapping_pairs(shapes, touching=touching) for index in pair if index >= first}
+        )
+        if not overprinted:
+            return
+        moved = {id(self.hidden[index][0]) for index in overprinted}
+        self.outer[:] = [label for label in self.outer if id(label) not in moved]
+        self.inner[:] = [label for label in self.inner if id(label) not in moved]
+        self.embedded.extend(inside[index] for index in overprinted)
+        self.embedded.sort(key=lambda label: int(label["input_order"]))
 
 
 class _FeatureLanes(NamedTuple):
@@ -6219,11 +6248,8 @@ def prepare_label_list(
     """
     cfg = profile.config
     probe = label_pass == "probe"
-    embedded_labels: list[CircularLabel] = []
-    outer_labels: list[CircularLabel] = []
-    inner_labels: list[CircularLabel] = []
-    # Labels that only the features drawn over their own keep outside: (outside, as it would be drawn inside).
-    hidden_labels: list[tuple[CircularLabel, CircularLabel]] = []
+    prepared = _PreparedLabels()
+    embedded_labels, outer_labels, inner_labels = prepared.embedded, prepared.outer, prepared.inner
     if label_filtering is None:
         label_filtering = label_filter_maps(cfg.labels.filtering.as_dict())
     label_rendering = profile.label_rendering
@@ -6459,29 +6485,12 @@ def prepare_label_list(
                     - OUTER_LABEL_FEATURE_CLEARANCE_SAFETY_PX,
                 )
 
-            # The slot whose lanes placed the label draws it when it is embedded (OV-4181).
-            slot_id = label_lanes.outer_slot_id if is_outer_label else label_lanes.inner_slot_id
-            if is_embedded:
-                if slot_id is not None:
-                    label_entry["slot_id"] = slot_id
-                embedded_labels.append(label_entry)
-                continue
-            if embedded_place.hidden_middle is not None:
-                hidden_labels.append(
-                    (label_entry, _moved_inside(label_entry, embedded_place.hidden_middle, total_length, slot_id))
-                )
-            if label_rendering != "embedded_only":
-                if is_outer_label:
-                    label_entry["is_inner"] = False
-                    outer_labels.append(label_entry)
-                else:
-                    label_entry["is_inner"] = True
-                    inner_labels.append(label_entry)
-    if hidden_labels:
-        _overprint_hidden_labels(
-            hidden_labels, embedded_labels, outer_labels, inner_labels, total_length,
-            touching=profile.label_placement == "horizontal",
-        )
+            prepared.add(
+                label_entry, embedded_place,
+                label_lanes.outer_slot_id if is_outer_label else label_lanes.inner_slot_id, total_length,
+                outer=is_outer_label, drawn_outside=label_rendering != "embedded_only",
+            )
+    prepared.overprint_hidden(total_length, touching=profile.label_placement == "horizontal")
 
     if profile.label_placement == "radial":
         outer_reserved_radius_px = 0.0
