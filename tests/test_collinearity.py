@@ -2261,13 +2261,12 @@ def test_orthogroup_collinearity_rbh_search_defaults_to_uncapped_candidates(monk
         subject_fasta,
         *,
         ncbi_blastp_bin,
-        max_hits,
-        max_hsps_per_subject,
+        options,
         **_kwargs,
     ):
         assert ncbi_blastp_bin is None
-        assert max_hsps_per_subject is None
-        observed_limits.append(max_hits)
+        assert options.max_hsps is None
+        observed_limits.append(options.max_target_seqs)
         observed_pairs.append((_first_fasta_id(query_fasta), _first_fasta_id(subject_fasta)))
         return pd.DataFrame.from_records(
             [_hit_row(_first_fasta_id(query_fasta), _first_fasta_id(subject_fasta))],
@@ -2311,13 +2310,12 @@ def test_orthogroup_collinearity_member_hit_depth_is_post_search(monkeypatch) ->
         subject_fasta,
         *,
         ncbi_blastp_bin,
-        max_hits,
-        max_hsps_per_subject,
+        options,
         **_kwargs,
     ):
         assert ncbi_blastp_bin is None
-        assert max_hsps_per_subject is None
-        observed_limits.append(max_hits)
+        assert options.max_hsps is None
+        observed_limits.append(options.max_target_seqs)
         return pd.DataFrame.from_records(
             [_hit_row(_first_fasta_id(query_fasta), _first_fasta_id(subject_fasta))],
             columns=COMPARISON_COLUMNS,
@@ -2352,13 +2350,12 @@ def test_orthogroup_collinearity_all_hits_keeps_uncapped_search(monkeypatch) -> 
         subject_fasta,
         *,
         ncbi_blastp_bin,
-        max_hits,
-        max_hsps_per_subject,
+        options,
         **_kwargs,
     ):
         assert ncbi_blastp_bin is None
-        assert max_hsps_per_subject is None
-        observed_limits.append(max_hits)
+        assert options.max_hsps is None
+        observed_limits.append(options.max_target_seqs)
         observed_pairs.append((_first_fasta_id(query_fasta), _first_fasta_id(subject_fasta)))
         return pd.DataFrame.from_records(
             [_hit_row(_first_fasta_id(query_fasta), _first_fasta_id(subject_fasta))],
@@ -2407,11 +2404,11 @@ def test_orthogroup_collinearity_all_scope_rbh_searches_every_direction(monkeypa
         subject_fasta,
         *,
         ncbi_blastp_bin,
-        max_hsps_per_subject,
+        options,
         **_kwargs,
     ):
         assert ncbi_blastp_bin is None
-        assert max_hsps_per_subject is None
+        assert options.max_hsps is None
         observed_pairs.append((_first_fasta_id(query_fasta), _first_fasta_id(subject_fasta)))
         return pd.DataFrame.from_records(
             [_hit_row(_first_fasta_id(query_fasta), _first_fasta_id(subject_fasta))],
@@ -4055,7 +4052,7 @@ def test_collinear_without_orthogroups_skips_self_search_and_inference(
     def search(query, subject, **kwargs):
         pair = (_first_fasta_id(query), _first_fasta_id(subject))
         assert pair[0] != pair[1]
-        assert kwargs["max_hits"] == 5
+        assert kwargs["options"].max_target_seqs == 5
         observed.append(pair)
         return pd.DataFrame([_hit_row(*pair)], columns=COMPARISON_COLUMNS)
 

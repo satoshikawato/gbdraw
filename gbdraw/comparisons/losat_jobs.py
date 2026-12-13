@@ -40,8 +40,14 @@ from gbdraw.io.filenames import unique_filenames
 
 NUCLEOTIDE_LOSAT_CACHE_SCHEMA = 2
 LOSAT_OUTFMT = "6"
-_FASTA_LINE_WIDTH = 60
+# The LOSAT output formats gbdraw asks for (``-outfmt``) and reads: the 12 standard columns, or those and BTOP, the
+# columns of the alignment, which LOSATP match extent hsp cuts bands by. It is search data: the argv, the raw-cache
+# identity and the reader read the one value the search options carry.
+LosatOutfmt = Literal["6", "6 std btop"]
+# The columns each outfmt writes after the 12 standard ones; gbdraw.io.comparisons reads them with their grammar.
+LOSAT_OUTFMT_EXTRA_COLUMNS: Mapping[LosatOutfmt, tuple[str, ...]] = {"6": (), "6 std btop": ("btop",)}
 _OUTFMT6_COLUMNS = 12
+_FASTA_LINE_WIDTH = 60
 _FASTA_HEADER = re.compile(r"^>(\S+)([^\r\n]*)", re.MULTILINE)
 
 LosatJobScope = Literal["between-sources", "within-source", "self"]
@@ -653,12 +659,15 @@ def split_losat_batch_result(
     text: str,
     batch: LosatBatch,
     specs: Sequence[RecordPair],
+    *,
+    outfmt: LosatOutfmt = "6",
 ) -> dict[RecordPair, str]:
-    """Split one batch result into record-pair TSVs with original record IDs.
+    """Split one batch result of ``-outfmt <outfmt>`` into record-pair TSVs with original record IDs.
 
     Rows keep the runtime order (Web ``splitLosatSourceResult``).
     """
 
+    column_count = _OUTFMT6_COLUMNS + len(LOSAT_OUTFMT_EXTRA_COLUMNS[outfmt])
     rows: dict[RecordPair, list[str]] = {cast(RecordPair, tuple(spec)): [] for spec in specs}
     for line_number, line in enumerate(re.split(r"\r?\n", str(text)), start=1):
         if not line.strip() or line.lstrip().startswith("#"):
@@ -666,7 +675,7 @@ def split_losat_batch_result(
         columns = line.split("\t")
         query = batch.query.ids.get(columns[0])
         subject = batch.subject.ids.get(columns[1]) if len(columns) > 1 else None
-        if len(columns) != _OUTFMT6_COLUMNS or query is None or subject is None:
+        if len(columns) != column_count or query is None or subject is None:
             raise ValidationError(
                 "LOSAT result contains malformed or unrecognized record endpoints "
                 f"(output line {line_number}).",
@@ -716,6 +725,8 @@ def nucleotide_losat_cache_key(
 
 __all__ = [
     "LOSAT_OUTFMT",
+    "LOSAT_OUTFMT_EXTRA_COLUMNS",
+    "LosatOutfmt",
     "LOSAT_SEARCH_SPACE_LIMIT",
     "PER_FILE_WARNING_TEXT",
     "PerFileWarning",

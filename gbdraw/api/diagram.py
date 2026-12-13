@@ -2142,10 +2142,9 @@ def _invoke_protein_analysis_helper(
             losatp_threads=losatp_threads,
             max_hits=pairwise_max_hits,
             candidate_limit=candidate_limit,
-            evalue=evalue,
-            bitscore=bitscore,
-            identity=identity,
-            alignment_length=alignment_length,
+            thresholds=ComparisonThresholds(
+                evalue=evalue, bitscore=bitscore, identity=identity, alignment_length=alignment_length
+            ),
             losatp_cache=losatp_cache,
             protein_extraction=protein_extraction,
             feature_visibility_rules=feature_visibility_rules,
