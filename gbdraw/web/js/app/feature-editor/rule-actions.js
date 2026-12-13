@@ -17,7 +17,7 @@ import { formatFeatureRange, getFeatureColorRuleHash } from '../../services/feat
 import {
   buildLegendIntents, drawnRuleMatches, legendColorCopies, legendRowRules, listedRuleRowRemoval,
   prepareSpecificColorImport, reviseLegendRowRules, revisesWholeRuleRows, ruleCommitLegendRows, ruleFillsOf, ruleLegendCaptions, ruleRowColors,
-  ruleRowId, rulesInFills, specificRuleHasQualifier
+  ruleRowFills, ruleRowId, rulesInFills, specificRuleHasQualifier
 } from '../../services/specific-color-rules.js';
 import { downloadTextFile } from '../../services/text-download.js';
 import {
@@ -319,8 +319,7 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
   // palette row of its name and color is not its own, OV-2187; while a match
   // is not known, every current rule's row), the listed rows of the Python
   // rows the rules take (`takenKeys`, OV-310), and the keys of
-  // `retiredLegendIntents`, rows this commit replaces, which are no renderer
-  // rows for the N-06 caption allocation. `ownedCaptions` are those keys with
+  // `retiredLegendIntents`, listed rows this commit replaces. `ownedCaptions` are those keys with
   // the caption of every current rule's row, drawn or not: the
   // rows the rules leave in the Legend editor's record of added rows
   // (`addedLegendCaptions`). `removedRuleRows` are
@@ -330,14 +329,13 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
   /**
    * @param {DrawingState} drawing
    * @param {readonly Partial<SpecificColorRule>[]} candidateRules
-   * @param {readonly { caption: PythonLegendKey, color?: string }[]} retiredLegendIntents
+   * @param {readonly { caption: PythonLegendKey }[]} retiredLegendIntents The listed rows the commit replaces, by key.
    */
   const candidateLegendIntents = (drawing, candidateRules, retiredLegendIntents) => {
     const displayed = displayedLegendRowContext(state, drawing);
     const { takenKeys, intents, rekeyed, retired } = ruleCommitLegendRows({
       ...displayed,
-      rules: [...drawing.manualSpecificRules, ...candidateRules,
-        ...retiredLegendIntents.map(intent => ({ cap: intent.caption, color: intent.color }))]
+      rules: [...drawing.manualSpecificRules, ...candidateRules]
     }, drawing.manualSpecificRules, candidateRules);
     // A rule of the type color value draws its rows in its type's color (`ruleRowFills`).
     const fills = ruleFillsOf(displayed);
@@ -426,16 +424,15 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
     const placed = rows
       ? (/** @type {string} */ key, /** @type {string} */ nextKey) => replaced.get(key) === nextKey
       : (/** @type {string} */ key, /** @type {string} */ nextKey) => legendRowTakesPlace(svg, key, nextKey);
-    // A commit keys rule rows as Python does (OV-1235); a restore by caption (D-15-38).
-    const byColor = Boolean(rows);
+    // A commit and a restore key rule rows as Python does: by their rule's selector (`ruleRowId`).
     return !legendRowsShowable(
-      resultLegendRowKeys(state, drawing.mode, legendSourceContext(drawing, before), { byColor }),
-      resultLegendRowKeys(state, drawing.mode, legendSourceContext(drawing, after), { byColor }),
+      resultLegendRowKeys(state, drawing.mode, legendSourceContext(drawing, before)),
+      resultLegendRowKeys(state, drawing.mode, legendSourceContext(drawing, after)),
       {
         displayed: state.selectedResultIndex.value,
         shows,
         placed,
-        firstRule: legendRuleOrder(before, displayedRuleFills(state, drawing), { byColor }),
+        firstRule: legendRuleOrder(before, displayedRuleFills(state, drawing)),
         restored: rows ? null : (/** @type {string} */ key) => shownPythonLegendRow(svg, key)
       }
     ) || [...typeRowCaptions(before)].some(caption => !kept.has(caption) && !holdsRow(caption));
@@ -671,13 +668,14 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
     // their rule's selector (`ruleRowId`), each for the type Python names (a
     // rule for every type of the type color value draws a row per type). A row
     // Keep both places stays where it goes (D-29).
-    // The placed row is the row of the group of its name and color: the row of
-    // its first rule the candidate draws, never by the color an intent shows,
-    // which may be a Legend color of its key.
-    const placedKey = legendPlacement ? buildLegendIntents(candidate.rules, fills).intents.find((intent) => (
-      (intent.name ?? intent.caption) === legendPlacement.name && resolveColorToHex(intent.color) === resolveColorToHex(legendPlacement.color)
-      && intents.some((drawn) => drawn.caption === intent.caption))
-    )?.caption : undefined;
+    // The placed row is the row of the first rule this write writes (a new or a
+    // revised row, `sourceRows`) under the placement's name that the candidate
+    // draws: its id (`ruleRowId`), never a row found by the name or color it shows.
+    const drawnKeys = new Set(intents.map((intent) => intent.caption));
+    const placedKey = legendPlacement ? candidate.rules.flatMap((rule, index) => (
+      sourceRows[index] !== rules[index] && rules[index].cap === legendPlacement.name
+        ? ruleRowFills(rule, fills).map((row) => ruleRowId(row)) : []
+    )).find((key) => drawnKeys.has(key)) : undefined;
     // The rows the Legend owner keeps in their place under a new key (OV-645,
     // OV-1235), and the row a rename replaces whole.
     /** @type {Map<PythonLegendKey, PythonLegendKey>} */

@@ -144,14 +144,14 @@ const prepareMatches = (state, rules) => {
     });
   });
 };
-const rowKeysOf = (rows, rules, { prepared = true, byColor = true } = {}) => {
+const rowKeysOf = (rows, rules, { prepared = true } = {}) => {
   const state = batchStateOf(rows, rules);
   if (prepared) prepareMatches(state, rules);
   const context = {
     ...featureDrawnContext(state, { diagramOptions: { selectedFeaturesSet: ['CDS', 'repeat_region'] } }),
     colorRules: rules
   };
-  return resultLegendRowKeys(state, 'circular', context, { byColor });
+  return resultLegendRowKeys(state, 'circular', context);
 };
 /** @param {string[]} shown */
 const showing = (shown) => (key) => shown.includes(key);
@@ -261,21 +261,19 @@ test('another batch Result changes no row live; its colors may change', () => {
     'a row only the displayed Result draws');
 });
 
-// OV-1235, OV-1236: Python keys the row of a caption written in several colors
-// by its caption and its color (`<caption> [<fill>]`, PD-OI-042), and draws a
-// row only for a (caption, color) pair a drawn feature uses
-// (prepare_legend_table's `used_color_rules`).
+// Option B (PRODUCT_DECISION legend.row-identity, 2026-12-13): Python keys a rule row by its rule's selector
+// (`rule:` + JSON [type, qualifier, pattern]), whichever caption or color the rule has, and a History restore reads
+// the same keys (the caption keys of OV-1235 and the restore by caption of D-15-38 retired).
 const shared = [tagRule('A', 'alpha'), tagRule('B', 'alpha', '#00ff00')];
-test('a caption written in several colors keys each color\'s row as Python does (OV-1235)', () => {
+const idOf = (pattern) => `rule:${JSON.stringify(['CDS', 'locus_tag', `^(${pattern})$`])}`;
+test('a rule row is keyed by its rule\'s selector, whichever caption or color it has', () => {
   assert.deepEqual(rowKeysOf(ONE, shared).map((keys) => [...keys.values()]),
-    [['alpha [#ff0000]', 'repeat_region', 'alpha [#00ff00]']]);
+    [[idOf('A'), 'repeat_region', idOf('B')]]);
   assert.deepEqual(rowKeysOf(ONE, [tagRule('A', 'alpha'), tagRule('B', 'alpha')]).map((keys) => [...keys.values()]),
-    [['alpha', 'repeat_region', 'alpha']], 'one color: the caption is the key');
-  // D-15-38: a History restore reads the rows by caption (accepted residual OV-357).
-  assert.deepEqual(rowKeysOf(ONE, shared, { byColor: false }).map((keys) => [...keys.values()]),
-    [['alpha', 'repeat_region', 'alpha']], 'a History restore');
-  assert.equal(legendRuleOrder(shared, { palette: {}, types: [] }, { byColor: false })('alpha'), 0);
-  assert.equal(legendRuleOrder(shared, { palette: {}, types: [] })('alpha [#00ff00]'), 1);
+    [[idOf('A'), 'repeat_region', idOf('B')]], 'one color: still one row per rule before the edits');
+  assert.equal(legendRuleOrder(shared, { palette: {}, types: [] })(idOf('A')), 0);
+  assert.equal(legendRuleOrder(shared, { palette: {}, types: [] })(idOf('B')), 1);
+  assert.equal(legendRuleOrder(shared, { palette: {}, types: [] })('alpha'), -1, 'a caption names no rule row');
 });
 
 test('a rule color that splits the row of its caption asks Python; a row re-keyed in its place does not (OV-1235)', () => {

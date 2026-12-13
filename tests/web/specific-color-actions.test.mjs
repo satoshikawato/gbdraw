@@ -1086,7 +1086,7 @@ test('a rename that joins another listed row keeps that row and its records (OV-
     // What the Legend name edit of a whole row passes (color-actions.js).
     commit: ['rename', {
       previousLegendIntents: [{ caption: 'beta', color: '#2a9d8f' }],
-      legendPlacement: { name: 'alpha', color: '#2a9d8f', at: 'beta', replaces: true }
+      legendPlacement: { name: 'alpha', at: 'beta', replaces: true }
     }]
   });
   assert.deepEqual(live.takenOver, [], 'the joined row is no type row a re-keyed rule row takes over');
@@ -1109,7 +1109,7 @@ test('Keep both onto a type row given another default color draws two rows (OV-4
     palette: { CDS: '#54bcf8', tRNA: '#123456' },
     commit: ['rename', {
       previousLegendIntents: [{ caption: 'beta', color: '#e6194b' }],
-      legendPlacement: { name: 'tRNA', color: '#e6194b', at: 'beta', replaces: true }
+      legendPlacement: { name: 'tRNA', at: 'beta', replaces: true }
     }]
   });
   assert.deepEqual(live.keys, ['tRNA', 'tRNA [#e6194b]', 'other proteins'], 'the Legend keys of `gbdraw circular`, beta\'s row in its place');
@@ -1556,7 +1556,7 @@ test('a whole-row Legend rename asks no rerender, an appended or partial one ask
   state.manualSpecificRules.splice(0, state.manualSpecificRules.length, ...rulesPanel);
   state.legendEntries.value = [{ caption: 'alpha', color: '#112233' }];
   assert.equal(await actions.commitSpecificRules(() => [tagRule('A|B', 'beta')], 'Rename legend item',
-    { legendPlacement: { name: 'beta', color: '#112233', at: 'alpha', replaces: true } }), true);
+    { legendPlacement: { name: 'beta', at: 'alpha', replaces: true } }), true);
   assert.equal(rerenders, first + 1, 'the renamed row is shown at once in its place');
   shownKeys = ['beta'];
   const beta = state.manualSpecificRules.map(rule => ({ ...rule }));
@@ -1665,7 +1665,7 @@ test('a whole-row Legend rename asks no rerender, an appended or partial one ask
     state.legendEntries.value = [{ caption: 'beta', color: '#112233' }];
     if (legendColor) state.legendColorOverrides.gamma = legendColor;
     assert.equal(await actions.commitSpecificRules(() => [tagRule('A|B', 'gamma'), tagRule('Z', 'gamma')], 'Rename legend item',
-      { legendPlacement: { name: 'gamma', color: '#112233', at: 'beta', replaces: true } }), true);
+      { legendPlacement: { name: 'gamma', at: 'beta', replaces: true } }), true);
     assert.deepEqual([...rekeys.at(-1)], [['beta', 'gamma']], `the renamed row keeps its place (Legend color ${legendColor})`);
     delete state.legendColorOverrides.gamma;
   }

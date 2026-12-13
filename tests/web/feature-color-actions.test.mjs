@@ -1817,7 +1817,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
     assert.equal(fixture.errorLog.value, null);
     assert.deepEqual(fixture.committed.at(-1).map(({ val, cap, color }) => [val, cap, color]),
       [['^alpha$', 'alpha', '#e63946'], ['^beta$', 'gamma', '#2a9d8f']], 'the renamed rule keeps its place');
-    assert.deepEqual(fixture.commitOptions.at(-1).legendPlacement, { name: 'gamma', color: '#2a9d8f', at: 'beta', replaces: true });
+    assert.deepEqual(fixture.commitOptions.at(-1).legendPlacement, { name: 'gamma', at: 'beta', replaces: true });
   }
 
   // A popup Legend name that joins another listed row of the same color is
@@ -1907,7 +1907,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   assert.deepEqual([whole.legendRenameDialog.keepBothName, whole.legendRenameDialog.targetNameAfter], ['Leu B (1)', 'Leu B (2)']);
   await whole.renameActions.handleLegendRenameChoice('keep-both');
   assert.deepEqual(whole.committed.at(-1).map(({ cap }) => cap), ['Leu B'], 'the typed name, not the drawn one');
-  assert.deepEqual(whole.commitOptions.at(-1).legendPlacement, { name: 'Leu B', color: '#e8b441', at: 'Leu A', replaces: true });
+  assert.deepEqual(whole.commitOptions.at(-1).legendPlacement, { name: 'Leu B', at: 'Leu A', replaces: true });
   const leuA2 = { ...trna, id: 't3', svg_id: 't3', legendCaption: 'Leu A' };
   const split = build({ entries: [{ caption: 'Leu A', color: '#e8b441', featureIds: ['t1', 't3'] }, { caption: 'Leu B', color: '#71ee7d', featureIds: ['t2'] }],
     order: ['Leu A', 'Leu B'], features: [{ ...trna, legendCaption: 'Leu A' }, leuA2, { ...trna, id: 't2', svg_id: 't2', legendCaption: 'Leu B' }],
@@ -1918,7 +1918,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   assert.equal(split.legendRenameDialog.mode, 'target');
   assert.deepEqual(names.at(-1), { name: 'Leu B', renamedKey: null, targetKey: 'Leu B', color: '#e8b441', deletedKey: null, rule: null }, 'a split row is named as placed after the target');
   await split.renameActions.handleLegendRenameChoice('keep-both');
-  assert.deepEqual(split.commitOptions.at(-1).legendPlacement, { name: 'Leu B', color: '#e8b441', at: 'Leu B' }, 'D-29: right after the target row');
+  assert.deepEqual(split.commitOptions.at(-1).legendPlacement, { name: 'Leu B', at: 'Leu B' }, 'D-29: right after the target row');
 
   // Different types, a row without features, and a target without live features
   // offer no Merge; a programmatic Merge is refused like Cancel (OV-62).

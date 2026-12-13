@@ -46,13 +46,14 @@ import { normalizeCaughtError, retryCanSucceed } from '../../utils/error-normali
 // R13: the rule owner's lookups and commit of specific-color rules, each a
 // function port this owner declares.
 /**
- * A Legend row a rule commit draws, named by its name and color (the commit
- * allocates its key), and where it goes: with `replaces`, in the place of the
+ * A Legend row a rule commit draws, named by the name its write gives the rules
+ * it writes (the row is the first of them the commit draws, by its rule's row
+ * id), and where it goes: with `replaces`, in the place of the
  * row of key `at`, which it replaces with every record stored under that key
  * (a whole row renamed, OV-158); else right after the row of key `at` (a row
  * split off by Keep both, D-29). Without one, a row goes where Python's
  * answer puts it (`legendRowsInOrder`), else where the commit adds it.
- * @typedef {{ name: string, color: string, at: PythonLegendKey, replaces?: boolean }} LegendPlacement
+ * @typedef {{ name: string, at: PythonLegendKey, replaces?: boolean }} LegendPlacement
  */
 /**
  * What a rule write of this owner passes: the drawing of the action, the Legend
@@ -60,7 +61,7 @@ import { normalizeCaughtError, retryCanSucceed } from '../../utils/error-normali
  * it joins its caller's open History step.
  * @typedef {object} CommitRuleOptions
  * @property {DrawingState} [drawing]
- * @property {{ caption: PythonLegendKey, color: string | undefined }[]} [previousLegendIntents]
+ * @property {{ caption: PythonLegendKey }[]} [previousLegendIntents]
  * @property {LegendPlacement | null} [legendPlacement]
  * @property {(intents: RuleLegendIntent[]) => void} [afterCommit]
  * @property {boolean} [joinsOpenStep]
@@ -1019,13 +1020,13 @@ export const createFeatureColorActions = ({
         : groupColorRules(features, written, caption, retireOld && !joins ? 'row' : 'group', joins);
       return commitRuleWrite(rules, msg('Rename legend item'), {
         drawing,
-        previousLegendIntents: retireOld && oldEntry ? [{ caption: request.sourceKey, color: listedRowColor(drawing, oldEntry) }] : [],
+        previousLegendIntents: retireOld && oldEntry ? [{ caption: request.sourceKey }] : [],
         // Features that Keep both split off go right after the target row
         // (D-29); other rows go where Python's answer puts them: a row split
         // off its row, a joined row, and an old row that moves (OV-2194,
         // OV-2247, OV-2248, Owner 2026-10-29).
-        legendPlacement: retireOld && oldEntry ? { name: caption, color, at: request.sourceKey, replaces: true }
-          : request.keepBothAfter ? { name: caption, color, at: request.keepBothAfter } : null,
+        legendPlacement: retireOld && oldEntry ? { name: caption, at: request.sourceKey, replaces: true }
+          : request.keepBothAfter ? { name: caption, at: request.keepBothAfter } : null,
         afterCommit: () => updateClickedFeatureLegendState(features, color)
       });
     }
@@ -1275,7 +1276,7 @@ export const createFeatureColorActions = ({
     return commitRuleWrite(groupColorRules(features, color, normalizeCaption(caption), scope), msg('Change feature color'), {
       drawing,
       previousLegendIntents: replacesExistingGroup
-        ? [{ caption: legendEntryKey(existingEntry), color: listedRowColor(drawing, existingEntry) }] : [],
+        ? [{ caption: legendEntryKey(existingEntry) }] : [],
       afterCommit: (/** @type {RuleLegendIntent[]} */ intents) => {
         if (replacesExistingGroup) {
           // An intent's `caption` is its row's key; its `name` the rule's caption.

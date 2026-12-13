@@ -627,16 +627,14 @@ export const rulesInFills = (rules, fills) => rules.flatMap((rule) => ruleRowFil
  */
 export const ruleRowColors = (rules, fills, keyOf) => rulesInFills(rules, fills).map((row) => ({ caption: keyOf(row), color: row.color }));
 
-// The Python rows N-06 does not compare a rule with, read from the displayed
+// The Python rows of feature types the rules take, read from the displayed
 // features and their known rule matches (`drawnRuleMatches`; a match not
-// known yet colors no feature), only when a captioned rule may need them:
-// - OV-306: Python draws no row under a feature type's name once a captioned
-//   rule of that type, or of every type, colors a feature (`rulesDraw`).
-// - OV-307: a row Python drew for a rule is no row of the renderer, also when
-//   a live edit of the rule's color leaves the row in the color Python drew it
-//   in until Generate: a feature Python drew in the row's color takes a rule
-//   of the row's caption, and the caption names no row Python generates (a
-//   track's row, or a displayed type's own or "other" row).
+// known yet colors no feature), only when a captioned rule may need them
+// (OV-306): Python draws no row under a feature type's name once a captioned
+// rule of that type, or of every type, colors a feature (`rulesDraw`). A row
+// Python drew for a rule (OV-307) is keyed by its rule's selector
+// (`ruleRowId`), never by a type's or a track's key, so no caption tells it
+// from a renderer row.
 // `ruleMatches` is `drawnRuleMatches` of the same `context.rules` and
 // `context.features`, when the caller read it already, so one compile reads
 // the features once; it is an argument, not a context field, so a context
@@ -650,49 +648,20 @@ const rowsLeftOut = (context, ruleMatches) => {
   const { rules = [], pythonRows, features = [] } = context;
   const captioned = rulesInFills(rules, ruleFillsOf(context)).filter((rule) => rule.cap);
   const typed = new Set(captioned.map((rule) => rule.feat).filter((feat) => feat === '*' || pythonRows.has(captionRowKey(feat))));
-  /** @type {Map<string, string>} A caption naming a Python row of another color, and that row's fill. */
-  const recolored = new Map();
-  captioned.forEach((rule) => {
-    const color = fillIdentity(pythonRows.get(captionRowKey(rule.cap))?.color);
-    if (color && color !== fillIdentity(rule.color)) recolored.set(rule.cap, color);
-  });
-  if (typed.size === 0 && recolored.size === 0) return new Set();
-  const { takenBy, rows } = ruleMatches ?? drawnRuleMatches({ rules, features, palette: context.palette });
-  /** @type {Set<string>} */
-  const drawnForRules = new Set();
-  for (const [rule, colored] of takenBy) {
-    const caption = normalizeText(rule.cap);
-    for (const feature of colored) {
-      if (recolored.get(caption) === fillIdentity(feature.fill_color)) drawnForRules.add(caption);
-    }
-  }
-  /** @param {string} caption */
-  const generated = (caption) => isTrackLegendKey(caption) || typeOfRow(caption, rows.present) !== undefined;
+  if (typed.size === 0) return new Set();
+  const { rows } = ruleMatches ?? drawnRuleMatches({ rules, features, palette: context.palette });
   const types = [...typed].flatMap((feat) => (feat === '*' ? rows.present : [feat]));
-  return new Set([
-    ...types.filter((type) => pythonRows.has(captionRowKey(type)) && rows.rulesDraw(type)),
-    ...[...drawnForRules].filter((caption) => !generated(caption))
-  ].map(captionRowKey));
+  return new Set(types.filter((type) => pythonRows.has(captionRowKey(type)) && rows.rulesDraw(type)).map(captionRowKey));
 };
 
-// Python's rows of the displayed Result, by key and drawn fill: those N-06
-// compares a rule with, and those the rules take (`rowsLeftOut`).
+// Python's rows of the displayed Result that the rules take (`rowsLeftOut`), by key.
 /**
  * @param {LegendRowContext} context
  * @param {DrawnRuleMatches} [ruleMatches] As for `rowsLeftOut`.
  */
 const pythonRowsOf = (context, ruleMatches) => {
   const leftOut = rowsLeftOut(context, ruleMatches);
-  /** @type {RendererLegendRow[]} */
-  const compared = [];
-  /** @type {Set<PythonLegendKey>} */
-  const taken = new Set();
-  for (const row of context.pythonRows.values()) {
-    if (!row.color) continue;
-    if (leftOut.has(row.key)) taken.add(row.key);
-    else compared.push({ caption: row.key, color: fillOf(row.color), ruleLine: row.ruleLine });
-  }
-  return { compared, taken };
+  return { taken: new Set([...context.pythonRows.values()].filter((row) => row.color && leftOut.has(row.key)).map((row) => row.key)) };
 };
 
 /**
