@@ -11,6 +11,8 @@ import codecs
 from typing import Callable, List, Dict, Literal
 
 from Bio import SeqIO
+from Bio.GenBank import _FeatureConsumer
+from Bio.GenBank.Scanner import EmblScanner, GenBankScanner
 from Bio.Seq import Seq
 from Bio.SeqFeature import CompoundLocation, SeqFeature
 from Bio.SeqRecord import SeqRecord
@@ -23,12 +25,12 @@ from .input_text import (
     LineStream,
     canonicalize_feature_types,
     flat_file_format,
-    flat_file_stream,
     gff3_stream,
     read_input_bytes,
 )
 from .record_sequences import first_base_beyond, read_fasta_records, read_flat_records, read_gff3_text, sequence_view
-from .record_select import parse_record_selector, reverse_records, select_record
+from .feature_table import LocationContext
+from .record_select import RecordSelector, parse_record_selector, reverse_records, select_record, selected_record_index
 from ..exceptions import GbdrawError, InputFileError, ParseError, ValidationError
 
 from gbdraw.core.base_counts import NUCLEOTIDE, NUCLEOTIDE_CODES, PROTEIN, PROTEIN_CODES
@@ -97,26 +99,80 @@ def genbank_absence_diagnostic(path: str) -> dict[str, str]:
     return {"code": "NO_RECORDS", "reason": reason}
 
 
-def read_flat_file_records(path: str, *, first_only: bool = False) -> list[SeqRecord]:
-    """Every record of one GenBank, DDBJ or EMBL flat file, plain or gzip, in file order: the one flat-file parse.
-    ``first_only`` reads the first record and leaves the rest of the file unread.
+class _HeaderScan:
+    """A Biopython scanner of record headers: the reader leaves each record's feature region out of the text it
+    reads (the feature table is built from it), and the scanner keeps, per record, what its consumer knows when it
+    would read the features (:class:`LocationContext`)."""
+
+    contexts: list[LocationContext]
+
+    def _feed_feature_table(self, consumer: _FeatureConsumer, feature_tuples: list[object]) -> None:
+        consumer.start_feature_table()  # as Biopython's own: it files the header's last reference
+        self.contexts.append(LocationContext.of_consumer(consumer))  # the tuples are none: the region is left out
+
+
+class _GenBankHeaders(_HeaderScan, GenBankScanner):
+    pass
+
+
+class _EmblHeaders(_HeaderScan, EmblScanner):
+    pass
+
+
+def _flat_headers(lines: Iterator[str], fmt: FlatFileFormat, *, first_only: bool) -> list[tuple[SeqRecord, LocationContext]]:
+    """The records Biopython builds from a flat file's lines without feature regions, each with its location
+    context, as ``SeqIO.parse`` reads them (``parse_records``, with its record ID checks)."""
+
+    scanner = (_GenBankHeaders if fmt == "genbank" else _EmblHeaders)(debug=0)
+    scanner.contexts = []
+    records = list(islice(scanner.parse_records(LineStream(lines)), 1 if first_only else None))
+    return list(zip(records, scanner.contexts))
+
+
+def _selected_records(records: list[SeqRecord], selector: RecordSelector | None) -> list[SeqRecord]:
+    return [records[index] for index in _selected(selector)(records)]
+
+
+def _selected(selector: RecordSelector | None) -> Callable[[list[SeqRecord]], Sequence[int]]:
+    """The indexes of the records ``selector`` chooses (every record without one), a selector that names none
+    refused as an invalid request (``ValidationError``), not as an unreadable file."""
+
+    def chosen(records: list[SeqRecord]) -> Sequence[int]:
+        if selector is None or not records:  # a file without a record is refused as one, selector or not
+            return range(len(records))
+        try:
+            return [selected_record_index([record.id for record in records], selector)]
+        except ValueError as e:
+            raise ValidationError(str(e)) from e
+
+    return chosen
+
+
+def read_flat_file_records(
+    path: str, *, first_only: bool = False, selector: RecordSelector | None = None,
+) -> list[SeqRecord]:
+    """The records of one GenBank, DDBJ or EMBL flat file, plain or gzip, in file order: the one flat-file parse.
+    ``first_only`` reads the first record and leaves the rest of the file unread; ``selector`` keeps the one record
+    it names (a selector that names none raises ``ValidationError``), and only that record's features are read.
 
     The first non-blank line names the format (an ``ID`` line is EMBL). The text
-    reaches Biopython through :func:`gbdraw.io.input_text.flat_file_stream`, and each
-    feature type gets its INSDC spelling. A file the parser refuses raises
-    ``ParseError`` (``INPUT_UNREADABLE``); a file without a record raises
-    ``ValidationError`` (``NO_RECORDS``) that says what the file is instead.
+    reaches Biopython repaired (:class:`gbdraw.io.input_text.FlatLineRepair`)
+    and without the feature regions, which build each record's feature table
+    (:mod:`gbdraw.io.feature_table`, feature types in their INSDC spelling). A file
+    the parser refuses raises ``ParseError`` (``INPUT_UNREADABLE``); a file without
+    a record raises ``ValidationError`` (``NO_RECORDS``) that says what the file is
+    instead.
     """
 
     fmt: FlatFileFormat = "genbank"
 
-    def parse(lines: Iterator[str], file_format: FlatFileFormat) -> list[SeqRecord]:
+    def parse(lines: Iterator[str], file_format: FlatFileFormat) -> list[tuple[SeqRecord, LocationContext]]:
         nonlocal fmt
         fmt = file_format
-        return list(islice(SeqIO.parse(flat_file_stream(lines, fmt), fmt), 1 if first_only else None))
+        return _flat_headers(lines, fmt, first_only=first_only)
 
     try:  # A file that is not text stops at its first line: UnicodeDecodeError is a ValueError.
-        records = read_flat_records(path, parse, flat_file_format)
+        records = read_flat_records(path, parse, flat_file_format, _selected(selector))
     except (ValueError, *_BIOPYTHON_STOPS, *GZIP_ERRORS) as e:
         name = FLAT_FILE_FORMAT_NAMES[fmt]
         raise ParseError(
@@ -127,8 +183,6 @@ def read_flat_file_records(path: str, *, first_only: bool = False) -> list[SeqRe
     if not records:
         diagnostic = genbank_absence_diagnostic(path)
         raise ValidationError(_ABSENCE_MESSAGES[diagnostic["reason"]].format(path=path), diagnostic=diagnostic)
-    for record in records:
-        canonicalize_feature_types(record.features)
     return records
 
 
@@ -160,13 +214,14 @@ def _attach_source_annotations(record: SeqRecord, source_file: str) -> None:
 
 def _load_record_files(
     paths: List[str],
-    read: Callable[[str], list[SeqRecord]],
+    read: Callable[[str, RecordSelector | None], list[SeqRecord]],
     record_selectors: list[str] | None,
     reverse_flags: list[bool] | None,
     *,
     kind: str,
 ) -> list[SeqRecord]:
-    """Read each file with ``read``, then apply its record selector and reverse flag, in file order.
+    """Read each file with ``read``, which keeps the record its record selector names, then apply its reverse flag,
+    in file order.
 
     The one per-file loop of the inputs whose files hold whole records (GenBank,
     a FASTA given without GFF3). A repeated record ID is warned about, not refused.
@@ -178,17 +233,14 @@ def _load_record_files(
     for file_idx, path in enumerate(paths):
         if not os.path.isfile(path):
             raise InputFileError(f"File does not exist or is not accessible: {path}")
+        selector = parse_record_selector(
+            record_selectors[file_idx]
+            if record_selectors and file_idx < len(record_selectors)
+            else None
+        )
         try:
             logger.info(f"Loading {kind} file {path}")
-            records_list = read(path)
-            selector_raw = (
-                record_selectors[file_idx]
-                if record_selectors and file_idx < len(record_selectors)
-                else None
-            )
-            selector = parse_record_selector(selector_raw)
-            if selector is not None:
-                records_list = select_record(records_list, selector, log=logger)
+            records_list = read(path, selector)
             reverse_flag = (
                 reverse_flags[file_idx]
                 if reverse_flags and file_idx < len(reverse_flags)
@@ -204,11 +256,7 @@ def _load_record_files(
                 _attach_source_annotations(record, path)
                 record_list.append(record)
                 id_list.append(record.id)
-        except GbdrawError:
-            raise
-        except ValueError as e:
-            if str(e).startswith("Record selector"):
-                raise ValidationError(str(e)) from e
+        except (GbdrawError, ValueError):
             raise
         except Exception as e:  # A more generic catch-all for other unexpected issues
             raise ParseError(
@@ -231,7 +279,8 @@ def load_gbks(
     """Parse GenBank files without applying diagram-mode policy."""
 
     return _load_record_files(
-        gbk_list, read_flat_file_records, record_selectors, reverse_flags, kind="GenBank"
+        gbk_list, lambda path, selector: read_flat_file_records(path, selector=selector),
+        record_selectors, reverse_flags, kind="GenBank",
     )
 
 
@@ -345,10 +394,11 @@ def _read_fasta_file(path: str) -> list[SeqRecord]:
         ) from e
 
 
-def _read_nucleotide_fasta(path: str) -> list[SeqRecord]:
-    """The records of one FASTA file given without GFF3, refused unless each is a nucleotide record."""
+def _read_nucleotide_fasta(path: str, selector: RecordSelector | None) -> list[SeqRecord]:
+    """The records of one FASTA file given without GFF3, refused unless each is a nucleotide record, and of them the
+    one ``selector`` names (every record without one)."""
 
-    return require_nucleotide_records(_read_fasta_file(path), path)
+    return _selected_records(require_nucleotide_records(_read_fasta_file(path), path), selector)
 
 
 def load_fasta(

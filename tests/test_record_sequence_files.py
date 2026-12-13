@@ -410,23 +410,30 @@ def test_reads_in_order_expand_each_byte_of_a_gzip_input_once(tmp_path: Path, mo
 
 
 def test_the_parse_pass_reads_each_file_once_in_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """One sequential read names the format and indexes the file; no read at an offset."""
+    """One sequential read names the format and indexes the file; a flat file's feature region alone is read again,
+    at its offset, to build the feature table."""
 
     opened: list[str] = []
     real_open = record_sequences.open_input_bytes
+    real_read = record_sequences._OPEN.read
+    offset_reads: list[tuple[int, int]] = []
 
     def counted(path):
         opened.append(os.fspath(path))
         return real_open(path)
 
-    def no_offset_read(*_args, **_kwargs):
-        raise AssertionError("the parse pass read at an offset")
+    def region_read(source, offset, size):
+        offset_reads.append((offset, size))
+        return real_read(source, offset, size)
 
     monkeypatch.setattr(record_sequences, "open_input_bytes", counted)
-    monkeypatch.setattr(record_sequences._OPEN, "read", no_offset_read)
+    monkeypatch.setattr(record_sequences._OPEN, "read", region_read)
     read_flat_file_records(str(GENBANK))
     _read_fasta_records(str(_fasta(tmp_path)))
-    assert opened == [str(GENBANK), str(tmp_path / "a.fasta")]
+    assert opened == [str(GENBANK), str(GENBANK), str(tmp_path / "a.fasta")]
+    data = GENBANK.read_bytes()
+    region = (data.index(b"\n", data.index(b"\nFEATURES")) + 1, data.index(b"\nORIGIN") + 1)
+    assert offset_reads and all(region[0] <= offset and offset + size <= region[1] for offset, size in offset_reads)
 
 
 def _first_of_many(tmp_path: Path) -> tuple[Path, int]:
@@ -494,7 +501,9 @@ def test_a_parse_that_fails_stops_the_expansion_ahead_of_it_while_its_error_is_h
         raise ValueError("a record the parser refuses")
 
     with pytest.raises(ValueError, match="parser refuses") as refused:
-        record_sequences.read_flat_records(str(path), parse, lambda first: "genbank")
+        record_sequences.read_flat_records(
+            str(path), parse, lambda first: "genbank", lambda records: range(len(records))
+        )
     assert refused.traceback
     assert not [thread for thread in threading.enumerate() if thread.name == "gbdraw-gzip-ahead"]
 

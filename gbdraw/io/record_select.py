@@ -101,6 +101,29 @@ def parse_record_selectors(specs: Sequence[str] | None) -> list[RecordSelector]:
     return parsed
 
 
+def selected_record_index(record_ids: Sequence[str], selector: RecordSelector) -> int:
+    """The index of the record ``selector`` names among records with ``record_ids`` (in file order); a selector that
+    names none, or more than one, is refused with a ``ValueError`` whose message starts with "Record selector"."""
+
+    total = len(record_ids)
+    if selector.record_index is not None:
+        idx = selector.record_index
+        if idx < 0 or idx >= total:
+            raise ValueError(
+                f"Record selector {selector.label()} is out of range (loaded {total} record(s))."
+            )
+        return idx
+    record_id = selector.record_id or ""
+    matches = [index for index, rec_id in enumerate(record_ids) if rec_id == record_id]
+    if not matches:
+        raise ValueError(f"Record selector '{record_id}' did not match any record ID.")
+    if len(matches) > 1:
+        raise ValueError(
+            f"Record selector '{record_id}' matched multiple records. Use #index to disambiguate."
+        )
+    return matches[0]
+
+
 def select_record(
     records: Sequence[SeqRecord],
     selector: RecordSelector | None,
@@ -109,24 +132,7 @@ def select_record(
 ) -> list[SeqRecord]:
     if selector is None:
         return list(records)
-    log = log or logger
-    total = len(records)
-    if selector.record_index is not None:
-        idx = selector.record_index
-        if idx < 0 or idx >= total:
-            raise ValueError(
-                f"Record selector {selector.label()} is out of range (loaded {total} record(s))."
-            )
-        return [records[idx]]
-    record_id = selector.record_id or ""
-    matches = [rec for rec in records if rec.id == record_id]
-    if not matches:
-        raise ValueError(f"Record selector '{record_id}' did not match any record ID.")
-    if len(matches) > 1:
-        raise ValueError(
-            f"Record selector '{record_id}' matched multiple records. Use #index to disambiguate."
-        )
-    return [matches[0]]
+    return [records[selected_record_index([record.id for record in records], selector)]]
 
 
 def drawn_record_units(records: Sequence[SeqRecord]) -> tuple[tuple[int, ...], ...]:
@@ -330,6 +336,7 @@ __all__ = [
     "parse_record_selectors",
     "drawn_record_units",
     "select_record",
+    "selected_record_index",
     "select_record_units",
     "reverse_complemented_records",
     "reverse_records",

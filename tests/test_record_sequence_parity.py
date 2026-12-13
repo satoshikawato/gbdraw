@@ -27,13 +27,12 @@ from gbdraw.exceptions import ParseError
 from gbdraw.io.genome import parse_gff_fasta, read_flat_file_records, read_sequence_file_records
 from gbdraw.io.input_text import (
     LineStream,
-    flat_file_format,
-    flat_file_stream,
     gff3_stream,
     read_sequence_text,
 )
 from gbdraw.io import record_sequences
 from gbdraw.io.record_sequences import RecordSequence
+from tests.utils.flat_file_oracle import oracle_flat_records
 
 TESTS = Path(__file__).parent
 _FLAT = {".gb", ".gbk", ".gbff", ".genbank", ".embl", ".dbj"}
@@ -48,18 +47,9 @@ def _inputs(suffixes: set[str]) -> list[Path]:
 
 
 def _biopython_flat(path: Path) -> list[SeqRecord]:
-    """Today's reading: the whole text, sequence lines included, through Biopython."""
+    """dev's reading: the whole text, sequence lines and feature tables included, through Biopython (the oracle)."""
 
-    def parse(lines: Iterator[str]) -> list[SeqRecord]:
-        head: list[str] = []
-        for line in lines:
-            head.append(line)
-            if line.strip():
-                break
-        fmt = flat_file_format(head[-1] if head else "")
-        return list(SeqIO.parse(flat_file_stream(chain(head, lines), fmt), fmt))
-
-    return read_sequence_text(path, parse)
+    return oracle_flat_records(path)
 
 
 def _biopython_fasta(path: Path) -> list[SeqRecord]:

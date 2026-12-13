@@ -430,34 +430,49 @@ def _locus_line(line: str) -> str:
     return prefix + "_".join(name.split()) + rest
 
 
-def _normalized_flat_lines(pieces: Iterator[str], fmt: FlatFileFormat) -> Iterator[str]:
-    """The flat-file text of ``pieces`` (each a line, or whole lines), lines repaired as Biopython needs them.
+class FlatLineRepair:
+    """The repairs Biopython needs in a flat file's lines, line after line: the one owner of the rule.
 
-    Lines that start with a space and hold no tab are left as they are and leave the
-    state as it is, so a piece of only such lines (a feature table read as one
-    block) passes whole; the lines of any other piece are repaired one by one.
+    GenBank: a LOCUS line's spaced name, and the tab layout of the feature table,
+    which is repaired from a ``FEATURES`` line to the next line that starts with
+    neither a space nor a tab (an empty line keeps the repair on, OV-4076) or a
+    LOCUS line. EMBL: the tab layout of every ``FT`` line. One repairer follows one
+    run of lines in order; ``on`` tells whether the tab repair applies to the next
+    line (always for EMBL).
     """
 
-    in_genbank_features = False
-    for piece in pieces:
+    def __init__(self, fmt: FlatFileFormat, *, on: bool = False) -> None:
+        self.fmt = fmt
+        self.on = on or fmt == "embl"
+
+    def line(self, line: str) -> str:
+        """One line (its ending ``\\n``, or none at the end of the text), repaired."""
+
+        if self.fmt == "embl":
+            if "\t" in line and line.startswith(_EMBL_FEATURE_LINE):
+                line = _EMBL_FEATURE_LINE + _feature_table_line("  " + line[2:])[2:]
+        elif line.startswith("LOCUS"):
+            self.on = False
+            line = _locus_line(line)
+        elif line.startswith(_GENBANK_FEATURES):
+            self.on = True
+        elif self.on:
+            if line[:1] not in (" ", "\t", "\n"):
+                self.on = False
+            elif "\t" in line:
+                line = _feature_table_line(line)
+        return line
+
+    def piece(self, piece: str) -> str:
+        """Whole lines, repaired. Lines that start with a space and hold no tab are left as they are and leave the
+        state as it is, so a piece of only such lines (a feature table or header continuations read as one block)
+        passes whole."""
+
         if piece[:1] == " " and "\t" not in piece and piece.count("\n ") + 1 >= piece.count("\n"):
-            yield piece
-            continue
-        for line in _LINE.findall(piece) if piece.count("\n") > 1 else (piece,):
-            if fmt == "embl":
-                if "\t" in line and line.startswith(_EMBL_FEATURE_LINE):
-                    line = _EMBL_FEATURE_LINE + _feature_table_line("  " + line[2:])[2:]
-            elif line.startswith("LOCUS"):
-                in_genbank_features = False
-                line = _locus_line(line)
-            elif line.startswith(_GENBANK_FEATURES):
-                in_genbank_features = True
-            elif in_genbank_features:
-                if line[:1] not in (" ", "\t", "\n"):  # an empty line keeps the repair on (OV-4076)
-                    in_genbank_features = False
-                elif "\t" in line:
-                    line = _feature_table_line(line)
-            yield line
+            return piece
+        if piece.count("\n") > 1:
+            return "".join(self.line(line) for line in _LINE.findall(piece))
+        return self.line(piece)
 
 
 def _gff3_attributes(column: str) -> str:
@@ -551,13 +566,6 @@ class LineStream:
         raise io.UnsupportedOperation("read(size) of a line stream")
 
 
-def flat_file_stream(pieces: Iterator[str], fmt: FlatFileFormat) -> LineStream:
-    """The flat-file text Biopython reads from ``pieces`` (lines, or whole lines): tab layout and spaced LOCUS names
-    repaired."""
-
-    return LineStream(_normalized_flat_lines(pieces, fmt))
-
-
 def gff3_stream(lines: Iterator[str]) -> LineStream:
     """The GFF3 text BCBio-GFF reads from ``lines``: mixed attribute separators repaired."""
 
@@ -568,6 +576,7 @@ __all__ = [
     "ExpandedSizeError",
     "FLAT_FILE_FORMAT_NAMES",
     "FlatFileFormat",
+    "FlatLineRepair",
     "GZIP_ERRORS",
     "GZIP_SIGNATURE",
     "GZIP_START",
@@ -578,7 +587,6 @@ __all__ = [
     "canonical_feature_type",
     "canonicalize_feature_types",
     "flat_file_format",
-    "flat_file_stream",
     "gff3_stream",
     "is_gzip_file",
     "open_input_bytes",

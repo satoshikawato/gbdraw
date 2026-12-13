@@ -17,6 +17,7 @@ from Bio.SeqIO.InsdcIO import _insdc_location_string
 from Bio.SeqRecord import SeqRecord
 
 from gbdraw.analysis.windows import WINDOW_SOURCE_ANNOTATION, WindowSource
+from gbdraw.io.feature_table import drop_feature_table
 from gbdraw.core.record_metadata import (
     RecordContent, _copy_source_feature_identity, _feature_source_index_map, _iter_source_features, _read_coord_map,
     _source_feature_index, _source_location_parts, _source_period, location_fits_record,
@@ -181,6 +182,7 @@ def _fit_record(record: SeqRecord, *, over_origin: bool) -> FittedRecord:
         return kept
 
     fitted = copy.copy(record)
+    drop_feature_table(fitted)  # its rows are the record's features, not the fitted ones
     fitted.features = [carried(feature) for feature in record.features if id(feature) not in left_out]
     left = before + tuple(_feature_outside_record(feature, length, over_origin=over_origin) for feature in outside)
     fitted.annotations = {**record.annotations, FEATURES_OUTSIDE_RECORD_ANNOTATION: left}
