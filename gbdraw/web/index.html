@@ -3936,8 +3936,8 @@
                                             >{{ t('Keep file but do not use') }}</button>
                                         </div>
                                         <div v-if="pair.draft?.file && !(pair.source === 'upload' && pair.draft.fileActive)" class="flex min-w-0 flex-wrap items-center justify-between gap-1 rounded bg-amber-50 px-1.5 py-1 text-[9px] text-amber-800">
-                                            <span class="min-w-0 flex-1 truncate" data-cut-text>{{ t('Not used · {name}', { name: pair.draft.file.name }) }}</span>
-                                            <button type="button" class="btn btn-secondary shrink-0 px-1 py-0.5 text-[9px]" :aria-label="t('Reuse BLAST TSV for #{from} to #{to}', { from: pair.queryIndex + 1, to: pair.subjectIndex + 1 })" @click="reuseLinearComparisonFile(pair.draft.id)" :disabled="!semanticMutationAvailable">{{ t('Reuse TSV') }}</button>
+                                            <span :id="`cut-pair-file-${encodeURIComponent(pair.edgeKey)}`" class="min-w-0 flex-1 truncate" data-cut-text>{{ t('Not used · {name}', { name: pair.draft.file.name }) }}</span>
+                                            <button type="button" class="btn btn-secondary shrink-0 px-1 py-0.5 text-[9px]" :aria-describedby="`cut-pair-file-${encodeURIComponent(pair.edgeKey)}`" :aria-label="t('Reuse BLAST TSV for #{from} to #{to}', { from: pair.queryIndex + 1, to: pair.subjectIndex + 1 })" @click="reuseLinearComparisonFile(pair.draft.id)" :disabled="!semanticMutationAvailable">{{ t('Reuse TSV') }}</button>
                                         </div>
                                         <div v-if="pair.source === 'losat'" :data-linear-raw-result="pair.edgeKey" class="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1">
                                             <button
@@ -4002,8 +4002,8 @@
                                             </ul>
                                         </div>
                                         <div v-else-if="pair.draft?.losatFilename" :data-linear-raw-result="pair.edgeKey" class="flex min-w-0 flex-wrap items-center justify-between gap-1 rounded bg-amber-50 px-1.5 py-1 text-[9px] text-amber-800">
-                                            <span class="min-w-0 flex-1 truncate" data-cut-text>{{ t('Not used · {name}', { name: pair.draft.losatFilename }) }}</span>
-                                            <button type="button" class="btn btn-secondary shrink-0 px-1 py-0.5 text-[9px]" :aria-label="t('Reuse Raw LOSAT filename for #{from} to #{to}', { from: pair.queryIndex + 1, to: pair.subjectIndex + 1 })" @click="reuseLinearComparisonLosatFilename(pair.draft.id)" :disabled="!semanticMutationAvailable">{{ t('Reuse name') }}</button>
+                                            <span :id="`cut-pair-losat-${encodeURIComponent(pair.edgeKey)}`" class="min-w-0 flex-1 truncate" data-cut-text>{{ t('Not used · {name}', { name: pair.draft.losatFilename }) }}</span>
+                                            <button type="button" class="btn btn-secondary shrink-0 px-1 py-0.5 text-[9px]" :aria-describedby="`cut-pair-losat-${encodeURIComponent(pair.edgeKey)}`" :aria-label="t('Reuse Raw LOSAT filename for #{from} to #{to}', { from: pair.queryIndex + 1, to: pair.subjectIndex + 1 })" @click="reuseLinearComparisonLosatFilename(pair.draft.id)" :disabled="!semanticMutationAvailable">{{ t('Reuse name') }}</button>
                                         </div>
                                     </fieldset>
                                 </section>
@@ -4203,7 +4203,7 @@
                                             <input v-committed-value="item.target.selectors[0].key" @input="setAnnotationField(set, item, 'selectorKey', $event.target.value)" :aria-label="t('Annotation qualifier')" class="form-input px-1 py-0.5 text-[10px]" :placeholder="t('Qualifier')" :disabled="!semanticMutationAvailable">
                                             <input v-committed-value="item.target.selectors[0].value" @input="setAnnotationField(set, item, 'selectorValue', $event.target.value)" :aria-label="t('Annotation qualifier value')" class="form-input px-1 py-0.5 text-[10px]" :placeholder="t('Value')" :disabled="!semanticMutationAvailable">
                                         </template>
-                                        <p v-else class="min-w-0 truncate text-[10px] text-slate-600" data-annotation-feature-identity data-cut-text>{{ annotationFeatureCaption(item) }}</p>
+                                        <p v-else :id="`cut-annotation-target-${encodeURIComponent(set.id)}:${encodeURIComponent(item.id)}`" class="min-w-0 truncate text-[10px] text-slate-600" data-annotation-feature-identity data-cut-text>{{ annotationFeatureCaption(item) }}</p>
                                         <div data-setting="annotation-style" class="flex items-center gap-0.5">
                                         <template v-if="(item.style || set.defaultStyle).gradient">
                                         <input type="color" data-annotation-gradient="start" v-committed-value="(item.style || set.defaultStyle).gradient.startColor" @input="setAnnotationStyle(set, item, 'gradient', { ...(item.style || set.defaultStyle).gradient, startColor: $event.target.value })" class="form-input h-6 w-6 p-0" :title="t('Gradient start color')" :aria-label="t('Annotation gradient start color')" :aria-describedby="`annotation-fill-timing-${setIndex}-${itemIndex}`" :disabled="!semanticMutationAvailable">
@@ -4215,11 +4215,11 @@
                                         <button :aria-label="t('Delete annotation')" type="button" class="btn btn-danger h-6 w-6 p-0 text-[10px]" @click="removeAnnotation(set, item)" :title="t('Delete annotation')" :disabled="!semanticMutationAvailable"><i class="ph ph-trash" aria-hidden="true"></i></button>
                                     </div>
                                     <div class="flex min-w-0 items-center gap-2">
-                                        <select :value="item.target.kind" @change="setAnnotationTargetKind(set, item, $event.target.value)" :aria-label="t('Annotation target kind')" class="form-input w-auto shrink-0 px-1 py-0.5 text-[10px]" :disabled="!semanticMutationAvailable">
+                                        <select :value="item.target.kind" @change="setAnnotationTargetKind(set, item, $event.target.value)" :aria-describedby="item.target.kind === 'featureIdentity' || annotationRecordCaption(item) ? `cut-annotation-target-${encodeURIComponent(set.id)}:${encodeURIComponent(item.id)}` : null" :aria-label="t('Annotation target kind')" class="form-input w-auto shrink-0 px-1 py-0.5 text-[10px]" :disabled="!semanticMutationAvailable">
                                             <option value="coordinateSpan">{{ t('Coordinates') }}</option><option value="featureSpan">{{ t('Feature') }}</option>
                                             <option v-if="item.target.kind === 'featureIdentity'" value="featureIdentity" disabled>{{ t('Selected feature') }}</option>
                                         </select>
-                                        <p v-if="item.target.kind !== 'featureIdentity' && annotationRecordCaption(item)" data-annotation-record-caption class="min-w-0 truncate text-[9px] text-slate-500" data-cut-text><i class="ph ph-file-text" aria-hidden="true"></i> {{ annotationRecordCaption(item) }}</p>
+                                        <p v-if="item.target.kind !== 'featureIdentity' && annotationRecordCaption(item)" :id="`cut-annotation-target-${encodeURIComponent(set.id)}:${encodeURIComponent(item.id)}`" data-annotation-record-caption class="min-w-0 truncate text-[9px] text-slate-500" data-cut-text><i class="ph ph-file-text" aria-hidden="true"></i> {{ annotationRecordCaption(item) }}</p>
                                     </div>
                                     <div v-if="item.target.kind !== 'featureIdentity' && annotationRecordShowsSelect(item)">
                                         <label class="mb-0.5 flex items-center gap-1 text-[9px] text-slate-500">
@@ -4288,9 +4288,9 @@
                                 <ul v-if="sequenceSearch.panel.queries.length" class="space-y-1" :aria-label="t('Queries')">
                                     <li v-for="query in sequenceSearch.panel.queries" :key="query.name" data-sequence-search-query class="grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-1 text-[10px]">
                                         <input type="color" v-committed-value="query.color" @change="sequenceSearch.setQueryColor(query.name, $event.target.value)" :disabled="sequenceSearch.panel.colorMode === 'gradient'" :aria-label="t('Hit color of {query}', { query: query.name })" class="h-5 w-6 p-0 border border-slate-300 rounded">
-                                        <span dir="ltr" class="truncate font-mono" data-cut-text>{{ query.name }}</span>
+                                        <span :id="`cut-search-query-${encodeURIComponent(query.name)}`" dir="ltr" class="truncate font-mono" data-cut-text>{{ query.name }}</span>
                                         <span class="text-slate-500">{{ sequenceSearch.queryLengthText(query) }}</span>
-                                        <button type="button" class="btn btn-secondary h-5 w-5 p-0" @click="sequenceSearch.removeQuery(query.name)" :aria-label="t('Remove {query}', { query: query.name })" :title="t('Remove {query}', { query: query.name })"><i class="ph ph-x" aria-hidden="true"></i></button>
+                                        <button type="button" class="btn btn-secondary h-5 w-5 p-0" @click="sequenceSearch.removeQuery(query.name)" :aria-describedby="`cut-search-query-${encodeURIComponent(query.name)}`" :aria-label="t('Remove {query}', { query: query.name })" :title="t('Remove {query}', { query: query.name })"><i class="ph ph-x" aria-hidden="true"></i></button>
                                     </li>
                                 </ul>
                                 <div class="grid grid-cols-2 gap-1.5">
@@ -4393,13 +4393,13 @@
                                 <div class="flex items-center justify-between gap-1">
                                     <div class="min-w-0 flex items-center gap-1 text-[9px] font-semibold text-slate-500">
                                         <span class="shrink-0">#{{ i + 1 }}</span>
-                                        <span dir="ltr" class="truncate font-mono" data-cut-text>{{ track.id }}</span>
+                                        <span :id="`cut-density-track-${encodeURIComponent(track.id)}`" dir="ltr" class="truncate font-mono" data-cut-text>{{ track.id }}</span>
                                     </div>
                                     <div class="flex items-center justify-end gap-0.5">
                                         <button :aria-label="t('Move track {id} up', { id: track.id })" type="button" @click="moveFeatureDensityTrack(track.id, -1)" :disabled="!semanticMutationAvailable || i === 0" class="h-6 w-6 text-slate-500 hover:text-blue-600 disabled:opacity-30" :title="t('Move track up')"><i class="ph ph-arrow-up" aria-hidden="true"></i></button>
                                         <button :aria-label="t('Move track {id} down', { id: track.id })" type="button" @click="moveFeatureDensityTrack(track.id, 1)" :disabled="!semanticMutationAvailable || i === adv.feature_density_tracks.length - 1" class="h-6 w-6 text-slate-500 hover:text-blue-600 disabled:opacity-30" :title="t('Move track down')"><i class="ph ph-arrow-down" aria-hidden="true"></i></button>
                                         <button :aria-label="t('Duplicate track {id}', { id: track.id })" type="button" @click="duplicateFeatureDensityTrack(track.id)" :disabled="!semanticMutationAvailable" class="h-6 w-6 text-slate-500 hover:text-blue-600 disabled:opacity-30" :title="t('Duplicate track')"><i class="ph ph-copy" aria-hidden="true"></i></button>
-                                        <button :aria-label="t('Delete track {id}', { id: track.id })" type="button" @click="removeFeatureDensityTrack(track.id)" :disabled="!semanticMutationAvailable" class="h-6 w-6 text-red-500 hover:text-red-700 disabled:opacity-30" :title="t('Delete track')"><i class="ph ph-trash" aria-hidden="true"></i></button>
+                                        <button :aria-label="t('Delete track {id}', { id: track.id })" :aria-describedby="`cut-density-track-${encodeURIComponent(track.id)}`" type="button" @click="removeFeatureDensityTrack(track.id)" :disabled="!semanticMutationAvailable" class="h-6 w-6 text-red-500 hover:text-red-700 disabled:opacity-30" :title="t('Delete track')"><i class="ph ph-trash" aria-hidden="true"></i></button>
                                     </div>
                                 </div>
                                 <div class="grid grid-cols-12 gap-1 px-1 text-[9px] font-semibold uppercase text-slate-500">
@@ -4593,8 +4593,8 @@
                                         <div data-ring-row-files class="space-y-0.5">
                                             <span v-if="circularConservation.source === 'upload'" class="block text-[9px] text-slate-500">{{ t('Comparison sequence') }}</span>
                                             <div v-for="(name, fileIndex) in row.files" :key="`ring-file-${row.index}-${fileIndex}-${name}`" data-ring-row-file class="flex items-center gap-0.5 text-[9px] text-slate-600">
-                                                <span class="min-w-0 flex-1 truncate" data-cut-text>{{ name }}</span>
-                                                <button v-if="row.canRemoveFile" type="button" class="btn btn-secondary h-5 w-5 p-0 text-[9px]" @click="removeRingRowFile(row.index, fileIndex)" aria-describedby="pairwise-comparisons-run-reason" :disabled="Boolean(sessionOperationAvailability('not-during-run'))" :aria-label="t('Remove {name}', { name })" :title="t('Remove {name}', { name })"><i class="ph ph-x" aria-hidden="true"></i></button>
+                                                <span :id="`cut-ring-file-${row.index}-${fileIndex}`" :tabindex="row.canRemoveFile ? null : 0" class="min-w-0 flex-1 truncate" data-cut-text>{{ name }}</span>
+                                                <button v-if="row.canRemoveFile" type="button" class="btn btn-secondary h-5 w-5 p-0 text-[9px]" @click="removeRingRowFile(row.index, fileIndex)" :aria-describedby="`pairwise-comparisons-run-reason cut-ring-file-${row.index}-${fileIndex}`" :disabled="Boolean(sessionOperationAvailability('not-during-run'))" :aria-label="t('Remove {name}', { name })" :title="t('Remove {name}', { name })"><i class="ph ph-x" aria-hidden="true"></i></button>
                                             </div>
                                             <input type="file" multiple class="hidden"
                                                    accept=".fa,.fas,.fasta,.fna,.ffn,.gb,.gbk,.gbff,.genbank,.ddbj,.txt,text/plain,text/*,.gz,application/gzip"
@@ -6046,14 +6046,14 @@
                                         <div class="flex items-center justify-between gap-1">
                                             <div class="min-w-0 flex items-center gap-1 text-[9px] font-semibold text-slate-500">
                                                 <span class="shrink-0">#{{ i + 1 }}</span>
-                                                <span v-if="featureVisibilityRuleDetail(rule)" class="truncate text-slate-500" data-cut-text>
+                                                <span v-if="featureVisibilityRuleDetail(rule)" :id="`cut-visibility-rule-${encodeURIComponent(rule.id || `#${i}`)}`" class="truncate text-slate-500" data-cut-text>
                                                     {{ featureVisibilityRuleDetail(rule) }}
                                                 </span>
                                             </div>
                                             <div class="flex items-center justify-end gap-0.5">
                                                 <button :aria-label="t('Move rule up')" type="button" @click="moveFeatureVisibilityRuleUp(i)" :disabled="!semanticMutationAvailable || (i === 0)" class="h-6 w-6 text-slate-500 hover:text-blue-600 disabled:opacity-30" :title="t('Move rule up')"><i class="ph ph-arrow-up" aria-hidden="true"></i></button>
                                                 <button :aria-label="t('Move rule down')" type="button" @click="moveFeatureVisibilityRuleDown(i)" :disabled="!semanticMutationAvailable || (i === featureVisibilityManualRules.length - 1)" class="h-6 w-6 text-slate-500 hover:text-blue-600 disabled:opacity-30" :title="t('Move rule down')"><i class="ph ph-arrow-down" aria-hidden="true"></i></button>
-                                                <button :aria-label="t('Delete rule')" type="button" @click="removeFeatureVisibilityRule(i)" class="h-6 w-6 text-red-500 hover:text-red-700" :title="t('Delete rule')" :disabled="!semanticMutationAvailable"><i class="ph ph-trash" aria-hidden="true"></i></button>
+                                                <button :aria-label="t('Delete rule')" :aria-describedby="featureVisibilityRuleDetail(rule) ? `cut-visibility-rule-${encodeURIComponent(rule.id || `#${i}`)}` : null" type="button" @click="removeFeatureVisibilityRule(i)" class="h-6 w-6 text-red-500 hover:text-red-700" :title="t('Delete rule')" :disabled="!semanticMutationAvailable"><i class="ph ph-trash" aria-hidden="true"></i></button>
                                             </div>
                                         </div>
                                         <div class="grid grid-cols-12 gap-1 px-1 text-[9px] font-semibold uppercase text-slate-500">
@@ -6213,9 +6213,9 @@
 
                                     <div class="space-y-1 mb-3">
                                         <div v-for="(rule, i) in manualPriorityRules" :key="i" class="flex items-center gap-1 bg-white p-1 rounded border border-slate-200 text-[10px]">
-                                            <span class="w-16 font-bold truncate shrink-0" data-cut-text>{{rule.feat}}</span>
-                                            <span dir="ltr" class="flex-grow text-slate-600 truncate font-mono" data-cut-text>{{rule.order}}</span>
-                                            <button :aria-label="t('Remove priority rule')" @click="removePriorityRule(i)" :disabled="!semanticMutationAvailable" class="text-red-500 hover:text-red-700 px-1"><i class="ph ph-trash" aria-hidden="true"></i></button>
+                                            <span :id="`cut-priority-rule-${i}-feature`" class="w-16 font-bold truncate shrink-0" data-cut-text>{{rule.feat}}</span>
+                                            <span :id="`cut-priority-rule-${i}-order`" dir="ltr" class="flex-grow text-slate-600 truncate font-mono" data-cut-text>{{rule.order}}</span>
+                                            <button :aria-label="t('Remove priority rule')" :aria-describedby="`cut-priority-rule-${i}-feature cut-priority-rule-${i}-order`" @click="removePriorityRule(i)" :disabled="!semanticMutationAvailable" class="text-red-500 hover:text-red-700 px-1"><i class="ph ph-trash" aria-hidden="true"></i></button>
                                         </div>
                                     </div>
 
@@ -7073,6 +7073,7 @@
                             </button>
                             <button type="button"
                                     @click.stop="goToPreviousPreviewFeatureSearchMatch"
+                                    :aria-describedby="previewFeatureSearchActiveDetail ? 'cut-feature-search-detail' : null"
                                     data-history-ignore
                                     :disabled="!previewFeatureSearchHasMatches"
                                     class="gfs-button"
@@ -7080,6 +7081,7 @@
                                     :aria-label="t('Previous match')">&lt;</button>
                             <button type="button"
                                     @click.stop="goToNextPreviewFeatureSearchMatch"
+                                    :aria-describedby="previewFeatureSearchActiveDetail ? 'cut-feature-search-detail' : null"
                                     data-history-ignore
                                     :disabled="!previewFeatureSearchHasMatches"
                                     class="gfs-button"
@@ -7087,6 +7089,7 @@
                                     :aria-label="t('Next match')">&gt;</button>
                             <button type="button"
                                     @click.stop="openPreviewFeatureSearchActiveMatch"
+                                    :aria-describedby="previewFeatureSearchActiveDetail ? 'cut-feature-search-detail' : null"
                                     data-history-ignore
                                     :disabled="!previewFeatureSearchCanOpenActive"
                                     class="gfs-button gfs-button--open"
@@ -7107,7 +7110,7 @@
                         </div>
                         <div class="gfs-status-line" :class="{ 'is-empty': !previewFeatureSearchStatusText && !previewFeatureSearchActiveDetail && !previewFeatureSearchSequenceFailure }">
                             <span class="gfs-count" role="status" :aria-label="t('Feature search status')">{{ previewFeatureSearchStatusText }}</span>
-                            <span v-if="previewFeatureSearchActiveDetail" class="gfs-match-detail truncate" data-cut-text>{{ previewFeatureSearchActiveDetail }}</span>
+                            <span v-if="previewFeatureSearchActiveDetail" id="cut-feature-search-detail" class="gfs-match-detail truncate" data-cut-text>{{ previewFeatureSearchActiveDetail }}</span>
                             <template v-if="previewFeatureSearchSequenceFailure">
                                 <operation-error compact :error="previewFeatureSearchSequenceFailure.error" class="gfs-sequence-error"></operation-error>
                                 <button type="button"
@@ -9162,12 +9165,13 @@
                                     <button type="button" data-history-ignore
                                             class="flex-1 min-w-0 flex items-center gap-1.5 text-start text-slate-700 rounded hover:text-blue-700"
                                             :aria-expanded="featureListExpandedId === feat.id ? 'true' : 'false'"
+                                            :aria-describedby="`cut-feature-location-${encodeURIComponent(feat.id)}`"
                                             :title="featureListExpandedId === feat.id ? t('Hide the label editor') : t('Show the label editor')"
                                             @click="featureListExpandedId = featureListExpandedId === feat.id ? null : feat.id">
                                         <span dir="auto" v-if="getEditableLabelByFeatureId(featureListState(feat).renderedId)?.text" class="max-w-[5rem] truncate shrink-0 font-semibold text-slate-800">{{ getEditableLabelByFeatureId(featureListState(feat).renderedId).text }}</span>
                                         <span dir="auto" class="truncate">{{ feat.product || feat.gene || feat.locus_tag || feat.note || '(unnamed)' }}</span>
                                     </button>
-                                    <span dir="ltr" class="max-w-[25ch] font-mono text-slate-500 shrink-0 truncate text-[10px]" data-cut-text>{{ formatFeatureLocation(feat) }}</span>
+                                    <span :id="`cut-feature-location-${encodeURIComponent(feat.id)}`" dir="ltr" class="max-w-[25ch] font-mono text-slate-500 shrink-0 truncate text-[10px]" data-cut-text>{{ formatFeatureLocation(feat) }}</span>
                                     <label class="flex items-center gap-0.5 shrink-0 text-slate-500 cursor-pointer" :title="t('Show on the diagram')">
                                         <input type="checkbox"
                                                data-history-managed
@@ -9263,7 +9267,7 @@
                                                 class="flex items-start gap-2 px-2 py-1">
                                                 <div class="min-w-0 flex-1">
                                                     <div class="min-w-0 font-medium text-slate-700"><record-name :name="record.recordName" :detail="record.recordDetail"></record-name></div>
-                                                    <div class="truncate" data-cut-text>{{ record.anchorLabel }} <span class="text-slate-500">· {{ record.rationaleLabel }}</span></div>
+                                                    <div class="truncate" tabindex="0" data-cut-text>{{ record.anchorLabel }} <span class="text-slate-500">· {{ record.rationaleLabel }}</span></div>
                                                 </div>
                                                 <span v-if="record.reversedFromSource"
                                                       class="shrink-0 rounded bg-indigo-100 px-1.5 py-0.5 font-bold text-indigo-700"
@@ -9818,7 +9822,7 @@
             </div>
             <ul data-record-list-rows class="mt-2 max-h-[50vh] overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-200">
                 <template v-for="group in recordSelection.recordListView.value.groups" :key="group.key">
-                <li v-if="group.name" data-record-list-group class="flex min-w-0 items-center gap-1 bg-slate-50 px-2 py-1 text-[11px] font-bold text-slate-600"><i class="ph ph-file-text shrink-0" aria-hidden="true"></i><span class="min-w-0 truncate" data-cut-text>{{ group.name }}</span></li>
+                <li v-if="group.name" data-record-list-group class="flex min-w-0 items-center gap-1 bg-slate-50 px-2 py-1 text-[11px] font-bold text-slate-600"><i class="ph ph-file-text shrink-0" aria-hidden="true"></i><span class="min-w-0 truncate" tabindex="0" data-cut-text>{{ group.name }}</span></li>
                 <li v-for="row in group.rows" :key="row.key" class="flex items-center gap-2 px-2 py-1 text-xs" :class="{ 'text-slate-400': !row.drawn }">
                     <label class="flex min-w-0 flex-1 items-center gap-2">
                         <input type="checkbox" data-history-managed :data-record-list-row="row.key" class="form-checkbox shrink-0"
@@ -10498,11 +10502,11 @@
 <script type="text/x-template" id="record-display-control-template">
   <div class="rounded border border-slate-200 bg-white/70 p-2 text-xs space-y-1.5" :data-record-rotation="row.key">
     <div class="flex min-w-0 items-baseline justify-between gap-2">
-      <span dir="auto" class="min-w-0 truncate font-semibold text-slate-700" data-cut-text>{{ row.recordId }}</span>
-      <span class="text-[10px] text-slate-500" :class="place ? 'min-w-0 truncate' : 'shrink-0'" data-cut-text>{{ place || row.selector }} · {{ numberText(Number(row.recordLength)) }} bp</span>
+      <span :id="`${cutTextId}-record`" dir="auto" class="min-w-0 truncate font-semibold text-slate-700" data-cut-text>{{ row.recordId }}</span>
+      <span :id="`${cutTextId}-place`" class="text-[10px] text-slate-500" :class="place ? 'min-w-0 truncate' : 'shrink-0'" data-cut-text>{{ place || row.selector }} · {{ numberText(Number(row.recordLength)) }} bp</span>
     </div>
     <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-      <label class="flex items-center gap-1.5"><input ref="topology" data-history-managed type="checkbox" class="form-checkbox" :disabled="!controlAvailable" :checked="surface.effectiveCircular" @change="controller.setTopology(row, $event.target.checked)" :aria-label="t('Circular record {record} {selector}', { record: row.recordId, selector: row.selector })"> {{ t('Circular record') }}</label>
+      <label class="flex items-center gap-1.5"><input ref="topology" data-history-managed type="checkbox" :aria-describedby="`${cutTextId}-record ${cutTextId}-place`" class="form-checkbox" :disabled="!controlAvailable" :checked="surface.effectiveCircular" @change="controller.setTopology(row, $event.target.checked)" :aria-label="t('Circular record {record} {selector}', { record: row.recordId, selector: row.selector })"> {{ t('Circular record') }}</label>
       <span class="ui-hint">{{ detectedTopologyNote(row.detectedTopology) }}</span>
       <button v-if="draft.topologyOverride != null" data-history-managed type="button" :disabled="!controlAvailable" class="ms-auto text-[10px] text-blue-600" @click="$refs.topology.focus(); controller.setTopology(row, null)">{{ t('Reset to detected') }}</button>
     </div>

@@ -839,7 +839,8 @@ test('a cut Session title or select value shows whole in the house tooltip on po
 
 // A file name or a record ID cut with an ellipsis (user content, `data-cut-text`) shows whole in the same house
 // tooltip, with no title: on pointer on the text, and on keyboard focus of the row that holds it (the File card's
-// header line; a record row's checkbox, whose label holds the ID). Soft checks, so a run on a base where these texts
+// header line; a record row's checkbox, whose label holds the ID; a record card's topology checkbox, which names the
+// ID through aria-describedby). Soft checks, so a run on a base where these texts
 // have only a title lists every miss (OV-4016).
 test('a cut file name or record ID shows whole in the house tooltip on pointer and on keyboard focus of its row', async ({ page }) => {
   await openApp(page);
@@ -861,6 +862,19 @@ test('a cut file name or record ID shows whole in the house tooltip on pointer a
   await header.focus();
   await expect.soft(tip, 'keyboard focus on the File card\'s header line shows its cut file name whole').toHaveText(name);
   await header.evaluate((summary) => summary.blur());
+  // A record's Topology and display start card: no focusable element holds its ID, so its topology checkbox names
+  // the ID (`aria-describedby`), and keyboard focus on the checkbox shows the cut ID whole.
+  await page.evaluate(() => document.querySelectorAll('details:not(.action-menu)').forEach((details) => { details.open = true; }));
+  const display = page.locator('[data-record-rotation]').first();
+  const displayId = display.locator('[data-cut-text]').first();
+  await expect(displayId).toHaveText(ids[0]);
+  expect(await displayId.evaluate((element) => element.scrollWidth > element.clientWidth), 'the card\'s record ID is cut').toBe(true);
+  const topology = display.getByRole('checkbox');
+  await topology.focus();
+  await expect.soft(tip, 'keyboard focus on the topology checkbox shows the cut record ID it describes whole')
+    .toContainText(ids[0]);
+  await topology.evaluate((checkbox) => checkbox.blur());
+  await expect.soft(tip, 'the focus gone: no tooltip').toHaveCount(0);
   await page.locator('[data-record-list-open=circular]').click();
   const row = page.locator('[data-record-list-rows] label').first();
   await expect(row).toHaveText(ids[0]);

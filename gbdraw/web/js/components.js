@@ -1173,7 +1173,10 @@ export const RecordDisplayControl = {
     // The field shows the model's start once the change has settled (`v-committed-value`): a
     // rejected value goes back, and a cleared field shows the current start (OV-421).
     const setStart = (/** @type {Event & { target: HTMLInputElement }} */ event) => settleCommittedField(event.target, commitStart(event.target));
-    return { error, setStart, detectedTopologyNote, controlAvailable: computed(() => !state.sessionOperationAvailability()), draft: computed(() => props.controller.draftFor(props.row)),
+    // The ids of the record's name and place, which the topology checkbox names
+    // (`aria-describedby`), so its focus shows them whole when they are cut (app/field-hint.js).
+    const cutTextId = `record-display-${useId()}`;
+    return { error, setStart, detectedTopologyNote, cutTextId, controlAvailable: computed(() => !state.sessionOperationAvailability()), draft: computed(() => props.controller.draftFor(props.row)),
       surface: computed(() => props.controller.surfaceFor(props.row)) };
   }
 };

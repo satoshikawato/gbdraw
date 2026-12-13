@@ -27,11 +27,14 @@
 //   css/tailwind.input.css), as does a `truncate` text. While such a text is
 //   cut and its field or element is under a hovering pointer or holds the
 //   focus, one house tooltip (`.ui-tooltip`, placed by
-//   utils/tooltip-placement.js) shows it whole (OV-4016). Escape hides it until
-//   the element is left; an Escape pressed in the element goes no further, one
-//   pressed elsewhere goes on to its popup or list. Screen readers read the
-//   whole text from the placeholder, the option or the element's name, so the
-//   tooltip is `aria-hidden`.
+//   utils/tooltip-placement.js) shows it whole (OV-4016). A row's text that no
+//   focusable element holds is named by the row's own control through
+//   `aria-describedby`, and shows while that control holds the focus. Escape
+//   hides it until the element is left; an Escape pressed in the element goes
+//   no further, one pressed elsewhere goes on to its popup or list. Screen
+//   readers read the whole text from the placeholder, the option, the
+//   element's text or the control's description, so the tooltip is
+//   `aria-hidden`.
 // app.js registers the directive and installs `FIELD_HINT_LISTENERS` on the window.
 
 import { placeTooltip } from '../utils/tooltip-placement.js';
@@ -224,35 +227,66 @@ export const textFit = (element) => {
 const OWN_TEXT = 'input[placeholder], select, [data-cut-text]';
 
 /**
+ * The `data-cut-text` elements that an element's `aria-describedby` names: a
+ * row's own control (a Remove button, a checkbox, a search field) names the
+ * row's user text that has no focusable element of its own, so the focused
+ * control shows it whole and a screen reader reads it with the control.
+ * @param {Element} element
+ * @returns {Element[]}
+ */
+const describedCutTexts = (element) => (element.getAttribute('aria-describedby') ?? '').split(/\s+/)
+  .flatMap((id) => {
+    const described = id ? document.getElementById(id) : null;
+    return described?.matches('[data-cut-text]') ? [described] : [];
+  });
+
+/**
+ * The texts a holder shows whole while they are cut: its own text (a field, a
+ * select, a `data-cut-text` element) or the `data-cut-text` elements it holds;
+ * and, while it holds the focus, those it describes (`describedCutTexts`). A
+ * control under the pointer shows only its own text: its title, if any, names
+ * the control.
+ * @param {Element} holder
+ * @param {boolean} focus
+ * @returns {Element[]}
+ */
+const heldCutTexts = (holder, focus) => [
+  ...(holder.matches(OWN_TEXT) ? [holder] : holder.querySelectorAll('[data-cut-text]')),
+  ...(focus ? describedCutTexts(holder) : [])
+];
+
+/**
  * The element whose cut text the tooltip shows for an event's target: the
  * field, the select, or the `data-cut-text` element it is in; else, for a
  * focusable target (a row, a button, a checkbox), itself or its label when it
- * holds `data-cut-text` elements; null otherwise.
+ * holds `data-cut-text` elements, or, under the focus, when it describes one;
+ * null otherwise.
  * @param {EventTarget | null} target
+ * @param {boolean} [focus] Whether the target holds the focus (not the pointer).
  * @returns {Element | null}
  */
-export const cutTextHolder = (target) => {
+export const cutTextHolder = (target, focus = false) => {
   if (!(target instanceof Element)) return null;
   const own = target.closest(OWN_TEXT);
   if (own || !(target instanceof HTMLElement) || target.tabIndex < 0) return own;
   const labels = target instanceof HTMLInputElement ? [...(target.labels ?? [])] : [];
-  return [target, ...labels].find((holder) => holder.querySelector('[data-cut-text]')) ?? null;
+  return [target, ...labels].find((holder) => heldCutTexts(holder, focus).length > 0) ?? null;
 };
 
 /**
  * The whole text the tooltip shows for a holder (`cutTextHolder`), or null
- * while none of its texts is cut: its own text, or each cut `data-cut-text`
- * text it holds, one per line in page order (a Sequence search hit row whose
- * query and record are both cut shows both).
+ * while none of its texts is cut: each cut text it holds (`heldCutTexts`), one
+ * per line in page order (a Sequence search hit row whose query and record are
+ * both cut shows both).
  * @param {Element} holder
+ * @param {boolean} focus
  * @returns {string | null}
  */
-const cutText = (holder) => {
-  const texts = (holder.matches(OWN_TEXT) ? [holder] : [...holder.querySelectorAll('[data-cut-text]')])
-    .flatMap((element) => {
-      const fit = textFit(element);
-      return fit?.cut ? [fit.text] : [];
-    });
+const cutText = (holder, focus) => {
+  const texts = heldCutTexts(holder, focus).flatMap((element) => {
+    const fit = textFit(element);
+    return fit?.cut ? [fit.text] : [];
+  });
   return texts.length ? texts.join('\n') : null;
 };
 
@@ -279,8 +313,10 @@ const hide = () => {
  */
 const showCutText = () => {
   if (dismissed && dismissed !== pointed && dismissed !== focused) dismissed = null;
-  for (const holder of [pointed, focused]) {
-    const whole = holder && holder !== dismissed ? cutText(holder) : null;
+  /** @type {ReadonlyArray<[Element | null, boolean]>} */
+  const holders = [[pointed, false], [focused, true]];
+  for (const [holder, focus] of holders) {
+    const whole = holder && holder !== dismissed ? cutText(holder, focus) : null;
     if (!holder || whole === null) continue;
     if (!shown) {
       const element = document.createElement('div');
@@ -314,12 +350,12 @@ const onPointerOut = (event) => {
 };
 /** @param {Event} event */
 const onFocusIn = (event) => {
-  focused = cutTextHolder(event.target);
+  focused = cutTextHolder(event.target, true);
   showCutText();
 };
 /** @param {Event} event */
 const onFocusOut = (event) => {
-  if (cutTextHolder(event.target) === focused) focused = null;
+  if (cutTextHolder(event.target, true) === focused) focused = null;
   showCutText();
 };
 // After a key or a press, the page may have removed the element (a dialog that
@@ -333,7 +369,7 @@ const onKeyDown = (event) => {
     // further, as a help tip's does; pressed elsewhere (the tooltip shows for
     // the element under the pointer), it also reaches the popup or list it was
     // meant for.
-    if (cutTextHolder(event.target) === shown.holder) event.stopPropagation();
+    if (cutTextHolder(event.target, true) === shown.holder) event.stopPropagation();
     dismissed = shown.holder;
     hide();
     return;
