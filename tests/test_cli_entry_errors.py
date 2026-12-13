@@ -134,6 +134,8 @@ def test_python_existing_output_errors_share_one_wording(tmp_path: Path) -> None
         ("missing_color_table", "Color table file not found:"),
         ("color_table_six_columns", "Malformed line in color table 't6.tsv' at line 1: expected 5 columns."),
         ("whitelist_blank_feature_type", "Missing values in 'wl.tsv' at line 1. Missing columns: ['feature_type']."),
+        ("color_table_blank_value", "Missing values in 'tv.tsv' at line 1. Missing columns: ['value']."),
+        ("visibility_short_row", "Missing values in 'vs.tsv' at line 1. Missing columns: ['qualifier', 'value', 'action']."),
     ],
 )
 def test_cli_input_error_prints_once(case: str, message: str, tmp_path: Path) -> None:
@@ -142,6 +144,8 @@ def test_cli_input_error_prints_once(case: str, message: str, tmp_path: Path) ->
     (tmp_path / "d3.tsv").write_text("CDS\t#ff0000\textra\n", encoding="utf-8")
     (tmp_path / "t6.tsv").write_text("CDS\tproduct\tx\t#ff0000\tcap\textra\n", encoding="utf-8")
     (tmp_path / "wl.tsv").write_text("\tproduct\tkinase\n", encoding="utf-8")
+    (tmp_path / "tv.tsv").write_text("CDS\tproduct\t\t#ff0000\n", encoding="utf-8")
+    (tmp_path / "vs.tsv").write_text("*\tCDS\n", encoding="utf-8")
     gbk = str(TEST_INPUTS / "NC_001416.gb")
     argv = {
         "missing_gbk": ["--gbk", "nonexist.gb"],
@@ -149,6 +153,8 @@ def test_cli_input_error_prints_once(case: str, message: str, tmp_path: Path) ->
         "missing_color_table": ["--gbk", gbk, "-t", "nope.tsv"],
         "color_table_six_columns": ["--gbk", gbk, "-t", "t6.tsv"],
         "whitelist_blank_feature_type": ["--gbk", gbk, "--label_whitelist", "wl.tsv"],
+        "color_table_blank_value": ["--gbk", gbk, "-t", "tv.tsv"],
+        "visibility_short_row": ["--gbk", gbk, "--feature_visibility_table", "vs.tsv"],
     }[case]
     result = _gbdraw("circular", *argv, "-o", "out", cwd=tmp_path)
     assert result.returncode == 1

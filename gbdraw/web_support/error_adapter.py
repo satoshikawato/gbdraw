@@ -301,8 +301,6 @@ def _validation(error: BaseException) -> tuple[str, dict]:
     missing = re.fullmatch(r"Missing (record_id|feature_type|qualifier|value regex) token in (?:label override|feature visibility) table at row ([0-9]+)\.", message)
     if missing:
         return "TABLE_INVALID", {"field": "pattern" if missing[1] == "value regex" else missing[1], "row": int(missing[2]), "reason": "REQUIRED"}
-    if re.fullmatch(r"Missing values in '[\s\S]*'\. See log for details\.", message):
-        return "TABLE_INVALID", {"reason": "REQUIRED"}
     # Native field paths contain document IDs elsewhere. Only known final fields
     # and fixed constraint clauses are retained; no arbitrary path is public.
     for clause, reason in _CONSTRAINTS.items():

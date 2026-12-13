@@ -23,7 +23,7 @@ from pandas import DataFrame
 
 from ..core.color import normalize_hex_color
 from ..exceptions import InputFileError, ParseError, ValidationError
-from .table_text import LEGACY_TABLE_ROWS, read_literal_table
+from .table_text import LEGACY_TABLE_ROWS, read_literal_table, refuse_missing_values
 
 logger = logging.getLogger(__name__)
 
@@ -582,18 +582,7 @@ def read_color_table(color_table_file: str) -> Optional[DataFrame]:
 
     df["caption"] = df["caption"].fillna("")
 
-    # Check for any rows with missing required values and error out if found
-    null_rows = df[df[mandatory_cols].isnull().any(axis=1)]
-    if not null_rows.empty:
-        for idx, row in null_rows.iterrows():
-            missing = [c for c in mandatory_cols if pd.isna(row[c])]
-            logger.error(
-                f"Missing values in '{color_table_file}' at line {idx+1}. "
-                f"Missing columns: {missing}. Row data: {row.to_dict()}"
-            )
-        raise ValidationError(
-            f"Missing values in '{color_table_file}'. See log for details."
-        )
+    refuse_missing_values(df, mandatory_cols, color_table_file)
 
     for idx, color in df["color"].items():
         if not is_color_table_color(color):

@@ -114,6 +114,29 @@ def test_a_styling_table_row_with_extra_cells_names_its_row_and_column_count(lab
     assert 'PRIVATE_' not in json.dumps(result)
 
 
+@pytest.mark.parametrize(
+    ('reader', 'text', 'missing'),
+    [
+        ('feature visibility', '*\tCDS\tproduct\tkinase\tshow\n*\tCDS\n', "['qualifier', 'value', 'action']"),
+        ('color table', 'CDS\tproduct\tx\t#ff0000\tcap\nCDS\tproduct\t\t#00ff00\n', "['value']"),
+    ],
+)
+def test_a_styling_table_row_with_an_empty_required_cell_names_its_row(reader, text, missing, tmp_path):
+    from gbdraw.features.visibility import read_feature_visibility_file
+    from gbdraw.io.colors import read_color_table
+
+    path = tmp_path / 'PRIVATE_PATH_SENTINEL.tsv'
+    path.write_text(text, encoding='utf-8')
+    read = {'feature visibility': read_feature_visibility_file, 'color table': read_color_table}[reader]
+    with pytest.raises(ValidationError) as caught:
+        read(str(path))
+    assert str(caught.value) == f"Missing values in '{path}' at line 2. Missing columns: {missing}."
+    result = serialize_web_error(caught.value, operation='generate', stage='request-validation')
+    assert result['code'] == 'TABLE_INVALID'
+    assert result['context'] == {'reason': 'REQUIRED', 'row': 2}
+    assert 'PRIVATE_' not in json.dumps(result)
+
+
 def test_unknown_and_unmapped_validation_are_distinct_and_private(helpers, capsys):
     sentinel = 'PRIVATE_SENTINEL' * 5000
     error = RuntimeError('unknown extension ' + sentinel)
