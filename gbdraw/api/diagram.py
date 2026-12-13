@@ -4869,8 +4869,8 @@ def _checked_linear_build(
     """Assemble a Linear figure and apply the figure size and label fit checks to it.
 
     A figure whose region labels request room (feature labels in a new row,
-    LP-D82 ``RGN-YIELD-ROW``, or a region label moved past the letters of
-    another), each request measured past the moves the requests before it ask
+    LP-D82 ``RGN-YIELD-ROW``, a region label moved past the letters of
+    another, or both), each request measured past the moves the requests before it ask
     for (a feature label they move is met, and moved on, only in the row they
     ask for), is assembled once more with it, and that figure is kept when
     ``keeps_feature_label_rows`` accepts it. Otherwise one request per

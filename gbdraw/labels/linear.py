@@ -1534,8 +1534,9 @@ class RecordRegionLabels:
 
 class LabelRoomRequest(NamedTuple):
     """One region label's request for room the figure's plan does not have: feature labels moved to a new row
-    for it (``rows``, LP-D82 ``RGN-YIELD-ROW``) or the label itself moved past the letters of a region label
-    placed before it (``shift``), with the region label pairs of the label that it would clear (``overlaps``).
+    for it (``rows``, LP-D82 ``RGN-YIELD-ROW``), the label itself moved past the letters of a region label
+    placed before it (``shift``), or both (the feature labels it meets at that place moved to other rows), with
+    the region label pairs of the label that it would clear (``overlaps``).
     ``region_label`` is the label: record index, placement order."""
 
     region_label: tuple[int, int]

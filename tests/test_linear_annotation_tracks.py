@@ -1861,6 +1861,16 @@ _REGION_CASES = {
                            (3000, 3300, "photosystem II protein D1", 1)),
                           ((1060, 1080, "Region B with a very long label0", {"label_offset": 12}),
                            (920, 940, "Rc1", {"label_offset": 12}), (950, 970, "Ra label2", {"label_offset": 45})), 10.0),
+    # The two "Region B" labels meet each other and "A long region label here3"; the later ones move on past the
+    # letters of the labels before them, where "tRNA-Leu with a long product name 3" stands over their place.
+    "shift_meets_feature_label": (((525, 540, "cytochrome b 0", 1), (875, 890, "NADH dehydrogenase subunit 4L 1", 1),
+                                   (1750, 1765, "tRNA-Ser long name 2", 1), (1850, 1865, "tRNA-Leu with a long product name 3", 1),
+                                   (2300, 2315, "tRNA-Leu with a long product name 4", 1), (3000, 3300, "photosystem II protein D1", 1)),
+                                  ((750, 770, "Rc0", {"label_offset": 36}),
+                                   (1210, 1230, "Region B with a very long label1", {"label_offset": 6}),
+                                   (1200, 1220, "Region B with a very long label2", {"label_offset": 0}),
+                                   (1030, 1050, "A long region label here3", {"label_offset": 0}),
+                                   (670, 690, "Ra label4", {"label_offset": 60})), 10.0),
 }
 
 
@@ -2311,6 +2321,26 @@ def test_a_request_moves_a_feature_label_on_from_the_row_another_label_moved_it_
 
     assert proposals and all(len(rows) == 1 for proposal in proposals for rows in proposal.values())
     assert proposals[-1][(0, 0)] == [5]
+    assert messages == [] and label_fit_report(drawing) is None
+
+
+def test_a_region_label_moved_past_other_region_labels_asks_room_for_the_feature_labels_it_meets_there(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A region label that moves on past the letters of the region labels before it meets the letters of
+    "tRNA-Leu with a long product name 3" at that place. Its request moves that feature label to the nearest row
+    the other requests leave free (rows 3 and 4 hold the feature labels they move), so the next figure keeps every
+    request and clears every region label, and does not warn."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    proposals = _proposed_rows(monkeypatch)
+    drawing, messages = _region_case("shift_meets_feature_label", style=RegionAnnotationStyle())
+
+    assert proposals and all(len(rows) == 1 for proposal in proposals for rows in proposal.values())
+    assert proposals[-1][(0, 3)] == [5]
+    view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
+    assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(313.507, abs=0.01)
     assert messages == [] and label_fit_report(drawing) is None
 
 
