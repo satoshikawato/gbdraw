@@ -239,9 +239,9 @@ assert.equal(interactivePairwise.getAttribute('role'), 'button');
     'Shift+Cmd adds the range from the anchor');
 }
 
-// OV-3865: on a Circular Result the range runs as Python draws the record. A join over both record ends that Python
-// draws as one block over the origin (listed in the unit's axis by its stable feature id) lies between a feature
-// before the origin and one after it; a feature in the middle of the record does not.
+// OV-3865, OV-4230: on a Circular Result the range runs as Python draws the record. A join over both record ends that
+// Python draws as one block over the origin (its middle at display 0 in the unit's axis, `drawnMiddles`, by its stable
+// feature id) lies between a feature before the origin and one after it; a feature in the middle of the record does not.
 {
   const ref = (value) => ({ value });
   const rows = [
@@ -270,7 +270,7 @@ assert.equal(interactivePairwise.getAttribute('role'), 'button');
   const axis = {
     kind: 'circular', radiusPx: 100, bandInnerPx: 90, bandOuterPx: 110, startAngleDeg: -90, degreesPerBp: 0.12,
     source: { anchorBase: 1, recordBase: 1, step: 1, sourceLength: 3_000, drawnLength: 3_000, isCircular: true },
-    originJoins: ['hash-ends']
+    drawnMiddles: new Map([['hash-ends', 0]])
   };
   const axisRecord = { resultIndex: 0, recordIndex: 0, recordKey: 'rec', windowIndex: null, recordId: 'REC', axis };
   const selection = createFeatureSelection({ state, axisRecordOf: (key) => (key === 'rec' ? axisRecord : null) });

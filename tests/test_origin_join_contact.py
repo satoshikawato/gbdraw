@@ -1325,21 +1325,24 @@ def _record_axes(record: SeqRecord, start: int | None, *, one_circle: bool) -> d
 @pytest.mark.parametrize("strand", [1, -1])
 @pytest.mark.parametrize("written", ["in order", "over the origin"])
 @pytest.mark.parametrize(("start", "one_circle"), [(None, False), (1001, False), (1001, True)])
-def test_the_record_axis_lists_the_joins_its_drawing_draws_as_one_block_over_the_origin(
+def test_the_record_axis_gives_the_middle_of_a_join_its_drawing_draws_as_one_block_over_the_origin(
     strand, written, start, one_circle
 ):
-    # OV-3865: the Web orders a range selection by the middle of each feature's drawn block. It read the written
+    # OV-3865, OV-4230: the Web orders a range selection by the middle of each feature's drawing. It read the written
     # parts, so join(1..300,2701..3000) on 3,000 bp, one block over the origin, measured from base 1501. The axis
-    # carries the factory's decision for that drawing: the stable feature IDs of the joins it draws over the origin.
+    # carries where the factory's drawing draws it: the block 2701..300, its middle base 1 (display 2,000 from 1,001).
     parts = ((0, 300), (2700, 3000)) if written == "in order" else ((2700, 3000), (0, 300))
     record = _record(("ends", _join(*parts, strand=strand)), _MID)
     axis = _record_axes(record, start, one_circle=one_circle)["rec"]
     joined = next(feature for feature in record.features if feature.qualifiers["locus_tag"] == ["ends"])
-    assert axis["originJoins"] == [compute_source_feature_hash(joined, record)]
+    assert axis["drawnMiddles"] == {compute_source_feature_hash(joined, record): 0 if start is None else 2000}
 
 
-def test_a_record_axis_on_a_shared_circle_without_a_display_start_lists_no_join_over_the_origin():
+def test_a_record_axis_on_a_shared_circle_without_a_display_start_gives_a_join_drawn_as_written_its_line_middle():
     # The record's ends lie next to the gaps to the other record: its origin is no point of the drawing, the join is
-    # drawn as written, and the axis writes no list (as no Result before OV-3865 did).
-    axes = _record_axes(_record(_IN_ORDER, _MID), None, one_circle=True)
-    assert "originJoins" not in axes["rec"] and "originJoins" not in axes["other"]
+    # drawn as written, its line along the record's arc, so its middle is that of the record.
+    record = _record(_IN_ORDER, _MID)
+    axes = _record_axes(record, None, one_circle=True)
+    joined = next(feature for feature in record.features if feature.qualifiers["locus_tag"] == ["ends"])
+    assert axes["rec"]["drawnMiddles"] == {compute_source_feature_hash(joined, record): 1500}
+    assert "drawnMiddles" not in axes["other"]

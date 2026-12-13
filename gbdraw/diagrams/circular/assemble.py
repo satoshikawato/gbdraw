@@ -3945,8 +3945,8 @@ def _unit_axis_inputs(
     units: Sequence[_DrawnUnit], unit_layers: Sequence[FeatureBuildResult], *, shared: bool
 ) -> list[tuple[int, RecordAxisInput]]:
     """The track-slot metadata's record index and axis input of each record the circle draws (index 0 for a record
-    alone on its canvas, its index among the inputs on a shared circle), with the joins over the origin and the
-    middles of the features its own feature layers (``unit_layers``, in drawing order) draw."""
+    alone on its canvas, its index among the inputs on a shared circle), with the middles of the features its own
+    feature layers (``unit_layers``, in drawing order) draw."""
 
     return [
         (
@@ -3955,8 +3955,7 @@ def _unit_axis_inputs(
                 unit.record.gb_record,
                 unit.record_key,
                 bind_record_transforms((unit.record.gb_record,), None if unit.transform is None else (unit.transform,))[0],
-                layers.origin_joins,
-                layers.drawn_middles,
+                drawn_middles=layers.drawn_middles,
             ),
         )
         for unit, layers in zip(units, unit_layers, strict=True)
@@ -4020,9 +4019,8 @@ def _merged_feature_layers(layers: Sequence[FeatureBuildResult]) -> tuple[Featur
         keys.append(unit_keys)
     rules = frozenset(rule for layer in layers for rule in layer.used_color_rules)
     underlays = tuple(feature for layer in layers for feature in layer.underlay_features)
-    joins = frozenset(join for layer in layers for join in layer.origin_joins)
     middles = {stable_id: middle for layer in layers for stable_id, middle in layer.drawn_middles.items()}
-    return FeatureBuildResult(merged, underlays, rules, joins, middles), tuple(keys)
+    return FeatureBuildResult(merged, underlays, rules, middles), tuple(keys)
 
 
 def _unit_feature_layers(
@@ -4035,7 +4033,7 @@ def _unit_feature_layers(
     features = {key: layers.foreground_features[key] for key in unit_keys[position] if key in layers.foreground_features}
     held = {feature.feature_hash for feature in features.values()}
     middles = {stable_id: middle for stable_id, middle in layers.drawn_middles.items() if stable_id in held}
-    return FeatureBuildResult(features, (), layers.used_color_rules, layers.origin_joins & held, middles)
+    return FeatureBuildResult(features, (), layers.used_color_rules, middles)
 
 
 def _walk_ids(element: object) -> Iterator[dict[str, object]]:

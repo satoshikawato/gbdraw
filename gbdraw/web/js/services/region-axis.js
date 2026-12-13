@@ -23,6 +23,15 @@ import { numberText, t } from '../utils/i18n.js';
  */
 
 /**
+ * Where this drawn unit draws the middle of each feature whose catalog row has more than one part, by the feature's
+ * stable id (the catalog's `stable_feature_id`): the display position, in bases from display index 0, of the middle of
+ * its blocks and connector lines from its first drawn base to its last, as Python draws them (`drawnMiddles`, written
+ * by `gbdraw/render/track_slot_metadata.py` from the feature factory's `get_feature_ends`; OV-4229, OV-4230). Empty
+ * when the unit draws no such feature (Python then writes no `drawnMiddles`).
+ * @typedef {ReadonlyMap<string, number>} DrawnMiddles
+ */
+
+/**
  * @typedef {object} CircularAxisGeometry
  * @property {'circular'} kind
  * @property {number} radiusPx
@@ -31,9 +40,7 @@ import { numberText, t } from '../utils/i18n.js';
  * @property {number} startAngleDeg The angle of display index 0, in SVG degrees (clockwise from +x).
  * @property {number} degreesPerBp
  * @property {AxisSourceMap} source
- * @property {readonly string[]} originJoins The stable feature ids (the catalog's `stable_feature_id`) of the features
- *   this drawn unit draws as one block over the record's origin: Python's decision for the unit (`origin_join_order`,
- *   where its drawing meets at the origin). Empty for a Result saved before Python wrote the list (OV-3865).
+ * @property {DrawnMiddles} drawnMiddles
  */
 
 /**
@@ -52,6 +59,7 @@ import { numberText, t } from '../utils/i18n.js';
  * @property {'linear'} kind
  * @property {LinearAxisRow[]} rows
  * @property {AxisSourceMap} source
+ * @property {DrawnMiddles} drawnMiddles
  */
 
 /** @typedef {CircularAxisGeometry | LinearAxisGeometry} RegionAxis */
@@ -107,7 +115,7 @@ import { numberText, t } from '../utils/i18n.js';
  * parts in the input file's coordinates (fields of a row of `extractedFeatures`, an `ExtractedFeature`, read by name).
  * @typedef {object} RegionFeatureRow
  * @property {unknown} [svg_id]
- * @property {unknown} [stable_feature_id] The feature's identity in its record's axis (`originJoins`).
+ * @property {unknown} [stable_feature_id] The feature's identity in its record's axis (`drawnMiddles`).
  * @property {unknown} [record_key]
  * @property {unknown} [drawn_record_index] The unit's index in the Result, as `RegionAxisRecord.recordIndex`.
  * @property {unknown} [start]
@@ -147,16 +155,18 @@ const readRow = (value) => {
 };
 
 /**
- * The stable feature ids of the features a drawn unit joins over its origin; none when Python did not write the
- * list (a Result saved before it did reads every join as written until its next Generate), null when the list is not
- * one of ids.
+ * A drawn unit's `drawnMiddles`: none when Python wrote none (the unit draws no feature of several parts), null when
+ * it is not a map from stable feature ids to display positions on the record.
  * @param {unknown} value
- * @returns {string[] | null}
+ * @param {AxisSourceMap} source
+ * @returns {DrawnMiddles | null}
  */
-const readOriginJoins = (value) => {
-  if (value === undefined) return [];
-  if (!Array.isArray(value) || !value.every((id) => typeof id === 'string' && id)) return null;
-  return [...value];
+const readDrawnMiddles = (value, source) => {
+  if (value === undefined) return new Map();
+  if (!isObject(value)) return null;
+  const entries = Object.entries(value);
+  const placed = (/** @type {[string, unknown]} */ [id, middle]) => id !== '' && finite(middle) && middle >= 0 && middle < source.sourceLength;
+  return entries.every(placed) ? new Map(/** @type {[string, number][]} */ (entries)) : null;
 };
 
 /** @param {unknown} value @returns {RegionAxis | null} */
@@ -164,19 +174,19 @@ const readAxis = (value) => {
   if (!isObject(value)) return null;
   const source = readSource(value.source);
   if (!source) return null;
+  const drawnMiddles = readDrawnMiddles(value.drawnMiddles, source);
+  if (!drawnMiddles) return null;
   if (value.kind === 'circular') {
     const { radiusPx, bandInnerPx, bandOuterPx, startAngleDeg, degreesPerBp } = value;
     if (![radiusPx, bandInnerPx, bandOuterPx, startAngleDeg, degreesPerBp].every(finite)) return null;
-    const originJoins = readOriginJoins(value.originJoins);
-    if (!originJoins) return null;
     return /** @type {CircularAxisGeometry} */ ({
-      kind: 'circular', radiusPx, bandInnerPx, bandOuterPx, startAngleDeg, degreesPerBp, source, originJoins
+      kind: 'circular', radiusPx, bandInnerPx, bandOuterPx, startAngleDeg, degreesPerBp, source, drawnMiddles
     });
   }
   if (value.kind !== 'linear' || !Array.isArray(value.rows) || value.rows.length === 0) return null;
   const rows = value.rows.map(readRow);
   if (rows.some((row) => row === null)) return null;
-  return { kind: 'linear', rows: /** @type {LinearAxisRow[]} */ (rows), source };
+  return { kind: 'linear', rows: /** @type {LinearAxisRow[]} */ (rows), source, drawnMiddles };
 };
 
 /**
@@ -422,47 +432,27 @@ export const partsInsideSpan = (source, span, parts) => parts.length > 0 && part
 });
 
 /**
- * The display position of the middle of a feature's parts as the record is drawn, in bases. On an axis whose spans
- * may not cross display index 0 (`isCircular` false) every part lies in the drawn record and each connector line
- * runs between two parts, so the drawing runs from the parts' smallest drawn position to their largest, whatever
- * order the parts are written in (a reverse-complemented record draws them in the other order, and the catalog
- * splits a part over the source origin into its two pieces in source order, OV-4229). On an axis whose spans may
- * cross it, the middle runs from the first part as written to the last along the axis, or, for parts drawn as one
- * block (`oneBlock`), lies at the middle of that block.
- * @param {AxisSourceMap} source
- * @param {readonly RecordPart[]} parts
- * @param {boolean} [oneBlock] Whether the drawing joins the parts into one block (the axis's `originJoins`).
- * @returns {number | null}
- */
-export const partsMidpoint = (source, parts, oneBlock = false) => {
-  if (parts.length === 0) return null;
-  const starts = parts.map((part) => displayIndexOfPart(source, part));
-  if (!source.isCircular) {
-    const ends = parts.map(({ start, end }, index) => starts[index] + (end - start));
-    return (Math.min(...starts) + Math.max(...ends)) / 2;
-  }
-  // Each part's extent along the axis measured from the start `first`.
-  /** @param {number} first */
-  const reachFrom = (first) => Math.max(
-    ...parts.map(({ start, end }, index) => mod(starts[index] - first, source.sourceLength) + (end - start))
-  );
-  // One drawn block is the shortest run along the axis that holds every part: it starts where one part does.
-  const first = oneBlock ? starts.reduce((best, start) => (reachFrom(start) < reachFrom(best) ? start : best)) : starts[0];
-  return mod(first + reachFrom(first) / 2, source.sourceLength);
-};
-
-/**
- * The display position of the middle of a feature as its record's drawn unit draws it, in bases (OV-3865): a feature
- * the unit lists as joined over its origin (`originJoins`, by its stable feature id) has its middle at the middle of
- * that block. A Linear axis lists none.
+ * The display position of the middle of a feature as its record's drawn unit draws it, in bases. Python owns where a
+ * drawing draws a feature of several parts (its blocks and connector lines, which may run round the record or over
+ * its origin, OV-3865, OV-4229, OV-4230), and the unit's axis gives it by the feature's stable id (`drawnMiddles`); a
+ * feature of one part has its middle at the middle of that part on the axis.
+ *
+ * A feature of several parts that the axis does not list has no middle (null): Python lists every such feature the
+ * unit draws, so only a Result a development build wrote before Python wrote `drawnMiddles` lacks one (the axis never
+ * reached `main`, so no reader of an older form is owed). Its parts alone cannot say where the drawing runs
+ * between them, so the range selection leaves it out rather than place it by a second rule; its next Generate lists it.
  * @param {RegionAxis} axis
  * @param {RegionFeatureRow} feature
  * @returns {number | null}
  */
 export const featureMidpoint = (axis, feature) => {
   const id = feature.stable_feature_id;
-  const joined = axis.kind === 'circular' && typeof id === 'string' && axis.originJoins.includes(id);
-  return partsMidpoint(axis.source, featureParts(feature), joined);
+  const listed = typeof id === 'string' ? axis.drawnMiddles.get(id) : undefined;
+  if (listed !== undefined) return listed;
+  const parts = featureParts(feature);
+  if (parts.length !== 1) return null;
+  const [{ start, end }] = parts;
+  return mod(displayIndexOfPart(axis.source, { start, end }) + (end - start) / 2, axis.source.sourceLength);
 };
 
 /**
