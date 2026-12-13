@@ -1843,6 +1843,24 @@ _REGION_CASES = {
                                ((2330, 2350, "A long region label here0", {"label_offset": 45}),
                                 (1460, 1480, "Region B with a very long label1", {"label_offset": 60}),
                                 (550, 570, "Rc2", {"label_offset": 24})), 10.0),
+    # The third label's request moves "cytochrome b 1" to a new row; the fourth label meets that feature label's
+    # letters only where the figure draws it now, not in the row the third label asks for.
+    "request_then_request": (((1050, 1065, "cytochrome b 0", 1), (1125, 1140, "cytochrome b 1", 1),
+                              (1550, 1565, "tRNA-Leu with a long product name 2", 1), (1650, 1665, "tRNA-Pro with a long product name 3", 1),
+                              (1675, 1690, "NADH dehydrogenase subunit 4L 4", 1), (1900, 1915, "tRNA-Pro with a long product name 5", 1),
+                              (2000, 2015, "NADH dehydrogenase subunit 4L 6", 1), (2050, 2065, "NADH dehydrogenase subunit 4L 7", 1),
+                              (3000, 3300, "photosystem II protein D1", 1)),
+                             ((1350, 1370, "A long region label here0", {"label_offset": 60}),
+                              (1390, 1410, "A long region label here1", {"label_offset": 24}),
+                              (1380, 1400, "Ra label2", {"label_offset": 6}), (1600, 1620, "Ra label3", {"label_offset": 6})), 10.0),
+    # The second label moves the first feature label to another row of the figure; the third label's request
+    # moves it on from there to a new row.
+    "move_then_request": (((700, 715, "NADH dehydrogenase subunit 4L 0", 1), (1125, 1140, "NADH dehydrogenase subunit 4L 1", 1),
+                           (1450, 1465, "tRNA-Leu with a long product name 2", 1), (1825, 1840, "cytochrome b 3", 1),
+                           (1900, 1915, "tRNA-Pro with a long product name 4", 1), (2500, 2515, "tRNA-Ser long name 5", 1),
+                           (3000, 3300, "photosystem II protein D1", 1)),
+                          ((1060, 1080, "Region B with a very long label0", {"label_offset": 12}),
+                           (920, 940, "Rc1", {"label_offset": 12}), (950, 970, "Ra label2", {"label_offset": 45})), 10.0),
 }
 
 
@@ -2241,6 +2259,58 @@ def test_every_feature_label_move_of_a_request_is_measured_with_the_moves_reques
 
     drawing, messages = _region_case("three_requests_one_row", style=RegionAnnotationStyle())
 
+    assert messages == [] and label_fit_report(drawing) is None
+
+
+def _proposed_rows(monkeypatch: pytest.MonkeyPatch) -> list[dict[tuple[int, int], list[int]]]:
+    """Every row each proposal of the next figures asks for, by feature label (record, source feature)."""
+
+    import gbdraw.api.diagram as diagram
+    from gbdraw.labels.linear import LinearLabelFit
+
+    proposals: list[dict[tuple[int, int], list[int]]] = []
+    keeps = diagram.keeps_feature_label_rows
+
+    def recorded(before: LinearLabelFit, after: LinearLabelFit) -> bool:
+        assert before.new_rows is not None
+        rows: dict[tuple[int, int], list[int]] = {}
+        for row in (*before.new_rows.moved, *(row for request in before.new_rows.requests for row in request.rows)):
+            rows.setdefault((row.record_index, row.source_feature_index), []).append(row.row)
+        proposals.append(rows)
+        return keeps(before, after)
+
+    monkeypatch.setattr(diagram, "keeps_feature_label_rows", recorded)
+    return proposals
+
+
+def test_a_request_meets_a_feature_label_another_request_moved_in_the_row_it_asks_for(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The third label's request moves "cytochrome b 1" to a new row. The fourth label's letters meet it where the
+    figure draws it now, but not in that row: its request leaves the feature label there, one row per feature
+    label, and the figure stands one row lower than with the label moved again."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    proposals = _proposed_rows(monkeypatch)
+    drawing, messages = _region_case("request_then_request", style=RegionAnnotationStyle())
+
+    assert proposals and all(len(rows) == 1 for proposal in proposals for rows in proposal.values())
+    assert proposals[-1][(0, 1)] == [7]
+    view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
+    assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(412.017, abs=0.01)
+    assert messages == [] and label_fit_report(drawing) is None
+
+
+def test_a_request_moves_a_feature_label_on_from_the_row_another_label_moved_it_to(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The second label moves the first feature label to another row of the figure, and the third label's request
+    moves it on from there: the next figure is asked for one row of that feature label, the request's."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    proposals = _proposed_rows(monkeypatch)
+    drawing, messages = _region_case("move_then_request", style=RegionAnnotationStyle())
+
+    assert proposals and all(len(rows) == 1 for proposal in proposals for rows in proposal.values())
+    assert proposals[-1][(0, 0)] == [5]
     assert messages == [] and label_fit_report(drawing) is None
 
 

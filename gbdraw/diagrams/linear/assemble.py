@@ -3924,7 +3924,7 @@ def _linear_annotation_labels(
         [(str(record.id), labels) for record, labels in zip(records, all_labels)],
         tracks.label_font_size,
         [placed.region_labels for placed in placed_annotation_labels],
-        FeatureLabelRows(
+        FeatureLabelRows.proposed(
             tuple(row for placed in placed_annotation_labels for row in placed.rows),
             tuple(request for placed in placed_annotation_labels for request in placed.requests),
         )

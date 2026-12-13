@@ -1555,14 +1555,23 @@ class LabelRoomProposal:
 
 @dataclass(frozen=True)
 class FeatureLabelRows:
-    """Label rows a figure needs room for: the feature labels its first assembly moved within their rows
-    (``moved``) and the region labels' requests for more room (``requests``). The figure is assembled again
+    """Label rows a figure needs room for, one per feature label: the feature labels its first assembly moved
+    within their rows (``moved``) and the region labels' requests for more room (``requests``). The figure is assembled again
     with them and kept when that clears the overlaps of every requesting label and makes no other count larger
     (``keeps_feature_label_rows``); otherwise one side of each conflict it still has is left out (``left_out_by``)
     and the others are proposed again (``LabelRoomProposal``)."""
 
     moved: tuple[FeatureLabelRow, ...]
     requests: tuple[LabelRoomRequest, ...]
+
+    @classmethod
+    def proposed(cls, moved: Sequence[FeatureLabelRow], requests: Sequence[LabelRoomRequest]) -> "FeatureLabelRows":
+        """The rows of one proposal, one per feature label: a feature label a request moves on from the row its
+        first assembly moved it to (or moves while that assembly moves it for a later label) is in the request's
+        rows only."""
+
+        requested = {(row.record_index, row.source_feature_index) for request in requests for row in request.rows}
+        return cls(tuple(row for row in moved if (row.record_index, row.source_feature_index) not in requested), tuple(requests))
 
     @property
     def rows(self) -> tuple[FeatureLabelRow, ...]:
