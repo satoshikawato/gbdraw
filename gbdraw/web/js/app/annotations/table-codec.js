@@ -141,9 +141,11 @@ const styleFromRow = (row) => {
  * @returns {{ sets: AnnotationSet[], notice: Wording | null }}
  */
 export const parseAnnotationTableWithNotice = (text) => {
-  const lines = String(text || '').split(/\r?\n/).filter((line) => line.trim() && !line.trimStart().startsWith('#'));
+  // Each data line with its line number in the file, which a refusal names (comment and blank lines count).
+  const lines = String(text || '').split(/\r?\n/).map((line, index) => ({ line, number: index + 1 }))
+    .filter(({ line }) => line.trim() && !line.trimStart().startsWith('#'));
   if (lines.length === 0) return { sets: [], notice: null };
-  const header = splitTsv(lines[0]).map((name) => name.replace(/^\uFEFF/, '').trim());
+  const header = splitTsv(lines[0].line).map((name) => name.replace(/^\uFEFF/, '').trim());
   REQUIRED.forEach((name) => {
     if (!header.includes(name)) throw new AnnotationTableRefusal([{ text: msg('Annotation table is missing required column: {name}'), params: { name } }]);
   });
@@ -152,9 +154,8 @@ export const parseAnnotationTableWithNotice = (text) => {
   const known = header.map((name, index) => ({ name, index })).filter(({ name }) => COLUMNS.includes(name));
   /** @type {Map<string, AnnotationSet>} */
   const sets = new Map();
-  lines.slice(1).forEach((line, index) => {
+  lines.slice(1).forEach(({ line, number: rowNumber }) => {
     const values = splitTsv(line);
-    const rowNumber = index + 2;
     if (values.length !== header.length) {
       throw rowRefusal(rowNumber, { text: msg('expected {expected} columns, got {count}.'), params: { expected: header.length, count: values.length } });
     }

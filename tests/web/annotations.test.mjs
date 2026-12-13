@@ -653,6 +653,15 @@ assert.throws(
   () => parseAnnotationTable(`${tableLines[0]}\n${invalidIndexRow.join('\t')}\n`),
   /row 2, column 'record'/
 );
+// A refusal names the row by its line in the file, counting comment and blank lines, as the Python reader does.
+assert.throws(
+  () => parseAnnotationTable('set_id\tid\tmark\tstart\tend\n# note\n\ns\ta\tband\t1\t2\ns\tb\tband\t1\n'),
+  /Annotation table row 5: expected 5 columns, got 4\./
+);
+assert.throws(
+  () => parseAnnotationTable('# made by hand\nset_id\tid\tmark\tstart\tend\n\ns\t\tband\t1\t2\n'),
+  /Annotation table row 4: /
+);
 
 const linearSlot = normalizeLinearTrackSlots([{
   id: 'notes', renderer: 'annotations', side: 'overlay',
