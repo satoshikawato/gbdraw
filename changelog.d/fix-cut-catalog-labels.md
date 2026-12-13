@@ -17,6 +17,10 @@
   the feature band (it showed 0 px), and its spacing no longer says it varies by record. The automatic h, spacing and
   gap values of the track slots are no longer cut: the field takes the width of its value and its row wraps where
   needed; a value longer than the whole row ends with an ellipsis and shows whole in a tooltip on pointer.
+- Fixed: in the Web app's Custom Track Slots, each row's track type list, the list of the track to add, the Auto
+  hint of a Circular Width or Radius field, the Inherited + and Inherited - labels of a skew track, and the dinucleotide
+  and legend label captions show their whole text, in English and every other interface language; a row that cannot hold
+  them wraps instead of cutting the text.
 - Changed: in the Web app's Custom Track Slots, a Circular ticks slot chooses its tick label layout from a group of
   four options (Labels outside / ticks inside, Labels inside / ticks outside, Ticks only, Labels only) instead of a
   list, so each option shows whole, wrapping at its words, in every interface language. The automatic value of a track
