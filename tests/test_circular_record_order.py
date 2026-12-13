@@ -220,3 +220,32 @@ def test_the_cli_orders_a_records_table_without_order_row_or_column_by_length(tm
         "-f", "svg",
     ])
     assert _band_order((tmp_path / "length.svg").read_text(encoding="utf-8")) == ["c", "a", "b"]
+
+
+@pytest.mark.parametrize(
+    ("layout_args", "table_column"),
+    [
+        (["--one_circle", "--multi_record_position", "#1@1"], None),
+        (["--multi_record_canvas", "--multi_record_position", "#1@1"], None),
+        (["--one_circle"], "order"),
+        (["--multi_record_canvas"], "row"),
+    ],
+    ids=["one-circle-position", "canvas-position", "table-order", "table-row"],
+)
+def test_by_length_of_one_drawn_record_is_refused_beside_an_order_already_given(
+    tmp_path, layout_args: list[str], table_column: str | None
+) -> None:
+    # Fails before review r2 MED-1: the one-record no-op ran before the refusal, so the given order was overridden.
+    from gbdraw.circular import circular_main
+
+    source = tmp_path / "one.gb"
+    SeqIO.write([_record("solo", 20_000)], source, "genbank")
+    if table_column is None:
+        inputs = ["--gbk", str(source)]
+    else:
+        table = tmp_path / "one.tsv"
+        table.write_text(f"gbk\trecord_id\t{table_column}\n{source}\tsolo\t1\n", encoding="utf-8")
+        inputs = ["--records_table", str(table)]
+    with pytest.raises(ValidationError, match="record_order length cannot be combined with multi_record_position or"):
+        circular_main([*inputs, *layout_args, "--record_order", "length", "-o", str(tmp_path / "refused"), "-f", "svg"])
+    assert not (tmp_path / "refused.svg").exists()

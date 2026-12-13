@@ -934,8 +934,8 @@ options give. `--record_order length` cannot be combined with
 `order`, `row`, or `column` value, which already give the order; a records
 table without those columns lists its records in table order, and length
 orders them. Several records also need one of the two layouts, as records
-drawn as separate figures have no order to change. With one record drawn,
-`--record_order length` changes nothing. A Session saved from
+drawn as separate figures have no order to change. With one record drawn and
+nothing else giving the order, `--record_order length` changes nothing. A Session saved from
 the command stores the order drawn as record positions, so its replay and the
 web app draw the same order.
 

@@ -16086,7 +16086,7 @@ Decision Owner `satoshikawato`'s replies to the campaign
   that implement it are in the same pull request, and the Review is
   `REQUIRED`.
 
-### PD-OI-<PR>: Order and orient the records of a Circular figure by length or by a reference genome, resolved once
+### PD-OI-2242: Order and orient the records of a Circular figure by length or by a reference genome, resolved once
 
 - Concern key: `diagram-generation.circular-record-order`
 - Scenario revision: `1`
@@ -16097,7 +16097,7 @@ Decision Owner `satoshikawato`'s replies to the campaign
 - Selected outcome: `A ORDER-RESOLVED-ONCE`
 - Normative outcome: exactly the complete approved `PRODUCT_DECISION` receipt
   and its nine-field JSON representation below.
-- Decision source: its Revision #<PR> entry below. The receipt and JSON below
+- Decision source: its Revision #2242 entry below. The receipt and JSON below
   reproduce all nine fields of the approved receipt without translation or
   additional terms. The runtime that implements it merges with it (static
   Product Contract co-change); this record supplies no runtime acceptance
@@ -16142,9 +16142,9 @@ Decision date: 2026-12-13
 }
 ```
 
-#### Revision #<PR>
+#### Revision #2242
 
-`PD-OI-<PR>` is added (`A ORDER-RESOLVED-ONCE`, concern
+`PD-OI-2242` is added (`A ORDER-RESOLVED-ONCE`, concern
 `diagram-generation.circular-record-order`). It comes from the Product
 Decision Owner `satoshikawato`'s reply:
 

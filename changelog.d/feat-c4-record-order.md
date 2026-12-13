@@ -7,4 +7,5 @@
   `--multi_record_position` now also orders the records on one circle;
   `--record_order length` is refused beside it, beside a records table that
   gives any row an `order`, `row`, or `column` value, and for several records
-  drawn as separate figures; with one record drawn it changes nothing.
+  drawn as separate figures; with one record drawn and nothing else giving
+  the order it changes nothing.

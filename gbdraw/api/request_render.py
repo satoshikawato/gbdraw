@@ -2096,32 +2096,35 @@ def _with_origin_feature(
 def _with_record_order(request: _CircularRequestT, collection: ResolvedRecordCollection) -> _CircularRequestT:
     """Resolve ``record_order`` once into the layout's record positions, which both Circular layouts read
     (``_circular_drawn_order``), so a Session stores the order the figure drew. Longest first by drawn length,
-    records of the same length in file order; each row holds as many records as the default grid's. One drawn record
-    is already in that order: the request is drawn as without the option."""
+    records of the same length in file order; each row holds as many records as the default grid's. An order the
+    request already gives is refused first; then one drawn record, already in length order, is drawn as without the
+    option."""
 
     order = request.options.record_order
     if order is None:
         return request
     request = replace(request, options=replace(request.options, record_order=None))
-    records = collection.records
-    if order.by == "file" or len(records) < 2:
+    if order.by == "file":
         return request
     layout = request.layout if isinstance(request, CircularDiagramRequest) else None
-    if layout is None:
-        raise ValidationError(
-            f"record_order {order.by} orders several records drawn in one figure: draw them on one circle or on a "
-            "Multi-Record Canvas.",
-            diagnostic={"code": "INPUT_INVALID", "reason": "FIELDS"},
-        )
     # A records table's row and column values arrive as grid rows; its order values only as ``input_ordered``.
     if (
         order.input_ordered
-        or layout.multi_record_positions
+        or (layout is not None and layout.multi_record_positions)
         or any(record.presentation.grid_row is not None for record in request.records)
     ):
         raise ValidationError(
             f"record_order {order.by} cannot be combined with multi_record_position or a records table's order, row "
             "or column values, which already give the order.",
+            diagnostic={"code": "INPUT_INVALID", "reason": "FIELDS"},
+        )
+    records = collection.records
+    if len(records) < 2:
+        return request
+    if layout is None:
+        raise ValidationError(
+            f"record_order {order.by} orders several records drawn in one figure: draw them on one circle or on a "
+            "Multi-Record Canvas.",
             diagnostic={"code": "INPUT_INVALID", "reason": "FIELDS"},
         )
     drawn = [unit.record_index for unit in units_longest_first(record_units(records, collection.transforms or None))]
