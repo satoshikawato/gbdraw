@@ -1937,6 +1937,16 @@ _REGION_CASES = {
                              ((2090, 2110, "Ra label0", {"label_offset": 36}),
                               (2040, 2060, "A long region label here1", {"label_offset": 45}),
                               (1740, 1760, "Region B with a very long label2", {"label_offset": 12})), 10.0),
+    # Four region labels around 1690-1910; a later one's request meets an earlier one only where the next figure moves it.
+    "met_at_next_place": (((650, 665, "NADH dehydrogenase subunit 4L 0", 1), (775, 790, "cytochrome b 1", 1),
+                           (1225, 1240, "tRNA-Pro with a long product name 2", 1), (1575, 1590, "tRNA-Ser long name 3", 1),
+                           (1625, 1640, "tRNA-Leu with a long product name 4", 1), (1650, 1665, "tRNA-Ser long name 5", 1),
+                           (2000, 2015, "tRNA-Leu with a long product name 6", 1), (2075, 2090, "cytochrome b 7", 1),
+                           (3000, 3300, "photosystem II protein D1", 1)),
+                          ((1890, 1910, "Region B with a very long label0", {"label_offset": 36}),
+                           (1700, 1720, "A long region label here1", {"label_offset": 12}),
+                           (1860, 1880, "Region B with a very long label2", {"label_offset": 24}),
+                           (1690, 1710, "Region B with a very long label3", {"label_offset": 6})), 10.0),
 }
 
 
@@ -2491,6 +2501,23 @@ def test_a_proposed_region_label_is_measured_backed_only_where_the_next_figure_b
 
     view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
     assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(height, abs=0.01)
+    assert messages == [] and label_fit_report(drawing) is None
+
+
+def test_a_later_region_label_request_meets_the_earlier_labels_where_the_next_figure_draws_them() -> None:
+    """Every way a later region label requests is measured where the next figure draws the earlier labels: the
+    feature labels where the requests so far put them, the region labels at the places the requests move them to.
+    Here an earlier label's request moves it past another, and a later label's request is clear of it only at its
+    first place; measured at its next place, the later label moves past it too, and every region label reads clear
+    (412.0165). Before, only a move past other region labels read the next places, the later request asked for
+    nothing, the next figure left two labels over others, and the figure kept the first one, 14 overlaps."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    drawing, messages = _region_case("met_at_next_place", style=RegionAnnotationStyle())
+
+    view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
+    assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(412.0165, abs=0.01)
     assert messages == [] and label_fit_report(drawing) is None
 
 
