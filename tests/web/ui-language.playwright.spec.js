@@ -655,7 +655,8 @@ test('a Linear definition line Style row holds its hints and Color state in ever
 // its catalog or an English key; `{name}` parameters match any text) is never cut, and user content is cut only where
 // app/field-hint.js shows it whole on pointer and keyboard focus. Kinds: `hint` (a field's hint) and `option` (a select's
 // shown option), judged by textFit of app/field-hint.js, imported from the page (the module instance the app runs);
-// `ellipsis` (a text that a clipping box ends with an ellipsis); `spill` (a text leaving its box: the content box of its
+// `ellipsis` (a text that a clipping box ends with an ellipsis); `covered` (a field sized by its hint that leaves its row
+// or meets another cell of it); `spill` (a text leaving its box: the content box of its
 // nearest block, and of its button, where a text that a box ends with an ellipsis counts by that box, OV-4013). A box's
 // content box is its unrounded border box (`getBoundingClientRect`) less its borders and padding: `clientWidth` is
 // rounded to whole pixels while a text's edges are not.
@@ -748,12 +749,31 @@ const cutTexts = (page) => evaluateWithRetainedPromise(page, async () => {
       if (over > 0.5) judge('spill', box, normal(clipped ? clipped.textContent : node.data), over);
     }
   }
+  // A field that takes its hint's width (`.hint-width-field`) stays inside its row (the grid or flex box its cell is in)
+  // and off the row's other cells; else a neighbour covers its hint (OV-4265).
+  for (const field of document.querySelectorAll('.hint-width-field > :is(input, select)')) {
+    if (!shown(field)) continue;
+    let cell = field.parentElement;
+    while (cell.parentElement && !/grid|flex/.test(getComputedStyle(cell.parentElement).display)) cell = cell.parentElement;
+    const row = cell.parentElement;
+    if (!row) continue;
+    const box = field.getBoundingClientRect();
+    const room = contentBox(row);
+    const overlaps = [...row.children].filter((other) => other !== cell && shown(other)).map((other) => {
+      const near = other.getBoundingClientRect();
+      return near.top < box.bottom - 0.5 && box.top < near.bottom - 0.5 ? Math.min(box.right, near.right) - Math.max(box.left, near.left) : 0;
+    });
+    const over = Math.max(room.left - box.left, box.right - room.right, ...overlaps);
+    const text = normal(field instanceof HTMLSelectElement ? field.selectedOptions[0]?.textContent : field.placeholder);
+    if (over > 0.5) cut.push(`covered ${source(text)} "${text}" over ${over.toFixed(1)} px :: ${describe(field)}`);
+  }
   return [...new Set(cut)];
 });
 
 // In every UI language, no shown text from the catalog is cut (a field's hint, a select's shown option, a text ended with
-// an ellipsis, a text leaving its box or its button), and a cut user text (the fr Add key select's "gene", a Session
-// title) shows whole on pointer and keyboard focus through app/field-hint.js (`cutTexts`), in
+// an ellipsis, a text leaving its box or its button, a field sized by its hint that its neighbour covers), and a cut user
+// text (the fr Add key select's "gene", a Session title) shows whole on pointer and keyboard focus through
+// app/field-hint.js (`cutTexts`), in
 // Circular (a new drawing) and in Linear (a Gallery Session, its Preview feature search toolbar shown, with one feature
 // selected and the selection's Legend name cleared, and one color rule, whose row adds a Legend name field; the app's
 // Python checks a new rule's pattern, so the rule is added once the Session has loaded), then with the File card's
