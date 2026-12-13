@@ -881,8 +881,11 @@ _RECORDED_PROTEIN_REPLY_DIGESTS = {
     # 1..120 is drawn one base wider to the left; nothing else in the reply moves.
     # Updated again when each input summary took the inputs one circle does not draw (`oneCircleOmitted`, OV-4086):
     # with that key removed, the reply has the earlier digest.
-    "similarity_groups": "9b398ba4600c7bee12590df9951e5e8c73bab872d5bfd93f3a863bc5d55cee45",
-    "collinear": "b65d30a89cb8965d4ef3be73d2763005d0ddb4f2039f9bbb5dcd14ff2d33316b",
+    # Updated again when the composition metadata recorded the Legend's planner box (`legendLocalBounds`, OV-4291)
+    # and the Legend's `localBounds` came from that box: only the metadata moved, by that key and one ulp of the
+    # Legend's `localBounds` size; the rest of the reply is unchanged.
+    "similarity_groups": "6860fe7b44191c6eb77a8a34043d6b079efb50692c3de38a8124ac6ce0506aaf",
+    "collinear": "a9511b67341092b498e049ae1f2e3810b90a8f0db9009e57946a0f7136fbc202",
 }
 
 

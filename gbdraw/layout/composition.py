@@ -269,11 +269,16 @@ class CompositionRequest:
 
 @dataclass(frozen=True, slots=True)
 class CompositionPlacement:
-    """Final automatic translation and bounds for one composition item."""
+    """Final automatic translation and bounds for one composition item.
+
+    ``local_bounds`` are the item's own bounds, kept exactly as the request
+    gave them; ``final_bounds`` are the same box after ``translation``.
+    """
 
     role: str
     translation: tuple[float, float]
     final_bounds: Aabb
+    local_bounds: Aabb
 
     def __post_init__(self) -> None:
         if not isinstance(self.role, str) or not self.role.strip():
@@ -285,6 +290,8 @@ class CompositionPlacement:
             raise ValueError("composition translation must be finite")
         if not isinstance(self.final_bounds, Aabb):
             raise TypeError("composition final_bounds must be an Aabb")
+        if not isinstance(self.local_bounds, Aabb):
+            raise TypeError("composition local_bounds must be an Aabb")
         object.__setattr__(self, "translation", translation)
 
     @property
@@ -791,6 +798,7 @@ def plan_composition(request: CompositionRequest) -> CompositionPlan:
             role=placement.item.role,
             translation=(placement.dx + outer_dx, placement.dy + outer_dy),
             final_bounds=placement.bounds.translated(outer_dx, outer_dy),
+            local_bounds=placement.item.local_bounds,
         )
         for placement in working
     )
