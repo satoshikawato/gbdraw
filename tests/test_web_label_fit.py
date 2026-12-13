@@ -1082,9 +1082,19 @@ def test_label_fit_row_token_with_non_ascii_digits_is_stale(digit: str) -> None:
         assert row["status"] == "not_computed" and row["reason"]
 
 
-def _adjacent_regions_response(tmp_path, features: tuple[tuple[int, int, str], ...]) -> dict:
-    """The Web response for two adjacent highlights (1000-1100, 1120-1220) with long 10 px labels over a 6 kb
-    record with ``features`` (start, end, product; + strand)."""
+_ADJACENT_REGIONS = (
+    (1000, 1100, "First region with a long label", 4.0),
+    (1120, 1220, "Second region with a long label", 4.0),
+)
+
+
+def _regions_response(
+    tmp_path,
+    features: tuple[tuple[int, int, str], ...],
+    regions: tuple[tuple[int, int, str, float], ...] = _ADJACENT_REGIONS,
+) -> dict:
+    """The Web response for highlights ``regions`` (start, end, label, label offset; 10 px labels; by default two
+    adjacent ones with long labels) over a 6 kb record with ``features`` (start, end, product; + strand)."""
 
     from Bio.Seq import Seq
     from Bio.SeqFeature import FeatureLocation, SeqFeature
@@ -1105,17 +1115,22 @@ def _adjacent_regions_response(tmp_path, features: tuple[tuple[int, int, str], .
         SeqFeature(FeatureLocation(start - 1, end, strand=1), type="CDS", qualifiers={"product": [product]})
         for start, end, product in features
     ]
-    style = RegionAnnotationStyle(label_font_size=10.0)
-    regions = (
-        RegionAnnotation("r0", CoordinateSpan(None, 1000, 1100), label="First region with a long label", mark="highlight", style=style),
-        RegionAnnotation("r1", CoordinateSpan(None, 1120, 1220), label="Second region with a long label", mark="highlight", style=style),
+    annotations = tuple(
+        RegionAnnotation(
+            f"r{index}",
+            CoordinateSpan(None, start, end),
+            label=label,
+            mark="highlight",
+            style=RegionAnnotationStyle(label_font_size=10.0, label_offset=offset),
+        )
+        for index, (start, end, label, offset) in enumerate(regions)
     )
     document = drawing_view(_embedded_document(build_session_document(
         LinearDiagramRequest(
             records=(RecordInput(source=InMemoryRecordSource(record)),),
             options=LinearDiagramOptions(
                 config_overrides={"labels.linear.scope": "all", "canvas.linear.track_layout": "above"},
-                annotations=AnnotationOptions(sets=(AnnotationSet("regions", regions),)),
+                annotations=AnnotationOptions(sets=(AnnotationSet("regions", annotations),)),
             ),
             output=RenderOutputRequest(output_prefix="fit", formats=("svg",)),
         )
@@ -1123,29 +1138,45 @@ def _adjacent_regions_response(tmp_path, features: tuple[tuple[int, int, str], .
     return _web_render(document, tmp_path, LabelFitRowSearches())
 
 
-def test_a_linear_figure_whose_region_label_moves_past_another_opens_no_notice(tmp_path) -> None:
-    """The second region label moves a row away from its mark, past the first label's letters: nothing is
-    left over another label, so the Linear Result carries no label fit report."""
+@pytest.mark.parametrize(
+    "features",
+    (
+        ((3000, 3300, "photosystem II protein D1"),),
+        ((1000, 1015, "tRNA-Leu with a long product name"), (3000, 3300, "photosystem II protein D1")),
+    ),
+    ids=("alone", "over_a_feature_label"),
+)
+def test_a_linear_figure_whose_region_label_moves_past_another_opens_no_notice(tmp_path, features) -> None:
+    """The second region label moves a row away from its mark, past the first label (with a feature label at the
+    first region, past the backing the first label gets over its leader): nothing is left over another label, so
+    the Linear Result carries no label fit report."""
 
-    response = _adjacent_regions_response(tmp_path, ((3000, 3300, "photosystem II protein D1"),))
+    response = _regions_response(tmp_path, features)
 
     assert response["metadata"]["labelFitReports"] == []
 
 
 def test_a_linear_figure_with_region_labels_over_others_opens_the_notice_with_no_rows(tmp_path) -> None:
-    """LP-D68, LP-D77: region labels whose overlaps no move clears (a feature label at the first region) are
-    drawn and warned; the Linear Result carries a report for the notice bar, with no fix rows."""
+    """LP-D68, LP-D77: a region label whose overlap no move clears is drawn and warned; the Linear Result carries a
+    report for the notice bar, with no fix rows."""
 
-    response = _adjacent_regions_response(
-        tmp_path, ((1000, 1015, "tRNA-Leu with a long product name"), (3000, 3300, "photosystem II protein D1"))
+    response = _regions_response(
+        tmp_path,
+        (
+            (600, 615, "tRNA-Leu with a long product name 0"),
+            (1475, 1490, "tRNA-Pro with a long product name 1"),
+            (1750, 1765, "tRNA-Leu with a long product name 2"),
+            (3000, 3300, "photosystem II protein D1"),
+        ),
+        ((1790, 1810, "A long region label here0", 36.0), (1430, 1450, "Ra label1", 0.0)),
     )
 
     (entry,) = response["metadata"]["labelFitReports"]
     report = entry["report"]
-    assert report["drawn"] is True and report["regionOverlaps"] == 2
-    assert report["notice"] == [{"field": "region_overlaps", "count": 2}]
+    assert report["drawn"] is True and report["regionOverlaps"] == 1
+    assert report["notice"] == [{"field": "region_overlaps", "count": 1}]
     (record_payload,) = report["records"]
     assert (record_payload["labelKind"], record_payload["counts"]) == (
-        "linear_region", [{"field": "region_overlaps", "count": 2}]
+        "linear_region", [{"field": "region_overlaps", "count": 1}]
     )
     assert report["rows"] == []
