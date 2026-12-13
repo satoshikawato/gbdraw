@@ -26,16 +26,12 @@ const leavesOf = (draft) => legendEditConfigLeaves({
   orderEdited: false, pythonRowKeys: draft.originalLegendOrder ?? [], ...draft
 });
 
-// The keys Python gives the rows of a rule for every type of the type color value over each drawn type set
-// (tests/fixtures/legend_rule_keys.json, which tests/test_specific_color_captions.py checks against Python).
-const RULE_KEY_CASES = JSON.parse(readFileSync(new URL('../fixtures/legend_rule_keys.json', import.meta.url), 'utf8')).cases;
-const ruleKeyCase = (name) => {
-  const found = RULE_KEY_CASES.find((each) => each.name === name);
-  assert.ok(found, name);
-  return found;
-};
-const TWO_TYPES = ruleKeyCase('a palette rule for every type over two drawn types, a key per type');
-const ONE_TYPE = ruleKeyCase('a palette rule for every type over one drawn type, keyed by its caption');
+// The ids Python gives the rows of a rule for every type of the type color value over each drawn type set
+// (gbdraw/legend/table.py::rule_row_id: one row per drawn type).
+const PALETTE = { rRNA: '#71ee7d', CDS: '#54bcf8', default: '#d3d3d3' };
+const EVERY_TYPE_ID = 'rule:["*","translation","."]';
+const TWO_TYPES = { types: ['rRNA', 'CDS'], palette: PALETTE, keys: [[`${EVERY_TYPE_ID}@rRNA`, `${EVERY_TYPE_ID}@CDS`]] };
+const ONE_TYPE = { types: ['CDS'], palette: PALETTE, keys: [[`${EVERY_TYPE_ID}@CDS`]] };
 
 test('a drawing without Legend edits or padding writes no leaf', () => {
   assert.deepEqual(leavesOf({ legendEntries: [row('CDS'), row('tRNA')], originalLegendOrder: ['CDS', 'tRNA'] }), {});

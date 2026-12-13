@@ -1956,33 +1956,6 @@ for (const [kind, cancel] of [
   });
 }
 
-// The key of the row a rule draws (PD-OI-042 scenario revision 2): Python's answer is
-// gbdraw/legend/table.py::rule_legend_keys (tests/test_specific_color_captions.py).
-for (const { name, rules, renderer_rows: rendererRows, rule_stroke: ruleStroke = [], palette = {}, types = [], keys } of JSON.parse(
-  readFileSync(new URL('../fixtures/legend_rule_keys.json', import.meta.url), 'utf8')
-).cases) {
-  test(`rule row keys: ${name}`, () => {
-    // A renderer row is its key and fill, then its line; `rule_stroke` is the line of a rule row.
-    const rows = rendererRows.map(([caption, color, stroke, width]) => ({
-      caption, color: legendColorIdentity(color), ruleLine: sameLegendLine({ stroke, width }, { stroke: ruleStroke[0], width: ruleStroke[1] })
-    }));
-    // A rule for every type of the type color value has a key per drawn type, in `types` order.
-    const keysOf = (/** @type {(rule: object, type?: string) => string} */ keyOf) => rules.map((rule) => (
-      rule.feat === '*' && isTypeColorValue(rule.color) ? types.map((type) => keyOf(rule, type)) : keyOf(rule)));
-    const fills = { palette, types };
-    assert.deepEqual(keysOf(createRuleLegendCaptions(rules, fills, rows)), keys);
-    assert.deepEqual(keysOf(createRuleLegendCaptions([...rules].reverse(), fills, rows)), keys);
-    // The lazy reader of a Result's rows allocates the same keys.
-    const pythonRows = new Map(rows.map((row) => [row.caption, { key: row.caption, color: row.color, ruleLine: row.ruleLine }]));
-    const lazy = ruleLegendCaptions({
-      rules, pythonRows, features: types.map((type) => ({ type })), palette, originalLegendOrder: rows.map((row) => row.caption)
-    });
-    assert.deepEqual(keysOf(lazy), keys);
-    // THE rows of the table (OV-3803): every row each captioned rule draws, by Python's key.
-    const context = { rules, pythonRows, features: types.map((type) => ({ type })), palette, originalLegendOrder: rows.map((row) => row.caption) };
-    assert.deepEqual(captionedRuleRows(context).map((row) => row.key), keys.filter((_, index) => rules[index].cap).flat());
-  });
-}
 
 // OV-3801: every reader of a rule row's key reads a rule of the type color
 // value in its type's color, as Python keys it (tests/fixtures/legend_rule_keys.json):

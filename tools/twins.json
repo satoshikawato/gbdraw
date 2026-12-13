@@ -233,21 +233,6 @@
       "source": "figure-size-1427 PR-D (issue #1427, Owner D-26 A; DESIGN-PR-D.md)"
     },
     {
-      "id": "vector:tests/fixtures/legend_rule_keys.json",
-      "concern": "Legend row keys of a Specific color rule (PD-OI-042 rev 2)",
-      "pythonOwner": [
-        "gbdraw/legend/table.py:rule_legend_keys"
-      ],
-      "jsOwner": [
-        "gbdraw/web/js/services/specific-color-rules.js:ruleLegendCaptions",
-        "gbdraw/web/js/services/legend-row-names.js:legendColorIdentity"
-      ],
-      "vector": "tests/fixtures/legend_rule_keys.json",
-      "reason": "A live rule edit adds the rows Python will draw; the vector pins the keys.",
-      "retireWhen": "the Web calls the Python owner (Worker) instead of its own copy",
-      "source": "inventory C section B (Legend row identity; OV-288, OV-291..OV-294)"
-    },
-    {
       "id": "vector:tests/fixtures/legend_track_slot_rows.json",
       "concern": "Track-slot Legend rows, slot ids and fills (OV-484), and the Depth rows a request draws (OV-1198)",
       "pythonOwner": [

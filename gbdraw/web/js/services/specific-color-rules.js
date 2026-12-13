@@ -93,18 +93,9 @@ export const applySpecificRuleProvenance = (canonicalRules, storedRules) => {
   });
 };
 
-// The key of the Legend row a rule draws (PD-OI-042 scenario revision 2):
-// Python keeps a rule's caption and draws it, numbered by the naming rule
-// (legend-row-names.js). The row's key is the caption, or "<caption> [<fill>]",
-// made unique like a legend key, when the caption is written with several
-// colors in the rule table or names a renderer row of another swatch (a
-// feature type, "other ...", or a numeric track; another fill, or another
-// line than a rule row's, D-13): gbdraw/legend/table.py::
-// rule_legend_keys, with tests/fixtures/legend_rule_keys.json holding both
-// answers. The renderer rows are the rows Python drew for the displayed
-// Result that no rule draws. The live legend, the stroke reach, the feature
-// popup and the Legend editor use this one allocation to address the row
-// Generate draws for a rule; the key is an identity and is never shown.
+// The key of the Legend row a rule draws is its id (`ruleRowId`); Python keeps
+// a rule's caption and draws it, numbered by the naming rule
+// (legend-row-names.js), and merges rows of one drawn name and one swatch.
 /** @param {unknown} value @returns {SwatchColor} */
 const fillOf = (value) => /** @type {SwatchColor} */ (fillIdentity(value));
 // The key of the row Python draws under a caption: the caption itself (a
@@ -281,7 +272,7 @@ const drawsRow = (row, rule) => hasRuleSwatch(row, rule.color)
 
 /**
  * The row a feature is in: a type's own row or its "other" row, by its key; a captioned rule's row, as the
- * caption and color of its rules (its key: `ruleLegendCaptions`, tests/fixtures/legend_rule_keys.json); null
+ * caption and color of its rules (its key: `ruleRowId`); null
  * for none.
  * @typedef {PythonLegendKey | Pick<SpecificColorRule, 'cap' | 'color'> | null} FeatureLegendRow
  */
@@ -994,14 +985,10 @@ export const colorRuleLegendGroups = (rules, fills, type) => {
 
 /**
  * Returns (rule, type) -> the key of the Legend row Generate draws for that
- * rule, for a feature of `type`: THE key function of rule rows (Python's
- * `rule_legend_keys` over `FeatureLegendRows.rule_fills`; vector
- * tests/fixtures/legend_rule_keys.json). It reads every rule in the fill it
- * draws (`ruleInFills`, with `fills`), so a rule of the type color value is
- * keyed by its type's color; a rule for every type of that value draws a
- * row per drawn type, so it is keyed only with the type of the row's feature
- * (without one the read throws: `captionedRuleRows` lists every row). A rule
- * that comes resolved (`ruleRowFills`) is keyed as it is.
+ * rule, for a feature of `type`: its id (`ruleRowId`, Python's `rule_row_id`;
+ * vector tests/fixtures/legend_generated_rows.json `ids`). A rule for every
+ * type of the type color value draws a row per drawn type, so it is keyed only
+ * with the type of the row's feature (without one the read throws).
  * @param {readonly SpecificRuleInput[] | null | undefined} _rules Unused since rule rows are keyed by their selector (prototype).
  * @param {RuleFills} _fills Unused (prototype).
  * @param {RendererLegendRow[]} [_rendererRows]

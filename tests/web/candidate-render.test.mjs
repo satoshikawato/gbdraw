@@ -456,16 +456,14 @@ test('the rows of a rule of the type color value are its rule\'s rows by their k
 
 // A batch is keyed per Result at Generate, as Python keys each Result of
 // `gbdraw circular` with several records: a rule for every type of the type
-// color value draws `Ribosomal [#54bcf8]` and `Ribosomal [#71ee7d]` in the
-// Result that draws CDS and rRNA, and `Ribosomal` in the Result that draws
-// only CDS (tests/fixtures/legend_rule_keys.json, which Python checks). Every
+// color value draws a row per drawn type, keyed by its selector and the type
+// (gbdraw/legend/table.py::rule_row_id), in each Result. Every
 // one of them is a rule row, whichever Result is shown; the compile adds none
 // of them.
 test('a batch keys the rows of a rule for every type of the type color value in each Result alone at Generate', () => {
-  const { cases } = JSON.parse(readFileSync(new URL('../fixtures/legend_rule_keys.json', import.meta.url), 'utf8'));
-  const [twoTypes, oneType] = ['a palette rule for every type over two drawn types, a key per type',
-    'a palette rule for every type over one drawn type, keyed by its caption'].map((name) => cases.find((each) => each.name === name));
-  const { palette } = twoTypes;
+  const palette = { rRNA: '#71ee7d', CDS: '#54bcf8', default: '#d3d3d3' };
+  const id = 'rule:["*","translation","."]';
+  const [twoTypes, oneType] = [{ types: ['rRNA', 'CDS'], keys: [[`${id}@rRNA`, `${id}@CDS`]] }, { types: ['CDS'], keys: [[`${id}@CDS`]] }];
   /** @param {string} result @param {string[]} types */
   const renderedOf = (result, types) => new Map(types.map((type, index) => [`${result}${index}`, { type, fill_color: palette[type] }]));
   const options = {
