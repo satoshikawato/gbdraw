@@ -12,6 +12,11 @@ const INDEX = readFileSync(new URL('../../gbdraw/web/index.html', import.meta.ur
 /** The template's opening tags (a quoted value may hold `>`). */
 const TAGS = [...INDEX.matchAll(/<[a-z][\w-]*\b(?:[^>"]|"[^"]*")*>/gs)].map(([tag]) => tag);
 const RUN_AVAILABILITY = "sessionOperationAvailability('not-during-run')";
+/**
+ * The ids a tag's description names: a static list, or the literal ids of a bound template (OV-4019).
+ * @param {string} tag
+ */
+const describedIds = (tag) => (/\s:?aria-describedby="([^"]*)"/.exec(tag)?.[1] || '').replace(/^`|`$/g, '').split(/\s+/).filter(Boolean);
 const REASON_IDS = new Set(TAGS.filter((tag) => tag.startsWith('<run-blocked-reason'))
   .map((tag) => /\sid="([^"]+)"/.exec(tag)?.[1]).filter(Boolean));
 
@@ -19,8 +24,7 @@ test('every control disabled while a run holds it names the run\'s reason in its
   const controls = TAGS.filter((tag) => (/\s:disabled="([^"]*)"/.exec(tag)?.[1] || '').includes(RUN_AVAILABILITY));
   assert.ok(controls.length >= 6, `the run-blocked controls are found (${controls.length})`);
   for (const tag of controls) {
-    const described = (/\saria-describedby="([^"]*)"/.exec(tag)?.[1] || '').split(/\s+/).filter(Boolean);
-    assert.ok(described.some((id) => REASON_IDS.has(id)),
+    assert.ok(describedIds(tag).some((id) => REASON_IDS.has(id)),
       `a run-blocked control names a <run-blocked-reason> in aria-describedby: ${tag.replace(/\s+/g, ' ')}`);
   }
 });
@@ -36,7 +40,7 @@ test('a run-blocked reason element is there whenever a control that names it is'
   const conditionOf = (tag) => /\sv-if="([^"]*)"/.exec(tag)?.[1] ?? null;
   for (const tag of TAGS.filter((entry) => entry.startsWith('<run-blocked-reason'))) {
     const id = /\sid="([^"]+)"/.exec(tag)?.[1];
-    const controls = TAGS.filter((entry) => (/\saria-describedby="([^"]*)"/.exec(entry)?.[1] || '').split(/\s+/).includes(id));
+    const controls = TAGS.filter((entry) => describedIds(entry).includes(id));
     assert.ok(controls.length > 0, `a control names ${id}`);
     for (const control of controls) {
       assert.ok(conditionOf(tag) === null || conditionOf(tag) === conditionOf(control),

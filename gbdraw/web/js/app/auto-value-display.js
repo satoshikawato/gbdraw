@@ -713,17 +713,7 @@ export const createAutoValueDisplay = (state, sources = {}) => {
     const drawing = state.activeDrawing();
     return autoTextByKey(state, drawing, key, context);
   };
-  /**
-   * @param {unknown} value
-   * @param {string} key
-   * @param {AutoValueContext | null} [context]
-   */
-  const autoValueVisible = (value, key, context = null) => (
-    normalizeOptionalText(value) === null && autoValueText(key, context) !== ''
-  );
-
   return {
-    autoValueText,
-    autoValueVisible
+    autoValueText
   };
 };

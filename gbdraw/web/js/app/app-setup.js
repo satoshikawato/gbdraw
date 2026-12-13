@@ -3889,7 +3889,6 @@ export const createAppSetup = () => {
     optionalNumberInputValue,
     setOptionalNumberInputValue,
     autoValueText: autoValueDisplay.autoValueText,
-    autoValueVisible: autoValueDisplay.autoValueVisible,
     canUseLinearRulerOnAxis,
     ...linearWrapField,
     ...figureSizeField,

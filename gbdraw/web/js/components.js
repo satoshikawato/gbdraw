@@ -614,16 +614,6 @@ export const SettingsSectionIndex = {
   }
 };
 
-export const AutoValueField = {
-  props: ['visible', 'text'],
-  template: `
-    <div class="auto-value-field">
-      <span v-if="visible" class="auto-value-placeholder truncate">{{ text }}</span>
-      <slot></slot>
-    </div>
-  `
-};
-
 /**
  * One item of an action menu. `live` announces a label that changes after the
  * action (Copied!, Copy failed); `tone: 'danger'` marks an item that removes work.

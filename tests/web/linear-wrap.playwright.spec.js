@@ -107,9 +107,13 @@ test('turning Wrap Rows on switches the settings rows decide, one Undo restores 
   // After Generate, Auto names the row length and rows Python chose (lambda, 48.5 kb), in full (OV-2467).
   await generateAndWaitForResult(page);
   await settle(page);
-  const placeholder = page.locator('[data-linear-wrap-field] .auto-value-placeholder');
-  await expect(placeholder).toHaveText('10 kbp per row, 5 rows (auto)');
-  const clipped = await placeholder.evaluate((element) => element.scrollWidth > element.clientWidth);
+  // The Auto text is the field's hint, judged by app/field-hint.js (OV-4015).
+  const lengthField = page.locator('#linear-wrap-length');
+  await expect(lengthField).toHaveAttribute('placeholder', '10 kbp per row, 5 rows (auto)');
+  const clipped = await lengthField.evaluate(async (field) => {
+    const { textFit } = await import(new URL('js/app/field-hint.js', document.baseURI).href);
+    return textFit(field)?.cut;
+  });
   expect(clipped, 'the Auto text is not cut').toBe(false);
   expect(await page.evaluate(() => new Set([...document.querySelectorAll('[data-gbdraw-wrap-row]')]
     .map((row) => row.getAttribute('data-gbdraw-wrap-row'))).size)).toBe(5);

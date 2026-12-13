@@ -436,16 +436,9 @@
             position: relative;
             min-width: 0;
         }
-        .auto-value-field {
-            position: relative;
-            min-width: 0;
-            background: #ffffff;
-            border-radius: 0.5rem;
-        }
-        /* The automatic value shown in an empty field (a number field, a track slot's height, spacing or
-           gap): a block box centred by align-content, not a flex box, because an ellipsis shows only on
-           a block box; a long value was cut at the field's edge without one (OV-1519, OV-1521). */
-        .auto-value-placeholder,
+        /* The automatic value shown in an empty track slot field (its height, spacing or gap): a block box
+           centred by align-content, not a flex box, because an ellipsis shows only on a block box; a long value
+           was cut at the field's edge without one (OV-1519, OV-1521). */
         .track-slot-auto-placeholder {
             position: absolute;
             inset: 0;
@@ -454,10 +447,6 @@
             color: var(--ui-muted);
             line-height: 1.2;
             pointer-events: none;
-        }
-        .auto-value-placeholder {
-            padding: 0.2rem 0.5rem;
-            font-size: max(10px, var(--ui-text-floor, 0px));
         }
         .track-slot-pixel-field .track-slot-geometry-input::placeholder {
             color: transparent;
@@ -2961,36 +2950,36 @@
                                     <div class="grid grid-cols-2 gap-1.5">
                                         <div>
                                             <span class="input-label text-[10px]">{{ t('Depth Window') }} <help-tip id="help-circular-depth-window" :text="t('Window size for depth aggregation. Blank: a tenth of the GC window, at least 100 bp.')"></help-tip></span>
-                                            <auto-value-field :visible="autoValueVisible(adv.depth_window_size, 'depthWindow')" :text="autoValueText('depthWindow')">
-                                                <input type="number" min="1" step="1" v-model.number="adv.depth_window_size" v-blank-null :aria-label="t('Depth Window')" aria-describedby="help-circular-depth-window" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable">
-                                            </auto-value-field>
+                                            <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                                <input type="number" min="1" step="1" v-model.number="adv.depth_window_size" v-blank-null :aria-label="t('Depth Window')" aria-describedby="help-circular-depth-window" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('depthWindow')">
+                                            </span>
                                         </div>
                                         <div>
                                             <span class="input-label text-[10px]">{{ t('Depth Step') }} <help-tip id="help-circular-depth-step" :text="t('Step size for depth aggregation. Blank: a tenth of the GC step, at least 1 bp.')"></help-tip></span>
-                                            <auto-value-field :visible="autoValueVisible(adv.depth_step_size, 'depthStep')" :text="autoValueText('depthStep')">
-                                                <input type="number" min="1" step="1" v-model.number="adv.depth_step_size" v-blank-null :aria-label="t('Depth Step')" aria-describedby="help-circular-depth-step" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable">
-                                            </auto-value-field>
+                                            <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                                <input type="number" min="1" step="1" v-model.number="adv.depth_step_size" v-blank-null :aria-label="t('Depth Step')" aria-describedby="help-circular-depth-step" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('depthStep')">
+                                            </span>
                                         </div>
                                     </div>
                                     <div class="grid grid-cols-2 gap-1.5">
                                         <div>
                                             <span class="input-label text-[10px]">{{ t('Depth Min') }} <help-tip id="help-circular-depth-min" :text="t('Minimum depth for clipping and normalization. Leave blank for auto.')"></help-tip></span>
-                                            <auto-value-field :visible="autoValueVisible(adv.depth_min, 'depthMin')" :text="autoValueText('depthMin')">
-                                                <input type="number" min="0" step="1" v-model.number="adv.depth_min" v-blank-null :aria-label="t('Depth Min')" aria-describedby="help-circular-depth-min" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable">
-                                            </auto-value-field>
+                                            <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                                <input type="number" min="0" step="1" v-model.number="adv.depth_min" v-blank-null :aria-label="t('Depth Min')" aria-describedby="help-circular-depth-min" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('depthMin')">
+                                            </span>
                                         </div>
                                         <div>
                                             <span class="input-label text-[10px]">{{ t('Depth Max') }} <help-tip id="help-circular-depth-max" :text="t('Maximum depth for clipping and normalization. Leave blank for auto.')"></help-tip></span>
-                                            <auto-value-field :visible="autoValueVisible(adv.depth_max, 'depthMax')" :text="autoValueText('depthMax')">
-                                                <input type="number" min="0" step="1" v-model.number="adv.depth_max" v-blank-null :aria-label="t('Depth Max')" aria-describedby="help-circular-depth-max" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable">
-                                            </auto-value-field>
+                                            <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                                <input type="number" min="0" step="1" v-model.number="adv.depth_max" v-blank-null :aria-label="t('Depth Max')" aria-describedby="help-circular-depth-max" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('depthMax')">
+                                            </span>
                                         </div>
                                     </div>
                                     <div>
                                         <span class="input-label text-[10px]">{{ t('Depth Width') }} <help-tip id="help-circular-depth-width" :text="t('Depth track width in px.')"></help-tip></span>
-                                        <auto-value-field :visible="autoValueVisible(adv.depth_width_circular, 'circularDepthWidth')" :text="autoValueText('circularDepthWidth')">
-                                            <input type="number" min="0.01" step="0.5" v-model.number="adv.depth_width_circular" v-blank-null :disabled="!semanticMutationAvailable || (adv.circular_track_slots_enabled)" :title="adv.circular_track_slots_enabled ? t('Custom stack geometry is active. Use each Depth row width, or Reset to copy this value into the stack.') : ''" :aria-label="t('Depth Width')" aria-describedby="help-circular-depth-width" class="form-input form-input-compact auto-value-input">
-                                        </auto-value-field>
+                                        <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                            <input type="number" min="0.01" step="0.5" v-model.number="adv.depth_width_circular" v-blank-null :disabled="!semanticMutationAvailable || (adv.circular_track_slots_enabled)" :title="adv.circular_track_slots_enabled ? t('Custom stack geometry is active. Use each Depth row width, or Reset to copy this value into the stack.') : ''" :aria-label="t('Depth Width')" aria-describedby="help-circular-depth-width" class="form-input form-input-compact auto-value-input" v-hint-width :placeholder="autoValueText('circularDepthWidth')">
+                                        </span>
                                     </div>
                                 </div>
                                 <div v-for="track in circularDepthTrackRows" :key="`c-depth-${track.key}`" class="rounded border border-slate-200 bg-slate-50 p-2 space-y-1">
@@ -3031,9 +3020,9 @@
                                         <div class="grid grid-cols-3 gap-1.5">
                                             <div>
                                                 <span class="input-label text-[10px]">{{ t('Large Tick') }} <help-tip :id="`help-circular-depth-large-tick-${track.index}`" :text="t('Large tick interval in x coverage units. Leave blank for min/max ticks.')"></help-tip></span>
-                                                <auto-value-field :visible="autoValueVisible(track.config.large_tick_interval, 'depthLargeTick')" :text="autoValueText('depthLargeTick')">
-                                                    <input type="number" min="0.01" step="1" v-model.number="track.config.large_tick_interval" v-blank-null :aria-label="track.index === 0 ? t('Depth large tick') : t('Depth {n} large tick', { n: track.index + 1 })" :aria-describedby="`help-circular-depth-large-tick-${track.index}`" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable">
-                                                </auto-value-field>
+                                                <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                                    <input type="number" min="0.01" step="1" v-model.number="track.config.large_tick_interval" v-blank-null :aria-label="track.index === 0 ? t('Depth large tick') : t('Depth {n} large tick', { n: track.index + 1 })" :aria-describedby="`help-circular-depth-large-tick-${track.index}`" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('depthLargeTick')">
+                                                </span>
                                             </div>
                                             <div>
                                                 <span class="input-label text-[10px]">{{ t('Small Tick') }} <help-tip :id="`help-circular-depth-small-tick-${track.index}`" :text="t('Small tick interval in x coverage units. Leave blank to hide small ticks.')"></help-tip></span>
@@ -3041,9 +3030,9 @@
                                             </div>
                                             <div>
                                                 <span class="input-label text-[10px]">{{ t('Tick Font Size') }} <help-tip :id="`help-circular-depth-tick-font-${track.index}`" :text="t('Font size for this track\'s depth tick labels. Leave blank for auto.')"></help-tip></span>
-                                                <auto-value-field :visible="autoValueVisible(track.config.tick_font_size, 'depthTickFont', track)" :text="autoValueText('depthTickFont', track)">
-                                                    <input type="number" min="0.01" step="0.5" v-model.number="track.config.tick_font_size" v-blank-null :aria-label="track.index === 0 ? t('Depth tick font size') : t('Depth {n} tick font size', { n: track.index + 1 })" :aria-describedby="`help-circular-depth-tick-font-${track.index}`" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable">
-                                                </auto-value-field>
+                                                <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                                    <input type="number" min="0.01" step="0.5" v-model.number="track.config.tick_font_size" v-blank-null :aria-label="track.index === 0 ? t('Depth tick font size') : t('Depth {n} tick font size', { n: track.index + 1 })" :aria-describedby="`help-circular-depth-tick-font-${track.index}`" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('depthTickFont', track)">
+                                                </span>
                                             </div>
                                         </div>
                                     </div>
@@ -3490,36 +3479,36 @@
                                     <div class="grid grid-cols-2 gap-1.5">
                                         <div>
                                             <span class="input-label text-[10px]">{{ t('Depth Window') }} <help-tip id="help-linear-depth-window" :text="t('Window size for depth aggregation. Blank: a tenth of the GC window, at least 100 bp.')"></help-tip></span>
-                                            <auto-value-field :visible="autoValueVisible(adv.depth_window_size, 'depthWindow')" :text="autoValueText('depthWindow')">
-                                                <input type="number" min="1" step="1" v-model.number="adv.depth_window_size" v-blank-null :aria-label="t('Depth Window')" aria-describedby="help-linear-depth-window" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable">
-                                            </auto-value-field>
+                                            <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                                <input type="number" min="1" step="1" v-model.number="adv.depth_window_size" v-blank-null :aria-label="t('Depth Window')" aria-describedby="help-linear-depth-window" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('depthWindow')">
+                                            </span>
                                         </div>
                                         <div>
                                             <span class="input-label text-[10px]">{{ t('Depth Step') }} <help-tip id="help-linear-depth-step" :text="t('Step size for depth aggregation. Blank: a tenth of the GC step, at least 1 bp.')"></help-tip></span>
-                                            <auto-value-field :visible="autoValueVisible(adv.depth_step_size, 'depthStep')" :text="autoValueText('depthStep')">
-                                                <input type="number" min="1" step="1" v-model.number="adv.depth_step_size" v-blank-null :aria-label="t('Depth Step')" aria-describedby="help-linear-depth-step" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable">
-                                            </auto-value-field>
+                                            <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                                <input type="number" min="1" step="1" v-model.number="adv.depth_step_size" v-blank-null :aria-label="t('Depth Step')" aria-describedby="help-linear-depth-step" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('depthStep')">
+                                            </span>
                                         </div>
                                     </div>
                                     <div class="grid grid-cols-2 gap-1.5">
                                         <div>
                                             <span class="input-label text-[10px]">{{ t('Depth Min') }} <help-tip id="help-linear-depth-min" :text="t('Minimum depth for clipping and normalization. Leave blank for auto.')"></help-tip></span>
-                                            <auto-value-field :visible="autoValueVisible(adv.depth_min, 'depthMin')" :text="autoValueText('depthMin')">
-                                                <input type="number" min="0" step="1" v-model.number="adv.depth_min" v-blank-null :aria-label="t('Depth Min')" aria-describedby="help-linear-depth-min" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable">
-                                            </auto-value-field>
+                                            <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                                <input type="number" min="0" step="1" v-model.number="adv.depth_min" v-blank-null :aria-label="t('Depth Min')" aria-describedby="help-linear-depth-min" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('depthMin')">
+                                            </span>
                                         </div>
                                         <div>
                                             <span class="input-label text-[10px]">{{ t('Depth Max') }} <help-tip id="help-linear-depth-max" :text="t('Maximum depth for clipping and normalization. Leave blank for auto.')"></help-tip></span>
-                                            <auto-value-field :visible="autoValueVisible(adv.depth_max, 'depthMax')" :text="autoValueText('depthMax')">
-                                                <input type="number" min="0" step="1" v-model.number="adv.depth_max" v-blank-null :aria-label="t('Depth Max')" aria-describedby="help-linear-depth-max" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable">
-                                            </auto-value-field>
+                                            <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                                <input type="number" min="0" step="1" v-model.number="adv.depth_max" v-blank-null :aria-label="t('Depth Max')" aria-describedby="help-linear-depth-max" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('depthMax')">
+                                            </span>
                                         </div>
                                     </div>
                                     <div>
                                         <span class="input-label text-[10px]">{{ t('Default Depth Height') }} <help-tip id="help-linear-default-depth-height" :text="t('Fallback height for linear depth tracks that leave per-track Height blank.')"></help-tip></span>
-                                        <auto-value-field :visible="autoValueVisible(adv.depth_height, 'linearDepthHeight')" :text="autoValueText('linearDepthHeight')">
-                                            <input type="number" min="0.01" step="0.5" v-model.number="adv.depth_height" v-blank-null :aria-label="t('Default Depth Height')" aria-describedby="help-linear-default-depth-height" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable">
-                                        </auto-value-field>
+                                        <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                            <input type="number" min="0.01" step="0.5" v-model.number="adv.depth_height" v-blank-null :aria-label="t('Default Depth Height')" aria-describedby="help-linear-default-depth-height" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('linearDepthHeight')">
+                                        </span>
                                     </div>
                                 </div>
                                 <div v-for="track in linearDepthTrackRows()" :key="`linear-depth-settings-${track.key}`" class="rounded border border-slate-200 bg-slate-50 p-2 space-y-1">
@@ -3548,7 +3537,7 @@
                                         </div>
                                         <div>
                                             <span class="input-label text-[10px]">{{ t('Height') }} <help-tip :id="`help-linear-depth-height-${track.index}`" :text="t('Height of this linear depth coverage track in px. Leave blank for auto.')"></help-tip></span>
-                                            <auto-value-field :visible="autoValueVisible(track.config.height, 'linearDepthTrackHeight')" :text="autoValueText('linearDepthTrackHeight')">
+                                            <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
                                                 <input
                                                     :aria-label="track.index === 0 ? t('Depth height') : t('Depth {n} height', { n: track.index + 1 })"
                                                     :aria-describedby="`help-linear-depth-height-${track.index}`"
@@ -3558,8 +3547,8 @@
                                                     v-model.number="track.config.height" v-blank-null
                                                     @input="syncLinearDepthSlotHeightsFromDepthTracks(track.index)"
                                                     class="form-input form-input-compact auto-value-input"
-                                                 :disabled="!semanticMutationAvailable">
-                                            </auto-value-field>
+                                                 :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('linearDepthTrackHeight')">
+                                            </span>
                                         </div>
                                         <div>
                                             <label class="input-label text-[10px]">{{ t('Color') }}</label>
@@ -3578,9 +3567,9 @@
                                         <div class="grid grid-cols-3 gap-1.5">
                                             <div>
                                                 <span class="input-label text-[10px]">{{ t('Large Tick') }} <help-tip :id="`help-linear-depth-large-tick-${track.index}`" :text="t('Large tick interval in x coverage units. Leave blank for min/max ticks.')"></help-tip></span>
-                                                <auto-value-field :visible="autoValueVisible(track.config.large_tick_interval, 'depthLargeTick')" :text="autoValueText('depthLargeTick')">
-                                                    <input type="number" min="0.01" step="1" v-model.number="track.config.large_tick_interval" v-blank-null :aria-label="track.index === 0 ? t('Depth large tick') : t('Depth {n} large tick', { n: track.index + 1 })" :aria-describedby="`help-linear-depth-large-tick-${track.index}`" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable">
-                                                </auto-value-field>
+                                                <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                                    <input type="number" min="0.01" step="1" v-model.number="track.config.large_tick_interval" v-blank-null :aria-label="track.index === 0 ? t('Depth large tick') : t('Depth {n} large tick', { n: track.index + 1 })" :aria-describedby="`help-linear-depth-large-tick-${track.index}`" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('depthLargeTick')">
+                                                </span>
                                             </div>
                                             <div>
                                                 <span class="input-label text-[10px]">{{ t('Small Tick') }} <help-tip :id="`help-linear-depth-small-tick-${track.index}`" :text="t('Small tick interval in x coverage units. Leave blank to hide small ticks.')"></help-tip></span>
@@ -3588,9 +3577,9 @@
                                             </div>
                                             <div>
                                                 <span class="input-label text-[10px]">{{ t('Tick Font Size') }} <help-tip :id="`help-linear-depth-tick-font-${track.index}`" :text="t('Font size for this track\'s depth tick labels. Leave blank for auto.')"></help-tip></span>
-                                                <auto-value-field :visible="autoValueVisible(track.config.tick_font_size, 'depthTickFont', track)" :text="autoValueText('depthTickFont', track)">
-                                                    <input type="number" min="0.01" step="0.5" v-model.number="track.config.tick_font_size" v-blank-null :aria-label="track.index === 0 ? t('Depth tick font size') : t('Depth {n} tick font size', { n: track.index + 1 })" :aria-describedby="`help-linear-depth-tick-font-${track.index}`" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable">
-                                                </auto-value-field>
+                                                <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                                    <input type="number" min="0.01" step="0.5" v-model.number="track.config.tick_font_size" v-blank-null :aria-label="track.index === 0 ? t('Depth tick font size') : t('Depth {n} tick font size', { n: track.index + 1 })" :aria-describedby="`help-linear-depth-tick-font-${track.index}`" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('depthTickFont', track)">
+                                                </span>
                                             </div>
                                         </div>
                                     </div>
@@ -3814,9 +3803,9 @@
                                             </div>
                                             <div data-setting="comparison-height">
                                                 <span class="linear-primary-label mb-1">{{ t('Match height') }} <setting-note id="comparison-height-timing" setting="comparison-height"></setting-note></span>
-                                                <auto-value-field :visible="autoValueVisible(adv.comparison_height, 'pairwiseMatchHeight')" :text="autoValueText('pairwiseMatchHeight')">
-                                                    <input type="number" min="0.01" step="0.01" v-model.number="adv.comparison_height" v-blank-null :aria-label="t('Comparison match height')" aria-describedby="comparison-height-timing" :aria-invalid="comparisonHeightValidationError ? 'true' : 'false'" :class="comparisonHeightValidationError ? 'border-red-500 focus:border-red-500 focus:ring-red-500' : ''" class="form-input px-2 py-1.5 text-xs auto-value-input" :disabled="!semanticMutationAvailable">
-                                                </auto-value-field>
+                                                <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                                    <input type="number" min="0.01" step="0.01" v-model.number="adv.comparison_height" v-blank-null :aria-label="t('Comparison match height')" aria-describedby="comparison-height-timing" :aria-invalid="comparisonHeightValidationError ? 'true' : 'false'" :class="comparisonHeightValidationError ? 'border-red-500 focus:border-red-500 focus:ring-red-500' : ''" class="form-input px-2 py-1.5 text-xs auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('pairwiseMatchHeight')">
+                                                </span>
                                                 <p v-if="comparisonHeightValidationError" class="mt-1 text-[10px] text-red-600">{{ comparisonHeightValidationError }}</p>
                                             </div>
                                         </div>
@@ -4433,13 +4422,13 @@
                                 </div>
                                 <div class="grid grid-cols-2 gap-1.5">
                                     <label class="block"><span class="input-label text-[10px]">{{ t('Window (bp)') }}</span>
-                                        <auto-value-field :visible="autoValueVisible(track.window, 'featureDensityWindow')" :text="autoValueText('featureDensityWindow')">
-                                            <input type="number" min="1" step="1" v-committed-value="track.window ?? ''" @change="setFeatureDensityTrackField(track.id, 'window', $event.target.value)" :aria-label="t('Track {id} window', { id: track.id })" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable">
-                                        </auto-value-field></label>
+                                        <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                            <input type="number" min="1" step="1" v-committed-value="track.window ?? ''" @change="setFeatureDensityTrackField(track.id, 'window', $event.target.value)" :aria-label="t('Track {id} window', { id: track.id })" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('featureDensityWindow')">
+                                        </span></label>
                                     <label class="block"><span class="input-label text-[10px]">{{ t('Step (bp)') }}</span>
-                                        <auto-value-field :visible="autoValueVisible(track.step, 'featureDensityStep')" :text="autoValueText('featureDensityStep')">
-                                            <input type="number" min="1" step="1" v-committed-value="track.step ?? ''" @change="setFeatureDensityTrackField(track.id, 'step', $event.target.value)" :aria-label="t('Track {id} step', { id: track.id })" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable">
-                                        </auto-value-field></label>
+                                        <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                            <input type="number" min="1" step="1" v-committed-value="track.step ?? ''" @change="setFeatureDensityTrackField(track.id, 'step', $event.target.value)" :aria-label="t('Track {id} step', { id: track.id })" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('featureDensityStep')">
+                                        </span></label>
                                 </div>
                                 <div class="grid grid-cols-2 gap-1.5">
                                     <div>
@@ -4556,15 +4545,15 @@
                                 <div class="grid grid-cols-2 gap-1.5">
                                     <div>
                                         <label class="input-label text-[10px]">{{ t('Ring Width') }}</label>
-                                        <auto-value-field :visible="autoValueVisible(circularConservation.ring_width, 'conservationRingWidth')" :text="autoValueText('conservationRingWidth')">
-                                            <input type="number" min="0.01" step="0.5" v-model.number="circularConservation.ring_width" v-blank-null :aria-label="t('Circular comparison ring width')" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable">
-                                        </auto-value-field>
+                                        <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                            <input type="number" min="0.01" step="0.5" v-model.number="circularConservation.ring_width" v-blank-null :aria-label="t('Circular comparison ring width')" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('conservationRingWidth')">
+                                        </span>
                                     </div>
                                     <div>
                                         <label class="input-label text-[10px]">{{ t('Ring Gap') }}</label>
-                                        <auto-value-field :visible="autoValueVisible(circularConservation.ring_gap, 'conservationRingGap')" :text="autoValueText('conservationRingGap')">
-                                            <input type="number" min="0.01" step="0.5" v-model.number="circularConservation.ring_gap" v-blank-null :aria-label="t('Circular comparison ring gap')" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable">
-                                        </auto-value-field>
+                                        <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                            <input type="number" min="0.01" step="0.5" v-model.number="circularConservation.ring_gap" v-blank-null :aria-label="t('Circular comparison ring gap')" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('conservationRingGap')">
+                                        </span>
                                     </div>
                                 </div>
                                 <!-- Ring colors (PD-OI-110): the colours of the rings without a colour of their own. A ring's own colour wins on every scheme; re-assigning changes scheme colours only. -->
@@ -4681,16 +4670,16 @@
                                 <span class="input-label text-[10px] mb-1">{{ t('Figure size') }} <help-tip id="help-figure-size" :text="t('The size of the whole figure, legend and title included. The map is fitted to it; font sizes and line widths stay as set. Leave a side empty for Auto.')"></help-tip></span>
                                 <div class="grid grid-cols-[minmax(3rem,max-content)_minmax(0,1fr)_auto] items-center gap-1">
                                     <label for="figure-width" class="text-[11px] text-slate-600">{{ t('Width') }}</label>
-                                    <auto-value-field class="min-w-0" :visible="figureWidthAmount === ''" :text="t('Auto')">
-                                        <input type="number" id="figure-width" min="0" step="any" v-committed-value="figureWidthAmount" @change="changeFigureSize($event, 'width', 'amount')" :aria-label="t('Figure width')" aria-describedby="help-figure-size" class="form-input form-input-compact auto-value-input w-full" :disabled="!semanticMutationAvailable">
-                                    </auto-value-field>
+                                    <span class="hint-width-field min-w-0"><span data-hint-width aria-hidden="true"></span>
+                                        <input type="number" id="figure-width" min="0" step="any" v-committed-value="figureWidthAmount" @change="changeFigureSize($event, 'width', 'amount')" :aria-label="t('Figure width')" aria-describedby="help-figure-size" class="form-input form-input-compact auto-value-input w-full" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="t('Auto')">
+                                    </span>
                                     <select id="figure-width-unit" :value="figureWidthUnit" @change="changeFigureSize($event, 'width', 'unit')" :aria-label="t('Figure width unit')" class="form-input form-input-compact text-xs py-1 w-auto" :disabled="!semanticMutationAvailable">
                                         <option v-for="unit in figureLengthUnits" :key="unit" :value="unit">{{ unit }}</option>
                                     </select>
                                     <label for="figure-height" class="text-[11px] text-slate-600">{{ t('Height') }}</label>
-                                    <auto-value-field class="min-w-0" :visible="figureHeightAmount === ''" :text="t('Auto')">
-                                        <input type="number" id="figure-height" min="0" step="any" v-committed-value="figureHeightAmount" @change="changeFigureSize($event, 'height', 'amount')" :aria-label="t('Figure height')" aria-describedby="help-figure-size" class="form-input form-input-compact auto-value-input w-full" :disabled="!semanticMutationAvailable">
-                                    </auto-value-field>
+                                    <span class="hint-width-field min-w-0"><span data-hint-width aria-hidden="true"></span>
+                                        <input type="number" id="figure-height" min="0" step="any" v-committed-value="figureHeightAmount" @change="changeFigureSize($event, 'height', 'amount')" :aria-label="t('Figure height')" aria-describedby="help-figure-size" class="form-input form-input-compact auto-value-input w-full" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="t('Auto')">
+                                    </span>
                                     <select id="figure-height-unit" :value="figureHeightUnit" @change="changeFigureSize($event, 'height', 'unit')" :aria-label="t('Figure height unit')" class="form-input form-input-compact text-xs py-1 w-auto" :disabled="!semanticMutationAvailable">
                                         <option v-for="unit in figureLengthUnits" :key="unit" :value="unit">{{ unit }}</option>
                                     </select>
@@ -4766,9 +4755,9 @@
                                             <help-tip id="help-linear-wrap-rows" :text="t('Draw each record over rows of this length. Leave the length empty for Auto, which chooses it from the longest record.')"></help-tip>
                                         </div>
                                         <div v-if="linearWrapOn" class="ms-6 flex items-center gap-1">
-                                            <auto-value-field class="flex-1 min-w-0" :visible="linearWrapAmount === ''" :text="linearWrapAutoText">
-                                                <input type="number" id="linear-wrap-length" min="1" step="any" v-committed-value="linearWrapAmount" @change="settleCommittedField($event.target, changeLinearWrap($event, 'amount'))" :aria-label="t('Row length')" class="form-input form-input-compact auto-value-input w-full" :disabled="!semanticMutationAvailable || linearWrapBlocked">
-                                            </auto-value-field>
+                                            <span class="hint-width-field flex-1 min-w-0"><span data-hint-width aria-hidden="true"></span>
+                                                <input type="number" id="linear-wrap-length" min="1" step="any" v-committed-value="linearWrapAmount" @change="settleCommittedField($event.target, changeLinearWrap($event, 'amount'))" :aria-label="t('Row length')" class="form-input form-input-compact auto-value-input w-full" :disabled="!semanticMutationAvailable || linearWrapBlocked" v-hint-width :placeholder="linearWrapAutoText">
+                                            </span>
                                             <select id="linear-wrap-unit" :value="linearWrapUnit" @change="changeLinearWrap($event, 'unit')" :aria-label="t('Row length unit')" class="form-input form-input-compact text-xs py-1 w-auto shrink-0" :disabled="!semanticMutationAvailable || linearWrapBlocked">
                                                 <option value="bp">bp</option>
                                                 <option value="kbp">kbp</option>
@@ -5680,9 +5669,9 @@
                                             ? t('Optional circular plot title used when the title position is Top or Bottom. Leave blank to use the default species + strain title.')
                                             : t('Global title shown once for the whole linear plot.')"></help-tip>
                                     </span>
-                                    <auto-value-field :visible="autoValueVisible(form.plot_title, 'plotTitle')" :text="autoValueText('plotTitle')">
-                                        <input type="text" v-model="form.plot_title" class="form-input form-input-compact auto-value-input" :aria-label="t('Plot Title')" aria-describedby="help-title-text plot-title-timing" :placeholder="mode === 'circular' ? '' : t('Plot title')" :disabled="!semanticMutationAvailable">
-                                    </auto-value-field>
+                                    <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                        <input type="text" v-model="form.plot_title" class="form-input form-input-compact auto-value-input" :aria-label="t('Plot Title')" aria-describedby="help-title-text plot-title-timing" :placeholder="mode === 'circular' ? autoValueText('plotTitle') : t('Plot title')" v-hint-width :disabled="!semanticMutationAvailable">
+                                    </span>
                                     <markup-preview :text="form.plot_title"></markup-preview>
                                 </div>
                                 <div class="field-pairs">
@@ -5721,9 +5710,9 @@
                                 </div>
                                 <div data-setting="definition-text">
                                     <span class="input-label text-[10px] mb-0">{{ t('Default font size') }} <setting-note id="title-default-font-size-timing" setting="definition-text"></setting-note> <help-tip id="help-title-default-font-size" :text="t('Font size for record-label text (species/strain in circular; organism/replicon/accession/length stack in linear).')"></help-tip></span>
-                                    <auto-value-field :visible="autoValueVisible(adv.def_font_size, 'definitionFontSize')" :text="autoValueText('definitionFontSize')">
-                                        <input type="number" v-committed-value="optionalNumberInputValue(adv.def_font_size)" @input="setOptionalNumberInputValue(adv, 'def_font_size', $event.target.value)" class="form-input form-input-compact auto-value-input" :aria-label="t('Default font size')" aria-describedby="help-title-default-font-size title-default-font-size-timing" :disabled="!semanticMutationAvailable">
-                                    </auto-value-field>
+                                    <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                        <input type="number" v-committed-value="optionalNumberInputValue(adv.def_font_size)" @input="setOptionalNumberInputValue(adv, 'def_font_size', $event.target.value)" class="form-input form-input-compact auto-value-input" :aria-label="t('Default font size')" aria-describedby="help-title-default-font-size title-default-font-size-timing" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('definitionFontSize')">
+                                    </span>
                                 </div>
 
                                 <div v-if="mode === 'linear'" class="space-y-1.5">
@@ -5793,15 +5782,15 @@
                             <div class="grid grid-cols-2 gap-1.5">
                                 <div>
                                     <span class="input-label text-[10px]">{{ t('Swatch size') }} <help-tip id="help-legend-swatch-size" :text="t('Size of the color boxes in the legend.')"></help-tip></span>
-                                    <auto-value-field :visible="autoValueVisible(adv.legend_box_size, 'legendBoxSize')" :text="autoValueText('legendBoxSize')">
-                                        <input type="number" v-model.number="adv.legend_box_size" v-blank-null class="form-input form-input-compact auto-value-input" :aria-label="t('Legend swatch size')" aria-describedby="help-legend-swatch-size" :disabled="!semanticMutationAvailable">
-                                    </auto-value-field>
+                                    <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                        <input type="number" v-model.number="adv.legend_box_size" v-blank-null class="form-input form-input-compact auto-value-input" :aria-label="t('Legend swatch size')" aria-describedby="help-legend-swatch-size" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('legendBoxSize')">
+                                    </span>
                                 </div>
                                 <div>
                                     <span class="input-label text-[10px]">{{ t('Font size') }} <help-tip id="help-legend-font-size" :text="t('Font size for the legend text.')"></help-tip></span>
-                                    <auto-value-field :visible="autoValueVisible(adv.legend_font_size, 'legendFontSize')" :text="autoValueText('legendFontSize')">
-                                        <input type="number" v-model.number="adv.legend_font_size" v-blank-null class="form-input form-input-compact auto-value-input" :aria-label="t('Legend font size')" aria-describedby="help-legend-font-size" :disabled="!semanticMutationAvailable">
-                                    </auto-value-field>
+                                    <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                        <input type="number" v-model.number="adv.legend_font_size" v-blank-null class="form-input form-input-compact auto-value-input" :aria-label="t('Legend font size')" aria-describedby="help-legend-font-size" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('legendFontSize')">
+                                    </span>
                                 </div>
                             </div>
                         </div>
@@ -6092,13 +6081,13 @@
                                     <div v-if="mode === 'linear'" class="grid grid-cols-2 gap-1.5">
                                         <div>
                                             <span class="input-label text-[10px]">{{ t('Feature Height') }} <help-tip id="help-feature-feature-height" :text="t('Height of the feature blocks.')"></help-tip></span>
-                                            <auto-value-field :visible="autoValueVisible(adv.feature_height, 'linearFeatureHeight')" :text="autoValueText('linearFeatureHeight')">
-                                                <input type="number" v-model.number="adv.feature_height" v-blank-null :aria-label="t('Feature Height')" aria-describedby="help-feature-feature-height" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable">
-                                            </auto-value-field>
+                                            <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                                <input type="number" v-model.number="adv.feature_height" v-blank-null :aria-label="t('Feature Height')" aria-describedby="help-feature-feature-height" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('linearFeatureHeight')">
+                                            </span>
                                         </div>
                                         <div>
                                             <span class="input-label text-[10px]">{{ t('Axis Gap') }} <help-tip id="help-feature-axis-gap" :text="t('Gap between axis and nearest feature edge for Above/Below track layouts. Auto derives from feature height.')"></help-tip></span>
-                                            <auto-value-field :visible="autoValueVisible(adv.track_axis_gap, 'linearAxisGap')" :text="autoValueText('linearAxisGap')">
+                                            <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
                                                 <input
                                                     :aria-label="t('Axis Gap')"
                                                     aria-describedby="help-feature-axis-gap"
@@ -6107,15 +6096,15 @@
                                                     v-committed-value="adv.track_axis_gap ?? ''"
                                                     @input="setOptionalNumberInputValue(adv, 'track_axis_gap', $event.target.value, true)" :disabled="!semanticMutationAvailable"
                                                     class="form-input form-input-compact auto-value-input"
-                                                >
-                                            </auto-value-field>
+                                                 v-hint-width :placeholder="autoValueText('linearAxisGap')">
+                                            </span>
                                         </div>
                                     </div>
                                     <div v-if="mode === 'circular'">
                                         <span class="input-label text-[10px]">{{ t('Feature Track Width') }} <help-tip id="help-feature-feature-track-width" :text="t('Feature band width in px. When set, circular tracks and label arena auto-relayout around the new feature thickness.')"></help-tip></span>
-                                        <auto-value-field :visible="autoValueVisible(adv.feature_width_circular, 'circularFeatureWidth')" :text="autoValueText('circularFeatureWidth')">
-                                            <input type="number" min="0.01" step="0.5" v-model.number="adv.feature_width_circular" v-blank-null :disabled="!semanticMutationAvailable || (adv.circular_track_slots_enabled)" :title="adv.circular_track_slots_enabled ? t('Custom stack geometry is active. Use the Features row width, or Reset to copy this value into the stack.') : ''" :aria-label="t('Feature Track Width')" aria-describedby="help-feature-feature-track-width" class="form-input form-input-compact auto-value-input">
-                                        </auto-value-field>
+                                        <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                            <input type="number" min="0.01" step="0.5" v-model.number="adv.feature_width_circular" v-blank-null :disabled="!semanticMutationAvailable || (adv.circular_track_slots_enabled)" :title="adv.circular_track_slots_enabled ? t('Custom stack geometry is active. Use the Features row width, or Reset to copy this value into the stack.') : ''" :aria-label="t('Feature Track Width')" aria-describedby="help-feature-feature-track-width" class="form-input form-input-compact auto-value-input" v-hint-width :placeholder="autoValueText('circularFeatureWidth')">
+                                        </span>
                                     </div>
                                     <div data-setting="stroke" class="space-y-2">
                                         <div class="grid grid-cols-2 gap-1.5">
@@ -6130,9 +6119,9 @@
                                             </div>
                                             <div>
                                                 <span class="input-label text-[10px]">{{ t('Block Stroke Width') }} <help-tip id="help-feature-block-stroke-width" :text="t('Width of the outline for feature blocks.')"></help-tip></span>
-                                                <auto-value-field :visible="autoValueVisible(adv.block_stroke_width, 'blockStrokeWidth')" :text="autoValueText('blockStrokeWidth')">
-                                                    <input type="number" v-model.number="adv.block_stroke_width" v-blank-null :aria-label="t('Block Stroke Width')" aria-describedby="help-feature-block-stroke-width" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable">
-                                                </auto-value-field>
+                                                <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                                    <input type="number" v-model.number="adv.block_stroke_width" v-blank-null :aria-label="t('Block Stroke Width')" aria-describedby="help-feature-block-stroke-width" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('blockStrokeWidth')">
+                                                </span>
                                             </div>
                                         </div>
                                         <div class="grid grid-cols-2 gap-1.5">
@@ -6147,9 +6136,9 @@
                                             </div>
                                             <div>
                                                 <span class="input-label text-[10px]">{{ t('Line Stroke Width') }} <help-tip id="help-feature-line-stroke-width" :text="t('Width of the lines representing introns.')"></help-tip></span>
-                                                <auto-value-field :visible="autoValueVisible(adv.line_stroke_width, 'lineStrokeWidth')" :text="autoValueText('lineStrokeWidth')">
-                                                    <input type="number" v-model.number="adv.line_stroke_width" v-blank-null :aria-label="t('Line Stroke Width')" aria-describedby="help-feature-line-stroke-width" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable">
-                                                </auto-value-field>
+                                                <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                                    <input type="number" v-model.number="adv.line_stroke_width" v-blank-null :aria-label="t('Line Stroke Width')" aria-describedby="help-feature-line-stroke-width" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('lineStrokeWidth')">
+                                                </span>
                                             </div>
                                         </div>
                                     </div>
@@ -6237,9 +6226,9 @@
                                     <div class="field-pairs">
                                         <div>
                                             <span class="input-label text-[10px] mb-0">{{ t('Label Font Size') }} <help-tip id="help-label-label-font-size" :text="t('Font size for feature labels.')"></help-tip></span>
-                                            <auto-value-field :visible="autoValueVisible(adv.label_font_size, 'labelFontSize')" :text="autoValueText('labelFontSize')">
-                                                <input type="number" v-model.number="adv.label_font_size" v-blank-null :aria-label="t('Label Font Size')" aria-describedby="help-label-label-font-size" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable">
-                                            </auto-value-field>
+                                            <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                                <input type="number" v-model.number="adv.label_font_size" v-blank-null :aria-label="t('Label Font Size')" aria-describedby="help-label-label-font-size" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('labelFontSize')">
+                                            </span>
                                         </div>
                                         <div v-if="!(mode === 'linear' && adv.label_placement === 'above_feature')">
                                             <span class="input-label text-[10px] mb-0">
@@ -6296,7 +6285,7 @@
                                                     {{ t('Circular Label Spacing') }}
                                                     <help-tip id="help-label-circular-label-spacing" :text="t('Minimum label-to-label vertical spacing for circular layouts in px.')"></help-tip>
                                                 </span>
-                                                <auto-value-field :visible="autoValueVisible(adv.circular_label_spacing, 'circularLabelSpacing')" :text="autoValueText('circularLabelSpacing')">
+                                                <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
                                                     <input
                                                         :aria-label="t('Circular Label Spacing')"
                                                         aria-describedby="help-label-circular-label-spacing"
@@ -6306,9 +6295,9 @@
                                                         v-committed-value="adv.circular_label_spacing ?? ''"
                                                         @input="setOptionalNumberInputValue(adv, 'circular_label_spacing', $event.target.value, true)" :disabled="!semanticMutationAvailable"
                                                         @blur="setOptionalNumberInputValue(adv, 'circular_label_spacing', Number($event.target.value) > 0 ? $event.target.value : '', true)"
-                                                        class="form-input form-input-compact auto-value-input"
+                                                        class="form-input form-input-compact auto-value-input" v-hint-width :placeholder="autoValueText('circularLabelSpacing')"
                                                     >
-                                                </auto-value-field>
+                                                </span>
                                             </div>
                                         </template>
                                         <template v-if="mode === 'linear'">
@@ -6348,7 +6337,7 @@
                                                     {{ t('Linear Label Spacing') }}
                                                     <help-tip id="help-label-linear-label-spacing" :text="t('Extra vertical spacing between stacked external labels in linear layouts, in px.')"></help-tip>
                                                 </span>
-                                                <auto-value-field :visible="autoValueVisible(adv.linear_label_spacing, 'linearLabelSpacing')" :text="autoValueText('linearLabelSpacing')">
+                                                <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
                                                     <input
                                                         :aria-label="t('Linear Label Spacing')"
                                                         aria-describedby="help-label-linear-label-spacing"
@@ -6358,9 +6347,9 @@
                                                         v-committed-value="adv.linear_label_spacing ?? ''"
                                                         @input="setOptionalNumberInputValue(adv, 'linear_label_spacing', $event.target.value, true)" :disabled="!semanticMutationAvailable"
                                                         @blur="setOptionalNumberInputValue(adv, 'linear_label_spacing', Number($event.target.value) > 0 ? $event.target.value : '', true)"
-                                                        class="form-input form-input-compact auto-value-input"
+                                                        class="form-input form-input-compact auto-value-input" v-hint-width :placeholder="autoValueText('linearLabelSpacing')"
                                                     >
-                                                </auto-value-field>
+                                                </span>
                                             </div>
                                         </template>
                                     </div>
@@ -6371,28 +6360,28 @@
                                     <div class="grid grid-cols-2 gap-1.5">
                                         <div>
                                             <label class="input-label text-[10px]">{{ t('Outer X Offset') }}</label>
-                                            <auto-value-field :visible="autoValueVisible(adv.outer_label_x_offset, 'labelRadiusOffset')" :text="autoValueText('labelRadiusOffset')">
-                                                <input type="number" step="0.1" v-model.number="adv.outer_label_x_offset" v-blank-null :aria-label="t('Outer X Offset')" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable">
-                                            </auto-value-field>
+                                            <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                                <input type="number" step="0.1" v-model.number="adv.outer_label_x_offset" v-blank-null :aria-label="t('Outer X Offset')" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('labelRadiusOffset')">
+                                            </span>
                                         </div>
                                         <div>
                                             <label class="input-label text-[10px]">{{ t('Outer Y Offset') }}</label>
-                                            <auto-value-field :visible="autoValueVisible(adv.outer_label_y_offset, 'labelRadiusOffset')" :text="autoValueText('labelRadiusOffset')">
-                                                <input type="number" step="0.1" v-model.number="adv.outer_label_y_offset" v-blank-null :aria-label="t('Outer Y Offset')" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable">
-                                            </auto-value-field>
+                                            <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                                <input type="number" step="0.1" v-model.number="adv.outer_label_y_offset" v-blank-null :aria-label="t('Outer Y Offset')" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('labelRadiusOffset')">
+                                            </span>
                                         </div>
                                         <template v-if="form.labels_mode === 'both'">
                                             <div>
                                                 <label class="input-label text-[10px]">{{ t('Inner X Offset') }}</label>
-                                                <auto-value-field :visible="autoValueVisible(adv.inner_label_x_offset, 'labelRadiusOffset')" :text="autoValueText('labelRadiusOffset')">
-                                                    <input type="number" step="0.1" v-model.number="adv.inner_label_x_offset" v-blank-null :aria-label="t('Inner X Offset')" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable">
-                                                </auto-value-field>
+                                                <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                                    <input type="number" step="0.1" v-model.number="adv.inner_label_x_offset" v-blank-null :aria-label="t('Inner X Offset')" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('labelRadiusOffset')">
+                                                </span>
                                             </div>
                                             <div>
                                                 <label class="input-label text-[10px]">{{ t('Inner Y Offset') }}</label>
-                                                <auto-value-field :visible="autoValueVisible(adv.inner_label_y_offset, 'labelRadiusOffset')" :text="autoValueText('labelRadiusOffset')">
-                                                    <input type="number" step="0.1" v-model.number="adv.inner_label_y_offset" v-blank-null :aria-label="t('Inner Y Offset')" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable">
-                                                </auto-value-field>
+                                                <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                                    <input type="number" step="0.1" v-model.number="adv.inner_label_y_offset" v-blank-null :aria-label="t('Inner Y Offset')" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('labelRadiusOffset')">
+                                                </span>
                                             </div>
                                         </template>
                                     </div>
@@ -6432,9 +6421,9 @@
                                 </div>
                                 <div>
                                     <span class="input-label text-[10px]">{{ t('Axis Stroke Width') }} <help-tip id="help-linear-axis-axis-stroke-width" :text="t('Width of the main axis line.')"></help-tip></span>
-                                    <auto-value-field :visible="autoValueVisible(adv.axis_stroke_width, 'axisStrokeWidth')" :text="autoValueText('axisStrokeWidth')">
-                                        <input type="number" v-model.number="adv.axis_stroke_width" v-blank-null :aria-label="t('Axis Stroke Width')" aria-describedby="help-linear-axis-axis-stroke-width" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable">
-                                    </auto-value-field>
+                                    <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                        <input type="number" v-model.number="adv.axis_stroke_width" v-blank-null :aria-label="t('Axis Stroke Width')" aria-describedby="help-linear-axis-axis-stroke-width" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('axisStrokeWidth')">
+                                    </span>
                                 </div>
                             </div>
 
@@ -6453,9 +6442,9 @@
                                 <div class="grid grid-cols-2 gap-1.5">
                                     <div>
                                         <span class="input-label text-[10px]">{{ t('Line Width') }} <help-tip id="help-linear-axis-line-width" :text="t('Line width of the scale bar or ruler.')"></help-tip></span>
-                                        <auto-value-field :visible="autoValueVisible(adv.scale_stroke_width, 'scaleStrokeWidth')" :text="autoValueText('scaleStrokeWidth')">
-                                            <input type="number" v-model.number="adv.scale_stroke_width" v-blank-null class="form-input form-input-compact auto-value-input" :aria-label="t('Linear scale line width')" aria-describedby="help-linear-axis-line-width" :disabled="!semanticMutationAvailable">
-                                        </auto-value-field>
+                                        <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                            <input type="number" v-model.number="adv.scale_stroke_width" v-blank-null class="form-input form-input-compact auto-value-input" :aria-label="t('Linear scale line width')" aria-describedby="help-linear-axis-line-width" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('scaleStrokeWidth')">
+                                        </span>
                                     </div>
                                     <div>
                                         <span class="input-label text-[10px]">{{ t('Scale Line Color') }} <help-tip id="help-linear-axis-scale-line-color" :text="t('Use Auto for the configured default, None to hide the line, or Color for an explicit value.')"></help-tip></span>
@@ -6502,32 +6491,32 @@
                                 <div class="grid grid-cols-2 gap-1.5">
                                     <div>
                                         <span class="input-label text-[10px]">{{ t('Scale Font Size') }} <help-tip id="help-linear-axis-scale-font-size" :text="t('Font size for the simple bar scale label.')"></help-tip></span>
-                                        <auto-value-field :visible="autoValueVisible(adv.scale_font_size, 'scaleFontSize')" :text="autoValueText('scaleFontSize')">
+                                        <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
                                             <input
                                                 type="number"
                                                 v-committed-value="optionalNumberInputValue(adv.scale_font_size)"
                                                 @input="setLinearScaleFontSize($event.target.value)"
                                                 class="form-input form-input-compact auto-value-input"
-                                                :aria-label="t('Linear scale font size')" aria-describedby="help-linear-axis-scale-font-size" :disabled="!semanticMutationAvailable">
-                                        </auto-value-field>
+                                                :aria-label="t('Linear scale font size')" aria-describedby="help-linear-axis-scale-font-size" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('scaleFontSize')">
+                                        </span>
                                     </div>
                                     <div>
                                         <span class="input-label text-[10px]">{{ t('Ruler Label Font Size') }} <help-tip id="help-linear-axis-ruler-label-font-size" :text="t('Font size for ruler tick labels, including rulers drawn on record axes.')"></help-tip></span>
-                                        <auto-value-field :visible="autoValueVisible(adv.ruler_label_font_size, 'rulerLabelFontSize')" :text="autoValueText('rulerLabelFontSize')">
+                                        <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
                                             <input
                                                 type="number"
                                                 v-committed-value="optionalNumberInputValue(adv.ruler_label_font_size)"
                                                 @input="setLinearRulerLabelFontSize($event.target.value)"
                                                 :disabled="!semanticMutationAvailable || (linearTypographyLinked)"
                                                 class="form-input form-input-compact auto-value-input disabled:opacity-50 disabled:cursor-not-allowed"
-                                                :aria-label="t('Linear ruler label font size')" aria-describedby="help-linear-axis-ruler-label-font-size">
-                                        </auto-value-field>
+                                                :aria-label="t('Linear ruler label font size')" aria-describedby="help-linear-axis-ruler-label-font-size" v-hint-width :placeholder="autoValueText('rulerLabelFontSize')">
+                                        </span>
                                     </div>
                                     <div v-if="form.scale_style === 'ruler'">
                                         <span class="input-label text-[10px]">{{ t('Interval') }} <help-tip id="help-linear-axis-interval" :text="t('Manual tick interval for Ruler scale style in bp (must be > 0). Leave blank to calculate automatically.')"></help-tip></span>
-                                        <auto-value-field :visible="autoValueVisible(adv.scale_interval, 'scaleInterval')" :text="autoValueText('scaleInterval')">
-                                            <input type="number" min="1" step="1" v-model.number="adv.scale_interval" v-blank-null class="form-input form-input-compact auto-value-input" :aria-label="t('Linear ruler interval')" aria-describedby="help-linear-axis-interval" :disabled="!semanticMutationAvailable">
-                                        </auto-value-field>
+                                        <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                            <input type="number" min="1" step="1" v-model.number="adv.scale_interval" v-blank-null class="form-input form-input-compact auto-value-input" :aria-label="t('Linear ruler interval')" aria-describedby="help-linear-axis-interval" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('scaleInterval')">
+                                        </span>
                                     </div>
                                     <div v-if="form.scale_style === 'ruler'">
                                         <span class="input-label text-[10px]">{{ t('Ruler Label Color') }} <help-tip id="help-linear-axis-ruler-label-color" :text="t('Color of ruler tick labels.')"></help-tip></span>
@@ -6588,9 +6577,9 @@
                                     </div>
                                     <div>
                                         <span class="input-label text-[10px]">{{ t('Axis Stroke Width') }} <help-tip id="help-circular-axis-axis-stroke-width" :text="t('Width of the main axis line.')"></help-tip></span>
-                                        <auto-value-field :visible="autoValueVisible(adv.axis_stroke_width, 'axisStrokeWidth')" :text="autoValueText('axisStrokeWidth')">
-                                            <input type="number" v-model.number="adv.axis_stroke_width" v-blank-null :aria-label="t('Axis Stroke Width')" aria-describedby="help-circular-axis-axis-stroke-width" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable">
-                                        </auto-value-field>
+                                        <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                            <input type="number" v-model.number="adv.axis_stroke_width" v-blank-null :aria-label="t('Axis Stroke Width')" aria-describedby="help-circular-axis-axis-stroke-width" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('axisStrokeWidth')">
+                                        </span>
                                     </div>
                                 </div>
                                 <fieldset
@@ -6599,15 +6588,15 @@
                                     class="grid grid-cols-2 gap-1.5 min-w-0">
                                     <div>
                                         <span class="input-label text-[10px]">{{ t('Scale Interval') }} <help-tip id="help-circular-axis-scale-interval" :text="t('Manual scale interval for circular mode (in bp; must be > 0). Overrides automatic calculation.')"></help-tip></span>
-                                        <auto-value-field :visible="autoValueVisible(adv.scale_interval, 'scaleInterval')" :text="autoValueText('scaleInterval')">
-                                            <input type="number" min="1" step="1" v-model.number="adv.scale_interval" v-blank-null class="form-input form-input-compact auto-value-input" :aria-label="t('Circular scale interval')" aria-describedby="help-circular-axis-scale-interval" :disabled="!semanticMutationAvailable">
-                                        </auto-value-field>
+                                        <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                            <input type="number" min="1" step="1" v-model.number="adv.scale_interval" v-blank-null class="form-input form-input-compact auto-value-input" :aria-label="t('Circular scale interval')" aria-describedby="help-circular-axis-scale-interval" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('scaleInterval')">
+                                        </span>
                                     </div>
                                     <div>
                                         <span class="input-label text-[10px]">{{ t('Tick Label Font Size') }} <help-tip id="help-circular-axis-tick-label-font-size" :text="t('Font size for circular tick labels. Leave blank to use the default size.')"></help-tip></span>
-                                        <auto-value-field :visible="autoValueVisible(adv.tick_label_font_size, 'tickLabelFontSize')" :text="autoValueText('tickLabelFontSize')">
-                                            <input type="number" v-model.number="adv.tick_label_font_size" v-blank-null class="form-input form-input-compact auto-value-input" :aria-label="t('Circular tick label font size')" aria-describedby="help-circular-axis-tick-label-font-size" :disabled="!semanticMutationAvailable">
-                                        </auto-value-field>
+                                        <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                            <input type="number" v-model.number="adv.tick_label_font_size" v-blank-null class="form-input form-input-compact auto-value-input" :aria-label="t('Circular tick label font size')" aria-describedby="help-circular-axis-tick-label-font-size" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('tickLabelFontSize')">
+                                        </span>
                                     </div>
                                 </fieldset>
                             </div>
@@ -6624,15 +6613,15 @@
                             <div class="grid grid-cols-3 gap-1.5">
                                 <div data-setting="dinucleotide-window">
                                     <span class="input-label text-[10px]">{{ t('Window') }} <setting-note id="gc-window-timing" setting="dinucleotide-window"></setting-note> <help-tip id="help-gc-window" :text="t('Window size for GC content/skew. Default: 1 kb (<1 Mb), 10 kb (<10 Mb), 100 kb (<100 Mb), 1 Mb (>=100 Mb), and at most a tenth of the drawn length.')"></help-tip></span>
-                                    <auto-value-field :visible="autoValueVisible(adv.window_size, 'dinucleotideWindow')" :text="autoValueText('dinucleotideWindow')">
-                                        <input type="number" min="1" step="1" v-model.number="adv.window_size" v-blank-null :aria-label="t('Window')" aria-describedby="help-gc-window gc-window-timing" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable">
-                                    </auto-value-field>
+                                    <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                        <input type="number" min="1" step="1" v-model.number="adv.window_size" v-blank-null :aria-label="t('Window')" aria-describedby="help-gc-window gc-window-timing" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('dinucleotideWindow')">
+                                    </span>
                                 </div>
                                 <div>
                                     <span class="input-label text-[10px]">{{ t('Step') }} <help-tip id="help-gc-step" :text="t('Step size for GC content/skew. Default: 100 bp (<1 Mb), 1 kb (<10 Mb), 10 kb (<100 Mb), 100 kb (>=100 Mb), and at most a tenth of the Auto window.')"></help-tip></span>
-                                    <auto-value-field :visible="autoValueVisible(adv.step_size, 'dinucleotideStep')" :text="autoValueText('dinucleotideStep')">
-                                        <input type="number" min="1" step="1" v-model.number="adv.step_size" v-blank-null :aria-label="t('Step')" aria-describedby="help-gc-step" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable">
-                                    </auto-value-field>
+                                    <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                        <input type="number" min="1" step="1" v-model.number="adv.step_size" v-blank-null :aria-label="t('Step')" aria-describedby="help-gc-step" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('dinucleotideStep')">
+                                    </span>
                                 </div>
                                 <div>
                                     <span class="input-label text-[10px]">{{ t('Dinucleotide') }} <help-tip id="help-gc-dinucleotide" :text="t('Dinucleotide to use (e.g., \'GC\'). Default is \'GC\'.')"></help-tip></span>
@@ -6693,9 +6682,9 @@
                                     </div>
                                     <div>
                                         <span class="input-label text-[10px]">{{ t('Tick Font Size') }} <help-tip id="help-gc-tick-font" :text="t('Font size for GC content percent tick labels. Leave blank for auto.')"></help-tip></span>
-                                        <auto-value-field :visible="autoValueVisible(adv.gc_content_tick_font_size, 'gcTickFont')" :text="autoValueText('gcTickFont')">
-                                            <input type="number" min="0.01" step="0.5" v-model.number="adv.gc_content_tick_font_size" v-blank-null :aria-label="t('Tick Font Size')" aria-describedby="help-gc-tick-font" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable">
-                                        </auto-value-field>
+                                        <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                            <input type="number" min="0.01" step="0.5" v-model.number="adv.gc_content_tick_font_size" v-blank-null :aria-label="t('Tick Font Size')" aria-describedby="help-gc-tick-font" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('gcTickFont')">
+                                        </span>
                                     </div>
                                 </div>
                             </div>
@@ -6703,9 +6692,9 @@
                             <template v-if="mode === 'linear'">
                                 <div>
                                     <span class="input-label text-[10px]">{{ t('GC Height') }} <help-tip id="help-gc-gc-height" :text="t('Height of the linear GC content and GC skew tracks. Applies to whichever of those tracks are enabled when the diagram is generated.')"></help-tip></span>
-                                    <auto-value-field :visible="autoValueVisible(adv.gc_height, 'linearGcHeight')" :text="autoValueText('linearGcHeight')">
-                                        <input type="number" v-model.number="adv.gc_height" v-blank-null :aria-label="t('GC Height')" aria-describedby="help-gc-gc-height" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable">
-                                    </auto-value-field>
+                                    <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                        <input type="number" v-model.number="adv.gc_height" v-blank-null :aria-label="t('GC Height')" aria-describedby="help-gc-gc-height" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('linearGcHeight')">
+                                    </span>
                                 </div>
                             </template>
 
@@ -6714,29 +6703,29 @@
                                     <template v-if="!form.suppress_gc">
                                         <div>
                                             <span class="input-label text-[10px]">{{ t('GC Content Width') }} <help-tip id="help-gc-gc-content-width" :text="t('GC content track width in px.')"></help-tip></span>
-                                            <auto-value-field :visible="autoValueVisible(adv.gc_content_width_circular, 'circularGcWidth')" :text="autoValueText('circularGcWidth')">
-                                                <input type="number" min="0.01" step="0.5" v-model.number="adv.gc_content_width_circular" v-blank-null :disabled="!semanticMutationAvailable || (adv.circular_track_slots_enabled)" :title="adv.circular_track_slots_enabled ? t('Custom stack geometry is active. Use the Dinucleotide content row width, or Reset to copy this value into the stack.') : ''" :aria-label="t('GC Content Width')" aria-describedby="help-gc-gc-content-width" class="form-input form-input-compact auto-value-input">
-                                            </auto-value-field>
+                                            <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                                <input type="number" min="0.01" step="0.5" v-model.number="adv.gc_content_width_circular" v-blank-null :disabled="!semanticMutationAvailable || (adv.circular_track_slots_enabled)" :title="adv.circular_track_slots_enabled ? t('Custom stack geometry is active. Use the Dinucleotide content row width, or Reset to copy this value into the stack.') : ''" :aria-label="t('GC Content Width')" aria-describedby="help-gc-gc-content-width" class="form-input form-input-compact auto-value-input" v-hint-width :placeholder="autoValueText('circularGcWidth')">
+                                            </span>
                                         </div>
                                         <div>
                                             <span class="input-label text-[10px]">{{ t('GC Content Radius') }} <help-tip id="help-gc-gc-content-radius" :text="t('GC content center radius as a ratio of the base circular radius (1.0 = base radius).')"></help-tip></span>
-                                            <auto-value-field :visible="autoValueVisible(adv.gc_content_radius_circular, 'circularGcRadius')" :text="autoValueText('circularGcRadius')">
-                                                <input type="number" min="0.01" step="0.01" v-model.number="adv.gc_content_radius_circular" v-blank-null :disabled="!semanticMutationAvailable || (adv.circular_track_slots_enabled)" :title="adv.circular_track_slots_enabled ? t('Custom stack geometry is active. Use the Dinucleotide content row radius, or Reset to copy this value into the stack.') : ''" :aria-label="t('GC Content Radius')" aria-describedby="help-gc-gc-content-radius" class="form-input form-input-compact auto-value-input">
-                                            </auto-value-field>
+                                            <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                                <input type="number" min="0.01" step="0.01" v-model.number="adv.gc_content_radius_circular" v-blank-null :disabled="!semanticMutationAvailable || (adv.circular_track_slots_enabled)" :title="adv.circular_track_slots_enabled ? t('Custom stack geometry is active. Use the Dinucleotide content row radius, or Reset to copy this value into the stack.') : ''" :aria-label="t('GC Content Radius')" aria-describedby="help-gc-gc-content-radius" class="form-input form-input-compact auto-value-input" v-hint-width :placeholder="autoValueText('circularGcRadius')">
+                                            </span>
                                         </div>
                                     </template>
                                     <template v-if="!form.suppress_skew">
                                         <div>
                                             <span class="input-label text-[10px]">{{ t('GC Skew Width') }} <help-tip id="help-gc-gc-skew-width" :text="t('GC skew track width in px.')"></help-tip></span>
-                                            <auto-value-field :visible="autoValueVisible(adv.gc_skew_width_circular, 'circularSkewWidth')" :text="autoValueText('circularSkewWidth')">
-                                                <input type="number" min="0.01" step="0.5" v-model.number="adv.gc_skew_width_circular" v-blank-null :disabled="!semanticMutationAvailable || (adv.circular_track_slots_enabled)" :title="adv.circular_track_slots_enabled ? t('Custom stack geometry is active. Use the Dinucleotide skew row width, or Reset to copy this value into the stack.') : ''" :aria-label="t('GC Skew Width')" aria-describedby="help-gc-gc-skew-width" class="form-input form-input-compact auto-value-input">
-                                            </auto-value-field>
+                                            <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                                <input type="number" min="0.01" step="0.5" v-model.number="adv.gc_skew_width_circular" v-blank-null :disabled="!semanticMutationAvailable || (adv.circular_track_slots_enabled)" :title="adv.circular_track_slots_enabled ? t('Custom stack geometry is active. Use the Dinucleotide skew row width, or Reset to copy this value into the stack.') : ''" :aria-label="t('GC Skew Width')" aria-describedby="help-gc-gc-skew-width" class="form-input form-input-compact auto-value-input" v-hint-width :placeholder="autoValueText('circularSkewWidth')">
+                                            </span>
                                         </div>
                                         <div>
                                             <span class="input-label text-[10px]">{{ t('GC Skew Radius') }} <help-tip id="help-gc-gc-skew-radius" :text="t('GC skew center radius as a ratio of the base circular radius (1.0 = base radius).')"></help-tip></span>
-                                            <auto-value-field :visible="autoValueVisible(adv.gc_skew_radius_circular, 'circularSkewRadius')" :text="autoValueText('circularSkewRadius')">
-                                                <input type="number" min="0.01" step="0.01" v-model.number="adv.gc_skew_radius_circular" v-blank-null :disabled="!semanticMutationAvailable || (adv.circular_track_slots_enabled)" :title="adv.circular_track_slots_enabled ? t('Custom stack geometry is active. Use the Dinucleotide skew row radius, or Reset to copy this value into the stack.') : ''" :aria-label="t('GC Skew Radius')" aria-describedby="help-gc-gc-skew-radius" class="form-input form-input-compact auto-value-input">
-                                            </auto-value-field>
+                                            <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                                <input type="number" min="0.01" step="0.01" v-model.number="adv.gc_skew_radius_circular" v-blank-null :disabled="!semanticMutationAvailable || (adv.circular_track_slots_enabled)" :title="adv.circular_track_slots_enabled ? t('Custom stack geometry is active. Use the Dinucleotide skew row radius, or Reset to copy this value into the stack.') : ''" :aria-label="t('GC Skew Radius')" aria-describedby="help-gc-gc-skew-radius" class="form-input form-input-compact auto-value-input" v-hint-width :placeholder="autoValueText('circularSkewRadius')">
+                                            </span>
                                         </div>
                                     </template>
                                 </div>

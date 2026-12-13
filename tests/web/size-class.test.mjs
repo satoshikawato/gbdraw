@@ -530,7 +530,7 @@ test('the Feature density Window and Step notes follow the shared Auto size vect
   // The Feature density fields of index.html show these notes.
   const html = readFileSync(new URL('../../gbdraw/web/index.html', import.meta.url), 'utf8');
   for (const [field, key] of [['window', 'featureDensityWindow'], ['step', 'featureDensityStep']]) {
-    assert.match(html, new RegExp(`autoValueVisible\\(track\\.${field}, '${key}'\\)" :text="autoValueText\\('${key}'\\)"`), field);
+    assert.match(html, new RegExp(`v-committed-value="track\\.${field} \\?\\? ''"[^>]* :placeholder="autoValueText\\('${key}'\\)"`), field);
   }
 });
 

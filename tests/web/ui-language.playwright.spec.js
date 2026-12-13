@@ -1034,7 +1034,8 @@ const controlFit = (page) => page.evaluate(() => {
     element.remove();
     return read;
   };
-  const placeholders = [...document.querySelectorAll('.auto-value-placeholder')].filter((span) => span.getClientRects().length > 0);
+  // An empty field's automatic value is its hint (OV-4015), ended with an ellipsis by `input:placeholder-shown`.
+  const placeholders = [...document.querySelectorAll('.auto-value-input:placeholder-shown')].filter((field) => field.getClientRects().length > 0);
   // The classes a track slot's Auto hint has in the markup: its ellipsis comes from the shared `truncate` rule.
   const slot = probe('span', 'track-slot-auto-placeholder truncate');
   const select = getComputedStyle(document.querySelector('header select[data-ui-language]'));
@@ -1042,7 +1043,7 @@ const controlFit = (page) => page.evaluate(() => {
     buttons: buttons.length,
     wrappedButtons: buttons.filter((button) => lines(button) > 1).map((button) => button.textContent.trim()),
     placeholders: placeholders.length > 0,
-    placeholderBoxes: [...new Set([...placeholders.map((span) => getComputedStyle(span)), slot].map((style) => `${style.display}/${style.textOverflow}`))],
+    placeholderBoxes: [...new Set([...placeholders.map((field) => getComputedStyle(field)), slot].map((style) => `${style.display}/${style.textOverflow}`))],
     selectOverflow: select.textOverflow,
     buttonBreak: probe('button', '').wordBreak,
     breakAll: probe('h2', 'break-all').wordBreak,
