@@ -24,6 +24,8 @@ runs:
       run: |
         # Seed apt with cached .deb files; apt checks each against the signed index.
         sudo cp -t /var/cache/apt/archives/ ~/.cache/playwright-apt/*.deb 2>/dev/null || true
+        # An unneeded third-party apt source that fails `apt-get update` fails the install; keep only the Ubuntu archive.
+        sudo find /etc/apt/sources.list.d -mindepth 1 -maxdepth 1 ! -name ubuntu.sources -exec mv -t "$RUNNER_TEMP" {} + 2>/dev/null || true
         case "$PLAYWRIGHT_RUNNER" in
           npx) npx playwright install --with-deps chromium ;;
           python) python -m playwright install --with-deps chromium ;;
