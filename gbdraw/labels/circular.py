@@ -14,7 +14,7 @@ from typing import Any, Literal, NamedTuple, TypeAlias, get_args
 
 from .filtering import label_filter_maps
 from .circular_candidates import build_circular_label_candidates
-from .circular_leaders import chosen_contact_end, leader_polyline
+from .circular_leaders import chosen_contact_end, leader_polyline, leader_segments
 from .circular_packer import PACKER_LOOKS, BoxOffsets, PackerLook, SideRules, pack_side
 from .circular_radial import place_radial_labels
 from .circular_capacity import (
@@ -922,7 +922,7 @@ def _optimize_top_bottom_leader_start_points(labels: list[CircularLabel], total_
 
         label["leader_start_x"] = float(best_coord)
         label["leader_start_y"] = fixed
-        segments[idx] = _leader_segments(label)
+        segments[idx] = list(leader_segments(label))
 
     return labels
 
@@ -1011,28 +1011,9 @@ def _label_bbox_rect(label: CircularLabel, total_length: int, margin_px: float) 
     return min_x, min_y, max_x, max_y
 
 
-def _leader_segments(label: CircularLabel) -> list[tuple[tuple[float, float], tuple[float, float]]]:
-    """Return two leader segments drawn for non-embedded circular labels."""
-    middle_x = float(label.get("middle_x", 0.0))
-    middle_y = float(label.get("middle_y", 0.0))
-    leader_start_x = float(label.get("leader_start_x", label.get("start_x", 0.0)))
-    leader_start_y = float(label.get("leader_start_y", label.get("start_y", 0.0)))
-    feature_anchor_x = float(label.get("feature_anchor_x", label.get("feature_middle_x", 0.0)))
-    feature_anchor_y = float(label.get("feature_anchor_y", label.get("feature_middle_y", 0.0)))
-    middle_point = (middle_x, middle_y)
-    return [
-        (middle_point, (leader_start_x, leader_start_y)),
-        (middle_point, (feature_anchor_x, feature_anchor_y)),
-    ]
-
-
 def _primary_leader_segment(label: CircularLabel) -> tuple[tuple[float, float], tuple[float, float]]:
-    """Return the primary leader segment (middle -> leader-start) for line-cross checks."""
-    middle_x = float(label.get("middle_x", 0.0))
-    middle_y = float(label.get("middle_y", 0.0))
-    leader_start_x = float(label.get("leader_start_x", label.get("start_x", 0.0)))
-    leader_start_y = float(label.get("leader_start_y", label.get("start_y", 0.0)))
-    return ((middle_x, middle_y), (leader_start_x, leader_start_y))
+    """The primary leader segment (elbow -> label) of the drawn leader, for line-cross checks."""
+    return leader_segments(label)[-1]
 
 
 def _build_label_leader_collision_geometry(
@@ -1045,7 +1026,7 @@ def _build_label_leader_collision_geometry(
 ]:
     """Precompute per-label rectangles and leader segments used by collision checks."""
     rects = [_label_bbox_rect(label, total_length, margin_px=margin_px) for label in labels]
-    segments = [_leader_segments(label) for label in labels]
+    segments = [list(leader_segments(label)) for label in labels]
     return rects, segments
 
 
@@ -1285,7 +1266,7 @@ def _count_local_leader_line_collisions(
     if candidate_segments is not None:
         target_segments = candidate_segments
     elif candidate is not None:
-        target_segments = _leader_segments(candidate)
+        target_segments = list(leader_segments(candidate))
     else:
         target_segments = segments[idx]
     collision_count = 0
@@ -1683,7 +1664,7 @@ class _LeaderReachIndexes:
 
         The leaders run from the label to its middle point and on to its feature anchor, which do not move.
         """
-        middle_point, feature_anchor_point = _leader_segments(label)[1]
+        *route, middle_point, _contact = leader_polyline(label)
         pad = self.pad
         return (
             self.text.touching(_label_reach_box(label, pad, anchors=sweep_points), skip=idx),
@@ -1691,7 +1672,7 @@ class _LeaderReachIndexes:
                 _label_reach_box(label, pad, anchors=sweep_points, points=[middle_point]), skip=idx
             ),
             self.collision.touching(
-                _label_reach_box(label, pad, anchors=sweep_points, points=[middle_point, feature_anchor_point]),
+                _label_reach_box(label, pad, anchors=sweep_points, points=[*route, middle_point]),
                 skip=idx,
             ),
         )
@@ -1835,7 +1816,7 @@ class _LeaderCandidateSearch:
         candidate["leader_start_x"] = float(leader_start_x)
         candidate["leader_start_y"] = float(leader_start_y)
         candidate_rect = _label_bbox_rect(candidate, total_length, margin_px=margin_px)
-        candidate_segments = _leader_segments(candidate)
+        candidate_segments = list(leader_segments(candidate))
         candidate_primary_segment = _primary_leader_segment(candidate)
 
         # Same rejections as counting everything first: a count only has to be exact
@@ -5856,14 +5837,21 @@ def prepare_label_list(
                 factors: list[float] = calculate_feature_position_factors_circular(
                     total_length, coordinate_strand, track_ratio, cds_ratio, offset, track_type, strandedness, track_id
                 )
-                feature_inner_radius = radius * min(float(factors[0]), float(factors[2]))
-                feature_center_radius = radius * float(factors[1])
-                feature_outer_radius = radius * max(float(factors[0]), float(factors[2]))
+                feature_inner_radius, feature_center_radius, feature_outer_radius = (
+                    radius * min(float(factors[0]), float(factors[2])),
+                    radius * float(factors[1]),
+                    radius * max(float(factors[0]), float(factors[2])),
+                )
+                # Without slot lanes the feature's own lane is its band.
+                band_inner_radius, band_outer_radius = feature_inner_radius, feature_outer_radius
             else:
                 lane = feature_layout.lane_for_track_id(int(track_id))
-                feature_inner_radius = float(lane.inner_px)
-                feature_center_radius = float(lane.center_px)
-                feature_outer_radius = float(lane.outer_px)
+                feature_inner_radius, feature_center_radius, feature_outer_radius = (
+                    float(lane.inner_px), float(lane.center_px), float(lane.outer_px)
+                )
+                band_inner_radius, band_outer_radius = (
+                    float(feature_layout.all_band_px.inner_px), float(feature_layout.all_band_px.outer_px)
+                )
             # The laid-out box, ``CIRCULAR_LABEL_GAP_EM`` included: the 1.1x embed test reads the same width as
             # the placer and the fit count, so the gap is part of deciding which labels go inside their feature.
             # It holds at the lane centre the label is drawn on (``feature_center_radius_px``): measured at the
@@ -5960,6 +5948,8 @@ def prepare_label_list(
                 "feature_inner_radius_px": feature_inner_radius,
                 "feature_center_radius_px": feature_center_radius,
                 "feature_outer_radius_px": feature_outer_radius,
+                "band_inner_radius_px": band_inner_radius,
+                "band_outer_radius_px": band_outer_radius,
                 "track_preset": track_type,
                 "width_px": bbox_width_px,
                 "height_px": bbox_height_px,

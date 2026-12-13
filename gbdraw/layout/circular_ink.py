@@ -250,10 +250,22 @@ def stroke_meets_ink(start: tuple[float, float], end: tuple[float, float], half_
     each asked whether the stroke and the paint share a radius on it."""
 
     stroke = CircularInkPolygon.segment(start, end, half_width)
+    # Cheap exact rejection: the stroke lies between these radii, and a ring paints only between its own.
+    farthest = max(math.hypot(x, y) for x, y in stroke.points)
+    if ink.nearest_px > farthest:
+        return False
+    if isinstance(ink, CircularInkRing) and ink.band.outer_px < stroke.nearest_px:
+        return False
     corners = stroke.ray_turns()
     middle = float(_turns_of(np.array([math.atan2(0.5 * (start[1] + end[1]), 0.5 * (start[0] + end[0]))]))[0])
     relative = np.mod(corners - middle + 0.5, 1.0) - 0.5
     low, high = middle + float(relative.min()), middle + float(relative.max())
+    if isinstance(ink, CircularInkRing) and ink.end_turn - ink.start_turn < 1.0:
+        # The ring paints only on its arc: no ray of the stroke reaches it when the arcs do not overlap.
+        arc_start = (ink.start_turn - low) % 1.0
+        arc_end = arc_start + ((ink.end_turn - ink.start_turn) % 1.0)
+        if arc_start > high - low and arc_end < 1.0:
+            return False
     # The end rays meet the stroke only at its corners: rays strictly between them carry the comparison.
     turns = np.linspace(low, high, max(2, int(math.ceil((high - low) / _RAY_STEP_TURNS)) + 1) + 2)[1:-1]
     edges = np.mod(ink.ray_turns() - low, 1.0) + low

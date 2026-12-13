@@ -168,8 +168,13 @@ def chosen_contact_end(label: CircularLabel, total_length: int) -> Point | None:
     return contact_end(label, box, (float(contact[0]), float(contact[1])))
 
 
-def leader_polyline(label: CircularLabel) -> tuple[Point, Point, Point]:
-    """Return the drawn leader polyline: feature anchor -> elbow -> label contact."""
+def leader_polyline(label: CircularLabel) -> tuple[Point, ...]:
+    """The drawn leader polyline: feature anchor -> (bend) -> elbow -> label contact.
+
+    The one owner of a leader's route: the drawer draws it, and the placement, fit and repair checks, the label ink
+    and the scale backing read it. A radial leader runs straight out at its feature's angle to its ``leader_bend``
+    (OV-3841); a leader without one runs straight from its feature to its elbow.
+    """
 
     feature = (
         float(label.get("feature_anchor_x", label.get("feature_middle_x", 0.0))),
@@ -180,14 +185,17 @@ def leader_polyline(label: CircularLabel) -> tuple[Point, Point, Point]:
         float(label.get("leader_start_x", label.get("start_x", 0.0))),
         float(label.get("leader_start_y", label.get("start_y", 0.0))),
     )
+    bend = label.get("leader_bend")
+    if bend is not None:
+        return (feature, (float(bend[0]), float(bend[1])), elbow, contact)
     return (feature, elbow, contact)
 
 
-def leader_segments(label: CircularLabel) -> tuple[LeaderSegment, LeaderSegment]:
-    """Return the two segments of the drawn leader polyline."""
+def leader_segments(label: CircularLabel) -> tuple[LeaderSegment, ...]:
+    """The straight parts of the drawn leader polyline, from the feature to the label; the last one ends on the label."""
 
-    feature, elbow, contact = leader_polyline(label)
-    return ((feature, elbow), (elbow, contact))
+    points = leader_polyline(label)
+    return tuple(zip(points, points[1:]))
 
 
 def leader_crossing_count(labels: Sequence[CircularLabel], *, limit: int | None = None) -> int:

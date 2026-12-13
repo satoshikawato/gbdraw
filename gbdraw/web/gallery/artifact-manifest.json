@@ -18,7 +18,7 @@
   "files": {
     "gallery/examples.json": {
       "bytes": 35697,
-      "sha256": "6d344daf86cf9ad69a61627b6655d8536afcc475bbe744fadd40699d38c0a169"
+      "sha256": "61fb043d130ed61441e96cdeab7e9539246b4106afa376ef25de232f236eecf9"
     },
     "gallery/examples/BGC0000708-BGC0000713.svg": {
       "bytes": 1320281,
@@ -65,8 +65,8 @@
       "sha256": "12e3cc7c9e94e58fd3c0b0533f4a072dbe8894788c2450e1dcbb7511e6322969"
     },
     "gallery/examples/tobacco-chloroplast.svg": {
-      "bytes": 1393292,
-      "sha256": "0c177017f4081e02c8c4d80d1e84f1e9f42c22164ad4427b68a9d8a3c958e3ca"
+      "bytes": 1416149,
+      "sha256": "9447c704c0f4347d8c982174d3cd053bf450fe1b0b0f6341188482f209773d79"
     },
     "gallery/examples/vibrio-harveyi-group-collinear.svg": {
       "bytes": 14498595,
@@ -121,8 +121,8 @@
       "sha256": "6fd6eab85bc6d0adbbc0e3a5769112ff92ae2cf70ec3927009b94a9d4a8e88ea"
     },
     "gallery/sessions/tobacco-chloroplast.gbdraw": {
-      "bytes": 189834,
-      "sha256": "26b453a511a64b29956ffcfea5ddc5fdd74f37fab5accbcb6e9611696aad6e9a"
+      "bytes": 193800,
+      "sha256": "943f3c4ad91a2da644dd22043d37053e09e7f4d55e623c5baf41619501a24cc9"
     },
     "gallery/sessions/vibrio-harveyi-group-collinear.gbdraw": {
       "bytes": 21125185,
@@ -177,8 +177,8 @@
       "sha256": "29507cb0e4947c4e58b1220a5ba383914ba79e41b1b3703caf315b15e6fbec97"
     },
     "gallery/sources/tobacco-chloroplast.svg": {
-      "bytes": 218225,
-      "sha256": "9f1f9dca21467dd96b2955a0fe504b95e209d308b3a1a177bc7a3c864ef736e0"
+      "bytes": 241081,
+      "sha256": "eea6ec1f57fec793adeef763ea3ee10f26fcbf52c8367f2f8234f9433ced02d8"
     },
     "gallery/sources/vibrio-harveyi-group-collinear.svg": {
       "bytes": 4699876,
@@ -233,8 +233,8 @@
       "sha256": "bb9b788d85156e5a1ff110b53cd03dbb40329c7a01c0c7adcf2b999211b7ca83"
     },
     "gallery/thumbnails/tobacco-chloroplast.webp": {
-      "bytes": 20726,
-      "sha256": "159cbccb60a06c852a8841aab19d8370113f1ae9a05d3204e6986e5c47e305b1"
+      "bytes": 20882,
+      "sha256": "cdff1bc1a1d7d35a864c223572de03a42d3a77d90fabca334e9b52afe16b0258"
     },
     "gallery/thumbnails/vibrio-harveyi-group-collinear.webp": {
       "bytes": 7740,
