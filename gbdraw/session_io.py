@@ -14,7 +14,7 @@ import json
 import math
 import os
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -1030,10 +1030,14 @@ def _validate_circular_source_rows(rows: object, leaf: Callable[[object], None])
                 leaf(row[key])
 
 
-def _validate_linear_rows(rows: Iterable[object], value: Callable[[object], None]) -> None:
-    """Validate each Linear row's file bindings and its File card id."""
+def _validate_linear_rows(rows: object, value: Callable[[object], None]) -> None:
+    """Validate each Linear row's file bindings and its File card id.
 
-    for sequence in rows:
+    Rows that are not a list are no rows, as every reader of ``linearSeqs``
+    reads them (the Web's ``validateWebFileBindings`` too).
+    """
+
+    for sequence in rows if isinstance(rows, list) else []:
         if isinstance(sequence, Mapping):
             for slot in ("gb", "gff", "fasta", "depth", "blast"):
                 value(sequence.get(slot))

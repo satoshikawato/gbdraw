@@ -1416,3 +1416,16 @@ def test_a_session_request_schema_that_is_not_an_integer_keeps_its_reason(tmp_pa
 
     assert str(refused.value) == "renderRequest.schema must be an integer."
     assert _web_error(refused.value) == {"code": "INPUT_INVALID", "field": "schema", "reason": "INTEGER"}
+
+
+@pytest.mark.parametrize("rows", (True, None, {}, "rows"), ids=("true", "null", "object", "text"))
+def test_session_linear_rows_that_are_not_a_list_read_as_no_rows(tmp_path: Path, rows) -> None:
+    """As every other reader of ``linearSeqs`` reads them, the Web's included."""
+
+    def edit(data: dict) -> None:
+        data["webFiles"]["bindings"]["linearSeqs"] = rows
+
+    expected = load_session_document(_edited_v41_session(tmp_path, lambda data: None)).to_dict()["renderRequest"]
+    document = load_session_document(_edited_v41_session(tmp_path, edit))
+
+    assert document.to_dict()["renderRequest"] == expected
