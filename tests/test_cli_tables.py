@@ -450,3 +450,16 @@ def test_a_table_cell_over_the_csv_field_limit_is_refused_as_an_invalid_table(tm
         read_records_table(str(table))
 
     assert serialize_web_error(caught.value, operation="generate", stage="request-validation")["code"] == "TABLE_INVALID"
+
+
+@pytest.mark.parametrize("cell", ["a\x00b.gbk", "/a\x00b.gbk"])
+def test_a_path_cell_with_a_nul_character_is_refused_as_an_invalid_table(tmp_path: Path, cell: str) -> None:
+    from gbdraw.web_support.error_adapter import serialize_web_error
+
+    table = tmp_path / "records.tsv"
+    table.write_text(f"gbk\n{cell}\n", encoding="utf-8")
+
+    with pytest.raises(ValidationError, match="NUL") as caught:
+        read_records_table(str(table))
+
+    assert serialize_web_error(caught.value, operation="generate", stage="request-validation")["code"] == "TABLE_INVALID"

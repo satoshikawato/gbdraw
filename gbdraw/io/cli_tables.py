@@ -911,6 +911,10 @@ def _comparison_sequence_cell_parts(table_path: Path, raw: str) -> list[str]:
 
 
 def _resolve_table_path(table_path: Path, raw_value: str) -> str:
+    if "\x00" in raw_value:  # No file system path holds one; Path.resolve and open raise ValueError.
+        raise ValidationError(
+            f"{table_path}: the path {raw_value!r} contains a NUL character.", diagnostic={"code": "TABLE_INVALID"}
+        )
     candidate = Path(str(raw_value))
     if candidate.is_absolute():
         return str(candidate)
