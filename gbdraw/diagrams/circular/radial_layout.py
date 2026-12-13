@@ -148,8 +148,9 @@ class _KeptInsideSlot:
 class PlacementWindow:
     inner_px: float
     outer_px: float
-    # The reserved band (tick labels) may reach below inner_px to this edge of
-    # a pinned row, as it may touch the row below it in top-down packing.
+    # The reserved band (tick labels) may reach below inner_px down to this edge: inside, the edge of a pinned row,
+    # as it may touch the row below it in top-down packing; outside, the axis gap's edge, which the reserved band
+    # keeps as the inside rows' reserved bands keep it (OV-4105).
     reserved_inner_px: float | None = None
     # The room kept below inner_px for the inside rows placed after this window's rows, and those rows.
     kept_inside_px: float = 0.0
@@ -1186,6 +1187,15 @@ def _place_outside_auto(
                 and resolved.packing_band_px.outer_px > placement_window.outer_px + LAYOUT_EPSILON
             ):
                 break
+            reserved_inner = placement_window.reserved_inner_px
+            if (
+                resolved.reserved_band_px is not None
+                and reserved_inner is not None
+                and resolved.reserved_band_px.inner_px < reserved_inner - LAYOUT_EPSILON
+            ):
+                # Labels that face the axis keep the axis gap from its line, as the row's own band does (OV-4105).
+                anchor_offset += float(reserved_inner) - float(resolved.reserved_band_px.inner_px)
+                continue
             if resolved.reserved_band_px is not None:
                 conflict = _reserved_overlap_any(resolved.reserved_band_px, occupied)
                 if conflict is not None:
@@ -1749,7 +1759,9 @@ def _place_outside_auto_stack_group(
             intent,
             measure,
             occupied=working_occupied,
-            placement_window=PlacementWindow(working_inner, float(placement_window.outer_px)),
+            placement_window=PlacementWindow(
+                working_inner, float(placement_window.outer_px), reserved_inner_px=placement_window.reserved_inner_px
+            ),
         )
         resolved_group.append(resolved)
         if _slot_reserves(intent) and resolved.reserved_band_px is not None:
@@ -2257,9 +2269,11 @@ def _outside_placement_window(
     start_pos: int,
     current_inner_intent: _RadialSlotIntent,
     outside_min_inner: float,
+    axis_edge_px: float,
     resolved_by_index: Mapping[int, CircularResolvedSlot],
 ) -> PlacementWindow:
-    """Window of an outside group; ``outside_intents`` run from the axis outward."""
+    """Window of an outside group; ``outside_intents`` run from the axis outward. The group's bands start at
+    ``outside_min_inner``; their reserved bands (labels that face the axis) at ``axis_edge_px``, the axis gap's edge."""
 
     outer_limit = float("inf")
     future_hard = _next_future_hard_slot(
@@ -2275,7 +2289,7 @@ def _outside_placement_window(
         outer_limit = float(future_hard_slot.packing_band_px.inner_px) - _gap_between_inner_outer_tracks(
             current_inner_intent, future_hard_intent
         )
-    return PlacementWindow(float(outside_min_inner), outer_limit)
+    return PlacementWindow(float(outside_min_inner), outer_limit, reserved_inner_px=float(axis_edge_px))
 
 
 class _RadialLayoutInputs(TypedDict):
@@ -2746,8 +2760,8 @@ class _RadialStack:
         self._place_pinned()
         self._bound_by_pinned_feature_rows()
         # The inside row next to the axis may carry a span's label room past the axis; then the inside rows are
-        # placed first and the outside rows keep out of that room. Otherwise the outside rows go first, as their
-        # reserved bands (outside tick labels) can reach inside.
+        # placed first and the outside rows keep out of that room. Otherwise the outside rows go first. Either way
+        # each side's reserved bands keep the axis gap (OV-4105).
         first_inside = next((intent for intent in self.ordered if intent.side == "inside"), None)
         inside_rows_first = first_inside is not None and bool(first_inside.span_label_rooms)
         if not inside_rows_first:
@@ -2839,6 +2853,7 @@ class _RadialStack:
                         outside_min_inner=_inner_limit_above_rows(
                             self.outside_min_inner, self.rows_below_outside, outside_group[0]
                         ),
+                        axis_edge_px=self.outside_min_inner,
                         resolved_by_index=self.resolved_by_index,
                     ),
                 )

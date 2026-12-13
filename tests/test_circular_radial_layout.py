@@ -1188,3 +1188,114 @@ def test_row_pinned_above_an_earlier_pinned_row_does_not_bound_the_rows_before_i
     by_id = {slot.id: slot.packing_band_px for slot in layout.slots}
     assert by_id["at_skew"].center_px == pytest.approx(135.0)
     assert by_id["features"].inner_px > by_id["at_skew"].outer_px
+
+
+def _drawn_layouts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, args: list[str]) -> list[CircularRadialLayout]:
+    """Draw a feature-less 7,269 bp record (with ``regions.tsv`` when the args name it) and return every radial
+    layout the drawing resolved."""
+
+    import gbdraw.diagrams.circular.assemble as assemble_module
+    from Bio import SeqIO
+    from Bio.Seq import Seq
+    from Bio.SeqRecord import SeqRecord
+
+    record = SeqRecord(Seq("ACGGTCAT" * 908 + "ACGGT"), id="r1", name="r1", description="r1")
+    record.annotations["molecule_type"] = "DNA"
+    record.annotations["topology"] = "circular"
+    SeqIO.write(record, tmp_path / "r1.gb", "genbank")
+    (tmp_path / "regions.tsv").write_text(
+        "set_id\tid\trecord\tstart\tend\twraps_origin\tmark\tlabel\n"
+        "regions\tregion1\tr1\t7113\t310\ttrue\tline\t\n"
+        "regions\tregion2\tr1\t6777\t95\ttrue\tline\t\n"
+        "regions\tregion3\tr1\t4909\t4912\tfalse\tline\tc\n",
+        encoding="utf-8",
+    )
+    layouts: list[CircularRadialLayout] = []
+    resolve = assemble_module.resolve_circular_radial_layout
+
+    def capture(*capture_args, **kwargs):
+        layout = resolve(*capture_args, **kwargs)
+        layouts.append(layout)
+        return layout
+
+    monkeypatch.setattr(assemble_module, "resolve_circular_radial_layout", capture)
+    circular_main(
+        [
+            "--gbk",
+            str(tmp_path / "r1.gb"),
+            "--labels",
+            "none",
+            "--no-gc",
+            "--no-skew",
+            "--hide_definition",
+            *args,
+            "-f",
+            "svg",
+            "-o",
+            str(tmp_path / "figure"),
+        ]
+    )
+    assert (tmp_path / "figure.svg").is_file()
+    return layouts
+
+
+@pytest.mark.parametrize(
+    ("slots", "axis_index"),
+    [
+        # A ticks row between the features and the axis, outside it: its labels face the axis (OV-4105).
+        (("features:features", "ticks:ticks"), "2"),
+        # The same row inside the axis, before the features: its labels face the axis too.
+        (("ticks:ticks", "features:features"), "0"),
+    ],
+)
+def test_tick_labels_that_face_the_axis_keep_off_its_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, slots: tuple[str, ...], axis_index: str
+) -> None:
+    slot_args = [arg for spec in slots for arg in ("--circular_track_slot", spec)]
+    layouts = _drawn_layouts(tmp_path, monkeypatch, [*slot_args, "--circular_track_axis_index", axis_index])
+
+    layout = layouts[-1]
+    axis_paint = layout.axis.paint_band_px
+    ticks = next(slot for slot in layout.slots if slot.id == "ticks")
+    reserved = ticks.reserved_band_px
+    assert reserved is not None
+    clearance = (
+        reserved.inner_px - axis_paint.outer_px if ticks.side == "outside" else axis_paint.inner_px - reserved.outer_px
+    )
+    # The labels keep the axis gap the ticks keep from the axis line.
+    assert clearance > 1.0
+
+
+def test_an_annotation_row_reserves_at_least_the_band_it_draws(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # OV-4107: the region marks stay inside their band, so the labels' reach past it was negative and the row
+    # reserved less than it draws; the ticks row was packed onto its outer lane.
+    layouts = _drawn_layouts(
+        tmp_path,
+        monkeypatch,
+        [
+            "--annotation_table",
+            str(tmp_path / "regions.tsv"),
+            "--circular_track_slot",
+            "features:features",
+            "--circular_track_slot",
+            "ticks:ticks",
+            "--circular_track_slot",
+            "regions:annotations@set_id=regions",
+            "--circular_track_axis_index",
+            "3",
+        ],
+    )
+
+    layout = layouts[-1]
+    regions = next(slot for slot in layout.slots if slot.id == "regions")
+    assert regions.draw_band_px is not None and regions.reserved_band_px is not None
+    assert regions.reserved_band_px.inner_px <= regions.draw_band_px.inner_px + 1e-6
+    assert regions.reserved_band_px.outer_px >= regions.draw_band_px.outer_px - 1e-6
+    for slot in layout.slots:
+        if slot.id != "regions" and slot.reserved_band_px is not None:
+            assert (
+                slot.reserved_band_px.inner_px >= regions.draw_band_px.outer_px - 1e-6
+                or slot.reserved_band_px.outer_px <= regions.draw_band_px.inner_px + 1e-6
+            ), slot.id

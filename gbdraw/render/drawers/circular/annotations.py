@@ -1347,7 +1347,8 @@ def circular_annotation_label_room(
     covers_slots: bool = False,
 ) -> CircularLabelRoom:
     """How far the record's labels reach beyond the slot's ``band`` on their side (outward, or inward on an
-    ``inside`` slot), ``label_offset`` beyond the letters included, so the next ring keeps that gap (OV-1192);
+    ``inside`` slot), ``label_offset`` beyond the letters included, so the next ring keeps that gap (OV-1192), and
+    none when they stay inside the band;
     for a span overlay, ``band`` is the stretched span band and ``covers_slots`` is set. Also whether the band leaves
     out a label the track draws (``ResolvedAnnotationTrack.draws_label``) because no letter of it fits its circle
     there (``CircularLabelRoom.drops_labels``).
@@ -1367,8 +1368,10 @@ def circular_annotation_label_room(
         rings=rings,
         covers_slots=covers_slots,
     )
+    # Letters that stay inside the band need no room past it: the room is never negative, so the slot reserves at
+    # least the band it draws (OV-4107).
     return CircularLabelRoom(
-        max((_reach(label, band.inner_px, band.outer_px, outward) for label in labels.drawn), default=0.0),
+        max([0.0, *(_reach(label, band.inner_px, band.outer_px, outward) for label in labels.drawn)]),
         any((record_index, label.annotation_id) not in track.without_letters for label in labels.without_letters),
     )
 
