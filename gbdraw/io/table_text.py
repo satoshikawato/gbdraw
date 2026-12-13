@@ -202,7 +202,7 @@ def read_literal_table(
                 f"Malformed line in {label} '{filepath}' at line {line_no}: "
                 f"expected {len(names)} columns."
             )
-            raise ParseError(message)
+            raise ParseError(message, diagnostic={"code": "TABLE_INVALID", "row": line_no, "columnCount": len(names)})
     options.setdefault("engine", "python")
     options.setdefault("on_bad_lines", "error")
     frame = pd.read_csv(
