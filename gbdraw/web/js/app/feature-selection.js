@@ -1,7 +1,7 @@
 // @ts-check
 import { DEFINITION_LINE_KIND_ATTRIBUTE, RECORD_ATTRIBUTES, WINDOW_LINE_KIND } from '../services/drawn-attributes.generated.js';
 import { setClassToken } from '../services/preview-affordances.js';
-import { featureParts, onTheWay, partsMidpoint } from '../services/region-axis.js';
+import { featureMidpoint, onTheWay } from '../services/region-axis.js';
 import { numberText, t, tn } from '../utils/i18n.js';
 import { capturePointer, holdTextSelection } from '../utils/pointer-gesture.js';
 
@@ -636,15 +636,16 @@ export const createFeatureSelection = ({
     const clickedGeometry = geometries.find((entry) => entry.id === clickedId);
     if (!anchorGeometry || !clickedGeometry) return false;
 
-    // The record's axis orders the features as their bases are drawn (OV-2481). A Result saved before Python wrote
-    // the axis keeps the estimate from the drawn shapes until its next Generate.
+    // The record's axis orders the features as their bases are drawn (OV-2481), a join drawn as one block over the
+    // origin at that block (OV-3865). A Result saved before Python wrote the axis keeps the estimate from the drawn
+    // shapes until its next Generate, and one saved before it listed the joins over the origin reads them as written.
     const axisRecord = typeof anchor.record_key === 'string' ? axisRecordOf(anchor.record_key) : null;
     /** @type {string[]} */
     let rangeIds = [];
     if (axisRecord) {
       const { axis } = axisRecord;
       const placed = geometries.flatMap((entry) => {
-        const position = partsMidpoint(axis.source, featureParts(entry.feature));
+        const position = featureMidpoint(axis, entry.feature);
         return position === null ? [] : [{ id: entry.id, position }];
       });
       const from = placed.find((entry) => entry.id === anchorId);
