@@ -294,8 +294,10 @@ class FeatureBuildResult:
     foreground_features: dict[str, FeatureObject]
     underlay_features: tuple[FeatureObject, ...]
     used_color_rules: frozenset[tuple[str, str]]
-    # The stable feature IDs (``FeatureObject.feature_hash``) of the features, foreground and underlay, this build
-    # draws as one block over the origin (``_feature_geometry``); the Circular record axis carries them to the Web.
+    # The stable feature IDs (``FeatureObject.feature_hash``) of the features this result holds (foreground and
+    # underlay) that their record's build draws as one block over the origin (``_feature_geometry``). A result made
+    # from builds (several records on one circle, or one record's foreground of them) keeps the IDs of the features
+    # it holds; the Circular record axis reads each record's own build and carries them to the Web.
     origin_joins: frozenset[SourceFeatureHash]
 
 
