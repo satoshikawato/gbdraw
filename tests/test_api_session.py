@@ -1484,3 +1484,37 @@ def test_a_damaged_embedded_session_resource_is_a_session_resource_error(tmp_pat
 
     assert str(refused.value) == message
     assert _web_error(refused.value) == {"code": "INPUT_INVALID", "field": "schema", "reason": "FIELDS"}
+
+
+
+def _unknown_request_resource(data: dict) -> None:
+    data["renderRequest"]["records"][0]["source"]["resourceId"] = "resource-9999"
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    (
+        (_unknown_request_resource, "references missing canonical resource(s): resource-9999."),
+        ("last-modified", "Canonical resource 'record-1-genbank' has invalid lastModified metadata."),
+        ("no-bytes", "has no bytes"),
+    ),
+    ids=("unknown-resource", "last-modified", "no-bytes"),
+)
+def test_a_session_resource_descriptor_the_reader_refuses_is_a_session_resource_error(
+    tmp_path: Path, source, message: str
+) -> None:
+    if callable(source):
+        read, resources = _edited_v41_session(tmp_path, source), None
+    else:
+        # A current document's mapping: with its resources, or without their bytes.
+        document = load_session_document(GALLERY_BASIC)
+        read = document.to_dict()
+        resources = document.resources if source == "last-modified" else None
+        if source == "last-modified":
+            read["resources"]["record-1-genbank"]["lastModified"] = -1
+
+    with pytest.raises(SessionResourceError) as refused:
+        load_session_document(read, resources=resources)
+
+    assert message in str(refused.value)
+    assert _web_error(refused.value) == {"code": "INPUT_INVALID", "field": "schema", "reason": "FIELDS"}

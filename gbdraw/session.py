@@ -2756,11 +2756,13 @@ def _check_resource_descriptors(
     for resource_id, entry in resources.items():
         if not isinstance(resource_id, str) or not SESSION_ID_RE.fullmatch(resource_id):
             raise SessionResourceError(
-                f"Invalid canonical resource ID: {resource_id!r}."
+                f"Invalid canonical resource ID: {resource_id!r}.",
+                diagnostic=SESSION_RESOURCES_INVALID,
             )
         if not isinstance(entry, Mapping):
             raise SessionResourceError(
-                f"Canonical resource {resource_id!r} must be an object."
+                f"Canonical resource {resource_id!r} must be an object.",
+                diagnostic=SESSION_RESOURCES_INVALID,
             )
         fields = set(entry)
         missing = _RESOURCE_FIELDS - fields
@@ -2769,47 +2771,57 @@ def _check_resource_descriptors(
             raise SessionResourceError(
                 f"Canonical resource {resource_id!r} is missing field(s): "
                 + ", ".join(sorted(missing))
-                + "."
+                + ".",
+                diagnostic=SESSION_RESOURCES_INVALID,
             )
         if unknown:
             raise SessionResourceError(
                 f"Canonical resource {resource_id!r} has unknown field(s): "
                 + ", ".join(sorted(unknown))
-                + "."
+                + ".",
+                diagnostic=SESSION_RESOURCES_INVALID,
             )
         if not isinstance(entry.get("kind"), str) or not str(entry["kind"]).strip():
             raise SessionResourceError(
-                f"Canonical resource {resource_id!r} requires a kind."
+                f"Canonical resource {resource_id!r} requires a kind.",
+                diagnostic=SESSION_RESOURCES_INVALID,
             )
         name = safe_embedded_filename(entry.get("name"), fallback="")
         if not name:
             raise SessionResourceError(
-                f"Canonical resource {resource_id!r} requires a safe basename."
+                f"Canonical resource {resource_id!r} requires a safe basename.",
+                diagnostic=SESSION_RESOURCES_INVALID,
             )
         if name in sanitized_names:
             raise SessionResourceError(
-                f"Duplicate canonical resource filename after sanitization: {name!r}."
+                f"Duplicate canonical resource filename after sanitization: {name!r}.",
+                diagnostic=SESSION_RESOURCES_INVALID,
             )
         sanitized_names.add(name)
         if not isinstance(entry.get("type"), str):
             raise SessionResourceError(
-                f"Canonical resource {resource_id!r} requires a media type."
+                f"Canonical resource {resource_id!r} requires a media type.",
+                diagnostic=SESSION_RESOURCES_INVALID,
             )
         for field_name in ("size", "lastModified"):
             value = entry.get(field_name)
             if not isinstance(value, int) or isinstance(value, bool) or value < 0:
                 raise SessionResourceError(
-                    f"Canonical resource {resource_id!r} has invalid {field_name} metadata."
+                    f"Canonical resource {resource_id!r} has invalid {field_name} metadata.",
+                    diagnostic=SESSION_RESOURCES_INVALID,
                 )
         if resource_id not in sources:
-            raise SessionResourceError(missing_resource_bytes_message(resource_id))
+            raise SessionResourceError(
+                missing_resource_bytes_message(resource_id), diagnostic=SESSION_RESOURCES_INVALID
+            )
     for drawing in read_session_drawings(data):
         unresolved = drawing.resource_ids - set(resources)
         if unresolved:
             raise SessionResourceError(
                 f"The {drawing.id} drawing's renderRequest references missing canonical resource(s): "
                 + ", ".join(sorted(unresolved))
-                + "."
+                + ".",
+                diagnostic=SESSION_RESOURCES_INVALID,
             )
 
 
