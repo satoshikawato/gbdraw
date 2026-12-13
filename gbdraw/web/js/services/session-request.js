@@ -1,5 +1,6 @@
 // @ts-check
 import { storedRegionWindows, writeCanonicalRecordReverseComplement } from './record-display-model.js';
+import { loadedResourceFileName, normalizeOriginalResourceName, withoutResourceIdPrefix } from './loaded-resource-names.js';
 import {
   INPUT_TYPES, inputSourceFiles, inputSourceSlotFiles, inputTypeOfSourceKind, inputTypeSpec,
   recordSourceOf, recordSourceSlotIds
@@ -97,8 +98,12 @@ import {
   isRecordMajorDepthFileMatrix,
   normalizeRecordMajorDepthFileRows,
   parseDepthTrackIndexIdentity,
+  DEPTH_SERIES_DEFAULTS,
+  depthSeriesValueFits,
+  SERIES_SETTINGS,
   SERIES_TICKS
 } from './depth-track-state.js';
+/** @import { DepthSeriesKey, RawDepthTrackConfig } from './depth-track-state.js' */
 import {
   circularDrawingRecordSet,
   circularFormCrop,
@@ -1236,36 +1241,6 @@ const normalizeResourceName = (resourceId, name) => {
     leaf = leaf.slice(prefix.length);
   }
   return `${prefix}${leaf || 'resource.dat'}`;
-};
-
-/** @param {unknown} name */
-const normalizeOriginalResourceName = (name) => {
-  // split() always returns at least one element, so pop() is a string.
-  const basename = /** @type {string} */ (String(name || '')
-    .replace(/\\/g, '/')
-    .split('/')
-    .pop())
-    .replace(/[\u0000-\u001f\u007f]/g, '')
-    .trim();
-  if (!basename || basename === '.' || basename === '..') return '';
-  return basename.slice(0, 1024);
-};
-
-/**
- * `name` without each leading "<resource ID>-" while a name remains: the Web writer names a resource "<ID>-<file>"
- * (`normalizeResourceName`), so Load shows a resource that stores no name of its own by what follows. Python's
- * `_without_resource_id_prefix` (gbdraw/session_migration.py) does the same for the CLI and for the Sessions it moves
- * to the current writer; the vector of tools/twins.json row `vector:tests/fixtures/resource-id-prefix-vectors.json`
- * pins both.
- * @param {string} resourceId
- * @param {string} name
- * @returns {string}
- */
-export const withoutResourceIdPrefix = (resourceId, name) => {
-  const prefix = `${resourceId}-`;
-  let shown = name;
-  while (shown.startsWith(prefix) && shown.length > prefix.length) shown = shown.slice(prefix.length);
-  return shown;
 };
 
 /**
@@ -3802,6 +3777,25 @@ const logicalDepthTrackCountForRequest = ({ mode, filesData, recordCount }) => {
 };
 
 /**
+ * A Depth series' settings for the request: each one the draft series holds
+ * that is not its default, as Python's encoder writes them, so a series with
+ * the defaults keeps the request's bytes. A value that is not one of the
+ * setting's is a typed INPUT_INVALID (R7).
+ * @param {RawDepthTrackConfig} track
+ * @param {number} seriesIndex
+ * @returns {Partial<Record<DepthSeriesKey, unknown>>}
+ */
+const depthSeriesRequestSettings = (track, seriesIndex) => Object.fromEntries(SERIES_SETTINGS.flatMap(([field, key]) => {
+  if (!Object.hasOwn(track, field)) return [];
+  const value = track[field];
+  if (!depthSeriesValueFits(key, value)) {
+    // A setting that takes a number (a baseline, a range bound) names the finite-number rule.
+    throw diagnosticError('INPUT_INVALID', { field, seriesIndex, reason: depthSeriesValueFits(key, 0) ? 'FINITE' : 'FIELDS' });
+  }
+  return value === DEPTH_SERIES_DEFAULTS[key] ? [] : [[key, value]];
+}));
+
+/**
  * @param {{ drawing: RequestDrawing, filesData: RequestFilesData,
  *   resources: ResourceBuilder, diagramOptions: Record<string, any>, recordCount: number }} input
  */
@@ -3854,7 +3848,8 @@ const buildDepthResources = ({ drawing, filesData, resources, diagramOptions, re
         : null,
       largeTickInterval: projectOptionalNumber(track.large_tick_interval, { field: 'large_tick_interval', seriesIndex: trackIndex }),
       smallTickInterval: projectOptionalNumber(track.small_tick_interval, { field: 'small_tick_interval', seriesIndex: trackIndex }),
-      tickFontSize: projectOptionalNumber(track.tick_font_size, { field: 'tick_font_size', seriesIndex: trackIndex })
+      tickFontSize: projectOptionalNumber(track.tick_font_size, { field: 'tick_font_size', seriesIndex: trackIndex }),
+      ...depthSeriesRequestSettings(track, trackIndex)
     };
   });
 };
@@ -6236,6 +6231,14 @@ const projectCanonicalDepthTracks = ({
       ...Object.fromEntries(SERIES_TICKS.flatMap(([field, requestField]) => {
         const tick = canonicalDepthNumber(track[requestField], `${fieldName}.${requestField}`);
         return tick === null ? [] : [[field, tick]];
+      })),
+      // A series setting the request leaves out, or gives its default, stays unset in the draft (its default).
+      ...Object.fromEntries(SERIES_SETTINGS.flatMap(([field, key]) => {
+        if (!Object.hasOwn(track, key)) return [];
+        if (!depthSeriesValueFits(key, track[key])) {
+          throw new Error(`${fieldName}.${key} must be one of the values of a Depth series ${key}.`);
+        }
+        return track[key] === DEPTH_SERIES_DEFAULTS[key] ? [] : [[field, track[key]]];
       }))
     };
   });
@@ -7215,8 +7218,7 @@ export const projectCanonicalSessionRequest = ({
         );
         // `String` is the property key the read used before: an id is text or a JSON value.
         const displayName = normalizeOriginalResourceName(metadata.name)
-          || normalizeOriginalResourceName(originalNameHints[String(resourceId)])
-          || withoutResourceIdPrefix(String(resourceId), normalizeOriginalResourceName(descriptor.name));
+          || loadedResourceFileName(originalNameHints, String(resourceId), descriptor.name);
         return createSessionResourceFileView(
           sessionResourceTable,
           resourceId,

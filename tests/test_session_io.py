@@ -2499,6 +2499,68 @@ def test_legacy_gui_config_migrates_repeat_to_rectangle_without_mutating_source(
     assert "feature_shapes" not in session["config"]["adv"]
 
 
+def test_gui_session_replays_a_text_that_starts_with_a_dash(tmp_path: Path) -> None:
+    # OV-4121: a Session 27-30 replay wrote such a text as a token of its own, which argparse reads as an option.
+    from gbdraw.circular import _get_args as circular_args
+    from gbdraw.linear import _get_args as linear_args
+
+    circular = _minimal_session({"c_gb": _file_entry("input.gb", b"LOCUS       A\n")})
+    circular["config"]["form"].update({"prefix": "-out", "plot_title": "-omics", "species": "-sp", "strain": "-st"})
+    circular["config"]["adv"]["features"] = ["-10_signal", "CDS"]
+    spec = session_to_cli_args(circular, mode="circular", temp_dir=tmp_path, output_override=None, format_override=None)
+    args = circular_args(list(spec.args), _allow_legacy_track_transport=True)
+    assert (args.output, args.plot_title, args.species, args.strain, args.features) == (
+        "-out", "-omics", "-sp", "-st", "-10_signal,CDS"
+    )
+    assert "--plot_title=-omics" in spec.cli_invocation_args
+
+    linear = _minimal_session(
+        {"linearSeqs": [
+            {"gb": _file_entry("a.gb", b"LOCUS       A\n"), "definition": "-alpha", "record_subtitle": "-sub"},
+            {"gb": _file_entry("b.gb", b"LOCUS       B\n"), "definition": "beta"},
+        ]},
+        mode="linear",
+    )
+    spec = session_to_cli_args(linear, mode="linear", temp_dir=tmp_path, output_override=None, format_override=None)
+    args = linear_args(list(spec.args), _legacy_session=True)
+    assert (args.record_label, args.record_subtitle) == (["-alpha", "beta"], ["-sub", ""])
+    # The files keep their places: each binding names its own materialized file.
+    assert [Path(spec.args[binding.argIndex]).name.endswith(binding.name) for binding in spec.file_bindings] == [True, True]
+
+
+def test_gui_session_stored_invocation_reads_a_file_name_that_starts_with_a_dash(tmp_path: Path) -> None:
+    # OV-4120 in the stored invocation of a Session 27-30 replay: a file name and a region that start with "-" were
+    # tokens of their own, which argparse reads as options.
+    from gbdraw.linear import _get_args as linear_args
+
+    linear = _minimal_session(
+        {"linearSeqs": [
+            {"gb": _file_entry("-a.gb", b"LOCUS       A\n"), "region_start": "1", "region_end": "5"},
+            {"gb": _file_entry("b.gb", b"LOCUS       B\n")},
+        ]},
+        mode="linear",
+    )
+    spec = session_to_cli_args(linear, mode="linear", temp_dir=tmp_path, output_override=None, format_override=None)
+    args = linear_args(list(spec.cli_invocation_args), _legacy_session=True)
+    assert (args.gbk, args.region) == (["./-a.gb", "b.gb"], ["-a.gb:#1:1-5"])
+    assert [binding.name for binding in spec.file_bindings] == ["-a.gb", "b.gb"]
+
+    # Two cards of one such name: the second is renamed apart, and its new name starts with "-" too.
+    twins = _minimal_session(
+        {"linearSeqs": [
+            {"gb": _file_entry("-a.gb", b"LOCUS       A\n")},
+            {"gb": _file_entry("-a.gb", b"LOCUS       B\n")},
+        ]},
+        mode="linear",
+    )
+    spec = session_to_cli_args(
+        twins, mode="linear", temp_dir=tmp_path / "twins", output_override=None, format_override=None,
+    )
+    args = linear_args(list(spec.cli_invocation_args), _legacy_session=True)
+    assert args.gbk == ["./-a.gb", "./-a.2.gb"]
+    assert [binding.name for binding in spec.file_bindings] == ["-a.gb", "-a.2.gb"]
+
+
 def test_gui_session_replays_arrow_shape_and_geometry_flags(tmp_path: Path) -> None:
     session = _minimal_session({"c_gb": _file_entry("input.gb", b"LOCUS       A\n")})
     session["config"]["adv"].update(

@@ -360,6 +360,20 @@ test('a helper that stages part of the drawing leaves both staging caches to the
   helperLeavesCaches('readFeatureOverrideTable', { canonicalRequest: payload({ first: 'A' }).request })
 ));
 
+// A helper stages a resource without a File (a Loaded drawing's committed request) under the name Load gave its file,
+// as a render does (`resourceNames`, `committedResourceReadNameMap`): Python reads a depth file's format and names an
+// input in its errors by it (OV-4149, D-62). The names stay on the page; the Worker receives the manifest.
+test('a helper stages a resource without a File under the name resourceNames gives it, not its stored name', async () => {
+  const { request, resources } = payload({ first: 'A' });
+  const reply = await runDiagramHelperOperation('readFeatureOverrideTable', {
+    canonicalRequest: request, resources, resourceNames: { first: 'x.bed~' }
+  });
+  assert.deepEqual(reply.result, { staged: ['first'] });
+  const sent = current().messages.filter(m => m.type === 'helper').at(-1).payload;
+  assert.deepEqual(sent.resourceManifest.map(({ resourceId, name }) => [resourceId, name]), [['first', 'x.bed~']]);
+  assert.equal(Object.hasOwn(sent, 'resourceNames'), false);
+});
+
 test('the blastp extraction stages one record source by its resource id (OV-1555)', async () => {
   await run({ first: 'A', second: 'B' });
   const worker = current();

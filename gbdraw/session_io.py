@@ -6024,41 +6024,13 @@ class WebLinearRowBinding(_WebLinearRowFields, total=False):
     fileUid: str
 
 
-# The source field of a request record that names the file of each Linear row slot, by the record's source kind.
+# The source field of a request record that names the file of each record file slot (a Linear row's or a File
+# card's "gb", "gff", "fasta"), by the record's source kind.
 RECORD_SOURCE_SLOT_FIELDS: Mapping[str, Mapping[str, str]] = {
     "genbank": {"gb": "resourceId"},
     "gffFasta": {"gff": "gffResourceId", "fasta": "fastaResourceId"},
     "fasta": {"fasta": "fastaResourceId"},
 }
-
-
-def _row_with_record_resources(sequence: Mapping[str, object], records: object) -> Mapping[str, object]:
-    """A CLI row (one with a ``recordKey``) whose files prefer the resources its records read.
-
-    The request keeps a resource per input, so two inputs of equal bytes have two; the row's binding names its
-    own records' resource, which Load matches its File card by (OV-3708). A file already bound keeps its id.
-    """
-
-    from .api.requests import EXPANDED_RECORD_KEY_SEPARATOR
-
-    key = sequence.get("recordKey")
-    if not isinstance(key, str) or not key:
-        return sequence
-    preferred: dict[str, str] = {}
-    for record in _mapping_list(records):
-        if str(record.get("recordKey") or "").split(EXPANDED_RECORD_KEY_SEPARATOR)[0] != key:
-            continue
-        source = record.get("source")
-        source = source if isinstance(source, Mapping) else {}
-        for slot, field in RECORD_SOURCE_SLOT_FIELDS.get(str(source.get("kind")), {}).items():
-            if isinstance(source.get(field), str):
-                preferred.setdefault(slot, str(source[field]))
-    row = dict(sequence)
-    for slot, resource_id in preferred.items():
-        file = row.get(slot)
-        if isinstance(file, Mapping) and "descriptor" in file and file.get("resourceId") == "":
-            row[slot] = {**file, "resourceId": resource_id}
-    return row
 
 
 def _web_card_binding(
@@ -6138,11 +6110,23 @@ def _attach_current_web_file_bindings(
     payload: dict[str, object],
     files: Mapping[str, object],
     sources: dict[str, SessionResourceSource],
+    *,
+    named_by: Sequence[Mapping[str, object]] = (),
+    drawing_id: str | None = None,
 ) -> None:
-    """Bind the Web files ``files`` to resources of ``payload``.
+    """Bind the Web files ``files`` to resources of ``payload``, the view of the drawing ``drawing_id``.
 
     ``sources`` holds the bytes' source of each resource of ``payload``; the
-    sources of the resources the bindings add go to it.
+    sources of the resources the bindings add go to it. A file whose entry
+    names a resource (``resourceId``: the binding it was read from, or the
+    resource its own record or track took in a CLI run) keeps that resource
+    by its ID while the bytes are equal, whatever its name
+    (:meth:`gbdraw.session_resources.SessionResourceTable.bind_resource`).
+    Else it shares a resource of equal bytes only under the name Web Load
+    gives that drawing's reference to it in ``payload`` and the Sessions
+    ``named_by`` (a Session saved again)
+    (:func:`gbdraw.session_migration.held_resource_names`, D-44, D-48, D-53),
+    or its copy's name after those.
     """
 
     from .session_resources import SessionResourceTable
@@ -6154,7 +6138,7 @@ def _attach_current_web_file_bindings(
     for resource_id in resources:
         if not isinstance(resource_id, str) or resource_id != resource_id.strip() or not resource_id:
             raise ValidationError("Canonical resource IDs must be unique non-empty strings.")
-    table = SessionResourceTable(SessionResources(resources, sources))
+    table = SessionResourceTable(SessionResources(resources, sources), (payload, *named_by), drawing_id=drawing_id)
 
     def metadata_of(resource_id: str, metadata: Mapping[str, object]) -> BoundWebFile:
         return {
@@ -6181,7 +6165,9 @@ def _attach_current_web_file_bindings(
             # The descriptor of a checked document (:func:`_project_web_file_binding`).
             descriptor = cast(SessionContainerResource, value["descriptor"])
             return metadata_of(
-                table.bind_resource(descriptor, value["source"], preferred_id=value["resourceId"]),
+                table.bind_resource(
+                    descriptor, value["source"], preferred_id=value["resourceId"], name=str(value["name"]),
+                ),
                 value,
             )
         if "resourceId" in value:
@@ -6205,10 +6191,8 @@ def _attach_current_web_file_bindings(
     linear_sequences = (
         linear_sequences_value if isinstance(linear_sequences_value, list) else []
     )
-    request = payload.get("renderRequest")
-    records = request.get("records") if isinstance(request, Mapping) else None
     sequence_bindings = [
-        _web_card_binding(_row_with_record_resources(sequence, records), add_file, add_value)
+        _web_card_binding(sequence, add_file, add_value)
         for sequence in linear_sequences
         if isinstance(sequence, Mapping)
     ]
@@ -6335,6 +6319,54 @@ def _canonical_session_document(
         canonical_request, resolved=resolved, created_at=created_at
     )
     return document.to_dict(), dict(document.resources.sources)
+
+
+def _bind_run_files_to_their_inputs(files: Mapping[str, object], request: object) -> None:
+    """Give each input file of a CLI run (:func:`file_resource_entry`, no ``resourceId`` yet) in a record slot or a
+    depth track slot of ``files`` the ID of the resource its record or track took in ``request`` (the run's canonical
+    request): :func:`_attach_current_web_file_bindings` binds it to that resource by ID, never to another of equal
+    name and bytes (review r5b B-1). A File card (``circularSources``) holds the files of the records keyed by its uid,
+    and Linear sequence ``i`` those of CLI input ``i`` (:func:`gbdraw.api.record_planning.cli_input_record_key`), by
+    record key, as a file of several records expands into one record each (review r6b N-1); ``c_depth[j]`` and
+    ``linearSeqs[i].depth[j]`` hold the file of depth track ``j`` (of its record ``i``)."""
+
+    from .api.record_planning import cli_input_record_key
+    from .session_migration import record_file_resource_id
+
+    records = request.get("records") if isinstance(request, Mapping) else None
+    options = request.get("diagramOptions") if isinstance(request, Mapping) else None
+    tracks_value = options.get("depthTracks") if isinstance(options, Mapping) else None
+    tracks = tracks_value if isinstance(tracks_value, list) else []
+
+    def track_file(track_index: int, record_index: int) -> str:
+        track = tracks[track_index] if track_index < len(tracks) else None
+        source = track.get("source") if isinstance(track, Mapping) else None
+        if isinstance(source, list):
+            source = source[record_index] if record_index < len(source) else None
+        resource_id = source.get("resourceId") if isinstance(source, Mapping) else None
+        return resource_id if isinstance(resource_id, str) else ""
+
+    def take(entry: object, resource_id: str) -> None:
+        if isinstance(entry, dict) and "descriptor" in entry and entry.get("resourceId") == "" and resource_id:
+            entry["resourceId"] = resource_id
+
+    def entries(value: object) -> list[object]:
+        return value if isinstance(value, list) else []
+
+    for card in entries(files.get("circularSources")):
+        if not isinstance(card, Mapping) or not isinstance(card.get("uid"), str):
+            continue
+        for key in ("gb", "gff", "fasta"):
+            take(card.get(key), record_file_resource_id(records, card["uid"], key))
+    for track_index, entry in enumerate(entries(files.get("c_depth"))):
+        take(entry, track_file(track_index, 0))
+    for index, sequence in enumerate(entries(files.get("linearSeqs"))):
+        if not isinstance(sequence, Mapping):
+            continue
+        for key in ("gb", "gff", "fasta"):
+            take(sequence.get(key), record_file_resource_id(records, cli_input_record_key(index), key))
+        for track_index, entry in enumerate(entries(sequence.get("depth"))):
+            take(entry, track_file(track_index, index))
 
 
 def build_session_json(
@@ -6483,7 +6515,9 @@ def build_session_json(
         )
     if source_version is not None and source_version < ROW_KEYED_LEGEND_SESSION_MIN_VERSION:
         payload, _outcomes = session_legend_edits_by_row_key(payload)
-    _attach_current_web_file_bindings(payload, files_for_web, sources)
+    # The names the run's files were given as, where they are stored under others; the bindings name the files.
+    _bind_run_files_to_their_inputs(files_for_web, canonical["renderRequest"])
+    _attach_current_web_file_bindings(payload, files_for_web, sources, named_by=(canonical,))
     payload.pop("files", None)
     normalize_current_session_artifacts(
         payload,
@@ -7701,7 +7735,7 @@ def _name_record_files_apart(
         zip(record_files, unique_filenames([binding.name for binding in record_files])), start=first
     ):
         if name != binding.name:
-            invocation_args[binding.argIndex] = name
+            invocation_args[binding.argIndex] = _shown_file_token(name)
             bindings[at] = SessionFileBinding(argIndex=binding.argIndex, slot=binding.slot, name=name)
 
 
@@ -7816,7 +7850,7 @@ def _append_linear_gui_sequence_options(
             _append_pair(run_args, invocation_args, "--reverse_complement", "1" if flag else "0")
     for run_spec, shown_spec in region_specs:
         run_args.extend(["--region", run_spec])
-        invocation_args.extend(["--region", shown_spec])
+        invocation_args.extend(_pair_tokens("--region", shown_spec))
 
 
 def _card_window_span(index: int, window: Mapping[str, object]) -> str:
@@ -8010,7 +8044,7 @@ def _append_materialized_value(
     arg_index = len(run_args)
     name = safe_embedded_filename(entry.get("name") if isinstance(entry, Mapping) else "")
     run_args.append(str(path))
-    invocation_args.append(name)
+    invocation_args.append(_shown_file_token(name))
     bindings.append(SessionFileBinding(argIndex=arg_index, slot=slot, name=name))
 
 
@@ -8025,8 +8059,25 @@ def _append_pair(
     option: str,
     value: object,
 ) -> None:
-    run_args.extend([str(option), str(value)])
-    invocation_args.extend([str(option), str(value)])
+    """``option`` with its one ``value``. argparse reads a token that starts with "-" as an option, so such a value
+    is written as one token ``option=value`` (OV-4121), as Run Info writes it; every caller gives one value."""
+
+    tokens = _pair_tokens(option, str(value))
+    run_args.extend(tokens)
+    invocation_args.extend(tokens)
+
+
+def _pair_tokens(option: str, text: str) -> list[str]:
+    """``option`` and its one value ``text``: one token ``option=text`` when ``text`` starts with "-"."""
+
+    return [f"{option}={text}"] if text.startswith("-") else [option, text]
+
+
+def _shown_file_token(name: str) -> str:
+    """A file name as the stored invocation shows it: ``./name`` when it starts with "-", which argparse would read
+    as an option (OV-4120), as Run Info writes it."""
+
+    return f"./{name}" if name.startswith("-") else name
 
 
 def _append_value(run_args: list[str], invocation_args: list[str], value: object) -> None:

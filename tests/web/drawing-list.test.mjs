@@ -674,6 +674,72 @@ test('New drawing with this style leaves a series label taken from a Depth file 
   assertLeftBehind(copyOf(linear.id, 'linear'), 'Linear to Linear');
 });
 
+// D-36 (review r2 M-A, M-E, L-B): the BED name rule lives only in Python, which applies it to the names of a series'
+// files under Auto. Attaching, clearing or replacing a file named .bed leaves the series' Format as the user set it:
+// Auto stays Auto (the Web's copy of the rule set BED, kept it after a clear and dropped it for a second record's file).
+test('a Depth file named as BED leaves its series Format at Auto, and a Format the user chose stays', async () => {
+  const app = createAppSetup();
+  const history = window.__GBDRAW_HISTORY__;
+  /** @param {string} name */
+  const depthFile = (name) => new File(['chr\t1\t3\n'], name);
+  /** @param {string} label @param {() => unknown} edit */
+  const step = (label, edit) => history.runUndoable(label, edit);
+  /** @param {number} [index] */
+  const stored = (index = 0) => Object.hasOwn(state.activeDrawing().adv.depth_tracks[index] ?? {}, 'format');
+
+  app.drawingList.newDrawing('circular');
+  await step('Depth file', () => app.setCircularDepthFile(0, depthFile('sites.bed')));
+  assert.equal(stored(), false, 'Auto is left out of the series');
+  await step('Depth file', () => app.setCircularDepthFile(0, null));
+  await step('Depth file', () => app.setCircularDepthFile(0, depthFile('coverage.tsv')));
+  assert.equal(stored(), false);
+  await step('Format', () => app.setDepthSeriesSetting(0, 'format', 'position_value'));
+  await step('Depth file', () => app.setCircularDepthFile(0, depthFile('Sites.BED.GZ')));
+  assert.equal(state.activeDrawing().adv.depth_tracks[0].format, 'position_value', 'a Format the user chose stays');
+
+  app.drawingList.newDrawing('linear');
+  const linear = state.activeDrawing();
+  await step('Depth file', () => app.setLinearDepthFile(linear.linearSeqs[0], 0, depthFile('peaks.bed')));
+  assert.equal(stored(), false);
+  await step('Depth track', () => app.addLinearDepthTrack());
+  await step('Depth file', () => app.setLinearDepthFile(linear.linearSeqs[0], 1, depthFile('depth.tsv')));
+  assert.deepEqual([stored(0), stored(1)], [false, false]);
+});
+
+// Review r1 M2 (D-34): a series' Min and Max hold a number, `auto` (the series' own range) or nothing (Shared, the
+// global Depth Min or Max); their menus offer the three as Baseline's menu offers its words and Value.
+test('a Depth series Min and Max menus set Shared, Auto and a Value, and show what the series holds', async () => {
+  const app = createAppSetup();
+  const history = window.__GBDRAW_HISTORY__;
+  /** @param {string} label @param {() => unknown} edit */
+  const step = (label, edit) => history.runUndoable(label, edit);
+  app.drawingList.newDrawing('circular');
+  await step('Depth file', () => app.setCircularDepthFile(0, new File(['chr\t1\t3\n'], 'depth.tsv')));
+  const series = () => state.activeDrawing().adv.depth_tracks[0];
+  for (const [key, field] of /** @type {const} */ ([['minValue', 'min_value'], ['maxValue', 'max_value']])) {
+    assert.deepEqual(app.depthSeriesChoices(key).map(({ value, label }) => [value, label]),
+      [['shared', 'Shared'], ['auto', 'Auto'], ['value', 'Value']], key);
+    assert.equal(app.depthSeriesMenuValue(series()[field]), 'shared', `${key}: unset shows Shared`);
+    await step(key, () => app.setDepthSeriesSetting(0, field, 'auto'));
+    assert.equal(series()[field], 'auto');
+    assert.equal(app.depthSeriesMenuValue(series()[field]), 'auto', `${key}: auto shows Auto`);
+    await step(key, () => app.setDepthSeriesSetting(0, field, 'value'));
+    assert.equal(series()[field], 0, `${key}: Value starts at 0`);
+    assert.equal(app.depthSeriesMenuValue(series()[field]), 'value');
+    await step(key, () => app.setDepthSeriesSetting(0, field, '-2.5'));
+    assert.equal(series()[field], -2.5);
+    await step(key, () => app.setDepthSeriesSetting(0, field, ''));
+    assert.equal(series()[field], -2.5, `${key}: a blank number field stores nothing`);
+    await step(key, () => app.setDepthSeriesSetting(0, field, 'value'));
+    assert.equal(series()[field], -2.5, `${key}: Value keeps the number`);
+    await step(key, () => app.setDepthSeriesSetting(0, field, 'shared'));
+    assert.equal(Object.hasOwn(series(), field), false, `${key}: Shared is left out of the request`);
+  }
+  assert.deepEqual(app.depthSeriesChoices('baseline').map(({ value }) => value), ['auto', 'mean', 'value']);
+  assert.equal(app.depthSeriesMenuValue(0.5), 'value');
+  assert.equal(app.depthSeriesMenuValue('mean'), 'mean');
+});
+
 test('evicting the Delete step ends its Undo and releases the files only the deleted drawing binds', async () => {
   const app = createAppSetup();
   const history = window.__GBDRAW_HISTORY__;

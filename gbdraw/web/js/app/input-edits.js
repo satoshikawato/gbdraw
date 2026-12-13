@@ -66,7 +66,7 @@ export const createInputUploads = ({
     }) : undefined;
   });
   /**
-   * A Depth TSV chosen, replaced or removed; on one circle only a removal applies (the uploader's choice is off there).
+   * A numeric series file chosen, replaced or removed; on one circle only a removal applies (the uploader's choice is off there).
    * @param {number} index @param {File | null} file
    */
   const uploadCircularDepthFile = (index, file) => shownAction('circular', (drawing) => {

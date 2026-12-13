@@ -21,6 +21,10 @@ const committedOf = (fastaFiles = []) => ({
   renderRequest: { mode: 'circular', diagramOptions: { conservationFastaFiles: fastaFiles } },
   resources: {}
 });
+// A stand-in for `committedResourceReadNameMap`, the port app-setup.js passes: each resource of the committed request is
+// read by the name its descriptor gives.
+const resourceNamesOf = (committed) => Object.fromEntries(
+  Object.entries(committed.resources).map(([resourceId, resource]) => [resourceId, resource.name]));
 const featureReply = ({ recordKey, biologicalFeatureId }) => ({
   recordKey, biologicalFeatureId, nucleotideSequence: `ATG${biologicalFeatureId}`.toUpperCase().replace(/[^ACGT]/g, 'A'),
   aminoAcidSequence: 'M', sequenceWarnings: []
@@ -77,7 +81,7 @@ const doorWith = (initialCommitted) => {
     },
     readEmbedSequences: async (payload) => ({ result: await embedPartReply(payload) })
   };
-  const door = createCatalogSequences({ getCommittedSession: () => committed, helpers });
+  const door = createCatalogSequences({ getCommittedSession: () => committed, resourceNamesOf, helpers });
   return {
     door,
     calls,
@@ -130,12 +134,12 @@ test('a failure that arrives after the shown Result changed is discarded too', a
   assert.equal(await pending, null);
   let committed = committedOf();
   const spans = createCatalogSequences({
-    getCommittedSession: () => committed,
+    getCommittedSession: () => committed, resourceNamesOf,
     helpers: { readMatchSequences: async () => { committed = committedOf(); throw new Error('worker restarted'); } }
   });
   assert.equal(await spans.readSpans([{ kind: 'record', recordKey: 'rec-1', recordId: '', start: 1, end: 4 }]), null);
   const embed = createCatalogSequences({
-    getCommittedSession: () => committed, featureReadBases: 25,
+    getCommittedSession: () => committed, resourceNamesOf, featureReadBases: 25,
     helpers: { readEmbedSequences: async () => { committed = committedOf(); throw new Error('worker restarted'); } }
   });
   assert.equal(await embed.readEmbedJson(exportItem), null);
@@ -150,7 +154,7 @@ test('the Worker receives plain spans and features even when the popup state hol
   // sends copies holding only the identity and range fields.
   const sent = [];
   const door = createCatalogSequences({
-    getCommittedSession: () => committed,
+    getCommittedSession: () => committed, resourceNamesOf,
     helpers: {
       readFeatureSequences: async (payload) => { sent.push(structuredClone(payload)); return { result: { features: payload.features.map(featureReply) } }; },
       readMatchSequences: async (payload) => {
@@ -160,7 +164,8 @@ test('the Worker receives plain spans and features even when the popup state hol
       readEmbedSequences: async (payload) => ({ result: await embedPartReply(payload) })
     }
   });
-  const committed = committedOf();
+  // Each read sends the names the shown Result's resources are read by.
+  const committed = { ...committedOf(), resources: { 'resource-1': { name: 'q.gb' } } };
   const proxied = (value) => new Proxy(value, {});
   const record = proxied({ kind: 'record', recordKey: 'rec-1', recordId: '', start: 1, end: 4, label: 'Query', available: true });
   const comparison = proxied({ kind: 'comparison', sourceIndex: 0, recordId: 'REC', start: 4, end: 1, label: 'Subject' });
@@ -170,6 +175,7 @@ test('the Worker receives plain spans and features even when the popup state hol
     [{ kind: 'record', recordKey: 'rec-1', recordId: '', start: 1, end: 4 }, { kind: 'comparison', sourceIndex: 0, recordId: 'REC', start: 4, end: 1 }],
     [{ recordKey: 'rec-1', biologicalFeatureId: 'kinase' }]
   ]);
+  assert.deepEqual(sent.map((payload) => payload.resourceNames), [{ 'resource-1': 'q.gb' }, { 'resource-1': 'q.gb' }]);
 });
 
 test('a failed read is forgotten, so Retry reads again', async () => {
@@ -272,17 +278,17 @@ test('the parts written as they arrive are the item Python encodes whole, byte f
   const sent = [];
   const committed = committedOf();
   const door = createCatalogSequences({
-    getCommittedSession: () => committed, featureReadBases: 25,
+    getCommittedSession: () => committed, resourceNamesOf, featureReadBases: 25,
     helpers: { readEmbedSequences: async (payload) => { sent.push(payload.part); return { result: await embedPartReply(payload) }; } }
   });
   const sequences = await door.readEmbedJson(exportItem);
   const asked = [];
   await createCatalogSequences({
-    getCommittedSession: () => committed, featureReadBases: 25,
+    getCommittedSession: () => committed, resourceNamesOf, featureReadBases: 25,
     helpers: { readEmbedSequences: async (payload) => { asked.push(payload); return { result: await embedPartReply(payload) }; } }
   }).readEmbedJson(exportItem);
   assert.deepEqual(asked.map((payload) => [Object.keys(payload).sort(), payload.files.map(({ role }) => role)]),
-    asked.map(() => [['canonicalRequest', 'files', 'part', 'resources'], ['embedItem']]));
+    asked.map(() => [['canonicalRequest', 'files', 'part', 'resourceNames', 'resources'], ['embedItem']]));
   assert.ok(asked.every(({ files: [file] }) => file.blob instanceof Blob && file.blob.type === 'application/json'));
   assert.equal(sent.length, 2);
   const whole = embedPartObjectsOf({ item: exportItem, part: { sourcesOf: ['rec-a', 'rec-b'], comparisonSources: true } });
@@ -296,7 +302,7 @@ test('the part that holds the comparison sources appends the sources only a matc
   const committed = committedOf();
   const readOnly = { key: 'circular:record:9', recordIndex: 9 };
   const door = createCatalogSequences({
-    getCommittedSession: () => committed, featureReadBases: 25,
+    getCommittedSession: () => committed, resourceNamesOf, featureReadBases: 25,
     helpers: { readEmbedSequences: async (payload) => {
       const reply = await embedPartReply(payload);
       return { result: payload.part.comparisonSources
@@ -312,7 +318,7 @@ test('the part that holds the comparison sources appends the sources only a matc
 test('an export read the shown Result outlived gives null; a source missing or given twice is an invalid reply', async () => {
   let committed = committedOf();
   const outlived = createCatalogSequences({
-    getCommittedSession: () => committed, featureReadBases: 25,
+    getCommittedSession: () => committed, resourceNamesOf, featureReadBases: 25,
     helpers: { readEmbedSequences: async (payload) => { committed = committedOf(); return { result: await embedPartReply(payload) }; } }
   });
   assert.equal(await outlived.readEmbedJson(exportItem), null);
@@ -331,7 +337,7 @@ test('an export read the shown Result outlived gives null; a source missing or g
   ]) {
     const fixed = committedOf();
     const door = createCatalogSequences({
-      getCommittedSession: () => fixed, featureReadBases: 25,
+      getCommittedSession: () => fixed, resourceNamesOf, featureReadBases: 25,
       helpers: { readEmbedSequences: async (payload) => ({ result: await reply(payload) }) }
     });
     const error = await door.readEmbedJson(exportItem).catch((caught) => caught);
@@ -345,7 +351,7 @@ test('a second export of the shown Result reads its embed from what the first ex
   let committed = committedOf();
   let parts = 0;
   const door = createCatalogSequences({
-    getCommittedSession: () => committed, featureReadBases: 25,
+    getCommittedSession: () => committed, resourceNamesOf, featureReadBases: 25,
     helpers: { readEmbedSequences: async (payload) => { parts += 1; return { result: await embedPartReply(payload) }; } }
   });
   const first = await door.readEmbedJson(exportItem);
@@ -359,7 +365,7 @@ test('a second export of the shown Result reads its embed from what the first ex
   // A failed read is forgotten, so Retry reads again.
   let fail = true;
   const retried = createCatalogSequences({
-    getCommittedSession: () => committed, featureReadBases: 25,
+    getCommittedSession: () => committed, resourceNamesOf, featureReadBases: 25,
     helpers: { readEmbedSequences: async (payload) => {
       if (fail) throw new Error('worker down');
       return { result: await embedPartReply(payload) };
@@ -377,7 +383,7 @@ test('an embed larger than the reply bound is kept for the shown Result and drop
   let parts = 0;
   let featureReads = 0;
   const door = createCatalogSequences({
-    getCommittedSession: () => committed, featureReadBases: 25, keptCharacters: 40,
+    getCommittedSession: () => committed, resourceNamesOf, featureReadBases: 25, keptCharacters: 40,
     helpers: {
       readFeatureSequences: async (payload) => { featureReads += 1; return { result: { features: payload.features.map(featureReply) } }; },
       readEmbedSequences: async (payload) => { parts += 1; return { result: await embedPartReply(payload) }; }
@@ -400,7 +406,7 @@ test('one committed Session keeps only the embed of its latest catalog item', as
   const committed = committedOf();
   const asked = [];
   const door = createCatalogSequences({
-    getCommittedSession: () => committed, featureReadBases: 25,
+    getCommittedSession: () => committed, resourceNamesOf, featureReadBases: 25,
     helpers: { readEmbedSequences: async (payload) => { asked.push(await embedItemOf(payload)); return { result: await embedPartReply(payload) }; } }
   });
   const items = [0, 1, 2].map(() => structuredClone(exportItem));

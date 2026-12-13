@@ -65,7 +65,7 @@ test('a turned-off add says why in the words of the command\'s warning and how t
   assert.equal(oneCircleRefusalText(oneCircle, 'regions'),
     'Region tracks are not drawn when several records share one circle. Turn off One circle to add a set.');
   assert.equal(oneCircleRefusalText(oneCircle, 'depth'),
-    'Depth tracks are not drawn when several records share one circle. Turn off One circle to add a Depth TSV.');
+    'Depth tracks are not drawn when several records share one circle. Turn off One circle to add a numeric series.');
   assert.equal(oneCircleRefusalText(oneCircle, 'conservation'),
     'Conservation rings are not drawn when several records share one circle. Turn off One circle to add comparisons.');
   assert.equal(oneCircleShowRefusalText(oneCircle, 'depth'),

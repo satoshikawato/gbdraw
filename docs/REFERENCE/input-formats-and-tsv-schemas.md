@@ -156,36 +156,71 @@ were placed by position.** beside the Result. A Session file stores that notice
 as `runMetadata.comparisonWarnings` and restores it on Load. The SVG record-ID
 metadata always names the endpoint records.
 
-A depth file is a tab-separated table in one of three forms. gbdraw tells them
-apart by the number of columns in the first row, not by the file name:
+A depth file (a numeric series) is a tab-separated table in one of five
+formats. Each depth track names its format (`--depth_track_format`, the Python
+`format` field); the default, `auto`, reads a file whose name ends in `.bed` or
+`.bed.gz` (in any case) as `bed`, and tells the other three apart by the number
+of columns in the first row:
 
-| Columns | Form | Fields |
+| Format | `auto` reads it at | Fields |
 |---|---|---|
-| 2 | Position and value | a 1-based positive `position` and a value (`depth`) |
-| 3 | `samtools depth` | `reference_name`, a 1-based positive `position`, and a value (`depth`) |
-| 4 or more | bedGraph | `reference_name`, a 0-based `start`, an `end` after it, and a value (`depth`); later columns are ignored |
+| `position_value` | 2 columns | a 1-based positive `position` and a value (`depth`) |
+| `samtools` | 3 columns | `reference_name`, a 1-based positive `position`, and a value (`depth`); further value columns (more samples) are ignored |
+| `bedgraph` | 4 or more columns | `reference_name`, a 0-based `start`, an `end` after it, and a value (`depth`); later columns are ignored |
+| `bed` | a name ending in `.bed` or `.bed.gz` | `reference_name`, a 0-based `start`, an `end` after it, then an optional `name` and `score`; later columns are ignored |
+
+A three-column BED file has the columns of a `samtools depth` file, so `auto`
+reads one named otherwise (for example `sites.txt`) as samtools depth: give it
+the format `bed`. The name rule is the same everywhere: on the command line, in
+the Python `gbdraw.DepthTrackOptions` and `gbdraw.api.DepthTrackInput`, in the
+web app, and when a saved Session or request is drawn again, which reads the
+name each file had when it was saved, not the name of the copy it reads. In a series of several files the first name that
+states a format decides. Giving `auto` is the same as giving no format; to read
+a file named `.bed` by its columns, give its format. In the web app the series'
+**Format** stays at **Auto** when such a file is attached, and the figure is
+the BED one.
 
 A bedGraph row gives its value to the positions `start + 1` to `end`, as
 `bedtools genomecov -bg` or `-bga` writes them. The rows of a reference come
 in increasing order and do not overlap (`sort -k1,1 -k2,2n` sorts a file).
-Values are finite and non-negative. Files are normally headerless. Lines that
-start with `#`, `track`, or `browser` before the rows are skipped unless they
-read as a row, and one header line is accepted when a number field of the
-first row is nonnumeric. A tab at the end of a line starts an empty column. A
-position named by several rows of a two- or three-column file takes the mean
-of their values; a position no row names reads as zero. A two-column file
-names no reference: every record that reads it takes its values, as with a
-file of one reference that the record's ID does not match. A `samtools depth`
-file of several samples draws its first sample when it starts with the header
-line `samtools depth -H` writes (`#CHROM`, `POS`, then the samples). Without
-that line it has four or more columns, reads as bedGraph, and is refused: keep
-the reference, position, and one sample's column (`cut -f1-3`), or write it
-with `-H`. Each file is one measured series for the named record; a missing
-series is not equivalent to zero depth. Positions are source coordinates of the named record,
-as in the input file. A crop keeps only the positions inside it, and a reverse
-complement flips them with the record, so the same file draws the same coverage
-for any region or orientation. The automatic Depth maximum comes from the
-positions that are drawn.
+A BED row is a feature: it adds its score (column 5; 1 when the row has no
+score column or its score is `.`) to every position from `start + 1` to `end`.
+BED rows may overlap and come in any order, so the rows covering a position add
+up: a BED file of one-base sites without a score column (`cut -f1-3` keeps the
+first three), read with `--depth_track_agg sum`, draws how many fall in each
+window. With a score column the scores are summed instead, such as the
+qualities of a BED file made from a VCF.
+
+Values are finite numbers and may be negative, for example a log2 ratio; only
+a log-scaled track (`--depth_log_scale`) refuses a negative value. Files are
+normally headerless. Lines that start with `#`, `track`, or `browser` before
+the rows are skipped unless they read as a row, and one header line is accepted
+when a number field of the first row is nonnumeric. A tab at the end of a line
+starts an empty column. A position named by several rows of a `position_value`
+or `samtools` file takes the mean of their values; a position no row names
+reads as zero. A `position_value` file names no reference: every record that
+reads it takes its values, as with a file of one reference that the record's
+ID does not match.
+
+A `samtools depth` file of several samples draws its first sample. Read with
+`auto`, it does so only when it starts with the header line `samtools depth -H`
+writes (`#CHROM`, `POS`, then the samples); without that line it has four or
+more columns and reads as bedGraph, whose rows it does not hold. Name the format
+`samtools` to read such a file, or keep the reference, position, and one
+sample's column (`cut -f1-3`).
+
+Each window of a track takes one value from the positions it reads
+(`--depth_track_agg`, the Python `agg` field): `mean` (the default) is their
+mean, `max` their largest value, and `sum` their sum. A position between the
+first and last position a file names for the record that no row names reads
+as zero, also for `max`. Each file is one measured series for the named
+record; a missing series is not equivalent to zero depth. Positions are source
+coordinates of the named record, as in the input file. A crop keeps only the
+positions inside it, and a reverse complement flips them with the record, so
+the same file draws the same coverage for any region or orientation. The
+automatic value range runs from the smallest drawn value (0 when no value is
+below 0) to the largest; `--depth_min`, `--depth_max`, and a track's own
+`--depth_track_min` and `--depth_track_max` set it.
 
 ## Manifest tables
 

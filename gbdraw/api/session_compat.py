@@ -1892,8 +1892,14 @@ def decode_session_request(
     *,
     resource_paths: Mapping[str, str | Path],
     output_directory: str | Path,
+    resource_names: Mapping[str, str] | None = None,
 ) -> DiagramRequest:
     """Decode one stored request of a Session of ``session_version``.
+
+    ``resource_names`` names the files by resource ID as Web Load names them
+    (the decoder reads a depth file's format from its name; a Session replay
+    names every file); a file it does not name is read by the name of its staged
+    copy.
 
     The canonical payload is migrated first, and a stored font size <= 0 reads
     as Auto (``with_stored_font_sizes_as_auto``); a Linear table of a Session up
@@ -1907,6 +1913,7 @@ def decode_session_request(
         with_stored_font_sizes_as_auto(canonical_payload_for_session_decode(session_version, payload)),
         resource_paths=resource_paths,
         output_directory=output_directory,
+        resource_names=resource_names,
     )
     if session_version > DRAWN_FEATURE_ID_SESSION_MAX_VERSION or not isinstance(request, LinearDiagramRequest):
         return request

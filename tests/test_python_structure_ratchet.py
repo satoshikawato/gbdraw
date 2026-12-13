@@ -284,7 +284,6 @@ FUNCTION_PARAMETERS: dict[str, int] = {
     "gbdraw/analysis/collinearity.py::build_collinearity_blocks_from_hits": 12,
     "gbdraw/analysis/collinearity.py::build_orthogroup_collinearity_blocks": 23,
     "gbdraw/analysis/collinearity.py::build_orthogroup_collinearity_blocks_from_hits": 13,
-    "gbdraw/analysis/depth_tracks.py::normalize_depth_tracks": 14,
     "gbdraw/analysis/protein_artifacts.py::normalize_derived_losatp_settings": 20,
     "gbdraw/analysis/protein_colinearity.py::_orthogroup_result_from_member_ids": 16,
     "gbdraw/analysis/protein_colinearity.py::_search_losatp_record_pairs": 11,

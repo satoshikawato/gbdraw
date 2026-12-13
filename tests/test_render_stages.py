@@ -371,7 +371,7 @@ def test_a_table_is_keyed_by_its_resource_identity(tmp_path: Path) -> None:
     for _ in range(2):
         metrics: dict[str, object] = {}
         with cache.transaction(resource_paths={path: identity}, diagnostics=metrics):
-            table = register_prepared_resource_value(pd.DataFrame({"a": [1, 2]}), path)
+            table = register_prepared_resource_value(pd.DataFrame({"a": [1, 2]}), path, ("test",))
             assert render_stage("color_rules", table_rows, table) == 2
             render_stage("color_rules", table_rows, pd.DataFrame({"a": [1]}))
         assert _metrics(metrics)["renderStageUncacheable:color_rules"] == 1
@@ -379,7 +379,7 @@ def test_a_table_is_keyed_by_its_resource_identity(tmp_path: Path) -> None:
     changed: dict[str, object] = {}
     other = PreparedResourceIdentity("colors", "token-2", 2)
     with cache.transaction(resource_paths={path: other}, diagnostics=changed):
-        table = register_prepared_resource_value(pd.DataFrame({"a": [1, 2]}), path)
+        table = register_prepared_resource_value(pd.DataFrame({"a": [1, 2]}), path, ("test",))
         render_stage("color_rules", table_rows, table)
     assert _metrics(changed)["renderStageBuild:color_rules"] == 1
 
@@ -667,7 +667,7 @@ def test_a_hit_keeps_the_keys_of_values_passed_through(tmp_path: Path) -> None:
     for _ in range(2):
         metrics: dict[str, object] = {}
         with cache.transaction(resource_paths={path: identity}, diagnostics=metrics):
-            table = register_prepared_resource_value(pd.DataFrame({"a": [1, 2]}), path)
+            table = register_prepared_resource_value(pd.DataFrame({"a": [1, 2]}), path, ("test",))
             wrapped = render_stage("label_filter_maps", wrap_values, {"values": [1, 2], "table": table})
             render_stage("feature_dom_index", count, wrapped["values"])
             render_stage("legend_table", table_rows, wrapped["table"])

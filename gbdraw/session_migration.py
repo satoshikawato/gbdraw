@@ -12,10 +12,14 @@ import re
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal, Mapping, NamedTuple, Sequence, TypedDict, cast
+from typing import Any, Iterator, Literal, Mapping, NamedTuple, Sequence, TypedDict, cast
 
+from gbdraw.api.record_planning import cli_input_record_key
+from gbdraw.api.requests import EXPANDED_RECORD_KEY_SEPARATOR
 from gbdraw.exceptions import ValidationError
-from gbdraw.session_drawings import DraftConfig, session_with_stored_settings_replaced
+from gbdraw.session_drawings import (
+    DraftConfig, drawing_names_view, session_with_stored_settings_replaced,
+)
 from gbdraw.session_request_codec import StoredRecordWindow, stored_record_windows
 from gbdraw.session_io import (
     SEQUENCE_FEATURE_CATALOG_SCHEMA,
@@ -184,26 +188,33 @@ _LINEAR_FILE_BINDING_SLOT = re.compile(r"(?:files\.)?linearSeqs\[(\d+)\]\.(gb|gf
 _CIRCULAR_FILE_BINDING_SLOT = re.compile(r"(?:files\.)?c_(gb|gff|fasta)(?:\.components\[(\d+)\])?")
 
 
-def _binding_names(value: object, names: dict[str, str]) -> None:
-    """Each name a Web file binding (schema 1 or 2, composites included) gives a resource, the first one first. A
+def _each_binding_name(value: object) -> Iterator[tuple[str, str]]:
+    """Each resource ID and name a Web file binding (schema 1 or 2, composites included) gives, in document order. A
     binding without a name (schema 1) gives none: Web Load names its file as a resource that stores no name."""
 
     if isinstance(value, list):
         for item in value:
-            _binding_names(item, names)
+            yield from _each_binding_name(item)
     elif isinstance(value, Mapping):
         resource_id, name = value.get("resourceId"), value.get("name")
         if isinstance(resource_id, str) and isinstance(name, str) and name:
-            names.setdefault(resource_id, name)
+            yield resource_id, name
         for item in value.values():
             if isinstance(item, (list, Mapping)):
-                _binding_names(item, names)
+                yield from _each_binding_name(item)
+
+
+def _binding_names(value: object, names: dict[str, str]) -> None:
+    """The first name the Web file bindings ``value`` give each resource (:func:`_each_binding_name`)."""
+
+    for resource_id, name in _each_binding_name(value):
+        names.setdefault(resource_id, name)
 
 
 def _cli_binding_names(session: Mapping[str, object]) -> dict[str, str]:
     """The record files a CLI file binding of the Session names by its slot (written by first-parent ``main``
-    10d3a3d28, be13a5c03, 6b89c7814 for Sessions 31-33, and the CLI writer of Sessions 40-44): the slot's record
-    is the request record of that position, the Circular one the first."""
+    10d3a3d28, be13a5c03, 6b89c7814 for Sessions 31-33, and the CLI writer of Sessions 40-44): the slot's input
+    is the CLI input of that position (:func:`cli_input_record_key`), the Circular one the first."""
 
     invocation, request = session.get("cliInvocation"), session.get("renderRequest")
     bindings = invocation.get("fileBindings") if isinstance(invocation, Mapping) else None
@@ -221,22 +232,36 @@ def _cli_binding_names(session: Mapping[str, object]) -> dict[str, str]:
             index, field_name = int(circular.group(2) or 0), circular.group(1)
         else:
             continue
-        record = records[index] if index < len(records) else None
-        source = record.get("source") if isinstance(record, Mapping) else None
-        if not isinstance(source, Mapping):
-            continue
-        source_field = RECORD_SOURCE_SLOT_FIELDS.get(str(source.get("kind")), {}).get(field_name)
-        resource_id = source.get(source_field) if source_field else None
-        if isinstance(resource_id, str) and resource_id:
+        if resource_id := record_file_resource_id(records, cli_input_record_key(index), field_name):
             names.setdefault(resource_id, binding["name"])
     return names
+
+
+def record_file_resource_id(records: object, record_key: str, field_name: str) -> str:
+    """The resource ID of the file ``field_name`` ("gb", "gff" or "fasta": the file of a File card or of a CLI file
+    slot) of the input ``record_key`` (a File card's uid) in a canonical request's ``records``: the first record
+    keyed ``record_key`` or "<record_key>:<k>" (an input expands into one record per record of its file, review r6b
+    N-1); "" where no such record has such a file. A record of a request that stores no record key (schema 1) has
+    the key the request decoder gives it, that of the CLI input of its position."""
+
+    record = next((
+        item for position, item in enumerate(records if isinstance(records, list) else ())
+        if isinstance(item, Mapping) and isinstance(key := item.get("recordKey", cli_input_record_key(position)), str)
+        and (key == record_key or key.startswith(f"{record_key}{EXPANDED_RECORD_KEY_SEPARATOR}"))
+    ), None)
+    source = record.get("source") if isinstance(record, Mapping) else None
+    if not isinstance(source, Mapping):
+        return ""
+    source_field = RECORD_SOURCE_SLOT_FIELDS.get(str(source.get("kind")), {}).get(field_name)
+    resource_id = source.get(source_field) if source_field else None
+    return resource_id if isinstance(resource_id, str) else ""
 
 
 def _without_resource_id_prefix(resource_id: str, name: str) -> str:
     """``name`` without each leading "<resource ID>-" while a name remains: the Web writer names a resource
     "<ID>-<file>". Web Load shows a resource that stores no name so: ``withoutResourceIdPrefix`` in
-    ``services/session-request.js``, which also serves the Sessions 46-51 the Web reads without Python. The vector of
-    the tools/twins.json row ``vector:tests/fixtures/resource-id-prefix-vectors.json`` pins both."""
+    ``services/loaded-resource-names.js``, which also serves the Sessions 46-51 the Web reads without Python. The
+    vector of the tools/twins.json row ``vector:tests/fixtures/resource-id-prefix-vectors.json`` pins both."""
 
     prefix = f"{resource_id}-"
     while name.startswith(prefix) and len(name) > len(prefix):
@@ -244,42 +269,114 @@ def _without_resource_id_prefix(resource_id: str, name: str) -> str:
     return name
 
 
-def loaded_resource_display_names(session: Mapping[str, object], *, cli_file_bindings: bool) -> dict[str, object]:
-    """The name each file of ``session`` (a document or one drawing's view) is shown by, as
-    ``webFiles.resourceOriginalNames``: what `gbdraw render --session` and Web Load read (OV-3660, OV-3686).
+def loaded_resource_file_name(resource_id: str, stored_name: str, original: object = None, *, cli_name: str = "") -> str:
+    """The name Web Load gives the file of a resource where no Web file binding names it (``loadedResourceFileName``
+    in ``services/loaded-resource-names.js``): its ``webFiles.resourceOriginalNames`` entry ``original``, else (a
+    Session 31-45, which Python moves to the current writer) ``cli_name``, the CLI file binding of its record slot,
+    else its stored name without the "<resource ID>-" prefix its writer gave it."""
+
+    return (original if isinstance(original, str) else "") or cli_name or _without_resource_id_prefix(
+        resource_id, stored_name,
+    )
+
+
+def held_resource_names(
+    resources: Mapping[str, Mapping[str, object]], *sessions: Mapping[str, object], drawing_id: str | None,
+) -> dict[str, frozenset[str]]:
+    """The name Web Load gives the drawing ``drawing_id``'s reference to each resource of ``resources`` (descriptors,
+    by resource ID) in the Sessions ``sessions`` (documents or one drawing's views):
+    :func:`drawing_loaded_resource_names` of each one's view of that drawing (:func:`gbdraw.session_drawings.drawing_names_view`), so that drawing's own
+    Web file binding name first, else the name Load gives a request's reference. A file written for that drawing
+    shares a held resource only under one of them (:class:`gbdraw.session_resources.SessionResourceTable`, D-44,
+    D-48, D-53): the file a replay of the drawing reads under that name is the resource's own (review r6b N-2).
+    Another drawing's binding names a file of that drawing only (review r5b B-2). Each Session names the resources
+    ``resources``, held there or not; with no Sessions, a resource is named by its stored name without the
+    "<resource ID>-" prefix its writer gave it."""
+
+    names: dict[str, set[str]] = {resource_id: set() for resource_id in resources}
+    for session in sessions:
+        # The Session names these resources, whether or not it holds their descriptors itself.
+        view = {**drawing_names_view(session, drawing_id), "resources": resources}
+        for resource_id, name in drawing_loaded_resource_names(view).items():
+            names[resource_id].add(name)
+    return {
+        resource_id: frozenset(
+            names[resource_id] or {loaded_resource_file_name(resource_id, str(descriptor.get("name") or ""))},
+        ) - {""}
+        for resource_id, descriptor in resources.items()
+    }
+
+
+def drawing_loaded_resource_names(view: Mapping[str, object]) -> dict[str, str]:
+    """:func:`loaded_resource_names` of one drawing's view (of a Session 51, or a Session 31-50): a Session 31-45 is
+    read as Web Load reads Python's move of it to the current writer (OV-3660), with its CLI file bindings."""
+
+    version = view.get("version")
+    return loaded_resource_names(
+        view, cli_file_bindings=isinstance(version, int) and version < MODE_SCOPED_SESSION_MIN_VERSION,
+    )
+
+
+def loaded_resource_names(session: Mapping[str, object], *, cli_file_bindings: bool) -> dict[str, str]:
+    """The name Web Load gives each file of ``session`` (a document or one drawing's view), by resource ID: the name
+    the request decoder reads a file's name rules from (a depth file named .bed) and the replay's input summary
+    shows (OV-3660, OV-3686).
 
     Each resource is named in the order Web Load names it (``resolveResourceFile`` in
-    ``services/session-request.js``): by the name its Web file binding gives it, else by its stored name, else
-    (``cli_file_bindings``: a Session 31-45, which Python moves to the current writer for Web Load) by the CLI file
-    binding of its record slot, else by its name without the "<resource ID>-" prefix its writer gave it (Sessions
-    31-33 stored no name: 06e131414 added them for Session 34). A resource whose own name is the one shown gets no
-    entry unless it stored one. The Web also takes the base name of each name and drops control characters
-    (``normalizeOriginalResourceName``); its writer stores names so, and this function returns them as stored.
+    ``services/session-request.js``): by the name its Web file binding gives it, else
+    (:func:`loaded_resource_file_name`) by its ``webFiles.resourceOriginalNames`` entry, else (``cli_file_bindings``:
+    a Session 31-45, which Python moves to the current writer for Web Load) by the CLI file binding of its record
+    slot, else by its stored name without the "<resource ID>-" prefix its writer gave it (Sessions 31-33 stored no
+    name: 06e131414 added them for Session 34). A resource that gets no name is left out. The Web also takes the base
+    name of each name and drops control characters (``normalizeOriginalResourceName``); its writer stores names so,
+    and this function returns them as stored.
     """
 
     web_files, resources = session.get("webFiles"), session.get("resources")
     if not isinstance(resources, Mapping):
         return {}
-    stored_value = web_files.get("resourceOriginalNames") if isinstance(web_files, Mapping) else None
-    stored = {
-        resource_id: name for resource_id, name in (stored_value.items() if isinstance(stored_value, Mapping) else ())
-        if isinstance(resource_id, str)
-    }
+    stored = _stored_original_names(web_files)
     bound: dict[str, str] = {}
     _binding_names(web_files.get("bindings") if isinstance(web_files, Mapping) else None, bound)
     cli = _cli_binding_names(session) if cli_file_bindings else {}
-    names: dict[str, object] = dict(stored)
+    names: dict[str, str] = {}
     for resource_id, descriptor in resources.items():
         if not isinstance(resource_id, str) or not isinstance(descriptor, Mapping):
             continue
-        own, stored_name = str(descriptor.get("name") or ""), stored.get(resource_id)
-        shown = (
-            bound.get(resource_id)
-            or (stored_name if isinstance(stored_name, str) else "")
-            or cli.get(resource_id)
-            or _without_resource_id_prefix(resource_id, own)
-        )
-        if shown and (shown != own or resource_id in stored):
+        own = descriptor.get("name")
+        if name := bound.get(resource_id) or loaded_resource_file_name(
+            resource_id, own if isinstance(own, str) else "", stored.get(resource_id),
+            cli_name=cli.get(resource_id, ""),
+        ):
+            names[resource_id] = name
+    return names
+
+
+def _stored_original_names(web_files: object) -> dict[str, object]:
+    """``webFiles.resourceOriginalNames`` as stored, by resource ID."""
+
+    value = web_files.get("resourceOriginalNames") if isinstance(web_files, Mapping) else None
+    return {
+        resource_id: name for resource_id, name in (value.items() if isinstance(value, Mapping) else ())
+        if isinstance(resource_id, str)
+    }
+
+
+def loaded_resource_display_names(session: Mapping[str, object], *, cli_file_bindings: bool) -> dict[str, object]:
+    """The name each file of ``session`` (a document or one drawing's view) is shown by, as
+    ``webFiles.resourceOriginalNames``: what `gbdraw render --session` and Web Load read (OV-3660, OV-3686).
+
+    The names are :func:`loaded_resource_names`; a resource whose own stored name is the one shown gets no entry
+    unless it stored one.
+    """
+
+    resources = session.get("resources")
+    if not isinstance(resources, Mapping):
+        return {}
+    names: dict[str, object] = _stored_original_names(session.get("webFiles"))
+    for resource_id, shown in loaded_resource_names(session, cli_file_bindings=cli_file_bindings).items():
+        descriptor = resources[resource_id]
+        if shown != str(descriptor.get("name") or "") or resource_id in names:
             names[resource_id] = shown
     return names
 
@@ -985,8 +1082,13 @@ __all__ = [
     "DraftMigrationRepair",
     "DraftMigrationReport",
     "LegacySourceRead",
+    "drawing_loaded_resource_names",
+    "held_resource_names",
     "legacy_source_reads",
     "loaded_resource_display_names",
+    "loaded_resource_names",
+    "record_file_resource_id",
+    "loaded_resource_file_name",
     "log_session_draft_migration",
     "project_session_adjunct_for_current_write",
     "session_with_current_anchor_modes",

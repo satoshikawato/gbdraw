@@ -11,11 +11,12 @@
 /** @import { LosatSourceBatch } from '../services/linear-sources.js' */
 /** @import { LinearCardPlacesOf, LinearUnitPlace, LinearUnitPlanPayload, LinearUnitSearch, LinearUnitWindow } from '../services/linear-units.js' */
 /** @import { CommittedCanonicalSession, DescribeInputFile, RequestRecordDisplayRow, ResourceTexts } from '../services/session-request.js' */
+/** @import { ResourceEnvelope } from '../services/loaded-resource-names.js' */
 /** @import { LiveRedrawLegend } from './legend/entry-actions.js' */
 /** @import { LabelCapacityNotice } from '../services/label-fit.js' */
 /** @import { ConvertedResource } from '../services/main-session-comparison-frame.js' */
 /** @import { RedrawnArtifact } from '../services/history-snapshot.js' */
-/** @import { GenerationPayload, RequestProgress } from '../services/diagram-generation.js' */
+/** @import { GenerationPayload, HelperResources, RequestProgress } from '../services/diagram-generation.js' */
 import { validateAnnotationWarnings } from '../services/session-feature-metadata.js';
 import { msg, numberText, t, tm, tn } from '../utils/i18n.js';
 import { validateComparisonWarnings } from '../services/comparison-warnings.js';
@@ -93,6 +94,7 @@ import {
   savedPipelineSearchDrawing,
   cardNamesRequestRecord
 } from '../services/session-request.js';
+import { committedResourceReadNameMap } from '../services/loaded-resource-names.js';
 /** @import { RawSessionResourceDescriptor } from '../services/session-resource-backing.js' */
 /** @import { LinearComparisonResolution } from '../services/linear-comparisons.js' */
 import { labelDrawingBlocker } from './feature-editor/label-actions.js';
@@ -602,11 +604,12 @@ const RING_TABLE_CONVERSION = /** @type {const} */ ({ stage: 'helper', operation
  * so another list of cards converts again.
  * @param {readonly (readonly [FileLike] | readonly [FileLike, FileLike])[]} referenceFiles The Files of each source
  *   card the request's records read, in card order.
- * @param {{ renderRequest: unknown, records: readonly unknown[], resources: GenerationPayload['resources'] }} request
+ * @param {{ renderRequest: unknown, records: readonly unknown[], resources: GenerationPayload['resources'],
+ *   resourceNames: Readonly<Record<string, string>> }} request The request, its resources and the name each is read by.
  * @param {readonly { resourceId: string, cacheKey: string | null }[]} rings
  * @returns {Promise<Map<string, ConvertedResource>>}
  */
-const convertRingTablesOncePerFrame = async (referenceFiles, { renderRequest, records, resources }, rings) => {
+const convertRingTablesOncePerFrame = async (referenceFiles, { renderRequest, records, resources, resourceNames }, rings) => {
   const frameKey = `${JSON.stringify(records)}\n${referenceFiles.flat().map(fileReadToken).join(',')}`;
   /** @type {string[]} */
   const missing = [];
@@ -616,7 +619,7 @@ const convertRingTablesOncePerFrame = async (referenceFiles, { renderRequest, re
     /** @param {string[]} resourceIds */
     async (resourceIds) => (resourceIds.length === 0 ? new Map() : readConvertedResources(
       await runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.CONVERT_RING_TABLES_TO_SEARCH_FRAME, {
-        resourceIds, canonicalRequest: renderRequest, resources
+        resourceIds, canonicalRequest: renderRequest, resources, resourceNames
       }),
       RING_TABLE_CONVERSION
     ))
@@ -1488,24 +1491,29 @@ const logPostGbdrawTimings = (entries) => {
   console.groupEnd();
 };
 /**
- * The source of a Linear record as a request names it, with its resources, when the request draws these files
- * (a GenBank file, or a GFF3 file and its FASTA file); otherwise null.
- * @param {Readonly<Record<string, unknown>> | null | undefined} resources The committed Session's resources, or
- *   those the next Generate's request names (`requestRecordSources`).
+ * The source of a Linear record as a request names it, with its resources and the name each is read by, when the
+ * request draws these files (a GenBank file, or a GFF3 file and its FASTA file); otherwise null.
+ * @param {ResourceEnvelope | null | undefined} envelope The committed Session, or the resources the next Generate's
+ *   request names (`requestRecordSources`).
  * @param {CanonicalRecordSource['kind']} sourceKind
  * @param {FileLike} sourceFile
  * @param {FileLike | null} fastaFile
- * @returns {{ recordSource: CanonicalRecordSource, resources: NonNullable<GenerationPayload['resources']> } | null}
+ * @returns {{ recordSource: CanonicalRecordSource, resources: NonNullable<GenerationPayload['resources']>,
+ *   resourceNames: Readonly<Record<string, string>> } | null}
  */
-const requestRecordSource = (resources, sourceKind, sourceFile, fastaFile) => {
-  if (!resources) return null;
+const requestRecordSource = (envelope, sourceKind, sourceFile, fastaFile) => {
+  if (!envelope) return null;
+  const { resources } = envelope;
   const recordSource = recordSourceOwnedBy(resources, sourceKind, sourceFile, fastaFile);
   if (!recordSource) return null;
   const ids = recordSourceResourceIds(recordSource);
   // The transport validates each descriptor when it stages it.
+  /** @type {NonNullable<GenerationPayload['resources']>} */
+  const sourceResources = Object.fromEntries(ids.map((id) => [id, /** @type {NonNullable<GenerationPayload['resources']>[string]} */ (resources[id])]));
   return {
     recordSource,
-    resources: Object.fromEntries(ids.map((id) => [id, /** @type {NonNullable<GenerationPayload['resources']>[string]} */ (resources[id])]))
+    resources: sourceResources,
+    resourceNames: committedResourceReadNameMap({ webFiles: envelope.webFiles, resources: sourceResources })
   };
 };
 /**
@@ -1801,14 +1809,18 @@ export const executeCanonicalRenderCandidate = async ({
   recordStructuralMetric('canonicalCandidateExecutionCount', 1, { kind });
   const startedAt = getNow();
   const held = selectHeldRenderState(heldFeatureCatalog, heldResults, resultNames);
+  // A resource without a File (a Loaded drawing's committed request) is staged under the name Load gave its file,
+  // as the depth reader reads a file's format from it (OV-4149).
   const generationResponse = generationExecutor
     ? await generationExecutor({
         request: canonical.renderRequest,
-        resources: canonical.resources
+        resources: canonical.resources,
+        resourceNames: committedResourceReadNameMap({ webFiles: canonical.webFiles, resources: canonical.resources })
       }, { onProgress, held })
     : await runDiagramGeneration({
         request: canonical.renderRequest,
-        resources: canonical.resources
+        resources: canonical.resources,
+        resourceNames: committedResourceReadNameMap({ webFiles: canonical.webFiles, resources: canonical.resources })
       }, { onProgress: onProgress, held, drawingId });
   const results = generationResponse.results;
   // Each admission check reads the page once the verdicts it reads are reached.
@@ -2808,8 +2820,8 @@ export const createRunAnalysis = ({
     }
     if (!rows.some((row) => row.some(Boolean))) {
       return linear
-        ? 'Please upload at least one Depth TSV file or disable Show depth track.'
-        : 'Please upload a Depth TSV file or disable Show depth track.';
+        ? 'Please upload at least one numeric series file or disable Show depth track.'
+        : 'Please upload a numeric series file or disable Show depth track.';
     }
     const logicalWidth = depthTrackMatrixWidth(rows);
     for (let trackIndex = 0; trackIndex < logicalWidth; trackIndex += 1) {
@@ -3683,7 +3695,7 @@ export const createRunAnalysis = ({
         }
         const hasCircularDepthFile = circularDepthEntries.length > 0;
         if (draftDrawsDepth('circular', drawing)) {
-          if (!hasCircularDepthFile) throw new Error('Please upload a Depth TSV file or disable Show depth track.');
+          if (!hasCircularDepthFile) throw new Error('Please upload a numeric series file or disable Show depth track.');
           for (let depthIndex = 0; depthIndex < circularDepthEntries.length; depthIndex += 1) {
             const entry = circularDepthEntries[depthIndex];
             if (!entry.file) {
@@ -4314,9 +4326,10 @@ export const createRunAnalysis = ({
               // Worker already holds its bytes and the records the last Generate parsed (OV-1555). Only when the
               // request cannot be named (a card lacks a file) are the committed drawing's ids used. Another file
               // (of a record turned off only) is sent.
+              const requestResources = await nextRecordResources();
               const committed = requestRecordSource(
-                await nextRecordResources() ?? (
-                  typeof getCommittedCanonicalSession === 'function' ? getCommittedCanonicalSession()?.resources : null
+                requestResources ? { resources: requestResources } : (
+                  typeof getCommittedCanonicalSession === 'function' ? getCommittedCanonicalSession() : null
                 ),
                 inputSpec.sourceKind, sourceFile, pairedFastaFile ?? null
               );
@@ -4338,7 +4351,8 @@ export const createRunAnalysis = ({
                 DIAGRAM_HELPER_OPERATIONS.EXTRACT_CDS_PROTEIN_FASTA,
                 {
                   files: helperFiles,
-                  ...committed,
+                  // A source the request does not name stages nothing: its files travel in `files`.
+                  ...(committed ?? /** @type {HelperResources} */ ({})),
                   format: fmt,
                   regionSpec,
                   recordSelector,
@@ -5315,7 +5329,7 @@ export const createRunAnalysis = ({
           const depthRows = linearSeqs.map((seq) => depthFileSlotsFromValue(seq.depth));
           const totalDepthFiles = depthRows.reduce((sum, row) => sum + row.filter(Boolean).length, 0);
           if (totalDepthFiles === 0) {
-            throw new Error('Please upload at least one Depth TSV file or disable the depth track.');
+            throw new Error('Please upload at least one numeric series file or disable the depth track.');
           }
           const maxDepthTracks = depthTrackMatrixWidth(depthRows);
           for (let depthTrackIndex = 0; depthTrackIndex < maxDepthTracks; depthTrackIndex += 1) {
@@ -5396,7 +5410,8 @@ export const createRunAnalysis = ({
             records: canonical.renderRequest.records.map(({ source, selector, windows, presentation }) => (
               [source, selector, windows, presentation.reverseComplement]
             )),
-            resources: canonical.resources
+            resources: canonical.resources,
+            resourceNames: committedResourceReadNameMap({ webFiles: canonical.webFiles, resources: canonical.resources })
           },
           ringTables.map(({ resourceId }, index) => ({ resourceId, cacheKey: circularRingSearches[index].cacheKey }))
         );

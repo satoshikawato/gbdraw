@@ -1523,6 +1523,233 @@ test('ring colors and the ring color scheme read back from the Source recipe', a
   }
 });
 
+// A depth series setting has its CLI flag only when a series of the request sets it; each series then gives its
+// value, a series without one the token the CLI reads as the default, and the CLI reads every series back as the
+// request holds it (PR-3, numeric series).
+test('the depth series settings have their CLI flags in the Source recipe and read back as the request holds them', async () => {
+  const withTracks = (tracks) => {
+    const session = structuredClone(circularCanonical);
+    session.renderRequest.diagramOptions.configOverrides['canvas.show_depth'] = true;
+    session.renderRequest.diagramOptions.depthTracks = tracks.map((settings, index) => ({
+      source: { resourceId: `depth-${index}`, representation: 'file' }, label: `S${index + 1}`, color: '#112233',
+      height: null, largeTickInterval: null, smallTickInterval: null, tickFontSize: null, ...settings
+    }));
+    tracks.forEach((_, index) => { session.resources[`depth-${index}`] = resource('depth-track-file', `s${index}.bedgraph`, 'input\t0\t10\t-1.5\n'); });
+    return session;
+  };
+  const flags = ['--depth_track_format', '--depth_track_agg', '--depth_track_style', '--depth_track_negative_color',
+    '--depth_track_baseline', '--depth_track_min', '--depth_track_max', '--depth_track_unit'];
+  const plain = await buildSourceRecipe(withTracks([{}, {}]));
+  assert.equal(plain.available, true, plain.unavailableReason);
+  assert.deepEqual(flags.filter((flag) => plain.args.includes(flag)), [], JSON.stringify(plain.args));
+
+  const settings = [
+    { format: 'bedgraph', agg: 'max', style: 'line', negativeColor: '#d62728', baseline: 0.5, minValue: -2, maxValue: 'auto', unit: '' },
+    { baseline: 'mean', maxValue: 3 }
+  ];
+  const recipe = await buildSourceRecipe(withTracks(settings));
+  assert.equal(recipe.available, true, recipe.unavailableReason);
+  const after = (flag) => recipe.args.slice(recipe.args.indexOf(flag) + 1, recipe.args.indexOf(flag) + 3);
+  assert.deepEqual(flags.map(after), [
+    ['bedgraph', 'auto'], ['max', 'mean'], ['line', 'area'], ['#d62728', ''], ['0.5', 'mean'], ['-2', ''], ['auto', '3'], ['', 'x']
+  ], JSON.stringify(recipe.args));
+  await assertCliParserAccepts(recipe);
+  const visibleArgs = recipe.args.map((token) => recipe.fileMetadata.get(token)?.name || token);
+  const readBack = await evaluatePython([
+    'from gbdraw.circular import _get_args',
+    'from gbdraw.cli_utils.common import depth_track_inputs_from_args',
+    'tracks = depth_track_inputs_from_args(_get_args(payload["args"]))',
+    'result = [{name: getattr(track, name) for name in ("format", "agg", "style", "negative_color", "baseline", "min_value", "max_value", "unit")} for track in tracks]'
+  ].join('\n'), { args: visibleArgs });
+  assert.deepEqual(readBack, [
+    { format: 'bedgraph', agg: 'max', style: 'line', negative_color: '#d62728', baseline: 0.5, min_value: -2, max_value: 'auto', unit: '' },
+    { format: 'auto', agg: 'mean', style: 'area', negative_color: null, baseline: 'mean', min_value: null, max_value: 3, unit: 'x' }
+  ]);
+
+  // D-36: under auto the name of a series' file says whether it reads as BED, on the CLI as in the request's decoder.
+  // A recipe file keeps its resource's suffix (its original name, else the name its descriptor stores), so the CLI
+  // reads each series as the request does, with no format flag of its own.
+  const named = withTracks([{}, {}, {}]);
+  named.resources['depth-0'] = resource('depth-track-file', 'Sites.BED', 'input\t0\t10\n');
+  named.resources['depth-2'] = resource('depth-track-file', 'depth-2-peaks.bed', 'input\t0\t10\n');
+  const originalNames = { ...named.webFiles?.resourceOriginalNames, 'depth-0': 'Sites.BED' };
+  named.webFiles = { ...named.webFiles, resourceOriginalNames: originalNames };
+  const bedRecipe = await buildSourceRecipe(named);
+  assert.equal(bedRecipe.available, true, bedRecipe.unavailableReason);
+  assert.equal(bedRecipe.args.includes('--depth_track_format'), false, JSON.stringify(bedRecipe.args));
+  const cliFormats = await evaluatePython([
+    'from gbdraw.circular import _get_args',
+    'from gbdraw.cli_utils.common import depth_track_inputs_from_args',
+    'result = [track.read_format for track in depth_track_inputs_from_args(_get_args(payload["args"]))]'
+  ].join('\n'), { args: bedRecipe.args.map((token) => bedRecipe.fileMetadata.get(token)?.name || token) });
+  // The Worker stages each resource under a name of its own and names it by its File, else its descriptor.
+  const decodedFormats = await evaluatePython([
+    'import base64, pathlib, tempfile',
+    'from gbdraw.session_request_codec import decode_canonical_request',
+    'root = pathlib.Path(tempfile.mkdtemp())',
+    'paths = {}',
+    'for index, (resource_id, descriptor) in enumerate(payload["resources"].items(), 1):',
+    '    path = root / f"{index:04d}.bin"',
+    '    path.write_bytes(base64.b64decode(descriptor["data"]))',
+    '    paths[resource_id] = str(path)',
+    'request = decode_canonical_request(payload["request"], resource_paths=paths, output_directory=str(root / "out"),',
+    '                                   resource_names=payload["names"])',
+    'result = [track.read_format for track in request.options.depth_tracks]'
+  ].join('\n'), {
+    request: named.renderRequest,
+    resources: named.resources,
+    names: Object.fromEntries(Object.entries(named.resources).map(([id, descriptor]) => [id, originalNames[id] || descriptor.name]))
+  });
+  assert.deepEqual({ cli: cliFormats, decoded: decodedFormats }, { cli: ['bed', 'auto', 'bed'], decoded: ['bed', 'auto', 'bed'] });
+  // Two files whose names differ only in letter case get a numbered name in the recipe; the number goes before a
+  // compressed file's whole extension, so `.bed.gz` still says BED (x-2.bed.gz, not x.bed-2.gz).
+  const twins = withTracks([{}, {}]);
+  twins.resources['depth-0'] = resource('depth-track-file', 'peaks.bed.gz', 'input\t0\t10\n');
+  twins.resources['depth-1'] = resource('depth-track-file', 'Peaks.bed.gz', 'input\t0\t10\n');
+  const twinNames = { ...twins.webFiles?.resourceOriginalNames };
+  delete twinNames['depth-0'];
+  delete twinNames['depth-1'];
+  twins.webFiles = { ...twins.webFiles, resourceOriginalNames: twinNames };
+  const twinRecipe = await buildSourceRecipe(twins);
+  assert.equal(twinRecipe.available, true, twinRecipe.unavailableReason);
+  const twinArgs = buildRunInfo({ mode: 'circular', sourceRecipe: twinRecipe }).sourceRecipe.commandArgs.slice(2);
+  const twinFormats = await evaluatePython([
+    'from gbdraw.circular import _get_args',
+    'from gbdraw.cli_utils.common import depth_track_inputs_from_args',
+    'result = [track.read_format for track in depth_track_inputs_from_args(_get_args(payload["args"]))]'
+  ].join('\n'), { args: twinArgs });
+  assert.deepEqual(twinFormats, ['bed', 'bed'], JSON.stringify(twinArgs));
+  assert.deepEqual(twinRecipe.generatedFiles.map(({ name }) => name), ['peaks.bed.gz', 'Peaks-2.bed.gz']);
+  const auto = withTracks([{}]);
+  auto.resources['depth-0'] = resource('depth-track-file', 'sites.bed', 'input\t0\t10\n');
+  auto.webFiles = { ...auto.webFiles, resourceOriginalNames: { ...auto.webFiles?.resourceOriginalNames, 'depth-0': 'sites.bed' } };
+  auto.renderRequest.diagramOptions.depthTracks[0].format = 'auto';
+  const stated = await buildSourceRecipe(auto);
+  const statedFlag = stated.args.indexOf('--depth_track_format');
+  assert.deepEqual(stated.args.slice(statedFlag, statedFlag + 2), ['--depth_track_format', 'auto'], 'a stated format keeps its flag');
+});
+
+test('a negative number with an exponent is written in Run Info as digits the CLI reads back (review r1 L5)', async () => {
+  // Review r1 L5: a negative number JavaScript writes with an exponent (-1e-7) was written as such, which argparse
+  // reads as an option; it is written in plain digits that read back as the same number.
+  const tiny = structuredClone(circularCanonical);
+  tiny.renderRequest.diagramOptions.configOverrides['canvas.show_depth'] = true;
+  tiny.renderRequest.diagramOptions.depthTracks = [{
+    source: { resourceId: 'depth-0', representation: 'file' }, label: 'S1', color: '#112233', height: null,
+    largeTickInterval: null, smallTickInterval: null, tickFontSize: null, baseline: -1e-7, minValue: -2.5e-8, maxValue: -1e-21
+  }];
+  tiny.resources['depth-0'] = resource('depth-track-file', 's0.bedgraph', 'input\t0\t10\t-1.5\n');
+  tiny.renderRequest.diagramOptions.configOverrides['objects.depth.min_depth'] = -3e-7;
+  const tinyRecipe = await buildSourceRecipe(tiny);
+  assert.equal(tinyRecipe.available, true, tinyRecipe.unavailableReason);
+  const tinyAfter = (flag) => tinyRecipe.args[tinyRecipe.args.indexOf(flag) + 1];
+  assert.deepEqual(['--depth_track_baseline', '--depth_track_min', '--depth_track_max', '--depth_min'].map(tinyAfter),
+    ['-0.0000001', '-0.000000025', '-0.000000000000000000001', '-0.0000003'], JSON.stringify(tinyRecipe.args));
+  await assertCliParserAccepts(tinyRecipe);
+  const tinyBack = await evaluatePython([
+    'from gbdraw.circular import _get_args',
+    'from gbdraw.cli_utils.common import depth_track_inputs_from_args',
+    'args = _get_args(payload["args"])',
+    'track = depth_track_inputs_from_args(args)[0]',
+    'result = [track.baseline, track.min_value, track.max_value, args.depth_min]'
+  ].join('\n'), { args: tinyRecipe.args.map((token) => tinyRecipe.fileMetadata.get(token)?.name || token) });
+  assert.deepEqual(tinyBack, [-1e-7, -2.5e-8, -1e-21, -3e-7]);
+});
+
+test('a text that starts with "-" is written as --option=value, or makes the recipe unavailable among several values (OV-3888)', async () => {
+  // OV-3888: a text value that starts with "-" was written as a token of its own, which argparse reads as an option.
+  const readBack = async (recipe, mode, fields) => evaluatePython([
+    `from gbdraw.${mode} import _get_args`,
+    'from gbdraw.cli_utils.common import depth_track_inputs_from_args',
+    'args = _get_args(payload["args"])',
+    'tracks = depth_track_inputs_from_args(args) if getattr(args, "depth_track", None) else []',
+    'result = {"args": {name: getattr(args, name) for name in payload["fields"]}, "units": [track.unit for track in tracks],',
+    '          "labels": [track.label for track in tracks]}'
+  ].join('\n'), { args: recipe.args.map((token) => recipe.fileMetadata.get(token)?.name || token), fields });
+
+  const titled = structuredClone(circularCanonical);
+  titled.renderRequest.diagramOptions.plotTitle = '-omics';
+  const titledRecipe = await buildSourceRecipe(titled);
+  assert.equal(titledRecipe.available, true, titledRecipe.unavailableReason);
+  assert.ok(titledRecipe.args.includes('--plot_title=-omics'), JSON.stringify(titledRecipe.args));
+  await assertCliParserAccepts(titledRecipe);
+  assert.deepEqual((await readBack(titledRecipe, 'circular', ['plot_title'])).args, { plot_title: '-omics' });
+
+  const withUnits = (units, firstLabel = 'S1') => {
+    const session = structuredClone(circularCanonical);
+    session.renderRequest.diagramOptions.configOverrides['canvas.show_depth'] = true;
+    session.renderRequest.diagramOptions.depthTracks = units.map((unit, index) => ({
+      source: { resourceId: `depth-${index}`, representation: 'file' }, label: index === 0 ? firstLabel : `S${index + 1}`,
+      color: '#112233', height: null, largeTickInterval: null, smallTickInterval: null, tickFontSize: null, unit
+    }));
+    units.forEach((_, index) => { session.resources[`depth-${index}`] = resource('depth-track-file', `s${index}.bedgraph`, 'input\t0\t10\t1\n'); });
+    return session;
+  };
+  const one = await buildSourceRecipe(withUnits(['-fold'], '-S1'));
+  assert.equal(one.available, true, one.unavailableReason);
+  assert.ok(one.args.includes('--depth_track_unit=-fold') && one.args.includes('--depth_track_label=-S1'), JSON.stringify(one.args));
+  await assertCliParserAccepts(one);
+  const oneBack = await readBack(one, 'circular', []);
+  assert.deepEqual([oneBack.units, oneBack.labels], [['-fold'], ['-S1']]);
+
+  // argparse cannot read such a text among several values of a list option.
+  const several = await buildSourceRecipe(withUnits(['x', '-fold']));
+  assert.equal(several.available, false);
+  assert.match(several.unavailableReason, /--depth_track_unit/);
+
+  // A Linear record label is one value of its own option each time it is given.
+  const labelled = structuredClone(linearCanonical);
+  labelled.renderRequest.records[0].presentation.label = '-alpha';
+  labelled.renderRequest.records[1].presentation.label = 'beta';
+  const labelledRecipe = await buildSourceRecipe(labelled);
+  assert.equal(labelledRecipe.available, true, labelledRecipe.unavailableReason);
+  await assertCliParserAccepts(labelledRecipe);
+  assert.deepEqual((await readBack(labelledRecipe, 'linear', ['record_label'])).args, { record_label: ['-alpha', 'beta'] });
+});
+
+test('a recipe file whose name starts with "-" is written ./<name>, and the file list keeps the name (OV-4120)', async () => {
+  // OV-4120: the visible name filled the file's place as a token of its own, which argparse reads as an option.
+  const readBack = async (info, mode, fields) => evaluatePython([
+    'import contextlib, io',
+    `from gbdraw.${mode} import _get_args`,
+    'stderr = io.StringIO()',
+    'try:',
+    '    with contextlib.redirect_stderr(stderr):',
+    '        args = _get_args(payload["args"])',
+    'except SystemExit:',
+    '    result = {"error": stderr.getvalue()}',
+    'else:',
+    '    result = {name: getattr(args, name) for name in payload["fields"]}',
+    '    if getattr(args, "depth_track", None):',
+    '        from gbdraw.analysis.depth import depth_file_format_of_names',
+    '        result["format"] = depth_file_format_of_names("auto", args.depth_track[0])'
+  ].join('\n'), { args: info.sourceRecipe.commandArgs.slice(2), fields });
+  const saved = (info) => info.sourceRecipe.invocation.fileBindings.map(({ name }) => name);
+
+  const depth = structuredClone(circularCanonical);
+  depth.renderRequest.diagramOptions.configOverrides['canvas.show_depth'] = true;
+  depth.renderRequest.diagramOptions.depthTracks = [{
+    source: { resourceId: 'depth-0', representation: 'file' }, label: 'S1', color: '#112233', height: null,
+    largeTickInterval: null, smallTickInterval: null, tickFontSize: null, unit: null
+  }];
+  depth.resources['depth-0'] = resource('depth-track-file', '-x.bed', 'input\t0\t10\t1\n');
+  const depthRecipe = await buildSourceRecipe(depth);
+  assert.equal(depthRecipe.available, true, depthRecipe.unavailableReason);
+  const depthInfo = buildRunInfo({ mode: 'circular', sourceRecipe: depthRecipe });
+  // The .bed suffix still states the format; the file is the one saved as "-x.bed".
+  assert.deepEqual(await readBack(depthInfo, 'circular', ['depth_track']),
+    { depth_track: [['./-x.bed']], format: 'bed' });
+  assert.ok(saved(depthInfo).includes('-x.bed'), JSON.stringify(saved(depthInfo)));
+
+  const records = structuredClone(linearCanonical);
+  records.webFiles.resourceOriginalNames['record-1-genbank'] = '-a.gb';
+  const recordsRecipe = await buildSourceRecipe(records);
+  assert.equal(recordsRecipe.available, true, recordsRecipe.unavailableReason);
+  const recordsInfo = buildRunInfo({ mode: 'linear', sourceRecipe: recordsRecipe });
+  assert.deepEqual(await readBack(recordsInfo, 'linear', ['gbk']), { gbk: ['./-a.gb', 'beta.gbk'] });
+  assert.deepEqual(saved(recordsInfo).slice(0, 2), ['-a.gb', 'beta.gbk']);
+});
+
 test('a Linear scale font without a ruler-label font is not a lossless recipe (GE-03)', async () => {
   const session = structuredClone(linearGallerySession);
   Object.assign(session.renderRequest.diagramOptions.configOverrides, {

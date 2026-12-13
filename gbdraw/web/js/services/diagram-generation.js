@@ -79,6 +79,8 @@ import { toRaw } from '../utils/vue-raw.js';
  * @typedef {object} GenerationPayload
  * @property {unknown} [request]
  * @property {Readonly<Record<string, Partial<ResourceDescriptor> | null | undefined>> | null} [resources]
+ * @property {Readonly<Record<string, string>> | null} [resourceNames] The name Load gave each resource's file, by
+ *   resource ID (`committedResourceReadNames`): a resource without a File is staged under it.
  */
 
 /**
@@ -87,11 +89,22 @@ import { toRaw } from '../utils/vue-raw.js';
  */
 
 /**
- * @typedef {object} HelperPayload What a helper request may carry for resource staging; its other keys are the operation's own.
- * @property {GenerationPayload['resources']} [resources]
+ * @typedef {object} HelperReferences What a helper request names its staged resources by; its other keys are the operation's own.
  * @property {unknown} [canonicalRequest]
  * @property {{ canonicalRequest?: unknown } | null} [projection]
  * @property {CanonicalRecordSource} [recordSource] The record source of the drawing the blastp extraction reads.
+ */
+
+/**
+ * The resources a staging helper request carries, always with the name each is read by (`committedResourceReadNameMap`
+ * of the envelope they come from), so a resource without a File is staged under the name Load gave its file (OV-4149).
+ * @typedef {{ resources: GenerationPayload['resources'], resourceNames: Readonly<Record<string, string>> }
+ *   | { resources?: never, resourceNames?: never }} HelperResources
+ */
+
+/**
+ * What a helper request may carry for resource staging.
+ * @typedef {HelperReferences & HelperResources} HelperPayload
  */
 
 /**
@@ -1221,12 +1234,12 @@ export const runDiagramHelperOperation = (operation, payload = {}, { onProgress 
   }
   recordStructuralMetric('diagramHelperRequest', 1, { operation: normalizedOperation });
   const references = stagedHelperReferences(normalizedOperation, payload);
-  const { resources, ...helperPayload } = payload;
+  const { resources, resourceNames, ...helperPayload } = payload;
   return runAuxiliaryWorkerRequest({
     type: 'helper', operation: normalizedOperation,
     payload: references ? helperPayload : payload,
     prepareResources: references ? () => resourceTransport.prepare({
-      request: references, resources, retain: true
+      request: references, resources, resourceNames, retain: true
     }) : null,
     activeRequests: activeHelperRequests,
     onProgress

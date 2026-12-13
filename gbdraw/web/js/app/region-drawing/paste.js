@@ -3,6 +3,7 @@
 // that sends the target drawing's draft request with the source's, the lines of a paste's reply, and the last target of
 // the open Session.
 import { alreadyPresentLine, leftOutLine, pasteNotCarriedLine } from './copy-text.js';
+import { committedResourceReadNameMap } from '../../services/loaded-resource-names.js';
 
 /** @import { DrawingTab, DrawingState } from '../../state.js' */
 /** @import { DrawingId } from '../../services/drawing-view.js' */
@@ -33,26 +34,31 @@ export const pasteTargetsOf = (tabs, shown) => tabs.filter(({ id }) => id !== sh
 
 /**
  * The payload parts of a paste: the one resource table (the source's resources, then the target's under staging IDs
- * of their own, `paste-target-<n>`) and the copy that names them (`PageExistingDrawingCopy`).
- * @param {RegionDrawingHelperPayload['resources']} sourceResources
+ * of their own, `paste-target-<n>`), the name each is read by (the target's names re-keyed to those IDs), and the
+ * copy that names them (`PageExistingDrawingCopy`).
+ * @param {Pick<RegionDrawingHelperPayload, 'resources' | 'resourceNames'>} source
  * @param {ProjectedDraftRequest} targetSent
  * @param {Pick<PageExistingDrawingCopy, 'edits' | 'duplicates'>} choices
- * @returns {{ resources: RegionDrawingHelperPayload['resources'], copy: PageExistingDrawingCopy }}
+ * @returns {Pick<RegionDrawingHelperPayload, 'resources' | 'resourceNames'> & { copy: PageExistingDrawingCopy }}
  */
-export const pastePayloadOf = (sourceResources, targetSent, choices) => {
+export const pastePayloadOf = (source, targetSent, choices) => {
   /** @type {Record<string, unknown>} */
-  const resources = { ...sourceResources };
+  const resources = { ...source.resources };
+  /** @type {Record<string, string>} */
+  const resourceNames = { ...source.resourceNames };
   /** @type {Record<string, string>} */
   const resourceIds = {};
+  const targetNames = committedResourceReadNameMap(targetSent.envelope);
   let next = 0;
   for (const [resourceId, descriptor] of Object.entries(targetSent.envelope.resources)) {
     let stagingId;
     do { next += 1; stagingId = `paste-target-${next}`; } while (Object.hasOwn(resources, stagingId));
     resources[stagingId] = descriptor;
+    if (Object.hasOwn(targetNames, resourceId)) resourceNames[stagingId] = targetNames[resourceId];
     resourceIds[resourceId] = stagingId;
   }
   return {
-    resources: /** @type {RegionDrawingHelperPayload['resources']} */ (resources),
+    resources: /** @type {RegionDrawingHelperPayload['resources']} */ (resources), resourceNames,
     copy: { into: 'existing', ...choices, target: { renderRequest: targetSent.envelope.renderRequest, resourceIds } }
   };
 };

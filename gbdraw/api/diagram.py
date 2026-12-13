@@ -56,7 +56,7 @@ from gbdraw.analysis.conservation import (
     normalize_conservation_tracks_for_record,
     resolve_drawn_conservation_rings,
 )
-from gbdraw.analysis.depth import depth_df as build_depth_df
+from gbdraw.analysis.depth import check_depth_range, depth_df as build_depth_df
 from gbdraw.analysis.depth_tracks import (
     DepthTrackData,
     DepthTrackSpec,
@@ -408,9 +408,10 @@ _CIRCULAR_PLOT_TITLE_POSITIONS = {"none", "top", "bottom"}
 _MULTI_RECORD_GRID_GAP_PX = 16.0
 _PLOT_TITLE_DEFAULT_FONT_SIZE = 32.0
 
-def _resolve_single_circular_depth_options(
-    options: CircularDiagramOptions,
-) -> tuple[DataFrame | None, str | None]:
+def _check_single_circular_depth_options(options: CircularDiagramOptions) -> None:
+    """Refuse depth inputs a one-record Circular diagram cannot draw as given: both the singular and the plural form,
+    both a table and a file, or a plural form without exactly one entry."""
+
     singular_present = options.depth_table is not None or options.depth_file is not None
     plural_present = options.depth_tables is not None or options.depth_files is not None
     if singular_present and plural_present:
@@ -421,15 +422,10 @@ def _resolve_single_circular_depth_options(
         raise ValidationError("Pass either the depth table form or depth file form, not both.")
     if options.depth_tables is not None and options.depth_files is not None:
         raise ValidationError("Pass either the depth table form or depth file form, not both.")
-    if options.depth_tables is not None:
-        if len(options.depth_tables) != 1:
-            raise ValidationError("Expected one depth table for one circular record.")
-        return options.depth_tables[0], None
-    if options.depth_files is not None:
-        if len(options.depth_files) != 1:
-            raise ValidationError("Expected one depth file for one circular record.")
-        return None, options.depth_files[0]
-    return options.depth_table, options.depth_file
+    if options.depth_tables is not None and len(options.depth_tables) != 1:
+        raise ValidationError("Expected one depth table for one circular record.")
+    if options.depth_files is not None and len(options.depth_files) != 1:
+        raise ValidationError("Expected one depth file for one circular record.")
 
 
 def _resolve_optional_table(
@@ -890,17 +886,9 @@ def _resolve_circular_window_step(
     )
 
 
-def _validate_depth_bounds(min_depth: float | None, max_depth: float | None) -> None:
-    if min_depth is not None and float(min_depth) < 0:
-        raise ValidationError("depth_min must be >= 0")
-    if max_depth is not None and float(max_depth) < 0:
-        raise ValidationError("depth_max must be >= 0")
-    if min_depth is not None and max_depth is not None and float(min_depth) > float(max_depth):
-        raise ValidationError("depth_min must be <= depth_max")
-
-
 def _validate_depth_config(depth_config) -> None:
-    _validate_depth_bounds(depth_config.min_depth, depth_config.max_depth)
+    # The range's order; a log-scaled axis refuses a negative bound where it draws a series (depth_df).
+    check_depth_range(depth_config.min_depth, depth_config.max_depth, log_scale=False)
     if (
         depth_config.large_tick_interval is not None
         and float(depth_config.large_tick_interval) <= 0
@@ -2276,20 +2264,7 @@ def _assembly_depth_tracks(
     """
 
     return thaw_depth_tracks(inputs._resolved_depth_tracks) or normalize_depth_tracks(
-        records,
-        depth_tracks=inputs.depth_tracks,
-        depth_table=inputs.depth_table,
-        depth_file=inputs.depth_file,
-        depth_tables=inputs.depth_tables,
-        depth_files=inputs.depth_files,
-        depth_track_tables=inputs.depth_track_tables,
-        depth_track_files=inputs.depth_track_files,
-        depth_track_labels=inputs.depth_track_labels,
-        depth_track_colors=inputs.depth_track_colors,
-        depth_track_heights=depth_track_heights,
-        depth_track_large_tick_intervals=inputs.depth_track_large_tick_intervals,
-        depth_track_small_tick_intervals=inputs.depth_track_small_tick_intervals,
-        depth_track_tick_font_sizes=inputs.depth_track_tick_font_sizes,
+        records, inputs, depth_track_heights=depth_track_heights
     )
 
 
@@ -4562,7 +4537,7 @@ def build_circular_diagram(
     """Build a circular diagram using mode-specific typed options."""
 
     options = _circular_builder_options(options)
-    depth_table, depth_file = _resolve_single_circular_depth_options(options)
+    _check_single_circular_depth_options(options)
     output = options.output
     tracks = options.tracks
 
@@ -4580,19 +4555,7 @@ def build_circular_diagram(
         None
         if _precomputed_depth_track_specs is not None
         else freeze_depth_tracks(
-            normalize_depth_tracks(
-                [gb_record],
-                depth_tracks=options.depth_tracks,
-                depth_table=depth_table,
-                depth_file=depth_file,
-                depth_track_tables=options.depth_track_tables,
-                depth_track_files=options.depth_track_files,
-                depth_track_labels=options.depth_track_labels,
-                depth_track_colors=options.depth_track_colors,
-                depth_track_large_tick_intervals=options.depth_track_large_tick_intervals,
-                depth_track_small_tick_intervals=options.depth_track_small_tick_intervals,
-                depth_track_tick_font_sizes=options.depth_track_tick_font_sizes,
-            )
+            normalize_depth_tracks([gb_record], options)
         )
     )
 
@@ -4709,22 +4672,7 @@ def _build_linear_diagram(
     )
     annotations = read_annotation_options(options.annotations, mode="linear")
     depth_tracks = freeze_depth_tracks(
-        normalize_depth_tracks(
-            records,
-            depth_tracks=options.depth_tracks,
-            depth_table=options.depth_table,
-            depth_file=options.depth_file,
-            depth_tables=options.depth_tables,
-            depth_files=options.depth_files,
-            depth_track_tables=options.depth_track_tables,
-            depth_track_files=options.depth_track_files,
-            depth_track_labels=options.depth_track_labels,
-            depth_track_colors=options.depth_track_colors,
-            depth_track_heights=options.depth_track_heights,
-            depth_track_large_tick_intervals=options.depth_track_large_tick_intervals,
-            depth_track_small_tick_intervals=options.depth_track_small_tick_intervals,
-            depth_track_tick_font_sizes=options.depth_track_tick_font_sizes,
-        )
+        normalize_depth_tracks(records, options, depth_track_heights=options.depth_track_heights)
     )
 
     def assemble(
@@ -5025,21 +4973,7 @@ def build_circular_multi_diagram(
     )
     annotations = read_annotation_options(options.annotations, mode="circular")
     depth_tracks = freeze_depth_tracks(
-        normalize_depth_tracks(
-            records,
-            depth_tracks=options.depth_tracks,
-            depth_table=options.depth_table,
-            depth_file=options.depth_file,
-            depth_tables=options.depth_tables,
-            depth_files=options.depth_files,
-            depth_track_tables=options.depth_track_tables,
-            depth_track_files=options.depth_track_files,
-            depth_track_labels=options.depth_track_labels,
-            depth_track_colors=options.depth_track_colors,
-            depth_track_large_tick_intervals=options.depth_track_large_tick_intervals,
-            depth_track_small_tick_intervals=options.depth_track_small_tick_intervals,
-            depth_track_tick_font_sizes=options.depth_track_tick_font_sizes,
-        )
+        normalize_depth_tracks(records, options)
     )
 
     def assemble(

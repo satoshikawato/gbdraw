@@ -29,6 +29,15 @@ from gbdraw.analysis.collinearity_units import (
     CollinearityUnitMode,
     normalize_collinearity_unit_mode,
 )
+from gbdraw.analysis.depth import (
+    DEFAULT_DEPTH_AGGREGATION,
+    DEPTH_AGGREGATIONS,
+    DEPTH_FILE_FORMATS,
+    DepthAggregation,
+    DepthFileFormat,
+    check_depth_range,
+    depth_file_format_of_names,
+)
 from gbdraw.analysis.feature_density import FeatureDensityTrack, unique_feature_density_tracks
 from gbdraw.analysis.conservation import (
     ConservationSearchResult,
@@ -58,6 +67,15 @@ from gbdraw.features.shapes import (
     normalize_feature_shape_overrides,
 )
 from gbdraw.layout.composition import LegendPlacement
+from gbdraw.layout.series_style import (
+    DEFAULT_SERIES_BASELINE,
+    DEFAULT_SERIES_STYLE,
+    DEPTH_UNIT,
+    SERIES_STYLES,
+    SeriesBaseline,
+    SeriesBound,
+    SeriesStyle,
+)
 from gbdraw.linear_comparison import LinearComparison
 from gbdraw.mode_profiles import (
     linear_wrap_default_overrides,
@@ -176,7 +194,7 @@ class ColorOptions:
 
 
 _DepthTrackSource: TypeAlias = str | Path | DataFrame
-# The compatibility depth inputs, which ``depth_tracks`` replaces (``canonical_depth_tracks`` projects them onto it).
+# The compatibility depth inputs, which ``depth_tracks`` replaces (``depth_track_inputs`` projects them onto it).
 DEPTH_COMPATIBILITY_FIELDS: tuple[str, ...] = (
     "depth_table",
     "depth_file",
@@ -191,6 +209,18 @@ DEPTH_COMPATIBILITY_FIELDS: tuple[str, ...] = (
     "depth_track_small_tick_intervals",
     "depth_track_tick_font_sizes",
 )
+# The DepthTrackInput fields of how a series is read and drawn; each has a default that draws as a depth track
+# drew before it existed, and a request writes it only when it differs from that default.
+DEPTH_TRACK_SERIES_FIELDS: tuple[str, ...] = (
+    "format",
+    "agg",
+    "style",
+    "negative_color",
+    "baseline",
+    "min_value",
+    "max_value",
+    "unit",
+)
 # The DepthTrackInput fields that hold a finite number > 0 or None.
 DEPTH_TRACK_POSITIVE_FIELDS: tuple[str, ...] = (
     "height",
@@ -202,7 +232,25 @@ DEPTH_TRACK_POSITIVE_FIELDS: tuple[str, ...] = (
 
 @dataclass(frozen=True)
 class DepthTrackInput:
-    """Data and styling for one logical depth track in a typed request."""
+    """Data and styling for one logical depth track (a numeric series) in a typed request.
+
+    ``format`` is how its files are read as the caller stated it (``DEPTH_FILE_FORMATS``; ``auto`` reads a file
+    named ``.bed`` or ``.bed.gz`` as ``bed`` and tells the other forms apart by their columns; :attr:`read_format` is
+    the format the files are read in),
+    ``agg`` the value of a window (``DEPTH_AGGREGATIONS``), ``style`` how it draws (``SERIES_STYLES``),
+    ``negative_color`` the colour below its baseline (None: its colour), ``baseline`` the value it is drawn from
+    (``auto``, ``mean`` or a number), ``min_value``/``max_value`` its value range (a number or ``auto``; None: the
+    global depth range) and ``unit`` the text after each axis number (empty for none). Every default draws as a
+    depth track drew before these fields existed.
+
+    ``file_names`` gives, by path, the name a ``source`` file was given as, when that file is a copy named otherwise
+    (the request decoder passes them for a Session replay's or the Web's copies); a path it does not name is read by
+    its own name. The name rule of ``auto`` reads these names (:attr:`read_format`), and the track keeps them by
+    path: a copy made with ``dataclasses.replace`` that keeps a path reads that file by the same name (a region
+    drawing, a paste), so a copy's name never decides the format, while a new path is read by its own name; a writer
+    names each file by it (:meth:`file_name`). They are not part of the request and do not make two tracks compare
+    unequal.
+    """
 
     source: _DepthTrackSource | Sequence[_DepthTrackSource | None]
     label: str | None = None
@@ -211,6 +259,15 @@ class DepthTrackInput:
     large_tick_interval: float | None = None
     small_tick_interval: float | None = None
     tick_font_size: float | None = None
+    format: DepthFileFormat = "auto"
+    agg: DepthAggregation = DEFAULT_DEPTH_AGGREGATION
+    style: SeriesStyle = DEFAULT_SERIES_STYLE
+    negative_color: str | None = None
+    baseline: SeriesBaseline = DEFAULT_SERIES_BASELINE
+    min_value: SeriesBound = None
+    max_value: SeriesBound = None
+    unit: str = DEPTH_UNIT
+    file_names: Mapping[str, str] | None = field(default=None, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         source = self.source
@@ -247,7 +304,7 @@ class DepthTrackInput:
                 "of per-record sources."
             )
 
-        for field_name in ("label", "color"):
+        for field_name in ("label", "color", "negative_color"):
             value = getattr(self, field_name)
             if value is None:
                 continue
@@ -266,6 +323,122 @@ class DepthTrackInput:
                     field_name=f"DepthTrackInput.{field_name}",
                 ),
             )
+        self._check_series_settings()
+        given = self.file_names
+        if given is not None and (
+            not isinstance(given, Mapping)
+            or not all(isinstance(path, str) and isinstance(name, str) for path, name in given.items())
+        ):
+            raise ValidationError("DepthTrackInput.file_names must map source paths to file names.")
+        given_by_key = {} if given is None else {_source_path_key(path): name for path, name in given.items()}
+        sources = self.source if isinstance(self.source, tuple) else (self.source,)
+        names = {
+            key: given_by_key.get(key, Path(item).name)
+            for item in sources if isinstance(item, (str, Path))
+            for key in (_source_path_key(item),)
+        }
+        # Every surface makes the track with the names it has (D-36), and every copy of the track (dataclasses.replace)
+        # carries them by path, so read_format reads a kept file by the same name again (D-48) and a new file by its
+        # own (D-51). ``format`` stays as stated: a copy given a new file keeps no format an old name gave (D-52).
+        object.__setattr__(self, "file_names", names)
+
+    @property
+    def read_format(self) -> DepthFileFormat:
+        """The format this track's files are read in: the stated ``format``, or under ``auto`` the one the names its
+        files were given as state (``depth_file_format_of_names``, the one name rule, D-36). Every reader reads it; a
+        writer writes the stated ``format`` and each file under its name (:meth:`file_name`), which give it back."""
+
+        assert self.file_names is not None
+        return depth_file_format_of_names(self.format, self.file_names.values())
+
+    def file_name(self, path: str | Path) -> str:
+        """The name the ``source`` file ``path`` was given as, which its format was read from (D-51): a writer stores
+        the file under it, so the saved request reads as this track does."""
+
+        assert self.file_names is not None
+        return self.file_names[_source_path_key(path)]
+
+    def _check_series_settings(self) -> None:
+        """Refuse a format, aggregate or style that is not one of its kind, a baseline or range bound that is not
+        a finite number (or its word), a range whose minimum is above its maximum, and a unit that is not text."""
+
+        _checked_word(self.format, DEPTH_FILE_FORMATS, "DepthTrackInput.format")
+        _checked_word(self.agg, DEPTH_AGGREGATIONS, "DepthTrackInput.agg")
+        _checked_word(self.style, SERIES_STYLES, "DepthTrackInput.style")
+        object.__setattr__(
+            self, "baseline", _finite_or_word(self.baseline, ("auto", "mean"), "DepthTrackInput.baseline")
+        )
+        for field_name in ("min_value", "max_value"):
+            bound = getattr(self, field_name)
+            if bound is not None:
+                object.__setattr__(self, field_name, _finite_or_word(bound, ("auto",), f"DepthTrackInput.{field_name}"))
+        if isinstance(self.min_value, float) and isinstance(self.max_value, float):
+            check_depth_range(self.min_value, self.max_value, log_scale=False, fields=("min_value", "max_value"))
+        if not isinstance(self.unit, str):
+            raise ValidationError("DepthTrackInput.unit must be a string (empty for no unit).")
+
+
+def _source_path_key(path: str | Path) -> str:
+    """The key of a source path in :attr:`DepthTrackInput.file_names`: the same file given as text or as a ``Path``
+    is one key."""
+
+    return str(Path(path))
+
+
+class DepthSeriesSettings(TypedDict, total=False):
+    """The series settings of a :class:`DepthTrackInput` that a surface was given; one left out is the input's
+    default, so the CLI and the beginner API hold no copy of it."""
+
+    format: DepthFileFormat
+    agg: DepthAggregation
+    style: SeriesStyle
+    negative_color: str
+    baseline: SeriesBaseline
+    min_value: SeriesBound
+    max_value: SeriesBound
+    unit: str
+
+
+def given_depth_series_settings(
+    *,
+    format: DepthFileFormat | None = None,
+    agg: DepthAggregation | None = None,
+    style: SeriesStyle | None = None,
+    negative_color: str | None = None,
+    baseline: SeriesBaseline | None = None,
+    min_value: SeriesBound = None,
+    max_value: SeriesBound = None,
+    unit: str | None = None,
+) -> DepthSeriesSettings:
+    """The settings that were given (not None), for ``DepthTrackInput(..., **settings)``."""
+
+    given = {
+        "format": format, "agg": agg, "style": style, "negative_color": negative_color, "baseline": baseline,
+        "min_value": min_value, "max_value": max_value, "unit": unit,
+    }
+    return cast(DepthSeriesSettings, {name: value for name, value in given.items() if value is not None})
+
+
+def _checked_word(value: object, words: Sequence[str], field_name: str) -> None:
+    if not isinstance(value, str) or value not in words:
+        raise ValidationError(
+            f"{field_name} must be one of: {', '.join(words)}; got {value!r}.",
+            diagnostic=_invalid_input(field_name, "CHOICE"),
+        )
+
+
+def _finite_or_word(value: object, words: Sequence[str], field_name: str) -> float | str:
+    """``value`` as one of ``words`` or a finite number (a float); anything else is refused."""
+
+    if isinstance(value, str) and value in words:
+        return value
+    if not isinstance(value, bool) and isinstance(value, Real) and math.isfinite(float(value)):
+        return float(value)
+    allowed = " or ".join(f'"{word}"' for word in words)
+    raise ValidationError(
+        f"{field_name} must be a finite number or {allowed}; got {value!r}.",
+        diagnostic=_invalid_input(field_name, "FINITE"),
+    )
 
 
 def _validate_track_configuration(

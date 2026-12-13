@@ -229,6 +229,7 @@ from .record_planning import (
     _source_details,
     _source_key,
     alignment_record_keys,
+    cli_input_record_key,
     comparison_record_bindings,
     decide_linear_wrap,
     effective_record_presentation,
@@ -365,6 +366,7 @@ def _default_color_overrides(colors: ColorOptions) -> DataFrame | None:
     return register_prepared_resource_value(
         read_default_color_overrides(colors.default_colors_file),
         colors.default_colors_file,
+        ("default-color-overrides",),
     )
 
 
@@ -392,6 +394,7 @@ def _resolve_request_option_tables(
             color_table = register_prepared_resource_value(
                 read_color_table(colors.color_table_file),
                 colors.color_table_file,
+                ("color-table",),
             )
         # A Default colors file stays a file unless a table shadows it: a
         # Session saves the rows the user gave, which apply over the palette
@@ -412,6 +415,7 @@ def _resolve_request_option_tables(
                     options.feature_visibility_table_file
                 ),
                 options.feature_visibility_table_file,
+                ("feature-visibility-table",),
             )
         changed = True
     label_whitelist_table = options.label_whitelist_table
@@ -424,6 +428,7 @@ def _resolve_request_option_tables(
             label_whitelist_table = register_prepared_resource_value(
                 read_filter_list_file(options.label_whitelist_file),
                 options.label_whitelist_file,
+                ("label-whitelist",),
             )
         changed = True
     qualifier_priority_table = options.qualifier_priority_table
@@ -437,6 +442,7 @@ def _resolve_request_option_tables(
             qualifier_priority_table = register_prepared_resource_value(
                 read_qualifier_priority_file(options.qualifier_priority_file),
                 options.qualifier_priority_file,
+                ("qualifier-priority",),
             )
         changed = True
     label_override_table = options.label_override_table
@@ -449,6 +455,7 @@ def _resolve_request_option_tables(
             label_override_table = register_prepared_resource_value(
                 read_label_override_file(options.label_override_file),
                 options.label_override_file,
+                ("label-overrides",),
             )
         changed = True
     annotations = options.annotations
@@ -456,6 +463,8 @@ def _resolve_request_option_tables(
         annotations = register_prepared_resource_value(
             read_annotation_options(annotations, mode=mode),
             annotations.table_file,
+            # The table reader reads the columns of this mode.
+            ("annotation-table", mode),
         )
         changed = True
     if not changed:
@@ -1007,21 +1016,7 @@ class CircularBatchRequestPlan:
         assert self.resolved_annotations is not None  # filled by __post_init__
         plans: list[CircularRequestPlan] = []
         options = self.request.options
-        normalized_depth = normalize_depth_tracks(
-            self.records,
-            depth_tracks=options.depth_tracks,
-            depth_table=options.depth_table,
-            depth_file=options.depth_file,
-            depth_tables=options.depth_tables,
-            depth_files=options.depth_files,
-            depth_track_tables=options.depth_track_tables,
-            depth_track_files=options.depth_track_files,
-            depth_track_labels=options.depth_track_labels,
-            depth_track_colors=options.depth_track_colors,
-            depth_track_large_tick_intervals=options.depth_track_large_tick_intervals,
-            depth_track_small_tick_intervals=options.depth_track_small_tick_intervals,
-            depth_track_tick_font_sizes=options.depth_track_tick_font_sizes,
-        )
+        normalized_depth = normalize_depth_tracks(self.records, options)
         logical_depth_count = depth_track_count(normalized_depth)
         item_options = without_depth_inputs(options) if normalized_depth is not None else options
         for index, (record, output) in enumerate(
@@ -1750,7 +1745,7 @@ def _coerce_resolved_collection(
                 source_record_id=str(record.id),
                 source_kind=source_kind,
                 source_paths=source_paths,
-                record_key=record_input.record_key or f"record-{index + 1}",
+                record_key=record_input.record_key or cli_input_record_key(index),
                 cardinality=record_input.cardinality,
                 selector=record_input.selector,
                 region=None,
@@ -3241,7 +3236,7 @@ def _request_record_instance_keys(request: DiagramRequest) -> tuple[str, ...]:
     """The record instance key of each drawn record (the Web's record keys)."""
 
     return tuple(
-        record_input.record_key or f"record-{index + 1}"
+        record_input.record_key or cli_input_record_key(index)
         for index, record_input in enumerate(request.records)
     )
 

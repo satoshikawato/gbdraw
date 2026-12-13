@@ -20,7 +20,7 @@ from tests.utils.session_drawing_view import drawing_view
 from tests.utils.web_render_result import web_result_svg
 
 from gbdraw.analysis.protein_colinearity import OrthogroupMember, OrthogroupResult
-from gbdraw.analysis.depth import DEPTH_COLUMNS, DepthCoverage, _read_depth_tsv_cached, clear_depth_tsv_cache
+from gbdraw.analysis.depth import DEPTH_COLUMNS, DepthCoverage, DepthFileFormat, _read_depth_tsv_cached, clear_depth_tsv_cache
 import gbdraw.analysis.depth as depth_module
 from gbdraw.api import (
     CircularBatchRequest,
@@ -3074,8 +3074,8 @@ def test_hiding_depth_releases_its_parsed_table(
     parsed: list[weakref.ref[DepthCoverage]] = []
     real_parse = depth_module._parse_depth_file
 
-    def recording_parse(resolved_path: str) -> DepthCoverage:
-        coverage = real_parse(resolved_path)
+    def recording_parse(resolved_path: str, file_format: DepthFileFormat = "auto") -> DepthCoverage:
+        coverage = real_parse(resolved_path, file_format)
         parsed.append(weakref.ref(coverage))
         return coverage
 
@@ -3177,9 +3177,9 @@ def _depth_parse_counter(monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
     counts = {"parse": 0}
     real_parse = depth_module._parse_depth_file
 
-    def counting_parse(resolved_path: str) -> DepthCoverage:
+    def counting_parse(resolved_path: str, file_format: DepthFileFormat = "auto") -> DepthCoverage:
         counts["parse"] += 1
-        return real_parse(resolved_path)
+        return real_parse(resolved_path, file_format)
 
     monkeypatch.setattr(depth_module, "_parse_depth_file", counting_parse)
     return counts
@@ -3255,6 +3255,43 @@ def test_show_depth_after_a_hidden_edit_matches_a_fresh_generate(
     assert _metrics(diagnostics).get("renderStageBuild:depth_frame", 0) == 0
     assert hashlib.sha256(_svg(reply).encode()).hexdigest() == hashlib.sha256(_svg(fresh).encode()).hexdigest()
     assert _catalog_bytes(reply) == _catalog_bytes(fresh)
+
+
+def test_a_format_change_reads_the_depth_file_in_the_new_format_in_one_page(
+    tmp_path: Path, request: pytest.FixtureRequest
+) -> None:
+    """Format Auto, then BED, then Auto again in one page draws what three fresh Generates draw (review r6a M-1).
+
+    One file read in two formats is two decoded values; a stage that takes one is not a hit for the other. A Generate
+    with the Format unchanged still reuses every ``depth_frame`` of the last.
+    """
+
+    clear_depth_tsv_cache()
+    request.addfinalizer(clear_depth_tsv_cache)
+    source = tmp_path / "record.gb"
+    _write_genbank(source, (_record("record-1"),))
+    # Three columns: Auto reads them as position and depth, BED as intervals; the name says neither.
+    depth = tmp_path / "depth.txt"
+    depth.write_text("".join(f"record-1\t{start}\t{start + 60}\n" for start in range(20, 660, 20)), encoding="utf-8")
+    auto = drawing_view(_embedded(build_session_document(CircularDiagramRequest(
+        records=(RecordInput(source=GenBankInputSource(source), record_key="record-1"),),
+        options=CircularDiagramOptions(depth_tracks=(DepthTrackInput(source=str(depth), label="Depth"),)),
+        output=RenderOutputRequest(output_prefix="depth-format", formats=("svg",)),
+    ))))
+    bed = copy.deepcopy(auto)
+    bed["renderRequest"]["diagramOptions"]["depthTracks"][0]["format"] = "bed"
+    cache = PreparedBiologicalInputCache()
+
+    in_page = [_svg(_render(tmp_path, cache, document, request_id=index)[0])
+               for index, document in enumerate((auto, bed, auto), start=1)]
+    fresh = [_svg(_render(tmp_path, None, document, request_id=index)[0])
+             for index, document in enumerate((auto, bed, auto), start=4)]
+    _, unchanged = _render(tmp_path, cache, auto, request_id=7)
+
+    assert fresh[0] != fresh[1]
+    assert in_page == fresh
+    metrics = _metrics(unchanged)
+    assert (metrics.get("renderStageBuild:depth_frame", 0), metrics["renderStageHit:depth_frame"]) == (0, 1)
 
 
 def test_held_entries_are_bounded_by_the_last_render_that_used_them(tmp_path: Path) -> None:

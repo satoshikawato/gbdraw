@@ -195,7 +195,7 @@ def test_a_stored_collinearity_result_reuses_its_projection_and_the_comparison_s
         diagnostics: dict[str, object] = {"metrics": {}}
         with cache.transaction(resource_paths=identities, diagnostics=diagnostics):
             # As the Session decoder registers a decoded collinearity result.
-            register_prepared_resource_value(stored, blocks_path)
+            register_prepared_resource_value(stored, blocks_path, ("test",))
             prepared = build_request_diagram(given)
         metrics = diagnostics["metrics"]
         assert isinstance(metrics, dict)

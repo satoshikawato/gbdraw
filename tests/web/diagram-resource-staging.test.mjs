@@ -91,6 +91,28 @@ test('render staging selects references, transfers bytes once, and reuses the ca
   );
 });
 
+// A Loaded committed request's resources have no File: each is staged under the name Load gave its file
+// (`resourceNames`), which the depth reader reads the format from; a File names its own resource.
+test('render staging names a resource by its File, else by the read name it is given, never by its stored name', async () => {
+  const transport = createDiagramResourceTransport();
+  const request = {
+    records: [
+      { source: { kind: 'genbank', resourceId: 'stored' } },
+      { source: { kind: 'genbank', resourceId: 'filed' } }
+    ],
+    diagramOptions: {}
+  };
+  const filed = descriptor('LOCUS filed\nORIGIN\n//\n', 'filed.gb');
+  setResourcePayloadOwner(filed, new File(['LOCUS filed\nORIGIN\n//\n'], 'own.gb'));
+  const prepared = await transport.prepare({
+    request,
+    resources: { stored: descriptor('LOCUS stored\nORIGIN\n//\n', 'x.bed'), filed },
+    resourceNames: { stored: 'x.bed~', filed: 'read.gb' }
+  });
+  assert.deepEqual(prepared.resourceManifest.map(({ name }) => name), ['x.bed~', 'own.gb']);
+  prepared.commit();
+});
+
 test('unacknowledged preparation, replacement, and reset never publish stale ownership', async () => {
   const transport = createDiagramResourceTransport();
   const request = { records: [{ source: { kind: 'genbank', resourceId: 'source' } }] };

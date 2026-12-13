@@ -145,7 +145,8 @@ class _PreparedCacheTransaction:
         default_factory=lambda: {layer: {} for layer in _LAYERS}
     )
     # One table maps a value to its identity for this transaction: a decoded
-    # resource to its PreparedResourceIdentity, a resolved record to its
+    # resource to its PreparedResourceIdentity and decoder
+    # (``register_prepared_resource_value``), a resolved record to its
     # per-record identity, a render-stage result or a direct field of one to
     # the stage key (NO_IDENTITY when the result was not stored).
     value_identities: dict[int, tuple[object, Hashable]] = field(default_factory=dict)
@@ -281,11 +282,16 @@ def prepared_value_identity(value: object) -> Hashable | None:
     return registered[1]
 
 
-def register_prepared_resource_value(value: Any, source: str | Path) -> Any:
-    """Associate one decoded value with the resource that supplied it."""
+def register_prepared_resource_value(value: Any, source: str | Path, decoder: Hashable) -> Any:
+    """Associate one decoded value with the resource that supplied it and the decoder that read it.
 
-    identity = prepared_resource_identity(source)
-    if identity is not None:
+    ``decoder`` names the reader and every setting it read the bytes with (a depth file's format): one resource read
+    two ways is two values, so a render stage that takes one is not a hit for the other.
+    """
+
+    resource = prepared_resource_identity(source)
+    if resource is not None:
+        identity = ("decoded", resource, decoder)
         register_prepared_value_identity(value, identity)
         # The fields of a decoded dataclass (an orthogroup or collinearity
         # result) come from the same resource, so a stage keys them by it
@@ -299,13 +305,6 @@ def register_prepared_resource_value(value: Any, source: str | Path) -> Any:
                     continue
                 register_prepared_value_identity(child, ("field", identity, item.name))
     return value
-
-
-def prepared_resource_value_identity(value: Any) -> PreparedResourceIdentity | None:
-    """Return the compact resource identity registered for a decoded value."""
-
-    identity = prepared_value_identity(value)
-    return identity if isinstance(identity, PreparedResourceIdentity) else None
 
 
 _STAMP_ATOMS = (bool, int, float, str, bytes, Enum)
@@ -1326,7 +1325,7 @@ def get_or_build_decoded_resource(
         frozenset({identity}),
         builder,
     )
-    return register_prepared_resource_value(value, source)
+    return register_prepared_resource_value(value, source, key)
 
 
 def get_or_build_resolved_records(

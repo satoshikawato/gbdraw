@@ -1133,7 +1133,7 @@ def test_a_projected_typed_result_is_keyed_by_identity_and_rebuilds_on_a_changed
     def project(bindings: tuple[ComparisonRecordBinding, ...]):
         diagnostics: dict[str, object] = {"metrics": {}}
         with cache.transaction(resource_paths=identities, diagnostics=diagnostics):
-            register_prepared_resource_value(groups, resource)
+            register_prepared_resource_value(groups, resource, ("test",))
             projected = project_source_bound_results(LinearDiagramOptions(orthogroups=groups), bindings)
             orthogroups = projected.options.orthogroups
             identity = prepared_value_identity(orthogroups)
@@ -1204,7 +1204,7 @@ def test_a_projected_collinearity_result_hits_its_stage_and_rebuilds_on_a_change
     def project(result: CollinearityResult):
         diagnostics: dict[str, object] = {"metrics": {}}
         with cache.transaction(resource_paths=identities, diagnostics=diagnostics):
-            register_prepared_resource_value(result, resource)
+            register_prepared_resource_value(result, resource, ("test",))
             projected = project_source_bound_results(
                 LinearDiagramOptions(collinearity_blocks=result), (binding, other))
         return projected, diagnostics["metrics"]

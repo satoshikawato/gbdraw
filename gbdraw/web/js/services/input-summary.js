@@ -170,7 +170,7 @@ export const inputSummaryOf = (summaries, resultIndex, resultName) => (
  */
 const omissionName = ({ kind, name }) => (
   kind === 'regions' ? t('region annotation set "{name}"', { name })
-    : kind === 'depth' ? t('Depth TSV "{name}"', { name }) : t('comparison "{name}"', { name })
+    : kind === 'depth' ? t('numeric series "{name}"', { name }) : t('comparison "{name}"', { name })
 );
 
 /**

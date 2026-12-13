@@ -148,7 +148,7 @@ const refusalWithNextStep = (drawing, kind, next) => {
  */
 export const oneCircleRefusalText = (drawing, kind) => refusalWithNextStep(drawing, kind, () => (
   kind === 'regions' ? t('Turn off One circle to add a set.')
-    : kind === 'depth' ? t('Turn off One circle to add a Depth TSV.') : t('Turn off One circle to add comparisons.')
+    : kind === 'depth' ? t('Turn off One circle to add a numeric series.') : t('Turn off One circle to add comparisons.')
 ));
 /**
  * Why a Show switch of an input of `kind` (Show Depth, Show Comparison Rings) is off; its value stays as it was.

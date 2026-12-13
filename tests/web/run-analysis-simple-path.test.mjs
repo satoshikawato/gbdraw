@@ -763,6 +763,36 @@ test('canonical execution carries the Worker comparison table ID warnings to the
   );
 });
 
+// A run of a Loaded committed request (the automatic rerender after Load): its resources have no File, so each is
+// staged under the name Load gave its file (binding, else original name, else stored name without "<ID>-"), which the
+// depth reader reads the format from; never under the stored name ('x.bed' for a CLI sidecar's 'x.bed~').
+test('a run of a committed request names each resource as Load named its file', async () => {
+  /** @type {unknown} */
+  let staged = null;
+  await executeCanonicalRenderCandidate({
+    canonical: {
+      renderRequest: { schema: CANONICAL_REQUEST_SCHEMA },
+      resources: {
+        'depth-tracks-1-source': { name: 'x.bed' },
+        'resource-0002': { name: 'resource-0002-y.bed' },
+        'resource-0003': { name: 'resource-0003-z.tsv' }
+      },
+      webFiles: {
+        bindings: { schema: 2, c_depth: [[{ resourceId: 'depth-tracks-1-source', name: 'x.bed~' }]] },
+        resourceOriginalNames: { 'resource-0002': 'y.bed~' }
+      }
+    },
+    mode: 'circular',
+    kind: 'reflow',
+    generationExecutor: async (payload) => {
+      staged = payload.resourceNames;
+      return { results: [], metadata: {} };
+    },
+    shouldAdmit: () => false
+  });
+  assert.deepEqual(staged, { 'depth-tracks-1-source': 'x.bed~', 'resource-0002': 'y.bed~', 'resource-0003': 'z.tsv' });
+});
+
 test('a rerender admits the Results it draws again under their kept names (OV-136)', async () => {
   const admitted = [];
   const outcome = await executeCanonicalRenderCandidate({
