@@ -21,6 +21,7 @@ import {
   depthTrackConfigForEdit,
   depthTrackEditDefaults,
   depthSeriesDefaultColor,
+  depthSlotTrackIndex,
   isRecordMajorDepthFileMatrix,
   normalizeDepthTrackConfig as normalizeDepthTrackConfigEntry,
   normalizeRecordMajorDepthFileRows,
@@ -179,11 +180,10 @@ const linearDepthTrackCoverageLabelOf = (drawing, trackIndex) => {
   const total = drawing.linearSeqs.length;
   return tn(total, '{covered}/{count} record', '{covered}/{count} records', { covered });
 };
+// The series whose label a Depth row's label field shows and edits: the series the row names
+// (`depthSlotTrackIndex`), the first one for a row bound to none.
 /** @param {CircularTrackSlot | LinearTrackSlot | null | undefined} slot */
-export const normalizeDepthSlotTrackIndex = (slot) => {
-  const rawTrackIndex = Number(slot?.params?.track_index);
-  return Number.isInteger(rawTrackIndex) && rawTrackIndex >= 0 ? rawTrackIndex : 0;
-};
+export const normalizeDepthSlotTrackIndex = (slot) => depthSlotTrackIndex(slot) ?? 0;
 // A series' settings for an edit of the shown drawing, or null when the index
 // names no series of its mode: the edit is dropped and `depth_tracks` does not
 // grow (TK-03).

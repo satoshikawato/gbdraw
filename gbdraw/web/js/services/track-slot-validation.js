@@ -1292,14 +1292,17 @@ const TRACK_DESCRIPTION_PARAMS = new Set(['legend_label', 'label', 'color', 'fil
  * The params a row keeps when its renderer changes (TK-04): those the new
  * renderer accepts under PARAM_OWNER, without the params that describe the
  * previous track (`TRACK_DESCRIPTION_PARAMS`), so the new renderer starts
- * without them.
+ * without them, and without `track_index`: a Depth row counts it from 0 and a
+ * comparison ring from 1, so a row that becomes a Depth row draws the first
+ * series, as Python reads a row without one.
  * @param {unknown} params
  * @param {string} renderer
  * @returns {Record<string, unknown>}
  */
 export const paramsKeptOnRendererChange = (params, renderer) => Object.fromEntries(
   Object.entries(params && typeof params === 'object' && !Array.isArray(params) ? params : {})
-    .filter(([key]) => !TRACK_DESCRIPTION_PARAMS.has(key) && paramsAllowedForRenderer(renderer, normalizedString(key)))
+    .filter(([key]) => !TRACK_DESCRIPTION_PARAMS.has(key) && normalizedString(key) !== 'track_index'
+      && paramsAllowedForRenderer(renderer, normalizedString(key)))
 );
 
 /**

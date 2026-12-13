@@ -3617,7 +3617,7 @@ export const createRunAnalysis = ({
         const normalizedPlotTitlePosition = normalizeCircularPlotTitlePosition(drawing.adv.plot_title_position);
         const useCircularTrackSlots = drawing.adv.circular_track_slots_enabled === true;
         // The rows' sides follow one Axis index, and Generate stores that index
-        // (OV-1263); the Depth rows take their series (one placement owner).
+        // (OV-1263); one placement owner.
         const placedCircularTrackStack = useCircularTrackSlots
           ? placeCircularStackForGenerate({
               slots: drawing.adv.circular_track_slots,
