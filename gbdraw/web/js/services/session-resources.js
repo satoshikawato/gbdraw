@@ -29,7 +29,7 @@ import {
 } from './canonical-resource-references.js';
 import { isResourceBackedCanonicalComparison, writeDraftComparisons } from './canonical-comparisons.js';
 import {
-  boundResourceFileNames, committedResourceReadNames, loadedResourceFileName, normalizeOriginalResourceName
+  boundResourceFileNames, committedResourceReadNames, loadedResourceFileName, storedResourceName
 } from './loaded-resource-names.js';
 
 /** @import { CanonicalRenderEnvelope } from './session-request.js' */
@@ -83,19 +83,6 @@ import {
  *   readonly writtenIdOf: (ref: InputFileRef | null | undefined) => Promise<string | null>
  * }} DrawingBinder
  */
-
-/** @param {unknown} value */
-const safeResourceLeaf = (value) => {
-  // split() returns at least one element, so pop() is a string.
-  const basename = /** @type {string} */ (String(value || 'resource.dat')
-    .replace(/\\/g, '/')
-    .split('/')
-    .pop());
-  const safe = basename
-    .replace(/[^A-Za-z0-9._-]+/g, '_')
-    .replace(/^[._]+|[._]+$/g, '');
-  return safe || 'resource.dat';
-};
 
 /**
  * @param {{ name?: unknown, type?: unknown, lastModified?: unknown } | null | undefined} file
@@ -192,7 +179,7 @@ const committedFileName = (webFiles, resources, id) => (
  * @param {ResourceCandidate} candidate
  * @param {string} fileName
  */
-const fileKey = (candidate, fileName) => JSON.stringify([candidate.size, normalizeOriginalResourceName(fileName)]);
+const fileKey = (candidate, fileName) => JSON.stringify([candidate.size, fileName]);
 
 /**
  * Put a resource's candidate into the bucket of its size and file name.
@@ -369,7 +356,7 @@ const keepCommittedReadNames = (sets, written, setAliases, resources, nextResour
         continue;
       }
       const id = nextResourceId();
-      resources[id] = renamedResourceDescriptor(resources[target], `${id}-${safeResourceLeaf(name)}`);
+      resources[id] = renamedResourceDescriptor(resources[target], storedResourceName(id, name));
       for (const [index, committedId] of references) {
         if (!splits.has(index)) splits.set(index, new Map());
         /** @type {Map<string, string>} */ (splits.get(index)).set(committedId, id);
@@ -754,13 +741,13 @@ export const buildSessionDrawingResources = async (state, sets, committedResourc
       const descriptor = source.descriptor;
       const safePreferred = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(preferredId)
         && !taken(preferredId)
-        && descriptor.name === safeResourceLeaf(descriptor.name)
+        && Boolean(descriptor.name)
         && !usedNames.has(descriptor.name);
       let id = safePreferred ? preferredId : nextResourceId();
-      let name = safePreferred ? descriptor.name : `${id}-${safeResourceLeaf(metadata.name)}`;
+      let name = safePreferred ? descriptor.name : storedResourceName(id, metadata.name);
       while (usedNames.has(name)) {
         id = nextResourceId();
-        name = `${id}-${safeResourceLeaf(metadata.name)}`;
+        name = storedResourceName(id, metadata.name);
       }
       const written = safePreferred ? descriptor : renamedResourceDescriptor(descriptor, String(name));
       if (hold) reserved.set(id, written);

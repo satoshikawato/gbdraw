@@ -1,6 +1,6 @@
 // @ts-check
 import { storedRegionWindows, writeCanonicalRecordReverseComplement } from './record-display-model.js';
-import { loadedResourceFileName, normalizeOriginalResourceName, withoutResourceIdPrefix } from './loaded-resource-names.js';
+import { loadedResourceFileName, nameAsStored, storedResourceName } from './loaded-resource-names.js';
 import {
   INPUT_TYPES, inputSourceFiles, inputSourceSlotFiles, inputTypeOfSourceKind, inputTypeSpec,
   recordSourceOf, recordSourceSlotIds
@@ -1228,22 +1228,6 @@ const validateProjectedDepthSources = (depthRows, logicalTrackCount) => {
 };
 
 /**
- * @param {string} resourceId
- * @param {unknown} name
- */
-const normalizeResourceName = (resourceId, name) => {
-  // split() always returns at least one element, so pop() is a string.
-  const basename = /** @type {string} */ (String(name || 'resource.dat').replace(/\\/g, '/').split('/').pop());
-  const safe = basename.replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^[._]+|[._]+$/g, '');
-  const prefix = `${resourceId}-`;
-  let leaf = safe || 'resource.dat';
-  while (leaf.startsWith(prefix)) {
-    leaf = leaf.slice(prefix.length);
-  }
-  return `${prefix}${leaf || 'resource.dat'}`;
-};
-
-/**
  * The text or JSON value of each descriptor the request writer generated, keyed by that descriptor.
  * @type {WeakMap<object, string | { bindings: unknown[] }>}
  */
@@ -1308,7 +1292,7 @@ const createResourceBuilder = ({ encode = true } = {}) => {
     if (existingResourceId) return existingResourceId;
     const fields = {
       kind: effectiveKind,
-      name: normalizeResourceName(resourceId, entry.name),
+      name: storedResourceName(resourceId, entry.name),
       type: String(entry.type || INPUT_FILE_MEDIA_TYPE),
       size: Number(entry.size) || 0,
       lastModified: Number(entry.lastModified) || 0
@@ -1328,7 +1312,7 @@ const createResourceBuilder = ({ encode = true } = {}) => {
     );
     kindResourceIds.set(identity, resourceId);
     fileResourceIds.set(effectiveKind, kindResourceIds);
-    const originalName = normalizeOriginalResourceName(entry.name);
+    const originalName = nameAsStored(entry.name);
     if (originalName) resourceOriginalNames[resourceId] = originalName;
     return resourceId;
   };
@@ -1345,7 +1329,7 @@ const createResourceBuilder = ({ encode = true } = {}) => {
     const bytes = textToBytes(normalized);
     resources[resourceId] = {
       kind,
-      name: normalizeResourceName(resourceId, name),
+      name: storedResourceName(resourceId, name),
       // A table the Web writes as text is a TSV, as a canonical TSV table is.
       type: WRITTEN_RESOURCE_MEDIA_TYPES['canonical-tsv'],
       size: bytes.byteLength,
@@ -1368,7 +1352,7 @@ const createResourceBuilder = ({ encode = true } = {}) => {
     const backing = canonicalTypedResourceBacking(value);
     if (!backing) throw diagnosticError('RESOURCE_INVALID', { field: resourceId, reason: 'UNBOUND_CANONICAL_BYTES' }, { stage: 'resource-staging' });
     if (backing.kind !== kind) throw diagnosticError('RESOURCE_INVALID', { field: resourceId, reason: 'KIND_MISMATCH' }, { stage: 'resource-staging' });
-    resources[resourceId] = { ...backing, name: normalizeResourceName(resourceId, name) };
+    resources[resourceId] = { ...backing, name: storedResourceName(resourceId, name) };
     generatedResourceValues.set(resources[resourceId], { bindings: [value] });
     return resourceId;
   };
@@ -5401,7 +5385,7 @@ const projectCanonicalRenderInput = ({
     ['qualifier-priority-file', filesData.qualifier_priority]
   ].forEach(([resourceId, entry]) => {
     if (!resources.resources[resourceId]) return;
-    const originalName = normalizeOriginalResourceName(entry?.name);
+    const originalName = nameAsStored(entry?.name);
     if (originalName) resources.resourceOriginalNames[resourceId] = originalName;
   });
 
@@ -5409,7 +5393,7 @@ const projectCanonicalRenderInput = ({
     webFiles.resourceOriginalNames = { ...resources.resourceOriginalNames };
   }
   if (mode === 'circular' && drawing.inputType.value === 'gb') {
-    const circularInputOriginalName = normalizeOriginalResourceName(filesData.circularSources?.[0]?.gb?.name);
+    const circularInputOriginalName = nameAsStored(filesData.circularSources?.[0]?.gb?.name);
     if (circularInputOriginalName) webFiles.circularInputOriginalName = circularInputOriginalName;
   }
   if (mode === 'linear') {
@@ -5587,8 +5571,7 @@ const resourcesWithOriginalNames = (resources, originalNameHints) => {
     : {};
   return Object.fromEntries(Object.entries(resources || {}).map(([resourceId, entry]) => {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return [resourceId, entry];
-    const originalName = normalizeOriginalResourceName(hints[resourceId])
-      || withoutResourceIdPrefix(resourceId, normalizeOriginalResourceName(entry.name));
+    const originalName = loadedResourceFileName(hints, resourceId, entry.name);
     return [resourceId, originalName && originalName !== entry.name ? { ...entry, name: originalName } : entry];
   }));
 };
@@ -5652,7 +5635,7 @@ const loadedComparisonSourceName = (comparison) => {
  * @returns {LoadedSourceName}
  */
 const uploadedComparisonSourceName = (file, loadedSourceName) => (
-  loadedSourceName ?? { sourceName: normalizeOriginalResourceName(file.name) || null }
+  loadedSourceName ?? { sourceName: nameAsStored(file.name) || null }
 );
 
 /**
@@ -5707,7 +5690,7 @@ const webBindingAsLegacyFile = (resources, binding, resolveResourceFile = null, 
   const metadata = schema === 2
     ? { name: binding.name, type: binding.type, lastModified: binding.lastModified }
     : {
-        name: normalizeOriginalResourceName(binding.name),
+        name: nameAsStored(binding.name),
         type: String(binding.type || ''),
         lastModified: Number(binding.lastModified) || 0
       };
@@ -7218,7 +7201,7 @@ export const projectCanonicalSessionRequest = ({
           resourceId
         );
         // `String` is the property key the read used before: an id is text or a JSON value.
-        const displayName = normalizeOriginalResourceName(metadata.name)
+        const displayName = nameAsStored(metadata.name)
           || loadedResourceFileName(originalNameHints, String(resourceId), descriptor.name);
         return createSessionResourceFileView(
           sessionResourceTable,

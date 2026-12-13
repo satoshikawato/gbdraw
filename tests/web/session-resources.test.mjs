@@ -1020,3 +1020,47 @@ for (const adopted of [false, true]) {
   assert.deepEqual([...names], [['r1', 'x.bed~'], ['r3', 'a.gb'], ['r4', 'b.gb'], ['r2', 'Default colors file.tsv']]);
   assert.equal(boundResourceFileNames(undefined).size, 0);
 }
+
+// OV-4145, OV-4164 (D-72, names read as stored on both sides): Load reads each resource's name as its Session stores
+// it, as Python's `loaded_resource_names` does (gbdraw/session_migration.py): the drawing's binding name, else its
+// original name, else its stored name without the "<ID>-" prefix. A folder, a backslash, a control character and
+// spaces stay; only an empty name falls through to the next one.
+{
+  const { committedResourceReadNameMap } = await import(pathToFileURL(join(tempRoot, 'js', 'services', 'loaded-resource-names.js')));
+  const descriptor = (name) => ({ kind: 'depth-track-file', name, type: 'text/plain', size: 1, lastModified: 0,
+    encoding: 'base64', data: base64('x') });
+  const names = committedResourceReadNameMap({
+    resources: {
+      a: descriptor('peaks.bed\x07'), b: descriptor('b-peaks.bed'), c: descriptor('c-c.tsv'), d: descriptor('d- y.bed '),
+      e: descriptor('e-e.tsv'), f: descriptor('f-f.tsv')
+    },
+    webFiles: {
+      resourceOriginalNames: { b: 'dir/peaks.bed~', e: '', f: '.' },
+      bindings: { schema: 2, c_depth: [{ resourceId: 'c', name: 'a\\b.bed\x07' }] }
+    }
+  });
+  assert.deepEqual(names, { a: 'peaks.bed\x07', b: 'dir/peaks.bed~', c: 'a\\b.bed\x07', d: ' y.bed ', e: 'e.tsv', f: '.' });
+}
+
+// OV-4164 (N-2): the Web writer keeps a picked file's name as given, so the name a Generate before Save reads the
+// file by (the File's own name) is the name Load gives it after a Save without Generate (its binding names it). The stored name is "<ID>-" and that name; a path
+// separator in it becomes '_' so the Session's check of stored names (a safe base name, unique) still sees the ID.
+{
+  const { committedResourceReadNameMap } = await import(pathToFileURL(join(tempRoot, 'js', 'services', 'loaded-resource-names.js')));
+  const store = createInputFileStore();
+  const given = ['peaks.bed\x07', 'a b.bed', 'x\\y.bed'];
+  const drawings = given.map((name, index) => ({
+    mode: 'circular', files: { c_depth: [store.registerFile(makeFile(`chr\t0\t10\t${index}\n`, name))] },
+    linearSeqs: [], circularSources: []
+  }));
+  const built = await buildSessionDrawingResources({ inputFiles: store }, drawings.map((drawing) => ({ drawing, committed: null })));
+  built.written.forEach(({ webFiles }, index) => {
+    const id = webFiles.bindings.c_depth[0].resourceId;
+    assert.equal(webFiles.bindings.c_depth[0].name, given[index], `the binding names the file as given (${index})`);
+    assert.equal(committedResourceReadNameMap({ webFiles, resources: built.resources })[id], given[index],
+      `Load reads the name a Generate before Save read (${index})`);
+  });
+  const stored = built.written.map(({ webFiles }) => built.resources[webFiles.bindings.c_depth[0].resourceId].name);
+  const ids = built.written.map(({ webFiles }) => webFiles.bindings.c_depth[0].resourceId);
+  assert.deepEqual(stored, [`${ids[0]}-peaks.bed\x07`, `${ids[1]}-a b.bed`, `${ids[2]}-x_y.bed`]);
+}

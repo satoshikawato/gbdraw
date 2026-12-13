@@ -10,24 +10,18 @@
 const isPlainRecord = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 /**
- * A file name as Load shows it: its base name without control characters, at most 1024 characters.
+ * A name as a Session stores it: a string as is, anything else none. Load reads every name so (Python's
+ * `loaded_resource_file_name` in gbdraw/session_migration.py reads them raw too), and the writer keeps a picked
+ * file's name as given (`storedResourceName`), so a name holds what the file was called, spaces and control
+ * characters included. No read name becomes a path: a run stages each file under its index, and the name travels apart.
  * @param {unknown} name
+ * @returns {string}
  */
-export const normalizeOriginalResourceName = (name) => {
-  // split() always returns at least one element, so pop() is a string.
-  const basename = /** @type {string} */ (String(name || '')
-    .replace(/\\/g, '/')
-    .split('/')
-    .pop())
-    .replace(/[\u0000-\u001f\u007f]/g, '')
-    .trim();
-  if (!basename || basename === '.' || basename === '..') return '';
-  return basename.slice(0, 1024);
-};
+export const nameAsStored = (name) => (typeof name === 'string' ? name : '');
 
 /**
  * `name` without each leading "<resource ID>-" while a name remains: the Web writer names a resource "<ID>-<file>"
- * (`normalizeResourceName` in session-request.js), so Load shows a resource that stores no name of its own by what follows. Python's
+ * (`storedResourceName`), so Load shows a resource that stores no name of its own by what follows. Python's
  * `_without_resource_id_prefix` (gbdraw/session_migration.py) does the same for the CLI and for the Sessions it moves
  * to the current writer; the vector of tools/twins.json row `vector:tests/fixtures/resource-id-prefix-vectors.json`
  * pins both.
@@ -43,6 +37,19 @@ export const withoutResourceIdPrefix = (resourceId, name) => {
 };
 
 /**
+ * The name the Web writer stores a resource under: "<resource ID>-<file name as given>", each '/' and '\\' made '_'
+ * (Python's Session check keeps the text after the last separator, `safe_embedded_filename`, which would drop the ID
+ * and let two names collide), a leading "<ID>-" not doubled, and "resource.dat" for a file without a name. The one
+ * owner of a stored name: session-request.js adds files by it, and session-resources.js allocates Save's names by it.
+ * @param {string} resourceId
+ * @param {unknown} name
+ * @returns {string}
+ */
+export const storedResourceName = (resourceId, name) => (
+  `${resourceId}-${withoutResourceIdPrefix(resourceId, nameAsStored(name).replace(/[\\/]/g, '_')) || 'resource.dat'}`
+);
+
+/**
  * The name Load gives the file of a Session resource that no binding names: its original name, else its stored name
  * without the "<resource ID>-" prefix. The Save allocator compares a committed resource by it (OV-4123).
  * @param {Readonly<Record<string, unknown>>} originalNames `webFiles.resourceOriginalNames`.
@@ -51,8 +58,8 @@ export const withoutResourceIdPrefix = (resourceId, name) => {
  * @returns {string}
  */
 export const loadedResourceFileName = (originalNames, resourceId, storedName) => (
-  normalizeOriginalResourceName(Object.hasOwn(originalNames, resourceId) ? originalNames[resourceId] : '')
-  || withoutResourceIdPrefix(resourceId, normalizeOriginalResourceName(storedName))
+  nameAsStored(Object.hasOwn(originalNames, resourceId) ? originalNames[resourceId] : '')
+  || withoutResourceIdPrefix(resourceId, nameAsStored(storedName))
 );
 
 /**
@@ -96,7 +103,7 @@ export const boundResourceFileNames = (bindings) => {
 export const committedResourceReadNames = ({ webFiles, resources }) => {
   const bound = boundResourceFileNames(webFiles?.bindings);
   const originalNames = isPlainRecord(webFiles?.resourceOriginalNames) ? webFiles.resourceOriginalNames : {};
-  return (id) => normalizeOriginalResourceName(bound.get(id) ?? '')
+  return (id) => bound.get(id)
     || loadedResourceFileName(originalNames, id, /** @type {{ readonly name?: unknown }} */ (resources[id]).name);
 };
 
