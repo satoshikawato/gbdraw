@@ -6085,18 +6085,21 @@
                                                 <button :aria-label="t('Delete rule')" :aria-describedby="featureVisibilityRuleDetail(rule) ? `cut-visibility-rule-${encodeURIComponent(rule.id || `#${i}`)}` : null" type="button" @click="removeFeatureVisibilityRule(i)" class="h-6 w-6 text-red-500 hover:text-red-700" :title="t('Delete rule')" :disabled="!semanticMutationAvailable"><i class="ph ph-trash" aria-hidden="true"></i></button>
                                             </div>
                                         </div>
-                                        <div class="grid grid-cols-12 gap-1 px-1 text-[9px] font-semibold uppercase text-slate-500">
-                                            <span class="col-span-4">{{ t('Record ID') }}</span>
-                                            <span class="col-span-4">{{ t('Feature Type') }}</span>
-                                            <span class="col-span-4">{{ t('Qualifier') }}</span>
-                                        </div>
-                                        <div class="grid grid-cols-12 gap-1">
-                                            <input dir="ltr" v-committed-value="rule.recordId" @change="setFeatureVisibilityRuleField(i, 'recordId', $event.target.value)" :aria-label="t('Visibility rule {n} record ID', { n: i + 1 })" placeholder="record_id" class="form-input form-input-compact col-span-4 font-mono" :disabled="!semanticMutationAvailable">
-                                            <select :value="rule.featureType" @change="setFeatureVisibilityRuleField(i, 'featureType', $event.target.value)" :aria-label="t('Visibility rule {n} feature type', { n: i + 1 })" class="form-input form-input-compact col-span-4" :disabled="!semanticMutationAvailable">
+                                        <!-- Each caption over its field in one cell, as in a feature density track's card: a cell whose caption
+                                             word or hint needs more than a third of the row takes a line of its own (.field-pairs), so the
+                                             qualifier field holds its hint and its suggestions arrow whole (OV-4280). -->
+                                        <div class="field-pairs field-pairs-3 [--field-pairs-gap:0.25rem]">
+                                            <label class="flex flex-col justify-between"><span class="block ps-0.5 mb-1 text-[9px] font-semibold uppercase text-slate-500">{{ t('Record ID') }}</span>
+                                            <input dir="ltr" v-committed-value="rule.recordId" @change="setFeatureVisibilityRuleField(i, 'recordId', $event.target.value)" :aria-label="t('Visibility rule {n} record ID', { n: i + 1 })" placeholder="record_id" class="form-input form-input-compact font-mono" :disabled="!semanticMutationAvailable"></label>
+                                            <label class="flex flex-col justify-between"><span class="block ps-0.5 mb-1 text-[9px] font-semibold uppercase text-slate-500">{{ t('Feature Type') }}</span>
+                                            <select :value="rule.featureType" @change="setFeatureVisibilityRuleField(i, 'featureType', $event.target.value)" :aria-label="t('Visibility rule {n} feature type', { n: i + 1 })" class="form-input form-input-compact" :disabled="!semanticMutationAvailable">
                                                 <option v-if="rule.featureType && !featureVisibilityFeatureSuggestions.includes(rule.featureType)" :value="rule.featureType">{{ rule.featureType }}</option>
                                                 <option v-for="value in featureVisibilityFeatureSuggestions" :key="`fv-type-${value}`" :value="value">{{ value }}</option>
-                                            </select>
-                                            <input v-committed-value="rule.qualifier" @change="setFeatureVisibilityRuleField(i, 'qualifier', $event.target.value)" :aria-label="t('Visibility rule {n} qualifier', { n: i + 1 })" list="feature-visibility-qualifier-options" :placeholder="t('qualifier')" class="form-input form-input-compact col-span-4" :disabled="!semanticMutationAvailable">
+                                            </select></label>
+                                            <label class="flex flex-col justify-between"><span class="block ps-0.5 mb-1 text-[9px] font-semibold uppercase text-slate-500">{{ t('Qualifier') }}</span>
+                                                <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
+                                                    <input v-committed-value="rule.qualifier" @change="setFeatureVisibilityRuleField(i, 'qualifier', $event.target.value)" :aria-label="t('Visibility rule {n} qualifier', { n: i + 1 })" list="feature-visibility-qualifier-options" :placeholder="t('qualifier')" class="form-input form-input-compact" :disabled="!semanticMutationAvailable" v-hint-width>
+                                                </span></label>
                                         </div>
                                         <div>
                                             <label class="block px-1 text-[9px] font-semibold uppercase text-slate-500">{{ t('Value regex') }}</label>

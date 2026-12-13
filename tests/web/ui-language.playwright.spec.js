@@ -750,12 +750,14 @@ const cutTexts = (page) => evaluateWithRetainedPromise(page, async () => {
     }
   }
   // A field that takes its hint's width (`.hint-width-field`) stays inside its row (the grid or flex box its cell is in)
-  // and off the row's other cells; else a neighbour covers its hint (OV-4265).
+  // and off the row's other cells; else a neighbour covers its hint (OV-4265). A field with no row inside its scroll
+  // area has none: the pane around that area is not its row, nor the pane's bars its cells (OV-4281).
+  const scrolls = (element) => /auto|scroll/.test(getComputedStyle(element).overflowY);
   for (const field of document.querySelectorAll('.hint-width-field > :is(input, select)')) {
     if (!shown(field)) continue;
     let cell = field.parentElement;
-    while (cell.parentElement && !/grid|flex/.test(getComputedStyle(cell.parentElement).display)) cell = cell.parentElement;
-    const row = cell.parentElement;
+    while (cell.parentElement && !scrolls(cell) && !/grid|flex/.test(getComputedStyle(cell.parentElement).display)) cell = cell.parentElement;
+    const row = scrolls(cell) ? null : cell.parentElement;
     if (!row) continue;
     const box = field.getBoundingClientRect();
     const room = contentBox(row);
@@ -812,6 +814,9 @@ test('no shown catalog text is cut, and a cut user text shows whole on pointer a
   };
   await showTrackSlots('circular');
   await addDensityTrack();
+  // One feature visibility rule, so its card's captions and fields are judged too (OV-4280).
+  await page.getByRole('button', { name: 'Add feature visibility rule', exact: true }).click();
+  await expect(page.getByLabel('Visibility rule 1 qualifier', { exact: true })).toHaveCount(1);
   await count('Circular');
   await page.locator('input[accept*=".gbdraw"]').setInputFiles(join(process.cwd(), 'gbdraw/web/gallery/sessions/lambda_basic_linear.gbdraw'));
   await page.waitForFunction(() => !window.__GBDRAW_APP__.sessionImportPending && window.__GBDRAW_APP__.results.length > 0

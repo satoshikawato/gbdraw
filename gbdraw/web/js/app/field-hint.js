@@ -18,11 +18,12 @@
 //   so a row that wraps by its fields' widths keeps a short choice compact.
 //   The copy takes the field's classes, so code that looks for the field finds
 //   it by its own attribute, not by a class.
-// - A number field's spin buttons, a search field's clear button and a
-//   select's arrow take room from its text (Chromium keeps the clear button's
-//   room while the field is empty, OV-4010). That room is measured once per
-//   kind and font; the hidden copy reserves it and the cut check below
-//   subtracts it. `textFit` is the one judge of a cut text: the tooltip uses
+// - A number field's spin buttons, a search field's clear button, a text
+//   field's suggestions arrow (its `list` names a datalist with an option it
+//   can offer) and a select's arrow take room from its text (Chromium keeps
+//   the clear button's room while the field is empty, OV-4010). That room is
+//   measured once per kind and font; the hidden copy reserves it and the cut
+//   check below subtracts it. `textFit` is the one judge of a cut text: the tooltip uses
 //   it, and a browser check can import this module from the page to read the
 //   same judgement.
 // - A hint wider than its field, and a select's option wider than the select,
@@ -52,7 +53,8 @@ const HINT_BUTTON_ROOM_PROPERTY = '--hint-button-room';
 /**
  * The room a field with buttons loses to them, once measured, by its kind,
  * classes and font (a clear button grows with the font: 11 px at 10 px, 12 px at 11 px,
- * 15 px at 16 px in Chromium; spin buttons stay 15 px; a select's arrow 20 px).
+ * 15 px at 16 px in Chromium; spin buttons stay 15 px; a select's arrow 20 px; a
+ * suggestions arrow 13 px at 10 px).
  * @type {Map<string, number>}
  */
 const buttonRooms = new Map();
@@ -97,16 +99,31 @@ const arrowRoom = (field, font) => {
 };
 
 /**
- * The scroll width a long value gains in an input of the field's kind over a
- * text input of the same width, classes and font.
+ * The datalist whose suggestions a field offers, or null: the one its `list`
+ * names, while it holds an option the browser can offer (enabled, with a
+ * value); without one the browser shows no suggestions arrow.
+ * @param {HTMLInputElement | HTMLSelectElement} field
+ * @returns {HTMLDataListElement | null}
+ */
+const offeredList = (field) => {
+  const list = field instanceof HTMLInputElement ? field.list : null;
+  return list && [...list.options].some((option) => !option.disabled && option.value !== '') ? list : null;
+};
+
+/**
+ * The scroll width a long value gains in an input of the field's kind, and
+ * with its datalist, over a text input of the same width, classes and font
+ * without one.
  * @param {HTMLInputElement} field
  * @param {string} font
+ * @param {HTMLDataListElement | null} list
  * @returns {number}
  */
-const scrollRoom = (field, font) => {
-  const widths = [field.type, 'text'].map((type) => {
+const scrollRoom = (field, font, list) => {
+  const widths = [{ type: field.type, list }, { type: 'text', list: null }].map(({ type, list: probeList }) => {
     const probe = document.createElement('input');
     probe.type = type;
+    if (probeList) probe.setAttribute('list', probeList.id);
     probe.className = field.className;
     Object.assign(probe.style, { position: 'absolute', visibility: 'hidden', width: '64px', font });
     probe.value = '1'.repeat(40);
@@ -120,25 +137,27 @@ const scrollRoom = (field, font) => {
 
 /**
  * The width a field's buttons take from its text: a number field's spin
- * buttons, a search field's clear button, a select's arrow, 0 for other kinds.
- * For an input it is the scroll width a long value gains in a field of that
- * kind over a text field of the same width and font (0 where the browser
- * takes none). The probes take the field's classes and its computed font,
- * which may come from where the field sits (`font: inherit`). Measured once
- * per kind, classes and font: the classes decide whether the buttons show (an
+ * buttons, a search field's clear button, a suggestions arrow (`offeredList`),
+ * a select's arrow, 0 for other kinds. For an input it is the scroll width a
+ * long value gains in a field of that kind and datalist over a text field of
+ * the same width and font without one (0 where the browser takes none). The
+ * probes take the field's classes and its computed font, which may come from
+ * where the field sits (`font: inherit`). Measured once per kind, datalist
+ * arrow, classes and font: the classes decide whether the buttons show (an
  * automatic-value field has no spin buttons, css/tailwind.input.css).
  * @param {HTMLInputElement | HTMLSelectElement} field
  * @returns {number}
  */
 const buttonRoom = (field) => {
   const select = field instanceof HTMLSelectElement;
-  const kind = field.type;
-  if (!select && kind !== 'number' && kind !== 'search') return 0;
+  const list = offeredList(field);
+  const kind = list ? `${field.type} list` : field.type;
+  if (!select && !list && kind !== 'number' && kind !== 'search') return 0;
   const { font } = getComputedStyle(field);
   const key = `${kind} ${field.className} ${font}`;
   const known = buttonRooms.get(key);
   if (known !== undefined) return known;
-  const room = select ? arrowRoom(field, font) : scrollRoom(field, font);
+  const room = select ? arrowRoom(field, font) : scrollRoom(field, font, list);
   buttonRooms.set(key, room);
   return room;
 };

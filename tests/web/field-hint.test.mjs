@@ -1,7 +1,7 @@
 // A cut field hint is shown whole in a tooltip (app/field-hint.js) only while the
 // hint is wider than the room for it. The room is the field's border box less its
 // borders, padding and buttons (a number field's spin buttons, a search field's
-// clear button), whichever way the browser counts `clientWidth` for an input:
+// clear button, a text field's suggestions arrow), whichever way the browser counts `clientWidth` for an input:
 // Chromium 156 counts the padding in it, Chromium 159 leaves it out. Both browsers
 // then judge the same field alike. Escape hides the tooltip; it goes no further
 // only when it was pressed in the tooltip's field.
@@ -16,6 +16,17 @@ const CHARACTER_WIDTH = 5;
 // buttons.
 const BUTTONS = { number: 15, search: 12 };
 const NO_SPIN_CLASS = 'auto-value-input';
+// A field whose `list` names a datalist with an option the browser can offer
+// (enabled, with a value) shows a suggestions arrow, which scrolls a 40-digit
+// value 13 px further; one that names a datalist with no such option shows none.
+const SUGGESTIONS_ARROW = 13;
+/** @type {Map<string, { id: string, options: { value: string, disabled: boolean }[] }>} */
+const datalists = new Map();
+/** @param {string} id @param {{ value: string, disabled?: boolean }[]} options */
+const datalist = (id, options) => {
+  datalists.set(id, { id, options: options.map(({ value, disabled = false }) => ({ value, disabled })) });
+  return id;
+};
 
 class FakeInput {
   /** @param {{ type: string, offsetWidth: number, paddingInClientWidth: boolean }} options */
@@ -33,7 +44,12 @@ class FakeInput {
   // Borders 1 px each, padding 4 px each.
   get clientWidth() { return this.offsetWidth - 2 - (this.paddingInClientWidth ? 0 : 8); }
   // Only the button-room probes read it: their 40-digit value overflows a 64 px box.
-  get scrollWidth() { return 160 + (this.className.split(' ').includes(NO_SPIN_CLASS) ? 0 : (BUTTONS[this.type] ?? 0)); }
+  get scrollWidth() {
+    const offers = this.list?.options.some((option) => !option.disabled && option.value !== '');
+    return 160 + (this.className.split(' ').includes(NO_SPIN_CLASS) ? 0 : (BUTTONS[this.type] ?? 0)) + (offers ? SUGGESTIONS_ARROW : 0);
+  }
+  // The datalist the `list` attribute names, as the DOM's `list` property gives it.
+  get list() { return datalists.get(this.getAttribute('list') ?? '') ?? null; }
   hasAttribute(name) { return this.attributes.has(name); }
   getAttribute(name) { return this.attributes.get(name) ?? null; }
   setAttribute(name, value) { this.attributes.set(name, value); }
@@ -183,6 +199,35 @@ test("a field's hidden hint copy reserves the room of the field's buttons, whate
     assert.deepEqual(hintCopyOf(new FakeInput({ type, offsetWidth: 64, paddingInClientWidth: false })),
       { className: 'gfs-input gfs-query', hint: 'Standard', buttonRoom: room }, type);
   }
+});
+
+test("a text field's suggestions arrow is counted by the tooltip's cut check and by the hidden copy alike", () => {
+  // Room 63 - 2 - 8 - 13 = 40 px: fits; 62 px leaves 39 px: cut. The copy reserves the
+  // same room, so a field that takes its hint's width shows it whole.
+  const field = (offsetWidth) => {
+    const input = new FakeInput({ type: 'text', offsetWidth, paddingInClientWidth: false });
+    input.setAttribute('list', datalist('qualifiers', [{ value: 'gene' }]));
+    return input;
+  };
+  assert.equal(focusTooltip(field(63)), null);
+  assert.equal(focusTooltip(field(62)), 'Standard');
+  assert.equal(hintCopyOf(field(62)).buttonRoom, `${SUGGESTIONS_ARROW}px`);
+});
+
+test("a field whose datalist offers no suggestion reserves no room for the arrow, beside one that offers some", () => {
+  // The browser shows no arrow for a datalist that is empty or holds only disabled or
+  // empty options, so its field takes the full room, even after a field in the same
+  // font and classes was measured with the arrow, and the other way round.
+  const field = (id) => {
+    const input = new FakeInput({ type: 'text', offsetWidth: 50, paddingInClientWidth: false });
+    input.setAttribute('list', id);
+    return input;
+  };
+  const offering = datalist('offering', [{ value: 'gene' }]);
+  assert.equal(hintCopyOf(field(datalist('empty', []))).buttonRoom, '0px');
+  assert.equal(hintCopyOf(field(offering)).buttonRoom, `${SUGGESTIONS_ARROW}px`);
+  assert.equal(hintCopyOf(field(datalist('none offered', [{ value: 'gene', disabled: true }, { value: '' }]))).buttonRoom, '0px');
+  assert.equal(focusTooltip(field('missing')), null);
 });
 
 test("a number field without spin buttons reserves no room for them, beside one with them in the same font", () => {
