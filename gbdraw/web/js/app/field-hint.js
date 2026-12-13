@@ -54,7 +54,7 @@ const HINT_BUTTON_ROOM_PROPERTY = '--hint-button-room';
  * The room a field with buttons loses to them, once measured, by its kind,
  * classes and font (a clear button grows with the font: 11 px at 10 px, 12 px at 11 px,
  * 15 px at 16 px in Chromium; spin buttons stay 15 px; a select's arrow 20 px; a
- * suggestions arrow 13 px at 10 px).
+ * suggestions arrow 13.375 px at 10 px monospace).
  * @type {Map<string, number>}
  */
 const buttonRooms = new Map();
@@ -76,26 +76,29 @@ const textWidth = (element, text) => {
 };
 
 /**
- * The width a select's arrow takes from its shown option: a select sized to
- * one option is that option's text, its borders and padding, and the arrow.
+ * The width a select's arrow takes from its shown option: the width a select
+ * sized to one long option, of the field's classes and font, gains over the
+ * same select without its arrow (`appearance: none`). Both lay out the
+ * option's text alike (Chromium rounds it up to a whole pixel), so the
+ * difference is exact; it is 0 for a select whose classes draw no arrow.
  * @param {HTMLSelectElement} field
  * @param {string} font
  * @returns {number}
  */
 const arrowRoom = (field, font) => {
-  const probe = document.createElement('select');
-  probe.className = field.className;
-  Object.assign(probe.style, { position: 'absolute', visibility: 'hidden', width: 'auto', minWidth: '0', font });
-  const option = document.createElement('option');
-  option.textContent = '1'.repeat(40);
-  probe.append(option);
-  document.body.append(probe);
-  const style = getComputedStyle(probe);
-  const room = probe.getBoundingClientRect().width - textWidth(probe, option.textContent)
-    - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth)
-    - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-  probe.remove();
-  return Math.max(0, room);
+  const probes = ['', 'none'].map((appearance) => {
+    const probe = document.createElement('select');
+    probe.className = field.className;
+    Object.assign(probe.style, { position: 'absolute', visibility: 'hidden', width: 'auto', minWidth: '0', font, appearance });
+    const option = document.createElement('option');
+    option.textContent = '1'.repeat(40);
+    probe.append(option);
+    return probe;
+  });
+  document.body.append(...probes);
+  const [shown, bare] = probes.map((probe) => probe.getBoundingClientRect().width);
+  probes.forEach((probe) => probe.remove());
+  return Math.max(0, shown - bare);
 };
 
 /**
@@ -111,28 +114,44 @@ const offeredList = (field) => {
 };
 
 /**
+ * The steps of one pixel in the layout unit of CSS boxes (1/64 px):
+ * `scrollRoom` reads a button's room to that unit, and `textFit` counts a text
+ * as cut when it is wider than its room by more than one unit.
+ */
+const LAYOUT_STEPS = 64;
+
+/**
  * The scroll width a long value gains in an input of the field's kind, and
  * with its datalist, over a text input of the same width, classes and font
- * without one.
+ * without one. A scroll width is a whole number of pixels and a button's room
+ * need not be (a suggestions arrow takes 13.375 px at 10 px monospace), so
+ * the pairs of probes start their text at each 1/64 of one pixel
+ * (`text-indent`): the whole-pixel readings of a width stepped over one pixel
+ * sum to 64 times the width, rounded down (Hermite's identity), so the
+ * gains' mean is the room to 1/64 px. All probes are laid out at once.
  * @param {HTMLInputElement} field
  * @param {string} font
  * @param {HTMLDataListElement | null} list
  * @returns {number}
  */
 const scrollRoom = (field, font, list) => {
-  const widths = [{ type: field.type, list }, { type: 'text', list: null }].map(({ type, list: probeList }) => {
-    const probe = document.createElement('input');
-    probe.type = type;
-    if (probeList) probe.setAttribute('list', probeList.id);
-    probe.className = field.className;
-    Object.assign(probe.style, { position: 'absolute', visibility: 'hidden', width: '64px', font });
-    probe.value = '1'.repeat(40);
-    document.body.append(probe);
-    const width = probe.scrollWidth;
-    probe.remove();
-    return width;
-  });
-  return Math.max(0, widths[0] - widths[1]);
+  const pairs = Array.from({ length: LAYOUT_STEPS }, (_, step) => [{ type: field.type, list }, { type: 'text', list: null }]
+    .map(({ type, list: probeList }) => {
+      const probe = document.createElement('input');
+      probe.type = type;
+      if (probeList) probe.setAttribute('list', probeList.id);
+      probe.className = field.className;
+      Object.assign(probe.style, {
+        position: 'absolute', visibility: 'hidden', width: '64px', font, textIndent: `${step / LAYOUT_STEPS}px`
+      });
+      probe.value = '1'.repeat(40);
+      return probe;
+    }));
+  const probes = pairs.flat();
+  document.body.append(...probes);
+  const gained = pairs.reduce((sum, [kind, text]) => sum + kind.scrollWidth - text.scrollWidth, 0);
+  probes.forEach((probe) => probe.remove());
+  return Math.max(0, gained / LAYOUT_STEPS);
 };
 
 /**
@@ -206,7 +225,7 @@ export const hintWidth = {
 
 /**
  * A shown text's width against the room for it, and whether it is cut (wider
- * than the room by more than half a pixel).
+ * than the room by more than one layout unit, `LAYOUT_STEPS`).
  * @typedef {{ text: string, width: number, room: number, cut: boolean }} TextFit
  */
 
@@ -253,7 +272,7 @@ export const textFit = (element) => {
     - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth)
     - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
     - buttons;
-  return { ...shown, room, cut: shown.width > room + 0.5 };
+  return { ...shown, room, cut: shown.width > room + 1 / LAYOUT_STEPS };
 };
 
 // The elements whose own shown text the tooltip can show whole: a field with a

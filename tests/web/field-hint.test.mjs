@@ -18,8 +18,10 @@ const BUTTONS = { number: 15, search: 12 };
 const NO_SPIN_CLASS = 'auto-value-input';
 // A field whose `list` names a datalist with an option the browser can offer
 // (enabled, with a value) shows a suggestions arrow, which scrolls a 40-digit
-// value 13 px further; one that names a datalist with no such option shows none.
-const SUGGESTIONS_ARROW = 13;
+// value 13.375 px further; one that names a datalist with no such option shows none.
+// A scroll width is a whole number of pixels, so the arrow's room is read from
+// probes whose text starts at each 1/64 px of one pixel (`text-indent`).
+const SUGGESTIONS_ARROW = 13.375;
 /** @type {Map<string, { id: string, options: { value: string, disabled: boolean }[] }>} */
 const datalists = new Map();
 /** @param {string} id @param {{ value: string, disabled?: boolean }[]} options */
@@ -44,9 +46,11 @@ class FakeInput {
   // Borders 1 px each, padding 4 px each.
   get clientWidth() { return this.offsetWidth - 2 - (this.paddingInClientWidth ? 0 : 8); }
   // Only the button-room probes read it: their 40-digit value overflows a 64 px box.
+  // Whole pixels, as browsers give it, from where the text starts (`text-indent`).
   get scrollWidth() {
     const offers = this.list?.options.some((option) => !option.disabled && option.value !== '');
-    return 160 + (this.className.split(' ').includes(NO_SPIN_CLASS) ? 0 : (BUTTONS[this.type] ?? 0)) + (offers ? SUGGESTIONS_ARROW : 0);
+    return Math.floor(160 + (parseFloat(this.style.textIndent ?? '') || 0)
+      + (this.className.split(' ').includes(NO_SPIN_CLASS) ? 0 : (BUTTONS[this.type] ?? 0)) + (offers ? SUGGESTIONS_ARROW : 0));
   }
   // The datalist the `list` attribute names, as the DOM's `list` property gives it.
   get list() { return datalists.get(this.getAttribute('list') ?? '') ?? null; }
@@ -84,7 +88,9 @@ class FakeText {
 /** @type {Map<string, FakeText>} */
 const texts = new Map();
 
-// A select's arrow takes 20 px of its border box beside its option's text, borders and padding.
+// A select's arrow takes 20 px of its border box beside its option's text, borders and
+// padding; a select without it (`appearance: none`) takes none. A select lays out its
+// option's text 0.4 px wider than the canvas measures it, rounded up to a whole pixel.
 const ARROW = 20;
 
 class FakeSelect {
@@ -99,7 +105,9 @@ class FakeSelect {
   append(option) { this.selectedOptions = [option]; }
   remove() {}
   // As a probe (width auto), it takes its option's width; borders 1 px each, padding 4 px each.
-  getBoundingClientRect() { return { width: this.selectedOptions[0].textContent.length * CHARACTER_WIDTH + 10 + ARROW }; }
+  getBoundingClientRect() {
+    return { width: Math.ceil(this.selectedOptions[0].textContent.length * CHARACTER_WIDTH + 0.4) + 10 + (this.style.appearance === 'none' ? 0 : ARROW) };
+  }
 }
 
 globalThis.Element = FakeInput;
@@ -201,16 +209,17 @@ test("a field's hidden hint copy reserves the room of the field's buttons, whate
   }
 });
 
-test("a text field's suggestions arrow is counted by the tooltip's cut check and by the hidden copy alike", () => {
-  // Room 63 - 2 - 8 - 13 = 40 px: fits; 62 px leaves 39 px: cut. The copy reserves the
-  // same room, so a field that takes its hint's width shows it whole.
+test("a text field's suggestions arrow is counted to the layout unit by the tooltip's cut check and by the hidden copy alike", () => {
+  // Room 63.375 - 2 - 8 - 13.375 = 40 px: fits; 63 px leaves 39.625 px: cut, though
+  // whole-pixel scroll widths read the arrow as 13 px. The copy reserves the same
+  // room, so a field that takes its hint's width shows it whole.
   const field = (offsetWidth) => {
     const input = new FakeInput({ type: 'text', offsetWidth, paddingInClientWidth: false });
     input.setAttribute('list', datalist('qualifiers', [{ value: 'gene' }]));
     return input;
   };
-  assert.equal(focusTooltip(field(63)), null);
-  assert.equal(focusTooltip(field(62)), 'Standard');
+  assert.equal(focusTooltip(field(63.375)), null);
+  assert.equal(focusTooltip(field(63)), 'Standard');
   assert.equal(hintCopyOf(field(62)).buttonRoom, `${SUGGESTIONS_ARROW}px`);
 });
 
@@ -240,9 +249,11 @@ test("a number field without spin buttons reserves no room for them, beside one 
   assert.equal(hintCopyOf(number()).buttonRoom, '15px');
 });
 
-test("a select's hidden copy takes the option it shows and reserves its arrow's room", () => {
+test("a select's hidden copy takes the option it shows and reserves its arrow's room, read apart from the option's rounding", () => {
   // The select takes its shown option's width, as an input takes its hint's: a longer
-  // option chosen makes the copy, and so the select, wider.
+  // option chosen makes the copy, and so the select, wider. The arrow's room is the
+  // select's width over the same select without the arrow, so the whole pixel its
+  // option's text is rounded up to is not counted as the arrow's.
   const select = new FakeSelect();
   select.selectedOptions = [{ textContent: ' Auto (default) ' }];
   assert.deepEqual(hintCopyOf(select), { className: 'gfs-input gfs-query', hint: 'Auto (default)', buttonRoom: `${ARROW}px` });
