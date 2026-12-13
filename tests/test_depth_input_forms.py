@@ -225,6 +225,15 @@ def test_a_file_that_is_not_utf8_is_refused_as_unreadable(data: bytes, file_form
     assert caught.value.diagnostic == {"code": "INPUT_UNREADABLE"}
 
 
+@pytest.mark.parametrize("file_format", ["auto", "samtools", "bedgraph", "bed", "position_value"])
+@pytest.mark.parametrize("text", ["", "track type=bedGraph\n"])
+def test_a_file_without_rows_reads_as_no_references(text: str, file_format: str, tmp_path: Path) -> None:
+    parsed = parse_depth_tsv(str(_write(tmp_path / "depth.tsv", text)), file_format)
+
+    assert dict(parsed.depths) == {}
+    assert dict(parsed.extents) == {}
+
+
 @pytest.mark.parametrize("text", ["chr\t0\t5\t3\nchr\t5\t9\t2\nchr\t3\t4\t1\n", "chr\t0\t5\t3\nchr\t0\t5\t3\n"])
 def test_bedgraph_rows_that_go_back_are_refused_across_read_chunks(
     text: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
