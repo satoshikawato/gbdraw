@@ -11,7 +11,7 @@ import gbdraw.labels.circular as circular_labels_module
 from gbdraw.api.config import apply_config_overrides, load_default_config
 from gbdraw.circular import _get_args, run_circular_from_namespace
 from gbdraw.exceptions import ValidationError
-from gbdraw.labels.circular_leaders import leader_polyline
+from gbdraw.labels.circular_leaders import RADIAL_CLEARANCE_PX, leader_polyline, slant_room_px
 from gbdraw.labels.circular_radial import place_radial_labels, radial_text_orientation
 from gbdraw.labels.circular_types import CircularLabel
 
@@ -106,7 +106,9 @@ def test_radial_crowded_cluster_spreads_to_both_sides_of_its_features(inner: boo
 
     A leader slants only outside the feature band, over half its lane (OV-3841). On a narrow lane (8 px of a 60 px
     band, on the label's side) that slant is too short for the cluster's spread and its leaders cross: the inner side
-    moves its text away from the band, which lengthens every slant, and does not ask the canvas to grow.
+    moves its text away from the band, which lengthens every slant, and does not ask the canvas to grow. An outer
+    leader leaves the band at its feature's angle and slants only past the band's exit, over at least half its lane;
+    the outer side never asks the canvas to grow, so that is not asserted for it.
     """
 
     angles = [90.0 + 0.25 * index for index in range(9)]
@@ -121,7 +123,14 @@ def test_radial_crowded_cluster_spreads_to_both_sides_of_its_features(inner: boo
         inner_reserved_outer_radius_px=100.0,
     )
     assert result.collision_free
-    assert result.required_radius_growth_px == 0.0
+    if inner:
+        assert result.required_radius_growth_px == 0.0
+    else:
+        for label in result.labels:
+            _feature, bend, elbow, _contact = leader_polyline(label)
+            exit_radius = label["band_outer_radius_px"] + RADIAL_CLEARANCE_PX
+            assert math.hypot(*bend) == pytest.approx(exit_radius), label["stable_id"]
+            assert math.hypot(*elbow) >= exit_radius + slant_room_px(label) - 1e-9, label["stable_id"]
     offsets = {
         label["stable_id"]: ((label["placed_angle_deg"] - label["preferred_angle_deg"] + 180.0) % 360.0) - 180.0
         for label in result.labels

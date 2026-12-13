@@ -38,6 +38,11 @@ ARRIVAL_BAND_SHARE = 0.25
 
 _ANCHOR_SHARE: Mapping[TextAnchor, float] = {"start": 0.0, "middle": 0.5, "end": 1.0}
 
+# A radial leader's clearance: past the feature band's edge where it leaves the band, and the least room it slants in.
+RADIAL_CLEARANCE_PX = 4.0
+# A radial leader whose bend would lie this close to its feature end runs straight to its elbow (OV-3841).
+_BEND_MIN_PX = 0.5
+
 
 def horizontal_label_alignment(
     total_length: int,
@@ -168,12 +173,48 @@ def chosen_contact_end(label: CircularLabel, total_length: int) -> Point | None:
     return contact_end(label, box, (float(contact[0]), float(contact[1])))
 
 
+def slant_room_px(label: CircularLabel) -> float:
+    """How far, radially, a radial leader slants toward its label: half its feature's lane, the room the slant took
+    inside the lane when it started at the feature's centre (OV-3841)."""
+
+    return max(RADIAL_CLEARANCE_PX, label["feature_center_radius_px"] - label["feature_inner_radius_px"])
+
+
+def band_exit_radius(label: CircularLabel) -> float:
+    """Where a radial leader leaves its feature band at its feature's angle: ``RADIAL_CLEARANCE_PX`` past the band's
+    edge on the label's side (OV-3841)."""
+
+    if label.get("is_inner", False):
+        return max(0.0, label["band_inner_radius_px"] - RADIAL_CLEARANCE_PX)
+    return label["band_outer_radius_px"] + RADIAL_CLEARANCE_PX
+
+
+def _radial_bend(label: CircularLabel, feature: Point, elbow: Point) -> Point | None:
+    """Where a radial leader leaves the radial line at its feature's angle (OV-3841), or None when it runs straight.
+
+    It slants toward its label only over the slant room before its elbow. An outer label's text lies at least the
+    slant room past the band's exit (``circular_radial._outer_base_anchor``), so its leader bends at the exit; an
+    inner leader bends at the exit when its text has the room, else inside the band, never past its feature end.
+    """
+
+    anchor_radius = math.hypot(*feature)
+    if label.get("placement") != "radial" or anchor_radius <= 0.0:
+        return None
+    if label.get("is_inner", False):
+        bend_radius = min(anchor_radius, max(band_exit_radius(label), math.hypot(*elbow) + slant_room_px(label)))
+    else:
+        bend_radius = band_exit_radius(label)
+    if abs(bend_radius - anchor_radius) <= _BEND_MIN_PX:
+        return None
+    return (feature[0] * bend_radius / anchor_radius, feature[1] * bend_radius / anchor_radius)
+
+
 def leader_polyline(label: CircularLabel) -> tuple[Point, ...]:
     """The drawn leader polyline: feature anchor -> (bend) -> elbow -> label contact.
 
     The one owner of a leader's route: the drawer draws it, and the placement, fit and repair checks, the label ink
-    and the scale backing read it. A radial leader runs straight out at its feature's angle to its ``leader_bend``
-    (OV-3841); a leader without one runs straight from its feature to its elbow.
+    and the scale backing read it. A radial leader runs straight out at its feature's angle to its bend
+    (``_radial_bend``, OV-3841); any other leader runs straight from its feature to its elbow.
     """
 
     feature = (
@@ -185,9 +226,9 @@ def leader_polyline(label: CircularLabel) -> tuple[Point, ...]:
         float(label.get("leader_start_x", label.get("start_x", 0.0))),
         float(label.get("leader_start_y", label.get("start_y", 0.0))),
     )
-    bend = label.get("leader_bend")
+    bend = _radial_bend(label, feature, elbow)
     if bend is not None:
-        return (feature, (float(bend[0]), float(bend[1])), elbow, contact)
+        return (feature, bend, elbow, contact)
     return (feature, elbow, contact)
 
 
