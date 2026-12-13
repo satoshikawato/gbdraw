@@ -21,7 +21,7 @@ from typing import Any, Callable, Iterator, NamedTuple, Sequence
 
 import pandas as pd
 
-from ..exceptions import ParseError
+from ..exceptions import ParseError, ValidationError
 from .input_text import GZIP_ERRORS, open_input_text
 
 logger = logging.getLogger(__name__)
@@ -58,6 +58,21 @@ def read_table_lines(filepath: str) -> list[str]:
             ]
     except (UnicodeError, *GZIP_ERRORS) as exc:  # Not UTF-8 text, or a gzip table cut off or damaged.
         raise ParseError(f"Table {filepath} could not be read: {exc}", diagnostic={"code": "INPUT_UNREADABLE"}) from exc
+
+
+def refuse_missing_values(df: pd.DataFrame, required_cols: Sequence[str], filepath: str) -> None:
+    """Refuse the first row of a table read with an empty ``required_cols`` cell, naming its line and columns."""
+
+    null_rows = df[df[list(required_cols)].isnull().any(axis=1)]
+    if null_rows.empty:
+        return
+    row = null_rows.iloc[0]
+    line = int(null_rows.index[0]) + 1
+    missing = [c for c in required_cols if pd.isna(row[c])]
+    raise ValidationError(
+        f"Missing values in '{filepath}' at line {line}. Missing columns: {missing}.",
+        diagnostic={"code": "TABLE_INVALID", "reason": "REQUIRED", "row": line},
+    )
 
 
 def table_text_stream(lines: list[str]) -> io.StringIO:

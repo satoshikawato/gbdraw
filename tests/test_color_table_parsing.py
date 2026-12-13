@@ -71,7 +71,7 @@ def test_read_color_table_skips_whitespace_only_lines_as_the_web_does(tmp_path: 
     ]
 
 
-def test_read_color_table_reports_file_line_numbers(tmp_path: Path, caplog) -> None:
+def test_read_color_table_reports_file_line_numbers(tmp_path: Path) -> None:
     lines = "# comment\n\n\t\t\nCDS\tproduct\tNADH\t#ff0000\n"
     color_table_path = tmp_path / "specific_colors.tsv"
     color_table_path.write_text(lines + "CDS\tproduct\tATPase\tnotacolor\n", encoding="utf-8")
@@ -81,10 +81,9 @@ def test_read_color_table_reports_file_line_numbers(tmp_path: Path, caplog) -> N
     assert caught.value.diagnostic["row"] == 5
 
     color_table_path.write_text(lines + "CDS\tproduct\t\t#00ff00\n", encoding="utf-8")
-    with pytest.raises(ValidationError, match="Missing values"):
+    with pytest.raises(ValidationError, match="Missing values in .* at line 5\\.") as caught:
         read_color_table(str(color_table_path))
-    assert "at line 5." in caplog.text
-    assert "at line 2." not in caplog.text
+    assert caught.value.diagnostic == {"code": "TABLE_INVALID", "reason": "REQUIRED", "row": 5}
 
 
 @pytest.mark.regression
