@@ -201,22 +201,75 @@ def test_a_feature_label_passes_on_its_own_leader_and_box_but_not_on_another_lab
 # ---- occlusion --------------------------------------------------------------------------------------------------
 
 
-def _stacked_labels(box_opacity: str) -> str:
-    """OV-4100: an upper label's leader runs down through a lower label, behind the lower label's white box."""
+def _stacked_labels(box_opacity: str, under: str = 'data-label-feature-id="upper"') -> str:
+    """OV-4100: an upper label's leader (or other paint, ``under``) runs down through a lower label, behind the
+    lower label's white box."""
 
     return (
-        f'<line data-label-feature-id="upper" x1="{XM!r}" y1="0" x2="{XM!r}" y2="300" stroke="black"/>'
+        f'<line {under} x1="{XM!r}" y1="0" x2="{XM!r}" y2="300" stroke="black"/>'
         + _rect(X0 - 2, Y0 - 2, X1 + 2, Y1 + 2,
                 f'data-label-feature-id="lower" aria-hidden="true" fill="white" fill-opacity="{box_opacity}"')
         + f'<text data-label-feature-id="lower" x="100" y="100" {FONT}>HHH</text>'
     )
 
 
-def test_a_leader_behind_a_label_box_at_fill_opacity_0_8_stays_visible_and_an_opaque_box_hides_it() -> None:
-    (violation,) = _check(_stacked_labels("0.8"))
-    assert (_paint(violation).kind, _paint(violation).identity) == ("leader", "upper")
+def test_paint_behind_a_label_box_at_fill_opacity_0_8_stays_visible_and_an_opaque_box_hides_it() -> None:
+    (violation,) = _check(_stacked_labels("0.8", 'id="l"'))
+    assert (_paint(violation).kind, _paint(violation).identity) == ("other", "l")
     assert violation.depth_px == pytest.approx(_depth_in_word(XM - 0.5, 0, XM + 0.5, 300), abs=1e-9)
-    assert _check(_stacked_labels("1")) == ()
+    assert _check(_stacked_labels("1", 'id="l"')) == ()
+
+
+# ---- a leader behind a label's own backing (CIR-RGN-FRONT, LIN-BOX-080, OV-3301) -------------------------------
+
+
+def test_another_labels_leader_behind_a_labels_own_box_at_any_opacity_is_its_design() -> None:
+    for opacity in ("0.8", "0.7", "0.1", "1"):
+        assert _check(_stacked_labels(opacity)) == ()
+
+
+def _region_label(item: str, backing: str, text: str = f'<text x="100" y="100" {FONT}>HHH</text>') -> str:
+    return f'<g data-gbdraw-region-label-for="{item}">{backing}{text}</g>'
+
+
+LEADER = f'<line data-label-feature-id="f1" x1="0" y1="{YM!r}" x2="400" y2="{YM!r}" stroke="black" stroke-width="2"/>'
+BACKING = _rect(X0 - 3, Y0 - 3, X1 + 3, Y1 + 3, 'fill="#ffffff" fill-opacity="0.7" stroke="none"')
+
+
+def _region_violations(body: str) -> tuple[Violation, ...]:
+    return figure_violations(_figure(body), mode="circular", texts=lambda text: text.kind == "region-label")
+
+
+def test_a_leader_behind_a_region_labels_own_backing_passes() -> None:
+    assert _region_violations(LEADER + _region_label("A", BACKING)) == ()
+
+
+def test_a_leader_behind_another_labels_backing_is_a_hit() -> None:
+    other = _region_label("B", BACKING, f'<text x="300" y="250" {FONT}>HHH</text>')
+    violations = _region_violations(LEADER + other + _region_label("A", ""))
+    hits = {(_paint(v).kind, _paint(v).key): v.depth_px for v in violations if v.subject.key == "A"}
+    assert hits[("leader", "f1")] == pytest.approx(_depth_in_word(0, YM - 1, 400, YM + 1), abs=1e-9)
+    assert ("label-backing", "B") in hits
+
+
+def test_paint_other_than_a_leader_behind_a_labels_own_backing_is_a_hit() -> None:
+    tick = (
+        '<g data-gbdraw-slot-id="ticks1" data-gbdraw-slot-renderer="ticks">'
+        f'<line x1="{XM!r}" y1="0" x2="{XM!r}" y2="300" stroke="black" stroke-width="1"/></g>'
+    )
+    feature = _rect(XM - 0.5, 0, XM + 0.5, 300, 'data-gbdraw-feature-id="g1" fill="black"')
+    for under, kind in ((tick, "tick-mark"), (feature, "feature")):
+        (violation,) = _region_violations(under + _region_label("A", BACKING))
+        assert _paint(violation).kind == kind
+        assert violation.depth_px == pytest.approx(_depth_in_word(XM - 0.5, 0, XM + 0.5, 300), abs=1e-9)
+
+
+def test_a_leader_partly_outside_a_labels_own_backing_is_a_hit_where_it_is_uncovered() -> None:
+    half = _rect(X0 - 3, Y0 - 3, XM, Y1 + 3, 'fill="#ffffff" fill-opacity="0.7" stroke="none"')
+    (violation,) = _region_violations(LEADER + _region_label("A", half))
+    assert (_paint(violation).kind, _paint(violation).key) == ("leader", "f1")
+    assert violation.depth_px == pytest.approx(_depth_in_word(XM, YM - 1, 400, YM + 1), abs=1e-9)
+    assert violation.where[0] > XM
 
 
 def test_two_opaque_shapes_drawn_between_hide_together_what_neither_hides_alone() -> None:
@@ -241,6 +294,57 @@ def test_texts_never_hide_paint() -> None:
     assert sorted((v.invariant, v.subject.order) for v in violations if v.other is not None and v.other.identity == "l") == [
         ("text-paint", 1), ("text-paint", 2),
     ]
+
+
+# ---- the gap between words ----------------------------------------------------------------------------------------
+
+
+# The arc "HH HH" is written on: the upper half of the circle of radius 150 about (200, 200).
+ARC_CENTRE = (200.0, 200.0)
+
+
+def _two_words(on_path: bool) -> str:
+    if not on_path:
+        return f'<text x="100" y="100" {FONT}>HH HH</text>'
+    return (
+        '<defs><path id="p" d="M 50,200 A 150,150 0 0 1 350,200" fill="none"/></defs>'
+        f'<text {FONT}><textPath xlink:href="#p" startOffset="170">HH HH</textPath></text>'
+    )
+
+
+def _centre(points: tuple[tuple[float, float], ...]) -> tuple[float, float]:
+    return sum(x for x, _ in points) / len(points), sum(y for _, y in points) / len(points)
+
+
+@pytest.mark.parametrize("on_path", [False, True], ids=["straight", "curved"])
+def test_a_line_through_the_space_between_two_words_is_a_hit_straight_or_curved(on_path: bool) -> None:
+    (text,) = _figure(_two_words(on_path)).texts
+    if on_path:
+        # One rotated box per glyph; the space between the second and the third has none. A radial line through
+        # the middle of the space misses every glyph box but crosses their pair's hull, the ink there.
+        (cx, cy), (gx, gy) = ARC_CENTRE, _centre((_centre(text.parts[1]), _centre(text.parts[2])))
+        ux, uy = (gx - cx) / math.hypot(gx - cx, gy - cy), (gy - cy) / math.hypot(gx - cx, gy - cy)
+        for part in text.parts:
+            across = [(x - cx) * uy - (y - cy) * ux for x, y in part]
+            assert min(across) > 0.25 or max(across) < -0.25, "the line crosses a glyph box"
+        end = (cx + 300 * ux, cy + 300 * uy)
+        line = f'<line id="l" x1="{cx!r}" y1="{cy!r}" x2="{end[0]!r}" y2="{end[1]!r}" stroke="black" stroke-width="0.5"/>'
+    else:
+        (part,) = text.parts
+        x0, y0, x1, y1 = _box_of_points(part)
+        gap = (x0 + x1) / 2  # "HH HH" is symmetric: its middle lies in the space
+        line = f'<line id="l" x1="{gap!r}" y1="0" x2="{gap!r}" y2="300" stroke="black" stroke-width="0.5"/>'
+    (violation,) = figure_violations(_figure(line + _two_words(on_path)), mode="circular", texts=lambda t: t.text == "HH HH")
+    assert _paint(violation).identity == "l"
+    if on_path:
+        assert violation.depth_px > 1
+    else:
+        assert violation.depth_px == pytest.approx(min(gap - x0, x1 - gap, (y1 - y0) / 2), abs=1e-6)
+
+
+def _box_of_points(points: tuple[tuple[float, float], ...]) -> tuple[float, float, float, float]:
+    xs, ys = [x for x, _ in points], [y for _, y in points]
+    return min(xs), min(ys), max(xs), max(ys)
 
 
 # ---- fill rule and clip -----------------------------------------------------------------------------------------

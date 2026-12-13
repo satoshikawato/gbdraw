@@ -14,6 +14,14 @@ caps and joins) is not taken for its samples: each chord's band, which holds the
 and once as not, a hit is called only when it holds both ways, and circular arcs are sampled closer until it does
 ("curves" below).
 
+A text's ink is the reader's: one box for a straight text; for a text on a path, the hull of each pair of
+neighbouring glyphs (``text_ink``), so a line through the space between two words counts on a curved text as on a
+straight one (whose box spans the space). A leader drawn under a label's own backing (``is_own_backing``) is hidden
+there at any opacity of the backing: the Contract draws region labels (CIR-RGN-FRONT), boxed Linear feature labels
+(LIN-BOX-080) and backed tick numbers (OV-3301) in front of the leaders on a translucent white backing. Only leaders:
+any other paint under a translucent backing is still seen. A tick number's backing carries no marker yet, so it reads
+as a tick mark and the rule does not reach it.
+
 One epsilon, ``EPSILON`` (1e-6 px), separates float noise from a real overlap. A depth at or below it is noise. Ink
 thinner than it across x or across y may be noise too: two edges that are one edge computed two ways leave a sliver
 between them, however deep inside a text. So thin ink counts where it could clear a check and never where it would
@@ -46,6 +54,7 @@ from tests.utils.svg_figure import (
     _PAINT_TOLERANCE,
     Area,
     CircleArc,
+    ConvexPolygon,
     Curve,
     DrawnFigure,
     DrawnPaint,
@@ -124,6 +133,13 @@ def is_own_band(text: DrawnText, paint: DrawnPaint, mode: Mode) -> bool:
     )
 
 
+def is_own_backing(text: DrawnText, paint: DrawnPaint) -> bool:
+    """``paint`` is the backing ``text`` is drawn on (a box, a casing or a region label's backing): a leader drawn
+    before it is hidden where it covers it, whatever its opacity."""
+
+    return paint.kind == "label-backing" and (text.kind, paint.kind) in OWN_PAINT and text.key == paint.key
+
+
 # ---- polygons ---------------------------------------------------------------------------------------------------
 
 Box = tuple[float, float, float, float]  # min x, min y, max x, max y
@@ -146,6 +162,31 @@ def _positive(polygon: Sequence[Point]) -> list[Point]:
     """``polygon`` turned so its signed area is positive (its inside on the left of each edge)."""
 
     return list(polygon) if _signed_area(polygon) >= 0.0 else list(polygon)[::-1]
+
+
+def _hull(points: Sequence[Point]) -> tuple[Point, ...]:
+    """The convex hull of ``points``, positive (Andrew's monotone chain)."""
+
+    ordered = sorted(set(points))
+    if len(ordered) < 3:
+        return tuple(ordered)
+    lower: list[Point] = []
+    upper: list[Point] = []
+    for chain, sequence in ((lower, ordered), (upper, ordered[::-1])):
+        for p in sequence:
+            while len(chain) >= 2 and _cross(chain[-2], chain[-1], p) <= 0.0:
+                chain.pop()
+            chain.append(p)
+    return tuple(lower[:-1] + upper[:-1])
+
+
+def text_ink(text: DrawnText) -> tuple[ConvexPolygon, ...]:
+    """The convex parts of ``text``'s ink: its parts for a straight text or a single glyph; for a text on a path,
+    the hull of each pair of neighbouring glyphs, which spans the gap between them as a straight text's box does."""
+
+    if not text.on_path or len(text.parts) < 2:
+        return text.parts
+    return tuple(_hull([*first, *second]) for first, second in zip(text.parts, text.parts[1:]))
 
 
 def _loop(outline: Sequence[Point]) -> list[Point]:
@@ -818,8 +859,8 @@ class _PaintAreas:
 # ---- the checks -------------------------------------------------------------------------------------------------
 
 
-def _text_box(text: DrawnText) -> Box:
-    return _box([point for part in text.parts for point in part])
+def _ink_box(ink: Sequence[ConvexPolygon]) -> Box:
+    return _box([point for part in ink for point in part])
 
 
 def _require_unclipped(text: DrawnText) -> None:
@@ -827,8 +868,8 @@ def _require_unclipped(text: DrawnText) -> None:
         raise ValueError(f"cannot check a clipped text exactly: {text.kind} {text.identity!r}")
 
 
-def _text_text(texts: Sequence[DrawnText], selected: Sequence[int]) -> list[Violation]:
-    boxes = np.array([_text_box(text) for text in texts], dtype=float).reshape(-1, 4)
+def _text_text(texts: Sequence[DrawnText], inks: Sequence[tuple[ConvexPolygon, ...]], selected: Sequence[int]) -> list[Violation]:
+    boxes = np.array([_ink_box(ink) for ink in inks], dtype=float).reshape(-1, 4)
     chosen = set(selected)
     violations = []
     for i in selected:
@@ -841,8 +882,8 @@ def _text_text(texts: Sequence[DrawnText], selected: Sequence[int]) -> list[Viol
                 continue  # itself, or a pair already checked from the other side
             text, other = texts[i], texts[int(j)]
             depth, where = 0.0, (0.0, 0.0)
-            for p in text.parts:
-                for q in other.parts:
+            for p in inks[i]:
+                for q in inks[int(j)]:
                     d = overlap_depth(p, q)
                     if d > depth:
                         common = _clip(_positive(p), _positive(q))
@@ -912,16 +953,16 @@ def _depth(
     return None
 
 
-def _text_paint(text: DrawnText, areas_of: _PaintAreas, mode: Mode) -> list[Violation]:
+def _text_paint(text: DrawnText, ink: Sequence[ConvexPolygon], areas_of: _PaintAreas, mode: Mode) -> list[Violation]:
     violations = []
-    near = areas_of.near(_text_box(text))
+    near = areas_of.near(_ink_box(ink))
     for index in near:
         paint = areas_of.paints[int(index)]
         if paint.kind in SURFACE_PAINT or is_own_paint(text, paint):
             continue
         own_band = is_own_band(text, paint, mode)
         depth, where, undecided = 0.0, (0.0, 0.0), False
-        for part in text.parts:
+        for part in ink:
             window = _positive(part)
             box = _box(window)
             if _apart(tuple(areas_of.boxes[index]), box):
@@ -931,10 +972,13 @@ def _text_paint(text: DrawnText, areas_of: _PaintAreas, mode: Mode) -> list[Viol
             if cover is None:
                 continue
             hiders: list[_Cover] = []
-            if paint.order < text.order:  # an opaque shape drawn between them hides the paint under it
+            if paint.order < text.order:
+                # An opaque shape drawn between them hides the paint under it; the text's own backing hides a
+                # leader at any opacity.
                 for other in areas_of.near(box):
                     if paint.order < areas_of.orders[other] < text.order:
-                        hider = areas_of.add(int(other), areas, opaque_only=True)
+                        backing = paint.kind == "leader" and is_own_backing(text, areas_of.paints[int(other)])
+                        hider = areas_of.add(int(other), areas, opaque_only=not backing)
                         if hider is not None:
                             hiders.append(hider)
             found = _depth(
@@ -954,8 +998,8 @@ def _text_paint(text: DrawnText, areas_of: _PaintAreas, mode: Mode) -> list[Viol
     return violations
 
 
-def _frame_of_text(text: DrawnText, frame: Sequence[Point]) -> list[Violation]:
-    depth, where = max((_outside(p, frame), p) for part in text.parts for p in part)
+def _frame_of_text(text: DrawnText, ink: Sequence[ConvexPolygon], frame: Sequence[Point]) -> list[Violation]:
+    depth, where = max((_outside(p, frame), p) for part in ink for p in part)
     if depth > EPSILON:
         _require_unclipped(text)
         return [Violation("frame", text, None, depth, where)]
@@ -1016,10 +1060,11 @@ def figure_violations(
     frame = _positive(figure.frame)
     areas_of = _PaintAreas(figure.paints)
     selected = [i for i, text in enumerate(figure.texts) if texts(text)]
-    violations = _text_text(figure.texts, selected)
+    inks = [text_ink(text) for text in figure.texts]
+    violations = _text_text(figure.texts, inks, selected)
     for i in selected:
-        violations.extend(_text_paint(figure.texts[i], areas_of, mode))
-        violations.extend(_frame_of_text(figure.texts[i], frame))
+        violations.extend(_text_paint(figure.texts[i], inks[i], areas_of, mode))
+        violations.extend(_frame_of_text(figure.texts[i], inks[i], frame))
     for index, paint in enumerate(figure.paints):
         if paints(paint):
             violations.extend(_frame_of_paint(index, areas_of, frame))
@@ -1027,6 +1072,6 @@ def figure_violations(
 
 
 __all__ = [
-    "EPSILON", "OWN_PAINT", "SURFACE_PAINT", "Invariant", "Mode", "Violation", "figure_violations", "is_own_band",
-    "is_own_paint",
+    "EPSILON", "OWN_PAINT", "SURFACE_PAINT", "Invariant", "Mode", "Violation", "figure_violations", "is_own_backing",
+    "is_own_band", "is_own_paint", "text_ink",
 ]
