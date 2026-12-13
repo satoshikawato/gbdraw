@@ -1717,7 +1717,7 @@ shows, such as `CDS (2)`, opens the dialog for that row; **Keep both** then
 keeps `CDS (2)` as written, and the numbering of `CDS` skips it. Rows of one
 name and one swatch are one row, so **Keep both** with an equal swatch gives
 one row and its button names it without a number. When the other row has the
-same swatch (fill and line color), even a row of another feature type, the
+same swatch (fill and line), even a row of another feature type, the
 dialog says before you choose that the two will be listed as one Legend item, and the button reads
 **Keep both: name it "<name>" (one Legend item)**. To keep the rows apart,
 type another name in the dialog's **Another name** field and choose

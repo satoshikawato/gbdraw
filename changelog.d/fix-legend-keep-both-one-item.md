@@ -1,5 +1,5 @@
 - Fixed: in the Web app, when a Legend row is renamed to the name of a row
-  with the same swatch (fill and line color), even a row of another feature
+  with the same swatch (fill and line), even a row of another feature
   type, the Legend Name Conflict dialog now says that Keep both lists the two as one Legend item, and its
   Keep both button ends with "(one Legend item)". It said before that the two
   "cannot be merged", while Keep both drew them as one item.
