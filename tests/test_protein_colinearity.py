@@ -160,6 +160,7 @@ def _web_protein_entry(
         "strand": strand,
         "label": protein_id,
         "protein_length": 30,
+        "coding_frame": 1,
         "feature_svg_id": f"feature_{protein_id}",
         "feature_type": "CDS",
         "feature_hash_start": start,
@@ -1744,6 +1745,7 @@ def _protein_map_for_lengths(lengths: dict[str, int]) -> dict[str, protein_colin
             label=protein_id,
             protein_length=int(length),
             sequence="M" * int(length),
+            coding_frame=1,
         )
         for index, (protein_id, length) in enumerate(lengths.items())
     }

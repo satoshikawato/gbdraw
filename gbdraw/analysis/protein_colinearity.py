@@ -41,7 +41,7 @@ from Bio.SeqFeature import Location, SeqFeature
 from pandas import DataFrame
 
 from gbdraw.analysis.origin_arcs import Arc, LinkSide, directed_arc, location_origin_arc, rows_inside_records
-from gbdraw.analysis.protein_hsp_bands import LosatpMatchExtent
+from gbdraw.analysis.protein_hsp_bands import CdsPart, HspCdsSide, LosatpMatchExtent
 from gbdraw.analysis.ortholog_paths import OrthologPath, OrthologPathCollection, ortholog_edge_id
 from gbdraw.contract_shapes import Spellings, read_spelling
 from gbdraw.comparisons.losat_jobs import (
@@ -68,9 +68,10 @@ from gbdraw.comparisons.losat_runtime import (
 )
 from gbdraw.core.numeric import compensated_sum
 from gbdraw.core.record_metadata import (
-    WINDOW_OF_ANNOTATION, _feature_source_index_map, _read_coord_map, location_over_origin,
+    WINDOW_OF_ANNOTATION, _feature_source_index_map, _mapped_feature_location_parts, _read_coord_map,
+    _source_period, location_over_origin,
 )
-from gbdraw.core.sequence import translate_cds
+from gbdraw.core.sequence import _cds_reading_frame, translate_cds
 from gbdraw.exceptions import ParseError, ValidationError
 from gbdraw.features.ids import compute_feature_hash_from_location_parts, source_feature_hash_and_parts
 from gbdraw.features.visibility import should_include_feature_in_analysis
@@ -216,6 +217,13 @@ class CdsProtein:
     record the coordinates belong to. ``record_index`` is the drawn unit;
     ``window_of`` is the key of the record whose window that unit is, or
     ``None`` when the unit is its record.
+
+    ``coding_frame`` is the reading frame of residue 1 on the location its
+    letters were read from: ``coding_parts`` (source coordinates, biological
+    order), set only for a translated protein whose location differs from
+    ``feature_hash_parts`` (a crop's cut location), else
+    ``feature_hash_parts``. It is ``None`` when the CDS's frame cannot be read;
+    ``coding_frame_error`` then holds why (:func:`_protein_coding_location`).
     """
 
     protein_id: str
@@ -228,6 +236,7 @@ class CdsProtein:
     label: str
     protein_length: int
     sequence: str
+    coding_frame: int | None
     source_protein_id: str | None = None
     feature_svg_id: str | None = None
     gene: str | None = None
@@ -261,6 +270,8 @@ class CdsProtein:
     origin_arc: Arc | None = None
     record_length: int | None = None
     window_of: str | None = None
+    coding_parts: tuple[tuple[int, int, int | None], ...] | None = None
+    coding_frame_error: str | None = None
 
     @property
     def arc(self) -> Arc:
@@ -287,6 +298,7 @@ class _CdsProteinJsonRequired(TypedDict):
     strand: int | None
     label: str
     protein_length: int
+    coding_frame: int | None
 
 
 class CdsProteinJson(_CdsProteinJsonRequired, total=False):
@@ -326,6 +338,8 @@ class CdsProteinJson(_CdsProteinJsonRequired, total=False):
     origin_arc: list[int] | None
     record_length: int | None
     window_of: str | None
+    coding_parts: list[list[int | None]] | None
+    coding_frame_error: str | None
 
 
 def cds_protein_json(protein: CdsProtein) -> CdsProteinJson:
@@ -341,10 +355,15 @@ def cds_protein_json(protein: CdsProtein) -> CdsProteinJson:
     )
 
 
+def _json_location_parts(parts: list[list[int | None]]) -> tuple[tuple[int, int, int | None], ...]:
+    return tuple((int(cast(int, start)), int(cast(int, end)), strand) for start, end, strand in parts)
+
+
 def cds_protein_from_json(data: CdsProteinJson, *, sequence: str) -> CdsProtein:
     """The protein :func:`cds_protein_json` wrote, with its ``sequence`` (read from its FASTA)."""
 
     arc = data.get("origin_arc")
+    coding_parts = data.get("coding_parts")
     return CdsProtein(
         protein_id=data["protein_id"],
         record_index=data["record_index"],
@@ -356,6 +375,7 @@ def cds_protein_from_json(data: CdsProteinJson, *, sequence: str) -> CdsProtein:
         label=data["label"],
         protein_length=data["protein_length"],
         sequence=sequence,
+        coding_frame=data["coding_frame"],
         source_protein_id=data.get("source_protein_id"),
         feature_svg_id=data.get("feature_svg_id"),
         gene=data.get("gene"),
@@ -372,9 +392,7 @@ def cds_protein_from_json(data: CdsProteinJson, *, sequence: str) -> CdsProtein:
         feature_hash_start=data.get("feature_hash_start"),
         feature_hash_end=data.get("feature_hash_end"),
         feature_hash_strand=data.get("feature_hash_strand"),
-        feature_hash_parts=tuple(
-            (int(cast(int, start)), int(cast(int, end)), strand) for start, end, strand in data.get("feature_hash_parts", ())
-        ),
+        feature_hash_parts=_json_location_parts(data.get("feature_hash_parts", [])),
         location_operator=data.get("location_operator", ""),
         source_feature_position=data.get("source_feature_position"),
         same_location_ordinal=data.get("same_location_ordinal"),
@@ -391,6 +409,8 @@ def cds_protein_from_json(data: CdsProteinJson, *, sequence: str) -> CdsProtein:
         origin_arc=None if arc is None else (int(arc[0]), int(arc[1])),
         record_length=data.get("record_length"),
         window_of=data.get("window_of"),
+        coding_parts=None if coding_parts is None else _json_location_parts(coding_parts),
+        coding_frame_error=data.get("coding_frame_error"),
     )
 
 
@@ -1054,6 +1074,9 @@ class _CdsProteinCandidate:
     origin_arc: Arc | None
     record_length: int
     window_of: str | None
+    coding_frame: int | None
+    coding_parts: tuple[tuple[int, int, int | None], ...] | None
+    coding_frame_error: str | None
 
 
 LosatpRunner = Callable[[str, str], DataFrame]
@@ -3479,6 +3502,104 @@ def _location_parts(location: Location) -> tuple[tuple[int, int, int | None], ..
     )
 
 
+class _ProteinCodingLocation(NamedTuple):
+    """Where a CDS protein's letters were read from (:func:`_protein_coding_location`)."""
+
+    parts: tuple[tuple[int, int, int | None], ...] | None
+    frame: int | None
+    frame_error: str | None
+
+
+def _five_prime_offset(
+    read_parts: tuple[tuple[int, int, int | None], ...],
+    source_parts: tuple[tuple[int, int, int | None], ...],
+    source_length: int,
+) -> int:
+    """The bases of ``source_parts`` before the 5' base of ``read_parts`` (both in biological order): the bases a crop
+    cut from the 5' end. A base is found in the first source part of its strand that holds it on one turn of
+    ``source_length``, where a part as written may run past the origin."""
+
+    read_start, read_end, read_strand = read_parts[0]
+    minus = read_strand == -1
+    five_prime = read_end - 1 if minus else read_start
+    offset = 0
+    for start, end, strand in source_parts:
+        inside = (five_prime - start) % source_length
+        if (strand == -1) == minus and inside < end - start:
+            return offset + (end - start - 1 - inside if minus else inside)
+        offset += end - start
+    raise RuntimeError(f"CDS location {read_parts!r} starts outside its source location {source_parts!r}")
+
+
+def _protein_coding_location(
+    feature: SeqFeature,
+    record: SeqRecord,
+    drawn_location: Location,
+    source_parts: tuple[tuple[int, int, int | None], ...],
+    *,
+    translated: bool,
+) -> _ProteinCodingLocation:
+    """The location a CDS protein's letters were read from and the frame of its residue 1 there (``CdsProtein``).
+
+    A translated protein was read from ``drawn_location`` (a crop's cut location), mapped here to source coordinates,
+    in the frame its qualifiers name; its parts are kept only where they differ from ``source_parts``. A /translation
+    protein numbers the residues of ``source_parts``: its frame is the source frame, the frame its qualifiers name
+    moved back by the bases a crop cut from the 5' end (a crop writes the moved frame, OV-4295). A frame the
+    qualifiers do not give (``_cds_reading_frame``) leaves no frame and keeps the reader's message.
+    """
+
+    try:
+        frame = _cds_reading_frame(feature.qualifiers)
+    except ValueError as error:
+        return _ProteinCodingLocation(None, None, str(error))
+    coord_base, coord_step = _read_coord_map(record)
+    read_parts = _mapped_feature_location_parts(
+        SeqFeature(drawn_location), coord_base=coord_base, coord_step=coord_step, period=_source_period(record)
+    )
+    if translated:
+        return _ProteinCodingLocation(None if read_parts == source_parts else read_parts, frame, None)
+    source_length = int((record.annotations or {}).get("gbdraw_source_length") or len(record))
+    cut = _five_prime_offset(read_parts, source_parts, source_length)
+    return _ProteinCodingLocation(None, (frame - 1 + cut) % 3 + 1, None)
+
+
+def _read_cds_protein(
+    record: SeqRecord,
+    feature: SeqFeature,
+    drawn_location: Location,
+    source_parts: tuple[tuple[int, int, int | None], ...],
+) -> tuple[str, _ProteinCodingLocation] | None:
+    """A CDS's protein, its /translation or else its translation of ``drawn_location``, and where its letters were
+    read from; ``None`` when it has neither."""
+
+    written = _clean_protein_sequence(_first_qualifier(feature, "translation"))
+    protein = written if written is not None else _translate_cds_feature(record, feature)
+    if protein is None:
+        return None
+    return protein, _protein_coding_location(
+        feature, record, drawn_location, source_parts, translated=written is None
+    )
+
+
+def protein_hsp_side(
+    protein: CdsProtein, *, window: tuple[tuple[int, int], ...] | None = None
+) -> HspCdsSide | None:
+    """``protein`` as one side of an HSP for :func:`gbdraw.analysis.protein_hsp_bands.hsp_bands`: the parts its
+    letters were read from (a part without a strand reads as plus, as Biopython extracts it), its frame and length,
+    and the shown ``window`` in source coordinates. ``None`` when its frame cannot be read
+    (``protein.coding_frame_error``)."""
+
+    if protein.coding_frame is None:
+        return None
+    parts = protein.coding_parts if protein.coding_parts is not None else protein.feature_hash_parts
+    return HspCdsSide(
+        parts=tuple(CdsPart(start, end, -1 if strand == -1 else 1) for start, end, strand in parts),
+        frame=protein.coding_frame,
+        protein_length=protein.protein_length,
+        window=window,
+    )
+
+
 def extract_cds_proteins(
     records: Sequence[SeqRecord],
     *,
@@ -3533,15 +3654,11 @@ def extract_cds_proteins(
                 continue
             start, end, strand = span
 
-            protein_sequence = _clean_protein_sequence(
-                _first_qualifier(feature, "translation")
-            )
-            if protein_sequence is None:
-                protein_sequence = _translate_cds_feature(record, feature)
-            if protein_sequence is None:
-                continue
-
             feature_svg_id, hash_parts = source_feature_hash_and_parts(feature, record)
+            read = _read_cds_protein(record, feature, drawn_location, hash_parts)
+            if read is None:
+                continue
+            protein_sequence, coding = read
             view_hash_parts = _location_parts(drawn_location)
             view_feature_svg_id = (
                 compute_feature_hash_from_location_parts(
@@ -3608,6 +3725,9 @@ def extract_cds_proteins(
                     origin_arc=location_origin_arc(view_hash_parts, len(record)),
                     record_length=len(record),
                     window_of=(record.annotations or {}).get(WINDOW_OF_ANNOTATION),
+                    coding_frame=coding.frame,
+                    coding_parts=coding.parts,
+                    coding_frame_error=coding.frame_error,
                 )
             )
 
@@ -3661,6 +3781,9 @@ def extract_cds_proteins(
                 origin_arc=candidate.origin_arc,
                 record_length=candidate.record_length,
                 window_of=candidate.window_of,
+                coding_frame=candidate.coding_frame,
+                coding_parts=candidate.coding_parts,
+                coding_frame_error=candidate.coding_frame_error,
             )
             record_proteins.append(cds_protein)
             protein_map[protein_id] = cds_protein
@@ -7423,6 +7546,7 @@ __all__ = [
     "CdsProteinJson",
     "cds_protein_from_json",
     "cds_protein_json",
+    "protein_hsp_side",
     "LEGACY_PROTEIN_LOSAT_CACHE_SCHEMA",
     "LEGACY_PROTEIN_RAW_CANDIDATE_SCHEMA",
     "LOSAT_CACHE_SCHEMA",

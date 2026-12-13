@@ -238,7 +238,7 @@ FUNCTION_STATEMENTS: dict[str, int] = {
     "gbdraw/analysis/ortholog_paths.py::OrthologPathCollection._build_index": 60,
     "gbdraw/analysis/protein_artifacts.py::validate_current_derived_protein_artifacts": 79,
     "gbdraw/analysis/protein_colinearity.py::_check_protein_identity_manifest": 66,
-    "gbdraw/analysis/protein_colinearity.py::extract_cds_proteins": 65,
+    "gbdraw/analysis/protein_colinearity.py::extract_cds_proteins": 64,
     "gbdraw/annotations/layout.py::_lane_rooms": 65,
     "gbdraw/api/options.py::_ModeDiagramOptions.__post_init__": 62,
     "gbdraw/api/region_drawing.py::derive_from_source": 66,

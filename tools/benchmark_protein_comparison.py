@@ -172,7 +172,7 @@ def protein(pc, pid, record, index=0, length=100):
     return pc.CdsProtein(protein_id=pid, record_index=record, feature_index=index,
                          record_id=f"record_{record}", start=index * 330,
                          end=index * 330 + length * 3, strand=1, label=pid,
-                         protein_length=length, sequence="M" * length)
+                         protein_length=length, sequence="M" * length, coding_frame=1)
 
 
 def frame(rows):

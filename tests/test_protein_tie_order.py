@@ -107,7 +107,8 @@ def test_top_hits_cut_keeps_the_first_cds_on_a_score_tie() -> None:
     def protein(protein_id: str, start: int) -> CdsProtein:
         return CdsProtein(
             protein_id=protein_id, record_index=1, feature_index=start, record_id="subject_record",
-            label=protein_id, start=start, end=start + 9, strand=1, sequence="MK", protein_length=2, feature_svg_id=None,
+            label=protein_id, start=start, end=start + 9, strand=1, sequence="MK", protein_length=2, coding_frame=1,
+            feature_svg_id=None,
         )
 
     # The handle text sorts the other way round from the CDS location.
