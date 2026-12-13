@@ -75,18 +75,14 @@ class _CircularAxisGeometryFields(TypedDict):
     source: AxisSourceMap
 
 
-class CircularAxisGeometry(_CircularAxisGeometryFields, _AxisFeatureFields, total=False):
+class CircularAxisGeometry(_CircularAxisGeometryFields, _AxisFeatureFields):
     """A Circular record's axis: centred on the frame's origin.
 
     Display offset ``d`` (bp from the drawn start) lies at the angle
     ``startAngleDeg + degreesPerBp * d`` (degrees, SVG orientation). The band
     ``bandInnerPx``..``bandOuterPx`` is the radial extent of the drawn feature
-    tracks. ``originJoins`` lists, sorted, the stable feature IDs (the catalog's
-    ``stable_feature_id``) of the features the record's drawing draws as one block
-    over its origin (``origin_join_order``); it is written only when there is one.
+    tracks.
     """
-
-    originJoins: list[str]
 
 
 class LinearAxisRow(TypedDict):
@@ -158,15 +154,12 @@ class RecordAxisInput:
     """One drawn record as its axis is built from: the record, its identity in the
     Result (``recordKey``), and the transform it is drawn by (the plan's, or
     ``bind_record_transforms``' for a record no plan bound one to), and the
-    stable feature IDs of the features its drawing joins over the origin (the
-    feature factory's ``FeatureBuildResult.origin_joins``; Circular only), and the
     record position of the middle of what its drawing draws for each feature whose
     source has more than one part (``FeatureBuildResult.drawn_middles``)."""
 
     record: SeqRecord
     record_key: str
     transform: RecordDisplayTransform
-    origin_joins: frozenset[SourceFeatureHash] = frozenset()
     drawn_middles: Mapping[SourceFeatureHash, float] = field(default_factory=dict)
 
     @classmethod
@@ -241,8 +234,6 @@ def circular_axis_geometry(
         "degreesPerBp": degrees_per_bp,
         "source": source,
     }
-    if drawn.origin_joins:
-        axis["originJoins"] = sorted(drawn.origin_joins)
     middles = drawn.display_middles()
     if middles:
         axis["drawnMiddles"] = middles

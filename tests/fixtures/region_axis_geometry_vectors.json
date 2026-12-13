@@ -979,11 +979,6 @@
        "drawnLength": 3000,
        "isCircular": true
       },
-      "originJoins": [
-       "f7ae95d78",
-       "f99779301",
-       "f9994ca32"
-      ],
       "drawnMiddles": {
        "f0cf4fc68": 335,
        "f2b716b3e": 1915,
@@ -1554,11 +1549,6 @@
        "drawnLength": 3000,
        "isCircular": true
       },
-      "originJoins": [
-       "f7ae95d78",
-       "f99779301",
-       "f9994ca32"
-      ],
       "drawnMiddles": {
        "f0cf4fc68": 2665,
        "f2b716b3e": 1085,
@@ -2129,11 +2119,6 @@
        "drawnLength": 3000,
        "isCircular": true
       },
-      "originJoins": [
-       "f7ae95d78",
-       "f99779301",
-       "f9994ca32"
-      ],
       "drawnMiddles": {
        "f0cf4fc68": 2335,
        "f2b716b3e": 915,

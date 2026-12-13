@@ -116,12 +116,9 @@ Each record of a Session 51 drawing's saved track-slot geometry
 record's origin), which the Web app's **Select region** reads. A saved Result without them
 (written before they existed) loads as before; Select region stays off with the
 reason "Generate to enable region selection" until the next Generate.
-A Circular record's `axis` may also list, in `originJoins`, the features its drawing
-draws as one block over the record's origin; a click and Shift+click range selection
-orders such a feature by the middle of that block. The `axis` of either mode may
-also give, in `drawnMiddles`, the middle of the drawn extent of each feature with more
-than one part, by which a range selection orders that feature. A saved Result without
-them orders such a feature by its parts as written until the next Generate.
+The `axis` of either mode may also give, in `drawnMiddles`, the middle of the drawn
+extent of each feature with more than one part, by which a click and Shift+click
+range selection orders that feature.
 A region annotation's style in a Session 51 request may hold a **gradient**
 (`style.gradient`: `startColor`, `endColor`, `direction`, `forward` or
 `reverse`, and, for a region over a part of its query, `queryStart` and

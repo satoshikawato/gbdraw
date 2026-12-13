@@ -2250,9 +2250,9 @@ test('a Session 51 whose track-slot geometry has the axis loads it back for Sele
   const { readRegionAxisRecords } = await import('../../gbdraw/web/js/services/region-axis.js');
   const fixture = v51File('HmmtDNA-region-axis.v51-web.gbdraw');
   const [stored] = fixture.drawings[0].runMetadata.trackSlotGeometry.records;
-  // The fixture's record draws no join over the origin, so Python wrote no `originJoins`: the reader reads it as none.
-  assert.equal('originJoins' in stored.axis, false);
-  const storedAxis = { ...stored.axis, originJoins: [] };
+  // The fixture's record draws no feature of several parts, so Python wrote no `drawnMiddles`: the reader reads none.
+  assert.equal('drawnMiddles' in stored.axis, false);
+  const storedAxis = { ...stored.axis, drawnMiddles: new Map() };
   for (const session of [fixture, null]) {
     const document = session ?? await save('region-axis');
     resetDrawings();
