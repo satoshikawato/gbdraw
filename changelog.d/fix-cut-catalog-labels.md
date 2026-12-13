@@ -9,10 +9,12 @@
   still too long wraps inside the tooltip instead of running past its edge.
 - Fixed: in the Web app, the Preset scheme, Record size mode, title Position, Label rendering and color mode menus show
   their chosen option whole in every interface language; a row that cannot hold it wraps instead of cutting the text.
+  The stroke Width field of a Legend entry shows its hint whole, in English too.
 - Fixed: in the Web app, an empty field's automatic value (Auto (by genome size), by record length (auto), 14 px (auto)
   and the like) is no longer cut, in English or any other interface language: the field takes the width of its value,
   and a row that cannot hold it wraps instead. These fields no longer show up and down arrows; the Up and Down arrow keys
-  still step their value.
+  still step their value. The Circular plot title's automatic value, made from your species and strain, keeps to its
+  field's width: a long one ends with an ellipsis and shows whole in a tooltip on pointer and on keyboard focus.
 - Fixed: in the Web app's Custom Track Slots, a Linear features slot's h field shows the height the drawing reserves for
   the feature band (it showed 0 px), and its spacing no longer says it varies by record. The automatic h, spacing and
   gap values of the track slots are no longer cut: the field takes the width of its value and its row wraps where
