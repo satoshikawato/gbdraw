@@ -2980,7 +2980,7 @@ export default Object.freeze({
   "{tracks} outside": "{tracks} à l’extérieur",
   "{type} feature color": "Couleur des éléments {type}",
   "{value} (auto)": "{value} (auto)",
-  "{value} (auto; varies by record)": "{value} (auto ; varie selon l’enregistrement)",
+  "{value} (auto; varies by record)": "{value} (auto ; selon l’enregistrement)",
   "{value} (not found in current file)": "{value} (introuvable dans le fichier actuel)",
   "{value} ms": "{value} ms",
   "{value} s": "{value} s",

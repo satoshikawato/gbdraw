@@ -5380,14 +5380,14 @@
                                                             <option value="outside">{{ t('Feature outside axis') }}</option>
                                                         </select>
                                                     </div>
-                                                    <div v-if="entry.slot.renderer === 'ticks'" class="grid grid-cols-1 gap-1 items-center">
-                                                        <select v-model="entry.slot.params.tick_label_layout" :aria-label="t('Tick label layout {id}', { id: entry.slot.id })" class="form-input px-1 py-0.5 text-[10px]" :disabled="!semanticMutationAvailable">
-                                                            <option value="label_out_tick_in">{{ t('Labels outside / ticks inside') }}</option>
-                                                            <option value="label_in_tick_out">{{ t('Labels inside / ticks outside') }}</option>
-                                                            <option value="tick_only">{{ t('Ticks only') }}</option>
-                                                            <option value="label_only">{{ t('Labels only') }}</option>
-                                                        </select>
-                                                    </div>
+                                                    <!-- One radio row per layout: each label wraps at its words in every language, where a select cut the longest. The group is named by the row's editor key, so two ticks slots never share it. -->
+                                                    <fieldset v-if="entry.slot.renderer === 'ticks'" class="min-w-0 space-y-0.5" data-tick-label-layout>
+                                                        <legend class="input-label text-[10px] mb-0">{{ t('Tick label layout {id}', { id: entry.slot.id }) }}</legend>
+                                                        <label class="flex items-start gap-1 text-[10px] cursor-pointer"><input type="radio" :name="`${circularTrackSlotEditorKey(entry.slot)}-tick-label-layout`" v-model="entry.slot.params.tick_label_layout" value="label_out_tick_in" class="mt-0.5 shrink-0 text-blue-600" :disabled="!semanticMutationAvailable"><span class="min-w-0">{{ t('Labels outside / ticks inside') }}</span></label>
+                                                        <label class="flex items-start gap-1 text-[10px] cursor-pointer"><input type="radio" :name="`${circularTrackSlotEditorKey(entry.slot)}-tick-label-layout`" v-model="entry.slot.params.tick_label_layout" value="label_in_tick_out" class="mt-0.5 shrink-0 text-blue-600" :disabled="!semanticMutationAvailable"><span class="min-w-0">{{ t('Labels inside / ticks outside') }}</span></label>
+                                                        <label class="flex items-start gap-1 text-[10px] cursor-pointer"><input type="radio" :name="`${circularTrackSlotEditorKey(entry.slot)}-tick-label-layout`" v-model="entry.slot.params.tick_label_layout" value="tick_only" class="mt-0.5 shrink-0 text-blue-600" :disabled="!semanticMutationAvailable"><span class="min-w-0">{{ t('Ticks only') }}</span></label>
+                                                        <label class="flex items-start gap-1 text-[10px] cursor-pointer"><input type="radio" :name="`${circularTrackSlotEditorKey(entry.slot)}-tick-label-layout`" v-model="entry.slot.params.tick_label_layout" value="label_only" class="mt-0.5 shrink-0 text-blue-600" :disabled="!semanticMutationAvailable"><span class="min-w-0">{{ t('Labels only') }}</span></label>
+                                                    </fieldset>
                                                     <div v-if="entry.slot.renderer === 'annotations'" class="grid grid-cols-2 gap-1">
                                                         <select v-model="entry.slot.params.set_id" :aria-label="t('Circular track slot {id} Annotation set', { id: entry.slot.id })" class="form-input px-1 py-0.5 text-[10px]" :title="t('Annotation set')" :disabled="!semanticMutationAvailable">
                                                             <option value="">{{ t('Select annotation set') }}</option>

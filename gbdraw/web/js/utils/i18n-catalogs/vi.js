@@ -2980,7 +2980,7 @@ export default Object.freeze({
   "{tracks} outside": "bên ngoài: {tracks}",
   "{type} feature color": "Màu feature {type}",
   "{value} (auto)": "{value} (tự động)",
-  "{value} (auto; varies by record)": "{value} (tự động; khác nhau theo bản ghi)",
+  "{value} (auto; varies by record)": "{value} (tự động; tuỳ theo bản ghi)",
   "{value} (not found in current file)": "{value} (không tìm thấy trong tệp hiện tại)",
   "{value} ms": "{value} mili giây",
   "{value} s": "{value} giây",
