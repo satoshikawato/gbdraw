@@ -338,6 +338,7 @@ def _web_protein_entry(
         "strand": 1,
         "label": protein_id,
         "protein_length": 30,
+        "coding_frame": 1,
         "feature_svg_id": f"feature_{protein_id}",
     }
 
