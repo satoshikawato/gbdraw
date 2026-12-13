@@ -516,7 +516,6 @@ class _AdmissionShapes:
         *,
         required: tuple[str, ...] = (),
         open: bool = False,
-        defaults: dict[str, object] | None = None,
         name: str | None = None,
         only: frozenset[str] | None = None,
     ) -> Shape:
@@ -527,7 +526,7 @@ class _AdmissionShapes:
             raise RuntimeError(f"{writer_name} declares no field(s) {sorted(undeclared)}.")
         fields = {key: (checked or {}).get(key, UNKNOWN) for key in keys}
         return self.named(name or f"Checked{writer_name}", obj(
-            fields, optional=[key for key in keys if key not in required], open=open, defaults=defaults
+            fields, optional=[key for key in keys if key not in required], open=open
         ))
 
 
