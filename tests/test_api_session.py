@@ -1340,3 +1340,34 @@ def test_a_mapping_without_its_resources_names_how_to_pass_them() -> None:
         with pytest.raises(ValidationError) as refused:
             read(mapping)
         assert str(refused.value) == message
+
+
+# A Session the Web wrote (version 41), edited the way a damaged or hand-edited file is.
+_V41_SESSION = Path(__file__).parent / "fixtures" / "sessions" / "single.v41-bindings1.json"
+
+
+def _edited_v41_session(tmp_path: Path, edit) -> Path:
+    data = json.loads(_V41_SESSION.read_text(encoding="utf-8"))
+    edit(data)
+    path = tmp_path / "edited.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
+
+
+def _web_error(error: BaseException) -> dict:
+    from gbdraw.web_support.error_adapter import serialize_web_error
+
+    payload = serialize_web_error(error, operation="generate", stage="request-validation")
+    return {"code": payload["code"], **payload["context"]}
+
+
+@pytest.mark.parametrize("text", ("null", "[]", "7", '"session"'))
+def test_a_session_file_whose_json_is_not_an_object_is_a_session_field_error(tmp_path: Path, text: str) -> None:
+    path = tmp_path / "not-an-object.json"
+    path.write_text(text, encoding="utf-8")
+
+    with pytest.raises(SessionFormatError) as refused:
+        load_session_document(path)
+
+    assert str(refused.value) == "Session JSON must be an object."
+    assert _web_error(refused.value) == {"code": "INPUT_INVALID", "field": "schema", "reason": "FIELDS"}

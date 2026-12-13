@@ -47,6 +47,7 @@ from gbdraw.session_io import (
     ROW_KEYED_LEGEND_SESSION_MIN_VERSION,
     SESSION_FORMAT,
     SessionResources,
+    _SESSION_FIELDS_INVALID,
     _read_session_json,
     _attach_current_web_file_bindings,
     _option_all_values,
@@ -706,7 +707,7 @@ def load_session_document(
     except ValidationError as exc:
         raise SessionFormatError(str(exc)) from exc
     if not isinstance(payload, dict):
-        raise SessionFormatError("Session JSON must be an object.")
+        raise SessionFormatError("Session JSON must be an object.", diagnostic=_SESSION_FIELDS_INVALID)
     try:
         return SessionDocument._from_parsed(payload, path, sources)
     except SessionError:
