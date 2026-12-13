@@ -437,17 +437,21 @@
     },
     {
       "id": "vector:tests/fixtures/saved_rule_captions.json",
-      "concern": "Saved rule caption read without its color ID suffix",
+      "concern": "Saved rule read as saved: its caption without its color ID suffix, and an older Reset fill color rule as a palette rule without a caption",
       "pythonOwner": [
-        "gbdraw/legend/table.py:saved_rule_caption"
+        "gbdraw/legend/table.py:saved_rule_caption",
+        "gbdraw/legend/table.py:is_saved_reset_rule",
+        "gbdraw/session_drawings.py:saved_reset_type_colors"
       ],
       "jsOwner": [
-        "gbdraw/web/js/services/specific-color-rules.js:savedRuleCaption"
+        "gbdraw/web/js/services/specific-color-rules.js:savedRuleCaption",
+        "gbdraw/web/js/services/specific-color-rules.js:isSavedResetRule",
+        "gbdraw/web/js/services/specific-color-rules.js:savedResetTypeColors"
       ],
       "vector": "tests/fixtures/saved_rule_captions.json",
-      "reason": "Web Load and CLI read the saved caption alike; the vector pins it.",
+      "reason": "Web Load and Session replay (gbdraw render --session) read saved rules alike; the vector pins the caption and the reset reading, the earlier palette rows included.",
       "retireWhen": "the Web calls the Python owner (Worker) instead of its own copy",
-      "source": "twin.unregistered.v1 on origin/dev 927b658b"
+      "source": "twin.unregistered.v1 on origin/dev 927b658b; the reset owners came with PD-OI-2201 (#2201)"
     },
     {
       "id": "vector:tests/fixtures/session_admission_vectors.json",
