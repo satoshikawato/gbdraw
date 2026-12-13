@@ -5,7 +5,10 @@
 // `data-cut-text` (user content that may end with an ellipsis, such as the
 // Session title in the header).
 // - `v-hint-width` on the input or select of a `.hint-width-field` writes the
-//   input's hint or the select's shown option (`fieldText`), its classes (so
+//   input's hint or the select's shown option (`fieldText`), or the text the
+//   directive is given where it is the wider (a track slot field's automatic
+//   value, which its cell shows over the field while it is empty; the hint
+//   shows on focus), its classes (so
 //   its padding, border and font) and the room its buttons take
 //   (`--hint-button-room`) into the hidden copy beside it
 //   (`[data-hint-width]`), whose width the field takes
@@ -29,7 +32,11 @@
 //   focus, one house tooltip (`.ui-tooltip`, placed by
 //   utils/tooltip-placement.js) shows it whole (OV-4016). A row's text that no
 //   focusable element holds is named by the row's own control through
-//   `aria-describedby`, and shows while that control holds the focus. Escape
+//   `aria-describedby`, and shows while that control holds the focus. A text
+//   that a field's own cell shows over the field while it is empty (a track
+//   slot's automatic value) stands in for the field's hidden hint, under the
+//   pointer too, while it is shown; once the field holds the focus the cell
+//   hides it and the hint shows. Escape
 //   hides it until the element is left; an Escape pressed in the element goes
 //   no further, one pressed elsewhere goes on to its popup or list. Screen
 //   readers read the whole text from the placeholder, the option, the
@@ -146,27 +153,35 @@ const fieldText = (field) => (field instanceof HTMLSelectElement
   ? (field.selectedOptions[0]?.textContent ?? '').trim()
   : field.placeholder);
 
+/** @typedef {{ value: unknown }} HintWidthBinding */
+
 /**
- * Write the field's text (`fieldText`), classes and buttons' room into its
- * hidden copy, where they differ.
+ * Write the field's text, classes and buttons' room into its hidden copy,
+ * where they differ. The text is the field's own (`fieldText`) or the
+ * directive's value (a string), whichever is the wider in the field's font, so
+ * the field holds both whole.
  * @param {HTMLInputElement | HTMLSelectElement} field
+ * @param {HintWidthBinding} binding
  */
-const writeHintCopy = (field) => {
+const writeHintCopy = (field, binding) => {
   const cell = field.parentElement;
   const copy = cell && cell.classList.contains('hint-width-field') ? cell.querySelector(':scope > [data-hint-width]') : null;
   if (!(copy instanceof HTMLElement)) throw new Error('v-hint-width needs its field in a .hint-width-field beside a [data-hint-width] copy.');
   const room = `${buttonRoom(field)}px`;
   if (copy.style.getPropertyValue(HINT_BUTTON_ROOM_PROPERTY) !== room) copy.style.setProperty(HINT_BUTTON_ROOM_PROPERTY, room);
   if (copy.className !== field.className) copy.className = field.className;
-  const text = fieldText(field);
+  const own = fieldText(field);
+  const given = typeof binding.value === 'string' ? binding.value : '';
+  const text = given && textWidth(field, given) > textWidth(field, own) ? given : own;
   if (copy.textContent !== text) copy.textContent = text;
 };
 
-// `v-hint-width` on the input or select of a `.hint-width-field`.
+// `v-hint-width` on the input or select of a `.hint-width-field`; its value,
+// when given, is a second text the field holds whole beside its own.
 export const hintWidth = {
-  /** @param {HTMLInputElement | HTMLSelectElement} field */
+  /** @param {HTMLInputElement | HTMLSelectElement} field @param {HintWidthBinding} binding */
   mounted: writeHintCopy,
-  /** @param {HTMLInputElement | HTMLSelectElement} field */
+  /** @param {HTMLInputElement | HTMLSelectElement} field @param {HintWidthBinding} binding */
   updated: writeHintCopy
 };
 
@@ -246,15 +261,23 @@ const describedCutTexts = (element) => (element.getAttribute('aria-describedby')
  * select, a `data-cut-text` element) or the `data-cut-text` elements it holds;
  * and, while it holds the focus, those it describes (`describedCutTexts`). A
  * control under the pointer shows only its own text: its title, if any, names
- * the control.
+ * the control. A field's own text is, while one is shown, the `data-cut-text`
+ * it describes in its own cell (a track slot's automatic value, drawn over the
+ * field while its hint is hidden), under the pointer too.
  * @param {Element} holder
  * @param {boolean} focus
  * @returns {Element[]}
  */
-const heldCutTexts = (holder, focus) => [
-  ...(holder.matches(OWN_TEXT) ? [holder] : holder.querySelectorAll('[data-cut-text]')),
-  ...(focus ? describedCutTexts(holder) : [])
-];
+const heldCutTexts = (holder, focus) => {
+  const described = holder instanceof HTMLInputElement || focus ? describedCutTexts(holder) : [];
+  const over = holder instanceof HTMLInputElement
+    ? described.filter((text) => text.parentElement === holder.parentElement && text.getClientRects().length > 0)
+    : [];
+  return [
+    ...(over.length ? over : (holder.matches(OWN_TEXT) ? [holder] : holder.querySelectorAll('[data-cut-text]'))),
+    ...(focus ? described.filter((text) => !over.includes(text)) : [])
+  ];
+};
 
 /**
  * The element whose cut text the tooltip shows for an event's target: the

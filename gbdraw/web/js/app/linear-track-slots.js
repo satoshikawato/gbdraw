@@ -16,6 +16,7 @@ import {
 } from '../services/depth-track-state.js';
 import { resolveTrackSlotSkewColorValue } from './track-slot-colors.js';
 import {
+  featuresReservedHeightPx,
   findTrackSlotGeometry,
   formatPxAuto,
   isManualSlotValue,
@@ -29,7 +30,6 @@ import { errorText } from '../utils/error-text.js';
 import { featureDensityTrackIds, nextFeatureDensitySlotTrack } from '../services/feature-density-tracks.js';
 import { OVERLAY_ANNOTATION_PARAMS, annotationSetForNewRow, annotationSetIdsOf, automaticAnnotationTrackSlots, axisIndexAfterReconcile, axisIndexAfterRowRemoval, axisIndexAfterRowsLeave, clampTrackAxisIndex, isUnsavedDefaultStack, nextCopyId, nextNumberedId, overlayAnnotationZ, paramsKeptOnRendererChange, parseOptionalPixel, placesTrackStack, prependMissingAnnotationTrackSlots, setOverlayAnnotationParam, trackAddBlockReason, validateCustomTrackPlan } from '../services/track-slot-validation.js';
 /** @import { OverlaySlotReference } from '../services/track-slot-validation.js' */
-/** @import { TrackSlotGeometry } from '../services/track-slot-display.js' */
 
 import {
   applyLinearTrackOrderPlacements,
@@ -1153,17 +1153,6 @@ export const createLinearTrackSlotEditor = ({
     };
   };
 
-  // A features slot's h is a minimum: Python's heightPx is that configured minimum (0 when blank), and the
-  // drawing reserves the record's measured band, at least that tall (`_feature_reserve_band`), as reserveBand.
-  // Without a drawn band the reservation is not known (OV-4266).
-  /** @param {TrackSlotGeometry | null} resolved @returns {number | null} */
-  const featuresReservedHeightPx = (resolved) => {
-    const band = resolved?.reserveBand;
-    if (!band) return null;
-    const height = Number(band.bottomPx) - Number(band.topPx);
-    return Number.isFinite(height) ? height : null;
-  };
-
   // Only a rendered row has resolved geometry; a disabled row shows the estimate.
   /** @param {OptionalLinearSlot} slot */
   const linearResolvedSlotGeometry = (slot) => (
@@ -1188,16 +1177,16 @@ export const createLinearTrackSlotEditor = ({
       : (field === 'height' ? geometry.heightPx : (field === 'spacing' ? geometry.spacingAfterPx : null));
     const autoText = formatPxAuto(value, { variesByRecord });
     if (variesByRecord) return autoText || t('record-specific (auto)');
-    if (field === 'height' || field === 'spacing') return autoText;
-    return '';
+    return field === 'height' || field === 'spacing' ? autoText : '';
   };
 
   // The automatic value an empty height or spacing field shows over itself; none while it holds a value.
   /** @param {OptionalLinearSlot} slot @param {unknown} slotIndex @param {string} field */
   const linearTrackSlotGeometryAutoText = (slot, slotIndex, field) => {
     const drawing = shownLinearDrawing();
-    if (drawing === null || isManualSlotValue(linearSlotManualValue(drawing, slot, field))) return '';
-    return linearTrackSlotGeometryValueText(slot, slotIndex, field);
+    return drawing === null || isManualSlotValue(linearSlotManualValue(drawing, slot, field))
+      ? ''
+      : linearTrackSlotGeometryValueText(slot, slotIndex, field);
   };
 
   /** @param {OptionalLinearSlot} slot @param {string} field */

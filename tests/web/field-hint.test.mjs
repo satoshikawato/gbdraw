@@ -47,6 +47,27 @@ class FakeInput {
   getBoundingClientRect() { return { left: 0, right: this.offsetWidth, top: 0, bottom: 20, width: this.offsetWidth, height: 20 }; }
 }
 
+// A text drawn over a field in the field's own cell (a track slot's automatic
+// value, marked `data-cut-text`), shown or hidden (its cell hides it while the
+// field holds the focus); borders 1 px each and padding 4 px each, as a field's.
+class FakeText {
+  /** @param {string} id @param {string} text @param {number} width */
+  constructor(id, text, width) {
+    this.id = id;
+    this.textContent = text;
+    this.width = width;
+    this.shown = true;
+    /** @type {unknown} */
+    this.parentElement = null;
+  }
+  matches(selector) { return selector.split(',').map((part) => part.trim()).includes('[data-cut-text]'); }
+  get isConnected() { return true; }
+  getClientRects() { return this.shown ? [{}] : []; }
+  getBoundingClientRect() { return { left: 0, right: this.width, top: 0, bottom: 20, width: this.width, height: 20 }; }
+}
+/** @type {Map<string, FakeText>} */
+const texts = new Map();
+
 // A select's arrow takes 20 px of its border box beside its option's text, borders and padding.
 const ARROW = 20;
 
@@ -78,6 +99,12 @@ globalThis.getComputedStyle = () => ({
 const appended = [];
 globalThis.window = { innerWidth: 1000 };
 globalThis.document = {
+  getElementById: (id) => texts.get(id) ?? null,
+  createRange: () => ({
+    node: null,
+    selectNodeContents(node) { this.node = node; },
+    getBoundingClientRect() { return { width: this.node.textContent.length * CHARACTER_WIDTH }; }
+  }),
   body: { append: (element) => { if (!(element instanceof FakeInput)) appended.push(element); } },
   createElement: (tag) => {
     if (tag === 'canvas') {
@@ -136,7 +163,7 @@ test("a search field's hint is judged without its clear button's room", () => {
  * The hidden copy `v-hint-width` writes for a field: its classes, its hint, and the
  * room its buttons take, which the copy reserves (`--hint-button-room`).
  */
-const hintCopyOf = (field, className = 'gfs-input gfs-query') => {
+const hintCopyOf = (field, className = 'gfs-input gfs-query', value = undefined) => {
   /** @type {Map<string, string>} */
   const properties = new Map();
   const copy = {
@@ -145,7 +172,7 @@ const hintCopyOf = (field, className = 'gfs-input gfs-query') => {
   };
   field.parentElement = { classList: { contains: (name) => name === 'hint-width-field' }, querySelector: () => copy };
   field.className = className;
-  hintWidth.mounted(field);
+  hintWidth.mounted(field, { value });
   return { className: copy.className, hint: copy.textContent, buttonRoom: properties.get('--hint-button-room') };
 };
 
@@ -176,6 +203,53 @@ test("a select's hidden copy takes the option it shows and reserves its arrow's 
   assert.deepEqual(hintCopyOf(select), { className: 'gfs-input gfs-query', hint: 'Auto (default)', buttonRoom: `${ARROW}px` });
   select.selectedOptions = [{ textContent: 'Automatic (per label)' }];
   assert.equal(hintCopyOf(select).hint, 'Automatic (per label)');
+});
+
+test("a field's hidden copy takes the wider of its own hint and the text the directive gives", () => {
+  // A track slot field holds whole both its automatic value, which its cell shows over
+  // the field while it is empty, and its hint ("px optional", the Contract's), which
+  // shows once the field holds the focus.
+  const field = () => new FakeInput({ type: 'text', offsetWidth: 64, paddingInClientWidth: false });
+  assert.equal(hintCopyOf(field(), 'form-input', '45 px (auto; varies by record)').hint, '45 px (auto; varies by record)');
+  assert.equal(hintCopyOf(field(), 'form-input', '0 px').hint, 'Standard');
+  assert.equal(hintCopyOf(field(), 'form-input', '').hint, 'Standard');
+});
+
+/** The text of the tooltip a hovering pointer on the field shows, or null; the pointer then leaves. */
+const pointerTooltip = (field) => {
+  const before = appended.length;
+  listener('pointerover')(/** @type {Event} */ (/** @type {unknown} */ ({ target: field, pointerType: 'mouse' })));
+  const tooltip = appended.length > before && !appended[appended.length - 1].removed
+    ? appended[appended.length - 1].textContent : null;
+  listener('pointerout')(/** @type {Event} */ (/** @type {unknown} */ ({ target: field })));
+  return tooltip;
+};
+
+test("the automatic value a field's cell shows over it is judged in place of the field's hidden hint, under the pointer too", () => {
+  const cell = {};
+  const field = new FakeInput({ type: 'text', offsetWidth: 100, paddingInClientWidth: false });
+  field.parentElement = cell;
+  // 29 characters, 145 px, in a 100 px box (room 90 px): cut, so the pointer shows it whole.
+  const auto = new FakeText('slot-auto-1', '0 px (auto; varies by record)', 100);
+  auto.parentElement = cell;
+  texts.set(auto.id, auto);
+  field.setAttribute('aria-describedby', `help-slot ${auto.id}`);
+  assert.equal(pointerTooltip(field), auto.textContent);
+  assert.equal(focusTooltip(field), auto.textContent);
+  // A text that fits shows no tooltip, and the field's own hint, hidden under it, is not judged.
+  field.placeholder = 'a hint longer than the field can hold';
+  auto.textContent = '45 px (auto)';
+  assert.equal(pointerTooltip(field), null);
+  // Once the cell hides it (the field holds the focus), the field's hint shows and is judged.
+  auto.shown = false;
+  assert.equal(focusTooltip(field), field.placeholder);
+  // A described text outside the field's cell is not the field's own: the pointer leaves it alone.
+  auto.shown = true;
+  auto.textContent = '0 px (auto; varies by record)';
+  auto.parentElement = {};
+  field.placeholder = 'Standard';
+  assert.equal(pointerTooltip(field), null);
+  texts.delete(auto.id);
 });
 
 /** A keydown of Escape sent to `target`; `stopped` says whether a listener stopped it. */

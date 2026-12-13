@@ -99,7 +99,7 @@ test.describe('active Result Feature fill transaction', () => {
       id: String(feature.svg_id),
       key: featureOverrideKey(feature),
       type: String(feature.type),
-      // The Features drawer row shows this 1-based INSDC location as its title.
+      // The Features drawer row shows this 1-based INSDC location as its location text.
       location: formatFeatureLocation(feature)
     });
     return {
@@ -253,7 +253,7 @@ test.describe('active Result Feature fill transaction', () => {
       .toBeVisible();
     const selectedTarget = inventory.targets[0];
     const targetRow = drawer
-      .locator(`span[title="${selectedTarget.location}"]`)
+      .locator(`span[data-cut-text]:text-is("${selectedTarget.location}")`)
       .locator('..');
     await targetRow.getByRole('button', { name: 'Edit', exact: true }).click();
 
@@ -383,7 +383,7 @@ test.describe('active Result Feature fill transaction', () => {
       const freshDrawer = freshPage.locator('.right-drawer');
       await freshDrawer.getByPlaceholder('Search by feature or annotation...').fill(TARGET_CAPTION);
       const freshTargetRow = freshDrawer
-        .locator(`span[title="${selectedTarget.location}"]`)
+        .locator(`span[data-cut-text]:text-is("${selectedTarget.location}")`)
         .locator('..');
       await freshTargetRow.getByRole('button', { name: 'Edit', exact: true }).click();
       const continuationPicker = freshPage
@@ -451,7 +451,7 @@ test.describe('active Result Feature fill transaction', () => {
     await page.locator('.drawer-toggle').click();
     const drawer = page.locator('.right-drawer');
     await drawer.getByPlaceholder('Search by feature or annotation...').fill(TARGET_CAPTION);
-    await drawer.locator(`span[title="${inventory.targets[1].location}"]`).locator('..')
+    await drawer.locator(`span[data-cut-text]:text-is("${inventory.targets[1].location}")`).locator('..')
       .getByRole('button', { name: 'Edit', exact: true }).click();
     const fillPicker = page.getByRole('dialog', { name: /Feature details:/ })
       .getByLabel('Feature fill color', { exact: true }).first();
@@ -533,7 +533,7 @@ test.describe('active Result Feature fill transaction', () => {
     await page.waitForFunction(() => window.__OV280_HELD__.length > 0);
     const undoAfterAdd = await page.evaluate(() => window.__GBDRAW_HISTORY__.getUndoCount());
 
-    await drawer.locator(`span[title="${inventory.targets[1].location}"]`).locator('..')
+    await drawer.locator(`span[data-cut-text]:text-is("${inventory.targets[1].location}")`).locator('..')
       .getByRole('button', { name: 'Edit', exact: true }).click();
     await page.getByRole('dialog', { name: /Feature details:/ })
       .getByLabel('Feature fill color', { exact: true }).first().fill(AFTER_COLOR);

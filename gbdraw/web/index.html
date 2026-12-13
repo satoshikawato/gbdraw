@@ -422,6 +422,23 @@
         .track-slot-field {
             min-width: 0;
         }
+        /* A track slot's geometry fields, two to a row while each holds its automatic value whole (its cell takes the
+           value's width, .hint-width-field); a field that needs more takes a line of its own (.field-pairs). The gap
+           is the 0.25rem the rows had as grids (over .field-pairs' own, which css/tailwind.css, loaded later, sets), and
+           a field keeps its content's width as a flex item. A value longer than the whole row gets the row (its copy
+           stops at 100cqi, the row's width; `clip`, not `hidden`, so the copy keeps its width as the cell's minimum, a
+           scroll container's being 0) and ends with an ellipsis, shown whole on pointer (app/field-hint.js). */
+        .field-pairs.track-slot-field-pairs {
+            --field-pairs-gap: 0.25rem;
+            container-type: inline-size;
+        }
+        .track-slot-field-pairs > .track-slot-field {
+            min-width: auto;
+        }
+        .track-slot-field-pairs .hint-width-field > [data-hint-width] {
+            max-width: 100cqi;
+            overflow: clip;
+        }
         .track-slot-field-label {
             display: flex;
             align-items: center;
@@ -458,8 +475,9 @@
             color: #94a3b8;
             opacity: 1;
         }
+        /* The field's own padding and border (px-1, 1px), so the value has the field's text room. */
         .track-slot-auto-placeholder {
-            padding: 0.25rem 0.45rem;
+            padding: 0.25rem calc(0.25rem + 1px);
             font-size: max(11px, var(--ui-text-floor, 0px));
         }
         .track-slot-unit-suffix {
@@ -4895,15 +4913,17 @@
                                                                          ]"></action-menu>
                                                         </div>
                                                     </div>
-                                                    <div class="track-slot-geometry-grid">
+                                                    <div class="field-pairs track-slot-field-pairs">
                                                         <div class="track-slot-field" data-setting="track-geometry">
                                                             <span class="track-slot-field-label">h <setting-note :id="`linear-slot-height-timing-${entry.slot.id}`" setting="track-geometry" :item="{ slotId: entry.slot.id }"></setting-note> <help-tip :id="`help-linear-slot-height-${entry.index}`" :text="entry.slot.renderer === 'features' ? t('Minimum reserved height for the measured feature band, in pixels (px optional; positive). The actual reservation is max(measured, configured); this does not change feature glyph thickness, which is controlled by Feature Height (--feature_height). Auto values vary by record.') : t('Linear track height in pixels (px optional; positive). Leave blank for the automatic height.')"></help-tip></span>
-                                                            <div class="track-slot-value-field track-slot-pixel-field">
-                                                                <span v-if="!linearTrackSlotGeometryHasManual(entry.slot, 'height')" class="track-slot-auto-placeholder truncate">{{ linearTrackSlotGeometryAutoText(entry.slot, entry.index, 'height') }}</span>
+                                                            <div class="track-slot-value-field track-slot-pixel-field hint-width-field">
+                                                                <span data-hint-width aria-hidden="true"></span>
+                                                                <span v-if="!linearTrackSlotGeometryHasManual(entry.slot, 'height')" :id="`linear-slot-height-auto-${entry.index}`" class="track-slot-auto-placeholder truncate" data-cut-text>{{ linearTrackSlotGeometryAutoText(entry.slot, entry.index, 'height') }}</span>
                                                                 <input
                                                                     :aria-label="t('Linear track slot {id} Height', { id: entry.slot.id })"
-                                                                    :aria-describedby="`help-linear-slot-height-${entry.index} linear-slot-height-timing-${entry.slot.id}`"
+                                                                    :aria-describedby="`help-linear-slot-height-${entry.index} linear-slot-height-timing-${entry.slot.id} linear-slot-height-auto-${entry.index}`"
                                                                     v-committed-value="linearTrackSlotHeightValue(entry.slot)"
+                                                                    v-hint-width="linearTrackSlotGeometryValueText(entry.slot, entry.index, 'height')"
                                                                     @input="setLinearTrackSlotHeight(entry.slot, $event.target.value)"
                                                                     class="form-input track-slot-geometry-input px-1 py-0.5 text-[10px]"
                                                                     :title="t('Height')" :placeholder="t('px optional')"
@@ -4914,9 +4934,10 @@
                                                         </div>
                                                         <div class="track-slot-field">
                                                             <span class="track-slot-field-label">{{ t('spacing') }} <help-tip :id="`help-linear-slot-spacing-${entry.index}`" :text="entry.slot.renderer === 'features' ? t('Clearance between the reserved feature band and its adjacent outer track, in pixels (px optional; nonnegative). Leave blank for the automatic record-specific value.') : t('Linear vertical spacing after the track, in pixels (px optional; nonnegative). Leave blank for the automatic spacing.')"></help-tip></span>
-                                                            <div class="track-slot-value-field track-slot-pixel-field">
-                                                                <span v-if="!linearTrackSlotGeometryHasManual(entry.slot, 'spacing')" class="track-slot-auto-placeholder truncate">{{ linearTrackSlotGeometryAutoText(entry.slot, entry.index, 'spacing') }}</span>
-                                                                <input v-model.trim="entry.slot.spacing" :aria-label="t('Linear track slot {id} Spacing', { id: entry.slot.id })" :aria-describedby="`help-linear-slot-spacing-${entry.index}`" class="form-input track-slot-geometry-input px-1 py-0.5 text-[10px]" :title="t('Spacing')" :placeholder="t('px optional')" :disabled="!semanticMutationAvailable">
+                                                            <div class="track-slot-value-field track-slot-pixel-field hint-width-field">
+                                                                <span data-hint-width aria-hidden="true"></span>
+                                                                <span v-if="!linearTrackSlotGeometryHasManual(entry.slot, 'spacing')" :id="`linear-slot-spacing-auto-${entry.index}`" class="track-slot-auto-placeholder truncate" data-cut-text>{{ linearTrackSlotGeometryAutoText(entry.slot, entry.index, 'spacing') }}</span>
+                                                                <input v-model.trim="entry.slot.spacing" :aria-label="t('Linear track slot {id} Spacing', { id: entry.slot.id })" :aria-describedby="`help-linear-slot-spacing-${entry.index} linear-slot-spacing-auto-${entry.index}`" v-hint-width="linearTrackSlotGeometryValueText(entry.slot, entry.index, 'spacing')" class="form-input track-slot-geometry-input px-1 py-0.5 text-[10px]" :title="t('Spacing')" :placeholder="t('px optional')" :disabled="!semanticMutationAvailable">
                                                                 <span v-if="linearTrackSlotGeometryUnitSuffix(entry.slot, 'spacing')" class="track-slot-unit-suffix">{{ linearTrackSlotGeometryUnitSuffix(entry.slot, 'spacing') }}</span>
                                                             </div>
                                                         </div>
@@ -5451,20 +5472,22 @@
                                                                     <input v-model.trim="entry.slot.params.legend_label" :aria-label="t('Circular track slot {id} Track legend label', { id: entry.slot.id })" :aria-describedby="`help-circular-slot-legend-label-${entry.index}`" class="form-input px-1 py-0.5 text-[10px]" :placeholder="circularTrackSlotLegendLabelPlaceholder(entry.slot)" :disabled="!semanticMutationAvailable">
                                                                 </div>
                                                             </div>
-                                                            <div class="grid grid-cols-2 gap-1">
+                                                            <div class="field-pairs track-slot-field-pairs">
                                                                 <div class="track-slot-field">
                                                                     <span class="track-slot-field-label">{{ t('inner gap') }} <help-tip :id="`help-circular-slot-inner-gap-${entry.index}`" :text="t('Physical radial gap on the side closer to the center, in pixels (px optional; nonnegative). Leave blank for auto.')"></help-tip></span>
-                                                                    <div class="track-slot-value-field track-slot-pixel-field">
-                                                                        <span v-if="!circularTrackSlotGeometryHasManual(entry.slot, 'inner_gap_px')" class="track-slot-auto-placeholder truncate">{{ circularTrackSlotGeometryAutoText(entry.slot, entry.index, 'inner_gap_px') }}</span>
-                                                                        <input v-committed-value="entry.slot.inner_gap_px ?? ''" @change="updateCircularTrackSlotGap(entry.slot, 'inner_gap_px', $event.target.value)" class="form-input track-slot-geometry-input px-1 py-0.5 text-[10px]" :title="t('Inner gap')" :aria-label="t('Circular track slot {id} Inner gap', { id: entry.slot.id })" :aria-describedby="`help-circular-slot-inner-gap-${entry.index}`" :placeholder="t('px optional')" :disabled="!semanticMutationAvailable">
+                                                                    <div class="track-slot-value-field track-slot-pixel-field hint-width-field">
+                                                                        <span data-hint-width aria-hidden="true"></span>
+                                                                        <span v-if="!circularTrackSlotGeometryHasManual(entry.slot, 'inner_gap_px')" :id="`circular-slot-inner-gap-auto-${entry.index}`" class="track-slot-auto-placeholder truncate" data-cut-text>{{ circularTrackSlotGeometryAutoText(entry.slot, entry.index, 'inner_gap_px') }}</span>
+                                                                        <input v-committed-value="entry.slot.inner_gap_px ?? ''" @change="updateCircularTrackSlotGap(entry.slot, 'inner_gap_px', $event.target.value)" class="form-input track-slot-geometry-input px-1 py-0.5 text-[10px]" :title="t('Inner gap')" :aria-label="t('Circular track slot {id} Inner gap', { id: entry.slot.id })" :aria-describedby="`help-circular-slot-inner-gap-${entry.index} circular-slot-inner-gap-auto-${entry.index}`" v-hint-width="circularTrackSlotGeometryValueText(entry.slot, entry.index, 'inner_gap_px')" :placeholder="t('px optional')" :disabled="!semanticMutationAvailable">
                                                                         <span v-if="circularTrackSlotGeometryUnitSuffix(entry.slot, 'inner_gap_px')" class="track-slot-unit-suffix">{{ circularTrackSlotGeometryUnitSuffix(entry.slot, 'inner_gap_px') }}</span>
                                                                     </div>
                                                                 </div>
                                                                 <div class="track-slot-field">
                                                                     <span class="track-slot-field-label">{{ t('outer gap') }} <help-tip :id="`help-circular-slot-outer-gap-${entry.index}`" :text="t('Physical radial gap on the side farther from the center, in pixels (px optional; nonnegative). Leave blank for auto.')"></help-tip></span>
-                                                                    <div class="track-slot-value-field track-slot-pixel-field">
-                                                                        <span v-if="!circularTrackSlotGeometryHasManual(entry.slot, 'outer_gap_px')" class="track-slot-auto-placeholder truncate">{{ circularTrackSlotGeometryAutoText(entry.slot, entry.index, 'outer_gap_px') }}</span>
-                                                                        <input v-committed-value="entry.slot.outer_gap_px ?? ''" @change="updateCircularTrackSlotGap(entry.slot, 'outer_gap_px', $event.target.value)" class="form-input track-slot-geometry-input px-1 py-0.5 text-[10px]" :title="t('Outer gap')" :aria-label="t('Circular track slot {id} Outer gap', { id: entry.slot.id })" :aria-describedby="`help-circular-slot-outer-gap-${entry.index}`" :placeholder="t('px optional')" :disabled="!semanticMutationAvailable">
+                                                                    <div class="track-slot-value-field track-slot-pixel-field hint-width-field">
+                                                                        <span data-hint-width aria-hidden="true"></span>
+                                                                        <span v-if="!circularTrackSlotGeometryHasManual(entry.slot, 'outer_gap_px')" :id="`circular-slot-outer-gap-auto-${entry.index}`" class="track-slot-auto-placeholder truncate" data-cut-text>{{ circularTrackSlotGeometryAutoText(entry.slot, entry.index, 'outer_gap_px') }}</span>
+                                                                        <input v-committed-value="entry.slot.outer_gap_px ?? ''" @change="updateCircularTrackSlotGap(entry.slot, 'outer_gap_px', $event.target.value)" class="form-input track-slot-geometry-input px-1 py-0.5 text-[10px]" :title="t('Outer gap')" :aria-label="t('Circular track slot {id} Outer gap', { id: entry.slot.id })" :aria-describedby="`help-circular-slot-outer-gap-${entry.index} circular-slot-outer-gap-auto-${entry.index}`" v-hint-width="circularTrackSlotGeometryValueText(entry.slot, entry.index, 'outer_gap_px')" :placeholder="t('px optional')" :disabled="!semanticMutationAvailable">
                                                                         <span v-if="circularTrackSlotGeometryUnitSuffix(entry.slot, 'outer_gap_px')" class="track-slot-unit-suffix">{{ circularTrackSlotGeometryUnitSuffix(entry.slot, 'outer_gap_px') }}</span>
                                                                     </div>
                                                                 </div>

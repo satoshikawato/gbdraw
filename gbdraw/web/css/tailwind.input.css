@@ -131,7 +131,12 @@
     .auto-value-input::-webkit-inner-spin-button,
     .auto-value-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
     .auto-value-input::placeholder { color: var(--ui-muted); }
-    .track-slot-geometry-input { height: 1.5rem; padding-inline-end: 1.55rem !important; background: transparent; position: relative; z-index: 1; }
+    /* A track slot field: its cell (index.html, .track-slot-pixel-field) draws its automatic value over it while it is
+       empty, with the field's own text room, so the field's hidden width copy (v-hint-width, given that value) sizes the
+       cell exactly. The unit suffix a typed number shows takes room at the end of the field, not of the copy, so typing
+       a value does not move the row. */
+    .track-slot-geometry-input { height: 1.5rem; background: transparent; position: relative; z-index: 1; }
+    .track-slot-pixel-field:has(> .track-slot-unit-suffix) > input.track-slot-geometry-input { padding-inline-end: 1.55rem !important; }
     /* A disabled field dims like a disabled .btn, and so do a track slot's "(auto)" value and unit drawn with it.
        The ground is left alone, so an "(auto)" value behind a transparent input stays visible. */
     .form-input:disabled { cursor: not-allowed; opacity: 0.5; }

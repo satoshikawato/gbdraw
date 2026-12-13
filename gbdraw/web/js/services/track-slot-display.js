@@ -243,6 +243,20 @@ export const tickAnchorRadiusFactor = (slotGeometry, axisRadiusPx, tickLabelLayo
  */
 
 /**
+ * A Linear features slot's reserved height. Its h is a minimum: Python's heightPx is that configured minimum (0 when
+ * blank), and the drawing reserves the record's measured band, at least that tall (`_feature_reserve_band`), as
+ * reserveBand. Without a drawn band the reservation is not known (OV-4266).
+ * @param {TrackSlotGeometry | null} resolved
+ * @returns {number | null}
+ */
+export const featuresReservedHeightPx = (resolved) => {
+  const band = resolved?.reserveBand;
+  if (!band) return null;
+  const height = Number(band.bottomPx) - Number(band.topPx);
+  return Number.isFinite(height) ? height : null;
+};
+
+/**
  * One rendered record of the Python track geometry.
  * @typedef {object} TrackSlotGeometryRecord
  * @property {unknown} [resultIndex]
