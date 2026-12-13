@@ -475,8 +475,8 @@ def test_the_width_fit_measures_the_figure_drawn_with_region_label_rows() -> Non
     from gbdraw.render.composition import apply_composition_plan
 
     rows = FeatureLabelRows((), (LabelRoomRequest((0, 0), 1, (FeatureLabelRow(0, 3, 4),)),))
-    asking = linear_label_fit([("rec", [])], 8.0, [RecordRegionLabels((10.0, 10.0), 2, conflicts=(RegionLabelConflict((0, 0)), RegionLabelConflict((0, 1))))], rows)
-    cleared = linear_label_fit([("rec", [])], 8.0, [RecordRegionLabels((10.0, 10.0), 1, conflicts=(RegionLabelConflict((0, 1)),))])
+    asking = linear_label_fit([("rec", [])], 8.0, [RecordRegionLabels((10.0, 10.0), 2, conflicts=(RegionLabelConflict((0, 0), frozenset(), frozenset()), RegionLabelConflict((0, 1), frozenset(), frozenset())))], rows)
+    cleared = linear_label_fit([("rec", [])], 8.0, [RecordRegionLabels((10.0, 10.0), 1, conflicts=(RegionLabelConflict((0, 1), frozenset(), frozenset()),))])
 
     def assemble(overrides, label_rooms):
         base = float(overrides["canvas.linear.width"])

@@ -343,17 +343,27 @@ def _conflicts(label: LinearAnnotationLabel, origin_y: float, obstacles: Sequenc
 
 
 def _conflict(
-    label: LinearAnnotationLabel, key: tuple[int, int], origin_y: float, obstacles: Sequence[LabelObstacle]
+    label: LinearAnnotationLabel, key: tuple[int, int], origin_y: float, obstacles: Sequence[LabelObstacle], *, may_back: bool
 ) -> RegionLabelConflict:
-    """The region label ``label`` (``key``: record index, placement order) in conflict, with the region labels and
-    feature labels its letters overlap."""
+    """The region label ``label`` (``key``: record index, placement order) in conflict, with the region labels it
+    meets and the feature labels its letters overlap. It meets a region label that what it covers as an assembly
+    draws it overlaps (``_next_footprint``): its backing where its letters are on leader lines in a track that may
+    back it (a label there is drawn in front on that backing once the backing is clear), else its letters."""
 
     ink = label.ink.translated(0.0, origin_y)
-    met = [obstacle for obstacle in obstacles if obstacle.box.intersects(ink)]
+    covered = _next_footprint(label, origin_y, obstacles, key[0], may_back=may_back)
     return RegionLabelConflict(
         key,
-        frozenset((obstacle.owner[0], obstacle.owner[2]) for obstacle in met if obstacle.owner[1] == "region"),
-        frozenset((obstacle.owner[0], obstacle.feature) for obstacle in met if obstacle.feature is not None),
+        frozenset(
+            (obstacle.owner[0], obstacle.owner[2])
+            for obstacle in obstacles
+            if obstacle.owner[1] == "region" and obstacle.box.intersects(covered)
+        ),
+        frozenset(
+            (obstacle.owner[0], obstacle.feature)
+            for obstacle in obstacles
+            if obstacle.feature is not None and obstacle.box.intersects(ink)
+        ),
     )
 
 
@@ -870,7 +880,7 @@ def place_linear_annotation_labels(
                 )
             overlaps += conflicts
             if conflicts:
-                conflicts_left.append(_conflict(moved, key, origin_y, obstacles))
+                conflicts_left.append(_conflict(moved, key, origin_y, obstacles, may_back=may_back))
             next_labels[owner] = _NextLabel(way.label if way is not None else moved, origin_y, may_back)
             obstacles.append(LabelObstacle(moved.footprint.translated(0.0, origin_y), owner))
             slot_labels.append(moved)

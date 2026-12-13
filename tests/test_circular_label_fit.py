@@ -1330,19 +1330,19 @@ def test_feature_label_rows_are_kept_only_when_the_region_label_that_asked_for_t
     region label 1 instead, with the same total, is not kept. One that clears label 0 is."""
 
     rows = FeatureLabelRows((), (LabelRoomRequest((0, 0), 1, (FeatureLabelRow(0, 3, 4),)),))
-    before = linear_label_fit([("rec", [])], 8.0, [RecordRegionLabels((10.0, 10.0), 2, conflicts=(RegionLabelConflict((0, 0)), RegionLabelConflict((0, 1))))], rows)
-    still_asking = linear_label_fit([("rec", [])], 8.0, [RecordRegionLabels((10.0, 10.0), 1, conflicts=(RegionLabelConflict((0, 0)),))])
-    cleared = linear_label_fit([("rec", [])], 8.0, [RecordRegionLabels((10.0, 10.0), 1, conflicts=(RegionLabelConflict((0, 1)),))])
+    before = linear_label_fit([("rec", [])], 8.0, [RecordRegionLabels((10.0, 10.0), 2, conflicts=(RegionLabelConflict((0, 0), frozenset(), frozenset()), RegionLabelConflict((0, 1), frozenset(), frozenset())))], rows)
+    still_asking = linear_label_fit([("rec", [])], 8.0, [RecordRegionLabels((10.0, 10.0), 1, conflicts=(RegionLabelConflict((0, 0), frozenset(), frozenset()),))])
+    cleared = linear_label_fit([("rec", [])], 8.0, [RecordRegionLabels((10.0, 10.0), 1, conflicts=(RegionLabelConflict((0, 1), frozenset(), frozenset()),))])
     assert not keeps_feature_label_rows(before, still_asking)
     assert keeps_feature_label_rows(before, cleared)
 
 
 def test_a_refused_figure_leaves_out_one_side_of_each_conflict() -> None:
     """A region label in conflict names the region labels and feature labels it meets. The request left out for
-    each conflict is the label's own; for a label that requested nothing, the last placed of those whose moves put
-    something over it (a region label it meets moved past other letters, a feature label it meets moved to a new
-    row), so the requests placed before it are proposed again. Other requests are kept: a region label met that
-    moved nothing, a feature label met that no request moved."""
+    each conflict is the label's own; for a label that requested nothing, the last placed of those that may have put
+    something in its way (the request of a region label it meets, a request that moved a feature label it meets to
+    a new row), so the requests placed before it are proposed again. Other requests are kept: none is named for a
+    region label met that requested nothing or a feature label met that no request moved."""
 
     from gbdraw.annotations.layout import RegionLabelShift
 
@@ -1364,12 +1364,15 @@ def test_a_refused_figure_leaves_out_one_side_of_each_conflict() -> None:
         # last, is left out.
         RegionLabelConflict((0, 4), frozenset({(0, 1)}), frozenset({(0, 3)})),
         # Requested a shift: its own request is left out, not that of the moved label it meets.
-        RegionLabelConflict((1, 0), frozenset({(0, 2)})),
-        # Requested nothing; it meets a label that moved no letters and a feature label no request moved.
-        RegionLabelConflict((1, 2), frozenset({(1, 1)}), frozenset({(0, 5)})),
+        RegionLabelConflict((1, 0), frozenset({(0, 2)}), frozenset()),
+        # Requested nothing; it meets a region label whose request moved only feature labels, which may draw that
+        # label backed where it was not: that request is left out.
+        RegionLabelConflict((1, 2), frozenset({(1, 1)}), frozenset()),
+        # Requested nothing; it meets a region label that requested nothing and a feature label no request moved.
+        RegionLabelConflict((1, 3), frozenset({(0, 4)}), frozenset({(0, 5)})),
     )
 
-    assert rows.left_out_by(conflicts) == {(0, 1), (1, 0)}
+    assert rows.left_out_by(conflicts) == {(0, 1), (1, 0), (1, 1)}
     assert rows.left_out_by(()) == frozenset()
 
 

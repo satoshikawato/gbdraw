@@ -1956,6 +1956,16 @@ _REGION_CASES = {
                              (1750, 1770, "Rc1", {"label_offset": 24}), (1780, 1800, "Ra label2", {"label_offset": 45}),
                              (1580, 1600, "Region B with a very long label3", {"label_offset": 6}),
                              (1890, 1910, "A long region label here4", {"label_offset": 60})), 10.0),
+    # Five region labels around 2090-2510; one that requests nothing meets a label whose request only moves feature labels.
+    "met_by_a_row_request": (((550, 565, "cytochrome b 0", 1), (575, 590, "tRNA-Ser long name 1", 1),
+                              (1075, 1090, "cytochrome b 2", 1), (1500, 1515, "NADH dehydrogenase subunit 4L 3", 1),
+                              (1725, 1740, "cytochrome b 4", 1), (2375, 2390, "NADH dehydrogenase subunit 4L 5", 1),
+                              (2475, 2490, "cytochrome b 6", 1), (3000, 3300, "photosystem II protein D1", 1)),
+                             ((2280, 2300, "Ra label0", {"label_offset": 36}),
+                              (2090, 2110, "A long region label here1", {"label_offset": 12}),
+                              (2370, 2390, "Ra label2", {"label_offset": 45}),
+                              (2490, 2510, "Region B with a very long label3", {"label_offset": 12}),
+                              (2180, 2200, "Ra label4", {"label_offset": 0})), 10.0),
 }
 
 
@@ -2430,8 +2440,9 @@ def test_a_refused_figure_leaves_out_one_of_the_requests_that_moved_labels_over_
 ) -> None:
     """"A long region label here1" asks for nothing once a refused figure left its request out, and still meets
     "Region B with a very long label2", moved past "Rc0", and the feature label "Rc0" asks a new row for. The
-    next try leaves out the later of those two requests only, so the figure keeps the earlier one: 4 region
-    label overlaps (the first figure has 6) and one row more."""
+    next try leaves out the later of those two requests only, so the figure keeps the earlier one, one row more
+    than the first figure (6 region label overlaps), and every region label reads clear: each request is measured
+    where the next figure draws the earlier labels (it kept 4 overlaps before)."""
 
     proposals = _proposed_rows(monkeypatch)
     drawing, messages = _region_case("two_moves_one_conflict", style=RegionAnnotationStyle())
@@ -2439,7 +2450,7 @@ def test_a_refused_figure_leaves_out_one_of_the_requests_that_moved_labels_over_
     assert proposals[-1] == {(0, 2): [5]}
     view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
     assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(313.507, abs=0.01)
-    assert messages == ["two_moves_one_conflict: 5 region labels do not fit at 10 px (4 region label overlaps). The figure is drawn."]
+    assert messages == []
 
 
 @pytest.mark.parametrize(
@@ -2544,6 +2555,23 @@ def test_a_region_label_request_on_leader_lines_is_made_only_where_its_backing_c
     view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
     assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(379.18, abs=0.01)
     assert messages == [] and label_fit_report(drawing) is None
+
+
+def test_a_refused_figure_leaves_out_the_request_of_a_region_label_met_that_moved_only_feature_labels() -> None:
+    """A label that requested nothing and is left over a region label in the next figure names that label's
+    request to leave out, though the request moved only feature labels: those moves let the next figure draw the
+    label backed where the first drew it unbacked, and its backing is what the other label now meets. Here the
+    retry leaves that request out, and the figure it keeps has one region label overlap instead of three, one row
+    taller (280.6705). Before, only a request that moved its label past other letters was named, none was left
+    out, and the first figure was drawn with three overlaps."""
+
+    drawing, messages = _region_case("met_by_a_row_request", style=RegionAnnotationStyle())
+
+    view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
+    assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(280.6705, abs=0.01)
+    assert messages == [
+        "met_by_a_row_request: 5 region labels do not fit at 10 px (1 region label overlap). The figure is drawn."
+    ]
 
 
 @pytest.mark.timeout(60)

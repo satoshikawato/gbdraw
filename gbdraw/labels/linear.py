@@ -1509,12 +1509,14 @@ LINEAR_LABEL_FIT_ATTR = "_gbdraw_linear_label_fit"
 
 class RegionLabelConflict(NamedTuple):
     """A drawn region label still over other labels or lines (``region_label``: record index, placement order),
-    with the labels among them that a request for room may have moved there: region labels (record index,
-    placement order) and feature labels (record index, source feature index)."""
+    with the labels among them whose requests for room may have put them in its way: the region labels it meets
+    (record index, placement order), those its letters overlap and, where its letters are on leader lines in a
+    track that may back it, those its backing overlaps, as that backing is what would draw it clear in front of
+    the leaders; and the feature labels its letters overlap (record index, source feature index)."""
 
     region_label: tuple[int, int]
-    region_labels_met: frozenset[tuple[int, int]] = frozenset()
-    feature_labels_met: frozenset[tuple[int, int]] = frozenset()
+    region_labels_met: frozenset[tuple[int, int]]
+    feature_labels_met: frozenset[tuple[int, int]]
 
 
 @dataclass(frozen=True)
@@ -1601,9 +1603,11 @@ class FeatureLabelRows:
     def left_out_by(self, conflicts: Collection[RegionLabelConflict]) -> frozenset[tuple[int, int]]:
         """The region labels whose requests a figure drawn with these rows and still in ``conflicts`` leaves out, one
         request per conflict: the request of the label in conflict; for a label that requested nothing, the last
-        placed of the requests whose moves put something over it (a region label it meets moved past other
-        letters, a feature label it meets moved to a new row). The requests placed before it were measured
-        without it, so the next proposal still asks for them and the figure may keep them."""
+        placed of the requests that may have put something in its way (that of a region label it meets, which a
+        request moves past other letters or draws where the feature labels it moved leave it backed, or one that
+        moved a feature label it meets to a new row). The requests placed before it were measured without it, so
+        the next proposal still asks for them and the figure may keep them. Each label named requests room here,
+        so a proposal that leaves it out leaves out one request more."""
 
         requesters = set(self.region_labels)
 
@@ -1611,7 +1615,7 @@ class FeatureLabelRows:
             movers = [
                 request.region_label
                 for request in self.requests
-                if (request.shift is not None and request.region_label in conflict.region_labels_met)
+                if request.region_label in conflict.region_labels_met
                 or any((row.record_index, row.source_feature_index) in conflict.feature_labels_met for row in request.rows)
             ]
             return {max(movers)} if movers else set()
