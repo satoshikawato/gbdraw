@@ -22,14 +22,20 @@ there at any opacity of the backing: the Contract draws region labels (CIR-RGN-F
 any other paint under a translucent backing is still seen. A tick number's backing carries no marker yet, so it reads
 as a tick mark and the rule does not reach it.
 
-One epsilon, ``EPSILON`` (1e-6 px), separates float noise from a real overlap. A depth at or below it is noise. Ink
-thinner than it across x or across y may be noise too: two edges that are one edge computed two ways leave a sliver
-between them, however deep inside a text. So thin ink counts where it could clear a check and never where it would
-make a hit: a check clears only when every covered point, thin or thick, is at most EPSILON deep, and it is a hit
-only when ink thicker than EPSILON across x and across y reaches deeper than EPSILON. No overlap deeper than EPSILON
-is called clear, and no sliver is called a hit. A hit's depth is its thick ink's (a wedge of angle 2a that
-points along x is short by the last EPSILON / (2 tan a) px of its point). There is no other tolerance and no list
-of accepted hits.
+One epsilon, ``EPSILON`` (1e-6 px), separates float noise from a real overlap. A depth at or below it is noise. Thin
+ink may be noise too: two edges that are one edge computed two ways leave a sliver between them, however deep inside
+a text, and two such slivers meet at a corner computed two ways. Ink is thick at a point when the vertical line
+through it runs on in the ink for more than EPSILON (the point is in the ink's tall part) and the horizontal line
+through it runs on in the tall part for more than EPSILON; all other ink is thin. Ink thinner than EPSILON across y
+has no tall part, and a tall part thinner than EPSILON across x has no thick point: so a sliver is thin along its
+length, and an L of two slivers is thin at its corner too (the corner's long horizontal run lies in the arm that is
+not tall). Ink that holds a square of side above EPSILON is thick there, and whether a point is thick depends on the
+ink alone, not on how the sweep cuts it, never on an area, so not on where the figure lies on the canvas. Thin ink
+counts where it could clear a check and never where it would make a hit: a check clears only when every covered
+point, thin or thick, is at most EPSILON deep; it is a hit only when thick ink reaches deeper than EPSILON; and when
+only thin ink does, it raises (below). No overlap deeper than EPSILON is called clear, and no sliver is called a hit.
+A hit's depth is its thick ink's (a wedge of angle 2a that points along x or y is short by the last
+EPSILON / (2 tan a) px of its point). There is no other tolerance and no list of accepted hits.
 
 What the checker cannot check exactly raises ``ValueError``, so a figure is never called clean unchecked:
 - a clipped text with a hit (whether its clip hides the hit is not checked);
@@ -155,7 +161,12 @@ def _apart(a: Box, b: Box) -> bool:
 
 
 def _signed_area(polygon: Sequence[Point]) -> float:
-    return 0.5 * sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(polygon, [*polygon[1:], polygon[0]]))
+    """The shoelace area, taken about the first vertex: about the origin, far from it, the products of two
+    coordinates carry a float error larger than a small polygon's area, and the sign could flip."""
+
+    ox, oy = polygon[0]
+    return 0.5 * sum((x1 - ox) * (y2 - oy) - (x2 - ox) * (y1 - oy)
+                     for (x1, y1), (x2, y2) in zip(polygon, [*polygon[1:], polygon[0]]))
 
 
 def _positive(polygon: Sequence[Point]) -> list[Point]:
@@ -309,6 +320,19 @@ class _Trapezoid:
     def polygon(self) -> list[Point]:
         return [(self.xa, self.ya0), (self.xb, self.yb0), (self.xb, self.yb1), (self.xa, self.ya1)]
 
+    def between(self, x0: float, x1: float) -> _Trapezoid:
+        """The part over [``x0``, ``x1``] (within [``xa``, ``xb``]); a side kept keeps its exact heights."""
+
+        def at(x: float, ya: float, yb: float) -> float:
+            if x == self.xa:
+                return ya
+            if x == self.xb:
+                return yb
+            return ya + (x - self.xa) / (self.xb - self.xa) * (yb - ya)
+
+        return _Trapezoid(x0, x1, at(x0, self.ya0, self.yb0), at(x1, self.ya0, self.yb0),
+                          at(x0, self.ya1, self.yb1), at(x1, self.ya1, self.yb1))
+
 
 # A function of y piece by piece: (y0, y1, s, c) gives x = s y + c for y0 <= y <= y1; pieces in order of y.
 _Ends = list[tuple[float, float, float, float]]
@@ -422,9 +446,10 @@ def _pieces(
 ) -> list[list[Point]]:
     """The covered set: the points of the convex positive ``window`` where ``wanted`` (given, per area, whether the
     point is inside it by the area's rule) holds, as convex pieces. With ``thick``, only its thick part: the points
-    through which the covered set runs on for more than EPSILON across x and across y, however the slabs cut it
-    (a function of the set alone, so a subset's thick part lies in the set's). ``wanted`` must be false where no
-    area holds the point."""
+    through which the covered set runs on for more than EPSILON across y (its tall part) and the tall part runs on
+    for more than EPSILON across x, however the slabs cut it (a function of the set alone, so a subset's thick part
+    lies in the set's). No piece is dropped for its area. ``wanted`` must be false where no area holds the
+    point."""
 
     window_box = _box(window)
     # (left x, left y, right x, right y, area, winding step); vertical edges never span a slab's inside.
@@ -488,31 +513,16 @@ def _pieces(
             runs.append(_Trapezoid(xa, xb, first[1], first[2], last[1], last[2]))
         slabs.append(runs)
     if not thick:
-        polygons = [t.polygon() for runs in slabs for t in runs]
-        return [polygon for polygon in polygons if _signed_area(polygon) > 0.0]
-    # Where each run's horizontal lines leave the covered set: left ends from the left, right ends from the right.
-    lefts: list[list[_Ends]] = []
-    for k, runs in enumerate(slabs):
-        before = list(zip(slabs[k - 1], lefts[k - 1])) if k else []
-        lefts.append([
-            _saturated(_ends(t, t.yb0, t.yb1, [ends for s, ends in before if s.yb0 < t.ya1 and t.ya0 < s.yb1],
-                             left=True), t.xb - 2.0 * EPSILON, left=True)
-            for t in runs
-        ])
-    rights: list[list[_Ends]] = [[] for _ in slabs]
-    for k in range(len(slabs) - 1, -1, -1):
-        after = list(zip(slabs[k + 1], rights[k + 1])) if k + 1 < len(slabs) else []
-        rights[k] = [
-            _saturated(_ends(t, t.ya0, t.ya1, [ends for s, ends in after if s.ya0 < t.yb1 and t.yb0 < s.ya1],
-                             left=False), t.xa + 2.0 * EPSILON, left=False)
-            for t in slabs[k]
-        ]
-    pieces: list[list[Point]] = []
-    for k, runs in enumerate(slabs):
-        before = list(zip(slabs[k - 1], lefts[k - 1])) if k else []
-        after = list(zip(slabs[k + 1], rights[k + 1])) if k + 1 < len(slabs) else []
+        # A run is a piece unless its trapezoid is empty: no height at either side (its height is linear in x). The
+        # test at the slab's middle above evaluates the edges another way, so it can see a run there that the corners
+        # do not hold. No area decides it: far from the origin, an area's float error exceeds a small piece's area.
+        return [t.polygon() for runs in slabs for t in runs if t.ya1 > t.ya0 or t.yb1 > t.yb0]
+    # The tall part: where the vertical line through a run's point runs on for more than EPSILON. A run's height is
+    # linear in x, so its tall part is the run over [x0, x1], a trapezoid, open on a side only where it reaches it.
+    talls: list[list[_Trapezoid]] = []
+    for runs in slabs:
+        tall = []
         for t in runs:
-            # Across y: the run's height, linear in x, above EPSILON on [x0, x1].
             ha, hb = t.ya1 - t.ya0, t.yb1 - t.yb0
             if max(ha, hb) <= EPSILON:
                 continue
@@ -520,14 +530,48 @@ def _pieces(
             if ha != hb:
                 x = t.xa + (EPSILON - ha) / (hb - ha) * (t.xb - t.xa)
                 x0, x1 = (max(x0, x), x1) if hb > ha else (x0, min(x1, x))
+            if x1 > x0:
+                tall.append(t.between(x0, x1))
+        talls.append(tall)
+
+    def meets(near: _Trapezoid, t: _Trapezoid, left: bool) -> bool:
+        """Whether the tall run ``near`` of the next slab to the left (``left``) or right goes on through ``t``'s
+        side: both reach the slabs' common side and overlap along it."""
+
+        if left:
+            return near.xb == t.xa and near.yb0 < t.ya1 and t.ya0 < near.yb1
+        return near.xa == t.xb and near.ya0 < t.yb1 and t.yb0 < near.ya1
+
+    # Where each tall run's horizontal lines leave the tall part: left ends from the left, right ends from the right.
+    lefts: list[list[_Ends]] = []
+    for k, tall in enumerate(talls):
+        before = list(zip(talls[k - 1], lefts[k - 1])) if k else []
+        lefts.append([
+            _saturated(_ends(t, t.yb0, t.yb1, [ends for s, ends in before if meets(s, t, True)], left=True),
+                       t.xb - 2.0 * EPSILON, left=True)
+            for t in tall
+        ])
+    rights: list[list[_Ends]] = [[] for _ in talls]
+    for k in range(len(talls) - 1, -1, -1):
+        after = list(zip(talls[k + 1], rights[k + 1])) if k + 1 < len(talls) else []
+        rights[k] = [
+            _saturated(_ends(t, t.ya0, t.ya1, [ends for s, ends in after if meets(s, t, False)], left=False),
+                       t.xa + 2.0 * EPSILON, left=False)
+            for t in talls[k]
+        ]
+    pieces: list[list[Point]] = []
+    for k, tall in enumerate(talls):
+        before = list(zip(talls[k - 1], lefts[k - 1])) if k else []
+        after = list(zip(talls[k + 1], rights[k + 1])) if k + 1 < len(talls) else []
+        for t in tall:
             lo, hi = min(t.ya0, t.yb0), max(t.ya1, t.yb1)
-            near_left = [ends for s, ends in before if s.yb0 < t.ya1 and t.ya0 < s.yb1]
-            near_right = [ends for s, ends in after if s.ya0 < t.yb1 and t.yb0 < s.ya1]
-            # Across x: the heights where the horizontal line runs on for more than EPSILON.
+            near_left = [ends for s, ends in before if meets(s, t, True)]
+            near_right = [ends for s, ends in after if meets(s, t, False)]
+            # Across x, inside the tall part: the heights where the horizontal line runs on for more than EPSILON.
             for y0, y1 in _long_runs(t, _ends(t, lo, hi, near_left, left=True),
                                      _ends(t, lo, hi, near_right, left=False)):
-                piece = _clip(t.polygon(), [(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
-                if len(piece) >= 3 and _signed_area(piece) > 0.0:
+                piece = _clip(t.polygon(), [(t.xa, y0), (t.xb, y0), (t.xb, y1), (t.xa, y1)])
+                if len(piece) >= 3:
                     pieces.append(piece)
     return pieces
 
@@ -904,10 +948,10 @@ def _depth(
 
     Two readings bound it. The upper one counts every point any reading of the curves' bands may want, thin ink
     included; at or below EPSILON it clears. The lower one counts only the thick part (``_pieces``) of the points
-    every reading wants; above EPSILON it is a hit, and its measure a least value the drawn shapes reach. Ink
-    thinner than EPSILON across x or y may be float noise (two edges that are one edge, computed two ways), so it
-    neither clears nor makes a hit: where only such ink reaches deeper than EPSILON, or the bands still leave it
-    open after the last refinement, the result is None."""
+    every reading wants; above EPSILON it is a hit, and its measure a least value the drawn shapes reach. Thin ink
+    may be float noise (two edges that are one edge, computed two ways), so it neither clears nor makes a hit:
+    where no thick ink but some thin ink reaches deeper than EPSILON, or the bands still leave it open after the
+    last refinement, the result is None."""
 
     def largest(pieces: Sequence[Sequence[Point]]) -> tuple[float, Point]:
         return max((measure(piece) for piece in pieces), default=(0.0, window[0]))

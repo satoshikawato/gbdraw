@@ -492,6 +492,95 @@ def test_one_edge_computed_two_ways_is_never_a_hit(degrees: float) -> None:
         assert [_paint(v).order for v in violations] == [1]
 
 
+def _word_at(x: float, y: float) -> tuple[str, tuple[float, float, float, float]]:
+    """The checked text drawn at (``x``, ``y``), on a canvas 300 px larger, and its ink box."""
+
+    svg = f'<text x="{x!r}" y="{y!r}" {FONT}>HHH</text>'
+    (text,) = _figure(svg, x + 300, y + 300).texts
+    (part,) = text.parts
+    xs, ys = [p for p, _ in part], [q for _, q in part]
+    return svg, (min(xs), min(ys), max(xs), max(ys))
+
+
+def _check_at(body: str, x: float, y: float) -> tuple[Violation, ...]:
+    return figure_violations(_figure(body, x + 300, y + 300), mode="circular", texts=lambda text: text.text == "HHH")
+
+
+@pytest.mark.parametrize("at", [(100.0, 100.0), (3000.3, 2000.7), (6000.3, 4000.7)])
+@pytest.mark.parametrize("depth", [2e-6, 1e-5])
+def test_a_corner_a_few_epsilon_into_the_ink_box_is_a_hit_wherever_the_figure_lies(
+    at: tuple[float, float], depth: float
+) -> None:
+    # A square turned 45 degrees, 20 px across, its right corner ``depth`` px into the box: the ink inside is a
+    # triangle ``depth`` deep and 2 ``depth`` high, a wedge of angle 2a = 90 degrees, thick but for its last
+    # EPSILON / (2 tan(a)) = EPSILON / 2 px. Far from the canvas origin, a product of two coordinates carries a float
+    # error larger than the triangle's area, so no decision may rest on such an area.
+    word, (x0, y0, _, _) = _word_at(*at)
+    for k in range(25):
+        y = y0 + 2 + k * 0.4137
+        tip = x0 + depth
+        square = (f'<path d="M {tip!r},{y!r} L {tip - 10!r},{y - 10!r} L {tip - 20!r},{y!r} '
+                  f'L {tip - 10!r},{y + 10!r} Z" fill="red"/>')
+        violations = _check_at(square + word, *at)
+        assert len(violations) == 1, k
+        assert violations[0].depth_px == pytest.approx(depth - EPSILON / 2, abs=1e-9), k
+
+
+@pytest.mark.parametrize("at", [(100.0, 100.0), (6000.3, 4000.7)])
+def test_a_strip_two_epsilon_into_the_ink_box_is_a_hit_wherever_the_figure_lies(at: tuple[float, float]) -> None:
+    # A rect 1e-4 px high reaching 2e-6 px into the box from its left: thick, so a hit 2e-6 px deep.
+    word, (x0, y0, _, _) = _word_at(*at)
+    for k in range(20):
+        y = y0 + 2 + k * 0.6123
+        violations = _check_at(_rect(x0 - 50, y, x0 + 2e-6, y + 1e-4) + word, *at)
+        assert len(violations) == 1, k
+        assert violations[0].depth_px == pytest.approx(2e-6, abs=1e-9), k
+
+
+@pytest.mark.parametrize("at", [(2.0, 18.0), (100.0, 100.0)])
+@pytest.mark.parametrize("arm", [1e-12, 5e-7, 9e-7])
+def test_an_l_shaped_sliver_is_thin_at_its_corner_too(at: tuple[float, float], arm: float) -> None:
+    # Red paint, then white paint over all of it but an L whose two arms are ``arm`` px thick and meet at the middle
+    # of the text: one corner computed two ways. Each point of the corner square has a long run along x (in one arm)
+    # and a long run along y (in the other); but the arm along x is thin across y, so not tall, and the tall arm along
+    # y, corner included, is thin across x. It is never a hit; only thin red ink reaches deeper than EPSILON, and the
+    # check raises.
+    word, (x0, y0, x1, y1) = _word_at(*at)
+    xm, ym = (x0 + x1) / 2, (y0 + y1) / 2
+    for white in (_rect(xm + arm, ym + arm, x1 + 5, y1 + 5, 'fill="white"'),
+                  _rect(xm + arm, ym, x1 + 5, y1 + 5, 'fill="white"')):  # and one arm alone
+        with pytest.raises(ValueError, match="thinner than EPSILON"):
+            _check_at(_rect(xm, ym, x1 + 5, y1 + 5) + white + word, *at)
+
+
+def test_one_corner_computed_two_ways_inside_the_text_is_never_a_hit() -> None:
+    # As ``test_one_edge_computed_two_ways_is_never_a_hit``, with the red rectangle's corner at the text's middle:
+    # where the sliver along either edge, or at the corner, falls on the red side, it is thin ink deeper than
+    # EPSILON and the check raises; it is never a hit on the red paint.
+    x0, x1, top, bottom = XM, X1 + 5, YM, Y1 + 5
+    cx, cy = 137.3, 91.7
+    for k in range(1, 200):
+        degrees = 1.37 * k
+        turn = math.radians(degrees)
+
+        def turned(x: float, y: float) -> tuple[float, float]:
+            dx, dy = x - cx, y - cy
+            return cx + dx * math.cos(turn) + dy * math.sin(turn), cy - dx * math.sin(turn) + dy * math.cos(turn)
+
+        corners = " L ".join(f"{x!r},{y!r}" for x, y in map(turned, (x0, x1, x1, x0), (top, top, bottom, bottom)))
+        body = (
+            _rect(x0, top, x1, bottom, 'fill="red"')
+            + f'<path transform="rotate({degrees!r} {cx!r} {cy!r})" d="M {corners} Z" fill="white"/>'
+            + WORD_SVG
+        )
+        try:
+            violations = _check(body)
+        except ValueError as error:
+            assert "thinner than EPSILON" in str(error), degrees
+        else:
+            assert [_paint(v).order for v in violations] == [1], degrees
+
+
 # ---- curves -----------------------------------------------------------------------------------------------------
 #
 # A drawn curve is checked exactly, not as the polygon the reader samples: these cases sit closer to the ink box than
