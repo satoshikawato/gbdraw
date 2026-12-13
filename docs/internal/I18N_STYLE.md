@@ -2872,7 +2872,10 @@ left to right, and the app isolates each inserted `{value}`. Text uses the syste
 - **Kept in English** (Latin letters, no Persian suffix): the §1.1 names, units, DNA, RNA, query,
   subject, seed, E-value, Bitscore, qualifier, locus tag, orthogroup, coortholog, inparalog, syntenic,
   singleton, GC skew, AT skew, skew, reciprocal best hit, RBH. Each follows its Persian class noun:
-  ترک GC skew، توالی query.
+  ترک GC skew، توالی query. qualifier is its own class noun and stands bare as the head of its
+  phrase or as a list item (مقدار qualifier، نام qualifier، qualifier gene؛ «..., qualifier، عبارت
+  باقاعده ...»); کلید precedes it only where the English says key (کلید qualifier for Qualifier key)
+  and in the aria names of a qualifier-key input (Annotation qualifier, Track {id} qualifier).
 - **Without a class noun**: a BLAST role after به‌عنوان when the sentence already names the sequence or
   file that takes the role (از فایل مرجع به‌عنوان subject استفاده کنید); a command that names neither keeps
   the class noun (استفاده به‌عنوان توالی query). GC skew after محتوای GC و when the two name the computed
@@ -2938,8 +2941,10 @@ left to right, and the app isolates each inserted `{value}`. Text uses the syste
   Latin word (اجرای LOSAT…, not LOSAT …): an element whose direction comes from its text (names and
   History values use `dir="auto"`) would read left to right; a format option beside SVG and PNG (SVG
   تعاملی) is the one expected warning. Punctuation between Latin and Persian takes the Persian
-  direction; between two Latin words it joins them into one left-to-right run (SVG، PNG), so write و
-  before the last Latin item. No direction mark is written.
+  direction; between two Latin words it joins them into one left-to-right run (SVG، PNG), which
+  keeps the reading order. Two Latin items take و alone (SVG و PNG); a list of three or more Latin
+  items follows the list rule: ، between the items and و (or یا) before the last, with no comma
+  before it (SVG، PNG و PDF; set_id، id و mark). No direction mark is written.
 
 ### 20.4 Script and spelling
 
