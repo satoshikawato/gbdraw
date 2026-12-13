@@ -355,7 +355,7 @@ const setLabelText = (textEl, value) => {
 const hasExcludedAncestor = (textEl) => Boolean(textEl.closest(EXCLUDED_GROUP_SELECTOR));
 
 /** @param {Element} svg @param {SVGTextElement} textEl @returns {SVGLineElement | null} */
-const getPhasedCircularFeatureLine = (svg, textEl) => {
+export const getPhasedCircularFeatureLine = (svg, textEl) => {
   const textGroup = textEl.closest('g[id="label_text"], g[id^="label_text_"]');
   if (!textGroup) return null;
   const textGroups = Array.from(svg.querySelectorAll('g[id="label_text"], g[id^="label_text_"]'));
@@ -364,10 +364,12 @@ const getPhasedCircularFeatureLine = (svg, textEl) => {
   if (groupIndex < 0 || groupIndex >= leaderGroups.length) return null;
   const featureId = String(textEl.getAttribute(LABEL_FEATURE_ID_ATTRIBUTE) || '').trim();
   if (!featureId) return null;
-  // The leader layer draws two parts per label, both bound to its feature:
-  // bend to letters, then bend to feature.
+  // The leader layer (render/groups/circular/labels.py) binds every part of a
+  // label's leader to its feature and draws them from the elbow: to the
+  // letters, then back along the route to the feature. The last part ends on
+  // the feature, however many bends the route has (OV-4290).
   const leaderLines = leaderGroups[groupIndex].querySelectorAll(`line[${LABEL_FEATURE_ID_ATTRIBUTE}="${CSS.escape(featureId)}"]`);
-  return /** @type {SVGLineElement | undefined} */ (leaderLines[1]) || null;
+  return /** @type {SVGLineElement | undefined} */ (leaderLines[leaderLines.length - 1]) || null;
 };
 
 /** @param {SVGSVGElement} svg @param {SVGTextElement} textEl */

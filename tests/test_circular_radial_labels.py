@@ -512,4 +512,6 @@ def test_radial_leaders_are_drawn_as_the_placement_checks_them(
         assert [value for segment in found for point in segment for value in point] == pytest.approx(
             [value for segment in expected for point in segment for value in point], abs=1e-6
         ), label["feature_id"]
+        # The last part bound to the feature ends on it: the Web label editor reads the feature end there (OV-4290).
+        assert drawn[label["feature_id"]][-1][1] == pytest.approx(points[0], abs=1e-6), label["feature_id"]
     assert bent, "no radial leader bends outside the feature band"

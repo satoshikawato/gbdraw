@@ -83,7 +83,8 @@ class LabelsGroup:
 
         if self.phase == "leaders":
             for label, _ink, leader, _line in drawn:
-                # Drawn from the elbow: to the label, then back toward the feature.
+                # Drawn from the elbow: to the label, then back along the route toward the feature, so the last part
+                # of a label ends on its feature; the Web label editor reads its feature end there (OV-4290).
                 route, contact = leader[:-1], leader[-1]
                 group.add(self._part(route[-1], contact, label))
                 for start, end in zip(route[::-1], route[-2::-1]):
