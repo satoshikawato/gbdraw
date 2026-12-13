@@ -784,8 +784,10 @@ _RECORDED_PROTEIN_REPLY_DIGESTS = {
     # qualifier, and the item's sequenceSources put back, the reply has the earlier digest.
     # Updated again when a block at a record's first base started at that base (OV-3527): each record's CDS at
     # 1..120 is drawn one base wider to the left; nothing else in the reply moves.
-    "similarity_groups": "65da567581763e2811b667d5733a4649c9a29dc222606cc9b9e921b1d346f5ac",
-    "collinear": "83d6ddd4141aadede4b0a66a4526f0461e9ba296228c786cfe50468a6f240f58",
+    # Updated again when each input summary took the inputs one circle does not draw (`oneCircleOmitted`, OV-4086):
+    # with that key removed, the reply has the earlier digest.
+    "similarity_groups": "9b398ba4600c7bee12590df9951e5e8c73bab872d5bfd93f3a863bc5d55cee45",
+    "collinear": "b65d30a89cb8965d4ef3be73d2763005d0ddb4f2039f9bbb5dcd14ff2d33316b",
 }
 
 

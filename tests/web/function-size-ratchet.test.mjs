@@ -72,7 +72,7 @@ const MAX_FUNCTION_STATEMENTS = 85;
 
 const FUNCTION_STATEMENTS = {
   'app/align-at-feature.js::createFeatureAnchorAction': 94,
-  'app/annotations.js::createAnnotationEditor': 218,
+  'app/annotations.js::createAnnotationEditor': 216,
   'app/app-setup.js::createAppSetup': 1076,
   'app/candidate-render.js::compilePlanBundle': 218,
   'app/circular-record-controls.js::createCircularSourceEdits': 86,
@@ -105,7 +105,7 @@ const FUNCTION_STATEMENTS = {
   'app/record-display-options.js::createRecordDisplayControls': 307,
   'app/record-display/feature-record-rotation.js::createFeatureRecordRotationWorkflow': 155,
   'app/record-selection.js::createRecordSelection': 115,
-  'app/region-drawing.js::createRegionDrawing': 94,
+  'app/region-drawing.js::createRegionDrawing': 91,
   'app/region-select.js::createRegionSelect': 240,
   'app/results.js::createResultsManager': 142,
   'app/rule-matching.js::createRulePreparation': 111,
@@ -115,7 +115,6 @@ const FUNCTION_STATEMENTS = {
   'app/run-analysis.js::createRunAnalysis.runCommittedCanonicalCandidateInternal': 110,
   'app/run-info.js::appendConfigOverrides': 100,
   'app/run-info.js::appendInputArgs': 92,
-  'app/sequence-search.js::createSequenceSearch': 89,
   'app/settings-pane.js::createSettingsPaneController': 123,
   'app/similarity-alignment.js::createSimilarityAlignmentActions': 585,
   'app/svg-styles.js::createSvgStyles': 97,

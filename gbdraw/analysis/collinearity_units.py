@@ -163,6 +163,119 @@ def _record_ids_from_records(
     return record_ids
 
 
+_UnitGroup = tuple[Literal["locus", "cds"], str | None, list[CdsProtein]]
+
+
+def _unit_groups(proteins: Sequence[CdsProtein], mode: CollinearityUnitMode) -> list[_UnitGroup]:
+    """One record's CDS proteins as unit groups (kind, locus ID, members), in unit order.
+
+    Mode "cds" makes one unit per CDS. "auto" and "locus" make one unit of the CDSs
+    of each strong locus ID; "auto" makes a CDS without one a unit of its own, and
+    "locus" refuses it. Each group's members keep the CDS order.
+    """
+
+    sorted_proteins = sorted(proteins, key=lambda protein: (int(protein.start), int(protein.end), int(protein.feature_index), str(protein.protein_id)))
+    if mode == "cds":
+        grouped: list[_UnitGroup] = [("cds", strong_locus_id(protein), [protein]) for protein in sorted_proteins]
+    else:
+        locus_groups: dict[str, list[CdsProtein]] = {}
+        fallback_proteins: list[CdsProtein] = []
+        missing_locus_examples: list[str] = []
+        for protein in sorted_proteins:
+            locus_id = strong_locus_id(protein)
+            if locus_id:
+                locus_groups.setdefault(locus_id, []).append(protein)
+            elif mode == "locus":
+                missing_locus_examples.append(f"{protein.record_id}:{protein.protein_id}")
+            else:
+                fallback_proteins.append(protein)
+        if missing_locus_examples:
+            examples = ", ".join(missing_locus_examples[:5])
+            raise ValidationError(
+                "collinear_unit_mode='locus' requires stable locus identifiers for all CDS proteins; "
+                f"missing examples: {examples}"
+            )
+        grouped = [("locus", group_locus_id, members) for group_locus_id, members in locus_groups.items()]
+        grouped.extend(("cds", None, [protein]) for protein in fallback_proteins)
+    return sorted(grouped, key=lambda item: _unit_sort_key(item[2]))
+
+
+def _record_units(
+    record_index: int,
+    record_id: str | None,
+    grouped: Sequence[_UnitGroup],
+    unit_count: int,
+    unit_by_id: dict[str, CollinearityUnit],
+    unit_by_protein_id: dict[str, CollinearityUnit],
+) -> list[CollinearityUnit]:
+    """One record's units in order, each added to the lookups by unit ID and by CDS protein ID.
+
+    The units are numbered after the ``unit_count`` units of the records before. A
+    record past the given records (``record_id`` None) takes each unit's record ID
+    from its representative CDS.
+    """
+
+    record_units: list[CollinearityUnit] = []
+    for order, (unit_kind, locus_id, members) in enumerate(grouped):
+        representative = min(members, key=_representative_sort_key)
+        unit_id = f"gbd_r{record_index + 1:04d}_unit{unit_count + order + 1:06d}"
+        display_name = str(locus_id or representative.label or representative.protein_id)
+        strand = _unit_strand(members)
+        # (start, end) is the arc that covers the unit's CDSs, start > end
+        # across the record origin (gbdraw.analysis.origin_arcs); order
+        # follows the linear extents. Only a stranded unit can cross the
+        # origin: its link endpoints tell it by disagreeing with the strand.
+        arc = cover_arcs([protein.arc for protein in members]) if strand is not None else None
+        start, end = arc or (
+            min(int(protein.start) for protein in members),
+            max(int(protein.end) for protein in members),
+        )
+        unit = CollinearityUnit(
+            unit_id=unit_id,
+            unit_kind=unit_kind,
+            record_index=record_index,
+            record_id=representative.record_id if record_id is None else record_id,
+            order=order,
+            representative_protein_id=representative.protein_id,
+            representative_feature_svg_id=str(representative.feature_svg_id or ""),
+            start=start,
+            end=end,
+            strand=strand,
+            locus_id=locus_id,
+            display_name=display_name,
+            # Each group keeps the CDS order (_unit_groups).
+            cds_members=tuple(protein.protein_id for protein in members),
+            aliases=_unit_aliases(
+                unit_id=unit_id,
+                proteins=members,
+                representative=representative,
+                locus_id=locus_id,
+                display_name=display_name,
+            ),
+        )
+        record_units.append(unit)
+        unit_by_id[unit.unit_id] = unit
+        for protein in members:
+            unit_by_protein_id[str(protein.protein_id)] = unit
+    return record_units
+
+
+def _alias_lookup(record_units: Sequence[CollinearityUnit]) -> tuple[dict[str, str], set[str]]:
+    """One record's aliases: each that names one unit, to its unit ID, and those that name several."""
+
+    unique_aliases: dict[str, str] = {}
+    ambiguous_aliases: set[str] = set()
+    for unit in record_units:
+        for alias in unit.aliases:
+            if alias in ambiguous_aliases:
+                continue
+            previous = unique_aliases.setdefault(alias, unit.unit_id)
+            if previous != unit.unit_id:
+                del unique_aliases[alias]
+                ambiguous_aliases.add(alias)
+    return unique_aliases, ambiguous_aliases
+
+
 def build_collinearity_unit_index(
     extraction: ProteinExtractionResult,
     *,
@@ -176,107 +289,30 @@ def build_collinearity_unit_index(
     units_by_record: list[list[CollinearityUnit]] = []
     unit_by_id: dict[str, CollinearityUnit] = {}
     unit_by_protein_id: dict[str, CollinearityUnit] = {}
-    global_unit_index = 0
-    missing_locus_examples: list[str] = []
+    unit_count = 0
     mixed_fallback_counts: list[tuple[str, int]] = []
     collapsed_counts: list[tuple[str, int]] = []
 
     for record_index, proteins in enumerate(extraction.proteins_by_record):
-        sorted_proteins = sorted(proteins, key=lambda protein: (int(protein.start), int(protein.end), int(protein.feature_index), str(protein.protein_id)))
-        grouped: list[tuple[Literal["locus", "cds"], str | None, list[CdsProtein]]] = []
-
-        if normalized_mode == "cds":
-            grouped = [("cds", strong_locus_id(protein), [protein]) for protein in sorted_proteins]
-        else:
-            locus_groups: dict[str, list[CdsProtein]] = {}
-            fallback_proteins: list[CdsProtein] = []
-            for protein in sorted_proteins:
-                locus_id = strong_locus_id(protein)
-                if locus_id:
-                    locus_groups.setdefault(locus_id, []).append(protein)
-                elif normalized_mode == "locus":
-                    missing_locus_examples.append(f"{protein.record_id}:{protein.protein_id}")
-                else:
-                    fallback_proteins.append(protein)
-            if missing_locus_examples and normalized_mode == "locus":
-                examples = ", ".join(missing_locus_examples[:5])
-                raise ValidationError(
-                    "collinear_unit_mode='locus' requires stable locus identifiers for all CDS proteins; "
-                    f"missing examples: {examples}"
-                )
-            grouped.extend(
-                ("locus", locus_id, members)
-                for locus_id, members in locus_groups.items()
-            )
-            grouped.extend(("cds", None, [protein]) for protein in fallback_proteins)
-
-        grouped = sorted(grouped, key=lambda item: _unit_sort_key(item[2]))
+        grouped = _unit_groups(proteins, normalized_mode)
+        # None past the given records: the log names the record by its number.
+        record_id = record_ids[record_index] if record_index < len(record_ids) else None
         if normalized_mode == "auto":
+            record_name = str(record_index + 1) if record_id is None else record_id
             fallback_count = sum(1 for unit_kind, _locus_id, _members in grouped if unit_kind == "cds")
             collapsed_count = sum(len(members) - 1 for unit_kind, _locus_id, members in grouped if unit_kind == "locus" and len(members) > 1)
             if fallback_count:
-                mixed_fallback_counts.append((record_ids[record_index] if record_index < len(record_ids) else str(record_index + 1), fallback_count))
+                mixed_fallback_counts.append((record_name, fallback_count))
             if collapsed_count:
-                collapsed_counts.append((record_ids[record_index] if record_index < len(record_ids) else str(record_index + 1), collapsed_count))
-
-        record_units: list[CollinearityUnit] = []
-        for order, (unit_kind, locus_id, members) in enumerate(grouped):
-            representative = min(members, key=_representative_sort_key)
-            global_unit_index += 1
-            unit_id = f"gbd_r{record_index + 1:04d}_unit{global_unit_index:06d}"
-            display_name = str(locus_id or representative.label or representative.protein_id)
-            strand = _unit_strand(members)
-            # (start, end) is the arc that covers the unit's CDSs, start > end
-            # across the record origin (gbdraw.analysis.origin_arcs); order
-            # follows the linear extents. Only a stranded unit can cross the
-            # origin: its link endpoints tell it by disagreeing with the strand.
-            arc = cover_arcs([protein.arc for protein in members]) if strand is not None else None
-            start, end = arc or (
-                min(int(protein.start) for protein in members),
-                max(int(protein.end) for protein in members),
-            )
-            unit = CollinearityUnit(
-                unit_id=unit_id,
-                unit_kind=unit_kind,
-                record_index=record_index,
-                record_id=record_ids[record_index] if record_index < len(record_ids) else representative.record_id,
-                order=order,
-                representative_protein_id=representative.protein_id,
-                representative_feature_svg_id=str(representative.feature_svg_id or ""),
-                start=start,
-                end=end,
-                strand=strand,
-                locus_id=locus_id,
-                display_name=display_name,
-                # Each group is a subsequence of sorted_proteins.
-                cds_members=tuple(protein.protein_id for protein in members),
-                aliases=_unit_aliases(
-                    unit_id=unit_id,
-                    proteins=members,
-                    representative=representative,
-                    locus_id=locus_id,
-                    display_name=display_name,
-                ),
-            )
-            record_units.append(unit)
-            unit_by_id[unit.unit_id] = unit
-            for protein in members:
-                unit_by_protein_id[str(protein.protein_id)] = unit
+                collapsed_counts.append((record_name, collapsed_count))
+        record_units = _record_units(record_index, record_id, grouped, unit_count, unit_by_id, unit_by_protein_id)
+        unit_count += len(record_units)
         units_by_record.append(record_units)
 
     aliases_by_record: list[dict[str, str]] = []
     ambiguous_aliases_by_record: list[set[str]] = []
     for record_units in units_by_record:
-        unique_aliases: dict[str, str] = {}
-        ambiguous_aliases: set[str] = set()
-        for unit in record_units:
-            for alias in unit.aliases:
-                if alias in ambiguous_aliases:
-                    continue
-                previous = unique_aliases.setdefault(alias, unit.unit_id)
-                if previous != unit.unit_id:
-                    del unique_aliases[alias]
-                    ambiguous_aliases.add(alias)
+        unique_aliases, ambiguous_aliases = _alias_lookup(record_units)
         aliases_by_record.append(unique_aliases)
         ambiguous_aliases_by_record.append(ambiguous_aliases)
 

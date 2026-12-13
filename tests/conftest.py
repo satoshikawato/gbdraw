@@ -257,3 +257,22 @@ def stub_typed_request_export(monkeypatch: pytest.MonkeyPatch) -> None:
             str(Path(output_dir or ".") / f"{output_prefix}.svg")
         ],
     )
+
+
+@pytest.fixture
+def todays_label_placement_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Circular horizontal labels as placed before the order-preserving packer: every drawn placement takes today's
+    label pass (``packer=False``, as a figure-size search's first search does, CP-D11).
+
+    For tests of what a figure that does not fit carries (its report, rows and warning) on small records
+    the packer now fits, as the repair is turned off for crossings it would clear.
+    """
+
+    import gbdraw.labels.circular as circular_labels
+
+    drawn_placement = circular_labels._drawn_placement
+
+    def todays(*args: object, **kwargs: object) -> circular_labels.PlacedCircularLabels:
+        return drawn_placement(*args, **{**kwargs, "packer": False})  # type: ignore[arg-type]
+
+    monkeypatch.setattr(circular_labels, "_drawn_placement", todays)

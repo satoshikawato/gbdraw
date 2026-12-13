@@ -20,6 +20,7 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Literal, NamedTuple, Protocol, TypeAlias, TypeGuard, get_args
 
+from ..core.figure_length import SVG_SIZE_UNIT
 from ..exceptions import LabelLeadersCrossWarning, LabelsDoNotFitError
 from ..layout.figure_size import LargerFigure
 from ..layout.spatial import (
@@ -154,7 +155,8 @@ class LabelShape:
     """One drawn label as the fit count sees it.
 
     ``parts`` are convex polygons in the record's drawing coordinates whose
-    union is the label (its margins included); ``leader`` is the drawn leader
+    union is the label (its margins included), none for a label too small to
+    draw (which has no leader either); ``leader`` is the drawn leader
     polyline, empty when the label has none.
     """
 
@@ -394,6 +396,12 @@ _CROSSING_BUCKET_PX = 64.0
 def crossing_pairs(polylines: Sequence[Polyline]) -> list[tuple[int, int]]:
     """Index pairs of polylines that cross (touching does not count); empty polylines never cross."""
 
+    return list(iter_crossing_pairs(polylines))
+
+
+def iter_crossing_pairs(polylines: Sequence[Polyline]) -> Iterator[tuple[int, int]]:
+    """:func:`crossing_pairs` one pair at a time, in the same order, so a caller can stop at the first."""
+
     indexed = [index for index, polyline in enumerate(polylines) if len(polyline) >= 2]
 
     def covers() -> Iterator[set[GridCell]]:
@@ -405,12 +413,12 @@ def crossing_pairs(polylines: Sequence[Polyline]) -> list[tuple[int, int]]:
                 *(segment_cells(start, end, _CROSSING_BUCKET_PX) for start, end in zip(polyline, polyline[1:]))
             )
 
-    return [
+    return (
         (indexed[left], indexed[right])
         for left, partners in enumerate(cell_partners(covers(), covers()))
         for right in sorted(partners)
         if polylines_cross(polylines[indexed[left]], polylines[indexed[right]])
-    ]
+    )
 
 
 def polylines_cross(first: Polyline, second: Polyline) -> bool:
@@ -471,10 +479,15 @@ def label_defects(
     definition_text: Sequence[Aabb] = (),
 ) -> tuple[LabelDefect, ...]:
     """The defects of one record's labels that ``label_fits_by_kind`` counts: overlapping pairs, crossing pairs
-    and labels with a leader over the ``definition_text`` boxes."""
+    and labels with a leader over the ``definition_text`` boxes. ``shapes`` are one per label, so the defects name the
+    labels by their indices; a shape without parts (a label too small to draw) has none (OV-2039)."""
 
+    drawn = [at for at, shape in enumerate(shapes) if shape.parts]
     return (
-        *(LabelDefect("overlap", left, right) for left, right in overlapping_pairs([shape.parts for shape in shapes], touching=touching)),
+        *(
+            LabelDefect("overlap", drawn[left], drawn[right])
+            for left, right in overlapping_pairs([shapes[at].parts for at in drawn], touching=touching)
+        ),
         *(LabelDefect("crossing", left, right) for left, right in crossing_pairs([shape.leader for shape in shapes])),
         *(LabelDefect("definition", at, at) for at, shape in enumerate(shapes) if covers_definition_text(shape, definition_text)),
     )
@@ -491,12 +504,13 @@ def label_fits_by_kind(
     A pair of labels of two kinds counts once, for the kind that comes first
     in inner, outer, embedded, Linear order. Labels with a leader are tested
     against the ``definition_text`` boxes (embedded labels sit on their
-    features). Every kind present has an entry.
+    features). Every kind drawn (a shape with parts) has an entry.
     """
 
     counts: dict[LabelKind, list[int]] = {}
     for shape in shapes:
-        counts.setdefault(shape.kind, [0, 0, 0])
+        if shape.parts:
+            counts.setdefault(shape.kind, [0, 0, 0])
     for defect in label_defects(shapes, touching=touching, definition_text=definition_text):
         kinds = (shapes[defect.first].kind, shapes[defect.second].kind)
         counts[next(kind for kind in _KIND_ORDER if kind in kinds)][_DEFECT_COLUMN[defect.kind]] += 1
@@ -560,7 +574,7 @@ class LabelFitRecord:
 LabelFitCounts: TypeAlias = tuple[tuple[LabelFitField, int], ...]
 # Why a row has no value is data that each surface words: the Web dialog in its language, from these kinds and their
 # numbers (OV-3109). A lever's limit: no Y offset, X offset, or X and Y offset up to ``limit`` fits, no font down to
-# ``limit`` pt, no label spacing down to ``limit`` px; ``search_bound``: the Web's search for one row stopped after
+# ``limit`` px, no label spacing down to ``limit`` px; ``search_bound``: the Web's search for one row stopped after
 # ``limit`` seconds (LP-D60).
 LimitReasonKind: TypeAlias = Literal[
     "y_offset_limit", "x_offset_limit", "xy_offset_limit", "font_limit", "spacing_limit", "search_bound"
@@ -584,7 +598,7 @@ class LimitReason:
 
 @dataclass(frozen=True)
 class CombinationLimitReason:
-    """The Combination row: no Y offset up to ``limit`` fits at its ``font_size`` (pt)."""
+    """The Combination row: no Y offset up to ``limit`` fits at its ``font_size`` (px)."""
 
     font_size: float
     limit: float
@@ -967,7 +981,7 @@ def label_capacity_sentence(record_id: str, label_kind: LabelKind, capacity: Lab
     words = _KIND_WORDS[label_kind]
     labels = _counted(capacity.label_count, f"{words} label", f"{words} labels")
     outcome = "may not fit. Placing them can take minutes." if placed else "were not placed."
-    return f"{record_id}: {labels} at {capacity.font_size:g} pt {_room_needed(capacity)}, so they {outcome}"
+    return f"{record_id}: {labels} at {capacity.font_size:g} {SVG_SIZE_UNIT} {_room_needed(capacity)}, so they {outcome}"
 
 
 # What else shortens a centre definition that overlaps a track: its text (an abbreviation typed as the species).
@@ -1013,7 +1027,7 @@ def label_fit_record_counts(record: LabelFitRecord) -> str:
     if record.refused:
         return f"they {_RADIAL_REFUSAL}"
     if record.capacity is not None:
-        # Shown after "<n> outer labels at <size> pt", without brackets: a sentence, not counts.
+        # Shown after "<n> outer labels at <size> px", without brackets: a sentence, not counts.
         return _room_needed(record.capacity)
     return fit_counts(record.fit)
 
@@ -1065,21 +1079,21 @@ def _first_line(report: LabelFitReport) -> str:
         singular, plural = label_kind_nouns(record)
         return (
             f"{record.record_id}: {_counted(record.label_count, f'{singular} does', f'{plural} do')} not fit at "
-            f"{record.font_size:g} pt ({label_fit_record_counts(record)}). {outcome}"
+            f"{record.font_size:g} {SVG_SIZE_UNIT} ({label_fit_record_counts(record)}). {outcome}"
         )
     kinds = {label_kind_nouns(record) for record in records}
     if len(kinds) == 1 and len({record.record_id for record in records}) == len(records):
         singular, plural = next(iter(kinds))
         noun = singular.rsplit(" ", 1)[-1]
         listed = "; ".join(
-            f"{record.record_id} ({_counted(record.label_count, noun, f'{noun}s')} at {record.font_size:g} pt: "
+            f"{record.record_id} ({_counted(record.label_count, noun, f'{noun}s')} at {record.font_size:g} {SVG_SIZE_UNIT}: "
             f"{label_fit_record_counts(record)})"
             for record in records
         )
         return f"{plural[0].upper()}{plural[1:]} do not fit in {len(records)} records: {listed}. {outcome}"
     listed = "; ".join(
         f"{record.record_id}: {_counted(record.label_count, *label_kind_nouns(record))} at "
-        f"{record.font_size:g} pt ({label_fit_record_counts(record)})"
+        f"{record.font_size:g} {SVG_SIZE_UNIT} ({label_fit_record_counts(record)})"
         for record in records
     )
     return f"Labels do not fit: {listed}. {outcome}"
@@ -1241,6 +1255,7 @@ __all__ = [
     "box_covers_definition_text",
     "covers_definition_text",
     "crossing_pairs",
+    "iter_crossing_pairs",
     "fit_count_items",
     "fit_counts",
     "is_horizontal_label_kind",

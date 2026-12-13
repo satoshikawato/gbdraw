@@ -18,6 +18,7 @@ const SCREENSHOTS = process.env.GBDRAW_LABEL_FIT_SCREENSHOTS || '';
 
 const SARS = () => readFileSync(join(process.cwd(), 'tests/test_inputs/SARS-CoV-2.gbk'), 'utf8');
 const LAMBDA = () => readFileSync(join(process.cwd(), 'tests/test_inputs/NC_001416.gb'), 'utf8');
+const T5 = () => readFileSync(join(process.cwd(), 'tests/test_inputs/NC_005859.1.gb'), 'utf8');
 
 const openWithOuterLabels = async (page, { name, text, fontSize = null, rendering = 'auto' }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -57,8 +58,13 @@ const pageShots = async (page, name) => {
 
 // LP-D52 (E-ROW): SARS-CoV-2 with labels Out overprints two embedded labels.
 // With the Web's default Separate Strands, "separate overlapping features"
-// removes the overlap but its outer leaders still cross: the row is offered,
-// says so, and draws with the notice bar (LP-D57, OV-724).
+// removes the overlap, and the packer lays the outer labels out without
+// crossing leaders (PD-OI-097, PACK-IF-UNFIT): the row is offered with no note.
+// Its own value (Resolve Overlaps) puts one definition line over a track, so
+// the figure draws with that notice only (OV-2040, open: the row does not say
+// so yet). With today's placement its leaders still cross (LP-D57, OV-724);
+// tests/test_web_label_fit.py pins that row, and tests/web/label-fit.test.mjs
+// its note.
 test('overlapping labels: the dialog shows every row; Cancel writes nothing; Apply is one step that draws; Undo restores', async ({ page }) => {
   test.setTimeout(600000);
   await openWithOuterLabels(page, { name: 'SARS-CoV-2.gbk', text: SARS() });
@@ -66,7 +72,7 @@ test('overlapping labels: the dialog shows every row; Cancel writes nothing; App
   const dialog = page.locator('[data-label-fit-dialog]');
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('heading')).toHaveText('Labels do not fit');
-  await expect(dialog.locator('[data-label-fit-records]')).toContainText('3 embedded labels at 14 pt (1 label pair overlaps');
+  await expect(dialog.locator('[data-label-fit-records]')).toContainText('3 embedded labels at 14 px (1 label pair overlaps');
   // Python searches the rows for at most SWITCH_SEARCH_SECONDS before the
   // dialog opens; on a loaded machine the dialog computes the rows it did not
   // reach (OD-F14), so the rows are read once none is still being computed.
@@ -74,17 +80,17 @@ test('overlapping labels: the dialog shows every row; Cancel writes nothing; App
     .toHaveCount(0, { timeout: 120_000 });
   const statuses = await rowStatuses(dialog);
   expect(statuses.map(([kind]) => kind)).toEqual([...ROW_KINDS, 'radial', 'separate_features']);
-  expect(statuses.filter(([, status]) => status !== 'not_found')).toEqual([['separate_features', 'found_with_notice']]);
+  expect(statuses.filter(([, status]) => status !== 'not_found')).toEqual([['separate_features', 'found']]);
   for (const [kind, status] of statuses) {
     await expect(dialog.locator(`[data-label-fit-row="${kind}"] input[type="radio"]`))
-      .toBeEnabled({ enabled: status === 'found_with_notice' });
+      .toBeEnabled({ enabled: status !== 'not_found' });
   }
   const separate = dialog.locator('[data-label-fit-row="separate_features"]');
   await expect(separate).toContainText('separate overlapping features');
   await expect(separate).toContainText('Resolve Overlaps On');
   await expect(separate).toContainText(/\d+ × \d+ px/);
-  await expect(separate.locator('[data-label-fit-note]')).toHaveText('15 leader pairs still cross.');
-  await shot(dialog.getByRole('dialog'), 'label-fit-dialog-crossing-row.png');
+  await expect(separate.locator('[data-label-fit-note]')).toHaveCount(0);
+  await shot(dialog.getByRole('dialog'), 'label-fit-dialog-separate-row.png');
 
   const before = { undo: await undoCount(page), settings: await labelSettings(page) };
   expect(before.settings.resolveOverlaps).toBe(false);
@@ -100,17 +106,21 @@ test('overlapping labels: the dialog shows every row; Cancel writes nothing; App
   await expect(separate.locator('input[type="radio"]')).toBeChecked();
   const key = await page.evaluate(async () => (await import('./js/state.js')).state.resultGenerationKey.value);
   await dialog.getByRole('button', { name: 'Apply and Generate', exact: true }).click();
-  await expect(dialog).toBeHidden();
+  // A row still being computed is finished first ("Finishing the choice being computed…").
+  await expect(dialog).toBeHidden({ timeout: 120_000 });
   await expect.poll(() => page.evaluate(async () => {
     const { state } = await import('./js/state.js');
     return { key: state.resultGenerationKey.value, processing: state.processing.value, error: state.errorLog.value };
   }), { timeout: 300000 }).toEqual({ key: key + 1, processing: false, error: null });
   expect(await page.evaluate(() => window.__GBDRAW_APP__.results.length)).toBe(1);
-  // No overlap; the leaders the row said still cross show the notice bar.
+  // No overlap and no crossing leader. The notice bar names only the definition text over a track
+  // (DEF-TRACK-WARN), which this row's own value adds (Resolve Overlaps; OV-2040, open: the row does not say so).
   const notice = page.getByTestId('label-fit-notice');
-  await expect(notice).toBeVisible();
-  await expect(notice).toContainText('Leader lines cross (15 pairs).');
-  await shot(notice, 'label-fit-notice-after-crossing-row.png');
+  await expect(notice).toContainText('The definition text overlaps a track (1 line).');
+  expect(await page.evaluate(async () => {
+    const { state } = await import('./js/state.js');
+    return state.labelFitReports.value[0].report.notice;
+  })).toEqual([{ field: 'definition_track_overlaps', count: 1 }]);
   // The row's settings are one step (PD-OI-088); the Generate that follows is its own.
   expect(await undoCount(page)).toBe(before.undo + 2);
   expect(await page.evaluate(() => window.__GBDRAW_HISTORY__.timeline().undo[0]?.label)).toBe('Generate diagram');
@@ -125,11 +135,12 @@ test('overlapping labels: the dialog shows every row; Cancel writes nothing; App
 
 test('crossing leaders: the notice bar opens the dialog, which computes the rows; Keep as drawn keeps the figure', async ({ page }) => {
   test.setTimeout(600000);
-  // Lambda with labels Out at 17 pt and no blacklist: no labels overlap and 10 leader pairs cross, the recipe of
-  // the Python twin (tests/test_web_label_fit.py). 16 pt crossed while labels were laid out in point-mode boxes
-  // (OV-165). SARS-CoV-2 with external labels only at 14 pt crossed only because labels next to the origin could
-  // wrap past their neighbours (OV-1366); it fits now.
-  await openWithOuterLabels(page, { name: 'NC_001416.gb', text: LAMBDA(), fontSize: 17 });
+  // Phage T5 with labels Out at the Auto size: no labels overlap and 1,713 leader pairs cross, and no order-keeping
+  // placement on its ellipse is free of crossings (OV-472), so the packer keeps today's labels. Lambda at 17 px, the
+  // recipe of the Python twin (tests/test_web_label_fit.py, today's placement only), fits since the packer
+  // (PD-OI-097, PACK-IF-UNFIT). SARS-CoV-2 with external labels only at 14 px crossed only because labels next to
+  // the origin could wrap past their neighbours (OV-1366); it fits too.
+  await openWithOuterLabels(page, { name: 'NC_005859.1.gb', text: T5() });
   await generateAndWaitForResult(page);
   const notice = page.getByTestId('label-fit-notice');
   await expect(notice).toBeVisible();
@@ -148,9 +159,13 @@ test('crossing leaders: the notice bar opens the dialog, which computes the rows
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('heading')).toHaveText('Labels do not fit');
   await expect(dialog).toContainText('The figure is drawn.');
-  // The rows are computed one after another and show as they arrive.
-  await expect.poll(async () => (await rowStatuses(dialog))
-    .every(([, status]) => status === 'found' || status === 'not_found'), { timeout: 420000 }).toBe(true);
+  // The rows are computed one after another and show as they arrive. A row whose search reached the Web's bound
+  // (LP-D60; T5's outward, both directions takes about 18 s natively) says so and stays not computed; no other
+  // reason (a row a newer render released, say) counts as settled.
+  await expect.poll(() => page.evaluate(() => window.__GBDRAW_APP__.labelFitDialog.rows.every((row) => (
+    row.status === 'found' || row.status === 'not_found'
+      || (row.status === 'not_computed' && /^No value found within \d+ seconds?\.$/.test(row.reason ?? ''))
+  ))), { timeout: 420000 }).toBe(true);
   expect((await rowStatuses(dialog)).map(([kind]) => kind)).toEqual(ROW_KINDS);
   await shot(dialog.getByRole('dialog'), 'label-fit-dialog-crossing.png');
   // A click on the row already selected is the user's choice too, though the radio fires no change event then.
@@ -205,14 +220,14 @@ test('the definition text over a track: the notice offers a smaller font and the
     return opened;
   };
   let dialog = await openDialog();
-  await expect(dialog.locator('[data-label-fit-records]')).toContainText('1 definition line at 18 pt (1 line overlaps a track)');
+  await expect(dialog.locator('[data-label-fit-records]')).toContainText('1 definition line at 18 px (1 line overlaps a track)');
   const row = dialog.locator('[data-label-fit-row="smaller_definition_font"]');
   await expect(row).toHaveAttribute('data-label-fit-status', 'found', { timeout: 300000 });
   await expect(dialog.locator('[data-label-fit-row="narrow_tracks"]')).toHaveAttribute(
     'data-label-fit-status', 'not_found', { timeout: 300000 }
   );
   expect(await rowStatuses(dialog)).toEqual([['smaller_definition_font', 'found'], ['narrow_tracks', 'not_found']]);
-  await expect(row).toContainText('Default font size 17.5 pt');
+  await expect(row).toContainText('Default font size 17.5 px');
   await shot(dialog.getByRole('dialog'), 'definition-dialog.png');
 
   // E-b: the name field of that record, found by its drawn record index; nothing is applied.
@@ -260,7 +275,7 @@ const genbank = (name, features) => {
     ...features.flatMap(feature), 'ORIGIN', ...origin, '//', ''].join('\n');
 };
 // CAPACITY-STOP (PD-OI-097): 600 long outer labels on a 6 kb map need about
-// three times the room around it, even at 6 pt with the outer offsets at 2.
+// three times the room around it, even at 6 px with the outer offsets at 2.
 // Python stops before placing them: nothing is drawn within seconds, and the
 // dialog lists the ways to make room, with Close only.
 test('labels far over the room around the map: Generate stops at once with the ways to make room and Close only', async ({ page }) => {
@@ -286,7 +301,7 @@ test('labels far over the room around the map: Generate stops at once with the w
   await expect(dialog.locator('#label-fit-description')).toHaveText(
     'Nothing was drawn. These labels need much more room than the map has, so placing them was not tried.');
   await expect(dialog.locator('[data-label-fit-records]')).toHaveText(
-    /^capacity: 600 outer labels at 14 pt need about \d\.\d times the room around the map\s*$/);
+    /^capacity: 600 outer labels at 14 px need about \d\.\d times the room around the map\s*$/);
   await expect(dialog.locator('[data-label-fit-remedies] li')).toHaveText([
     'Label fewer features: Blacklist or Whitelist under LABEL FILTERING.',
     'Shorten the label text: a priority rule, for example gene before product.',
@@ -310,14 +325,14 @@ test('labels far over the room around the map: Generate stops at once with the w
   await generateAndWaitForResult(page, { expectedStatus: 'error', requireCommittedResult: false });
   await expect(dialog).toBeVisible();
   await expect(dialog.locator('[data-label-fit-records]')).toHaveText(
-    /^capacity：14 ptの外側のラベル600個には、図のまわりにあるスペースの約\d\.\d倍が必要です。\s*$/);
+    /^capacity：14 pxの外側のラベル600個には、図のまわりにあるスペースの約\d\.\d倍が必要です。\s*$/);
   await expect(dialog.locator('[data-label-fit-records] .font-semibold')).toHaveText('capacity');
   await expect(page.getByRole('alert')).toContainText(/外側のラベルには、図のまわりにあるスペースの約\d\.\d倍が必要です。/);
   await expect(page.getByRole('alert')).not.toContainText('room around the map');
   await shot(dialog, 'capacity-dialog-ja.png');
 });
 
-// The labels are pinned at 10 pt, the size the OV-1155 cases were drawn at (a region label without
+// The labels are pinned at 10 px, the size the OV-1155 cases were drawn at (a region label without
 // its own font takes the feature label size since #1202).
 const regionsTsv = (rows) => ['set_id\tid\tmark\tstart\tend\tlabel\tlabel_font_size',
   ...rows.map(([id, start, end, label]) => `regions\t${id}\thighlight\t${start}\t${end}\t${label}\t10`), ''].join('\n');

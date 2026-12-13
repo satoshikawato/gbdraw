@@ -227,6 +227,30 @@ def record_sliding_windows(
     return tuple(sliding_window(length, cfg) for length in lengths)
 
 
+@dataclass(frozen=True)
+class CircleLengths:
+    """The lengths of one circle that the records of a Circular drawing share (one circle,
+    ``gbdraw.layout.record_units.circle_lengths``), each the length some of its Auto values follow.
+
+    ``drawn_bases`` are the bases of the records the circle draws: its GC content, skew and Depth windows and its
+    feature density window follow them (``circle_sliding_window``). ``display_length`` adds the gaps between the
+    records: the length of its axis, which its size class follows. ``scale_length`` is its longest drawn record,
+    whose scale interval every record takes.
+    """
+
+    drawn_bases: int
+    display_length: int
+    scale_length: int
+
+
+def circle_sliding_window(circle: CircleLengths, cfg: GbdrawConfig) -> tuple[int, int]:
+    """Return the Auto GC content and skew (window, step) of one circle, which every record on it and its feature
+    density tracks draw with: that of the bases it draws. The one reading of this rule: the one-circle assembler and
+    the Auto values of a drawing (``record_auto_values``)."""
+    [window] = record_sliding_windows("circular", (circle.drawn_bases,), cfg)
+    return window
+
+
 def feature_density_windows(
     record_lengths: Sequence[int], cfg: GbdrawConfig, *, window: int | None = None, step: int | None = None
 ) -> tuple[tuple[int, int], ...]:
@@ -280,6 +304,21 @@ def linear_label_font_size(record_lengths: Sequence[int], cfg: GbdrawConfig) -> 
     return cfg.labels.font_size.linear.for_length_param(
         determine_length_parameter(max(record_lengths), int(cfg.labels.length_threshold.linear))
     )
+
+
+# The GC content track of several records on one circle: as wide as this share of its usual width (D-12).
+ONE_CIRCLE_GC_WIDTH_SHARE = 0.5
+
+
+def one_circle_track_ratio_factors(factors: Mapping[str, Sequence[float]]) -> dict[str, list[float]]:
+    """Return the ``canvas.circular.track_ratio_factors`` of records drawn on one circle, by size class: the GC
+    content factor, which the depth, feature density and other plot rows follow (``circular_track_width_px``),
+    takes ``ONE_CIRCLE_GC_WIDTH_SHARE`` of its value. The one reading of this rule: the one-circle assembler, a
+    drawing's Auto values (``auto_setting_values``) and the Web's Auto widths (``circular_auto_slot_sizes``)."""
+    return {
+        size: [values[0], values[1] * ONE_CIRCLE_GC_WIDTH_SHARE, *values[2:]]
+        for size, values in factors.items()
+    }
 
 
 def circular_track_width_px(
@@ -424,7 +463,8 @@ class DrawnExtent:
     windows the whole record. ``depth_rows`` are the depth rows a Circular drawing draws, in stack order.
     ``density_window_settings`` names the settings (``window``, ``step``) that a feature density track the
     drawing draws takes, being one that sets none of its own. ``separate_records``: each record is a diagram of its
-    own (a Circular batch), so it takes the sizes and the feature density window of its own length.
+    own (a Circular batch), so it takes the sizes and the feature density window of its own length. ``circle``: the
+    records are drawn one after another on one circle, whose lengths its Auto values follow (``CircleLengths``).
     """
 
     mode: DiagramMode
@@ -433,6 +473,7 @@ class DrawnExtent:
     depth_rows: tuple[DrawnDepthRow, ...] = ()
     density_window_settings: tuple[str, ...] = ()
     separate_records: bool = False
+    circle: CircleLengths | None = None
 
     def __post_init__(self) -> None:
         if self.mode not in _MODE_LENGTH_PAIRS:
@@ -441,6 +482,8 @@ class DrawnExtent:
             raise ValueError("A drawn extent needs at least one record of length >= 1")
         if not set(self.density_window_settings) <= set(_DENSITY_WINDOW_KEYS):
             raise ValueError(f"Unknown density window settings: {self.density_window_settings!r}")
+        if self.circle is not None and (self.mode != "circular" or self.separate_records):
+            raise ValueError("Only the records of one Circular diagram share a circle")
 
     def size_class(self, cfg: GbdrawConfig) -> SizeClass:
         """Return the drawing's size class: that of its longest record."""
@@ -449,7 +492,9 @@ class DrawnExtent:
 
     @property
     def drawn_axis_length(self) -> int:
-        """The bases on the longest drawn axis."""
+        """The bases on the longest drawn axis: one circle's display length, records and gaps."""
+        if self.circle is not None:
+            return self.circle.display_length
         longest = max(self.record_lengths)
         return longest if self.wrap_row_length is None else min(longest, self.wrap_row_length)
 
@@ -459,23 +504,34 @@ def record_auto_values(extent: DrawnExtent, cfg: GbdrawConfig) -> tuple[Mapping[
     with, in drawing order.
 
     A Circular record takes them at its own length (``record_sliding_windows``, ``circular_tick_intervals``); the
-    records of a Linear drawing share the longest record's windows and the drawn axis's interval. Where a feature
-    density track takes the drawing's window or step (``extent.density_window_settings``), the record also lists
-    the Auto value that track draws with (``feature_density_windows``, per diagram: each record of a batch is one),
-    keyed ``feature_density.window`` and ``feature_density.step``.
+    records of a Linear drawing share the longest record's windows and the drawn axis's interval; the records of one
+    circle (``extent.circle``) share its windows (``circle_sliding_window``) and its longest record's interval.
+    Where a feature density track takes the drawing's window or step (``extent.density_window_settings``), the
+    record also lists the Auto value that track draws with (``feature_density_windows``, per diagram: each record
+    of a batch is one; one circle's is its GC content window), keyed ``feature_density.window`` and
+    ``feature_density.step``. The one reading of which length each Auto value of a drawing follows: the region
+    derivation (``adapt_explicit_settings``) and ``auto_setting_values``, which the Web's Auto notes are pinned to.
     """
     records: list[Mapping[str, int]] = []
-    windows = record_sliding_windows(extent.mode, extent.record_lengths, cfg)
+    count = len(extent.record_lengths)
+    circle = extent.circle
+    windows = (
+        record_sliding_windows(extent.mode, extent.record_lengths, cfg)
+        if circle is None
+        else (circle_sliding_window(circle, cfg),) * count
+    )
     density = (
-        tuple(window for length in extent.record_lengths for window in feature_density_windows((length,), cfg))
+        windows
+        if circle is not None
+        else tuple(window for length in extent.record_lengths for window in feature_density_windows((length,), cfg))
         if extent.separate_records
         else feature_density_windows(extent.record_lengths, cfg)
     )
     for length, (window, step), density_values in zip(extent.record_lengths, windows, density, strict=True):
         interval = (
-            circular_tick_intervals(length)[0]
-            if extent.mode == "circular"
-            else linear_tick_interval(extent.drawn_axis_length)
+            linear_tick_interval(extent.drawn_axis_length)
+            if extent.mode == "linear"
+            else circular_tick_intervals(length if circle is None else circle.scale_length)[0]
         )
         record = dict(zip(_RECORD_SETTINGS, (window, step, *depth_sliding_window(window, step), interval)))
         for setting, value in zip(("window", "step"), density_values):
@@ -539,12 +595,16 @@ def auto_setting_values(
     put_shared(*_WINDOW_SETTINGS)
     if mode == "circular":
         circular = cfg.canvas.circular
+        factors = circular.track_ratio_factors
+        # One circle draws its rows at its own factors.
+        if extent.circle is not None:
+            factors = one_circle_track_ratio_factors(factors)
         for slot_id, renderer in _CIRCULAR_SLOT_RENDERERS.items():
             values[f"circularSlot.{slot_id}.width"] = circular_track_width_px(
                 renderer,
                 radius=circular.radius,
                 track_ratio=circular.track_ratio,
-                factors=circular.track_ratio_factors[size],
+                factors=factors[size],
             )
         put_shared("objects.scale.interval")
     else:
@@ -757,6 +817,7 @@ def adapt_explicit_settings(
 __all__ = [
     "ADAPTABLE_SETTINGS",
     "AutoValue",
+    "CircleLengths",
     "DrawnDepthRow",
     "DrawnExtent",
     "SettingAdaptation",
@@ -765,6 +826,8 @@ __all__ = [
     "SizeClass",
     "adapt_explicit_settings",
     "auto_setting_values",
+    "circle_sliding_window",
+    "one_circle_track_ratio_factors",
     "circular_tick_intervals",
     "circular_track_width_px",
     "TickFontSource",

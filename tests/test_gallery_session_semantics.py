@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import base64
+import json
 import os
 import subprocess
 import sys
 from collections.abc import Callable
+from dataclasses import replace
 from functools import cache
 import math
 from pathlib import Path
@@ -28,9 +30,14 @@ from tests.utils.session_files import read_session_payload
 from tests.utils.session_drawing_view import drawing_view, session_view
 from tools.prepare_interactive_gallery_assets import (
     EXAMPLES,
+    GALLERY_ROOT,
     SESSION_CONFIG_FLAGS,
     GallerySessionExample,
     _example_command,
+    card_protein_setting_flags,
+    command_protein_settings,
+    protein_setting_value,
+    session_protein_settings,
 )
 
 
@@ -498,6 +505,61 @@ def test_web_saved_gallery_names_are_declared_in_the_card_command(
         value = overrides.get(key_template.format(mode=_request(session)["mode"]))
         assert _declared_values(command, flag) == ([] if value is None else [str(value)]), (example_id, flag)
         assert _declared_values(example.command, flag) == [], (example_id, flag)
+
+
+@pytest.mark.parametrize(
+    "example_id",
+    [example.id for example in EXAMPLES if example.command and not example.session_from_command],
+)
+def test_published_card_command_writes_the_protein_comparison_settings_of_its_session(
+    example_id: str,
+    gallery_sessions: dict[str, tuple[GallerySessionExample, dict[str, object]]],
+) -> None:
+    """A Web-saved Gallery Session's protein comparison draws with the settings its request holds; the published
+    card command (examples.json), read by ``gbdraw linear``'s own parser, writes the same value for every setting
+    the command has an option for, and the CLI default where it gives none (OV-4196). The runtime settings (programs,
+    threads) belong to the machine that runs the command and change no output."""
+
+    example, session = gallery_sessions[example_id]
+    if "cliInvocation" in session:
+        pytest.skip("CLI-made Session: its settings come from its own recorded command")
+    settings = session_protein_settings(_request(session))
+    if settings is None:
+        pytest.skip("The Session holds no generated protein comparison")
+    published = {entry["id"]: entry["command"] for entry in json.loads((GALLERY_ROOT / "examples.json").read_text())}
+    written = command_protein_settings(published[example_id])
+    mismatches = {
+        row["flag"]: (protein_setting_value(written, row), protein_setting_value(settings, row))
+        for row in card_protein_setting_flags()
+        if protein_setting_value(written, row) != protein_setting_value(settings, row)
+    }
+    assert mismatches == {}, (example_id, "option: (command, Session)")
+
+
+@pytest.mark.parametrize(
+    "example_id",
+    [example.id for example in EXAMPLES if example.command and not example.session_from_command],
+)
+def test_a_card_command_that_leaves_out_a_protein_setting_of_its_session_is_refused(
+    example_id: str,
+    gallery_sessions: dict[str, tuple[GallerySessionExample, dict[str, object]]],
+) -> None:
+    """The declared card command is the one writer of its protein comparison options: the asset tool only checks
+    them against the Session, and refuses a command that leaves one out instead of adding it (OV-4196)."""
+
+    example, session = gallery_sessions[example_id]
+    if "cliInvocation" in session:
+        pytest.skip("CLI-made Session: its settings come from its own recorded command")
+    settings = session_protein_settings(_request(session))
+    if settings is None:
+        pytest.skip("The Session holds no generated protein comparison")
+    stripped = re.sub(r" --losatp_member_max_hits \S+", "", example.command)
+    row = next(row for row in card_protein_setting_flags() if row["flag"] == "--losatp_member_max_hits")
+    value = protein_setting_value(settings, row)
+    if protein_setting_value(command_protein_settings(stripped), row) == value:
+        pytest.skip("The Session keeps the default member limit")
+    with pytest.raises(ValueError, match=f"declare --losatp_member_max_hits {value}"):
+        _example_command(replace(example, command=stripped), session)
 
 
 @pytest.mark.parametrize("mode", ["linear", "circular"])

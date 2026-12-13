@@ -8,6 +8,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from Bio.Seq import Seq
+from Bio.SeqRecord import SeqRecord
 
 from gbdraw.annotations.models import (
     AnnotationOptions,
@@ -44,6 +46,7 @@ from gbdraw.api.request_render import resolve_request_records
 from gbdraw.api.requests import DiagramRequest
 from gbdraw.auto_sizes import (
     SIZE_CLASSES,
+    CircleLengths,
     DrawnExtent,
     adapt_explicit_settings,
     auto_setting_values,
@@ -53,6 +56,7 @@ from gbdraw.exceptions import ValidationError
 from gbdraw.features.overrides import FeatureOverride
 from gbdraw.io.record_select import RecordSelector
 from gbdraw.io.regions import RecordWindow
+from gbdraw.layout.record_units import circle_lengths, circle_units, record_units
 from tests.utils.session_drawing_view import drawing_view
 from tests.utils.svg_compare import assert_nested_approx
 from tests.utils.two_mode_session import two_mode_session
@@ -63,8 +67,18 @@ MITO = REPO / "tests" / "test_inputs" / "HmmtDNA.gbk"
 TWO_RECORDS = REPO / "tests" / "fixtures" / "web_batch_two_records.gb"
 
 
-def _extent(payload: dict[str, Any]) -> DrawnExtent:
-    return DrawnExtent(payload["mode"], tuple(payload["recordLengths"]))
+def _circle(lengths: list[int], one_circle: dict[str, Any]) -> CircleLengths | None:
+    return circle_lengths(lengths, gap_degrees=one_circle["gapDegrees"], min_length_bp=one_circle["minLength"])
+
+
+def _extent(payload: dict[str, Any], *, density: bool = False) -> DrawnExtent:
+    one_circle = payload.get("oneCircle")
+    return DrawnExtent(
+        payload["mode"],
+        tuple(payload["recordLengths"]),
+        density_window_settings=("window", "step") if density else (),
+        circle=None if one_circle is None else _circle(payload["recordLengths"], one_circle),
+    )
 
 
 @pytest.fixture(scope="module")
@@ -84,6 +98,33 @@ def test_auto_value_vectors(cfg, case: dict[str, Any]) -> None:
             assert values.get(setting) == (shared.pop() if len(shared) == 1 else None), setting
         records = record_auto_values(_extent(case), cfg)
         assert [dict(record) for record in records] == case["recordValues"]
+    if "featureDensity" in case:
+        # What a feature density track that sets no window draws: the Web's Feature density Window and Step notes.
+        density = [
+            {setting: record[f"feature_density.{setting}"] for setting in ("window", "step")}
+            for record in record_auto_values(_extent(case, density=True), cfg)
+        ]
+        assert density == case["featureDensity"]
+
+
+@pytest.mark.parametrize(
+    "case",
+    VECTORS["oneCircleLengths"],
+    ids=lambda case: f"{case['lengths']} gap {case['gapDegrees']} min {case['minLength']}",
+)
+def test_one_circle_length_vectors(case: dict[str, Any]) -> None:
+    circle = _circle(case["lengths"], case)
+    expected = case["expected"]
+    if expected is None:
+        assert circle is None
+        return
+    assert circle == CircleLengths(expected["drawnBases"], expected["displayLength"], expected["scaleLength"])
+    # The renderer's circle and the Auto values' circle are one layout.
+    records = [SeqRecord(Seq("A" * length), id=f"r{index}") for index, length in enumerate(case["lengths"])]
+    layout = circle_units(record_units(records, None), gap_degrees=case["gapDegrees"], min_length_bp=case["minLength"])
+    assert layout.lengths == circle
+    assert layout.display_length == circle.display_length
+    assert {place.scale_length for _unit, place in layout.placed} == {circle.scale_length}
 
 
 @pytest.mark.parametrize("case", VECTORS["adaptations"], ids=lambda case: case["name"])
@@ -1010,6 +1051,35 @@ def test_a_circular_copy_of_whole_records_keeps_the_rows_the_source_draws_them_o
     )
     derived = derive_region_request(source, [RegionSelection(f"six:{number}", 1, 4000) for number in chosen])
     assert derived.request.layout.multi_record_positions == expected
+
+
+@pytest.mark.parametrize(
+    ("chosen", "source_auto", "target_auto"),
+    [
+        # One record alone draws at its own 4,000 bp; the circle drew 24,000 bp of bases.
+        ((1,), (1000, 100), (400, 40)),
+        # Two whole records are a circle of their own: 8,000 bp of bases.
+        ((1, 2), (1000, 100), (800, 80)),
+    ],
+)
+def test_a_copy_from_one_circle_compares_the_window_the_circle_draws(
+    tmp_path: Path, chosen: tuple[int, ...], source_auto: tuple[int, int], target_auto: tuple[int, int]
+) -> None:
+    # OV-3294: one circle draws GC content with the window of all the bases it draws, so a hand-set window there
+    # differs from the circle's Auto window, not from each record's own.
+    from gbdraw.api import CircularMultiRecordOptions
+
+    source = CircularDiagramRequest(
+        records=[
+            RecordInput(GenBankInputSource(_six_record_file(tmp_path)), record_key="six", cardinality=RecordCardinality.ALL)
+        ],
+        options=CircularDiagramOptions(window=700, step=70),
+        layout=CircularMultiRecordOptions(record_layout="one_circle"),
+    )
+    derived = derive_region_request(source, [RegionSelection(f"six:{number}", 1, 4000) for number in chosen])
+    reset = {item.setting: (item.source_auto, item.target_auto) for item in derived.adaptation.reset}
+    assert (reset["window"], reset["step"]) == tuple(zip(source_auto, target_auto, strict=True))
+    assert (derived.request.options.window, derived.request.options.step) == (None, None)
 
 
 def test_a_paste_into_a_circular_canvas_without_places_keeps_its_records_where_they_are_drawn(tmp_path: Path) -> None:

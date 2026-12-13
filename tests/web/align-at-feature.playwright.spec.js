@@ -43,8 +43,9 @@ const placement = (page) => page.evaluate(async () => {
     drawn: [...svg.querySelectorAll('[data-record-translation-x]')].map((group) => Number(group.getAttribute('data-record-translation-x')))
   };
 });
-// The drawn figure, for a live = Generate comparison.
-const drawnSvg = (page) => page.evaluate(() => window.__GBDRAW_APP__.svgContainer.querySelector('svg').outerHTML);
+// The drawn figure, for a live = Generate comparison, with its attributes in name order (figure-markup.mjs says why).
+const drawnSvg = (page) => page.evaluate(async () => (await import('/tests/web/helpers/figure-markup.mjs'))
+  .figureMarkup(window.__GBDRAW_APP__.svgContainer.querySelector('svg')));
 
 // The x each record is drawn at; a record without a stored translation is at 0.
 const xs = (translations, count) => Array.from({ length: count }, (_, index) => translations?.[index]?.x ?? 0);

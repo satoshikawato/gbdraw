@@ -20,6 +20,7 @@ import { validateAnnotationWarnings } from '../services/session-feature-metadata
 import { msg, numberText, t, tm, tn } from '../utils/i18n.js';
 import { validateComparisonWarnings } from '../services/comparison-warnings.js';
 import { drawnInputSummaries, validateInputSummaries } from '../services/input-summary.js';
+import { drawsOneCircle } from '../services/one-circle-layout.js';
 import { draftDrawsDepth } from '../services/track-legend-rows.js';
 import { trackHidesOn } from '../services/setting-application.js';
 import { normalizeResultLabelFits } from '../services/label-fit.js';
@@ -74,6 +75,7 @@ import {
   committedFeatureVisibilityMatches,
   requestRecordSources,
   projectCommittedEditorIntent,
+  committedEditorIntentIsCurrent,
   projectCommittedRecordTransform,
   projectLiveSettingWrites,
   requireRedrawableCommittedSession,
@@ -95,7 +97,7 @@ import {
 /** @import { LinearComparisonResolution } from '../services/linear-comparisons.js' */
 import { labelDrawingBlocker } from './feature-editor/label-actions.js';
 import { placeCircularStackForGenerate } from '../services/circular-track-slot-model.js';
-import { normalizeFileList, ringsOfDrawing } from '../services/conservation-series.js';
+import { normalizeFileList } from '../services/conservation-series.js';
 import {
   placeLinearStackForGenerate
 } from '../services/linear-track-slot-model.js';
@@ -188,7 +190,8 @@ import {
 } from '../services/drawing/inputs.js';
 import { circularInputComplete, circularSourceInputs, inputTypeSpec } from '../services/input-types.js';
 import {
-  NO_CONSERVATION_PAIRS, buildFastaText, circularConservationKeys, conservationHashPairs, losatRequestRings
+  NO_CONSERVATION_PAIRS, buildFastaText, circularConservationKeys, conservationHashPairs, conservationRowsOfPairs,
+  losatRequestRings
 } from '../services/circular-conservation-keys.js';
 import {
   classifyRawLosatCacheEntry,
@@ -273,12 +276,19 @@ import {
 /** @import { HistoryArtifactHandle, HistoryStepOptions } from '../services/history.js' */
 /** @import { FeaturePlacementDraft } from '../services/feature-placement.js' */
 /** @import { AnnotationSetsData } from '../services/drawing/annotation-sets.js' */
+/** @import { AdoptedRingsChange, AdoptedRingsSide } from './circular-conservation.js' */
 /**
  * What a Generate's History step restores of the drawing's intent that its
  * artifact handle does not hold (DESIGN A2): the Feature placements and the
  * annotation sets. The per-feature edits and strokes travel with the artifact
  * handle, which Undo and Redo of the step install.
- * @typedef {AnnotationSetsData & { placements: FeaturePlacementDraft, removed: number }} GenerateIntentCheckpoint
+ * @typedef {AnnotationSetsData & { placements: FeaturePlacementDraft, removed: number }} GenerateDraftIntent
+ */
+/**
+ * A Generate's History checkpoint: its draft intent (`GenerateDraftIntent`) and, when it adopted a ring result, the
+ * values that adoption changed in the rings, as they were before it (`before`) or after it (`after`)
+ * (`AdoptedRingsChange`, OV-2445, D-38); null when it adopted none, so its Undo and Redo leave the rings.
+ * @typedef {GenerateDraftIntent & { rings: AdoptedRingsSide | null }} GenerateIntentCheckpoint
  */
 /** @import { EditorPaintState } from './result-paint-record.js' */
 /** @import { OrthogroupGroup } from '../services/orthogroup-feature-metadata.js' */
@@ -376,13 +386,13 @@ const getNow = () => (typeof globalThis.performance?.now === 'function' ? perfor
 /** @param {number} ms */
 const formatDuration = (ms) => `${(ms / 1000).toFixed(2)}s`;
 
-/** @param {DrawingState} drawing @param {WebState['featureEditRemovalCount']} removalCount @returns {GenerateIntentCheckpoint} */
+/** @param {DrawingState} drawing @param {WebState['featureEditRemovalCount']} removalCount @returns {GenerateDraftIntent} */
 const captureGenerateIntent = (drawing, removalCount) => ({
   placements: FEATURE_EDITS_SLICE.capture(drawing.slices.featureEdits).featurePlacementOverrides,
   ...ANNOTATION_SETS_SLICE.capture(drawing.slices.annotationSets),
   removed: Number(removalCount.value) || 0
 });
-/** @param {DrawingState} drawing @param {WebState['featureEditRemovalCount']} removalCount @param {GenerateIntentCheckpoint} checkpoint */
+/** @param {DrawingState} drawing @param {WebState['featureEditRemovalCount']} removalCount @param {GenerateDraftIntent} checkpoint */
 const restoreGenerateIntent = (drawing, removalCount, { placements, annotationSets, removed }) => {
   FEATURE_EDITS_SLICE.install(drawing.slices.featureEdits, { featurePlacementOverrides: placements });
   ANNOTATION_SETS_SLICE.install(drawing.slices.annotationSets, { annotationSets });
@@ -392,7 +402,7 @@ const restoreGenerateIntent = (drawing, removalCount, { placements, annotationSe
  * The run's drawing takes the rows of a Generate (`pruneUnmatchedFeatureOverrides`: the edits it removes, and the rows
  * of the records whose key changed, OV-1949) as its Result is installed, before the Result mounts, so its binding
  * reads the rows the request drew (OV-3950). Returns what puts back, on the run's rollback, the rows its artifact
- * handle does not hold (`GenerateIntentCheckpoint`); the handle restores the per-feature edits and strokes.
+ * handle does not hold (`GenerateDraftIntent`); the handle restores the per-feature edits and strokes.
  * @param {DrawingState} drawing
  * @param {WebState['featureEditRemovalCount']} removalCount
  * @param {Omit<Parameters<typeof pruneUnmatchedFeatureOverrides>[0], 'featureEdits' | 'paint' | 'annotationSets' | 'annotationSetRows'>} request
@@ -862,6 +872,9 @@ const sameNumber = (left, right) => Number(left) === Number(right);
  * @param {ResolvedProteinReuseActive} options.active
  * @param {ResourceTexts} [options.committedTexts] The committed tables' texts the caller read (`readEditorTableTexts`):
  *   a container Load's committed tables are copies, which this synchronous reader cannot read (OV-2733).
+ * @param {readonly unknown[]} [options.rawEntries] The raw searches of the committed run's LOSAT result rows
+ *   (`rawEntriesOfLosatRows`). One that the reuse rule would search again (`isReusableLosatEntry`: another LOSAT Wasm
+ *   build) declines reuse, so its stored result is not drawn without the search either (D-76).
  */
 const canReuseResolvedProteinArtifacts = ({
   canonicalComparisons,
@@ -869,7 +882,8 @@ const canReuseResolvedProteinArtifacts = ({
   committedTexts,
   sequences,
   gridRows,
-  active
+  active,
+  rawEntries = []
 }) => {
   const committedRequest = committedSession?.renderRequest || null;
   const persisted = Array.isArray(canonicalComparisons) ? canonicalComparisons : [];
@@ -885,6 +899,7 @@ const canReuseResolvedProteinArtifacts = ({
   )));
   // A committed marker implies a committed request; the test only states it.
   if (!committedRequest || !persistedMarker || !committedMarker || !active) return false;
+  if (!rawEntries.every(isReusableLosatEntry)) return false;
   // Selected proteins follow the Feature visibility rules (CO-02).
   if (!committedFeatureVisibilityMatches(committedSession, active.featureVisibility, active.featureOverrides, committedTexts)) {
     return false;
@@ -967,6 +982,54 @@ const canReuseResolvedProteinArtifacts = ({
       === effectiveCollinearSearchScope(active.mode, active.inferOrthogroups, active.searchScope)
     && String(settings.collinearityColorMode || 'orientation') === active.colorMode
   );
+};
+
+/**
+ * The raw searches of a drawing's LOSAT result rows that `cacheMap` holds; a row whose search it lacks gives none.
+ * @param {readonly LosatCacheInfoEntry[]} rows
+ * @param {ReadonlyMap<string, RawLosatCacheEntry> | null | undefined} cacheMap
+ * @returns {RawLosatCacheEntry[]}
+ */
+const rawEntriesOfLosatRows = (rows, cacheMap) => rows.flatMap((row) => {
+  const entry = cacheMap?.get(row.key);
+  return entry ? [entry] : [];
+});
+
+/**
+ * The History hooks of one Generate's step (`GenerateIntentCheckpoint`). History takes the `before` checkpoint when the
+ * run starts, before its searches; the rings' part of it is filled by the run's adoption of its ring results
+ * (`ringsAdopted`), which answers the values it changed, as they were right before and after it wrote. The step's
+ * Undo, Redo and a failed Generate's rollback give back those values alone, so an edit made while the run searched (a
+ * stack row, Track type, a Wrap Rows setting, a ring label typed across the commit) stays, and that edit's own step
+ * still undoes it (OV-2445, D-38).
+ * @param {() => GenerateDraftIntent} captureDraft The drawing's draft intent now.
+ * @param {(intent: GenerateDraftIntent) => void} restoreDraft
+ * @param {(rings: AdoptedRingsSide) => void} installRings The ring owner's install of one side of an adoption's answer.
+ */
+const generateIntentHooks = (captureDraft, restoreDraft, installRings) => {
+  /** @type {GenerateIntentCheckpoint | null} */
+  let before = null;
+  /** @type {AdoptedRingsSide | null} */
+  let adoptedAfter = null;
+  return {
+    /** @param {AdoptedRingsChange | null} change The adoption's answer; null when it adopted no ring result. */
+    ringsAdopted: (change) => {
+      if (!change) return;
+      if (before) before.rings = change.before;
+      adoptedAfter = change.after;
+    },
+    /** @param {{ phase?: string }} capture @returns {GenerateIntentCheckpoint} */
+    captureIntentCheckpoint: ({ phase } = {}) => {
+      const checkpoint = { ...captureDraft(), rings: phase === 'after' ? adoptedAfter : null };
+      if (phase === 'before') before = checkpoint;
+      return checkpoint;
+    },
+    /** @param {GenerateIntentCheckpoint} checkpoint The value `captureIntentCheckpoint` returned. */
+    restoreIntentCheckpoint: (checkpoint) => {
+      restoreDraft(checkpoint);
+      if (checkpoint.rings) installRings(checkpoint.rings);
+    }
+  };
 };
 
 /** @param {Record<string, unknown>} payload */
@@ -1646,6 +1709,8 @@ const mergeCircularRecordPositions = (records, currentPositions) => {
  * @property {string} [kind]
  * @property {((progress: any) => void) | null} [onProgress]
  * @property {() => boolean} [shouldAdmit]
+ * @property {(() => Promise<unknown> | null) | null} [settleAdmission] Before each `shouldAdmit` reads the page, the
+ *   promise of a verdict it reads that is still being reached, which the admission waits for; null: none.
  * @property {((payload: Record<string, any>, options?: { onProgress?: ((progress: any) => void) | null, held?: ReturnType<typeof selectHeldRenderState> }) => Promise<any>) | null} [generationExecutor] Test seam.
  * @property {typeof admitFeatureCatalog} [catalogAdmission]
  * @property {typeof prepareCandidateRenderCommit} [prepareCommit]
@@ -1725,7 +1790,8 @@ export const executeCanonicalRenderCandidate = async ({
   heldFeatureCatalog = null,
   heldResults = null,
   drawingId = null,
-  prepareAdmittedMatches = null
+  prepareAdmittedMatches = null,
+  settleAdmission = null
 }) => {
   if (!canonical?.renderRequest || !canonical?.resources) {
     throw new Error('Canonical candidate execution requires a request and resources.');
@@ -1743,7 +1809,12 @@ export const executeCanonicalRenderCandidate = async ({
         resources: canonical.resources
       }, { onProgress: onProgress, held, drawingId });
   const results = generationResponse.results;
-  if (!shouldAdmit()) {
+  // Each admission check reads the page once the verdicts it reads are reached.
+  const admits = async () => {
+    for (let settling = settleAdmission?.(); settling; settling = settleAdmission?.()) await settling;
+    return shouldAdmit();
+  };
+  if (!await admits()) {
     return { status: /** @type {const} */ ('superseded'), generationResponse, elapsedMs: getNow() - startedAt };
   }
   if (results?.error) {
@@ -1781,7 +1852,7 @@ export const executeCanonicalRenderCandidate = async ({
     mode
   });
   recordSessionLifecycleEvent('candidate-result-validation-end');
-  if (prepareAdmittedMatches && (!await prepareAdmittedMatches(catalogState) || !shouldAdmit())) {
+  if (prepareAdmittedMatches && (!await prepareAdmittedMatches(catalogState) || !await admits())) {
     return { status: /** @type {const} */ ('superseded'), generationResponse, elapsedMs: getNow() - startedAt };
   }
   recordSessionLifecycleEvent('result-admission-start');
@@ -1871,10 +1942,13 @@ const materializeCliHelperFiles = (files) => Promise.all(files.map(async (file) 
  * @property {WriteSessionDocumentFile} writeSessionDocumentFile The Session file writer (`writeSessionDocumentFile`),
  *   which writes the exact replay Session of the reproducibility files with the inputs Generate described (OV-2612, OV-2695).
  * @property {(canonical: Record<string, any>, options: { adoptOwnedRequest?: boolean, ringAdoption?: SearchedRingAdoption | null,
- *   drawing: DrawingState, conservationPairs: AdoptedConservationPairs }) => void} adoptCanonicalRenderArtifacts
+ *   drawing: DrawingState, conservationPairs: AdoptedConservationPairs }) => AdoptedRingsChange | null} adoptCanonicalRenderArtifacts
  *   The Session owner's adoption of a candidate's request, resources, files, and the conservation hash pairs it names.
  *   `ringAdoption` is a LOSAT Generate's own rings (`SearchedRingAdoption`); a candidate of the committed request (a
- *   rotation, an alignment, a placement) has none and leaves the draft's rings.
+ *   rotation, an alignment, a placement) has none and leaves the draft's rings. It answers the rings before and after
+ *   an adoption of ring results (`AdoptedRingsChange`), else null.
+ * @property {(drawing: DrawingState, rings: AdoptedRingsSide) => void} installAdoptedRings The ring owner's
+ *   install of one side of what an adoption changed, by the Undo and Redo of the Generate's step.
  * @property {(() => (CommittedCanonicalSession | null)) | null} [getCommittedCanonicalSession] The committed canonical Session.
  * @property {() => number} [readCommittedCanonicalRevision] The Session owner's count of committed Session replacements.
  * @property {(writes: readonly LiveSettingWrite[]) => void} [commitLiveSettingValues]
@@ -1962,6 +2036,7 @@ export const createRunAnalysis = ({
   isCurrentFeature,
   serializeCanonicalFiles, serializeInputFile, writeSessionDocumentFile,
   adoptCanonicalRenderArtifacts,
+  installAdoptedRings,
   getCommittedCanonicalSession = null,
   readCommittedCanonicalRevision = () => 0,
   commitLiveSettingValues = () => {},
@@ -2987,6 +3062,11 @@ export const createRunAnalysis = ({
     return { rules: /** @type {readonly SpecificColorRule[]} */ (candidate.rules), shouldAdmit: () => rulePreparation.isCurrent(candidate.snapshot) && isCurrent() };
   };
 
+  // Whether Generate rejects the Feature visibility table the shown drawing holds now, as the rule owner's
+  // evaluation answered it (a promise while it runs); the projection shows nothing of such a table.
+  /** @returns {boolean | Promise<boolean>} */
+  const visibilityTableRejected = () => (rulePreparation ? rulePreparation.visibilityTableRejected() : false);
+
   // A render of the committed Session draws the drawing's live editor paint (PD-OI-102): the
   // label rerender and a committed candidate (a record rotation, an alignment Apply, OV-1083)
   // render the committed Session with the editor intent and the rules prepared for it, so their
@@ -3021,8 +3101,10 @@ export const createRunAnalysis = ({
    * @param {DrawingState} drawing
    * @param {{ decorationContinuity?: any, comparisonPlanSnapshot?: Record<string, any> | null,
    *   generatedArtifactHandle?: HistoryArtifactHandle | null, comparisonExecution?: Record<string, any> | null,
-   *   isCurrentOperation?: () => boolean, isCurrentAlert?: () => boolean, legendFactsDrawn: () => void }} options
+   *   isCurrentOperation?: () => boolean, isCurrentAlert?: () => boolean, legendFactsDrawn: () => void,
+   *   onRingsAdopted?: (change: AdoptedRingsChange | null) => void }} options
    *   `legendFactsDrawn`: started before the run reads the drawing's edits (`startLegendFactsDraw`, OV-2412).
+   *   `onRingsAdopted` takes the answer of the run's adoption of its ring results, for its History step.
    */
   const runAnalysisInternal = async (drawing, {
     legendFactsDrawn,
@@ -3031,7 +3113,8 @@ export const createRunAnalysis = ({
     generatedArtifactHandle = null,
     comparisonExecution = null,
     isCurrentOperation = () => true,
-    isCurrentAlert = () => true
+    isCurrentAlert = () => true,
+    onRingsAdopted = () => {}
   }) => {
     /** @type {Awaited<ReturnType<typeof prepareAndAdmitCandidate>>} */
     let colorCandidate = null;
@@ -3041,9 +3124,6 @@ export const createRunAnalysis = ({
     let requestDrawing = drawing;
     /** @type {ReturnType<typeof requestLabelProjection> | null} */
     let generatedLabelProjection = null;
-    // The rings this run's ring searches read (`ringsOfDrawing`); null when it runs none.
-    /** @type {string | null} */
-    let requestRings = null;
     // The record key moves of this run (OV-1949), and the record lists its identities are read from.
     /** @type {ReadonlyMap<string, string>} */
     let recordMoves = new Map();
@@ -3733,8 +3813,7 @@ export const createRunAnalysis = ({
                 return null;
               });
               if (runtime?.threaded && losatThreadingStatus) {
-                const { wasmModule: _wasmModule, ...threadedStatus } = runtime.threaded;
-                losatThreadingStatus.value = threadedStatus;
+                losatThreadingStatus.value = runtime.threaded;
               }
               setProcessingStatus(tn(losatJobs.length, 'Running {program} comparisons for the circular diagram: {completed}/{total} job complete', 'Running {program} comparisons for the circular diagram: {completed}/{total} jobs complete', { program: circularLosatSuffix.toUpperCase(), completed: 0, total: losatJobs.length }));
               const losatResults = await executeLosatJobs(losatJobs, {
@@ -3808,20 +3887,25 @@ export const createRunAnalysis = ({
               ? rawReference
               : 'auto';
           } else {
-            const comparisonFiles = circularConservationSourceFiles;
-            if (comparisonFiles.length === 0) {
-              throw new Error('Please upload at least one comparison sequence file for Pairwise Comparisons.');
-            }
             // The ring keys, in ring order (the one builder, D-15-123); their
             // pairs go with the request it installs, for Save (D-15-124).
-            requestRings = ringsOfDrawing(drawing);
             const conservationKeys = await circularConservationKeys(drawing, inputFiles.fileOf, throwIfGenerationCanceled);
             conservationPairs = conservationHashPairs(conservationKeys);
-            // Each ring's source with its label, color and genetic code, as the ring keys matched it (`searchedRingSources`).
-            searchedRings = conservationKeys.rings.map(({ source }) => source);
-            const conservationResults = await runCircularLosatConservation(conservationKeys);
-            drawing.circularConservation.reference = 'subject';
-            searchedRingTables = conservationResults.map((result) => ({ name: result.name || getPayloadName(result.path), text: result.text }));
+            if (drawsOneCircle(drawing)) {
+              // One circle draws no ring, so it searches none: the request names the rings' sequences, Python names
+              // each ring it leaves out (`buildCanonicalRenderRequest`), and the drawing keeps its rings' results (OV-4084).
+              [workingLosatCacheInfo, workingLosatNamedKeys] = conservationRowsOfPairs({ losatCacheInfo: losatCacheInfo.value,
+                losatCache: losatCache.value, losatNamedKeys: losatNamedKeys.value }, conservationPairs);
+            } else {
+              if (circularConservationSourceFiles.length === 0) {
+                throw new Error('Please upload at least one comparison sequence file for Pairwise Comparisons.');
+              }
+              // Each ring's source with its label, color and genetic code, as the ring keys matched it (`searchedRingSources`).
+              searchedRings = conservationKeys.rings.map(({ source }) => source);
+              const conservationResults = await runCircularLosatConservation(conservationKeys);
+              drawing.circularConservation.reference = 'subject';
+              searchedRingTables = conservationResults.map((result) => ({ name: result.name || getPayloadName(result.path), text: result.text }));
+            }
           }
         }
       } else {
@@ -3946,6 +4030,7 @@ export const createRunAnalysis = ({
             gridRows: linearRecordGridRows(drawing, linearSeqs),
             committedSession,
             committedTexts: committedSession ? await readEditorTableTexts([committedSession.renderRequest], committedSession.resources) : undefined,
+            rawEntries: rawEntriesOfLosatRows(workingLosatCacheInfo, losatCache.value),
             active: {
               featureVisibility: featureVisibilityCacheKey,
               featureOverrides: proteinVisibilityRows(linearSeqs.map((sequence) => String(sequence?.uid || ''))),
@@ -4122,8 +4207,7 @@ export const createRunAnalysis = ({
         const losatRuntimeWarmup = useLosat
           ? prepareLosatRuntime({ includeThreaded: losatExecutionMode !== 'serial' }).then((runtime) => {
               if (runtime?.threaded && losatThreadingStatus) {
-                const { wasmModule: _wasmModule, ...threadedStatus } = runtime.threaded;
-                losatThreadingStatus.value = threadedStatus;
+                losatThreadingStatus.value = runtime.threaded;
               }
               return runtime;
             }).catch((error) => {
@@ -5702,14 +5786,13 @@ export const createRunAnalysis = ({
       if (typeof adoptCanonicalRenderArtifacts === 'function') {
         // The committed request keeps the computed typed analysis resource, so
         // target-only renders and Similarity alignment use it without LOSATP.
-        adoptCanonicalRenderArtifacts(canonical, {
+        onRingsAdopted(adoptCanonicalRenderArtifacts(canonical, {
           adoptOwnedRequest: true,
           drawing,
           conservationPairs,
-          // The rings it searched. The ring controls are disabled during a Generate (index.html), but a change from
-          // outside them may still have changed the draft's rings since the searches.
-          ringAdoption: requestRings === null ? null : { searched: searchedRings, builtFromDraft: requestRings === ringsOfDrawing(drawing) }
-        });
+          // The rings it searched (none when it searched no ring); the adoption finds each in the draft by its files.
+          ringAdoption: { searched: searchedRings }
+        }));
       }
       // The identities of this request's records stay with it (DESIGN A1); History restores them with it.
       if (identitySources) {
@@ -5843,6 +5926,8 @@ export const createRunAnalysis = ({
         comparisonPlanSnapshot = prepared.comparisonPlanSnapshot;
         comparisonExecution = prepared.comparisonExecution;
       }
+      const intentHooks = generateIntentHooks(() => captureGenerateIntent(drawing, featureEditRemovalCount),
+        (intent) => restoreGenerateIntent(drawing, featureEditRemovalCount, intent), (rings) => installAdoptedRings(drawing, rings));
       /** @param {HistoryArtifactHandle | null} handle */
       const execute = (handle) => {
         beforeHandle = handle || generatedArtifactHandle;
@@ -5850,7 +5935,8 @@ export const createRunAnalysis = ({
         runDraftIsShown = readRunDraftIsShown();
         return runAnalysisInternal(drawing, {
           decorationContinuity, comparisonPlanSnapshot, generatedArtifactHandle: beforeHandle,
-          comparisonExecution, isCurrentOperation, isCurrentAlert, legendFactsDrawn: startLegendFactsDraw(drawing)
+          comparisonExecution, isCurrentOperation, isCurrentAlert, legendFactsDrawn: startLegendFactsDraw(drawing),
+          onRingsAdopted: intentHooks.ringsAdopted
         });
       };
       outcome = typeof runGeneratedArtifactReplacement === 'function'
@@ -5861,16 +5947,15 @@ export const createRunAnalysis = ({
               shouldCommit: (result) => result?.status === 'ok',
               // A Generate that replaced a source removes the per-feature edits
               // it no longer resolves (Q3 = A), and every Generate moves the rows
-              // of the records whose key changed (OV-1949, DESIGN A2). They are
-              // draft intent, not part of the Result, so Undo and Redo restore
-              // them, and the removal count, with this step: the per-feature
-              // edits, strokes, and rules through the artifact handle, the
-              // placements and annotation sets through this checkpoint.
-              captureIntentCheckpoint: () => captureGenerateIntent(drawing, featureEditRemovalCount),
-              // The checkpoint is what `captureIntentCheckpoint` above returned.
-              restoreIntentCheckpoint: (/** @type {GenerateIntentCheckpoint} */ checkpoint) => restoreGenerateIntent(
-                drawing, featureEditRemovalCount, checkpoint
-              ),
+              // of the records whose key changed (OV-1949, DESIGN A2); a Generate
+              // that searched rings adopts them (their series keys, stack rows and
+              // replayed tables, OV-2445). They are draft intent, not part of the
+              // Result, so Undo and Redo restore them, and the removal count, with
+              // this step: the per-feature edits, strokes, and rules through the
+              // artifact handle, the placements, annotation sets and the rings the
+              // adoption changed through this checkpoint (`generateIntentHooks`).
+              captureIntentCheckpoint: intentHooks.captureIntentCheckpoint,
+              restoreIntentCheckpoint: intentHooks.restoreIntentCheckpoint,
               onCheckpointCapture: onGeneratedArtifactCheckpointCapture,
               restoreAppliedArtifact: async (beforeHandle) => {
                 historyRecovery = 'restore-failed';
@@ -6394,7 +6479,18 @@ export const createRunAnalysis = ({
         decorationContinuity,
         mode: canonical.renderRequest.mode,
         kind: 'reflow',
-        shouldAdmit: paint.shouldAdmit,
+        // Nor is a Result whose editor intent changed while it ran (any value the request read): an Undo asks for
+        // no rerender when the shown Result draws what it restores, so this one runs again (OV-3845, OV-4000). A
+        // record rotation or an alignment Apply does not ask: History refuses an Undo while it runs, and an edit
+        // made meanwhile asks for its own rerender, which runs after it. A Feature visibility table the page
+        // rejects changes nothing, as for the projection, so it does not make the Result stale; the admission
+        // waits for the verdict on a table typed meanwhile (`visibilityTableRejected`).
+        settleAdmission: () => {
+          const rejected = visibilityTableRejected();
+          return typeof rejected === 'boolean' ? null : rejected;
+        },
+        shouldAdmit: () => paint.shouldAdmit()
+          && committedEditorIntentIsCurrent(canonical, { visibilityRejected: visibilityTableRejected() === true }),
         prepareCommit: prepareReflowResultCommit,
         prepareCommitInput: {
           featureColorOverrides: drawing.featureColorOverrides,

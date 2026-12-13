@@ -1,11 +1,9 @@
 #!/usr/bin/env python
 # coding: utf-8
 
-import copy
 import os
 import logging
 from contextlib import contextmanager
-from dataclasses import dataclass
 from collections import Counter
 from collections.abc import Iterator, Sequence, Set as AbstractSet
 from itertools import islice
@@ -13,7 +11,6 @@ import codecs
 from typing import Callable, List, Dict, Literal
 
 from Bio import SeqIO
-from Bio.SeqIO.InsdcIO import _insdc_location_string
 from Bio.Seq import Seq
 from Bio.SeqFeature import CompoundLocation, SeqFeature
 from Bio.SeqRecord import SeqRecord
@@ -37,7 +34,7 @@ from ..exceptions import GbdrawError, InputFileError, ParseError, ValidationErro
 from gbdraw.core.base_counts import NUCLEOTIDE, NUCLEOTIDE_CODES, PROTEIN, PROTEIN_CODES
 from gbdraw.core.sequence_spans import sequence_spans
 from gbdraw.core.record_metadata import (
-    _copy_source_feature_identity, _feature_source_index_map, _read_coord_map, _source_period, location_fits_record,
+    _copy_source_feature_identity, _feature_source_index_map,
 )
 from gbdraw.features.source import SourceFeatureCatalog, capture_source_features
 
@@ -608,109 +605,6 @@ def feature_types_left_out(
     return tuple(sorted(counts.items()))
 
 
-# The qualifiers that name a feature left out of its record, the first one it has.
-_FEATURE_NAME_QUALIFIERS = ("locus_tag", "gene", "label", "product")
-
-
-@dataclass(frozen=True)
-class FeatureOutsideRecord:
-    """A feature left out because it does not fit in its record (``location_fits_record``)."""
-
-    feature_type: str
-    # Its first ``locus_tag``, ``gene``, ``label`` or ``product``, if it has one.
-    name: str | None
-    # Its location as a GenBank file writes it: strands, partial ends and fuzzy positions included.
-    location: str
-    # The bases of its parts as the record reads them, 1-based and inclusive, in the coordinates of the record it was
-    # left out of. Where that record is read over the origin, a part that starts in it and runs past its end gives two
-    # spans, to the end and on from base 1 (at most the whole record); any other part is as written, and may lie past
-    # the end. That record is never a crop: a crop keeps only what lies in it.
-    spans: tuple[tuple[int, int], ...]
-
-
-def _spans_as_read(start: int, end: int, length: int, *, over_origin: bool) -> tuple[tuple[int, int], ...]:
-    if over_origin and start <= length < end:
-        return (start, length), (1, min(end - length, length))
-    return ((start, end),)
-
-
-def _feature_outside_record(feature: SeqFeature, length: int, *, over_origin: bool) -> FeatureOutsideRecord:
-    qualifiers = feature.qualifiers or {}
-    names = (str(value) for key in _FEATURE_NAME_QUALIFIERS for value in qualifiers.get(key, ())[:1])
-    return FeatureOutsideRecord(
-        str(feature.type), next(names, None), _insdc_location_string(feature.location, length),
-        tuple(
-            span for part in feature.location.parts
-            for span in _spans_as_read(int(part.start) + 1, int(part.end), length, over_origin=over_origin)
-        ),
-    )
-
-
-@dataclass(frozen=True)
-class FittedRecord:
-    """A record with only the features that fit in it (``fit_features_to_record``)."""
-
-    record: SeqRecord
-    # The features left out, in source order: first those a fit left out of the record this one was cut from.
-    outside: tuple[FeatureOutsideRecord, ...]
-
-
-# The features a fit left out of a record (``FittedRecord.outside``), carried by the record and by every crop of it,
-# so a later fit of a crop made before drawing (``apply_region_specs``) still names them (OV-3867). It lives only in
-# memory: no writer saves it, and the planned records returned to the caller carry it.
-FEATURES_OUTSIDE_RECORD_ANNOTATION = "gbdraw_features_outside_record"
-
-
-def _features_left_out_before(record: SeqRecord) -> tuple[FeatureOutsideRecord, ...]:
-    carried = record.annotations.get(FEATURES_OUTSIDE_RECORD_ANNOTATION, ())
-    if isinstance(carried, tuple) and all(isinstance(item, FeatureOutsideRecord) for item in carried):
-        return carried
-    return ()
-
-
-def fit_features_to_record(record: SeqRecord, *, over_origin: bool) -> FittedRecord:
-    """``record`` with only the features that fit in it, and the features left out (OV-3678, OV-3724).
-
-    The one owner of whether a feature fits its record (``location_fits_record``): a record is planned through it
-    before any crop, so no drawing, label, legend or analysis reads a feature outside its record. ``over_origin`` is
-    true for a record drawn as a circle: there a part that starts in the record and runs past its end is a span over
-    the origin (GFF3 writes one so), kept as written; Linear draws it as the join it is (``location_over_origin``).
-    On any other record such a part does not fit. A record whose features all fit is returned as it is. Otherwise
-    the kept features are copies that carry their source identity (index, location facts and hash), as the GFF3 type
-    filter's copies do, so edits and colors still find each one. The record keeps the features left out
-    (``FEATURES_OUTSIDE_RECORD_ANNOTATION``), and so do its crops, so a fit of one names them too.
-    """
-
-    before = _features_left_out_before(record)
-    length = len(record.seq)
-    outside = [
-        feature for feature in record.features
-        if feature.location is not None
-        and not location_fits_record(feature.location.parts, length, over_origin=over_origin)
-    ]
-    if not outside:
-        return FittedRecord(record, before)
-    left_out = {id(feature) for feature in outside}
-    indexes = _feature_source_index_map(record.features)
-    base, step = _read_coord_map(record)
-    period = _source_period(record)
-
-    def carried(feature: SeqFeature) -> SeqFeature:
-        kept = copy.copy(feature)
-        _copy_source_feature_identity(
-            feature, kept, index=indexes[id(feature)], coord_base=base, coord_step=step, period=period,
-        )
-        if getattr(feature, "sub_features", None):
-            kept.sub_features = [carried(sub_feature) for sub_feature in feature.sub_features]
-        return kept
-
-    fitted = copy.copy(record)
-    fitted.features = [carried(feature) for feature in record.features if id(feature) not in left_out]
-    left = before + tuple(_feature_outside_record(feature, length, over_origin=over_origin) for feature in outside)
-    fitted.annotations = {**record.annotations, FEATURES_OUTSIDE_RECORD_ANNOTATION: left}
-    return FittedRecord(fitted, left)
-
-
 @contextmanager
 def _gff_fasta_errors(gff_file: str, fasta_file: str):
     """Report a failure while reading a GFF3/FASTA pair the way every caller expects."""
@@ -921,9 +815,6 @@ __all__ = [
     "merge_gff_fasta_records",
     "scan_features_recursive",
     "feature_types_left_out",
-    "FeatureOutsideRecord",
-    "FittedRecord",
-    "fit_features_to_record",
     "filter_features_by_type",
 ]
 

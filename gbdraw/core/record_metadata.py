@@ -416,13 +416,26 @@ def _carry_source_location(
     carried = _carried_source_location(source)
     setattr(target, _SOURCE_FEATURE_LOCATION_ATTR, _CarriedSourceLocation(
         getattr(target, "location", None),
-        carried.parts if carried is not None else _mapped_feature_location_parts(
-            source, coord_base=coord_base, coord_step=coord_step, period=period,
-        ),
+        _source_location_parts(source, coord_base=coord_base, coord_step=coord_step, period=period),
         carried.anchor_profile if carried is not None else _location_anchor_profile(
             getattr(source, "location", None), coord_step=coord_step,
         ),
     ))
+
+
+def _source_location_parts(
+    feature: object, *, coord_base: int, coord_step: int, period: int | None
+) -> tuple[tuple[int, int, int | None], ...]:
+    """The source parts ``feature`` stands for: those carried for its location, else its location mapped through
+    ``coord_base``, ``coord_step`` and ``period`` (its record's coordinate map). A transformation carries them onto
+    each copy of ``feature`` (``_carry_source_location``), so a copy carries ``feature``'s parts while it stays at
+    the place it was copied to, and the parts of its own place once its location was settled
+    (``_settle_source_location``)."""
+
+    carried = _carried_source_location(feature)
+    if carried is not None:
+        return carried.parts
+    return _mapped_feature_location_parts(feature, coord_base=coord_base, coord_step=coord_step, period=period)
 
 
 def _settle_source_location(feature: object, record: object) -> None:
@@ -612,11 +625,16 @@ def location_fits_record(parts: Iterable[Location], length: int, *, over_origin:
 
     Each part lies in the record. On a record drawn as a circle (``over_origin``) a part may also start in the
     record and run past its end, covering at most all of it: the GFF3 way to write a span over the origin, which
-    :func:`location_over_origin` writes as the join it is. A part that starts outside the record, is longer than it,
-    or runs past the end of a record not drawn as a circle cannot be drawn on it.
+    :func:`location_over_origin` writes as the join it is; or, the location once reversed (a reversal writes
+    ``81..110`` on 100 bp as ``[-10:20]``), every part may start before the origin and end in the record, so a
+    reversed record fits as the record it was reversed from (OV-4143). A part that starts outside the record
+    otherwise, is longer than it, or runs past the end of a record not drawn as a circle cannot be drawn on it.
     """
 
-    return all(_part_fits(int(part.start), int(part.end), length, over_origin) for part in parts)
+    spans = [(int(part.start), int(part.end)) for part in parts]
+    return all(_part_fits(start, end, length, over_origin) for start, end in spans) or over_origin and all(
+        _part_fits(length - end, length - start, length, True) for start, end in spans
+    )
 
 
 def location_on_one_turn(location: Location, length: int) -> Location:
@@ -668,10 +686,9 @@ def location_over_origin(location: Location, length: int) -> Location:
     angles in one arc, never see this form."""
 
     spans = [(int(part.start), int(part.end)) for part in location.parts]
-    if all(0 <= start and end <= length for start, end in spans):
-        return location
-    as_written = location_fits_record(location.parts, length, over_origin=True)
-    if not (as_written or all(_part_fits(length - end, length - start, length, True) for start, end in spans)):
+    if all(0 <= start and end <= length for start, end in spans) or not location_fits_record(
+        location.parts, length, over_origin=True,
+    ):
         return location
     return location_on_one_turn(location, length)
 

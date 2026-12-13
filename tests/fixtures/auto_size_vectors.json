@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "description": "autoHints pin the Web Auto hints of the scale interval and the sliding window at every length-tier edge (the Web reads Python's tiers). Auto sizes and the region-drawing size rule, shared by gbdraw.auto_sizes (tests/test_region_drawing.py) and the Web region dialog. Setting keys are those of gbdraw.auto_sizes.auto_setting_values: config override paths without .short/.long, the options window/step/depth_window/depth_step, and circularSlot.<slot>.width. Numbers compare within 1e-9. recordValues list the Auto values each record of a drawing draws with (gbdraw.auto_sizes.record_auto_values): a Circular record at its own length; auto_setting_values lists such a setting only when every record takes the same value, and the Web hint shows one value only then. autoValues and adaptations are the worked examples A-C of the multi-drawing design (region part, section 3.4) plus edge cases; regions use the 16,569 bp human mtDNA record NC_012920. gcAxisTickFonts pin the Auto tick font of a Circular GC content axis beside a depth axis (auto_setting_values with show_depth and the track thicknesses, the Web's GC 'Tick Font Size' note): a Percent axis takes the font of a depth axis drawn with ticks: that of the first Depth row the stack draws, its series' own font when it has one (depthTracks, by series index), sized from the row's width when Use custom stack is on (circularDepthSlots, in stack order; trackThicknessPx.depth is then the unused Depth Width shortcut). objects.depth.tick_font_size is the Auto value of the drawing's own Depth tick font setting: the size of the width of series 0's first row. seriesAutoTickFontSize is the Auto value of series 0's own Tick Font Size field (the Web's depthTickFont): the font a series without its own draws in, the drawing's Depth tick font when it has one (DepthConfigurator), else that size.",
+  "description": "autoHints pin the Web Auto hints of the scale interval and the sliding window at every length-tier edge (the Web reads Python's tiers). Auto sizes and the region-drawing size rule, shared by gbdraw.auto_sizes (tests/test_region_drawing.py) and the Web region dialog. Setting keys are those of gbdraw.auto_sizes.auto_setting_values: config override paths without .short/.long, the options window/step/depth_window/depth_step, and circularSlot.<slot>.width. Numbers compare within 1e-9. recordValues list the Auto values each record of a drawing draws with (gbdraw.auto_sizes.record_auto_values): a Circular record at its own length, every record of one circle at the circle's lengths; auto_setting_values lists such a setting only when every record takes the same value, and the Web hint shows one value only then. oneCircle (gapDegrees, minLength) draws the records one after another on one circle (gbdraw.layout.record_units.circle_lengths): its GC content and skew windows and its feature density window follow the bases it draws (not its display length), its size class its display length (records and gaps), its scale interval its longest drawn record, and its circularSlot widths the one-circle track widths (gbdraw.auto_sizes.one_circle_track_ratio_factors: the GC content row at half its usual width, which the other plot rows follow). featureDensity lists the (window, step) each record's feature density track draws with when the track and the drawing set none (gbdraw.auto_sizes.feature_density_windows: the diagram's longest record; one circle: its GC content window), which the Web's Feature density Window and Step notes show. oneCircleLengths pin circle_lengths: drawnBases, displayLength and scaleLength, null where one circle refuses the records (none drawn). autoValues and adaptations are the worked examples A-C of the multi-drawing design (region part, section 3.4) plus edge cases; regions use the 16,569 bp human mtDNA record NC_012920. gcAxisTickFonts pin the Auto tick font of a Circular GC content axis beside a depth axis (auto_setting_values with show_depth and the track thicknesses, the Web's GC 'Tick Font Size' note): a Percent axis takes the font of a depth axis drawn with ticks: that of the first Depth row the stack draws, its series' own font when it has one (depthTracks, by series index), sized from the row's width when Use custom stack is on (circularDepthSlots, in stack order; trackThicknessPx.depth is then the unused Depth Width shortcut). objects.depth.tick_font_size is the Auto value of the drawing's own Depth tick font setting: the size of the width of series 0's first row. seriesAutoTickFontSize is the Auto value of series 0's own Tick Font Size field (the Web's depthTickFont): the font a series without its own draws in, the drawing's Depth tick font when it has one (DepthConfigurator), else that size.",
   "autoValues": [
     {
       "name": "A source: 5 Mb genome, Circular (long)",
@@ -160,6 +160,10 @@
       "recordValues": [
         {"window": 1000, "step": 100, "depth_window": 100, "depth_step": 10, "objects.scale.interval": 5000},
         {"window": 500, "step": 50, "depth_window": 100, "depth_step": 5, "objects.scale.interval": 1000}
+      ],
+      "featureDensity": [
+        {"window": 1000, "step": 100},
+        {"window": 1000, "step": 100}
       ]
     },
     {
@@ -174,6 +178,125 @@
       "recordValues": [
         {"window": 1000, "step": 100, "depth_window": 100, "depth_step": 10, "objects.scale.interval": 10000},
         {"window": 1000, "step": 100, "depth_window": 100, "depth_step": 10, "objects.scale.interval": 10000}
+      ],
+      "featureDensity": [
+        {"window": 1000, "step": 100},
+        {"window": 1000, "step": 100}
+      ]
+    },
+    {
+      "name": "One circle of a 50 kb and a 5 kb record: both take the circle's windows and its longest record's interval",
+      "mode": "circular",
+      "recordLengths": [50000, 5000],
+      "oneCircle": {"gapDegrees": 1.0, "minLength": 1000},
+      "expected": {
+        "labels.font_size": 14,
+        "window": 1000,
+        "step": 100,
+        "objects.scale.interval": 5000,
+        "circularSlot.features.width": 37.05,
+        "circularSlot.gc_content.width": 37.05,
+        "circularSlot.gc_skew.width": 74.1,
+        "circularSlot.depth.width": 18.525,
+        "objects.depth.tick_font_size": 5.0
+      },
+      "recordValues": [
+        {"window": 1000, "step": 100, "depth_window": 100, "depth_step": 10, "objects.scale.interval": 5000},
+        {"window": 1000, "step": 100, "depth_window": 100, "depth_step": 10, "objects.scale.interval": 5000}
+      ],
+      "featureDensity": [
+        {"window": 1000, "step": 100},
+        {"window": 1000, "step": 100}
+      ]
+    },
+    {
+      "name": "One circle of a 5 kb and a 3 kb record: the windows follow its 8,000 drawn bases, not its 8,046 bp axis",
+      "mode": "circular",
+      "recordLengths": [5000, 3000],
+      "oneCircle": {"gapDegrees": 1.0, "minLength": 1000},
+      "expected": {
+        "labels.font_size": 14,
+        "window": 800,
+        "step": 80,
+        "objects.scale.interval": 1000
+      },
+      "recordValues": [
+        {"window": 800, "step": 80, "depth_window": 100, "depth_step": 8, "objects.scale.interval": 1000},
+        {"window": 800, "step": 80, "depth_window": 100, "depth_step": 8, "objects.scale.interval": 1000}
+      ],
+      "featureDensity": [
+        {"window": 800, "step": 80},
+        {"window": 800, "step": 80}
+      ]
+    },
+    {
+      "name": "One circle of a 600 kb and a 500 kb record: the 1.1 Mbp circle draws the 10 kbp window",
+      "mode": "circular",
+      "recordLengths": [600000, 500000],
+      "oneCircle": {"gapDegrees": 1.0, "minLength": 1000},
+      "expected": {
+        "labels.font_size": 8,
+        "window": 10000,
+        "step": 1000,
+        "depth_window": 1000,
+        "depth_step": 100,
+        "objects.scale.interval": 50000,
+        "circularSlot.features.width": 18.525,
+        "circularSlot.gc_content.width": 37.05,
+        "circularSlot.gc_skew.width": 74.1,
+        "circularSlot.depth.width": 18.525,
+        "objects.gc_content.tick_font_size": 8.0
+      },
+      "recordValues": [
+        {"window": 10000, "step": 1000, "depth_window": 1000, "depth_step": 100, "objects.scale.interval": 50000},
+        {"window": 10000, "step": 1000, "depth_window": 1000, "depth_step": 100, "objects.scale.interval": 50000}
+      ],
+      "featureDensity": [
+        {"window": 10000, "step": 1000},
+        {"window": 10000, "step": 1000}
+      ]
+    },
+    {
+      "name": "One circle of 40,000 and 34,900 bp: the gaps take its 75,320 bp axis to the long size class",
+      "mode": "circular",
+      "recordLengths": [40000, 34900],
+      "oneCircle": {"gapDegrees": 1.0, "minLength": 1000},
+      "expected": {
+        "labels.font_size": 8,
+        "objects.axis.circular.stroke_width": 1,
+        "circularSlot.features.width": 18.525
+      }
+    },
+    {
+      "name": "Circular canvas of 40,000 and 34,900 bp: each record is short",
+      "mode": "circular",
+      "recordLengths": [40000, 34900],
+      "expected": {
+        "labels.font_size": 14,
+        "objects.axis.circular.stroke_width": 3,
+        "circularSlot.features.width": 37.05
+      }
+    },
+    {
+      "name": "One circle leaves out a 500 bp record under its minimum length: the drawn 55,000 bp set the values",
+      "mode": "circular",
+      "recordLengths": [50000, 5000, 500],
+      "oneCircle": {"gapDegrees": 1.0, "minLength": 1000},
+      "expected": {
+        "labels.font_size": 14,
+        "window": 1000,
+        "step": 100,
+        "objects.scale.interval": 5000
+      },
+      "recordValues": [
+        {"window": 1000, "step": 100, "depth_window": 100, "depth_step": 10, "objects.scale.interval": 5000},
+        {"window": 1000, "step": 100, "depth_window": 100, "depth_step": 10, "objects.scale.interval": 5000},
+        {"window": 1000, "step": 100, "depth_window": 100, "depth_step": 10, "objects.scale.interval": 5000}
+      ],
+      "featureDensity": [
+        {"window": 1000, "step": 100},
+        {"window": 1000, "step": 100},
+        {"window": 1000, "step": 100}
       ]
     },
     {
@@ -351,7 +474,28 @@
           {"setting": "circularSlot.features.width", "explicit": 30, "sourceAuto": 18.525, "targetAuto": 37.05}
         ]
       }
+    },
+    {
+      "name": "One record of a one-circle drawing: the circle's 10 kbp window was Auto there, the record's is 1 kbp",
+      "source": {"mode": "circular", "recordLengths": [600000, 500000], "oneCircle": {"gapDegrees": 1.0, "minLength": 1000}},
+      "target": {"mode": "circular", "recordLengths": [600000]},
+      "explicit": {"window": 5000, "step": 500},
+      "expected": {
+        "kept": {},
+        "reset": [
+          {"setting": "window", "explicit": 5000, "sourceAuto": 10000, "targetAuto": 1000},
+          {"setting": "step", "explicit": 500, "sourceAuto": 1000, "targetAuto": 100}
+        ]
+      }
     }
+  ],
+  "oneCircleLengths": [
+    {"lengths": [50000, 5000], "gapDegrees": 1.0, "minLength": 1000, "expected": {"drawnBases": 55000, "displayLength": 55308, "scaleLength": 50000}},
+    {"lengths": [40000, 34900], "gapDegrees": 1.0, "minLength": 1000, "expected": {"drawnBases": 74900, "displayLength": 75320, "scaleLength": 40000}},
+    {"lengths": [50000, 5000, 500], "gapDegrees": 1.0, "minLength": 1000, "expected": {"drawnBases": 55000, "displayLength": 55308, "scaleLength": 50000}},
+    {"lengths": [50000, 5000], "gapDegrees": 1.0, "minLength": 5000, "expected": {"drawnBases": 55000, "displayLength": 55308, "scaleLength": 50000}},
+    {"lengths": [7, 3], "gapDegrees": 0.0, "minLength": 0, "expected": {"drawnBases": 10, "displayLength": 10, "scaleLength": 7}},
+    {"lengths": [500, 400], "gapDegrees": 1.0, "minLength": 1000, "expected": null}
   ],
   "autoHints": [
     {"mode": "circular", "length": 1, "scaleInterval": 1000, "window": 1, "step": 1, "depthWindow": 100, "depthStep": 1},

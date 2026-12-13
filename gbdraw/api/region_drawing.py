@@ -71,6 +71,7 @@ from gbdraw.analysis.depth_tracks import DepthTrackStyle, depth_track_config
 from gbdraw.auto_sizes import (
     ADAPTABLE_SETTINGS,
     AutoValue,
+    CircleLengths,
     DrawnDepthRow,
     DrawnExtent,
     SettingAdaptation,
@@ -91,6 +92,7 @@ from gbdraw.io.colors import read_color_table
 from gbdraw.io.record_select import RecordSelector
 from gbdraw.io.regions import RecordWindow, window_drawn_reverse
 from gbdraw.layout.record_placement import parse_record_row_position
+from gbdraw.layout.record_units import circle_lengths
 from gbdraw.layout.similarity_alignment import (
     AlignmentDecisionStatus,
     AlignmentRecordDecision,
@@ -543,12 +545,17 @@ def derive_from_source(
         depth_rows=_drawn_depth_rows(options, source_tracks, cfg, source_mode),
         density_window_settings=_drawn_density_window_settings(options, source_mode),
         separate_records=isinstance(source, CircularBatchRequest),
+        circle=_drawn_circle(
+            source.layout if isinstance(source, CircularDiagramRequest) else None,
+            tuple(len(record) for record in collection.records),
+        ),
     )
     target_extent = DrawnExtent(
         target_mode,
         derived.lengths,
         depth_rows=_drawn_depth_rows(options, depth_tracks, cfg, target_mode),
         density_window_settings=_drawn_density_window_settings(options, target_mode),
+        circle=_drawn_circle(derived.layout if target_mode == "circular" else None, derived.lengths),
     )
     # The source record each drawn unit comes from, by its index there: each record compares its own Auto windows.
     record_sources: list[int | None] = [None] * len(derived.lengths)
@@ -862,6 +869,14 @@ def _drawn_depth_rows(
         width = None if slot.width is None or depth_width else slot.width.resolve(cfg.canvas.circular.radius)
         rows.append(DrawnDepthRow(axis, track_index, width, depth_width))
     return tuple(rows)
+
+
+def _drawn_circle(layout: object, lengths: Sequence[int]) -> CircleLengths | None:
+    """The circle a Circular drawing of ``layout`` draws its records of ``lengths`` on, whose lengths its Auto values
+    follow: None unless the layout draws them one after another on one circle (or the circle cannot be drawn)."""
+    if not isinstance(layout, CircularMultiRecordOptions) or layout.record_layout != "one_circle":
+        return None
+    return circle_lengths(lengths, gap_degrees=layout.one_circle_gap_degrees, min_length_bp=layout.one_circle_min_length)
 
 
 def _drawn_density_window_settings(options: _ModeDiagramOptions, mode: DrawingMode) -> tuple[str, ...]:

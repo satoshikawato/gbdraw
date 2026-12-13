@@ -149,12 +149,16 @@ value, and a length range), or gives the percentage of the window they
 cover. A feature split into parts counts once. Windows go round the origin of a
 circular record and stop at the ends of a linear one. A track that sets no
 window and step of its own takes the figure's window and step when they are
-set, else the automatic window and step of the longest record in the figure,
-so that the records of one figure share one window. A `heatmap` track
+set, else the automatic window and step of the longest record in the figure
+(on one circle, of all the bases the circle draws), so that the records of one
+figure share one window. A `heatmap` track
 is one band of colored cells with a gradient row in the Legend; a `histogram`
 track draws like a depth series. With no track list, each track gets a row after
 the features; a track list draws only the tracks its `feature_density` slots
-name. See [`--feature_density_table`](../CLI_Reference.md#--feature_density_table)
+name. A track with `empty=omit` (Web: **Leave out when no feature matches**)
+is left out of a figure in which no feature of the drawn records matches it,
+with its slot and its Legend row; when one record of the figure matches, the
+track is drawn on every record of the figure. See [`--feature_density_table`](../CLI_Reference.md#--feature_density_table)
 for the track words and columns.
 
 An annotation renderer draws one named `set_id`, not every row in an annotation
@@ -388,6 +392,22 @@ kept. It can enlarge the canvas by up to about 24 px and adds about 1 to 8 s to
 the drawing of a repaired map. Records the repair does not change are not
 affected.
 
+If a record's horizontal Circular labels still overlap or have crossing leader
+lines after the repair, gbdraw tries placing them again, packed along the
+ellipse the labels are placed on and in genome order. It first keeps every
+label on the half of the circle that holds its feature; if that does not fit,
+it moves the run of labels at 12 or 6 o'clock to the other side. Of those
+arrangements, built in order of how few labels they move, it tries the first
+one with the fewest crossing leader lines. Two packed labels on one text line
+stay at least one character apart (1 em of the largest label font on that
+side), also after the later adjustments. The packed layout is drawn only if it
+leaves no overlapping labels and no crossing leader lines; otherwise the record
+keeps its first layout and the rules below apply. A record whose first layout
+has no overlaps or crossings is never packed. With a set figure width or
+height, gbdraw finds the size with the first layout and finds it again with
+packing only if that figure does not fit, so such a figure can take about
+twice as long to draw.
+
 - If any labels overlap, or radial labels need more room than the circular
   tracks leave, nothing is drawn. The command line prints `ERROR:` with the
   message and exits with status 1. Python raises `LabelsDoNotFitError`, a
@@ -415,13 +435,13 @@ drawing the whole figure again. The rows depend on which labels do not fit:
 | outward, both directions | `--outer_label_x_radius_offset` and `--outer_label_y_radius_offset` together, in steps of 0.025, up to 2 | outer labels |
 | outward, vertical only | `--outer_label_y_radius_offset`, in steps of 0.025, up to 2 | outer labels |
 | outward, horizontal only | `--outer_label_x_radius_offset`, in steps of 0.025, up to 2 | outer labels |
-| smaller font | `--label_font_size`, in steps of 0.5 pt, down to 6 pt | all labels |
+| smaller font | `--label_font_size`, in steps of 0.5 px, down to 6 px | all labels |
 | tighter rows | `--circular_label_spacing`: 2.5, 2, 1.5, 1, 0.5, 0.25, or 0.1 px, below the current value | outer labels |
-| combination | the font reduced by half the smaller-font change (at least 0.5 pt), with the smallest Y offset that then fits | outer labels |
+| combination | the font reduced by half the smaller-font change (at least 0.5 px), with the smallest Y offset that then fits | outer labels |
 | all labels outside | `--labels out` | records with inner labels, in either placement |
 | radial labels | `--label_placement radial` | inner and embedded labels |
 | separate overlapping features | `--resolve_overlaps` | labels drawn on features that are drawn on top of each other, Circular and Linear |
-| smaller definition font | `--definition_font_size`, in steps of 0.5 pt, down to 6 pt | the Circular definition text over a track, when the figure is drawn |
+| smaller definition font | `--definition_font_size`, in steps of 0.5 px, down to 6 px | the Circular definition text over a track, when the figure is drawn |
 | narrow the inside tracks | `--center_reserved_radius`: the radius the definition needs on one line, rounded up to 0.01 px | the Circular definition text over a track whose band it enters, when the figure is drawn and no center reserved radius is set |
 
 Each row gives the mildest value that fits, or says that none fits within its
@@ -442,7 +462,7 @@ order and first selects a row that fits, when there is one. With several
 records, one value must fit every record. The outer-label rows do not move
 inner, embedded, or radial labels. The combination halves the drop to the
 font size the smaller-font row offers when that row fits without a note,
-else the drop to 6 pt. For inner, embedded, or radial labels,
+else the drop to 6 px. For inner, embedded, or radial labels,
 the switches are tried first; the smaller font is then the first font size,
 going down from the current one, at which the labels fit; when that size
 keeps a region label warning, the row goes on down to the first size whose
@@ -617,7 +637,7 @@ ellipse the labels are placed on. Radial and embedded labels are not counted.
 The estimate assumes every label sits on the ellipse; a label box is counted
 with the same 1 px and 0.1 px margins as the check above.
 
-- **Over 1.5 times, and no single fix makes room:** when even 6 pt labels, both
+- **Over 1.5 times, and no single fix makes room:** when even 6 px labels, both
   outer offsets at 2 (outer labels), or all labels outside (inner labels) would
   still need more than the room there is, gbdraw does not place the labels and
   searches no fix. Nothing is drawn: the command line prints `ERROR:` with the
@@ -625,7 +645,7 @@ with the same 1 px and 0.1 px margins as the check above.
   room they need, then the ways to make room (label fewer features with
   `--label_blacklist` or `--label_whitelist`, shorten the label text with
   `--qualifier_priority`, use a smaller `--label_font_size` unless the labels
-  are already 6 pt or smaller, or draw a Linear map), and exits with status 1.
+  are already 6 px or smaller, or draw a Linear map), and exits with status 1.
   The other records of a multi-record figure are still placed and checked, and
   every record that does not fit is named. Python raises `LabelsDoNotFitError`
   with no rows (`report.rows` is empty, `row_search` is `None`); each record that
@@ -641,7 +661,7 @@ with the same 1 px and 0.1 px margins as the check above.
 
 When the labels of a Circular map are placed and searched and every row is
 `not_found`, gbdraw names the same ways to make room for their outer and inner
-labels (again without a smaller font at 6 pt): the command line prints
+labels (again without a smaller font at 6 px): the command line prints
 `To make room:` and the ways after `No single change of the label settings
 fits this map.`, and the **Labels do not fit** dialog lists them under the rows
 once every row is computed. The rows, the search time, and the drawing do not

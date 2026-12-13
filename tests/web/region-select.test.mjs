@@ -341,6 +341,28 @@ test('while an action of the selection runs, every action of its popup is disabl
   assert.equal(owner.popup.value.busy, false);
 });
 
+// The dialog's open settles only when its derive is shown; a popup closed then reappeared behind a Cancel for up to
+// one derive (OV-4200 review). The popup shows no status of these two actions, so nothing is lost by closing first.
+test('Copy to another drawing… and Find in other files close the Region popup as their dialog opens, on its region', async () => {
+  for (const [action, port] of [['newDrawing', 'newDrawingFromRegion'], ['findInFiles', 'findInOtherFiles']]) {
+    const dialogOpen = deferred();
+    const events = [];
+    const { owner, opened } = openPopup({
+      [port]: (region) => { events.push(['open', region]); return dialogOpen.promise; },
+      closeRegionPopup: () => events.push(['close'])
+    });
+    events.length = 0; // a drag closes any open popup before it opens its own
+    const { recordKey, source } = opened[0].selection;
+    const opening = owner[action]();
+    await Promise.resolve();
+    assert.deepEqual(events, [['close'], ['open', { recordKey, start: source.start, end: source.end }]],
+      `${action}: the popup closes before the dialog's open settles`);
+    dialogOpen.resolve('opened');
+    assert.equal(await opening, 'opened');
+    assert.equal(events.length, 2, `${action}: closed once`);
+  }
+});
+
 test('Add to annotation set that fails shows the normalized error under its button, tagged with its operation (OV-2562)', async () => {
   const { normalizeUserFacingError } = await import('../../gbdraw/web/js/utils/error-normalization.js');
   const { errorText } = await import('../../gbdraw/web/js/utils/error-text.js');

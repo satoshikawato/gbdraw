@@ -271,6 +271,48 @@ export const runWhenPrepared = (state, preparations, commit, stale = () => undef
  */
 export const visibilityTableError = (outcome) => (typeof outcome === 'object' ? outcome.error : undefined);
 
+// A visibility rule table as Python reads it, in table order.
+/** @param {readonly FeatureVisibilityRule[]} rules */
+const visibilityDraft = (rules) => rules.map((rule) => ({
+  recordId: rule.recordId, featureType: rule.featureType, qualifier: rule.qualifier,
+  value: rule.value, action: rule.action
+}));
+
+/** @typedef {boolean | RuleTableRejection} VisibilityOutcome */
+// The verdict of the newest evaluation of a visibility rule table: the table
+// (its rows as JSON) and what the evaluation resolved to, or its promise
+// while it runs. `record` keeps an evaluation of the table `prepareDrawn`
+// sends; `rejected` says whether Python rejects the table the drawing holds
+// now (`rules`), as that newest evaluation answers: a promise while it runs,
+// false for a table no evaluation read. It evaluates nothing. `draft` is the
+// table the drawing holds now, as Python reads it.
+/** @param {{ visibilityRules: () => readonly FeatureVisibilityRule[] }} drawing */
+const createVisibilityVerdict = ({ visibilityRules: rules }) => {
+  /** @type {{ table: string, outcome: VisibilityOutcome | Promise<VisibilityOutcome> }} */
+  let newest = { table: '[]', outcome: true };
+  const draft = () => visibilityDraft(rules());
+  return {
+    draft,
+    /** @param {ReturnType<typeof visibilityDraft>} draft @param {Promise<VisibilityOutcome>} outcome */
+    record: (draft, outcome) => {
+      const table = JSON.stringify(draft);
+      newest = { table, outcome };
+      void outcome.then((settled) => {
+        if (newest.outcome === outcome) newest = { table, outcome: settled };
+      });
+      return outcome;
+    },
+    /** @returns {boolean | Promise<boolean>} */
+    rejected: () => {
+      const { table, outcome } = newest;
+      if (table !== JSON.stringify(draft())) return false;
+      return outcome instanceof Promise
+        ? outcome.then((settled) => Boolean(visibilityTableError(settled)))
+        : Boolean(visibilityTableError(outcome));
+    }
+  };
+};
+
 /**
  * @typedef {object} RulePreparationOptions
  * @property {Pick<WebState, 'activeDrawing' | 'biologicalFeatures' | 'extractedFeatures' | 'mode' | 'results'
@@ -340,6 +382,9 @@ export const ruleTargets = ({ extractedFeatures, biologicalFeatures }) => [...ne
  *   Python's rules for coloring `group.features` as one group over the rule table `rules` and the whole catalog.
  * @property {() => RuleInputsSnapshot} snapshot The inputs the matches depend on.
  * @property {(before: RuleInputsSnapshot) => boolean} isCurrent Whether `before` is still the current inputs.
+ * @property {() => boolean | Promise<boolean>} visibilityTableRejected Whether Generate rejects the visibility rule
+ *   table the drawing holds now, as the newest evaluation of that table answered; a promise while it runs, and false
+ *   for a table no evaluation read.
  * @property {{ value: boolean }} pending
  */
 
@@ -553,21 +598,20 @@ export const createRulePreparation = ({
         return true;
       }).finally(release);
   };
+  // The verdict of the newest evaluation of the visibility rule table (`visibilityTableRejected`).
+  const visibilityVerdict = createVisibilityVerdict({ visibilityRules });
   // The visibility rule matches of every catalog feature. The rules go to
   // Python in table order, so a table Generate rejects (an invalid regex)
   // fails with Generate's error and row: its matches stay unknown, and the
   // preparation resolves to `{ error }`.
   /** @returns {boolean | Promise<boolean | RuleTableRejection>} */
   const prepareVisibility = (view = false) => {
-    const draft = visibilityRules().map((rule) => ({
-      recordId: rule.recordId, featureType: rule.featureType, qualifier: rule.qualifier,
-      value: rule.value, action: rule.action
-    }));
+    const draft = visibilityVerdict.draft();
     if (draft.length === 0) return true;
     const targets = features().filter((feature) => draft.some((rule) => !visibilityRuleKnown(feature, rule)));
     if (targets.length === 0) return true;
     const release = track(view);
-    return Promise.resolve()
+    return visibilityVerdict.record(draft, Promise.resolve()
       .then(() => evaluate({ features: payloadsReading(targets, draft, 'qualifier'), rules: draft, kind: 'visibility' }))
       .then((result) => {
         targets.forEach((feature, index) => {
@@ -578,7 +622,7 @@ export const createRulePreparation = ({
         });
         return true;
       }, (error) => ({ error }))
-      .finally(release);
+      .finally(release));
   };
   // Everything `resolveFeatureDrawn` reads: the visibility rule matches and,
   // for a feature of a type the request does not select, the color rule
@@ -611,6 +655,6 @@ export const createRulePreparation = ({
     synthesisQualifiers);
   return {
     prepare, retain, prepareDrawn, isPrepared, prepareCandidate, synthesizeGroup, snapshot,
-    isCurrent, pending
+    isCurrent, visibilityTableRejected: visibilityVerdict.rejected, pending
   };
 };

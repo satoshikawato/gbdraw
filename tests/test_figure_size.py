@@ -887,7 +887,7 @@ def test_tracks_that_do_not_fit_the_configured_radius_raise_as_before() -> None:
 
 
 def _crowded_map(count: int = 400):
-    """``count`` CDS labels on a 80 kb map. 400 at 16 pt need about 3.7 times the room, so they are not placed."""
+    """``count`` CDS labels on a 80 kb map. 400 at 16 px need about 3.7 times the room, so they are not placed."""
 
     from Bio.Seq import Seq
     from Bio.SeqFeature import FeatureLocation, SeqFeature
@@ -950,7 +950,7 @@ def test_no_fitting_row_at_a_requested_size_offers_a_larger_figure_without_an_es
     )
     auto = LabelFitReport(records=(record,), rows=rows, drawn=False)
     assert format_label_fit_report(auto) == "\n".join([
-        "AP027078.1: 562 outer labels do not fit at 6 pt (30 label pairs overlap, 2 leader pairs cross). "
+        "AP027078.1: 562 outer labels do not fit at 6 px (30 label pairs overlap, 2 leader pairs cross). "
         "Nothing was drawn.",
         "No single change of the label settings fits this map.",
         "To make room:",
@@ -994,7 +994,7 @@ def test_no_fitting_row_at_a_requested_size_offers_a_larger_figure_without_an_es
 
 
 def test_the_fit_steps_with_the_radii_whose_labels_were_placed(monkeypatch: pytest.MonkeyPatch) -> None:
-    """120 labels at 10 pt are placed at the configured radius and not placed below about 128 px (CAPACITY-STOP). A
+    """120 labels at 10 px are placed at the configured radius and not placed below about 128 px (CAPACITY-STOP). A
     radius drawn without them is marked as leaving them out, so the walk stops after two radii with labels instead of
     measuring radii just above 128."""
 

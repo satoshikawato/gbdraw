@@ -24,9 +24,11 @@ const copyModule = async (sourceRelative, targetRelative) => {
 
 await copyModule('gbdraw/web/js/services/session-feature-recovery.js', 'services/session-feature-recovery.js');
 await copyModule('gbdraw/web/js/services/feature-metadata-extraction.js', 'services/feature-metadata-extraction.js');
-// feature-metadata-extraction.js reads the Linear Region fields through record-options.js.
+// feature-metadata-extraction.js reads the Linear Region fields through record-options.js, which reads one circle's
+// lengths through one-circle-layout.js.
 for (const name of ['services/record-options.js', 'services/genbank-header.js', 'services/record-draw-selection.js', 'utils/download-names.js',
-  'services/drawing/feature-edits.js', 'services/drawing/paint.js', 'services/drawing/slice-handle.js', 'utils/reactivity.js']) {
+  'services/drawing/feature-edits.js', 'services/drawing/paint.js', 'services/drawing/slice-handle.js', 'utils/reactivity.js',
+  'services/one-circle-layout.js', 'mode-profiles.js', 'web-ux-profile.js', 'utils/optional-positive-number.js']) {
   await copyModule(`gbdraw/web/js/${name}`, name);
 }
 await copyModule('gbdraw/web/js/services/input-types.js', 'services/input-types.js');
@@ -44,6 +46,9 @@ await copyModule('gbdraw/web/js/services/result-records.generated.js', 'services
 await copyModule('gbdraw/web/js/services/svg-transform.js', 'services/svg-transform.js');
 await copyModule('gbdraw/web/js/services/diagram-generation.js', 'services/diagram-generation.js');
 await copyModule('gbdraw/web/js/services/label-fit.js', 'services/label-fit.js');
+// label-fit.js reads the unit word of a size from the figure size form's unit table.
+await copyModule('gbdraw/web/js/services/figure-size-form.js', 'services/figure-size-form.js');
+await copyModule('gbdraw/web/js/services/stored-leaf-readings.js', 'services/stored-leaf-readings.js');
 await copyModule('gbdraw/web/js/services/font-store.js', 'services/font-store.js');
 await copyModule('gbdraw/web/js/services/font-families.js', 'services/font-families.js');
 await copyModule('gbdraw/web/js/utils/font-family-rules.generated.js', 'utils/font-family-rules.generated.js');

@@ -198,8 +198,8 @@ def test_capture_environment_is_pinned_and_loopback_only() -> None:
     assert config["PYTHON_PLAYWRIGHT_VERSION"] == python_pin.group(1)
     assert config["NODE_PLAYWRIGHT_VERSION"] == node_pin
     assert python_pin.group(1).split(".")[:2] == node_pin.split(".")[:2]
-    assert config["CHROMIUM_VERSION"] == "156.0.8078.4"
-    assert config["CHROMIUM_REVISION"] == "v1248"
+    assert config["CHROMIUM_VERSION"] == "159.0.8154.6"
+    assert config["CHROMIUM_REVISION"] == "v1255"
     assert (config["VIEWPORT_WIDTH"], config["VIEWPORT_HEIGHT"]) == (1440, 900)
     assert config["DEVICE_SCALE_FACTOR"] == 1
     assert config["LOCALE"] == "en-US"

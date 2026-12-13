@@ -146,14 +146,14 @@ LAMBDA_14 = [
 
 @pytest.fixture(scope="module")
 def lambda_14_svg(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """Lambda at 14 pt, drawn once for the module (``_draw`` turns a leader-crossing warning into an error)."""
+    """Lambda at 14 px, drawn once for the module (``_draw`` turns a leader-crossing warning into an error)."""
 
     return _draw(tmp_path_factory.mktemp("lambda_14"), LAMBDA_14)
 
 
 @pytest.mark.circular
 def test_lambda_crossings_are_repaired_by_an_elbow_staircase(lambda_14_svg: Path) -> None:
-    """Lambda at 14 pt: 2 crossing leader pairs; three elbows move 0.5 to 1.5 px and it draws without a warning."""
+    """Lambda at 14 px: 2 crossing leader pairs; three elbows move 0.5 to 1.5 px and it draws without a warning."""
 
     assert lambda_14_svg.is_file()
 
@@ -171,7 +171,7 @@ def test_tobacco_middle_overlap_is_repaired_by_moving_toward_the_ring(tmp_path: 
 
 @pytest.mark.circular
 def test_inner_labels_over_the_definition_text_are_repaired(tmp_path: Path) -> None:
-    """Lambda at 9 pt, labels both: two inner labels covered the definition text (DEF-WARN); they move toward the ring."""
+    """Lambda at 9 px, labels both: two inner labels covered the definition text (DEF-WARN); they move toward the ring."""
 
     svg = _draw(
         tmp_path,
@@ -184,7 +184,7 @@ def test_inner_labels_over_the_definition_text_are_repaired(tmp_path: Path) -> N
 
 
 def test_plasmid_crossing_is_repaired_by_a_contact_change() -> None:
-    """Plasmid NZ_AP024092.1 at 14 pt: 1 crossing; the leader meets another point of its label, nothing moves.
+    """Plasmid NZ_AP024092.1 at 14 px: 1 crossing; the leader meets another point of its label, nothing moves.
 
     This is the repair's own result, before the yield (LP-D59) moves its neighbours.
     """
@@ -296,7 +296,7 @@ def test_one_inner_label_over_the_definition_text_is_repaired() -> None:
 def test_a_repair_that_cannot_finish_within_the_budget_stops_early() -> None:
     """A record whose moves clear defects too slowly to reach 0 within the budget stops at the first such move.
 
-    Tobacco both sides at 14 pt (54 defects) clears one defect per about 1,500
+    Tobacco both sides at 14 px (54 defects) clears one defect per about 1,500
     evaluations and ends stuck; without the projection it spends 8,895.
     """
 
@@ -319,7 +319,7 @@ def test_records_with_more_defects_than_the_cap_are_left_alone(monkeypatch: pyte
 def test_the_repair_is_deterministic() -> None:
     """Two independent runs of the repair and its yield give the same labels.
 
-    Plasmid NZ_AP024092.1 at 14 pt is the cheapest fixture whose repair yields (more than 10 labels move).
+    Plasmid NZ_AP024092.1 at 14 px is the cheapest fixture whose repair yields (more than 10 labels move).
     """
 
     labels, total_length, definition = _fixture("o_plasmid37_f14")
@@ -339,8 +339,11 @@ def test_the_same_run_draws_the_same_bytes(tmp_path: Path, lambda_14_svg: Path) 
 
 
 @pytest.mark.circular
+@pytest.mark.usefixtures("todays_label_placement_only")
 def test_fit_probes_do_not_repair(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Q7: the fit search's probes place labels without the repair; the drawn placement repairs."""
+    """Q7: the fit search's probes place labels without the repair; the drawn placement repairs.
+
+    The packer is off: it would draw P1 at 14 px and repair its own placements."""
 
     import gbdraw.labels.circular as circular_labels
 
@@ -348,11 +351,11 @@ def test_fit_probes_do_not_repair(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     original = circular_labels.prepare_label_list
     calls: list[int] = []
 
-    def counting(*args, probe: bool = False, **kwargs):
-        probes.append(probe)
-        return original(*args, probe=probe, **kwargs)
+    def counting(*args, label_pass="packed", **kwargs):
+        probes.append(label_pass == "probe")
+        return original(*args, label_pass=label_pass, **kwargs)
 
-    def repair(labels, total_length, *, definition_text=()):
+    def repair(labels, total_length, *, definition_text=(), defects=None):
         calls.append(len(labels))
         return None
 
@@ -432,7 +435,7 @@ def test_the_yield_never_draws_a_new_leader_through_another_labels_text(name: st
 def test_a_lift_that_trades_one_leader_through_text_for_another_is_refused() -> None:
     """The preview's guard compared counts: a lift that removed two through pairs and added one passed.
 
-    The yield compares pairs, so every such lift of the lambda 14 pt window is refused.
+    The yield compares pairs, so every such lift of the lambda 14 px window is refused.
     """
 
     search = _searched("o_lambda_f14")

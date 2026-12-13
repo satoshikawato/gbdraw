@@ -40,12 +40,13 @@ import { headerFit } from './app/header-fit.js';
 import { committedValue, settleCommittedField } from './app/committed-value.js';
 import { blankNull } from './app/blank-number.js';
 import { keepsListFocus } from './app/list-focus.js';
-import { titleCutHint } from './app/hint-title.js';
+import { FIELD_HINT_LISTENERS, hintWidth } from './app/field-hint.js';
 import { formatFeatureLocation } from './services/feature-utils.js';
 import { UI_LOCALES, joinSentences, numberText, sentenceSeparator, t, thenArrow, thenText, tm, tn, tx, uiLocale } from './utils/i18n.js';
 import { errorText } from './utils/error-text.js';
 import { INTERACTIVE_GALLERY_URL } from './utils/gallery-routes.js';
 import { DEFAULT_RECORD_GAP_PX, ROW_GAPS_MAX_SHARE } from './contracts/schema.generated.js';
+import { SVG_SIZE_UNIT } from './services/figure-size-form.js';
 import { settingApplicationHelp, settingApplicationSentence } from './services/setting-application.js';
 import { comparisonPairLabel } from './services/linear-comparisons.js';
 
@@ -65,11 +66,13 @@ const app = createApp({
 // `INTERACTIVE_GALLERY_URL` is the Gallery the header and the footer open.
 // `DEFAULT_RECORD_GAP_PX` and `ROW_GAPS_MAX_SHARE` are Python's Auto Linear
 // record gap, which the Record gap help states (OV-3572).
+// `SVG_SIZE_UNIT` is Python's unit word of a size the user sets, which the
+// size labels and help fill in as `{unit}` (OV-4125).
 // `settleCommittedField` hands an asynchronous commit of a `v-committed-value`
 // field to that directive (app/committed-value.js). `thenText` writes "a, then b"
 // (`thenArrow` the arrow alone between two elements) and `comparisonPairLabel` a
 // comparison pair ("#1 → #2"), in the reading direction of the UI language.
-Object.assign(app.config.globalProperties, { t, tn, tx, tm, numberText, thenArrow, thenText, comparisonPairLabel, uiLocale, errorText, UI_LOCALES, joinSentences, sentenceSeparator, INTERACTIVE_GALLERY_URL, DEFAULT_RECORD_GAP_PX, ROW_GAPS_MAX_SHARE, settleCommittedField });
+Object.assign(app.config.globalProperties, { t, tn, tx, tm, numberText, thenArrow, thenText, comparisonPairLabel, uiLocale, errorText, UI_LOCALES, joinSentences, sentenceSeparator, INTERACTIVE_GALLERY_URL, DEFAULT_RECORD_GAP_PX, ROW_GAPS_MAX_SHARE, SVG_SIZE_UNIT, settleCommittedField });
 // A sentence with elements inside it: <i18n-text :text="t('…{name}…')"> with a #name slot.
 app.component('I18nText', I18nText);
 app.directive('dialog-focus', dialogFocus);
@@ -85,6 +88,8 @@ app.directive('committed-value', committedValue);
 app.directive('blank-null', blankNull);
 // A keyed list whose rows move keeps the focus in the row it was in (app/list-focus.js).
 app.directive('keeps-list-focus', keepsListFocus);
+// A `.hint-width-field` takes the width of its input's hint (app/field-hint.js).
+app.directive('hint-width', hintWidth);
 // Vue's production build only logs an error raised in a render, watcher,
 // event handler or hook; throw it, as the development build did, so it stays
 // an uncaught page error.
@@ -96,7 +101,6 @@ await showStoredUiLanguage();
 const mountedApp = app.mount('#app');
 window.addEventListener('dragover', refuseStrayFileDrop);
 window.addEventListener('drop', refuseStrayFileDrop);
-// A field's hint cut with an ellipsis shows whole as its title (app/hint-title.js).
-window.addEventListener('pointerover', titleCutHint);
-window.addEventListener('focusin', titleCutHint);
+// A field's hint cut with an ellipsis shows whole in a tooltip (app/field-hint.js).
+for (const [type, listener, capture] of FIELD_HINT_LISTENERS) window.addEventListener(type, listener, capture);
 window.__GBDRAW_APP__ = mountedApp;

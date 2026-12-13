@@ -9,13 +9,14 @@
 // back as. A drawing draws one circle when its Multi-Record Canvas switch is on (all records in one figure) and
 // its record layout is `one_circle`.
 import { CANONICAL_REQUEST_DESCRIPTION } from '../contracts/request-shape.generated.js';
-import { ONE_CIRCLE_PROFILE, readGcContentMode } from '../mode-profiles.js';
+import { ONE_CIRCLE_PROFILE, ONE_CIRCLE_REFUSALS, readGcContentMode } from '../mode-profiles.js';
 import { WEB_UX_PROFILE } from '../web-ux-profile.js';
-import { projectOptionalNumber } from '../utils/optional-positive-number.js';
+import { classifyOptionalNumber, projectOptionalNumber } from '../utils/optional-positive-number.js';
 import { isPlainObject } from '../utils/contract-shape.js';
+import { joinSentences, t, tm } from '../utils/i18n.js';
 /** @import { ObjectShape } from '../utils/contract-shape.js' */
 /** @import { CanonicalCircularLayout } from '../contracts/request.generated.js' */
-/** @import { GcContentMode } from '../mode-profiles.js' */
+/** @import { GcContentMode, OneCircleRefusedInput } from '../mode-profiles.js' */
 
 /** @typedef {'grid' | 'one_circle'} CircularRecordLayout */
 /** @typedef {'separate' | 'grid' | 'one_circle'} CircularRecordLayoutChoice */
@@ -54,6 +55,18 @@ import { isPlainObject } from '../utils/contract-shape.js';
  *   | 'oneCircleRecordBand'>>} OneCircleLayout
  */
 /** @typedef {{ kind: string, values?: readonly string[], minimum?: number, maximum?: number }} LayoutFieldShape */
+/**
+ * The lengths of one circle that its records share, each the length some of the drawing's Auto values follow
+ * (Python's `CircleLengths`): `drawnBases`, the bases of the records it draws (GC content, skew, Depth and feature
+ * density windows); `displayLength`, those and the gaps between them (the size class); `scaleLength`, its longest
+ * drawn record (the scale interval of every record).
+ * @typedef {{ drawnBases: number, displayLength: number, scaleLength: number }} CircleLengths
+ */
+/**
+ * The fields of a Circular draft that its circle's lengths read.
+ * @typedef {CircularLayoutDraft & { adv: Pick<OneCircleAdv, 'one_circle_gap_degrees' | 'one_circle_min_length'> }}
+ *   CircleLengthsDraft
+ */
 
 const LAYOUT_SHAPE = /** @type {ObjectShape} */ (CANONICAL_REQUEST_DESCRIPTION.types.CanonicalCircularLayout);
 const LAYOUT_DEFAULTS = /** @type {OneCircleLayout} */ (/** @type {unknown} */ (LAYOUT_SHAPE.defaults));
@@ -104,6 +117,55 @@ export const circularRecordLayoutOf = (drawing) => {
  * @param {CircularLayoutDraft} drawing
  */
 export const drawsOneCircle = (drawing) => circularRecordLayoutOf(drawing) === 'one_circle';
+
+/**
+ * Why a drawing refuses an input of `kind` before it is added: while its draft draws one circle, the sentence of the
+ * warning Python writes for that input when it leaves it out (`ONE_CIRCLE_REFUSALS`), in English; '' when the draft
+ * draws it. A Linear drawing keeps its Circular fields but draws no circle.
+ * @param {CircularLayoutDraft & { mode: string }} drawing
+ * @param {OneCircleRefusedInput} kind
+ * @returns {string}
+ */
+export const oneCircleRefusal = (drawing, kind) => (
+  drawing.mode === 'circular' && drawsOneCircle(drawing) ? ONE_CIRCLE_REFUSALS[kind] : ''
+);
+/**
+ * What a control that one circle turns off says: the sentence of the command's warning for an input of `kind`,
+ * translated, then how to add one again; '' when the drawing takes the input.
+ * @param {CircularLayoutDraft & { mode: string }} drawing
+ * @param {OneCircleRefusedInput} kind
+ * @param {() => string} next The second sentence.
+ */
+const refusalWithNextStep = (drawing, kind, next) => {
+  const reason = oneCircleRefusal(drawing, kind);
+  return reason ? joinSentences(tm(reason), next()) : '';
+};
+/**
+ * Why an add of an input of `kind` is off (a button, a file choice, Run LOSAT): `oneCircleRefusal` worded, with how
+ * to add one; '' when the drawing takes the input.
+ * @param {CircularLayoutDraft & { mode: string }} drawing
+ * @param {OneCircleRefusedInput} kind
+ */
+export const oneCircleRefusalText = (drawing, kind) => refusalWithNextStep(drawing, kind, () => (
+  kind === 'regions' ? t('Turn off One circle to add a set.')
+    : kind === 'depth' ? t('Turn off One circle to add a Depth TSV.') : t('Turn off One circle to add comparisons.')
+));
+/**
+ * Why a Show switch of an input of `kind` (Show Depth, Show Comparison Rings) is off; its value stays as it was.
+ * @param {CircularLayoutDraft & { mode: string }} drawing
+ * @param {OneCircleRefusedInput} kind
+ */
+export const oneCircleShowRefusalText = (drawing, kind) => refusalWithNextStep(drawing, kind, () => t('Turn off One circle to show them.'));
+/**
+ * A handler that adds an input of `kind`: `action` runs when the drawing takes the input; on one circle nothing
+ * changes and the reason returns (`oneCircleRefusalText`), as from a turned-off control.
+ * @template T
+ * @param {CircularLayoutDraft & { mode: string }} drawing
+ * @param {OneCircleRefusedInput} kind
+ * @param {() => T} action
+ * @returns {T | string}
+ */
+export const unlessOneCircle = (drawing, kind, action) => oneCircleRefusalText(drawing, kind) || action();
 
 /** The layout a fresh drawing draws, which a one-circle Session without a left layout returns to. */
 const FRESH_LAYOUT = /** @type {LeftRecordLayout} */ (WEB_UX_PROFILE.circular.gridByDefault ? 'grid' : 'separate');
@@ -216,4 +278,40 @@ export const oneCircleAdvOfLayout = (layout, left) => {
     one_circle_record_band: layout?.oneCircleRecordBand ?? LAYOUT_DEFAULTS.oneCircleRecordBand,
     one_circle_left: recordLayout === 'one_circle' ? left : null
   };
+};
+
+/**
+ * The lengths of one circle of records of `lengths`, laid out as Python lays them out (`circle_lengths` in
+ * gbdraw/layout/record_units.py; this copy is pinned by `oneCircleLengths` of tests/fixtures/auto_size_vectors.json):
+ * a record shorter than `minLength` is left out, and each of the gaps, one after each drawn record, takes
+ * `gapDegrees` of the circle. Null where one circle refuses the records (none drawn, or no room for the gaps).
+ * @param {readonly number[]} lengths
+ * @param {{ gapDegrees: number, minLength: number }} settings
+ * @returns {CircleLengths | null}
+ */
+export const oneCircleLengths = (lengths, { gapDegrees, minLength }) => {
+  const drawn = lengths.filter((length) => length >= minLength);
+  if (!drawn.length || !Number.isFinite(gapDegrees) || gapDegrees < 0 || drawn.length * gapDegrees >= 360) return null;
+  const drawnBases = drawn.reduce((sum, length) => sum + length, 0);
+  const gapBases = gapDegrees > 0 ? Math.ceil(gapDegrees * drawnBases / (360 - drawn.length * gapDegrees)) : 0;
+  return { drawnBases, displayLength: drawnBases + drawn.length * gapBases, scaleLength: Math.max(...drawn) };
+};
+
+/**
+ * The lengths of the circle a draft draws records of `lengths` on: null unless the draft draws one circle, or
+ * while a one-circle setting is not a number (Generate refuses it). A blank setting is its default, as the request
+ * sends it (`oneCircleRequestLayout`).
+ * @param {CircleLengthsDraft} drawing
+ * @param {readonly number[]} lengths
+ * @returns {CircleLengths | null}
+ */
+export const draftCircleLengths = (drawing, lengths) => {
+  if (!drawsOneCircle(drawing)) return null;
+  const gap = classifyOptionalNumber(drawing.adv.one_circle_gap_degrees);
+  const minLength = classifyOptionalNumber(drawing.adv.one_circle_min_length);
+  if (gap.status === 'invalid' || minLength.status === 'invalid') return null;
+  return oneCircleLengths(lengths, {
+    gapDegrees: gap.value ?? LAYOUT_DEFAULTS.oneCircleGapDegrees,
+    minLength: minLength.value ?? LAYOUT_DEFAULTS.oneCircleMinLength
+  });
 };

@@ -14,7 +14,7 @@ import json
 import math
 import os
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -1027,6 +1027,20 @@ def _validate_circular_source_rows(rows: object, leaf: Callable[[object], None])
                 leaf(row[key])
 
 
+def _validate_linear_rows(rows: Iterable[object], value: Callable[[object], None]) -> None:
+    """Validate each Linear row's file bindings and its File card id."""
+
+    for sequence in rows:
+        if isinstance(sequence, Mapping):
+            for slot in ("gb", "gff", "fasta", "depth", "blast"):
+                value(sequence.get(slot))
+            # The row's Linear File card (OV-3703): a non-empty string, or left out. The Web reader applies the
+            # same rule (``webFileBindingFaults``; tests/fixtures/linear-file-uid-vectors.json).
+            file_uid = sequence.get("fileUid", "-")
+            if not isinstance(file_uid, str) or file_uid == "":
+                raise ValidationError("A Linear row's fileUid must be a non-empty string.", diagnostic=_SESSION_FIELDS_INVALID)
+
+
 def _validate_web_file_bindings(session: Mapping[str, Any]) -> None:
     """Admit the Web draft inventory independently of committed replay."""
     web_files = session.get("webFiles")
@@ -1123,10 +1137,7 @@ def _validate_web_file_bindings(session: Mapping[str, Any]) -> None:
         value(bindings.get(slot), slot == "c_gb")
     if "circularSources" in bindings:
         _validate_circular_source_rows(bindings["circularSources"], leaf)
-    for sequence in bindings.get("linearSeqs", []):
-        if isinstance(sequence, Mapping):
-            for slot in ("gb", "gff", "fasta", "depth", "blast"):
-                value(sequence.get(slot))
+    _validate_linear_rows(bindings.get("linearSeqs", []), value)
     for slot in ("linearComparisons", "linearCanonicalComparisons"):
         entries = bindings.get(slot)
         if isinstance(entries, list):
@@ -5983,14 +5994,81 @@ def _project_web_file_binding(
     return leaf
 
 
+class _WebLinearRowFields(TypedDict):
+    uid: str
+    gb: object
+    gff: object
+    fasta: object
+    depth: object
+    losat_gencode: object
+    definition: str
+    record_subtitle: str
+    file_definition: str
+    file_subtitle: str
+    inferred_definition: str
+    region_record_id: str
+    region_start: object
+    region_end: object
+    region_reverse: bool
+    windows: list[dict[str, object]]
+
+
+class WebLinearRowBinding(_WebLinearRowFields, total=False):
+    """One Linear row binding of a Session 51 (``webFiles.bindings.linearSeqs[i]``), as the Web writes it
+    (``WrittenLinearRowBinding`` of ``linearBindings`` in services/session-resources.js): each file slot is a binding
+    or null (``add_file``), ``depth`` one or a list (``add_value``).
+
+    ``fileUid`` names the row's File card (OV-3703); a row without one keeps none.
+    """
+
+    fileUid: str
+
+
+# The source field of a request record that names the file of each Linear row slot, by the record's source kind.
+RECORD_SOURCE_SLOT_FIELDS: Mapping[str, Mapping[str, str]] = {
+    "genbank": {"gb": "resourceId"},
+    "gffFasta": {"gff": "gffResourceId", "fasta": "fastaResourceId"},
+    "fasta": {"fasta": "fastaResourceId"},
+}
+
+
+def _row_with_record_resources(sequence: Mapping[str, object], records: object) -> Mapping[str, object]:
+    """A CLI row (one with a ``recordKey``) whose files prefer the resources its records read.
+
+    The request keeps a resource per input, so two inputs of equal bytes have two; the row's binding names its
+    own records' resource, which Load matches its File card by (OV-3708). A file already bound keeps its id.
+    """
+
+    from .api.requests import EXPANDED_RECORD_KEY_SEPARATOR
+
+    key = sequence.get("recordKey")
+    if not isinstance(key, str) or not key:
+        return sequence
+    preferred: dict[str, str] = {}
+    for record in _mapping_list(records):
+        if str(record.get("recordKey") or "").split(EXPANDED_RECORD_KEY_SEPARATOR)[0] != key:
+            continue
+        source = record.get("source")
+        source = source if isinstance(source, Mapping) else {}
+        for slot, field in RECORD_SOURCE_SLOT_FIELDS.get(str(source.get("kind")), {}).items():
+            if isinstance(source.get(field), str):
+                preferred.setdefault(slot, str(source[field]))
+    row = dict(sequence)
+    for slot, resource_id in preferred.items():
+        file = row.get(slot)
+        if isinstance(file, Mapping) and "descriptor" in file and file.get("resourceId") == "":
+            row[slot] = {**file, "resourceId": resource_id}
+    return row
+
+
 def _web_card_binding(
     sequence: Mapping[str, object],
     add_file: Callable[[object], object],
     add_value: Callable[[object], object],
-) -> dict[str, object]:
+) -> WebLinearRowBinding:
     """One Linear card's bindings, the card shape the Web writes (``linearBindings`` in services/session-resources.js)."""
 
-    return {
+    binding: WebLinearRowBinding = {
         "uid": str(sequence.get("uid") or ""),
         "gb": add_file(sequence.get("gb")),
         "gff": add_file(sequence.get("gff")),
@@ -6009,6 +6087,10 @@ def _web_card_binding(
         # The card's window list (several windows, or one across the origin), as the Web writes it.
         "windows": [dict(window) for window in _mapping_list(sequence.get("windows"))],
     }
+    file_uid = sequence.get("fileUid")
+    if isinstance(file_uid, str) and file_uid:
+        binding["fileUid"] = file_uid
+    return binding
 
 
 def _circular_input_bindings(
@@ -6123,8 +6205,10 @@ def _attach_current_web_file_bindings(
     linear_sequences = (
         linear_sequences_value if isinstance(linear_sequences_value, list) else []
     )
+    request = payload.get("renderRequest")
+    records = request.get("records") if isinstance(request, Mapping) else None
     sequence_bindings = [
-        _web_card_binding(sequence, add_file, add_value)
+        _web_card_binding(_row_with_record_resources(sequence, records), add_file, add_value)
         for sequence in linear_sequences
         if isinstance(sequence, Mapping)
     ]

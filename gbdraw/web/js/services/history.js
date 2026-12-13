@@ -75,13 +75,15 @@ const sameJsonValue = (left, right) => {
 };
 
 /**
+ * The changes from `before` to `after`, by path: into plain objects, each array as one value. History's steps and a
+ * Generate's ring adoption (`adoptCircularRingResult`) record what they changed with it.
  * @param {unknown} before
  * @param {unknown} after
  * @param {string[]} [path]
  * @param {HistoryIntentChange[]} [changes]
  * @returns {HistoryIntentChange[]}
  */
-const buildIntentPatch = (before, after, path = [], changes = []) => {
+export const buildIntentPatch = (before, after, path = [], changes = []) => {
   if (Object.is(before, after)) return changes;
 
   const beforeObject = isPlainObject(before);
@@ -119,12 +121,13 @@ const buildIntentPatch = (before, after, path = [], changes = []) => {
 };
 
 /**
+ * A copy of `source` with the values of `changes` as they were before them (`undo`) or after them (`redo`).
  * @param {HistoryIntent | null | undefined} source
  * @param {readonly HistoryIntentChange[]} changes
  * @param {'undo' | 'redo'} direction
  * @returns {HistoryIntent}
  */
-const applyIntentPatch = (source, changes, direction) => {
+export const applyIntentPatch = (source, changes, direction) => {
   /** @type {HistoryIntent} */
   const target = cloneIntentValue(source || {});
   const valueKey = direction === 'undo' ? 'before' : 'after';

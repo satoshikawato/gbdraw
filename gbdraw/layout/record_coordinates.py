@@ -387,11 +387,10 @@ class RecordDisplayTransform:
         _integer(interval.end, "Source interval end", 0, self._source_extent)
 
     def project_interval(self, interval: SourceInterval) -> tuple[DisplayFragment, ...]:
-        """Project source coverage, preserving biological traversal order."""
+        """Project source coverage, preserving biological traversal order. A zero-length interval (a between
+        position, 500^501) is one 0 bp fragment at its boundary, as the record's own axis draws it."""
         self._validate_interval(interval)
         lo, hi = interval.start, interval.end
-        if lo == hi:
-            return ()
         cuts = [lo, hi]
         if self._rotation is not None and lo < self._anchor_boundary < hi:
             cuts.insert(1, self._anchor_boundary)
@@ -440,15 +439,17 @@ class RecordDisplayTransform:
         return self._split_rows(fragments)
 
     def _split_rows(self, fragments: Sequence[DisplayFragment]) -> tuple[DisplayFragment, ...]:
-        """Cut whole-axis fragments at the row boundaries, keeping their traversal order."""
+        """Cut whole-axis fragments at the row boundaries, keeping their traversal order. A 0 bp fragment stays one
+        point: on a row boundary, at the end of the row before it (at the start of the first row)."""
         width = self.wrap_length
         if width is None:
             return tuple(fragments)
         result: list[DisplayFragment] = []
         for fragment in fragments:
+            last = max((fragment.display_end - 1) // width, 0)
             pieces = [
                 self._row_piece(fragment, row, width)
-                for row in range(fragment.display_start // width, (fragment.display_end - 1) // width + 1)
+                for row in range(min(fragment.display_start // width, last), last + 1)
             ]
             # Biological traversal runs down the rows on a fragment reading against the display.
             result.extend(pieces if fragment.orientation == 1 else reversed(pieces))
@@ -488,25 +489,23 @@ class RecordDisplayTransform:
     def project_parts(
         self, parts: Sequence[SourceInterval]
     ) -> tuple[DisplayFragment, ...]:
-        """Preserve input part identities/order; only outer parts have terminals or partial ends."""
+        """Preserve input part identities/order; only outer parts have terminals or partial ends. Every part is
+        projected, a zero-length one too (``project_interval``): the outer parts are the first and the last, as in
+        the record's own axis (``get_exon_and_intron_coordinates``)."""
         for part in parts:
             self._validate_interval(part)
-        occupied = [i for i, part in enumerate(parts) if part.start != part.end]
-        if not occupied:
-            return ()
+        last = len(parts) - 1
         return tuple(
             fragment
-            for i in occupied
+            for i, part in enumerate(parts)
             for fragment in self.project_interval(
                 replace(
-                    parts[i],
-                    part_index=parts[i].part_index
-                    if parts[i].part_index is not None
-                    else i,
-                    biological_start=parts[i].biological_start and i == occupied[0],
-                    biological_end=parts[i].biological_end and i == occupied[-1],
-                    partial_start=parts[i].partial_start and i == occupied[0],
-                    partial_end=parts[i].partial_end and i == occupied[-1],
+                    part,
+                    part_index=part.part_index if part.part_index is not None else i,
+                    biological_start=part.biological_start and i == 0,
+                    biological_end=part.biological_end and i == last,
+                    partial_start=part.partial_start and i == 0,
+                    partial_end=part.partial_end and i == last,
                 )
             )
         )

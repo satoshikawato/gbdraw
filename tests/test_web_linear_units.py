@@ -199,7 +199,7 @@ def test_the_cli_and_the_web_write_one_protein_identity_for_each_window_unit() -
         RecordInput(GenBankInputSource(MITO), record_key="other"),
     ))
     plan = plan_linear_request(request)
-    cli = _extract_linear_request_proteins(plan.request, plan.records, plan.inputs, plan.provenance).identity_manifest
+    cli = _extract_linear_request_proteins(plan.request, plan.records, plan.inputs, plan.provenance, plan.transforms).identity_manifest
     assert cli is not None
     units = plan_linear_units(
         [{"recordKey": "mito", "gridRow": None, "windows": [
@@ -270,7 +270,7 @@ def test_the_cli_and_the_web_write_one_record_analysis_and_display_binding(tmp_p
         record = RecordInput(GenBankInputSource(path), cardinality=RecordCardinality.ALL, record_key="all")
         web_units = [("all:1", None, "#1"), ("all:2", None, "#2")]
     plan = plan_linear_request(LinearDiagramRequest(records=(record,)))
-    cli = _extract_linear_request_proteins(plan.request, plan.records, plan.inputs, plan.provenance).identity_manifest
+    cli = _extract_linear_request_proteins(plan.request, plan.records, plan.inputs, plan.provenance, plan.transforms).identity_manifest
     assert cli is not None
     helpers = _web_helpers()
     for index, (unit_key, region, selector) in enumerate(web_units):
@@ -321,7 +321,7 @@ def test_the_cli_and_the_web_search_one_side_fasta_for_a_reversed_window_of_a_mu
         RecordInput(GenBankInputSource(mito_path), windows=windows, record_key="mito"),
         RecordInput(GenBankInputSource(other), selector=parse_record_selector("#2"), record_key="other"),
     )))
-    extraction = _extract_linear_request_proteins(plan.request, plan.records, plan.inputs, plan.provenance)
+    extraction = _extract_linear_request_proteins(plan.request, plan.records, plan.inputs, plan.provenance, plan.transforms)
     units = plan_linear_units(
         [{"recordKey": "mito", "gridRow": None, "windows": [
             {"start": w.start, "end": w.end, "reverseComplement": w.reverse_complement, "column": None} for w in windows

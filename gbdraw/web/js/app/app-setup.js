@@ -12,7 +12,6 @@
 /** @import { NoticeLink } from './app-messages.js' */
 /** @import { Wording } from '../utils/i18n.js' */
 /** @import { RulePreparation } from './rule-matching.js' */
-/** @import { CircularDiagramRecords } from '../services/record-options.js' */
 /** @import { FeatureEditorOptions } from './feature-editor.js' */
 /** @import { CommitSpecificRulesPort } from './feature-editor/color-actions.js' */
 /** @import { LegendRowColorOf } from './candidate-render.js' */
@@ -146,7 +145,7 @@ import {
 } from '../services/main-session-comparison-frame.js';
 import { setLegacySessionUpgrader } from '../services/legacy-session-upgrade.js';
 import { fetchGalleryExampleSession, readGalleryExamples } from '../services/gallery-examples.js';
-import { createHistoryRouter } from '../services/history.js';
+import { applyIntentPatch, buildIntentPatch, createHistoryRouter } from '../services/history.js';
 import { bindDrawingInputFileTree, createLinearSeq, retainHistoryAndBoundFiles, boundInputFileIds } from '../services/drawing/inputs.js';
 import { createHistorySnapshotService } from '../services/history-snapshot.js';
 import {
@@ -806,14 +805,17 @@ export const createAppSetup = () => {
   /**
    * A mode panel's mutating handler: the session operation's busy result
    * first, then nothing when the shown drawing is not of `drawingMode`, else
-   * `action` on the shown drawing. One owner of the admission order.
+   * `action` on the shown drawing. One owner of the admission order. A control
+   * disabled while a run processes passes `'not-during-run'`, the predicate its
+   * `:disabled` reads, so its handler refuses then too (OV-2317).
    * @template T
    * @param {DiagramMode} drawingMode
    * @param {(drawing: DrawingState) => T} action
+   * @param {'mutation' | 'not-during-run'} [operation]
    * @returns {T | import('../state.js').SessionBusy | undefined}
    */
-  const shownAction = (drawingMode, action) => {
-    const busy = sessionOperationAvailability();
+  const shownAction = (drawingMode, action, operation = 'mutation') => {
+    const busy = sessionOperationAvailability(operation);
     if (busy) return busy;
     const drawing = shownDrawingOfMode(drawingMode);
     return drawing ? action(drawing) : undefined;
@@ -1433,7 +1435,7 @@ export const createAppSetup = () => {
       }));
     },
     openFeatureEditorForFeature: featureActions.openFeatureEditorForFeature, readFeatureSequences: catalogSequences.readFeatures,
-    focusSearchQuery: () => /** @type {HTMLElement | null} */ (document.querySelector('.preview-feature-search .gfs-query'))?.focus(),
+    focusSearchQuery: () => /** @type {HTMLElement | null} */ (document.querySelector('[data-preview-search-query]'))?.focus(),
     focusSearchToggle: () => /** @type {HTMLElement | null} */ (document.querySelector('[data-preview-search-toggle]'))?.focus()
   });
 
@@ -1602,10 +1604,10 @@ export const createAppSetup = () => {
   });
   // The Show Depth, and Linear Show GC Content and Show GC Skew, checkboxes:
   // the drawn tracks and their Legend rows leave and return together through
-  // the Legend port (OV-1198, OV-1215, R10).
+  // the Legend port (OV-1198, OV-1215, R10). Show Depth is off on one circle, which draws no Depth track.
   /** @param {'show_depth' | 'show_gc' | 'show_skew'} key @param {unknown} checked */
   const setTrackShown = (key, checked) => {
-    const sessionBusy = sessionOperationAvailability();
+    const sessionBusy = sessionOperationAvailability() || (key === 'show_depth' ? oneCircleShowRefusal('depth') : null);
     if (sessionBusy) return sessionBusy;
     const drawing = state.activeDrawing();
     const shown = Boolean(checked);
@@ -1617,7 +1619,8 @@ export const createAppSetup = () => {
   };
   const {
     linearRegionNote, linearCardWindowView, linearLayoutCellRows, linearUnitPlacesOf, linearCardRecord, circularRegionNote, circularWindowRows, shownInputSummary,
-    drawnLinearRecordLengths, committedLinearRecordsOf, awaitLinearRecordDiscovery, decorationsMoved, canvasPadded, shownCommittedRequest, shownRecordIds, shownLinearWrapLeaf, shownLinearWrapReading
+    drawnLinearRecordLengths, committedLinearRecordsOf, awaitLinearRecordDiscovery, decorationsMoved, canvasPadded, shownCommittedRequest, shownRecordIds, shownLinearWrapLeaf, shownLinearWrapReading,
+    oneCircleAddRefusal, oneCircleShowRefusal, oneCircleOmitted
   } = createShownDrawingReaders({
     state, shownDrawingOfMode, linearRecordsFor: linearRecordSelector.recordsFor,
     linearRecordStatusFor: linearRecordSelector.statusFor, refreshLinearRecords: linearRecordSelector.refresh,
@@ -1629,7 +1632,7 @@ export const createAppSetup = () => {
   // Auto values follow the records the next Generate draws; until they are
   // known the values name their rule.
   const autoValueDisplay = createAutoValueDisplay(state, {
-    circularDiagramLengths: () => circularDiagrams.value.map((/** @type {CircularDiagramRecords} */ diagram) => diagram.lengths),
+    circularDiagrams: () => circularDiagrams.value,
     linearRecordLengths: drawnLinearRecordLengths,
     linearWrappedAxisLength: () => {
       const reading = shownLinearWrapReading.value;
@@ -1646,7 +1649,7 @@ export const createAppSetup = () => {
   const enabledOptionClass = 'text-slate-700 cursor-pointer';
   const disabledOptionClass = 'text-slate-400 cursor-not-allowed opacity-60';
   const depthToggleOptionClass = computed(() => (
-    canShowDepthTrack.value
+    canShowDepthTrack.value && !oneCircleShowRefusal('depth')
       ? enabledOptionClass
       : disabledOptionClass
   ));
@@ -1800,10 +1803,10 @@ export const createAppSetup = () => {
   });
   const {
     setRingGenomeLists, setCircularConservationSourceFiles, replaceCircularConservationBlasts, adoptCircularRingResult,
-    askRingSourceRemoval, reconcileCircularConservation, rederiveCircularConservation, reconcileLoadedCircularConservation,
+    installAdoptedRings, askRingSourceRemoval, reconcileCircularConservation, rederiveCircularConservation, reconcileLoadedCircularConservation,
     refreshCircularConservationSlots
   } = createCircularConservationSources({
-    state, editLosatRows: historySnapshots.editLosatRows, askingStackPorts,
+    state, editLosatRows: historySnapshots.editLosatRows, askingStackPorts, buildIntentPatch, applyIntentPatch,
     syncCircularConservationSlots: circularTrackSlotEditor.syncCircularConservationSlots,
     rekeyCircularConservationRows: circularTrackSlotEditor.rekeyCircularConservationRows,
     circularConservationRowsLeaving: circularTrackSlotEditor.circularConservationRowsLeaving
@@ -1954,11 +1957,13 @@ export const createAppSetup = () => {
     showNotice,
     // Only a Generate that searched its drawing's rings installs them, and the
     // rings' reconcile pairs them with the rings it searched
-    // (`adoptCircularRingResult`); a Linear Generate, a Generate that searched no
-    // ring and a candidate of the committed request leave them.
+    // (`adoptCircularRingResult`, which answers the rings before and after it
+    // wrote); a Linear Generate, a Generate that searched no ring and a
+    // candidate of the committed request leave them.
     adoptCanonicalRenderArtifacts: (canonical, { ringAdoption = null, ...options }) => adoptCircularRingResult(
       options.drawing, (installRings) => adoptCanonicalRenderArtifacts(canonical, { ...options, installRings }), ringAdoption
     ),
+    installAdoptedRings,
     getCommittedCanonicalSession,
     readCommittedCanonicalRevision,
     commitLiveSettingValues,
@@ -3620,6 +3625,9 @@ export const createAppSetup = () => {
     labelFitNoticeText,
     labelFitNotice,
     shownInputSummary,
+    oneCircleAddRefusal,
+    oneCircleShowRefusal,
+    oneCircleOmitted,
     shownInputSummaryStale,
     openLabelFitNotice,
     sessionSaveAvailable,
@@ -3711,6 +3719,7 @@ export const createAppSetup = () => {
     annotationSets: drawingMember('annotationSets'),
     selectedAnnotation,
     ...featureDensityTrackEditor,
+    annotationAddRefusal: annotationEditor.addRefusal,
     addAnnotationSet: annotationEditor.addAnnotationSet,
     renameAnnotationSet: annotationEditor.renameAnnotationSet,
     duplicateAnnotationSet: annotationEditor.duplicateAnnotationSet,
@@ -3927,6 +3936,7 @@ export const createAppSetup = () => {
     moveCircularTrackSlotOutside: circularTrackSlotEditor.moveCircularTrackSlotOutside,
     moveCircularTrackSlotInside: circularTrackSlotEditor.moveCircularTrackSlotInside,
     moveCircularTrackSlotToAxis: circularTrackSlotEditor.moveCircularTrackSlotToAxis,
+    circularTrackSlotMoveAvailability: circularTrackSlotEditor.circularTrackSlotMoveAvailability,
     canMoveCircularTrackSlotOutside: circularTrackSlotEditor.canMoveCircularTrackSlotOutside,
     canMoveCircularTrackSlotInside: circularTrackSlotEditor.canMoveCircularTrackSlotInside,
     canMoveCircularTrackSlotToAxis: circularTrackSlotEditor.canMoveCircularTrackSlotToAxis,

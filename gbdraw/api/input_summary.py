@@ -36,10 +36,11 @@ from gbdraw.features.selector_values import get_feature_type
 from gbdraw.features.visibility import should_render_feature
 from gbdraw.io.comparison_sequences import RepeatedRecordIds
 from gbdraw.io.comparisons import ComparisonThresholdName, ComparisonThresholdTally
-from gbdraw.io.genome import FeatureOutsideRecord
+from gbdraw.io.record_fit import FeatureOutsideRecord
 from gbdraw.layout.linear import RecordCaptionsLeftOut
 from gbdraw.layout.linear_wrap import LinearWrapSummary
 from gbdraw.linear_comparison import ComparisonTableTally
+from gbdraw.mode_profiles import OneCircleOmission, OneCircleRefusedInput
 
 from .record_planning import ResolvedRecordProvenance
 
@@ -53,6 +54,7 @@ InputWarningCode = Literal[
     "comparison_record_id_repeated",
     "feature_outside_record",
     "record_captions_overlap",
+    "one_circle_input_not_drawn",
 ]
 NO_DRAWABLE_FEATURES: InputWarningCode = "no_drawable_features"
 COMPARISON_ROWS_FILTERED_OUT: InputWarningCode = "comparison_rows_filtered_out"
@@ -63,6 +65,7 @@ FEATURE_OUTSIDE_RECORD: InputWarningCode = "feature_outside_record"
 # How many features left out of a record its warning names; it counts the rest.
 _FEATURES_OUTSIDE_RECORD_NAMED = 3
 RECORD_CAPTIONS_OVERLAP: InputWarningCode = "record_captions_overlap"
+ONE_CIRCLE_INPUT_NOT_DRAWN: InputWarningCode = "one_circle_input_not_drawn"
 # Warnings of inputs drawn in full: the Web does not head them "Part of the input was not drawn".
 INPUT_WARNINGS_OF_DRAWN_INPUT: frozenset[InputWarningCode] = frozenset({COMPARISON_RECORD_ID_REPEATED})
 
@@ -119,12 +122,9 @@ class RecordInputSummary:
     left_off_circle_under_bp: int | None = None
     # The features left out because they do not fit in the source record (``fit_features_to_record``).
     features_outside_record: tuple[FeatureOutsideRecord, ...] = ()
-    # For a record with no file that leaves features out, its source record by a digest of its content and of the
-    # features left out of it (type, location and name, as the warning names them): the record a crop was cut from
-    # (its ``WindowSource``), else the record itself, which is the record ``apply_region_specs`` cuts its crops from.
-    # The identity the whole record and its crops share, so they warn once about those features; records whose
-    # warnings differ have other identities.
-    source_content: str | None = None
+    # For a record that leaves features out, the identity of its source record (``source_record_subject``), which
+    # the whole record and its crops share, so they warn once about those features; empty for any other record.
+    source_subject: tuple[str, ...] = ()
 
     @property
     def drawn_features(self) -> int:
@@ -161,11 +161,20 @@ class InputSummary:
     repeated_comparison_ids: tuple[RepeatedRecordIds, ...] = ()
     # The Linear rows of whole records that left out record captions which would overlap (OV-3521).
     record_captions_left_out: tuple[RecordCaptionsLeftOut, ...] = ()
+    # The inputs records on one circle do not draw (``gbdraw.api.options.one_circle_omissions``), in input order.
+    one_circle_omitted: tuple[OneCircleOmission, ...] = ()
 
 
 class InputWarningPayload(TypedDict):
     code: InputWarningCode
     message: str
+
+
+class OneCircleOmissionPayload(TypedDict):
+    """An input records on one circle do not draw (:class:`OneCircleOmission`): the Web names it by kind."""
+
+    kind: OneCircleRefusedInput
+    name: str
 
 
 class LinearWrapPayload(TypedDict):
@@ -206,6 +215,8 @@ class InputSummaryPayload(TypedDict):
     records: list[RecordPayload]
     # ``None`` when the Result cut no record (a Circular Result, or a Linear one drawn on one row each).
     linearWrap: LinearWrapPayload | None
+    # The inputs the Result's records on one circle do not draw; empty for any other Result.
+    oneCircleOmitted: list[OneCircleOmissionPayload]
 
 
 def _record_feature_tallies(
@@ -261,6 +272,20 @@ def _source_content(
     for feature in outside:
         digest.update(f"\0{_feature_outside_record_text(feature)}".encode())
     return digest.hexdigest()
+
+
+def source_record_subject(
+    record: SeqRecord, item: ResolvedRecordProvenance, digests: dict[int, str]
+) -> tuple[str, ...]:
+    """The identity of the source record ``record`` (drawn as ``item`` says) was read or cut from: the one key of a
+    warning about a source record, which the whole record and each of its windows share, so it is written once
+    (OV-4052). A record with a file is known by its place in its files; a record in memory by the digest of its source
+    record with the features left out of it (``_source_content``; ``digests`` reads each source record once): two
+    identical copies are one source record, and records whose warnings differ have other identities."""
+
+    if item.source_paths:
+        return _file_record_subject(item.source_record_index, "", item.source_paths)
+    return ("record in memory", _source_content(record, item.features_outside_record, digests))
 
 
 def _drawn_region(record: SeqRecord, source_length: int) -> tuple[int, int] | None:
@@ -325,11 +350,8 @@ def summarize_inputs(
             features_track=draws_features,
             left_off_circle_under_bp=under_bp,
             features_outside_record=item.features_outside_record,
-            # A record with a file is known by it; only a record in memory that leaves features out reads its bases.
-            source_content=(
-                _source_content(record, item.features_outside_record, digests)
-                if item.features_outside_record and not item.source_paths else None
-            ),
+            # Only a record that leaves features out is warned about by its source record, which reads its bases.
+            source_subject=source_record_subject(record, item, digests) if item.features_outside_record else (),
         ))
     return InputSummary(
         records=tuple(summaries),
@@ -370,7 +392,13 @@ def _record_subject(record: RecordInputSummary) -> tuple[str, ...]:
     region = "" if record.region is None else _region_text(record.region)
     if not record.source_paths:
         return ("drawn record", str(record.record_index), region)
-    return (str(record.source_record_index), region, *record.source_paths)
+    return _file_record_subject(record.source_record_index, region, record.source_paths)
+
+
+def _file_record_subject(source_record_index: int, region: str, source_paths: Sequence[str]) -> tuple[str, ...]:
+    """The identity of a record with a file: its place in its files and its region (``""`` for the whole record),
+    the one form of a warning's subject for it (``_record_subject``, ``source_record_subject``)."""
+    return (str(source_record_index), region, *source_paths)
 
 
 def _record_label(record: RecordInputSummary) -> str:
@@ -502,24 +530,18 @@ def _features_outside_record_warning(record: RecordInputSummary) -> InputWarning
     if len(features) > len(named):
         named.append(f"and {len(features) - len(named):,} more")
     verb = "does" if len(features) == 1 else "do"
-    # The source record's identity, so the whole record and its windows warn once: its place in its files, or for a
-    # record in memory its content with what it leaves out (two identical copies are one source record; their
-    # warnings read the same).
-    subject = (
-        ("record in memory", record.source_content) if record.source_content is not None
-        else _record_subject(replace(record, region=None))
-    )
     return InputWarning(
         FEATURE_OUTSIDE_RECORD,
         f"{_record_label(record)}: left out {_count(len(features), 'feature')} that {verb} not fit in the record's "
         f"{record.source_length:,} bp: {', '.join(named)}.",
-        subject,
+        # The source record's identity, so the whole record and its windows warn once.
+        record.source_subject,
     )
 
 
 def input_warnings(summary: InputSummary) -> tuple[InputWarning, ...]:
-    """The reasons the drawing shows nothing of a record, of a comparison table, or of a region annotation set, and
-    the comparison files whose hover and span export name some records ambiguously: one per input and code, so one
+    """The reasons the drawing shows nothing of a record, of a comparison table, of a region annotation set, or of an
+    input records on one circle do not draw, and the comparison files whose hover and span export name some records ambiguously: one per input and code, so one
     file given twice warns once."""
 
     warnings = [
@@ -571,6 +593,10 @@ def input_warnings(summary: InputSummary) -> tuple[InputWarning, ...]:
         for set_id in summary.annotation_sets_left_out
     )
     warnings.extend(
+        InputWarning(ONE_CIRCLE_INPUT_NOT_DRAWN, item.message, ("one circle", item.kind, item.name))
+        for item in summary.one_circle_omitted
+    )
+    warnings.extend(
         InputWarning(COMPARISON_RECORD_ID_REPEATED, item.message, (item.source_path,))
         for item in summary.repeated_comparison_ids
     )
@@ -597,8 +623,21 @@ def _first_per_input(warnings: Iterable[InputWarning], seen: set[InputWarningKey
             yield warning
 
 
+def log_one_circle_omissions(summary: InputSummary) -> None:
+    """Write one WARNING line for each input the summary's records on one circle do not draw.
+
+    Every path writes them once, where the summary names its sources as they are shown: the build of a typed request
+    (``gbdraw.api.request_render.build_request_plan_diagram``), which the CLI, the typed API and the Python API share,
+    and a Session replay, after it names each file by its stored name (``gbdraw.session``).
+    """
+
+    for item in summary.one_circle_omitted:
+        logger.warning("%s", item.message)
+
+
 def log_input_warnings(summary: InputSummary, *, warned: set[InputWarningKey] | None = None) -> None:
-    """Write the summary's warnings as WARNING lines (the Python API's ``draw_circular`` and ``draw_linear``).
+    """Write the summary's warnings as WARNING lines (the Python API's ``draw_circular`` and ``draw_linear``), but
+    those of the inputs one circle does not draw, which :func:`log_one_circle_omissions` wrote.
 
     ``warned`` holds the warnings the earlier Results of a batch wrote, by code and
     input: a warning of an input they share (one comparison file every Result
@@ -607,7 +646,8 @@ def log_input_warnings(summary: InputSummary, *, warned: set[InputWarningKey] | 
     """
 
     for warning in _first_per_input(input_warnings(summary), set() if warned is None else warned):
-        logger.warning("%s", warning.message)
+        if warning.code != ONE_CIRCLE_INPUT_NOT_DRAWN:
+            logger.warning("%s", warning.message)
 
 
 def log_input_summary(summary: InputSummary, *, warned: set[InputWarningKey] | None = None) -> None:
@@ -650,6 +690,10 @@ def with_source_names(summary: InputSummary, names: Mapping[str, str]) -> InputS
             replace(item, source_name=names.get(item.source_name, item.source_name))
             for item in summary.repeated_comparison_ids
         ),
+        one_circle_omitted=tuple(
+            item if item.kind == "regions" else replace(item, name=names.get(item.name, item.name))
+            for item in summary.one_circle_omitted
+        ),
     )
 
 
@@ -688,6 +732,7 @@ def input_summary_payload(
         "warnings": [{"code": item.code, "message": item.message} for item in input_warnings(summary)],
         "records": [_record_payload(record) for record in summary.records],
         "linearWrap": None if linear_wrap is None else _linear_wrap_payload(linear_wrap),
+        "oneCircleOmitted": [{"kind": item.kind, "name": item.name} for item in summary.one_circle_omitted],
     }
 
 
@@ -706,6 +751,8 @@ __all__ = [
     "InputWarningPayload",
     "LinearWrapPayload",
     "NO_DRAWABLE_FEATURES",
+    "ONE_CIRCLE_INPUT_NOT_DRAWN",
+    "OneCircleOmissionPayload",
     "RECORD_CAPTIONS_OVERLAP",
     "RecordInputSummary",
     "RecordPayload",
@@ -715,7 +762,9 @@ __all__ = [
     "input_warnings",
     "log_input_summary",
     "log_input_warnings",
+    "log_one_circle_omissions",
     "source_names_by_file",
+    "source_record_subject",
     "summarize_inputs",
     "with_source_names",
 ]

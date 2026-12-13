@@ -59,6 +59,28 @@ export const MODE_PROFILE_DATA = deepFreeze({
     },
     "circularSlots": {
       "gapPx": 3.9,
+      "oneCircleWidthPx": {
+        "long": {
+          "annotations": 37.05,
+          "depth": 18.525,
+          "dinucleotide_content": 37.05,
+          "dinucleotide_skew": 74.1,
+          "feature_density": 18.525,
+          "features": 18.525,
+          "sequence_conservation": 18.525,
+          "spacer": 37.05
+        },
+        "short": {
+          "annotations": 37.05,
+          "depth": 18.525,
+          "dinucleotide_content": 37.05,
+          "dinucleotide_skew": 74.1,
+          "feature_density": 18.525,
+          "features": 37.05,
+          "sequence_conservation": 37.05,
+          "spacer": 37.05
+        }
+      },
       "presetNumericRowSides": {
         "middle": {
           "depth": "inside",
@@ -373,6 +395,7 @@ export const MODE_PROFILE_DATA = deepFreeze({
   "defaultFontFamily": "'Liberation Sans', 'Arial', 'Helvetica', 'Nimbus Sans L', sans-serif",
   "featureDensitySlotIdPrefix": "density_",
   "featureDensityTrack": {
+    "defaultEmpty": "draw",
     "defaultMetric": "count",
     "defaultStyle": "heatmap",
     "everyFeatureType": "*",
@@ -407,6 +430,7 @@ export const MODE_PROFILE_DATA = deepFreeze({
       "mm": 3.7795275590551185,
       "px": 1.0
     },
+    "svgSizeUnit": "px",
     "units": [
       "mm",
       "cm",
@@ -494,6 +518,11 @@ export const MODE_PROFILE_DATA = deepFreeze({
   "oneCircleConfigOverrides": {
     "canvas.show_skew": false,
     "objects.gc_content.mode": "percent"
+  },
+  "oneCircleRefusals": {
+    "conservation": "Conservation rings are not drawn when several records share one circle.",
+    "depth": "Depth tracks are not drawn when several records share one circle.",
+    "regions": "Region tracks are not drawn when several records share one circle."
   },
   "regionDrawing": {
     "copyRefusalReasons": [

@@ -28,6 +28,7 @@ const {
   normalizeWebGridColumnOrdering,
   promoteCanonicalRenderRequestToCurrent,
   projectCommittedEditorIntent: projectDrawingEditorIntent,
+  committedEditorIntentIsCurrent,
   projectCommittedRecordTransform,
   projectCommittedSimilarityAlignment,
   projectCanonicalSessionRequest,
@@ -2023,6 +2024,36 @@ assert.deepEqual(
     .files.c_conservation_fastas.map((files) => files.map((file) => file.data)),
   [[comparisonFastaB.data], [comparisonFasta.data]]
 );
+{
+  // OV-4086: one circle searches no ring, so a shown LOSAT ring reaches Python as its comparison sequences, in the
+  // order Generate draws the rings, and Python names each one it leaves out; a hidden ring is not named. The tables an
+  // earlier search derived are not sent: each ring is named once, by its sequences (OV-4082).
+  const oneCircleLosat = (enabled, derived = {}) => {
+    const saved = structuredClone({ form: state.form, adv: state.adv, rings: state.circularConservation });
+    Object.assign(state.form, { multi_record_canvas: true });
+    Object.assign(state.adv, { circular_record_layout: 'one_circle' });
+    state.circularConservation.enabled = enabled;
+    try {
+      return buildCanonicalRenderRequestRaw({
+        state, filesData: { ...filesData, c_conservation_fastas: [[comparisonFasta], [comparisonFastaB]], ...derived }
+      });
+    } finally {
+      Object.assign(state, { form: saved.form, adv: saved.adv, circularConservation: saved.rings });
+    }
+  };
+  for (const derived of [{}, { c_conservation_blasts: [blastTable, blastTable], c_conservation_blasts_source: 'losat-cache' }]) {
+    const shown = oneCircleLosat(true, derived);
+    const shownOptions = shown.renderRequest.diagramOptions;
+    assert.equal(shownOptions.conservationBlastFiles, undefined, 'one circle searches nothing and sends no derived table');
+    assert.deepEqual(
+      shownOptions.conservationFastaFiles?.map((files) => files.map(({ resourceId }) => shown.resources[resourceId].data)),
+      [[comparisonFastaB.data], [comparisonFasta.data]],
+      'each shown ring names its comparison sequences, in ring order'
+    );
+  }
+  assert.equal(oneCircleLosat(false).renderRequest.diagramOptions.conservationFastaFiles, undefined,
+    'a hidden ring is not one circle\'s to name');
+}
 // PR-B: a ring's comparison genome of two files writes both, in order, and the
 // Load projection reads both back into that ring (series B is the outer ring).
 // Not one of the characterized requests below.
@@ -3045,7 +3076,28 @@ for (const [label, targetPatch, transformPatch, requestPatch] of [
       assert.equal(reflow.resources[resourceId], committed.resources[resourceId]);
     }
   });
-
+  // OV-3845, OV-4000: the candidate is current while the page holds every editor intent value it read; a change of
+  // any one (an edit, or an Undo that a rerender running meanwhile did not read) makes it stale, and a write back of
+  // the value read makes it current again. No list of tables: each value the projection reads counts.
+  assert.equal(committedEditorIntentIsCurrent(reflow), true, 'current as projected');
+  const featureRow = Object.values(draft.featureOverrides)[0];
+  const visibilityRules = draft.featureVisibilityRules.value;
+  for (const [label, change, restore] of [
+    ['a per-feature label text (OV-4000)', () => { featureRow.labelText = 'Renamed f1 again'; }, () => { featureRow.labelText = 'Renamed f1'; }],
+    ['a Feature visibility rule (OV-3845)', () => { draft.featureVisibilityRules.value = []; }, () => { draft.featureVisibilityRules.value = visibilityRules; }],
+    ['a bulk label text', () => { draft.labelTextBulkOverrides.alpha = 'Alpha'; }, () => { draft.labelTextBulkOverrides.alpha = 'Renamed alpha'; }],
+    ['a specific color rule', () => { draft.manualSpecificRules[0].color = '#000000'; }, () => { draft.manualSpecificRules[0].color = '#445566'; }]
+  ]) {
+    change();
+    assert.equal(committedEditorIntentIsCurrent(reflow), false, `${label}: changed`);
+    // A Feature visibility table the page rejects (Generate's error) changes nothing on the figure: it reads as
+    // unchanged; every other value still counts.
+    assert.equal(committedEditorIntentIsCurrent(reflow, { visibilityRejected: true }), label.startsWith('a Feature visibility'),
+      `${label}: changed while the page rejects the visibility table`);
+    restore();
+    assert.equal(committedEditorIntentIsCurrent(reflow), true, `${label}: written back`);
+  }
+  assert.throws(() => committedEditorIntentIsCurrent(committed), /not projected from the editor intent/);
 }
 
 state.form.prefix = '';

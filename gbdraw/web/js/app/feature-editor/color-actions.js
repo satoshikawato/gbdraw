@@ -200,7 +200,7 @@ import { msg } from '../../utils/i18n.js';
  * @property {ReadDrawnTracksPort} readDrawnTracks
  * @property {LegendRowIsNamedPort} [legendRowIsNamed]
  * @property {LegendRowNamePort} [legendRowName]
- * @property {FindLegendRowNamedPort} [findLegendRowNamed]
+ * @property {FindLegendRowNamedPort} findLegendRowNamed
  * @property {KeepBothNamesPort} [keepBothNamesOf]
  * @property {LegendEntryNamePort} [legendEntryName]
  * @property {WriteLegendRowColorPort} writeLegendRowColor The Legend owner's writer of a row's own color: a type's
@@ -320,17 +320,7 @@ export const createFeatureColorActions = ({
   legendRowIsNamed = (caption, typed) => caption === typed,
   legendRowName = (caption) => /** @type {LegendRowName} */ (String(caption ?? '')),
   legendEntryName = (entry) => legendRowName(entry.caption),
-  // Without a Legend owner (a test of this owner), a row is named by its
-  // caption, the one in `color` first.
-  findLegendRowNamed = (typed, color) => {
-    const drawing = state.activeDrawing();
-    const named = [...drawing.legendEntries.value, ...drawing.deletedLegendEntries.value]
-      .filter((entry) => String(entry.caption).toLowerCase() === typed.toLowerCase());
-    const wanted = resolveColorToHex(String(color || '')) || String(color || '').trim().toLowerCase();
-    const found = named.find((entry) => (
-      (resolveColorToHex(String(entry.color || '')) || String(entry.color || '').trim().toLowerCase()) === wanted)) || named[0];
-    return found ? legendEntryKey(found) : null;
-  },
+  findLegendRowNamed,
   keepBothNamesOf = ({ name }) => ({ keepBothName: name, targetNameAfter: null, restores: false }),
   writeLegendRowColor
 }) => {

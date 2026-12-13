@@ -1054,7 +1054,6 @@
         .preview-feature-search .gfs-input,
         .preview-feature-search .gfs-select {
             height: 26px;
-            min-width: 0;
             border: 1px solid #cbd5e1;
             border-radius: 6px;
             background: #ffffff;
@@ -1064,15 +1063,19 @@
         .preview-feature-search .gfs-input {
             padding: 0 7px;
         }
-        .preview-feature-search .gfs-query {
-            flex: 1 1 110px;
+        /* The search field starts at its hint's width (its .hint-width-field cell) and grows to fill the row, so the
+           row gives it its remaining room and wraps only when the field could not show its whole hint (T-10). */
+        .preview-feature-search .hint-width-field {
+            flex: 1 1 auto;
         }
         .preview-feature-search .gfs-select {
             flex: 0 0 104px;
+            min-width: 0;
             padding: 0 5px;
         }
         .preview-feature-search .gfs-qualifier {
             flex: 1 1 104px;
+            min-width: 0;
         }
         .preview-feature-search .gfs-toggle {
             display: inline-flex;
@@ -1081,9 +1084,13 @@
             white-space: nowrap;
             user-select: none;
         }
+        /* A button is as wide as its label and 4 px on each side, and at least its own minimum, so a label in any
+           language stays inside its button (OV-4013); the row wraps when its buttons need more room. */
         .preview-feature-search .gfs-button {
+            flex: none;
             height: 26px;
             min-width: 30px;
+            padding: 0 4px;
             display: inline-flex;
             align-items: center;
             justify-content: center;
@@ -1096,17 +1103,16 @@
             font-weight: 700;
         }
         .preview-feature-search .gfs-button--clear {
-            flex: 0 0 48px;
+            min-width: 48px;
         }
         .preview-feature-search .gfs-button--open {
-            flex: 0 0 44px;
+            min-width: 44px;
         }
         .preview-feature-search .gfs-button--hide {
-            flex: 0 0 26px;
             min-width: 26px;
         }
         .preview-feature-search .gfs-button--search {
-            flex: 0 0 62px;
+            min-width: 62px;
             border-color: #1d4ed8;
             background: #2563eb;
             color: #ffffff;
@@ -2877,14 +2883,14 @@
                                                 </li>
                                             </ol>
                                         </div>
-                                        <div v-else class="grid grid-cols-2 gap-2">
-                                            <div>
+                                        <div v-else class="flex flex-wrap gap-2">
+                                            <div class="flex-1">
                                                 <label class="text-[9px] block">{{ t('Start') }}</label>
-                                                <input type="number" min="1" step="1" v-model.number="form.circular_region_start" v-blank-null :disabled="!semanticMutationAvailable || !circularSingleRecordPresentationEnabled" :aria-label="t('Circular region start')" :aria-describedby="`help-circular-region${circularSingleRecordPresentationEnabled ? '' : ' circular-record-presentation-reason'}`" :placeholder="t('Start (1)')" class="form-input px-1 py-0.5 text-xs">
+                                                <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span><input type="number" v-hint-width min="1" step="1" v-model.number="form.circular_region_start" v-blank-null :disabled="!semanticMutationAvailable || !circularSingleRecordPresentationEnabled" :aria-label="t('Circular region start')" :aria-describedby="`help-circular-region${circularSingleRecordPresentationEnabled ? '' : ' circular-record-presentation-reason'}`" :placeholder="t('Start (1)')" class="form-input px-1 py-0.5 text-xs"></span>
                                             </div>
-                                            <div>
+                                            <div class="flex-1">
                                                 <label class="text-[9px] block">{{ t('End') }}</label>
-                                                <input type="number" min="1" step="1" v-model.number="form.circular_region_end" v-blank-null :disabled="!semanticMutationAvailable || !circularSingleRecordPresentationEnabled" :aria-label="t('Circular region end')" :aria-describedby="`help-circular-region${circularSingleRecordPresentationEnabled ? '' : ' circular-record-presentation-reason'}${circularRegionNote ? ' circular-region-note' : ''}`" :placeholder="t('Record end')" class="form-input px-1 py-0.5 text-xs">
+                                                <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span><input type="number" v-hint-width min="1" step="1" v-model.number="form.circular_region_end" v-blank-null :disabled="!semanticMutationAvailable || !circularSingleRecordPresentationEnabled" :aria-label="t('Circular region end')" :aria-describedby="`help-circular-region${circularSingleRecordPresentationEnabled ? '' : ' circular-record-presentation-reason'}${circularRegionNote ? ' circular-region-note' : ''}`" :placeholder="t('Record end')" class="form-input px-1 py-0.5 text-xs"></span>
                                             </div>
                                         </div>
                                         <p v-if="circularRegionNote" id="circular-region-note" data-region-clamp-note class="mt-1 text-[9px] text-amber-700">{{ circularRegionNote }}</p>
@@ -2904,6 +2910,7 @@
                                 <span v-if="hasCircularDepthFiles" class="ms-auto text-[10px] font-semibold text-slate-500">{{ depthTrackCountLabel(files.c_depth) }}</span>
                             </summary>
                             <p v-if="circularRecordDiscoveryState.records.length > 1" class="ui-hint pt-1">{{ t('Each file is used for every record.') }}</p>
+                            <p v-if="oneCircleOmitted('depth')" class="ui-hint pt-1" data-one-circle-omitted="depth">{{ oneCircleOmitted('depth') }}</p>
                             <div v-if="!hasCircularDepthFiles" class="pt-1">
                                 <file-uploader
                                     :label="t('Depth TSV')"
@@ -2911,6 +2918,7 @@
                                     accept=".tsv,.tab,.txt,text/tab-separated-values,text/plain,text/*,.gz,application/gzip"
                                     :model-value="getCircularDepthFile(0)"
                                     @update:model-value="uploadCircularDepthFile(0, $event)" file-kind="depth"
+                                    :add-off="oneCircleAddRefusal('depth')"
                                 ></file-uploader>
                             </div>
                             <div v-else class="space-y-2 pt-1">
@@ -2981,7 +2989,7 @@
                                         </div>
                                     </div>
                                     <div>
-                                        <span class="input-label text-[10px]">{{ t('Depth Width') }} <help-tip id="help-circular-depth-width" :text="t('Depth track width in px.')"></help-tip></span>
+                                        <span class="input-label text-[10px]">{{ t('Depth Width') }} <help-tip id="help-circular-depth-width" :text="t('Depth track width in {unit}.', { unit: SVG_SIZE_UNIT })"></help-tip></span>
                                         <auto-value-field :visible="autoValueVisible(adv.depth_width_circular, 'circularDepthWidth')" :text="autoValueText('circularDepthWidth')">
                                             <input type="number" min="0.01" step="0.5" v-model.number="adv.depth_width_circular" v-blank-null :disabled="!semanticMutationAvailable || (adv.circular_track_slots_enabled)" :title="adv.circular_track_slots_enabled ? t('Custom stack geometry is active. Use each Depth row width, or Reset to copy this value into the stack.') : ''" :aria-label="t('Depth Width')" aria-describedby="help-circular-depth-width" class="form-input form-input-compact auto-value-input">
                                         </auto-value-field>
@@ -3047,9 +3055,10 @@
                                         accept=".tsv,.tab,.txt,text/tab-separated-values,text/plain,text/*,.gz,application/gzip"
                                         :model-value="getCircularDepthFile(track.index)"
                                         @update:model-value="uploadCircularDepthFile(track.index, $event)" file-kind="depth"
+                                        :add-off="oneCircleAddRefusal('depth')"
                                     ></file-uploader>
                                 </div>
-                                <button type="button" @click="addCircularDepthTrack" class="btn btn-secondary text-xs w-full" :disabled="!semanticMutationAvailable">
+                                <button type="button" @click="addCircularDepthTrack" class="btn btn-secondary text-xs w-full" :disabled="!semanticMutationAvailable || Boolean(oneCircleAddRefusal('depth'))">
                                     <i class="ph ph-plus" aria-hidden="true"></i> {{ t('Add TSV') }}
                                 </button>
                             </div>
@@ -3372,14 +3381,14 @@
                                                            :aria-label="t('Across the origin for sequence {n}', { n: idx + 1 })"
                                                            class="form-checkbox" :disabled="!semanticMutationAvailable"> {{ t('Across the origin') }}
                                                 </label>
-                                                <div class="mt-1 grid grid-cols-2 gap-2">
-                                                    <div>
+                                                <div class="mt-1 flex flex-wrap gap-2">
+                                                    <div class="flex-1">
                                                         <label class="text-[9px] block">{{ t('Start') }}</label>
-                                                        <input type="number" min="1" v-committed-value="view.windows[0].start ?? ''" @change="setLinearCardWindow(seq, 0, 'start', $event.target.value)" :aria-label="t('Region start for sequence {n}', { n: idx + 1 })" :aria-describedby="`help-linear-region-${seq.uid}`" :placeholder="t('Start (1)')" class="form-input px-1 py-0.5 text-xs" :disabled="!semanticMutationAvailable">
+                                                        <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span><input type="number" v-hint-width min="1" v-committed-value="view.windows[0].start ?? ''" @change="setLinearCardWindow(seq, 0, 'start', $event.target.value)" :aria-label="t('Region start for sequence {n}', { n: idx + 1 })" :aria-describedby="`help-linear-region-${seq.uid}`" :placeholder="t('Start (1)')" class="form-input px-1 py-0.5 text-xs" :disabled="!semanticMutationAvailable"></span>
                                                     </div>
-                                                    <div>
+                                                    <div class="flex-1">
                                                         <label class="text-[9px] block">{{ t('End') }}</label>
-                                                        <input type="number" min="1" v-committed-value="view.windows[0].end ?? ''" @change="setLinearCardWindow(seq, 0, 'end', $event.target.value)" :aria-label="t('Region end for sequence {n}', { n: idx + 1 })" :aria-describedby="`help-linear-region-${seq.uid}${linearRegionNote(seq) ? ` linear-region-note-${seq.uid}` : ''}`" :placeholder="t('Record end')" class="form-input px-1 py-0.5 text-xs" :disabled="!semanticMutationAvailable">
+                                                        <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span><input type="number" v-hint-width min="1" v-committed-value="view.windows[0].end ?? ''" @change="setLinearCardWindow(seq, 0, 'end', $event.target.value)" :aria-label="t('Region end for sequence {n}', { n: idx + 1 })" :aria-describedby="`help-linear-region-${seq.uid}${linearRegionNote(seq) ? ` linear-region-note-${seq.uid}` : ''}`" :placeholder="t('Record end')" class="form-input px-1 py-0.5 text-xs" :disabled="!semanticMutationAvailable"></span>
                                                     </div>
                                                 </div>
                                                 <p v-if="view.windows[0].originText" data-record-window-origin class="text-[9px] text-slate-600">{{ view.windows[0].originText }}</p>
@@ -3541,7 +3550,7 @@
                                             >
                                         </div>
                                         <div>
-                                            <span class="input-label text-[10px]">{{ t('Height') }} <help-tip :id="`help-linear-depth-height-${track.index}`" :text="t('Height of this linear depth coverage track in px. Leave blank for auto.')"></help-tip></span>
+                                            <span class="input-label text-[10px]">{{ t('Height') }} <help-tip :id="`help-linear-depth-height-${track.index}`" :text="t('Height of this linear depth coverage track in {unit}. Leave blank for auto.', { unit: SVG_SIZE_UNIT })"></help-tip></span>
                                             <auto-value-field :visible="autoValueVisible(track.config.height, 'linearDepthTrackHeight')" :text="autoValueText('linearDepthTrackHeight')">
                                                 <input
                                                     :aria-label="track.index === 0 ? t('Depth height') : t('Depth {n} height', { n: track.index + 1 })"
@@ -4092,7 +4101,7 @@
                                         </div>
                                     </template>
                                     <div>
-                                        <span class="linear-primary-label block">{{ t('Record gap (px)') }} <help-tip id="help-linear-record-gap" :text="t('Gap between the records of one row. Blank (Auto): {gap} px, narrowed in a row whose gaps would take more than {share}% of its width. A gap you type is kept; when a row cannot hold it, Generate stops and draws nothing.', { gap: numberText(DEFAULT_RECORD_GAP_PX), share: numberText(ROW_GAPS_MAX_SHARE * 100) })"></help-tip></span>
+                                        <span class="linear-primary-label block">{{ t('Record gap ({unit})', { unit: SVG_SIZE_UNIT }) }} <help-tip id="help-linear-record-gap" :text="t('Gap between the records of one row. Blank (Auto): {gap} {unit}, narrowed in a row whose gaps would take more than {share}% of its width. A gap you type is kept; when a row cannot hold it, Generate stops and draws nothing.', { gap: numberText(DEFAULT_RECORD_GAP_PX), unit: SVG_SIZE_UNIT, share: numberText(ROW_GAPS_MAX_SHARE * 100) })"></help-tip></span>
                                         <input type="number" min="0" step="1" v-model.number="linearRecordGap" v-blank-null :aria-label="t('Linear record gap')" aria-describedby="help-linear-record-gap" class="form-input mt-1 min-w-0 px-2 py-1.5 text-xs" :placeholder="t('Auto')" :disabled="!semanticMutationAvailable">
                                     </div>
                                 </div>
@@ -4173,16 +4182,18 @@
                         <summary :aria-label="t('Region Annotations')"><settings-section-title section="region-annotations"></settings-section-title> <setting-note setting="region-annotations"></setting-note> <help-tip :text="t('Highlights render automatically behind the feature track. Line, Bracket, and Band render in a separate annotation lane. Custom Track Slots can override this automatic placement.')"></help-tip></summary>
                         <div class="mt-2 space-y-2 pt-2 border-t border-slate-200">
                             <div class="flex flex-wrap gap-1">
-                                <button type="button" class="btn btn-secondary text-[10px] flex-auto px-2" @click="addAnnotationSet()" :disabled="!semanticMutationAvailable"><i class="ph ph-plus" aria-hidden="true"></i> {{ t('Add annotation set') }}</button>
-                                <button type="button" data-history-ignore class="btn btn-secondary text-[10px] flex-auto px-2" @click="$refs.annotationTsvInput.click()" :disabled="!semanticMutationAvailable"><i aria-hidden="true" class="ph ph-upload-simple"></i> {{ t('Import TSV') }}</button>
+                                <button type="button" class="btn btn-secondary text-[10px] flex-auto px-2" @click="addAnnotationSet()" :disabled="!semanticMutationAvailable || Boolean(annotationAddRefusal())"><i class="ph ph-plus" aria-hidden="true"></i> {{ t('Add annotation set') }}</button>
+                                <button type="button" data-history-ignore class="btn btn-secondary text-[10px] flex-auto px-2" @click="$refs.annotationTsvInput.click()" :disabled="!semanticMutationAvailable || Boolean(annotationAddRefusal())"><i aria-hidden="true" class="ph ph-upload-simple"></i> {{ t('Import TSV') }}</button>
                                 <input ref="annotationTsvInput" data-history-managed type="file" accept=".tsv,.tab,.txt,text/tab-separated-values,text/plain,.gz,application/gzip" class="hidden" @change="importAnnotationTableFile">
                                 <button type="button" data-history-ignore class="btn btn-secondary text-[10px] flex-auto px-2" @click="downloadAnnotationTable()" :disabled="!canDownloadAnnotationTable()"><i aria-hidden="true" class="ph ph-download-simple"></i> {{ t('Download TSV') }}</button>
                             </div>
+                            <p v-if="annotationAddRefusal()" class="ui-hint" data-annotation-add-reason>{{ annotationAddRefusal() }}</p>
+                            <p v-if="oneCircleOmitted('regions')" class="ui-hint" data-one-circle-omitted="regions">{{ oneCircleOmitted('regions') }}</p>
                             <p role="status" aria-live="polite" aria-atomic="true" class="text-[10px] text-slate-600 break-words">{{ annotationImportNotice }}</p>
                             <div v-for="(set, setIndex) in annotationSets" :key="set.id" class="rounded border border-slate-200 bg-white p-2 space-y-2">
                                 <div class="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-1">
                                     <input v-committed-value="set.id" @change="renameAnnotationSet(set, $event.target.value)" class="form-input px-1 py-0.5 text-[10px]" :aria-label="t('Annotation set id')" :disabled="!semanticMutationAvailable">
-                                    <button :aria-label="t('Duplicate set')" type="button" class="btn btn-secondary h-6 w-6 p-0 text-[10px]" @click="duplicateAnnotationSet(set)" :title="t('Duplicate set')" :disabled="!semanticMutationAvailable"><i class="ph ph-copy" aria-hidden="true"></i></button>
+                                    <button :aria-label="t('Duplicate set')" type="button" class="btn btn-secondary h-6 w-6 p-0 text-[10px]" @click="duplicateAnnotationSet(set)" :title="t('Duplicate set')" :disabled="!semanticMutationAvailable || Boolean(annotationAddRefusal())"><i class="ph ph-copy" aria-hidden="true"></i></button>
                                     <button :aria-label="t('Delete set')" type="button" class="btn btn-danger h-6 w-6 p-0 text-[10px]" @click="removeAnnotationSet(set)" :title="t('Delete set')" :disabled="!semanticMutationAvailable"><i class="ph ph-trash" aria-hidden="true"></i></button>
                                 </div>
                                 <input v-committed-value="set.legendLabel" @input="setAnnotationSetLegendLabel(set, $event.target.value)" :aria-label="t('Set legend label')" class="form-input px-1 py-0.5 text-[10px]" :placeholder="t('legend label')" :disabled="!semanticMutationAvailable">
@@ -4255,8 +4266,8 @@
                                     </details>
                                 </div>
                                 <div class="flex gap-1">
-                                    <button type="button" class="btn btn-secondary text-[10px] flex-1" @click="addCoordinateAnnotation(set)" :disabled="!semanticMutationAvailable"><i class="ph ph-plus" aria-hidden="true"></i> {{ t('Coordinates') }}</button>
-                                    <button type="button" class="btn btn-secondary text-[10px] flex-1" @click="addSelectedFeatureAnnotations(set)" :disabled="!semanticMutationAvailable || (selectedFeatureCount === 0)"><i class="ph ph-selection" aria-hidden="true"></i> {{ t('Selected features') }}</button>
+                                    <button type="button" class="btn btn-secondary text-[10px] flex-1" @click="addCoordinateAnnotation(set)" :disabled="!semanticMutationAvailable || Boolean(annotationAddRefusal())"><i class="ph ph-plus" aria-hidden="true"></i> {{ t('Coordinates') }}</button>
+                                    <button type="button" class="btn btn-secondary text-[10px] flex-1" @click="addSelectedFeatureAnnotations(set)" :disabled="!semanticMutationAvailable || (selectedFeatureCount === 0) || Boolean(annotationAddRefusal())"><i class="ph ph-selection" aria-hidden="true"></i> {{ t('Selected features') }}</button>
                                 </div>
                             </div>
                         </div>
@@ -4411,9 +4422,9 @@
                                 </div>
                                 <div class="grid grid-cols-2 gap-1.5">
                                     <label class="block"><span class="input-label text-[10px]">{{ t('Shortest (bp)') }}</span>
-                                        <input type="number" min="0" step="1" v-committed-value="track.query.minLength ?? ''" @change="setFeatureDensityTrackField(track.id, 'minLength', $event.target.value)" :aria-label="t('Track {id} shortest length', { id: track.id })" :placeholder="t('Any')" class="form-input form-input-compact" :disabled="!semanticMutationAvailable"></label>
+                                        <input type="number" min="0" step="1" v-committed-value="track.query.minLength ?? ''" @change="setFeatureDensityTrackField(track.id, 'minLength', $event.target.value)" :aria-label="t('Track {id} minimum feature length', { id: track.id })" :placeholder="t('Any')" class="form-input form-input-compact" :disabled="!semanticMutationAvailable"></label>
                                     <label class="block"><span class="input-label text-[10px]">{{ t('Longest (bp)') }}</span>
-                                        <input type="number" min="0" step="1" v-committed-value="track.query.maxLength ?? ''" @change="setFeatureDensityTrackField(track.id, 'maxLength', $event.target.value)" :aria-label="t('Track {id} longest length', { id: track.id })" :placeholder="t('Any')" class="form-input form-input-compact" :disabled="!semanticMutationAvailable"></label>
+                                        <input type="number" min="0" step="1" v-committed-value="track.query.maxLength ?? ''" @change="setFeatureDensityTrackField(track.id, 'maxLength', $event.target.value)" :aria-label="t('Track {id} maximum feature length', { id: track.id })" :placeholder="t('Any')" class="form-input form-input-compact" :disabled="!semanticMutationAvailable"></label>
                                 </div>
                                 <div class="grid grid-cols-2 gap-1.5">
                                     <label class="block"><span class="input-label text-[10px]">{{ t('Style') }}</span>
@@ -4427,11 +4438,11 @@
                                 </div>
                                 <div class="grid grid-cols-2 gap-1.5">
                                     <label class="block"><span class="input-label text-[10px]">{{ t('Window (bp)') }}</span>
-                                        <auto-value-field :visible="autoValueVisible(track.window, 'dinucleotideWindow')" :text="autoValueText('dinucleotideWindow')">
+                                        <auto-value-field :visible="autoValueVisible(track.window, 'featureDensityWindow')" :text="autoValueText('featureDensityWindow')">
                                             <input type="number" min="1" step="1" v-committed-value="track.window ?? ''" @change="setFeatureDensityTrackField(track.id, 'window', $event.target.value)" :aria-label="t('Track {id} window', { id: track.id })" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable">
                                         </auto-value-field></label>
                                     <label class="block"><span class="input-label text-[10px]">{{ t('Step (bp)') }}</span>
-                                        <auto-value-field :visible="autoValueVisible(track.step, 'dinucleotideStep')" :text="autoValueText('dinucleotideStep')">
+                                        <auto-value-field :visible="autoValueVisible(track.step, 'featureDensityStep')" :text="autoValueText('featureDensityStep')">
                                             <input type="number" min="1" step="1" v-committed-value="track.step ?? ''" @change="setFeatureDensityTrackField(track.id, 'step', $event.target.value)" :aria-label="t('Track {id} step', { id: track.id })" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable">
                                         </auto-value-field></label>
                                 </div>
@@ -4443,6 +4454,13 @@
                                     <label class="block"><span class="input-label text-[10px]">{{ t('Legend name') }}</span>
                                         <input v-committed-value="track.caption ?? ''" @change="setFeatureDensityTrackField(track.id, 'caption', $event.target.value)" :aria-label="t('Track {id} Legend name', { id: track.id })" :placeholder="t('Auto')" class="form-input form-input-compact" :disabled="!semanticMutationAvailable"></label>
                                 </div>
+                                <div class="flex items-center text-xs">
+                                    <label class="option-label flex items-center gap-2 text-xs text-slate-700 cursor-pointer select-none">
+                                        <input type="checkbox" :checked="featureDensityTrackLeftOutWhenEmpty(track)" @change="setFeatureDensityTrackField(track.id, 'empty', $event.target.checked)" :aria-label="t('Track {id}: leave out when no feature matches', { id: track.id })" class="form-checkbox" :disabled="!semanticMutationAvailable">
+                                        <span>{{ t('Leave out when no feature matches') }}</span>
+                                    </label>
+                                    <help-tip :id="`help-feature-density-empty-${track.id}`" :text="t('Leave this track out of a figure in which no feature of the drawn records matches its query. When one drawn record has a match, the track is drawn on every record of the figure.')"></help-tip>
+                                </div>
                             </div>
                         </div>
                     </details>
@@ -4453,15 +4471,19 @@
                         <summary :aria-label="t('Pairwise Comparisons')"><settings-section-title section="pairwise-comparisons"></settings-section-title> <setting-note setting="pairwise-comparisons"></setting-note> <help-tip :text="t('Draw one circular pairwise comparison ring per uploaded BLAST outfmt 6/7 file or browser LOSATN/TLOSATX comparison sequence file (FASTA, GenBank, or DDBJ). Reverse BLAST coordinates are shown as reverse hits, not origin-spanning hits.')"></help-tip></summary>
                         <div class="mt-2 space-y-3 pt-2 border-t border-slate-200">
                             <div class="flex gap-4 text-sm font-bold">
-                                <label class="flex items-center gap-2 cursor-pointer hover:text-blue-600"><input type="radio" :checked="circularConservation.source === 'losat'" value="losat" @change="changeCircularConservationSource('losat')" class="text-blue-600" :disabled="!semanticMutationAvailable || processing"> {{ t('Run LOSAT') }}</label>
-                                <label class="flex items-center gap-2 cursor-pointer hover:text-blue-600"><input type="radio" :checked="circularConservation.source === 'upload'" value="upload" @change="changeCircularConservationSource('upload')" class="text-blue-600" :disabled="!semanticMutationAvailable || processing"> {{ t('Upload BLAST TSV') }}</label>
+                                <label class="flex items-center gap-2 cursor-pointer hover:text-blue-600"><input type="radio" :checked="circularConservation.source === 'losat'" value="losat" @change="changeCircularConservationSource('losat')" class="text-blue-600" aria-describedby="pairwise-comparisons-run-reason" :disabled="Boolean(sessionOperationAvailability('not-during-run')) || Boolean(oneCircleAddRefusal('conservation'))"> {{ t('Run LOSAT') }}</label>
+                                <label class="flex items-center gap-2 cursor-pointer hover:text-blue-600"><input type="radio" :checked="circularConservation.source === 'upload'" value="upload" @change="changeCircularConservationSource('upload')" class="text-blue-600" aria-describedby="pairwise-comparisons-run-reason" :disabled="Boolean(sessionOperationAvailability('not-during-run'))"> {{ t('Upload BLAST TSV') }}</label>
                             </div>
+                            <p v-if="oneCircleAddRefusal('conservation')" class="ui-hint" data-one-circle-add-off="conservation">{{ oneCircleAddRefusal('conservation') }}</p>
+                            <p v-if="oneCircleOmitted('conservation')" class="ui-hint" data-one-circle-omitted="conservation">{{ oneCircleOmitted('conservation') }}</p>
+                            <run-blocked-reason id="pairwise-comparisons-run-reason"></run-blocked-reason>
                             <div v-if="circularConservation.source === 'upload'" class="space-y-2">
                                 <file-uploader
                                     :label="t('BLAST outfmt 6/7 files')"
                                     :model-value="files.c_conservation_blasts"
                                     @update:model-value="setCircularConservationUploadFiles" file-kind="comparison"
                                     :multiple="true"
+                                    :add-off="oneCircleAddRefusal('conservation')"
                                     accept=".tsv,.tab,.txt,.out,.blast,text/tab-separated-values,text/plain,text/*,.gz,application/gzip"
                                 ></file-uploader>
                                 <div>
@@ -4571,7 +4593,7 @@
                                     <label class="flex items-center gap-1 text-[10px]" :class="circularConservation.colorScheme === 'same' ? 'text-slate-400 cursor-not-allowed' : 'text-slate-700 cursor-pointer'">
                                         <input type="checkbox" class="form-checkbox" :checked="circularConservation.reassignOnReorder === true" @change="setCircularConservationReassignOnReorder($event.target.checked)" :disabled="!semanticMutationAvailable || circularConservation.colorScheme === 'same'" data-testid="circular-ring-colors-reassign-on-reorder"> {{ t('Re-assign colors when tracks are reordered') }}
                                     </label>
-                                    <button type="button" class="btn btn-secondary text-xs w-full" @click="reassignCircularConservationColors()" :disabled="!semanticMutationAvailable || processing || circularConservation.colorScheme === 'same'" data-testid="circular-ring-colors-reassign">{{ t('Re-assign colors in the current order') }}</button>
+                                    <button type="button" class="btn btn-secondary text-xs w-full" @click="reassignCircularConservationColors()" aria-describedby="pairwise-comparisons-run-reason" :disabled="Boolean(sessionOperationAvailability('not-during-run')) || circularConservation.colorScheme === 'same'" data-testid="circular-ring-colors-reassign">{{ t('Re-assign colors in the current order') }}</button>
                                 </fieldset>
                             </div>
                             <div v-if="circularConservation.source === 'losat' || circularConservationSeriesRows.length > 0" class="space-y-1">
@@ -4587,13 +4609,13 @@
                                             <span v-if="circularConservation.source === 'upload'" class="block text-[9px] text-slate-500">{{ t('Comparison sequence') }}</span>
                                             <div v-for="(name, fileIndex) in row.files" :key="`ring-file-${row.index}-${fileIndex}-${name}`" data-ring-row-file class="flex items-center gap-0.5 text-[9px] text-slate-600">
                                                 <span class="min-w-0 flex-1 truncate" :title="name">{{ name }}</span>
-                                                <button v-if="row.canRemoveFile" type="button" class="btn btn-secondary h-5 w-5 p-0 text-[9px]" @click="removeRingRowFile(row.index, fileIndex)" :disabled="!semanticMutationAvailable || processing" :aria-label="t('Remove {name}', { name })" :title="t('Remove {name}', { name })"><i class="ph ph-x" aria-hidden="true"></i></button>
+                                                <button v-if="row.canRemoveFile" type="button" class="btn btn-secondary h-5 w-5 p-0 text-[9px]" @click="removeRingRowFile(row.index, fileIndex)" aria-describedby="pairwise-comparisons-run-reason" :disabled="Boolean(sessionOperationAvailability('not-during-run'))" :aria-label="t('Remove {name}', { name })" :title="t('Remove {name}', { name })"><i class="ph ph-x" aria-hidden="true"></i></button>
                                             </div>
                                             <input type="file" multiple class="hidden"
                                                    accept=".fa,.fas,.fasta,.fna,.ffn,.gb,.gbk,.gbff,.genbank,.ddbj,.txt,text/plain,text/*,.gz,application/gzip"
                                                    :aria-label="t('Add file')"
-                                                   @change="addRingRowFiles(row.index, $event)" :disabled="!semanticMutationAvailable || processing">
-                                            <button type="button" data-history-ignore data-ring-row-file-add class="btn btn-secondary h-5 px-1 text-[9px]" @click="$event.currentTarget.previousElementSibling.click()" :disabled="!semanticMutationAvailable || processing"><i class="ph ph-plus" aria-hidden="true"></i> {{ t('Add file') }}</button>
+                                                   @change="addRingRowFiles(row.index, $event)" aria-describedby="pairwise-comparisons-run-reason" :disabled="Boolean(sessionOperationAvailability('not-during-run')) || Boolean(oneCircleAddRefusal('conservation'))">
+                                            <button type="button" data-history-ignore data-ring-row-file-add class="btn btn-secondary h-5 px-1 text-[9px]" @click="$event.currentTarget.previousElementSibling.click()" aria-describedby="pairwise-comparisons-run-reason" :disabled="Boolean(sessionOperationAvailability('not-during-run')) || Boolean(oneCircleAddRefusal('conservation'))"><i class="ph ph-plus" aria-hidden="true"></i> {{ t('Add file') }}</button>
                                         </div>
                                         <div v-if="circularConservation.source === 'losat' && circularConservation.losat_program === 'tblastx'" class="grid grid-cols-[minmax(0,1fr)_4.8rem] gap-1 items-center">
                                             <label class="text-[9px] text-slate-500 truncate">{{ t('Comparison gencode') }}</label>
@@ -4603,9 +4625,9 @@
                                     <!-- While a Generate runs, the controls that rewrite the ring series (these, Add Seq, and the source radios) are disabled: the overlay stops the pointer, not the keyboard (OV-2446). They sit beside the ring's name, apart from its file controls. -->
                                     <div class="flex items-center gap-0.5 self-start">
                                         <button v-if="row.handSet" :aria-label="t('Use the scheme color')" type="button" class="btn btn-secondary h-6 w-6 p-0 text-[10px]" @click="useCircularConservationSchemeColor(row.index)" :title="t('Use the scheme color')" :disabled="!semanticMutationAvailable" data-testid="circular-ring-use-scheme-color"><i class="ph ph-arrow-counter-clockwise" aria-hidden="true"></i></button>
-                                        <button :aria-label="t('Move series outward')" type="button" class="btn btn-secondary h-6 w-6 p-0 text-[10px]" @click="moveCircularConservationSeries(row.index, -1)" :disabled="!semanticMutationAvailable || processing || (!canMoveCircularConservationSeries(row.index, -1))" :title="t('Move series outward')"><i class="ph ph-arrow-up" aria-hidden="true"></i></button>
-                                        <button :aria-label="t('Move series inward')" type="button" class="btn btn-secondary h-6 w-6 p-0 text-[10px]" @click="moveCircularConservationSeries(row.index, 1)" :disabled="!semanticMutationAvailable || processing || (!canMoveCircularConservationSeries(row.index, 1))" :title="t('Move series inward')"><i class="ph ph-arrow-down" aria-hidden="true"></i></button>
-                                        <button :aria-label="t('Remove series')" type="button" class="btn btn-danger h-6 w-6 p-0 text-[10px]" @click="removeCircularConservationSource(row.index)" :title="t('Remove series')" :disabled="!semanticMutationAvailable || processing"><i class="ph ph-trash" aria-hidden="true"></i></button>
+                                        <button :aria-label="t('Move series outward')" type="button" class="btn btn-secondary h-6 w-6 p-0 text-[10px]" @click="moveCircularConservationSeries(row.index, -1)" aria-describedby="pairwise-comparisons-run-reason" :disabled="Boolean(sessionOperationAvailability('not-during-run')) || (!canMoveCircularConservationSeries(row.index, -1))" :title="t('Move series outward')"><i class="ph ph-arrow-up" aria-hidden="true"></i></button>
+                                        <button :aria-label="t('Move series inward')" type="button" class="btn btn-secondary h-6 w-6 p-0 text-[10px]" @click="moveCircularConservationSeries(row.index, 1)" aria-describedby="pairwise-comparisons-run-reason" :disabled="Boolean(sessionOperationAvailability('not-during-run')) || (!canMoveCircularConservationSeries(row.index, 1))" :title="t('Move series inward')"><i class="ph ph-arrow-down" aria-hidden="true"></i></button>
+                                        <button :aria-label="t('Remove series')" type="button" class="btn btn-danger h-6 w-6 p-0 text-[10px]" @click="removeCircularConservationSource(row.index)" :title="t('Remove series')" aria-describedby="pairwise-comparisons-run-reason" :disabled="Boolean(sessionOperationAvailability('not-during-run'))"><i class="ph ph-trash" aria-hidden="true"></i></button>
                                     </div>
                                 </div>
                                 <input
@@ -4616,8 +4638,8 @@
                                     accept=".fa,.fas,.fasta,.fna,.ffn,.gb,.gbk,.gbff,.genbank,.ddbj,.txt,text/plain,text/*,.gz,application/gzip"
                                     @change="addCircularConservationComparisonFile"
                                     class="hidden"
-                                 :disabled="!semanticMutationAvailable || processing">
-                                <button v-if="circularConservation.source === 'losat'" type="button" data-history-ignore class="btn btn-secondary text-xs w-full" @click="openCircularConservationComparisonFilePicker" :disabled="!semanticMutationAvailable || processing">
+                                 aria-describedby="pairwise-comparisons-run-reason" :disabled="Boolean(sessionOperationAvailability('not-during-run')) || Boolean(oneCircleAddRefusal('conservation'))">
+                                <button v-if="circularConservation.source === 'losat'" type="button" data-history-ignore class="btn btn-secondary text-xs w-full" @click="openCircularConservationComparisonFilePicker" aria-describedby="pairwise-comparisons-run-reason" :disabled="Boolean(sessionOperationAvailability('not-during-run')) || Boolean(oneCircleAddRefusal('conservation'))">
                                     <i class="ph ph-plus" aria-hidden="true"></i> {{ t('Add comparison sequence') }}
                                 </button>
                             </div>
@@ -5165,19 +5187,19 @@
                                         <label
                                             class="option-label flex items-center gap-2 text-xs select-none"
                                             :class="depthToggleOptionClass"
-                                            :title="adv.circular_track_slots_enabled ? t('Custom stack Depth rows control rendering. Disable the custom stack to change this simple control.') : (canShowDepthTrack ? '' : t('Upload a Depth TSV file to enable Show Depth.'))"
+                                            :title="oneCircleShowRefusal('depth') || (adv.circular_track_slots_enabled ? t('Custom stack Depth rows control rendering. Disable the custom stack to change this simple control.') : (canShowDepthTrack ? '' : t('Upload a Depth TSV file to enable Show Depth.')))"
                                         >
-                                            <input type="checkbox" :checked="form.show_depth" @change="setTrackShown('show_depth', $event.target.checked)" :disabled="!semanticMutationAvailable || (adv.circular_track_slots_enabled || !canShowDepthTrack)" class="form-checkbox">
+                                            <input type="checkbox" :checked="form.show_depth" @change="setTrackShown('show_depth', $event.target.checked)" :disabled="!semanticMutationAvailable || (adv.circular_track_slots_enabled || !canShowDepthTrack) || Boolean(oneCircleShowRefusal('depth'))" class="form-checkbox">
                                             <span>{{ t('Show Depth') }}</span>
                                         </label>
                                         <p v-if="adv.feature_density_tracks.length" data-feature-density-tracks class="text-[10px] text-slate-500">{{ tn(adv.feature_density_tracks.length, '{count} feature density track from the loaded Session', '{count} feature density tracks from the loaded Session') }}</p>
                                     </div>
                                     <label
                                         class="option-label flex items-center gap-2 text-xs select-none"
-                                        :class="circularConservationSeriesRows.length > 0 ? 'text-slate-700 cursor-pointer' : 'text-slate-400 cursor-not-allowed opacity-60'"
-                                        :title="circularConservationSeriesRows.length > 0 ? t('Draw the comparison rings. Generate runs their comparisons only while this is on.') : t('Add a comparison file in Pairwise Comparisons to enable Show Comparison Rings.')"
+                                        :class="circularConservationSeriesRows.length > 0 && !oneCircleShowRefusal('conservation') ? 'text-slate-700 cursor-pointer' : 'text-slate-400 cursor-not-allowed opacity-60'"
+                                        :title="oneCircleShowRefusal('conservation') || (circularConservationSeriesRows.length > 0 ? t('Draw the comparison rings. Generate runs their comparisons only while this is on.') : t('Add a comparison file in Pairwise Comparisons to enable Show Comparison Rings.'))"
                                     >
-                                        <input type="checkbox" :checked="circularConservation.enabled" @change="setCircularConservationShown($event.target.checked)" :disabled="!semanticMutationAvailable || circularConservationSeriesRows.length === 0" class="form-checkbox" data-testid="circular-show-comparison-rings">
+                                        <input type="checkbox" :checked="circularConservation.enabled" @change="setCircularConservationShown($event.target.checked)" :disabled="!semanticMutationAvailable || circularConservationSeriesRows.length === 0 || Boolean(oneCircleShowRefusal('conservation'))" class="form-checkbox" data-testid="circular-show-comparison-rings">
                                         <span>{{ t('Show Comparison Rings') }}</span>
                                     </label>
                                 </div>
@@ -5206,9 +5228,11 @@
                                         </div>
                                         <div class="flex items-center gap-2">
                                             <label class="inline-flex items-center gap-1 text-[10px] font-medium text-slate-600 cursor-pointer select-none" :title="t('Use the saved custom stack for rendering. Disabling it preserves the stack for later use.')">
-                                                <input type="checkbox" :checked="adv.circular_track_slots_enabled" @change="setCircularTrackSlotsEnabled($event.target.checked, $event)" class="form-checkbox" :disabled="!semanticMutationAvailable">
+                                                <input type="checkbox" :checked="adv.circular_track_slots_enabled" @change="setCircularTrackSlotsEnabled($event.target.checked, $event)" class="form-checkbox" :disabled="Boolean(sessionOperationAvailability('not-during-run'))" aria-describedby="circular-track-slots-enabled-run-reason">
                                                 {{ t('Use custom stack') }}
                                             </label>
+                                            <!-- Turning the stack on may reorder the rings (one ring order), so it waits for a run as Move series does. -->
+                                            <run-blocked-reason id="circular-track-slots-enabled-run-reason" class="sr-only"></run-blocked-reason>
                                             <button
                                                 type="button"
                                                 class="btn btn-secondary text-[10px] py-0.5 px-2"
@@ -5242,7 +5266,7 @@
                                         </div>
                                         <div class="grid grid-cols-2 gap-1.5 rounded border border-slate-200 bg-white/70 p-1.5">
                                             <div data-setting="track-geometry">
-                                                <span class="input-label text-[10px]">{{ t('Center Reserved Radius') }} <setting-note id="circular-center-reserved-radius-timing" setting="track-geometry"></setting-note> <help-tip id="help-circular-center-reserved-radius" :text="t('Override the center-label reserved radius in px. Lower values let inside tracks move closer to the center, where they may overlap the label.')"></help-tip></span>
+                                                <span class="input-label text-[10px]">{{ t('Center Reserved Radius') }} <setting-note id="circular-center-reserved-radius-timing" setting="track-geometry"></setting-note> <help-tip id="help-circular-center-reserved-radius" :text="t('Override the center-label reserved radius in {unit}. Lower values let inside tracks move closer to the center, where they may overlap the label.', { unit: SVG_SIZE_UNIT })"></help-tip></span>
                                                 <input type="number" min="0" step="1" v-model.number="adv.center_reserved_radius" v-blank-null :aria-label="t('Center Reserved Radius')" aria-describedby="help-circular-center-reserved-radius circular-center-reserved-radius-timing" class="form-input form-input-compact" :placeholder="t('Auto')" :disabled="!semanticMutationAvailable">
                                             </div>
                                         </div>
@@ -5305,12 +5329,12 @@
                                                             </option>
                                                         </select>
                                                         <div class="track-slot-row-actions">
-                                                            <button :aria-label="t('Circular track slot {id} Move outward', { id: entry.slot.id })" type="button" class="btn btn-secondary text-[10px] h-6 w-6 p-0" @click="moveCircularTrackSlot(entry.index, entry.index - 1, $event)" :disabled="!semanticMutationAvailable || (!canMoveCircularTrackSlot(entry.index, -1))" :title="t('Move outward')"><i class="ph ph-arrow-up" aria-hidden="true"></i></button>
-                                                            <button :aria-label="t('Circular track slot {id} Move inward', { id: entry.slot.id })" type="button" class="btn btn-secondary text-[10px] h-6 w-6 p-0" @click="moveCircularTrackSlot(entry.index, entry.index + 1, $event)" :disabled="!semanticMutationAvailable || (!canMoveCircularTrackSlot(entry.index, 1))" :title="t('Move inward')"><i class="ph ph-arrow-down" aria-hidden="true"></i></button>
+                                                            <button :aria-label="t('Circular track slot {id} Move outward', { id: entry.slot.id })" type="button" class="btn btn-secondary text-[10px] h-6 w-6 p-0" @click="moveCircularTrackSlot(entry.index, entry.index - 1, $event)" :disabled="Boolean(circularTrackSlotMoveAvailability(entry.index)) || (!canMoveCircularTrackSlot(entry.index, -1))" :title="t('Move outward')"><i class="ph ph-arrow-up" aria-hidden="true"></i></button>
+                                                            <button :aria-label="t('Circular track slot {id} Move inward', { id: entry.slot.id })" type="button" class="btn btn-secondary text-[10px] h-6 w-6 p-0" @click="moveCircularTrackSlot(entry.index, entry.index + 1, $event)" :disabled="Boolean(circularTrackSlotMoveAvailability(entry.index)) || (!canMoveCircularTrackSlot(entry.index, 1))" :title="t('Move inward')"><i class="ph ph-arrow-down" aria-hidden="true"></i></button>
                                                             <action-menu :label="t('Row actions')" icon="ph-dots-three-vertical" class="track-slot-row-menu" close-on-run :title="t('Row actions for {id}', { id: entry.slot.id })" :aria-label="t('Row actions for {id}', { id: entry.slot.id })"
                                                                          :items="[
-                                                                             { label: t('Move outside Axis'), icon: 'ph-arrow-line-up', disabled: !semanticMutationAvailable || !canMoveCircularTrackSlotOutside(entry.index), run: (event) => moveCircularTrackSlotOutside(entry.index, event) },
-                                                                             { label: t('Move inside Axis'), icon: 'ph-arrow-line-down', disabled: !semanticMutationAvailable || !canMoveCircularTrackSlotInside(entry.index), run: (event) => moveCircularTrackSlotInside(entry.index, event) },
+                                                                             { label: t('Move outside Axis'), icon: 'ph-arrow-line-up', disabled: Boolean(circularTrackSlotMoveAvailability(entry.index)) || !canMoveCircularTrackSlotOutside(entry.index), run: (event) => moveCircularTrackSlotOutside(entry.index, event) },
+                                                                             { label: t('Move inside Axis'), icon: 'ph-arrow-line-down', disabled: Boolean(circularTrackSlotMoveAvailability(entry.index)) || !canMoveCircularTrackSlotInside(entry.index), run: (event) => moveCircularTrackSlotInside(entry.index, event) },
                                                                              ...(entry.slot.renderer === 'features' || entry.slot.renderer === 'ticks' || entry.slot.renderer === 'annotations' ? [{ label: t('Track on Axis'), icon: 'ph-record', disabled: !semanticMutationAvailable || !canMoveCircularTrackSlotToAxis(entry.index), run: (event) => moveCircularTrackSlotToAxis(entry.index, event) }] : []),
                                                                              { label: t('Duplicate'), icon: 'ph-copy', title: isManagedCircularConservationSlot(entry.slot) ? t('Comparison tracks are managed by Series') : (!semanticMutationAvailable || canDuplicateCircularTrackSlot(entry.slot) ? t('Duplicate') : t('Duplicating this row would make the custom stack invalid')), disabled: !semanticMutationAvailable || !canDuplicateCircularTrackSlot(entry.slot), run: (event) => duplicateCircularTrackSlot(entry.index, event) },
                                                                              { label: t('Remove'), icon: 'ph-trash', tone: 'danger', title: isManagedCircularConservationSlot(entry.slot) ? t('Remove this source in Pairwise Comparisons') : t('Remove'), disabled: !semanticMutationAvailable || isManagedCircularConservationSlot(entry.slot), run: (event) => removeCircularTrackSlot(entry.index, event) }
@@ -5546,8 +5570,8 @@
                                         <input type="number" :min="ONE_CIRCLE_LIMITS.gapDegrees.minimum" :max="ONE_CIRCLE_LIMITS.gapDegrees.maximum" step="0.1" v-model.number="adv.one_circle_gap_degrees" v-blank-null class="form-input py-1 text-xs" :aria-label="t('Gap between records (degrees)')" aria-describedby="one-circle-gap-timing" :disabled="!semanticMutationAvailable">
                                     </div>
                                     <div>
-                                        <span class="input-label text-[10px] mb-1">{{ t('Shortest record drawn (bp)') }} <help-tip id="help-one-circle-min-length" :text="t('Shorter records are counted in the figure, not drawn.')"></help-tip></span>
-                                        <input type="number" :min="ONE_CIRCLE_LIMITS.minLength.minimum" step="1" v-model.number="adv.one_circle_min_length" v-blank-null class="form-input py-1 text-xs" :aria-label="t('Shortest record drawn (bp)')" aria-describedby="help-one-circle-min-length" :disabled="!semanticMutationAvailable">
+                                        <span class="input-label text-[10px] mb-1">{{ t('Minimum record length drawn (bp)') }} <help-tip id="help-one-circle-min-length" :text="t('Shorter records are counted in the figure, not drawn.')"></help-tip></span>
+                                        <input type="number" :min="ONE_CIRCLE_LIMITS.minLength.minimum" step="1" v-model.number="adv.one_circle_min_length" v-blank-null class="form-input py-1 text-xs" :aria-label="t('Minimum record length drawn (bp)')" aria-describedby="help-one-circle-min-length" :disabled="!semanticMutationAvailable">
                                     </div>
                                     <label class="col-span-2 flex items-center gap-2 text-xs select-none">
                                         <input type="checkbox" v-model="adv.one_circle_record_band" class="form-checkbox" :disabled="!semanticMutationAvailable">
@@ -5738,7 +5762,7 @@
                                             <summary :aria-label="t('{label} style', { label: row.label })" class="text-[10px]">{{ t('Style') }}<span v-if="isDefinitionLineStyleMuted(row)" class="ui-hint" :title="t('Its style applies when the line is shown.')">{{ ' ' }}{{ t('(line hidden)') }}</span> <setting-note setting="definition-text"></setting-note></summary>
                                             <div class="flex flex-wrap items-end gap-1.5 pt-1.5" data-definition-line-style-row>
                                                 <label class="input-label !block min-w-16 text-[9px]">{{ t('Size') }}
-                                                    <span class="hint-width-field"><span class="form-input form-input-compact" data-hint-width="number" aria-hidden="true">{{ t('Default') }}</span><input type="number" min="0.1" step="0.5" v-committed-value="getDefinitionLineStyleSize(row.key)" @input="setDefinitionLineStyleSize(row.key, $event.target.value)" class="form-input form-input-compact px-1" :placeholder="t('Default')" :aria-label="t('{label} font size', { label: row.label })" :disabled="!semanticMutationAvailable"></span>
+                                                    <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span><input type="number" v-hint-width min="0.1" step="0.5" v-committed-value="getDefinitionLineStyleSize(row.key)" @input="setDefinitionLineStyleSize(row.key, $event.target.value)" class="form-input form-input-compact px-1" :placeholder="t('Default')" :aria-label="t('{label} font size', { label: row.label })" :disabled="!semanticMutationAvailable"></span>
                                                 </label>
                                                 <div>
                                                     <div class="input-label text-[9px] mb-1">{{ t('Weight') }}</div>
@@ -5752,7 +5776,7 @@
                                                     <div class="flex items-center gap-1">
                                                         <input v-if="getDefinitionLineStyleColorMode(row.key) === 'color'" type="color" v-committed-value="getDefinitionLineStyleSwatchValue(row.key)" @input="setDefinitionLineStyleColor(row.key, $event.target.value)" class="h-6 w-8 p-0 border border-slate-200 rounded cursor-pointer shrink-0 bg-white" :title="t('{label} color', { label: row.label })" :aria-label="t('{label} definition line color', { label: row.label })" :disabled="!semanticMutationAvailable">
                                                         <span v-else class="h-6 min-w-8 whitespace-nowrap px-0.5 border border-slate-200 rounded shrink-0 bg-slate-50 text-[10px] text-slate-500 inline-flex items-center justify-center" :title="t('{label} color: {state}', { label: row.label, state: getDefinitionLineStyleColorMode(row.key) === 'none' ? t('None') : t('Auto') })" :aria-label="t('{label} definition line color state', { label: row.label })" :data-definition-line-color-state="getDefinitionLineStyleColorMode(row.key)">{{ getDefinitionLineStyleColorMode(row.key) === 'none' ? t('None') : t('Auto') }}</span>
-                                                        <span class="hint-width-field flex-1"><span class="form-input form-input-compact" data-hint-width="text" aria-hidden="true">{{ t('Default') }}</span><input type="text" v-committed-value="getDefinitionLineStyleFill(row.key)" @input="setDefinitionLineStyleColor(row.key, $event.target.value)" class="form-input form-input-compact px-1" :placeholder="t('Default')" :aria-label="t('{label} definition line fill value', { label: row.label })" :disabled="!semanticMutationAvailable"></span>
+                                                        <span class="hint-width-field flex-1"><span data-hint-width aria-hidden="true"></span><input type="text" v-hint-width v-committed-value="getDefinitionLineStyleFill(row.key)" @input="setDefinitionLineStyleColor(row.key, $event.target.value)" class="form-input form-input-compact px-1" :placeholder="t('Default')" :aria-label="t('{label} definition line fill value', { label: row.label })" :disabled="!semanticMutationAvailable"></span>
                                                     </div>
                                                 </div>
                                             </div>
@@ -5923,8 +5947,8 @@
                                         <input v-model="newSpecRule.val" data-new-specific-rule-pattern :aria-label="t('New color rule pattern')" :placeholder="t('Regular expression (e.g. NADH)')" class="form-input form-input-compact flex-grow" :disabled="!semanticMutationAvailable">
                                         <input type="color" v-model="newSpecRule.color" :aria-label="t('New color rule color')" class="h-6 w-7 p-0 border rounded cursor-pointer shrink-0" :disabled="!semanticMutationAvailable">
                                     </div>
-                                    <div class="flex gap-1">
-                                        <input v-model="newSpecRule.cap" :aria-label="t('New color rule legend name')" :placeholder="t('Legend name')" class="form-input form-input-compact min-w-0 flex-grow" :disabled="!semanticMutationAvailable">
+                                    <div class="flex flex-wrap gap-1">
+                                        <span class="hint-width-field flex-grow"><span data-hint-width aria-hidden="true"></span><input v-model="newSpecRule.cap" v-hint-width :aria-label="t('New color rule legend name')" :placeholder="t('Legend name')" class="form-input form-input-compact" :disabled="!semanticMutationAvailable"></span>
                                         <button :aria-label="t('Add color rule')" @click="addSpecificRule" :aria-describedby="specificRuleHasQualifier(newSpecRule) ? undefined : 'new-specific-rule-qualifier-hint'" class="btn btn-secondary h-7 whitespace-nowrap px-2 text-xs" :disabled="!semanticMutationAvailable || !specificRuleHasQualifier(newSpecRule)"><i class="ph ph-plus" aria-hidden="true"></i> {{ t('Add color rule') }}</button>
                                     </div>
                                 </div>
@@ -6105,7 +6129,7 @@
                                         </div>
                                     </div>
                                     <div v-if="mode === 'circular'">
-                                        <span class="input-label text-[10px]">{{ t('Feature Track Width') }} <help-tip id="help-feature-feature-track-width" :text="t('Feature band width in px. When set, circular tracks and label arena auto-relayout around the new feature thickness.')"></help-tip></span>
+                                        <span class="input-label text-[10px]">{{ t('Feature Track Width') }} <help-tip id="help-feature-feature-track-width" :text="t('Feature band width in {unit}. When set, circular tracks and label arena auto-relayout around the new feature thickness.', { unit: SVG_SIZE_UNIT })"></help-tip></span>
                                         <auto-value-field :visible="autoValueVisible(adv.feature_width_circular, 'circularFeatureWidth')" :text="autoValueText('circularFeatureWidth')">
                                             <input type="number" min="0.01" step="0.5" v-model.number="adv.feature_width_circular" v-blank-null :disabled="!semanticMutationAvailable || (adv.circular_track_slots_enabled)" :title="adv.circular_track_slots_enabled ? t('Custom stack geometry is active. Use the Features row width, or Reset to copy this value into the stack.') : ''" :aria-label="t('Feature Track Width')" aria-describedby="help-feature-feature-track-width" class="form-input form-input-compact auto-value-input">
                                         </auto-value-field>
@@ -6287,7 +6311,7 @@
                                             <div>
                                                 <span class="input-label text-[10px] mb-0">
                                                     {{ t('Circular Label Spacing') }}
-                                                    <help-tip id="help-label-circular-label-spacing" :text="t('Minimum label-to-label vertical spacing for circular layouts in px.')"></help-tip>
+                                                    <help-tip id="help-label-circular-label-spacing" :text="t('Minimum label-to-label vertical spacing for circular layouts in {unit}.', { unit: SVG_SIZE_UNIT })"></help-tip>
                                                 </span>
                                                 <auto-value-field :visible="autoValueVisible(adv.circular_label_spacing, 'circularLabelSpacing')" :text="autoValueText('circularLabelSpacing')">
                                                     <input
@@ -6339,7 +6363,7 @@
                                             <div>
                                                 <span class="input-label text-[10px] mb-0">
                                                     {{ t('Linear Label Spacing') }}
-                                                    <help-tip id="help-label-linear-label-spacing" :text="t('Extra vertical spacing between stacked external labels in linear layouts, in px.')"></help-tip>
+                                                    <help-tip id="help-label-linear-label-spacing" :text="t('Extra vertical spacing between stacked external labels in linear layouts, in {unit}.', { unit: SVG_SIZE_UNIT })"></help-tip>
                                                 </span>
                                                 <auto-value-field :visible="autoValueVisible(adv.linear_label_spacing, 'linearLabelSpacing')" :text="autoValueText('linearLabelSpacing')">
                                                     <input
@@ -6706,7 +6730,7 @@
                                 <div class="grid grid-cols-2 gap-1.5">
                                     <template v-if="!form.suppress_gc">
                                         <div>
-                                            <span class="input-label text-[10px]">{{ t('GC Content Width') }} <help-tip id="help-gc-gc-content-width" :text="t('GC content track width in px.')"></help-tip></span>
+                                            <span class="input-label text-[10px]">{{ t('GC Content Width') }} <help-tip id="help-gc-gc-content-width" :text="t('GC content track width in {unit}.', { unit: SVG_SIZE_UNIT })"></help-tip></span>
                                             <auto-value-field :visible="autoValueVisible(adv.gc_content_width_circular, 'circularGcWidth')" :text="autoValueText('circularGcWidth')">
                                                 <input type="number" min="0.01" step="0.5" v-model.number="adv.gc_content_width_circular" v-blank-null :disabled="!semanticMutationAvailable || (adv.circular_track_slots_enabled)" :title="adv.circular_track_slots_enabled ? t('Custom stack geometry is active. Use the Dinucleotide content row width, or Reset to copy this value into the stack.') : ''" :aria-label="t('GC Content Width')" aria-describedby="help-gc-gc-content-width" class="form-input form-input-compact auto-value-input">
                                             </auto-value-field>
@@ -6720,7 +6744,7 @@
                                     </template>
                                     <template v-if="!form.suppress_skew">
                                         <div>
-                                            <span class="input-label text-[10px]">{{ t('GC Skew Width') }} <help-tip id="help-gc-gc-skew-width" :text="t('GC skew track width in px.')"></help-tip></span>
+                                            <span class="input-label text-[10px]">{{ t('GC Skew Width') }} <help-tip id="help-gc-gc-skew-width" :text="t('GC skew track width in {unit}.', { unit: SVG_SIZE_UNIT })"></help-tip></span>
                                             <auto-value-field :visible="autoValueVisible(adv.gc_skew_width_circular, 'circularSkewWidth')" :text="autoValueText('circularSkewWidth')">
                                                 <input type="number" min="0.01" step="0.5" v-model.number="adv.gc_skew_width_circular" v-blank-null :disabled="!semanticMutationAvailable || (adv.circular_track_slots_enabled)" :title="adv.circular_track_slots_enabled ? t('Custom stack geometry is active. Use the Dinucleotide skew row width, or Reset to copy this value into the stack.') : ''" :aria-label="t('GC Skew Width')" aria-describedby="help-gc-gc-skew-width" class="form-input form-input-compact auto-value-input">
                                             </auto-value-field>
@@ -6943,8 +6967,14 @@
                     <p class="font-semibold">{{ t('Comparison table rows were placed by position.') }}</p>
                     <notice-lines :lines="comparisonWarnings" v-slot="{ line: warning }"><p>{{ warning.message }}</p></notice-lines>
                 </div>
+                <!-- The inputs the shown Result left out because it draws one circle (Python's `oneCircleOmitted`): kept, not drawn. -->
+                <div v-if="oneCircleOmitted() && !processing"
+                     role="status" aria-live="polite" aria-atomic="true" data-testid="one-circle-omitted-notice"
+                     class="border-b border-amber-200 bg-amber-50 px-5 py-3 text-sm text-amber-900 shrink-0 break-words">
+                    <p>{{ oneCircleOmitted() }}</p>
+                </div>
                 <!-- Python's input summary of the shown Result: a record or a comparison table it draws nothing of. -->
-                <div v-if="shownInputSummary && shownInputSummary.warnings.length && !shownInputSummaryStale && !processing"
+                <div v-if="shownInputSummary && shownInputSummary.warningGroups.length && !shownInputSummaryStale && !processing"
                      role="status" aria-live="polite" aria-atomic="true" data-testid="input-summary-notice"
                      class="border-b border-amber-200 bg-amber-50 px-5 py-3 text-sm text-amber-900 shrink-0 break-words">
                     <!-- The heading sits over the warnings that leave input out only; a warning of an input drawn in full follows apart.
@@ -6955,7 +6985,7 @@
                     </div>
                 </div>
                 <!-- A live Feature visibility edit no render drew: the summary's counts are the last render's. -->
-                <div v-if="shownInputSummaryStale && shownInputSummary.warnings.length && !processing"
+                <div v-if="shownInputSummaryStale && shownInputSummary.warningGroups.length && !processing"
                      role="status" aria-live="polite" aria-atomic="true" data-testid="input-summary-stale"
                      class="border-b border-slate-200 bg-slate-50 px-5 py-2 text-xs text-slate-700 shrink-0 break-words">
                     <p>{{ t('The input summary counts the last render. Feature visibility changed since; Generate to count it again.') }}</p>
@@ -7027,13 +7057,15 @@
                          @mouseup.stop
                          @wheel.stop>
                         <div class="gfs-row">
-                            <input type="search"
+                            <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span><input type="search"
                                    v-model="previewFeatureSearchInput"
+                                   v-hint-width
                                    data-history-ignore
+                                   data-preview-search-query
                                    @keydown.enter.prevent="applyPreviewFeatureSearch"
                                    class="gfs-input gfs-query"
-                                   :placeholder="t('Search features')"
-                                   :aria-label="t('Search features')">
+                                   :placeholder="tx('field hint', 'Search features')"
+                                   :aria-label="t('Search features')"></span>
                             <select v-model="previewFeatureSearchField"
                                     data-history-ignore
                                     class="gfs-select"
@@ -8014,8 +8046,9 @@
                                             :disabled="regionPopup.busy || regionPopup.featureCount === 0" @click="regionSelect.selectFeaturesInside()"><i class="ph ph-selection-plus" aria-hidden="true"></i><span>{{ regionPopup.selectFeaturesText }}</span></button>
                                     <div>
                                         <button type="button" class="btn btn-secondary w-full text-xs flex items-center justify-start gap-2 py-1.5" data-region-add-annotation
-                                                :disabled="!semanticMutationAvailable || regionPopup.busy" :aria-busy="regionPopup.add.busy ? 'true' : 'false'"
+                                                :disabled="!semanticMutationAvailable || regionPopup.busy || Boolean(annotationAddRefusal())" :aria-busy="regionPopup.add.busy ? 'true' : 'false'"
                                                 @click="regionSelect.addToAnnotationSet()"><i class="ph ph-note-pencil" aria-hidden="true"></i><span>{{ t('Add to annotation set') }}</span></button>
+                                        <p v-if="annotationAddRefusal()" class="text-xs text-slate-500 mt-0.5 px-1" data-region-add-reason>{{ annotationAddRefusal() }}</p>
                                         <p v-if="regionPopup.add.status" class="text-xs text-red-700 mt-0.5 px-1" role="status" data-region-add-status>{{ regionPopup.add.status }}</p>
                                     </div>
                                     <div>
@@ -10594,7 +10627,7 @@
         </button>
         <Teleport to="body">
             <span :id="descriptionId" hidden>{{ text }}</span>
-            <div v-if="visible" ref="tooltip" :style="style" role="tooltip" aria-hidden="true" class="fixed z-[9999] px-3 py-2 bg-slate-800 text-white text-xs rounded-md shadow-lg max-w-[250px] pointer-events-none transition-opacity text-start leading-relaxed">
+            <div v-if="visible" ref="tooltip" :style="style" role="tooltip" aria-hidden="true" class="ui-tooltip">
                  {{ text }}
             </div>
         </Teleport>
@@ -10606,7 +10639,7 @@
         <div v-if="hasSelection" class="flex justify-between items-end mb-1">
             <label class="input-label mb-0">{{ label }}</label>
             <button v-if="replace" type="button" @click.stop="uploadAvailable && $refs.input.click()" :disabled="!uploadAvailable" :aria-label="t('Replace {name}', { name: $attrs['data-input-aria-label'] || label })" class="text-[10px] text-blue-600 hover:text-blue-700 flex items-center gap-1"><i class="ph ph-arrow-counter-clockwise" aria-hidden="true"></i> {{ t('Replace') }}</button>
-            <button v-else @click.stop="clearFile" :disabled="!uploadAvailable" :aria-label="t('Remove {name}', { name: $attrs['data-input-aria-label'] || label })" class="text-[10px] text-red-600 hover:text-red-700 flex items-center gap-1"><i class="ph ph-trash" aria-hidden="true"></i> {{ t('Remove') }}</button>
+            <button v-else @click.stop="clearFile" :disabled="!removeAvailable" :aria-label="t('Remove {name}', { name: $attrs['data-input-aria-label'] || label })" class="text-[10px] text-red-600 hover:text-red-700 flex items-center gap-1"><i class="ph ph-trash" aria-hidden="true"></i> {{ t('Remove') }}</button>
         </div>
         <div class="flex items-center gap-1">
         <div
@@ -10643,6 +10676,7 @@
         </div>
         <!-- Outside the role=button zone, so the button's text equals its name; the zone's aria-describedby points here. -->
         <span v-if="drop" :id="dropHintId" class="block mt-1 text-center text-[10px] text-slate-500">{{ t('Choose several or drop them here.') }}</span>
+        <p v-if="addOff" class="ui-hint mt-1" data-file-add-off>{{ addOff }}</p>
         <select
             v-if="sessionFiles.length"
             class="form-input form-input-compact mt-1 w-full"

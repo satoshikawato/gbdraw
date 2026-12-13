@@ -237,13 +237,14 @@ under "Cited ids without a record".
   - `tests/web/run-analysis-simple-path.test.mjs`
   - `tests/web/run-info.test.mjs`
 
-- [PD-OI-019](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-019-fresh-web-multi-record-layout-defaults): Fresh Web multi-record layout defaults. ACCEPTED, concern `diagram-generation.web-multi-record-layout-defaults`, scenario revision 2, supersedes scenario revision 1.
+- [PD-OI-019](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-019-fresh-web-multi-record-layout-defaults): Fresh Web multi-record layout defaults. ACCEPTED, concern `diagram-generation.web-multi-record-layout-defaults`, scenario revision 3, supersedes scenario revision 2.
   - `tests/web/live-setting-application.test.mjs`
   - `tests/web/one-circle-layout.test.mjs`
   - `tests/web/session-cli-compatibility.test.mjs`
 
 - [PD-OI-020](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-020-losat-total-thread-allocation-and-control-agreement): LOSAT total-thread allocation and control agreement. ACCEPTED, concern `diagram-generation.losat-total-thread-allocation`, scenario revision 1.
   - `tests/web/helpers/drawing-state.mjs`
+  - `tests/web/losat-settings.test.mjs`
 
 - [PD-OI-021](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-021-optional-collinear-self-search-and-orthogroup-inference): Optional Collinear self-search and orthogroup inference. ACCEPTED, concern `diagram-generation.collinear-optional-orthogroup-inference`, scenario revision 2, supersedes scenario revision 1.
 
@@ -681,13 +682,14 @@ under "Cited ids without a record".
 - [PD-OI-096](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-096-legend-position-of-a-diagram-mode-at-load): Legend position of a diagram mode at Load. ACCEPTED, concern `web.legend.position-of-mode`, scenario revision 3, supersedes scenario revision 2.
   - `tests/web/legend-drawn-side.test.mjs`
 
-- [PD-OI-097](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-097-labels-that-do-not-fit): Labels that do not fit. ACCEPTED, concern `product.circular-outer-label-fit`, scenario revision 29, supersedes scenario revision 28.
+- [PD-OI-097](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-097-labels-that-do-not-fit): Labels that do not fit. ACCEPTED, concern `product.circular-outer-label-fit`, scenario revision 30, supersedes scenario revision 29.
   - `tests/test_annotation_lane_room.py`
   - `tests/test_circular_definition_over_track.py`
   - `tests/test_circular_label_capacity.py`
   - `tests/test_circular_track_narrowing.py`
   - `tests/test_linear_annotation_tracks.py`
   - `tests/test_linear_embedded_label_fit.py`
+  - `tests/test_size_unit_word.py`
   - `tests/test_web_label_fit.py`
   - `tests/web/helpers/live-random-walk.mjs`
   - `tests/web/label-fit.playwright.spec.js`
@@ -707,7 +709,9 @@ under "Cited ids without a record".
 
 - [PD-OI-102](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-102-live-settings-redraw-the-result-when-a-value-is-committed): Live settings redraw the Result when a value is committed. ACCEPTED, concern `web.settings.live-application`, scenario revision 1.
   - `tests/web/circular-track-measure-input.playwright.spec.js`
+  - `tests/web/feature-visibility-actions.test.mjs`
   - `tests/web/helpers/live-work-allowlist.mjs`
+  - `tests/web/live-generate-parity-legend.playwright.spec.js`
   - `tests/web/live-setting-application-gt.test.mjs`
   - `tests/web/live-setting-application.playwright.spec.js`
   - `tests/web/live-setting-application.test.mjs`
@@ -967,6 +971,10 @@ under "Cited ids without a record".
 
 - [PD-OI-2173](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2173-record-captions-that-would-overlap-in-a-linear-row): Record captions that would overlap in a Linear row. ACCEPTED, concern `diagram-generation.linear-row-record-captions`, scenario revision 1.
   - `tests/test_linear_row_record_captions.py`
+
+- [PD-OI-2193](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2193-load-drops-a-session-27-50-circular-requests-linear-comparisons-with-one-dialog-line): Load drops a Session 27-50 Circular request's Linear comparisons with one dialog line. ACCEPTED, concern `web.session.legacy-circular-linear-comparisons`, scenario revision 1.
+
+- [PD-OI-2194](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2194-leave-out-a-feature-density-track-that-no-feature-matches): Leave out a feature density track that no feature matches. ACCEPTED, concern `diagram-generation.feature-density-empty-track`, scenario revision 1.
 
 ### Cited ids without a record
 

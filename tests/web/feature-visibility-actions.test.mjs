@@ -81,7 +81,8 @@ const actionState = {
     querySelector: (selector) => (selector === 'svg' ? {} : null)
   }),
   labelReflowProcessing: ref(false),
-  errorLog: ref(null)
+  errorLog: ref(null),
+  labelReflowLastError: ref(null)
 };
 const actions = createFeatureVisibilityActions({
   state: withDrawings(actionState),
@@ -323,7 +324,8 @@ assert.equal(appliedPreviewChanges.length, previewChangeCountBeforeStaleApply);
     biologicalFeatures: ref([]), svgResultIdentity: ref(null), mode: 'circular',
     svgContainer: ref({ querySelector: (selector) => (selector === 'svg' ? {} : null) }),
     labelReflowProcessing: ref(false),
-    errorLog: ref(null)
+    errorLog: ref(null),
+    labelReflowLastError: ref(null)
   };
   const productPreparation = rulePreparationFor(productState);
   const productActions = createFeatureVisibilityActions({
@@ -383,7 +385,8 @@ assert.equal(appliedPreviewChanges.length, previewChangeCountBeforeStaleApply);
     biologicalFeatures: ref([]), svgResultIdentity: ref(null), mode: 'circular',
     svgContainer: ref({ querySelector: (selector) => (selector === 'svg' ? {} : null) }),
     labelReflowProcessing: ref(false),
-    errorLog: ref(null)
+    errorLog: ref(null),
+    labelReflowLastError: ref(null)
   };
   const panel = createFeatureVisibilityActions({
     state: withDrawings(panelState),
@@ -482,7 +485,8 @@ assert.equal(appliedPreviewChanges.length, previewChangeCountBeforeStaleApply);
     biologicalFeatures: ref([]), svgResultIdentity: ref(null), mode: 'circular',
     svgContainer: ref({ querySelector: (selector) => (selector === 'svg' ? {} : null) }),
     labelReflowProcessing: ref(false),
-    errorLog: ref(null)
+    errorLog: ref(null),
+    labelReflowLastError: ref(null)
   };
   const ports = {};
   const owner = createFeatureVisibilityActions({
@@ -545,12 +549,13 @@ assert.equal(appliedPreviewChanges.length, previewChangeCountBeforeStaleApply);
   assert.equal(follows.length, followCount + 1);
 }
 
-// OV-330: a rule edit made while an automatic rerender runs is decided
-// against the Result that rerender is about to replace, and the rerender may
-// have read the rules before the edit. The edit therefore asks for one more
-// rerender (the running one coalesces it), also when the displayed Result
-// already draws what the edited rules draw. Without a running rerender, such
-// an edit asks for nothing.
+// OV-330, OV-3845: a rule edit made while an automatic rerender runs asks for
+// no rerender by itself. A rerender that read the rules before the edit does
+// not keep its Result: its admission (`committedEditorIntentIsCurrent`, pinned
+// in tests/web/session-request.test.mjs) runs it again from the edited
+// rules. So the edit asks for what it asks with no rerender running: nothing
+// when the displayed Result draws what the edited rules draw, also when that
+// Result's display supersedes the edit's projection (OV-1134).
 {
   const catalog = {
     schema: 5,
@@ -588,7 +593,8 @@ assert.equal(appliedPreviewChanges.length, previewChangeCountBeforeStaleApply);
     selectedResultIndex: ref(0),
     biologicalFeatures: ref([]), svgResultIdentity: ref(null), mode: 'circular',
     svgContainer: ref({ querySelector: (selector) => (selector === 'svg' ? {} : null) }),
-    errorLog: ref(null)
+    errorLog: ref(null),
+    labelReflowLastError: ref(null)
   };
   const owner = createFeatureVisibilityActions({
     state: withDrawings(rerenderState),
@@ -606,23 +612,20 @@ assert.equal(appliedPreviewChanges.length, previewChangeCountBeforeStaleApply);
   assert.deepEqual(follows, [], 'a rule that draws what the Result draws asks for nothing');
   rerenderState.labelReflowProcessing.value = true;
   await owner.setFeatureVisibilityRuleField(0, 'value', '^(A)$');
-  assert.deepEqual(follows, [{ rerender: true }], 'an edit during a rerender asks for one more');
+  assert.deepEqual(follows, [], 'an edit during a rerender asks for nothing more');
   // OV-1134: the display of the rerender's Result projects while the edit
-  // still waits for its matches, which supersedes the edit's projection; the
-  // edit still asks for one more rerender.
-  follows.length = 0;
+  // still waits for its matches, which supersedes the edit's projection; that
+  // Result draws what the edited rules draw, so the edit asks for nothing.
   const edit = owner.setFeatureVisibilityRuleField(0, 'value', '^((A))$');
   await owner.projectFeatureVisibility();
   await edit;
-  assert.deepEqual(follows, [{ rerender: true }], 'a superseded edit during a rerender still asks for one more');
-  // Two edits of one burst, both superseded by that display projection, ask
-  // for one rerender: only the newest edit asks.
-  follows.length = 0;
+  assert.deepEqual(follows, [], 'a superseded edit during a rerender asks for nothing');
+  // Nor does a burst of edits superseded by that display projection.
   const first = owner.setFeatureVisibilityRuleField(0, 'value', '^(((A)))$');
   const second = owner.setFeatureVisibilityRuleField(0, 'value', '^((((A))))$');
   await owner.projectFeatureVisibility();
   await Promise.all([first, second]);
-  assert.deepEqual(follows, [{ rerender: true }], 'a burst of superseded edits asks for one rerender');
+  assert.deepEqual(follows, [], 'a burst of superseded edits asks for nothing');
   // A rule table Generate rejects asks for none: the rerender would fail.
   rerenderState.biologicalFeatures = ref(catalog.items[0].biologicalFeatures);
   follows.length = 0;
@@ -635,6 +638,40 @@ assert.equal(appliedPreviewChanges.length, previewChangeCountBeforeStaleApply);
   await owner.projectFeatureVisibility();
   await rejected;
   assert.deepEqual(follows, [], 'a superseded edit of a rejected table asks for nothing');
+  // OV-4001: a rerender run while the table was rejected read it and failed. A table Generate accepts again asks for
+  // it once more, though the shown Result draws its rules; with no failure shown it asks for nothing.
+  rerenderState.labelReflowProcessing.value = false;
+  await owner.setFeatureVisibilityRuleField(0, 'value', '^A$');
+  assert.deepEqual(follows, [], 'an accepted table after a rejected one, no rerender failed: nothing');
+  await owner.setFeatureVisibilityRuleField(0, 'value', '[');
+  rerenderState.labelReflowLastError.value = { code: 'REGEX_SYNTAX' };
+  follows.length = 0;
+  await owner.setFeatureVisibilityRuleField(0, 'value', '^A$');
+  assert.deepEqual(follows, [{ rerender: true }], 'an accepted table after a failed rerender asks for it again');
+  // Review r3 N3: a projection that replaces a table Generate accepted changes nothing the failed rerender read, so a
+  // Result display (`rerender` from its first display, OV-2293) leaves a failure of another cause alone (PD-OI-102).
+  rerenderState.labelReflowLastError.value = { code: 'LIVE_EDIT_REQUIRES_GENERATE' };
+  follows.length = 0;
+  await owner.projectFeatureVisibility({ rerender: true });
+  assert.deepEqual(follows, [], 'an accepted Result display with an unrelated failure shown asks for no rerender');
+  // An Undo back to the accepted table after a rejected one, with the failure shown, reruns the failed rerender.
+  const [rule] = rerenderState.featureVisibilityManualRules;
+  await owner.setFeatureVisibilityRuleField(0, 'value', '[');
+  rerenderState.labelReflowLastError.value = { code: 'REGEX_SYNTAX' };
+  rerenderState.featureVisibilityManualRules.splice(0, 1, rule);
+  follows.length = 0;
+  await owner.projectFeatureVisibility({ rerender: true });
+  assert.deepEqual(follows, [{ reflow: false, rerender: true, labels: false }], 'an Undo to an accepted table reruns it');
+  // A rejected verdict of a run a later one superseded counts too: a rerender may have read that table meanwhile.
+  // (A verdict that arrives after a newer table's is the rerender admission's: that rerender still runs.)
+  follows.length = 0;
+  const typed = owner.setFeatureVisibilityRuleField(0, 'value', '[');
+  await owner.setFeatureVisibilityRuleField(0, 'value', '^(A|Z)$');
+  await typed;
+  assert.deepEqual(follows, [{ rerender: true }], 'an accepted table typed over a superseded rejected one reruns it');
+  follows.length = 0;
+  await owner.projectFeatureVisibility({ rerender: true });
+  assert.deepEqual(follows, [], 'the edit that replaced the rejected table asked; a later display does not');
 }
 
 // OV-1141: with no rerender running, a Result display (`projectFeatureVisibility`
@@ -680,7 +717,8 @@ assert.equal(appliedPreviewChanges.length, previewChangeCountBeforeStaleApply);
     selectedResultIndex: ref(0),
     biologicalFeatures: ref([]), svgResultIdentity: ref(null), mode: 'circular',
     svgContainer: ref({ querySelector: (selector) => (selector === 'svg' ? {} : null) }),
-    errorLog: ref(null)
+    errorLog: ref(null),
+    labelReflowLastError: ref(null)
   };
   // Python's rule matches are evaluated over the catalog's biological features.
   displayState.biologicalFeatures = ref(resultCatalogFeatures(displayState, 'circular').biological);

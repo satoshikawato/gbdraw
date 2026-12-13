@@ -270,10 +270,13 @@ import {
 } from './file-content-cache.js';
 import {
   adoptedSessionResourceDescriptor,
+  asLinearFileCardView,
   createSessionResourceFileView,
   expandInputBytes,
   fileBackedDescriptor,
   fileBackedReaderOf,
+  resourcePayloadKey,
+  sessionResourceSourceKey,
   validateWebFileBindings,
   webBindingInputSlot,
   webFileBindingsWithoutDepth
@@ -1441,6 +1444,23 @@ const ringFileResources = (resources, base, rings) => rings.map((files, ringInde
  */
 const ringFileRefs = (resources, base, rings) => ringFileResources(resources, base, rings)
   .map((ids) => ids.map((resourceId) => fileRef(resourceId)));
+/**
+ * A LOSAT drawing's query files, one list of resource IDs per ring (`webFiles.conservationLosatFastaSources`). One
+ * circle searches no ring (`runAnalysis`), so there a shown ring also reaches Python as its comparison sequences
+ * (`conservationFastaFiles`), which Python does not read on one circle and names among what it leaves out
+ * (`oneCircleOmitted`).
+ * @param {{ resources: ResourceBuilder, drawing: CircularLayoutDraft & { circularConservation: { enabled?: unknown } },
+ *   losatQueryFastas: readonly (readonly ResourceEntry[])[], searched: boolean, webFiles: Record<string, unknown>,
+ *   diagramOptions: Record<string, unknown> }} target
+ */
+const writeLosatQueryFastas = ({ resources, drawing, losatQueryFastas, searched, webFiles, diagramOptions }) => {
+  if (losatQueryFastas.length === 0) return;
+  const ids = ringFileResources(resources, 'conservation-losat-fasta-files', losatQueryFastas);
+  webFiles.conservationLosatFastaSources = ids;
+  if (!searched && drawing.circularConservation.enabled === true && drawsOneCircle(drawing)) {
+    diagramOptions.conservationFastaFiles = ids.map((ring) => ring.map((resourceId) => fileRef(resourceId)));
+  }
+};
 // The table inputs whose committed file a rebuilt request keeps (`publicationFileRef`).
 const REQUEST_TABLE_FILE_SLOTS = Object.freeze(['d_color', 't_color', 'whitelist', 'qualifier_priority']);
 /**
@@ -3595,6 +3615,8 @@ export const requestLegendEditLeaves = (state, drawing) => {
   });
 };
 
+// The resource of the Feature visibility table a request writes.
+const VISIBILITY_TABLE_RESOURCE = 'feature-visibility-table-file';
 /**
  * @param {RequestTableState} state
  * @param {RequestDrawing} drawing
@@ -3613,7 +3635,7 @@ const addGeneratedTableResources = (
     const visibility = serializeFeatureVisibilityRules(drawing.featureVisibilityRules?.value || []);
     if (visibility.trim()) {
       diagramOptions.featureVisibilityTableFile = fileRef(resources.addText(
-        'feature-visibility-table-file', 'feature-visibility-table-file', 'feature-visibility.tsv', visibility
+        VISIBILITY_TABLE_RESOURCE, VISIBILITY_TABLE_RESOURCE, 'feature-visibility.tsv', visibility
       ));
     }
   }
@@ -5292,8 +5314,10 @@ const projectCanonicalRenderInput = ({
     const conservationBlastsAreDerived = (
       filesData.c_conservation_blasts_source === 'losat-cache'
     );
+    // The tables an earlier search derived are not sent on one circle, which searches none: the rings reach Python as
+    // their comparison sequences (`writeLosatQueryFastas`), as on the command line.
     const conservation = (
-      conservationSource === 'upload' || conservationBlastsAreDerived
+      conservationSource === 'upload' || (conservationBlastsAreDerived && !drawsOneCircle(drawing))
     ) && Array.isArray(filesData.c_conservation_blasts)
       ? filesData.c_conservation_blasts
       : [];
@@ -5332,10 +5356,7 @@ const projectCanonicalRenderInput = ({
     const losatQueryFastas = conservationSource !== 'losat' ? []
       : searchedRingFastas.length > 0 ? searchedRingFastas
         : ringGenomeFilesInRingOrder({ files: filesData, circularConservation: drawing.circularConservation });
-    if (losatQueryFastas.length > 0) {
-      // Each ring's LOSAT query files, one list of resource IDs per ring.
-      webFiles.conservationLosatFastaSources = ringFileResources(resources, 'conservation-losat-fasta-files', losatQueryFastas);
-    }
+    writeLosatQueryFastas({ resources, drawing, losatQueryFastas, searched: searchedRings.length > 0, webFiles, diagramOptions });
     if (searchedRings.length > 0) {
       diagramOptions.conservationBlastFiles = searchedRings.map(
         (entry, index) => fileRef(resources.addText(
@@ -5462,7 +5483,9 @@ const generationResourceIdentity = (resource) => {
   const owner = /** @type {UnvalidatedFields<'arrayBuffer' | 'data' | 'encoding'>} */ (getResourcePayloadOwner(resource));
   const backing = /** @type {SessionResourceSource | null} */ (getSessionResourceSource(owner));
   if (backing?.descriptor) return { bindings: [backing.descriptor] };
-  if (typeof owner?.arrayBuffer === 'function'
+  // A File, or a Session resource that holds its payload: a Session file's entry (what Load commits, named by its
+  // reader as a view's source is) or encoded text.
+  if (typeof owner?.arrayBuffer === 'function' || fileBackedReaderOf(owner)
     || (typeof owner?.data === 'string' && owner?.encoding)) {
     return { bindings: [owner] };
   }
@@ -5496,7 +5519,7 @@ const compositionSourceIdentity = (source, resources) => {
       const part = /** @type {UnvalidatedFields<'data' | 'size' | 'encoding'>} */ (entry);
       return {
         // A file-backed part is named by its File's reader, not by its metadata.
-        payload: typeof part?.data === 'string' ? part.data : fileBackedReaderOf(part) ?? part,
+        payload: resourcePayloadKey(/** @type {RawSessionResourceDescriptor} */ (part)) ?? part,
         size: part?.size,
         encoding: part?.encoding || 'file'
       };
@@ -5715,6 +5738,43 @@ const webBindingValueAsLegacyFile = (resources, value, resolveResourceFile = nul
 const isAdoptedComparisonList = (value) => Array.isArray(value);
 
 /**
+ * The record files of one Linear drawing's rows at Load, one file per File card and slot: the rows of one card read
+ * one file, as the rows an upload expands from one file do (`expandDiscoveredLinearRecords`), so a Save and Load
+ * leaves the same files. A row's card is the `fileUid` Save writes, whose file is a source of its own
+ * (`asLinearFileCardView`), so two cards of equal stored bytes stay two (OV-3703); a row without one (an older Save,
+ * a CLI request) is on the card of the stored resources it reads, which every view of one resource stands for
+ * (`sessionResourceSourceKey`). A slot that names no resource and a file of no stored resource stay the row's own.
+ * The two Load producers of the rows, the Web bindings and the request's records, read their files here.
+ * @returns {(fileUid: unknown, resourceIdOf: (slot: InputSlot) => unknown, make: (slot: InputSlot) => unknown)
+ *   => Record<InputSlot, unknown>}
+ */
+const linearCardRecordFiles = () => {
+  /** @type {Map<string, unknown>} */
+  const shared = new Map();
+  return (fileUid, resourceIdOf, make) => {
+    /** @param {InputSlot} slot */
+    const idOf = (slot) => {
+      const id = resourceIdOf(slot);
+      return typeof id === 'string' && id ? id : null;
+    };
+    const ids = { gb: idOf('gb'), gff: idOf('gff'), fasta: idOf('fasta') };
+    const ownCard = typeof fileUid === 'string';
+    const card = ownCard ? ['card', fileUid] : ['stored', ids.gb, ids.gff, ids.fasta];
+    /** @param {InputSlot} slot */
+    const fileOf = (slot) => {
+      if (ids[slot] === null) return make(slot);
+      const key = JSON.stringify([...card, slot, ids[slot]]);
+      if (shared.has(key)) return shared.get(key);
+      const made = make(slot);
+      if (!made || typeof made !== 'object' || (!ownCard && !sessionResourceSourceKey(made))) return made;
+      shared.set(key, ownCard ? asLinearFileCardView(made) : made);
+      return made;
+    };
+    return { gb: fileOf('gb'), gff: fileOf('gff'), fasta: fileOf('fasta') };
+  };
+};
+
+/**
  * @param {Record<string, any>} files
  * @param {{ readonly bindings?: WebFileBindings } | null | undefined} webMetadata `webFiles`, its bindings checked
  * @param {Record<string, any> | null | undefined} resources
@@ -5771,11 +5831,15 @@ const applyWebFileBindings = (
     bindings.c_conservation_blasts_source === 'losat-cache' ? 'losat-cache' : null;
 
   if (Array.isArray(bindings.linearSeqs)) {
+    const recordFilesOf = linearCardRecordFiles();
     restored.linearSeqs = bindings.linearSeqs.map((/** @type {WebFileBindingRow} */ sequence, /** @type {number} */ index) => ({
       uid: String(sequence?.uid || `canonical-seq-${index + 1}`),
-      gb: webBindingValueAsLegacyFile(resources, sequence?.gb, resolveBinding, bindings.schema),
-      gff: webBindingValueAsLegacyFile(resources, sequence?.gff, resolveBinding, bindings.schema),
-      fasta: webBindingValueAsLegacyFile(resources, sequence?.fasta, resolveBinding, bindings.schema),
+      // `webFileBindingFaults` dropped a `fileUid` that is no non-empty text.
+      ...recordFilesOf(
+        sequence?.fileUid,
+        (slot) => /** @type {UnvalidatedFields<'resourceId'>} */ (sequence?.[slot])?.resourceId,
+        (slot) => webBindingValueAsLegacyFile(resources, sequence?.[slot], resolveBinding, bindings.schema)
+      ),
       depth: webBindingValueAsLegacyFile(resources, sequence?.depth, resolveBinding, bindings.schema),
       blast: webBindingValueAsLegacyFile(resources, sequence?.blast, resolveBinding, bindings.schema),
       losat_filename: String(sequence?.losat_filename || ''),
@@ -7235,6 +7299,7 @@ export const projectCanonicalSessionRequest = ({
       return { uid: uids[index], gb: slotFile('gb'), gff: slotFile('gff'), fasta: slotFile('fasta') };
     });
   } else {
+    const recordFilesOf = linearCardRecordFiles();
     files.linearSeqs = records.map((record, index) => {
       const source = record.source || {};
       const sourceIndex = normalizedRecordOrdering.sourceIndexByProjectedIndex[index];
@@ -7245,13 +7310,10 @@ export const projectCanonicalSessionRequest = ({
       const recordLabel = String(record.presentation?.label || '');
       const recordSubtitle = String(record.presentation?.subtitle || '');
       const ids = recordSourceSlotIds(source);
-      const slotFile = (/** @type {InputSlot} */ slot) => (!ids[slot] ? null
-        : resolveResourceFile ? resolveResourceFile(ids[slot]) : resourceAsLegacyFile(resources, ids[slot]));
       return {
         uid: String(record.recordKey || `canonical-seq-${index + 1}`),
-        gb: slotFile('gb'),
-        gff: slotFile('gff'),
-        fasta: slotFile('fasta'),
+        ...recordFilesOf(undefined, (slot) => ids[slot], (slot) => (!ids[slot] ? null
+          : resolveResourceFile ? resolveResourceFile(ids[slot]) : resourceAsLegacyFile(resources, ids[slot]))),
         depth: null,
         blast: null,
         losat_gencode: readStoredCardGencode(Object.hasOwn(savedMetadata, 'losatGencode') ? savedMetadata.losatGencode : savedMetadata.losat_gencode).value,
@@ -9293,6 +9355,61 @@ const referencedResourceIds = (value, ids = new Set()) => {
 };
 
 /**
+ * The live editor intent a redraw of the committed Session reads from the page: the Legend row edits and canvas
+ * padding, the per-feature edits (design Q4), and the editor tables `tables` names, with the resources they write.
+ * @param {RequestTableState} state
+ * @param {RequestDrawing} drawing
+ * @param {CanonicalRecord[]} records The request's records, which per-feature edits name.
+ * @param {Readonly<Record<string, boolean>>} tables
+ */
+const readCommittedEditorIntent = (state, drawing, records, tables) => {
+  const labelProjection = requestLabelProjection(state, drawing);
+  /** @type {RequestTableOptions} */
+  const tableOptions = {};
+  const resources = createResourceBuilder();
+  addGeneratedTableResources(state, drawing, resources, tableOptions, tables, labelProjection);
+  return {
+    legendLeaves: requestLegendEditLeaves(state, drawing),
+    featureOverrides: requestFeatureOverrides(drawing.featureOverrides, records, { bulkLabelText: labelProjection.bulkLabelText }),
+    tableOptions,
+    resources: resources.resources
+  };
+};
+/**
+ * An editor intent reading as `committedEditorIntentIsCurrent` compares it: the Feature visibility table apart from
+ * the other values.
+ * @param {ReturnType<typeof readCommittedEditorIntent>} intent
+ */
+const comparedEditorIntent = ({ tableOptions, resources, ...edits }) => {
+  const { featureVisibilityTableFile = null, ...otherTables } = tableOptions;
+  const { [VISIBILITY_TABLE_RESOURCE]: visibilityResource = null, ...otherResources } = resources;
+  return {
+    others: JSON.stringify({ ...edits, tableOptions: otherTables, resources: otherResources }),
+    visibility: JSON.stringify([featureVisibilityTableFile, visibilityResource])
+  };
+};
+/**
+ * Per candidate of `projectCommittedEditorIntent`: whether the page still holds the editor intent it read.
+ * @type {WeakMap<object, (visibilityRejected: boolean) => boolean>}
+ */
+const committedEditorIntentReads = new WeakMap();
+/**
+ * Whether the page still holds every editor intent value that `projectCommittedEditorIntent` read for this candidate:
+ * a Result drawn from it shows the editor intent as a request built now would. A rerender admits its Result only
+ * while this holds (OV-3845, OV-4000), whichever writer (an edit, Undo, Redo) changed a value meanwhile. The live
+ * setting writes are the caller's: a change to a setting a rerender applies replaces that rerender (`runLabelReflow`).
+ * A Feature visibility table the page rejects (`visibilityRejected`: Generate rejects the one the drawing holds now)
+ * changes nothing on the figure, so it reads as unchanged: a Result drawn before it is still current.
+ * @param {object} candidate A candidate `projectCommittedEditorIntent` returned.
+ * @param {{ visibilityRejected?: boolean }} [page]
+ */
+export const committedEditorIntentIsCurrent = (candidate, { visibilityRejected = false } = {}) => {
+  const isCurrent = committedEditorIntentReads.get(candidate);
+  if (!isCurrent) throw new Error('The candidate was not projected from the editor intent.');
+  return isCurrent(visibilityRejected);
+};
+
+/**
  * Clone the last committed canonical Session and replace only the tables of
  * live editor intent: feature colors (rules and the applied palette), feature
  * visibility, and label overrides, plus the writes of the live setting values
@@ -9300,7 +9417,8 @@ const referencedResourceIds = (value, ids = new Set()) => {
  * automatic rerender renders this request, so no other draft setting reaches
  * the Result before Generate (R1(c), N-16). Every redraw of the committed
  * Session renders this request, so it refuses a request that runs a LOSATP
- * search (`requireRedrawableCommittedSession`, OV-3541).
+ * search (`requireRedrawableCommittedSession`, OV-3541). It keeps what it read
+ * from the page, for `committedEditorIntentIsCurrent`.
  * @param {{ committed: CommittedCanonicalSession & { config?: Record<string, unknown> | null }, state: Record<string, any>, drawing: RequestDrawing, liveSettingWrites?: readonly LiveSettingWrite[] }} input
  */
 export const projectCommittedEditorIntent = ({
@@ -9336,19 +9454,19 @@ export const projectCommittedEditorIntent = ({
   retired.forEach((resourceId) => {
     if (!stillReferenced.has(resourceId)) delete candidate.resources[resourceId];
   });
-  replaceLegendEditLeaves(options, requestLegendEditLeaves(/** @type {RequestTableState} */ (state), drawing));
-  const resources = createResourceBuilder();
-  const labelProjection = requestLabelProjection(state, drawing);
-  // Per-feature edits are live editor intent too (design Q4).
-  options.featureOverrides = requestFeatureOverrides(
-    drawing.featureOverrides, candidate.renderRequest.records,
-    { bulkLabelText: labelProjection.bulkLabelText }
-  );
+  const records = candidate.renderRequest.records;
   // `state` is the app state (state.js), which holds the refs the tables read.
-  addGeneratedTableResources(
-    /** @type {RequestTableState} */ (state), drawing, resources, options, tables, labelProjection
-  );
-  Object.assign(candidate.resources, resources.resources);
+  const readIntent = () => readCommittedEditorIntent(/** @type {RequestTableState} */ (state), drawing, records, tables);
+  const intent = readIntent();
+  replaceLegendEditLeaves(options, intent.legendLeaves);
+  options.featureOverrides = intent.featureOverrides;
+  Object.assign(options, intent.tableOptions);
+  Object.assign(candidate.resources, intent.resources);
+  const read = comparedEditorIntent(intent);
+  committedEditorIntentReads.set(candidate, (visibilityRejected) => {
+    const now = comparedEditorIntent(readIntent());
+    return now.others === read.others && (visibilityRejected || now.visibility === read.visibility);
+  });
   projectCanonicalSessionRequest({
     renderRequest: candidate.renderRequest,
     resources: candidate.resources,

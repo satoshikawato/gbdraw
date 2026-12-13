@@ -86,7 +86,7 @@ import { createFeatureEditTableActions } from './feature-editor/feature-edit-tab
  * @property {EditDefaultColorsPort} editDefaultColors
  * @property {LegendRowIsNamedPort} [legendRowIsNamed]
  * @property {LegendRowNamePort} [legendRowName]
- * @property {FindLegendRowNamedPort} [findLegendRowNamed]
+ * @property {FindLegendRowNamedPort} findLegendRowNamed
  * @property {KeepBothNamesPort} [keepBothNamesOf]
  * @property {LegendEntryNamePort} [legendEntryName]
  * @property {WriteLegendRowColorPort} writeLegendRowColor

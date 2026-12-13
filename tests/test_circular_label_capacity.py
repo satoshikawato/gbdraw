@@ -68,7 +68,7 @@ def test_the_levels_read_the_ratio_and_the_lever() -> None:
     # 0.8 of the room or more warns before placement.
     assert _capacity(_labels(30, width=500.0, height=10.0), arc).level == "fits"
     assert _capacity(_labels(36, width=500.0, height=10.0), arc).level == "near"
-    # Over 1.5 times, but 6 pt or the outward rows make room: still placed (it warns).
+    # Over 1.5 times, but 6 px or the outward rows make room: still placed (it warns).
     over = _capacity(_labels(70, width=500.0, height=10.0), arc, font=14.0)
     assert over.record.ratio > CAPACITY_STOP_RATIO and over.lever <= CAPACITY_LEVER_RATIO
     assert over.level == "near"
@@ -90,7 +90,7 @@ def test_inner_labels_read_putting_them_outside_as_their_lever() -> None:
         font_size=6.0,
     )
     assert inner.label_kind == "circular_inner" and inner.record.ratio > CAPACITY_STOP_RATIO
-    # At the 6 pt floor the font does not help, but all labels outside fit the outer ellipse.
+    # At the 6 px floor the font does not help, but all labels outside fit the outer ellipse.
     assert inner.lever < 1.0 and inner.level == "near"
 
 
@@ -130,8 +130,8 @@ def test_a_capacity_stop_lists_every_failing_record_and_searches_no_row() -> Non
     assert caught.value.row_search is None and report.rows == () and not report.drawn
     assert [(record.record_id, record.capacity) for record in report.records] == [("A.1", capacity), ("B.1", None)]
     assert str(caught.value).splitlines() == [
-        "A.1: 562 outer labels at 8 pt need about 2.5 times the room around the map, so they were not placed.",
-        "B.1: 40 outer labels do not fit at 8 pt (3 label pairs overlap, 1 leader pair crosses). Nothing was drawn.",
+        "A.1: 562 outer labels at 8 px need about 2.5 times the room around the map, so they were not placed.",
+        "B.1: 40 outer labels do not fit at 8 px (3 label pairs overlap, 1 leader pair crosses). Nothing was drawn.",
         "To make room:",
         "  - label fewer features with --label_blacklist or --label_whitelist;",
         "  - shorten the label text with --qualifier_priority (for example gene names only);",
@@ -161,7 +161,7 @@ def _placement_raises(monkeypatch: pytest.MonkeyPatch) -> list[float]:
 def test_ap027078_stops_at_once_without_placing_or_searching(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """CAPACITY-STOP: 562 outer labels at 8 pt need about 2.5 times the room; nothing is placed and no row searched."""
+    """CAPACITY-STOP: 562 outer labels at 8 px need about 2.5 times the room; nothing is placed and no row searched."""
 
     reached = _placement_raises(monkeypatch)
     started = time.monotonic()
@@ -199,7 +199,7 @@ def _capacities(monkeypatch: pytest.MonkeyPatch) -> list[tuple[CircularLabelCapa
 def test_t5_warns_before_placement_and_is_then_placed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, font: int, ratio: tuple[float, float]
 ) -> None:
-    """CAPACITY-WARN: T5 at 14 pt (ratio 1.36) and at 16 pt (ratio 1.58, over 1.5, but 6 pt makes room: the lever
+    """CAPACITY-WARN: T5 at 14 px (ratio 1.36) and at 16 px (ratio 1.58, over 1.5, but 6 px makes room: the lever
     keeps the rows found today) warn first, then place as before."""
 
     reached = _placement_raises(monkeypatch)
@@ -223,7 +223,7 @@ def test_t5_warns_before_placement_and_is_then_placed(
     (warning,) = [item.message for item in caught if isinstance(item.message, LabelsMayNotFitWarning)]
     assert warning.record_id == "NC_005859.1" and warning.capacity == capacity.record
     assert str(warning) == (
-        f"NC_005859.1: 195 outer labels at {font} pt need about {capacity.record.ratio:.1f} times the room around the "
+        f"NC_005859.1: 195 outer labels at {font} px need about {capacity.record.ratio:.1f} times the room around the "
         "map, so they may not fit. Placing them can take minutes."
     )
     assert reached
@@ -265,7 +265,7 @@ def test_a_row_verification_places_labels_without_the_check(tmp_path: Path, monk
 
 
 def _crowded_map(path: Path) -> Path:
-    """A 20 kb map with 100 CDS labels: at 16 pt they need about the room around the map (CAPACITY-WARN)."""
+    """A 20 kb map with 100 CDS labels: at 16 px they need about the room around the map (CAPACITY-WARN)."""
 
     from Bio import SeqIO
     from Bio.Seq import Seq
@@ -325,7 +325,7 @@ def test_cli_prints_the_stop_and_its_remedies(
 
     assert exited.value.code == 1
     assert capsys.readouterr().err.splitlines()[-6:] == [
-        "ERROR: AP027078.1: 562 outer labels at 8 pt need about 2.5 times the room around the map, so they were not "
+        "ERROR: AP027078.1: 562 outer labels at 8 px need about 2.5 times the room around the map, so they were not "
         "placed. Nothing was drawn.",
         "To make room:",
         "  - label fewer features with --label_blacklist or --label_whitelist;",
@@ -352,7 +352,7 @@ def test_cli_prints_the_warning_before_placement(
 
     err = capsys.readouterr().err.splitlines()
     assert err[-2:] == [
-        "WARNING: NC_005859.1: 195 outer labels at 14 pt need about 1.4 times the room around the map, so they may "
+        "WARNING: NC_005859.1: 195 outer labels at 14 px need about 1.4 times the room around the map, so they may "
         "not fit. Placing them can take minutes.",
         "ERROR: placement reached",
     ]

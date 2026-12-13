@@ -485,12 +485,16 @@ export const createRegionSelect = ({
   };
   /** Add to annotation set: the annotation owner adds one "Region N" row (after reading the records, when needed). */
   const addToAnnotationSet = () => runAction('add', (chosen) => addRegionAnnotation(targetOf(chosen)), '', 'addRegionAnnotation');
+  /**
+   * Copy to another drawing… and Find in other files: the popup closes as the dialog opens on its region (the dialog
+   * shows its own status; its open settles only when its first result is shown).
+   */
   const openOnRegion = (/** @type {(region: RegionTarget) => Promise<unknown>} */ openDialog) => async () => {
     const chosen = openSelection();
     if (!chosen || selectionBusy(chosen)) return null;
-    const outcome = await openDialog(targetOf(chosen));
+    const region = targetOf(chosen);
     closeRegionPopup();
-    return outcome;
+    return openDialog(region);
   };
   const [newDrawing, findInFiles] = [newDrawingFromRegion, findInOtherFiles].map(openOnRegion);
   /**
