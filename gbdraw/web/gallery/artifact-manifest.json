@@ -491,9 +491,9 @@
       "sha256": "a6b4022bab19eaa43c6b9905880e94e992f89554a2dceb36c81ffd68dfaf9d91"
     },
     "gallery/media/hepatoplasma_scabrum_depth/manual-04-01-depth-file.webp": {
-      "asset": "0e6afe726513-manual-04-01-depth-file.webp",
-      "bytes": 129824,
-      "sha256": "0e6afe7265136901e471814eed8872729e33bac3b8e55e094d8e7e669683fd38"
+      "asset": "d3b4bcb6f279-manual-04-01-depth-file.webp",
+      "bytes": 166802,
+      "sha256": "d3b4bcb6f279a66f560fe6605028c562ee6dfe2caf319ec88378a6e00096a4a3"
     },
     "gallery/media/hepatoplasma_scabrum_depth/manual-04-02-depth-comb-preview.webp": {
       "asset": "011ca3038b69-manual-04-02-depth-comb-preview.webp",
@@ -506,9 +506,9 @@
       "sha256": "b60675946080564c88107b6025d1db12b6afcb4792c32e0264a4e8f36bf60bf5"
     },
     "gallery/media/hepatoplasma_scabrum_depth/manual-06-01-depth-scale.webp": {
-      "asset": "c5aa1ee1634b-manual-06-01-depth-scale.webp",
-      "bytes": 118100,
-      "sha256": "c5aa1ee1634bfab7d721703e4b7ad928ca1a670dc537f36c33f1c139ed9b5b75"
+      "asset": "7b1cdf87233c-manual-06-01-depth-scale.webp",
+      "bytes": 156614,
+      "sha256": "7b1cdf87233cfbc0eaa08bfcd7c74342d910d87c5c8a6ec3c57e420dac52a554"
     },
     "gallery/media/hepatoplasma_scabrum_depth/manual-06-02-scale-preview.webp": {
       "asset": "cb5c710240e0-manual-06-02-scale-preview.webp",
@@ -516,9 +516,9 @@
       "sha256": "cb5c710240e0454f8fd03c2d327f1885cf8bf55a7f6f6eb86160ead0ce78d2c7"
     },
     "gallery/media/hepatoplasma_scabrum_depth/manual-07-01-legend-title.webp": {
-      "asset": "796a36f89fea-manual-07-01-legend-title.webp",
-      "bytes": 114116,
-      "sha256": "796a36f89feae0e4d986459ed37d0696e970e41d4a2f670721515ecdb50dddd8"
+      "asset": "5c2771ef32b2-manual-07-01-legend-title.webp",
+      "bytes": 152582,
+      "sha256": "5c2771ef32b2b4a6a1a87399b448da79eaed5f94fc1b623dd0e4ca74421e2d49"
     },
     "gallery/media/hepatoplasma_scabrum_depth/manual-07-02-final-preview.webp": {
       "asset": "6b21f4e50421-manual-07-02-final-preview.webp",
@@ -996,9 +996,9 @@
       "sha256": "00aa82bde2ed4a6c22bf222d8e24e3d2e93b6df48856f75b80a119296917b0a4"
     },
     "gallery/sessions/hepatoplasma_scabrum_depth.gbdraw": {
-      "asset": "3b3ed1e9833d-hepatoplasma_scabrum_depth.gbdraw",
-      "bytes": 719573,
-      "sha256": "3b3ed1e9833da2cab349240d13aea32a783f5ba9c7784d9076bc7c1d279dbe98"
+      "asset": "a232d65b228a-hepatoplasma_scabrum_depth.gbdraw",
+      "bytes": 719581,
+      "sha256": "a232d65b228a1f9878e9a662c13edd8fb4e33b225551d2a6a71f998ec964c1bc"
     },
     "gallery/sessions/hepatoplasmataceae_collinear.gbdraw": {
       "asset": "ef7c834a8675-hepatoplasmataceae_collinear.gbdraw",
