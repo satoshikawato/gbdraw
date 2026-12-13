@@ -11,8 +11,9 @@
 /** @import { CanonicalRecordWindow } from '../contracts/request.generated.js' */
 /** @import { GenomeScaleWarning, GenomeScaleWarningParams, LinearGenomeScales, RingGenomeScales } from '../contracts/card-windows.generated.js' */
 import { linearComparisonEdgeKey } from './linear-comparisons.js';
-import { linearSeqRecordKey } from './record-draw-selection.js';
+import { linearCardPlaces, linearSeqRecordKey, requestRecordCard } from './record-draw-selection.js';
 import { diagnosticError } from '../utils/error-normalization.js';
+/** @import { ComparisonUnitSides } from '../utils/error-normalization.js' */
 /** @import { Wording } from '../utils/i18n.js' */
 import { joinSentences, tm } from '../utils/i18n.js';
 
@@ -297,6 +298,39 @@ export const catalogUnitPlaces = (catalog) => {
  * @param {Pick<LinearUnitSearch, 'unitKeys' | 'recordKeys' | 'windowOf'>} search
  */
 export const searchUnitPlaces = (search) => unitPlacesOf(search.unitKeys, search);
+
+/**
+ * The one reading of a request index (a drawn unit, as Python counts it) as the Web names a record (OV-4225,
+ * OV-4172): the unit's card place among all cards, OFF cards counted (`linearCardPlaces`), and its window number
+ * when it is one of several windows of its card (`LinearUnitPlace`). Null for a unit not in `units`, or whose card is
+ * not among `cards`.
+ * @param {Pick<LinearUnitSearch, 'unitKeys' | 'recordKeys' | 'windowOf'>} units The request's units, in request order:
+ *   a Generate's search, or a drawn Result's catalog (`catalogUnitSides`).
+ * @param {readonly { uid?: unknown }[]} cards Every record card, in card order.
+ * @returns {ComparisonUnitSides}
+ */
+export const linearUnitSides = (units, cards) => {
+  const places = unitPlacesOf(units.unitKeys, units);
+  const cardPlaces = linearCardPlaces(cards);
+  return (unit) => {
+    const place = Number.isSafeInteger(unit) ? places.get(units.unitKeys[unit]) : undefined;
+    const uid = place === undefined ? undefined : requestRecordCard(place.recordKey, cardPlaces);
+    const card = uid === undefined ? undefined : cardPlaces.get(uid);
+    return place === undefined || card === undefined ? null : { card, window: place.window };
+  };
+};
+
+/**
+ * `linearUnitSides` over the units a drawn Result's catalog names (none without a catalog item).
+ * @param {{ readonly items: readonly { recordKeys: readonly string[], windowOf?: unknown }[] } | null} catalog
+ * @param {readonly { uid?: unknown }[]} cards Every record card, in card order.
+ * @returns {ComparisonUnitSides}
+ */
+export const catalogUnitSides = (catalog, cards) => {
+  const [item] = catalog === null ? [] : catalog.items;
+  const unitKeys = item ? [...item.recordKeys] : [];
+  return linearUnitSides({ unitKeys, ...catalogUnitRecords(unitKeys, item?.windowOf) }, cards);
+};
 
 /**
  * The window-pair names of a record pair after Remove window `removed` (1-based) of the record `recordKey`, which

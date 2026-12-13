@@ -16,7 +16,7 @@ import {
 } from '../services/linear-comparisons.js';
 import { linearRecordPositionTokens } from '../services/linear-record-layout.js';
 import { linearRecordNames } from '../services/linear-sources.js';
-import { catalogUnitPlaces, isDrawnWindowPairRow, linearWindowPairsByCardEdge } from '../services/linear-units.js';
+import { catalogUnitPlaces, catalogUnitSides, isDrawnWindowPairRow, linearWindowPairsByCardEdge } from '../services/linear-units.js';
 import { inputSourceFiles } from '../services/input-types.js';
 import {
   comparisonCauseRepeats, diagnosticError, losatFailureRepeats, normalizeUserFacingError
@@ -382,8 +382,24 @@ export const createLinearLayoutReaders = ({ state, shownDrawingOfMode, losatCach
   const linearWindowPairSide = (cardIndex, window) => (
     window === null ? String(cardIndex + 1) : t('{n} window {window}', { n: cardIndex + 1, window })
   );
+  // The shown Linear Result's units by their cards (OV-4225, OV-4172), from the catalog of the Result they drew.
+  const shownUnitSides = computed(() => {
+    const drawing = shownDrawingOfMode('linear');
+    return drawing === null ? null : catalogUnitSides(state.featureCatalog.value, drawing.linearSeqs);
+  });
+  /**
+   * The number after `#` of a record a warning of the shown Result names by its request index (Python's): in Linear,
+   * as a pair row names its card ("2", "2 window 1"); outside Linear mode, or for a unit the Result's catalog does not
+   * name, the request's own number.
+   * @param {number} unit
+   * @returns {string}
+   */
+  const resultRecordNumber = (unit) => {
+    const side = shownUnitSides.value === null ? null : shownUnitSides.value(unit);
+    return side === null ? String(unit + 1) : linearWindowPairSide(side.card, side.window);
+  };
   return {
     shownLinearRecordRowFor, linearLayoutTokens, linearLosatCacheInfoByEdgeKey, linearLosatWindowPairs,
-    linearWindowPairSide
+    linearWindowPairSide, resultRecordNumber
   };
 };

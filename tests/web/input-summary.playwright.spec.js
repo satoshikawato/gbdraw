@@ -92,13 +92,13 @@ test('a record with no feature to draw: the status area says so and Run Info lis
     state.comparisonWarnings.value = Array.from({ length: 6 }, (_, index) => ({
       code: 'comparison_record_id_unmatched', queryRecordIndex: index, subjectRecordIndex: index + 1,
       queryRecordId: `Q${index}`, subjectRecordId: `S${index}`, rowCount: 1, exampleIds: ['contig_A'],
-      message: `Comparison between query record #${index + 1} and subject record #${index + 2}: 1 row(s) use sequence IDs that match no displayed record.`,
+      message: `Comparison between query record #${index + 1} 'Q${index}' and subject record #${index + 2} 'S${index}': 1 row(s) use sequence IDs that match no displayed record ('contig_A'); these rows are drawn on the records assigned by position.`,
       resultIndex: 0, resultName: result.name
     }));
   });
   for (const [testId, count, first] of [
     ['annotation-resolution-notice', 12, 'regions/row-1 · record #1 (EMPTY001.1): no feature matches gene=MISSING'],
-    ['comparison-id-notice', 6, 'Comparison between query record #1 and subject record #2: 1 row(s) use sequence IDs that match no displayed record.']
+    ['comparison-id-notice', 6, "Comparison between query record #1 'Q0' and subject record #2 'S0': 1 row(s) use sequence IDs that match no displayed record ('contig_A'); these rows are drawn on the records assigned by position."]
   ]) {
     const shown = page.getByTestId(testId);
     await expect(shown).toHaveAttribute('aria-atomic', 'true');

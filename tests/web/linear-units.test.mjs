@@ -6,13 +6,18 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { createLinearSeq } from '../../gbdraw/web/js/services/drawing/inputs.js';
-import { buildLosatJobSpecs, linearComparisonEdgeKey } from '../../gbdraw/web/js/services/linear-comparisons.js';
+import {
+  LINEAR_COMPARISON_MODES, buildLosatJobSpecs, linearComparisonEdgeKey, resolveLinearComparisonPlan
+} from '../../gbdraw/web/js/services/linear-comparisons.js';
+import { normalizeUserFacingError } from '../../gbdraw/web/js/utils/error-normalization.js';
 import { losatSearchSequences } from '../../gbdraw/web/js/services/linear-sources.js';
 import {
   linearDrawingUnitPlaces, linearWindowsPayload, normalizeWebGridColumnOrdering, requireLinearComparisonPlanSnapshot
 } from '../../gbdraw/web/js/services/session-request.js';
 import {
+  catalogUnitSides,
   linearUnitPlanPayload,
+  linearUnitSides,
   planLinearUnitSearch,
   readLinearUnitPlan
 } from '../../gbdraw/web/js/services/linear-units.js';
@@ -95,6 +100,40 @@ const resolutionOf = (testCase, cards) => {
     hasUploadIntent: edges.some((edge) => edge.source === 'upload')
   });
 };
+
+test('a plan issue names its pair by the cards the badges number (OV-4225)', () => {
+  // Cards a, b, c with a off and an Upload pair b -> c without its BLAST TSV.
+  const sequences = [{ uid: 'a' }, { uid: 'b' }, { uid: 'c' }];
+  const plan = { mode: LINEAR_COMPARISON_MODES.SELECTED, defaultSource: 'upload',
+    edges: [{ id: 'bc', queryUid: 'b', subjectUid: 'c', source: 'upload', included: true }] };
+  const aOff = resolveLinearComparisonPlan({ plan, sequences, recordsOff: ['a'] });
+  assert.equal(aOff.errors[0]?.code, 'missing-upload');
+  assert.throws(() => requireLinearComparisonPlanSnapshot(aOff), (error) => {
+    assert.match(normalizeUserFacingError(error).summary, /Pair: #2 to #3\./);
+    // No place in the drawn list: that is no request index.
+    assert.deepEqual([error.context.queryCard, error.context.subjectCard, error.context.queryRecordIndex], [1, 2, undefined]);
+    return true;
+  });
+});
+
+test('a request unit is named by its card among all cards, and by its window (OV-4225, OV-4172)', async () => {
+  // Cards a (off), b (two windows) and c; the drawn cards b and c search units b window 1, b window 2 and c.
+  const all = [{ uid: 'a' }, { uid: 'b', windows: [window(1, 150), window(151, 300)] }, { uid: 'c' }]
+    .map((card) => createLinearSeq(card));
+  const drawn = all.slice(1);
+  const testCase = { pairs: [{ queryRecordKey: 'b', subjectRecordKey: 'c', source: 'losat' }] };
+  const search = await planLinearUnitSearch(drawn, resolutionOf(testCase, drawn), placesOf(), planLinearUnits);
+  const sides = linearUnitSides(search, all);
+  assert.deepEqual([0, 1, 2].map(sides), [{ card: 1, window: 1 }, { card: 1, window: 2 }, { card: 2, window: null }]);
+  assert.equal(sides(3), null);
+  // A drawn Result's catalog names the same units the same way.
+  const catalog = { items: [{ recordKeys: search.unitKeys, windowOf: Object.fromEntries(search.unitKeys
+    .map((unitKey, unit) => [unitKey, search.windowOf[unit]]).filter(([, of]) => of !== null)) }] };
+  assert.deepEqual([0, 1, 2].map(catalogUnitSides(catalog, all)), [0, 1, 2].map(sides));
+  assert.equal(catalogUnitSides(null, all)(0), null);
+  // A card no longer among the cards names none.
+  assert.equal(linearUnitSides(search, all.slice(0, 2))(2), null);
+});
 
 for (const testCase of cases) {
   test(`the Web asks for and searches Python's unit plan: ${testCase.id}`, async () => {
@@ -258,7 +297,7 @@ test('Inherit plans the LOSAT jobs of exactly the saved unit pairs of a pipeline
   // named, before any LOSAT job: Generate builds no job from a plan it refuses.
   await assert.rejects(search(saved([[0, 2], [1, 3]]), [{ uid: 'a', row: 1 }, { uid: 'b', row: 1 }]),
     (error) => error.code === 'COMPARISON_INPUT' && error.context?.reason === 'PAIR_TOPOLOGY'
-      && error.context?.queryRecordIndex === 0 && error.context?.subjectRecordIndex === 1);
+      && error.context?.queryCard === 0 && error.context?.subjectCard === 1);
   asked.length = 0;
   await assert.rejects(search(saved([[0, 2]], [cards[0], createLinearSeq({ uid: 'b', windows: [window(10, 90)] })])),
     (error) => error.code === 'COMPARISON_CHOICE_REQUIRED' && error.context?.reason === 'INHERIT_UNITS_CHANGED');

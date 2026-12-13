@@ -429,7 +429,7 @@ for (const invalid of [
 assert.doesNotThrow(() => validateAnnotationWarnings([{ ...warning, code: 'empty_span', missingCount: 0 }], warningResults));
 
 // PD-OI-074: unmatched comparison table IDs reach the Web as Result metadata.
-const { validateComparisonWarnings } = await import(pathToFileURL(join(repoRoot, 'gbdraw/web/js/services/comparison-warnings.js')));
+const { comparisonWarningText, validateComparisonWarnings } = await import(pathToFileURL(join(repoRoot, 'gbdraw/web/js/services/comparison-warnings.js')));
 const comparisonWarning = { code: 'comparison_record_id_unmatched', queryRecordIndex: 0, subjectRecordIndex: 1,
   queryRecordId: 'R2', subjectRecordId: 'R3', rowCount: 2, exampleIds: ['contig_A', 'contig_B'],
   message: 'Comparison between query record #1 \'R2\' and subject record #2 \'R3\': 2 row(s) use sequence IDs that match no displayed record (\'contig_A\', \'contig_B\'); these rows are drawn on the records assigned by position.',
@@ -446,6 +446,11 @@ for (const invalid of [
   [{ ...comparisonWarning, exampleIds: 'contig_A' }], [{ ...comparisonWarning, exampleIds: [1] }],
   [{ ...comparisonWarning, message: '' }], [{ ...comparisonWarning, message: {} }]
 ]) assert.throws(() => validateComparisonWarnings(invalid, warningResults), /Result metadata schema/);
+// OV-4225, OV-4172: the notice line is worded from the warning's fields, each record named as its card's pair rows
+// name it. With every card drawn and no windows that is the sentence the command line logs.
+assert.equal(comparisonWarningText(comparisonWarning, (unit) => String(unit + 1)), comparisonWarning.message);
+assert.equal(comparisonWarningText(comparisonWarning, (unit) => ['2 window 1', '3'][unit]),
+  'Comparison between query record #2 window 1 \'R2\' and subject record #3 \'R3\': 2 row(s) use sequence IDs that match no displayed record (\'contig_A\', \'contig_B\'); these rows are drawn on the records assigned by position.');
 // The Session validator checks a saved warning against the saved Results.
 assert.throws(() => validateSessionAuthorityInventory({
   ...frozen, runMetadata: { comparisonWarnings: [comparisonWarning] }

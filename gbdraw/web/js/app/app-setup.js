@@ -83,6 +83,7 @@ import { createRegionSelect } from './region-select.js';
 import { readRegionAxisRecords, shownAxisRecords as shownAxisRecordsOf } from '../services/region-axis.js';
 import { requestRecordSpanSequences } from '../services/record-span-sequences.js';
 import { catalogSequenceHelpers, createCatalogSequences } from '../services/catalog-sequences.js';
+import { comparisonWarningText } from '../services/comparison-warnings.js';
 import { createSequenceReads } from './sequence-reads.js';
 import { downloadTextFile } from '../services/text-download.js';
 import {
@@ -850,7 +851,10 @@ export const createAppSetup = () => {
   // view: every "show this setting" path below ends in `revealSetting`, so a
   // setting of a section the icon rail does not show is docked first.
   const settingsPaneActions = createSettingsPaneController({ state });
-  const { shownLinearRecordRowFor, linearLayoutTokens, linearLosatCacheInfoByEdgeKey, linearLosatWindowPairs, linearWindowPairSide } = createLinearLayoutReaders({
+  const {
+    shownLinearRecordRowFor, linearLayoutTokens, linearLosatCacheInfoByEdgeKey, linearLosatWindowPairs, linearWindowPairSide,
+    resultRecordNumber
+  } = createLinearLayoutReaders({
     state, shownDrawingOfMode, losatCacheInfo
   });
 
@@ -3816,7 +3820,7 @@ export const createAppSetup = () => {
     linearComparisonTimeline,
     linearComparisonRecordLabel,
     linearComparisonRecordName,
-    linearLosatCacheInfoByEdgeKey, linearLosatWindowPairs, linearWindowPairSide,
+    linearLosatCacheInfoByEdgeKey, linearLosatWindowPairs, linearWindowPairSide, resultRecordNumber, comparisonWarningText,
     linearLayoutTokens,
     syncLinearRecordLayout,
     setLinearRecordLayoutEnabled,

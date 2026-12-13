@@ -31,7 +31,7 @@ const corpus = () => {
   }
   const contexts = [
     { field: 'window', inputOrdinal: 2, row: 3, column: 4, slotIndex: 0, seriesIndex: 1, configPath: 'objects.scale.interval' },
-    { field: 'start', sessionTable: vocabulary.sessionTables[0], diagramMode: 'linear', queryRecordIndex: 0, subjectRecordIndex: 1 },
+    { field: 'start', sessionTable: vocabulary.sessionTables[0], diagramMode: 'linear', queryCard: 0, subjectCard: 1, subjectWindow: 2 },
     { diagramMode: 'circular', featureCaption: 'dnaA (CDS)', featureId: 'f0000dead', featureType: 'CDS', featureStart: 1, featureEnd: 9, featureCount: 3 },
     { innerPx: 181, outerPx: 209, keptInsidePx: 34, keptInsideTracks: 'gc_content,gc_skew', slotTrack: 'ticks', reason: 'CANNOT_FIT' },
     { keptInsidePx: 12, slotTrack: 'gc_skew' },
@@ -168,7 +168,7 @@ test('i18n substitution and the error text renderer fill the same placeholders t
 // live-edit note are one cut and no sentence ends in the middle.
 test('a summary above the cap keeps whole sentences and its display equals it', () => {
   const context = { reason: 'DERIVED_KEY_MISMATCH', field: 'window', inputOrdinal: 2, row: 3, column: 4, slotIndex: 0, seriesIndex: 1,
-    diagramMode: 'circular', sessionTable: 'label-overrides', queryRecordIndex: 0, subjectRecordIndex: 1, featureCount: 3,
+    diagramMode: 'circular', sessionTable: 'label-overrides', queryCard: 0, subjectCard: 1, featureCount: 3,
     featureCaption: 'dnaA chromosomal replication initiator protein DnaA, ATPase domain (CDS) [1]',
     innerPx: 181, outerPx: 209, keptInsidePx: 34, keptInsideTracks: 'gc_content,gc_skew', slotTrack: 'ticks',
     labelFitCounts: 'Overlapping label pairs: 12. Crossing leader pairs: 30. Labels outside: 4.',

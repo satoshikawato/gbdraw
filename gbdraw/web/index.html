@@ -7076,7 +7076,7 @@
                      class="border-b border-amber-200 bg-amber-50 px-5 py-3 text-sm text-amber-900 shrink-0 break-words">
                     <p class="font-semibold">{{ tn(annotationWarnings.filter(w => w.code !== 'out_of_bounds_clipped').length, 'Skipped {count} annotation row.', 'Skipped {count} annotation rows.') }}</p>
                     <notice-lines :lines="annotationWarnings" v-slot="{ line: warning }">
-                        <p>{{ t('{set}/{annotation} · record #{n} ({record}): {message}', { set: warning.setId, annotation: warning.annotationId, n: warning.recordIndex + 1, record: warning.recordId, message: warning.message }) }}</p>
+                        <p>{{ t('{set}/{annotation} · record #{n} ({record}): {message}', { set: warning.setId, annotation: warning.annotationId, n: resultRecordNumber(warning.recordIndex), record: warning.recordId, message: warning.message }) }}</p>
                     </notice-lines>
                 </div>
                 <div v-if="featureIdentityNoticeSummary && !processing"
@@ -7093,7 +7093,7 @@
                      role="status" aria-live="polite" aria-atomic="true" data-testid="comparison-id-notice"
                      class="border-b border-amber-200 bg-amber-50 px-5 py-3 text-sm text-amber-900 shrink-0 break-words">
                     <p class="font-semibold">{{ t('Comparison table rows were placed by position.') }}</p>
-                    <notice-lines :lines="comparisonWarnings" v-slot="{ line: warning }"><p>{{ warning.message }}</p></notice-lines>
+                    <notice-lines :lines="comparisonWarnings" v-slot="{ line: warning }"><p>{{ comparisonWarningText(warning, resultRecordNumber) }}</p></notice-lines>
                 </div>
                 <!-- The inputs the shown Result left out because it draws one circle (Python's `oneCircleOmitted`): kept, not drawn. -->
                 <div v-if="oneCircleOmitted() && !processing"

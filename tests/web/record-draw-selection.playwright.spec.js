@@ -196,6 +196,31 @@ test('OV-4225: a pair names its records by their card numbers when a card before
   await expect(dialog.getByRole('button', { name: 'Choose BLAST TSV for #2 → #3' })).toBeVisible();
 });
 
+test('OV-4225: a Generate error names its pair by the card numbers when a card before it is OFF', async ({ page }) => {
+  test.setTimeout(300_000);
+  await openLinear(page);
+  await uploadLinear(page, 'four.gb', genbank(['R1', 'R2', 'R3', 'R4']));
+  await expect.poll(() => linearState(page)).toHaveLength(4);
+  await openRecords(page);
+  await (await drawCheckbox(page, 'R1')).uncheck();
+  // The plan issue of the pair R3 → R4 (Upload under Collinear blocks), raised before the unit search.
+  const reason = await evaluateWithRetainedPromise(page, async () => {
+    const app = window.__GBDRAW_APP__;
+    await app.setLinearRecordLayoutEnabled(true);
+    app.linearSeqs.forEach((seq, index) => app.setLinearRecordRow(seq.uid, index + 1));
+    await app.setLinearComparisonGlobalAction('losat');
+    app.setLinearComparisonLosatMode('blastp');
+    app.setLinearComparisonLosatpMode('collinear');
+    const [losatEdgeKey, uploadEdgeKey] = app.linearComparisonResolution.edges.map((edge) => edge.edgeKey);
+    app.setLinearComparisonGapAction(losatEdgeKey, 'losat');
+    app.setLinearComparisonGapAction(uploadEdgeKey, 'upload');
+    await app.runAnalysis();
+    return app.errorLog?.context?.reason;
+  });
+  expect(reason).toBe('SELECTED_PAIRS_NEED_PAIRWISE');
+  await expect(page.getByRole('alert', { name: 'Generation Error' })).toContainText('Pair: #3 to #4. ');
+});
+
 test('an upload with 25 records opens its list; search, sort, bulk OFF, and the D-06 question', async ({ page, browser }) => {
   test.setTimeout(300_000);
   await openLinear(page);
