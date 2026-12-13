@@ -307,8 +307,8 @@ class CompositionPlacement:
 class CompositionPlan:
     """Resolved final canvas and automatic item placements.
 
-    ``primary_local_bounds`` is the request's primary bounds, kept exactly as
-    given; ``primary_bounds`` is the same box after the automatic translation.
+    ``primary_bounds`` is the primary placement's ``final_bounds``; the
+    request's own primary box is that placement's ``local_bounds``.
     ``overlay_obstacle_local_bounds`` are the request's overlay obstacles, kept
     exactly as given, and ``overlay_obstacles`` the same boxes, in the same
     order, after the primary's automatic translation.
@@ -321,7 +321,6 @@ class CompositionPlan:
     canvas_bounds: Aabb
     view_box: tuple[float, float, float, float]
     primary_bounds: Aabb
-    primary_local_bounds: Aabb
     placements: tuple[CompositionPlacement, ...]
     spacing: CompositionSpacing
     content_bounds: Aabb
@@ -337,8 +336,6 @@ class CompositionPlan:
             raise TypeError("canvas_bounds must be an Aabb")
         if not isinstance(self.primary_bounds, Aabb):
             raise TypeError("primary_bounds must be an Aabb")
-        if not isinstance(self.primary_local_bounds, Aabb):
-            raise TypeError("primary_local_bounds must be an Aabb")
         if not isinstance(self.content_bounds, Aabb):
             raise TypeError("content_bounds must be an Aabb")
         view_box = tuple(float(value) for value in self.view_box)
@@ -808,7 +805,6 @@ def plan_composition(request: CompositionRequest) -> CompositionPlan:
         canvas_bounds=canvas_bounds,
         view_box=(0.0, 0.0, canvas_bounds.width, canvas_bounds.height),
         primary_bounds=primary_placement.final_bounds,
-        primary_local_bounds=request.primary.local_bounds,
         placements=placements,
         spacing=request.spacing,
         content_bounds=padded_union.translated(outer_dx, outer_dy),
