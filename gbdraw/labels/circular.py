@@ -5872,10 +5872,10 @@ def embedded_glyphs_obstacle_margin_px(
             margin = min(
                 margin, max(min(after_bp, before_bp) * px_per_bp_inner, gap_across(obstacle.outline, nearest_bp))
             )
-        for step_bp in obstacle.outline.steps_bp:
-            if (step := (step_bp - obstacle.start_bp) % length) > span_bp:
+        for shoulder_bp in obstacle.outline.steps_bp:
+            if (step := (shoulder_bp - obstacle.start_bp) % length) > span_bp:
                 continue
-            inner_px, outer_px = obstacle.outline.radii_at(step_bp)
+            inner_px, outer_px = obstacle.outline.radii_at(shoulder_bp)
             along_gap_bp = max(offset - step, step - offset - width_bp)
             margin = min(margin, max(along_gap_bp * px_per_bp_inner, inner_px - band[1], band[0] - outer_px))
     return margin

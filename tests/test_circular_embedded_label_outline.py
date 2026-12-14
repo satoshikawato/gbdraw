@@ -359,3 +359,36 @@ def test_a_block_refused_before_the_search_holds_the_glyphs_at_no_position(monke
     monkeypatch.setattr(circular, "_block_can_hold_glyphs", lambda *_args: True)
     assert decisions() == with_refusal
     assert 0 < refused < len(with_refusal) and any(middle is not None for middle in with_refusal)
+
+
+def test_the_margin_over_several_drawn_over_blocks_is_the_least_over_each_alone() -> None:
+    """The margin of a label's glyphs over the blocks drawn over its own is the least of the margins over each block
+    alone, whatever their order: the shoulder steps of one block's outline (an arrowhead wider than its shaft) do not
+    change how another block's edges are read, and a shoulder at bp 0 is read like any other."""
+
+    from gbdraw.labels.circular import (
+        EmbeddedGlyphBox,
+        EmbeddedObstacle,
+        EmbeddedTextPath,
+        embedded_glyphs_obstacle_margin_px,
+    )
+    from gbdraw.svg.circular_features import CircularOutline
+
+    total_length, middle = 10_000, 500.0
+    path, glyphs = EmbeddedTextPath(100.0, False), EmbeddedGlyphBox(-40.0, 40.0, -1.0, 3.0)
+
+    def slanted(position: float) -> tuple[float, float]:
+        share = min(1.0, max(0.0, (position - 600.0) / 100.0))
+        return 104.0 - 4.0 * share, 120.0
+
+    shouldered = EmbeddedObstacle(4000.0, 4100.0, CircularOutline(lambda _position: (90.0, 110.0), (4050.0,)))
+    shoulder_at_zero = EmbeddedObstacle(9000.0, 9999.0, CircularOutline(lambda _position: (90.0, 110.0), (0.0,)))
+    slanted_edge = EmbeddedObstacle(600.0, 700.0, CircularOutline(slanted, ()))
+
+    def margin(*obstacles: EmbeddedObstacle) -> float:
+        return embedded_glyphs_obstacle_margin_px(path, glyphs, middle, total_length, obstacles)
+
+    for other in (shouldered, shoulder_at_zero):
+        least = min(margin(other), margin(slanted_edge))
+        assert margin(other, slanted_edge) == pytest.approx(least, abs=1e-12)
+        assert margin(slanted_edge, other) == pytest.approx(least, abs=1e-12)
