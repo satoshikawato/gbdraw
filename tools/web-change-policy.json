@@ -288,7 +288,8 @@
     "exemptGeneratedExports": [
       "EXPECTED_WEB_RUNTIME_CAPABILITIES",
       "ORGANISM_NAME_RULE",
-      "MAX_EXPANDED_INPUT_BYTES"
+      "MAX_EXPANDED_INPUT_BYTES",
+      "INPUT_WARNINGS_OF_DRAWN_INPUT"
     ],
     "sessionVersionUnit": "main"
   }
