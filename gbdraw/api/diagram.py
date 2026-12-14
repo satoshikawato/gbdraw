@@ -86,7 +86,7 @@ from gbdraw.analysis.protein_colinearity import (
     build_rbh_orthogroup_protein_blastp_comparisons,
     normalize_orthogroup_membership_mode,
 )
-from gbdraw.analysis.skew import shared_deviation_scales, skew_df
+from gbdraw.analysis.skew import shared_deviation_spreads, skew_df
 from gbdraw.annotations import (
     ResolvedAnnotationBundle,
     read_annotation_options,
@@ -3583,7 +3583,7 @@ def _one_circle_drawing(
         )
         for index in drawn
     }
-    deviation_scales = shared_deviation_scales(
+    deviation_spreads = shared_deviation_spreads(
         frame for _gc_df, frames in gc_frames.values() for frame in frames.values()
     )
 
@@ -3595,7 +3595,7 @@ def _one_circle_drawing(
             dinucleotide_dataframes=frames,
             conservation_min_identity=conservation_min_identity,
             feature_density=density[record_index],
-            deviation_scales=deviation_scales,
+            deviation_spreads=deviation_spreads,
         )
 
     circle_layout = one_circle_inputs.layout

@@ -37,7 +37,7 @@ from ...analysis.conservation import (
     conservation_track_gradient_colors,
 )
 from ...analysis.feature_density import FeatureDensityLayer
-from ...analysis.skew import DeviationScales
+from ...analysis.skew import DeviationSpreads
 from ..feature_density import (
     feature_density_color,
     feature_density_histogram_source,
@@ -1475,8 +1475,8 @@ class CircularTrackInkSources:
     # Each drawn GC content, GC skew and depth slot's data and settings, by slot id (``_slot_paint_data``): only
     # what a drawn slot paints with, not a depth track's label.
     slot_data: Mapping[str, SlotPaintData]
-    # The deviation scales of the records drawn on one circle; None: the record's own (``CircularRecordData``).
-    deviation_scales: DeviationScales | None
+    # The GC windows' spread over the records drawn on one circle; None: the record's own (``CircularRecordData``).
+    deviation_spreads: DeviationSpreads | None
     # The record's feature density layers by track id: a heatmap slot paints its runs.
     feature_density: Mapping[str, FeatureDensityLayer] | None
     conservation_rings: Sequence[DrawnConservationRing] | None
@@ -1548,7 +1548,7 @@ def _slot_track_ink(
                 canvas_radius, record_length, float(slot.draw_width_px), _slot_norm_factor(slot, canvas_radius),
                 record_transform,
             )
-            plot = numeric_series_plot(data_config, data_df, sources.deviation_scales)
+            plot = numeric_series_plot(data_config, data_df, sources.deviation_spreads)
             return CircularSlotInk(
                 tuple(circular_series_ink(plot, place)), fills_band=plot.frame is not None and plot.frame.paints_edges
             )
@@ -2805,7 +2805,7 @@ def _circular_series_slot(
     record_key: str,
     norm_factor_override: float,
     record_transform: RecordDisplayTransform | None,
-    deviation_scales: DeviationScales | None = None,
+    deviation_spreads: DeviationSpreads | None = None,
 ) -> CircularSeriesSlot:
     """Where one record's numeric series track of a slot goes, the ids that tag it, and the deviation scales of a GC
     content or skew track whose records share one circle."""
@@ -2820,7 +2820,7 @@ def _circular_series_slot(
         slot_id=slot_id,
         slot_renderer=renderer,
         record_transform=record_transform,
-        deviation_scales=deviation_scales,
+        deviation_spreads=deviation_spreads,
     )
 
 
@@ -3151,7 +3151,7 @@ def _draw_resolved_circular_slot(
             _circular_series_slot(
                 resolved_slot, renderer, GroupKind.GC_CONTENT, record_key=record_key,
                 norm_factor_override=norm_factor_override, record_transform=record_transform,
-                deviation_scales=record.deviation_scales,
+                deviation_spreads=record.deviation_spreads,
             ),
         )
 
@@ -3175,7 +3175,7 @@ def _draw_resolved_circular_slot(
             _circular_series_slot(
                 resolved_slot, renderer, GroupKind.GC_SKEW, record_key=record_key,
                 norm_factor_override=norm_factor_override, record_transform=record_transform,
-                deviation_scales=record.deviation_scales,
+                deviation_spreads=record.deviation_spreads,
             ),
         )
 
@@ -3878,7 +3878,7 @@ def _unit_track_ink_sources(
             feature_density=record.feature_density,
             profile=profile,
         ),
-        deviation_scales=record.deviation_scales,
+        deviation_spreads=record.deviation_spreads,
         feature_density=record.feature_density,
         conservation_rings=record.conservation_rings,
         conservation_min_identity=record.conservation_min_identity,
