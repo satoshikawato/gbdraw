@@ -35,7 +35,8 @@ const {
   projectCommittedSimilarityAlignment,
   projectCanonicalSessionRequest,
   readStoredRenderRequest,
-  requestRecordPlan
+  requestRecordPlan,
+  savedPipelineSearchDrawing
 } = await import(
   pathToFileURL(join(tempRoot, 'js', 'services', 'session-request.js'))
 );
@@ -6144,6 +6145,67 @@ const canonicalCandidateLimit = (candidateLimit, { omitted = false } = {}) => {
 assert.equal(canonicalCandidateLimit(undefined, { omitted: true }), null);
 assert.equal(canonicalCandidateLimit(null), null);
 assert.equal(canonicalCandidateLimit(17), 17);
+
+// The LOSATP match extent (issue #2166): the request states `hsp` of a Pairwise search only, so every cds request keeps
+// its bytes, and the projection a Load and an Inherit Generate read (`projectGeneratedProteinPipeline`) gives the
+// drawing the extent back: the request and the controls agree in both directions.
+const canonicalProteinSettings = (blastpOverride, baselineSettings = undefined) => {
+  const extentState = {
+    ...comparisonContractState,
+    losatProgram: ref('blastp'),
+    losat: {
+      ...structuredClone(comparisonContractState.losat),
+      blastp: { ...structuredClone(comparisonContractState.losat.blastp), ...blastpOverride }
+    },
+    linearComparisonPlan: structuredClone(activeProteinPlan)
+  };
+  const request = buildCanonicalRenderRequestRaw({
+    state: extentState,
+    filesData: baselineSettings
+      ? { ...activeProteinFiles, linearCanonicalComparisons: [{ kind: 'generatedProteinComparison', settings: baselineSettings }] }
+      : activeProteinFiles,
+    comparisonPlanSnapshot: resolveLinearComparisonPlan({
+      plan: activeProteinPlan,
+      sequences: comparisonContractSequences,
+      losatProgram: 'blastp',
+      blastpMode: blastpOverride.mode
+    })
+  });
+  return { extentState, generated: request.renderRequest.comparisons.find(
+    (comparison) => comparison.kind === 'generatedProteinComparison'
+  ) };
+};
+{
+  const hsp = canonicalProteinSettings({ mode: 'pairwise', matchExtent: 'hsp' });
+  assert.equal(hsp.generated.settings.proteinBlastpMatchExtent, 'hsp');
+  const cds = canonicalProteinSettings({ mode: 'pairwise', matchExtent: 'cds' });
+  assert.equal(Object.hasOwn(cds.generated.settings, 'proteinBlastpMatchExtent'), false,
+    'a cds request must keep the bytes it had before the extent existed');
+  assert.deepEqual(
+    Object.keys(cds.generated.settings),
+    Object.keys(hsp.generated.settings).filter((key) => key !== 'proteinBlastpMatchExtent')
+  );
+  const staleBaseline = canonicalProteinSettings(
+    { mode: 'pairwise', matchExtent: 'cds' }, { ...hsp.generated.settings }
+  );
+  assert.equal(Object.hasOwn(staleBaseline.generated.settings, 'proteinBlastpMatchExtent'), false,
+    'the controls, not an earlier request, decide the extent');
+  const orthogroup = canonicalProteinSettings({ mode: 'orthogroup', matchExtent: 'hsp' });
+  assert.equal(Object.hasOwn(orthogroup.generated.settings, 'proteinBlastpMatchExtent'), false,
+    'only a Pairwise search states its match extent');
+  assert.throws(
+    () => canonicalProteinSettings({ mode: 'pairwise', matchExtent: 'HSP' }),
+    (error) => error?.context?.field === 'losatp_match_extent' && error.context.reason === 'CHOICE'
+  );
+  for (const { generated, extentState } of [hsp, cds]) {
+    const projected = savedPipelineSearchDrawing(extentState, generated);
+    assert.equal(projected.losat.blastp.matchExtent, extentState.losat.blastp.matchExtent,
+      'the projection a Load reads must give the drawing the extent the request states');
+    const again = canonicalProteinSettings({ ...projected.losat.blastp, mode: 'pairwise' });
+    assert.deepEqual(again.generated.settings, generated.settings,
+      'a Generate from the projected controls must state the same settings');
+  }
+}
 
 for (const blastpOverride of [
   { mode: 'pairwise', candidateLimit: 0 },
