@@ -653,8 +653,9 @@ test('a Linear definition line Style row holds its hints and Color state in ever
 
 // Every shown text that is cut, after every section and File card is opened, each as
 // "<kind> <source> "<text>" over <n> px :: <element>". One rule: a text from the shown language's catalog (a value of
-// its catalog or an English key; `{name}` parameters match any text) is never cut, and user content is cut only where
-// app/field-hint.js shows it whole on pointer and keyboard focus. Kinds: `hint` (a field's hint) and `option` (a select's
+// its catalog or an English key, whole) is never cut, and user content is cut only where app/field-hint.js shows it
+// whole on pointer and keyboard focus. A catalog template filled with `{name}` values is user content: its length comes
+// from the values (a file name, a record ID). Kinds: `hint` (a field's hint) and `option` (a select's
 // shown option), judged by textFit of app/field-hint.js, imported from the page (the module instance the app runs);
 // `ellipsis` (a text that a clipping box ends with an ellipsis); `covered` (a field sized by its hint that leaves its row
 // or meets another cell of it); `spill` (a text leaving its box: the content box of its
@@ -668,13 +669,9 @@ const cutTexts = (page) => evaluateWithRetainedPromise(page, async () => {
   const { textFit, cutTextHolder } = await import(new URL('js/app/field-hint.js', document.baseURI).href);
   const normal = (text) => String(text || '').replace(/\s+/g, ' ').trim();
   const texts = new Set();
-  const templates = [];
   const add = (value) => {
     const text = normal(value);
-    if (!text) return;
-    if (/\{\w+\}/.test(text)) {
-      templates.push(new RegExp(`^${text.split(/\{\w+\}/).map((part) => part.replace(/[.*+?^$()|[\]\\]/g, '\\$&')).join('.+')}$`));
-    } else texts.add(text);
+    if (text && !/\{\w+\}/.test(text)) texts.add(text);
   };
   const catalog = async (tag) => (await import(new URL(`js/utils/i18n-catalogs/${tag}.js`, document.baseURI).href)).default;
   // English keys, without their context.
@@ -683,7 +680,7 @@ const cutTexts = (page) => evaluateWithRetainedPromise(page, async () => {
   if (language !== 'en') {
     for (const value of Object.values(await catalog(language))) (typeof value === 'string' ? [value] : Object.values(value)).forEach(add);
   }
-  const source = (text) => (texts.has(text) || templates.some((pattern) => pattern.test(text)) ? 'catalog' : 'user');
+  const source = (text) => (texts.has(text) ? 'catalog' : 'user');
   // Screen-reader-only text is not shown; a box squeezed to nothing still is, so a text it cuts to nothing is judged.
   const shown = (element) => element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
     && !element.closest('.sr-only');
@@ -1095,6 +1092,9 @@ test('a cut record order label, History value and drawing name show whole on poi
   await page.keyboard.press('ArrowRight');
   await expect(drawingTab(page, second)).toBeFocused();
   await expect.soft(tip, 'the arrow keys focus a tab that is not selected: its cut drawing name shows whole').toHaveText(drawingName);
+  // A record's place ("two.gb #1 · 120 bp") and order label ("#1 (<record ID>)") match catalog templates only through
+  // the file name and record ID that fill them: user texts, cut here and shown whole, so nothing is listed.
+  expect(await cutTexts(page)).toEqual([]);
 });
 
 // The Circular plot title's automatic value carries the species and strain, a user text of any length: the field
