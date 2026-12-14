@@ -5,7 +5,7 @@ in LOSAT output order. Thresholds apply to each HSP, Pairwise display max hits c
 their best HSP and keeps every passing HSP of a kept pair, and the one converter turns each HSP into one row per band
 of :func:`gbdraw.analysis.protein_hsp_bands.hsp_bands`, each with the HSP's values. A CDS whose location does not
 hold its protein, or whose frame cannot be read, draws the HSP over both whole CDSs with one INFO line. Whole
-records only; crops, windows and reversed records are a later step.
+records here; crops, windows and reversed records are in ``tests/test_losatp_hsp_views.py``.
 """
 
 from __future__ import annotations
@@ -252,8 +252,8 @@ def test_a_real_hsp_across_parts_draws_bands_inside_both_cds_from_the_mapper() -
     rows = convert_pair_protein_hits_to_genomic_links(hits, protein_map, protein_map)
 
     expected = hsp_bands(
-        protein_hsp_side(query, source_length=query.record_length),
-        protein_hsp_side(subject, source_length=subject.record_length),
+        protein_hsp_side(query),
+        protein_hsp_side(subject),
         HspAlignment(1, 300, 7, 337, btop),
     )
     assert _spans(rows) == [tuple(band) for band in expected]

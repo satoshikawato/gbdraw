@@ -9,6 +9,7 @@ codon, so a crop never moves a band.
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -61,10 +62,10 @@ def _only_protein(record: SeqRecord) -> CdsProtein:
 
 
 def _side(protein: CdsProtein) -> HspCdsSide:
-    # The source records are linear: no part passes an origin, so the parts need no source length.
-    side = protein_hsp_side(protein, source_length=None)
+    # These tests pin where each residue's codon lies, not what the record shows (tests/test_losatp_hsp_views.py).
+    side = protein_hsp_side(protein)
     assert side is not None
-    return side
+    return replace(side, window=None)
 
 
 def _codon_band(strand: int, first: int, last: int) -> tuple[int, int]:
@@ -131,7 +132,7 @@ def test_an_unreadable_codon_start_gives_no_frame_and_keeps_the_readers_message(
     protein = _only_protein(_record(1, {"translation": [_PROTEIN], "codon_start": ["x"]}))
 
     assert (protein.coding_frame, protein.coding_frame_error) == (None, "codon_start is invalid: x")
-    assert protein_hsp_side(protein, source_length=protein.record_length) is None
+    assert protein_hsp_side(protein) is None
 
 
 def test_a_gff3_cds_reads_its_frame_from_its_phase(tmp_path: Path) -> None:

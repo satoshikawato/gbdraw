@@ -616,6 +616,42 @@ def _source_intervals(
     return ((low, high),) if high <= period else ((low, period), (0, high - period))
 
 
+class RecordSourceFrame(NamedTuple):
+    """Where a record's bases lie in the record it was cut from: its coordinate map (``source = base + step *
+    local``, local 0-based, source 1-based) and that source's length. A whole record is ``(1, 1, len(record))``."""
+
+    base: int
+    step: Literal[1, -1]
+    source_length: int
+
+    def shown(self, length: int) -> tuple[tuple[int, int], ...]:
+        """The source intervals (0-based, half-open) of a record of ``length`` bases in this frame: one, or two for a
+        crop across the origin of a circular source (:func:`_source_intervals`)."""
+
+        return _source_intervals(0, length, self.base, self.step, self.source_length)
+
+    def local_base(self, source_base: int) -> int:
+        """The 1-based base of the record that shows the 1-based source base ``source_base``."""
+
+        return (source_base - self.base) * self.step % self.source_length + 1
+
+    def reflected(self, length: int) -> RecordSourceFrame:
+        """This frame once a record of ``length`` bases in it is reverse complemented."""
+
+        step: Literal[1, -1] = -1 if self.step == 1 else 1
+        return RecordSourceFrame(self.base + self.step * (length - 1), step, self.source_length)
+
+
+def record_source_frame(record: SeqRecord) -> RecordSourceFrame:
+    """``record``'s :class:`RecordSourceFrame`, read from its coordinate map and ``gbdraw_source_length``."""
+
+    base, step = _read_coord_map(record)
+    source_length = (getattr(record, "annotations", None) or {}).get("gbdraw_source_length")
+    return RecordSourceFrame(
+        base, 1 if step > 0 else -1, source_length if isinstance(source_length, int) else len(record)
+    )
+
+
 def _part_fits(start: int, end: int, length: int, over_origin: bool) -> bool:
     return 0 <= start and (end <= length or over_origin and start < length and end - start <= length)
 
