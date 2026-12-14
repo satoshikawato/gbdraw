@@ -6,3 +6,14 @@
 - Fixed: In the Legend popup, picking black, or another translucent color, for a row
   drawn in a translucent color now changes the row; before, the pick was taken as the
   color the row already had.
+- Fixed: A Default colors `rgb()` or `rgba()` value that only the PNG and PDF export
+  read as written, such as `rgb(50%, 128, 128)` or `rgb(128., 128, 128)`, now draws
+  in the SVG and in the Web app: gbdraw writes it as the same color in a form a
+  browser draws too. The same holds for a Specific-colors color without captions, a
+  depth track color, and the default colors of the Python API. In the Web app, a live
+  edit to such a color draws at once, and a feature in such a color keeps it when
+  another color is edited.
+- Fixed: PNG, PDF, EPS, and PS export draw `hsl()` and `hsla()` colors, the
+  `rgb(1 2 3 / 50%)` syntax, and the alpha of `#RGBA` and `#RRGGBBAA` colors as the
+  SVG does; before, `hsl()` drew black, the alpha was dropped, and the
+  `rgb(1 2 3 / 50%)` syntax stopped the export.

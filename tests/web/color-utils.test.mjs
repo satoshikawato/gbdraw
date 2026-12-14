@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {
+  browserColorSpelling,
   buildDefaultColorOverrideTsv,
   buildPaletteColorOverrideRows,
   colorSwatchView,
@@ -70,14 +71,14 @@ assert.equal(toNativeColorInputValue('hsl(3.14159265rad 100% 50%)'), '#00ffff');
 assert.equal(toNativeColorInputValue('rgb(300 -5 127.5)'), '#ff0080');
 assert.equal(toNativeColorInputValue('rgba(0, 0, 255, 2)'), '#0000ff');
 
-// A spelling CSS does not read names no color, though Default colors keep it
-// (OV-4173): the browser draws the inherited fill, so it is not the same paint
-// as the color its numbers name, and a picker falls back. CSS reads a
-// comma-separated rgb() only with channels all numbers or all percentages, and
-// a comma-separated hsl() only with saturation and lightness in percent.
-assert.equal(samePaint('rgb(50%, 128, 128)', '#808080'), false);
+// CSS reads a comma-separated rgb() only with channels all numbers or all
+// percentages, and a comma-separated hsl() only with saturation and lightness
+// in percent. CairoSVG draws the first, so Python writes it in a spelling a
+// browser draws too (D-66): it is the color its numbers name. No output draws
+// the second (OV-4173): it names no color, and a picker falls back.
+assert.equal(samePaint('rgb(50%, 128, 128)', '#808080'), true);
 assert.equal(samePaint('hsl(0, 0, 50)', 'gray'), false);
-assert.equal(toNativeColorInputValue('rgb(50%, 128, 128)', '#aabbcc'), '#aabbcc');
+assert.equal(toNativeColorInputValue('rgb(50%, 128, 128)', '#aabbcc'), '#808080');
 assert.equal(toNativeColorInputValue('hsl(0, 0, 50)', '#aabbcc'), '#aabbcc');
 // Default colors keep the first, which CairoSVG (the PNG and PDF export)
 // draws, and refuse the second, which no output draws (OV-4173; the shared
@@ -102,22 +103,26 @@ for (const [spelling, painted] of Object.entries({
   'hsl(1e1 0% 50%)': '#808080', 'hsl(0E0 0% 50%)': '#808080', 'hsl(0 -10% 50%)': '#808080', 'hsl(0 150% 50%)': '#ff0000',
   // CSS whitespace (space, tab, line feed, carriage return, form feed) separates arguments and surrounds a value.
   'rgb(128\n128\t128)': '#808080', 'rgb(128\r128\f128)': '#808080', 'rgb(\n128,128,128\t)': '#808080',
-  '\t#808080\n': '#808080', ' gray\r': '#808080', '\frgb(128 128 128) ': '#808080', 'rgb(128.0, 128, 128)': '#808080'
+  '\t#808080\n': '#808080', ' gray\r': '#808080', '\frgb(128 128 128) ': '#808080', 'rgb(128.0, 128, 128)': '#808080',
+  // Spellings only CairoSVG reads as written: Python writes them in one Chromium
+  // paints (D-66), so the reader answers the color of that one (D-68).
+  'rgb(50%, 128, 128)': '#808080', 'rgb(128, 50%, 128)': '#808080', 'rgb(128, 128, 50%)': '#808080',
+  'rgb(50%, 50%, 128)': '#808080', 'rgb(128., 128, 128)': '#808080', 'rgb(128.e0, 128, 128)': '#808080',
+  'rgb(128,\u00a0128,\u00a0128)': '#808080', 'rgb(128,\u3000128,\u3000128)': '#808080', 'rgb(1e400, 0, 50%)': '#ff0080'
 })) assert.equal(opaqueColorHex(spelling), painted, JSON.stringify(spelling));
 // Chromium ignores these (the element keeps its inherited fill): no color. The
 // reader also answers none for an alpha below 1, `none` and an infinite
 // channel, which Chromium paints, so no two such paints compare as one color.
 for (const spelling of [
-  'rgb(50%, 128, 128)', 'rgb(128, 50%, 128)', 'rgb(128, 128, 50%)', 'rgb(50%, 50%, 128)', 'hsl(0, 0, 50)',
-  'hsl(0, 0%, 50)', 'hsl(0, 0, 50%)', 'rgb(128, 128, 128 / 1)', 'rgb(128 128, 128)', 'rgb(128,128,128,)',
+  'hsl(0, 0, 50)', 'hsl(0, 0%, 50)', 'hsl(0, 0, 50%)', 'rgb(128, 128, 128 / 1)', 'rgb(128 128, 128)', 'rgb(128,128,128,)',
   'rgb(,128,128,128)', 'rgb(128,128,128,0.999)', 'rgb(none 128 128)', 'hsl(none 0% 50%)', 'rgb(1e400, 0, 0)',
   // A number that ends in "." is no CSS number, and only CSS whitespace
   // separates arguments or surrounds a value (not U+00A0, U+3000 the
   // full-width space, U+2003, U+000B, U+FEFF or U+2028, which JavaScript's
   // trim() and \s read as spaces).
-  'rgb(128., 128, 128)', 'rgb(128 128. 128)', 'hsl(0. 0% 50%)', 'hsl(0, 0%, 50.%)', 'rgb(128.e0, 128, 128)',
-  'rgb(128 128 128 / 1.)', 'hsl(0.deg 0% 50%)', 'rgb(128\u00a0128\u00a0128)', 'rgb(128,\u00a0128,\u00a0128)',
-  'rgb(128\u3000128\u3000128)', 'rgb(128,\u3000128,\u3000128)', 'rgb(128\u2003128\u2003128)',
+  'rgb(128 128. 128)', 'hsl(0. 0% 50%)', 'hsl(0, 0%, 50.%)',
+  'rgb(128 128 128 / 1.)', 'hsl(0.deg 0% 50%)', 'rgb(128\u00a0128\u00a0128)',
+  'rgb(128\u3000128\u3000128)', 'rgb(128\u2003128\u2003128)',
   'rgb(128\u000b128\u000b128)', 'rgb(128\ufeff128\ufeff128)', 'rgb(128\u2028128\u2028128)',
   'rgb(\u3000128 128 128)', '\u00a0#808080', '#808080\u00a0', '\u3000#808080', '\u00a0gray', 'gray\u3000',
   '\u3000rgb(128,128,128)', 'rgb(128,128,128)\u3000', '\u00a0rgb(128 128 128)', '\ufeff#808080', ' \u00a0#808080'
@@ -253,3 +258,22 @@ assert.equal(ruleFill('Palette', 'gap', { CDS: '#54bcf8', default: '#aaaaaa' }),
 assert.equal(ruleFill('palette', 'gap', { CDS: '#54bcf8' }), '#d3d3d3');
 assert.equal(ruleFill('palette', 'constructor', {}), '#d3d3d3');
 assert.equal(ruleFill('#123456', 'gap', {}), '#123456');
+
+// D-66 (b), D-68: Python writes a Default color only CairoSVG reads as written
+// in a spelling a browser draws too (`drawn` of the shared vectors), and every
+// other value as written. The Web writes the same spelling in the live preview
+// and compares the value as that paint, so the live preview keeps the fill
+// Python drew and draws an edit at once.
+const { readFileSync } = await import('node:fs');
+const defaultColorDomain = JSON.parse(readFileSync(new URL('../fixtures/default_color_domain.json', import.meta.url), 'utf8'));
+/** @type {{ value: string, normalized: string, drawn?: string }[]} */
+const validColors = defaultColorDomain.valid;
+assert.ok(validColors.some(({ drawn }) => drawn && opaqueColorHex(drawn) === null), 'a translucent drawn spelling');
+validColors.forEach(({ value, normalized, drawn }) => {
+  assert.equal(browserColorSpelling(normalized), drawn ?? normalized, JSON.stringify(value));
+  assert.equal(samePaint(normalized, drawn ?? normalized), true, JSON.stringify(value));
+  if (drawn) assert.equal(browserColorSpelling(drawn), drawn, drawn);
+});
+// The swatch a view draws is the paint the figure draws.
+assert.equal(colorSwatchView('rgba(50%, 128, 128, 50%)').fill, 'rgba(127.5, 128, 128, 0.5)');
+assert.equal(colorSwatchView('rgba(50%, 128, 128, 50%)').label, 'rgba(50%, 128, 128, 50%)');

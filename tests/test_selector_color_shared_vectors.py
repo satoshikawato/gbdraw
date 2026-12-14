@@ -135,3 +135,49 @@ def test_default_colors_file_rejects_a_shared_invalid_row(tmp_path: Path) -> Non
     with pytest.raises(ValidationError, match="Invalid color 'currentColor' for feature type 'CDS'") as raised:
         _resolve_default_colors(tmp_path, "currentColor")
     assert raised.value.diagnostic == {"code": "TABLE_INVALID", "field": "color", "reason": "COLOR"}
+
+
+
+# D-68 (b): the inputs that do not pass the Default colors file reader write a value only CairoSVG reads as written
+# in the spelling that reader writes (`drawn`), one a browser draws too.
+_DRAWN_ROWS = pytest.mark.parametrize(
+    "entry", [item for item in DEFAULT_COLOR_DOMAIN["valid"] if "drawn" in item], ids=lambda entry: repr(entry["value"])
+)
+
+
+@_DRAWN_ROWS
+def test_python_api_default_colors_write_a_function_a_browser_draws(entry: dict) -> None:
+    defaults = load_default_colors("")
+    given = defaults.assign(
+        color=[entry["value"] if kind == "CDS" else color for kind, color in zip(defaults["feature_type"], defaults["color"])]
+    )
+    resolved = resolve_feature_inputs(color_table=None, default_colors=given, feature_visibility_table=None)
+    assert resolved.default_color_map["CDS"] == entry["drawn"]
+    assert given.set_index("feature_type").at["CDS", "color"] == entry["value"]  # the caller's table is not changed
+
+
+@_DRAWN_ROWS
+def test_python_api_default_color_overrides_write_a_function_a_browser_draws(entry: dict) -> None:
+    overrides = pd.DataFrame([["CDS", entry["value"]]], columns=["feature_type", "color"])
+    resolved = resolve_feature_inputs(
+        color_table=None, default_colors=None, feature_visibility_table=None, default_color_overrides=overrides
+    )
+    assert resolved.default_color_map["CDS"] == entry["drawn"]
+
+
+@_DRAWN_ROWS
+def test_color_table_without_captions_writes_a_function_a_browser_draws(entry: dict) -> None:
+    table = pd.DataFrame(
+        [["CDS", "product", "kinase", entry["value"]]], columns=["feature_type", "qualifier_key", "value", "color"]
+    )
+    resolved = resolve_feature_inputs(color_table=table, default_colors=None, feature_visibility_table=None)
+    assert [color for _pattern, color, _caption in resolved.specific_color_rules["CDS"]["product"]] == [entry["drawn"]]
+
+
+@_DRAWN_ROWS
+def test_depth_track_color_writes_a_function_a_browser_draws(entry: dict) -> None:
+    from types import SimpleNamespace
+
+    from gbdraw.analysis.depth_tracks import clone_depth_config
+
+    assert clone_depth_config(SimpleNamespace(fill_color="#000000"), fill_color=entry["value"]).fill_color == entry["drawn"]

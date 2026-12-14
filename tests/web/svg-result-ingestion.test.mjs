@@ -1263,10 +1263,11 @@ test('a Legend color Python drew as rgb(), hsl() or #RRGGBBAA, changed and set b
   }
 });
 
-// OV-4038: a paint Python drew in a spelling CSS does not read (Default colors
-// keep it as written) draws no color, so #808080 set through the picker is a
-// change from it: the record of Python's value stays.
-test('a Legend color Python drew as rgb() that CSS does not read, changed and set to the color its numbers name, keeps its record', () => {
+// OV-4038, D-68: a paint Python drew before D-66 in a spelling CSS does not
+// read, which only CairoSVG draws, is the color its numbers name: #808080 set
+// through the picker returns the swatch to it, in the spelling Python writes
+// for it now, which a browser draws, and drops the record.
+test('a Legend color Python drew as rgb() that CSS does not read, changed and set to the color its numbers name, returns in a browser spelling', () => {
   const { admission } = currentFixture();
   const mounted = buildSvgRoot();
   mounted.querySelector('g[data-legend-key]').children[0].setAttribute('fill', 'rgb(50%, 128, 128)');
@@ -1279,7 +1280,7 @@ test('a Legend color Python drew as rgb() that CSS does not read, changed and se
   }).operationsByResult[0];
   reconcileMountedResult(mounted, legendColor('#ff0000'));
   reconcileMountedResult(mounted, legendColor('#808080'));
-  assert.ok(serializeNode(mounted).includes('<path fill="#808080" data-gbdraw-base-fill="rgb(50%, 128, 128)"></path>'));
+  assert.ok(serializeNode(mounted).includes('<path fill="rgb(127.5, 128, 128)"></path>'));
 });
 
 // OV-3951: a stroke color set back to Python's color in another spelling (a
@@ -2448,6 +2449,36 @@ test('a Result without a feature catalog takes Python\'s fills from the displaye
   assert.deepEqual(operations.featureFills, []);
   reconcileMountedResult(mounted, operations, { domains });
   assert.equal(mounted.querySelector('[data-gbdraw-feature-id]').getAttribute('stroke'), '#e63946');
+});
+
+// D-68: a color only CairoSVG reads as written draws in the browser at once:
+// the executor writes it in the spelling Python writes for it (D-66), the
+// `drawn` spelling of tests/fixtures/default_color_domain.json, and a value a
+// browser draws as written.
+test('the executor writes a color in the spelling a browser draws, as Python writes it', () => {
+  const mounted = buildSvgRoot();
+  const feature = mounted.querySelector('[data-gbdraw-feature-id]');
+  const swatch = mounted.querySelector('g[data-legend-key]').querySelector('path');
+  const domains = ['featureFills', 'legendFills', 'legendStrokes'];
+  const operations = (fill, legendFill, strokeColor) => ({
+    ...createEmptySvgMutationPlan(1).operationsByResult[0],
+    featureFills: [{ renderedId: 'f0001', color: fill }],
+    legendFills: [{ caption: 'CDS', color: legendFill }],
+    legendStrokes: [{
+      caption: 'CDS', strokeColor, strokeWidth: null,
+      reach: { listedIds: [], namedIds: [], ownStrokeIds: [], featureRows: () => [] }
+    }]
+  });
+  reconcileMountedResult(mounted, operations('rgba(50%, 128, 128, 50%)', 'rgb(50%, 128, 128)', 'rgb(128., 0, 0)'), { domains });
+  assert.deepEqual(
+    [feature.getAttribute('fill'), swatch.getAttribute('fill'), swatch.getAttribute('stroke')],
+    ['rgba(127.5, 128, 128, 0.5)', 'rgb(127.5, 128, 128)', 'rgb(128, 0, 0)']
+  );
+  reconcileMountedResult(mounted, operations('rgb(10% 20% 30%)', 'hsl(120 50% 50%)', 'rgb(1,2,3)'), { domains });
+  assert.deepEqual(
+    [feature.getAttribute('fill'), swatch.getAttribute('fill'), swatch.getAttribute('stroke')],
+    ['rgb(10% 20% 30%)', 'hsl(120 50% 50%)', 'rgb(1,2,3)']
+  );
 });
 
 // OV-288 (Owner 2026-11-14): the executor reaches a Legend row's features by

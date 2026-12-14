@@ -186,6 +186,7 @@ from gbdraw.io.colors import (
     COLOR_TABLE_COLOR_FORMS,
     check_user_color,
     is_color_table_color,
+    browser_color_spelling,
     merge_default_colors,
     read_default_color_overrides,
     read_color_table,
@@ -1852,6 +1853,11 @@ def resolve_default_colors(
             palette=palette or "default",
             load_comparison=load_comparison,
         )
+    # A color only CairoSVG reads as written gets the spelling the file reader writes, one a browser draws too
+    # (D-66, D-68): a table of the Python API does not pass that reader. The check refuses a value that is no string.
+    default_colors = default_colors.assign(
+        color=default_colors["color"].map(lambda color: browser_color_spelling(color) if isinstance(color, str) else color)
+    )
     return default_colors, build_default_color_map(default_colors)
 
 

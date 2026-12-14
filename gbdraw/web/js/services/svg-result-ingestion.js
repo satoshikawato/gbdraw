@@ -50,7 +50,7 @@ import { LEGEND_ORDER_RECORD, RESULT_BASE_SELECTOR, resultBaseAttribute } from '
 import { serializeCleanSvg } from './svg-serialization.js';
 import { LABEL_EDITABLE_ATTRIBUTE, recordLabelSourceTexts } from './preview-affordances.js';
 import { ownEntry } from '../utils/own-entry.js';
-import { samePaint } from '../utils/color-utils.js';
+import { browserColorSpelling, samePaint } from '../utils/color-utils.js';
 import { toRaw } from '../utils/vue-raw.js';
 import { collectRenderedFeatureIdentitiesFromSvgRoot } from './session-feature-metadata.js';
 import { overrideKeyTargets } from './feature-identity.js';
@@ -935,6 +935,11 @@ const keepPaintAttribute = (index, element, name) => {
 // edit's width in the edit's spelling, live and after Generate.
 /** @param {string} name @param {string} left @param {string} right */
 const sameWrittenValue = (name, left, right) => (name === 'fill' || name === 'stroke' ? samePaint(left, right) : left === right);
+// A value as the executor writes it: a color in the spelling Python writes for
+// it, one a browser draws (`browserColorSpelling`, D-68), so a live edit draws
+// at once what Generate draws; any other value as written.
+/** @param {string} name @param {string} value */
+const writtenValue = (name, value) => (name === 'fill' || name === 'stroke' ? browserColorSpelling(value) : value);
 
 // Two values of one attribute that draw the same: a color in any spelling of
 // it (`samePaint`), a stroke width as a number ("2" and Python's "2.0"), any
@@ -950,8 +955,10 @@ const sameAttributeValue = (name, left, right) => {
 
 // A paint attribute the executor changes keeps Python's value beside it
 // (`resultBaseAttribute`), recorded on the first change. A value back at the
-// recorded one (`sameWrittenValue`) writes Python's spelling and drops the
-// record, so an element at Python's value is as Python drew it (OV-3951); any
+// recorded one (`sameWrittenValue`) writes Python's spelling (`writtenValue`:
+// a Result Python drew before D-66 may hold a color only CairoSVG reads as
+// written) and drops the record, so an element at Python's value is as Python
+// drew it (OV-3951); any
 // other value the executor writes as the element's changes nothing. The index notes
 // each attribute an operation sets, so a reconcile leaves it alone, and
 // whether the pass changed the Result.
@@ -966,12 +973,12 @@ const setPaintAttribute = (index, element, name, value) => {
   const base = resultBaseAttribute(name);
   const recorded = element.getAttribute(base);
   const current = element.getAttribute(name);
-  const requested = value === null ? null : String(value);
+  const requested = value === null ? null : writtenValue(name, String(value));
   // '' records that Python drew no attribute.
   const back = recorded !== null && (recorded === '' || requested === null
     ? (recorded || null) === requested
     : sameWrittenValue(name, recorded, requested));
-  const next = back ? recorded || null : requested;
+  const next = back ? (recorded ? writtenValue(name, recorded) : null) : requested;
   if (!back && (current === null || next === null ? current === next : sameWrittenValue(name, current, next))) return false;
   if (back) element.removeAttribute(base);
   else if (recorded === null) element.setAttribute(base, current ?? '');
@@ -1314,7 +1321,7 @@ const applyLegendOperations = (index, operations, {
         const swatch = legendSwatch(entry);
         if (!swatch) throw new Error('Current SVG has no Legend swatch template.');
         // The editor row's own color is its drawn fill; Python drew none.
-        const recolored = setAttributeIfDifferent(swatch, 'fill', color);
+        const recolored = setAttributeIfDifferent(swatch, 'fill', writtenValue('fill', color));
         const unrecorded = removeAttributeIfPresent(swatch, resultBaseAttribute('fill'));
         setAddedRowIdentity(entry, caption, name);
         if (setAttributeIfDifferent(entry, 'data-legend-owner', 'direct-editor') || recolored || unrecorded) index.changed = true;
@@ -1341,7 +1348,7 @@ const applyLegendOperations = (index, operations, {
       setAddedRowIdentity(row, caption, name);
       const swatch = legendSwatch(row);
       if (!swatch) throw new Error('Current SVG has no Legend swatch template.');
-      swatch.setAttribute('fill', color);
+      swatch.setAttribute('fill', writtenValue('fill', color));
       row.setAttribute('data-legend-owner', ifAbsent ? SPECIFIC_COLOR_FILE_OWNER : 'direct-editor');
       moveLegendEntryToAnchor(row, xPos, yPos);
       const later = new Set(operations.legendAdds.slice(addIndex + 1).map((add) => add.caption));

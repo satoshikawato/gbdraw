@@ -137,10 +137,11 @@ export const estimateColorFactor = (currentColor, minColor, maxColor) => {
 // The key of a paint, one for every spelling of one paint: the #rrggbb of an
 // opaque color (`opaqueColorHex`: a name and its hex, any letter case, #RGB and
 // #RRGGBB, an alpha digit of full alpha, an opaque rgb() or hsl()); any other
-// paint, such as a color with alpha below 1, as written, in lower case, without
-// the CSS whitespace around it. Read where a Map or a list keys colors.
+// paint, such as a color with alpha below 1, in the spelling a browser draws
+// (`browserColorSpelling`), in lower case, without the CSS whitespace around
+// it. Read where a Map or a list keys colors.
 /** @param {unknown} value @returns {string} */
-export const paintKey = (value) => opaqueColorHex(value) ?? cssTrim(value).toLowerCase();
+export const paintKey = (value) => opaqueColorHex(value) ?? browserColorSpelling(cssTrim(value)).toLowerCase();
 
 // Whether two paints are one (`paintKey`).
 /** @param {unknown} left @param {unknown} right */
@@ -291,21 +292,69 @@ const cssColorFunction = (color) => {
   return { hsl, css, drawn, channels, alpha: alpha[0] ?? null };
 };
 
+// A digit of any script as Python's float() reads it: Unicode encodes the
+// decimal digits (\p{Nd}) in runs of ten, 0 to 9.
+const OTHER_DIGIT = /(?![0-9])\p{Nd}/gu;
+const DECIMAL_DIGIT = /^\p{Nd}$/u;
+/** @param {string} digit */
+const asciiDigit = (digit) => {
+  const point = /** @type {number} */ (digit.codePointAt(0));
+  let before = 0;
+  while (DECIMAL_DIGIT.test(String.fromCodePoint(point - before - 1))) before += 1;
+  return String(before % 10);
+};
+/** A number as float() reads it. @param {string} text */
+const floatOf = (text) => parseFloat(text.replace(OTHER_DIGIT, asciiDigit));
 /** A number or percentage argument; a percentage is of `whole`. @param {string} text @param {number} whole */
-const cssAmount = (text, whole) => (text.endsWith('%') ? (parseFloat(text) * whole) / 100 : parseFloat(text));
+const cssAmount = (text, whole) => (text.endsWith('%') ? (floatOf(text.slice(0, -1)) * whole) / 100 : floatOf(text));
+// `value` within 0 and `highest`, as Python's repr() writes it without a
+// trailing ".0" (`_css_number`): the shortest text that reads back, in
+// scientific notation below 1e-4.
+/** @param {number} value @param {number} highest */
+const pythonNumber = (value, highest) => {
+  const clamped = Math.min(Math.max(value, 0), highest);
+  if (clamped === 0 || clamped >= 1e-4) return String(clamped);
+  const [digits, exponent] = clamped.toExponential().split('e');
+  return `${digits}e-${String(-Number(exponent)).padStart(2, '0')}`;
+};
+
+/**
+ * `color` as Python writes a Default color into the SVG (D-66, D-68, Python's
+ * `browser_color_spelling`): as written when a browser draws it; else, for an
+ * rgb() or rgba() only CairoSVG reads as written, the comma-separated rgb() or
+ * rgba() of its paint, which both draw. A channel keeps its kind (number or
+ * percentage) unless the kinds are mixed: then each is a number; the alpha is
+ * a number. The `drawn` field of tests/fixtures/default_color_domain.json pins
+ * both.
+ * @param {string} color without the spaces around it
+ * @returns {string}
+ */
+export const browserColorSpelling = (color) => {
+  const fn = cssColorFunction(color);
+  if (!fn || fn.css || !fn.drawn) return color;
+  const percent = fn.channels.map((channel) => channel.endsWith('%'));
+  const keep = percent.every((each) => each === percent[0]);
+  const channels = fn.channels.map((channel, index) => (keep && percent[index]
+    ? `${pythonNumber(floatOf(channel.slice(0, -1)), 100)}%`
+    : pythonNumber(cssAmount(channel, 255), 255)));
+  const alpha = fn.alpha === null ? [] : [pythonNumber(cssAmount(fn.alpha, 1), 1)];
+  return `${alpha.length ? 'rgba' : 'rgb'}(${[...channels, ...alpha].join(', ')})`;
+};
 const HUE_DEGREES = Object.freeze({ deg: 1, grad: 0.9, rad: 180 / Math.PI, turn: 360 });
 
 /**
  * The #rrggbb an opaque color names, as CSS computes it (OV-4038, OV-4170): a
  * name of the shared table, #RGB, #RRGGBB, #RGBA or #RRGGBBAA of full alpha, or
  * rgb()/rgba()/hsl()/hsla() of the Default colors domain whose alpha is absent
- * or 1 (100%) and that CSS reads, with only CSS whitespace around it. Null for
- * anything else; a color with alpha below 1 names no #rrggbb, and a value CSS
- * does not read draws none, though Default colors keep it (OV-4173): CSS reads
- * no number that ends in "." and no space but CSS whitespace, and it reads
- * commas only between rgb() channels of one kind, all numbers or all
+ * or 1 (100%), read in the spelling a browser is given (`browserColorSpelling`),
+ * with only CSS whitespace around it. Null for anything else; a color with
+ * alpha below 1 names no #rrggbb, and a value no output draws names none: CSS
+ * reads no number that ends in "." and no space but CSS whitespace, and it
+ * reads commas only between rgb() channels of one kind, all numbers or all
  * percentages, and between hsl() channels whose saturation and lightness are
- * percentages.
+ * percentages; an rgb() or rgba() of such a spelling that CairoSVG reads is
+ * written in one CSS reads (D-66, D-68), and an hsl() of one draws nowhere
+ * (OV-4173).
  * Read where colors are compared or shown in a color input; a value
  * that is saved or sent keeps its spelling (`resolveColorToHex`,
  * `normalizeOptionalHexColor`).
@@ -316,7 +365,7 @@ export const opaqueColorHex = (value) => {
   const color = cssTrim(value);
   if (color !== color.trim()) return null;
   const fullAlpha = /^(#[0-9a-f]{3})f$|^(#[0-9a-f]{6})ff$/i.exec(color);
-  const fn = fullAlpha ? null : cssColorFunction(color);
+  const fn = fullAlpha ? null : cssColorFunction(browserColorSpelling(color));
   if (!fn) return normalizeOptionalHexColor(fullAlpha ? fullAlpha[1] ?? fullAlpha[2] : color);
   if (!fn.css || (fn.alpha !== null && !(cssAmount(fn.alpha, 1) >= 1))) return null;
   let rgb = fn.channels.map((channel) => cssAmount(channel, 255));
@@ -369,7 +418,7 @@ export const colorSwatchView = (color, fallback = '#000000') => {
   const written = String(color ?? '').trim();
   return {
     none,
-    fill: none ? 'transparent' : written,
+    fill: none ? 'transparent' : browserColorSpelling(written),
     picker: toNativeColorInputValue(none ? null : color, fallback),
     label: none ? t('None') : written
   };
