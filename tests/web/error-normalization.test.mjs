@@ -3,9 +3,10 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { normalizeCircularGeometryShortcuts } from '../../gbdraw/web/js/services/circular-track-slot-model.js';
-import { diagnosticError, liveEditFailure, normalizeCaughtError, normalizeUserFacingError, operationErrorTitle, OUT_OF_MEMORY_CODE } from '../../gbdraw/web/js/utils/error-normalization.js';
+import { diagnosticError, listWithMoreText, liveEditFailure, normalizeCaughtError, normalizeUserFacingError, operationErrorTitle, OUT_OF_MEMORY_CODE } from '../../gbdraw/web/js/utils/error-normalization.js';
 import { deserializeWorkerError, normalizeGenerationResponse } from '../../gbdraw/web/js/services/diagram-generation.js';
 import { MODE_PROFILE_DATA } from '../../gbdraw/web/js/mode-profiles.generated.js';
+import { SOURCE_LOCALE, setUiLocale } from '../../gbdraw/web/js/utils/i18n.js';
 import { INPUT_NAME_CHARACTERS } from '../../gbdraw/web/js/contracts/schema.generated.js';
 globalThis.self = {};
 const { serializeError, callJsonHelper, resolveGenerationCleanupOutcome } = await import('../../gbdraw/web/js/workers/diagram-generation-worker.js');
@@ -1151,4 +1152,23 @@ test('a numeric series refusal names the series setting, Log Scale and BED rows'
   const bed = producerSummary('DEPTH_INVALID', { reason: 'BED_INTERVAL', seriesIndex: 0 });
   assert.match(bed, /A BED row is a reference, a 0-based start of 0 or more and an end greater than its start/);
   assert.doesNotMatch(bed, /bedGraph|samtools/);
+});
+
+// OV-4224: a list cut to its first items ends in how many more, one list of the UI language with the one "more" pair
+// every such list shares (file names, color keys, the values of a Load repair); its English text (`english`) is the
+// text English shows, in every UI language.
+test('a capped list ends in how many more as the UI language lists items, and its English text is the shown English', async () => {
+  assert.equal(listWithMoreText(['A', 'B', 'C'], 0), 'A, B, and C');
+  for (const [more, english] of [[1, 'A, B, C, and one more'], [2, 'A, B, C, and 2 more'], [1234, 'A, B, C, and 1,234 more']]) {
+    assert.equal(listWithMoreText(['A', 'B', 'C'], more), english);
+    assert.equal(listWithMoreText(['A', 'B', 'C'], more, true), english);
+  }
+  try {
+    await setUiLocale('de', async () => ({ default: { 'one more': 'ein weiteres', '{count} more': '{count} weitere' } }));
+    assert.equal(listWithMoreText(['A', 'B', 'C'], 1), 'A, B, C und ein weiteres');
+    assert.equal(listWithMoreText(['A', 'B', 'C'], 2), 'A, B, C und 2 weitere');
+    assert.equal(listWithMoreText(['A', 'B', 'C'], 2, true), 'A, B, C, and 2 more');
+  } finally {
+    await setUiLocale(SOURCE_LOCALE);
+  }
 });

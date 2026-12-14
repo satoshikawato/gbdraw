@@ -322,6 +322,17 @@ export const tn = (count, one, other, params) => {
 };
 
 /**
+ * A count as `tn` words it in English, in every UI language: the form the
+ * English plural rules choose, with `{count}` as `numberText` writes it. The
+ * English text of an error (utils/error-normalization.js) that holds a count.
+ * @param {number} count
+ * @param {string} one
+ * @param {string} other
+ * @returns {string}
+ */
+export const englishCountText = (count, one, other) => fillText(pluralForm(ENGLISH_PLURALS, count, one, other), { count });
+
+/**
  * The shown text of an English text that needs a different translation in
  * `context` (two meanings of one English word).
  * @param {string} context

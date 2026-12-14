@@ -351,7 +351,7 @@ test('on one circle Search is off with Python\'s reason: its hit set would not b
     revealSection: async () => {}
   });
   await panel.readQueries('>q\nACGT\n');
-  assert.equal(panel.searchDisabledReason.value, 'Region tracks are not drawn when several records share one circle. Turn off One circle to add a set.');
+  assert.equal(panel.searchDisabledReason.value, 'Region tracks are not drawn when several records share one circle. Turn off One circle to add annotation sets or annotations.');
   await panel.search();
   drawing.adv.circular_record_layout = 'grid';
   assert.equal(panel.searchDisabledReason.value, '');

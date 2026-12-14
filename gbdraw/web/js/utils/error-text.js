@@ -7,7 +7,7 @@
 // English, none in Japanese and Chinese); in English it returns the composed
 // English text. Templates
 // reach it through `app.config.globalProperties` (app.js).
-import { renderErrorText } from './error-normalization.js';
+import { listWithMoreText, renderErrorText } from './error-normalization.js';
 import { itemListText, listText, sentenceSeparator, tm, tmx } from './i18n.js';
 
 /** @import { ErrorTextList, ErrorTextPart, PartText } from './error-normalization.js' */
@@ -20,7 +20,7 @@ const shownText = (text, params, context) => (context === undefined ? tm(text, p
  * @param {ErrorTextList} list
  * @returns {string}
  */
-const shownList = ({ items, and }) => (and ? listText(items) : itemListText(items));
+const shownList = ({ items, and, more }) => (more ? listWithMoreText(items, more) : and ? listText(items) : itemListText(items));
 
 /**
  * The shown text of error text parts.
