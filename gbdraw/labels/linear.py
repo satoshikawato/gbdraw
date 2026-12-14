@@ -4,7 +4,7 @@
 """Linear track-based label placement utilities."""
 
 import math
-from bisect import bisect_left, bisect_right, insort
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -83,33 +83,13 @@ def _row_label_margin_px(label: LinearLabel) -> float:
     return 0.5 * ROW_LABEL_GAP_EM * label["font_size"]
 
 
-def check_label_overlap(label1: LinearLabel, label2: LinearLabel) -> bool:
-    """Check if two labels overlap horizontally, with the room each keeps beside it in its row"""
-    margin1, margin2 = _row_label_margin_px(label1), _row_label_margin_px(label2)
-    return not (label1["end"] + margin1 < label2["start"] - margin2 or label2["end"] + margin2 < label1["start"] - margin1)
+def _row_span(label: LinearLabel, x: float) -> Interval:
+    """The x span an external label holds in its row, for the record at ``x`` in the row: its text with the
+    room it keeps at both ends. The span is closed: two labels share a row only when one span ends before the
+    other starts, so spans that touch take two rows."""
 
-
-def find_lowest_available_track(track_dict: Mapping[str, Sequence[LinearLabel]], label: LinearLabel) -> int:
-    """Find the lowest track (closest to track_1) where the label can be placed without overlap"""
-    track_num = 1
-    while True:
-        track_id = f"track_{track_num}"
-        # Check if this track has overlaps
-        has_overlap = False
-        if track_id in track_dict:
-            for existing_label in track_dict[track_id]:
-                if check_label_overlap(label, existing_label):
-                    has_overlap = True
-                    break
-
-        if not has_overlap:
-            return track_num
-        track_num += 1
-
-
-def _linear_label_interval(label: LinearLabel) -> Interval:
     margin = _row_label_margin_px(label)
-    return Interval(float(label["start"]) - margin, float(label["end"]) + margin)
+    return Interval(float(label["start"]) + x - margin, float(label["end"]) + x + margin)
 
 
 def _external_label_bucket_size(alignment_width: float) -> float:
@@ -126,46 +106,70 @@ def _above_feature_label_bucket_size(labels: list[LinearLabel], min_gap_px: floa
     return max(16.0, 4.0 * max_height + float(min_gap_px))
 
 
-def _find_lowest_available_track_indexed(
-    track_dict: Mapping[str, Sequence[LinearLabel]],
-    track_indexes: dict[str, IntervalIndex],
-    label_by_id: dict[int, LinearLabel],
-    label: LinearLabel,
-    blocked: Callable[[int], bool] | None = None,
-) -> int:
-    """Find the lowest non-overlapping external label track using index candidates, skipping the
-    tracks ``blocked`` refuses (a keep-clear box in the label's place there)."""
-    label_interval = _linear_label_interval(label)
-    track_num = 1
+class _RowsByX:
+    """The rows (one bit per row) held at the x positions ``points`` (sorted, distinct): a segment tree
+    whose nodes keep the rows of the spans that cover their whole range (``_whole``) and of those that
+    meet any point of it (``_meeting``). Holding a span and asking which rows a span meets each walk
+    the tree once, so the row search does not try the rows one by one (OV-3734)."""
+
+    def __init__(self, points: Sequence[float]) -> None:
+        self.points = points
+        self._whole = [0] * (4 * len(points))
+        self._meeting = [0] * (4 * len(points))
+
+    def hold(self, start: float, end: float, rows: int) -> None:
+        """Hold ``rows`` at the points from ``start`` to ``end``, both included."""
+
+        first, last = bisect_left(self.points, start), bisect_right(self.points, end) - 1
+        if rows and first <= last:
+            self._hold(1, 0, len(self.points) - 1, first, last, rows)
+
+    def rows_meeting(self, start: float, end: float) -> int:
+        """The rows held at a point from ``start`` to ``end``, both included."""
+
+        return self._rows(bisect_left(self.points, start), bisect_right(self.points, end) - 1)
+
+    def rows_inside(self, start: float, end: float) -> int:
+        """The rows held at a point between ``start`` and ``end``, both left out."""
+
+        return self._rows(bisect_right(self.points, start), bisect_left(self.points, end) - 1)
+
+    def _rows(self, first: int, last: int) -> int:
+        return self._rows_in(1, 0, len(self.points) - 1, first, last) if first <= last else 0
+
+    def _hold(self, node: int, low: int, high: int, first: int, last: int, rows: int) -> None:
+        self._meeting[node] |= rows
+        if first <= low and high <= last:
+            self._whole[node] |= rows
+            return
+        middle = (low + high) // 2
+        if first <= middle:
+            self._hold(2 * node, low, middle, first, last, rows)
+        if middle < last:
+            self._hold(2 * node + 1, middle + 1, high, first, last, rows)
+
+    def _rows_in(self, node: int, low: int, high: int, first: int, last: int) -> int:
+        if first <= low and high <= last:
+            return self._meeting[node]
+        middle = (low + high) // 2
+        rows = self._whole[node]
+        if first <= middle:
+            rows |= self._rows_in(2 * node, low, middle, first, last)
+        if middle < last:
+            rows |= self._rows_in(2 * node + 1, middle + 1, high, first, last)
+        return rows
+
+
+def _lowest_free_row(held: int, refused: Callable[[int], bool] | None) -> int:
+    """The lowest row from 1 that is not in ``held`` (one bit per row) and that ``refused`` (a keep-clear
+    box in the label's place there) does not refuse."""
+
+    held |= 1  # row 0 is the features'
     while True:
-        if blocked is not None and blocked(track_num):
-            track_num += 1
-            continue
-        track_id = f"track_{track_num}"
-        if track_id not in track_dict or not track_dict[track_id]:
-            return track_num
-
-        index = track_indexes.get(track_id)
-        if index is None:
-            candidates = track_dict[track_id]
-        else:
-            # Only int ids are inserted into these indexes.
-            candidates = [label_by_id[cast(int, label_id)] for label_id in index.query(label_interval)]
-
-        if not any(check_label_overlap(label, existing_label) for existing_label in candidates):
-            return track_num
-        track_num += 1
-
-
-def _insert_external_label_index(
-    track_indexes: dict[str, IntervalIndex],
-    track_id: str,
-    label_id: int,
-    label: LinearLabel,
-    bucket_size: float,
-) -> None:
-    index = track_indexes.setdefault(track_id, IntervalIndex(bucket_size=bucket_size))
-    index.insert(label_id, _linear_label_interval(label))
+        row = (~held & (held + 1)).bit_length() - 1
+        if refused is None or not refused(row):
+            return row
+        held |= 1 << row
 
 
 @lru_cache(maxsize=4096)
@@ -1146,7 +1150,6 @@ def place_linear_label_row(
     max_height = max((record.max_label_height for record in labelled), default=0.0)
     top_feature_y = min((record.top_feature_y for record in labelled), default=0.0)
     bottom_feature_y = max((record.bottom_feature_y for record in labelled), default=0.0)
-    bucket_size = _external_label_bucket_size(max(record.alignment_width for record, _x in records))
     track_height = max_height + spacing_px
     # The records' keep-clear boxes (definition text) in row coordinates.
     keep_clear = [box.translated(x, 0.0) for record, x in records for box in record.keep_clear]
@@ -1158,38 +1161,30 @@ def place_linear_label_row(
             return bottom_feature_y, track_height
         return top_feature_y, -track_height
 
-    # The external labels in row coordinates: the packer reads their x span, and their box in a row
-    # where a keep-clear box lies (OV-1398).
-    track_dict: defaultdict[str, list[LinearLabel]] = defaultdict(list)
-    track_indexes: dict[str, IntervalIndex] = {}
-    framed_by_id: dict[int, LinearLabel] = {}
-    # The leaders of the records stacked so far (drawn after the record being stacked) by side: each
-    # one's x in the row and the row of its label, sorted by x.
-    later_leaders: defaultdict[tuple[float, float], list[tuple[float, int]]] = defaultdict(list)
-    for record, x in reversed(records):
-        stacked: list[tuple[tuple[float, float], tuple[float, int]]] = []
-        for label in record.labels:
-            if label["is_embedded"]:
-                continue
-            framed: LinearLabel = {**label, "start": float(label["start"]) + x, "end": float(label["end"]) + x}
+    # The external labels in stacking order (the record drawn last first) with their x span in the row; the
+    # packer reads their span, and their box in a row where a keep-clear box lies (OV-1398).
+    stacking = [
+        (x, [(label, _row_span(label, x)) for label in record.labels if not label["is_embedded"]])
+        for record, x in reversed(records)
+    ]
+    # The rows the labels stacked so far hold over x, and by side the rows the leaders of the records stacked
+    # so far (drawn after the record being stacked) pass through at their x: those below their label's row.
+    held = _RowsByX(sorted({end for _x, labels in stacking for _label, span in labels for end in (span.start, span.end)}))
+    leader_points = sorted({float(label["middle"]) + x for x, labels in stacking for label, _span in labels})
+    later_leaders: defaultdict[tuple[float, float], _RowsByX] = defaultdict(partial(_RowsByX, leader_points))
+    for x, labels in stacking:
+        stacked: list[tuple[tuple[float, float], float, int]] = []
+        for label, span in labels:
             label_side = side(label)
-            keep_clear_rows = _keep_clear_rows(label, x, label_side, keep_clear) if keep_clear else None
-            floor = _rows_under_later_leaders(later_leaders[label_side], _linear_label_interval(framed))
-            blocked = (
-                keep_clear_rows
-                if not floor
-                else lambda row, rows=keep_clear_rows, floor=floor: row <= floor or (rows is not None and rows(row))
+            row = _lowest_free_row(
+                held.rows_meeting(span.start, span.end) | later_leaders[label_side].rows_inside(span.start, span.end),
+                _keep_clear_rows(label, x, label_side, keep_clear) if keep_clear else None,
             )
-            track_number = _find_lowest_available_track_indexed(track_dict, track_indexes, framed_by_id, framed, blocked)
-            track_id = f"track_{track_number}"
-            label["track_id"] = framed["track_id"] = track_id
-            track_dict[track_id].append(framed)
-            framed_id = len(framed_by_id)
-            framed_by_id[framed_id] = framed
-            _insert_external_label_index(track_indexes, track_id, framed_id, framed, bucket_size)
-            stacked.append((label_side, (float(label["middle"]) + x, track_number)))
-        for label_side, leader in stacked:
-            insort(later_leaders[label_side], leader)
+            label["track_id"] = f"track_{row}"
+            held.hold(span.start, span.end, 1 << row)
+            stacked.append((label_side, float(label["middle"]) + x, row))
+        for label_side, leader_x, row in stacked:
+            later_leaders[label_side].hold(leader_x, leader_x, (1 << row) - 2)
 
     if profile.label_placement == "above_feature":
         for record, _x in records:
@@ -1228,16 +1223,6 @@ def place_linear_label_row(
             label["middle_y"] = linear_row_y(label["row_origin_y"], label["row_pitch"], linear_label_row(label))
         placed.append([label for label in record.labels if label["is_embedded"]] + external)
     return placed
-
-
-def _rows_under_later_leaders(leaders: Sequence[tuple[float, int]], span: Interval) -> int:
-    """The highest row (0 for none) that a leader of ``leaders`` (x in the row, row of its label; sorted)
-    passes through inside ``span``: a label there would lie under that leader, which a record drawn
-    later draws on top of it (OV-2892). A leader passes through the rows below its label's row."""
-
-    low = bisect_right(leaders, (span.start, math.inf))
-    high = bisect_left(leaders, (span.end, -math.inf))
-    return max((row - 1 for _x, row in leaders[low:high]), default=0)
 
 
 def _keep_clear_rows(
@@ -1672,8 +1657,6 @@ __all__ = [
     "place_linear_label_row",
     "with_feature_label_rows",
     "calculate_label_y_bounds",
-    "check_label_overlap",
-    "find_lowest_available_track",
     "linear_label_shapes",
     "linear_leader_polyline",
 ]

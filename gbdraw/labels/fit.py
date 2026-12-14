@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import math
 import warnings
+from itertools import chain
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Literal, NamedTuple, Protocol, TypeAlias, TypeGuard, get_args
@@ -312,7 +313,7 @@ def region_rooms_left_out(tracks: Iterable[ResolvedAnnotationTrack], record_inde
     )
 
 
-def _extent(points: Sequence[Point]) -> Aabb:
+def _extent(points: Iterable[Point]) -> Aabb:
     """The box of a label's points (``bounding_aabb``); a label always has finite points."""
 
     box = bounding_aabb(points)
@@ -345,11 +346,10 @@ def _closed_polygons_overlap(first: Polygon, second: Polygon) -> bool:
     return True
 
 
-def _open_polygons_overlap(first: Polygon, second: Polygon) -> bool:
-    """The rotated-text test: touching does not count (the radial placement's own rule)."""
+def _open_polygons_overlap(first: Polygon, second: Polygon, first_box: Aabb, second_box: Aabb) -> bool:
+    """The rotated-text test, with each polygon's box (``_extent``): touching does not count (the radial
+    placement's own rule)."""
 
-    first_box = _extent(first)
-    second_box = _extent(second)
     epsilon = 1e-9
     if (
         first_box.max_x <= second_box.min_x + epsilon
@@ -374,20 +374,56 @@ def overlapping_pairs(
 
     if not shapes:
         return []
-    boxes = [_extent([point for part in parts for point in part]) for parts in shapes]
-    return [
-        (left, right)
-        for left, partners in enumerate(candidate_aabb_partners(boxes, bucket_size=grid_bucket_size(boxes)))
-        for right in sorted(partners)
-        if shapes_overlap(shapes[left], shapes[right], touching=touching)
-    ]
+    boxes = [_extent(chain.from_iterable(parts)) for parts in shapes]
+    partners = enumerate(candidate_aabb_partners(boxes, bucket_size=grid_bucket_size(boxes)))
+    if touching:
+        return [(left, right) for left, found in partners for right in sorted(found) if shapes_overlap(shapes[left], shapes[right])]
+    # Part boxes (``_extent``) of multi-part shapes, each measured when a pair test first reaches the part; a one-part
+    # shape's part box is its own box. A shape's partners all come after it, so once its own turn as ``left`` is over
+    # no pair reaches it again, and its entry goes.
+    pending: dict[int, list[Aabb | None]] = {}
+    pairs: list[tuple[int, int]] = []
+    right_boxes: list[Aabb | None] | None
+    for left, found in partners:
+        left_boxes = pending.pop(left, None)
+        if not found:
+            continue
+        left_parts = shapes[left]
+        if left_boxes is None:
+            left_boxes = [boxes[left]] if len(left_parts) == 1 else [None] * len(left_parts)
+        for right in sorted(found):
+            right_parts = shapes[right]
+            if len(right_parts) == 1:
+                right_boxes = [boxes[right]]
+            else:
+                right_boxes = pending.get(right)
+                if right_boxes is None:
+                    right_boxes = pending[right] = [None] * len(right_parts)
+            # The pair overlaps when a pair of their parts does (``_open_polygons_overlap``).
+            for left_index in range(len(left_parts)):
+                left_part = left_parts[left_index]
+                left_box = left_boxes[left_index]
+                if left_box is None:
+                    left_box = left_boxes[left_index] = _extent(left_part)
+                for right_index in range(len(right_parts)):
+                    right_part = right_parts[right_index]
+                    right_box = right_boxes[right_index]
+                    if right_box is None:
+                        right_box = right_boxes[right_index] = _extent(right_part)
+                    if _open_polygons_overlap(left_part, right_part, left_box, right_box):
+                        pairs.append((left, right))
+                        break
+                else:
+                    continue
+                break
+    return pairs
 
 
-def shapes_overlap(first: Sequence[Polygon], second: Sequence[Polygon], *, touching: bool) -> bool:
-    """Whether two shapes (each a union of convex parts) overlap; ``touching`` as in :func:`overlapping_pairs`."""
+def shapes_overlap(first: Sequence[Polygon], second: Sequence[Polygon]) -> bool:
+    """Whether two shapes (each a union of convex parts) overlap or touch (horizontal labels, whose boxes carry their
+    margins)."""
 
-    overlap = _closed_polygons_overlap if touching else _open_polygons_overlap
-    return any(overlap(left, right) for left in first for right in second)
+    return any(_closed_polygons_overlap(left, right) for left in first for right in second)
 
 
 _CROSSING_BUCKET_PX = 64.0
