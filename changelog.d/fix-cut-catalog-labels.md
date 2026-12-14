@@ -13,7 +13,7 @@
   Features and Similarity groups tabs show their names whole. A feature density track's Feature Type, Qualifier and
   Value regex captions and its qualifier and value regex hints, and a feature visibility rule's captions and qualifier
   hint, show whole, wrapping the row where needed.
-- Fixed: in the Web app, an empty field's automatic value (Auto (by genome size), by record length (auto), 14 px (auto)
+- Fixed: in the Web app, an empty field's automatic value (by length (auto), by record length (auto), 14 px (auto)
   and the like) is no longer cut, in English or any other interface language: the field takes the width of its value,
   and a row that cannot hold it wraps instead. These fields no longer show up and down arrows; the Up and Down arrow keys
   still step their value. The Circular plot title's automatic value, made from your species and strain, keeps to its

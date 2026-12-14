@@ -370,12 +370,18 @@ test('a text that a focused control describes after the focus came shows on the 
 
 // Every field whose hint is its automatic value (`autoValueText(...)` in index.html) takes its hint's width
 // (`v-hint-width` in a `.hint-width-field` cell), so the automatic text shows whole in every language (OV-4283: a
-// Depth series' Small Tick kept a fixed column and cut id 'Tidak ada' and vi 'Không có').
+// Depth series' Small Tick kept a fixed column and cut id 'Tidak ada' and vi 'Không có'). A tag is read with its
+// quoted attribute values whole, since a value may hold '>' (Label Spacing's @blur). Plot Title stays out: its
+// placeholder starts with the mode (`mode === 'circular' ? autoValueText(...) : ...`), and index.html says why.
 test('every automatic-value field in the page takes its hint\'s width', async () => {
   const { readFileSync } = await import('node:fs');
   const page = readFileSync(new URL('../../gbdraw/web/index.html', import.meta.url), 'utf8');
-  const fields = [...page.matchAll(/<(?:input|select)\b[^>]*:placeholder="autoValueText\([^>]*>/g)].map((match) => match[0]);
+  const placeholder = ':placeholder="autoValueText(';
+  const fields = [...page.matchAll(/<(?:input|select)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g)]
+    .map((match) => match[0])
+    .filter((tag) => tag.includes(placeholder));
   assert.ok(fields.length > 0);
+  assert.equal(fields.length, page.split(placeholder).length - 1);
   const fixed = fields.filter((field) => !/\sv-hint-width[\s>]/.test(field));
   assert.deepEqual(fixed, []);
 });
