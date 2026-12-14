@@ -105,6 +105,8 @@ export const MODE_DEFAULT_FEATURE_TYPES = Object.freeze([.../** @type {ModeProfi
 export const PACKAGED_FONT_FAMILY = /** @type {ModeProfileData} */ (MODE_PROFILE_DATA).defaultFontFamily;
 /** The packaged Circular definition font size (config.toml), where an Auto definition starts. */
 export const CIRCULAR_DEFINITION_AUTO_START_PX = MODE_PROFILE_DATA.autoSizes.circularDefinitionStartPx;
+/** The Circular definition line interval that follows the Auto start size (`circular_definition_interval_for_font`). */
+export const CIRCULAR_DEFINITION_AUTO_START_INTERVAL = MODE_PROFILE_DATA.autoSizes.circularDefinitionStartInterval;
 
 /** @param {unknown} mode */
 export const modeProfile = (mode) => /** @type {ModeProfileData} */ (MODE_PROFILE_DATA).modes[normalizeMode(mode)];

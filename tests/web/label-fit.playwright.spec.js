@@ -20,18 +20,19 @@ const SARS = () => readFileSync(join(process.cwd(), 'tests/test_inputs/SARS-CoV-
 const LAMBDA = () => readFileSync(join(process.cwd(), 'tests/test_inputs/NC_001416.gb'), 'utf8');
 const T5 = () => readFileSync(join(process.cwd(), 'tests/test_inputs/NC_005859.1.gb'), 'utf8');
 
-const openWithOuterLabels = async (page, { name, text, fontSize = null, rendering = 'auto' }) => {
+const openWithOuterLabels = async (page, { name, text, fontSize = null, rendering = 'auto', definitionFontSize = null }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await openApp(page);
   await circularFileInput(page, 'gb')
     .setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(text) });
   await page.waitForFunction(() => window.__GBDRAW_APP__.circularRecordList.length === 1);
-  await page.evaluate(({ size, labelRendering }) => {
+  await page.evaluate(({ size, labelRendering, definitionSize }) => {
     const app = window.__GBDRAW_APP__;
     app.form.labels_mode = 'out';
     if (size !== null) app.adv.label_font_size = size;
+    if (definitionSize !== null) app.adv.def_font_size = definitionSize;
     app.adv.label_rendering = labelRendering;
-  }, { size: fontSize, labelRendering: rendering });
+  }, { size: fontSize, labelRendering: rendering, definitionSize: definitionFontSize });
 };
 const undoCount = (page) => page.evaluate(() => window.__GBDRAW_HISTORY__.getUndoCount());
 const labelSettings = (page) => page.evaluate(() => {
@@ -66,10 +67,13 @@ const pageShots = async (page, name) => {
 // tests/test_web_label_fit.py pins that row, and tests/web/label-fit.test.mjs
 // its note. The packer is tried beside the overlapping embedded labels too
 // (OV-4449), so the outer labels fit and the dialog names only the embedded
-// labels, with the rows that apply to them.
+// labels, with the rows that apply to them. The definition font is set to
+// 18 px, which keeps that notice; an Auto font draws the definition at the
+// largest size that clears the tracks, without a notice (PD-OI-078
+// AUTO-DEFINITION-FONT-SHRINK, OV-3323).
 test('overlapping labels: the dialog shows every row; Cancel writes nothing; Apply is one step that draws; Undo restores', async ({ page }) => {
   test.setTimeout(600000);
-  await openWithOuterLabels(page, { name: 'SARS-CoV-2.gbk', text: SARS() });
+  await openWithOuterLabels(page, { name: 'SARS-CoV-2.gbk', text: SARS(), definitionFontSize: 18 });
   await generateAndWaitForResult(page, { expectedStatus: 'error', requireCommittedResult: false });
   const dialog = page.locator('[data-label-fit-dialog]');
   await expect(dialog).toBeVisible();
@@ -193,11 +197,12 @@ test('crossing leaders: the notice bar opens the dialog, which computes the rows
 });
 
 // D-12, D-18 (OV-1606), DF-D16, DF-D25, DF-D36: MERS-CoV's organism name is drawn on one line (never wrapped)
-// over the tracks at the Web defaults, with the notice. Its band (the bold line's ink, OV-1854) is cleared neither
-// by the narrowing floor nor by any Center Reserved Radius (rule L), so the dialog offers the font at which the one
-// line clears the tracks and a narrow row that finds nothing (a found narrow row is pinned in
-// tests/test_web_label_fit.py), and Edit Species / Strain… (E-b) closes it and shows the
-// record's name field without a History step. Apply writes Record Labels > Default font size and Generates a
+// over the tracks at a set Default font size of 18 px (an Auto font draws the size that clears the tracks, without
+// a notice: PD-OI-078 AUTO-DEFINITION-FONT-SHRINK, OV-3323), with the notice. Its band (the bold line's ink,
+// OV-1854) is cleared neither by the narrowing floor nor by any Center Reserved Radius (rule L), so the dialog
+// offers the font at which the one line clears the tracks and a narrow row that finds nothing (a found narrow row is
+// pinned in tests/test_web_label_fit.py), and Edit Species / Strain… (E-b) closes it and shows the record's name
+// field without a History step. Apply writes Record Labels > Default font size and Generates a
 // figure without the notice.
 test('the definition text over a track: the notice offers a smaller font and the name field', async ({ page }) => {
   test.setTimeout(600000);
@@ -208,6 +213,7 @@ test('the definition text over a track: the notice offers a smaller font and the
     buffer: readFileSync(join(process.cwd(), 'tests/test_inputs/MERS-CoV.gbk'))
   });
   await page.waitForFunction(() => window.__GBDRAW_APP__.circularRecordList.length === 1);
+  await page.evaluate(() => { window.__GBDRAW_APP__.adv.def_font_size = 18; });
   await generateAndWaitForResult(page);
   const notice = page.getByTestId('label-fit-notice');
   await expect(notice).toBeVisible();
