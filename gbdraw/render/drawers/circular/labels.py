@@ -87,7 +87,7 @@ class LabelDrawer:
         group.add(text_path)
         return group
 
-    def add_label_on_the_rim(self, group, label: CircularLabel, radius, record_length):
+    def add_label_on_the_rim(self, group, label: CircularLabel, record_length):
         (x, y), anchor_value, baseline_value, rotation_deg = rim_text_placement(label, record_length)
         label_path = generate_text_path(
             label["label_text"],
@@ -111,7 +111,6 @@ class LabelDrawer:
         label: CircularLabel,
         group,
         record_length,
-        radius,
     ):
         cfg = self._cfg
         length_threshold = cfg.labels.length_threshold.circular
@@ -122,7 +121,7 @@ class LabelDrawer:
         if label["is_embedded"] is True:
             group = self.embed_label(group, label, record_length)
         else:
-            group = self.add_label_on_the_rim(group, label, radius, record_length)
+            group = self.add_label_on_the_rim(group, label, record_length)
         # Each branch appends its text last. Bind that label to the same logical
         # rendered feature as its geometry, irrespective of multipart positions.
         text = group.elements[-1]
