@@ -401,13 +401,19 @@ def figure_too_short(
     )
 
 
+def fits_figure_height(plan: CompositionPlan, size: RequestedFigureSize) -> bool:
+    """Whether the padded content of ``plan`` fits a requested height; any figure fits an auto height."""
+
+    return size.height is None or plan.content_bounds.height <= size.height.px
+
+
 def check_figure_height(plan: CompositionPlan, size: RequestedFigureSize, *, primary: FigurePrimaryItem) -> None:
-    """Refuse a drawn figure whose padded content is taller than a requested height.
+    """Refuse a drawn figure that does not fit a requested height (``fits_figure_height``).
 
     A requested width is the base-length fit's: the figure drawn is the one that fit it.
     """
 
-    if size.height is not None and plan.content_bounds.height > size.height.px:
+    if size.height is not None and not fits_figure_height(plan, size):
         raise figure_too_short(plan, size.height, size.width, primary=primary)
 
 
@@ -564,6 +570,7 @@ __all__ = [
     "figure_size_refusal",
     "figure_too_narrow",
     "figure_too_short",
+    "fits_figure_height",
     "emit_caught_warnings",
     "fit_base_length",
     "larger_figure",

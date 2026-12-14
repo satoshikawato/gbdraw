@@ -1976,6 +1976,16 @@ _REGION_CASES = {
                             (2400, 2420, "Rc1", {"label_offset": 45}),
                             (2590, 2610, "Region B with a very long label2", {"label_offset": 0}),
                             (2370, 2390, "Region B with a very long label3", {"label_offset": 12})), 10.0),
+    # Four region labels around 2120-2340; a retry two rows taller than the first figure is kept.
+    "kept_two_rows_taller": (((675, 690, "cytochrome b 0", 1), (975, 990, "tRNA-Ser long name 1", 1),
+                              (1250, 1265, "NADH dehydrogenase subunit 4L 2", 1),
+                              (2175, 2190, "NADH dehydrogenase subunit 4L 3", 1), (2400, 2415, "cytochrome b 4", 1),
+                              (2475, 2490, "cytochrome b 5", 1), (2525, 2540, "tRNA-Leu with a long product name 6", 1),
+                              (3000, 3300, "photosystem II protein D1", 1)),
+                             ((2160, 2180, "Region B with a very long label0", {"label_offset": 0}),
+                              (2140, 2160, "A long region label here1", {"label_offset": 6}),
+                              (2120, 2140, "Region B with a very long label2", {"label_offset": 0}),
+                              (2320, 2340, "Rc3", {"label_offset": 6})), 10.0),
 }
 
 
@@ -2599,6 +2609,45 @@ def test_a_figure_that_keeps_no_try_draws_the_refused_try_with_fewer_region_labe
     assert messages == [
         "refused_with_fewer: 4 region labels do not fit at 10 px (1 region label overlap). The figure is drawn."
     ]
+
+
+@pytest.mark.parametrize(
+    ("case", "height", "size", "content", "message"),
+    [
+        (
+            "refused_with_fewer",
+            "330px",
+            [2367.9975, 330.0],
+            313.507,
+            "refused_with_fewer: 4 region labels do not fit at 10 px (5 region label overlaps). The figure is drawn.",
+        ),
+        (
+            "kept_two_rows_taller",
+            "281px",
+            [2385.1635, 281.0],
+            280.6705,
+            "kept_two_rows_taller: 4 region labels do not fit at 10 px (10 region label overlaps). The figure is drawn.",
+        ),
+    ],
+)
+def test_a_try_taller_than_a_requested_figure_height_is_not_drawn(
+    case: str, height: str, size: list[float], content: float, message: str
+) -> None:
+    """A try is drawn, kept or refused, only when it fits a requested figure height; otherwise the first figure is
+    drawn at that height, as before the tries. ``refused_with_fewer`` at 330 px: its refused try with one overlap
+    is 346.3435 px tall, so the first figure (313.507 px, five overlaps) is drawn. ``kept_two_rows_taller`` at
+    281 px: the try kept without a requested height is 346.3435 px tall, so the first figure (280.6705 px, ten
+    overlaps) is drawn. Before, the taller try was chosen and the requested height was refused with an error."""
+
+    from gbdraw.render.composition import applied_composition_plan
+
+    drawing, messages = _region_case(case, {"canvas.figure_height": height}, style=RegionAnnotationStyle())
+
+    view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
+    assert view_box is not None
+    assert [float(value) for value in view_box.group(1).split()[2:]] == pytest.approx(size, abs=0.01)
+    assert applied_composition_plan(drawing).content_bounds.height == pytest.approx(content, abs=0.01)
+    assert messages == [message]
 
 
 @pytest.mark.timeout(60)
