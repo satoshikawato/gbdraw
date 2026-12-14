@@ -64,7 +64,8 @@ _VISIBILITY_COLUMNS = ["record_id", "feature_type", "qualifier", "value", "actio
 
 def _record(record_id: str, *, repeats: bool = True) -> SeqRecord:
     record = SeqRecord(
-        Seq("ATGC" * 500), id=record_id, annotations={"molecule_type": "DNA", "topology": "circular"}
+        # Two halves of different GC, so the GC tracks draw (a flat track draws no Legend row).
+        Seq("ATGC" * 250 + "GGGC" * 250), id=record_id, annotations={"molecule_type": "DNA", "topology": "circular"}
     )
     record.features = [
         SeqFeature(SimpleLocation(100, 400, 1), type="CDS", qualifiers={"locus_tag": [f"{record_id}_1"]}),

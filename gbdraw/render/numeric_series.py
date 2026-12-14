@@ -261,7 +261,9 @@ def left_out_dinucleotide_series(
     )
     left_out: list[DinucleotideSeries] = []
     for kind, nt in series:
-        config = config_with_dinucleotide(gc_config if kind == "content" else skew_config, nt)
+        config: GcContentConfigurator | GcSkewConfigurator = (
+            config_with_dinucleotide(gc_config, nt) if kind == "content" else config_with_dinucleotide(skew_config, nt)
+        )
         if any(_frame_draws(config, frames.get(nt)) for frames in record_frames):
             continue
         logger.info(

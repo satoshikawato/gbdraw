@@ -255,6 +255,9 @@ def test_web_default_one_record_gc_widths_match_single_record() -> None:
 @pytest.mark.circular
 def test_multi_record_canvas_legend_includes_slot_rows_for_every_record() -> None:
     records = [_synthetic_record("rec1"), _synthetic_record("rec2")]
+    for record in records:
+        # Two halves of different GC content and AT skew, so both tracks draw (a flat track draws no Legend row).
+        record.seq = Seq("ATGCGC" * 200 + "AAAGGC" * 200)
     drawing = build_circular_multi_diagram(
         records,
         options=_web_default_options(

@@ -176,7 +176,8 @@ def drawn_dinucleotide_series(
         found = (_slot_series(slot, dinucleotide) for slot in slots if slot.enabled)
         return tuple(dict.fromkeys(series for series in found if series is not None))
     nt = dinucleotide.upper()
-    return tuple(series for show, series in ((show_gc, ("content", nt)), (show_skew, ("skew", nt))) if show)
+    switched: tuple[tuple[bool, DinucleotideSeries], ...] = ((show_gc, ("content", nt)), (show_skew, ("skew", nt)))
+    return tuple(series for show, series in switched if show)
 
 
 @dataclass(frozen=True)
