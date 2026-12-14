@@ -16,3 +16,6 @@
 - Changed: The warning that a linear record is drawn as circular appears only
   for a figure that draws features, and records drawn without a features track
   share one INFO line for the run instead of one line each.
+- Changed: In the Web app, the Feature density editor adds a row after Ticks
+  when a Circular custom stack has no Features row, where Python places it (it
+  went to the top).
