@@ -1000,6 +1000,7 @@ test('OV-2790: a key with its code text as a value shows the English it showed b
   const { SELECTOR_TEXT } = await import('../../gbdraw/web/js/utils/selector-syntax.js');
   const { ANNOTATION_TARGET_MIGRATION_NOTICE } = await import('../../gbdraw/web/js/services/feature-edit-migration.js');
   const { describeLoadRepairs } = await import('../../gbdraw/web/js/utils/load-repairs.js');
+  const { DEPTH_FORMAT_HELP_NAMES } = await import('../../gbdraw/web/js/services/depth-track-state.js');
   const { keys } = await sourceKeys();
   const selectors = { recordSelector: 'record=#<position>', featureSelector: 'feature_selector=hash=<feature hash>' };
   for (const [key, params, english] of [
@@ -1031,7 +1032,10 @@ test('OV-2790: a key with its code text as a value shows the English it showed b
       'Bakta also sets the CDS default color to #cccccc and the Legend box size and font size to 12.'],
     ['Replaces the specific rules with the preset\'s rules. The palette is unchanged. Bakta also sets the CDS default color to {color} and the Legend box size and font size to 12.', { color: '#cccccc' },
       'Replaces the specific rules with the preset\'s rules. The palette is unchanged. Bakta also sets the CDS default color to #cccccc and the Legend box size and font size to 12.'],
-    ['Feature parts joined with {operator} do not define an exact path.', { operator: 'order()' }, 'Feature parts joined with order() do not define an exact path.']
+    ['Feature parts joined with {operator} do not define an exact path.', { operator: 'order()' }, 'Feature parts joined with order() do not define an exact path.'],
+    ['How this series\' file is read. Auto reads a file named {name} or {compressedName} as BED and tells samtools depth, bedGraph, and position and value files apart by their columns. Choose BED for a BED file named otherwise, and samtools depth for a samtools depth file of several samples (its first sample is drawn).',
+      DEPTH_FORMAT_HELP_NAMES,
+      'How this series\' file is read. Auto reads a file named .bed or .bed.gz as BED and tells samtools depth, bedGraph, and position and value files apart by their columns. Choose BED for a BED file named otherwise, and samtools depth for a samtools depth file of several samples (its first sample is drawn).']
   ]) {
     assert.ok(keys.has(key), key);
     assert.equal(t(key, params), english);

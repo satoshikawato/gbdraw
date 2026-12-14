@@ -49,6 +49,7 @@ import { readOtherDigitsInNumberFields } from './utils/number-field-digits.js';
 import { INTERACTIVE_GALLERY_URL } from './utils/gallery-routes.js';
 import { DEFAULT_RECORD_GAP_PX, ROW_GAPS_MAX_SHARE } from './contracts/schema.generated.js';
 import { SVG_SIZE_UNIT } from './services/figure-size-form.js';
+import { DEPTH_FORMAT_HELP_NAMES } from './services/depth-track-state.js';
 import { settingApplicationHelp, settingApplicationSentence } from './services/setting-application.js';
 import { comparisonPairLabel, linearRecordNumber } from './services/linear-comparisons.js';
 
@@ -70,12 +71,14 @@ const app = createApp({
 // record gap, which the Record gap help states (OV-3572).
 // `SVG_SIZE_UNIT` is Python's unit word of a size the user sets, which the
 // size labels and help fill in as `{unit}` (OV-4125).
+// `DEPTH_FORMAT_HELP_NAMES` are the file names Python's Auto reads as BED, which
+// the Depth Format help fills in as `{name}` and `{compressedName}` (OV-2790).
 // `settleCommittedField` hands an asynchronous commit of a `v-committed-value`
 // field to that directive (app/committed-value.js). `thenText` writes "a, then b"
 // (`thenArrow` the arrow alone between two elements) and `comparisonPairLabel` a
 // comparison pair ("#1 → #2"), in the reading direction of the UI language;
 // `linearRecordNumber` writes a Linear record's number after `#` ("1,000").
-Object.assign(app.config.globalProperties, { t, tn, tx, tm, numberText, itemListText, CODE_TEXT, codeText, SELECTOR_TEXT, thenArrow, thenText, comparisonPairLabel, linearRecordNumber, uiLocale, errorText, UI_LOCALES, joinSentences, sentenceSeparator, INTERACTIVE_GALLERY_URL, DEFAULT_RECORD_GAP_PX, ROW_GAPS_MAX_SHARE, SVG_SIZE_UNIT, settleCommittedField });
+Object.assign(app.config.globalProperties, { t, tn, tx, tm, numberText, itemListText, CODE_TEXT, codeText, SELECTOR_TEXT, thenArrow, thenText, comparisonPairLabel, linearRecordNumber, uiLocale, errorText, UI_LOCALES, joinSentences, sentenceSeparator, INTERACTIVE_GALLERY_URL, DEFAULT_RECORD_GAP_PX, ROW_GAPS_MAX_SHARE, SVG_SIZE_UNIT, DEPTH_FORMAT_HELP_NAMES, settleCommittedField });
 // A sentence with elements inside it: <i18n-text :text="t('…{name}…')"> with a #name slot.
 app.component('I18nText', I18nText);
 app.directive('dialog-focus', dialogFocus);

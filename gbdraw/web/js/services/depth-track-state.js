@@ -1,5 +1,6 @@
 // @ts-check
 import { CANONICAL_REQUEST_DESCRIPTION } from '../contracts/request-shape.generated.js';
+import { DEPTH_FILE_NAME_FORMATS } from '../contracts/schema.generated.js';
 import { resolveColorToHex } from '../utils/color-utils.js';
 import { shapeViolations } from '../utils/contract-shape.js';
 import { isUnsetValue, positiveNumberOrNull } from '../utils/field-reading.js';
@@ -121,6 +122,14 @@ export const depthSeriesWords = (key) => {
 export const depthSeriesValueFits = (key, value) => (
   shapeViolations(value, SERIES_SHAPE.fields[key], CANONICAL_REQUEST_DESCRIPTION.types, key).length === 0
 );
+// The file names Auto reads as BED, in Python's order (`DEPTH_FILE_NAME_FORMATS`, `depth_file_format_of_names`).
+const [DEPTH_BED_FILE_NAME, DEPTH_COMPRESSED_BED_FILE_NAME] = Object.keys(DEPTH_FILE_NAME_FORMATS);
+/**
+ * The values of the Format help's file names, code text that a sentence names by a placeholder (OV-2790):
+ * `{name}` and `{compressedName}`, `.bed` and `.bed.gz`.
+ * @type {Readonly<{ name: string, compressedName: string }>}
+ */
+export const DEPTH_FORMAT_HELP_NAMES = Object.freeze({ name: DEPTH_BED_FILE_NAME, compressedName: DEPTH_COMPRESSED_BED_FILE_NAME });
 /**
  * A series' settings, each it never set as its default: what its controls show and Generate draws.
  * It asks with `in`, which a reactive view of the draft tracks (`Object.hasOwn` is not tracked, so a
