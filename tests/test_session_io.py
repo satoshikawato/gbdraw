@@ -2474,13 +2474,14 @@ def test_session_version_27_remains_supported() -> None:
 def test_legacy_cli_repeat_shape_migration_is_selective_and_idempotent() -> None:
     args = ["--gbk", "input.gb", "-f", "svg"]
     migrated = migrate_legacy_repeat_feature_shape_args(args, session_version=30)
+    # After the recorded arguments: none moves, so each file binding keeps its argIndex (OV-4425).
     assert migrated == [
         "--gbk",
         "input.gb",
-        "--feature_shape",
-        "repeat_region=rectangle",
         "-f",
         "svg",
+        "--feature_shape",
+        "repeat_region=rectangle",
     ]
     assert migrate_legacy_repeat_feature_shape_args(
         migrated, session_version=30
@@ -2774,10 +2775,11 @@ def test_cli_invocation_restoration_substitutes_embedded_files(tmp_path: Path) -
     materialized = Path(spec.args[3])
     assert materialized.exists()
     assert materialized.read_bytes() == b"LOCUS       TEST\n"
+    # The overrides replace the recorded values in place; the old repeat shape goes after them (OV-4425).
     assert spec.args[0:2] == ("-o", "new")
-    assert spec.args[-2:] == ("-f", "interactive_svg")
+    assert spec.args[4:] == ("-f", "interactive_svg", "--feature_shape", "repeat_region=rectangle")
     assert spec.cli_invocation_args[0:2] == ("-o", "new")
-    assert spec.cli_invocation_args[-2:] == ("-f", "interactive_svg")
+    assert spec.cli_invocation_args[4:] == ("-f", "interactive_svg", "--feature_shape", "repeat_region=rectangle")
     assert spec.file_bindings[0].argIndex == 3
     assert spec.file_bindings[0].slot == "files.c_gb"
 

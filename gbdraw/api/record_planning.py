@@ -1583,8 +1583,13 @@ def cli_series_baseline(value: object | None, *, field_name: str) -> SeriesBasel
 def depth_track_inputs_from_cli(
     groups: Sequence[Sequence[str]] | None,
     values: DepthTrackCliValues = DepthTrackCliValues(),
+    file_names: Mapping[str, str] | None = None,
 ) -> tuple[DepthTrackInput, ...] | None:
-    """Translate logical CLI depth groups and their per-track ``values`` without knowing record cardinality."""
+    """Translate logical CLI depth groups and their per-track ``values`` without knowing record cardinality.
+
+    ``file_names`` are the run's request's (by path, the name a file was given as: a Session replay's copy), which
+    each track keeps for its files (:attr:`DepthTrackInput.file_names`), so its format is read, and the file
+    stored, by that name, as in a fresh run of the same files (OV-4426)."""
 
     if not groups:
         return None
@@ -1627,6 +1632,7 @@ def depth_track_inputs_from_cli(
                     small_ticks[index], field_name="depth_track_small_tick_intervals"
                 ),
                 tick_font_size=depth_track_number(font_sizes[index], field_name="depth_track_tick_font_sizes"),
+                file_names=file_names,
                 # Only the settings given; DepthTrackInput owns the defaults (and reads a file named as BED as BED).
                 **given_depth_series_settings(
                     format=_cli_word(formats[index], DEPTH_FILE_FORMATS, field_name="depth_track_formats"),

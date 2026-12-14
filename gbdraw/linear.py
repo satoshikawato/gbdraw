@@ -1794,8 +1794,9 @@ class _LinearInputs(NamedTuple):
     depth_tracks: tuple[DepthTrackInput, ...] | None
 
 
-def _read_linear_inputs(args: argparse.Namespace) -> _LinearInputs:
-    """The LOSAT search, collinearity, feature shapes, formats, config, records and depth tracks, in this order."""
+def _read_linear_inputs(args: argparse.Namespace, file_names: Mapping[str, str] | None) -> _LinearInputs:
+    """The LOSAT search, collinearity, feature shapes, formats, config, records and depth tracks, in this order;
+    ``file_names`` as :func:`_linear_request`."""
 
     losat_search = _cli_losat_search(args)
     collinearity = _linear_collinearity_fields(args)
@@ -1805,7 +1806,7 @@ def _read_linear_inputs(args: argparse.Namespace) -> _LinearInputs:
         raise ValidationError("alignment_length must be >= 0")
     config = _linear_config(args)
     records = _linear_records(args, losat_search)
-    depth_tracks = depth_track_inputs_from_args(args, heights=args.depth_track_height)
+    depth_tracks = depth_track_inputs_from_args(args, heights=args.depth_track_height, file_names=file_names)
     return _LinearInputs(collinearity, feature_shapes, out_formats, config, records, depth_tracks)
 
 
@@ -1982,7 +1983,7 @@ def run_linear_from_namespace(
     source_session = getattr(args, "_gbdraw_source_session", None)
     if not isinstance(source_session, SessionDrawingArtifacts):
         source_session = None
-    inputs = _read_linear_inputs(args)
+    inputs = _read_linear_inputs(args, file_names)
     request = _linear_request(args, inputs, source_session, file_names)
     writes_session = bool(args.save_session or args.session_output)
     render_result = _render_linear(args, request, source_session, writes_session=writes_session)

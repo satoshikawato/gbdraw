@@ -11,6 +11,7 @@ from Bio.SeqRecord import SeqRecord
 from gbdraw.analysis.collinearity import LosslessCollinearityParameters
 from gbdraw.api.options import (
     CircularDiagramOptions,
+    DepthTrackInput,
     CircularMultiRecordOptions,
     CircularOutputOptions,
     LinearDiagramOptions,
@@ -32,6 +33,7 @@ from gbdraw.api.requests import (
     RenderOutputRequest,
 )
 from gbdraw.exceptions import ValidationError
+from gbdraw.io.filenames import given_file_name
 from gbdraw.io.record_select import parse_record_selector
 from gbdraw.io.regions import parse_region_spec
 
@@ -529,3 +531,45 @@ def test_render_output_request_rejects_invalid_values(kwargs: dict[str, object])
 def test_circular_batch_output_policy_rejects_control_characters() -> None:
     with pytest.raises(ValidationError):
         CircularBatchOutputPolicy(output_prefix="diagram\x00hidden")
+
+
+# The ``file_names`` a request (and a depth track) takes: by source path, the name the file was given as. A name is
+# kept as given (D-72: a folder, a control character, spaces), except an empty one, which names no file and is refused
+# where the map enters, not later when a Session is written.
+_FILE_NAME_EDGES = (
+    # (case, file_names, the name hits.tsv is given as, or the refusal)
+    ("empty", {"hits.tsv": ""}, None, "must not be empty"),
+    ("spaces only", {"hits.tsv": "   "}, "   ", None),
+    ("a folder", {"hits.tsv": "dir/ring.tsv"}, "dir/ring.tsv", None),
+    ("a control character", {"hits.tsv": "ring\x07.tsv"}, "ring\x07.tsv", None),
+    ("a path the request does not read", {"other.tsv": "x.tsv"}, "hits.tsv", None),
+    ("one file under two keys, one name", {"hits.tsv": "x.tsv", "./hits.tsv": "x.tsv"}, "x.tsv", None),
+    ("one file under two keys, two names", {"hits.tsv": "x.tsv", "./hits.tsv": "y.tsv"}, None, "two names"),
+    ("a key that is no text", {Path("hits.tsv"): "x.tsv"}, None, "must map source paths"),
+    ("a name that is no text", {"hits.tsv": 5}, None, "must map source paths"),
+)
+
+
+@pytest.mark.parametrize(("given", "name", "refused"), [edge[1:] for edge in _FILE_NAME_EDGES],
+                         ids=[edge[0] for edge in _FILE_NAME_EDGES])
+def test_file_names_keep_each_given_name_and_refuse_one_that_names_no_file(
+    given: dict[object, object], name: str | None, refused: str | None
+) -> None:
+    makers = (
+        ("LinearDiagramRequest.file_names", lambda: LinearDiagramRequest(
+            records=(_record("a.gbk"), _record("b.gbk")), options=LinearDiagramOptions(blast_files=("hits.tsv",)),
+            file_names=given)),
+        ("CircularDiagramRequest.file_names", lambda: CircularDiagramRequest(records=(_record(),), file_names=given)),
+        ("CircularBatchRequest.file_names", lambda: CircularBatchRequest(
+            records=(_record(),), outputs=(RenderOutputRequest(output_prefix="a"),), file_names=given)),
+        ("DepthTrackInput.file_names", lambda: DepthTrackInput(source="hits.tsv", file_names=given)),
+    )
+    for where, make in makers:
+        if refused is None:
+            made = make()
+            assert made.file_names is not None
+            assert given_file_name(made.file_names, Path("hits.tsv")) == name, where
+        else:
+            with pytest.raises(ValidationError, match=refused) as caught:
+                make()
+            assert where in str(caught.value)

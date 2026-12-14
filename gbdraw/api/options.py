@@ -375,7 +375,11 @@ class DepthTrackInput:
 
 def checked_file_names(given: object, *, where: str) -> dict[str, str]:
     """``given``, a ``file_names`` map (None: empty) of source path to the name that file was given as, by
-    :func:`source_path_key`; anything else is refused with a message naming ``where``."""
+    :func:`source_path_key`; anything else is refused with a message naming ``where``.
+
+    A name is kept as given (a folder, a control character, spaces: D-72); an empty name, which names no file, and
+    two names for one file are refused here, where the map enters. A path the request does not read
+    names nothing."""
 
     if given is None:
         return {}
@@ -383,7 +387,14 @@ def checked_file_names(given: object, *, where: str) -> dict[str, str]:
         isinstance(path, str) and isinstance(name, str) for path, name in given.items()
     ):
         raise ValidationError(f"{where} must map source paths to file names.")
-    return {source_path_key(path): name for path, name in given.items()}
+    keyed: dict[str, str] = {}
+    for path, name in given.items():
+        if not name:
+            raise ValidationError(f"{where}: the name of {path} must not be empty.")
+        key = source_path_key(path)
+        if keyed.setdefault(key, name) != name:
+            raise ValidationError(f"{where} gives {key} two names, {keyed[key]!r} and {name!r}.")
+    return keyed
 
 
 class DepthSeriesSettings(TypedDict, total=False):

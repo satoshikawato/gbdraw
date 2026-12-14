@@ -327,17 +327,14 @@ class SessionRunSpec:
     @property
     def file_names(self) -> dict[str, str]:
         """By the path of the copy the replay reads (``args``), the name the Session gave that file, for a request's
-        ``file_names``: the copy is named '<role>-<file>' (OV-202, OV-4161). The name is the ``name`` of the file's
-        slot entry, as Web Load names the file (``deserializeFile`` in ``services/config.js``), not its binding's
-        name, which is sanitized for a file path ('pair hits.tsv' -> 'pair_hits.tsv'); a slot entry with no name
-        is named by its binding."""
+        ``file_names``: the copy is named '<role>-<file>' (OV-202, OV-4161). The name is its slot entry's
+        (:func:`stored_file_name`), not its binding's, which is sanitized for a file path ('pair hits.tsv' ->
+        'pair_hits.tsv'). Every slot entry of a binding is a file object: the replay materialized it."""
 
-        def given_name(binding: SessionFileBinding) -> str:
-            entry = get_session_slot(self.source_session, binding.slot)
-            name = entry.get("name") if isinstance(entry, Mapping) else None
-            return name if isinstance(name, str) and name else binding.name
-
-        return {self.args[binding.argIndex]: given_name(binding) for binding in self.file_bindings}
+        return {
+            self.args[binding.argIndex]: stored_file_name(get_session_slot(self.source_session, binding.slot))
+            for binding in self.file_bindings
+        }
 
 
 @dataclass(frozen=True)
@@ -5112,6 +5109,18 @@ def file_resource_entry(path: str | Path) -> SessionResourceFile:
     }
 
 
+def stored_file_name(entry: Mapping[str, object]) -> str:
+    """The name a stored file entry (a Session 27-30 slot, a Web file binding's file) was given: its ``name``, else
+    the name Web Load gives a file stored without one, 'depth.tsv' for a depth payload and 'file' for any other
+    (``deserializeFile`` in ``services/config.js``, a twin of this rule). The replay's request and the Session writer
+    both name the file by it, so the file is one resource under one name."""
+
+    name = entry.get("name")
+    if name:
+        return str(name)
+    return "depth.tsv" if entry.get("encoding") == DEPTH_FILE_ENCODING else "file"
+
+
 def materialize_embedded_file(
     entry: Mapping[str, Any],
     *,
@@ -8235,7 +8244,11 @@ def migrate_legacy_repeat_feature_shape_args(
     *,
     session_version: int,
 ) -> list[str]:
-    """Preserve the old repeat rectangle for non-canonical v27-30 replay."""
+    """Preserve the old repeat rectangle for non-canonical v27-30 replay.
+
+    The shape options go after the recorded arguments, so no recorded argument moves: a file binding keeps pointing
+    at its file's argument by its ``argIndex`` (OV-4425).
+    """
 
     migrated = [str(arg) for arg in args]
     if int(session_version) > 30:
@@ -8253,15 +8266,7 @@ def migrate_legacy_repeat_feature_shape_args(
         if feature_type in effective_features and feature_type not in recorded_shapes
     ]
     for legacy_shape in legacy_shapes:
-        insertion_index = next(
-            (
-                index
-                for index, token in enumerate(migrated)
-                if token in {"-f", "--format"} or token.startswith("--format=")
-            ),
-            len(migrated),
-        )
-        migrated[insertion_index:insertion_index] = ["--feature_shape", legacy_shape]
+        migrated.extend(["--feature_shape", legacy_shape])
     return migrated
 
 
@@ -8372,6 +8377,7 @@ __all__ = [
     "legend_edits_by_row_key",
     "safe_embedded_filename",
     "session_legend_edits_by_row_key",
+    "stored_file_name",
     "file_resource_entry",
     "session_depth_source_widths",
     "session_mode",

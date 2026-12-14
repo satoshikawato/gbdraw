@@ -174,7 +174,7 @@ class SessionResourceTable:
         content = session_io._embedded_resource_bytes(entry)
         descriptor: SessionContainerResource = {
             "kind": str(entry.get("kind") or "web-file"),
-            "name": str(entry.get("name") or ""),
+            "name": session_io.stored_file_name(entry),
             "type": str(entry.get("type") or session_io.INPUT_FILE_MEDIA_TYPE),
             "size": len(content),
             "lastModified": int(entry.get("lastModified") or 0),

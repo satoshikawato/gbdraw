@@ -13,7 +13,7 @@ import logging
 import re
 import sys
 from dataclasses import dataclass, replace
-from typing import Sequence, get_args
+from typing import Mapping, Sequence, get_args
 
 from gbdraw.analysis.feature_density import (
     FeatureDensityTrack,
@@ -1190,9 +1190,13 @@ def _cli_list(values: Sequence[str] | None) -> list[str] | None:
 
 
 def depth_track_inputs_from_args(
-    args: argparse.Namespace, *, heights: Sequence[str] | None = None
+    args: argparse.Namespace,
+    *,
+    heights: Sequence[str] | None = None,
+    file_names: Mapping[str, str] | None = None,
 ) -> tuple[DepthTrackInput, ...] | None:
-    """The depth tracks of ``--depth_track`` and its per-track options, in either mode (``heights``: Linear's)."""
+    """The depth tracks of ``--depth_track`` and its per-track options, in either mode (``heights``: Linear's;
+    ``file_names``: the run's, as :func:`depth_track_inputs_from_cli` takes them)."""
 
     return depth_track_inputs_from_cli(
         args.depth_track,
@@ -1212,6 +1216,7 @@ def depth_track_inputs_from_args(
             max_values=_cli_list(args.depth_track_max),
             units=_cli_list(args.depth_track_unit),
         ),
+        file_names,
     )
 
 

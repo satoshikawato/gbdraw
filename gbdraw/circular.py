@@ -1264,8 +1264,9 @@ class _CircularInputs(NamedTuple):
     depth_tracks: tuple[DepthTrackInput, ...] | None
 
 
-def _read_circular_inputs(args: argparse.Namespace) -> _CircularInputs:
-    """The feature shapes, the records, the track list and the depth tracks, read in this order."""
+def _read_circular_inputs(args: argparse.Namespace, file_names: Mapping[str, str] | None) -> _CircularInputs:
+    """The feature shapes, the records, the track list and the depth tracks, read in this order; ``file_names`` as
+    :func:`_circular_request`."""
 
     feature_shapes = parse_feature_shape_overrides(args.feature_shape)
     record_manifest = apply_record_display_cli_options(
@@ -1287,7 +1288,7 @@ def _read_circular_inputs(args: argparse.Namespace) -> _CircularInputs:
     show_skew = _shown_skew(args)
     tracks = _circular_track_input(args)
     gc_content_mode = cast("str | None", _profile_values(args).get("objects.gc_content.mode"))
-    depth_tracks = depth_track_inputs_from_args(args)
+    depth_tracks = depth_track_inputs_from_args(args, file_names=file_names)
     if not (args.multi_record_canvas or args.one_circle) and multi_record_positions:
         logger.info(
             "Ignoring --multi_record_position because neither --multi_record_canvas nor --one_circle is given."
@@ -1638,7 +1639,7 @@ def run_circular_from_namespace(
 ) -> DiagramRunResult:
     """Run circular rendering from an already parsed argparse namespace; ``file_names`` as :func:`_circular_request`."""
 
-    inputs = _read_circular_inputs(args)
+    inputs = _read_circular_inputs(args, file_names)
     config = _circular_config(args, inputs)
     out_formats = cli_output_formats(args.format)
     dpi = png_dpi(args.dpi, out_formats)
