@@ -3873,6 +3873,13 @@
                                         <input type="number" min="1" step="1" v-model.number="losat.blastp.maxHits" v-blank-null :aria-label="t('Pairwise display max hits per protein')" aria-describedby="help-comparison-pairwise-display-max-hits" class="form-input px-2 py-1.5 text-xs" :disabled="!semanticMutationAvailable">
                                     </div>
 
+                                    <div v-if="linearComparisonUi.sectionKeys.settings.includes('blastp-match-extent')">
+                                        <span class="linear-primary-label mb-1"><label for="linear-comparison-losatp-match-extent">{{ t('Match extent') }}</label> <help-tip id="help-comparison-match-extent" :text="t('Whole CDS draws each protein match across both whole CDSs. Aligned regions (HSP) draws each aligned region (HSP) that passes the result filters over the codons it aligns; its LOSATP search is separate from that of Whole CDS.')"></help-tip></span>
+                                        <select id="linear-comparison-losatp-match-extent" data-linear-comparison-losatp-match-extent v-model="losat.blastp.matchExtent" :aria-label="t('LOSATP match extent')" aria-describedby="help-comparison-match-extent" class="form-input px-2 py-1.5 text-xs" :disabled="!semanticMutationAvailable">
+                                            <option v-for="extent in linearComparisonUi.losatpMatchExtents" :key="extent.key" :value="extent.key">{{ extent.label }}</option>
+                                        </select>
+                                    </div>
+
                                     <div v-if="linearComparisonUi.sectionKeys.settings.includes('collinear-primary')" class="flex items-start text-xs">
                                         <label class="flex items-start gap-2 text-xs text-slate-600">
                                             <input type="checkbox" v-model="losat.blastp.collinearInferOrthogroups" :aria-label="t('Build similarity groups with within-record searches')" aria-describedby="help-comparison-infer-orthogroups" class="form-checkbox mt-0.5" :disabled="!semanticMutationAvailable">
