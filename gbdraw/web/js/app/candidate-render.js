@@ -829,12 +829,11 @@ const compilePlanBundle = ({
         isOriginal
         && entry.caption !== entry.originalCaption
       ) {
-        // A rename onto the key of a color rule's row is explicit and wins (PV-02). A
-        // rule that replaced the source row leaves nothing to rename.
+        // A rule that replaced the source row leaves nothing to rename.
         addToResults(operationsByResult, allResultIndexes, 'legendRenames', {
           from: entry.originalCaption,
           to: entry.caption,
-          allowMissing: sourceReplaced || ruleRowKeys.has(entry.caption) || unrequestedDepth.has(entry.originalCaption)
+          allowMissing: sourceReplaced || unrequestedDepth.has(entry.originalCaption)
         });
       }
       if (

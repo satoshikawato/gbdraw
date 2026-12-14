@@ -146,15 +146,23 @@ export { LEGEND_MERGED_ROW };
 /** @param {Element | null | undefined} row */
 export const legendRowShown = (row) => Boolean(row) && row?.getAttribute('display') !== 'none';
 
+/** @param {SVGSVGElement | null | undefined} svg @returns {Element[]} */
+const featureLegendRows = (svg) => getAllFeatureLegendGroups(svg).flatMap((group) => Array.from(group.querySelectorAll('g[data-legend-key]')));
+
+// The key of the Legend row that draws the row of `key`: the row the naming
+// pass merged it into (D-28), else its own. A feature of a merged row names
+// its own row's key (its popup), which stands for the drawn row.
+/** @param {SVGSVGElement | null | undefined} svg @param {PythonLegendKey} key @returns {PythonLegendKey} */
+export const drawnLegendRowKey = (svg, key) => /** @type {PythonLegendKey} */ (featureLegendRows(svg)
+  .map((row) => (pythonLegendKey(row) === key ? row.getAttribute(LEGEND_MERGED_ROW) : null)).find(Boolean) || key);
+
 // D-35: the keys of the rows a Legend row of a Result stands for: its own key,
-// then the keys of the rows the naming pass merged into it. A Legend color or
-// stroke edit of the row edits each of them, so it stays one row.
+// then the keys of the rows the naming pass merged into it. A Legend color,
+// stroke, delete or rename of the row edits each of them, so it stays one row
+// (D-43).
 /** @param {SVGSVGElement | null | undefined} svg @param {PythonLegendKey} key @returns {PythonLegendKey[]} */
-export const legendRowKeys = (svg, key) => [...new Set([key, ...getAllFeatureLegendGroups(svg).flatMap((group) => (
-  Array.from(group.querySelectorAll('g[data-legend-key]'))
-    .filter((row) => row.getAttribute(LEGEND_MERGED_ROW) === key)
-    .map((row) => pythonLegendKey(row))
-))])];
+export const legendRowKeys = (svg, key) => [...new Set([key, ...featureLegendRows(svg)
+  .filter((row) => row.getAttribute(LEGEND_MERGED_ROW) === key).map(pythonLegendKey)])];
 
 // The keys of the feature Legend rows a Result shows (a renamed row's key,
 // not the name it shows).
