@@ -38,8 +38,8 @@ class CircularTickLabelGeometry:
 
 
 def circular_tick_label_margin_px(font_size: float, tick_width: float) -> float:
-    """The room a Circular tick label keeps from its tick marks, and from a neighbouring track that paints the edge
-    facing it (OV-3116)."""
+    """The room a Circular tick label keeps from its tick marks, and from the paint of the track beside it: from its
+    letters, and from the band of a track whose paint may fill it (the radial layout's tick-label clearances)."""
 
     return max(_TICK_LABEL_MIN_MARGIN_PX, float(font_size) * _TICK_LABEL_MARGIN_FONT_FACTOR) + (
         max(0.0, float(tick_width)) / 2.0

@@ -6,7 +6,6 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import ParamSpec
 
-import numpy as np
 from Bio.SeqRecord import SeqRecord
 from gbdraw.svg.elements import Group, Path, Text
 
@@ -23,6 +22,7 @@ from ....layout.circular_ink import (
     stroke_meets_ink,
     stroke_radial_reach,
 )
+from ....layout.text_geometry import glyphs_along_circle
 from ....render.drawers.circular.annotations import LeaderSegment
 from ....render.drawers.label_backing import BACKING_PADDING_EM, SectorBacking, sector_backing
 from ....render.group_content import GroupContent, ScaleMarksThinned
@@ -417,10 +417,10 @@ class TickGroup:
         )
 
     def _glyph_rings(self, text: str, tick: float, label: CircularTickLabelGeometry) -> tuple[CircularInkRing, ...]:
-        """The ink box of each glyph of a label as its text path sets it (``text_along_circle``): centred on its tick
+        """The ink of each glyph of a label as its text path sets it (``glyphs_along_circle``): centred on its tick
         along the path circle, read clockwise or, on a reversed path, anticlockwise with the tops toward the centre,
-        moved off the path by its dominant baseline, each glyph upright at the middle of its advance. Its nearest and
-        farthest radius over its corners (or straight across its middle ray), over the turns its corners take."""
+        moved off the path by its dominant baseline. Each between the nearest and the farthest radius its outline
+        reaches, over the turns it takes (``GlyphsAlongCircle.reach``)."""
 
         font_weight = "normal"  # As generate_circular_tick_labels draws it.
         outlines = text_runs_glyph_outlines(((text, None),), self.font_family, float(self.font_size), font_weight)
@@ -430,32 +430,24 @@ class TickGroup:
         if not outlines.glyph_count or advance is None or shift_em is None:
             return ()
         size, radius = float(self.font_size), max(1.0, float(label.path_radius_px))
-        tops = -1.0 if label.reverse_path else 1.0
         # The baseline lies the dominant baseline's shift down from the path: inward when the tops face out.
-        baseline = radius - tops * shift_em * size
-        starts = list(outlines.glyph_starts[:-1])
-        x, y = outlines.points[:, 0], outlines.points[:, 1]
-        left, right = np.minimum.reduceat(x, starts), np.maximum.reduceat(x, starts)
-        low, high = np.minimum.reduceat(y, starts), np.maximum.reduceat(y, starts)
-        middles = outlines.middles[starts] - 0.5 * advance.advance * size
+        baseline = radius - (-1.0 if label.reverse_path else 1.0) * shift_em * size
+        reach = glyphs_along_circle(outlines, baseline, tops_in=label.reverse_path).reach()
+        # Each glyph's middle along the path from the tick, as a turn of the path circle.
+        middles = (outlines.middles[list(outlines.glyph_starts[:-1])] - 0.5 * advance.advance * size) / radius
+        # Turns along the reading direction, from the tick: clockwise, or anticlockwise on a reversed path.
+        firsts, lasts = middles + reach.least_turn, middles + reach.greatest_turn
+        if label.reverse_path:
+            firsts, lasts = -lasts, -firsts
         centre = float(tick) / self.total_len
-        rings: list[CircularInkRing] = []
-        for middle, x0, x1, y0, y1 in zip(middles, left, right, low, high):
-            out = sorted((baseline + tops * float(y0), baseline + tops * float(y1)))
-            corners = [(cx, cu) for cx in (float(x0), float(x1)) for cu in out]
-            radii = [math.hypot(cx, cu) for cx, cu in corners]
-            nearest = out[0] if x0 <= 0.0 <= x1 else min(radii)
-            turns = [middle / radius + math.atan2(cx, cu) for cx, cu in corners]
-            # Turns along the reading direction, from the tick: clockwise, or anticlockwise on a reversed path.
-            first, last = (-max(turns), -min(turns)) if label.reverse_path else (min(turns), max(turns))
-            rings.append(
-                CircularInkRing(
-                    RadialBand(nearest, max(radii)),
-                    (centre + first / (2.0 * math.pi)) % 1.0,
-                    (centre + last / (2.0 * math.pi)) % 1.0,
-                )
+        return tuple(
+            CircularInkRing(
+                RadialBand(float(nearest), float(farthest)),
+                (centre + float(first) / (2.0 * math.pi)) % 1.0,
+                (centre + float(last) / (2.0 * math.pi)) % 1.0,
             )
-        return tuple(rings)
+            for nearest, farthest, first, last in zip(reach.nearest, reach.farthest, firsts, lasts)
+        )
 
     def get_group(self) -> Group:
         return self.tick_group

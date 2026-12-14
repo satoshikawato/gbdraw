@@ -2308,10 +2308,15 @@ def _outside_placement_window(
 
 class CircularSlotInk(NamedTuple):
     """What one placed slot paints (``paint``, as its drawer paints it), and of that its tick labels along their
-    circle, each as placed and by its glyphs' ink (``tick_labels``; none for a slot that draws no scale)."""
+    circle, each as placed and by its glyphs' ink (``tick_labels``; none for a slot that draws no scale).
+
+    ``fills_band``: its paint may fill its band anywhere along the circle (feature blocks in their lanes, a
+    conservation ring, a feature density heatmap, a Percent GC band's background or border), wherever it falls in
+    this figure. Tick labels beside such a row keep their margin from its band, whatever it paints near them."""
 
     paint: tuple[CircularInk, ...]
     tick_labels: tuple[CircularTextInk, ...] = ()
+    fills_band: bool = False
 
 
 class CircularSlotInkSource(Protocol):
@@ -2325,7 +2330,7 @@ class CircularScaleRooms(NamedTuple):
     """What the scales keep room for besides their bands: the scalar tracks' axes (``axes``), and the paint of each
     placed slot (``slot_ink``), which each tick row keeps its labels' margin from (``_tick_label_clearances``)."""
 
-    axes: CircularScalarAxes | None = None
+    axes: CircularScalarAxes
     slot_ink: CircularSlotInkSource | None = None
 
 
@@ -2354,7 +2359,7 @@ def resolve_circular_radial_layout(
     feature_dict: Mapping[str, Any] | None = None,
     definition_reserved_radius_px: float | None = None,
     preferred_anchor_slot_ids: Collection[str] = (),
-    scales: CircularScaleRooms = CircularScaleRooms(),
+    scales: CircularScaleRooms | None = None,
     center_reserved_radius_explicit: bool = False,
     annotation_label_rooms: Mapping[str, AnnotationLabelRoom] | None = None,
 ) -> CircularRadialLayout:
@@ -2389,7 +2394,7 @@ def resolve_circular_radial_layout(
         slots=slots,
         feature_dict=feature_dict,
         preferred_anchor_slot_ids=preferred_anchor_slot_ids,
-        scalar_axes=scales.axes,
+        scalar_axes=None if scales is None else scales.axes,
         center_reserved_radius_explicit=center_reserved_radius_explicit,
         keep_preset_lanes=True,
         annotation_label_rooms=annotation_label_rooms or {},
@@ -2397,7 +2402,7 @@ def resolve_circular_radial_layout(
     )
 
     try:
-        return _resolve_explaining_failure(definition_reserved_radius_px, layout_inputs.copy(), scales.slot_ink)
+        return _resolve_explaining_failure(definition_reserved_radius_px, layout_inputs.copy(), scales)
     except ValidationError as error:
         rooms = layout_inputs["annotation_label_rooms"]
         kept = _label_rooms_off_failed_side(rooms, slots, error)
@@ -2409,7 +2414,7 @@ def resolve_circular_radial_layout(
         without_rooms = layout_inputs.copy()
         without_rooms["annotation_label_rooms"] = kept
         try:
-            return _resolve_explaining_failure(definition_reserved_radius_px, without_rooms, scales.slot_ink)
+            return _resolve_explaining_failure(definition_reserved_radius_px, without_rooms, scales)
         except ValidationError:
             raise error from None
 
@@ -2451,19 +2456,19 @@ def _label_rooms_off_failed_side(
 def _resolve_explaining_failure(
     definition_reserved_radius_px: float | None,
     layout_inputs: _RadialLayoutInputs,
-    slot_ink: CircularSlotInkSource | None,
+    scales: CircularScaleRooms | None,
 ) -> CircularRadialLayout:
     if (
         not layout_inputs["center_reserved_radius_explicit"]
         and definition_reserved_radius_px is not None
         and definition_reserved_radius_px > LAYOUT_EPSILON
     ):
-        return _resolve_around_definition(float(definition_reserved_radius_px), layout_inputs, slot_ink)
-    return _resolve_in_pass(definition_reserved_radius_px, layout_inputs, "none", slot_ink)
+        return _resolve_around_definition(float(definition_reserved_radius_px), layout_inputs, scales)
+    return _resolve_in_pass(definition_reserved_radius_px, layout_inputs, "none", scales)
 
 
 def _resolve_around_definition(
-    definition_reserved_radius_px: float, layout_inputs: _RadialLayoutInputs, slot_ink: CircularSlotInkSource | None
+    definition_reserved_radius_px: float, layout_inputs: _RadialLayoutInputs, scales: CircularScaleRooms | None
 ) -> CircularRadialLayout:
     """Rule L (PD-OI-078): place the tracks around the centre definition text's band.
 
@@ -2478,16 +2483,16 @@ def _resolve_around_definition(
     """
 
     try:
-        return _resolve_in_pass(definition_reserved_radius_px, layout_inputs, "move", slot_ink)
+        return _resolve_in_pass(definition_reserved_radius_px, layout_inputs, "move", scales)
     except ValidationError:
         pass
-    free = _resolve_in_pass(definition_reserved_radius_px, layout_inputs, "none", slot_ink)
+    free = _resolve_in_pass(definition_reserved_radius_px, layout_inputs, "none", scales)
     band = RadialBand(0.0, definition_reserved_radius_px)
     reserved = [(slot.id, slot.reserved_band_px) for slot in free.slots if slot.reserved_band_px is not None]
     if _reserved_overlap_any(band, reserved) is None:
         return free
     try:
-        return _resolve_in_pass(definition_reserved_radius_px, layout_inputs, "limit", slot_ink)
+        return _resolve_in_pass(definition_reserved_radius_px, layout_inputs, "limit", scales)
     except ValidationError:
         return free
 
@@ -2496,19 +2501,20 @@ def _resolve_in_pass(
     definition_reserved_radius_px: float | None,
     layout_inputs: _RadialLayoutInputs,
     definition_pass: _DefinitionPass,
-    slot_ink: CircularSlotInkSource | None,
+    scales: CircularScaleRooms | None,
 ) -> CircularRadialLayout:
-    """The layout of a definition pass, placed again when a tick row's labels lack their margin from the paint of the
-    row next to them (``_tick_label_clearances``): their band then reaches past them by what they lack."""
+    """The layout of a definition pass, placed again when a tick row's labels lack their margin from the row next to
+    them (``_tick_label_clearances``): their band then reaches past them by what they lack. ``layout_inputs`` holds
+    ``scales.axes`` as its scalar axes."""
 
     layout = _resolve_once_in_pass(definition_reserved_radius_px, layout_inputs, definition_pass)
-    clearances = _tick_label_clearances(layout, slot_ink, layout_inputs["geometry"], layout_inputs["cfg"])
+    if scales is None or scales.slot_ink is None:
+        return layout
+    clearances = _tick_label_clearances(layout, scales.slot_ink, layout_inputs["geometry"], layout_inputs["cfg"])
     if not clearances:
         return layout
     layout_inputs = layout_inputs.copy()
-    layout_inputs["scalar_axes"] = replace(
-        layout_inputs["scalar_axes"] or CircularScalarAxes(), tick_label_clearances_px=clearances
-    )
+    layout_inputs["scalar_axes"] = replace(scales.axes, tick_label_clearances_px=clearances)
     return _resolve_once_in_pass(definition_reserved_radius_px, layout_inputs, definition_pass)
 
 
@@ -2632,18 +2638,19 @@ def _anchored_annotation_overlay(
 
 def _tick_label_clearances(
     layout: CircularRadialLayout,
-    slot_ink: CircularSlotInkSource | None,
+    slot_ink: CircularSlotInkSource,
     geometry: CircularCanvasGeometry,
     cfg: GbdrawConfig,
 ) -> tuple[tuple[str, float, float], ...]:
-    """The room each tick row of ``layout`` lacks between its labels and the paint of the row next to them, inward
-    and outward, where that paint comes within the labels' margin of a label's letters (``_labels_shortfall``), for
-    the label that lacks the most. Every row is measured by what it paints
-    (``slot_ink``), whatever its kind; past the row next to the axis lies the axis circle. On both sides the slot order
-    runs from the outermost row inward; overlays take no place in the stack."""
+    """The room each tick row of ``layout`` lacks between its labels and the row next to them, inward and outward,
+    for the label that lacks the most. Every row is measured by what it paints (``slot_ink``), whatever its kind;
+    past the row next to the axis lies the axis circle. A row whose paint may fill its band anywhere
+    (``CircularSlotInk.fills_band``) keeps the labels' margin from its band, measured from the labels' line box, as
+    the packing measures it; then, as every row, it keeps the margin from the letters wherever its paint still comes
+    within it (``_labels_shortfall``). A row packed against the labels' band keeps no room of its own; one the labels
+    are packed under keeps the slot gap. On both sides the slot order runs from the outermost row inward; overlays
+    take no place in the stack."""
 
-    if slot_ink is None:
-        return ()
     margin_px = circular_tick_label_margin_px(
         float(cfg.objects.ticks.tick_labels.font_size), float(cfg.objects.ticks.tick_width)
     )
@@ -2656,37 +2663,62 @@ def _tick_label_clearances(
             ticks = slot.payload
             if not isinstance(ticks, CircularTickLayout) or ticks.label_band_px is None:
                 continue
-            faces_in = ticks.label_band_px.inner_px < ticks.tick_band_px.inner_px
-            faces_out = ticks.label_band_px.outer_px > ticks.tick_band_px.outer_px
+            label_band = ticks.label_band_px
+            faces_in = label_band.inner_px < ticks.tick_band_px.inner_px
+            faces_out = label_band.outer_px > ticks.tick_band_px.outer_px
             labels = slot_ink(layout, geometry, slot.id).tick_labels if faces_in or faces_out else ()
             if not labels:
                 continue
 
-            def paint_at(neighbour_pos: int) -> Sequence[CircularInk]:
-                if 0 <= neighbour_pos < len(stack):
-                    return slot_ink(layout, geometry, stack[neighbour_pos].id).paint
-                return axis_paint if neighbour_pos == axis_pos else ()
+            def beside(neighbour_pos: int, band_room: Callable[[RadialBand], float]) -> tuple[Sequence[CircularInk], float]:
+                """The paint of the row at ``neighbour_pos`` and the room it keeps from its band (``band_room``)."""
 
-            inward = _labels_shortfall(labels, paint_at(pos + 1), margin_px, inward=True) if faces_in else 0.0
-            outward = _labels_shortfall(labels, paint_at(pos - 1), margin_px, inward=False) if faces_out else 0.0
+                if not 0 <= neighbour_pos < len(stack):
+                    return (axis_paint if neighbour_pos == axis_pos else ()), 0.0
+                row = stack[neighbour_pos]
+                ink = slot_ink(layout, geometry, row.id)
+                band = row.reserved_band_px
+                kept = max(0.0, margin_px - band_room(band)) if ink.fills_band and band is not None else 0.0
+                return ink.paint, kept
+
+            inward = (
+                _labels_shortfall(
+                    labels, *beside(pos + 1, lambda band: label_band.inner_px - band.outer_px), margin_px, inward=True
+                )
+                if faces_in
+                else 0.0
+            )
+            outward = (
+                _labels_shortfall(
+                    labels, *beside(pos - 1, lambda band: band.inner_px - label_band.outer_px), margin_px, inward=False
+                )
+                if faces_out
+                else 0.0
+            )
             if inward > LAYOUT_EPSILON or outward > LAYOUT_EPSILON:
                 clearances.append((slot.id, inward, outward))
     return tuple(clearances)
 
 
 def _labels_shortfall(
-    labels: Sequence[CircularTextInk], paint: Sequence[CircularInk], margin_px: float, *, inward: bool
+    labels: Sequence[CircularTextInk],
+    paint: Sequence[CircularInk],
+    kept_px: float,
+    margin_px: float,
+    *,
+    inward: bool,
 ) -> float:
-    """How much more room than now a label needs where ``paint`` comes within ``margin_px`` of its letters, inward or
-    outward: nearer than the margin to a glyph's ink, on the glyph's rays or beside them (on a ray ``d`` along the
-    circle past the glyph, nearer than ``sqrt(margin² - d²)``). There the label keeps that room from the paint both
+    """How much more room than now the labels need from ``paint``, inward or outward, once it has moved ``kept_px``
+    farther away: at least ``kept_px``, and more where the paint, moved so, still comes within ``margin_px`` of a
+    label's letters: nearer than the margin to a glyph's ink, on the glyph's rays or beside them (on a ray ``d`` along
+    the circle past the glyph, nearer than ``sqrt(margin² - d²)``). There the label keeps that room from the paint both
     from its letters and from its box, which it keeps the margin from its tick marks by (a glyph's corner off its
-    middle ray may stand past the box); paint farther from its letters asks for nothing."""
+    middle ray may stand past the box); paint farther from its letters asks for nothing more."""
 
+    worst = kept_px
     if not paint:
-        return 0.0
+        return worst
     arcs = InkArcs(paint)
-    worst = 0.0
     for label in labels:
         box_edge = float(label.box.band.inner_px if inward else label.box.band.outer_px)
         for glyph in label.glyphs:
@@ -2709,7 +2741,7 @@ def _labels_shortfall(
                 needed = np.sqrt(np.maximum(margin_px * margin_px - beside * beside, 0.0))
                 reach = (outer if inward else inner)[facing]
                 letters_room = (edge - reach) if inward else (reach - edge)
-                near = letters_room < needed - LAYOUT_EPSILON
+                near = letters_room + kept_px < needed - LAYOUT_EPSILON
                 if near.any():
                     box_room = (box_edge - reach) if inward else (reach - box_edge)
                     worst = max(worst, float((needed - np.minimum(box_room, letters_room))[near].max()))

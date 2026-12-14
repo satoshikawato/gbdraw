@@ -187,6 +187,7 @@ from ...render.drawers.circular.numeric_series import circular_series_ink
 from ...render.drawers.circular.feature_density import (
     FeatureDensityHeatmapGroup,
     feature_density_heatmap_ink,
+    feature_density_paints_band_edges,
 )
 from ...render.drawers.circular.record_band import (
     RECORD_BAND_SLOT_ID,
@@ -195,7 +196,7 @@ from ...render.drawers.circular.record_band import (
     record_band_group,
 )
 from ...render.numeric_series import numeric_series_plot
-from ...render.groups.circular.conservation import conservation_ring_ink
+from ...render.groups.circular.conservation import conservation_ring_ink, conservation_ring_paints_band_edges
 from ...render.groups.circular.ticks import TickGroup
 from ...svg.circular_tracks import CircularTrackPlace
 from ...render.drawers.circular.annotations import (
@@ -1516,7 +1517,10 @@ def _slot_track_ink(
     The GC content, GC skew and depth areas and their axes come from their drawers, the feature blocks from the
     intervals the labels clear (``feature_radius_intervals``), the conservation hits and background from the
     ring's owner, the annotation marks and labels from the annotation track's owner, the tick marks and labels
-    (and of them the labels' letters) from the tick group. A spacer paints nothing.
+    (and of them the labels' letters) from the tick group. A spacer paints nothing. Each drawer also says whether
+    its paint may fill the band anywhere along the circle (``CircularSlotInk.fills_band``): a feature track's blocks
+    fill the height of their lanes (OV-3192), a Percent GC band its background or border, a conservation ring its
+    background or hits, a feature density heatmap its cells.
     """
 
     renderer = str(slot.renderer)
@@ -1541,13 +1545,19 @@ def _slot_track_ink(
                 canvas_radius, record_length, float(slot.draw_width_px), _slot_norm_factor(slot, canvas_radius),
                 record_transform,
             )
-            return CircularSlotInk(tuple(circular_series_ink(numeric_series_plot(data_config, data_df), place)))
+            plot = numeric_series_plot(data_config, data_df)
+            return CircularSlotInk(
+                tuple(circular_series_ink(plot, place)), fills_band=plot.frame is not None and plot.frame.paints_edges
+            )
         return CircularSlotInk(())
     if renderer == "feature_density":
         layer = slot_feature_density_layer(str(slot.id), slot, sources.feature_density)
         if layer is None:
             return CircularSlotInk(())
-        return CircularSlotInk(tuple(feature_density_heatmap_ink(layer, record_length, slot.draw_band_px, record_transform)))
+        return CircularSlotInk(
+            tuple(feature_density_heatmap_ink(layer, record_length, slot.draw_band_px, record_transform)),
+            fills_band=feature_density_paints_band_edges(layer),
+        )
     if renderer == "sequence_conservation":
         conservation_ring = conservation_slot_ring(slot.params, sources.conservation_rings)
         if conservation_ring is None:
@@ -1562,7 +1572,7 @@ def _slot_track_ink(
                 cfg=cfg,
                 record_transform=record_transform,
             )
-        ))
+        ), fills_band=conservation_ring_paints_band_edges(conservation_ring.track, cfg))
     if renderer == "annotations":
         annotation_layout = (sources.annotation_track_layouts or {}).get(slot.id)
         if annotation_layout is None:
@@ -1606,7 +1616,7 @@ def _slot_track_ink(
             for start, end, inner, outer in feature_radius_intervals(
                 _radial_layout_feature_dict(sources.feature_layers), record_length, slot.payload
             )
-        ))
+        ), fills_band=True)
     return CircularSlotInk(())
 
 
@@ -3887,6 +3897,7 @@ class CircularSlotInkInputs:
         font = _gc_content_axis_font_size(self.configurators, self.scalar_axes, layout.slots)
         paint: list[CircularInk] = []
         tick_labels: list[CircularTextInk] = []
+        fills_band = False
         for position, unit in enumerate(self.units):
             sources = _unit_track_ink_sources(
                 unit,
@@ -3908,7 +3919,8 @@ class CircularSlotInkInputs:
                 return CircularSlotInk(())
             paint.extend(ink.paint)
             tick_labels.extend(ink.tick_labels)
-        return CircularSlotInk(tuple(paint), tuple(tick_labels))
+            fills_band = fills_band or ink.fills_band
+        return CircularSlotInk(tuple(paint), tuple(tick_labels), fills_band)
 
 
 def _unit_axis_inputs(
