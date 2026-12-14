@@ -9,6 +9,7 @@ import { LOSAT_WASM_BUILD } from '../../gbdraw/web/js/services/losat-build.gener
 import { installFakeSvgDom } from './fake-svg-dom.mjs';
 import { savedDrawingView } from './helpers/saved-drawing-view.mjs';
 import { pythonLinearUnitPlan } from './helpers/linear-unit-plan.mjs';
+import { isSingleThreadedCheck, runSingleThreadedCheck } from './helpers/single-threaded-check.mjs';
 
 globalThis.window = {
   location: { href: 'https://audit.invalid/' },
@@ -4731,4 +4732,64 @@ test('a Generate with a Legend row stroke prepares the rule matches of the catal
     drawing.manualSpecificRules.splice(0);
     delete drawing.legendStrokeOverrides['Audit row'];
   }
+});
+
+// OV-3737: the shown-draft check of a Cancel (UJ-10) compares the Results a
+// successful Generate showed only by identity, so it does not keep them alive:
+// once nothing else holds them, the Generate owner does not either. The check
+// runs in a single-threaded process (helpers/single-threaded-check.mjs), where
+// one turn and one full collection free whatever no JavaScript reference holds.
+const SHOWN_RESULTS_CHECK = 'the Results a Generate showed are not held after an edit replaces them (OV-3737)';
+const checkShownResultsAreFreed = async () => {
+  assert.equal(typeof globalThis.gc, 'function', 'the check runs with --expose-gc');
+  installSimpleCircularInput(
+    new AuditFile(['LOCUS       audit\nORIGIN\n//\n'], 'shown.gb', { type: 'text/plain', lastModified: 11 }),
+    new AuditInactiveFile(['unused'], 'inactive.dat')
+  );
+  const runner = wireGeneratedArtifactRuntimeOwner(createRunAnalysis({
+    ...generatedArtifactHandleOptions,
+    state,
+    previewRuntime: createImmediatePreviewRuntime(),
+    readDraftSignature: () => 'draft-1',
+    writeSessionDocumentFile,
+    serializeCanonicalFiles: (_snapshot, _catalog, drawing) => serializeActiveRenderFiles(state, drawing),
+    adoptCanonicalRenderArtifacts: () => {},
+    prepareCandidateCommit: ({ generationResponse, catalogAdmission, featureColorOverrides }) => ({
+      results: structuredClone(generationResponse.results),
+      featureState: featureStateFromCatalog(catalogAdmission.catalog),
+      featureColorOverrides: structuredClone(featureColorOverrides)
+    }),
+    resetPreviewViewport: () => {}
+  }));
+  const shown = result('shown.svg', 'shown');
+  workerResponses.push(response(shown, validCatalog(shown.name)));
+  assert.deepEqual(await runner.runAnalysis(), { status: 'ok' }, JSON.stringify(state.errorLog.value));
+  // An edit commits Results of its own in place of the shown ones, and the
+  // runtime state moves to another artifact (a step back past the Generate and
+  // a new edit, or a History that no longer keeps the step), so the Run Info
+  // replay file of the Generate, which holds its Results, is let go too. The
+  // edit runs in a function of its own, so that no temporary of this suspended
+  // frame refers to the shown array.
+  const shownResults = (() => {
+    const shownArray = new WeakRef(state.results.value);
+    state.results.value = state.results.value.map((entry) => ({ ...entry }));
+    runner.restoreGeneratedArtifactRuntimeState({});
+    return shownArray;
+  })();
+  // A new WeakRef keeps its target until the turn ends; then one collection.
+  await new Promise((resolve) => { setImmediate(resolve); });
+  globalThis.gc();
+  assert.equal(shownResults.deref(), undefined, 'the shown Generate\'s Results are not held after an edit');
+};
+test(SHOWN_RESULTS_CHECK, async () => {
+  if (isSingleThreadedCheck(SHOWN_RESULTS_CHECK)) {
+    await checkShownResultsAreFreed();
+    return;
+  }
+  const pattern = `^${SHOWN_RESULTS_CHECK.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`;
+  const check = runSingleThreadedCheck(import.meta.url, SHOWN_RESULTS_CHECK, [
+    '--test-reporter=tap', `--test-name-pattern=${pattern}`
+  ]);
+  assert.equal(check.status, 0, check.output);
+  assert.match(check.output, /^# pass 1$/m, check.output);
 });

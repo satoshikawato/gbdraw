@@ -1500,3 +1500,84 @@ test('Reset label edits shows the row source text of a remounted label, and asks
   assert.equal(untracked.state.labelReflowForceRequestSeq.value, 1, 'Python draws the source text');
   assert.deepEqual(untracked.state.labelTextBulkOverrides, {});
 });
+
+// OV-3735: the label binding reads each label's reference point once and finds a
+// Circular outside label's leader through one index per binding. Before, the
+// sort comparator measured both labels of every comparison, and each
+// measurement of an outside label scanned the whole SVG twice: whole-SVG scans
+// grew as labels x log(labels). The binding's whole-SVG and group scans now stay
+// the same for any label count, a label's queries of its own element stay a
+// fixed number per label, and the labels keep the key order and features of the
+// comparator.
+const outsideLabelSvg = (labelCount) => {
+  // A deterministic shuffle, so the key order differs from document order.
+  const order = Array.from({ length: labelCount }, (_, index) => (index * 7919) % labelCount);
+  const anchorOf = (index) => ({ x: (index % 13) * 0.4, y: order[index] * 3 });
+  const parts = ['<svg>', '<g id="record_1">'];
+  for (let index = 0; index < labelCount; index += 1) {
+    const { x, y } = anchorOf(index);
+    parts.push(`<path data-gbdraw-feature-id="f-${index}" data-fake-bbox="${x - 1} ${y - 1} 2 2" />`);
+  }
+  parts.push('<g id="label_leaders">');
+  for (let index = 0; index < labelCount; index += 1) {
+    const { x, y } = anchorOf(index);
+    // Two parts per label: bend to letters, then bend to feature (its x2, y2 is the anchor).
+    parts.push(`<line data-label-feature-id="f-${index}" x1="0" y1="0" x2="${x + 500}" y2="${y + 500}" />`);
+    parts.push(`<line data-label-feature-id="f-${index}" x1="0" y1="0" x2="${x}" y2="${y}" />`);
+  }
+  parts.push('</g>', '<g id="label_text">');
+  for (let index = 0; index < labelCount; index += 1) {
+    parts.push(`<text data-label-feature-id="f-${index}" data-fake-bbox="0 0 1 1">gene${index}</text>`);
+  }
+  parts.push('</g>', '</g>', '</svg>');
+  const svg = new DOMParser().parseFromString(parts.join(''), 'image/svg+xml').documentElement;
+  svg.createSVGPoint = () => ({ x: 0, y: 0, matrixTransform() { return { x: this.x, y: this.y }; } });
+  const expectedOrder = Array.from({ length: labelCount }, (_, index) => index)
+    .sort((a, b) => {
+      const [pa, pb] = [anchorOf(a), anchorOf(b)];
+      return Math.abs(pa.y - pb.y) > 1 ? pa.y - pb.y : pa.x - pb.x;
+    })
+    .map((index) => `f-${index}`);
+  return { svg, expectedOrder };
+};
+
+test('a Circular label binding scans the whole SVG a fixed number of times for any label count (OV-3735)', () => {
+  /** @param {number} labelCount */
+  const bind = (labelCount) => {
+    const { svg, expectedOrder } = outsideLabelSvg(labelCount);
+    const harness = buildHarness({ svg });
+    harness.state.mode.value = 'circular';
+    const proto = Object.getPrototypeOf(svg.querySelector('line'));
+    const { querySelectorAll } = proto;
+    const hadCtm = Object.hasOwn(proto, 'getCTM');
+    let rootScans = 0;
+    let groupScans = 0;
+    let labelQueries = 0;
+    proto.getCTM = () => null;
+    proto.querySelectorAll = function countedQuerySelectorAll(selector) {
+      if (this === svg) rootScans += 1;
+      else if (this.localName === 'g') groupScans += 1;
+      else labelQueries += 1;
+      // A work budget, not a time limit: the comparator's scans grow past it at once.
+      if (rootScans > 200) throw new Error(`whole-SVG scans per binding exceed 200 for ${labelCount} labels`);
+      return querySelectorAll.call(this, selector);
+    };
+    try {
+      harness.actions.syncLabelEditor({ queueIncompleteVisibility: false });
+    } finally {
+      proto.querySelectorAll = querySelectorAll;
+      if (!hadCtm) delete proto.getCTM;
+    }
+    const bound = Array.from(querySelectorAll.call(svg, 'text'), (element) => [
+      element.getAttribute(LABEL_KEY_ATTRIBUTE), element.getAttribute('data-label-feature-id')
+    ]).sort((a, b) => Number(a[0].slice('label-'.length)) - Number(b[0].slice('label-'.length)));
+    assert.deepEqual(bound.map(([, featureId]) => featureId), expectedOrder,
+      'keys follow the reference points; each label keeps its feature');
+    return { rootScans, groupScans, labelQueries: labelQueries / labelCount };
+  };
+  const small = bind(500);
+  const large = bind(1500);
+  assert.equal(large.rootScans, small.rootScans, 'whole-SVG scans do not grow with labels');
+  assert.equal(large.groupScans, small.groupScans, 'group scans do not grow with labels');
+  assert.equal(large.labelQueries, small.labelQueries, 'queries of a label\'s own element: a fixed number per label');
+});

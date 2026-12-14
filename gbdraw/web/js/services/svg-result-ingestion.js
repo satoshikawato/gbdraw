@@ -48,6 +48,7 @@ import { serializeCleanSvg } from './svg-serialization.js';
 import { LABEL_EDITABLE_ATTRIBUTE, recordLabelSourceTexts } from './preview-affordances.js';
 import { ownEntry } from '../utils/own-entry.js';
 import { samePaint } from '../utils/color-utils.js';
+import { toRaw } from '../utils/vue-raw.js';
 import { collectRenderedFeatureIdentitiesFromSvgRoot } from './session-feature-metadata.js';
 import { overrideKeyTargets } from './feature-identity.js';
 import { normalizeSvgResultIds } from './svg-result-normalization.js';
@@ -518,6 +519,14 @@ const withoutSuffix = (text, suffix) => {
  * the Generate that first admitted it. The app page has none of those named
  * elements, so the page part does not change while the page lives (pinned by
  * the stage S browser case); lifetime, the Result that keeps the text.
+ *
+ * The Result holds its text once: each segment's sanitized text is a slice of
+ * the joined `content` (the engine shares a slice's characters with the text it
+ * comes from), never a second copy beside it, and a segment held from an
+ * earlier Result is sliced again from this one, so it keeps no other Result's
+ * text alive (OV-3737). Once the Result stops holding that text (editor
+ * operations replace it at admission; a write replaces it and its runtime lets
+ * go of it), the segments get texts of their own (`ownSegmentTexts`).
  * @param {Readonly<DecodedSvgDocument>} document
  * @param {ReadonlyMap<string, Readonly<HeldSegment>>} held
  * @param {SvgSanitizer | undefined} sanitizer
@@ -526,17 +535,27 @@ const withoutSuffix = (text, suffix) => {
  */
 const sanitizeDocumentPieces = (document, held, sanitizer, { phase, resultIndex }) => {
   /** @type {Map<string, Readonly<HeldSegment>>} */
-  const segments = new Map();
-  const parts = [withoutSuffix(sanitizeText(`${document.head}</svg>`, sanitizer), '</svg>')];
+  const sanitizedSegments = new Map();
+  /** @type {Map<string, number>} Where each revision's text starts in the joined content. */
+  const starts = new Map();
+  /** @type {string[]} */
+  const parts = [];
+  let length = 0;
+  /** @param {string} text */
+  const append = (text) => {
+    parts.push(text);
+    length += text.length;
+  };
+  append(withoutSuffix(sanitizeText(`${document.head}</svg>`, sanitizer), '</svg>'));
   let sanitizedPieces = 0;
   let memoHits = 0;
   for (const piece of document.pieces) {
     if (piece.kind === 'raw') {
-      parts.push(sanitizeFragment(piece.text, sanitizer));
+      append(sanitizeFragment(piece.text, sanitizer));
       continue;
     }
-    parts.push(withoutSuffix(sanitizeFragment(`${piece.start}</g>`, sanitizer), '</g>'));
-    let segment = segments.get(piece.revision) ?? held.get(piece.revision);
+    append(withoutSuffix(sanitizeFragment(`${piece.start}</g>`, sanitizer), '</g>'));
+    let segment = sanitizedSegments.get(piece.revision) ?? held.get(piece.revision);
     if (segment) {
       memoHits += 1;
     } else {
@@ -548,13 +567,22 @@ const sanitizeDocumentPieces = (document, held, sanitizer, { phase, resultIndex 
       });
       sanitizedPieces += 1;
     }
-    segments.set(piece.revision, segment);
-    parts.push(segment.sanitized, '</g>');
+    sanitizedSegments.set(piece.revision, segment);
+    if (!starts.has(piece.revision)) starts.set(piece.revision, length);
+    append(segment.sanitized);
+    append('</g>');
   }
-  parts.push('</svg>');
+  append('</svg>');
   recordStructuralMetric('svgSanitizedPieceCount', sanitizedPieces, { phase, resultIndex });
   recordStructuralMetric('svgMemoHitCount', memoHits, { phase, resultIndex });
-  return { content: parts.join(''), segments };
+  const content = parts.join('');
+  /** @type {Map<string, Readonly<HeldSegment>>} */
+  const segments = new Map();
+  sanitizedSegments.forEach(({ revision, bytes, sanitized }) => {
+    const start = /** @type {number} */ (starts.get(revision));
+    segments.set(revision, Object.freeze({ revision, bytes, sanitized: content.slice(start, start + sanitized.length) }));
+  });
+  return { content, segments };
 };
 
 /**
@@ -687,6 +715,37 @@ export const getCommittedSvgResultRuntimeIdentity = (result) => (
  */
 export const getCommittedSvgResultRuntimeKey = (result) => committedState(result) ?? result;
 
+const SEGMENT_TEXT_ENCODER = new TextEncoder();
+const SEGMENT_TEXT_DECODER = new TextDecoder('utf-8', { ignoreBOM: true });
+
+/**
+ * Gives the segments of Result `result` texts of their own in place of slices
+ * of the text they were admitted with, for a Result that no longer holds that
+ * text: every entry that shares the segments (a History step's too) lets go
+ * of it. The segments are the Map this module made at admission, behind any
+ * Vue proxy of the Result.
+ *
+ * A text of its own is decoded from the segment's UTF-8 bytes: a decode makes
+ * a new string from bytes on every engine, with no link to the text the slice
+ * came from. A copy of the string itself need not be one: `structuredClone`
+ * of a string returns the same slice on Node 26.13.1, which kept the whole
+ * admitted text alive. The text was decoded from UTF-8 (the reply's bytes),
+ * so it is well-formed and the round trip gives it back; `ignoreBOM` keeps a
+ * leading U+FEFF.
+ * @param {SvgResultEntry} result
+ * @returns {SvgResultEntry} `result`
+ */
+const ownSegmentTexts = (result) => {
+  const held = result[SEGMENTS];
+  if (!held) return result;
+  const segments = /** @type {Map<string, Readonly<HeldSegment>>} */ (toRaw(held));
+  segments.forEach((segment, revision) => {
+    const sanitized = SEGMENT_TEXT_DECODER.decode(SEGMENT_TEXT_ENCODER.encode(segment.sanitized));
+    segments.set(revision, Object.freeze({ ...segment, sanitized }));
+  });
+  return result;
+};
+
 /**
  * Duplicate (OV-3732): the copy of a drawing shows copies of its source's
  * Results, each a Result of its own (its own identity and line, not mounted)
@@ -698,6 +757,9 @@ export const getCommittedSvgResultRuntimeKey = (result) => committedState(result
  */
 export const admitResultCopies = (results) => results.map((result) => {
   const runtime = committedState(result);
+  // A copy outlives its source: once the source's text is not the one its
+  // runtime holds, the segments it shares stop slicing that text.
+  if (runtime && runtime.mountedContent !== result.content) ownSegmentTexts(result);
   // Its source was admitted with its catalog facts, which the copy shares.
   return runtime ? commitCatalogBackedResult({ ...result }, runtime.metadata) : { ...result };
 });
@@ -707,23 +769,28 @@ export const getCommittedSvgResultLineage = (result) => (
   committedState(result)?.lineage ?? null
 );
 
-/** @param {SvgResultEntry} result */
-export const markCommittedSvgResultMounted = (result) => {
+/**
+ * Records whether the preview of Result `result` is mounted; from now on its
+ * runtime holds the Result's text. When it held another text (the one an R1
+ * write replaced, which the segments slice), the segments get texts of their
+ * own first, so that text is let go once History lets go of it too.
+ * @param {SvgResultEntry} result
+ * @param {boolean} mounted
+ */
+const markCommittedSvgResult = (result, mounted) => {
   const runtime = committedState(result);
   if (!runtime) return false;
-  runtime.mounted = true;
+  if (runtime.mountedContent !== result.content) ownSegmentTexts(result);
+  runtime.mounted = mounted;
   runtime.mountedContent = result.content;
   return true;
 };
 
 /** @param {SvgResultEntry} result */
-export const markCommittedSvgResultUnmounted = (result) => {
-  const runtime = committedState(result);
-  if (!runtime) return false;
-  runtime.mounted = false;
-  runtime.mountedContent = result.content;
-  return true;
-};
+export const markCommittedSvgResultMounted = (result) => markCommittedSvgResult(result, true);
+
+/** @param {SvgResultEntry} result */
+export const markCommittedSvgResultUnmounted = (result) => markCommittedSvgResult(result, false);
 
 /**
  * @param {SvgMutationPlan} plan
@@ -1896,7 +1963,9 @@ const admitCurrentResult = (
     return commitCatalogBackedResult(admitted, metadata, replaced);
   }
   const content = serializeAdmittedSvg(svg, { phase, resultIndex });
-  return commitCatalogBackedResult({ ...admitted, content }, metadata, replaced);
+  // The serialized root is the Result's text; nothing else holds the sanitized
+  // text the segments slice.
+  return commitCatalogBackedResult(ownSegmentTexts({ ...admitted, content }), metadata, replaced);
 };
 
 /**

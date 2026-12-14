@@ -5868,8 +5868,10 @@ export const createRunAnalysis = ({
     }
   };
 
-  // UJ-10: the Results a successful Generate showed and the draft it read.
-  /** @type {{ results: any, signature: string } | null} */
+  // UJ-10: the Results a successful Generate showed and the draft it read. The
+  // Results are held weakly, since only their identity is compared: this check
+  // keeps no replaced figure alive (OV-3737).
+  /** @type {{ results: WeakRef<typeof results.value>, signature: string } | null} */
   let shownGenerateDraft = null;
   /**
    * @param {Record<string, any> | null} [comparisonPlanSnapshot]
@@ -5905,7 +5907,7 @@ export const createRunAnalysis = ({
     const readRunDraftIsShown = () => {
       const signature = readDraftSignature?.() || '';
       return Boolean(signature) && shownGenerateDraft?.signature === signature
-        && shownGenerateDraft.results === results.value;
+        && shownGenerateDraft.results.deref() === results.value;
     };
     /** @param {boolean} draftIsShown */
     const preserveCanceledResult = (draftIsShown) => {
@@ -6032,7 +6034,9 @@ export const createRunAnalysis = ({
         if (generationFailureRecovery) generationFailureRecovery.value = null;
       }
       await afterGenerate?.(outcome, drawing);
-      if (outcome?.status === 'ok') shownGenerateDraft = { results: results.value, signature: readDraftSignature?.() || '' };
+      if (outcome?.status === 'ok') {
+        shownGenerateDraft = { results: new WeakRef(results.value), signature: readDraftSignature?.() || '' };
+      }
       return outcome;
     } catch (cause) {
       outcome = await failOperation(cause, { handle: beforeHandle, isCurrent: isCurrentAlert, isCurrentOperation,

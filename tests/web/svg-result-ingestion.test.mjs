@@ -38,6 +38,7 @@ import {
   reconcileMountedResult
 } from '../../gbdraw/web/js/services/svg-result-ingestion.js';
 import { PAINT_SLICE } from '../../gbdraw/web/js/services/drawing/paint.js';
+import { isSingleThreadedCheck, runSingleThreadedCheck } from './helpers/single-threaded-check.mjs';
 import { sessionSourceFactsOf } from '../../gbdraw/web/js/services/session-drawings-upgrade.js';
 import { LEGEND_ORDER_RECORD, stripResultBaseAttributes } from '../../gbdraw/web/js/services/result-paint-bases.js';
 import {
@@ -403,6 +404,166 @@ test('current-worker EMPTY admission of a document reply sanitizes each new piec
   assert.deepEqual(JSON.parse(JSON.stringify(committed)), { name: 'diagram.svg', content: committed.content });
 });
 
+// OV-3737: a committed Result holds its text once. Its segments are slices of
+// its content, not a second copy of the same characters: the heap a Result
+// keeps after admission is about its text's length, not twice it. After an R1
+// write (the mounted root's text written into the Result, as the preview
+// runtime's writeResultContent does) the mounted Result holds the written text
+// and, once more, the text it was admitted with: the preview shows that markup
+// until its next render, and the segments a later Generate reuses are slices
+// of it, so they add nothing. The app's release unmounts the entry it mounted
+// (releaseActiveResult unmounts its runtime's Result), whose text is still the
+// admitted one, so the runtime keeps that text after the unmount too, until
+// the written Result is mounted again; the checks below measure that and the
+// states after it.
+test('a committed document Result holds its text once, not again in its segments, also after an R1 write', async () => {
+  const { setFlagsFromString } = await import('node:v8');
+  const { runInNewContext } = await import('node:vm');
+  setFlagsFromString('--expose-gc');
+  const collectGarbage = runInNewContext('gc');
+  // Three groups of 4 MiB of ASCII each: one byte per character in the heap.
+  const children = ['a', 'b', 'c'].map((letter) => `<text>${letter.repeat(4 * 1024 * 1024)}</text>`);
+  const textLength = joinedDocument(children).length;
+  // The text the R1 write puts in, a flat string made before the first reading.
+  const written = [joinedDocument(children), '<!-- edited -->'].join('');
+  const settledHeap = () => {
+    // The engine keeps the subject of the last RegExp match (the admitted
+    // text, after the admission's checks); a match on a short string lets it go.
+    /reset/.exec('reset');
+    collectGarbage();
+    collectGarbage();
+    return process.memoryUsage().heapUsed;
+  };
+  const before = settledHeap();
+  let entry = admitDocument(documentReply(children), undefined, { sanitize: (value) => value }).value[0];
+  const afterAdmission = settledHeap() - before;
+  assert.equal(entry.content.length, textLength);
+  assert.equal(entry[SEGMENTS].size, 3);
+  assert.ok(afterAdmission < 1.2 * textLength, `a Result of ${textLength} characters holds ${afterAdmission} bytes`);
+
+  const mounted = entry;
+  assert.equal(markCommittedSvgResultMounted(mounted), true);
+  entry = { ...entry, content: written };
+  const afterWrite = settledHeap() - before;
+  assert.equal(getCommittedSvgContent(entry).length, textLength, 'the preview keeps the markup it shows');
+  assert.equal(entry[SEGMENTS].size, 3);
+  assert.ok(afterWrite < 1.2 * textLength, `mounted, besides the written text, the Result holds ${afterWrite} bytes`);
+
+  assert.equal(markCommittedSvgResultUnmounted(mounted), true);
+  const afterUnmount = settledHeap() - before;
+  assert.equal(getCommittedSvgContent(entry), written);
+  assert.ok(afterUnmount < 1.2 * textLength, `unmounted, besides the written text, the Result holds ${afterUnmount} bytes`);
+});
+
+// The heap a Result's admitted text keeps once nothing but its segments holds
+// it, read in a single-threaded process (helpers/single-threaded-check.mjs).
+// Two documents: three groups of 4 MiB of ASCII (one byte per character in the
+// heap), all segments; and the same with a raw <defs> piece of 4 MiB, which no
+// segment holds (the segments are 0.75 of the text). Each step runs in a
+// function of its own on one holder, so no temporary of a test frame keeps a
+// text alive. A reading is the memory held besides the inputs and the written
+// text, as a multiple of the text: the heap and the external strings (Node
+// keeps a string decoded from bytes outside the heap); dev's form, whose segments were copies of
+// their own, held the segments there. The bound is the segments plus 0.1 of
+// the text: above the engine's own share (under 0.01 here) and below the 0.25
+// that slices of the whole text add on the second document.
+const RAW_DEFS_LENGTH = 4 * 1024 * 1024;
+const HELD_TEXT_MARGIN = 0.1;
+const mutatingPlan = () => ({
+  kind: 'MUTATING',
+  operationsByResult: [{ ...createEmptySvgMutationPlan(1).operationsByResult[0], callerTransforms: [() => true] }]
+});
+// The app's order of calls (app/preview-runtime.js): the preview mounts the
+// shown entry; an R1 write replaces the entry while History keeps the one
+// before it; the release unmounts the entry it mounted.
+const HELD_TEXT_STEPS = {
+  admit: (h) => { h.shown = admitDocument(h.reply(), undefined, { sanitize: (value) => value }).value[0]; },
+  admitMutated: (h) => {
+    h.shown = admitDocument(h.reply(), undefined, { sanitize: (value) => value }, mutatingPlan()).value[0];
+  },
+  mount: (h) => { h.mounted = h.shown; markCommittedSvgResultMounted(h.mounted); },
+  write: (h) => { h.history = h.shown; h.shown = { ...h.shown, content: h.written }; },
+  unmount: (h) => { markCommittedSvgResultUnmounted(h.mounted); h.mounted = null; },
+  releaseHistory: (h) => { h.history = null; },
+  duplicate: (h) => { [h.copy] = admitResultCopies([h.shown]); },
+  releaseSource: (h) => { h.shown = null; h.history = null; },
+  mountCopy: (h) => { h.mounted = h.copy; markCommittedSvgResultMounted(h.mounted); }
+};
+const heldTextReadings = async (rawLength, steps) => {
+  const h = { shown: null, mounted: null, history: null, copy: null, segments: 0 };
+  ((holder) => {
+    const children = ['a', 'b', 'c'].map((letter) => `<text>${letter.repeat(4 * 1024 * 1024)}</text>`);
+    const rawText = rawLength ? `<defs><style>${'x'.repeat(rawLength)}</style></defs>` : '<defs><clipPath id="c"/></defs>';
+    holder.reply = () => {
+      const reply = documentReply(children);
+      reply.document.pieces[0] = { kind: 'raw', text: rawText };
+      return reply;
+    };
+    // The engine makes a joined string flat at its first read: a first reply
+    // does that to the children texts before the readings.
+    holder.reply();
+    holder.written = [joinedDocument(children), rawText, '<!-- edited -->'].join('');
+  })(h);
+  const settledHeap = () => {
+    /reset/.exec('reset');
+    globalThis.gc();
+    globalThis.gc();
+    const { heapUsed, external } = process.memoryUsage();
+    return heapUsed + external;
+  };
+  await new Promise((resolve) => { setImmediate(resolve); });
+  const before = settledHeap();
+  const readings = [];
+  for (const step of steps) {
+    HELD_TEXT_STEPS[step](h);
+    if (step.startsWith('admit')) {
+      h.segments = [...h.shown[SEGMENTS].values()].reduce((sum, segment) => sum + segment.sanitized.length, 0) / h.written.length;
+    }
+    readings.push({ step, held: (settledHeap() - before) / h.written.length });
+  }
+  return { segments: h.segments, readings };
+};
+const heldTextCheck = (name, check) => test(name, async () => {
+  if (isSingleThreadedCheck(name)) {
+    await check();
+    return;
+  }
+  const child = runSingleThreadedCheck(import.meta.url, name, [
+    '--test-reporter=tap', `--test-name-pattern=^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`
+  ]);
+  assert.equal(child.status, 0, child.output);
+  assert.match(child.output, /^# pass 1$/m, child.output);
+});
+
+// A Generate whose plan applies editor operations commits the serialized root;
+// nothing else holds the sanitized text, so its segments are texts of their own.
+heldTextCheck('a Generate that applies editor operations holds its segments, not the sanitized text besides them', async () => {
+  for (const rawLength of [0, RAW_DEFS_LENGTH]) {
+    const { segments, readings } = await heldTextReadings(rawLength, ['admitMutated', 'mount', 'unmount']);
+    for (const { step, held } of readings) {
+      assert.ok(held < segments + HELD_TEXT_MARGIN, `raw ${rawLength}, after ${step}: ${held.toFixed(3)} of the text held, segments ${segments.toFixed(3)}`);
+    }
+  }
+});
+
+// After a write, once the written Result is mounted again (a Result switch away
+// and back) or a Duplicate of it outlives its source, and History has let go
+// of the step before the write, the admitted text has no holder but the segments.
+heldTextCheck('a written Result mounted again or duplicated keeps no more of its admitted text than its segments', async () => {
+  const scenarios = [
+    ['admit', 'mount', 'write', 'unmount', 'releaseHistory', 'mount', 'unmount'],
+    ['admit', 'mount', 'write', 'unmount', 'mount', 'releaseHistory', 'unmount'],
+    ['admit', 'mount', 'write', 'unmount', 'duplicate', 'releaseSource', 'mountCopy']
+  ];
+  for (const rawLength of [0, RAW_DEFS_LENGTH]) {
+    for (const steps of scenarios) {
+      const { segments, readings } = await heldTextReadings(rawLength, steps);
+      const { held } = readings.at(-1);
+      assert.ok(held < segments + HELD_TEXT_MARGIN, `raw ${rawLength}, ${steps.join(' ')}: ${held.toFixed(3)} of the text held, segments ${segments.toFixed(3)}`);
+    }
+  }
+});
+
 test('a warm Generate sanitizes only the children texts the page does not hold', () => {
   const calls = { calls: 0 };
   const fake = sanitizer(calls);
@@ -421,8 +582,12 @@ test('a warm Generate sanitizes only the children texts the page does not hold',
   assert.equal(metricTotal(metrics, 'svgSanitizedPieceCount'), 1);
   assert.equal(metricTotal(metrics, 'svgMemoHitCount'), 1);
   assert.equal(warm.content, fake.sanitize(joinedDocument(retitled)));
-  // The unchanged segment is the same object in both Results; the old title's is gone.
-  assert.equal(warm[SEGMENTS].get(revisionOf(COLD_CHILDREN[0])), cold[SEGMENTS].get(revisionOf(COLD_CHILDREN[0])));
+  // The unchanged segment keeps its sanitized text (it was not sanitized again)
+  // and is the warm Result's own slice, so it keeps nothing of the cold Result
+  // alive (OV-3737); the old title's is gone.
+  const unchanged = warm[SEGMENTS].get(revisionOf(COLD_CHILDREN[0]));
+  assert.equal(unchanged.sanitized, cold[SEGMENTS].get(revisionOf(COLD_CHILDREN[0])).sanitized);
+  assert.notEqual(unchanged, cold[SEGMENTS].get(revisionOf(COLD_CHILDREN[0])));
   assert.deepEqual([...warm[SEGMENTS].keys()], retitled.map(revisionOf));
 
   // A start-tag-only edit (a moved group) holds every children text.
@@ -449,6 +614,23 @@ test('a mutated document Result keeps the segments of what Python wrote', () => 
   );
   assert.equal(committed.content.startsWith('<svg'), true);
   assert.equal(committed[SEGMENTS].get(revisionOf(COLD_CHILDREN[1])).sanitized, '<text>title µ</text>');
+});
+
+// The segments of a mutated Result are texts of their own, decoded from their
+// bytes: each is the sanitized text it was, a leading U+FEFF and characters
+// outside the BMP included.
+test('a mutated document Result keeps each segment text as the sanitizer gave it', () => {
+  const children = [...COLD_CHILDREN, '<text>𝔤 é 😀</text>'];
+  // Each segment text the sanitizer gives starts with U+FEFF.
+  const marked = { sanitize: (value) => sanitizer({ calls: 0 }).sanitize(value).replace(/<(path|text)\b/g, '\uFEFF<$1') };
+  const { value: [sliced] } = admitDocument(documentReply(children), undefined, marked);
+  const { value: [owned] } = admitDocument(documentReply(children), undefined, marked, mutatingPlan());
+  assert.notEqual(owned.content, sliced.content);
+  assert.deepEqual(
+    [...owned[SEGMENTS].values()].map((segment) => segment.sanitized),
+    children.map((child) => marked.sanitize(child))
+  );
+  assert.deepEqual([...owned[SEGMENTS].values()], [...sliced[SEGMENTS].values()]);
 });
 
 test('a document reply that does not match the held snapshot or its wrapper fails at result admission', () => {
