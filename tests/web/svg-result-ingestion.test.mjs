@@ -1124,9 +1124,9 @@ test('a stroke set back to Python\'s color in another spelling leaves the Result
   assert.equal(serializeNode(mounted), python);
 });
 
-// A stroke width keeps the spelling of the edit that set it. Python draws an
-// edit of 2 as "2.0" at Generate; the executor writes the edit's "2" over it,
-// as it does live, and keeps it through every later reconcile.
+// A stroke width keeps the spelling of the edit that set it. Python draws its
+// block stroke width as "2.0"; the executor writes the edit's "2" over it, live
+// and at Generate, and keeps it through every later reconcile.
 test('a stroke width edit keeps its own spelling over the one Python drew for it', () => {
   const { admission } = currentFixture();
   const mounted = buildSvgRoot();

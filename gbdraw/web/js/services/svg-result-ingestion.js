@@ -860,9 +860,9 @@ const keepPaintAttribute = (index, element, name) => {
 
 // Two values the executor writes as one: a color in any spelling of it, as
 // the picker cannot give Python's spelling back (OV-4038); any other value, a
-// stroke width included, as written. The executor writes an edit's width in
-// its own spelling, so a Result shows the edit's "2" live and after Generate,
-// where Python draws it as "2.0".
+// stroke width included, as written. Python never receives a stroke edit: it
+// draws its block stroke width (such as "2.0") and the executor writes the
+// edit's width in the edit's spelling, live and after Generate.
 /** @param {string} name @param {string} left @param {string} right */
 const sameWrittenValue = (name, left, right) => (name === 'fill' || name === 'stroke' ? samePaint(left, right) : left === right);
 
