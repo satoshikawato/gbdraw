@@ -862,7 +862,7 @@ test('the Legend owner shows a row by its drawn name and reads which typed names
   const owner = createLegendEntryActions({
     state: {
       results: { value: [] }, svgContainer: { value: { querySelector: () => mounted } },
-      displayedResultMetadata: () => null, legendKeyIsStale: () => false, extractedFeatures: { value: [] },
+      displayedResultMetadata: () => null, legendKeyIsStale: () => false, extractedFeatures: { value: [] }, ruleMatchingPending: { value: false },
       originalLegendOrder: { value: [] }, originalLegendColors: { value: {} },
       activeDrawing: () => ({ manualSpecificRules: ['#112233', '#445566'].map((color) => ({ feat: 'CDS', qual: 'gene', val: color, color, cap: 'Shared' })) })
     },
@@ -900,7 +900,7 @@ test('the Legend owner finds the row a typed name names, by its key', async () =
   const owner = createLegendEntryActions({
     state: {
       results: { value: [] }, svgContainer: { value: { querySelector: () => mounted } },
-      displayedResultMetadata: () => null, legendKeyIsStale: () => false, extractedFeatures: { value: [] },
+      displayedResultMetadata: () => null, legendKeyIsStale: () => false, extractedFeatures: { value: [] }, ruleMatchingPending: { value: false },
       originalLegendOrder: { value: [] }, originalLegendColors: { value: {} },
       activeDrawing: () => ({ manualSpecificRules: [], legendEntries, deletedLegendEntries: { value: [] }, legendColorOverrides: {} })
     },

@@ -52,9 +52,10 @@ import {
   setLegendColor
 } from '../../services/drawing/paint.js';
 /** @import { KeptLegendRow, LegendRow } from '../../services/drawing/paint.js' */
-import { diffLegendIntents, legendColorCopies, legendRowRules, otherFeatureRowKey } from '../../services/specific-color-rules.js';
+import { diffLegendIntents, legendColorCopies, legendRowRules, legendRowRulesByKey, otherFeatureRowKey, rulesOfLegendRow } from '../../services/specific-color-rules.js';
 import { rekeyLegendRowIds } from '../../services/legend-draft-rows.js';
 import { displayedLegendRowContext } from '../../services/feature-visibility.js';
+import { computed } from '../../utils/reactivity.js';
 
 /** @param {unknown} value */
 const normalizedColor = (value) => {
@@ -168,7 +169,7 @@ const placeByInventory = (placed, unplaced, inventory, keyOf) => {
  * @typedef {object} LegendEntryActionsOptions
  * @property {Pick<WebState, 'activeDrawing' | 'sessionOperationAvailability' | 'svgContainer' | 'results'
  *   | 'originalLegendOrder' | 'originalLegendColors' | 'legendStrokeOptionsOpen' | 'extractedFeatures'
- *   | 'displayedResultMetadata' | 'legendKeyIsStale'>} state
+ *   | 'displayedResultMetadata' | 'legendKeyIsStale' | 'ruleMatchingPending'>} state
  * @property {(() => string | undefined) | null} [readActiveResultIdentity]
  *   The preview owner's runtime identity of the mounted Result.
  * @property {import('../candidate-render.js').ReadLegendRowColorsPort} readLegendRowColors
@@ -410,6 +411,46 @@ const keepBothOutcome = (rowNames, blockSwatch, { name, renamedKey, targetKey, c
   return { ...names, restores, joinsTarget };
 };
 
+// The rules of each row of the displayed Legend state (`legendRowRulesByKey`), read once per state: the Legend
+// tab names its rows on every render (OV-4201). Vue tracks the drawing's rules and settings, the features and
+// the displayed Result; two inputs it does not track have a signal. The mounted root's Legend rows are read
+// again at each reading of them (`readLegendRowNames`, which sets `legendRowNames`: when the drawing's Legend
+// list is read, after an editor change the Legend reconciles, and for "Keep both"), and the rule matches are
+// recorded while `ruleMatchingPending` holds. A root mounted or removed since is not yet read (its Legend is read
+// once it is bound): the state is read again once for that root, and that
+// reading holds while the tracked inputs and the root stay.
+/**
+ * The rules of each row of one reading of the displayed Legend state, and the root whose Legend rows it read.
+ * @typedef {{ root: Element | null, rulesByKey: ReturnType<typeof legendRowRulesByKey> }} ShownRowRules
+ */
+/**
+ * @param {LegendEntryActionsOptions['state']} state
+ * @param {NonNullable<LegendEntryActionsOptions['legendRowNames']>} legendRowNames The Legend owner's names of
+ *   the mounted root's rows; a new value follows each reading of them.
+ * @param {() => SVGSVGElement | null} mountedRoot The root the displayed Result is mounted at.
+ * @returns {(key: PythonLegendKey) => ReturnType<typeof rulesOfLegendRow>} The rules of a row of the shown state.
+ */
+const shownLegendRowRules = (state, legendRowNames, mountedRoot) => {
+  /** @returns {ShownRowRules} */
+  const read = () => ({
+    root: mountedRoot(), rulesByKey: legendRowRulesByKey(displayedLegendRowContext(state, state.activeDrawing()))
+  });
+  const tracked = computed(() => {
+    void legendRowNames.value;
+    void state.ruleMatchingPending.value;
+    return read();
+  });
+  /** @type {ShownRowRules | null} The reading of a root the tracked one did not read. */
+  let remounted = null;
+  return (key) => {
+    const reading = tracked.value;
+    const root = mountedRoot();
+    if (reading.root === root) return rulesOfLegendRow(reading.rulesByKey, key);
+    if (remounted?.root !== root) remounted = read();
+    return rulesOfLegendRow(remounted.rulesByKey, key);
+  };
+};
+
 // The Legend entry owner (U3a, R1): its writers edit the drawing's Legend
 // intent (`legendEntries`, `deletedLegendEntries`, the override stores) and
 // write no row; the editor intent shows the intent on the displayed Result
@@ -452,9 +493,12 @@ export const createLegendEntryActions = ({
   // The names the displayed Result shows for its Legend rows, by each row's
   // key: read when the rows are listed and after the executor named them. A
   // row's key is never shown; every surface shows `shownLegendName` of it.
+  /** @returns {SVGSVGElement | null} The root the displayed Result is mounted at. */
+  const mountedRoot = () => svgContainer.value?.querySelector?.('svg') || null;
   const readLegendRowNames = () => {
-    legendRowNames.value = shownLegendRowNames(svgContainer.value?.querySelector?.('svg') || null);
+    legendRowNames.value = shownLegendRowNames(mountedRoot());
   };
+  const shownRulesOf = shownLegendRowRules(state, legendRowNames, mountedRoot);
   // The name a caption stands for (D-15): the name of the row it is the key
   // of, as the displayed Result shows it, else as the color rules that draw the
   // row are captioned (a deleted or dormant row the Result does not hold),
@@ -464,7 +508,7 @@ export const createLegendEntryActions = ({
   const legendRowName = (caption) => {
     const key = /** @type {PythonLegendKey} */ (String(caption ?? ''));
     return /** @type {LegendRowName} */ (legendRowNames.value.get(key)?.name
-      ?? legendRowRules(key, displayedLegendRowContext(state, state.activeDrawing()))[0]?.cap
+      ?? shownRulesOf(key)[0]?.cap
       ?? key);
   };
   /** @param {unknown} caption A row's key. @returns {string} The name the Legend draws for it. */
@@ -542,7 +586,7 @@ export const createLegendEntryActions = ({
   const keepBothNamesOf = (rename) => {
     readLegendRowNames();
     return keepBothOutcome(legendRowNames.value, (fill) => {
-      const block = drawnBlockStroke(svgContainer.value?.querySelector?.('svg') || null);
+      const block = drawnBlockStroke(mountedRoot());
       return legendSwatch({ fill, stroke: block?.color, width: block?.width });
     }, rename);
   };
