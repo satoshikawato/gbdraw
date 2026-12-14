@@ -551,8 +551,9 @@ def is_saved_reset_rule(
     Legend row (``other_feature_row_name``) in the type's color in one of the
     type colors of the Session's drawing (``feature_type_color`` of each of
     ``type_colors()``, called only for a rule so named). The Web of
-    first-parent ``main`` since a6aa233f3 (0.14.5: color-actions.js
-    ``doResetFillColor``) wrote it for a feature another rule still colored.
+    first-parent ``main`` since 17e2c9dee (#312, which brought a6aa233f3:
+    color-actions.js ``doResetFillColor``; Session 39, first released in
+    0.14.0) wrote it for a feature another rule still colored.
     The color must match: "This feature only" with the scope dialog's default
     name writes such a name in a color the user picked."""
 

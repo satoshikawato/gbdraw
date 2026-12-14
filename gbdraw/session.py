@@ -2179,7 +2179,9 @@ def drawings_document_from_legacy(
 
     report = DraftMigrationReport()
     stored_results: StoredResults = {}
-    type_colors_of = NO_SAVED_TYPE_COLORS  # a drawing without a request was not drawn
+    # A drawing without a request (Session 27-30) was not drawn, and holds no Reset fill color rule: main wrote
+    # the first in Session 39 (``is_saved_reset_rule``).
+    type_colors_of = NO_SAVED_TYPE_COLORS
     if loaded._drawing_parts().request is None:
         current, sources = _request_less_data(
             loaded, temporary_directory, report=report, stored_results=stored_results

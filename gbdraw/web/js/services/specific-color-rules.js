@@ -127,8 +127,9 @@ export const savedRuleCaption = (caption, color) => {
 // Legend row in the type's color (`ruleFill` of the type color value, so the
 // fallback color for a type the colors do not hold) in one of the type colors
 // of the Session's drawing (`typeColors()`, called only for a rule so named;
-// `savedResetTypeColors`). The Web of first-parent `main` since
-// a6aa233f3 (0.14.5) wrote it for a feature another rule still colored; "This
+// `savedResetTypeColors`). The Web of first-parent `main` since 17e2c9dee
+// (#312, which brought a6aa233f3; Session 39, first released in 0.14.0) wrote
+// it for a feature another rule still colored; "This
 // feature only" under the scope dialog's default name writes that name in a
 // picked color, so the color must match. Python's reading is
 // gbdraw/legend/table.py::is_saved_reset_rule; both answer
