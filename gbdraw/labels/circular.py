@@ -5770,7 +5770,7 @@ def embedded_glyphs_outline_margin_px(
     """The least distance from an embedded label's glyphs to its feature's drawn outline; negative where the glyphs
     cross it.
 
-    ``outline_radii_at`` gives the outline's inner and outer radius at a position (``circular_feature_edge_radii_at``):
+    ``outline_radii_at`` gives the outline's inner and outer radius at a position (``circular_feature_edge_radii``):
     beside an arrowhead or on a narrowed shaft it lies inside the lane's edges. The glyphs are read at their two ends
     and at points between them (``EMBEDDED_OUTLINE_SAMPLE_PARTS``), each across the band from their bottom to their
     top at the baseline of ``path``. The gap along the ray from the centre is taken across the edge: an arrowhead's
