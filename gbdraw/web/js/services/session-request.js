@@ -3201,7 +3201,7 @@ const trackFlagOverrides = (form, circular, depthRequested) => ({
 
 /**
  * A GC series setting as its reader reads it, or null (not stated) when it reads as an unset one does (Python's
- * default), so a request at the defaults is the one an earlier writer wrote (D-26, D-70, D-71).
+ * default), so a request at the defaults is the one an earlier writer wrote.
  * @template T
  * @param {(value: unknown) => { value: T }} read @param {unknown} value
  * @returns {T | null}

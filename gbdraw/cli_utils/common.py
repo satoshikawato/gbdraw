@@ -14,7 +14,7 @@ import re
 import sys
 from dataclasses import dataclass, replace
 from types import MappingProxyType
-from typing import Mapping, Sequence, get_args
+from typing import Callable, Mapping, Sequence, get_args
 
 from gbdraw.analysis.feature_density import (
     FeatureDensityTrack,
@@ -32,8 +32,10 @@ from gbdraw.config.models.canvas import (
 )
 from gbdraw.config.models.objects import (
     SCALAR_AXIS_LABEL_STYLES,
+    SERIES_BASELINE_BOUNDS,
     SeriesBaseline,
-    parse_series_baseline,
+    series_baseline_from_config,
+    series_baseline_rule,
     LEGEND_HIDDEN_ROWS_PATH,
     LEGEND_ROW_NAMES_PATH,
     LEGEND_ROW_ORDER_PATH,
@@ -920,8 +922,6 @@ def describe_gc_series_flags() -> dict[str, str]:
         for action in parser._actions
         if action.option_strings and action.nargs != 0
     }
-    if not set(GC_SERIES_OPTION_LEAVES) <= {action.dest for action in parser._actions}:
-        raise RuntimeError("GC_SERIES_OPTION_LEAVES names a dest the GC content options do not have")
     return {path: options[dest] for dest, path in GC_SERIES_OPTION_LEAVES.items() if dest in options}
 
 
@@ -987,14 +987,17 @@ def _add_gc_content_axis_args(parser: argparse.ArgumentParser) -> None:
     _add_gc_series_style_args(parser)
 
 
-def argparse_series_baseline(text: str) -> SeriesBaseline:
-    """argparse ``type=`` of a series baseline option: ``auto``, ``mean`` or a finite number
-    (``parse_series_baseline``)."""
+def argparse_series_baseline(path: str) -> Callable[[str], SeriesBaseline]:
+    """argparse ``type=`` of the option of the GC series baseline leaf ``path``: the leaf's own validator
+    (``series_baseline_from_config``), its refusal as the option's usage error."""
 
-    baseline = parse_series_baseline(text)
-    if baseline is None:
-        raise argparse.ArgumentTypeError(f"invalid baseline {text!r} (auto, mean, or a finite number)")
-    return baseline
+    def series_baseline(text: str) -> SeriesBaseline:
+        try:
+            return series_baseline_from_config(text, path=path)
+        except ValidationError as error:
+            raise argparse.ArgumentTypeError(f"invalid baseline {text!r} ({series_baseline_rule(path)})") from error
+
+    return series_baseline
 
 
 def argparse_user_color(text: str) -> str:
@@ -1022,8 +1025,9 @@ def _add_gc_series_style_args(parser: argparse.ArgumentParser) -> None:
         '--gc_content_baseline',
         metavar='VALUE',
         help='The value the GC content track is drawn from: auto (the mean GC content; in percent mode 0, or the '
-        'bottom of a range above 0), mean, or a GC percent such as 50. Default: auto.',
-        type=argparse_series_baseline)
+        'bottom of a range above 0), mean, or a GC percent from {:g} to {:g}, such as 50. Default: auto.'.format(
+            *SERIES_BASELINE_BOUNDS[GC_SERIES_OPTION_LEAVES['gc_content_baseline']]),
+        type=argparse_series_baseline(GC_SERIES_OPTION_LEAVES['gc_content_baseline']))
     parser.add_argument(
         '--gc_skew_style',
         metavar='STYLE',
@@ -1032,9 +1036,9 @@ def _add_gc_series_style_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         '--gc_skew_baseline',
         metavar='VALUE',
-        help='The value the GC skew track is drawn from: auto (the mean GC skew), mean, or a skew value such as 0. '
-        'Default: auto.',
-        type=argparse_series_baseline)
+        help='The value the GC skew track is drawn from: auto (the mean GC skew), mean, or a skew value from {:g} to '
+        '{:g}, such as 0. Default: auto.'.format(*SERIES_BASELINE_BOUNDS[GC_SERIES_OPTION_LEAVES['gc_skew_baseline']]),
+        type=argparse_series_baseline(GC_SERIES_OPTION_LEAVES['gc_skew_baseline']))
 
 
 def validate_gc_content_axis_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:

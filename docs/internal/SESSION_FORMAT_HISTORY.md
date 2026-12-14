@@ -575,7 +575,9 @@ drawing's draft holds them as `config.adv.gc_content_style`, `gc_content_baselin
 bytes, and Load reads the draft back from the request's overrides (`projectQuantitativeTrackDraft`). The readers
 (`readSeriesStyle`, `readSeriesBaseline`, `readOptionalColor` in `gbdraw/web/js/services/config-field-readers.js`)
 read an absent key as the default, so an older Session, request, or stored config draws as before; no migration
-is needed. Python accepts the leaves in a request's overrides (`gbdraw/session_request_codec.py`).
+is needed. Python's writer leaves the five leaves out of a stored full config while they hold their defaults
+(`_drop_unset_config_fields` in `gbdraw/session_request_codec.py`), so a config Python writes at the defaults is
+byte for byte the one it wrote before.
 
 ## Unreleased: unset collinearity parameters are written as their defaults
 

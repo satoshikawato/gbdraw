@@ -968,6 +968,18 @@ export const GC_SERIES_FLAGS = Object.freeze({
   "objects.gc_skew.baseline": '--gc_skew_baseline'
 });
 
+// gbdraw/config/models/objects.py: describe_series_baseline_bounds()
+export const SERIES_BASELINE_BOUNDS = Object.freeze({
+  "objects.gc_content.baseline": Object.freeze({
+    min: 0.0,
+    max: 100.0
+  }),
+  "objects.gc_skew.baseline": Object.freeze({
+    min: -1.0,
+    max: 1.0
+  })
+});
+
 // gbdraw/analysis/protein_colinearity.py: OrthogroupMember.role
 /** @type {Readonly<{ values: readonly ('anchor' | 'coortholog' | 'inparalog' | 'low_confidence' | 'local_paralog')[], default: 'anchor' }>} */
 export const ORTHOGROUP_MEMBER_ROLE = Object.freeze({

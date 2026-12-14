@@ -98,8 +98,8 @@ class SeriesSamples(NamedTuple):
     that is missing lies on the baseline (GC content in deviation mode, GC skew). Without one each value is the
     fraction of the band it fills from the band's bottom (GC content in percent, depth), and the area closes on
     ``baseline``, a fraction of the band (0: its bottom). ``closes_at_record_end`` repeats a first sample at 0 at
-    the record's end on a whole circular molecule (GC content in both modes). ``style`` draws the area, or the line
-    alone."""
+    the record's end on a whole circular molecule (GC content in both modes, and a series drawn as a line); only the
+    Circular drawer reads it. ``style`` draws the area, or the line alone."""
 
     positions: Index
     values: Series
@@ -117,10 +117,9 @@ def deviation_samples(
     style: SeriesStyle = DEFAULT_SERIES_STYLE,
 ) -> SeriesSamples | None:
     """The samples of ``series`` (indexed by window start) drawn as deviation from ``baseline``
-    (``series_baseline_value``: the mean unless it is a number); none when it has no value at all
-    (``deviation_scale``)."""
+    (``deviation_centre``); none when it has no value at all (``deviation_scale``)."""
 
-    scale = deviation_scale(series, series_baseline_value(baseline, float(series.mean()), axis=None))
+    scale = deviation_scale(series, deviation_centre(baseline))
     if series.empty or scale is None:
         return None
     return SeriesSamples(series.index, series, scale, closes_at_record_end, 0.0, style)
@@ -375,14 +374,20 @@ def _depth_axis_bounds(depth_df: DataFrame, min_depth: float | None, max_depth: 
     return axis_min, max(axis_min, axis_max)
 
 
-def series_baseline_value(baseline: SeriesBaseline, mean: float, *, axis: tuple[float, float] | None) -> float:
-    """The value a series' area closes on, the one rule of every series track. A number is that value and ``mean``
-    the series' ``mean``. ``auto`` is the mean of a deviation series (no ``axis``) and, on an axis, 0 when the axis
-    holds it, else its lower end. On an axis the value is held within it, and a mean that is not a number (no value)
-    is its lower end."""
+def deviation_centre(baseline: SeriesBaseline) -> float | None:
+    """The value a deviation series (GC content in deviation mode, GC skew) is drawn about: a set number, else
+    (``auto`` and ``mean``) None, the mean of its windows, which ``deviation_scale`` computes with its rule for a
+    series of one value."""
 
-    if axis is None:
-        return mean if baseline in ("auto", "mean") else float(baseline)
+    return None if baseline in ("auto", "mean") else float(baseline)
+
+
+def series_baseline_value(baseline: SeriesBaseline, mean: float, *, axis: tuple[float, float]) -> float:
+    """The value the area of a series on an axis (depth, GC content in percent) closes on. A number is that value
+    and ``mean`` the series' ``mean``; ``auto`` is 0 when the axis holds it, else its lower end. The value is held
+    within the axis, and a mean that is not a number (no value) is its lower end. A deviation series has no axis
+    (``deviation_centre``)."""
+
     axis_min, axis_max = axis
     if baseline == "mean":
         value = mean if math.isfinite(mean) else axis_min

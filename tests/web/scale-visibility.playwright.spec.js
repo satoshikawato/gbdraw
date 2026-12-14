@@ -201,7 +201,7 @@ test('Numbered Ticks in the GC Percent settings draws a number on each large tic
   expect(labels.every((text) => /^\d+%$/.test(text))).toBe(true);
 });
 
-// W16 PR-4 (D-26, D-70): the Dinucleotide content/skew card sets the style and the baseline of the GC
+// The Dinucleotide content/skew card sets the style and the baseline of the GC
 // content and GC skew tracks and the GC content colour below its baseline. A request at defaults states
 // none of them; a set value reaches the request, the Source recipe and the drawn figure, and a live edit
 // of another setting (Window) draws what the next Generate draws.

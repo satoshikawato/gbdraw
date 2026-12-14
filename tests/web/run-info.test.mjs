@@ -3065,7 +3065,7 @@ test('a protein result without its search stays without a Source recipe, with a 
     'Source recipe unavailable: a saved protein comparison result without its search has no current CLI projection.');
 });
 
-// D-26, D-70, D-71: the GC content and GC skew series leaves of a request are written as the options that set them,
+// The GC content and GC skew series leaves of a request are written as the options that set them,
 // in both modes, and the CLI reads the recipe to the config the Web's leaves give (CLI = Web).
 const GC_SERIES_VALUES = Object.freeze({
   'objects.gc_content.style': ['--gc_content_style', 'line'],
