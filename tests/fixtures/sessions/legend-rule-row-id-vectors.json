@@ -90,6 +90,11 @@
             "color": "#e63946"
           },
           {
+            "caption": "Hits",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^COX3$\"]",
+            "color": "#e63946"
+          },
+          {
             "caption": "Mine",
             "originalCaption": "rule:[\"CDS\",\"gene\",\"^COX1$\"]",
             "color": "#2a9d8f"
@@ -575,6 +580,11 @@
       ],
       "expected": {
         "entries": [
+          {
+            "caption": "Q",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^R$\"]",
+            "color": "#ff0000"
+          },
           {
             "caption": "Q",
             "originalCaption": "rule:[\"CDS\",\"gene\",\"^Q$\"]",
@@ -1280,6 +1290,91 @@
         "originalColors": {
           "CDS": "#54bcf8",
           "rule:[\"CDS\",\"product\",\"kinase\"]": "#54bcf8"
+        }
+      }
+    },
+    {
+      "name": "D-56: a row of two rule ids that joined no other row, renamed and dormant in the Legend: each id has the rename and the dormant record, so both rows keep them when a recolor splits the row",
+      "legend": {
+        "entries": [
+          {
+            "caption": "Mine",
+            "originalCaption": "Hits",
+            "color": "#e63946"
+          }
+        ],
+        "dormantEntries": [
+          {
+            "caption": "Hits",
+            "originalCaption": "Hits",
+            "color": "#e63946"
+          }
+        ],
+        "originalOrder": [
+          "Hits"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8"
+        }
+      },
+      "rules": [
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^ND1$",
+          "color": "#e63946",
+          "cap": "Hits"
+        },
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^COX3$",
+          "color": "#e63946",
+          "cap": "Hits"
+        }
+      ],
+      "rekeys": [
+        {
+          "fromKey": "Hits",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^ND1$\"]",
+            "rule:[\"CDS\",\"gene\",\"^COX3$\"]"
+          ],
+          "name": "Hits",
+          "kept": false
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "caption": "Mine",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^ND1$\"]",
+            "color": "#e63946"
+          },
+          {
+            "caption": "Mine",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^COX3$\"]",
+            "color": "#e63946"
+          }
+        ],
+        "dormantEntries": [
+          {
+            "caption": "Hits",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^ND1$\"]",
+            "color": "#e63946"
+          },
+          {
+            "caption": "Hits",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^COX3$\"]",
+            "color": "#e63946"
+          }
+        ],
+        "originalOrder": [
+          "rule:[\"CDS\",\"gene\",\"^ND1$\"]",
+          "rule:[\"CDS\",\"gene\",\"^COX3$\"]"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8"
         }
       }
     }

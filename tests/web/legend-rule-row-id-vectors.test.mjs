@@ -103,8 +103,9 @@ test('the v0.14.5 rule rows Session reads its Legend edits under the rule ids', 
   assert.deepEqual(Object.keys(/** @type {Fields} */ (legend.strokeOverrides)), [id('ND1'), id('COX3'), id('COX1'), 'rRNA']);
   assert.deepEqual(/** @type {Fields[]} */ (legend.deletedEntries).map((entry) => [entry.caption, entry.originalCaption]),
     [['Marker', id('ND4')], ['tRNA', 'tRNA'], ['tRNA', id('ND2')]]);
-  assert.deepEqual(/** @type {Fields[]} */ (legend.entries).slice(0, 5).map((entry) => [entry.caption, entry.originalCaption]),
-    [['Dark', id('ND5')], ['rRNA', 'rRNA'], ['Hits', id('ND1')], ['Hits', id('COX1')], ['fake rRNA', id('ND3')]]);
+  // A merged row's record is every member's (D-56).
+  assert.deepEqual(/** @type {Fields[]} */ (legend.entries).slice(0, 6).map((entry) => [entry.caption, entry.originalCaption]),
+    [['Dark', id('ND5')], ['rRNA', 'rRNA'], ['Hits', id('ND1')], ['Hits', id('COX3')], ['Hits', id('COX1')], ['fake rRNA', id('ND3')]]);
   const order = /** @type {Fields} */ (/** @type {Fields} */ (session.editorState).legend).originalOrder;
   assert.deepEqual(/** @type {string[]} */ (order).slice(0, 9), ['tRNA', id('ND2'), 'rRNA', id('ND1'), id('COX3'), id('COX1'), id('ND3'), id('ND4'), id('ND5')]);
 });

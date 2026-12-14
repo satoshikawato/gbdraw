@@ -4103,18 +4103,19 @@ def legend_edits_by_rule_row_id(
     """A Legend (a slice's, or its set's) with each row key of ``rekeys`` read
     as the ids of the rules that draw that row now (:func:`legend_rule_row_rekeys`).
 
-    A value keyed by the row (``colorOverrides``, ``strokeOverrides``,
-    ``originalColors``) goes to every id, as an edit of a merged row reaches
-    every member; a listed or dormant row is one record under the first id,
-    named by the rules' caption where it showed its key; a deleted row is a
-    record per id, so Restore brings back the whole row; the key lists
+    Every store writes the row's edits to each id, as an edit of a merged
+    row reaches every member, so the edits stay on each row when a recolor
+    splits it: a value keyed by the row (``colorOverrides``,
+    ``strokeOverrides``, ``originalColors``) goes to every id; a listed,
+    dormant or deleted row is a record per id, named by the rules' caption
+    where it showed its key (the Legend tab lists only the rows the shown
+    Result draws, so the copies are not listed twice); the key lists
     (``originalOrder``, ``addedCaptions``) list every id in its place. A row
-    whose caption also had its fill (``kept``) keeps its key first and has a
-    record of each store under its key and each id (D-53): the migration
-    cannot tell whether a renderer row joined it, so the edits reach the row
-    each rule draws and stay on both rows when a recolor splits them. A record or value already under
-    an id wins: each edit or entry that could not be placed so is dropped and
-    added to ``dropped``; other keys are left as they are.
+    whose caption also had its fill (``kept``) keeps its key first (D-53):
+    the migration cannot tell whether a renderer row joined it. A record or
+    value already under an id wins: each edit or entry that could not be
+    placed so is dropped and added to ``dropped``; other keys are left as
+    they are.
     """
 
     by_key = {rekey["fromKey"]: rekey for rekey in rekeys}
@@ -4158,9 +4159,7 @@ def legend_edits_by_rule_row_id(
             if not rekey:
                 listed.append(row)
                 continue
-            targets = _rule_row_targets(rekey)
-            targets = targets if rekey["kept"] or row_store == "deletedEntries" else targets[:1]
-            for target in targets:
+            for target in _rule_row_targets(rekey):
                 if target == key or target not in held:
                     listed.append(named(row, rekey, target))
                 elif dropped is not None:

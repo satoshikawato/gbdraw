@@ -722,11 +722,11 @@ def test_session_50_legend_edits_of_rule_rows_move_to_the_rule_row_ids() -> None
     hits_1 = {"originalStrokeColor": "gray", "originalStrokeWidth": 2, "strokeColor": "#8b0000", "strokeWidth": 3}
     hits_2 = {"originalStrokeColor": "gray", "originalStrokeWidth": 2, "strokeColor": "#000000", "strokeWidth": 2}
     rrna = {"originalStrokeColor": "gray", "originalStrokeWidth": 2, "strokeColor": "#006400", "strokeWidth": 1.5}
-    # A merged row's edit is every member's; the joined tRNA row keeps its own key beside its rule's.
+    # A merged row's edit and record are every member's (D-56); the joined tRNA row keeps its own key beside its rule's.
     assert legend["strokeOverrides"] == {nd1: hits_1, cox3: hits_1, cox1: hits_2, "rRNA": rrna}
     assert legend["colorOverrides"] == {}
     assert [(entry["caption"], entry["originalCaption"]) for entry in legend["entries"]] == [
-        ("Dark", nd5), ("rRNA", "rRNA"), ("Hits", nd1), ("Hits", cox1), ("fake rRNA", nd3),
+        ("Dark", nd5), ("rRNA", "rRNA"), ("Hits", nd1), ("Hits", cox3), ("Hits", cox1), ("fake rRNA", nd3),
         ("other proteins", "other proteins"), ("GC content", "GC content"),
         ("GC skew (+)", "GC skew (+)"), ("GC skew (-)", "GC skew (-)"),
     ]
