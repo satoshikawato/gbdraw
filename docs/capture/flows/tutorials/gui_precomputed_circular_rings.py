@@ -275,7 +275,7 @@ def capture_gui_precomputed_circular_rings(
             ("Circular comparison minimum bitscore", "50"),
             ("Circular comparison maximum e-value", "1e-5"),
             ("Circular comparison minimum identity", "40"),
-            ("Circular comparison minimum alignment length", "50"),
+            ("Minimum length for Circular comparisons", "50"),
             ("Circular comparison ring width", "18"),
             ("Circular comparison ring gap", "4"),
         ):

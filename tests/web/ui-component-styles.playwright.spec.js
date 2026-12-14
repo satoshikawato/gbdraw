@@ -360,7 +360,7 @@ for (const mode of ['circular', 'linear']) {
       await openAllDetails(page);
       await page.getByRole('group', { name: 'LOSAT Mode' }).getByRole('button', { name: 'LOSATP', exact: true }).click();
       await page.getByRole('combobox', { name: 'LOSATP mode' }).selectOption('collinear');
-      await page.getByLabel('Arrange linear records in rows', { exact: true }).check();
+      await page.getByLabel('Arrange in rows', { exact: true }).check();
     }
     await page.evaluate(() => { window.__GBDRAW_APP__.sessionSavePending = true; });
     await openAllDetails(page);

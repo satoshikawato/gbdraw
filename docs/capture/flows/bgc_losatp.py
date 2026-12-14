@@ -336,10 +336,10 @@ def _configure_losatp(
         "Linear comparison maximum e-value", exact=True
     ).fill("0.01")
     settings.get_by_label(
-        "Linear comparison minimum identity", exact=True
+        "Min identity (%) for Linear comparisons", exact=True
     ).fill("30")
     settings.get_by_label(
-        "Linear comparison minimum alignment length", exact=True
+        "Min length for Linear comparisons", exact=True
     ).fill("0")
 
     if mode == "collinear":

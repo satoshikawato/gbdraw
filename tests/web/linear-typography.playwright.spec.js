@@ -127,7 +127,7 @@ test('Linear Accession and Length resolve independent Auto modes from rendered r
   await expect(length.locator('option[value="auto"]')).toHaveText('Auto · Shown');
 
   await page.getByLabel('Advanced comparison and layout', { exact: true }).click();
-  await page.getByLabel('Arrange linear records in rows', { exact: true }).check();
+  await page.getByLabel('Arrange in rows', { exact: true }).check();
   const secondRow = page.getByLabel('Linear record row for sequence 2', { exact: true });
   await focusAfterHistoryCapture(page, secondRow);
   await secondRow.fill('1');
@@ -281,7 +281,7 @@ test('Auto disclosure names draft fields and navigates without changing Result o
     await page.getByTestId(`linear-genbank-${index}`).setInputFiles(genbankPath);
   }
   await page.getByLabel('Advanced comparison and layout', { exact: true }).click();
-  const enabled = page.getByLabel('Arrange linear records in rows', { exact: true });
+  const enabled = page.getByLabel('Arrange in rows', { exact: true });
   await enabled.check();
   const secondRow = page.getByLabel('Linear record row for sequence 2', { exact: true });
   await focusAfterHistoryCapture(page, secondRow);
