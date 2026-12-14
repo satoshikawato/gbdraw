@@ -3238,6 +3238,21 @@ test('a preset shows the notice for its rules that color no drawn feature, and n
   assert.equal(await u.s.actions.importSpecificRules('CDS\tgene\t.\t#123456\tAll\n'), 1);
   assert.equal(u.notices.length, 1, 'an import whose rules all color a feature shows no notice');
 }));
+// OV-4421: a preset may write several rows under one Legend name (COG writes a db_xref, a Dbxref and a note row per
+// category). Rows whose line would read the same, the same name and the same reasons, are one line with their count,
+// as the Legend draws one row per name; the notice still counts every rule. A row of that name with other reasons
+// keeps a line of its own.
+test('rows of one name and the same reasons are one notice line with their count; other reasons stay apart (OV-4421)', () => withDocument(async () => {
+  const u = unseenBulk();
+  await u.ready();
+  assert.equal(await u.s.actions.importSpecificRules('CDS\tgene\t^z$\t#123456\tTypo\nCDS\tgene\t^a$\t#123456\tTypo\n'
+    + 'CDS\tproduct\t^z$\t#123456\tTypo\nCDS\tnote\t^z$\t#123456\tTypo\nCDS\tgene\t^y$\t#123456\tOther\n'), 5);
+  assert.deepEqual(u.shown(), [['5 new color rules color no drawn feature:', [
+    'Each of the 3 rules "Typo": No drawn feature matches it.',
+    'The rule "Typo": 1 feature has its own color, which wins over every color rule.',
+    'The rule "Other": No drawn feature matches it.'
+  ], 'warning']]);
+}));
 test('no notice after an import while no Result is shown, for a batch, or while the shown table is not prepared (OV-4245)', () => withDocument(async () => {
   for (const results of [[], [{ name: 'one', content: 'a' }, { name: 'two', content: 'b' }]]) {
     const u = unseenBulk();

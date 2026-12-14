@@ -533,6 +533,19 @@ test('a preset applied after a rules file import lists its rules that color no d
     const count = await page.evaluate(async () => (await import('./js/state.js')).state.activeDrawing().manualSpecificRules.length);
     expect(count).toBeGreaterThan(1);
     await expect(notice).toContainText(`${count} new color rules color no drawn feature:`, { timeout: 120_000 });
+    // OV-4420: the notice shows its first lines and "and {count} more", which opens the rest, so the figure stays in
+    // view. OV-4421: COG writes three rows per category under one name, and rows whose lines read the same are one line.
+    const limit = await page.evaluate(async () => (await import('./js/components.js')).NOTICE_LINE_LIMIT);
+    const lines = notice.locator('li');
+    await expect(lines.filter({ visible: true })).toHaveCount(limit - 1);
+    const total = await lines.count();
+    expect(total).toBeLessThan(count);
+    await expect(notice.getByText('Each of the 3 rules "Transcription": No drawn feature matches it.')).toHaveCount(1);
+    expect((await notice.boundingBox()).height).toBeLessThan(250);
+    const more = notice.locator('[data-notice-lines-rest] > summary');
+    await expect(more).toHaveText(`and ${total - limit + 1} more`);
+    await more.click();
+    await expect(lines.filter({ visible: true })).toHaveCount(total);
     expect(page.externalRequests).toEqual([]);
   } finally {
     await page.context().close();

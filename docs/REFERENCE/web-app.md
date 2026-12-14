@@ -386,7 +386,9 @@ either dialog saves nothing. When the download starts, a notice above the Result
 names the file. **Load Session** accepts `.gbdraw` and `.zip` Session files
 and older `.gbdraw-session.json` and `.gbdraw-session.json.gz` files (`.json`,
 `.gz`); after a load, the notice names the loaded file
-and lists any warnings about older Session content. Dismiss the notice with its
+and lists any warnings about older Session content. A notice with more than
+four warnings shows the first three and a line such as **and 2 more**, which
+opens the rest, so the figure stays in view. Dismiss the notice with its
 close button; the next notice replaces it. Generate keeps it, since it describes
 the loaded Session; **Reset Settings** and a switch between Circular and Linear
 clear it. Popups open below the notice while it is in the upper half of the window, so it stays readable. On gbdraw.app, **Load example** in the header
@@ -2240,7 +2242,9 @@ features once what wins over it is gone. **Cancel** (or Escape) writes nothing:
 an added rule stays in the form, and an edited field shows the rule's value
 again. Each choice is one **Undo** step; **Cancel** records none. A **Specific
 rules file** or a **Preset scheme** is written without asking; then one notice
-lists each of its rules that colors no drawn feature, with the reasons. The
+lists each of its rules that colors no drawn feature, with the reasons. Rules of
+one name with the same reasons share one line, which gives their number, and a
+long list shows its first lines and opens the rest on request. The
 question and the notice need one shown Result: with no Result, or a batch of
 Results, nothing asks.
 

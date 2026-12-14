@@ -241,18 +241,32 @@ const unseenRuleQuestion = (unseen, rule, write) => {
   };
 };
 // The notice after a rules TSV import or a preset (Owner D-429 Q1 = C): each rule it brought that colors no drawn
-// feature, with its reasons.
+// feature, with its reasons. Rules whose lines would read the same, one name and the same reasons, are one line with
+// their count (OV-4421: COG writes a db_xref, a Dbxref and a note row per category), as the Legend draws one row per
+// name; the heading counts every rule.
 /**
  * @param {{ unseen: UnseenRule<Partial<SpecificColorRule>>, rule: Partial<SpecificColorRule> }[]} found
  * @returns {NoticeRequest}
  */
-const unseenRulesNotice = (found) => ({
-  text: () => tn(found.length, '{count} new color rule colors no drawn feature:', '{count} new color rules color no drawn feature:'),
-  items: found.map(({ unseen, rule }) => () => t('The rule "{name}": {reasons}', {
-    name: ruleName(rule), reasons: joinSentences(...unseenRuleReasons(unseen).map((reason) => reason()))
-  })),
-  tone: 'warning'
-});
+const unseenRulesNotice = (found) => {
+  /** @type {Map<string, { name: string, reasons: Wording, count: number }>} The lines by what they read, in order. */
+  const lines = new Map();
+  for (const { unseen, rule } of found) {
+    const name = ruleName(rule);
+    /** @type {Wording} */
+    const reasons = () => joinSentences(...unseenRuleReasons(unseen).map((reason) => reason()));
+    const key = `${name}\u0000${reasons()}`;
+    const line = lines.get(key);
+    if (line) line.count += 1;
+    else lines.set(key, { name, reasons, count: 1 });
+  }
+  return {
+    text: () => tn(found.length, '{count} new color rule colors no drawn feature:', '{count} new color rules color no drawn feature:'),
+    items: [...lines.values()].map(({ name, reasons, count }) => () => tn(count, 'The rule "{name}": {reasons}',
+      'Each of the {count} rules "{name}": {reasons}', { name, reasons: reasons() })),
+    tone: 'warning'
+  };
+};
 
 /**
  * What a write that asks or tells when its rule is not shown reads (`unseenRowReader`).
