@@ -23,9 +23,24 @@ RELEASE_PREFIX = (
 )
 
 
-def _git(*args: str, cwd: Path, data: bytes | None = None) -> str:
+def _git_env(**extra: str) -> dict[str, str]:
+    """The environment of the tests' git calls: a fixed identity, no user or system config."""
+
+    return {
+        **os.environ,
+        "GIT_AUTHOR_NAME": "t",
+        "GIT_AUTHOR_EMAIL": "t@example.com",
+        "GIT_COMMITTER_NAME": "t",
+        "GIT_COMMITTER_EMAIL": "t@example.com",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1",
+        **extra,
+    }
+
+
+def _git(*args: str, cwd: Path, data: bytes | None = None, env: dict[str, str] | None = None) -> str:
     return subprocess.run(
-        ["git", *args], cwd=cwd, input=data, capture_output=True, check=True
+        ["git", *args], cwd=cwd, input=data, capture_output=True, check=True, env=env or _git_env()
     ).stdout.decode().strip()
 
 
@@ -622,17 +637,9 @@ def _commit(repo: Path, manifest: str, when: datetime, message: str) -> str:
     path = repo / "gbdraw/web/gallery/artifact-manifest.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(manifest, encoding="utf-8")
-    env = {
-        **os.environ,
-        "GIT_AUTHOR_DATE": stamp,
-        "GIT_COMMITTER_DATE": stamp,
-        "GIT_AUTHOR_NAME": "t",
-        "GIT_AUTHOR_EMAIL": "t@example.com",
-        "GIT_COMMITTER_NAME": "t",
-        "GIT_COMMITTER_EMAIL": "t@example.com",
-    }
-    subprocess.run(["git", "add", "-A"], cwd=repo, check=True, env=env)
-    subprocess.run(["git", "commit", "-q", "-m", message], cwd=repo, check=True, env=env)
+    env = _git_env(GIT_AUTHOR_DATE=stamp, GIT_COMMITTER_DATE=stamp)
+    _git("add", "-A", cwd=repo, env=env)
+    _git("commit", "-q", "-m", message, cwd=repo, env=env)
     return _git("rev-parse", "HEAD", cwd=repo)
 
 
