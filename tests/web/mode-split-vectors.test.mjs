@@ -254,7 +254,14 @@ test('Load keeps each renamed row\'s Session 44 Legend color on its row', async 
   legend.entries[2] = { ...legend.entries[2], caption: 'Z', originalCaption: 'tRNA_RENAMED' };
   legend.colorOverrides = { tRNA_RENAMED: '#ff0000', Z: '#0000ff' };
   await loadedOf({ input: session });
-  assert.deepEqual({ ...modeDrawing(state, 'linear').legendColorOverrides }, { CDS: '#ff0000', tRNA_RENAMED: '#0000ff' });
+  // The tRNA_RENAMED row is the row of two tRNA hash rules whose caption also had their fill: its color stays
+  // under the caption and goes to each rule's id (D-53), as an edit of a merged row reaches every member.
+  assert.deepEqual({ ...modeDrawing(state, 'linear').legendColorOverrides }, {
+    CDS: '#ff0000',
+    tRNA_RENAMED: '#0000ff',
+    'rule:["tRNA","hash","f571eb983"]': '#0000ff',
+    'rule:["tRNA","hash","f88047061"]': '#0000ff'
+  });
 });
 
 for (const vector of VECTORS.cases) {

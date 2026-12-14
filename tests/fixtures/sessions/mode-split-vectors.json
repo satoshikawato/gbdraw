@@ -4231,7 +4231,9 @@
         "/modes/linear/editorState/legend/strokeOverrides/tRNA_RENAMED/strokeColor": "#333333",
         "/modes/linear/editorState/legend/strokeOverrides/tRNA_RENAMED/strokeWidth": 1.5,
         "/modes/linear/editorState/legend/addedCaptions": [
-          "tRNA_RENAMED"
+          "tRNA_RENAMED",
+          "rule:[\"tRNA\",\"hash\",\"f571eb983\"]",
+          "rule:[\"tRNA\",\"hash\",\"f88047061\"]"
         ],
         "/modes/linear/features/featureColorOverrides": {
           "linear-seq-ef7a0f8d-dab1-4f47-8f0d-dc1d649be659\u0000f571eb983": {
