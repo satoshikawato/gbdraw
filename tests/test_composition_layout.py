@@ -434,7 +434,8 @@ def test_overlay_reports_initial_conflicts_then_moves_within_quadrant() -> None:
     legend = _bounds(plan, "legend")
     assert plan.overlay_conflict_indices == (1,)
     assert plan.overlay_resolution is OverlayResolution.SHIFTED
-    assert legend == Aabb(16, 54, 36, 74)
+    # At the corner's height, just right of the obstacle in its row.
+    assert legend == Aabb(54, 16, 74, 36)
     assert 0.5 * (legend.min_x + legend.max_x) <= 0.5 * (
         plan.primary_bounds.min_x + plan.primary_bounds.max_x
     )
@@ -447,6 +448,24 @@ def test_overlay_reports_initial_conflicts_then_moves_within_quadrant() -> None:
         not legend.intersects(obstacle, clearance=8)
         for obstacle in translated_obstacles
     )
+
+
+def test_corner_legend_slides_to_the_obstacle_edge_that_rounding_would_cross() -> None:
+    """OV-4445: 348.122 - 8 - 54.071 puts the Legend's right edge one ulp past 340.122, the obstacle's
+    padded edge; the slide used to skip that spot and stop at the middle of the primary."""
+    from gbdraw.layout.composition import _place_overlay_legend
+
+    obstacles = (Aabb(370, 0, 390, 20), Aabb(348.122, 10, 360, 30))
+    legend = _item("legend", Aabb(0, 0, 54.071, 40))
+    working, conflicts, resolution = _place_overlay_legend(
+        Aabb(0, 0, 400, 300), legend, LegendPlacement.UPPER_RIGHT, obstacles, DEFAULT_COMPOSITION_SPACING
+    )
+    bounds = working.bounds
+    assert resolution is OverlayResolution.SHIFTED
+    assert conflicts == (0, 1)
+    assert bounds.min_y == 0
+    assert 348.122 - 8 - 1e-9 <= bounds.max_x <= 348.122 - 8
+    assert not any(bounds.intersects(obstacle, clearance=8) for obstacle in obstacles)
 
 
 def test_overlay_canvas_growth_fallback_is_exact_and_deterministic() -> None:
@@ -476,14 +495,15 @@ def test_overlay_canvas_growth_fallback_is_exact_and_deterministic() -> None:
         (LegendPlacement.LOWER_RIGHT, TitlePlacement.BOTTOM),
     ],
 )
-def test_title_moves_outward_of_a_corner_legend_grown_onto_its_side(
+def test_corner_legend_that_grows_the_canvas_stays_off_the_titles_side(
     legend_placement: LegendPlacement,
     title_placement: TitlePlacement,
 ) -> None:
-    """A title that meets the Legend's final bounds stacks outside it, whatever the Legend placement."""
+    """A corner Legend with no room inside goes beside the primary at its corner's height, even where growing the
+    canvas vertically would add less area, so the title on its side keeps its gap from the primary (PD-OI-2224)."""
     plan = plan_composition(
         CompositionRequest(
-            # Taller than wide, so growing the canvas vertically adds less area.
+            # Taller than wide: the canvas growth fallback used to put the Legend above or below it.
             primary=_item("primary", Aabb(0, 0, 40, 60)),
             legend=_item("legend", Aabb(0, 0, 20, 20)),
             legend_placement=legend_placement,
@@ -496,14 +516,19 @@ def test_title_moves_outward_of_a_corner_legend_grown_onto_its_side(
     legend = _bounds(plan, "legend")
     title = _bounds(plan, "title")
     assert plan.overlay_resolution is OverlayResolution.CANVAS_GROWTH
-    assert not title.intersects(legend)
-    if title_placement is TitlePlacement.TOP:
-        assert primary.min_y - legend.max_y == 8.0
-        assert legend.min_y - title.max_y == 20.0
+    if legend_placement in {LegendPlacement.UPPER_LEFT, LegendPlacement.LOWER_LEFT}:
+        assert primary.min_x - legend.max_x == 8.0
     else:
-        assert legend.min_y - primary.max_y == 8.0
-        assert title.min_y - legend.max_y == 20.0
-    assert title.min_x + title.max_x == primary.min_x + primary.max_x
+        assert legend.min_x - primary.max_x == 8.0
+    if title_placement is TitlePlacement.TOP:
+        assert legend.min_y == primary.min_y
+        assert primary.min_y - title.max_y == 20.0
+    else:
+        assert legend.max_y == primary.max_y
+        assert title.min_y - primary.max_y == 20.0
+    assert not title.intersects(legend)
+    # The primary, the title and its gap, and the edge padding: nothing for the Legend.
+    assert plan.canvas_bounds.height == primary.height + 10.0 + 20.0 + 32.0
 
 
 def test_title_keeps_its_gap_from_the_primary_when_a_corner_legend_stays_inside() -> None:
@@ -628,7 +653,7 @@ _OVERLAY_PLACEMENTS = (
 
 
 def test_overlay_search_keeps_the_recorded_placements() -> None:
-    """1,200 seeded cases, digest and counts recorded at the base (a86dd2d74)."""
+    """1,200 seeded cases, digest and counts recorded when the corner Legend began to keep its height (PD-OI-2224)."""
 
     import hashlib
 
@@ -659,8 +684,11 @@ def test_overlay_search_keeps_the_recorded_placements() -> None:
     assert digest == _RECORDED_OVERLAY_DIGEST
 
 
-_RECORDED_OVERLAY_COUNTS = {"anchored": 166, "shifted": 312, "canvas_growth": 722}
-_RECORDED_OVERLAY_DIGEST = "cd380979bdce475bc26eff992fd51e9fea8e92cfc133916fd54ccec5b767b672"
+# Before PD-OI-2224: shifted 312, canvas_growth 722. The 159 Legends that slid off their corner's height
+# have no free spot in their row and grow the canvas sideways; every other growth stops at the obstacle
+# edge nearest the corner, and 5 slides reach the obstacle edge that one-ulp rounding used to skip (OV-4445).
+_RECORDED_OVERLAY_COUNTS = {"anchored": 166, "shifted": 153, "canvas_growth": 881}
+_RECORDED_OVERLAY_DIGEST = "2ceb515cc940e1c092dd1bf6287f0ce20aaaf33e5d1e30a2d6424c5c42e2f701"
 
 
 def test_overlay_search_tests_each_obstacle_once_per_placement(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -692,3 +720,64 @@ def test_overlay_search_tests_each_obstacle_once_per_placement(monkeypatch: pyte
         assert resolution is OverlayResolution.CANVAS_GROWTH
         assert conflicts
         assert calls <= len(obstacles)
+
+
+def _corner_height_cases() -> list[tuple[CompositionItem, CompositionItem, LegendPlacement, tuple[Aabb, ...]]]:
+    """Seeded requests shaped like Circular figures: every obstacle inside the primary, Legends up to 1.3 times it."""
+    import random
+
+    rnd = random.Random(20261214)
+    cases = []
+    for _trial in range(400):
+        min_x, min_y = rnd.uniform(-40.0, 60.0), rnd.uniform(-40.0, 60.0)
+        width, height = rnd.uniform(80.0, 1200.0), rnd.uniform(80.0, 1200.0)
+        primary = Aabb(min_x, min_y, min_x + width, min_y + height)
+        legend_x, legend_y = rnd.uniform(-20.0, 20.0), rnd.uniform(-20.0, 20.0)
+        legend = Aabb(
+            legend_x, legend_y, legend_x + rnd.uniform(10.0, 1.3 * width), legend_y + rnd.uniform(10.0, 1.3 * height)
+        )
+        obstacles = [primary] if rnd.random() < 0.3 else []
+        for _ in range(rnd.randint(0, 30)):
+            x = rnd.uniform(min_x, primary.max_x - 1.0)
+            y = rnd.uniform(min_y, primary.max_y - 1.0)
+            obstacles.append(
+                Aabb(x, y, min(primary.max_x, x + rnd.uniform(1.0, 0.4 * width)),
+                     min(primary.max_y, y + rnd.uniform(1.0, 0.2 * height)))
+            )
+        placement = rnd.choice(_OVERLAY_PLACEMENTS)
+        cases.append((_item("primary", primary), _item("legend", legend), placement, tuple(obstacles)))
+    return cases
+
+
+def test_corner_legend_keeps_its_corner_height_in_every_case() -> None:
+    """A corner Legend's top stays on the primary's top (upper corners) or its bottom on the primary's bottom (lower
+    corners); it moves only sideways, clear of every obstacle (PD-OI-2224)."""
+    clearance = DEFAULT_COMPOSITION_SPACING.overlay_clearance_px
+    for primary, legend, placement, obstacles in _corner_height_cases():
+        plan = plan_composition(
+            CompositionRequest(
+                primary=primary, legend=legend, legend_placement=placement, overlay_obstacles=obstacles
+            )
+        )
+        box = _bounds(plan, "legend")
+        frame = plan.primary_bounds
+        if placement in {LegendPlacement.UPPER_LEFT, LegendPlacement.UPPER_RIGHT}:
+            assert box.min_y == pytest.approx(frame.min_y, abs=1e-9), (placement, plan.overlay_resolution)
+        else:
+            assert box.max_y == pytest.approx(frame.max_y, abs=1e-9), (placement, plan.overlay_resolution)
+        # The final frame's translation can round an exact clearance by an ulp.
+        assert not any(box.intersects(obstacle, clearance=clearance - 1e-9) for obstacle in plan.overlay_obstacles)
+        if plan.overlay_resolution is OverlayResolution.CANVAS_GROWTH:
+            # Out only as far as needed: the canvas grows on the Legend's side alone.
+            if placement in {LegendPlacement.UPPER_LEFT, LegendPlacement.LOWER_LEFT}:
+                assert box.min_x < frame.min_x and box.max_x <= frame.max_x
+            else:
+                assert box.max_x > frame.max_x and box.min_x >= frame.min_x
+
+
+@pytest.mark.parametrize("obstacle", [Aabb(5.0, 20.0, 50.0, 60.0), Aabb(60.0, 90.0, 120.0, 101.0)])
+def test_request_rejects_an_overlay_obstacle_outside_the_primary(obstacle: Aabb) -> None:
+    """The corner Legend's outward search counts on every obstacle lying inside the primary box, which the Circular
+    assembler guarantees (its primary box is the union of the record and its obstacles)."""
+    with pytest.raises(ValueError, match="inside the primary"):
+        _request(overlay_obstacles=(Aabb(20.0, 30.0, 40.0, 50.0), obstacle))

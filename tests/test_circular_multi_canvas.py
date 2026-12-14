@@ -4264,15 +4264,48 @@ def _boxes_overlap(
 
 
 @pytest.mark.circular
+@pytest.mark.parametrize(
+    ("track_type", "corner"),
+    [("spreadout", "upper_left"), ("middle", "lower_left"), ("tuckin", "upper_right"), ("middle", "lower_right")],
+)
+def test_corner_legend_keeps_its_corner_height_on_a_real_figure(
+    tmp_path: Path, track_type: str, corner: str
+) -> None:
+    """Lambda without labels: the Legend does not fit beside the ring in its corner, so it moves sideways at the
+    corner's height and the canvas grows sideways, never above or below the circle (PD-OI-2224)."""
+    output = tmp_path / "lambda"
+    circular_cli_module.circular_main(
+        ["--gbk", "tests/test_inputs/NC_001416.gb", "--track_type", track_type, "-l", corner,
+         "-f", "svg", "-o", str(output)]
+    )
+    root = ET.parse(f"{output}.svg").getroot()
+    metadata = _composition_metadata(root)
+    primary = _composition_item_bounds(metadata, "primary")
+    legend = _composition_item_bounds(metadata, "legend")
+    if corner.startswith("upper"):
+        assert legend[1] == pytest.approx(primary[1])
+    else:
+        assert legend[3] == pytest.approx(primary[3])
+    clearance = DEFAULT_COMPOSITION_SPACING.overlay_clearance_px
+    for obstacle in metadata["overlayObstacles"]:
+        box = (obstacle["x"], obstacle["y"], obstacle["x"] + obstacle["width"], obstacle["y"] + obstacle["height"])
+        grown = (box[0] - clearance, box[1] - clearance, box[2] + clearance, box[3] + clearance)
+        assert not _boxes_overlap(legend, grown), f"Legend {legend} within {clearance} px of {box}"
+    edge = DEFAULT_COMPOSITION_SPACING.edge_padding_px
+    assert float(root.attrib["height"].removesuffix("px")) == pytest.approx(primary[3] - primary[1] + 2 * edge)
+
+
+@pytest.mark.circular
 @pytest.mark.parametrize("grid", [False, True], ids=["single", "grid-3"])
 @pytest.mark.parametrize(
     ("corner", "title_position"),
     [("upper_left", "top"), ("lower_right", "bottom")],
 )
-def test_title_clears_a_corner_legend_grown_onto_its_side(
+def test_title_keeps_its_gap_when_a_corner_legend_moves_sideways(
     corner: str, title_position: str, grid: bool
 ) -> None:
-    """A corner Legend that the planner moved above or below the records keeps the title outside it (OV-1605)."""
+    """A corner Legend with no room in its corner moves sideways at its corner's height, never onto the title's side,
+    so the title keeps its gap from the records and stays clear of the Legend (OV-1605, PD-OI-2224)."""
     names = ("NC_001416.gb", "NC_005856.1.gb", "NC_005859.1.gb") if grid else ("NC_001416.gb",)
     records = [next(SeqIO.parse(Path("tests/test_inputs") / name, "genbank")) for name in names]
     # A 20 px Legend is too large for the records' corner, so the planner grows the canvas for it.
@@ -4301,11 +4334,16 @@ def test_title_clears_a_corner_legend_grown_onto_its_side(
     legend = _composition_item_bounds(metadata, "legend")
     title = _composition_item_bounds(metadata, "title")
 
-    # The planner grew the canvas on the title's side for the Legend.
-    assert legend[3] <= primary[1] if title_position == "top" else primary[3] <= legend[1]
+    if title_position == "top":
+        assert legend[1] == pytest.approx(primary[1])
+        gap = primary[1] - title[3]
+    else:
+        assert legend[3] == pytest.approx(primary[3])
+        gap = title[1] - primary[3]
+    # The Legend does not fit inside the records' corner, so the canvas grew sideways for it.
+    assert legend[0] < primary[0] if corner.endswith("left") else legend[2] > primary[2]
+    assert gap == pytest.approx(DEFAULT_COMPOSITION_SPACING.title_gap_px)
     assert not _boxes_overlap(title, legend), f"title {title} overlaps the Legend {legend}"
-    gap = legend[1] - title[3] if title_position == "top" else title[1] - legend[3]
-    assert gap == pytest.approx(DEFAULT_COMPOSITION_SPACING.stack_gap_px)
 
 
 @pytest.mark.circular

@@ -227,6 +227,7 @@ assert.deepEqual(stackedPlan.placements.legend.finalBounds, { x: 51, y: 56, widt
 assert.deepEqual(stackedPlan.placements.title.finalBounds, { x: 36, y: 16, width: 60, height: 20 });
 assert.deepEqual([stackedPlan.width, stackedPlan.height], [132, 196]);
 
+// A corner Legend keeps its corner's height (PD-OI-2224): it slides sideways past the obstacle in its row.
 const overlayPlan = planComposition({
   primaryBounds: { x: 0, y: 0, width: 100, height: 100 },
   legendBounds: { x: 0, y: 0, width: 20, height: 20 },
@@ -235,8 +236,17 @@ const overlayPlan = planComposition({
   spacing: compositionSpacing,
   overlayPolicy
 });
-assert.equal(overlayPlan.placements.legend.finalBounds.x, 16);
-assert.equal(overlayPlan.placements.legend.finalBounds.y, 54);
+assert.deepEqual(overlayPlan.placements.legend.finalBounds, { x: 54, y: 16, width: 20, height: 20 });
+const lowerOverlayPlan = planComposition({
+  primaryBounds: { x: 0, y: 0, width: 100, height: 100 },
+  legendBounds: { x: 0, y: 0, width: 20, height: 20 },
+  legendSide: 'lower_right',
+  overlayObstacles: [{ x: 70, y: 70, width: 30, height: 30 }],
+  spacing: compositionSpacing,
+  overlayPolicy
+});
+assert.deepEqual(lowerOverlayPlan.placements.legend.finalBounds, { x: 58, y: 96, width: 20, height: 20 });
+// The quadrant boundary leaves no room past the obstacle, so the Legend moves outward at its height.
 const narrowQuadrantOverlayPlan = planComposition({
   primaryBounds: { x: 0, y: 0, width: 100, height: 100 },
   legendBounds: { x: 0, y: 0, width: 20, height: 20 },
@@ -246,67 +256,50 @@ const narrowQuadrantOverlayPlan = planComposition({
   overlayPolicy: { ...overlayPolicy, quadrantBoundaryRatio: 0.25 }
 });
 assert.equal(narrowQuadrantOverlayPlan.width, 160);
+assert.equal(narrowQuadrantOverlayPlan.height, 132);
 assert.deepEqual(narrowQuadrantOverlayPlan.placements.primary.finalBounds, {
   x: 44, y: 16, width: 100, height: 100
 });
-const candidateOrderArguments = {
-  primaryBounds: { x: 0, y: 0, width: 100, height: 100 },
-  legendBounds: { x: 0, y: 0, width: 20, height: 20 },
-  legendSide: 'upper_left',
-  overlayObstacles: [{ x: 0, y: 0, width: 10, height: 20 }],
-  spacing: compositionSpacing
+assert.deepEqual(narrowQuadrantOverlayPlan.placements.legend.finalBounds, { x: 16, y: 16, width: 20, height: 20 });
+// The recorded score orders no longer choose anything: with the height fixed, every order is the distance from
+// the corner, so permuted orders place the Legend where Python's do.
+const permutedOrders = {
+  ...overlayPolicy,
+  candidateScoreOrder: ['xAnchorDistance', 'yAnchorDistance', 'totalAnchorDistance', 'nearEdgeX', 'nearEdgeY'],
+  canvasGrowthCandidateOrder: ['vertical', 'horizontal'],
+  canvasGrowthScoreOrder: ['addedExtent', 'addedArea', 'candidateOrder']
 };
-const pythonOrderedCandidatePlan = planComposition({
-  ...candidateOrderArguments,
-  overlayPolicy
-});
-assert.deepEqual(pythonOrderedCandidatePlan.placements.legend.finalBounds, {
-  x: 34, y: 16, width: 20, height: 20
-});
-const xDistanceFirstCandidatePlan = planComposition({
-  ...candidateOrderArguments,
-  overlayPolicy: {
-    ...overlayPolicy,
-    candidateScoreOrder: [
-      'xAnchorDistance',
-      'yAnchorDistance',
-      'totalAnchorDistance',
-      'nearEdgeX',
-      'nearEdgeY'
-    ]
-  }
-});
-assert.deepEqual(xDistanceFirstCandidatePlan.placements.legend.finalBounds, {
-  x: 16, y: 44, width: 20, height: 20
-});
+for (const overlayObstacles of [
+  [{ x: 0, y: 0, width: 10, height: 20 }],
+  [{ x: 0, y: 0, width: 100, height: 10 }]
+]) {
+  const orderArguments = {
+    primaryBounds: { x: 0, y: 0, width: 100, height: 100 },
+    legendBounds: { x: 0, y: 0, width: 20, height: 20 },
+    legendSide: 'upper_left',
+    overlayObstacles,
+    spacing: compositionSpacing
+  };
+  const permuted = planComposition({ ...orderArguments, overlayPolicy: permutedOrders });
+  const recorded = planComposition({ ...orderArguments, overlayPolicy });
+  assert.deepEqual(
+    [permuted.placements, permuted.width, permuted.height],
+    [recorded.placements, recorded.width, recorded.height]
+  );
+}
+assert.deepEqual(
+  planComposition({
+    primaryBounds: { x: 0, y: 0, width: 100, height: 100 },
+    legendBounds: { x: 0, y: 0, width: 20, height: 20 },
+    legendSide: 'upper_left',
+    overlayObstacles: [{ x: 0, y: 0, width: 10, height: 20 }],
+    spacing: compositionSpacing,
+    overlayPolicy
+  }).placements.legend.finalBounds,
+  { x: 34, y: 16, width: 20, height: 20 }
+);
 
-const growthArguments = {
-  primaryBounds: { x: 0, y: 0, width: 40, height: 40 },
-  legendBounds: { x: 0, y: 0, width: 20, height: 20 },
-  legendSide: 'upper_left',
-  overlayObstacles: [{ x: 0, y: 0, width: 40, height: 40 }],
-  spacing: compositionSpacing
-};
-const horizontalFirstGrowth = planComposition({
-  ...growthArguments,
-  overlayPolicy
-});
-assert.deepEqual(horizontalFirstGrowth.placements.primary.finalBounds, {
-  x: 44, y: 16, width: 40, height: 40
-});
-const verticalFirstGrowth = planComposition({
-  ...growthArguments,
-  overlayPolicy: {
-    ...overlayPolicy,
-    canvasGrowthCandidateOrder: ['vertical', 'horizontal']
-  }
-});
-assert.deepEqual(verticalFirstGrowth.placements.primary.finalBounds, {
-  x: 16, y: 44, width: 40, height: 40
-});
-assert.deepEqual(verticalFirstGrowth.placements.legend.finalBounds, {
-  x: 16, y: 16, width: 20, height: 20
-});
+// No room in the corner's row: the canvas grows sideways, even where growing it upward would add less area.
 const growthScoreArguments = {
   primaryBounds: { x: 0, y: 0, width: 100, height: 10 },
   legendBounds: { x: 0, y: 0, width: 20, height: 20 },
@@ -314,23 +307,25 @@ const growthScoreArguments = {
   overlayObstacles: [{ x: 0, y: 0, width: 100, height: 10 }],
   spacing: compositionSpacing
 };
-const minimumAreaGrowth = planComposition({
+const sidewaysGrowth = planComposition({
   ...growthScoreArguments,
   overlayPolicy
 });
-assert.deepEqual(minimumAreaGrowth.placements.primary.finalBounds, {
+assert.deepEqual(sidewaysGrowth.placements.primary.finalBounds, {
   x: 44, y: 16, width: 100, height: 10
 });
-const minimumExtentGrowth = planComposition({
-  ...growthScoreArguments,
-  overlayPolicy: {
-    ...overlayPolicy,
-    canvasGrowthScoreOrder: ['addedExtent', 'addedArea', 'candidateOrder']
-  }
+assert.deepEqual(sidewaysGrowth.placements.legend.finalBounds, { x: 16, y: 16, width: 20, height: 20 });
+// The Legend leaves the primary only as far as the obstacles in its row need.
+const partialGrowth = planComposition({
+  primaryBounds: { x: 0, y: 0, width: 200, height: 120 },
+  legendBounds: { x: 0, y: 0, width: 50, height: 30 },
+  legendSide: 'upper_right',
+  overlayObstacles: [{ x: 40, y: 25, width: 120, height: 70 }, { x: 150, y: 0, width: 20, height: 10 }],
+  spacing: compositionSpacing,
+  overlayPolicy
 });
-assert.deepEqual(minimumExtentGrowth.placements.primary.finalBounds, {
-  x: 16, y: 44, width: 100, height: 10
-});
+assert.deepEqual(partialGrowth.placements.legend.finalBounds, { x: 194, y: 16, width: 50, height: 30 });
+assert.equal(partialGrowth.width, 260);
 
 {
   const { svg, primaryA, primaryB, legend, title } = schemaOneSvg();
