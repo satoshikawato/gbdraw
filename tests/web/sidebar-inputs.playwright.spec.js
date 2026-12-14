@@ -93,12 +93,16 @@ for (const viewport of [{ width: 1600, height: 1000 }, { width: 390, height: 844
       await expect(action.locator('option:checked')).toHaveText(text);
       expect(await missingWidth(), `px missing to show "${text}"`).toBe(0);
     }
-    // Record ID, Feature Type and Qualifier share the first line in thirds.
+    // Record ID, Feature Type and Qualifier share the first line in thirds of
+    // their `.field-pairs` row (each field's own cell is not the line).
     const shares = await page.evaluate(() => ['record ID', 'feature type', 'qualifier'].map((name) => {
       const field = /** @type {HTMLElement} */ (document.querySelector(`[aria-label="Visibility rule 1 ${name}"]`));
-      return field.getBoundingClientRect().width / /** @type {HTMLElement} */ (field.parentElement).getBoundingClientRect().width;
+      const row = /** @type {HTMLElement} */ (field.closest('.field-pairs'));
+      const box = field.getBoundingClientRect();
+      return { share: box.width / row.getBoundingClientRect().width, top: Math.round(box.top) };
     }));
-    for (const share of shares) expect(share, 'a third of the line').toBeGreaterThan(0.3);
+    for (const { share } of shares) expect(share, 'a third of the line').toBeGreaterThan(0.3);
+    expect(new Set(shares.map(({ top }) => top)).size, 'one line').toBe(1);
   });
 }
 
