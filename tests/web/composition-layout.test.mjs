@@ -16,6 +16,7 @@ import {
   replanCompositionMetadata,
   resetCompositionUserDeltas
 } from '../../gbdraw/web/js/app/legend-layout/composition-actions.js';
+import { planLegendComposition } from '../../gbdraw/web/js/services/legend-layout.js';
 import {
   prependTranslate,
   readLeadingTranslate,
@@ -330,6 +331,79 @@ const minimumExtentGrowth = planComposition({
 assert.deepEqual(minimumExtentGrowth.placements.primary.finalBounds, {
   x: 16, y: 44, width: 100, height: 10
 });
+
+// A primary whose edges are not integers, with the record box as its only
+// obstacle (a figure without labels): just past its left and top edges, the
+// Legend's far edge rounds one ulp into the clearance. The Legend still goes
+// beside the primary, as Python puts it (OV-4183).
+{
+  const fractionalPrimary = {
+    minX: 42.87394635142861, minY: 42.19558856726552, maxX: 882.3421049806221, maxY: 881.6637471964591
+  };
+  const plan = planLegendComposition({
+    primary: fractionalPrimary,
+    legend: { minX: 0.0, minY: -10.0, maxX: 291.0790767122064, maxY: 318.00895314042697 },
+    legendSide: 'upper_left',
+    overlayObstacles: [fractionalPrimary],
+    spacing: compositionSpacing,
+    overlayPolicy
+  });
+  assert.equal(plan.overlayResolution, 'canvas_growth');
+  assert.deepEqual(plan.canvas, { minX: 0.0, minY: 0.0, maxX: 1170.5472353414, maxY: 871.4681586291936 });
+  const legend = plan.placements.find((placement) => placement.role === 'legend').finalBounds;
+  const primary = plan.placements.find((placement) => placement.role === 'primary').finalBounds;
+  assert.deepEqual(legend, { minX: 16.0, minY: 16.0, maxX: 307.0790767122064, maxY: 344.00895314042697 });
+  assert.ok(primary.minX - legend.maxX >= 8.0 && primary.minX - legend.maxX <= 8.0 + 1e-9);
+}
+
+// Every corner Legend beside a primary that is its only obstacle is placed,
+// clear of it (OV-4183; seeded, as the Python fuzz in test_composition_layout.py).
+{
+  let seed = 4183;
+  const random = () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let value = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
+    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+  };
+  const uniform = (low, high) => low + (high - low) * random();
+  for (let trial = 0; trial < 400; trial += 1) {
+    const minX = uniform(-60.0, 60.0);
+    const minY = uniform(-60.0, 60.0);
+    const primary = { minX, minY, maxX: minX + uniform(80.0, 1200.0), maxY: minY + uniform(80.0, 1200.0) };
+    const localX = uniform(-20.0, 20.0);
+    const localY = uniform(-20.0, 20.0);
+    const legend = {
+      minX: localX,
+      minY: localY,
+      maxX: localX + uniform(10.0, 1.3 * (primary.maxX - primary.minX)),
+      maxY: localY + uniform(10.0, 1.3 * (primary.maxY - primary.minY))
+    };
+    const clearance = [0.0, 3.5, 8.0, 12.25][Math.floor(random() * 4)];
+    for (const legendSide of ['upper_left', 'upper_right', 'lower_left', 'lower_right']) {
+      const plan = planLegendComposition({
+        primary,
+        legend,
+        legendSide,
+        overlayObstacles: [primary],
+        spacing: { ...compositionSpacing, overlayClearancePx: clearance },
+        overlayPolicy
+      });
+      const placed = plan.placements.find((placement) => placement.role === 'legend').finalBounds;
+      const [obstacle] = plan.overlayObstacles;
+      const message = JSON.stringify({ trial, legendSide, primary, legend, clearance });
+      assert.equal(plan.overlayResolution, 'canvas_growth', message);
+      // The final bounds are the planned ones moved onto the canvas; that move
+      // rounds each edge by up to one ulp, so the clearance holds within 1e-9 px.
+      const kept = clearance - 1e-9;
+      assert.ok(
+        placed.minX >= obstacle.maxX + kept || placed.maxX <= obstacle.minX - kept ||
+          placed.minY >= obstacle.maxY + kept || placed.maxY <= obstacle.minY - kept,
+        message
+      );
+    }
+  }
+}
 
 {
   const { svg, primaryA, primaryB, legend, title } = schemaOneSvg();

@@ -1321,9 +1321,38 @@ const overlayAxisRange = (primaryMin, primaryMax, itemSize, nearMin, ratio) => {
   return minimum > maximum ? null : [minimum, maximum];
 };
 
-/** @type {(range: [number, number], itemSize: number, obstacles: readonly LayoutBox[], clearance: number, axis: 'x' | 'y') => number[]} */
-const overlayAxisValues = ([minimum, maximum], itemSize, obstacles, clearance, axis) => {
-  const values = new Set([minimum, maximum]);
+const float64 = new Float64Array(1);
+const float64Bits = new BigUint64Array(float64.buffer);
+/**
+ * Python's `math.nextafter(value, direction * inf)` for a finite value: the next double toward `direction`.
+ * @type {(value: number, direction: 1 | -1) => number}
+ */
+const nextDouble = (value, direction) => {
+  if (value === 0) return direction * Number.MIN_VALUE;
+  float64[0] = value;
+  float64Bits[0] += (value > 0) === (direction > 0) ? 1n : -1n;
+  return float64[0];
+};
+
+/**
+ * Python's `_overlay_outward_value`: the minimum edge of a Legend just outward of `limit` on one axis, stepped
+ * outward until its edge facing `limit`, computed as `alignMin` computes it, does not cross `limit` (OV-4183).
+ * @type {(limit: number, localMin: number, localMax: number, nearMin: boolean) => number}
+ */
+const overlayOutwardValue = (limit, localMin, localMax, nearMin) => {
+  if (nearMin) {
+    let value = limit - (localMax - localMin);
+    while (localMax + (value - localMin) > limit) value = nextDouble(value, -1);
+    return value;
+  }
+  let value = limit;
+  while (localMin + (value - localMin) < limit) value = nextDouble(value, 1);
+  return value;
+};
+
+/** @type {(range: [number, number], itemSize: number, obstacles: readonly LayoutBox[], clearance: number, axis: 'x' | 'y', fixed?: readonly number[]) => number[]} */
+const overlayAxisValues = ([minimum, maximum], itemSize, obstacles, clearance, axis, fixed = []) => {
+  const values = new Set([minimum, maximum, ...fixed]);
   obstacles.forEach((obstacle) => {
     if (axis === 'x') {
       values.add(obstacle.minX - clearance - itemSize);
@@ -1337,6 +1366,76 @@ const overlayAxisValues = ([minimum, maximum], itemSize, obstacles, clearance, a
 };
 
 /**
+ * Python's `_overlay_outward_axis_values`: a corner Legend's candidate minimum edges on one axis, from its quadrant
+ * (or its corner) outward, and the value where it clears every obstacle.
+ * @type {(quadrant: [number, number] | null, anchor: number, primaryMin: number, primaryMax: number, localMin: number, localMax: number, nearMin: boolean, obstacles: readonly LayoutBox[], clearance: number, axis: 'x' | 'y') => { values: number[], clear: number }}
+ */
+const overlayOutwardAxisValues = (quadrant, anchor, primaryMin, primaryMax, localMin, localMax, nearMin, obstacles,
+  clearance, axis) => {
+  const size = localMax - localMin;
+  const edges = obstacles.map((obstacle) => (axis === 'x'
+    ? (nearMin ? obstacle.minX : obstacle.maxX)
+    : (nearMin ? obstacle.minY : obstacle.maxY)));
+  if (nearMin) {
+    const beside = primaryMin - clearance - size;
+    const clear = overlayOutwardValue(
+      (edges.length ? edges.reduce((a, b) => Math.min(a, b)) : primaryMin) - clearance, localMin, localMax, true
+    );
+    const range = /** @type {[number, number]} */ ([Math.min(beside, clear), quadrant ? quadrant[1] : anchor]);
+    return { values: overlayAxisValues(range, size, obstacles, clearance, axis, [anchor, beside, clear]), clear };
+  }
+  const beside = primaryMax + clearance;
+  const clear = overlayOutwardValue(
+    (edges.length ? edges.reduce((a, b) => Math.max(a, b)) : primaryMax) + clearance, localMin, localMax, false
+  );
+  const range = /** @type {[number, number]} */ ([quadrant ? quadrant[0] : anchor, Math.max(beside, clear)]);
+  return { values: overlayAxisValues(range, size, obstacles, clearance, axis, [anchor, beside, clear]), clear };
+};
+
+/**
+ * Python's `_overlay_free_search`: the first of a Legend's candidate minimum corners whose bounds clear every obstacle,
+ * or null; boxesIntersect, with the obstacles that overlap a candidate's columns listed once per column.
+ * @type {(legend: LayoutBox, obstacles: readonly LayoutBox[], clearance: number) => (coordinates: ReadonlyArray<{ x: number, y: number }>) => { x: number, y: number } | null}
+ */
+const overlayFreeSearch = (legend, obstacles, clearance) => {
+  /** @type {Map<number, Array<[number, number]>>} */
+  const columnObstacles = new Map();
+  return (coordinates) => {
+    for (const coordinate of coordinates) {
+      let column = columnObstacles.get(coordinate.x);
+      if (!column) {
+        const dx = coordinate.x - legend.minX;
+        const leftEdge = legend.minX + dx;
+        const rightEdge = legend.maxX + dx;
+        column = obstacles
+          .filter((obstacle) => leftEdge < obstacle.maxX + clearance && rightEdge > obstacle.minX - clearance)
+          .map((obstacle) => /** @type {[number, number]} */ ([obstacle.maxY + clearance, obstacle.minY - clearance]));
+        columnObstacles.set(coordinate.x, column);
+      }
+      const dy = coordinate.y - legend.minY;
+      const topEdge = legend.minY + dy;
+      const bottomEdge = legend.maxY + dy;
+      if (!column.some(([bottomLimit, topLimit]) => topEdge < bottomLimit && bottomEdge > topLimit)) return coordinate;
+    }
+    return null;
+  };
+};
+
+/**
+ * Python's `_overlay_quadrant_terms`: a corner Legend's candidate minimum edges in its quadrant on one axis, each with
+ * its distance from the corner and its near-edge order.
+ * @type {(quadrant: [number, number] | null, size: number, axis: 'x' | 'y', anchorValue: number, nearMin: boolean, obstacles: readonly LayoutBox[], clearance: number) => Map<number, [number, number]>}
+ */
+const overlayQuadrantTerms = (quadrant, size, axis, anchorValue, nearMin, obstacles, clearance) => new Map(
+  quadrant
+    ? overlayAxisValues(quadrant, size, obstacles, clearance, axis)
+      .map((value) => [value, [Math.abs(value - anchorValue), nearMin ? value : -value]])
+    : []
+);
+
+/**
+ * Python's `_place_overlay_legend`: the corner, else the nearest free spot in the quadrant by distance from the
+ * corner, else, outward of the quadrant, where the canvas grows least (OV-3905).
  * @param {LayoutBox} primary
  * @param {LayoutBox} legend
  * @param {string} side
@@ -1349,75 +1448,107 @@ const placeOverlayLegend = (primary, legend, side, obstacles, spacing, policy) =
   const clearance = spacing.overlayClearancePx;
   const left = side === 'upper_left' || side === 'lower_left';
   const upper = side === 'upper_left' || side === 'upper_right';
-  const anchorX = left ? primary.minX : primary.maxX - boxWidth(legend);
-  const anchorY = upper ? primary.minY : primary.maxY - boxHeight(legend);
+  const width = boxWidth(legend);
+  const height = boxHeight(legend);
+  const anchorX = left ? primary.minX : primary.maxX - width;
+  const anchorY = upper ? primary.minY : primary.maxY - height;
   const anchor = alignMin('legend', legend, anchorX, anchorY);
-  /** @param {LayoutBox} bounds */
-  const conflictsOf = (bounds) => obstacles
-    .map((obstacle, index) => (boxesIntersect(bounds, obstacle, clearance) ? index : -1))
+  const initialConflicts = obstacles
+    .map((obstacle, index) => (boxesIntersect(anchor.bounds, obstacle, clearance) ? index : -1))
     .filter((index) => index >= 0);
-  const initialConflicts = conflictsOf(anchor.bounds);
-  const xRange = overlayAxisRange(primary.minX, primary.maxX, boxWidth(legend), left, policy.quadrantBoundaryRatio);
-  const yRange = overlayAxisRange(primary.minY, primary.maxY, boxHeight(legend), upper, policy.quadrantBoundaryRatio);
-  if (xRange && yRange) {
-    if (initialConflicts.length === 0) return { placement: anchor, conflicts: [], resolution: 'anchored' };
-    const xValues = overlayAxisValues(xRange, boxWidth(legend), obstacles, clearance, 'x');
-    const yValues = overlayAxisValues(yRange, boxHeight(legend), obstacles, clearance, 'y');
-    /** @param {[number, number]} coordinate */
-    const score = ([x, y]) => {
-      /** @type {Record<string, number>} */
-      const metrics = {
-        totalAnchorDistance: Math.abs(x - anchorX) + Math.abs(y - anchorY),
-        xAnchorDistance: Math.abs(x - anchorX),
-        yAnchorDistance: Math.abs(y - anchorY),
-        nearEdgeX: left ? x : -x,
-        nearEdgeY: upper ? y : -y
-      };
-      return policy.candidateScoreOrder.map((name) => metrics[name]);
-    };
-    /** @type {Array<[number, number]>} */
-    const coordinates = [];
-    xValues.forEach((x) => yValues.forEach((y) => coordinates.push([x, y])));
-    const ordered = coordinates
-      .map((coordinate) => ({ coordinate, key: score(coordinate) }))
-      .sort((a, b) => compareTuples(a.key, b.key));
-    for (const { coordinate } of ordered) {
-      const candidate = alignMin('legend', legend, coordinate[0], coordinate[1]);
-      if (conflictsOf(candidate.bounds).length === 0) {
-        return { placement: candidate, conflicts: initialConflicts, resolution: 'shifted' };
-      }
+  const xQuadrant = overlayAxisRange(primary.minX, primary.maxX, width, left, policy.quadrantBoundaryRatio);
+  const yQuadrant = overlayAxisRange(primary.minY, primary.maxY, height, upper, policy.quadrantBoundaryRatio);
+  if (xQuadrant && yQuadrant && initialConflicts.length === 0) {
+    return { placement: anchor, conflicts: [], resolution: 'anchored' };
+  }
+
+  const firstFree = overlayFreeSearch(legend, obstacles, clearance);
+  /** @type {(metrics: Record<string, number>) => number[]} */
+  const candidateScore = (metrics) => policy.candidateScoreOrder.map((name) => metrics[name]);
+
+  const xNear = overlayQuadrantTerms(xQuadrant, width, 'x', anchorX, left, obstacles, clearance);
+  const yNear = overlayQuadrantTerms(yQuadrant, height, 'y', anchorY, upper, obstacles, clearance);
+  if (xQuadrant && yQuadrant) {
+    /** @type {Array<{ x: number, y: number, key: number[] }>} */
+    const inside = [];
+    xNear.forEach(([xDistance, nearEdgeX], x) => yNear.forEach(([yDistance, nearEdgeY], y) => inside.push({
+      x,
+      y,
+      key: candidateScore({
+        totalAnchorDistance: xDistance + yDistance,
+        xAnchorDistance: xDistance,
+        yAnchorDistance: yDistance,
+        nearEdgeX,
+        nearEdgeY
+      })
+    })));
+    const found = firstFree(inside.sort((a, b) => compareTuples(a.key, b.key)));
+    if (found) {
+      return { placement: alignMin('legend', legend, found.x, found.y), conflicts: initialConflicts, resolution: 'shifted' };
     }
   }
-  const alignedX = left ? primary.minX : primary.maxX - boxWidth(legend);
-  const alignedY = upper ? primary.minY : primary.maxY - boxHeight(legend);
-  const horizontalX = left ? primary.minX - clearance - boxWidth(legend) : primary.maxX + clearance;
-  const verticalY = upper ? primary.minY - clearance - boxHeight(legend) : primary.maxY + clearance;
-  /** @type {Record<string, WorkingPlacement>} */
-  const byName = {
-    horizontal: alignMin('legend', legend, horizontalX, alignedY),
-    vertical: alignMin('legend', legend, alignedX, verticalY)
+
+  const xOutward = overlayOutwardAxisValues(xQuadrant, anchorX, primary.minX, primary.maxX, legend.minX, legend.maxX,
+    left, obstacles, clearance, 'x');
+  const yOutward = overlayOutwardAxisValues(yQuadrant, anchorY, primary.minY, primary.maxY, legend.minY, legend.maxY,
+    upper, obstacles, clearance, 'y');
+  /**
+   * The primary's extent once the Legend joins it (unchanged inside the quadrant), and the distance from the corner.
+   * @type {(value: number, size: number, low: number, high: number, near: Map<number, [number, number]>, anchorValue: number, nearMin: boolean) => [number, number, number]}
+   */
+  const axisTerms = (value, size, low, high, near, anchorValue, nearMin) => {
+    const inQuadrant = near.get(value);
+    return inQuadrant
+      ? [high - low, ...inQuadrant]
+      : [Math.max(high, value + size) - Math.min(low, value), Math.abs(value - anchorValue), nearMin ? value : -value];
   };
-  const candidates = policy.canvasGrowthCandidateOrder.map((name) => byName[name]);
-  const growthKey = (/** @type {WorkingPlacement} */ candidate, /** @type {number} */ index) => {
-    const union = unionBoxes([primary, candidate.bounds]);
-    /** @type {Record<string, number>} */
-    const metrics = {
-      addedArea: (boxWidth(union) * boxHeight(union)) - (boxWidth(primary) * boxHeight(primary)),
-      addedExtent: (boxWidth(union) - boxWidth(primary)) + (boxHeight(union) - boxHeight(primary)),
-      candidateOrder: index
-    };
-    return policy.canvasGrowthScoreOrder.map((name) => metrics[name]);
+  const primaryWidth = boxWidth(primary);
+  const primaryHeight = boxHeight(primary);
+  const growthOrder = policy.canvasGrowthCandidateOrder;
+  // The side the canvas grows on, in the policy's order; both last.
+  const growthSide = {
+    horizontal: growthOrder.indexOf('horizontal'),
+    vertical: growthOrder.indexOf('vertical'),
+    both: growthOrder.length
   };
-  let best = 0;
-  let bestKey = growthKey(candidates[0], 0);
-  candidates.slice(1).forEach((candidate, offset) => {
-    const key = growthKey(candidate, offset + 1);
-    if (compareTuples(key, bestKey) < 0) {
-      best = offset + 1;
-      bestKey = key;
-    }
+  const yTerms = yOutward.values.map((y) => ({ y, terms: axisTerms(y, height, primary.minY, primary.maxY, yNear, anchorY, upper) }));
+  /** @type {Array<{ x: number, y: number, key: number[] }>} */
+  const outward = [];
+  xOutward.values.forEach((x) => {
+    const [unionWidth, xDistance, nearEdgeX] = axisTerms(x, width, primary.minX, primary.maxX, xNear, anchorX, left);
+    const growsX = unionWidth > primaryWidth;
+    yTerms.forEach(({ y, terms: [unionHeight, yDistance, nearEdgeY] }) => {
+      // The quadrant's candidates were tried above.
+      if (xNear.has(x) && yNear.has(y)) return;
+      const growsY = unionHeight > primaryHeight;
+      /** @type {Record<string, number>} */
+      const growth = {
+        addedArea: (unionWidth * unionHeight) - (primaryWidth * primaryHeight),
+        addedExtent: (unionWidth - primaryWidth) + (unionHeight - primaryHeight),
+        candidateOrder: growsX && growsY ? growthSide.both
+          : growsX ? growthSide.horizontal
+            : growsY ? growthSide.vertical : -1
+      };
+      outward.push({
+        x,
+        y,
+        key: [
+          ...policy.canvasGrowthScoreOrder.map((name) => growth[name]),
+          ...candidateScore({
+            totalAnchorDistance: xDistance + yDistance,
+            xAnchorDistance: xDistance,
+            yAnchorDistance: yDistance,
+            nearEdgeX,
+            nearEdgeY
+          })
+        ]
+      });
+    });
   });
-  return { placement: candidates[best], conflicts: initialConflicts, resolution: 'canvas_growth' };
+  // The outward column clears every obstacle by construction, so the search always finds a candidate; naming the
+  // column spares the function an error path (OV-4183).
+  const found = firstFree(outward.sort((a, b) => compareTuples(a.key, b.key))) ?? { x: xOutward.clear, y: anchorY };
+  return { placement: alignMin('legend', legend, found.x, found.y), conflicts: initialConflicts, resolution: 'canvas_growth' };
 };
 
 /**
