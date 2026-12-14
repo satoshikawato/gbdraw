@@ -474,7 +474,8 @@ test('an upload zone whose file failed inspection does not look ready (UI-08)', 
 });
 
 // OV-600: a file name wider than the zone is cut at its end with an ellipsis and the
-// icon stays, in the ready and the failed row; the whole name is the hover text.
+// icon stays, in the ready and the failed row; the pointer on the name shows it whole in the
+// house tooltip (app/field-hint.js), which stands in for the native title the name had before.
 test('an upload zone cuts a long file name at its end and keeps its icon (OV-600)', async ({ page }) => {
   test.setTimeout(240_000);
   await openApp(page);
@@ -488,10 +489,17 @@ test('an upload zone cuts a long file name at its end and keeps its icon (OV-600
     const name = element.querySelector('i + span');
     return {
       icon: inside(element.querySelector('i')), name: inside(name), cut: name.scrollWidth > name.clientWidth,
-      overflow: getComputedStyle(name).textOverflow, title: name.closest('[title]')?.getAttribute('title') ?? null
+      overflow: getComputedStyle(name).textOverflow, cutText: name.matches('[data-cut-text]')
     };
   });
-  const cutAtTheEnd = { icon: true, name: true, cut: true, overflow: 'ellipsis', title: longName };
+  const cutAtTheEnd = { icon: true, name: true, cut: true, overflow: 'ellipsis', cutText: true };
+  const tooltip = page.locator('.ui-tooltip');
+  const hoverShowsWhole = async (zone) => {
+    await zone.locator('i + span').hover();
+    await expect(tooltip).toHaveText(longName);
+    await page.mouse.move(0, 0);
+    await expect(tooltip).toHaveCount(0);
+  };
 
   // A Circular file is shown by the chip on its File card's header line.
   const zone = page.locator('[data-circular-source-card]').first().locator('.file-card-chip');
@@ -500,11 +508,13 @@ test('an upload zone cuts a long file name at its end and keeps its icon (OV-600
   await expect(zone).toHaveClass(/\bfailed\b/, { timeout: 120_000 });
   await expect(zone).toContainText(longName);
   expect(await shown(zone), 'Circular, failed').toEqual(cutAtTheEnd);
+  await hoverShowsWhole(zone);
   await circularFileInput(page, 'gb')
     .setInputFiles({ name: longName, mimeType: 'text/plain', buffer: genbank });
   await expect(zone.locator('.ph-check-circle')).toHaveCount(1, { timeout: 120_000 });
   await expect(zone).not.toHaveClass(/\bfailed\b/);
   expect(await shown(zone), 'Circular, ready').toEqual(cutAtTheEnd);
+  await hoverShowsWhole(zone);
 
   await showDrawing(page, { kind: 'linear' });
   const linearZone = page.getByRole('button', { name: 'Choose GenBank / DDBJ File', exact: true }).first();
@@ -512,10 +522,12 @@ test('an upload zone cuts a long file name at its end and keeps its icon (OV-600
     .setInputFiles({ name: longName, mimeType: 'text/plain', buffer: genbank });
   await expect(linearZone).toHaveClass(/\bready\b/, { timeout: 120_000 });
   expect(await shown(linearZone), 'Linear, ready').toEqual(cutAtTheEnd);
+  await hoverShowsWhole(linearZone);
   await page.getByTestId('linear-genbank-1')
     .setInputFiles({ name: longName, mimeType: 'text/plain', buffer: Buffer.from('hello world\n') });
   await expect(linearZone).toHaveClass(/\bfailed\b/, { timeout: 120_000 });
   expect(await shown(linearZone), 'Linear, failed').toEqual(cutAtTheEnd);
+  await hoverShowsWhole(linearZone);
 });
 
 // Loader (Owner decision 2026-10-11). The boot splash stays up while app.js is blocked.

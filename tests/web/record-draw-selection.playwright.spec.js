@@ -171,7 +171,8 @@ test('an upload with 25 records opens its list; search, sort, bulk OFF, and the 
   await expect(dialog).toBeVisible();
   await expect(dialog.locator('[data-record-list-count]')).toHaveText('25 of 25 records drawn');
   const rowIds = () => dialog.locator('[data-record-list-row]').evaluateAll((inputs) => inputs.map(
-    (input) => input.closest('li').querySelector('span[title]').getAttribute('title')
+    // The record ID the row's checkbox labels (whole in its text; the house tooltip shows it while it is cut).
+    (input) => input.labels[0].querySelector('[data-cut-text]').textContent.trim()
   ));
 
   await dialog.getByRole('combobox', { name: 'Sort', exact: true }).selectOption('id-asc');
