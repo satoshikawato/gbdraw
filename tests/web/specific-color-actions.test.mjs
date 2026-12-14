@@ -1699,13 +1699,16 @@ test('a whole-row rename asks no rerender, a partial one asks one, Undo and Redo
   }
   // A join that moves no rule (the renamed rules stand after the joined row's
   // first rule) gets Python's answer too, so its rows go where Generate draws them.
+  // Rule Z colors no feature of this Result, so it draws no row (D-44), and the
+  // renamed rule's row is not joined to Z's by its written name before the edits
+  // (receipt): it is drawn at its own rule's place, after B's.
   const after = [tagRule('Z', 'alpha'), { ...tagRule('B', 'delta'), color: '#445566' }, tagRule('A', 'beta')];
   state.manualSpecificRules.splice(0, state.manualSpecificRules.length, ...after);
   const unmoved = await actions.reviseColorRules([after[2]], { cap: 'alpha', color: '#112233' }, ROW_Z)([...after], revise,
     () => state.extractedFeatures.value, shownLegendRows);
   assert.ok(unmoved && !Array.isArray(unmoved), 'a join that moves no rule');
   assert.deepEqual(unmoved.rules.map(({ val, cap }) => [val, cap]), [['^(Z)$', 'alpha'], ['^(B)$', 'delta'], ['^(A)$', 'alpha']]);
-  assert.deepEqual(unmoved.legend?.map((row) => (typeof row === 'string' ? row : unmoved.rules[row.rule].cap)), ['alpha', 'delta']);
+  assert.deepEqual(unmoved.legend?.map((row) => (typeof row === 'string' ? row : unmoved.rules[row.rule].cap)), ['delta', 'alpha']);
   // OV-2264: the popup's "rule" scope recolors one rule of the rows of one name
   // and one swatch. Each rule draws its own row, keyed by its selector, and the
   // merge of one name and one swatch runs after the edits, so the recolor moves
