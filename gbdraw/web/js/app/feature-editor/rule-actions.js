@@ -248,6 +248,18 @@ const unseenRuleQuestion = (unseen, rule, write) => {
 // anyway, so the commit finds it prepared. Reset writes the table without the own color rows of the features the
 // rule would color; Cancel writes nothing (and calls `onCancel`). The answer is kept, so a build again (a stale write, Retry) does not ask
 // again. Only while one Result is shown: with none nothing is drawn, and a batch's other Results are not read.
+// The drawn features, or null while the rule matches of the table they depend on are not prepared (a Session just
+// loaded): reading them would prepare the table the write replaces, a second request that a pattern Python rejects
+// refuses, so the table could not be repaired. Unknown matches ask nothing (design section 2).
+/** @param {Parameters<SpecificRuleBuild>[2]} drawnFeatures */
+const drawnIfKnown = (drawnFeatures) => {
+  try {
+    return drawnFeatures();
+  } catch (error) {
+    if (error === UNKNOWN_RULE_MATCHES) return null;
+    throw error;
+  }
+};
 /** @param {UnseenRulePorts} ports */
 const askingWhenUnseen = ({ askChoice, prepareRules, shownResults, catalogFeatures }) => (
   /**
@@ -260,12 +272,13 @@ const askingWhenUnseen = ({ askChoice, prepareRules, shownResults, catalogFeatur
     return async (current, revise, drawnFeatures, legendRows) => {
       const next = await build(current, revise, drawnFeatures, legendRows);
       if (!Array.isArray(next) || answer === 'anyway' || shownResults() !== 1) return next;
+      const drawn = drawnIfKnown(drawnFeatures);
+      if (!drawn) return next;
       const candidate = await prepareRules(next);
       if (!candidate) return next;
       const at = next.includes(row) ? next.indexOf(row) : current.indexOf(row);
       const rule = candidate.rules[at];
-      const unseen = unseenRule({ rules: candidate.rules, rule }, current.includes(row) ? { rules: current, rule: row } : null,
-        drawnFeatures());
+      const unseen = unseenRule({ rules: candidate.rules, rule }, current.includes(row) ? { rules: current, rule: row } : null, drawn);
       if (!unseen || ruleWriteDrawsFeature(drawing, { before: current, after: candidate.rules, rule }, catalogFeatures()) !== false) {
         return next;
       }
