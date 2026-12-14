@@ -26,6 +26,7 @@ from gbdraw.analysis.protein_colinearity import (
     convert_pair_protein_hits_to_genomic_links,
     extract_cds_proteins,
     parse_losatp_outfmt6,
+    search_frame_proteins,
 )
 from gbdraw.core.record_metadata import RecordSourceFrame
 from gbdraw.io.regions import crop_then_reverse_records, parse_region_specs
@@ -158,13 +159,22 @@ def _web_helpers() -> dict[str, object]:
 _View = tuple[SeqRecord, str | None, bool]  # a source record, its region, reverse complemented
 
 
-def _hsp_table(by_label: dict[str, str], hsps: tuple[tuple[str, str, tuple[int, int], tuple[int, int], str], ...]) -> str:
-    return "".join(
-        f"{_line(by_label[q], by_label[s], qr, sr, btop)}\n" for q, s, qr, sr, btop in hsps if q in by_label and s in by_label
-    )
+_ROW_COLUMNS = {"6 std btop": ("qstart", "qend", "sstart", "send", "hsp_ordinal", "band_ordinal"),
+                "6": ("qstart", "qend", "sstart", "send")}  # an HSP's bands, or the whole CDSs
 
 
-def _web_rows(tmp_path: Path, stage, views: list[_View], hsps_by_pair) -> list[list[tuple[int, ...]]]:
+def _hsp_table(
+    by_label: dict[str, str], hsps: tuple[tuple[str, str, tuple[int, int], tuple[int, int], str], ...], outfmt: str
+) -> str:
+    """The LOSATP table of ``hsps`` in ``outfmt``: with each HSP's BTOP ("6 std btop") or without ("6")."""
+
+    lines = (_line(by_label[q], by_label[s], qr, sr, btop) for q, s, qr, sr, btop in hsps if q in by_label and s in by_label)
+    return "".join(("\t".join(line.split("\t")[:12]) if outfmt == "6" else line) + "\n" for line in lines)
+
+
+def _web_rows(
+    tmp_path: Path, stage, views: list[_View], hsps_by_pair, outfmt: str = "6 std btop"
+) -> list[list[tuple[int, ...]]]:
     """The rows the Web helper stores for each consecutive pair of ``views`` (search frame)."""
 
     helpers = _web_helpers()
@@ -187,7 +197,7 @@ def _web_rows(tmp_path: Path, stage, views: list[_View], hsps_by_pair) -> list[l
         })
     pairs = [
         {"pairIndex": index, "queryIndex": index, "subjectIndex": index + 1, "displayPair": True,
-         "cacheKey": f"pair-{index}", "outfmt": "6 std btop", "blastText": _hsp_table(by_label, hsps)}
+         "cacheKey": f"pair-{index}", "outfmt": outfmt, "blastText": _hsp_table(by_label, hsps, outfmt)}
         for index, hsps in enumerate(hsps_by_pair)
     ]
     pairs_path, raw_path = stage(tmp_path, {"records": records, "pairs": pairs})
@@ -196,13 +206,12 @@ def _web_rows(tmp_path: Path, stage, views: list[_View], hsps_by_pair) -> list[l
     )))
     assert "error" not in result, result.get("error")
     return [
-        [tuple(int(row[name]) for name in ("qstart", "qend", "sstart", "send", "hsp_ordinal", "band_ordinal"))
-         for row in converted_pair_rows(pair)]
+        [tuple(int(row[name]) for name in _ROW_COLUMNS[outfmt]) for row in converted_pair_rows(pair)]
         for pair in result["pairs"]
     ]
 
 
-def _cli_rows(views: list[_View], hsps_by_pair) -> list[list[tuple[int, ...]]]:
+def _cli_rows(views: list[_View], hsps_by_pair, outfmt: str = "6 std btop") -> list[list[tuple[int, ...]]]:
     """The rows of the CLI's Pairwise builder for the same views, in the search frame: the CLI draws a reversed
     record's rows on it, which the planner's search-frame projection maps back with x -> L + 1 - x."""
 
@@ -212,15 +221,14 @@ def _cli_rows(views: list[_View], hsps_by_pair) -> list[list[tuple[int, ...]]]:
     tables = iter(hsps_by_pair)
 
     def runner(_query_fasta: str, _subject_fasta: str) -> pd.DataFrame:
-        return parse_losatp_outfmt6(_hsp_table(by_label, next(tables)), "6 std btop")
+        return parse_losatp_outfmt6(_hsp_table(by_label, next(tables), outfmt), outfmt)
 
     result = build_pairwise_protein_blastp_comparisons(
-        drawn, runner=runner, protein_extraction=extraction, match_extent="hsp"
+        drawn, runner=runner, protein_extraction=extraction, match_extent="hsp" if "btop" in outfmt else "cds"
     )
     rows = []
     for index, frame in enumerate(result.comparisons):
-        pair_rows = [tuple(int(value) for value in row) for row in frame[
-            ["qstart", "qend", "sstart", "send", "hsp_ordinal", "band_ordinal"]].to_numpy()]
+        pair_rows = [tuple(int(value) for value in row) for row in frame[list(_ROW_COLUMNS[outfmt])].to_numpy()]
         for side, (_, _, reverse) in ((0, views[index]), (2, views[index + 1])):
             if reverse:
                 length = len(drawn[index + side // 2])
@@ -249,6 +257,65 @@ def test_web_hsp_rows_of_a_cropped_view_equal_the_cli_rows(tmp_path, stage_web_l
     assert [sorted(rows) for rows in web] == [sorted(rows) for rows in _cli_rows(views, hsps_by_pair)]
     # Ordinals count each CDS pair's HSPs: s1's second HSP lies outside the crop and draws no row.
     assert sorted(row[4:] for row in web[0]) == [(1, 1), (1, 1)]
+
+
+# A CDS written past the origin of a circular record drawn whole and reverse complemented: its origin arc is read by
+# the whole-CDS rows (cds) and its source frame by the bands (hsp). o1 is 81..100 + 1..10 of a 100 bp record.
+_ORIGIN_VIEWS: list[_View] = [
+    (_record("q", _cds(0, 30, 1, "q1")), None, False),
+    (_record("s", _cds(80, 110, 1, "o1"), length=100, topology="circular"), None, True),
+]
+
+
+@pytest.mark.parametrize(
+    ("outfmt", "expected"),
+    [
+        ("6", [(1, 20, 81, 100), (21, 30, 1, 10)]),
+        ("6 std btop", [(1, 20, 81, 100, 1, 1), (21, 30, 1, 10, 1, 2)]),
+    ],
+    ids=["cds", "hsp"],
+)
+def test_web_rows_of_a_reversed_origin_cds_equal_the_cli_rows(tmp_path, stage_web_losatp_transport, outfmt, expected) -> None:
+    hsps_by_pair = [(("q1", "o1", (1, 9), (1, 9), "9"),)]
+
+    web = _web_rows(tmp_path, stage_web_losatp_transport, _ORIGIN_VIEWS, hsps_by_pair, outfmt)
+
+    # In the search frame (the record before its reverse complement) the rows are those of the record drawn forward.
+    assert [sorted(rows) for rows in web] == [sorted(rows) for rows in _cli_rows(_ORIGIN_VIEWS, hsps_by_pair, outfmt)]
+    assert sorted(web[0]) == expected
+
+
+def test_a_protein_in_the_search_frame_of_a_reversed_record_is_the_protein_extracted_there() -> None:
+    source = _ORIGIN_VIEWS[1][0]
+    (forward,) = extract_cds_proteins([_drawn(source)]).protein_map.values()
+    drawn = _drawn(source, reverse=True)
+    (searched,) = search_frame_proteins(drawn, list(extract_cds_proteins([drawn]).protein_map.values()))
+
+    assert forward.origin_arc == (80, 10)
+    fields = ("start", "end", "strand", "origin_arc", "source_frame")
+    assert [getattr(searched, name) for name in fields] == [getattr(forward, name) for name in fields[:4]] + [
+        RecordSourceFrame(1, 1, 100)
+    ]
+
+
+def test_the_web_display_map_of_a_reversed_record_holds_the_proteins_the_cli_extracts_from_the_drawn_record(
+    tmp_path,
+) -> None:
+    source = _ORIGIN_VIEWS[1][0]
+    path = tmp_path / "s.gb"
+    SeqIO.write([source], path, "genbank")
+    helpers = _web_helpers()
+    extracted = json.loads(str(helpers["extract_cds_protein_fasta"](
+        str(path), "genbank", reverse_flag="0", record_index=0, record_instance_key="r_1",
+    )))
+    (displayed,) = helpers["_build_display_web_cds_protein_map"](
+        extracted["protein_map"], {"length": 100, "reverse": True}
+    ).values()
+    (drawn,) = extract_cds_proteins([_drawn(source, reverse=True)]).protein_map.values()
+
+    fields = ("start", "end", "strand", "origin_arc", "source_frame", "view_feature_svg_id")
+    assert [getattr(displayed, name) for name in fields] == [getattr(drawn, name) for name in fields]
+    assert displayed.origin_arc == (90, 20)
 
 
 def test_the_web_helper_writes_each_info_line_once_over_a_run_as_the_cli(
