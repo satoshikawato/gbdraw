@@ -16,7 +16,6 @@ from svgwrite import Drawing
 import gbdraw.api.request_render as request_render_module
 import gbdraw.api.diagram as diagram_module
 import gbdraw.api.io as api_io_module
-import gbdraw.api.prepared as prepared_module
 import gbdraw.configurators.features as feature_configurator_module
 import gbdraw.render.interactive_context as interactive_context_module
 from gbdraw.analysis.collinearity import LosslessCollinearityParameters
@@ -1813,9 +1812,9 @@ def test_render_request_circular_batch_loads_needed_comparison_fasta_once(
     parse_calls: list[object] = []
     parse = request_render_module.read_comparison_sequence_file
 
-    def counting_parse(source):
+    def counting_parse(source, **kwargs):
         parse_calls.append(source)
-        return parse(source)
+        return parse(source, **kwargs)
 
     monkeypatch.setattr(request_render_module, "read_comparison_sequence_file", counting_parse)
     request = CircularBatchRequest(
@@ -1861,9 +1860,9 @@ def test_prepared_request_memoizes_comparison_fasta_records(
     parse_calls: list[object] = []
     parse = request_render_module.read_comparison_sequence_file
 
-    def counting_parse(source):
+    def counting_parse(source, **kwargs):
         parse_calls.append(source)
-        return parse(source)
+        return parse(source, **kwargs)
 
     monkeypatch.setattr(request_render_module, "read_comparison_sequence_file", counting_parse)
     request = CircularDiagramRequest(

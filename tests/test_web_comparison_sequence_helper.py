@@ -125,7 +125,7 @@ def test_helper_record_label_reads_the_first_record(tmp_path: Path) -> None:
     assert len(result["recordIds"]) == 2
     assert result["recordLabel"] == read_comparison_sequence_file(path).label == "First record"
     # OV-2954 (Owner 2026-11-09 「Q2=C」): the file draws as before, and its repeated ID is named.
-    assert [item.message for item in comparison_genome((read_comparison_sequence_file(path),)).repeated_record_ids({})] == [
+    assert [item.message for item in comparison_genome((read_comparison_sequence_file(path),)).repeated_record_ids()] == [
         "Comparison sequence file two-records.gb: record ID NC_002333.2 names more than one record. The ring draws "
         "every record, but the hover popup and the span export show the first record with that ID."
     ]

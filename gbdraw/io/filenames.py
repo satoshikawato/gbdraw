@@ -66,15 +66,25 @@ def source_path_key(path: str | Path) -> str:
     return str(Path(path))
 
 
+def copied_file_name(file_names: Mapping[str, str], path: str | Path) -> str | None:
+    """The name a request's ``file_names`` give the copy it reads at ``path`` (by :func:`source_path_key`: a
+    replay's or the Web's copy of a file named otherwise), or ``None`` for a file read under its own name.
+
+    A message that names a file by the path the user gave (a comparison table refused) names a copy by this name.
+    """
+
+    return file_names.get(source_path_key(path))
+
+
 def given_file_name(file_names: Mapping[str, str], path: str | Path) -> str:
-    """The name the file at ``path`` was given as: its entry in ``file_names`` (a request's ``file_names``, by
-    :func:`source_path_key`: a replay's or the Web's copy of a file named otherwise), else the path's own name.
+    """The name the file at ``path`` was given as: :func:`copied_file_name`, else the path's own name.
 
     The one rule by which every reader names a request's file to the user: the input summary and the log (a record's
     file, a comparison table, a depth or comparison sequence file) and the name a Session stores a resource under.
     """
 
-    return file_names.get(source_path_key(path), Path(path).name)
+    copied = copied_file_name(file_names, path)
+    return Path(path).name if copied is None else copied
 
 
-__all__ = ["given_file_name", "safe_embedded_filename", "source_path_key", "unique_filename", "unique_filenames"]
+__all__ = ["copied_file_name", "given_file_name", "safe_embedded_filename", "source_path_key", "unique_filename", "unique_filenames"]

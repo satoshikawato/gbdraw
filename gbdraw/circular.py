@@ -59,6 +59,7 @@ from .config.modify import modify_config_dict
 from .layout.record_placement import parse_record_row_position
 from .features.shapes import FeatureShape, parse_feature_shape_overrides
 from .exceptions import ValidationError
+from .io.filenames import given_file_name
 from .mode_profiles import CIRCULAR_MODE_PROFILE, resolve_mode_profile_overrides
 from .tracks import (
     CircularTrackSlot,
@@ -982,7 +983,7 @@ def replay_legacy_session(
             # D-03, OV-202: an unlabelled ring keeps the file name its original run
             # drew, which the Session binds; the replay reads a temporary copy.
             names = run_spec.file_names
-            args.conservation_labels = [names.get(path, Path(path).name) for path in args.conservation_blast]
+            args.conservation_labels = [given_file_name(names, path) for path in args.conservation_blast]
         args.overwrite = session_request.overwrite
         args.embed_fonts = session_request.embed_fonts
         png = legacy_replay_png_dpi(document, session_request, args.format)

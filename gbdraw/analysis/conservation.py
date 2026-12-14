@@ -23,6 +23,7 @@ from gbdraw.io.comparison_sequences import comparison_file_stem
 from gbdraw.tracks.circular import CircularTrackSlot
 from gbdraw.io.comparisons import (
     COMPARISON_COLUMNS,
+    ComparisonFileError,
     ComparisonFilter,
     filter_comparison_dataframe,
     normalize_comparison_dataframe,
@@ -79,13 +80,19 @@ def _input_name(source: ConservationInput) -> str:
     return source.name if isinstance(source, (ConservationSearchResult, ConservationTable)) else str(source)
 
 
-def read_conservation_inputs(sources: Sequence[ConservationInput] | None) -> tuple[ConservationTable, ...]:
-    """Read every conservation input once, keeping its rows or the reason it was unreadable."""
+def read_conservation_inputs(
+    sources: Sequence[ConservationInput] | None, file_names: Mapping[str, str] | None = None
+) -> tuple[ConservationTable, ...]:
+    """Read every conservation input once, keeping its rows or the reason it was unreadable.
 
-    return tuple(_read_conservation_input(source) for source in sources or ())
+    The reason names a copy of a file (a replay's, the Web's) by the name the request's ``file_names`` give it
+    (:meth:`ComparisonFileError.given_name`).
+    """
+
+    return tuple(_read_conservation_input(source, file_names or {}) for source in sources or ())
 
 
-def _read_conservation_input(source: ConservationInput) -> ConservationTable:
+def _read_conservation_input(source: ConservationInput, file_names: Mapping[str, str]) -> ConservationTable:
     """Read one input; a staged file gives its rows that resource's identity.
 
     The identity lets the ``conservation_tracks`` render stage that filters
@@ -108,6 +115,8 @@ def _read_conservation_input(source: ConservationInput) -> ConservationTable:
             )
         else:
             rows = read_comparison_resource(source)
+    except ComparisonFileError as exc:
+        return ConservationTable(_input_name(source), None, str(exc.given_name(file_names)))
     except ValidationError as exc:
         return ConservationTable(_input_name(source), None, str(exc))
     return ConservationTable(_input_name(source), rows)
@@ -357,7 +366,8 @@ def _load_conservation_file(
     path: ConservationInput,
     blast_config: ComparisonFilter,
 ) -> tuple[DataFrame | None, str | None]:
-    table = _read_conservation_input(path)
+    # A path read here (not by ``read_conservation_inputs``) is named as given.
+    table = _read_conservation_input(path, {})
     if table.rows is None:
         return None, table.reason
     try:

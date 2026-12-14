@@ -67,10 +67,10 @@ _OUTFMT6_COLUMNS = 12
 _DEFAULT_GENCODE = 1
 
 
-def ring_losat_filename(source_path: str, program: str) -> str:
-    """Raw TSV name of one ring, as the Web names it."""
+def ring_losat_filename(source_name: str, program: str) -> str:
+    """Raw TSV name of one ring, as the Web names it, from the name of its genome's first file."""
 
-    stem = comparison_file_stem(str(source_path)) or "comparison"
+    stem = comparison_file_stem(source_name) or "comparison"
     cleaned = re.sub(r"[^\w.-]+", "_", f"{stem}.circular_conservation.{program}.tsv")
     return cleaned.strip("_") or "gbdraw_session"
 
@@ -112,7 +112,7 @@ def comparison_query_fasta(comparison: ComparisonGenome, *, ordinal: int) -> str
     if not comparison.records:
         raise ValidationError(
             f"Comparison genome #{ordinal} "
-            f"({', '.join(os.path.basename(file.path) for file in comparison.files)}) has no sequence record.",
+            f"({', '.join(file.name for file in comparison.files)}) has no sequence record.",
             diagnostic={
                 "code": "INPUT_UNREADABLE",
                 "reason": "SEQUENCE_MISSING",
@@ -207,17 +207,11 @@ def ring_subject_records(sources: Iterable[RingSubjectSource]) -> tuple[SeqRecor
     return tuple(record for source in sources for record in source.records)
 
 
-def comparison_genome_files(
-    comparison: ComparisonGenome, names: Sequence[str] | None = None
-) -> tuple[RingGenomeFile, ...]:
-    """The genome files of one ring's comparison genome, in the listed order; ``names`` names them (the Web stages
-    files under fixed names), else each file's base name."""
+def comparison_genome_files(comparison: ComparisonGenome) -> tuple[RingGenomeFile, ...]:
+    """The genome files of one ring's comparison genome, in the listed order, each named by the name it was given."""
 
     return tuple(
-        ring_genome_file(
-            names[index] if names is not None else os.path.basename(file.path), file.format, (file.path,), file.records
-        )
-        for index, file in enumerate(comparison.files)
+        ring_genome_file(file.name, file.format, (file.path,), file.records) for file in comparison.files
     )
 
 
@@ -481,7 +475,7 @@ def resolve_circular_conservation_losat(
             flow=CIRCULAR_CONSERVATION_FLOW,
         )
         # The raw TSV is named after the genome's first file.
-        filename = ring_losat_filename(comparison.path, search.program)
+        filename = ring_losat_filename(comparison.name, search.program)
         cached = cache.cached_entry(key)
         if cached is not None:
             text = str(cached["text"])
@@ -489,7 +483,7 @@ def resolve_circular_conservation_losat(
             logger.info(
                 "%s ring %d/%d (%s against %d record(s) of the reference file(s)).",
                 search.program.upper(), index + 1, len(comparison_files),
-                ", ".join(os.path.basename(file.path) for file in comparison.files), len(subject_ids),
+                ", ".join(file.name for file in comparison.files), len(subject_ids),
             )
             runtime_records: list[LosatRuntimeRecord] = []
             text = _validated_rows(
