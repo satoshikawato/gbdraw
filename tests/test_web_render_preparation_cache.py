@@ -19,6 +19,7 @@ import pytest
 
 from tests.utils.session_drawing_view import drawing_view
 from tests.utils.web_render_result import web_result_svg
+from tests.utils.depth_runs import dense
 
 from gbdraw.analysis.protein_colinearity import OrthogroupMember, OrthogroupResult
 from gbdraw.analysis.depth import DEPTH_COLUMNS, DepthCoverage, DepthFileFormat, _read_depth_tsv_cached, clear_depth_tsv_cache
@@ -3351,8 +3352,8 @@ def test_the_shared_depth_table_is_unchanged_by_the_renders_that_select_from_it(
     fresh = parse_depth_tsv(str(tmp_path / "depth.tsv"))
     assert list(table.depths) == list(fresh.depths)
     for name, depths in fresh.depths.items():
-        assert table.depths[name].dtype == depths.dtype
-        assert np.array_equal(table.depths[name], depths)
+        assert table.depths[name].values.dtype == depths.values.dtype
+        assert np.array_equal(dense(table.depths[name]), dense(depths))
 
 
 # The Depth file's token in the held-resource tests; the GenBank files keep theirs.
