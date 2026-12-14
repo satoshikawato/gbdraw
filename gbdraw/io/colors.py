@@ -11,12 +11,14 @@ if sys.version_info >= (3, 11):
 else:
     import tomli as tomllib
 
+import colorsys
 import functools
+import math
 from contextlib import contextmanager
 from contextvars import ContextVar
 from importlib import resources
 from types import MappingProxyType
-from typing import Iterator, Mapping, Optional
+from typing import Iterator, Mapping, NamedTuple, Optional
 
 import pandas as pd
 from pandas import DataFrame
@@ -198,6 +200,7 @@ _CSS_NUMBER = r"[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?"
 _HUE_UNITS = r"(?:deg|grad|rad|turn)?"
 _FLOAT_NUMBER_OR_PERCENT = re.compile(rf"{_FLOAT_NUMBER}%?")
 _FLOAT_HUE = re.compile(rf"{_FLOAT_NUMBER}{_HUE_UNITS}", re.IGNORECASE)
+_FLOAT_HUE_PARTS = re.compile(rf"({_FLOAT_NUMBER})({_HUE_UNITS})", re.IGNORECASE)
 _CSS_NUMBER_OR_PERCENT = re.compile(rf"{_CSS_NUMBER}%?")
 _CSS_HUE = re.compile(rf"{_CSS_NUMBER}{_HUE_UNITS}", re.IGNORECASE)
 # A space str.split() takes that is not CSS whitespace an SVG document holds (CSS Syntax 3, 4.2; XML 1.0 holds no
@@ -212,18 +215,29 @@ _DOCUMENT_PAINT_KEYWORDS = frozenset({"currentcolor", "inherit"})
 USER_COLOR_FORMS = "none, an SVG color name, #RGB, #RRGGBB, rgb(), or hsl()"
 
 
-def _is_css_color_function(text: str) -> bool:
-    """Whether ``text`` is an rgb()/rgba()/hsl()/hsla() that an output draws (OV-4173).
+class _ColorFunction(NamedTuple):
+    """An rgb()/rgba()/hsl()/hsla() of the domain's shape: its arguments as written, without the spaces around them."""
 
-    A browser draws it when CSS reads it: CSS numbers, CSS whitespace, and, with commas, rgb() channels of one
-    kind (all numbers or all percentages) and hsl() saturation and lightness in percent. CairoSVG (the PNG, PDF,
-    EPS and PS export) reads rgb() with three and rgba() with four comma-separated channels through float(),
-    which also takes the other numbers and spaces of the domain. No output draws hsl() that CSS does not read.
+    hsl: bool
+    channels: tuple[str, ...]
+    alpha: tuple[str, ...]
+    css_reads: bool
+    cairosvg_reads: bool
+
+
+def _color_function(text: str) -> _ColorFunction | None:
+    """``text`` as an rgb()/rgba()/hsl()/hsla() of the domain's shape (OV-4173), or ``None``.
+
+    A browser draws it as written (``css_reads``) when CSS reads it: CSS numbers, CSS whitespace, and, with
+    commas, rgb() channels of one kind (all numbers or all percentages) and hsl() saturation and lightness in
+    percent. CairoSVG (the PNG, PDF, EPS and PS export) reads rgb() with three and rgba() with four
+    comma-separated channels (``cairosvg_reads``) through float(), which also takes the other numbers and spaces
+    of the domain. No output draws hsl() that CSS does not read.
     """
 
     match = _COLOR_FUNCTION.fullmatch(text)
     if match is None or _NOT_XML.search(text):
-        return False
+        return None
     name = match.group(1).lower()
     hsl = name.startswith("hsl")
     arguments = match.group(2).strip()
@@ -231,17 +245,17 @@ def _is_css_color_function(text: str) -> bool:
     if commas:
         parts = [part.strip() for part in arguments.split(",")]
         if "/" in arguments or len(parts) not in (3, 4):
-            return False
+            return None
         channels, alpha = parts[:3], parts[3:]
     else:
         channel_text, _slash, alpha_text = arguments.partition("/")
         channels = channel_text.split()
         alpha = alpha_text.split() if _slash else []
         if len(channels) != 3 or (_slash and len(alpha) != 1):
-            return False
+            return None
     first, other = (_FLOAT_HUE if hsl else _FLOAT_NUMBER_OR_PERCENT), _FLOAT_NUMBER_OR_PERCENT
     if not first.fullmatch(channels[0]) or not all(other.fullmatch(part) for part in (*channels[1:], *alpha)):
-        return False
+        return None
     percent = [channel.endswith("%") for channel in channels]
     css_reads = (
         _NOT_CSS_SPACE.search(match.group(2)) is None
@@ -250,7 +264,86 @@ def _is_css_color_function(text: str) -> bool:
         and (not commas or (percent[1] and percent[2] if hsl else len(set(percent)) == 1))
     )
     cairosvg_reads = commas and (name, len(channels) + len(alpha)) in (("rgb", 3), ("rgba", 4))
-    return css_reads or cairosvg_reads
+    return _ColorFunction(hsl, tuple(channels), tuple(alpha), css_reads, cairosvg_reads)
+
+
+def _is_css_color_function(text: str) -> bool:
+    """Whether ``text`` is an rgb()/rgba()/hsl()/hsla() that an output draws (``_color_function``)."""
+
+    function = _color_function(text)
+    return function is not None and (function.css_reads or function.cairosvg_reads)
+
+
+_HUE_DEGREES = {"": 1.0, "deg": 1.0, "grad": 0.9, "rad": 180 / math.pi, "turn": 360.0}
+
+
+def _amount(text: str, whole: float) -> float:
+    """A number or percentage argument as float() reads it; a percentage is of ``whole``."""
+
+    return float(text[:-1]) * whole / 100 if text.endswith("%") else float(text)
+
+
+def _css_number(value: float, highest: float) -> str:
+    """``value`` within 0 and ``highest`` (as both outputs clamp it) in the shortest text float() reads back."""
+
+    text = repr(min(max(value, 0.0), highest) + 0.0)
+    return text.removesuffix(".0")
+
+
+def _comma_rgb(function: _ColorFunction, *, mixed_kinds: bool) -> str:
+    """``function`` as a comma-separated rgb() or rgba() of the paint it names, which CairoSVG reads.
+
+    hsl() becomes numbers; an rgb() channel keeps its kind (number or percentage) unless the kinds are mixed and
+    ``mixed_kinds`` is false (CSS reads commas only between channels of one kind): then each is a number. The
+    alpha is a number.
+    """
+
+    if function.hsl:
+        hue = _FLOAT_HUE_PARTS.fullmatch(function.channels[0])
+        assert hue is not None  # _color_function read it
+        degrees = float(hue.group(1)) * _HUE_DEGREES[hue.group(2).lower()]
+        saturation, lightness = (min(max(_amount(part, 100) / 100, 0.0), 1.0) for part in function.channels[1:])
+        rgb = colorsys.hls_to_rgb((degrees % 360) / 360, lightness, saturation)
+        channels = [_css_number(channel * 255, 255) for channel in rgb]
+    else:
+        percent = [channel.endswith("%") for channel in function.channels]
+        keep = mixed_kinds or len(set(percent)) == 1
+        channels = [
+            _css_number(float(channel[:-1]), 100) + "%" if keep and kind else _css_number(_amount(channel, 255), 255)
+            for channel, kind in zip(function.channels, percent)
+        ]
+    alpha = [_css_number(_amount(part, 1), 1) for part in function.alpha]
+    return f"{'rgba' if alpha else 'rgb'}({', '.join([*channels, *alpha])})"
+
+
+def browser_color_spelling(color: str) -> str:
+    """``color`` as Python writes a Default color into the SVG (D-66): as written when a browser draws it, else
+    (a value only CairoSVG reads as written) as the comma rgb() or rgba() of its paint, which both draw."""
+
+    function = _color_function(color)
+    if function is None or function.css_reads or not function.cairosvg_reads:
+        return color
+    return _comma_rgb(function, mixed_kinds=False)
+
+
+def cairosvg_color_spelling(color: str) -> str:
+    """``color`` as CairoSVG reads the paint a browser draws for it (OV-4373).
+
+    CairoSVG reads names, #RGB, #RRGGBB, and rgb() with three or rgba() with four comma-separated channels and an
+    alpha number; it stops on other rgb() forms, draws hsl() black and drops the alpha of four or eight hex digits.
+    Each rgb()/rgba()/hsl()/hsla() of the domain and each hex color with alpha becomes the comma rgb() or rgba()
+    of its paint; any other value stays as written.
+    """
+
+    text = color.strip()
+    if _HEX_COLOR.fullmatch(text) and len(text) in (5, 9):
+        digits = text[1:] if len(text) == 9 else "".join(digit * 2 for digit in text[1:])
+        red, green, blue, alpha = (int(digits[index : index + 2], 16) for index in range(0, 8, 2))
+        return f"rgba({red}, {green}, {blue}, {_css_number(alpha / 255, 1)})"
+    function = _color_function(text)
+    if function is None or not (function.css_reads or function.cairosvg_reads):
+        return color
+    return _comma_rgb(function, mixed_kinds=True)
 
 
 def is_user_color(value: object) -> bool:
@@ -346,7 +439,8 @@ def read_default_color_overrides(user_defined_default_colors: str) -> DataFrame:
                 )
             user_df = user_df[~missing]
         # The color as the check reads it (``is_user_color``) and the Web import keeps it: without the spaces around it.
-        user_df["color"] = user_df["color"].astype(str).str.strip()
+        # A value only CairoSVG reads as written gets a spelling a browser draws too (D-66).
+        user_df["color"] = user_df["color"].astype(str).str.strip().map(browser_color_spelling)
     except FileNotFoundError:
         raise InputFileError(
             f"Override file '{user_defined_default_colors}' not found"
@@ -640,6 +734,8 @@ __all__ = [
     "builtin_color_table_names",
     "color_table_path",
     "USER_COLOR_FORMS",
+    "browser_color_spelling",
+    "cairosvg_color_spelling",
     "check_user_color",
     "current_palette_name",
     "is_color_table_color",
