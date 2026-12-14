@@ -148,7 +148,7 @@ Style**, and **GC Skew Baseline**). Its request's `configOverrides` state the le
 `objects.gc_content.baseline`, `objects.gc_content.negative_color`, `objects.gc_skew.style`, and
 `objects.gc_skew.baseline` only when they differ from the defaults, so a request at the defaults is written as before.
 A Session, request, or stored config without them reads as the defaults (**Area**, an **Auto** baseline, the track color)
-and draws as before. The Session and request versions do not change.
+and draws as before, except that a GC content percent axis whose minimum is below 0 now closes its area at 0 % instead of at the axis bottom. The Session and request versions do not change.
 
 Session 49 stores the Circular **Show Definition** setting in each Circular
 slice (`modes.circular.config.adv.show_definition`). Off is saved in the

@@ -638,7 +638,7 @@ baseline; its clear button returns it to the track color. A GC skew track keeps
 its two colors above and below its baseline (from the palette, or set in its
 track slot), and **GC Skew Style** and **GC Skew Baseline** apply to every GC
 skew track. The settings apply on Generate and are saved with the drawing; at
-their defaults the figure is drawn as before. On the command line they are the
+their defaults the figure is drawn as before, except that a GC content percent axis whose minimum is below 0 now closes its area at 0 % instead of at the axis bottom. On the command line they are the
 `--gc_content_style`, `--gc_content_baseline`, `--gc_content_negative_color`,
 `--gc_skew_style`, and `--gc_skew_baseline` options.
 
