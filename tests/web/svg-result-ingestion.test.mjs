@@ -46,6 +46,7 @@ import {
   shownPythonLegendRow
 } from '../../gbdraw/web/js/services/legend-svg.js';
 import { recordRuleMatches, ruleKey } from '../../gbdraw/web/js/services/rule-matchers.js';
+import { ruleRowId } from '../../gbdraw/web/js/services/specific-color-rules.js';
 import { displayedFeatureAddressing, featureOverrideKey } from '../../gbdraw/web/js/services/feature-override-identity.js';
 // The root's reader without a displayed Result or its inventory: a row shows the color it holds.
 const NO_DISPLAYED_RESULT = { svgContent: { value: null }, originalLegendOrder: { value: [] }, originalLegendColors: { value: {} } };
@@ -134,7 +135,8 @@ class FakeElement {
 
 const serializeNode = (node) => {
   const attributes = Array.from(node.attributes.entries())
-    .map(([name, value]) => ` ${name}="${value}"`).join('');
+    // As XMLSerializer does, an attribute value escapes its quotes (a rule row's key holds JSON).
+    .map(([name, value]) => ` ${name}="${String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')}"`).join('');
   const content = `${node.textContent || ''}${node.children.map(serializeNode).join('')}`;
   return `<${node.tagName}${attributes}>${content}</${node.tagName}>`;
 };
@@ -1038,7 +1040,10 @@ test('the executor draws Legend names by the naming rule and never a row key', (
 test('the Legend owner shows a row by its drawn name and reads which typed names are the row itself', async () => {
   const { createLegendEntryActions } = await import('../../gbdraw/web/js/app/legend/entry-actions.js');
   const mounted = buildSvgRoot();
-  const rule = (color) => ({ caption: `Shared [${color}]`, name: 'Shared', color, xPos: null, yPos: null, ifAbsent: true });
+  // Each rule row is keyed by its selector (form 2 option B), never by its caption or color.
+  const rules = ['#112233', '#445566'].map((color) => ({ feat: 'CDS', qual: 'gene', val: color, color, cap: 'Shared' }));
+  const [first, second] = rules.map((rule) => ruleRowId(rule));
+  const rule = (color) => ({ caption: ruleRowId(rules.find((r) => r.color === color)), name: 'Shared', color, xPos: null, yPos: null, ifAbsent: true });
   const two = { ...createEmptySvgMutationPlan(1).operationsByResult[0], legendAdds: [rule('#112233'), rule('#445566')] };
   const legendRowNames = { value: new Map() };
   const owner = createLegendEntryActions({
@@ -1046,7 +1051,7 @@ test('the Legend owner shows a row by its drawn name and reads which typed names
       results: { value: [] }, svgContainer: { value: { querySelector: () => mounted } },
       displayedResultMetadata: () => null, legendKeyIsStale: () => false, extractedFeatures: { value: [] },
       originalLegendOrder: { value: [] }, originalLegendColors: { value: {} },
-      activeDrawing: () => ({ manualSpecificRules: ['#112233', '#445566'].map((color) => ({ feat: 'CDS', qual: 'gene', val: color, color, cap: 'Shared' })) })
+      activeDrawing: () => ({ manualSpecificRules: rules })
     },
     readLegendRowColors: (drawing) => displayedLegendRowColors(NO_DISPLAYED_RESULT, drawing, []),
     legendRowNames
@@ -1054,19 +1059,19 @@ test('the Legend owner shows a row by its drawn name and reads which typed names
   reconcileMountedResult(mounted, two);
   // A row the displayed Result does not hold (not read yet, deleted, or dormant)
   // is named as the color rules that draw it are captioned, never by its key (D-15).
-  assert.deepEqual(['Shared [#112233]', 'Shared [#445566]', 'No such row'].map(owner.shownLegendName), ['Shared', 'Shared', 'No such row']);
-  assert.deepEqual(['Shared [#112233]', 'Typed name'].map(owner.legendRowName), ['Shared', 'Typed name']);
+  assert.deepEqual([first, second, 'No such row'].map(owner.shownLegendName), ['Shared', 'Shared', 'No such row']);
+  assert.deepEqual([first, 'Typed name'].map(owner.legendRowName), ['Shared', 'Typed name']);
   owner.readLegendRowNames();
-  assert.deepEqual(['CDS', 'Shared [#112233]', 'Shared [#445566]', 'No such row'].map(owner.shownLegendName),
+  assert.deepEqual(['CDS', first, second, 'No such row'].map(owner.shownLegendName),
     ['CDS', 'Shared (1)', 'Shared (2)', 'No such row']);
-  assert.deepEqual(['Shared [#112233]', 'Shared', 'Shared (1)', 'Shared (2)', 'Other'].map((typed) => owner.legendRowIsNamed('Shared [#112233]', typed)),
+  assert.deepEqual([first, 'Shared', 'Shared (1)', 'Shared (2)', 'Other'].map((typed) => owner.legendRowIsNamed(first, typed)),
     [true, true, true, false, false]);
   assert.equal(owner.legendRowIsNamed('No such row', 'No such row'), true);
   // A row the Legend no longer draws is shown by its name, without a number.
-  reconcileMountedResult(mounted, { ...two, legendDeletes: [{ caption: 'Shared [#445566]', allowMissing: true, retire: true }] });
+  reconcileMountedResult(mounted, { ...two, legendDeletes: [{ caption: second, allowMissing: true, retire: true }] });
   owner.readLegendRowNames();
-  assert.deepEqual(['Shared [#112233]', 'Shared [#445566]'].map(owner.shownLegendName), ['Shared', 'Shared']);
-  assert.deepEqual(['Shared [#112233]', 'Shared [#445566]'].map(owner.legendRowName), ['Shared', 'Shared']);
+  assert.deepEqual([first, second].map(owner.shownLegendName), ['Shared', 'Shared']);
+  assert.deepEqual([first, second].map(owner.legendRowName), ['Shared', 'Shared']);
 });
 
 // PD-OI-061 scenario revision 5: the Legend owner names each row by its key,
@@ -2223,6 +2228,19 @@ const previewPlan = (admission, {
 );
 const swatchFill = (svg) => svg.querySelector('g[data-legend-key]').querySelector('path').getAttribute('fill');
 const featureFill = (svg) => svg.querySelector('[data-gbdraw-feature-id]').getAttribute('fill');
+// The swatch fill of the row of `key`, and a row Python draws for a color
+// rule, keyed by the rule's selector (`ruleRowId`) and named by its caption.
+const rowFill = (svg, key) => svg.querySelectorAll('g[data-legend-key]')
+  .find((row) => row.getAttribute('data-legend-key') === key)?.querySelector('path').getAttribute('fill');
+const withRuleRow = (svg, rule, fill = '#aaaaaa') => {
+  const row = new FakeElement('g', { 'data-legend-key': ruleRowId(rule) });
+  row.appendChild(new FakeElement('path', { fill }));
+  const caption = new FakeElement('text');
+  caption.textContent = rule.cap;
+  row.appendChild(caption);
+  svg.querySelector('#feature_legend').appendChild(row);
+  return svg;
+};
 
 test('live fills follow override > rule > palette > what Python drew', () => {
   const { admission } = currentFixture();
@@ -2258,19 +2276,25 @@ test('a Legend fill reconcile shows the rule or palette color of a row whose own
   const mounted = buildSvgRoot();
   reconcileMountedResult(mounted, previewPlan(admission, { legendColorOverrides: { CDS: '#334455' } }), { domains: ['legendFills'] });
   assert.equal(swatchFill(mounted), '#334455');
-  // The rule draws the CDS row (Python drew the row in its color); a rule
-  // whose caption names a row Python drew in another color draws its own row
-  // (N-06, OV-291), whatever color the row's swatch shows (review H1).
+  // A rule draws its own row, keyed by its selector, in its color; a rule
+  // captioned with a type's name never joins the type's row by that name
+  // (form 2 option B), whatever color Python drew either row in and whatever
+  // color the type row's swatch is listed in (review H1).
   const rule = { feat: 'CDS', qual: 'gene', val: 'x', cap: 'CDS', color: '#ff0000' };
-  const ruleRow = [{ caption: 'CDS', originalCaption: 'CDS', color: '#ff0000' }];
+  const ruleKeyOf = ruleRowId(rule);
+  withRuleRow(mounted, rule);
   reconcileMountedResult(mounted, previewPlan(admission, {
-    manualSpecificRules: [rule], legendEntries: ruleRow, pythonRows: pythonRowsOf('#ff0000')
+    manualSpecificRules: [rule],
+    legendEntries: [{ caption: 'CDS', originalCaption: 'CDS', color: '#aaaaaa' }, { caption: ruleKeyOf, originalCaption: ruleKeyOf, color: '#ff0000' }],
+    pythonRows: new Map([['CDS', { key: 'CDS', color: '#aaaaaa' }], [ruleKeyOf, { key: ruleKeyOf, color: '#ff0000' }]])
   }), { domains: ['legendFills'] });
-  assert.equal(swatchFill(mounted), '#ff0000');
+  assert.deepEqual([swatchFill(mounted), rowFill(mounted, ruleKeyOf)], ['#aaaaaa', '#ff0000']);
   reconcileMountedResult(mounted, previewPlan(admission, { manualSpecificRules: [rule] }), { domains: ['legendFills'] });
-  assert.equal(swatchFill(mounted), '#aaaaaa', 'the row the caption names keeps its palette color');
-  reconcileMountedResult(mounted, previewPlan(admission, { manualSpecificRules: [rule], legendEntries: ruleRow }), { domains: ['legendFills'] });
-  assert.equal(swatchFill(mounted), '#aaaaaa', 'a swatch in the rule\'s color leaves the rule in its own row (review H1)');
+  assert.deepEqual([swatchFill(mounted), rowFill(mounted, ruleKeyOf)], ['#aaaaaa', '#ff0000'], 'the row the caption names keeps its palette color');
+  const typeRowInRuleColor = [{ caption: 'CDS', originalCaption: 'CDS', color: '#ff0000' }];
+  reconcileMountedResult(mounted, previewPlan(admission, { manualSpecificRules: [rule], legendEntries: typeRowInRuleColor }), { domains: ['legendFills'] });
+  assert.deepEqual([swatchFill(mounted), rowFill(mounted, ruleKeyOf)], ['#aaaaaa', '#ff0000'],
+    'a swatch in the rule\'s color leaves the rule in its own row (review H1)');
   reconcileMountedResult(mounted, previewPlan(admission, { paletteColors: { CDS: '#00ff00' } }), { domains: ['legendFills'] });
   assert.equal(swatchFill(mounted), '#00ff00');
   reconcileMountedResult(mounted, previewPlan(admission), { domains: ['featureFills', 'legendFills'] });
@@ -2280,17 +2304,22 @@ test('a Legend fill reconcile shows the rule or palette color of a row whose own
 
 // OV-306: Python draws no row under a feature type's name once a captioned
 // rule of that type colors a feature (`_generated_legend_rows`), so a rule
-// captioned with its type's name that colors a feature draws that row in its
-// color, whatever color Python drew the row in before the rule.
+// captioned with its type's name that colors a feature draws the row of that
+// name, the rule's row (keyed by its selector), in its color, whatever color
+// the row was shown in before.
 test('a rule captioned with its type that colors a feature draws the type row', () => {
   const { admission } = currentFixture();
-  const mounted = buildSvgRoot();
   const rule = { feat: 'CDS', qual: 'gene', val: 'y', cap: 'CDS', color: '#ff0000' };
+  // The Result Python drew for the rule: no CDS type row, the rule's row
+  // (shown in the palette color before the rule's matches were known).
+  const mounted = buildSvgRoot();
+  mounted.querySelector('g[data-legend-key]').remove();
+  withRuleRow(mounted, rule);
   recordRuleMatches([previewFeature(admission)], [ruleKey(rule)], () => ({ matched: [0], priorities: [0], declined: [] }));
   reconcileMountedResult(mounted, previewPlan(admission, { manualSpecificRules: [rule] }), { domains: ['legendFills'] });
-  assert.equal(swatchFill(mounted), '#ff0000');
+  assert.equal(rowFill(mounted, ruleRowId(rule)), '#ff0000');
   reconcileMountedResult(mounted, previewPlan(admission, { manualSpecificRules: [rule], domains: ['legendFills'] }), { domains: ['legendFills'] });
-  assert.equal(swatchFill(mounted), '#ff0000', 'also when the compile shows only the Legend fills');
+  assert.equal(rowFill(mounted, ruleRowId(rule)), '#ff0000', 'also when the compile shows only the Legend fills');
 });
 
 // Review U2b #1, U3a A2a: a live rename is the executor's, which keeps
@@ -2931,7 +2960,9 @@ const OWN_ROW_STROKE = { strokeColor: '#e63946', strokeWidth: 2 };
 const ownRowFigure = (color, rows, features) => {
   const paths = features.map(([id, , , fill = color]) => `<path id="${id}" data-gbdraw-feature-id="${id}" data-gbdraw-feature-part="block" `
     + `data-gbdraw-record-index="0" fill="${fill}" stroke="gray" stroke-width="0.5"></path>`);
-  const legend = rows.map((key) => `<g data-legend-key="${key}"><path fill="${color}" stroke="gray" stroke-width="0.5"></path><text>${key}</text></g>`);
+  // A row is its key, drawn under that name, or [key, drawn name] (a rule's row, keyed by its selector).
+  const legend = rows.map((row) => [row].flat()).map(([key, name = key]) => (
+    `<g data-legend-key="${key.replace(/"/g, '&quot;')}"><path fill="${color}" stroke="gray" stroke-width="0.5"></path><text>${name}</text></g>`));
   const content = `<svg>${paths.join('')}<g id="legend"><g id="feature_legend">${legend.join('')}</g></g></svg>`;
   const catalog = {
     schema: FEATURE_CATALOG_SCHEMA,
@@ -3003,9 +3034,17 @@ const complexFigure = () => ownRowFigure('#2266aa', ['Complex I', 'Complex IV'],
 ]);
 const COMPLEX_RULES = [geneRule('^ND', 'Complex I', '#2266aa'), geneRule('^COX', 'Complex IV', '#2266aa')];
 const ND_IDS = ['f01', 'f02', 'f03', 'f04', 'f05', 'f06', 'f07'];
+// The figure Python draws for COMPLEX_RULES: each rule's row keyed by its
+// selector (`ruleRowId`) and drawn under its caption.
+const COMPLEX_ROWS = COMPLEX_RULES.map((rule) => ruleRowId(rule));
+const [COMPLEX_I] = COMPLEX_ROWS;
+const complexRuleFigure = () => ownRowFigure('#2266aa', COMPLEX_RULES.map((rule) => [ruleRowId(rule), rule.cap]), [
+  ...[...ND, ...COX].map((gene, index) => [`f${String(index + 1).padStart(2, '0')}`, 'CDS', gene]),
+  ['f11', 'rRNA', 'rrnL', '#7cecd5']
+]);
 
 test('a stroke on one of two rule rows of one color reaches only that row\'s features, live and at Generate', () => {
-  const stroked = strokeOwnRow({ figure: complexFigure(), rows: ['Complex I', 'Complex IV'], rules: COMPLEX_RULES, strokedRow: 'Complex I' });
+  const stroked = strokeOwnRow({ figure: complexRuleFigure(), rows: COMPLEX_ROWS, rules: COMPLEX_RULES, strokedRow: COMPLEX_I });
   assert.deepEqual(stroked, { live: ND_IDS, generate: ND_IDS });
 });
 
@@ -3048,15 +3087,15 @@ test('a Legend row stroke keeps what a feature shows while its rule match is not
 // later stroke edit) strokes only the row's own features and returns the
 // others to Python's stroke.
 test('after Load, a shown Legend row stroke leaves the other row\'s features once the matches are known', () => {
-  const figure = complexFigure();
+  const figure = complexRuleFigure();
   const saved = figure.content.replace(/(data-gbdraw-feature-part="block" data-gbdraw-record-index="0" fill="#2266aa") stroke="gray" stroke-width="0.5"/g,
     `$1 stroke="${OWN_ROW_STROKE.strokeColor}" stroke-width="${OWN_ROW_STROKE.strokeWidth}"`);
   const results = [{ name: 'diagram.svg', content: saved }];
   const admission = admitFeatureCatalog(figure.catalog, results, { adopt: true, mode: 'linear' });
-  const rows = ['Complex I', 'Complex IV'];
+  const rows = COMPLEX_ROWS;
   const plan = createSavedResultPlan(results, admission, {
     featureColorOverrides: {}, featureStrokeOverrides: {}, legendEntries: [], legendColorOverrides: {},
-    legendStrokeOverrides: { 'Complex I': OWN_ROW_STROKE }, originalLegendColors: {}, originalLegendOrder: rows,
+    legendStrokeOverrides: { [COMPLEX_I]: OWN_ROW_STROKE }, originalLegendColors: {}, originalLegendOrder: rows,
     rules: COMPLEX_RULES, mode: 'linear', resultsRecordPythonPaint: false
   });
   const svg = parseSvgText(saved);
@@ -3066,8 +3105,8 @@ test('after Load, a shown Legend row stroke leaves the other row\'s features onc
   assert.deepEqual(strokes(), savedStrokes, 'as saved');
   const domains = ['legendStrokes'];
   const show = (strokeColor, features) => reconcileMountedResult(svg, compileDirectEditorMutationPlan({
-    catalogAdmission: admission, ...ownRowEdits(rows, COMPLEX_RULES, 'Complex I'),
-    legendStrokeOverrides: { 'Complex I': { ...OWN_ROW_STROKE, strokeColor } },
+    catalogAdmission: admission, ...ownRowEdits(rows, COMPLEX_RULES, COMPLEX_I),
+    legendStrokeOverrides: { [COMPLEX_I]: { ...OWN_ROW_STROKE, strokeColor } },
     livePreview: { domains, paletteColors: {}, drawnTracks: [], drawnContext: null, features }
   }).operationsByResult[0], { domains });
   const features = [...admission.renderedFeaturesByResult[0].values()];
@@ -3089,6 +3128,7 @@ test('after Load, a shown Legend row stroke leaves the other row\'s features onc
 test('a stroke on a rule row committed live reaches its features, and the popup reads the same row key', () => {
   const figure = ownRowFigure('#54bcf8', ['CDS'], [['n1', 'CDS', 'ND1'], ['n2', 'CDS', 'ND2'], ['c1', 'CDS', 'COX1']]);
   const rules = [geneRule('^ND', 'Complex I', '#2266aa')];
+  const complexI = ruleRowId(rules[0]);
   const admission = figure.admit();
   const features = recordGeneMatches(admission, rules);
   const live = parseSvgText(figure.content);
@@ -3096,19 +3136,19 @@ test('a stroke on a rule row committed live reaches its features, and the popup 
   const n1 = features.find((feature) => feature.svg_id === 'n1');
   const show = (featureStrokeOverrides) => reconcileMountedResult(live, compileDirectEditorMutationPlan({
     catalogAdmission: admission,
-    legendEntries: [{ caption: 'CDS', originalCaption: 'CDS', color: '#54bcf8' }, { caption: 'Complex I', originalCaption: 'Complex I', color: '#2266aa' }],
+    legendEntries: [{ caption: 'CDS', originalCaption: 'CDS', color: '#54bcf8' }, { caption: complexI, originalCaption: complexI, color: '#2266aa' }],
     originalLegendOrder: ['CDS'],
-    legendStrokeOverrides: { 'Complex I': OWN_ROW_STROKE },
+    legendStrokeOverrides: { [complexI]: OWN_ROW_STROKE },
     featureStrokeOverrides,
     manualSpecificRules: rules,
     livePreview: {
       domains, paletteColors: {}, drawnTracks: [], drawnContext: null, features,
-      ruleRows: { add: [{ caption: 'Complex I', color: '#2266aa', before: '' }] }
+      ruleRows: { add: [{ caption: complexI, name: 'Complex I', color: '#2266aa', before: '' }] }
     }
   }).operationsByResult[0], { domains });
   show({ [featureOverrideKey(n1)]: { strokeColor: '#111111' } });
   assert.deepEqual(strokedIds(live), ['n2'], 'n1 keeps its own stroke');
   show({});
   assert.deepEqual(strokedIds(live), ['n1', 'n2'], 'without its own stroke, n1 shows the row\'s');
-  assert.equal(legendStrokeRowKey(pythonLegendRows(live), 'Complex I'), 'Complex I', 'the popup reads the row the executor strokes by');
+  assert.equal(legendStrokeRowKey(pythonLegendRows(live), complexI), complexI, 'the popup reads the row the executor strokes by');
 });
