@@ -431,7 +431,7 @@ def test_create_feature_dict_applies_show_and_off_overrides() -> None:
         )
     )
 
-    feature_dict, _ = create_feature_dict(
+    feature_dict = create_feature_dict(
         record,
         color_table,
         ["CDS"],
@@ -489,7 +489,7 @@ def test_specific_color_rule_draws_matching_feature_outside_selected_types() -> 
     color_map, default_color_map = preprocess_color_tables(color_table_df, default_colors_df)
     label_filtering = preprocess_label_filtering(_base_label_filtering())
 
-    feature_dict, used_rules = create_feature_dict(
+    feature_dict = create_feature_dict(
         record,
         color_map,
         ["tRNA"],
@@ -501,7 +501,7 @@ def test_specific_color_rule_draws_matching_feature_outside_selected_types() -> 
 
     rendered_types = {obj.feature_type for obj in feature_dict.values()}
     assert rendered_types == {"misc_feature"}
-    assert used_rules == {("Insertion", "#ff00aa")}
+    assert [obj.color for obj in feature_dict.values()] == ["#ff00aa"]
 
 
 def test_specific_color_rule_can_reveal_unselected_underlay_with_resolved_color() -> None:
@@ -530,7 +530,6 @@ def test_specific_color_rule_can_reveal_unselected_underlay_with_resolved_color(
         "misc_feature"
     ]
     assert result.underlay_features[0].color == "#ff00aa"
-    assert result.used_color_rules == {("Insertion", "#ff00aa")}
 
 
 def test_extract_cds_proteins_off_and_exclude_matching_remove_cds() -> None:

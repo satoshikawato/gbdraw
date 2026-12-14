@@ -184,7 +184,7 @@ def _prepare_linear_labels(
     color_table = None
     color_table, default_colors = preprocess_color_tables(color_table, default_colors)
     label_filtering = preprocess_label_filtering(cfg.labels.filtering.as_dict())
-    feature_dict, _ = create_feature_dict(
+    feature_dict = create_feature_dict(
         record,
         color_table,
         cfg.objects.features.features_drawn,
@@ -1183,7 +1183,7 @@ def test_linear_precalculated_labels_match_final_alignment_width_positions() -> 
         feature_cfg.default_colors,
     )
     label_filtering = preprocess_label_filtering(cfg.labels.filtering.as_dict())
-    feature_dict, _ = create_feature_dict(
+    feature_dict = create_feature_dict(
         record,
         color_table,
         feature_cfg.selected_features_set,
@@ -1785,7 +1785,7 @@ def test_linear_above_feature_label_moves_off_a_keep_clear_box() -> None:
     profile = LinearRenderProfile(cfg)
     canvas_cfg = LinearCanvasConfigurator(num_of_entries=1, longest_genome=1000, profile=profile, legend="none")
     color_table, default_colors = preprocess_color_tables(None, load_default_colors("", "default"))
-    feature_dict, _ = create_feature_dict(
+    feature_dict = create_feature_dict(
         record, color_table, cfg.objects.features.features_drawn, default_colors,
         canvas_cfg.strandedness, canvas_cfg.resolve_overlaps,
         preprocess_label_filtering(cfg.labels.filtering.as_dict()),
@@ -1827,7 +1827,7 @@ def test_linear_auto_label_over_a_keep_clear_box_takes_the_next_row(track_layout
     profile = LinearRenderProfile(cfg)
     canvas_cfg = LinearCanvasConfigurator(num_of_entries=1, longest_genome=1000, profile=profile, legend="none")
     color_table, default_colors = preprocess_color_tables(None, load_default_colors("", "default"))
-    feature_dict, _ = create_feature_dict(
+    feature_dict = create_feature_dict(
         record, color_table, cfg.objects.features.features_drawn, default_colors,
         canvas_cfg.strandedness, canvas_cfg.resolve_overlaps,
         preprocess_label_filtering(cfg.labels.filtering.as_dict()),
