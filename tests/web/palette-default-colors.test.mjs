@@ -425,9 +425,9 @@ test('rules of one caption in two colors color a row each', async () => {
 // The drawn CDS features with the rule's match known, as the rule preparation records them.
 const drawnCdsFeatures = async (rule, matched) => {
   const { ruleKey } = await import('../../gbdraw/web/js/services/rule-matchers.js');
-  const { recordColorMatches } = await import('./helpers/rule-matches.mjs');
+  const { recordColorMatches, requestWithoutResources } = await import('./helpers/rule-matches.mjs');
   const features = [1, 2].map((n) => ({ type: 'CDS', fill_color: '#00aa00', record_key: 'record-a', biological_feature_id: `cds-${n}` }));
-  recordColorMatches({}, features, [ruleKey(rule)], () => ({ matched: matched ? [0] : [], priorities: matched ? [0] : [] }));
+  recordColorMatches(requestWithoutResources(), features, [ruleKey(rule)], () => ({ matched: matched ? [0] : [], priorities: matched ? [0] : [] }));
   return features;
 };
 test('a palette change leaves a Legend row that a rule draws', async () => {
