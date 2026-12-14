@@ -131,6 +131,7 @@ import {
   setUnmanagedConfigOverrideValidator,
   setPreviewRuntime,
   applyLabelFitValues,
+  draftSettingsForConfigValues,
   setHeldPreviewViewportReader,
   installShownDrawing,
   duplicateDrawingState,
@@ -1617,7 +1618,7 @@ export const createAppSetup = () => {
   const overviewPresetAction = createOverviewPresetAction({
     shownDrawing: state.activeDrawing, busy: sessionOperationAvailability, askChoice, runUndoable: history.runUndoable, showNotice,
     changeTrackLayout: trackLayoutWithVisibility(changeTrackLayout, retireShownLegendStyles),
-    rebuildCircularStack: circularTrackSlotEditor.resetSlotsToPreset
+    rebuildCircularStack: circularTrackSlotEditor.resetSlotsToPreset, draftSettings: draftSettingsForConfigValues
   });
   // The panel notice's wording; the panel shows `annotationImportNotice`, worded in the shown language (OV-3674).
   const annotationNotice = ref(/** @type {Wording | null} */ (null));
