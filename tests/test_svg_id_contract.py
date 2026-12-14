@@ -1147,8 +1147,8 @@ def test_circular_text_paths_are_deterministic_and_slot_scoped() -> None:
         ),
     ]
     # Each embedded label is drawn once, by the features slot whose lanes placed it (OV-4181): the outer label by
-    # the outside slot, the inner label by the inside slot. Both features slots hold a text path, so their ids
-    # must stay apart although the slot ids sanitize alike.
+    # the outside slot, the inner label by the inside slot. The two features slots draw different labels, so their
+    # text path ids differ whatever the slot; the ticks slots, which draw the same marks, check slot scoping.
     common = {
         "legend": "none",
         "cfg": apply_config_overrides(None, {
@@ -1212,9 +1212,6 @@ def test_circular_text_paths_are_deterministic_and_slot_scoped() -> None:
         "ticks_a": "ticks",
     }
 
-    assert path_ids_by_slot["features a"].isdisjoint(
-        path_ids_by_slot["features_a"]
-    )
     # One text path per label: no slot draws a copy of a label another slot placed.
     assert len(path_ids_by_slot["features a"]) == 1
     assert len(path_ids_by_slot["features_a"]) == 1
