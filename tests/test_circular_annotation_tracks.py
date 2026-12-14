@@ -1957,7 +1957,7 @@ def test_circular_feature_labels_make_way_for_a_curved_region_label_by_its_heigh
 
     labels, regions, result, steps = made_way[0]
     assert result is not None
-    moved, _cleared = result
+    moved = result.labels
     # The region label each repair cleared, and the labels it moved: those that differ from the next repair's start.
     starts = [start for start, _target in steps] + [moved]
     tallest = [0.0] * len(labels)

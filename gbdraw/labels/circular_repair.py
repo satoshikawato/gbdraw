@@ -1132,6 +1132,16 @@ def repair_circular_labels(
     return repaired
 
 
+class MadeWayForRegionLabels(NamedTuple):
+    """What ``make_way_for_region_labels`` returns: the record's labels after the moves kept, the indices of the
+    region labels they cleared, in order, and what each region label overlaps where it is drawn after the last move
+    kept (``RegionLabelOverlaps``)."""
+
+    labels: list[CircularLabel]
+    cleared: tuple[int, ...]
+    overlapped: tuple[frozenset[int], ...]
+
+
 def make_way_for_region_labels(
     labels: Sequence[CircularLabel],
     total_length: int,
@@ -1143,11 +1153,11 @@ def make_way_for_region_labels(
     definition_text: Sequence[Aabb] = (),
     drawn_parts: FeatureLabelDrawnParts = _no_drawn_parts,
     needed: Collection[int] = (),
-) -> tuple[list[CircularLabel], tuple[int, ...]] | None:
+) -> MadeWayForRegionLabels | None:
     """The record's labels moved off the letters of each region label of ``blocked`` they can clear (indices into
-    ``regions``, a region label drawn over their letters, CIR-RGN-YIELD, OV-3017), and the indices cleared; None when
-    they clear none, or as soon as they cannot clear one of ``needed`` (a caller that keeps the result only when they
-    clear all of those, OV-2041).
+    ``regions``, a region label drawn over their letters, CIR-RGN-YIELD, OV-3017), the indices cleared, and what each
+    region label overlaps after the last move kept (``region_overlaps``); None when they clear none, or as soon as they
+    cannot clear one of ``needed`` (a caller that keeps the result only when they clear all of those, OV-2041).
 
     ``regions`` holds the letters of every region label the record draws and
     their height, grown by the label spacing; ``overlapped`` what each of them
@@ -1208,13 +1218,14 @@ def make_way_for_region_labels(
         cleared.append(index)
     if not cleared:
         return None
-    return current, tuple(cleared)
+    return MadeWayForRegionLabels(current, tuple(cleared), overlaps)
 
 
 __all__ = [
     "MAX_DEFECTS",
     "MAX_EVALUATIONS",
     "FeatureLabelDrawnParts",
+    "MadeWayForRegionLabels",
     "RecordDefects",
     "RegionLabelOverlaps",
     "defect_count",

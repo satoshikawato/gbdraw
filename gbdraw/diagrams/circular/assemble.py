@@ -1266,10 +1266,6 @@ def _feature_labels_making_way(
         places: Mapping[_RegionLabelKey, RegionLabelPlace],
         needed: frozenset[int] = frozenset(),
     ) -> _MadeWay | None:
-        # What the region labels overlap after each move tried, by the region labels cleared with it: the last kept
-        # move is the only one tried with the cleared labels the run returns.
-        overlapped_after: dict[tuple[int, ...], tuple[frozenset[int], ...]] = {}
-
         def made_way_at(cleared: Sequence[int]) -> _RegionLabelsMadeWay:
             made_way: dict[str, tuple[RegionLabelPlace, ...]] = {}
             for slot_id, annotation_id in (keys[at] for at in cleared):
@@ -1278,8 +1274,7 @@ def _feature_labels_making_way(
 
         def region_overlaps(moved: Sequence[CircularLabel], cleared: Sequence[int]) -> tuple[frozenset[int], ...]:
             overlapped = placed(moved, made_way_at(cleared)).overlapped
-            found = overlapped_after[tuple(cleared)] = tuple(overlapped[key] for key in keys)
-            return found
+            return tuple(overlapped[key] for key in keys)
 
         made_way = make_way_for_region_labels(
             labels,
@@ -1294,8 +1289,9 @@ def _feature_labels_making_way(
         )
         if made_way is None:
             return None
-        moved, cleared = made_way
-        return _MadeWay(moved, made_way_at(cleared), frozenset(cleared), overlapped_after[cleared])
+        return _MadeWay(
+            made_way.labels, made_way_at(made_way.cleared), frozenset(made_way.cleared), made_way.overlapped
+        )
 
     letters = [not_clear.letters[key] for key in keys]
     best = making_way(letters, places)
