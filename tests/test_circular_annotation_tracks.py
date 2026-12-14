@@ -3216,8 +3216,9 @@ def test_circular_region_label_is_never_drawn_over_most_of_another(
 ) -> None:
     """Twenty-six bands of 600 bp and of 4 bp alternate on HmmtDNA with its feature labels outside. "region 20" had
     two places that met one label and no mark: one beside "region 16" with some of the letters overlapping, one on
-    top of it, 94 % of its letters covered, beside fewer labels; the second was taken and the two read as one label.
-    No region label has 90 % or more of its letters under other labels."""
+    top of it, beside fewer labels; the second was taken, 94.5 % of the letters of "region 16" and 92.9 % of those
+    of "region 20" were covered, and the two read as one label. No region label has 90 % or more of its letters
+    under other labels."""
 
     from gbdraw.layout.text_geometry import convex_polygons_overlap_area
     from gbdraw.render.drawers.circular.annotations import label_ink_covered

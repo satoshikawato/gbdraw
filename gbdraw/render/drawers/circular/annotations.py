@@ -824,7 +824,8 @@ def _fewest(
         if most is not None and most < 0:
             continue
         met = ranks.conflicts(step.label, most=most)
-        if beat is not None and (met, step.marks) > beat[:2]:
+        # As many conflicts and marks as ``beat`` with no later count that could come below it: not counted further.
+        if beat is not None and ((met, step.marks) > beat[:2] or (not tie and (met, step.marks) == beat[:2])):
             continue
         # Letters that meet no label, within the clearance, are covered by none.
         covered = ranks.covered(step.label) if met else 0.0
@@ -939,20 +940,50 @@ def _track_marks(
     return _TrackMarks(InkArcs([ink for _owner, ink in owned]), tuple(owner for owner, _ink in owned))
 
 
-def _clear_of_marks(
+class _FirstStep(NamedTuple):
+    """The first step of a label's clearing at one place (``_first_clearing_step``): the label ``label_at`` places
+    there with the other marks it meets, and those marks' bands by index (none where it is not cleared further)."""
+
+    cleared: _Cleared
+    met: Mapping[int, RadialBand]
+
+
+def _marks_met(
+    label: CircularAnnotationLabel, marks: _TrackMarks, annotation_id: str, met: Mapping[int, RadialBand]
+) -> dict[int, RadialBand]:
+    """The marks of ``marks`` but its own (``annotation_id``) and those already ``met`` whose paint ``label``'s
+    letters, grown by ``label_offset``, meet: the band of each by index."""
+
+    if not label.parts:
+        return {}
+    middle = math.atan2(label.y, label.x)
+    turns = [(math.atan2(y, x) - middle + math.pi) % (2.0 * math.pi) - math.pi for part in label.parts for x, y in part]
+    # Display turns run clockwise from the top; screen angles from 3 o'clock.
+    start = (middle + min(turns) + 0.5 * math.pi) / (2.0 * math.pi) % 1.0
+    end = start + (max(turns) - min(turns)) / (2.0 * math.pi)
+    near, far = label.ink_radii
+    reach = RadialBand(near - label.label_offset, far + label.label_offset)
+    return {
+        index: band
+        for index in marks.inks.near(start, end)
+        if index not in met
+        and marks.owners[index] != annotation_id
+        and (band := ink_meeting_band(marks.inks.inks[index], start, end, reach)) is not None
+    }
+
+
+def _first_clearing_step(
     position_bp: float,
     *,
     label_at: Callable[..., CircularAnnotationLabel],
     marks: _TrackMarks,
     annotation_id: str,
-    rings: Sequence[RadialBand],
     anchor_bp: float,
     mark_edge: float,
     outward: bool,
-) -> tuple[_Cleared, ...]:
-    """The label ``label_at`` places at ``position_bp``, then with its letters ``label_offset`` beyond the paint of
-    every mark of ``marks`` but its own (``annotation_id``) they meet, cleared as the rings are
-    (``_cleared_radius``), again until they meet no other (OV-4109): each step, the last clear of every other mark.
+) -> _FirstStep:
+    """The first step of ``_clear_of_marks`` at ``position_bp``: the label ``label_at`` places there, and the other
+    marks of ``marks`` (but its own, ``annotation_id``) it meets.
 
     A label at its anchor (``anchor_bp``, ``_label_centre_bp``) whose letters keep just ``label_offset`` from its
     own ``mark_edge`` stands where the lane rooms measured it (``label_anchor``), clear of the marks of the lanes it
@@ -967,31 +998,37 @@ def _clear_of_marks(
         else far < mark_edge - label.label_offset - LAYOUT_EPSILON
     )
     if position_bp == anchor_bp and not pushed:
-        return (_Cleared(label, 0),)
-    met: dict[int, RadialBand] = {}
-    steps: list[_Cleared] = []
-    while label.parts:
-        middle = math.atan2(label.y, label.x)
-        turns = [
-            (math.atan2(y, x) - middle + math.pi) % (2.0 * math.pi) - math.pi for part in label.parts for x, y in part
-        ]
-        # Display turns run clockwise from the top; screen angles from 3 o'clock.
-        start = (middle + min(turns) + 0.5 * math.pi) / (2.0 * math.pi) % 1.0
-        end = start + (max(turns) - min(turns)) / (2.0 * math.pi)
-        near, far = label.ink_radii
-        reach = RadialBand(near - label.label_offset, far + label.label_offset)
-        more = {
-            index: band
-            for index in marks.inks.near(start, end)
-            if index not in met
-            and marks.owners[index] != annotation_id
-            and (band := ink_meeting_band(marks.inks.inks[index], start, end, reach)) is not None
-        }
+        return _FirstStep(_Cleared(label, 0), {})
+    met = _marks_met(label, marks, annotation_id, {})
+    return _FirstStep(_Cleared(label, len(met)), met)
+
+
+def _clear_of_marks(
+    position_bp: float,
+    *,
+    first: Callable[[float], _FirstStep],
+    label_at: Callable[..., CircularAnnotationLabel],
+    marks: _TrackMarks,
+    annotation_id: str,
+    rings: Sequence[RadialBand],
+) -> tuple[_Cleared, ...]:
+    """The label at ``position_bp`` as its ``first`` clearing step leaves it (``_first_clearing_step``), then with
+    its letters ``label_offset`` beyond the paint of every mark of ``marks`` but its own (``annotation_id``) they
+    meet, cleared as the rings are (``_cleared_radius``), again until they meet no other (OV-4109): each step, the
+    last clear of every other mark."""
+
+    step, first_met = first(position_bp)
+    if not first_met:
+        return (step,)
+    met = dict(first_met)
+    steps = [step]
+    while True:
+        label = label_at(position_bp, rings=(*rings, *met.values()))
+        more = _marks_met(label, marks, annotation_id, met)
         if not more:
             break
         steps.append(_Cleared(label, len(more)))
         met.update(more)
-        label = label_at(position_bp, rings=(*rings, *met.values()))
     return (*steps, _Cleared(label, 0))
 
 
@@ -1054,7 +1091,9 @@ def circular_annotation_labels(
         ring=AnnotationRing(inner_radius_px, outer_radius_px, side),
         params=params,
     )
-    entries: list[tuple[ResolvedRegionAnnotation, Callable[[float], tuple[_Cleared, ...]]]] = []
+    entries: list[
+        tuple[ResolvedRegionAnnotation, Callable[[float], _FirstStep], Callable[[float], tuple[_Cleared, ...]]]
+    ] = []
     for placement in placements:
         annotation = placement.annotation
         # A label the track leaves out (no room, or cut by its clip) is not drawn, placed or given room; one it leaves
@@ -1080,36 +1119,42 @@ def circular_annotation_labels(
             centre = 0.5 * (lane_inner + lane_outer)
             mark_edge = centre + reach.from_centre if outward else centre - reach.from_centre
         size = annotation_label_font_size(style, track.label_font_size)
+        label_at = partial(
+            _label_at,
+            annotation_id=annotation.id,
+            runs=italic_markup_runs(annotation.label),
+            record_length=record_length,
+            mark_edge=mark_edge,
+            outward=outward,
+            gap=float(style.label_offset),
+            font=_label_font(font_family, size, style.label_orientation),
+            color=style.label_color,
+            rings=rings,
+        )
+        # Each place's first clearing step is measured once and read alone by the first pass; the later steps,
+        # continued from it, only where they are read.
+        first = _once_each(partial(
+            _first_clearing_step,
+            label_at=label_at,
+            marks=marks,
+            annotation_id=annotation.id,
+            anchor_bp=_label_centre_bp(annotation, join_origin=track.join_origin, record_length=record_length),
+            mark_edge=mark_edge,
+            outward=outward,
+        ))
         entries.append(
             (
                 annotation,
+                first,
                 _once_each(partial(
-                    _clear_of_marks,
-                    marks=marks,
-                    annotation_id=annotation.id,
-                    rings=rings,
-                    anchor_bp=_label_centre_bp(annotation, join_origin=track.join_origin, record_length=record_length),
-                    mark_edge=mark_edge,
-                    outward=outward,
-                    label_at=partial(
-                        _label_at,
-                        annotation_id=annotation.id,
-                        runs=italic_markup_runs(annotation.label),
-                        record_length=record_length,
-                        mark_edge=mark_edge,
-                        outward=outward,
-                        gap=float(style.label_offset),
-                        font=_label_font(font_family, size, style.label_orientation),
-                        color=style.label_color,
-                        rings=rings,
-                    ),
+                    _clear_of_marks, first=first, label_at=label_at, marks=marks, annotation_id=annotation.id, rings=rings
                 )),
             )
         )
     # A label's default place is cleared off every other mark: the room the track takes.
     defaults = [
-        label_at(_label_centre_bp(annotation, join_origin=track.join_origin, record_length=record_length))[-1].label
-        for annotation, label_at in entries
+        cleared(_label_centre_bp(annotation, join_origin=track.join_origin, record_length=record_length))[-1].label
+        for annotation, _first, cleared in entries
     ]
     letterless = [label.keeps_no_letter or track.leaves_out_letters(entry[0]) for entry, label in zip(entries, defaults)]
     without_letters = tuple(label for label, left_out in zip(defaults, letterless) if left_out)
@@ -1118,7 +1163,7 @@ def circular_annotation_labels(
         return CircularAnnotationLabels(tuple(label for _entry, label in kept), without_letters)
     room = _labels_reach((label for _entry, label in kept), inner_radius_px, outer_radius_px, outward)
     placing = _TrackLabelPlacing(
-        tuple(_TrackLabelEntry(annotation, label_at, default) for (annotation, label_at), default in kept),
+        tuple(_TrackLabelEntry(*entry, default) for entry, default in kept),
         obstacles,
         lambda label: not label.keeps_no_letter and _reach(label, inner_radius_px, outer_radius_px, outward) <= room + 1e-9,
         record_length=record_length,
@@ -1137,10 +1182,12 @@ def circular_annotation_labels(
 
 
 class _TrackLabelEntry(NamedTuple):
-    """One label of a track to place: its annotation, its letters at a place along the circle, each step of their
-    clearing off other marks (``_clear_of_marks``), and those letters at its midpoint, cleared."""
+    """One label of a track to place: its annotation, its letters at a place along the circle with the first step
+    of their clearing off other marks (``_first_clearing_step``), and each step of that clearing
+    (``_clear_of_marks``), and those letters at its midpoint, cleared."""
 
     annotation: ResolvedRegionAnnotation
+    first_at: Callable[[float], _FirstStep]
     label_at: Callable[[float], tuple[_Cleared, ...]]
     default: CircularAnnotationLabel
 
@@ -1207,7 +1254,7 @@ class _TrackLabelPlacing:
         return _along_region(
             entry.annotation,
             entry.default,
-            entry.label_at if cleared else lambda position: entry.label_at(position)[:1],
+            entry.label_at if cleared else lambda position: (entry.first_at(position).cleared,),
             record_length=self.record_length,
             fits=self.fits,
             ranks=ranks,
