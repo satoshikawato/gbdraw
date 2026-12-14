@@ -61,6 +61,12 @@ config.setUnmanagedConfigOverrideValidator(async (payload) => ({ result: await v
 const context = { registerFile: (file) => state.inputFiles.registerFile(file) };
 // The app's asynchronous work after an action (a record read, the end of a Load) runs in a few turns.
 const settle = async () => { for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(resolve)); };
+// A path starts once the label rerender an earlier step started has ended: the app refuses a drawing
+// list step while one runs, as it refuses the user's (this runtime has no Worker, so the rerender ends in an error).
+const rerenderIdle = async () => {
+  for (let i = 0; i < 1000 && state.labelReflowProcessing.value; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(state.labelReflowProcessing.value, false, 'a label rerender still runs');
+};
 const installMember = (drawing, member, value) => {
   const name = sliceOfMember(member);
   DRAWING_SLICES[name].install(drawing.slices[name], { ...DRAWING_SLICES[name].capture(drawing.slices[name]), [member]: value });
@@ -451,6 +457,7 @@ const memberPathLosses = async (paths, mode, members = MEMBERS) => {
       try {
         // Save never writes a member it writes into others (`drawn`): its Load gives a new drawing's value.
         const loaded = (foreign && MEMBER_SAMPLES[member].otherModeLoad === 'default') ? base : (MEMBER_SAMPLES[member].drawn ? fresh : sample);
+        await rerenderIdle();
         checks = await run(drawings, member, { base, sample, loaded });
       } catch (error) {
         losses.push({ member, mode, path, where: 'threw', expected: refFree(sample), actual: String(error?.stack ?? error) });

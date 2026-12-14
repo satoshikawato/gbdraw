@@ -1,7 +1,14 @@
+const decodeEntities = (value) => String(value || '')
+  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+  .replace(/&#(\d+);/g, (_match, code) => String.fromCodePoint(Number(code)))
+  .replace(/&amp;/g, '&');
+
+// An attribute's value with its entities decoded, as DOMParser gives it: a
+// Legend row id such as rule:["CDS","product","p0"] is written with &quot;.
 const parseAttributes = (source) => {
   const attributes = new Map();
   for (const match of String(source || '').matchAll(/([\w:-]+)\s*=\s*(["'])(.*?)\2/g)) {
-    attributes.set(match[1], match[3]);
+    attributes.set(match[1], decodeEntities(match[3]));
   }
   return attributes;
 };
@@ -77,11 +84,6 @@ const matchesChain = (element, chain, index = chain.length - 1) => {
 };
 
 const matchesSelector = (element, selector) => matchesChain(element, selectorChain(selector));
-
-const decodeEntities = (value) => String(value || '')
-  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
-  .replace(/&#(\d+);/g, (_match, code) => String.fromCodePoint(Number(code)))
-  .replace(/&amp;/g, '&');
 
 class FakeSvgElement {
   constructor(source) {

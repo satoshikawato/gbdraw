@@ -22,14 +22,9 @@ const VECTORS = JSON.parse(readFileSync(new URL('../fixtures/legend_row_edit_vec
 // The executor keeps the rows' places until the Web lays the Legend out; Python lays it out again.
 const GEOMETRY = new Set(['transform']);
 
-const decode = (value) => String(value)
-  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
-  .replace(/&#(\d+);/g, (_match, code) => String.fromCodePoint(Number(code)))
-  .replace(/&amp;/g, '&');
-
+// The fake DOM gives attribute values decoded, as DOMParser does.
 const attributesOf = (element) => Object.fromEntries([...element.attributes.entries()]
-  .filter(([name]) => !GEOMETRY.has(name))
-  .map(([name, value]) => [name, decode(value)]));
+  .filter(([name]) => !GEOMETRY.has(name)));
 
 const nodeOf = (element) => ({
   tag: element.localName,
