@@ -41,10 +41,19 @@ from Bio.SeqFeature import Location, SeqFeature
 from pandas import DataFrame
 
 from gbdraw.analysis.origin_arcs import Arc, LinkSide, directed_arc, location_origin_arc, rows_inside_records
-from gbdraw.analysis.protein_hsp_bands import CdsPart, HspCdsSide, LosatpMatchExtent
+from gbdraw.analysis.protein_hsp_bands import (
+    CdsPart,
+    HspAlignment,
+    HspBand,
+    HspCdsSide,
+    LosatpMatchExtent,
+    WholeCdsFallback,
+    hsp_bands,
+)
 from gbdraw.analysis.ortholog_paths import OrthologPath, OrthologPathCollection, ortholog_edge_id
 from gbdraw.contract_shapes import Spellings, read_spelling
 from gbdraw.comparisons.losat_jobs import (
+    LOSAT_OUTFMT_EXTRA_COLUMNS,
     GenomeDatabaseSizes,
     LosatBatch,
     LosatOutfmt,
@@ -143,6 +152,13 @@ LOSATP_METADATA_COLUMNS = (
     "subject_orthogroup_assignment_reason",
 )
 LOSATP_COMPARISON_COLUMNS = tuple(COMPARISON_COLUMNS) + LOSATP_METADATA_COLUMNS
+# A search that keeps every HSP writes each HSP's BTOP; its table "holds alignments" (:func:`_holds_alignments`).
+_BTOP_COLUMN = LOSAT_OUTFMT_EXTRA_COLUMNS["6 std btop"][0]
+# The identity of an HSP's rows within their protein pair: the HSP's place in LOSAT output order, numbered by the
+# reader, and the band's place in alignment order among the HSP's rows (both 1-based).
+HSP_ORDINAL_COLUMN = "hsp_ordinal"
+BAND_ORDINAL_COLUMN = "band_ordinal"
+LOSATP_HSP_IDENTITY_COLUMNS = (HSP_ORDINAL_COLUMN, BAND_ORDINAL_COLUMN)
 PROTEIN_BLASTP_MODES = ("none", "pairwise", "orthogroup", "collinear")
 ProteinBlastpMode = Literal["none", "pairwise", "orthogroup", "collinear"]
 ORTHOGROUP_INFERENCE_VERSION = "anchor_core_v1"
@@ -3581,19 +3597,38 @@ def _read_cds_protein(
     )
 
 
+def _parts_in_one_turn(
+    parts: tuple[tuple[int, int, int | None], ...], source_length: int | None
+) -> tuple[CdsPart, ...]:
+    """``parts`` as CDS parts inside ``0..source_length``: a part written past a circular record's end is cut at the
+    origin into two parts in biological order. A part without a strand reads as plus, as Biopython extracts it."""
+
+    cut: list[CdsPart] = []
+    for start, end, strand in parts:
+        sign: Literal[1, -1] = -1 if strand == -1 else 1
+        if source_length is not None and start >= source_length:
+            start, end = start - source_length, end - source_length
+        if source_length is None or end <= source_length:
+            cut.append(CdsPart(start, end, sign))
+            continue
+        pieces = [CdsPart(start, source_length, sign), CdsPart(0, end - source_length, sign)]
+        cut.extend(pieces if sign == 1 else reversed(pieces))
+    return tuple(cut)
+
+
 def protein_hsp_side(
-    protein: CdsProtein, *, window: tuple[tuple[int, int], ...] | None = None
+    protein: CdsProtein, *, source_length: int | None, window: tuple[tuple[int, int], ...] | None = None
 ) -> HspCdsSide | None:
     """``protein`` as one side of an HSP for :func:`gbdraw.analysis.protein_hsp_bands.hsp_bands`: the parts its
-    letters were read from (a part without a strand reads as plus, as Biopython extracts it), its frame and length,
-    and the shown ``window`` in source coordinates. ``None`` when its frame cannot be read
+    letters were read from inside one turn of a source of ``source_length`` bases (``None``: parts as written), its
+    frame and length, and the shown ``window`` in source coordinates. ``None`` when its frame cannot be read
     (``protein.coding_frame_error``)."""
 
     if protein.coding_frame is None:
         return None
     parts = protein.coding_parts if protein.coding_parts is not None else protein.feature_hash_parts
     return HspCdsSide(
-        parts=tuple(CdsPart(start, end, -1 if strand == -1 else 1) for start, end, strand in parts),
+        parts=_parts_in_one_turn(parts, source_length),
         frame=protein.coding_frame,
         protein_length=protein.protein_length,
         window=window,
@@ -3932,8 +3967,8 @@ def _coerce_outfmt6_numeric_columns(df: DataFrame) -> DataFrame:
 
 def parse_losatp_outfmt6(text: str, outfmt: LosatOutfmt = "6") -> DataFrame:
     """Parse LOSATP blastp output of ``-outfmt <outfmt>`` into its columns (:func:`losat_outfmt_columns`): the
-    standard comparison columns, then ``btop`` for ``"6 std btop"``. A line with another number of columns raises
-    ParseError."""
+    standard comparison columns, then ``btop`` for ``"6 std btop"``, whose table also numbers each protein pair's
+    HSPs in LOSAT output order (``hsp_ordinal``, from 1). A line with another number of columns raises ParseError."""
 
     label = "LOSATP blastp output"
     columns = losat_outfmt_columns(outfmt)
@@ -3943,7 +3978,7 @@ def parse_losatp_outfmt6(text: str, outfmt: LosatOutfmt = "6") -> DataFrame:
         if line.strip() and not line.lstrip().startswith("#")
     ]
     if not data_lines:
-        return pd.DataFrame(columns=columns)
+        return pd.DataFrame(columns=[*columns, *([HSP_ORDINAL_COLUMN] if _BTOP_COLUMN in columns else [])])
     data = "\n".join(data_lines)
     # One regex pass accepts the strict grammar. The line-by-line check runs
     # only to choose the error that the first failing line raises, and to
@@ -3963,7 +3998,15 @@ def parse_losatp_outfmt6(text: str, outfmt: LosatOutfmt = "6") -> DataFrame:
         raise ParseError(f"Failed to parse LOSATP blastp output: {exc}") from exc
     for offset, column in enumerate(extra, start=1):
         table[column] = [fields[offset] for fields in split]
+    if _holds_alignments(table):
+        table[HSP_ORDINAL_COLUMN] = table.groupby(["query", "subject"], sort=False).cumcount() + 1
     return table
+
+
+def _holds_alignments(hits: DataFrame) -> bool:
+    """Whether ``hits`` came from a search that keeps every HSP with its alignment (``match extent = hsp``)."""
+
+    return _BTOP_COLUMN in hits.columns
 
 
 def _validate_max_hits(max_hits: int, *, option_name: str = "protein_blastp_max_hits") -> None:
@@ -4103,7 +4146,10 @@ def select_top_hits_per_query(
     max_hits: int,
     protein_map: Mapping[str, CdsProtein],
 ) -> DataFrame:
-    """Keep the strongest distinct subject protein hits per query protein."""
+    """Keep the strongest distinct subject protein hits per query protein.
+
+    Partners rank by their best hit. A table that holds alignments keeps every HSP of each kept pair, in pair rank
+    and then LOSAT output order."""
 
     _validate_max_hits(max_hits)
     if hits.empty:
@@ -4111,11 +4157,23 @@ def select_top_hits_per_query(
     _validate_comparison_columns(hits)
 
     sorted_hits = _distinct_query_best_hits(hits, protein_map)
-    return (
+    top_pairs = (
         sorted_hits.groupby("query", group_keys=False, sort=False)
         .head(int(max_hits))
         .reset_index(drop=True)
     )
+    return _every_hsp_of_pairs(hits, top_pairs) if _holds_alignments(hits) else top_pairs
+
+
+def _every_hsp_of_pairs(hits: DataFrame, pairs: DataFrame) -> DataFrame:
+    """The rows of ``hits`` whose (query, subject) pair is one of ``pairs``, in the order of ``pairs`` and then by
+    HSP ordinal."""
+
+    pair_keys = ["query", "subject"]
+    rank = pd.MultiIndex.from_frame(pairs[pair_keys]).get_indexer(pd.MultiIndex.from_frame(hits[pair_keys]))
+    kept = np.flatnonzero(rank >= 0)
+    order = kept[np.lexsort((hits[HSP_ORDINAL_COLUMN].to_numpy()[kept], rank[kept]))]
+    return _coerce_outfmt6_numeric_columns(hits.iloc[order]).reset_index(drop=True)
 
 
 def _self_hit_mask(hits: DataFrame) -> np.ndarray:
@@ -6385,6 +6443,84 @@ def _protein_link_side(protein: CdsProtein) -> LinkSide:
     return LinkSide(start, end, crosses, int(protein.record_length or 0))
 
 
+class _KeptHsp(NamedTuple):
+    """One HSP of a protein pair: its place in LOSAT output order within the pair and its alignment."""
+
+    ordinal: int
+    alignment: HspAlignment
+
+
+def _whole_cds_rows(row: dict[str, object], query: CdsProtein, subject: CdsProtein) -> list[dict[str, object]]:
+    """``row`` drawn over both whole CDSs, one row per piece inside the records."""
+
+    query_side, subject_side = _protein_link_side(query), _protein_link_side(subject)
+    return rows_inside_records(
+        {**row, "qstart": query_side.start, "qend": query_side.end, "sstart": subject_side.start, "send": subject_side.end},
+        query_side,
+        subject_side,
+    )
+
+
+def _log_whole_cds(protein: CdsProtein, reason: str, logged: set[str]) -> None:
+    """Write once per protein why its HSPs are drawn over the whole CDS."""
+
+    if protein.protein_id in logged:
+        return
+    logged.add(protein.protein_id)
+    logger.info("LOSATP match extent hsp: CDS '%s' is drawn whole: %s.", protein.label, reason)
+
+
+def _hsp_bands_or_whole(
+    query: CdsProtein, subject: CdsProtein, hsp: _KeptHsp, logged: set[str]
+) -> tuple[HspBand, ...] | None:
+    """The bands of ``hsp`` (:func:`hsp_bands` on whole records), or ``None`` when it is drawn over both whole CDSs:
+    a side whose frame cannot be read, or whose location does not hold its protein codon for codon. Each such CDS
+    gets one INFO line. A BTOP that disagrees with the coordinates raises the mapper's error, naming the HSP."""
+
+    query_side = protein_hsp_side(query, source_length=query.record_length)
+    subject_side = protein_hsp_side(subject, source_length=subject.record_length)
+    if query_side is None or subject_side is None:
+        for protein, side in ((query, query_side), (subject, subject_side)):
+            if side is None:
+                _log_whole_cds(protein, str(protein.coding_frame_error), logged)
+        return None
+    try:
+        bands = hsp_bands(query_side, subject_side, hsp.alignment)
+    except ValidationError as error:
+        raise ValidationError(
+            f"LOSATP HSP {hsp.ordinal} of query CDS '{query.label}' and subject CDS '{subject.label}': {error}",
+            diagnostic=error.diagnostic,
+        ) from error
+    if isinstance(bands, WholeCdsFallback):
+        for mismatch in bands.mismatches:
+            _log_whole_cds(
+                query if mismatch.side == "query" else subject,
+                f"its location holds {mismatch.codons} codons for a {mismatch.protein_length}-residue protein",
+                logged,
+            )
+        return None
+    return bands
+
+
+def _link_rows(
+    row: dict[str, object], query: CdsProtein, subject: CdsProtein, hsp: _KeptHsp | None, logged: set[str]
+) -> list[dict[str, object]]:
+    """``row`` placed on the records: over both whole CDSs for a hit without an alignment, else one row per band of
+    the HSP, each with the HSP's values and its ordinals (``LOSATP_HSP_IDENTITY_COLUMNS``). Whole records: the
+    source frame of the bands is the frame the rows are read in."""
+
+    if hsp is None:
+        return _whole_cds_rows(row, query, subject)
+    bands = _hsp_bands_or_whole(query, subject, hsp, logged)
+    pieces = _whole_cds_rows(row, query, subject) if bands is None else [
+        {**row, "qstart": band.qstart, "qend": band.qend, "sstart": band.sstart, "send": band.send} for band in bands
+    ]
+    return [
+        {**piece, HSP_ORDINAL_COLUMN: hsp.ordinal, BAND_ORDINAL_COLUMN: band_ordinal}
+        for band_ordinal, piece in enumerate(pieces, start=1)
+    ]
+
+
 def convert_protein_hits_to_genomic_links(
     hits: DataFrame,
     protein_map: Mapping[str, CdsProtein],
@@ -6494,12 +6630,21 @@ def convert_pair_protein_hits_to_genomic_links(
     query_protein_map: Mapping[str, CdsProtein],
     subject_protein_map: Mapping[str, CdsProtein],
     orthogroups: OrthogroupResult | OrthogroupGraphResult | None = None,
+    *,
+    logged_whole_cds: set[str] | None = None,
 ) -> DataFrame:
-    """Convert pairwise protein hit rows using separate query and subject maps."""
+    """Convert pairwise protein hit rows using separate query and subject maps.
 
+    A hit is drawn over both whole CDSs; an HSP of a table that holds alignments is drawn as its bands
+    (:func:`_link_rows`). ``logged_whole_cds`` holds the protein IDs whose INFO line is written, so that a caller
+    converting several tables writes each line once."""
+
+    holds_alignments = _holds_alignments(hits)
+    columns = LOSATP_COMPARISON_COLUMNS + (LOSATP_HSP_IDENTITY_COLUMNS if holds_alignments else ())
     if hits.empty:
-        return pd.DataFrame(columns=LOSATP_COMPARISON_COLUMNS)
+        return pd.DataFrame(columns=columns)
 
+    logged = set() if logged_whole_cds is None else logged_whole_cds
     # Build each touched group once, preserving lazy handling of unused groups.
     edge_indexes: dict[str, _OrthogroupEdgeIndex] = {}
     member_counts: dict[str, dict[int, int]] = {}
@@ -6517,9 +6662,9 @@ def convert_pair_protein_hits_to_genomic_links(
         if query_protein is None or subject_protein is None:
             continue
 
-        query_side = _protein_link_side(query_protein)
-        subject_side = _protein_link_side(subject_protein)
-        qstart, qend, sstart, send = query_side.start, query_side.end, subject_side.start, subject_side.end
+        hsp = _KeptHsp(
+            int(row.hsp_ordinal), HspAlignment(int(row.qstart), int(row.qend), int(row.sstart), int(row.send), str(row.btop))
+        ) if holds_alignments else None
         query_member = (
             orthogroups.member_by_protein_id.get(query_id)
             if orthogroups is not None
@@ -6547,7 +6692,7 @@ def convert_pair_protein_hits_to_genomic_links(
                 cast("OrthogroupResult | OrthogroupGraphResult", orthogroups).orthogroups.get(orthogroup_id, [])
             )
         counts = member_counts.get(orthogroup_id, {})
-        rows.extend(rows_inside_records(
+        rows.extend(_link_rows(
             {
                 "query": query_protein.record_id,
                 "subject": subject_protein.record_id,
@@ -6555,10 +6700,6 @@ def convert_pair_protein_hits_to_genomic_links(
                 "alignment_length": row.alignment_length,
                 "mismatches": row.mismatches,
                 "gap_opens": row.gap_opens,
-                "qstart": qstart,
-                "qend": qend,
-                "sstart": sstart,
-                "send": send,
                 "evalue": row.evalue,
                 "bitscore": row.bitscore,
                 "query_protein_id": query_protein.protein_id,
@@ -6613,8 +6754,10 @@ def convert_pair_protein_hits_to_genomic_links(
                     str(subject_member.assignment_reason) if subject_member is not None else ""
                 ),
             },
-            query_side,
-            subject_side,
+            query_protein,
+            subject_protein,
+            hsp,
+            logged,
         ))
 
     if missing_ids:
@@ -6623,7 +6766,7 @@ def convert_pair_protein_hits_to_genomic_links(
             + ", ".join(sorted(missing_ids))
         )
 
-    return pd.DataFrame.from_records(rows, columns=LOSATP_COMPARISON_COLUMNS)
+    return pd.DataFrame.from_records(rows, columns=columns)
 
 
 # The search that keeps the best HSP of each protein pair: the Pairwise cds extent and a direct run's default.
@@ -7419,6 +7562,7 @@ def build_pairwise_protein_blastp_comparisons(
         display_filenames=_display_filenames(specs, cache_filenames),
     )
     comparisons: list[DataFrame] = []
+    logged_whole_cds: set[str] = set()
     for pair in specs:
         filtered_hits = filter_protein_hits_by_thresholds(
             hits_by_pair[pair],
@@ -7431,10 +7575,11 @@ def build_pairwise_protein_blastp_comparisons(
             filtered_hits, max_hits=max_hits, protein_map=extraction.protein_map
         )
         comparisons.append(
-            convert_protein_hits_to_genomic_links(
+            convert_pair_protein_hits_to_genomic_links(
                 display_hits,
                 extraction.protein_map,
-                orthogroups=None,
+                extraction.protein_map,
+                logged_whole_cds=logged_whole_cds,
             )
         )
     return ProteinBlastpResult(comparisons=comparisons, orthogroups=None)
@@ -7551,6 +7696,7 @@ __all__ = [
     "LEGACY_PROTEIN_RAW_CANDIDATE_SCHEMA",
     "LOSAT_CACHE_SCHEMA",
     "LOSATP_COMPARISON_COLUMNS",
+    "LOSATP_HSP_IDENTITY_COLUMNS",
     "LOSATP_METADATA_COLUMNS",
     "LegacyProteinRawCachePromotion",
     "LegacyProteinRawCachePromotionScan",

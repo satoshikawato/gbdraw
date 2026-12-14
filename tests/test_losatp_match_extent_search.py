@@ -107,13 +107,13 @@ def test_cds_cache_key_and_entries_stay_byte_identical() -> None:
 
 def test_reader_reads_btop_only_for_its_outfmt() -> None:
     hsp = parse_losatp_outfmt6(f"# comment\nq1\ts1\t{_ROW}\t2\nq2\ts2\t{_ROW}\t1KR-A\n", "6 std btop")
-    assert list(hsp.columns) == [*COMPARISON_COLUMNS, "btop"]
+    assert list(hsp.columns) == [*COMPARISON_COLUMNS, "btop", "hsp_ordinal"]
     assert list(hsp["btop"]) == ["2", "1KR-A"]
     assert hsp["bitscore"].tolist() == [200.0, 200.0]
 
     cds = parse_losatp_outfmt6(f"q1\ts1\t{_ROW}\n")
     assert list(cds.columns) == list(COMPARISON_COLUMNS)
-    assert list(parse_losatp_outfmt6("", "6 std btop").columns) == [*COMPARISON_COLUMNS, "btop"]
+    assert list(parse_losatp_outfmt6("", "6 std btop").columns) == [*COMPARISON_COLUMNS, "btop", "hsp_ordinal"]
     assert list(parse_losatp_outfmt6("").columns) == list(COMPARISON_COLUMNS)
 
 
@@ -187,7 +187,7 @@ def test_hsp_pairwise_search_reaches_the_converter_with_btop(monkeypatch: pytest
         subject = subject_fasta.split()[0].lstrip(">")
         return f"{query}\t{subject}\t{_ROW}\t2\n"
 
-    convert = protein_colinearity.convert_protein_hits_to_genomic_links
+    convert = protein_colinearity.convert_pair_protein_hits_to_genomic_links
 
     def spy(hits, *args, **kwargs):
         converted.append(list(hits.columns))
@@ -196,7 +196,7 @@ def test_hsp_pairwise_search_reaches_the_converter_with_btop(monkeypatch: pytest
 
     monkeypatch.setattr(protein_colinearity, "run_losat_search", fake_search)
     monkeypatch.setattr(protein_colinearity, "losat_takes_genome_scale", lambda *_a, **_k: True)
-    monkeypatch.setattr(protein_colinearity, "convert_protein_hits_to_genomic_links", spy)
+    monkeypatch.setattr(protein_colinearity, "convert_pair_protein_hits_to_genomic_links", spy)
     cache = LosatpCacheManager(identity_manifest=extraction.identity_manifest)
     build_pairwise_protein_blastp_comparisons(
         records, protein_extraction=extraction, losatp_cache=cache, match_extent="hsp"
@@ -205,7 +205,7 @@ def test_hsp_pairwise_search_reaches_the_converter_with_btop(monkeypatch: pytest
     ((argv,),) = [searched]
     assert argv[argv.index("-outfmt") + 1] == "6 std btop"
     assert "-max_hsps" not in argv
-    assert converted == [[*COMPARISON_COLUMNS, "btop"]]
+    assert converted == [[*COMPARISON_COLUMNS, "btop", "hsp_ordinal"]]
     ((_, entry),) = cache.state().entries
     assert entry["outfmt"] == "6 std btop" and "--max-hsps-per-subject" not in entry["args"]
     assert str(entry["text"]).rstrip("\n").split("\t")[-1] == "2"
