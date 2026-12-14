@@ -404,7 +404,10 @@ Any other value, including `currentColor`, `inherit`, a paint reference such as
 rejected on every surface: the Web app names the line of the Default colors
 table, and the CLI and Python API name the feature type or the setting. A blank
 Default colors cell keeps the built-in color; an empty configuration color is
-rejected.
+rejected. A Default colors `rgb()`, `rgba()`, `hsl()`, or `hsla()` value is
+accepted when a browser or the PNG and PDF export draws it, and rejected when
+neither does, for example `hsl(0, 0, 50)` without `%` signs. The spaces around
+a Default colors value are dropped when it is read.
 The Web app converts a Default colors color name to hex when it reads the
 table. PNG, PDF, EPS, and PS export (CairoSVG) cannot draw some of them: it draws
 `hsl()` and `hsla()` black, drops the alpha of `#RGBA` and `#RRGGBBAA`, and

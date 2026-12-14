@@ -61,6 +61,12 @@ await writeFile(
   await readFile(join(repoRoot, 'gbdraw', 'web', 'js', 'contracts', 'schema.generated.js'), 'utf8'),
   'utf8'
 );
+// color-utils.js and file-imports.js strip a value as Python's str.strip does.
+await writeFile(
+  join(tempRoot, 'utils', 'python-spaces.js'),
+  await readFile(join(repoRoot, 'gbdraw', 'web', 'js', 'utils', 'python-spaces.js'), 'utf8'),
+  'utf8'
+);
 await writeFile(
   join(tempRoot, 'utils', 'named-colors.js'),
   await readFile(join(repoRoot, 'gbdraw', 'web', 'js', 'utils', 'named-colors.js'), 'utf8'),

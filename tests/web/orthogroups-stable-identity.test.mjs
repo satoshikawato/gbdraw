@@ -39,6 +39,7 @@ await copyModule('gbdraw/web/js/utils/error-normalization.js', 'utils/error-norm
 // depth-track-state.js reads a Depth series color by name.
 await copyModule('gbdraw/web/js/utils/color-utils.js', 'utils/color-utils.js');
 await copyModule('gbdraw/web/js/utils/named-colors.js', 'utils/named-colors.js');
+await copyModule('gbdraw/web/js/utils/python-spaces.js', 'utils/python-spaces.js');
 await copyModule('gbdraw/web/js/services/record-source-coordinates.js', 'services/record-source-coordinates.js');
 await copyModule('gbdraw/web/js/app/feature-search/search-core.js', 'app/feature-search/search-core.js');
 // search-core.js finds a feature's sequences by the catalog-sequence door's key.

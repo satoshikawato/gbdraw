@@ -2,6 +2,7 @@
 import { namedColorHex } from './named-colors.js';
 import { t } from './i18n.js';
 import { FALLBACK_TYPE_COLOR, PALETTE_NAME_ALIASES, PYTHON_SPACE_PATTERN, TYPE_COLOR_VALUE } from '../contracts/schema.generated.js';
+import { PYTHON_SPACES, pythonStrip } from './python-spaces.js';
 /**
  * @param {string} hex
  * @returns {{ r: number, g: number, b: number }}
@@ -227,7 +228,7 @@ export const readCommittedPaint = (value) => {
  * @returns {string | null}
  */
 export const normalizeDefaultColor = (colorValue) => {
-  const color = String(colorValue ?? '').replace(PYTHON_TRIM, '');
+  const color = pythonStrip(String(colorValue ?? ''));
   const keyword = color.toLowerCase();
   if (keyword === 'none' || keyword === 'transparent') return keyword;
   if (/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(color)) return color;
@@ -240,15 +241,11 @@ const CSS_SPACE = '[ \\t\\n\\r\\f]';
 const CSS_TRIM = new RegExp(`^${CSS_SPACE}+|${CSS_SPACE}+$`, 'g');
 /** A value without the CSS whitespace around it. @param {unknown} value */
 const cssTrim = (value) => String(value ?? '').replace(CSS_TRIM, '');
-// The spaces Python's str.strip() and str.split() take (R4); of them, those
-// that are not CSS whitespace, and those that no XML document holds: a value
-// with one breaks the whole SVG, so no output draws it.
-const PYTHON_TRIM = new RegExp(`^${PYTHON_SPACE_PATTERN}+|${PYTHON_SPACE_PATTERN}+$`, 'g');
-const PYTHON_SPACES = new RegExp(`${PYTHON_SPACE_PATTERN}+`);
+// Of the spaces Python's str.strip() and str.split() take (R4, utils/python-spaces.js),
+// those that are not CSS whitespace, and those that no XML document holds: a
+// value with one breaks the whole SVG, so no output draws it.
 const NOT_CSS_SPACE = new RegExp(`(?!${CSS_SPACE})${PYTHON_SPACE_PATTERN}`);
 const NOT_XML = /[\v\f\x1c-\x1f]/;
-/** @param {string} text */
-const pythonStrip = (text) => text.replace(PYTHON_TRIM, '');
 /**
  * The arguments of rgb()/rgba()/hsl()/hsla() as `_is_css_color_function`
  * reads them (three channels, the first a hue for hsl, an optional alpha),

@@ -2,6 +2,7 @@
 import { normalizeDefaultColor, normalizeSpecificRuleColor } from '../utils/color-utils.js';
 import { diagnosticError } from '../utils/error-normalization.js';
 import { normalizeTsvCell } from '../utils/tsv-cell.js';
+import { pythonStrip } from '../utils/python-spaces.js';
 import { CARD_ROW_MARKS } from './card-row-marks.js';
 /** @import { CardRowMarks } from './card-row-marks.js' */
 
@@ -54,6 +55,10 @@ const requireColumnCount = (parts, columnCount, row) => {
 // a line break a short row. For them (`repairs`), a row is read as the current
 // writer writes it: the extra cells join the last field with one space, and a row
 // without its required fields (`complete`) is dropped; `repairs` lists each one.
+// A cell loses the spaces around it that Python's str.strip takes, as Python
+// reads the Default colors cell and a repaired row's cells
+// (gbdraw/io/table_text.py::repair_legacy_table_text): String.trim would also
+// take a U+FEFF that Python keeps, and pass a color Python refuses (OV-4174).
 /**
  * @param {string} line
  * @param {number} columnCount
@@ -66,10 +71,10 @@ const tableCells = (line, columnCount, row, repairs, complete) => {
   const parts = line.split('\t');
   if (!repairs) {
     requireColumnCount(parts, columnCount, row);
-    return parts.map((part) => part.trim());
+    return parts.map(pythonStrip);
   }
   const cells = [...parts.slice(0, columnCount - 1), parts.slice(columnCount - 1).join('\t')]
-    .map(normalizeTsvCell);
+    .map((cell) => pythonStrip(cell.replace(/[\t\r\n]+/g, ' ')));
   if (parts.length < columnCount || !complete(cells)) {
     repairs.push({ row, repair: 'dropped' });
     return null;

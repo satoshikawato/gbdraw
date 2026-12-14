@@ -41,11 +41,13 @@ export const CSS_NAMED_COLORS = Object.freeze({
 });
 
 /**
- * The hex value of a CSS color name (any case), or null.
+ * The hex value of a CSS color name (any case), or null. The name is read as
+ * given: each caller strips it as its reader does (Default colors as Python's
+ * str.strip, which keeps a U+FEFF that String.trim would take; OV-4174).
  * @param {unknown} value
  * @returns {string | null}
  */
 export const namedColorHex = (value) => {
-  const name = String(value ?? '').trim().toLowerCase();
+  const name = String(value ?? '').toLowerCase();
   return /^[a-z]+$/.test(name) && Object.hasOwn(CSS_NAMED_COLORS, name) ? CSS_NAMED_COLORS[name] : null;
 };
