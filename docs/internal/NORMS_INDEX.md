@@ -427,6 +427,8 @@ under "Cited ids without a record".
   - `tests/web/preview-bind-coalescing.playwright.spec.js`
 
 - [PD-OI-061](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-061-legend-rename-collisions-for-every-entry): Legend rename collisions for every entry. ACCEPTED, concern `web.legend.rename-collision`, scenario revision 6, supersedes scenario revision 5.
+  - `tests/fixtures/sessions/BGC0000708-BGC0000713.v47.provenance.json`
+  - `tests/fixtures/sessions/majanivirus_collinear-rc.v47.provenance.json`
   - `tests/web/color-captions.playwright.spec.js`
   - `tests/web/feature-color-actions.test.mjs`
   - `tests/web/feature-identity-overrides.playwright.spec.js`
