@@ -16,8 +16,8 @@ import {
 import { normalizeUserFacingError, operationErrorTitle, generationRecoveryGuidance } from './utils/error-normalization.js';
 import { italicSegments } from './utils/markup-preview.js';
 import { parseMarkupInertly } from './utils/inert-markup.js';
-import { itemListText, msg, numberText, t, textParts, tm, uiLocale } from './utils/i18n.js';
-import { limitedList, moreLine } from './utils/limited-list.js';
+import { msg, t, textParts, tm, uiLocale } from './utils/i18n.js';
+import { limitedList, listWithMoreText, moreLine } from './utils/limited-list.js';
 import { placeTooltip } from './utils/tooltip-placement.js';
 import { detectedTopologyNote } from './services/record-display-model.js';
 import { specificRuleHasQualifier } from './services/specific-color-rules.js';
@@ -981,9 +981,9 @@ export const FileUploader = {
       const items = selectedFiles.value;
       if (items.length === 0) return '';
       if (items.length === 1) return items[0]?.name || t('Selected file');
-      const firstNames = itemListText(items.slice(0, 2).map((/** @type {{ name?: string }} */ file) => file?.name || t('file')));
-      const suffix = items.length > 2 ? ` +${numberText(items.length - 2)}` : '';
-      return t('{count} files: {names}', { count: items.length, names: `${firstNames}${suffix}` });
+      // The first two names, then how many more (`listWithMoreText`).
+      const names = listWithMoreText(items.slice(0, 2).map((/** @type {{ name?: string }} */ file) => file?.name || t('file')), items.length - 2);
+      return t('{count} files: {names}', { count: items.length, names });
     });
     // The label row appears above the zone once a file is chosen, and the settings above it keep changing
     // while the file is inspected. When the user picks a file with focus in the component, hold the zone

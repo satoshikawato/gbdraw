@@ -77,6 +77,8 @@ await copyModule(
 );
 await copyModule('gbdraw/web/js/services/diagram-worker-protocol.js', 'services/diagram-worker-protocol.js');
 await copyModule('gbdraw/web/js/utils/error-normalization.js', 'utils/error-normalization.js');
+// error-normalization.js lists the items of a list that leaves some out with this leaf.
+await copyModule('gbdraw/web/js/utils/limited-list.js', 'utils/limited-list.js');
 // error-normalization.js reads Python's figure length units from the generated mode profiles.
 await copyModule('gbdraw/web/js/mode-profiles.generated.js', 'mode-profiles.generated.js');
 await copyModule('gbdraw/web/js/mode-slice-defaults.generated.js', 'mode-slice-defaults.generated.js');

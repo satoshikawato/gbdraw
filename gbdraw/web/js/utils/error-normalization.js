@@ -6,7 +6,8 @@ import { MODE_PROFILE_DATA } from '../mode-profiles.generated.js';
 import {
   INPUT_NAME_CHARACTERS, SESSION_CONTAINER_DAMAGED_MESSAGE, SESSION_CONTAINER_NO_DOCUMENT_MESSAGE
 } from '../contracts/schema.generated.js';
-import { englishCountText, englishListText, fillText, listText, msg, numberText, tn } from './i18n.js';
+import { fillText, itemListText, msg, numberText } from './i18n.js';
+import { listWithMoreText } from './limited-list.js';
 const OPERATIONS = new Set(['unknown', 'generate', 'align', 'feature-extraction', 'export-svg', 'export-png', 'export-pdf', 'evaluateCatalogRules', 'evaluateRules', 'embedFonts', 'pdfFonts', 'buildProteinLosatCacheKeys', 'checkExportLimit', 'computeLabelFitRow', 'continuedFeatureIds', 'convertRingTablesToSearchFrame', 'convertStoredProteinResultFrames',
   'addRegionAnnotation', 'convertLosatpPairsToGenomicPayload', 'decideAutoOrientation', 'deriveRegionDrawing', 'extractCdsProteinFasta', 'extractFirstFasta', 'findInOtherFiles',
   'hydrateProteinLosatTsv', 'listGffFastaRecords', 'listSequenceRecords', 'planCardWindows', 'planGenomeScales', 'planLinearUnits',
@@ -731,34 +732,16 @@ const NOT_A_SESSION = Object.freeze({
   JSON_FORMAT: PHRASES.notASession, CONTAINER_DAMAGED: REASONS.CONTAINER_DAMAGED, CONTAINER_NO_DOCUMENT: REASONS.CONTAINER_NO_DOCUMENT
 });
 /**
- * Shown items as one value of a text (file names, identifiers, version runs):
- * the shown text lists them as the UI language does (`itemListText`, or
- * `listText` when `and`, `listWithMoreText` when `more`); the English text
- * writes `A, B, C` (or English "and", `englishListText`).
+ * Shown items as one value of a text (file names, identifiers, version runs),
+ * written by `errorListText`: one after the other (`itemListText`; English
+ * `A, B, C`), or as a list that ends in "and" and how many more it leaves out
+ * (`listWithMoreText`).
  * @typedef {object} ErrorTextList
  * @property {readonly string[]} items
  * @property {true} [and] The list ends in "and".
  * @property {number} [more] How many items the list leaves out after `items`: it ends in "and" and the item that
  *   stands for them ("A, B, C, and 2 more").
  */
-/**
- * The first items of a list and how many it leaves out, as one list that ends in "and" (`listText`): "A, B, C, and
- * one more", "A, B, C, and 2 more"; the items alone when it leaves none out. The item that stands for the rest, "one
- * more" / "{count} more", names no kind of item, so one pair serves every such list (file names, color keys, the
- * values of a Load repair), and a language words it with a noun that suits any kind (Persian مورد). The one owner of
- * that list; `english` words it in English in every UI language (the English text of an error, `englishList`) with
- * the forms of the same pair, which tests/web/error-normalization.test.mjs pins to `tn`.
- * @param {readonly string[]} items each already a shown text
- * @param {number} more how many items the list leaves out after `items`
- * @param {boolean} [english]
- * @returns {string}
- */
-export const listWithMoreText = (items, more, english = false) => {
-  if (!(more > 0)) return english ? englishListText(items) : listText(items);
-  return english
-    ? englishListText([...items, englishCountText(more, 'one more', '{count} more')])
-    : listText([...items, tn(more, 'one more', '{count} more')]);
-};
 /**
  * One sentence or phrase of a user-facing error text. `text` is the English
  * template and its catalog key; each `{name}` takes `params[name]`: a part is
@@ -797,8 +780,20 @@ export const reasonText = (reason) => (Object.hasOwn(REASONS, reason) ? REASONS[
  * utils/error-text.js).
  * @typedef {(list: ErrorTextList) => string} ListText
  */
+/**
+ * A list value of a text, shown or (`english`) the English text of every UI language: the one place that decides its
+ * form. A list that ends in "and" or leaves items out is `listWithMoreText`'s; any other lists its items one after
+ * the other (`itemListText`, `A, B, C` in English).
+ * @param {ErrorTextList} list
+ * @param {boolean} english
+ * @returns {string}
+ */
+export const errorListText = ({ items, and, more }, english) => {
+  if (and || more) return listWithMoreText(items, more, english);
+  return english ? items.join(', ') : itemListText(items);
+};
 /** @type {ListText} */
-const englishList = ({ items, and, more }) => (more ? listWithMoreText(items, more, true) : and ? englishListText(items) : items.join(', '));
+const englishList = (list) => errorListText(list, true);
 /**
  * The context lists that end in "and" (the Session versions this app reads: "27–33, 39–42, and 44").
  * @type {ReadonlySet<keyof UserFacingContext>}

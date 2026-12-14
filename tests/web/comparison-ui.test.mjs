@@ -41,6 +41,11 @@ await Promise.all([
     join(repoRoot, 'gbdraw', 'web', 'js', 'utils', 'error-normalization.js'),
     join(tempRoot, 'js', 'utils', 'error-normalization.js')
   ),
+  // error-normalization.js lists the items of a list that leaves some out with this leaf.
+  cp(
+    join(repoRoot, 'gbdraw', 'web', 'js', 'utils', 'limited-list.js'),
+    join(tempRoot, 'js', 'utils', 'limited-list.js')
+  ),
   cp(
     join(repoRoot, 'gbdraw', 'web', 'js', 'utils', 'optional-positive-number.js'),
     join(tempRoot, 'js', 'utils', 'optional-positive-number.js')
