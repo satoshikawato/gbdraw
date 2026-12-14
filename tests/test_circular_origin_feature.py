@@ -107,8 +107,8 @@ def test_python_origin_feature_draws_the_display_start_figure() -> None:
 
 
 @pytest.mark.circular
-def test_origin_feature_is_the_last_positional_option_field() -> None:
-    assert [item.name for item in fields(CircularDiagramOptions)][-1] == "origin_feature"
+def test_origin_feature_is_followed_only_by_later_positional_option_fields() -> None:
+    assert [item.name for item in fields(CircularDiagramOptions)][-2:] == ["origin_feature", "record_order"]
     assert [item.name for item in fields(CircularOptions)][-1] == "origin_feature"
     assert CircularDiagramOptions(origin_feature="gene=psbA").origin_feature == _PSBA
 
