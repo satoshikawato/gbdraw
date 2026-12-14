@@ -318,6 +318,10 @@ _ANNOTATION_TABLE_REFUSALS = {
     "style-opacity": (f"{_HEADER}\tfill_opacity\ns\ta\tband\t1\t2\t2\n", "TABLE_INVALID", {"row": 2}),
     "unknown-mark": (f"{_HEADER}\ns\ta\tzigzag\t1\t2\n", "TABLE_INVALID", {"row": 2}),
     "coordinate-below-one": (f"{_HEADER}\ns\ta\tband\t0\t2\n", "TABLE_INVALID", {"row": 2}),
+    # The other model checks: a coordinate span, a feature span and a hatch.
+    "coordinate-space": (f"{_HEADER}\tcoordinate_space\ns\ta\tband\t1\t2\tweird\n", "TABLE_INVALID", {"row": 2}),
+    "feature-envelope": ("set_id\tid\tmark\tfeature_selector\tenvelope\ns\ta\tband\tlocus_tag=A\tweird\n", "TABLE_INVALID", {"row": 2}),
+    "hatch-spacing": (f"{_HEADER}\thatch_spacing\ns\ta\tband\t1\t2\t0\n", "TABLE_INVALID", {"row": 2}),
     # A refusal of the row's values keeps the reason its producer states.
     "selector-value-empty": ("set_id\tid\tmark\tfeature_selector\ns\ta\tband\tlocus_tag=\n", "TABLE_INVALID", {"row": 2, "reason": "REQUIRED"}),
     "duplicate-id": (f"{_HEADER}\ns\ta\tband\t1\t2\ns\ta\tband\t3\t4\n", "INPUT_INVALID", {}),
@@ -337,6 +341,8 @@ def test_annotation_table_refusals_carry_a_diagnostic(tmp_path: Path, case: str)
 
     payload = serialize_web_error(caught.value, operation="generate", stage="request-validation")
     assert (payload["code"], payload["context"]) == (code, context), str(caught.value)
+    # A refusal names its row once, whether a cell reader or a model check refused it.
+    assert str(caught.value).count("Annotation table row") <= 1, str(caught.value)
 
 
 @pytest.mark.parametrize(

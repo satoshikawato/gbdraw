@@ -6,7 +6,7 @@ import csv
 import logging
 from dataclasses import fields
 from pathlib import Path
-from typing import Literal, Sequence, cast
+from typing import Callable, Literal, Sequence, TypeVar, cast
 
 import pandas as pd
 from pandas import DataFrame
@@ -99,6 +99,21 @@ def _row_error(row_number: int, exc: ValidationError) -> ValidationError:
     )
 
 
+_Built = TypeVar("_Built")
+
+
+def _in_row(row_number: int, build: Callable[[], _Built]) -> _Built:
+    """``build()``, whose refusal (a model's own check, which names no row) is located at the row.
+
+    Call it only with the construction itself: a refusal this module raises already names its row and cell.
+    """
+
+    try:
+        return build()
+    except ValidationError as exc:
+        raise _row_error(row_number, exc) from exc
+
+
 def _bool(text: str, *, row_number: int, column: str, default: bool = False) -> bool:
     if not text:
         return default
@@ -167,34 +182,38 @@ def _style(row: pd.Series, row_number: int) -> RegionAnnotationStyle | None:
 
     if any(_text(row, column) for column in hatch_columns):
         hatch_defaults = HatchStyle()
-        kwargs["hatch"] = HatchStyle(
-            angle=(
-                _number(_text(row, "hatch_angle"), row_number=row_number, column="hatch_angle")
-                if _text(row, "hatch_angle")
-                else hatch_defaults.angle
-            ),
-            spacing=(
-                _number(_text(row, "hatch_spacing"), row_number=row_number, column="hatch_spacing")
-                if _text(row, "hatch_spacing")
-                else hatch_defaults.spacing
-            ),
-            color=_text(row, "hatch_color") or hatch_defaults.color,
-            width=(
-                _number(_text(row, "hatch_width"), row_number=row_number, column="hatch_width")
-                if _text(row, "hatch_width")
-                else hatch_defaults.width
-            ),
-            cross=_bool(
-                _text(row, "hatch_cross"),
-                row_number=row_number,
-                column="hatch_cross",
-                default=hatch_defaults.cross,
+        angle = (
+            _number(_text(row, "hatch_angle"), row_number=row_number, column="hatch_angle")
+            if _text(row, "hatch_angle")
+            else hatch_defaults.angle
+        )
+        spacing = (
+            _number(_text(row, "hatch_spacing"), row_number=row_number, column="hatch_spacing")
+            if _text(row, "hatch_spacing")
+            else hatch_defaults.spacing
+        )
+        width = (
+            _number(_text(row, "hatch_width"), row_number=row_number, column="hatch_width")
+            if _text(row, "hatch_width")
+            else hatch_defaults.width
+        )
+        cross = _bool(
+            _text(row, "hatch_cross"),
+            row_number=row_number,
+            column="hatch_cross",
+            default=hatch_defaults.cross,
+        )
+        kwargs["hatch"] = _in_row(
+            row_number,
+            lambda: HatchStyle(
+                angle=angle,
+                spacing=spacing,
+                color=_text(row, "hatch_color") or hatch_defaults.color,
+                width=width,
+                cross=cross,
             ),
         )
-    try:
-        return RegionAnnotationStyle(**kwargs)
-    except ValidationError as exc:
-        raise _row_error(row_number, exc) from exc
+    return _in_row(row_number, lambda: RegionAnnotationStyle(**kwargs))
 
 
 def _target(
@@ -227,35 +246,43 @@ def _target(
             row_number=row_number,
             column="wraps_origin",
         )
-        return CoordinateSpan(
-            record=record,
-            start=_number(_text(row, "start"), row_number=row_number, column="start", integer=True),
-            end=_number(_text(row, "end"), row_number=row_number, column="end", integer=True),
-            # Casts below satisfy the checker; CoordinateSpan.__post_init__ validates them.
-            coordinate_space=cast(
-                'Literal["source", "local"]',
-                (_text(row, "coordinate_space") or "source").lower(),
-            ),
-            wraps_origin=wraps,
-            out_of_bounds=cast(
-                'Literal["clip", "skip", "error"]',
-                (_text(row, "out_of_bounds") or "clip").lower(),
+        start = _number(_text(row, "start"), row_number=row_number, column="start", integer=True)
+        end = _number(_text(row, "end"), row_number=row_number, column="end", integer=True)
+        return _in_row(
+            row_number,
+            lambda: CoordinateSpan(
+                record=record,
+                start=start,
+                end=end,
+                # Casts below satisfy the checker; CoordinateSpan.__post_init__ validates them.
+                coordinate_space=cast(
+                    'Literal["source", "local"]',
+                    (_text(row, "coordinate_space") or "source").lower(),
+                ),
+                wraps_origin=wraps,
+                out_of_bounds=cast(
+                    'Literal["clip", "skip", "error"]',
+                    (_text(row, "out_of_bounds") or "clip").lower(),
+                ),
             ),
         )
 
     raw_selectors = _text(row, "feature_selector")
     selector_parts = [item.strip() for item in raw_selectors.split(";") if item.strip()]
-    return FeatureSpan(
-        record=record,
-        selectors=tuple(parse_feature_selector(item) for item in selector_parts),
-        # Casts satisfy the checker; FeatureSpan.__post_init__ validates them.
-        envelope=cast(
-            'Literal["outer_bounds", "segments"]',
-            (_text(row, "envelope") or "outer_bounds").lower(),
-        ),
-        circular_path=cast(
-            'Literal["shortest", "forward", "reverse"]',
-            (_text(row, "circular_path") or "shortest").lower(),
+    return _in_row(
+        row_number,
+        lambda: FeatureSpan(
+            record=record,
+            selectors=tuple(parse_feature_selector(item) for item in selector_parts),
+            # Casts satisfy the checker; FeatureSpan.__post_init__ validates them.
+            envelope=cast(
+                'Literal["outer_bounds", "segments"]',
+                (_text(row, "envelope") or "outer_bounds").lower(),
+            ),
+            circular_path=cast(
+                'Literal["shortest", "forward", "reverse"]',
+                (_text(row, "circular_path") or "shortest").lower(),
+            ),
         ),
     )
 
@@ -319,25 +346,22 @@ def _annotation_sets(
         if not mark:
             raise _error(row_number, "mark", "value cannot be empty", "REQUIRED")
         lane_text = _text(row, "lane")
-        try:
-            annotation = RegionAnnotation(
+        target = _target(row, row_number, mode=mode)
+        lane = _number(lane_text, row_number=row_number, column="lane", integer=True) if lane_text else None
+        style = _style(row, row_number)
+        annotation = _in_row(
+            row_number,
+            lambda: RegionAnnotation(
                 id=annotation_id,
-                target=_target(row, row_number, mode=mode),
+                target=target,
                 label=_text(row, "label"),
                 # RegionAnnotation.__post_init__ validates the mark.
                 mark=cast('Literal["line", "bracket", "band", "highlight"]', mark),
-                lane=(
-                    _number(lane_text, row_number=row_number, column="lane", integer=True)
-                    if lane_text
-                    else None
-                ),
-                style=_style(row, row_number),
+                lane=lane,
+                style=style,
                 legend_label=_text(row, "legend_label") or None,
-            )
-        except ValidationError as exc:
-            if str(exc).startswith("Annotation table row"):
-                raise
-            raise _row_error(row_number, exc) from exc
+            ),
+        )
         grouped.setdefault(set_id, []).append(annotation)
 
     sets = tuple(AnnotationSet(id=set_id, annotations=tuple(items)) for set_id, items in grouped.items())
