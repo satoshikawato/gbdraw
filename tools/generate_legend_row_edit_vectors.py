@@ -53,6 +53,7 @@ from gbdraw.config.models.objects import (  # noqa: E402
     LEGEND_ROW_ORDER_PATH,
 )
 from gbdraw.io.comparisons import COMPARISON_COLUMNS  # noqa: E402
+from gbdraw.legend.table import rule_row_id  # noqa: E402
 
 # Geometry the executor leaves for the Web's layout (see the module docstring).
 GEOMETRY_ATTRIBUTES = frozenset({"transform"})
@@ -94,17 +95,29 @@ class Case:
 
 CIRCULAR_ROWS = ("CDS", "tRNA", "rRNA", "repeat_region", "misc_feature", "GC content", "GC skew (+)", "GC skew (-)")
 LINEAR_ROWS = ("CDS", "tRNA", "rRNA", "repeat_region", "misc_feature")
-# Color rules on the CDS features (products p0, p1, p6): one caption with two fills, so its rows' keys are
-# ``caption [fill]`` and they carry ``data-legend-name``; and one caption with one fill.
+# Color rules on the CDS features (products p0, p1, p6), as color table rows (type, qualifier, pattern, color,
+# caption): one caption with two fills, drawn numbered, and one caption with one fill.
 RULE_CAPTION = "Hypothetical"
-COLOR_RULES = (
+ColorTableRule = tuple[str, str, str, str, str]
+COLOR_RULES: tuple[ColorTableRule, ...] = (
     ("CDS", "product", "p0", "#ff0000", RULE_CAPTION),
     ("CDS", "product", "p1", "#00aa00", RULE_CAPTION),
     ("CDS", "product", "p6", "#0000ff", "Kinase"),
 )
-RULE_RED, RULE_GREEN = f"{RULE_CAPTION} [#ff0000]", f"{RULE_CAPTION} [#00aa00]"
 # A captioned rule for one of the three CDS features: Python then draws the rule's row and "other proteins", no CDS row.
-MARKER_RULES = (("CDS", "product", "p0", "#ff0000", "Marker"),)
+MARKER_RULES: tuple[ColorTableRule, ...] = (("CDS", "product", "p0", "#ff0000", "Marker"),)
+
+
+def _row_of(rule: ColorTableRule) -> str:
+    """The key of the Legend row a color table rule draws: its row id (``rule_row_id``, the Web's ``ruleRowId``),
+    as the Web editor writes a rule row's edits; never its caption or fill."""
+
+    feature_type, qualifier, pattern, color, caption = rule
+    return str(rule_row_id((feature_type, caption, color, qualifier, pattern), feature_type))
+
+
+RULE_RED, RULE_GREEN, RULE_KINASE = (_row_of(rule) for rule in COLOR_RULES)
+RULE_MARKER = _row_of(MARKER_RULES[0])
 
 CASES: tuple[Case, ...] = (
     Case("circular-rename-plain", "circular", row_names=(("CDS", "Protein-coding genes"),)),
@@ -148,8 +161,8 @@ CASES: tuple[Case, ...] = (
     Case("linear-pairwise-comparison", "linear", comparison=True, row_names=(("CDS", "Genes"),),
          hidden_rows=("tRNA",), row_order=("rRNA", "CDS")),
     Case("circular-rule-rows", "circular", rules=True, row_names=((RULE_RED, "Unknown function"),),
-         hidden_rows=(RULE_GREEN,), row_order=("Kinase", RULE_RED),
-         note="color rule rows: a key with its fill, a row with data-legend-name"),
+         hidden_rows=(RULE_GREEN,), row_order=(RULE_KINASE, RULE_RED),
+         note="color rule rows keyed by their row ids: one caption in two fills, each row edited alone"),
     Case("linear-rule-rows", "linear", rules=True, row_names=((RULE_GREEN, "Kinase"),), row_order=(RULE_GREEN,),
          note="a rule row renamed onto another rule row of another swatch: the names are numbered"),
     Case("linear-missing-key", "linear", row_names=(("No such row", "Renamed"),), hidden_rows=("No such row",),
@@ -161,8 +174,8 @@ CASES: tuple[Case, ...] = (
     Case("circular-type-name-own-other-name", "circular", marker=True,
          row_names=(("CDS", "Coding"), ("other proteins", "Other coding")), note="the other row's own name wins"),
     Case("circular-rule-caption-names-no-other-row", "circular", marker=True,
-         row_names=(("Marker", "Key genes"), ("No such type", "Coding")),
-         note="a rule caption's key or a key the table lacks names no other row"),
+         row_names=((RULE_MARKER, "Key genes"), ("No such type", "Coding")),
+         note="a rule row's key or a key the table lacks names no other row"),
     Case("circular-type-named-its-key-other-row", "circular", marker=True, row_names=(("CDS", "CDS"),),
          note="the type named by its own key names its other row so while a captioned rule draws some CDS"),
 )
