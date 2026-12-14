@@ -675,8 +675,11 @@ under "Cited ids without a record".
 - [PD-OI-094](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-094-linear-file-cards-fold-to-one-line): Linear File cards fold to one line. ACCEPTED, concern `web.linear.file-card-fold`, scenario revision 1.
 
 - [PD-OI-095](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-095-one-naming-rule-for-legend-rows-that-share-a-name): One naming rule for Legend rows that share a name. ACCEPTED, concern `legend.row-name-multiplicity`, scenario revision 1.
+  - `tests/fixtures/legend_generated_rows.json`
   - `tests/fixtures/legend_names.json`
+  - `tests/test_legend_row_facts.py`
   - `tests/test_legend_row_names.py`
+  - `tests/web/legend-feature-rows.test.mjs`
   - `tests/web/legend-row-names.test.mjs`
   - `tests/web/legend-sync.test.mjs`
   - `tests/web/live-generate-parity-legend.playwright.spec.js`

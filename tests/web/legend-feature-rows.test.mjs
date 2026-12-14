@@ -5,7 +5,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { TYPE_COLOR_VALUE } from '../../gbdraw/web/js/contracts/schema.generated.js';
-import { featureLegendRows, isTrackLegendKey, legendRowType } from '../../gbdraw/web/js/services/specific-color-rules.js';
+import { sameLegendLine } from '../../gbdraw/web/js/services/legend-row-names.js';
+import { recordRuleMatches, ruleKey } from '../../gbdraw/web/js/services/rule-matchers.js';
+import {
+  featureLegendRows, isTrackLegendKey, legendRowType, ruleCommitLegendRows
+} from '../../gbdraw/web/js/services/specific-color-rules.js';
 
 const fixture = JSON.parse(readFileSync(new URL('../fixtures/legend_generated_rows.json', import.meta.url), 'utf8'));
 
@@ -58,4 +62,41 @@ test('the generated Legend rows read from their keys are Python\'s', () => {
     }
   }
   assert.equal(legendRowType('Group', ['CDS']), 'Group', 'any other key names a type\'s row');
+});
+
+// The joined feature rows Generate draws for a rule table (`fixture.joined_rows`, Python's answer from
+// `prepare_legend_table` in tests/test_legend_row_facts.py): rows of one name and one swatch are one row, under the
+// first one's key (PD-OI-095). The Web's copy of the join is `tableLegendRows`, read through `ruleCommitLegendRows`:
+// its `intents` are the rows whose first row joined is a rule's, its `typeRowKeys` those whose first is a type's,
+// each kind in Legend order. The order of the two kinds together is `FeatureLegendRows.rows`, which the test above
+// pins. The row of each drawn feature is read from `rowSources`: the current table holds one "tracer" rule per
+// feature (a row of its own, `f<i>`), so the candidate row whose sources hold `f<i>` is the row feature i is in.
+test('rows of one name and one swatch are one row, as Python joins them', () => {
+  for (const { name, palette, block_stroke: [blockStroke, blockWidth], gc, rules, drawn, feature_rows: featureRows, rows } of fixture.joined_rows) {
+    const candidate = rules.map(([feat, cap, color], index) => ({ feat, qual: 'locus_tag', val: `^rule${index}$`, color, cap }));
+    const tracers = drawn.map(([type], index) => ({ feat: type, qual: 'locus_tag', val: `^f${index}$`, color: '#123456', cap: `f${index}` }));
+    const features = drawn.map(([type, winner], index) => ({
+      type, svg_id: `f${index}`, fill_color: winner === null ? palette[type] ?? palette.default : candidate[winner].color, qualifiers: {}
+    }));
+    const keys = [...tracers, ...candidate].map(ruleKey);
+    recordRuleMatches(features, keys, (index) => {
+      const winner = drawn[index][1];
+      return winner === null
+        ? { matched: [index], priorities: [0], declined: [] }
+        : { matched: [index, tracers.length + winner], priorities: [0, 0], declined: [] };
+    });
+    // The GC content row Python draws, with the line its paint has (a track row's line can differ from a rule row's).
+    const pythonRows = new Map(gc === null ? [] : [['GC content', {
+      key: 'GC content', color: gc[0], ruleLine: sameLegendLine({ stroke: gc[1], width: gc[2] }, { stroke: blockStroke, width: blockWidth })
+    }]]);
+    const context = { rules: [...tracers, ...candidate], features, palette, pythonRows, originalLegendOrder: [...pythonRows.keys()] };
+    const result = ruleCommitLegendRows(context, tracers, candidate);
+    const ofKind = (/** @type {string} */ kind) => rows.filter((row) => row[2] === kind);
+    assert.deepEqual(result.intents.map(({ caption, name: written }) => [caption, written ?? caption]),
+      ofKind('rule').map(([key, written]) => [key, written]), `${name}: the rule-first rows`);
+    assert.deepEqual([...result.typeRowKeys], ofKind('type').map(([key]) => key), `${name}: the type-first rows`);
+    ofKind('type').forEach(([key, written]) => assert.equal(written, key, `${name}: a type row is named by its key`));
+    const rowOf = (/** @type {number} */ index) => [...result.rowSources].find(([, sources]) => sources.has(`f${index}`))?.[0] ?? null;
+    assert.deepEqual(drawn.map((_, index) => rowOf(index)), featureRows, `${name}: the row of each drawn feature`);
+  }
 });
