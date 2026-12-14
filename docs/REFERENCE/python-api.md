@@ -58,6 +58,7 @@ The `gbdraw` package exports the four functions above, `__version__`, and these 
 | `annotations`, `config`, `config_overrides` | mode-appropriate value or `None` | `None` |
 | `depth_tracks` | sequence of `DepthTrackOptions` | empty |
 | `figure_width`, `figure_height` (keyword only) | length with a unit (`"180mm"`, `"7in"`) or `None` (auto), for Linear and Circular figures; see [Figure size](output-formats-and-export.md#figure-size-and-png-dpi) | `None` |
+| `preset` (keyword only) | `"overview"` or `None`; see [Chromosome-scale overview](#chromosome-scale-overview) | `None` |
 
 Unset `Thresholds` values resolve through the mode profile:
 
@@ -173,6 +174,37 @@ files. Supplying those files does not start a nucleotide or protein search.
 `blast_files` and `protein_comparisons` are ordered: table *n* joins records
 *n* and *n + 1*. A table past the last record pair stops the render with a
 `ValidationError`; it is not dropped.
+
+## Chromosome-scale overview
+
+`CircularOptions(preset="overview")` and `LinearOptions(preset="overview")`
+draw each record as the command-line `--preset overview` draws it (see
+[Chromosome-scale overview](command-line.md#chromosome-scale-overview)):
+coordinate ticks (Linear: a ruler on each record's axis), the feature density
+tracks `genes` and `repeats`, and GC content at half its usual width (Linear:
+height), with no features drawn one by one, no labels, and no GC skew. The
+`repeats` track is left out of a figure whose records have no `repeat_region`
+feature. A value the options or `config_overrides` give wins over the preset's.
+The preset writes the track stack, so options that also set `tracks.slots`
+raise `ValidationError`.
+
+```python
+import gbdraw
+
+records = gbdraw.read_genbank("genome.gb")
+diagram = gbdraw.draw_circular(records, options=gbdraw.CircularOptions(preset="overview"))
+diagram.save("overview.svg")
+```
+
+In the typed API, `gbdraw.api.overview_options(options)` takes
+`CircularDiagramOptions` or `LinearDiagramOptions` and returns them with the
+preset's config values (under the options' own `config_overrides`), its track
+stack, and its feature density tracks; a feature density track the options give
+with the id `genes` or `repeats` replaces the preset's track, and one with
+another id is added after them. Options that already list
+`circular_track_slots` or `linear_track_slots` raise `ValidationError`. The
+returned options hold the tracks and slots, not the preset's name, so a Session
+saved from the request replays without the preset.
 
 ## Label override paths
 
