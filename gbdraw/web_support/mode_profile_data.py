@@ -19,7 +19,7 @@ from gbdraw.auto_sizes import (
 from gbdraw.comparisons.identity_scale import IDENTITY_SCALE_PATHS
 from gbdraw.config.models import GbdrawConfig
 from gbdraw.config.models.labels import LinearLabelScope
-from gbdraw.config.models.objects import GcContentMode
+from gbdraw.config.models.objects import GcContentMode, circular_definition_interval_for_font
 from gbdraw.config.toml import load_config_toml
 from gbdraw.core.figure_length import figure_length_unit_table
 from gbdraw.diagrams.circular.presets import circular_auto_slot_sizes, circular_track_preset_table
@@ -70,11 +70,13 @@ def mode_profiles_payload() -> dict[str, object]:
         # (gbdraw/diagrams/circular/presets.py), the settings of each mode
         # that can return to Auto, by setting ID, and the Auto tick font of a
         # GC content or Depth axis by track thickness, and the size an Auto
-        # Circular definition starts at (gbdraw/mode_profiles.py), and the
-        # packaged Linear definition font of short and long records.
+        # Circular definition starts at (gbdraw/mode_profiles.py) and the line
+        # interval that follows it, and the packaged Linear definition font of
+        # short and long records.
         "autoSizes": {
             "adaptableSettings": {mode: list(settings) for mode, settings in ADAPTABLE_SETTINGS.items()},
             "circularDefinitionStartPx": circular_definition_auto_start_px(),
+            "circularDefinitionStartInterval": circular_definition_interval_for_font(circular_definition_auto_start_px()),
             "circularSlots": circular_auto_slot_sizes(packaged_cfg),
             "linearDefinitionFontPx": {
                 "short": packaged_cfg.objects.definition.linear.font_size.short,
