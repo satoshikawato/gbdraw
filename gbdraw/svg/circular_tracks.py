@@ -220,8 +220,7 @@ def circular_series_line(samples: SeriesSamples, place: CircularTrackPlace) -> C
     A deviation series lies about the circle at ``radius * norm_factor``, its largest deviation half the track's
     width from it (a window without a value on the circle, OV-2799); a band series rises from the band's bottom,
     half the track's width inside that circle, by the fraction of the width each value fills, and closes on its
-    baseline (``circular_series_baseline_radius``). A deviation ``line`` of a whole circular molecule runs on from
-    its last sample round to its first (its area closes there by itself)."""
+    baseline (``circular_series_baseline_radius``)."""
 
     scale = samples.deviation
     positions = samples.positions.to_numpy(dtype=float)
@@ -234,8 +233,7 @@ def circular_series_line(samples: SeriesSamples, place: CircularTrackPlace) -> C
             radii = np.full(len(samples.values), norm_radius)
         else:
             radii = (norm_radius + (0.5 * place.track_width * (diff / scale.max_diff))).to_numpy(dtype=float)
-        closes = samples.closes_at_record_end or samples.style == "line"
-        placed = _placed_samples(positions, radii, place, closes)
+        placed = _placed_samples(positions, radii, place, samples.closes_at_record_end)
         return CircularAreaLine(placed[0], placed[1], norm_radius, placed[2])
     if place.record_len <= 0 or place.track_width <= 0:
         return None

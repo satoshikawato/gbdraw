@@ -168,24 +168,24 @@ class GcSkewConfigurator:
         self.series_style: SeriesStyle = cfg.objects.gc_skew.style
         self.baseline: SeriesBaseline = cfg.objects.gc_skew.baseline
 
-    def _paint(self, style: SeriesStyle) -> SeriesPaint:
-        return SeriesPaint.of_style(
-            style, self.high_fill_color, self.low_fill_color,
-            stroke=self.stroke_color, stroke_width=self.stroke_width, fill_opacity=self.fill_opacity,
-        )
-
     @property
     def series_paint(self) -> SeriesPaint:
         """How the track's path is painted (``SeriesPaint.of_style``): an ``area`` or a ``line`` in the high colour
         above the baseline and the low colour below it."""
 
-        return self._paint(self.series_style)
+        return SeriesPaint.of_style(
+            self.series_style, self.high_fill_color, self.low_fill_color,
+            stroke=self.stroke_color, stroke_width=self.stroke_width, fill_opacity=self.fill_opacity,
+        )
 
     @property
     def legend_paint(self) -> SeriesPaint:
         """The paint of the track's Legend rows: the high and the low colour as areas, whatever its style."""
 
-        return self._paint("area")
+        return SeriesPaint.of_style(
+            "area", self.high_fill_color, self.low_fill_color,
+            stroke=self.stroke_color, stroke_width=self.stroke_width, fill_opacity=self.fill_opacity,
+        )
 
 __all__ = [
     "GcContentConfigurator",

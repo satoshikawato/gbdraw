@@ -4,6 +4,7 @@ import math
 from dataclasses import dataclass, field
 from functools import partial
 from numbers import Real
+from types import MappingProxyType
 from typing import Any, Literal, Mapping, Optional, TypeVar, get_args
 
 from gbdraw.definition_line_styles import (
@@ -101,20 +102,42 @@ def parse_series_baseline(value: object) -> SeriesBaseline | None:
     return parse_ascii_finite_float(text)
 
 
+GC_CONTENT_BASELINE_PATH = "objects.gc_content.baseline"
+GC_SKEW_BASELINE_PATH = "objects.gc_skew.baseline"
+# The numbers a GC content baseline (a percent, in both modes) and a GC skew baseline may be, by leaf: no value of
+# the series lies outside them, so a baseline outside would draw the series as a flat line at one edge.
+SERIES_BASELINE_BOUNDS: Mapping[str, tuple[float, float]] = MappingProxyType({
+    GC_CONTENT_BASELINE_PATH: (0.0, 100.0),
+    GC_SKEW_BASELINE_PATH: (-1.0, 1.0),
+})
+
+
+def series_baseline_rule(path: str) -> str:
+    """What the baseline leaf ``path`` takes, in words, as its refusals say it."""
+
+    lowest, highest = SERIES_BASELINE_BOUNDS[path]
+    return f"auto, mean, or a number from {lowest:g} to {highest:g}"
+
+
 def series_baseline_from_config(value: object, *, path: str) -> SeriesBaseline:
-    """The one validator of a series' baseline leaf, for a config and an override alike."""
+    """The one validator of a GC series' baseline leaf ``path``, for a config, an override and a CLI option alike: a
+    word, or a number within the leaf's bounds (``SERIES_BASELINE_BOUNDS``)."""
 
     baseline = parse_series_baseline(value)
-    if baseline is None:
+    lowest, highest = SERIES_BASELINE_BOUNDS[path]
+    if baseline is None or (not isinstance(baseline, str) and not lowest <= baseline <= highest):
         raise ValidationError(
-            f"{path} must be auto, mean or a finite number; got {value!r}",
+            f"{path} must be {series_baseline_rule(path)}; got {value!r}",
             diagnostic={"code": "INPUT_INVALID", "configPath": path},
         )
     return baseline
 
 
-GC_CONTENT_BASELINE_PATH = "objects.gc_content.baseline"
-GC_SKEW_BASELINE_PATH = "objects.gc_skew.baseline"
+def describe_series_baseline_bounds() -> dict[str, dict[str, float]]:
+    """The bounds of each GC series baseline leaf, by its config path: the Web's baseline number fields carry them
+    (``SERIES_BASELINE_BOUNDS``, generated)."""
+
+    return {path: {"min": lowest, "max": highest} for path, (lowest, highest) in SERIES_BASELINE_BOUNDS.items()}
 
 
 def _normalize_gc_content_mode(value: Any) -> GcContentMode:
@@ -884,4 +907,7 @@ __all__ = [
     "normalize_pairwise_match_style",
     "parse_series_baseline",
     "series_baseline_from_config",
+    "series_baseline_rule",
+    "SERIES_BASELINE_BOUNDS",
+    "describe_series_baseline_bounds",
 ]

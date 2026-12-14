@@ -195,11 +195,12 @@ def gc_content_series(config: GcContentConfigurator, gc_df: DataFrame) -> Numeri
 def gc_skew_series(config: GcSkewConfigurator, gc_df: DataFrame) -> NumericSeriesPlot:
     """A GC skew track: the deviation of each window's skew from its baseline (``baseline``: the mean, or a skew
     value), in the high colour above the baseline and the low colour below it, as an area or a line
-    (``series_style``)."""
+    (``series_style``). A line of a whole circular molecule runs on from its last sample round to its first; an area
+    closes there by itself."""
 
     samples = None if gc_df.empty else deviation_samples(
         gc_df[f"{config.dinucleotide} skew"],
-        closes_at_record_end=False,
+        closes_at_record_end=config.series_style == "line",
         baseline=config.baseline,
         style=config.series_style,
     )

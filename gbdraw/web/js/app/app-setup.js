@@ -162,7 +162,7 @@ import {
   resolveLinearRecordEffectiveSubtitle,
   losatGencodeProblem
 } from '../services/linear-sources.js';
-import { LOSAT_GENETIC_CODE_TEXT } from '../contracts/schema.generated.js';
+import { LOSAT_GENETIC_CODE_TEXT, SERIES_BASELINE_BOUNDS } from '../contracts/schema.generated.js';
 import { captureSvgExport, serializeCleanSvg } from '../services/svg-serialization.js';
 import { copyPendingTextToClipboard, copyTextToClipboard } from '../utils/clipboard.js';
 import { toRaw } from '../utils/vue-raw.js';
@@ -3903,6 +3903,7 @@ export const createAppSetup = () => {
       drawing.adv.identity_scale = identityScaleWithEnd(drawing.adv.identity_scale, end, text);
     },
     seriesBaselineFromControl,
+    SERIES_BASELINE_BOUNDS,
     comparisonHeightValidationError,
     optionalNumberInputValue,
     setOptionalNumberInputValue,

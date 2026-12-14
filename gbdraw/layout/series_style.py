@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 SeriesBound = float | Literal["auto"] | None
 # The text after the axis numbers of a depth series that names no unit of its own.
 DEPTH_UNIT = "x"
-# The stroke of a ``line`` series when its stroke width is 0, which would draw nothing (D-25).
+# The stroke of a ``line`` series when its stroke width is 0, which would draw nothing.
 LINE_SERIES_MIN_STROKE_PX = 1.0
 
 

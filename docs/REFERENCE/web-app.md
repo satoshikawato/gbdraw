@@ -628,8 +628,11 @@ GC skew lies above or below a value you choose. **GC Content Style** and **GC
 Skew Style** draw the track as an **Area** (the default) or a **Line**. **GC
 Content Baseline** is the value the GC content track is drawn from: **Auto**
 (the mean GC content; in **Percent** mode 0, or the bottom of a range above 0),
-**Mean**, or **Value**, a GC percent such as 50. **GC Skew Baseline** is
-**Auto** (the mean GC skew), **Mean**, or **Value**, a skew value such as 0.
+**Mean**, or **Value**, a GC percent from 0 to 100, such as 50. **GC Skew
+Baseline** is **Auto** (the mean GC skew), **Mean**, or **Value**, a skew value
+from -1 to 1, such as 0; Generate refuses a value outside its range, which no GC
+content or GC skew value reaches. A blank **Value** field keeps the number it
+held.
 **GC Content Negative Color** is the color of the GC content track below its
 baseline; its clear button returns it to the track color. A GC skew track keeps
 its two colors above and below its baseline (from the palette, or set in its
