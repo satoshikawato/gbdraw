@@ -259,7 +259,9 @@ import {
   readCollinearSearchScope,
   readCollinearUnitMode,
   readOrthogroupMembershipMode,
-  readStoredCollinearityParams
+  readStoredCollinearityParams,
+  requireProteinBlastpMatchExtent,
+  storedComparisonSetting
 } from './losat-normalization.js';
 import {
   canonicalComparisonResourceKind,
@@ -4088,9 +4090,14 @@ const buildTrackPlan = ({
  * @param {ProteinSettingsBaseline} [baseline]
  */
 const generatedProteinSettings = (drawing, losatExecution, baseline = {}) => {
-  const { alignOrthogroupFeature: _legacyAlignment, ...currentBaseline } = baseline;
+  const {
+    alignOrthogroupFeature: _legacyAlignment, proteinBlastpMatchExtent: _earlierExtent, ...currentBaseline
+  } = baseline;
   const blastp = drawing.losat.blastp || {};
   const blastpMode = requireCurrentProteinBlastpMode(blastp.mode);
+  // The match extent of a Pairwise search, stated only when it is hsp (an absent key reads as cds), so every cds
+  // request keeps its bytes; the controls decide it, never an earlier request.
+  const hspExtent = blastpMode === 'pairwise' && requireProteinBlastpMatchExtent(blastp.matchExtent) === 'hsp';
   /** @param {unknown} value @param {number} fallback */
   const positiveInteger = (value, fallback) => integerSettingOr(value, fallback, 1);
   /** @param {unknown} value @param {number} fallback */
@@ -4150,6 +4157,7 @@ const generatedProteinSettings = (drawing, losatExecution, baseline = {}) => {
     proteinBlastpMaxHits: blastpMode === 'pairwise'
       ? requireCurrentProteinBlastpMaxHits(blastp.maxHits)
       : positiveInteger(blastp.maxHits, 5),
+    ...(hspExtent ? { proteinBlastpMatchExtent: /** @type {const} */ ('hsp') } : {}),
     proteinBlastpCandidateLimit: requireCurrentProteinBlastpCandidateLimit(
       blastp.candidateLimit
     ),
@@ -6022,6 +6030,7 @@ const projectGeneratedProteinPipeline = (
           // controls (a CLI Session) passes the mode of its stored results.
           ...(draftMode ? { mode: draftMode } : {}),
           maxHits: settings.proteinBlastpMaxHits,
+          matchExtent: storedComparisonSetting(settings, 'proteinBlastpMatchExtent'),
           candidateLimit: settings.proteinBlastpCandidateLimit,
           orthogroupMembershipMode: settings.orthogroupMembershipMode,
           orthogroupMemberMaxHits: settings.orthogroupMemberMaxHits,

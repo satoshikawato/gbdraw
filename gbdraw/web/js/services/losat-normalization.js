@@ -63,11 +63,13 @@ export const DEFAULT_PROTEIN_BLASTP_MATCH_EXTENT = /** @type {ProteinBlastpMatch
   storedComparisonSetting({}, 'proteinBlastpMatchExtent')
 );
 /**
- * A LOSATP Pairwise match extent; any other value is refused as Python refuses `--losatp_match_extent`.
+ * A LOSATP Pairwise match extent; an absent one (undefined) reads as whole CDSs, as a stored setting without it does,
+ * and any other value is refused as Python refuses `--losatp_match_extent`.
  * @param {unknown} value
  * @returns {ProteinBlastpMatchExtent}
  */
 export const requireProteinBlastpMatchExtent = (value) => {
+  if (value === undefined) return DEFAULT_PROTEIN_BLASTP_MATCH_EXTENT;
   const extent = PROTEIN_BLASTP_MATCH_EXTENTS.find((item) => item === value);
   if (extent === undefined) {
     throw diagnosticError('COMPARISON_INPUT', { field: 'losatp_match_extent', reason: 'CHOICE' });
