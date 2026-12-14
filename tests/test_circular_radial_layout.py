@@ -17,6 +17,7 @@ from gbdraw.layout.circular_depth_axis import CircularScalarAxes, DepthSlotWidth
 from gbdraw.layout.series_style import ScalarAxisStyle
 from gbdraw.exceptions import ValidationError
 from gbdraw.diagrams.circular.radial_layout import (
+    CircularScaleRooms,
     build_circular_feature_layout,
     measure_circular_feature_stack,
     resolve_circular_radial_layout,
@@ -621,7 +622,7 @@ def test_depth_reserved_band_includes_axis_radial_footprint_without_depth_df() -
                 width=ScalarSpec(width_px, "px"),
             )
         ],
-        scalar_axes=CircularScalarAxes(depth=ScalarAxisStyle.of(depth_config)),
+        scales=CircularScaleRooms(CircularScalarAxes(depth=ScalarAxisStyle.of(depth_config))),
     )
     depth = layout.tracks[0]
     footprint = scalar_axis_footprint(ScalarAxisStyle.of(depth_config), width_px)
@@ -649,7 +650,7 @@ def test_depth_reserved_band_includes_axis_radial_footprint_without_depth_df() -
                 width=ScalarSpec(width_px, "px"),
             )
         ],
-        scalar_axes=CircularScalarAxes(depth=ScalarAxisStyle.of(hidden_axis_config)),
+        scales=CircularScaleRooms(CircularScalarAxes(depth=ScalarAxisStyle.of(hidden_axis_config))),
     )
     hidden_axis_depth = hidden_axis_layout.tracks[0]
     assert hidden_axis_depth.reserved_band_px == hidden_axis_depth.draw_band_px
@@ -686,7 +687,7 @@ def test_a_percent_gc_slot_reserves_half_its_numbered_label_line_in_the_font_it_
                     width=ScalarSpec(40.0, "px"), params={"nt": "GC"},
                 ),
             ],
-            scalar_axes=CircularScalarAxes(depth=axis(depth_font), gc_content=axis(gc_font, gc_labels)),
+            scales=CircularScaleRooms(CircularScalarAxes(depth=axis(depth_font), gc_content=axis(gc_font, gc_labels))),
         )
 
     numbered = layout("numbered")
@@ -732,7 +733,7 @@ def test_each_depth_slot_reserves_room_for_its_own_tracks_numbered_labels_and_th
                 width=ScalarSpec(40.0, "px"), params={"nt": "GC"},
             ),
         ],
-        scalar_axes=scalar_axes,
+        scales=CircularScaleRooms(scalar_axes),
     )
     room = {
         slot.id: slot.reserved_band_px.outer_px - slot.draw_band_px.outer_px

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from gbdraw.svg.elements import Group, Path
 
-from ....analysis.conservation import ConservationTrack, DrawnConservationRing, conservation_track_gradient_colors
+from ....analysis.conservation import DrawnConservationRing, conservation_track_gradient_colors
 from ....comparisons.identity_scale import identity_color_domain
 from ....config.models import GbdrawConfig
 from ....layout.circular import RadialBand
@@ -42,13 +42,6 @@ def _background_shows(cfg: GbdrawConfig) -> bool:
     return bool(conservation_cfg.show_background) and paint_shows(
         conservation_cfg.background_color, conservation_cfg.background_opacity
     )
-
-
-def conservation_ring_paints_band_edges(track: ConservationTrack, cfg: GbdrawConfig) -> bool:
-    """Whether ``ConservationGroup`` paints its band's edges: its background ring spans the band, and so does each
-    hit's sector. The tick labels next to the ring keep their margin from it (OV-3149)."""
-
-    return _background_shows(cfg) or not track.hits.empty
 
 
 def conservation_ring_ink(
@@ -154,4 +147,4 @@ class ConservationGroup:
         return self.group
 
 
-__all__ = ["ConservationGroup", "conservation_ring_ink", "conservation_ring_paints_band_edges"]
+__all__ = ["ConservationGroup", "conservation_ring_ink"]

@@ -65,13 +65,6 @@ class SeriesBandFrame:
 
         return 0.5 * self.border_width if self.paints_border else 0.0
 
-    @property
-    def paints_edges(self) -> bool:
-        """Whether the track paints its band's edges: its background or its border shows. The tick labels next to
-        the band keep their margin from it (OV-3116)."""
-
-        return self.paints_background or self.paints_border
-
 
 @dataclass(frozen=True, eq=False)
 class NumericSeriesPlot:
