@@ -12,7 +12,7 @@
 /** @import { AddressedFeature } from '../services/feature-override-identity.js' */
 import { appliedFeatureColors, paletteFeatureColor, readCommittedPaint, ruleFill, samePaint } from '../utils/color-utils.js';
 import { hasOwnEntry } from '../utils/own-entry.js';
-import { defaultLegendKeyOrder, ownLegendColor } from '../services/legend-svg.js';
+import { defaultLegendKeyOrder, ownLegendColor, ownStrokeFieldsOf, styledLegendCaptions } from '../services/legend-svg.js';
 import { legendEntryKey } from '../services/drawing/paint.js';
 import { cloneJsonValue } from '../services/json-clone.js';
 import { featureRowTargets } from '../services/feature-catalog.js';
@@ -275,8 +275,9 @@ export const editLegendRow = (override, rules) => {
 };
 
 // What a Legend row stroke reaches in each Result besides the row's own
-// lists (`LegendStrokeReach`): the features with a stroke edit of their own,
-// and the row each feature the Result draws is in (`drawnFeatureRowKeys`),
+// lists (`LegendStrokeReach`): the fields each feature's own stroke edits set
+// (`ownStrokeFieldsOf`), which the row leaves to the feature (D-62), and the
+// row each feature the Result draws is in (`drawnFeatureRowKeys`),
 // keyed by the executor against the Result's own Python rows. The features
 // and type colors are the Result's Legend state (`compiledRuleRowContexts`:
 // the live preview's, else each Result's catalog features, whose matches a
@@ -286,10 +287,10 @@ export const editLegendRow = (override, rules) => {
  *   editRows: ReadonlyMap<RenderedFeatureId, FeatureLegendRow> }} source
  *   `contexts`: each Result's Legend state, by index; `editRows`: the row a color edit puts each rendered feature in
  *   (`editLegendRow`).
- * @returns {(resultIndex: number) => Pick<LegendStrokeReach, 'ownStrokeIds' | 'featureRows'>}
+ * @returns {(resultIndex: number) => Pick<LegendStrokeReach, 'ownStrokes' | 'featureRows'>}
  */
 const strokeReachesOf = ({ operationsByResult, contexts, editRows }) => {
-  /** @type {Map<number, Pick<LegendStrokeReach, 'ownStrokeIds' | 'featureRows'>>} */
+  /** @type {Map<number, Pick<LegendStrokeReach, 'ownStrokes' | 'featureRows'>>} */
   const byResult = new Map();
   /** @param {LegendRowFeature} feature */
   const editRowOf = (feature) => editRows.get(/** @type {RenderedFeatureId} */ (text(feature.svg_id)));
@@ -300,7 +301,9 @@ const strokeReachesOf = ({ operationsByResult, contexts, editRows }) => {
     /** @type {LegendRowFeature[]} */
     const features = [...(context.features ?? [])];
     const reach = {
-      ownStrokeIds: operationsByResult[resultIndex].featureStrokes.map(({ renderedId }) => /** @type {RenderedFeatureId} */ (renderedId)),
+      ownStrokes: ownStrokeFieldsOf(operationsByResult[resultIndex].featureStrokes.map((stroke) => (
+        /** @type {const} */ ([/** @type {RenderedFeatureId} */ (stroke.renderedId), stroke])
+      ))),
       /** @param {ReadonlyMap<PythonLegendKey, PythonLegendRow>} pythonRows */
       featureRows: (pythonRows) => {
         const rows = drawnFeatureRowKeys({ ...context, pythonRows, features }, { editRowOf });
@@ -942,7 +945,7 @@ const compilePlanBundle = ({
         && legendRenderedIds.every((id) => !renderedResultIndexes(catalogAdmission, id).has(resultIndex)));
     return { entry, targetCaption, namedIds, allowMissingIn };
   };
-  const styledCaptions = new Set([...Object.keys(legendColorOverrides), ...Object.keys(legendStrokeOverrides)]);
+  const styledCaptions = styledLegendCaptions(Object.keys(legendColorOverrides), Object.keys(legendStrokeOverrides));
 
   runStage('legendFills', () => {
     /** @type {Set<string>} */

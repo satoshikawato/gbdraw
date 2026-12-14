@@ -3,7 +3,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 
 import { compileDirectEditorMutationPlan, namedLegendCaption } from '../../gbdraw/web/js/app/candidate-render.js';
-import { legendRowFeatureIds } from '../../gbdraw/web/js/services/legend-svg.js';
+import { legendRowFeatureIds, legendRowsFeatureStrokes, ownStrokeFieldsOf } from '../../gbdraw/web/js/services/legend-svg.js';
 import { biologicalFeatureKey } from '../../gbdraw/web/js/services/feature-catalog.js';
 
 const stableKey = biologicalFeatureKey('record-a', 'feature-a');
@@ -503,10 +503,10 @@ test('a Legend row with no known features stays required in each Result of a bat
     [{ caption: 'other proteins', color: '#00aa00', allowMissing: false }]
   ]);
   assert.deepEqual(plan.operationsByResult.map(({ legendStrokes }) => legendStrokes.map(
-    ({ allowMissing, reach: { listedIds, namedIds, ownStrokeIds } }) => ({ allowMissing, listedIds, namedIds, ownStrokeIds })
+    ({ allowMissing, reach: { listedIds, namedIds, ownStrokes } }) => ({ allowMissing, listedIds, namedIds, ownStrokes: [...ownStrokes] })
   )), [
-    [{ allowMissing: false, listedIds: [], namedIds: [], ownStrokeIds: [] }],
-    [{ allowMissing: false, listedIds: [], namedIds: [], ownStrokeIds: [] }]
+    [{ allowMissing: false, listedIds: [], namedIds: [], ownStrokes: [] }],
+    [{ allowMissing: false, listedIds: [], namedIds: [], ownStrokes: [] }]
   ]);
 });
 
@@ -592,18 +592,71 @@ test('a renamed Depth row the request left out may miss its row, rename and styl
 // features a Legend row's stroke reaches: the listed ones, else the named ones
 // and those in the row, by the key of the row each feature is in, never by a
 // color; a feature whose row is not known yet is pending.
-test('a Legend row stroke reaches the listed, named, and own-row features without their own stroke', () => {
+test('a Legend row stroke reaches the listed, named, and own-row features', () => {
   const featureRows = [['f1', 'CDS'], ['f1', 'CDS'], ['f2', 'Complex I'], ['f3', 'CDS'], ['f4', null], ['f5', undefined]];
-  const reach = (fields = {}) => ({ listedIds: [], namedIds: [], ownStrokeIds: [], ...fields });
+  const reach = (fields = {}) => ({ listedIds: [], namedIds: [], ...fields });
   assert.deepEqual(legendRowFeatureIds(reach(), 'CDS', featureRows), { reached: ['f1', 'f3'], pending: ['f5'] });
-  assert.deepEqual(legendRowFeatureIds(reach({ namedIds: ['f4'], ownStrokeIds: ['f3', 'f5'] }), 'CDS', featureRows),
-    { reached: ['f1', 'f4'], pending: [] });
+  assert.deepEqual(legendRowFeatureIds(reach({ namedIds: ['f4'] }), 'CDS', featureRows), { reached: ['f1', 'f3', 'f4'], pending: ['f5'] });
   assert.deepEqual(legendRowFeatureIds(reach({ listedIds: ['f2', 'f5', 'f9'] }), 'CDS', featureRows), { reached: ['f2', 'f5'], pending: [] });
   assert.deepEqual(legendRowFeatureIds(reach(), 'Complex I', featureRows), { reached: ['f2'], pending: ['f5'] });
   assert.deepEqual(legendRowFeatureIds(reach({ namedIds: ['f2'] }), null, featureRows), { reached: ['f2'], pending: [] });
   // A row the Result does not draw reaches no feature by its row, as Generate
   // draws it (OV-1987), and leaves none pending.
   assert.deepEqual(legendRowFeatureIds(reach(), null, featureRows), { reached: [], pending: [] });
+});
+
+// D-62 (OV-4370): a feature's own stroke edit wins over its Legend row's field
+// by field: the row gives each feature it reaches the fields the feature's own
+// edits leave unset, and none to a feature whose edits set every field the row
+// sets. A row width under a popup color edit stays; so does a row color under
+// a popup width edit.
+test('a Legend row stroke gives each feature the fields its own stroke edit leaves unset', () => {
+  const featureRows = [['f1', 'CDS'], ['f2', 'CDS'], ['f3', 'CDS'], ['f4', 'CDS'], ['f5', undefined]];
+  const ownStrokes = ownStrokeFieldsOf([
+    ['f1', { strokeColor: '', strokeWidth: 4 }], ['f2', { strokeColor: '#2a9d8f', strokeWidth: null }],
+    ['f3', { strokeColor: '#111111' }], ['f3', { strokeWidth: 5 }], ['f5', { strokeColor: '#222222' }]
+  ]);
+  const reach = { listedIds: [], namedIds: [], ownStrokes };
+  /** @param {{ strokeColor: string, strokeWidth: number | null }} stroke */
+  const legendRowFeatureStrokes = (stroke) => legendRowsFeatureStrokes([{ reach, stroke, rowKey: 'CDS', featureRows }]);
+  assert.deepEqual(legendRowFeatureStrokes({ strokeColor: '#e63946', strokeWidth: 3 }), {
+    reached: [
+      { renderedId: 'f1', strokeColor: '#e63946', strokeWidth: null },
+      { renderedId: 'f2', strokeColor: '', strokeWidth: 3 },
+      { renderedId: 'f4', strokeColor: '#e63946', strokeWidth: 3 }
+    ],
+    pending: [{ renderedId: 'f5', strokeColor: '', strokeWidth: 3 }]
+  }, 'f3\'s two edits set both fields');
+  assert.deepEqual(legendRowFeatureStrokes({ strokeColor: '', strokeWidth: 3 }).reached
+    .map(({ renderedId, strokeWidth }) => [renderedId, strokeWidth]), [['f2', 3], ['f4', 3]], 'a row width under a popup color edit stays');
+  assert.deepEqual(legendRowFeatureStrokes({ strokeColor: '#e63946', strokeWidth: null }).reached
+    .map(({ renderedId, strokeColor }) => [renderedId, strokeColor]), [['f1', '#e63946'], ['f4', '#e63946']], 'a row color under a popup width edit stays');
+  assert.deepEqual(legendRowsFeatureStrokes([{ reach: { listedIds: [], namedIds: [], ownStrokes: new Map() }, stroke: { strokeColor: '#e63946', strokeWidth: 3 }, rowKey: 'CDS', featureRows: [['f4', 'CDS']] }]).reached,
+    [{ renderedId: 'f4', strokeColor: '#e63946', strokeWidth: 3 }]);
+});
+
+// OV-4370 review r1 (D-67): one rule gives a feature the stroke of several
+// Legend rows together with its own fields: the rows in the compile's order,
+// a later row's field winning, then the feature's own fields kept. The
+// executor, Load and the feature popup read it (`legendRowsFeatureStrokes`).
+test('several Legend rows give a feature their layered stroke beside the fields its own edit sets', () => {
+  const ownStrokes = ownStrokeFieldsOf([['f1', { strokeColor: '#2a9d8f' }]]);
+  /** @param {string} rowKey @param {{ strokeColor: string, strokeWidth: number | null }} stroke */
+  const row = (rowKey, stroke) => ({ reach: { listedIds: [], namedIds: [], ownStrokes }, stroke, rowKey, featureRows: [['f1', rowKey === 'CDS' ? 'CDS' : undefined], ['f2', 'CDS']] });
+  const cds = row('CDS', { strokeColor: '#e63946', strokeWidth: 3 });
+  const rrna = { ...row('rRNA', { strokeColor: '', strokeWidth: 5 }), reach: { listedIds: ['f1', 'f2'], namedIds: [], ownStrokes } };
+  assert.deepEqual(legendRowsFeatureStrokes([cds, rrna]), {
+    reached: [{ renderedId: 'f1', strokeColor: '', strokeWidth: 5 }, { renderedId: 'f2', strokeColor: '#e63946', strokeWidth: 5 }],
+    pending: []
+  }, 'rRNA after CDS: its width wins; f1 keeps its own color');
+  assert.deepEqual(legendRowsFeatureStrokes([rrna, cds]), {
+    reached: [{ renderedId: 'f1', strokeColor: '', strokeWidth: 3 }, { renderedId: 'f2', strokeColor: '#e63946', strokeWidth: 3 }],
+    pending: []
+  }, 'CDS after rRNA: its width wins');
+  assert.deepEqual(legendRowsFeatureStrokes([row('Ghost', { strokeColor: '#111111', strokeWidth: 2 }), rrna]), {
+    reached: [{ renderedId: 'f1', strokeColor: '', strokeWidth: 5 }, { renderedId: 'f2', strokeColor: '', strokeWidth: 5 }],
+    pending: [{ renderedId: 'f1', strokeColor: '', strokeWidth: 2 }]
+  }, 'a row a feature may be in leaves it pending beside the row that reaches it');
 });
 
 test('a stroke on a generated Legend row gives each Result the features that keep their own stroke', () => {
@@ -633,10 +686,10 @@ test('a stroke on a generated Legend row gives each Result the features that kee
   // each of its catalog features is in.
   const pythonRows = new Map([['CDS', { key: 'CDS', color: '#54bcf8' }], ['tRNA', { key: 'tRNA', color: '#54bcf8' }]]);
   assert.deepEqual(plan.operationsByResult.map(({ legendStrokes }) => legendStrokes.map(
-    ({ caption, allowMissing, reach }) => ({ caption, allowMissing, ownStrokeIds: reach.ownStrokeIds, rows: [...reach.featureRows(pythonRows)] })
+    ({ caption, allowMissing, reach }) => ({ caption, allowMissing, ownStrokes: [...reach.ownStrokes], rows: [...reach.featureRows(pythonRows)] })
   )), [
-    [{ caption: 'CDS', allowMissing: false, ownStrokeIds: ['f0001'], rows: [['f0001', 'CDS'], ['f0003', 'CDS'], ['f0004', 'CDS']] }],
-    [{ caption: 'CDS', allowMissing: false, ownStrokeIds: [], rows: [['f0002', 'CDS'], ['f0005', 'tRNA']] }]
+    [{ caption: 'CDS', allowMissing: false, ownStrokes: [['f0001', { color: true, width: false }]], rows: [['f0001', 'CDS'], ['f0003', 'CDS'], ['f0004', 'CDS']] }],
+    [{ caption: 'CDS', allowMissing: false, ownStrokes: [], rows: [['f0002', 'CDS'], ['f0005', 'tRNA']] }]
   ]);
 });
 

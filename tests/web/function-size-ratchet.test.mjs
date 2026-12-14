@@ -142,8 +142,6 @@ const FUNCTION_STATEMENTS = {
   'services/session-request.js::projectCanonicalSessionRequest': 332,
   'services/session-request.js::trackPlanProjection': 145,
   'services/session-resources.js::buildSessionDrawingResources': 205,
-  'services/svg-result-ingestion.js::applyLegendOperations': 86,
-  'services/svg-result-ingestion.js::recordSavedEditBases': 88,
   'services/track-slot-validation.js::collectCustomTrackIssues': 190,
   'services/track-slot-validation.js::collectCustomTrackIssues.forEach()': 104,
   'services/track-slot-validation.js::validateTrackSlotBindingInvariants': 98,
