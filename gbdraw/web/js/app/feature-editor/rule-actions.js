@@ -7,7 +7,7 @@
 /** @import { UnseenRule } from '../../services/rule-matchers.js' */
 import { createSpecificRulePatternDrafts } from './pattern-drafts.js';
 import { untilIdle } from './label-actions.js';
-import { msg, t, tn } from '../../utils/i18n.js';
+import { msg, t, tm, tn } from '../../utils/i18n.js';
 import { normalizeUserFacingError } from '../../utils/error-normalization.js';
 import { joinedLegendRow, runWhenPrepared, synthesizedRuleTable } from '../rule-matching.js';
 import { settleCommittedField } from '../committed-value.js';
@@ -40,7 +40,7 @@ import {
 import { hasOwnEntry, ownEntry } from '../../utils/own-entry.js';
 import {
   displayedDrawnFeatures, displayedLegendRowContext, displayedRuleFills, featureDrawnContext, legendRowsShowable, legendRuleOrder,
-  resultLegendRowKeys
+  resultLegendRowKeys, ruleWriteDrawsFeature
 } from '../../services/feature-visibility.js';
 import { legendRowTakesPlace, shownLegendKeys, shownPythonLegendRow } from '../../services/legend-svg.js';
 import {
@@ -226,7 +226,7 @@ const unseenRuleQuestion = (unseen, rule, write) => {
       ...(ownColored ? [{ id: 'reset', tone: /** @type {const} */ ('primary'),
         label: tn(ownColored, 'Reset its own color ({count})', 'Reset their own colors ({count})'),
         detail: tn(ownColored, 'This rule then colors it.', 'This rule then colors them.') }] : []),
-      { id: 'anyway', label: t(UNSEEN_RULE_ANYWAY[write]), detail: t('Nothing changes now.') }
+      { id: 'anyway', label: tm(UNSEEN_RULE_ANYWAY[write]), detail: t('Nothing changes now.') }
     ]
   };
 };
@@ -238,17 +238,23 @@ const unseenRuleQuestion = (unseen, rule, write) => {
  * @property {(rules: readonly Partial<SpecificColorRule>[]) => Promise<import('../rule-matching.js').RuleCandidate | null>} prepareRules
  *   The rule table as the commit prepares it: its rows as `normalizeSpecificRule` writes them, with their matches.
  * @property {() => number} shownResults How many Results the drawing shows.
+ * @property {() => Iterable<import('../../services/feature-visibility.js').VisibilityFeature>} catalogFeatures
+ *   The catalog features, drawn or not (the biological features), which a rule may make drawn.
  */
 // OV-4245 (Owner D-429, 2026-12-14): a rule write's `build`, asking first when the rule it names (`row`: added or
 // moved, in the next table; edited, the row of the current table it revises) would color no drawn feature, as
-// Generate draws the next table (`unseenRule`). The next table is prepared here, the request its commit sends
+// Generate draws the next table (`unseenRule`), and would draw no feature that is not drawn now (a feature of a type
+// the drawing does not select, which a color rule draws: `ruleWriteDrawsFeature`). The next table is prepared here, the request its commit sends
 // anyway, so the commit finds it prepared. Reset writes the table without the own color rows of the features the
-// rule would color; Cancel writes nothing. The answer is kept, so a build again (a stale write, Retry) does not ask
+// rule would color; Cancel writes nothing (and calls `onCancel`). The answer is kept, so a build again (a stale write, Retry) does not ask
 // again. Only while one Result is shown: with none nothing is drawn, and a batch's other Results are not read.
 /** @param {UnseenRulePorts} ports */
-const askingWhenUnseen = ({ askChoice, prepareRules, shownResults }) => (
-  /** @type {(build: SpecificRuleBuild, row: SpecificColorRule, write: UnseenRuleWrite) => SpecificRuleBuild} */
-  (build, row, write) => {
+const askingWhenUnseen = ({ askChoice, prepareRules, shownResults, catalogFeatures }) => (
+  /**
+   * @type {(drawing: DrawingState, build: SpecificRuleBuild, row: SpecificColorRule, write: UnseenRuleWrite,
+   *   onCancel?: () => void) => SpecificRuleBuild}
+   */
+  (drawing, build, row, write, onCancel = () => {}) => {
     /** @type {string | null} */
     let answer = null;
     return async (current, revise, drawnFeatures, legendRows) => {
@@ -260,12 +266,29 @@ const askingWhenUnseen = ({ askChoice, prepareRules, shownResults }) => (
       const rule = candidate.rules[at];
       const unseen = unseenRule({ rules: candidate.rules, rule }, current.includes(row) ? { rules: current, rule: row } : null,
         drawnFeatures());
-      if (!unseen) return next;
+      if (!unseen || ruleWriteDrawsFeature(drawing, { before: current, after: candidate.rules, rule }, catalogFeatures()) !== false) {
+        return next;
+      }
       answer ??= await askChoice(unseenRuleQuestion(unseen, rule, write));
       const reset = new Set(answer === 'reset' ? unseen.ownColorRows.map((own) => candidate.rules.indexOf(own)) : []);
-      return answer === 'cancel' ? null : next.filter((_, index) => !reset.has(index));
+      if (answer !== 'cancel') return next.filter((_, index) => !reset.has(index));
+      onCancel();
+      return null;
     };
   });
+
+// A <select> shows the option chosen until its model changes. A write that ends unwritten (Cancel on Color Rule Not
+// Shown, a failure) leaves the model, so the select shows the stored value again.
+/**
+ * @param {HTMLInputElement | HTMLSelectElement} select
+ * @param {Promise<boolean>} commit
+ * @param {unknown} stored The value the row keeps.
+ */
+const settleSelect = async (select, commit, stored) => {
+  const applied = await commit;
+  if (!applied && select.isConnected) select.value = String(stored ?? '');
+  return applied;
+};
 
 /** @param {unknown} caption A row whose key is its caption. */
 const captionKey = (caption) => /** @type {PythonLegendKey} */ (String(caption || '').trim());
@@ -714,7 +737,8 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
    * @param {Parameters<import('../rule-matching.js').RulePreparation['prepareCandidate']>[1]} [options]
    */
   const prepareRules = (rules, options) => prepareRuleCandidate(rules, options);
-  const askWhenUnseen = askingWhenUnseen({ askChoice, prepareRules, shownResults: () => state.results.value.length });
+  const askWhenUnseen = askingWhenUnseen({ askChoice, prepareRules, shownResults: () => state.results.value.length,
+    catalogFeatures: () => state.biologicalFeatures.value });
   // Runs `commit` once the color rule matches of `rules` are prepared; a
   // prepared table answers at once, so the commit runs in the caller's tick.
   // Rules Python must still match wait for the automatic rerender in flight:
@@ -880,10 +904,12 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
     // preparation stale, and the write prepares again (`runSpecificRuleWrite`).
     return queueRuleWrite(async () => {
       const current = () => patternDrafts.isCurrent(row, token) && isPatternEditAvailable();
+      // Cancel on Color Rule Not Shown (OV-4245) takes the draft back, so the field shows the stored pattern.
+      let canceled = false;
       try {
-        const applied = await runSpecificRuleWrite(drawing, reviseRow(row, { val: String(value ?? ''), fromFile: false }),
-          msg('Edit specific color rule'), { isCurrent: current });
-        if (applied && patternDrafts.isCurrent(row, token)) patternDrafts.revert(row);
+        const applied = await runSpecificRuleWrite(drawing, askWhenUnseen(drawing, reviseRow(row, { val: String(value ?? ''), fromFile: false }),
+          row, 'edit', () => { canceled = true; }), msg('Edit specific color rule'), { isCurrent: current });
+        if ((applied || canceled) && patternDrafts.isCurrent(row, token)) patternDrafts.revert(row);
         return applied;
       } catch (cause) {
         if (!current() || cause?.canceled || cause?.name === 'AbortError' || ['canceled', 'stale', 'superseded'].includes(cause?.status)) return false;
@@ -919,10 +945,11 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
     // OV-2435: a rule keeps its qualifier; the field shows it again, as after a refused write (`v-committed-value`).
     if (field === 'qual' && !specificRuleHasQualifier({ qual: value })) return false;
     const nextValue = field === 'color' ? resolveColorToHex(String(value || '#000000')) : String(value ?? '');
-    const commit = commitPrepared(drawing, reviseRow(current, { [field]: nextValue, fromFile: false }), msg('Edit specific color rule'), () => {}, input);
-    // The feature type is a <select>, whose value only a chosen option changes. The other fields are
+    const commit = commitPrepared(drawing, askWhenUnseen(drawing, reviseRow(current, { [field]: nextValue, fromFile: false }), current, 'edit'),
+      msg('Edit specific color rule'), () => {}, input);
+    // The feature type is a <select> (`settleSelect`). The other fields are
     // `v-committed-value` fields: they show the stored value once this commit has settled.
-    return field === 'feat' || !input ? commit : settleCommittedField(input, commit);
+    return !input ? commit : field === 'feat' ? settleSelect(input, commit, current.feat) : settleCommittedField(input, commit);
   };
 
   /** @param {DrawingState} drawing @param {number} index @param {number} offset */
@@ -930,7 +957,7 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
     const sessionBusy = state.sessionOperationAvailability();
     if (sessionBusy) return sessionBusy;
     const row = drawing.manualSpecificRules[index];
-    return commitPrepared(drawing, (current) => {
+    return commitPrepared(drawing, askWhenUnseen(drawing, (current) => {
       const rows = [...current];
       const from = rows.indexOf(row);
       const target = from + offset;
@@ -938,7 +965,7 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
       rows.splice(from, 1);
       rows.splice(target, 0, row);
       return rows;
-    }, msg('Move specific color rule'));
+    }, row, 'move'), msg('Move specific color rule'));
   };
 
   const downloadSpecificRulesTsv = () => {
@@ -1125,7 +1152,7 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
       color: String(newSpecRule.color || '#000000'),
       cap: String(newSpecRule.cap || '')
     };
-    return commitPrepared(drawing, askWhenUnseen((current) => [...current, rule], rule, 'add'), msg('Add specific color rule'), () => {
+    return commitPrepared(drawing, askWhenUnseen(drawing, (current) => [...current, rule], rule, 'add'), msg('Add specific color rule'), () => {
       if (newSpecRule.val === rule.val) newSpecRule.val = '';
     }, document.querySelector?.('[data-new-specific-rule-pattern]'));
   };

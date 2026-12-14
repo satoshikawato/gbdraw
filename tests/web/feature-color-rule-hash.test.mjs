@@ -105,16 +105,16 @@ test('unseenRule names what keeps a color rule from coloring any drawn feature (
   recordRuleMatches([c], keys, () => ({ matched: [], priorities: [], declined: [keys.indexOf(ruleKey(rule))] }));
   const after = (rules, row = rules.at(-1)) => ({ rules, rule: row });
   assert.deepEqual(unseenRule(after([own, ownAgain, rule]), null, [a]),
-    { matched: 1, ownColored: 1, ownColorRows: [own, ownAgain], otherRules: [], noMatch: false });
+    { ownColored: 1, ownColorRows: [own, ownAgain], otherRules: [], noMatch: false });
   assert.equal(unseenRule(after([own, rule]), null, [a, b]), null, 'the rule colors b');
   assert.deepEqual(unseenRule(after([earlier, rule]), null, [b]),
-    { matched: 1, ownColored: 0, ownColorRows: [], otherRules: [{ rule: earlier, count: 1 }], noMatch: false });
+    { ownColored: 0, ownColorRows: [], otherRules: [{ rule: earlier, count: 1 }], noMatch: false });
   assert.deepEqual(unseenRule(after([stable, rule]), null, [a]),
-    { matched: 1, ownColored: 0, ownColorRows: [], otherRules: [{ rule: stable, count: 1 }], noMatch: false });
+    { ownColored: 0, ownColorRows: [], otherRules: [{ rule: stable, count: 1 }], noMatch: false });
   assert.deepEqual(unseenRule(after([own, earlier, rule]), null, [a, b]),
-    { matched: 2, ownColored: 1, ownColorRows: [own], otherRules: [{ rule: earlier, count: 1 }], noMatch: false });
+    { ownColored: 1, ownColorRows: [own], otherRules: [{ rule: earlier, count: 1 }], noMatch: false });
   assert.deepEqual(unseenRule(after([own, none]), null, [a, b]),
-    { matched: 0, ownColored: 0, ownColorRows: [], otherRules: [], noMatch: true });
+    { ownColored: 0, ownColorRows: [], otherRules: [], noMatch: true });
   assert.equal(unseenRule(after([own, rule]), null, [a, c]), null, 'a declined match is unknown');
   assert.equal(unseenRule(after([own, rule]), null, [feature('unread')]), null, 'a feature without a result is unknown');
   // An edit: the rule colored b before it, so the edit is seen.

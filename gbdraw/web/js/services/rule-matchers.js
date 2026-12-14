@@ -201,9 +201,8 @@ export const isHashSpecificRule = (rule) => String(rule?.qual || '').toLowerCase
  * Why a color rule colors no drawn feature (OV-4245).
  * @template {ColorRule} Rule
  * @typedef {object} UnseenRule
- * @property {number} matched The drawn features the rule matches.
- * @property {number} ownColored Of them, those whose own color wins over the rule, which the rule colors once
- *   `ownColorRows` go.
+ * @property {number} ownColored Of the drawn features the rule matches, those whose own color wins over the rule,
+ *   which the rule colors once `ownColorRows` go.
  * @property {Rule[]} ownColorRows Every `hash` row that names one of those features' instances (their own color), in
  *   table order; a duplicate would win next, so every one is listed.
  * @property {{ rule: Rule, count: number }[]} otherRules The rules that color the other matched features first, in
@@ -233,7 +232,7 @@ export const unseenRule = (after, before, features) => {
   const own = new Set();
   /** @type {Map<unknown, number>} */
   const others = new Map();
-  let matched = 0;
+  let noMatch = true;
   let ownColored = 0;
   for (const feature of features) {
     const was = colorsBefore?.firstIfKnown(feature);
@@ -245,7 +244,7 @@ export const unseenRule = (after, before, features) => {
     }
     const winner = colors.firstIfKnown(feature);
     if (winner === undefined || winner === after.rule) return null;
-    matched += 1;
+    noMatch = false;
     const next = withoutOwnColors.first(feature);
     if (next === after.rule) {
       ownColored += 1;
@@ -255,11 +254,10 @@ export const unseenRule = (after, before, features) => {
     }
   }
   return {
-    matched,
     ownColored,
     ownColorRows: ownColorRows.filter((row) => own.has(row)),
     otherRules: after.rules.filter((row) => others.has(row)).map((rule) => ({ rule, count: others.get(rule) ?? 0 })),
-    noMatch: matched === 0
+    noMatch
   };
 };
 

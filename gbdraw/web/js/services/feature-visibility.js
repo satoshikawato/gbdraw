@@ -1,6 +1,6 @@
 // @ts-check
 import { exactRegexValue, namedFeatureInstance } from './feature-selector.js';
-import { ruleMatcher, visibilityRuleMatchesFeature } from './rule-matchers.js';
+import { ruleMatcher, ruleMatchesFeature, visibilityRuleMatchesFeature } from './rule-matchers.js';
 import { resultCatalogFeatures, stableFeatureOverrideKey as stableKeyOf } from './feature-catalog.js';
 import {
   FEATURE_OVERRIDE_EDIT_FIELDS,
@@ -866,6 +866,36 @@ export const resolveFeatureDrawn = (feature, context) => {
   if (!selectedTypes) return null;
   if (selectedTypes.size === 0 || selectedTypes.has(String(feature?.type ?? ''))) return true;
   return colorRuleMatcher(context).matchesAny(feature);
+};
+
+// Whether a color rule table write makes Generate draw a feature it does not
+// draw now: one that `write.rule` matches and that `resolveFeatureDrawn` answers
+// not drawn under the table before the write and drawn under the table after
+// it, with the drawing's selected feature types (a feature of another type is
+// drawn when a color rule matches it, OV-4245). Null when an answer is unknown.
+/**
+ * @param {Parameters<typeof featureDrawnContext>[0]} drawing The drawing written, whose edits and feature types decide.
+ * @param {{ before: readonly Partial<SpecificColorRule>[], after: readonly Partial<SpecificColorRule>[],
+ *   rule: Partial<SpecificColorRule> }} write The tables before and after the write, and the rule it names.
+ * @param {Iterable<VisibilityFeature>} features The catalog features, drawn or not.
+ * @returns {boolean | null}
+ */
+export const ruleWriteDrawsFeature = (drawing, { before, after, rule }, features) => {
+  const diagramOptions = { selectedFeaturesSet: Array.from(drawing?.adv?.features || [], String) };
+  const now = { ...featureDrawnContext(drawing, { diagramOptions }), colorRules: before };
+  const next = { ...now, colorRules: after };
+  for (const feature of features) {
+    const matches = ruleMatchesFeature(feature, rule);
+    if (!matches) {
+      if (matches === null) return null;
+      continue;
+    }
+    const drawnNow = resolveFeatureDrawn(feature, now);
+    const drawnNext = resolveFeatureDrawn(feature, next);
+    if (drawnNow === null || drawnNext === null) return null;
+    if (drawnNext && !drawnNow) return true;
+  }
+  return false;
 };
 
 // The features the displayed Result draws, as its Legend rows are read
