@@ -270,8 +270,9 @@ const legendStoredKeys = (legend) => {
 
 /**
  * `_legend_row_fills`: the fill identity of each row a Legend stores, by row
- * key: the color of its first record (entries, then dormant, then deleted),
- * else its original color when `originalOrder` lists it.
+ * key: the color of its first record that has one (entries, then dormant, then
+ * deleted), else its original color when `originalOrder` lists it. A record
+ * without a color (Load sends a Session 40-44's entries so) gives none.
  * @param {Fields} legend
  */
 const legendRowFills = (legend) => {
@@ -279,7 +280,7 @@ const legendRowFills = (legend) => {
   const fills = new Map();
   LEGEND_ROW_LISTS.forEach((store) => legendRowsOf(legend, store).forEach((row) => {
     const key = legendRecordKey(row);
-    if (!fills.has(key)) fills.set(key, legendColorIdentity(row.color));
+    if (row.color != null && !fills.has(key)) fills.set(key, legendColorIdentity(row.color));
   }));
   const colors = legend.originalColors;
   const order = legend.originalOrder;

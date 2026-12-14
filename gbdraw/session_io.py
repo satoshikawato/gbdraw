@@ -3984,13 +3984,15 @@ def _legend_stored_keys(legend: Mapping[str, Any]) -> set[str]:
 
 def _legend_row_fills(legend: Mapping[str, Any]) -> dict[str, str]:
     """The fill identity of each row a Legend stores, by row key: the color of
-    its first record (entries, then dormant, then deleted), else its original
-    color when ``originalOrder`` lists it."""
+    its first record that has one (entries, then dormant, then deleted), else
+    its original color when ``originalOrder`` lists it. A record without a
+    color (the Web's Load sends a Session 40-44's entries so) gives none."""
 
     fills: dict[str, str] = {}
     for store in _LEGEND_ROW_LISTS:
         for row in _legend_rows_of(legend, store):
-            fills.setdefault(_legend_record_key(row), color_identity(row.get("color")))
+            if row.get("color") is not None:
+                fills.setdefault(_legend_record_key(row), color_identity(row.get("color")))
     colors = legend.get("originalColors")
     order = legend.get("originalOrder")
     if not isinstance(order, list) or not isinstance(colors, Mapping):

@@ -1038,6 +1038,79 @@
           "rRNA": "#71ee7d"
         }
       }
+    },
+    {
+      "name": "OV-4382: an entry without a color (Load sends a Session 40-44's entries so) takes its row fill from originalColors, so the rule row keeps its caption key",
+      "legend": {
+        "entries": [
+          {
+            "caption": "Core biosynthetic genes",
+            "originalCaption": "Core biosynthetic genes"
+          },
+          {
+            "caption": "other proteins",
+            "originalCaption": "other proteins"
+          }
+        ],
+        "originalOrder": [
+          "Core biosynthetic genes",
+          "other proteins"
+        ],
+        "originalColors": {
+          "Core biosynthetic genes": "#d03535",
+          "other proteins": "#dddddd"
+        },
+        "colorOverrides": {
+          "Core biosynthetic genes": "#000000"
+        },
+        "strokeOverrides": {}
+      },
+      "rules": [
+        {
+          "feat": "CDS",
+          "qual": "product",
+          "val": "synthase",
+          "color": "#d03535",
+          "cap": "Core biosynthetic genes"
+        }
+      ],
+      "rekeys": [
+        {
+          "fromKey": "Core biosynthetic genes",
+          "toKeys": [
+            "rule:[\"CDS\",\"product\",\"synthase\"]"
+          ],
+          "name": "Core biosynthetic genes",
+          "kept": true
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "caption": "Core biosynthetic genes",
+            "originalCaption": "Core biosynthetic genes"
+          },
+          {
+            "caption": "other proteins",
+            "originalCaption": "other proteins"
+          }
+        ],
+        "originalOrder": [
+          "Core biosynthetic genes",
+          "rule:[\"CDS\",\"product\",\"synthase\"]",
+          "other proteins"
+        ],
+        "originalColors": {
+          "Core biosynthetic genes": "#d03535",
+          "rule:[\"CDS\",\"product\",\"synthase\"]": "#d03535",
+          "other proteins": "#dddddd"
+        },
+        "colorOverrides": {
+          "Core biosynthetic genes": "#000000",
+          "rule:[\"CDS\",\"product\",\"synthase\"]": "#000000"
+        },
+        "strokeOverrides": {}
+      }
     }
   ],
   "sessionCases": [
