@@ -10505,8 +10505,8 @@
              data-choice-prompt
              @cancel="resolveChoicePrompt('cancel')" @keydown.tab="trapDialogFocus"
              class="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/45 p-4">
-            <h2 id="choice-prompt-title" class="text-base font-bold text-slate-800">{{ choicePrompt.title }}</h2>
-            <div id="choice-prompt-description" class="mt-2 text-sm leading-relaxed text-slate-600">
+            <h2 id="choice-prompt-title" class="text-base font-bold text-slate-800 [overflow-wrap:anywhere]">{{ choicePrompt.title }}</h2>
+            <div id="choice-prompt-description" class="mt-2 text-sm leading-relaxed text-slate-600 [overflow-wrap:anywhere]">
                 <p v-if="choicePrompt.description">{{ choicePrompt.description }}</p>
                 <ul v-if="choicePrompt.lines.length" class="space-y-1" data-choice-prompt-lines>
                     <li v-for="(line, index) in choicePrompt.lines" :key="index" class="flex items-center gap-2"><i class="ph" :class="line.icon" aria-hidden="true"></i><span>{{ line.text }}</span></li>
