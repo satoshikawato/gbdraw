@@ -250,19 +250,38 @@ const isolatedRun = (run, params) => {
   return `${LRI}${run.replace(PLACEHOLDER, (/** @type {string} */ whole, /** @type {string} */ name) => (Object.hasOwn(params, name) ? `${FSI}${valueText(params[name])}${PDI}` : whole))}${PDI}`;
 };
 
+// A character of a strong direction (UAX #9 L, R, AL): a letter, or a direction mark (LRM, RLM, ALM).
+const STRONG_CHAR = /[\p{L}\u200E\u200F\u061C]/u;
+
+/**
+ * Whether a text with values has no direction of its own: no letter outside
+ * the placeholders that `params` gives (`{path} ({names})`, `{file}: {message}`,
+ * `{first}، {second}`), only values, spaces and punctuation.
+ * @param {string} text
+ * @param {TranslationParams} params
+ */
+const valuesOnly = (text, params) => holdsValue(text, params)
+  && !STRONG_CHAR.test(text.replace(PLACEHOLDER, (/** @type {string} */ whole, /** @type {string} */ name) => (Object.hasOwn(params, name) ? '' : whole)));
+
 /**
  * The shown text with its values (`fillText`). In a right-to-left language
  * each left-to-right run that holds a given value is isolated
  * (`isolatedRun`), so a file name, a number or a term keeps its own order
- * inside the sentence; a left-to-right language shows the values as they
- * are, so its texts keep their bytes. A text that is stored (a Session
- * value) is filled without isolates: `fillText(t(key), params)`.
+ * inside the sentence; and a text of values only (`valuesOnly`) is one
+ * right-to-left isolate (RLI ... PDI), the UI's direction, so it reads right
+ * to left also inside another isolate (a list item, a value of another text)
+ * that its values alone would make left to right (OV-4401). A left-to-right
+ * language shows the values as they are, so its texts keep their bytes. A
+ * text that is stored (a Session value) is filled without isolates:
+ * `fillText(t(key), params)`.
  * @param {string} text
  * @param {TranslationParams | undefined} params
  */
-const substitute = (text, params) => (params && shownLocale().dir === 'rtl'
-  ? text.replace(LTR_RUN, (run) => isolatedRun(run, params))
-  : fillText(text, params));
+const substitute = (text, params) => {
+  if (!params || shownLocale().dir !== 'rtl') return fillText(text, params);
+  const shown = text.replace(LTR_RUN, (run) => isolatedRun(run, params));
+  return valuesOnly(text, params) ? `${RLI}${shown}${PDI}` : shown;
+};
 
 /**
  * A code text shown on its own, outside a sentence (the unit `×R` of a

@@ -97,3 +97,18 @@ test('the inputs a dropped field held are listed whole, as the UI language lists
     await setUiLocale(SOURCE_LOCALE);
   }
 });
+
+// C-D46 (review r2 of the text items): a Session is untrusted input, so each name is bounded at the path limit (200
+// characters, as `path`) like every text field of a record, and the dialog may break a shown name after `.` and `[`
+// as it does a path (`breakPaths`, OV-3761), so a long file name fits a phone screen.
+test('each input name is bounded at the path limit, and a shown name is a place the dialog may break', () => {
+  const long = `${'n'.repeat(246)}.gb`;
+  const names = [long, 'a.gb', 'b.gb', 'c.gb', 'd.gb', 'hidden.gb'];
+  const [repair] = [{ code: 'session-field-dropped', path: 'files', effect: 'dropped', names }].map(loadRepair);
+  assert.equal(long.length, 249);
+  assert.equal(repair.names[0], `${'n'.repeat(199)}…`);
+  assert.deepEqual(repair.names.slice(1), names.slice(1));
+  const dialog = describeLoadRepairs([repair]);
+  assert.deepEqual(dialog.breakPaths, ['files', `${'n'.repeat(199)}…`, 'a.gb', 'b.gb', 'c.gb', 'd.gb'],
+    'the shown names, not the one counted as "1 more"');
+});

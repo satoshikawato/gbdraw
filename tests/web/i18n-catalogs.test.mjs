@@ -1456,19 +1456,20 @@ test('in a right-to-left language each left-to-right run with a value is isolate
       [{ text: '⟦Replaces your ⟨CDS⟩ default color⟩ ' }, { slot: 'color' }, { text: '.' }],
       '⟪⟨GenBank⟩ and ⟨x (y)⟩⟩',
       '←',
-      'گروه را با ⟨)⟩ ببندید. ستون ⟨3⟩، خط ⟨⟨7⟩⟩.',
+      // A text of values only ('{n}', '{w} × {h}', '{pair}: {text}.') is one right-to-left isolate (OV-4401).
+      'گروه را با ⟨)⟩ ببندید. ستون ⟨3⟩، خط ⟨⟪⟨7⟩⟩⟩.',
       // A range and a value with its unit read left to right; two values a space apart keep the translator's order.
       'ردیف‌های ⟦⟨1⟩–⟨9⟩⟩',
       'رکورد ⟨NC_1⟩ ⟦⟨1⟩–⟨9⟩⟩',
       '⟨5 px⟩ (خودکار)',
       'رکورد حلقوی ⟨NC_1⟩ ⟨نمونه⟩',
-      '⟦⟨10⟩ × ⟨20⟩⟩',
-      '⟦⟨1⟩..⟨9⟩⟩',
+      '⟪⟦⟨10⟩ × ⟨20⟩⟩⟩',
+      '⟪⟦⟨1⟩..⟨9⟩⟩⟩',
       "⟦The record's ⟨3⟩ rows⟩",
       'ترک ⟦⟨ج⟩ skew⟩',
       // "a, then b" reads right to left also inside a value's isolate and a list item.
       '⟪⟨#1⟩ ← ⟨#2⟩⟩',
-      '⟨⟪⟨#1⟩ ← ⟨#2⟩⟩⟩: ⟨متن⟩.',
+      '⟪⟨⟪⟨#1⟩ ← ⟨#2⟩⟩⟩: ⟨متن⟩.⟩',
       '⟪⟨⟪⟨#1⟩ ← ⟨#2⟩⟩⟩ and ⟨⟪⟨#3⟩ ← ⟨#4⟩⟩⟩⟩',
       '⟨دایره⟩ کپی',
       // A stored text (a copied drawing's name) has no isolate.
@@ -1482,6 +1483,43 @@ test('in a right-to-left language each left-to-right run with a value is isolate
     assert.deepEqual(english.slice(0, 9), ['Rows 3–9', 'GC skew', 'Depth series #2', '80% identity', '1/3 jobs', '"gene (x)" (deleted)', 'Length 1,234 bp.', '2 rows', 'NC_1 is linear']);
     assert.deepEqual(english.slice(11), ['GenBank and x (y)', '→', 'Close the group with ). Column 3, line 7.', 'Rows 1–9', 'NC_1 1–9', '5 px (auto)',
       'Circular record NC_1 نمونه', '10 × 20', '1..9', "The record's 3 rows", 'ج skew', '#1 → #2', '#1 → #2: متن.', '#1 → #2 and #3 → #4', 'دایره copy', 'دایره copy']);
+  } finally {
+    if (previous) Object.defineProperty(globalThis, 'document', previous); else delete globalThis.document;
+  }
+});
+
+// OV-4401: a translated text with no letter outside its placeholders ('{path} ({names})', '{file}: {message}', ar
+// '{first}، {second}') has no direction of its own: each value is an isolate, and an isolate's letters do not count for
+// the isolate around it (UAX #9 P2). Nested in another isolate (a list item, a value of another text), the first-strong
+// isolate around it then resolves left to right and a right-to-left reader meets the last value first. t() makes such
+// a text one right-to-left isolate (RLI ... PDI), the UI's direction, with each value isolated inside it.
+test('OV-4401: a right-to-left text of values only is one right-to-left isolate, so it reads right to left nested in another isolate', async () => {
+  const i18n = await loadWithRightToLeftFixture();
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  globalThis.document = { documentElement: { setAttribute: () => {} } };
+  const catalog = {
+    '{path} ({names})': '{path} ({names})',
+    '{first}, {second}': '{first}، {second}',
+    'Session file: the field {items} could not be read and was left out.': 'فیلد {items} خوانده نشد.'
+  };
+  const held = () => i18n.t('{path} ({names})', { path: 'files', names: i18n.listText(['a.gb', 'b.gb']) });
+  try {
+    await i18n.setUiLocale('qaa', async () => ({ default: catalog }));
+    const item = held();
+    assert.equal(item, ISOLATED('⟪⟨files⟩ (⟨⟪⟨a.gb⟩ and ⟨b.gb⟩⟩⟩)⟩'));
+    // As a list item (listText's item isolate) and as a value of another text (t()'s value isolate).
+    assert.equal(i18n.listText([item, 'c.gb']), ISOLATED('⟪⟨⟪⟨files⟩ (⟨⟪⟨a.gb⟩ and ⟨b.gb⟩⟩⟩)⟩⟩ and ⟨c.gb⟩⟩'));
+    assert.equal(i18n.t('Session file: the field {items} could not be read and was left out.', { items: item }),
+      ISOLATED('فیلد ⟨⟪⟨files⟩ (⟨⟪⟨a.gb⟩ and ⟨b.gb⟩⟩⟩)⟩⟩ خوانده نشد.'));
+    assert.equal(i18n.t('{first}, {second}', { first: 'A', second: 'B' }), ISOLATED('⟪⟨A⟩، ⟨B⟩⟩'));
+    // A text the shown locale has not translated is shown in its English text, read the same way.
+    assert.equal(i18n.tn(2, '{count} · {first}', '{count} · {first}', { first: 'x' }), ISOLATED('⟪⟨2⟩ · ⟨x⟩⟩'));
+    // A text with a letter of its own, a text with no value and a stored text keep their bytes.
+    assert.equal(i18n.t('{name} copy', { name: 'NC_1' }), ISOLATED('⟦⟨NC_1⟩ copy⟩'));
+    assert.equal(i18n.t('{path} ({names})'), '{path} ({names})');
+    assert.equal(i18n.fillText(i18n.t('{path} ({names})'), { path: 'files', names: 'a.gb' }), 'files (a.gb)');
+    await i18n.setUiLocale('en');
+    assert.equal(held(), 'files (a.gb and b.gb)', 'a left-to-right language keeps the bytes');
   } finally {
     if (previous) Object.defineProperty(globalThis, 'document', previous); else delete globalThis.document;
   }

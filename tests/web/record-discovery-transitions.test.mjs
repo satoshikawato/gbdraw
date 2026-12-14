@@ -456,7 +456,8 @@ test('the Replace question lists the Depth files of a record with the UI languag
     await settle();
     // ⟨ FSI, ⟦ LRI, ⟪ RLI, ⟩ PDI.
     const isolated = (text) => text.replaceAll('⟨', '\u2068').replaceAll('⟦', '\u2066').replaceAll('⟪', '\u2067').replaceAll('⟩', '\u2069');
-    assert.deepEqual(app.choicePrompt.items, [isolated('⟦#⟨2⟩⟩ ⟨B1⟩: ⟨⟪⟨c.tsv⟩ و ⟨e.tsv⟩⟩⟩')], 'the files of record 2 as the Persian list of items');
+    // The line has no letter of its own, so it is one right-to-left isolate (OV-4401).
+    assert.deepEqual(app.choicePrompt.items, [isolated('⟪⟦#⟨2⟩⟩ ⟨B1⟩: ⟨⟪⟨c.tsv⟩ و ⟨e.tsv⟩⟩⟩⟩')], 'the files of record 2 as the Persian list of items');
     app.resolveChoicePrompt('cancel');
     await pending;
     await settle();
