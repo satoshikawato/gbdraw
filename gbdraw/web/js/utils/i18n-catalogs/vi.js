@@ -220,7 +220,6 @@ export default Object.freeze({
   "Auto will show these fields throughout the diagram on the next successful Generate": "“Tự động” sẽ hiện các trường này trên toàn bộ sơ đồ ở lần tạo thành công tiếp theo",
   "Auto · Hidden": "Tự động · Ẩn",
   "Auto · Shown": "Tự động · Hiện",
-  "Automatic (no explicit selector)": "Tự động (không chỉ định bộ chọn)",
   "Automatic (single record)": "Tự động (một bản ghi)",
   "Automatic diagram fitting and zoom may move records on screen.": "Việc tự động điều chỉnh sơ đồ cho vừa khung và thu phóng có thể làm các bản ghi dịch chuyển trên màn hình.",
   "Available ({count})": "Khả dụng ({count})",

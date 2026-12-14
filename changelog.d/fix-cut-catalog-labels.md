@@ -34,3 +34,5 @@
   option whole in every interface language, moving under their name where the row cannot hold both. A Depth series'
   Negative color shows Default or Custom whole, on a line of its own where needed. A Depth series' name and a record
   name in the record rows that end with an ellipsis show whole in the tooltip on pointer and on keyboard focus.
+- Changed: in the Web app's Linear settings, the record list's automatic option reads Auto instead of "Automatic (no
+  explicit selector)", so it shows whole in every interface language.

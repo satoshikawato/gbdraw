@@ -220,7 +220,6 @@ export default Object.freeze({
   "Auto will show these fields throughout the diagram on the next successful Generate": "下次成功產生後，「自動」將在整個圖譜中顯示這些欄位",
   "Auto · Hidden": "自動 · 隱藏",
   "Auto · Shown": "自動 · 顯示",
-  "Automatic (no explicit selector)": "自動（未明確指定選取器）",
   "Automatic (single record)": "自動（單筆記錄）",
   "Automatic diagram fitting and zoom may move records on screen.": "圖譜自動調整至符合預覽範圍或縮放時，記錄在螢幕上的位置可能會改變。",
   "Available ({count})": "可用（{count}）",

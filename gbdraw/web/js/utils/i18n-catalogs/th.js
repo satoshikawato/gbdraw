@@ -220,7 +220,6 @@ export default Object.freeze({
   "Auto will show these fields throughout the diagram on the next successful Generate": "“อัตโนมัติ” จะแสดงฟิลด์เหล่านี้ทั่วทั้งแผนภาพเมื่อสร้างสำเร็จครั้งถัดไป",
   "Auto · Hidden": "อัตโนมัติ · ซ่อน",
   "Auto · Shown": "อัตโนมัติ · แสดง",
-  "Automatic (no explicit selector)": "อัตโนมัติ (ไม่มีตัวระบุที่กำหนด)",
   "Automatic (single record)": "อัตโนมัติ (ระเบียนเดียว)",
   "Automatic diagram fitting and zoom may move records on screen.": "เมื่อระบบปรับแผนภาพให้พอดีและซูมอัตโนมัติ ระเบียนบนหน้าจออาจเลื่อนตำแหน่ง",
   "Available ({count})": "เธรดที่พร้อมใช้งาน ({count})",

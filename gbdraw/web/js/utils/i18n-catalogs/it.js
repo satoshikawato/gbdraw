@@ -220,7 +220,6 @@ export default Object.freeze({
   "Auto will show these fields throughout the diagram on the next successful Generate": "con Automatico, questi campi saranno mostrati in tutto il diagramma alla prossima generazione riuscita",
   "Auto · Hidden": "Automatico · Nascosto",
   "Auto · Shown": "Automatico · Mostrato",
-  "Automatic (no explicit selector)": "Automatico (nessun selettore esplicito)",
   "Automatic (single record)": "Automatico (record singolo)",
   "Automatic diagram fitting and zoom may move records on screen.": "L’adattamento automatico del diagramma e lo zoom possono spostare i record sullo schermo.",
   "Available ({count})": "Disponibile ({count})",

@@ -220,7 +220,6 @@ export default Object.freeze({
   "Auto will show these fields throughout the diagram on the next successful Generate": "Otomatik seçeneğinde bu alanlar, bir sonraki başarılı oluşturmada tüm diyagramda gösterilir",
   "Auto · Hidden": "Otomatik · Gizli",
   "Auto · Shown": "Otomatik · Görünür",
-  "Automatic (no explicit selector)": "Otomatik (belirtilmiş seçici yok)",
   "Automatic (single record)": "Otomatik (tek kayıt)",
   "Automatic diagram fitting and zoom may move records on screen.": "Otomatik diyagram sığdırma ve yakınlaştırma, kayıtları ekranda hareket ettirebilir.",
   "Available ({count})": "Kullanılabilir ({count})",

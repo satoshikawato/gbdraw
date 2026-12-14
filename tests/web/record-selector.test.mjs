@@ -32,6 +32,8 @@ const {
   readAllSequenceRecords
 } = await import(pathToFileURL(join(sourceRoot, '..', 'services', 'record-discovery.js')));
 
+// The automatic option reads "Auto": a longer text was cut in its select in several languages.
+assert.equal(AUTOMATIC_RECORD_OPTION_LABEL, 'Auto');
 assert.equal(formatRecordLength(4641652), '4,641,652 bp');
 assert.equal(formatRecordLength(null), 'length unavailable');
 assert.equal(formatRecordLength(0), 'length unavailable');

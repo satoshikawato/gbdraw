@@ -220,7 +220,6 @@ export default Object.freeze({
   "Auto will show these fields throughout the diagram on the next successful Generate": "下次成功生成后，“自动”将在整个图谱中显示这些字段",
   "Auto · Hidden": "自动 · 隐藏",
   "Auto · Shown": "自动 · 显示",
-  "Automatic (no explicit selector)": "自动（未指定记录选择器）",
   "Automatic (single record)": "自动（单条记录）",
   "Automatic diagram fitting and zoom may move records on screen.": "图谱自动适应预览或缩放时，记录在屏幕上的位置可能会改变。",
   "Available ({count})": "可用（{count}）",

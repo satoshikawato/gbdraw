@@ -220,7 +220,6 @@ export default Object.freeze({
   "Auto will show these fields throughout the diagram on the next successful Generate": "Opsi Otomatis akan menampilkan bidang ini di seluruh diagram pada pembuatan diagram berikutnya yang berhasil",
   "Auto · Hidden": "Otomatis · Tersembunyi",
   "Auto · Shown": "Otomatis · Ditampilkan",
-  "Automatic (no explicit selector)": "Otomatis (tanpa pemilih eksplisit)",
   "Automatic (single record)": "Otomatis (satu record)",
   "Automatic diagram fitting and zoom may move records on screen.": "Penyesuaian diagram otomatis dan zoom dapat memindahkan record di layar.",
   "Available ({count})": "Thread tersedia ({count})",
