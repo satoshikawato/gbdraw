@@ -744,6 +744,44 @@ def test_session_50_legend_edits_of_rule_rows_move_to_the_rule_row_ids() -> None
     assert legend["addedCaptions"] == [nd1, cox3, cox1, "tRNA", nd2, nd3, nd4, nd5]
 
 
+def test_session_50_upgrade_and_cli_resave_read_a_reset_fill_rule_in_the_applied_palette(tmp_path: Path) -> None:
+    """D-55 on the CLI: a set with a request and no Results reads a v0.14.x Reset fill rule in the type colors of
+    its applied palette (``ui.applied*``), not its slice's queued palette. The rule here has the applied CDS color
+    (``#54bcf8``) while the slice config holds another CDS color, so the row ``Hits [#54bcf8]`` is the rule's row and
+    its edit moves to the rule's id, as in the shared vector (``typeColorsOfSlice``)."""
+
+    from gbdraw.session import upgrade_session_document
+
+    text = gzip.decompress(LEGEND_RULE_ROWS_V50.read_bytes()).decode("utf-8")
+    assert "Hits [#2a9d8f]" in text
+    source = json.loads(text.replace("Hits [#2a9d8f]", "Hits [#54bcf8]"))
+    assert source["ui"]["appliedPaletteColors"]["CDS"] == "#54bcf8"
+    source["results"] = []
+    source["editorState"]["featureCatalog"]["items"] = []
+    source["modes"]["circular"]["config"]["colors"]["CDS"] = "#aa0000"
+    for rule in source["modes"]["circular"]["config"]["rules"]:
+        if rule["val"] == "^COX1$":
+            rule["color"] = "#54bcf8"
+    table = source["resources"]["colors-color-table-file"]
+    rows = base64.b64decode(table["data"]).decode("utf-8")
+    assert "^COX1$\t#2a9d8f" in rows
+    rows = rows.replace("^COX1$\t#2a9d8f", "^COX1$\t#54bcf8").encode("utf-8")
+    table.update(data=base64.b64encode(rows).decode("ascii"), size=len(rows))
+    hits_2 = {"originalStrokeColor": "gray", "originalStrokeWidth": 2, "strokeColor": "#000000", "strokeWidth": 2}
+
+    upgraded = upgrade_session_document(source).document.to_dict()
+    (drawing,) = upgraded["drawings"]
+    assert drawing["editorState"]["legend"]["strokeOverrides"][_rule_id("COX1")] == hits_2
+
+    path = tmp_path / "reset-fill-rule.gbdraw-session.json"
+    path.write_text(json.dumps(source), encoding="utf-8")
+    sidecar = tmp_path / "replay.gbdraw"
+    circular_main(["--session", str(path), "--output", str(tmp_path / "replay"),
+                   "--format", "svg", "--session_output", str(sidecar)])
+    (resaved,) = load_session(sidecar)["drawings"]
+    assert resaved["editorState"]["legend"]["strokeOverrides"][_rule_id("COX1")] == hits_2
+
+
 # The reading of a Session 46-50 Legend's rule rows by rule id, shared with the
 # Web (tests/web/legend-rule-row-id-vectors.test.mjs).
 LEGEND_RULE_ROW_ID_VECTORS = json.loads(
