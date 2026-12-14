@@ -461,8 +461,9 @@ test('a committed document Result holds its text once, not again in its segments
 // heap), all segments; and the same with a raw <defs> piece of 4 MiB, which no
 // segment holds (the segments are 0.75 of the text). Each step runs in a
 // function of its own on one holder, so no temporary of a test frame keeps a
-// text alive. A reading is the heap held besides the inputs and the written
-// text, as a multiple of the text; dev's form, whose segments were copies of
+// text alive. A reading is the memory held besides the inputs and the written
+// text, as a multiple of the text: the heap and the external strings (Node
+// keeps a string decoded from bytes outside the heap); dev's form, whose segments were copies of
 // their own, held the segments there. The bound is the segments plus 0.1 of
 // the text: above the engine's own share (under 0.01 here) and below the 0.25
 // that slices of the whole text add on the second document.
@@ -507,7 +508,8 @@ const heldTextReadings = async (rawLength, steps) => {
     /reset/.exec('reset');
     globalThis.gc();
     globalThis.gc();
-    return process.memoryUsage().heapUsed;
+    const { heapUsed, external } = process.memoryUsage();
+    return heapUsed + external;
   };
   await new Promise((resolve) => { setImmediate(resolve); });
   const before = settledHeap();
@@ -612,6 +614,23 @@ test('a mutated document Result keeps the segments of what Python wrote', () => 
   );
   assert.equal(committed.content.startsWith('<svg'), true);
   assert.equal(committed[SEGMENTS].get(revisionOf(COLD_CHILDREN[1])).sanitized, '<text>title µ</text>');
+});
+
+// The segments of a mutated Result are texts of their own, decoded from their
+// bytes: each is the sanitized text it was, a leading U+FEFF and characters
+// outside the BMP included.
+test('a mutated document Result keeps each segment text as the sanitizer gave it', () => {
+  const children = [...COLD_CHILDREN, '<text>𝔤 é 😀</text>'];
+  // Each segment text the sanitizer gives starts with U+FEFF.
+  const marked = { sanitize: (value) => sanitizer({ calls: 0 }).sanitize(value).replace(/<(path|text)\b/g, '\uFEFF<$1') };
+  const { value: [sliced] } = admitDocument(documentReply(children), undefined, marked);
+  const { value: [owned] } = admitDocument(documentReply(children), undefined, marked, mutatingPlan());
+  assert.notEqual(owned.content, sliced.content);
+  assert.deepEqual(
+    [...owned[SEGMENTS].values()].map((segment) => segment.sanitized),
+    children.map((child) => marked.sanitize(child))
+  );
+  assert.deepEqual([...owned[SEGMENTS].values()], [...sliced[SEGMENTS].values()]);
 });
 
 test('a document reply that does not match the held snapshot or its wrapper fails at result admission', () => {

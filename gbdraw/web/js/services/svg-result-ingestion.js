@@ -715,12 +715,23 @@ export const getCommittedSvgResultRuntimeIdentity = (result) => (
  */
 export const getCommittedSvgResultRuntimeKey = (result) => committedState(result) ?? result;
 
+const SEGMENT_TEXT_ENCODER = new TextEncoder();
+const SEGMENT_TEXT_DECODER = new TextDecoder('utf-8', { ignoreBOM: true });
+
 /**
  * Gives the segments of Result `result` texts of their own in place of slices
  * of the text they were admitted with, for a Result that no longer holds that
  * text: every entry that shares the segments (a History step's too) lets go
  * of it. The segments are the Map this module made at admission, behind any
  * Vue proxy of the Result.
+ *
+ * A text of its own is decoded from the segment's UTF-8 bytes: a decode makes
+ * a new string from bytes on every engine, with no link to the text the slice
+ * came from. A copy of the string itself need not be one: `structuredClone`
+ * of a string returns the same slice on Node 26.13.1, which kept the whole
+ * admitted text alive. The text was decoded from UTF-8 (the reply's bytes),
+ * so it is well-formed and the round trip gives it back; `ignoreBOM` keeps a
+ * leading U+FEFF.
  * @param {SvgResultEntry} result
  * @returns {SvgResultEntry} `result`
  */
@@ -729,7 +740,8 @@ const ownSegmentTexts = (result) => {
   if (!held) return result;
   const segments = /** @type {Map<string, Readonly<HeldSegment>>} */ (toRaw(held));
   segments.forEach((segment, revision) => {
-    segments.set(revision, Object.freeze({ ...segment, sanitized: structuredClone(segment.sanitized) }));
+    const sanitized = SEGMENT_TEXT_DECODER.decode(SEGMENT_TEXT_ENCODER.encode(segment.sanitized));
+    segments.set(revision, Object.freeze({ ...segment, sanitized }));
   });
   return result;
 };
