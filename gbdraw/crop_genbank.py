@@ -12,7 +12,7 @@ from Bio.SeqFeature import (
     BeforePosition, AfterPosition, ExactPosition, Location
 )
 from gbdraw.core.numeric import argparse_integer
-from gbdraw.core.sequence import cds_qualifiers_after_five_prime_cut
+from gbdraw.core.sequence import FivePrimeCut, cds_qualifiers_after_five_prime_cut
 from gbdraw.core.record_metadata import (
     location_over_origin,
     _copy_source_feature_identity,
@@ -118,17 +118,20 @@ def _crop_and_shift_location(loc_before, loc_current, loc_next, crop_start_0, cr
         strand=loc_current.strand,
     )
 
-def five_prime_cut(location: Location, start_0: int, end_0: int) -> tuple[int, list[int]] | None:
-    """How a crop to ``start_0``..``end_0`` cuts ``location`` (its parts in biological order): the bases it removes
-    from the 5' end (the parts before the first part it keeps, then the bases of that part outside the window on its
-    5' side, the high end on the minus strand) and the indexes of the parts it keeps; ``None`` when it keeps none."""
+def five_prime_cut(location: Location, start_0: int, end_0: int, *, record_length: int | None) -> FivePrimeCut | None:
+    """How a crop to ``start_0``..``end_0`` cuts ``location`` (its parts in biological order); ``None`` when it keeps
+    none of its parts. With ``record_length``, a part past the record's end that fits it is read as the span over its
+    origin it is (``location_over_origin``), as the crop places it."""
+
+    if record_length is not None:
+        location = location_over_origin(location, record_length)
     parts = location.parts
-    kept = [n for n, part in enumerate(parts) if _part_in_window(part, start_0, end_0)]
+    kept = tuple(n for n, part in enumerate(parts) if _part_in_window(part, start_0, end_0))
     if not kept:
         return None
     first = parts[kept[0]]
     cut = int(first.end) - end_0 if first.strand == -1 else start_0 - int(first.start)
-    return sum(len(part) for part in parts[:kept[0]]) + max(0, cut), kept
+    return FivePrimeCut(location, sum(len(part) for part in parts[:kept[0]]) + max(0, cut), kept)
 
 
 def crop_and_shift_features(
@@ -158,25 +161,22 @@ def crop_and_shift_features(
         else _source_indexes
     )
     for old_feature in original_features:
-        old_loc = (
-            location_over_origin(old_feature.location, record_length)
-            if record_length is not None else old_feature.location
-        )
-        found = five_prime_cut(old_loc, start_0, end_0)
+        found = five_prime_cut(old_feature.location, start_0, end_0, record_length=record_length)
         if found is None:
             continue
-        cut, kept = found
-        parts = old_loc.parts
+        parts = found.location.parts
         new_parts = [
             _crop_and_shift_location(
                 parts[n - 1] if n > 0 else None, parts[n], parts[n + 1] if n + 1 < len(parts) else None, start_0, end_0,
             )
-            for n in kept
+            for n in found.kept_parts
         ]
-        new_location = new_parts[0] if len(new_parts) == 1 else CompoundLocation(new_parts, operator=old_loc.operator)
+        new_location = (
+            new_parts[0] if len(new_parts) == 1 else CompoundLocation(new_parts, operator=getattr(found.location, "operator", "join"))
+        )
         qualifiers = old_feature.qualifiers
         if old_feature.type == "CDS":
-            qualifiers = cds_qualifiers_after_five_prime_cut(qualifiers, cut, kept)
+            qualifiers = cds_qualifiers_after_five_prime_cut(qualifiers, found)
         new_feature = SeqFeature(
             location=new_location,
             type=old_feature.type,

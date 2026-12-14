@@ -4,11 +4,11 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any, List, Union
+from typing import Any, List, NamedTuple, Union
 
 from Bio.Data.CodonTable import unambiguous_dna_by_id
 from Bio.Seq import Seq
-from Bio.SeqFeature import ExactPosition
+from Bio.SeqFeature import ExactPosition, Location
 from Bio.SeqRecord import SeqRecord
 
 from .numeric import parse_ascii_integer
@@ -91,75 +91,90 @@ CDS_FRAME_QUALIFIERS = ("codon_start", "phase")
 """The qualifiers ``_cds_reading_frame`` reads a CDS's reading frame from."""
 
 
-def cds_qualifiers_after_five_prime_cut(
-    qualifiers: Mapping[str, object], cut: int, kept_parts: Sequence[int],
-) -> Mapping[str, object]:
-    """The qualifiers of a CDS whose location lost ``cut`` bases at its 5' end and keeps the location parts
-    ``kept_parts`` (their indexes, in biological order), with the reading frame moved by the cut (OV-4295).
+class FivePrimeCut(NamedTuple):
+    """How a crop cuts a feature's location (``gbdraw.crop_genbank.five_prime_cut``), which moves the reading frame
+    of a CDS (``cds_qualifiers_after_five_prime_cut``)."""
+
+    location: Location
+    """The location cut: the feature's, read over the record's origin where a part runs past its end."""
+    bases_cut: int
+    """The bases the crop removes from the 5' end: the parts before the first part it keeps, then the bases of that
+    part outside the window on its 5' side, the high end on the minus strand."""
+    kept_parts: tuple[int, ...]
+    """The indexes of the parts of ``location`` the crop keeps, in biological order."""
+
+    @property
+    def part_count(self) -> int:
+        return len(self.location.parts)
+
+
+def cds_qualifiers_after_five_prime_cut(qualifiers: Mapping[str, object], cut: FivePrimeCut) -> Mapping[str, object]:
+    """The qualifiers of a CDS cut by ``cut``, with the reading frame moved by the bases it cut at the 5' end
+    (OV-4295).
 
     The frame is written where ``_cds_reading_frame`` reads it: /codon_start, or for a GFF3 CDS without one the phase
-    of each kept part, the first moved. Qualifiers whose frame does not move are returned as they are, and so are
-    those whose frame does not parse: the reader reports that value where it reads it.
+    of each kept part, the first moved, then the phases the list holds past the location's parts, which belong to no
+    part, as they are. Qualifiers whose frame does not move keep its text, and those whose frame does not parse are
+    returned as they are: the reader reports that value where it reads it.
     """
 
     try:
         frame = _cds_reading_frame(qualifiers)
     except ValueError:
         return qualifiers
-    phases = qualifiers.get("phase")
-    later = [phases[index] for index in kept_parts[1:] if index < len(phases)] if isinstance(phases, list) else []
-    return _with_reading_frame(qualifiers, (frame - 1 - cut) % 3 + 1, later)
+    moved = (frame - 1 - cut.bases_cut) % 3 + 1
+    if "codon_start" not in qualifiers and isinstance(phases := qualifiers.get("phase"), list):
+        written = [*(phases[:1] if moved == frame else [str(moved - 1)]),
+                   *(phases[index] for index in cut.kept_parts[1:] if index < len(phases)), *phases[cut.part_count:]]
+        return qualifiers if written == phases else {**qualifiers, "phase": written}
+    return qualifiers if moved == frame else {**qualifiers, "codon_start": [str(moved)]}
 
 
 def cds_frame_qualifiers_before_five_prime_cut(
-    source: Mapping[str, object], edited: Mapping[str, object], cut: int, kept_parts: Sequence[int],
-) -> dict[str, object] | None:
-    """The frame qualifiers (``CDS_FRAME_QUALIFIERS``) to write on ``source``, a CDS, so that the cut of
-    ``cds_qualifiers_after_five_prime_cut`` (``cut`` bases, ``kept_parts``) gives the frame of ``edited``, an edit of
-    its cut: the inverse of that function (an edit made on a crop, saved on the record the crop was cut from).
+    source: Mapping[str, object], edited: Mapping[str, object], cut: FivePrimeCut,
+) -> dict[str, object]:
+    """The frame qualifiers (``CDS_FRAME_QUALIFIERS``) to write on ``source``, a CDS, so that
+    ``cds_qualifiers_after_five_prime_cut`` through ``cut`` gives the frame of ``edited``, an edit of its cut: the
+    inverse of that function (an edit made on a crop, saved on the record the crop was cut from).
 
     The source's own frame qualifiers when the cut already gives the edited ones. An edited frame that does not parse
-    is written as it is, which the cut leaves as it is. A frame the cut moves is written as the cut writes it, so a
-    deleted /codon_start (frame 1) replays as /codon_start=1. ``None`` when no source phase list is cut into an edited
-    GFF3 phase list (checked by cutting it): a later part kept at a source part past the end of the source's list,
-    or a first entry the cut would write otherwise.
+    is written as it is, which the cut leaves as it is. A GFF3 phase list is written entry by entry where the cut reads
+    it: each later phase at the source part the cut keeps there, a phase for no part the crop keeps past the source's
+    parts; a source part the cut never reads keeps its own phase, or is phase 0 (the phase the reader reads for none)
+    where the list held none. A frame the cut moves is written as the cut writes it: its number, so a deleted
+    /codon_start (frame 1) replays as /codon_start=1.
     """
 
     def frame_of(qualifiers: Mapping[str, object]) -> dict[str, object]:
         return {key: qualifiers[key] for key in CDS_FRAME_QUALIFIERS if key in qualifiers}
 
     wanted = frame_of(edited)
-    if wanted == frame_of(cds_qualifiers_after_five_prime_cut(source, cut, kept_parts)):
+    if wanted == frame_of(cds_qualifiers_after_five_prime_cut(source, cut)):
         return frame_of(source)
     try:
-        frame = (_cds_reading_frame(edited) - 1 + cut) % 3 + 1
+        frame = (_cds_reading_frame(edited) - 1 + cut.bases_cut) % 3 + 1
     except ValueError:
         return wanted
+    moved = cut.bases_cut % 3 != 0
     phases = edited.get("phase")
     if "codon_start" in edited or not isinstance(phases, list):
-        return frame_of(_with_reading_frame(wanted, frame, []))
-    # A GFF3 phase list: the first entry is the frame, each later entry the phase of the source part the cut keeps.
+        return {**wanted, "codon_start": [str(frame)]} if moved else wanted
+    if not phases:
+        # An empty list reads frame 1; the cut writes it as it is, or moved as phase 0.
+        return {**wanted, "phase": [str(frame - 1)] if moved else []}
+    # Where the cut reads each entry of the list it writes: the frame, the kept parts after the first, then the
+    # entries past the parts. The cut keeps no entry for a kept part the edited list leaves out.
+    kept, extra = cut.kept_parts, max(0, len(phases) - len(cut.kept_parts))
+    slots = [0, *kept[1:], *range(cut.part_count, cut.part_count + extra)][:len(phases)]
+    end = kept[len(phases)] if len(phases) < len(kept) else cut.part_count + extra
     source_phases = source.get("phase")
-    written: list[object] = [str(frame - 1), *(source_phases[1:] if isinstance(source_phases, list) else [])]
-    for part, phase in zip(kept_parts[1:], phases[1:]):
-        if part > len(written):
-            return None
-        written[part:part + 1] = [phase]
-    if len(phases) < len(kept_parts):
-        del written[kept_parts[len(phases)]:]  # the cut keeps no phase for the parts the edited list leaves out
-    replayed = cds_qualifiers_after_five_prime_cut({**wanted, "phase": written}, cut, kept_parts)
-    return {**wanted, "phase": written} if frame_of(replayed) == wanted else None
-
-
-def _with_reading_frame(qualifiers: Mapping[str, object], frame: int, later_phases: Sequence[object]) -> Mapping[str, object]:
-    """``qualifiers`` with ``frame`` written where ``_cds_reading_frame`` reads it: for a GFF3 CDS (a phase list and no
-    /codon_start) as the phase list of ``frame`` and ``later_phases``, else as /codon_start. Returned as they are when
-    they already read so."""
-
-    if "codon_start" not in qualifiers and isinstance(phases := qualifiers.get("phase"), list):
-        written = [str(frame - 1), *later_phases]
-        return qualifiers if written == phases else {**qualifiers, "phase": written}
-    return qualifiers if frame == _cds_reading_frame(qualifiers) else {**qualifiers, "codon_start": [str(frame)]}
+    written: list[object] = list(source_phases[:end]) if isinstance(source_phases, list) else []
+    written += ["0"] * (max(slots) + 1 - len(written))
+    for slot, phase in zip(slots, phases):
+        written[slot] = phase
+    if moved:
+        written[0] = str(frame - 1)
+    return {**wanted, "phase": written}
 
 
 def _cds_reading_frame(qualifiers: Mapping[str, object]) -> int:
@@ -239,6 +254,7 @@ def translate_cds(
 
 __all__ = [
     "CDS_FRAME_QUALIFIERS",
+    "FivePrimeCut",
     "cds_frame_qualifiers_before_five_prime_cut",
     "cds_qualifiers_after_five_prime_cut",
     "check_feature_presence",

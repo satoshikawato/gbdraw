@@ -87,7 +87,7 @@ from gbdraw.config.models.objects import DEFAULT_SCALAR_AXIS_LABELS
 from gbdraw.config.models.root import read_stored_font_size, style_leaf_domain
 from gbdraw.config.toml import load_config_toml
 from gbdraw.api.record_planning import _source_details, cli_input_record_key
-from gbdraw.core.sequence import CDS_FRAME_QUALIFIERS, cds_frame_qualifiers_before_five_prime_cut
+from gbdraw.core.sequence import CDS_FRAME_QUALIFIERS, FivePrimeCut, cds_frame_qualifiers_before_five_prime_cut
 from gbdraw.io.input_text import GZIP_ERRORS, is_gzip_file, open_input_text, read_input_bytes
 from gbdraw.session_legacy_values import (
     LEGACY_FEATURE_SHAPES,
@@ -1210,10 +1210,9 @@ def _crop_in_source(record: SeqRecord) -> tuple[SeqRecord, RecordWindow] | None:
 
 
 def _qualifiers_with_crop_edits(
-    source: SeqFeature, cut: SeqFeature, edited: SeqFeature, five_prime_cut: Callable[[], tuple[int, list[int]] | None],
-) -> dict[str, object] | None:
-    """The qualifiers of a source feature with only what an edit of its cut changed, added or removed, or ``None``
-    when no source qualifiers replay the edit (the crop is then written as its own bytes).
+    source: SeqFeature, cut: SeqFeature, edited: SeqFeature, five_prime_cut: Callable[[], FivePrimeCut],
+) -> dict[str, object]:
+    """The qualifiers of a source feature with only what an edit of its cut changed, added or removed.
 
     The frame of a CDS cut at its 5' end is the qualifier the cut writes as the crop reads it (OV-4295). An edited CDS
     keeps the source's frame unless the edit changed the frame or the type; else its frame is moved back through the
@@ -1224,16 +1223,12 @@ def _qualifiers_with_crop_edits(
     kept = {key: value for key, value in source.qualifiers.items()
             if key not in cut.qualifiers or key in edited.qualifiers}
     qualifiers = {**kept, **{key: value for key, value in edited.qualifiers.items() if cut.qualifiers.get(key) != value}}
-    frame: Mapping[str, object] | None = edited.qualifiers
+    frame: Mapping[str, object] = edited.qualifiers
     if edited.type == "CDS":
         if cut.type == "CDS" and all(edited.qualifiers.get(key) == cut.qualifiers.get(key) for key in CDS_FRAME_QUALIFIERS):
             frame = source.qualifiers
         else:
-            found = five_prime_cut()
-            frame = None if found is None else cds_frame_qualifiers_before_five_prime_cut(
-                source.qualifiers, edited.qualifiers, *found)
-    if frame is None:
-        return None
+            frame = cds_frame_qualifiers_before_five_prime_cut(source.qualifiers, edited.qualifiers, five_prime_cut())
     for key in CDS_FRAME_QUALIFIERS:
         if key in frame:
             qualifiers[key] = frame[key]
@@ -1262,8 +1257,7 @@ def _with_crop_edits(source: SeqRecord, crop: SeqRecord, window: RecordWindow) -
     Cutting the result through the window again draws the edited crop with its flanks, each feature with the
     source feature index it has in the crop, unless the crop left out a feature that comes before others in the
     source (OV-3230). A crop across the origin is written so too (OV-3262). ``None`` (the crop is written as its
-    own bytes) for a crop whose bases are no longer the source's bases in the window, or with an edit that no
-    source qualifiers replay (``_qualifiers_with_crop_edits``).
+    own bytes) for a crop whose bases are no longer the source's bases in the window.
     """
 
     across_origin = window.start > window.end
@@ -1315,11 +1309,9 @@ def _with_crop_edits(source: SeqRecord, crop: SeqRecord, window: RecordWindow) -
                 # A moved feature is a feature at its new place, live and on replay.
                 feature = in_source(edited)
             elif (edited.type, edited.qualifiers, edited.id) != (original.type, original.qualifiers, original.id):
-                qualifiers = _qualifiers_with_crop_edits(feature, original, edited, partial(
-                    five_prime_cut_of_feature, source, spec, index, circular=across_origin))
-                if qualifiers is None:
-                    return None
-                feature = SeqFeature(feature.location, type=edited.type, id=edited.id, qualifiers=qualifiers)
+                feature = SeqFeature(feature.location, type=edited.type, id=edited.id,
+                                     qualifiers=_qualifiers_with_crop_edits(feature, original, edited, partial(
+                                         five_prime_cut_of_feature, source, spec, index, circular=across_origin)))
         elif index in cut:
             continue
         features.append(feature)

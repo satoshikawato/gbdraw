@@ -20,12 +20,12 @@ from ..core.record_metadata import (
     _copy_source_feature_identity,
     _feature_source_index_map,
     _read_coord_map,
-    location_over_origin,
     _source_period,
     _wrap_source_base,
     _write_coord_map,
 )
 from ..exceptions import ValidationError
+from ..core.sequence import FivePrimeCut
 from ..crop_genbank import check_start_end_coords, crop_and_shift_features, five_prime_cut
 from ..layout.record_transform import detected_topology, drawn_circular
 from .record_select import RecordSelector, record_index_number, reverse_records
@@ -399,19 +399,18 @@ def _cropped_view(record: SeqRecord, spec: RegionSpec, *, circular: bool) -> tup
 
 def five_prime_cut_of_feature(
     record: SeqRecord, spec: RegionSpec, feature_index: int, *, circular: bool = False,
-) -> tuple[int, list[int]] | None:
-    """How the crop of ``record`` to ``spec`` cuts the feature whose source feature index is ``feature_index``
-    (``five_prime_cut``: the bases cut from its 5' end and the parts kept), as ``crop_record_to_region`` cuts it;
-    ``None`` when the crop leaves it out."""
+) -> FivePrimeCut:
+    """How the crop of ``record`` to ``spec`` cuts the feature whose source feature index is ``feature_index``, a
+    feature the crop keeps (``five_prime_cut``, as ``crop_record_to_region`` cuts it)."""
 
     source, start_0, end_0 = _cropped_view(record, spec, circular=circular)
     indexes = _feature_source_index_map(source.features)
     for feature in source.features:
         if indexes[id(feature)] == feature_index:
-            found = five_prime_cut(location_over_origin(feature.location, len(source.seq)), start_0, end_0)
+            found = five_prime_cut(feature.location, start_0, end_0, record_length=len(source.seq))
             if found is not None:
                 return found
-    return None
+    raise ValueError(f"the crop {spec.raw} of {record.id} keeps no feature with source feature index {feature_index}")
 
 
 def _crop_record_to_region(
