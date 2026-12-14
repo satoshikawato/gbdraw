@@ -55,16 +55,22 @@ def _mode(options: CircularDiagramOptions | LinearDiagramOptions) -> DiagramMode
     return "circular" if isinstance(options, CircularDiagramOptions) else "linear"
 
 
+def overview_preset_tracks(mode: DiagramMode) -> tuple[FeatureDensityTrack, ...]:
+    """The preset's feature density tracks of ``mode``, in stack order. The Web reads them (``overviewPresets``)."""
+
+    return tuple(
+        feature_density_track_from_fields(tuple(fields.items()), where="the Overview preset")
+        for fields in OVERVIEW_PRESETS[mode].feature_density_tracks
+    )
+
+
 def _overview_feature_density_tracks(
     mode: DiagramMode, given: tuple[FeatureDensityTrack, ...]
 ) -> tuple[FeatureDensityTrack, ...]:
     """The preset's tracks, a given track of the same id in its place, then the other given tracks."""
 
     by_id = {track.id: track for track in given}
-    preset = tuple(
-        feature_density_track_from_fields(tuple(fields.items()), where="the Overview preset")
-        for fields in OVERVIEW_PRESETS[mode].feature_density_tracks
-    )
+    preset = overview_preset_tracks(mode)
     preset_ids = {track.id for track in preset}
     return (*(by_id.get(track.id, track) for track in preset), *(track for track in given if track.id not in preset_ids))
 
@@ -91,6 +97,22 @@ def _resolved_config(options: CircularDiagramOptions | LinearDiagramOptions) -> 
     return apply_config_overrides(resolved.config, resolved.config_overrides)
 
 
+def usual_gc_size(mode: DiagramMode, cfg: GbdrawConfig) -> ScalarSpec:
+    """The size of the GC content track that the Overview preset draws at ``ONE_CIRCLE_GC_WIDTH_SHARE`` of: Circular,
+    its width as a factor of the radius (``track_ratio`` x the long records' GC content factor); Linear, its height
+    in px (``default_gc_height``). The Web reads it for the packaged config (``overviewPresets``)."""
+
+    if mode == "circular":
+        circular = cfg.canvas.circular
+        return ScalarSpec(circular.track_ratio * float(circular.track_ratio_factors["long"][1]), "factor")
+    return ScalarSpec(float(cfg.canvas.linear.default_gc_height), "px")
+
+
+def _overview_gc_size(mode: DiagramMode, cfg: GbdrawConfig) -> ScalarSpec:
+    usual = usual_gc_size(mode, cfg)
+    return ScalarSpec(usual.value * ONE_CIRCLE_GC_WIDTH_SHARE, usual.unit)
+
+
 def overview_tracks(options: _Options) -> _Options:
     """``options`` with the Overview preset's track stack and feature density tracks: the mode's default stack
     without features, with a slot per feature density track after the ticks (Circular) or at the top (Linear), and
@@ -112,15 +134,12 @@ def overview_tracks(options: _Options) -> _Options:
         "feature_density_track_ids": track_ids,
     }
     if isinstance(options, CircularDiagramOptions):
-        circular = cfg.canvas.circular
-        gc_width = circular.track_ratio * float(circular.track_ratio_factors["long"][1]) * ONE_CIRCLE_GC_WIDTH_SHARE
         slots = default_circular_track_slots(
-            show_ticks=bool(cfg.objects.scale.show), gc_width=ScalarSpec(gc_width, "factor"), **shown
+            show_ticks=bool(cfg.objects.scale.show), gc_width=_overview_gc_size(mode, cfg), **shown
         )
         circular_tracks = replace(options.tracks or CircularRequestTrackOptions(), circular_track_slots=slots)
         return cast(_Options, replace(options, tracks=circular_tracks, feature_density_tracks=tracks))
-    gc_height = ScalarSpec(float(cfg.canvas.linear.default_gc_height) * ONE_CIRCLE_GC_WIDTH_SHARE, "px")
-    linear_slots = default_linear_track_slots(gc_height=gc_height, **shown)
+    linear_slots = default_linear_track_slots(gc_height=_overview_gc_size(mode, cfg), **shown)
     linear_tracks = replace(options.tracks or LinearRequestTrackOptions(), linear_track_slots=linear_slots)
     return cast(_Options, replace(options, tracks=linear_tracks, feature_density_tracks=tracks))
 
@@ -139,4 +158,4 @@ def overview_options(options: _Options) -> _Options:
     return overview_tracks(cast(_Options, replace(options, config_overrides=overrides)))
 
 
-__all__ = ["overview_options", "overview_stack_refusal", "overview_tracks"]
+__all__ = ["overview_options", "overview_preset_tracks", "overview_stack_refusal", "overview_tracks", "usual_gc_size"]

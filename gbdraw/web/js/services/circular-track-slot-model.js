@@ -734,6 +734,7 @@ const isLegacyDefaultWebSlotShape = (source, renderer, defaultNt = 'GC', preset 
 /**
  * @typedef {object} DefaultCircularTrackSlotsOptions
  * @property {string} [nt] dinucleotide of the GC tracks
+ * @property {boolean} [showFeatures]
  * @property {boolean} [showDepth]
  * @property {number} [depthTrackCount]
  * @property {boolean} [showGc]
@@ -741,31 +742,31 @@ const isLegacyDefaultWebSlotShape = (source, renderer, defaultNt = 'GC', preset 
  * @property {boolean} [showTicks]
  * @property {string} [preset] circular track preset (`tuckin`, `middle`, `spreadout`)
  * @property {readonly string[]} [featureDensityTrackIds] The drawing's feature density tracks: one row each after
- *   the Features row.
+ *   the Features row (`insertFeatureDensitySlots`).
+ * @property {unknown} [gcWidth] The GC content row's Width draft (`{ value, unit }`); null for Auto.
  */
 
 /**
+ * The default stack, as Python's `default_circular_track_slots` builds it.
  * @param {DefaultCircularTrackSlotsOptions} [options]
  * @returns {CircularTrackSlot[]}
  */
 export const createDefaultCircularTrackSlots = ({
   nt = 'GC',
+  showFeatures = true,
   showDepth = false,
   depthTrackCount = 1,
   showGc = true,
   showSkew = true,
   showTicks = true,
   preset = 'tuckin',
-  featureDensityTrackIds = []
+  featureDensityTrackIds = [],
+  gcWidth = null
 } = {}) => {
   void nt;
   void preset;
-  const slots = [
-    makeSlot({
-      id: 'features',
-      renderer: 'features'
-    })
-  ];
+  /** @type {CircularTrackSlot[]} */
+  const slots = showFeatures ? [makeSlot({ id: 'features', renderer: 'features' })] : [];
   if (showTicks) {
     slots.push(makeSlot({
       id: 'ticks',
@@ -790,7 +791,8 @@ export const createDefaultCircularTrackSlots = ({
   if (showGc) {
     slots.push(makeSlot({
       id: 'gc_content',
-      renderer: 'dinucleotide_content'
+      renderer: 'dinucleotide_content',
+      width: gcWidth
     }));
   }
   if (showSkew) {
