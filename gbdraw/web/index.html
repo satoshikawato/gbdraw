@@ -6965,15 +6965,14 @@
              :title="t('Drag to resize')"></div>
 
         <div class="result-pane flex-1 space-y-4 flex flex-col h-full overflow-y-auto min-w-0 focus:outline-none" tabindex="-1" id="result-pane">
-            <!-- The outcome of Load Session, Save Session, or a table import or export; warnings as a list -->
+            <!-- The outcome of Load Session, Save Session, or a table import or export; warnings as a list, its first lines and
+                 the rest below them in a box of its own height (notice-lines, OV-4420) -->
             <div v-if="notice.text" data-app-notice
                  :class="['app-notice', notice.tone === 'warning' ? 'is-warning' : 'is-info']">
                 <i :class="notice.tone === 'warning' ? 'ph ph-warning' : 'ph ph-check-circle'" aria-hidden="true"></i>
                 <div class="min-w-0 flex-1 break-words">
                     <p class="font-semibold">{{ notice.text }}</p>
-                    <ul v-if="notice.items.length" class="mt-1 list-disc space-y-0.5 ps-4">
-                        <li v-for="(item, index) in notice.items" :key="index">{{ item }}</li>
-                    </ul>
+                    <notice-lines v-if="notice.items.length" list :lines="notice.items" v-slot="{ line: item }"><li>{{ item }}</li></notice-lines>
                     <!-- #1383 (PD-OI-108): a loaded Gallery example offers its tutorial. -->
                     <p v-if="notice.link" data-app-notice-link class="app-notice-link">
                         <span><i class="ph ph-graduation-cap" aria-hidden="true"></i> {{ notice.link.text }}</span>
