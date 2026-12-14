@@ -93,13 +93,10 @@ test('a Session 39 Load shows the stored Results Python returns beside its docum
 const RULE_ROW = 'rule:["CDS","gene_kind","biosynthetic$"]';
 const legendKeysOf = (content) => [...String(content).matchAll(/<g\b[^>]*\bdata-legend-key="([^"]*)"/g)]
   .map(([, key]) => key.replaceAll('&quot;', '"').replaceAll('&amp;', '&'));
-// The Session 40 case waits for OV-4382: Load sends Python its Legend entries without their color, so Python's row fills
-// read no color, the rule rows' keys carry a fill bracket no edit or row has, and nothing moves.
 for (const [name, read, keys, options] of [
   ['BGC0000708-BGC0000709-rc.v39', () => fixture('BGC0000708-BGC0000709-rc.v39'), [RULE_ROW], {}],
   ['BGC0000708-BGC0000713.v40-schema5', () => JSON.parse(readFileSync(new URL('../fixtures/sessions/BGC0000708-BGC0000713.v40-schema5.json', import.meta.url))),
-    ['Core biosynthetic genes', RULE_ROW],
-    { todo: 'OV-4382: the Legend entries Load sends Python carry no color, so their rule rows key with a fill bracket and do not move' }]
+    ['Core biosynthetic genes', RULE_ROW], {}]
 ]) {
   test(`a ${name} Load moves the stored Result's rule row to the rule's id with the Legend edit Python moved`, options, async () => {
     const session = read();
