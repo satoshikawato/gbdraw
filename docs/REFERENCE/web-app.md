@@ -2226,6 +2226,23 @@ type, qualifier, pattern and legend name. The summary opens the rule's
 editor with those fields and the **Move rule up**, **Move rule down** and
 **Delete rule** buttons.
 
+**Color Rule Not Shown** asks before a rule is added, edited, or moved when it
+would color no feature of the current Result, so a rule that leaves the figure
+unchanged is never written unnoticed. It names the reason: the features have
+their own color (set with **This feature only**), which wins over every color
+rule; an earlier rule colors them first; or no drawn feature matches the
+pattern. When features have their own color, **Reset their own colors** writes
+the rule and resets the own colors of the features it matches, so the rule
+colors them; no other feature changes. **Add the rule anyway** (**Apply the edit
+anyway**, **Move the rule anyway**) writes the rule alone; it colors those
+features once what wins over it is gone. **Cancel** (or Escape) writes nothing:
+an added rule stays in the form, and an edited field shows the rule's value
+again. Each choice is one **Undo** step; **Cancel** records none. A **Specific
+rules file** or a **Preset scheme** is written without asking; then one notice
+lists each of its rules that colors no drawn feature, with the reasons. The
+question and the notice need one shown Result: with no Result, or a batch of
+Results, nothing asks.
+
 A rejected edit to an existing Color rule's pattern stays visible in that field as **Not applied**, with its cause, a compact **Details** disclosure, **Retry**, and **Revert** under the field. A syntax error names the character position counted from one.
 The displayed text is a temporary draft; the accepted rule, Result and History
 remain unchanged. Syntax errors are distinguished from runtime initialization

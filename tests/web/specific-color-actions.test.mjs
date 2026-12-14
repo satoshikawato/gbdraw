@@ -3199,3 +3199,56 @@ test('an edit that takes the color off the features a rule colored is visible an
   assert.equal(await u.s.actions.setSpecificRuleField(0, 'val', '^z$'), true);
   assert.deepEqual([u.asked, u.table(), u.steps()], [[], ['gene ^z$'], [1, 'Edit specific color rule']]);
 }));
+// Owner D-429 Q1 = C (OV-4245): a rules TSV import or a preset asks nothing; once it is written, one warning notice
+// lists each rule it brought that colors no drawn feature, with the reasons the dialog gives (`unseenRule`).
+/** @param {Parameters<typeof unseenAdd>[1]} [options] */
+const unseenBulk = (options = {}) => {
+  /** @type {import('../../gbdraw/web/js/app/app-messages.js').NoticeRequest[]} */
+  const notices = [];
+  /** @type {string[][]} */
+  const sent = [];
+  const u = unseenAdd([], { showNotice: (notice) => { notices.push(notice); }, evaluate: async (payload) => {
+    if (payload.kind === 'color') sent.push(payload.rules.map((rule) => rule.val));
+    return evaluatePythonRules(payload);
+  }, ...options });
+  const shown = () => notices.map(({ text, items = [], tone }) => [text(), items.map((item) => item()), tone]);
+  return { ...u, notices, sent, shown };
+};
+const BULK_TSV = 'CDS\tgene\t^a$\t#123456\tOwn\nCDS\tgene\t^z$\t#123456\tTypo\nCDS\tgene\t^b$\t#654321\tSeen\n';
+test('a rules TSV import shows one notice listing each imported rule that colors no drawn feature, with its reasons (OV-4245)', () => withDocument(async () => {
+  const u = unseenBulk();
+  await u.ready();
+  const before = u.sent.length;
+  assert.equal(await u.s.actions.importSpecificRules(BULK_TSV), 3);
+  assert.deepEqual(u.shown(), [['2 new color rules color no drawn feature:', [
+    'The rule "Own": 1 feature has its own color, which wins over every color rule.',
+    'The rule "Typo": No drawn feature matches it.'
+  ], 'warning']]);
+  assert.deepEqual([u.asked, u.table(), u.steps(), u.sent.length - before],
+    [[], [...OWN_ROWS, 'gene ^a$', 'gene ^z$', 'gene ^b$'], [1, 'Import specific color rules'], 1]);
+}));
+test('a preset shows the notice for its rules that color no drawn feature, and none when every rule colors one (OV-4245)', () => withDocument(async () => {
+  const u = unseenBulk();
+  await u.ready();
+  await withPreset(u.s, 'CDS\tgene\t^z$\t#123456\tTypo\n');
+  assert.deepEqual(u.shown(), [['1 new color rule colors no drawn feature:', ['The rule "Typo": No drawn feature matches it.'], 'warning']]);
+  assert.deepEqual([u.asked, u.table(), u.steps()], [[], ['gene ^z$'], [1, 'Apply specific color preset']]);
+  await withPreset(u.s, 'CDS\tgene\t^b$\t#123456\tSeen\n');
+  assert.equal(u.notices.length, 1);
+  assert.equal(await u.s.actions.importSpecificRules('CDS\tgene\t.\t#123456\tAll\n'), 1);
+  assert.equal(u.notices.length, 1, 'an import whose rules all color a feature shows no notice');
+}));
+test('no notice after an import while no Result is shown, for a batch, or while the shown table is not prepared (OV-4245)', () => withDocument(async () => {
+  for (const results of [[], [{ name: 'one', content: 'a' }, { name: 'two', content: 'b' }]]) {
+    const u = unseenBulk();
+    await u.ready();
+    u.s.state.results.value = results;
+    assert.equal(await u.s.actions.importSpecificRules(BULK_TSV), 3);
+    assert.deepEqual(u.notices, []);
+  }
+  // Right after a Session Load (design section 2): unknown matches show nothing, and only the commit's request is sent.
+  const loaded = unseenBulk();
+  await loaded.s.history.initializeIntentBaseline();
+  assert.equal(await loaded.s.actions.importSpecificRules(BULK_TSV), 3);
+  assert.deepEqual([loaded.notices, loaded.sent.length], [[], 1]);
+}));
