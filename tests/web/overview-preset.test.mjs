@@ -56,7 +56,7 @@ const setup = (drawing, { answer = 'apply', lane = false, busy = null } = {}) =>
       return result;
     },
     draftSettings: draftSettingsForConfigValues,
-    showNotice: (notice) => { notices.push({ text: notice.text(), items: (notice.items || []).map((item) => item()) }); },
+    showNotice: (notice) => { notices.push({ text: notice.text(), items: (notice.items || []).map((item) => item()), tone: notice.tone }); },
     changeTrackLayout: (apply) => {
       if (!lane) return apply();
       const saved = saveTrackLayout(drawing);
@@ -113,6 +113,9 @@ for (const mode of ['circular', 'linear']) {
     assert.equal(notices.length, 1);
     assert.match(notices[0].text, /Generate/);
     assert.ok(notices[0].items.length > 0, 'the notice lists what changed');
+    // OV-4391: the list says what the press wrote, not a warning; the banner shows a notice with items as a warning
+    // unless it is told otherwise.
+    assert.equal(notices[0].tone, 'info');
   });
 
   test(`${mode}: a second press changes nothing, records no step and says so`, async () => {
