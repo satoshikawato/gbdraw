@@ -409,7 +409,7 @@ const nd1State = page => page.evaluate(async () => {
     mounted: fill(a.svgContainer.querySelector('svg')), result: fill(result),
     rules: s.activeDrawing().manualSpecificRules.map(({ feat, qual, val, color, cap }) => ({ feat, qual, val, color, cap })),
     undo: window.__GBDRAW_HISTORY__.getUndoCount(),
-    undoLabel: window.__GBDRAW_HISTORY__.timeline().undo.at(-1)?.label ?? null,
+    undoLabel: window.__GBDRAW_HISTORY__.timeline().undo[0]?.label ?? null,
     draft: a.newSpecRule.val
   };
 });
