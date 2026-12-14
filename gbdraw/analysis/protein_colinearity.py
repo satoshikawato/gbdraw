@@ -1654,16 +1654,20 @@ def _protein_location_identity_key(protein: CdsProtein) -> tuple[object, ...]:
     )
 
 
+def _source_feature_position(protein: CdsProtein) -> int:
+    """The protein's source feature position, its feature index when it has none."""
+
+    return (
+        protein.source_feature_position
+        if protein.source_feature_position is not None
+        else protein.feature_index
+    )
+
+
 def _same_location_sort_key(protein: CdsProtein) -> tuple[object, ...]:
-    aa_sha256 = hashlib.sha256(protein.sequence.encode("utf-8")).hexdigest()
     # Display qualifiers are intentionally excluded; source position only breaks
     # ties between otherwise identical same-location protein sequences.
-    source_position = (
-        int(protein.source_feature_position)
-        if protein.source_feature_position is not None
-        else int(protein.feature_index)
-    )
-    return aa_sha256, source_position
+    return _hash_text_sha256(protein.sequence), int(_source_feature_position(protein))
 
 
 def _protein_identity_core(protein: CdsProtein) -> dict[str, object]:
@@ -1727,29 +1731,41 @@ def _protein_binding_metadata(
     }
 
 
-def extract_protein_identity_manifest(
+class _RecordBinding(NamedTuple):
+    """One record's identities in the manifest: its protein set, analysis and instance binding."""
+
+    instance_key: str
+    protein_set_hash: str
+    record_analysis_id: str
+    runtime_ids: dict[str, str]
+    feature_metadata: dict[str, dict[str, object]]
+    runtime_binding_hash: str
+    display_binding_hash: str
+
+    def manifest_entry(self) -> dict[str, object]:
+        """The binding as the manifest's ``recordInstances`` writes it."""
+
+        return {
+            "schema": 2,
+            "recordAnalysisId": self.record_analysis_id,
+            "runtimeBindingHash": self.runtime_binding_hash,
+            "displayBindingHash": self.display_binding_hash,
+            "runtimeIds": self.runtime_ids,
+            "featureMetadata": self.feature_metadata,
+        }
+
+
+def _record_identity_inputs(
     records: Sequence[SeqRecord],
     *,
-    record_instance_keys: Sequence[str] | None = None,
-    record_source_ids: Sequence[str] | None = None,
-    record_selectors: Sequence[object] | None = None,
-    regions: Sequence[object] | None = None,
-    record_index_offset: int = 0,
-    feature_visibility_rules: list[dict[str, object]] | None = None,
-    feature_overrides: Sequence[Mapping[int, object]] | None = None,
-    record_transforms: Sequence[RecordDisplayTransform] | None = None,
-) -> ProteinExtractionResult:
-    """Build the canonical protein manifest and runtime-bound extraction of the proteins
-    :func:`extract_cds_proteins` reads by ``record_transforms``."""
+    record_instance_keys: Sequence[str] | None,
+    record_source_ids: Sequence[str] | None,
+    record_selectors: Sequence[object] | None,
+    regions: Sequence[object] | None,
+) -> tuple[list[str], list[object], list[object], list[object]]:
+    """Each record's instance key, source ID, selector and region, the defaults filled in; the instance keys
+    normalized and checked non-empty and unique."""
 
-    base = extract_cds_proteins(
-        records,
-        record_index_offset=record_index_offset,
-        prefer_source_ids=False,
-        feature_visibility_rules=feature_visibility_rules,
-        feature_overrides=feature_overrides,
-        record_transforms=record_transforms,
-    )
     instance_values = _per_record_values(
         record_instance_keys,
         records,
@@ -1782,172 +1798,280 @@ def extract_protein_identity_manifest(
         raise ValidationError("record_instance_keys must be non-empty.")
     if len(set(instance_keys)) != len(instance_keys):
         raise ValidationError("record_instance_keys must be unique across the extraction.")
+    return instance_keys, source_values, selector_values, region_values
+
+
+def _identified_protein(protein: CdsProtein, same_location_ordinal: int) -> CdsProtein:
+    """``protein`` with its identity fields: source position, same-location ordinal, feature analysis ID, display
+    alias and amino-acid hash."""
+
+    aa_sha256 = _hash_text_sha256(protein.sequence)
+    feature_analysis_id = canonical_feature_analysis_id(
+        feature_type=protein.feature_type,
+        location_operator=protein.location_operator,
+        location_parts=protein.feature_hash_parts,
+        strand=protein.feature_hash_strand,
+        same_location_ordinal=same_location_ordinal,
+    )
+    display_alias = select_protein_display_alias(protein)
+    return replace(
+        protein,
+        source_feature_position=_source_feature_position(protein),
+        same_location_ordinal=same_location_ordinal,
+        feature_analysis_id=feature_analysis_id,
+        display_alias=display_alias,
+        aa_sha256=aa_sha256,
+    )
+
+
+def _identified_record_proteins(base_proteins: Sequence[CdsProtein]) -> list[CdsProtein]:
+    """One record's proteins with their identity fields (:func:`_identified_protein`), in input order: proteins at
+    one location are numbered by :func:`_same_location_sort_key`."""
+
+    grouped: dict[tuple[object, ...], list[CdsProtein]] = {}
+    for protein in base_proteins:
+        grouped.setdefault(_protein_location_identity_key(protein), []).append(protein)
+
+    identified_by_position: dict[int, CdsProtein] = {}
+    for group in grouped.values():
+        for ordinal, protein in enumerate(sorted(group, key=_same_location_sort_key), start=1):
+            identified_by_position[id(protein)] = _identified_protein(protein, ordinal)
+    return [identified_by_position[id(protein)] for protein in base_proteins]
+
+
+def _add_content_addressed(
+    entries: dict[str, dict[str, object]],
+    key: str,
+    entry: dict[str, object],
+    *,
+    conflict_message: str,
+) -> None:
+    """Add ``entry`` under its content hash ``key``; an entry already there must have the same canonical content."""
+
+    existing = entries.get(key)
+    if (
+        existing is not None
+        and canonical_protein_identity_json(existing)
+        != canonical_protein_identity_json(entry)
+    ):
+        raise ValidationError(conflict_message)
+    entries.setdefault(key, entry)
+
+
+def _add_record_protein_set(
+    identified: Sequence[CdsProtein],
+    protein_sets: dict[str, dict[str, object]],
+) -> str:
+    """Add the protein set of one record's identified proteins to ``protein_sets`` and return its hash."""
+
+    sorted_core = sorted(
+        (_protein_identity_core(protein) for protein in identified),
+        key=lambda entry: str(entry["featureAnalysisId"]),
+    )
+    protein_set_hash = _identity_sha256(
+        _protein_set_hash_payload(
+            [
+                (str(entry["featureAnalysisId"]), str(entry["aaSha256"]))
+                for entry in sorted_core
+            ]
+        )
+    )
+    _add_content_addressed(
+        protein_sets,
+        protein_set_hash,
+        {"schema": 1, "proteins": sorted_core},
+        conflict_message="Protein-set hash resolved to conflicting canonical content.",
+    )
+    return protein_set_hash
+
+
+def _add_record_analysis(
+    record_analyses: dict[str, dict[str, object]],
+    *,
+    protein_set_hash: str,
+    source_value: object,
+    selector_value: object,
+    region_value: object,
+) -> tuple[str, str]:
+    """Add one record's analysis (its protein set read from its source ID, selector and region) to
+    ``record_analyses`` and return its ID and the record source ID."""
+
+    record_source_id = _normalize_identity_text(source_value).strip()
+    if not record_source_id:
+        raise ValidationError("record_source_ids must be non-empty.")
+    selector = _canonical_identity_context_value(selector_value)
+    region = _canonical_identity_context_value(region_value)
+    record_analysis_id = _identity_sha256(
+        _record_analysis_hash_payload(
+            protein_set_hash=protein_set_hash,
+            record_source_id=record_source_id,
+            region=region,
+            selector=selector,
+        )
+    )
+    _add_content_addressed(
+        record_analyses,
+        record_analysis_id,
+        {
+            "schema": 1,
+            "recordSourceId": record_source_id,
+            "selector": selector,
+            "region": region,
+            "proteinSetHash": protein_set_hash,
+        },
+        conflict_message="Record-analysis hash resolved to conflicting canonical content.",
+    )
+    return record_analysis_id, record_source_id
+
+
+def _record_binding(
+    identified: Sequence[CdsProtein],
+    *,
+    record: SeqRecord,
+    instance_key: str,
+    protein_set_hash: str,
+    record_analysis_id: str,
+    record_source_id: str,
+) -> _RecordBinding:
+    """The instance binding of one record's identified proteins: runtime handles, display metadata and the hashes
+    of both."""
+
+    runtime_ids: dict[str, str] = {}
+    for protein in sorted(
+        identified,
+        key=lambda item: str(item.feature_analysis_id),
+    ):
+        feature_id = str(protein.feature_analysis_id)
+        runtime_ids[feature_id] = build_protein_runtime_handle(
+            feature_analysis_id=feature_id,
+            record_instance_key=instance_key,
+        )
+
+    export_ordinals = _expected_export_ordinals(
+        {str(protein.feature_analysis_id): protein.display_alias for protein in identified}
+    )
+    feature_metadata = {
+        str(protein.feature_analysis_id): _protein_binding_metadata(
+            protein, export_ordinal=export_ordinals[str(protein.feature_analysis_id)], record=record,
+        )
+        for protein in identified
+    }
+    feature_metadata = dict(sorted(feature_metadata.items()))
+    runtime_binding_hash = _identity_sha256(
+        _runtime_binding_payload(
+            protein_set_hash=protein_set_hash,
+            record_instance_key=instance_key,
+            runtime_ids=runtime_ids,
+        )
+    )
+    display_binding_hash = _identity_sha256(
+        _display_binding_payload(
+            record_analysis_id=record_analysis_id,
+            record_source_id=record_source_id,
+            record_instance_key=instance_key,
+            feature_metadata=feature_metadata,
+        )
+    )
+    return _RecordBinding(
+        instance_key=instance_key,
+        protein_set_hash=protein_set_hash,
+        record_analysis_id=record_analysis_id,
+        runtime_ids=runtime_ids,
+        feature_metadata=feature_metadata,
+        runtime_binding_hash=runtime_binding_hash,
+        display_binding_hash=display_binding_hash,
+    )
+
+
+def _bind_record_proteins(
+    identified: Sequence[CdsProtein],
+    binding: _RecordBinding,
+    protein_map: dict[str, CdsProtein],
+) -> list[CdsProtein]:
+    """One record's identified proteins bound to ``binding`` (runtime handle as protein ID), each added to
+    ``protein_map``; a runtime handle already there is refused."""
+
+    bound: list[CdsProtein] = []
+    for protein in identified:
+        runtime_handle = binding.runtime_ids[str(protein.feature_analysis_id)]
+        bound_protein = replace(
+            protein,
+            protein_id=runtime_handle,
+            runtime_handle=runtime_handle,
+            record_instance_key=binding.instance_key,
+            record_analysis_id=binding.record_analysis_id,
+            protein_set_hash=binding.protein_set_hash,
+            runtime_binding_hash=binding.runtime_binding_hash,
+            display_binding_hash=binding.display_binding_hash,
+        )
+        if runtime_handle in protein_map:
+            raise ValidationError(
+                f"Duplicate protein runtime handle {runtime_handle!r}."
+            )
+        bound.append(bound_protein)
+        protein_map[runtime_handle] = bound_protein
+    return bound
+
+
+def extract_protein_identity_manifest(
+    records: Sequence[SeqRecord],
+    *,
+    record_instance_keys: Sequence[str] | None = None,
+    record_source_ids: Sequence[str] | None = None,
+    record_selectors: Sequence[object] | None = None,
+    regions: Sequence[object] | None = None,
+    record_index_offset: int = 0,
+    feature_visibility_rules: list[dict[str, object]] | None = None,
+    feature_overrides: Sequence[Mapping[int, object]] | None = None,
+    record_transforms: Sequence[RecordDisplayTransform] | None = None,
+) -> ProteinExtractionResult:
+    """Build the canonical protein manifest and runtime-bound extraction of the proteins
+    :func:`extract_cds_proteins` reads by ``record_transforms``."""
+
+    base = extract_cds_proteins(
+        records,
+        record_index_offset=record_index_offset,
+        prefer_source_ids=False,
+        feature_visibility_rules=feature_visibility_rules,
+        feature_overrides=feature_overrides,
+        record_transforms=record_transforms,
+    )
+    instance_keys, source_values, selector_values, region_values = _record_identity_inputs(
+        records,
+        record_instance_keys=record_instance_keys,
+        record_source_ids=record_source_ids,
+        record_selectors=record_selectors,
+        regions=regions,
+    )
 
     protein_sets: dict[str, dict[str, object]] = {}
     record_analyses: dict[str, dict[str, object]] = {}
     record_instances: dict[str, dict[str, object]] = {}
     proteins_by_record: list[list[CdsProtein]] = []
     protein_map: dict[str, CdsProtein] = {}
-    protein_set_hashes: list[str] = []
-    record_analysis_ids: list[str] = []
-    runtime_binding_hashes: list[str] = []
-    display_binding_hashes: list[str] = []
+    bindings: list[_RecordBinding] = []
 
     for record_index, base_proteins in enumerate(base.proteins_by_record):
-        grouped: dict[tuple[object, ...], list[CdsProtein]] = {}
-        for protein in base_proteins:
-            grouped.setdefault(_protein_location_identity_key(protein), []).append(protein)
-
-        identified_by_position: dict[int, CdsProtein] = {}
-        for group in grouped.values():
-            for ordinal, protein in enumerate(sorted(group, key=_same_location_sort_key), start=1):
-                aa_sha256 = hashlib.sha256(protein.sequence.encode("utf-8")).hexdigest()
-                feature_analysis_id = canonical_feature_analysis_id(
-                    feature_type=protein.feature_type,
-                    location_operator=protein.location_operator,
-                    location_parts=protein.feature_hash_parts,
-                    strand=protein.feature_hash_strand,
-                    same_location_ordinal=ordinal,
-                )
-                display_alias = select_protein_display_alias(protein)
-                identified_by_position[id(protein)] = replace(
-                    protein,
-                    source_feature_position=(
-                        protein.source_feature_position
-                        if protein.source_feature_position is not None
-                        else protein.feature_index
-                    ),
-                    same_location_ordinal=ordinal,
-                    feature_analysis_id=feature_analysis_id,
-                    display_alias=display_alias,
-                    aa_sha256=aa_sha256,
-                )
-
-        identified = [identified_by_position[id(protein)] for protein in base_proteins]
-        sorted_core = sorted(
-            (_protein_identity_core(protein) for protein in identified),
-            key=lambda entry: str(entry["featureAnalysisId"]),
+        identified = _identified_record_proteins(base_proteins)
+        protein_set_hash = _add_record_protein_set(identified, protein_sets)
+        record_analysis_id, record_source_id = _add_record_analysis(
+            record_analyses,
+            protein_set_hash=protein_set_hash,
+            source_value=source_values[record_index],
+            selector_value=selector_values[record_index],
+            region_value=region_values[record_index],
         )
-        protein_set_hash = _identity_sha256(
-            _protein_set_hash_payload(
-                [
-                    (str(entry["featureAnalysisId"]), str(entry["aaSha256"]))
-                    for entry in sorted_core
-                ]
-            )
-        )
-        protein_set = {"schema": 1, "proteins": sorted_core}
-        existing_set = protein_sets.get(protein_set_hash)
-        if (
-            existing_set is not None
-            and canonical_protein_identity_json(existing_set)
-            != canonical_protein_identity_json(protein_set)
-        ):
-            raise ValidationError("Protein-set hash resolved to conflicting canonical content.")
-        protein_sets.setdefault(protein_set_hash, protein_set)
-
-        record_source_id = _normalize_identity_text(source_values[record_index]).strip()
-        if not record_source_id:
-            raise ValidationError("record_source_ids must be non-empty.")
-        selector = _canonical_identity_context_value(selector_values[record_index])
-        region = _canonical_identity_context_value(region_values[record_index])
-        record_analysis_id = _identity_sha256(
-            _record_analysis_hash_payload(
-                protein_set_hash=protein_set_hash,
-                record_source_id=record_source_id,
-                region=region,
-                selector=selector,
-            )
-        )
-        record_analysis = {
-            "schema": 1,
-            "recordSourceId": record_source_id,
-            "selector": selector,
-            "region": region,
-            "proteinSetHash": protein_set_hash,
-        }
-        existing_analysis = record_analyses.get(record_analysis_id)
-        if (
-            existing_analysis is not None
-            and canonical_protein_identity_json(existing_analysis)
-            != canonical_protein_identity_json(record_analysis)
-        ):
-            raise ValidationError("Record-analysis hash resolved to conflicting canonical content.")
-        record_analyses.setdefault(record_analysis_id, record_analysis)
-
-        instance_key = instance_keys[record_index]
-        runtime_ids: dict[str, str] = {}
-        for protein in sorted(
+        binding = _record_binding(
             identified,
-            key=lambda item: str(item.feature_analysis_id),
-        ):
-            feature_id = str(protein.feature_analysis_id)
-            runtime_ids[feature_id] = build_protein_runtime_handle(
-                feature_analysis_id=feature_id,
-                record_instance_key=instance_key,
-            )
-
-        export_ordinals = _expected_export_ordinals(
-            {str(protein.feature_analysis_id): protein.display_alias for protein in identified}
+            record=records[record_index],
+            instance_key=instance_keys[record_index],
+            protein_set_hash=protein_set_hash,
+            record_analysis_id=record_analysis_id,
+            record_source_id=record_source_id,
         )
-        feature_metadata = {
-            str(protein.feature_analysis_id): _protein_binding_metadata(
-                protein, export_ordinal=export_ordinals[str(protein.feature_analysis_id)], record=records[record_index],
-            )
-            for protein in identified
-        }
-        feature_metadata = dict(sorted(feature_metadata.items()))
-        runtime_binding_hash = _identity_sha256(
-            _runtime_binding_payload(
-                protein_set_hash=protein_set_hash,
-                record_instance_key=instance_key,
-                runtime_ids=runtime_ids,
-            )
-        )
-        display_binding_hash = _identity_sha256(
-            _display_binding_payload(
-                record_analysis_id=record_analysis_id,
-                record_source_id=record_source_id,
-                record_instance_key=instance_key,
-                feature_metadata=feature_metadata,
-            )
-        )
-
-        bound: list[CdsProtein] = []
-        for protein in identified:
-            feature_id = str(protein.feature_analysis_id)
-            runtime_handle = runtime_ids[feature_id]
-            bound_protein = replace(
-                protein,
-                protein_id=runtime_handle,
-                runtime_handle=runtime_handle,
-                record_instance_key=instance_key,
-                record_analysis_id=record_analysis_id,
-                protein_set_hash=protein_set_hash,
-                runtime_binding_hash=runtime_binding_hash,
-                display_binding_hash=display_binding_hash,
-            )
-            if runtime_handle in protein_map:
-                raise ValidationError(
-                    f"Duplicate protein runtime handle {runtime_handle!r}."
-                )
-            bound.append(bound_protein)
-            protein_map[runtime_handle] = bound_protein
-
-        binding = {
-            "schema": 2,
-            "recordAnalysisId": record_analysis_id,
-            "runtimeBindingHash": runtime_binding_hash,
-            "displayBindingHash": display_binding_hash,
-            "runtimeIds": runtime_ids,
-            "featureMetadata": feature_metadata,
-        }
-        record_instances[instance_key] = binding
-        proteins_by_record.append(bound)
-        protein_set_hashes.append(protein_set_hash)
-        record_analysis_ids.append(record_analysis_id)
-        runtime_binding_hashes.append(runtime_binding_hash)
-        display_binding_hashes.append(display_binding_hash)
+        proteins_by_record.append(_bind_record_proteins(identified, binding, protein_map))
+        record_instances[binding.instance_key] = binding.manifest_entry()
+        bindings.append(binding)
 
     manifest = {
         "schema": PROTEIN_IDENTITY_MANIFEST_SCHEMA,
@@ -1963,10 +2087,10 @@ def extract_protein_identity_manifest(
         protein_map=protein_map,
         identity_manifest=_seal_protein_identity_manifest(manifest.items()),
         record_instance_keys=tuple(instance_keys),
-        protein_set_hashes=tuple(protein_set_hashes),
-        record_analysis_ids=tuple(record_analysis_ids),
-        runtime_binding_hashes=tuple(runtime_binding_hashes),
-        display_binding_hashes=tuple(display_binding_hashes),
+        protein_set_hashes=tuple(binding.protein_set_hash for binding in bindings),
+        record_analysis_ids=tuple(binding.record_analysis_id for binding in bindings),
+        runtime_binding_hashes=tuple(binding.runtime_binding_hash for binding in bindings),
+        display_binding_hashes=tuple(binding.display_binding_hash for binding in bindings),
     )
 
 
