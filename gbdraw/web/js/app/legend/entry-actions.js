@@ -701,11 +701,16 @@ export const createLegendEntryActions = ({
     // commit keeps: the displayed Result shows the answer's order at once
     // (`order`), which no later live compile keeps, so the commit asks for
     // the automatic rerender (`reorders`).
-    /** @param {readonly EntryRecord[]} kept @param {readonly EntryRecord[]} answered */
+    /** @template T @param {readonly T[]} kept @param {readonly T[]} answered */
     const movesKeptRow = (kept, answered) => answered.filter((entry) => kept.includes(entry)).some((entry, index) => entry !== kept[index]);
-    const listedKept = drawing.legendEntries.value.filter((/** @type {EntryRecord} */ entry) => !removedKeys.has(keyOf(entry)));
+    // The re-keyed rows the commit keeps in place under their new keys (`rekeyedRowMoves`): a kept row too, so a
+    // re-keyed row the answer moves (its first drawing rule changes, OV-2264) is shown and recorded there (OV-4375).
+    const { moves, replaced } = rekeyedRowMoves(rekeyed, removedKeys, new Map(diff.add.map((row) => [row.caption, row])), owned, typeRowsTakenOver, handover);
+    /** @type {PythonLegendKey[]} */
+    const listedKept = drawing.legendEntries.value.map(keyOf).flatMap((/** @type {PythonLegendKey} */ key) => (
+      moves.has(key) ? [/** @type {PythonLegendKey} */ (moves.get(key))] : removedKeys.has(key) || replaced.has(key) ? [] : [key]));
     const reorders = Boolean(legendOrder) && inDefaultOrder()
-      && movesKeptRow(listedKept, inAnsweredLegendOrder(listedKept, new Map(), legendOrder || [], keyOf, true).items);
+      && movesKeptRow(listedKept, inAnsweredLegendOrder(listedKept, new Map(), legendOrder || [], String, true).items);
     return {
       diff,
       reorders,
@@ -734,7 +739,6 @@ export const createLegendEntryActions = ({
         // another rule's row the type row's key, OV-4043) replaces that row,
         // whose records go; so does a deleted row whose rules join a row the
         // user did not delete (`deletionHandover`).
-        const { moves, replaced } = rekeyedRowMoves(rekeyed, removed, added, owned, typeRowsTakenOver, handover);
         /** @type {Map<string, string>} A row the commit adds, and the row it is shown before. */
         const before = new Map([...moves].map(([from, to]) => [to, from]));
         if (moves.size > 0 || replaced.size > 0) {

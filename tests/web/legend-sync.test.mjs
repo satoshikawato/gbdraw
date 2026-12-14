@@ -1023,6 +1023,25 @@ const mockLegendEntry = (caption, color, x) => {
   assert.equal(reused.apply(), null);
   assert.equal(shownRows(), drawnRows, 'a rule commit leaves the Result to the executor');
   assert.equal(commits, 0);
+  // OV-4375 (OV-2264): in the default order, a re-keyed row that Python's answer
+  // moves (its first drawing rule is now after another row's) is a kept row the
+  // answer moves: the Result shows the answer's order at once (`order`), the
+  // inventory takes it, the commit asks for the rerender (`reorders`), and the
+  // order stays the default one, not the user's.
+  state.legendEntries.value = listedRows;
+  state.originalLegendOrder.value = ['CDS', 'New', 'tRNA'];
+  state.legendOrderEdited.value = false;
+  const rekeyedRow = await actions.prepareFileLegendEntries([{ caption: 'New [#aa0000]', name: 'New', color: '#aa0000' }], {
+    ownedKeys: new Set(['New']), rekeyed: new Map([['New', 'New [#aa0000]']]), legendOrder: ['CDS', 'tRNA', 'New [#aa0000]']
+  });
+  assert.equal(rekeyedRow.reorders, true, 'the re-keyed row the answer moves asks for the rerender');
+  assert.deepEqual(rekeyedRow.apply(), {
+    add: [{ caption: 'New [#aa0000]', name: 'New', color: '#aa0000', before: 'New' }], retire: ['New'],
+    order: ['CDS', 'tRNA', 'New [#aa0000]']
+  });
+  assert.deepEqual(listed().map(([caption]) => caption), ['CDS', 'tRNA', 'New [#aa0000]']);
+  assert.deepEqual(state.originalLegendOrder.value, ['CDS', 'tRNA', 'New [#aa0000]']);
+  assert.equal(state.legendOrderEdited.value, false, 'Python\'s order is no edit of the Legend order');
 }
 
 {
