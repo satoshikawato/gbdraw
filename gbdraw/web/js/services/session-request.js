@@ -901,48 +901,85 @@ const DRAFT_FIELD_OF_TRACK_OPTION = Object.freeze({
   centerReservedRadius: Object.freeze({ circular: 'center_reserved_radius' })
 });
 
+// The form field (and how it reads the value) of a flat config key that a form control
+// holds in each mode; every other projected flat key goes to the drawing's `adv`. The
+// Session load projection (`projectCanonicalSessionRequest`) still reads the same keys into the same fields.
+/** @typedef {(value: number | string | boolean) => number | string | boolean} ReadFlatConfigValue */
+/** @typedef {readonly [string, ReadFlatConfigValue]} FormFieldOfFlatConfigKey */
+/** @param {string} field @param {ReadFlatConfigValue} read @returns {FormFieldOfFlatConfigKey} */
+const formFieldOf = (field, read) => Object.freeze(/** @type {const} */ ([field, read]));
+/** @type {Readonly<Record<ModeProfileName, Readonly<Record<string, FormFieldOfFlatConfigKey>>>>} */
+const FORM_FIELD_OF_FLAT_CONFIG_KEY = Object.freeze({
+  circular: Object.freeze({
+    label_scope: formFieldOf('labels_mode', (value) => (typeof value === 'string' ? circularLabelsMode(value) : value)),
+    show_gc: formFieldOf('suppress_gc', (value) => value === false),
+    show_skew: formFieldOf('suppress_skew', (value) => value === false)
+  }),
+  linear: Object.freeze({
+    label_scope: formFieldOf('show_labels_linear', (value) => value),
+    show_gc: formFieldOf('show_gc', Boolean),
+    show_skew: formFieldOf('show_skew', Boolean),
+    scale_style: formFieldOf('scale_style', String),
+    linear_ruler_on_axis: formFieldOf('linear_ruler_on_axis', Boolean),
+    linear_track_layout: formFieldOf('linear_track_layout', String)
+  })
+});
+
 /**
  * The draft fields that the request mapping projects to `values` (config
- * paths and their values), as a label fit row writes them: the reverse of the
- * request's config overrides, and of its track options for `trackOptions`
- * (by request name). The label scope goes to the form's label mode; the rest
- * to the drawing's `adv`. A path or track option the mode does not manage,
- * or one whose draft field the drawing does not hold, is an
+ * paths and their values), as a preset or a label fit row writes them: the
+ * reverse of the request's config overrides, and of its track options for
+ * `trackOptions` (by request name). A value a form control holds (the label
+ * scope, GC content and skew, Linear's scale settings) goes to the form; the
+ * rest to the drawing's `adv`. A path or track option the mode does not
+ * manage, or one whose draft field the drawing does not hold, is an
  * `UNKNOWN_CONFIG_PATH` error.
  * @param {Readonly<Record<string, number | string | boolean>>} values
  * @param {ModeProfileName} mode
  * @param {Readonly<Record<string, unknown>>} adv The drawing's draft, whose fields the result names.
- * @param {Readonly<LabelFitTrackOptions>} [trackOptions] The row's request track options; none by default.
- * @returns {{ form: Record<string, string>, adv: Record<string, number | string | boolean> }}
+ * @param {Readonly<LabelFitTrackOptions>} [trackOptions] The request track options; none by default.
+ * @returns {{ form: Record<string, number | string | boolean>, adv: Record<string, number | string | boolean> }}
  */
-export const draftFieldsForConfigValues = (values, mode, adv, trackOptions = {}) => {
+export const draftSettingsForConfigValues = (values, mode, adv, trackOptions = {}) => {
   const managed = new Set(managedConfigOverridePathsForMode(mode));
-  const unknown = () => diagnosticError('INPUT_INVALID', { field: 'configOverrides', reason: 'UNKNOWN_CONFIG_PATH' });
-  if (Object.keys(values).some((path) => !managed.has(path))) throw unknown();
+  if (Object.keys(values).some((path) => !managed.has(path))) throw unknownConfigPath();
   // A copy of the draft fields, not the drawing's own objects.
-  /** @type {Record<string, string>} */
+  /** @type {Record<string, number | string | boolean>} */
   const formFields = {};
   /** @type {Record<string, number | string | boolean>} */
   const advFields = {};
   for (const [option, value] of Object.entries(trackOptions)) {
     const field = Object.hasOwn(DRAFT_FIELD_OF_TRACK_OPTION, option)
       ? DRAFT_FIELD_OF_TRACK_OPTION[/** @type {keyof LabelFitTrackOptions} */ (option)][mode] : undefined;
-    if (field === undefined || !Object.hasOwn(adv, field) || typeof value !== 'number' || !Number.isFinite(value)) throw unknown();
+    if (field === undefined || !Object.hasOwn(adv, field) || typeof value !== 'number' || !Number.isFinite(value)) throw unknownConfigPath();
     advFields[field] = value;
   }
   for (const [key, value] of Object.entries(projectCanonicalConfigOverrides(values, mode))) {
-    if (key === 'label_scope') {
-      if (typeof value !== 'string') throw unknown();
-      formFields[mode === 'circular' ? 'labels_mode' : 'show_labels_linear'] = mode === 'circular'
-        ? circularLabelsMode(value) : value;
-      continue;
-    }
-    const field = key === DEFINITION_FONT_FLAT_CONFIG_KEY[mode] ? 'def_font_size' : DRAFT_FIELD_OF_FLAT_CONFIG_KEY[key] || key;
-    if (!Object.hasOwn(adv, field) || !['number', 'string', 'boolean'].includes(typeof value)) throw unknown();
-    advFields[field] = value;
+    const formField = Object.hasOwn(FORM_FIELD_OF_FLAT_CONFIG_KEY[mode], key) ? FORM_FIELD_OF_FLAT_CONFIG_KEY[mode][key] : null;
+    const field = formField ? formField[0] : key === DEFINITION_FONT_FLAT_CONFIG_KEY[mode] ? 'def_font_size' : DRAFT_FIELD_OF_FLAT_CONFIG_KEY[key] || key;
+    if ((!formField && !Object.hasOwn(adv, field)) || !['number', 'string', 'boolean'].includes(typeof value)) throw unknownConfigPath();
+    if (formField) formFields[field] = formField[1](value);
+    else advFields[field] = value;
   }
-  if (Object.keys(formFields).length + Object.keys(advFields).length === 0) throw unknown();
+  if (Object.keys(formFields).length + Object.keys(advFields).length === 0) throw unknownConfigPath();
   return { form: formFields, adv: advFields };
+};
+
+const unknownConfigPath = () => diagnosticError('INPUT_INVALID', { field: 'configOverrides', reason: 'UNKNOWN_CONFIG_PATH' });
+
+/**
+ * The draft fields of `draftSettingsForConfigValues`, as a label fit row writes them: its form fields are text (the
+ * label mode); any other form value is an `UNKNOWN_CONFIG_PATH` error.
+ * @param {Readonly<Record<string, number | string | boolean>>} values
+ * @param {ModeProfileName} mode
+ * @param {Readonly<Record<string, unknown>>} adv
+ * @param {Readonly<LabelFitTrackOptions>} [trackOptions]
+ * @returns {{ form: Record<string, string>, adv: Record<string, number | string | boolean> }}
+ */
+export const draftFieldsForConfigValues = (values, mode, adv, trackOptions = {}) => {
+  const { form, adv: advFields } = draftSettingsForConfigValues(values, mode, adv, trackOptions);
+  if (Object.values(form).some((value) => typeof value !== 'string')) throw unknownConfigPath();
+  return { form: /** @type {Record<string, string>} */ (form), adv: advFields };
 };
 
 /**
