@@ -25,7 +25,8 @@ from ..core.record_metadata import (
     _write_coord_map,
 )
 from ..exceptions import ValidationError
-from ..crop_genbank import check_start_end_coords, crop_and_shift_features
+from ..core.sequence import FivePrimeCut
+from ..crop_genbank import check_start_end_coords, crop_and_shift_features, five_prime_cut
 from ..layout.record_transform import detected_topology, drawn_circular
 from .record_select import RecordSelector, record_index_number, reverse_records
 from .record_sequences import sequence_view, two_turns
@@ -387,6 +388,31 @@ def _two_turns(location: Location, length: int, window: tuple[int, int]) -> Loca
     return joined[0] if len(joined) == 1 else CompoundLocation(joined, operator=getattr(location, "operator", "join"))
 
 
+def _cropped_view(record: SeqRecord, spec: RegionSpec, *, circular: bool) -> tuple[SeqRecord, int, int]:
+    """The record a crop to ``spec`` cuts its features from, and the 0-based bounds of the crop on it: the record
+    itself, or for a span across the origin the record read twice round (``_origin_crossing_view``)."""
+
+    if spec.start > spec.end:
+        return _origin_crossing_view(record, spec, circular=circular)
+    return (record, *region_slice(len(record.seq), spec.start, spec.end, str(record.id)))
+
+
+def five_prime_cut_of_feature(
+    record: SeqRecord, spec: RegionSpec, feature_index: int, *, circular: bool = False,
+) -> FivePrimeCut:
+    """How the crop of ``record`` to ``spec`` cuts the feature whose source feature index is ``feature_index``, a
+    feature the crop keeps (``five_prime_cut``, as ``crop_record_to_region`` cuts it)."""
+
+    source, start_0, end_0 = _cropped_view(record, spec, circular=circular)
+    indexes = _feature_source_index_map(source.features)
+    for feature in source.features:
+        if indexes[id(feature)] == feature_index:
+            found = five_prime_cut(feature.location, start_0, end_0, record_length=len(source.seq))
+            if found is not None:
+                return found
+    raise ValueError(f"the crop {spec.raw} of {record.id} keeps no feature with source feature index {feature_index}")
+
+
 def _crop_record_to_region(
     record: SeqRecord,
     spec: RegionSpec,
@@ -396,11 +422,7 @@ def _crop_record_to_region(
 ) -> SeqRecord:
     source_length = len(record.seq)
     crosses_origin = spec.start > spec.end
-    source = record
-    if crosses_origin:
-        source, start_0, end_0 = _origin_crossing_view(record, spec, circular=circular)
-    else:
-        start_0, end_0 = region_slice(len(record.seq), spec.start, spec.end, str(record.id))
+    source, start_0, end_0 = _cropped_view(record, spec, circular=circular)
     coord_base, coord_step = _read_coord_map(record)
 
     if not crosses_origin and (start_0 != spec.start - 1 or end_0 != spec.end):
