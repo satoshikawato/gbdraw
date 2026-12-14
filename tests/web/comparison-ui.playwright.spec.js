@@ -1960,9 +1960,13 @@ test('unmatched uploaded table IDs show a notice that follows the Result through
   test.setTimeout(300000);
   const { hit, generateWithTable } = await prepareUploadedTablePair(page);
   const notice = page.getByTestId('comparison-id-notice');
-  const message = "Comparison between query record #1 'Co06A' and subject record #2 'Co06B': "
+  // The notice is worded by the Web from the warning's fields; the Session keeps Python's sentence.
+  const shown = "Comparison between query record #1 'Co06A' and subject record #2 'Co06B': "
     + "1 row uses sequence IDs that match no displayed record ('contig_A', 'contig_B'); "
     + 'this row is drawn on the records assigned by position.';
+  const message = "Comparison between query record #1 'Co06A' and subject record #2 'Co06B': "
+    + "1 row(s) use sequence IDs that match no displayed record ('contig_A', 'contig_B'); "
+    + 'these rows are drawn on the records assigned by position.';
 
   const matching = await generateWithTable(hit('Co06A', 'Co06B'), 'matching-ids.tsv');
   expect(matching.status, matching.errorCode).toBe('ok');
@@ -1972,7 +1976,7 @@ test('unmatched uploaded table IDs show a notice that follows the Result through
   expect(unrelated.status, unrelated.errorCode).toBe('ok');
   await expect(notice).toBeVisible();
   await expect(notice).toContainText('Comparison table rows were placed by position.');
-  await expect(notice).toContainText(message);
+  await expect(notice).toContainText(shown);
 
   await page.evaluate(() => { window.__GBDRAW_APP__.sessionTitle = 'unmatched-table-ids'; });
   const [saved] = await Promise.all([
@@ -1994,7 +1998,7 @@ test('unmatched uploaded table IDs show a notice that follows the Result through
   // Loading the saved Session restores the notice with its Result.
   await page.locator('input[accept*=".gbdraw"]').first().setInputFiles(await saved.path());
   await expect(notice).toBeVisible();
-  await expect(notice).toContainText(message);
+  await expect(notice).toContainText(shown);
 });
 
 test('mobile layout has no overflow, fixed-action overlap, or semantic tab-order drift', async ({ page }) => {
