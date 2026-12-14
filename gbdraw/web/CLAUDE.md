@@ -1332,8 +1332,15 @@ request boundary instead of duplicating it in configuration and session modules.
 `tools/prepare_interactive_gallery_assets.py::EXAMPLES` is the public example
 inventory. `gbdraw/web/gallery/examples.json`, session artifacts, source/example
 SVGs, thumbnails, and `artifact-manifest.json` are generated projections.
-`tools/refresh_gallery_sessions.py` is the supported unfiltered owner command;
-hosted builders verify these checked-in bytes and do not regenerate them.
+`tools/refresh_gallery_sessions.py` is the supported unfiltered owner command.
+Git holds `examples.json` and `artifact-manifest.json`; the files under
+`gallery/sessions/`, `gallery/examples/`, `gallery/sources/`, and
+`gallery/media/` are assets of the `gallery-assets` Release that the manifest
+names by content
+([Files kept in Releases](../../CONTRIBUTING.md#files-kept-in-releases)).
+After a regeneration, run `python tools/test_data.py upload` and commit the
+manifest. Hosted builders check the manifest and the files git holds, carry no
+Release file, and do not regenerate the outputs.
 
 `gbdraw/web/gallery/index.html` reads `gbdraw/web/gallery/examples.json`.
 Tutorial instructions live under
