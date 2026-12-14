@@ -158,6 +158,17 @@ class FakeSvgElement {
     return child;
   }
 
+  // `child` placed before `reference` (at the end when it is null), as the DOM does.
+  insertBefore(child, reference) {
+    if (reference === null) return this.appendChild(child);
+    this.appendChild(child);
+    for (const list of [this.children, this.childNodes]) {
+      list.pop();
+      list.splice(list.indexOf(reference), 0, child);
+    }
+    return child;
+  }
+
   // A copy of the element, with copies of its children and text runs when `deep`, as the DOM's.
   cloneNode(deep = false) {
     const copy = new FakeSvgElement(`<${this.tagName}>`);
@@ -265,6 +276,17 @@ class FakeSvgRoot extends FakeSvgElement {
     }
   }
 }
+
+// The element and its descendants as markup written from the tree, with the changes made to it since it was
+// parsed. The serializer `installFakeSvgDom` installs returns the parsed text unchanged; a test that reads what
+// an admission changed in a Result serializes with this one. Attribute values are held decoded (as DOMParser
+// gives them), so they are encoded again here; text runs are held as parsed.
+const quoteAttribute = (value) => String(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+export const serializeFakeSvgTree = (node) => {
+  if (typeof node === 'string') return node;
+  const attributes = [...node.attributes].map(([name, value]) => ` ${name}="${quoteAttribute(value)}"`).join('');
+  return `<${node.tagName}${attributes}>${node.childNodes.map(serializeFakeSvgTree).join('')}</${node.tagName}>`;
+};
 
 export const installFakeSvgDom = () => {
   globalThis.DOMParser = class {

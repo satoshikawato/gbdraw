@@ -242,8 +242,13 @@ const text = (value) => String(value ?? '').trim();
 /** @typedef {SvgAdmissionRuntime & { mutationPlan: SvgMutationPlan }} CurrentSessionAdmissionOptions */
 
 /**
+ * `ruleRowRekeys`: the rows of the Legend whose edits Python's conversion of a
+ * Session 27-39 moved to the ids of their rules; each Result's rows move with
+ * them after `transformSvg` (`rekeySavedRuleRows`, as a current Session's
+ * Results do in `createSavedResultPlan`).
  * @typedef {SvgAdmissionRuntime & {
- *   transformSvg?: SvgResultTransform | null
+ *   transformSvg?: SvgResultTransform | null,
+ *   ruleRowRekeys?: readonly LegendRuleRowRekey[]
  * }} LegacyImportAdmissionOptions
  */
 
@@ -2169,13 +2174,20 @@ export const admitLegacyImportedResults = (
     sanitizer = globalThis.DOMPurify || globalThis.window?.DOMPurify,
     parser = globalThis.DOMParser || globalThis.window?.DOMParser,
     transformSvg = null,
-    selectedFeatureTypes = null
+    selectedFeatureTypes = null,
+    ruleRowRekeys = []
   } = {}
 ) => {
   const { results, sourceClass } = requireSource(
     source,
     SVG_RESULT_SOURCE_CLASSES.LEGACY_IMPORT
   );
+  // The normalization first, then the move of the rows, as `createSavedResultPlan` orders them.
+  /** @type {SvgResultTransform | null} */
+  const transform = ruleRowRekeys.length === 0 ? transformSvg : (svg, context) => {
+    if (typeof transformSvg === 'function') transformSvg(svg, context);
+    rekeySavedRuleRows(svg, ruleRowRekeys);
+  };
   const featureTypes = resultFeatureTypes(selectedFeatureTypes);
   recordSessionLifecycleEvent('svg.admission-started', {
     phase: sourceClass,
@@ -2184,7 +2196,7 @@ export const admitLegacyImportedResults = (
   const admitted = results.map((result, resultIndex) => ingestSvgResult(result, {
     sanitizer,
     parser,
-    transformSvg,
+    transformSvg: transform,
     sourceClass,
     resultIndex,
     selectedFeatureTypes: featureTypes

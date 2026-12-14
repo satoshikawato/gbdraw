@@ -8687,14 +8687,17 @@ const importSessionDocument = async (e, options = {}) => {
         slice: drawingDraftPartOf(entry), at: draftPartAt(entry.mode, drawingSetPath(index))
       }));
     }
+    // Load moved a Session 46-50's rule rows (`readSessionImportParts`), Python's conversion a Session 27-44's
+    // (`ruleRowRekeys` of its reply, OV-4380).
+    const loadedRuleRowRekeys = legacyRead ? legacyRead.upgrade.ruleRowRekeys : preflight.ruleRowRekeys;
     /**
-     * The rows of each Session 46-50 drawing's Legend that Load moved to the
-     * ids of their rules (`readSessionImportParts`), by drawing ID: those of
-     * the mode slice the drawing's draft part is.
+     * The rows of each Session 27-50 drawing's Legend whose edits moved to the
+     * ids of their rules, by drawing ID: those of the mode slice the drawing's
+     * draft part is.
      * @type {Map<DrawingId, readonly LegendRuleRowRekey[]>}
      */
     const ruleRowRekeys = new Map((upgraded?.drawings ?? []).map((entry) => [
-      /** @type {DrawingId} */ (entry.id), preflight.ruleRowRekeys.filter((rekey) => rekey.slice === entry.mode)
+      /** @type {DrawingId} */ (entry.id), loadedRuleRowRekeys.filter((rekey) => rekey.slice === entry.mode)
     ]));
     /** @param {DrawingId} drawingId */
     const ruleRowRekeysOf = (drawingId) => ruleRowRekeys.get(drawingId) ?? [];
@@ -8876,7 +8879,7 @@ const importSessionDocument = async (e, options = {}) => {
         })
       : admittedOrUncomposed('', () => admitLegacyImportedResults(
           createLegacyImportResultSource(logicalImportedResults),
-          { transformSvg: transformRestoredSessionSvg, selectedFeatureTypes }
+          { transformSvg: transformRestoredSessionSvg, selectedFeatureTypes, ruleRowRekeys: ruleRowRekeysOf(committedSetDrawingId) }
         ));
     recordSessionLifecycleEvent('svg-admission-end');
     /** @type {DiagramMode} The mode of the drawing the Load opens. */
