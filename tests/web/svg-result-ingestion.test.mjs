@@ -1960,6 +1960,62 @@ test('Load records the saved rows\' label source texts on their labels', () => {
   assert.deepEqual(createSavedResultPlan(results, null, null), createEmptySvgMutationPlan(1));
 });
 
+// D-71 (a): a Result Python drew before D-66 may hold a Default color in a
+// spelling only CairoSVG reads, which a browser drops (the part draws in the
+// inherited paint, black). Load writes such a paint in the spelling a browser
+// draws (`browserColorSpelling`) and leaves the records of Python's paint as
+// saved, so a color set back returns in that spelling. A Result without such a
+// paint, a record's value included, is admitted as saved.
+test('Load writes a paint only CairoSVG reads in the spelling a browser draws and keeps the records as saved (D-71)', () => {
+  const content = '<svg><path id="f0001" data-gbdraw-feature-id="f0001" data-gbdraw-feature-part="block"'
+    + ' data-gbdraw-record-index="0" fill="rgb(50%, 128, 128)" stroke="rgba(50%, 128, 128, 50%)" stroke-width="2.0"></path>'
+    + '<path id="f0002" fill="rgb(128, 128, 128)" stroke="RGB(50%,50%,50%)"></path>'
+    + '<g id="legend"><g id="feature_legend"><g data-legend-key="CDS"><path fill="#ff0000" data-gbdraw-base-fill="rgb(50%, 128, 128)"></path>'
+    + '<text>CDS</text></g></g></g></svg>';
+  const results = [{ name: 'diagram.svg', content }];
+  const plan = createSavedResultPlan(results, null, null);
+  assert.equal(plan.kind, 'MUTATING');
+  const svg = parseSvgText(content);
+  const { callerTransforms } = plan.operationsByResult[0];
+  assert.deepEqual(callerTransforms.map((transform) => transform(svg)), [true]);
+  const part = svg.querySelector('#f0001');
+  const swatch = svg.querySelector('g[data-legend-key]').children[0];
+  assert.deepEqual([part.getAttribute('fill'), part.getAttribute('stroke'), part.getAttribute('stroke-width')],
+    ['rgb(127.5, 128, 128)', 'rgba(127.5, 128, 128, 0.5)', '2.0']);
+  assert.deepEqual(['fill', 'stroke'].map((name) => svg.querySelector('#f0002').getAttribute(name)),
+    ['rgb(128, 128, 128)', 'RGB(50%,50%,50%)'], 'a paint a browser draws stays as written');
+  assert.deepEqual([swatch.getAttribute('fill'), swatch.getAttribute('data-gbdraw-base-fill')], ['#ff0000', 'rgb(50%, 128, 128)'],
+    'the edit and the record of Python\'s paint stay as saved');
+  assert.deepEqual(callerTransforms.map((transform) => transform(svg)), [false]);
+
+  // The Legend color set back to the color Python's numbers name.
+  const { admission } = currentFixture();
+  reconcileMountedResult(svg, compileDirectEditorMutationPlan({
+    catalogAdmission: admission,
+    legendEntries: [{ caption: 'CDS', originalCaption: 'CDS', color: '#808080' }],
+    legendColorOverrides: { CDS: '#808080' },
+    originalLegendOrder: ['CDS']
+  }).operationsByResult[0]);
+  assert.equal(serializeNode(swatch), '<path fill="rgb(127.5, 128, 128)"></path>');
+
+  for (const kept of [
+    '<svg><path fill="rgb(128, 128, 128)" stroke="rgba(50%, 50%, 50%, 0.5)"></path></svg>',
+    '<svg><path fill="#ff0000" data-gbdraw-base-fill="rgb(50%, 128, 128)" data-gbdraw-base-stroke="rgb(50%, 128, 128)"></path></svg>'
+  ]) {
+    assert.deepEqual(createSavedResultPlan([{ name: 'diagram.svg', content: kept }], null, null), createEmptySvgMutationPlan(1), kept);
+  }
+
+  // A Session older than 40 saved no catalog: its Results are admitted without one, and read the same way.
+  const textParser = class { parseFromString(text) { return { documentElement: parseSvgText(text) }; } };
+  const [legacy] = admitLegacyImportedResults(createLegacyImportResultSource(results), {
+    sanitizer: { sanitize: (value) => value }, parser: textParser
+  });
+  const admitted = parseSvgText(getCommittedSvgContent(legacy));
+  assert.deepEqual(['fill', 'stroke'].map((name) => admitted.querySelector('#f0001').getAttribute(name)),
+    ['rgb(127.5, 128, 128)', 'rgba(127.5, 128, 128, 0.5)']);
+  assert.equal(admitted.querySelector('g[data-legend-key]').children[0].getAttribute('data-gbdraw-base-fill'), 'rgb(50%, 128, 128)');
+});
+
 // D-19: a build of first-parent main drew a color rule's row under its key
 // (`Complex IV [#ffe700]`) and wrote no `data-legend-name`
 // (tests/fixtures/sessions/rule-captions-with-color-id.provenance.json). Load

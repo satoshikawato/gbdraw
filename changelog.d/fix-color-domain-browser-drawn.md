@@ -13,7 +13,8 @@
   depth track color, a configuration color (from a config file or a config
   override), and the default colors of the Python API. In the Web app, a live
   edit to such a color draws at once, and a feature in such a color keeps it when
-  another color is edited.
+  another color is edited. A Session saved with a figure drawn in such a color by an
+  older gbdraw now shows that color when loaded in the Web app, without Generate.
 - Fixed: PNG, PDF, EPS, and PS export draw `hsl()` and `hsla()` colors, the
   `rgb(1 2 3 / 50%)` syntax, and the alpha of `#RGBA` and `#RRGGBBAA` colors as the
   SVG does; before, `hsl()` drew black, the alpha was dropped, and the
