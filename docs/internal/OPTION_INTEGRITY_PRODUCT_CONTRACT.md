@@ -17107,6 +17107,87 @@ Owner `satoshikawato`:
   that implement it follow in later pull requests that cite `PD-OI-2356`; until
   they merge, the Web still behaves as the narrowed terms said.
 
+### PD-OI-2224: A corner Legend keeps its corner's height and moves only sideways
+
+- Concern key: `legend.corner-keeps-height`
+- Scenario revision: `1`
+- Supersedes: none. No earlier record decides where a corner Legend goes when
+  its corner is occupied; its receipt's May retire retires only the vertical
+  moves of a corner Legend. It keeps the user offset rule of `PD-OI-052`.
+- Status: `ACCEPTED`
+- Selected outcome: `A / KEEP-CORNER-HEIGHT-SLIDE-SIDEWAYS`
+- Normative outcome: exactly the complete approved `PRODUCT_DECISION` receipt
+  and its nine-field JSON representation below.
+- Decision source: its Revision #2224 entry below. The receipt and JSON below
+  reproduce all nine fields of the approved receipt without translation or
+  additional terms. The runtime that implements it merges with it (static
+  Product Contract co-change); this record supplies no runtime acceptance
+  evidence.
+- Receipt SHA-256 (UTF-8, excluding the final newline):
+  `174806c4160966c94f31085e03bb41590048a8f46c4f92009d285aae848ef666`.
+
+```text
+PRODUCT_DECISION
+Concern: legend.corner-keeps-height
+Scenario revision: 1
+Choice: A / KEEP-CORNER-HEIGHT-SLIDE-SIDEWAYS
+Rationale: Circular の図で凡例を隅（upper_left・upper_right・lower_left・lower_right）に置くと、隅が環や feature の名前でふさがっているとき、今は凡例を上下にずらすか、円の上・下に出してキャンバスを縦に広げる（gbdraw の試験用ゲノム 8 つで作った実際の図 464 枚中 96 枚、トラック配置 4 種と 4 隅のすべてで起き、最大 156 px）。凡例が設定した高さから上下に動くのは誤りで、横に動くのはよい（Owner 2026-12-13「そもそもラベルが設定した高さから垂直方向に動くのはダメでしょ。」、2026-12-14「横に動くのはいいけど縦にずらしたら意味ないじゃん」「横位置はいいけど縦がズレるのはダメでしょ」。ここでのラベルは凡例を指す）。隅の凡例は、どのトラック配置でも隅の高さを保ち、横にだけ動く。隅の高さとは、上の隅では凡例の上端が、下の隅では凡例の下端が、円の図（環・名前・中央の定義文を含む範囲）の上端・下端にそろう高さをいう。
+Must preserve: 凡例は環・名前・定義文など図の内容に重ならない（今と同じ）。隅が空いていれば凡例は隅に置く（今と同じ）。隅が空いていないときは、隅の高さのまま、まず隅の側の空いた所へ横にずらし、なければ同じ高さにある避ける領域を越えるのに要るだけ外へ出して、キャンバスを横に広げる。トラック配置（tuckin・middle・spreadout、鎖を分けた表示を含む）、名前の有無、題の有無にかかわらず、隅の凡例は隅の高さに置く。left・right・top・bottom に置く凡例と題の置き方は変えない。CLI・Python API・Web（凡例を動かしたとき、Load、Generate）で同じ位置にする。手で動かした凡例のずれは今までどおり新しい自動の位置に 1 回足す（PD-OI-052）。Linear の図は変えない。
+May retire: 隅の凡例を隅の高さから上下にずらす動作と、隅の凡例を円の上・下に出してキャンバスを縦に広げる動作だけ。
+Accepted residual risk: 隅に入らない凡例のある図では、キャンバスが縦ではなく横に広がる（gbdraw の試験用ゲノム 8 つで作った実際の図のうち、今は凡例が上下に動く 96 枚で横に最大 158 px 広く縦に最大 156 px 低くなり、今は凡例だけの列を作る 40 枚で横に最大 154 px 狭くなる）。凡例が隅から横に離れて置かれる図がある。無作為に作った極端な例では、キャンバスの面積が最大 2.37 倍になる。凡例の位置が変わる参照図・Gallery・ドキュメント図は作り直す。
+Owner: satoshikawato
+Decision date: 2026-12-14
+```
+
+```json
+{
+  "concern": "legend.corner-keeps-height",
+  "scenarioRevision": 1,
+  "choice": "A / KEEP-CORNER-HEIGHT-SLIDE-SIDEWAYS",
+  "rationale": "Circular の図で凡例を隅（upper_left・upper_right・lower_left・lower_right）に置くと、隅が環や feature の名前でふさがっているとき、今は凡例を上下にずらすか、円の上・下に出してキャンバスを縦に広げる（gbdraw の試験用ゲノム 8 つで作った実際の図 464 枚中 96 枚、トラック配置 4 種と 4 隅のすべてで起き、最大 156 px）。凡例が設定した高さから上下に動くのは誤りで、横に動くのはよい（Owner 2026-12-13「そもそもラベルが設定した高さから垂直方向に動くのはダメでしょ。」、2026-12-14「横に動くのはいいけど縦にずらしたら意味ないじゃん」「横位置はいいけど縦がズレるのはダメでしょ」。ここでのラベルは凡例を指す）。隅の凡例は、どのトラック配置でも隅の高さを保ち、横にだけ動く。隅の高さとは、上の隅では凡例の上端が、下の隅では凡例の下端が、円の図（環・名前・中央の定義文を含む範囲）の上端・下端にそろう高さをいう。",
+  "mustPreserve": "凡例は環・名前・定義文など図の内容に重ならない（今と同じ）。隅が空いていれば凡例は隅に置く（今と同じ）。隅が空いていないときは、隅の高さのまま、まず隅の側の空いた所へ横にずらし、なければ同じ高さにある避ける領域を越えるのに要るだけ外へ出して、キャンバスを横に広げる。トラック配置（tuckin・middle・spreadout、鎖を分けた表示を含む）、名前の有無、題の有無にかかわらず、隅の凡例は隅の高さに置く。left・right・top・bottom に置く凡例と題の置き方は変えない。CLI・Python API・Web（凡例を動かしたとき、Load、Generate）で同じ位置にする。手で動かした凡例のずれは今までどおり新しい自動の位置に 1 回足す（PD-OI-052）。Linear の図は変えない。",
+  "mayRetire": "隅の凡例を隅の高さから上下にずらす動作と、隅の凡例を円の上・下に出してキャンバスを縦に広げる動作だけ。",
+  "acceptedResidualRisk": "隅に入らない凡例のある図では、キャンバスが縦ではなく横に広がる（gbdraw の試験用ゲノム 8 つで作った実際の図のうち、今は凡例が上下に動く 96 枚で横に最大 158 px 広く縦に最大 156 px 低くなり、今は凡例だけの列を作る 40 枚で横に最大 154 px 狭くなる）。凡例が隅から横に離れて置かれる図がある。無作為に作った極端な例では、キャンバスの面積が最大 2.37 倍になる。凡例の位置が変わる参照図・Gallery・ドキュメント図は作り直す。",
+  "owner": "satoshikawato",
+  "decisionDate": "2026-12-14"
+}
+```
+
+#### Revision #2224
+
+`PD-OI-2224` is added (`A / KEEP-CORNER-HEIGHT-SLIDE-SIDEWAYS`, concern
+`legend.corner-keeps-height`). It comes from the Product Decision Owner
+`satoshikawato`'s words to the Claude Code session `779a0224`, sent from the
+session board to that session's own input:
+
+- Rule (`2026-12-14`, 13:47 JST). Looking at figures of a corner Legend that
+  its occupied corner moved, the Owner wrote
+  「"spreadout, upper_left"でlegendの位置が下がってるのはダメでしょ。横に動くのはいいけど縦にずらしたら意味ないじゃん」,
+  then, of the middle track with a lower_left Legend,
+  「middle, lower_leftもラベルもっと右にずらせるでしょ。」 (13:47),
+  「middle, lower_leftはこれでいいや。」 (13:48) and
+  「middle, lower_left、やっぱりこれラベル下に下がってるじゃん。横位置はいいけど縦がズレるのはダメでしょ」 (13:48):
+  a corner Legend does not move vertically off its corner's height; a
+  horizontal move is fine.
+- Choice and receipt (`2026-12-14`). The session then asked
+  「Q1（OV-4310：Circular の図で隅に置いた凡例を、設定した高さのまま横に動かす直し方。残る選択は A と B）」,
+  with A (slide sideways into free room on the corner's side, else move out
+  only as far as the obstacles at that height need, and grow the canvas
+  sideways; recommended) and B (move straight out from the corner, never
+  narrower than before), with Before/After figures of both, and showed the
+  complete receipt above as 「受領文 2（直す PR と一緒に、新しい記録として入れる全文。Q1=A のとき）」,
+  with `Decision date: <approval date>`, to the answer template
+  「Q1=A 受領文1=承認 受領文2=承認」. The Owner answered 「推奨通り」 (14:03
+  JST), which chose A and approved the receipt; its Decision date is the date
+  of that answer.
+- The shown text's SHA-256 (of the file as shown, with its final newline) is
+  `5de676ae678e9cf313e2e6728f2f9fdab47f4ee74bf9df60022d238943751246`; the recorded text, with the approval date
+  `2026-12-14` filled in, has `174806c4160966c94f31085e03bb41590048a8f46c4f92009d285aae848ef666` (excluding the final newline). No
+  other record is amended.
+- This change is a static Product Contract co-change: the runtime and tests
+  that implement it are in the same pull request, and the Review is
+  `REQUIRED`.
+
 ## Acceptance contract catalog
 
 | Contract | Required meaning |
