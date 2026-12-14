@@ -48,9 +48,11 @@ from gbdraw.diagrams.linear.assemble import _sync_legend_table_for_linear_slots
 from gbdraw.legend.table import (
     FeatureLegendRows,
     LegendRuleRow,
+    LegendRowEdits,
     LegendTable,
     _generated_legend_rows,
     _solid_legend_entry,
+    apply_legend_row_edits,
     legend_swatch,
     prepare_legend_table,
     rule_row_id,
@@ -528,24 +530,27 @@ def python_joined_rows(case: dict) -> dict[str, list]:
     feature is in (rows of one name and one swatch are one row, ``LegendTable``), else None; and ``rows``, each
     row's [key, name, kind of the first source joined into it ("rule", "type"; "track" when none)] in Legend order.
 
-    The table is ``prepare_legend_table``'s; a source's row is the one of its name and swatch (``legend_swatch``)."""
+    The table is the one Python draws: ``prepare_legend_table``'s, with no edit applied (``apply_legend_row_edits``,
+    whose last step joins the shown rows of one name and one swatch; rule rows are never joined before it). A
+    source's row is the shown row of its name and swatch (``legend_swatch``); a rule row's key is its rule's id
+    (``rule_row_id``)."""
     palette = case["palette"]
     block_stroke = tuple(case["block_stroke"])
     rules = [tuple(rule) for rule in case["rules"]]
-    drawn = [(feature_type, None if winner is None else rules[winner][1:]) for feature_type, winner in case["drawn"]]
+    drawn = [(feature_type, None if winner is None else rules[winner]) for feature_type, winner in case["drawn"]]
     feature_rows = FeatureLegendRows.of(rules, drawn, palette)
     default_colors = pd.DataFrame(list(palette.items()), columns=["feature_type", "color"])
     gc = GcContentLegendSource("GC", SeriesPaint(*(case["gc"] or ("#000000", "none", 0)), 1.0, None, None))
     skew = GcSkewLegendSource("GC", SeriesPaint("#000000", "none", 0, 1.0, None, None))
     source = FeatureLegendSource(
-        color_table=pd.DataFrame(rules, columns=["feature_type", "caption", "color"]) if rules else None,
+        color_table=pd.DataFrame(rules, columns=["feature_type", "caption", "color", "qualifier_key", "value"]) if rules else None,
         default_colors=default_colors, block_stroke_color=block_stroke[0], block_stroke_width=block_stroke[1],
         selected_features=feature_rows.present, feature_visibility_rules=None, specific_color_rules={},
         default_color_map=palette, record_features=())
-    table = prepare_legend_table(
+    table = apply_legend_row_edits(prepare_legend_table(
         gc, skew, source, list(feature_rows.present), used_color_rules=set(feature_rows.used or ()),
         default_used_features=set(feature_rows.default_types), show_gc=case["gc"] is not None, show_skew=False,
-        show_depth=False)
+        show_depth=False), LegendRowEdits())
     names = table.names()
     generated = _generated_legend_rows(
         feature_rows, default_colors, gc=gc, skew=skew, depth=None, show_gc=False, show_skew=False,

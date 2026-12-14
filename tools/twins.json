@@ -172,6 +172,7 @@
         "gbdraw/legend/table.py:FeatureLegendRows",
         "gbdraw/legend/table.py:prepare_legend_table",
         "gbdraw/legend/table.py:LegendTable",
+        "gbdraw/legend/table.py:apply_legend_row_edits",
         "gbdraw/legend/table.py:rule_row_id",
         "gbdraw/features/colors.py:rule_selector_id",
         "gbdraw/features/colors.py:color_rule_row_id"
@@ -182,6 +183,7 @@
         "gbdraw/web/js/services/specific-color-rules.js:isTrackLegendKey",
         "gbdraw/web/js/services/specific-color-rules.js:featureLegendRows",
         "gbdraw/web/js/services/specific-color-rules.js:tableLegendRows",
+        "gbdraw/web/js/services/legend-row-names.js:legendRowIdentity",
         "gbdraw/web/js/services/specific-color-rules.js:ruleRowId"
       ],
       "vector": "tests/fixtures/legend_generated_rows.json",
