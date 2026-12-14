@@ -4045,14 +4045,14 @@
                                     >
                                         <legend class="sr-only">{{ comparisonPairLabel(pair.queryIndex + 1, pair.subjectIndex + 1) }} {{ thenText(linearComparisonRecordLabel(pair.queryUid), linearComparisonRecordLabel(pair.subjectUid)) }}</legend>
                                         <div class="min-w-0 text-[10px] text-slate-700" aria-hidden="true" data-linear-comparison-pair-names>
-                                            <div class="min-w-0"><record-name :prefix="`#${pair.queryIndex + 1}`" v-bind="linearComparisonRecordName(pair.queryUid)"></record-name></div>
-                                            <div class="min-w-0"><record-name :prefix="`${thenArrow()} #${pair.subjectIndex + 1}`" v-bind="linearComparisonRecordName(pair.subjectUid)"></record-name></div>
+                                            <div class="min-w-0"><record-name :prefix="`#${pair.queryIndex + 1}`" v-bind="linearComparisonRecordName(pair.queryUid)" :cut-id="`cut-pair-query-${encodeURIComponent(pair.edgeKey)}`"></record-name></div>
+                                            <div class="min-w-0"><record-name :prefix="`${thenArrow()} #${pair.subjectIndex + 1}`" v-bind="linearComparisonRecordName(pair.subjectUid)" :cut-id="`cut-pair-subject-${encodeURIComponent(pair.edgeKey)}`"></record-name></div>
                                         </div>
                                         <p v-if="linearComparisonUi.pairIssueText[pair.edgeKey]" data-linear-comparison-pair-issue class="text-[10px] font-semibold text-red-700">{{ linearComparisonUi.pairIssueText[pair.edgeKey] }}</p>
                                         <div class="linear-pair-source" data-comparison-focus="pair-row">
-                                            <label :class="pair.source === 'none' ? 'is-active' : ''"><input type="radio" :name="`linear-gap-${pair.edgeKey}`" :checked="pair.source === 'none'" @change="setLinearComparisonGapAction(pair.edgeKey, 'none')" class="linear-pair-source-input" :disabled="!semanticMutationAvailable"> {{ t('No comparison') }}</label>
-                                            <label :class="pair.source === 'losat' ? 'is-active' : ''"><input type="radio" :name="`linear-gap-${pair.edgeKey}`" :checked="pair.source === 'losat'" @change="setLinearComparisonGapAction(pair.edgeKey, 'losat')" class="linear-pair-source-input" :disabled="!semanticMutationAvailable"> {{ t('Run LOSAT') }}</label>
-                                            <label :class="pair.source === 'upload' ? 'is-active' : ''"><input type="radio" :name="`linear-gap-${pair.edgeKey}`" :checked="pair.source === 'upload'" @change="setLinearComparisonGapAction(pair.edgeKey, 'upload')" class="linear-pair-source-input" :disabled="!semanticMutationAvailable"> {{ t('Upload BLAST TSV') }}</label>
+                                            <label :class="pair.source === 'none' ? 'is-active' : ''"><input type="radio" :name="`linear-gap-${pair.edgeKey}`" :checked="pair.source === 'none'" @change="setLinearComparisonGapAction(pair.edgeKey, 'none')" class="linear-pair-source-input" :aria-describedby="`cut-pair-query-${encodeURIComponent(pair.edgeKey)} cut-pair-subject-${encodeURIComponent(pair.edgeKey)}`" :disabled="!semanticMutationAvailable"> {{ t('No comparison') }}</label>
+                                            <label :class="pair.source === 'losat' ? 'is-active' : ''"><input type="radio" :name="`linear-gap-${pair.edgeKey}`" :checked="pair.source === 'losat'" @change="setLinearComparisonGapAction(pair.edgeKey, 'losat')" class="linear-pair-source-input" :aria-describedby="`cut-pair-query-${encodeURIComponent(pair.edgeKey)} cut-pair-subject-${encodeURIComponent(pair.edgeKey)}`" :disabled="!semanticMutationAvailable"> {{ t('Run LOSAT') }}</label>
+                                            <label :class="pair.source === 'upload' ? 'is-active' : ''"><input type="radio" :name="`linear-gap-${pair.edgeKey}`" :checked="pair.source === 'upload'" @change="setLinearComparisonGapAction(pair.edgeKey, 'upload')" class="linear-pair-source-input" :aria-describedby="`cut-pair-query-${encodeURIComponent(pair.edgeKey)} cut-pair-subject-${encodeURIComponent(pair.edgeKey)}`" :disabled="!semanticMutationAvailable"> {{ t('Upload BLAST TSV') }}</label>
                                         </div>
                                         <div v-if="pair.source === 'upload'" class="min-w-0 space-y-1">
                                             <file-uploader
@@ -5906,7 +5906,7 @@
                                     <p v-if="linearLabelAutoDisclosure" class="text-[11px] text-slate-600" data-linear-label-auto-labels>{{ linearLabelAutoDisclosure }}</p>
                                     <div v-for="row in definitionLineStyleRows" :key="row.key" class="rounded border border-slate-200 bg-white px-2 py-1.5">
                                         <div class="flex flex-wrap items-center justify-between gap-2">
-                                            <span class="text-[10px] font-semibold text-slate-700">{{ row.label }}</span>
+                                            <span class="flex-1 text-[10px] font-semibold text-slate-700">{{ row.label }}</span>
                                             <label v-if="row.visibilityType === 'boolean'" class="option-label inline-flex items-center gap-1.5 text-[10px] text-slate-600 cursor-pointer select-none">
                                                 <input type="checkbox" v-model="adv[row.visibilityKey]" class="form-checkbox" :aria-label="t('{label} visibility', { label: row.label })" :disabled="!semanticMutationAvailable">
                                                 <span>{{ t('Show') }}</span>
@@ -9469,8 +9469,8 @@
                                                 :data-alignment-record-key="record.recordKey"
                                                 class="flex items-start gap-2 px-2 py-1">
                                                 <div class="min-w-0 flex-1">
-                                                    <div class="min-w-0 font-medium text-slate-700"><record-name :name="record.recordName" :detail="record.recordDetail"></record-name></div>
-                                                    <div class="truncate" tabindex="0" data-cut-text>{{ record.anchorLabel }} <span class="text-slate-500">· {{ record.rationaleLabel }}</span></div>
+                                                    <div class="min-w-0 font-medium text-slate-700"><record-name :name="record.recordName" :detail="record.recordDetail" :cut-id="`cut-alignment-record-${encodeURIComponent(record.recordKey)}`"></record-name></div>
+                                                    <div class="truncate" tabindex="0" data-cut-text :aria-describedby="`cut-alignment-record-${encodeURIComponent(record.recordKey)}`">{{ record.anchorLabel }} <span class="text-slate-500">· {{ record.rationaleLabel }}</span></div>
                                                 </div>
                                                 <span v-if="record.reversedFromSource"
                                                       class="shrink-0 rounded bg-indigo-100 px-1.5 py-0.5 font-bold text-indigo-700"
@@ -9921,11 +9921,11 @@
                 <li v-for="row in missingBlastTsvRows" :key="row.edgeKey" :data-missing-blast-tsv-row="row.edgeKey" class="flex min-w-0 items-center gap-2 px-2 py-1.5 text-sm">
                     <span class="min-w-0 flex-1">
                         <span class="block font-semibold text-slate-800">{{ row.label }}</span>
-                        <span v-if="row.queryUid" class="block min-w-0 text-xs text-slate-500"><record-name :prefix="`#${row.queryIndex + 1}`" v-bind="linearComparisonRecordName(row.queryUid)"></record-name></span>
-                        <span v-if="row.subjectUid" class="block min-w-0 text-xs text-slate-500"><record-name :prefix="`${thenArrow()} #${row.subjectIndex + 1}`" v-bind="linearComparisonRecordName(row.subjectUid)"></record-name></span>
+                        <span v-if="row.queryUid" class="block min-w-0 text-xs text-slate-500"><record-name :prefix="`#${row.queryIndex + 1}`" v-bind="linearComparisonRecordName(row.queryUid)" :cut-id="`cut-missing-blast-tsv-query-${encodeURIComponent(row.edgeKey)}`"></record-name></span>
+                        <span v-if="row.subjectUid" class="block min-w-0 text-xs text-slate-500"><record-name :prefix="`${thenArrow()} #${row.subjectIndex + 1}`" v-bind="linearComparisonRecordName(row.subjectUid)" :cut-id="`cut-missing-blast-tsv-subject-${encodeURIComponent(row.edgeKey)}`"></record-name></span>
                         <span dir="auto" class="block truncate text-xs" :class="row.missing ? 'text-red-700' : 'text-green-700'">{{ row.missing ? t('No file') : row.fileName }}</span>
                     </span>
-                    <button type="button" data-history-ignore :disabled="!semanticMutationAvailable" @click="chooseLinearComparisonPairFile(row.edgeKey)" :aria-label="t('Choose BLAST TSV for {name}', { name: row.label })" class="btn btn-secondary btn-sm shrink-0">{{ row.missing ? t('Choose file…') : t('Change…') }}</button>
+                    <button type="button" data-history-ignore :disabled="!semanticMutationAvailable" @click="chooseLinearComparisonPairFile(row.edgeKey)" :aria-describedby="[row.queryUid && `cut-missing-blast-tsv-query-${encodeURIComponent(row.edgeKey)}`, row.subjectUid && `cut-missing-blast-tsv-subject-${encodeURIComponent(row.edgeKey)}`].filter(Boolean).join(' ') || null" :aria-label="t('Choose BLAST TSV for {name}', { name: row.label })" class="btn btn-secondary btn-sm shrink-0">{{ row.missing ? t('Choose file…') : t('Change…') }}</button>
                 </li>
             </ul>
             <div class="mt-4 flex flex-wrap justify-end gap-2">

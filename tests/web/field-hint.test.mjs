@@ -385,3 +385,21 @@ test('every automatic-value field in the page takes its hint\'s width', async ()
   const fixed = fields.filter((field) => !/\sv-hint-width[\s>]/.test(field));
   assert.deepEqual(fixed, []);
 });
+
+// A record name (`<record-name>` in index.html) is user content that may end with an ellipsis: it shows whole on the
+// keyboard focus of its row, from the focusable summary that holds it or from the row's control that names its
+// `cut-id` in aria-describedby (the comparison pair's radios, the alignment inspector's focusable line, the missing
+// BLAST TSV dialog's file button, the record layout's row field).
+test('every record name in the page shows whole on keyboard focus of its row', async () => {
+  const { readFileSync } = await import('node:fs');
+  const page = readFileSync(new URL('../../gbdraw/web/index.html', import.meta.url), 'utf8');
+  const described = [...page.matchAll(/\s:?aria-describedby="([^"]*)"/g)].map((match) => match[1]);
+  const names = [...page.matchAll(/<record-name\s(?:[^>"']|"[^"]*"|'[^']*')*>/g)];
+  assert.ok(names.length > 0);
+  const unreached = names.filter((match) => {
+    if (page.lastIndexOf('<summary', match.index) > page.lastIndexOf('</summary>', match.index)) return false;
+    const id = /\s:cut-id="`([^`"]+)`"/.exec(match[0]);
+    return !id || !described.some((value) => value.includes(id[1]));
+  }).map((match) => match[0]);
+  assert.deepEqual(unreached, []);
+});

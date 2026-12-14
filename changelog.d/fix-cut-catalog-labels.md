@@ -2,9 +2,10 @@
   toggle and the header's "Untitled session" title now show their whole text in every interface language; where they
   need more room, their row wraps instead of cutting or overlapping the text.
 - Fixed: in the Web app, a Session title too long for the header's button, or a list showing a value wider than the list,
-  now shows its whole text in a tooltip on pointer and on keyboard focus. A file name, record ID, query, track ID, group
-  name or other name from your files that ends with an ellipsis shows whole in the same tooltip on pointer, and on keyboard
-  focus of its row or of a checkbox, field or button in that row, which screen readers now read together with the name.
+  now shows its whole text in a tooltip on pointer and on keyboard focus. Many file names, record IDs, queries, track
+  IDs, group names and other names from your files that end with an ellipsis now show whole in the same tooltip on
+  pointer, and on keyboard focus of their row or of a checkbox, radio button, field or button in that row, which screen
+  readers now read together with the name.
   The tooltip takes more width for a long name, without leaving the window, and a name with no space or hyphen that is
   still too long wraps inside the tooltip instead of running past its edge.
 - Fixed: in the Web app, the Preset scheme, Record size mode, title Position, Label rendering and color mode menus show
@@ -31,8 +32,11 @@
   list, so each option shows whole, wrapping at its words, in every interface language. The automatic value of a track
   slot that varies by record reads shorter in German, Spanish, French, Italian, Thai and Vietnamese.
 - Fixed: in the Web app's Linear settings, the Accession and Length / Coordinates visibility lists show their chosen
-  option whole in every interface language, moving under their name where the row cannot hold both. A Depth series'
-  Negative color shows Default or Custom whole, on a line of its own where needed. A Depth series' name and a record
-  name in the record rows that end with an ellipsis show whole in the tooltip on pointer and on keyboard focus.
+  option whole in every interface language: the name wraps at its words first, and the list moves under it only where
+  the row cannot hold both. A record name in the record rows that ends with an ellipsis shows whole in the tooltip on
+  pointer and on keyboard focus.
+- Fixed: in the Web app's Depth series settings (Circular and Linear), a series' Negative color shows Default or Custom
+  whole, on a line of its own where needed, and a series' name that ends with an ellipsis shows whole in the tooltip on
+  pointer and on keyboard focus.
 - Changed: in the Web app's Linear settings, the record list's automatic option reads Auto instead of "Automatic (no
   explicit selector)", so it shows whole in every interface language.

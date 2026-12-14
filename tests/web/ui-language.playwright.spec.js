@@ -900,6 +900,22 @@ test('no shown catalog text is cut, and a cut user text shows whole, in every la
     }
   }
   expect(cut).toEqual([]);
+  // A visibility row's name wraps at its words before its list leaves the name's line: in English at the narrowest
+  // sidebar (240 px) each list stays beside its name, as before the lists took their option's width.
+  await menu(page).selectOption('en');
+  await expect.poll(() => pageLanguage(page)).toBe('en');
+  await evaluateWithRetainedPromise(page, async () => {
+    window.__GBDRAW_APP__.sidebarWidth = 240;
+    await window.Vue.nextTick();
+    await document.fonts.ready;
+  });
+  const rows = await page.locator('select[id^="linear-label-visibility-"]').evaluateAll((selects) => selects.map((select) => {
+    // The row is the select's nearest div; its first child is the name.
+    const name = /** @type {Element} */ (/** @type {Element} */ (select.closest('div')).firstElementChild).getBoundingClientRect();
+    return `${select.id} ${select.getBoundingClientRect().top < name.bottom ? 'beside' : 'under'} its name`;
+  }));
+  expect(rows.length).toBeGreaterThan(0);
+  expect(rows.filter((row) => row.endsWith('under its name'))).toEqual([]);
 });
 
 // OV-4016: a user text cut with an ellipsis (a Session title too long for the header's button, a select's shown value)
