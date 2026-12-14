@@ -609,8 +609,9 @@ export const ActionMenu = {
     icon: { type: String, default: '' },
     title: { type: String, default: '' },
     ariaLabel: { type: String, default: '' },
-    // A class for the label, such as `truncate` where the label shrinks with an ellipsis.
-    labelClass: { type: String, default: '' },
+    // The label shrinks with an ellipsis (`truncate`), and the house tooltip (app/field-hint.js) shows it whole on
+    // pointer and on the summary's keyboard focus, so no title repeats it.
+    cutLabel: { type: Boolean, default: false },
     closeOnRun: { type: Boolean, default: false },
     /** @type {{ type: ArrayConstructor, default: () => (ActionMenuItem | ActionMenuSection)[] }} */
     items: { type: Array, default: () => [] }
@@ -668,8 +669,8 @@ export const ActionMenu = {
   },
   template: `
     <details ref="root" class="action-menu" data-nodrag="true" :aria-label="ariaLabel || null" @keydown="onKeydown">
-      <summary class="action-menu-toggle" :title="title || label" :aria-label="ariaLabel || null">
-        <i v-if="icon" :class="['ph', icon]" aria-hidden="true"></i><span :class="labelClass || null">{{ label }}</span>
+      <summary class="action-menu-toggle" :title="title || (cutLabel ? null : label)" :aria-label="ariaLabel || null">
+        <i v-if="icon" :class="['ph', icon]" aria-hidden="true"></i><span :class="cutLabel ? 'truncate' : null" :data-cut-text="cutLabel ? '' : null">{{ label }}</span>
         <i class="ph ph-caret-down action-menu-caret" aria-hidden="true"></i>
       </summary>
       <div class="action-menu-items">

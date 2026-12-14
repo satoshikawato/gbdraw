@@ -403,3 +403,73 @@ test('every record name in the page shows whole on keyboard focus of its row', a
   }).map((match) => match[0]);
   assert.deepEqual(unreached, []);
 });
+
+// The elements of a template that an ellipsis may cut (`truncate`, `text-ellipsis` or `line-clamp-<n>` in a class), each
+// with its line, its open tag, the open tags around it and the `{{ ... }}` values it shows. A value inside a
+// `data-cut-text` element within it counts as that element's own. Tags are read with their quoted attribute values
+// whole; void and self-closed tags hold nothing.
+const cutElements = (source) => {
+  const VOID = new Set(['input', 'img', 'br', 'hr', 'meta', 'link', 'source', 'col', 'area', 'base', 'wbr', 'embed', 'param', 'track']);
+  const CUT = /\b(?:truncate|text-ellipsis|line-clamp-\d+)\b/;
+  const marked = (tag) => /\s:?data-cut-text(?=[\s=>/])/.test(tag);
+  const stack = [];
+  const closed = [];
+  for (const match of source.matchAll(/<(\/?)([a-zA-Z][\w-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g)) {
+    const [tag, close, name] = match;
+    if (name === 'script' || name === 'style') continue;
+    if (close) {
+      const at = stack.map((element) => element.name).lastIndexOf(name);
+      if (at < 0) continue;
+      const [element] = stack.splice(at);
+      closed.push({ ...element, end: match.index });
+      continue;
+    }
+    const classes = [...tag.matchAll(/\s:?class="([^"]*)"/g)].map((part) => part[1]).join(' ');
+    const element = {
+      name, tag, start: match.index + tag.length, end: match.index + tag.length,
+      line: source.slice(0, match.index).split('\n').length, around: stack.map((open) => open.tag), cut: CUT.test(classes)
+    };
+    if (VOID.has(name) || tag.endsWith('/>')) closed.push(element);
+    else stack.push(element);
+  }
+  const markedRanges = closed.filter((element) => marked(element.tag));
+  return closed.filter((element) => element.cut).map((element) => {
+    let shown = source.slice(element.start, element.end);
+    for (const inner of markedRanges.filter((other) => other !== element && other.start > element.start && other.end <= element.end)) {
+      shown = shown.replace(source.slice(inner.start, inner.end), '');
+    }
+    const values = [...shown.matchAll(/\{\{([\s\S]*?)\}\}/g)].map((part) => part[1].trim());
+    return { ...element, values, holder: [element.tag, ...element.around.toReversed()].find(marked) ?? null };
+  });
+};
+
+// A value shown in a template that is not a translated literal (`t('...')`) may be user content: a file name, a record
+// ID, a feature's, a drawing's or a group's name, a Session title. Where an ellipsis may cut it, it carries
+// `data-cut-text` (itself or the element around it), so the house tooltip (app/field-hint.js) shows it whole under the
+// pointer, and the keyboard reaches it: a focusable element holds it, or a control names its id in aria-describedby
+// (the row's own control; no new tab stop on plain text). The rule reads where each text comes from (its bound value),
+// not what it says. A component's text (js/components.js) is held to the first rule; its keyboard reach is its use
+// site's (RecordName: the test above; ActionMenu: its summary).
+test('every cut text that shows a bound value shows whole on pointer and keyboard focus', async () => {
+  const { readFileSync } = await import('node:fs');
+  const page = readFileSync(new URL('../../gbdraw/web/index.html', import.meta.url), 'utf8');
+  const components = readFileSync(new URL('../../gbdraw/web/js/components.js', import.meta.url), 'utf8');
+  const translated = /^t\(\s*'(?:[^'\\]|\\.)*'\s*\)$/;
+  const bound = (element) => element.values.some((value) => !translated.test(value));
+  const described = [...page.matchAll(/\s:?aria-describedby="([^"]*)"/g)].map((match) => match[1]);
+  // A label holds its field's text: the field's focus shows it.
+  const focusable = (tag) => /^<(?:button|a|summary|select|textarea|label)\b/.test(tag) || /\s:?tabindex="(?!-1")/.test(tag);
+  // An id is written as text, as a template (`cut-...-${key}`), or as a value whose name the describing control reads.
+  const named = (tag) => {
+    const id = /\sid="([^"]+)"/.exec(tag)?.[1] ?? /\s:id="`(.*?)`"/.exec(tag)?.[1] ?? /\s:id="[^"]*?([\w$]+)"/.exec(tag)?.[1];
+    return Boolean(id) && described.some((value) => value.includes(id));
+  };
+  const site = (element) => `${element.line}: ${element.tag.replace(/\s+/g, ' ').slice(0, 120)}`;
+  const pageTexts = cutElements(page).filter(bound);
+  const componentTexts = [...components.matchAll(/template: `([^`]*)`/g)].flatMap((match) => cutElements(match[1])).filter(bound);
+  assert.ok(pageTexts.length > 0 && componentTexts.length > 0);
+  assert.deepEqual([...pageTexts, ...componentTexts].filter((element) => !element.holder).map(site), [], 'no data-cut-text');
+  const unreached = pageTexts.filter((element) => element.holder && !named(element.holder)
+    && ![element.tag, ...element.around].some(focusable));
+  assert.deepEqual(unreached.map(site), [], 'no keyboard reach');
+});

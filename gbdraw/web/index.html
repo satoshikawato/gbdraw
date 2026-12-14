@@ -2675,8 +2675,8 @@
                             :aria-disabled="historyList.rowDisabled(row) ? 'true' : null" @click="historyList.pick(row)"
                             @pointerenter="historyList.pointed.value = row.key" @pointerleave="historyList.pointed.value = null"
                             @focus="historyList.pointed.value = row.key" @blur="historyList.pointed.value = null">
-                        <span class="history-list-name truncate">{{ row.text.name }}</span>
-                        <span dir="auto" class="history-list-value truncate"><span v-if="row.text.color" class="history-list-swatch" :style="{ backgroundColor: row.text.color }"></span>{{ row.text.value }}</span>
+                        <span class="history-list-name truncate" data-cut-text>{{ row.text.name }}</span>
+                        <span dir="auto" class="history-list-value truncate" data-cut-text><span v-if="row.text.color" class="history-list-swatch" :style="{ backgroundColor: row.text.color }"></span>{{ row.text.value }}</span>
                         <span v-if="row.place === 'current'" class="history-list-tag">{{ t('Current') }}</span>
                     </button>
                 </li>
@@ -2695,8 +2695,8 @@
     <div class="drawing-bar shrink-0 flex items-center gap-1 px-4 py-1 border-b border-slate-200 bg-white/90">
         <!-- At <= 768 px the tabs give way to one picker: the shown drawing's name, opening a list of every drawing. -->
         <template v-for="tab in drawingBarTabs" :key="'picker-' + tab.id">
-            <action-menu v-if="tab.selected" :icon="tab.mode === 'circular' ? 'ph-circle' : 'ph-ruler'" class="drawing-picker" label-class="truncate" close-on-run
-                         :label="tab.label" :aria-label="t('Shown drawing: {name}', { name: tab.label })" :title="drawingSwitchAvailable ? tab.label : drawingSwitchBusyReason"
+            <action-menu v-if="tab.selected" :icon="tab.mode === 'circular' ? 'ph-circle' : 'ph-ruler'" class="drawing-picker" cut-label close-on-run
+                         :label="tab.label" :aria-label="t('Shown drawing: {name}', { name: tab.label })" :title="drawingSwitchAvailable ? '' : drawingSwitchBusyReason"
                          :items="drawingBarTabs.map((item) => (item.kind === 'offer'
                              ? { label: item.label, icon: 'ph-plus', disabled: !drawingSwitchAvailable, run: () => drawingBar.newDrawing(item.mode) }
                              : { label: item.label, icon: item.selected ? 'ph-check' : (item.mode === 'circular' ? 'ph-circle' : 'ph-ruler'), disabled: !drawingSwitchAvailable, run: () => selectDrawing(item.id) }))"></action-menu>
@@ -2709,7 +2709,7 @@
                     :disabled="!drawingSwitchAvailable" :title="drawingSwitchAvailable ? (tab.kind === 'offer' ? t('New Linear drawing') : null) : drawingSwitchBusyReason"
                     :class="tab.selected ? 'bg-white text-blue-600 shadow ring-1 ring-black/5' : (tab.kind === 'offer' ? 'text-slate-400 hover:text-slate-700' : 'text-slate-500 hover:text-slate-700')"
                     class="drawing-tab shrink-0 px-3 py-1 rounded-md text-sm font-bold transition-all flex items-center gap-1.5 max-w-[14rem]">
-                <i :class="['ph', tab.kind === 'offer' ? 'ph-plus' : (tab.mode === 'circular' ? 'ph-circle' : 'ph-ruler')]" aria-hidden="true"></i><span dir="auto" class="truncate">{{ tab.label }}</span>
+                <i :class="['ph', tab.kind === 'offer' ? 'ph-plus' : (tab.mode === 'circular' ? 'ph-circle' : 'ph-ruler')]" aria-hidden="true"></i><span dir="auto" class="truncate" data-cut-text>{{ tab.label }}</span>
             </button>
         </div>
         <template v-for="tab in drawingBarTabs" :key="tab.id">
@@ -4418,7 +4418,7 @@
                              A pending Session operation disables the whole panel, as every other settings control (GX-01, GX-12). -->
                         <fieldset data-history-ignore data-sequence-search :disabled="!semanticMutationAvailable" class="min-w-0 mt-2 space-y-2 pt-2 border-t border-slate-200">
                             <button v-if="sequenceSearch.panel.folded" type="button" data-sequence-search-unfold class="btn btn-secondary w-full justify-between text-[10px] px-2" @click="sequenceSearch.setFolded(false)" :aria-expanded="false">
-                                <span class="truncate">{{ tn(sequenceSearch.panel.queries.length, '{count} query', '{count} queries', { count: sequenceSearch.panel.queries.length }) }} · {{ sequenceSearch.programText }} · {{ sequenceSearch.panel.colorMode === 'gradient' ? t('Gradient by query position') : t('One color per query') }}</span>
+                                <span class="truncate" data-cut-text>{{ tn(sequenceSearch.panel.queries.length, '{count} query', '{count} queries', { count: sequenceSearch.panel.queries.length }) }} · {{ sequenceSearch.programText }} · {{ sequenceSearch.panel.colorMode === 'gradient' ? t('Gradient by query position') : t('One color per query') }}</span>
                                 <i class="ph ph-caret-down" aria-hidden="true"></i>
                             </button>
                             <div v-else class="space-y-2">
@@ -4743,10 +4743,10 @@
                                 <span v-if="circularConservation.source === 'losat'" class="input-label mb-0 flex items-center">{{ t('Comparison sequence files') }} <help-tip :text="t('Add a comparison sequence file (FASTA, GenBank, or DDBJ) for each pairwise comparison ring; Add file on a ring adds more files of the same genome. Then set the ring name, color, and default order. Custom Track Slots can override the radial track order.')"></help-tip></span>
                                 <span v-else class="text-[9px] flex items-center">{{ t('Series') }} <help-tip :text="t('Set the ring name, color, and default order for each pairwise comparison source. Custom Track Slots can override the radial track order.')"></help-tip></span>
                                 <div v-for="row in circularConservationSeriesRows" :key="row.key" class="grid grid-cols-[1.8rem_minmax(0,1fr)_auto] gap-1.5 items-center">
-                                    <input type="color" v-committed-value="row.color" @input="setCircularConservationRingColor(row.index, $event.target.value)" class="self-start h-7 w-7 p-0.5 rounded border border-slate-300 bg-white" :aria-label="t('Comparison ring color for {file}', { file: row.filename })" :disabled="!semanticMutationAvailable">
+                                    <input type="color" v-committed-value="row.color" @input="setCircularConservationRingColor(row.index, $event.target.value)" class="self-start h-7 w-7 p-0.5 rounded border border-slate-300 bg-white" :aria-label="t('Comparison ring color for {file}', { file: row.filename })" :aria-describedby="`cut-ring-source-${row.index}`" :disabled="!semanticMutationAvailable">
                                     <div class="min-w-0 space-y-0.5">
                                         <input type="text" v-model="circularConservation.series[row.index].label" @input="refreshCircularConservationSlots()" :aria-label="t('Comparison ring label {n}', { n: row.index + 1 })" :placeholder="row.defaultLabel" class="form-input px-1 py-0.5 text-xs" :disabled="!semanticMutationAvailable">
-                                        <div class="text-[9px] text-slate-500 truncate"><span class="font-bold text-slate-600">{{ row.sourceLabel }}</span><template v-if="circularConservation.source === 'upload'"> - {{ row.filename }}</template></div>
+                                        <div :id="`cut-ring-source-${row.index}`" class="text-[9px] text-slate-500 truncate" data-cut-text><span class="font-bold text-slate-600">{{ row.sourceLabel }}</span><template v-if="circularConservation.source === 'upload'"> - {{ row.filename }}</template></div>
                                         <!-- The ring's comparison genome: its files in the order added (a LOSAT query, or an uploaded table's optional comparison sequence), each added or removed here. -->
                                         <div data-ring-row-files class="space-y-0.5">
                                             <span v-if="circularConservation.source === 'upload'" class="block text-[9px] text-slate-500">{{ t('Comparison sequence') }}</span>
@@ -5470,6 +5470,7 @@
                                                             :disabled="!semanticMutationAvailable || (circularTrackSlotHiddenBySuppress(entry.slot))"
                                                             :title="circularTrackSlotSuppressMessage(entry.slot) || (entry.slot.enabled ? t('Enabled') : t('Disabled'))"
                                                             :aria-label="t('Enable circular track slot {id}', { id: entry.slot.id })"
+                                                            :aria-describedby="isManagedCircularConservationSlot(entry.slot) ? `cut-circular-slot-label-${entry.index} cut-circular-slot-file-${entry.index}` : null"
                                                         >
                                                         <div class="field-pairs track-slot-field-pairs">
                                                             <input v-model.trim="entry.slot.id" :aria-label="t('Circular track slot id {id}', { id: entry.slot.id })" class="form-input min-w-0 px-1 py-0.5 text-[10px]" placeholder="slot_id" :disabled="!semanticMutationAvailable">
@@ -5508,8 +5509,8 @@
                                                     <div v-if="isManagedCircularConservationSlot(entry.slot)" class="grid grid-cols-[1.15rem_minmax(0,1fr)] gap-1.5 items-center rounded border border-slate-200 bg-slate-50 px-1.5 py-1">
                                                         <span class="h-4 w-4 rounded border border-slate-300" :style="{ backgroundColor: circularTrackSlotColor(entry.slot) || '#94a3b8' }"></span>
                                                         <div class="min-w-0">
-                                                            <div class="truncate text-[10px] font-semibold text-slate-700">{{ circularTrackSlotDisplayLabel(entry.slot) }}</div>
-                                                            <div class="truncate text-[9px] text-slate-500">{{ circularTrackSlotDisplayMeta(entry.slot) }}</div>
+                                                            <div :id="`cut-circular-slot-label-${entry.index}`" class="truncate text-[10px] font-semibold text-slate-700" data-cut-text>{{ circularTrackSlotDisplayLabel(entry.slot) }}</div>
+                                                            <div :id="`cut-circular-slot-file-${entry.index}`" class="truncate text-[9px] text-slate-500" data-cut-text>{{ circularTrackSlotDisplayMeta(entry.slot) }}</div>
                                                         </div>
                                                     </div>
                                                     <div class="field-pairs track-slot-field-pairs">
@@ -5779,10 +5780,11 @@
                                             >
                                                 <!-- The label wraps between words, never inside one (OV-3021): the record ID and the OFF badge
                                                      stay whole and in view; only a word wider than the row, a long file name, ends in an ellipsis. -->
-                                                <span class="min-w-0 overflow-hidden text-ellipsis break-normal text-[10px] text-slate-700" :title="getCircularRecordOrderLabel(position.selector)">{{ getCircularRecordOrderLabel(position.selector) }} <span v-if="!recordSelection.isDrawn('circular', position.selector)" data-record-off-badge class="whitespace-nowrap rounded bg-slate-200 px-1 text-[9px]">{{ t('OFF') }}</span></span>
+                                                <span :id="`cut-record-order-${idx}`" class="min-w-0 overflow-hidden text-ellipsis break-normal text-[10px] text-slate-700" data-cut-text>{{ getCircularRecordOrderLabel(position.selector) }} <span v-if="!recordSelection.isDrawn('circular', position.selector)" data-record-off-badge class="whitespace-nowrap rounded bg-slate-200 px-1 text-[9px]">{{ t('OFF') }}</span></span>
                                                 <select
                                                     class="form-input py-0.5 px-1 text-[10px]"
                                                     :aria-label="t('Row for {record}', { record: getCircularRecordOrderLabel(position.selector) })"
+                                                    :aria-describedby="`cut-record-order-${idx}`"
                                                     :value="getCircularRecordRow(position)"
                                                     @change="setCircularRecordRow(idx, $event.target.value)"
                                                  :disabled="!semanticMutationAvailable">
@@ -7548,11 +7550,11 @@
                         <div class="flex items-start gap-2 mb-3 pb-3 border-b border-slate-100" data-popup-header>
                             <div class="w-4 h-4 rounded mt-1 shrink-0" :style="{ backgroundColor: clickedFeature.color }"></div>
                             <div class="min-w-0 flex-1">
-                                <div dir="auto" tabindex="-1" data-dialog-initial-focus class="text-base font-bold text-slate-700 truncate" data-feature-popup-title>{{ clickedFeatureHeading.title }}</div>
+                                <div id="cut-feature-popup-title" dir="auto" tabindex="-1" data-dialog-initial-focus class="text-base font-bold text-slate-700 truncate" data-cut-text data-feature-popup-title>{{ clickedFeatureHeading.title }}</div>
                                 <div v-if="clickedFeatureHeading.product" class="feature-popup-product text-sm text-slate-600" data-feature-popup-product>{{ clickedFeatureHeading.product }}</div>
                                 <div class="text-xs text-slate-500 mt-0.5 break-all" data-feature-popup-summary>{{ clickedFeatureSummary }}</div>
                             </div>
-                            <button @click="closeFeaturePopup" class="text-slate-500 hover:text-slate-600 ms-auto text-xl shrink-0" :aria-label="t('Close feature popup')">
+                            <button @click="closeFeaturePopup" class="text-slate-500 hover:text-slate-600 ms-auto text-xl shrink-0" :aria-label="t('Close feature popup')" aria-describedby="cut-feature-popup-title">
                                 <i class="ph ph-x" aria-hidden="true"></i>
                             </button>
                         </div>
@@ -8082,17 +8084,17 @@
                             <svg v-else-if="previewItemView.kind === 'region'" class="w-4 h-4 shrink-0 mt-1" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="1" width="14" height="14" rx="3" class="region-select-band"></rect></svg>
                             <i v-else class="ph ph-text-aa text-slate-500 mt-1 shrink-0" aria-hidden="true"></i>
                             <div v-if="previewItemView && previewItemView.kind === 'region'" class="min-w-0 flex-1">
-                                <div dir="auto" class="text-base font-bold text-slate-700 truncate" data-match-popup-title>{{ previewItemView.title }}</div>
+                                <div id="cut-match-popup-title" dir="auto" class="text-base font-bold text-slate-700 truncate" data-cut-text data-match-popup-title>{{ previewItemView.title }}</div>
                                 <div class="text-sm text-slate-600 break-words" data-preview-item-subtitle>{{ previewItemView.subtitle }}</div>
                                 <div class="text-xs text-slate-500 mt-0.5 break-all" data-region-span>{{ previewItemView.span }}</div>
                                 <div v-if="regionPopup" class="text-xs text-slate-500 break-all" data-region-feature-count>{{ regionPopup.featureText }}</div>
                             </div>
                             <div v-else-if="previewItemView" class="min-w-0">
-                                <div dir="auto" class="text-base font-bold text-slate-700 line-clamp-2 break-words" data-match-popup-title>{{ previewItemView.title }}</div>
+                                <div dir="auto" class="text-base font-bold text-slate-700 break-words" data-match-popup-title>{{ previewItemView.title }}</div>
                                 <div v-if="previewItemView.subtitle" class="text-xs text-slate-500 mt-0.5 break-words" data-preview-item-subtitle>{{ previewItemView.subtitle }}</div>
                             </div>
                             <div v-else class="min-w-0">
-                                <div class="text-base font-bold text-slate-700 line-clamp-2 break-words" data-match-popup-title>{{ clickedPairwiseMatch.matchKind === 'orthogroup' && clickedPairwiseMatch.group ? clickedPairwiseMatch.group.title() : clickedPairwiseMatch.title() }}</div>
+                                <div class="text-base font-bold text-slate-700 break-words" data-match-popup-title>{{ clickedPairwiseMatch.matchKind === 'orthogroup' && clickedPairwiseMatch.group ? clickedPairwiseMatch.group.title() : clickedPairwiseMatch.title() }}</div>
                                 <span v-if="clickedPairwiseMatch.matchKind === 'orthogroup' && clickedPairwiseMatch.group?.badge"
                                       class="match-popup-badge mt-0.5">{{ clickedPairwiseMatch.group.badge }}</span>
                                 <div dir="ltr" v-if="clickedPairwiseMatch.subtitle && !clickedPairwiseMatch.block" class="text-xs text-slate-500 mt-0.5 font-mono break-all">
@@ -8101,6 +8103,7 @@
                             </div>
                             <button @click="clickedPairwiseMatch = null"
                                     class="text-slate-500 hover:text-slate-600 ms-auto text-xl"
+                                    :aria-describedby="previewItemView && previewItemView.kind === 'region' ? 'cut-match-popup-title' : null"
                                     :aria-label="clickedPairwiseMatch.previewItem ? t('Close popup') : t('Close match popup')"
                                     data-nodrag="true">
                                 <i class="ph ph-x" aria-hidden="true"></i>
@@ -8524,7 +8527,7 @@
                                         :class="['choice-option', { 'is-primary': index === 0 }]" :disabled="!semanticMutationAvailable">
                                     <i class="ph ph-funnel" aria-hidden="true"></i>
                                     <span class="min-w-0">
-                                        <span class="block truncate">{{ scope.label }}</span>
+                                        <span class="block truncate" data-cut-text>{{ scope.label }}</span>
                                         <span class="block text-xs font-normal opacity-80">{{ scope.description }}</span>
                                     </span>
                                 </button>
@@ -9326,8 +9329,8 @@
                                 <ul aria-labelledby="deleted-legend-items-label" class="space-y-1">
                                     <li v-for="(entry, idx) in deletedLegendEntries" :key="`deleted-${idx}-${entry.caption}`" class="flex items-center gap-2 p-1.5 bg-slate-50 rounded border border-slate-100">
                                         <color-swatch class="w-4 h-4 rounded border border-slate-300 shrink-0" :color="deletedLegendEntryColor(entry)"></color-swatch>
-                                        <span class="flex-1 text-xs text-slate-500 truncate min-w-0">{{ shownLegendEntryName(entry) }}</span>
-                                        <button :aria-label="t('Restore {name}', { name: shownLegendEntryName(entry) })" @click="restoreDeletedLegendEntry(idx)" class="text-[10px] text-blue-600 hover:text-blue-800 shrink-0 px-1" :title="t('Restore this item')" :disabled="!semanticMutationAvailable">{{ t('Restore') }}</button>
+                                        <span :id="`cut-deleted-legend-entry-${idx}`" class="flex-1 text-xs text-slate-500 truncate min-w-0" data-cut-text>{{ shownLegendEntryName(entry) }}</span>
+                                        <button :aria-label="t('Restore {name}', { name: shownLegendEntryName(entry) })" :aria-describedby="`cut-deleted-legend-entry-${idx}`" @click="restoreDeletedLegendEntry(idx)" class="text-[10px] text-blue-600 hover:text-blue-800 shrink-0 px-1" :title="t('Restore this item')" :disabled="!semanticMutationAvailable">{{ t('Restore') }}</button>
                                     </li>
                                 </ul>
                             </div>
@@ -9338,7 +9341,7 @@
                         <div class="px-4 py-2 border-b border-slate-100 shrink-0 bg-white">
                             <div class="flex items-center justify-between gap-2">
                                 <p class="text-xs font-semibold text-slate-600 flex items-center gap-1" data-setting="features-editor"><span>{{ t('Features ({count})', { count: filteredFeatures.length }) }}</span><help-tip id="features-tab-help" :label="t('About the Features tab')" :text="settingApplicationHelp('features-editor') + ' ' + t('Select a row to edit its label or open its details.')"></help-tip></p>
-                                <span class="text-[10px] text-slate-500 truncate" :title="featureEditorStatus.error ? errorText(featureEditorStatus.error) : featureEditorStatusText">{{ featureEditorStatusText }}</span>
+                                <span id="cut-feature-editor-status" class="text-[10px] text-slate-500 truncate" data-cut-text :title="featureEditorStatus.error ? errorText(featureEditorStatus.error) : null">{{ featureEditorStatusText }}</span>
                             </div>
                         </div>
                         <div v-if="featureRecordPickerVisible" class="px-4 py-2 border-b border-slate-100 shrink-0">
@@ -9347,7 +9350,7 @@
                             </select>
                         </div>
                         <div class="px-4 py-2 border-b border-slate-100 shrink-0">
-                            <input v-model="featureSearchInput" data-history-ignore :placeholder="t('Search by feature or annotation...')" :aria-label="t('Search by feature or annotation')" class="form-input text-xs w-full">
+                            <input v-model="featureSearchInput" data-history-ignore aria-describedby="cut-feature-editor-status" :placeholder="t('Search by feature or annotation...')" :aria-label="t('Search by feature or annotation')" class="form-input text-xs w-full">
                         </div>
                         <div ref="featureListScrollRef" class="flex-grow min-h-[64px] overflow-y-auto custom-scrollbar" @scroll="handleFeatureListScroll">
                             <div v-if="featureExtractionPending && extractedFeatures.length === 0" class="p-4 text-center text-slate-500 text-xs">
@@ -9371,8 +9374,8 @@
                                             :aria-describedby="`cut-feature-location-${encodeURIComponent(feat.id)}`"
                                             :title="featureListExpandedId === feat.id ? t('Hide the label editor') : t('Show the label editor')"
                                             @click="featureListExpandedId = featureListExpandedId === feat.id ? null : feat.id">
-                                        <span dir="auto" v-if="getEditableLabelByFeatureId(featureListState(feat).renderedId)?.text" class="max-w-[5rem] truncate shrink-0 font-semibold text-slate-800">{{ getEditableLabelByFeatureId(featureListState(feat).renderedId).text }}</span>
-                                        <span dir="auto" class="truncate">{{ feat.product || feat.gene || feat.locus_tag || feat.note || '(unnamed)' }}</span>
+                                        <span dir="auto" v-if="getEditableLabelByFeatureId(featureListState(feat).renderedId)?.text" class="max-w-[5rem] truncate shrink-0 font-semibold text-slate-800" data-cut-text>{{ getEditableLabelByFeatureId(featureListState(feat).renderedId).text }}</span>
+                                        <span dir="auto" class="truncate" data-cut-text>{{ feat.product || feat.gene || feat.locus_tag || feat.note || '(unnamed)' }}</span>
                                     </button>
                                     <span :id="`cut-feature-location-${encodeURIComponent(feat.id)}`" dir="ltr" class="max-w-[25ch] font-mono text-slate-500 shrink-0 truncate text-[10px]" data-cut-text>{{ formatFeatureLocation(feat) }}</span>
                                     <label class="flex items-center gap-0.5 shrink-0 text-slate-500 cursor-pointer" :title="t('Show on the diagram')">
@@ -9533,7 +9536,7 @@
                                     <span dir="ltr" v-if="row.name !== row.id" class="shrink-0 font-mono text-[10px] text-slate-500">{{ row.id }}</span>
                                     <span v-if="row.renamed" class="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">{{ t('Edited') }}</span>
                                 </div>
-                                <div class="truncate text-[11px] text-slate-500">{{ row.countsLabel }}<template v-if="row.scopeLabel"> · {{ row.scopeLabel }}</template></div>
+                                <div class="truncate text-[11px] text-slate-500" data-cut-text>{{ row.countsLabel }}<template v-if="row.scopeLabel"> · {{ row.scopeLabel }}</template></div>
                             </button>
                             </template>
                         </div>
@@ -9542,7 +9545,7 @@
                             <div class="space-y-2">
                                 <div class="flex items-center gap-2">
                                     <span dir="ltr" class="shrink-0 font-mono text-[11px] text-slate-500">{{ selectedOrthogroup.id }}</span>
-                                    <span v-if="orthogroupScope(selectedOrthogroup) !== 'global'" class="min-w-0 truncate text-[11px] text-slate-500" :title="orthogroupScopeLabel(selectedOrthogroup)">{{ orthogroupScopeLabel(selectedOrthogroup) }}</span>
+                                    <span v-if="orthogroupScope(selectedOrthogroup) !== 'global'" id="cut-similarity-group-scope" class="min-w-0 truncate text-[11px] text-slate-500" data-cut-text>{{ orthogroupScopeLabel(selectedOrthogroup) }}</span>
                                     <span v-if="isOrthogroupRenamed(selectedOrthogroup)" class="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">{{ t('Edited') }}</span>
                                     <button type="button"
                                             @click="resetOrthogroupRename(selectedOrthogroup.id)"
@@ -9559,6 +9562,7 @@
                                            v-committed-value="resolveOrthogroupName(selectedOrthogroup)"
                                            @input="setOrthogroupNameOverride(selectedOrthogroup.id, $event.target.value)"
                                            :placeholder="t('Rename this similarity group')"
+                                           :aria-describedby="orthogroupScope(selectedOrthogroup) !== 'global' ? 'cut-similarity-group-scope' : null"
                                            class="form-input text-sm w-full">
                                 </div>
                                 <div>
@@ -9618,15 +9622,15 @@
                             </section>
 
                             <details>
-                                <summary class="text-xs !text-slate-600">{{ t('Name suggestions ({count})', { count: (selectedOrthogroup.nameCandidates || []).length }) }}</summary>
+                                <summary class="text-xs !text-slate-600" :aria-describedby="(selectedOrthogroup.nameCandidates || []).map((candidate, index) => `cut-similarity-group-candidate-${index}`).join(' ') || null">{{ t('Name suggestions ({count})', { count: (selectedOrthogroup.nameCandidates || []).length }) }}</summary>
                                 <div class="space-y-1">
                                     <!-- The computed description says where the suggestions come from; a written one is the Description field's value. -->
                                     <p v-if="selectedOrthogroup.description" class="text-[11px] text-slate-500" data-similarity-group-computed-description>{{ selectedOrthogroup.description }}</p>
-                                    <div v-for="candidate in (selectedOrthogroup.nameCandidates || [])"
+                                    <div v-for="(candidate, index) in (selectedOrthogroup.nameCandidates || [])"
                                          :key="`${selectedOrthogroup.id}-${candidate.source}-${candidate.text}`"
                                          class="border border-slate-100 rounded px-2 py-1.5 text-xs">
                                         <div class="flex items-center justify-between gap-2">
-                                            <span class="font-medium text-slate-700 truncate">{{ candidate.text }}</span>
+                                            <span :id="`cut-similarity-group-candidate-${index}`" class="font-medium text-slate-700 truncate" data-cut-text>{{ candidate.text }}</span>
                                             <span class="text-[10px] text-slate-500">{{ candidate.source }}</span>
                                         </div>
                                         <div class="text-[10px] text-slate-500">
@@ -9676,9 +9680,9 @@
                         </div>
 
                         <div v-if="selectedOrthogroup" data-similarity-group-actions class="px-3 py-2 border-t border-slate-200 bg-slate-50 shrink-0">
-                            <div class="mb-1.5 truncate text-[11px] text-slate-500">{{ t('Selected group') }} <span class="font-semibold text-slate-700">{{ resolveOrthogroupName(selectedOrthogroup) }}</span></div>
+                            <div id="cut-similarity-group-selected" class="mb-1.5 truncate text-[11px] text-slate-500" data-cut-text>{{ t('Selected group') }} <span class="font-semibold text-slate-700">{{ resolveOrthogroupName(selectedOrthogroup) }}</span></div>
                             <div class="grid grid-cols-2 gap-2">
-                                <button @click="highlightOrthogroupById(selectedOrthogroup.id)" class="text-xs px-2 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded flex items-center justify-center gap-1">
+                                <button @click="highlightOrthogroupById(selectedOrthogroup.id)" aria-describedby="cut-similarity-group-selected" class="text-xs px-2 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded flex items-center justify-center gap-1">
                                     <i class="ph ph-target" aria-hidden="true"></i> {{ t('Highlight') }}
                                 </button>
                                 <button @click="clearOrthogroupHighlight" class="text-xs px-2 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded flex items-center justify-center gap-1">
@@ -9923,9 +9927,9 @@
                         <span class="block font-semibold text-slate-800">{{ row.label }}</span>
                         <span v-if="row.queryUid" class="block min-w-0 text-xs text-slate-500"><record-name :prefix="`#${row.queryIndex + 1}`" v-bind="linearComparisonRecordName(row.queryUid)" :cut-id="`cut-missing-blast-tsv-query-${encodeURIComponent(row.edgeKey)}`"></record-name></span>
                         <span v-if="row.subjectUid" class="block min-w-0 text-xs text-slate-500"><record-name :prefix="`${thenArrow()} #${row.subjectIndex + 1}`" v-bind="linearComparisonRecordName(row.subjectUid)" :cut-id="`cut-missing-blast-tsv-subject-${encodeURIComponent(row.edgeKey)}`"></record-name></span>
-                        <span dir="auto" class="block truncate text-xs" :class="row.missing ? 'text-red-700' : 'text-green-700'">{{ row.missing ? t('No file') : row.fileName }}</span>
+                        <span :id="`cut-missing-blast-tsv-file-${encodeURIComponent(row.edgeKey)}`" dir="auto" class="block truncate text-xs" :class="row.missing ? 'text-red-700' : 'text-green-700'" data-cut-text>{{ row.missing ? t('No file') : row.fileName }}</span>
                     </span>
-                    <button type="button" data-history-ignore :disabled="!semanticMutationAvailable" @click="chooseLinearComparisonPairFile(row.edgeKey)" :aria-describedby="[row.queryUid && `cut-missing-blast-tsv-query-${encodeURIComponent(row.edgeKey)}`, row.subjectUid && `cut-missing-blast-tsv-subject-${encodeURIComponent(row.edgeKey)}`].filter(Boolean).join(' ') || null" :aria-label="t('Choose BLAST TSV for {name}', { name: row.label })" class="btn btn-secondary btn-sm shrink-0">{{ row.missing ? t('Choose file…') : t('Change…') }}</button>
+                    <button type="button" data-history-ignore :disabled="!semanticMutationAvailable" @click="chooseLinearComparisonPairFile(row.edgeKey)" :aria-describedby="[row.queryUid && `cut-missing-blast-tsv-query-${encodeURIComponent(row.edgeKey)}`, row.subjectUid && `cut-missing-blast-tsv-subject-${encodeURIComponent(row.edgeKey)}`, `cut-missing-blast-tsv-file-${encodeURIComponent(row.edgeKey)}`].filter(Boolean).join(' ')" :aria-label="t('Choose BLAST TSV for {name}', { name: row.label })" class="btn btn-secondary btn-sm shrink-0">{{ row.missing ? t('Choose file…') : t('Change…') }}</button>
                 </li>
             </ul>
             <div class="mt-4 flex flex-wrap justify-end gap-2">
@@ -10433,8 +10437,8 @@
                                     <div class="flex items-center gap-2">
                                         <input type="checkbox" data-history-ignore class="form-checkbox" :checked="window.ticked"
                                                :aria-label="t('Keep window {record} {span}', { record: window.recordId, span: window.span })" @change="findInOtherFiles.toggleWindow(window.key, $event.target.checked)">
-                                        <span class="tabular-nums">{{ window.number }}</span><span dir="auto" class="min-w-0 truncate font-semibold">{{ window.recordId }}</span>
-                                        <button type="button" data-history-ignore data-find-files-edit class="ms-auto text-blue-700 hover:underline" @click="findInOtherFiles.startEdit(window.key)">{{ t('Edit') }}</button>
+                                        <span class="tabular-nums">{{ window.number }}</span><span :id="`cut-find-files-window-${encodeURIComponent(window.key)}`" dir="auto" class="min-w-0 truncate font-semibold" data-cut-text>{{ window.recordId }}</span>
+                                        <button type="button" data-history-ignore data-find-files-edit class="ms-auto text-blue-700 hover:underline" :aria-describedby="`cut-find-files-window-${encodeURIComponent(window.key)}`" @click="findInOtherFiles.startEdit(window.key)">{{ t('Edit') }}</button>
                                     </div>
                                     <p class="tabular-nums">{{ window.span }}<span v-if="window.ends.length"> · {{ window.ends.join(', ') }}</span></p>
                                     <p>{{ window.genes }}</p>
@@ -10602,7 +10606,7 @@
         <div class="min-w-0 flex-1">
         <details data-color-rule-editor>
             <summary class="flex min-w-0 cursor-pointer items-center gap-1 py-1 text-slate-700">
-                <span class="min-w-0 truncate"><span class="text-slate-500">{{ rule.feat }} ·</span> {{ rule.qual }} = <span dir="ltr" class="font-mono">{{ patternText(rule) }}</span></span>
+                <span class="min-w-0 truncate" data-cut-text><span class="text-slate-500">{{ rule.feat }} ·</span> {{ rule.qual }} = <span dir="ltr" class="font-mono">{{ patternText(rule) }}</span></span>
                 <span v-if="patternDraft(rule)" class="shrink-0 font-semibold text-amber-700">{{ t('Not applied') }}</span>
                 <span v-else-if="rule.cap" class="ms-auto max-w-[40%] shrink-0 truncate text-slate-500" data-cut-text>{{ rule.cap }}</span>
                 <span v-if="!patternDraft(rule) && followsTypeColor(rule)" data-type-color-tag class="shrink-0 rounded bg-slate-100 px-1 text-slate-600" :class="{ 'ms-auto': !rule.cap }">{{ t('Palette color') }}</span>

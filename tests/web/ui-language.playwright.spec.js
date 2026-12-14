@@ -1033,6 +1033,50 @@ test('a cut file name or record ID shows whole in the house tooltip on pointer a
   expect.soft(await tipFits(), 'at a phone width, the record ID stays inside the tooltip and the window').toEqual(fits);
 });
 
+// Other user texts that end with an ellipsis show whole in the same tooltip (OV-4410): a record's label in the
+// Multi-Record Canvas order on pointer, with no title, and on keyboard focus of the row's select, which names it
+// through aria-describedby; and a long Session title in the History list on keyboard focus of its row. Soft checks, so
+// a run on a base where these texts have no `data-cut-text` lists every miss.
+test('a cut record order label and History value show whole on pointer and on keyboard focus', async ({ page }) => {
+  await openApp(page);
+  const tip = page.locator('.ui-tooltip');
+  const ids = [1, 2].map((n) => `A_RECORD_ID_MUCH_LONGER_THAN_THE_RECORD_ORDER_ROW_HOLDS_${'X'.repeat(40)}_${n}`);
+  const record = (id) => [`LOCUS       ${id} 120 bp    DNA     linear   SYN 30-SEP-2026`, 'DEFINITION  cut text fixture.',
+    `ACCESSION   ${id}`, `VERSION     ${id}`, 'FEATURES             Location/Qualifiers', '     source          1..120',
+    'ORIGIN', `        1 ${'acgtacgtac '.repeat(6).trim()}`, `       61 ${'acgtacgtac '.repeat(6).trim()}`, '//', ''].join('\n');
+  await circularFileInput(page, 'gb').setInputFiles({ name: 'two.gb', mimeType: 'text/plain', buffer: Buffer.from(ids.map(record).join('')) });
+  await page.evaluate(() => { window.__GBDRAW_APP__.form.multi_record_canvas = true; });
+  await page.getByRole('button', { name: 'Show Multi-Record Canvas setting', exact: true }).click();
+  const order = page.locator('[data-capture="multi-record-order"]');
+  await expect(order.locator('select')).toHaveCount(2);
+  const label = order.locator('select').first().locator('xpath=preceding-sibling::span[1]');
+  await expect(label).toContainText(ids[0]);
+  expect(await label.evaluate((element) => element.scrollWidth > element.clientWidth), 'the record label is cut').toBe(true);
+  await expect.soft(label, 'the cut record label has no title').not.toHaveAttribute('title');
+  await label.hover();
+  await expect.soft(tip, 'the pointer on a cut record label shows it whole').toContainText(ids[0]);
+  await page.mouse.move(0, 0);
+  await expect(tip).toHaveCount(0);
+  await order.locator('select').first().focus();
+  await expect.soft(tip, 'keyboard focus on the row\'s select shows its cut record label whole').toContainText(ids[0]);
+  await order.locator('select').first().evaluate((select) => select.blur());
+  const title = `A Session title much longer than the History list row holds ${'Y'.repeat(60)}`;
+  await page.locator('.app-session-button').click();
+  const rename = page.locator('[data-choice-prompt]').getByRole('dialog', { name: 'Rename Session', exact: true });
+  await rename.getByRole('textbox', { name: 'Session title', exact: true }).fill(title);
+  await rename.getByRole('textbox', { name: 'Session title', exact: true }).press('Enter');
+  await page.mouse.move(0, 0);
+  await page.getByRole('button', { name: 'History', exact: true }).focus();
+  await expect(tip, 'the History toggle shows no tooltip').toHaveCount(0);
+  await page.keyboard.press('Enter');
+  const current = page.locator('#history-step-list [aria-current="step"]');
+  await expect(current).toBeFocused();
+  const value = current.locator('.history-list-value');
+  await expect(value).toHaveText(title);
+  expect(await value.evaluate((element) => element.scrollWidth > element.clientWidth), 'the History value is cut').toBe(true);
+  await expect.soft(tip, 'keyboard focus on the History row shows its cut value whole').toHaveText(title);
+});
+
 // The Circular plot title's automatic value carries the species and strain, a user text of any length: the field
 // keeps its row's width and ends it with an ellipsis, inside its card, and the pointer shows it whole.
 test('a long species and strain in the Circular plot title\'s automatic value stay inside its card and show whole on pointer', async ({ page }) => {
