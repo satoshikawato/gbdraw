@@ -4889,6 +4889,10 @@
                                     </select>
                                     <p v-if="linearWrapOn" id="linear-wrap-fixed-track-layout" class="ui-hint">{{ t('{option} is unavailable while Wrap Rows is on.', { option: t('Features on axis') }) }}</p>
                                 </div>
+                                <div data-overview-preset>
+                                    <button type="button" data-history-managed class="btn btn-secondary text-[10px] py-1 px-2" @click="applyOverviewPreset($event)" :disabled="!semanticMutationAvailable" aria-describedby="linear-overview-preset-hint">{{ t('Overview') }}</button>
+                                    <p id="linear-overview-preset-hint" class="ui-hint">{{ t('Writes Overview\'s tracks and settings into this drawing. Generate draws them.') }}</p>
+                                </div>
                                 <div class="grid grid-cols-1 gap-y-1 p-1.5 bg-slate-50 rounded-lg" data-layout-options>
                                     <div class="flex items-center text-xs">
                                         <label class="option-label flex items-center gap-2 text-xs text-slate-700 cursor-pointer select-none">
@@ -5308,6 +5312,10 @@
                                         <option value="middle">Middle</option>
                                         <option value="spreadout">Spreadout</option>
                                     </select>
+                                </div>
+                                <div data-overview-preset>
+                                    <button type="button" data-history-managed class="btn btn-secondary text-[10px] py-1 px-2" @click="applyOverviewPreset($event)" :disabled="!semanticMutationAvailable" aria-describedby="circular-overview-preset-hint">{{ t('Overview') }}</button>
+                                    <p id="circular-overview-preset-hint" class="ui-hint">{{ t('Writes Overview\'s tracks and settings into this drawing. Generate draws them.') }}</p>
                                 </div>
                                 <div class="grid grid-cols-1 gap-y-1 p-1.5 bg-slate-50 rounded-lg" data-layout-options>
                                     <label

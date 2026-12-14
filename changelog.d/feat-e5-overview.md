@@ -9,6 +9,10 @@
   without the preset. `gbdraw.api.overview_options()` applies the preset to
   typed options. See
   [Chromosome-scale overview](./docs/REFERENCE/command-line.md#chromosome-scale-overview).
+- Added: In the Web app, an Overview button beside Track Preset (Circular)
+  and Track Layout (Linear) writes the same tracks and settings into the shown
+  drawing as one step that Undo reverses; Generate draws them. When the track
+  stack holds rows you changed, the button asks before it replaces them.
 - Changed: The warning that a linear record is drawn as circular appears only
   for a figure that draws features, and records drawn without a features track
   share one INFO line for the run instead of one line each.
