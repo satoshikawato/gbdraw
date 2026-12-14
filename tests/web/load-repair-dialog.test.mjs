@@ -569,7 +569,9 @@ test('a Legend edit the rule row re-key cannot move is listed (B39)', async () =
     + ' (modes.circular.editorState.legend.strokeOverrides) moves to the row "Complex IV", which has an edit of its own;'
     + ' that edit is used and this one was dropped.']);
   assert.deepEqual(codes(loaded), ['legend-edit-rekey-dropped']);
-  assert.deepEqual(modeDrawing(state, 'circular').legendStrokeOverrides['rule:["CDS","gene","^COX1$"]'], kept);
+  // Load writes the drawn stroke color `gray` as its hex.
+  assert.deepEqual(modeDrawing(state, 'circular').legendStrokeOverrides['rule:["CDS","gene","^COX1$"]'],
+    { ...kept, originalStrokeColor: '#808080' });
 });
 
 // OV-719 (inventory B48): a Session 46 keeps the first Legend entry of a
