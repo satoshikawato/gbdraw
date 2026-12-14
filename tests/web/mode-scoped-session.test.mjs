@@ -1310,6 +1310,8 @@ test('Session 51 keeps the record of a user Legend order; a Session without it r
   assert.equal(read.rows.length, 1, JSON.stringify(read.rows));
 
   // A Session 50 slice holding it drops it with a row, and the rows decide: here they stand in the user's order.
+  // Its slice keys the Genes row by caption; Load moves that row of the saved Result to the ids of its rules
+  // (`rekeySavedRuleRows`), which parses the Result: this part gives it an SVG DOM.
   resetDrawings();
   const current = await save('session 50 legend order');
   const older = olderView(savedDrawingView(current, 'circular'), 50);
@@ -1317,9 +1319,15 @@ test('Session 51 keeps the record of a user Legend order; a Session without it r
   assert.ok(legend, 'a Session 50 slice holds the Legend');
   assert.equal(Object.hasOwn(legend, 'orderEdited'), false, 'no Session 50 writer wrote it');
   legend.orderEdited = false;
-  const dropped = await outcomeOf(older);
-  assert.deepEqual([dropped.captions, dropped.edited, dropped.rows],
-    [moved, true, ['session-field-dropped@modes.circular.editorState.legend.orderEdited']]);
+  const { DOMParser: parser, XMLSerializer: serializer } = globalThis;
+  installFakeSvgDom();
+  try {
+    const dropped = await outcomeOf(older);
+    assert.deepEqual([dropped.captions, dropped.edited, dropped.rows],
+      [moved, true, ['session-field-dropped@modes.circular.editorState.legend.orderEdited']]);
+  } finally {
+    Object.assign(globalThis, { DOMParser: parser, XMLSerializer: serializer });
+  }
 });
 
 // Issue #1427: a Web Save of a Circular drawing sized 180 x 180 mm
