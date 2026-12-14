@@ -444,7 +444,8 @@ export const legendEditsByRuleRowId = (legend, rekeys, dropped = null) => {
       const rekey = byKey.get(key);
       if (!rekey) return [row];
       const all = ruleRowTargets(rekey);
-      const targets = store === 'deletedEntries' ? all : all.slice(0, 1);
+      // A kept row has a record under its key and each id (D-53), as a deleted row does.
+      const targets = rekey.kept || store === 'deletedEntries' ? all : all.slice(0, 1);
       const placed = targets.filter((target) => target === key || !held.has(target));
       targets.filter((target) => !placed.includes(target)).forEach((target) => dropped?.push({
         store, fromKey: key, toKey: target, name: /** @type {string} */ (held.get(target))

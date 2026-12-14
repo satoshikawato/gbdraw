@@ -225,7 +225,7 @@ test('a Linear Session 30 Load keeps its fills and Legend entries on the drawing
     active: drawing.id === state.activeDrawingId.value,
     fills: drawing.featureColorOverrides,
     rules: drawing.manualSpecificRules.map(({ cap, color, qual, val }) => [cap, color, qual, val]),
-    legend: drawing.legendEntries.value.map(({ caption, color }) => [caption, color])
+    legend: drawing.legendEntries.value.map(({ originalCaption, caption, color }) => [originalCaption, caption, color])
   }]));
   const rules = [
     ['Core biosynthetic genes', '#d03535', 'gene_kind', 'biosynthetic$'],
@@ -234,17 +234,26 @@ test('a Linear Session 30 Load keeps its fills and Legend entries on the drawing
     ['Regulatory genes', '#57b767', 'gene_kind', 'regulatory']
   ];
   // Its rows hold no color: the swatches the Session recorded are Python's (OV-282), which the rows show.
+  // Each rule row's caption had its fill, so the move cannot tell whether a
+  // renderer row joined it: it keeps a record under the caption and adds one
+  // under the rule id (D-53). The Legend tab lists only the rows the shown
+  // Result draws, so neither record is listed twice (checked in a browser at
+  // Load and after a Generate, D-56).
+  const ruleId = (qual, val) => `rule:${JSON.stringify(['CDS', qual, val])}`;
   assert.deepEqual(shown, {
     linear: {
       active: true, fills: {}, rules,
-      legend: [...rules.map(([caption]) => [caption, undefined]), ['other proteins', undefined]]
+      legend: [
+        ...rules.flatMap(([caption, , qual, val]) => [[caption, caption, undefined], [ruleId(qual, val), caption, undefined]]),
+        ['other proteins', 'other proteins', undefined]
+      ]
     },
     circular: { active: false, fills: {}, rules, legend: [] }
   });
   const { displayedLegendRowColors } = await import('../../gbdraw/web/js/app/candidate-render.js');
   const colors = displayedLegendRowColors(state, state.activeDrawing(), []);
-  assert.deepEqual(state.activeDrawing().legendEntries.value.map((entry) => [entry.caption, colors.listed(entry)]),
-    [...rules.map(([caption, color]) => [caption, color]), ['other proteins', '#dddddd']]);
+  assert.deepEqual(state.activeDrawing().legendEntries.value.map((entry) => [entry.originalCaption, colors.listed(entry)]),
+    [...rules.flatMap(([caption, color, qual, val]) => [[caption, color], [ruleId(qual, val), color]]), ['other proteins', '#dddddd']]);
 });
 
 test('a request-less Session 30 shows its alignment target and saves a file Python reads (OV-2006, OV-2047)', async () => {

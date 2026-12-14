@@ -4108,8 +4108,11 @@ def legend_edits_by_rule_row_id(
     every member; a listed or dormant row is one record under the first id,
     named by the rules' caption where it showed its key; a deleted row is a
     record per id, so Restore brings back the whole row; the key lists
-    (``originalOrder``, ``addedCaptions``) list every id in its place. A
-    joined row (``kept``) keeps its key first. A record or value already under
+    (``originalOrder``, ``addedCaptions``) list every id in its place. A row
+    whose caption also had its fill (``kept``) keeps its key first and has a
+    record of each store under its key and each id (D-53): the migration
+    cannot tell whether a renderer row joined it, so the edits reach the row
+    each rule draws and stay on both rows when a recolor splits them. A record or value already under
     an id wins: each edit or entry that could not be placed so is dropped and
     added to ``dropped``; other keys are left as they are.
     """
@@ -4156,7 +4159,7 @@ def legend_edits_by_rule_row_id(
                 listed.append(row)
                 continue
             targets = _rule_row_targets(rekey)
-            targets = targets if row_store == "deletedEntries" else targets[:1]
+            targets = targets if rekey["kept"] or row_store == "deletedEntries" else targets[:1]
             for target in targets:
                 if target == key or target not in held:
                     listed.append(named(row, rekey, target))
