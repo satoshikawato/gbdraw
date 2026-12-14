@@ -1602,24 +1602,30 @@ test('the depth series settings have their CLI flags in the Source recipe and re
   });
   assert.deepEqual({ cli: cliFormats, decoded: decodedFormats }, { cli: ['bed', 'auto', 'bed'], decoded: ['bed', 'auto', 'bed'] });
   // Two files whose names differ only in letter case get a numbered name in the recipe; the number goes before a
-  // compressed file's whole extension, so `.bed.gz` still says BED (x-2.bed.gz, not x.bed-2.gz).
-  const twins = withTracks([{}, {}]);
-  twins.resources['depth-0'] = resource('depth-track-file', 'peaks.bed.gz', 'input\t0\t10\n');
-  twins.resources['depth-1'] = resource('depth-track-file', 'Peaks.bed.gz', 'input\t0\t10\n');
-  const twinNames = { ...twins.webFiles?.resourceOriginalNames };
-  delete twinNames['depth-0'];
-  delete twinNames['depth-1'];
-  twins.webFiles = { ...twins.webFiles, resourceOriginalNames: twinNames };
-  const twinRecipe = await buildSourceRecipe(twins);
-  assert.equal(twinRecipe.available, true, twinRecipe.unavailableReason);
-  const twinArgs = buildRunInfo({ mode: 'circular', sourceRecipe: twinRecipe }).sourceRecipe.commandArgs.slice(2);
-  const twinFormats = await evaluatePython([
-    'from gbdraw.circular import _get_args',
-    'from gbdraw.cli_utils.common import depth_track_inputs_from_args',
-    'result = [track.read_format for track in depth_track_inputs_from_args(_get_args(payload["args"]))]'
-  ].join('\n'), { args: twinArgs });
-  assert.deepEqual(twinFormats, ['bed', 'bed'], JSON.stringify(twinArgs));
-  assert.deepEqual(twinRecipe.generatedFiles.map(({ name }) => name), ['peaks.bed.gz', 'Peaks-2.bed.gz']);
+  // compressed file's whole extension, so `.bed.gz` still says BED (x-2.bed.gz, not x.bed-2.gz), and before the
+  // extension of a name that is only one, so `.bed` still says BED (-2.bed, not .bed-2).
+  for (const [stored, shown] of [
+    [['peaks.bed.gz', 'Peaks.bed.gz'], ['peaks.bed.gz', 'Peaks-2.bed.gz']],
+    [['.bed', '.BED'], ['.bed', '-2.BED']]
+  ]) {
+    const twins = withTracks([{}, {}]);
+    twins.resources['depth-0'] = resource('depth-track-file', stored[0], 'input\t0\t10\n');
+    twins.resources['depth-1'] = resource('depth-track-file', stored[1], 'input\t0\t10\n');
+    const twinNames = { ...twins.webFiles?.resourceOriginalNames };
+    delete twinNames['depth-0'];
+    delete twinNames['depth-1'];
+    twins.webFiles = { ...twins.webFiles, resourceOriginalNames: twinNames };
+    const twinRecipe = await buildSourceRecipe(twins);
+    assert.equal(twinRecipe.available, true, twinRecipe.unavailableReason);
+    const twinArgs = buildRunInfo({ mode: 'circular', sourceRecipe: twinRecipe }).sourceRecipe.commandArgs.slice(2);
+    const twinFormats = await evaluatePython([
+      'from gbdraw.circular import _get_args',
+      'from gbdraw.cli_utils.common import depth_track_inputs_from_args',
+      'result = [track.read_format for track in depth_track_inputs_from_args(_get_args(payload["args"]))]'
+    ].join('\n'), { args: twinArgs });
+    assert.deepEqual(twinFormats, ['bed', 'bed'], JSON.stringify(twinArgs));
+    assert.deepEqual(twinRecipe.generatedFiles.map(({ name }) => name), shown);
+  }
   const auto = withTracks([{}]);
   auto.resources['depth-0'] = resource('depth-track-file', 'sites.bed', 'input\t0\t10\n');
   auto.webFiles = { ...auto.webFiles, resourceOriginalNames: { ...auto.webFiles?.resourceOriginalNames, 'depth-0': 'sites.bed' } };
@@ -1712,6 +1718,41 @@ test('the Source recipe reads each depth file by the name Load reads it by (revi
   assert.equal(odd.available, false, JSON.stringify(odd.args));
   assert.match(odd.unavailableReason, /comparison ring 1/);
   assert.equal((await buildSourceRecipe(ring('Ring\x07.tsv', ['Ring B']))).available, true);
+});
+
+test('a ring labeled by its file\'s name keeps that name in the shown recipe, or the recipe is unavailable', async () => {
+  // Rings that their Web files do not name: each recipe file has the name Load reads the ring by (its stored name
+  // without the "<ID>-" prefix), which the CLI labels an unlabeled ring by.
+  const rings = (stored, labels) => {
+    const session = structuredClone(circularCanonical);
+    session.renderRequest.diagramOptions.conservationBlastFiles = Object.keys(stored)
+      .map((resourceId) => ({ resourceId, representation: 'file' }));
+    session.renderRequest.diagramOptions.conservationLabels = labels;
+    for (const [id, name] of Object.entries(stored)) session.resources[id] = resource('conservation-blast-file', name, '');
+    return session;
+  };
+  const shown = async (session) => {
+    const recipe = await buildSourceRecipe(session);
+    assert.equal(recipe.available, true, recipe.unavailableReason);
+    return buildRunInfo({ mode: recipe.mode, sourceRecipe: recipe }).sourceRecipe;
+  };
+  const ringNames = (info) => {
+    const args = info.commandArgs;
+    const at = args.indexOf('--conservation_blast');
+    return args.slice(at + 1, at + 3);
+  };
+  // Two unlabeled rings read as 'hits.tsv': one folder cannot hold both, and a suffix would relabel one.
+  const twoHits = await shown(rings({ 'ring-a': 'ring-a-hits.tsv', 'ring-b': 'ring-b-hits.tsv' }, null));
+  assert.equal(twoHits.available, false, twoHits.command);
+  assert.match(twoHits.unavailableReason, /hits\.tsv/);
+  // An unlabeled ring read as the name of the uploaded GenBank file.
+  const asInput = await shown(rings({ 'ring-a': 'ring-a-input file.gbk' }, null));
+  assert.equal(asInput.available, false, asInput.command);
+  assert.match(asInput.unavailableReason, /input file\.gbk/);
+  // A labeled ring's file takes its name from no rule the CLI reads: it gives way to the unlabeled ring's.
+  const labeled = await shown(rings({ 'ring-a': 'ring-a-other.tsv', 'ring-b': 'ring-b-conservation-1.tsv' }, ['A', null]));
+  assert.equal(labeled.available, true, labeled.unavailableReason);
+  assert.deepEqual(ringNames(labeled), ['conservation-1-2.tsv', 'conservation-1.tsv'], labeled.command);
 });
 
 test('a negative number with an exponent is written in Run Info as digits the CLI reads back (review r1 L5)', async () => {

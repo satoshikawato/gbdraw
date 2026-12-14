@@ -50,6 +50,26 @@ export const storedResourceName = (resourceId, name) => (
 );
 
 /**
+ * The original name `webFiles.resourceOriginalNames` gives a resource, as stored; '' when it gives none.
+ * @param {Readonly<Record<string, unknown>>} originalNames `webFiles.resourceOriginalNames`.
+ * @param {string} resourceId
+ * @returns {string}
+ */
+const originalResourceFileName = (originalNames, resourceId) => (
+  nameAsStored(Object.hasOwn(originalNames, resourceId) ? originalNames[resourceId] : '')
+);
+
+/**
+ * The name a resource's descriptor stores, without the "<resource ID>-" prefix the Web writer adds.
+ * @param {string} resourceId
+ * @param {unknown} storedName The descriptor's `name`.
+ * @returns {string}
+ */
+const storedResourceFileName = (resourceId, storedName) => (
+  withoutResourceIdPrefix(resourceId, nameAsStored(storedName))
+);
+
+/**
  * The name Load gives the file of a Session resource that no binding names: its original name, else its stored name
  * without the "<resource ID>-" prefix. The Save allocator compares a committed resource by it (OV-4123).
  * @param {Readonly<Record<string, unknown>>} originalNames `webFiles.resourceOriginalNames`.
@@ -58,8 +78,7 @@ export const storedResourceName = (resourceId, name) => (
  * @returns {string}
  */
 export const loadedResourceFileName = (originalNames, resourceId, storedName) => (
-  nameAsStored(Object.hasOwn(originalNames, resourceId) ? originalNames[resourceId] : '')
-  || withoutResourceIdPrefix(resourceId, nameAsStored(storedName))
+  originalResourceFileName(originalNames, resourceId) || storedResourceFileName(resourceId, storedName)
 );
 
 /**
@@ -103,7 +122,7 @@ export const boundResourceFileNames = (bindings) => {
 export const committedResourceReadNames = ({ webFiles, resources }) => {
   const given = givenResourceFileNames(webFiles);
   return (id) => given(id)
-    || withoutResourceIdPrefix(id, nameAsStored(/** @type {{ readonly name?: unknown }} */ (resources[id]).name));
+    || storedResourceFileName(id, /** @type {{ readonly name?: unknown }} */ (resources[id]).name);
 };
 
 /**
@@ -116,7 +135,7 @@ export const committedResourceReadNames = ({ webFiles, resources }) => {
 export const givenResourceFileNames = (webFiles) => {
   const bound = boundResourceFileNames(webFiles?.bindings);
   const originalNames = isPlainRecord(webFiles?.resourceOriginalNames) ? webFiles.resourceOriginalNames : {};
-  return (id) => bound.get(id) || nameAsStored(Object.hasOwn(originalNames, id) ? originalNames[id] : '');
+  return (id) => bound.get(id) || originalResourceFileName(originalNames, id);
 };
 
 /**

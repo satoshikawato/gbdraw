@@ -55,19 +55,23 @@ import { LEGEND_EDIT_CONFIG_PATHS } from '../services/legend-draft-rows.js';
 /** @import { SessionCliInvocation } from '../contracts/session.generated.js' */
 
 /**
- * @typedef {{ path?: unknown, name?: unknown, kind?: unknown, slot?: unknown }} FileMetadataInput One file's metadata as a caller supplies it.
+ * @typedef {{ path?: unknown, name?: unknown, kind?: unknown, slot?: unknown, keepsName?: unknown }} FileMetadataInput One file's metadata as a caller supplies it.
  * @typedef {Map<unknown, FileMetadataInput> | (FileMetadataInput | [unknown, FileMetadataInput] | null)[] | Record<string, FileMetadataInput> | null | undefined} FileMetadataSource
- * @typedef {{ path: string, name: string, kind: 'generated' | 'uploaded', slot: string, resourceId?: string }} RecipeFileMetadata
+ * @typedef {{ path: string, name: string, kind: 'generated' | 'uploaded', slot: string, resourceId?: string, keepsName?: true }} RecipeFileMetadata
+ *   `keepsName`: the CLI reads a meaning from the file's whole name (`RecipeResourcePathOptions.keepName`): the visible
+ *   names keep it, as they keep an uploaded file's, and a second file of that name makes the recipe unavailable.
  * @typedef {(path: string) => string} FinalNameForPath The visible name allocated to a generated file's path.
  * @typedef {{ path: string, name: string, slot: string, data?: string | Uint8Array, buildData?: (finalNameForPath: FinalNameForPath) => string | Uint8Array, resourceId?: string }} RecipeGeneratedFile
  * @typedef {(resourceId: string, kind: 'genbank' | 'fasta') => number | Promise<number>} ResourceRecordCounter
  * @typedef {(resourceId: string) => string | Promise<string>} ResourceTextReader
  * @typedef {(resourceId: string) => Promise<Uint8Array | null>} ResourceFileBytesReader The bytes a File holds for a
  *   resource whose descriptor holds none (a File Generate described), as stored (a gzip input unexpanded), else null.
- * @typedef {{ source?: boolean, fallback?: string, slot?: string, nameHintSlot?: string, ownName?: boolean }} RecipeResourcePathOptions
+ * @typedef {{ source?: boolean, fallback?: string, slot?: string, nameHintSlot?: string, ownName?: boolean, keepName?: boolean }} RecipeResourcePathOptions
  *   `ownName`: a resource that its Web files do not name keeps the name Load reads it by (its stored name without
  *   the "<ID>-" prefix, with its suffix, which a reader may read the file's format from) before the hints and the
- *   fallback.
+ *   fallback. A suffix the visible names add on a collision keeps the name's extension (`suffixedFilename`).
+ *   `keepName`: the CLI reads a meaning from the file's whole name (an unlabeled ring's label), so a file that has the
+ *   name Load reads it by keeps it among the visible names (`RecipeFileMetadata.keepsName`).
  * @typedef {object} RecipeFiles The files a recipe names, by visible name and resource.
  * @property {(resourceId: unknown, options?: RecipeResourcePathOptions) => string} resourcePath
  * @property {(resourceId: unknown) => boolean} keepsReadName Whether the file `resourcePath` named for a resource has
@@ -210,7 +214,8 @@ const normalizeFileMetadata = (fileMetadata) => {
       path,
       name,
       kind,
-      slot
+      slot,
+      ...(entry.keepsName === true ? { keepsName: /** @type {const} */ (true) } : {})
     });
   });
   return map;
@@ -225,11 +230,12 @@ const filenameCollisionKey = (name) => String(name || '')
  * @param {number} suffix
  */
 const suffixedFilename = (name, suffix) => {
-  // A compressed file keeps its whole extension (x.bed.gz -> x-2.bed.gz): the CLI reads a `.bed`/`.bed.gz` name
-  // under Auto as BED, as the request's decoder reads the resource's name.
+  // A compressed file keeps its whole extension (x.bed.gz -> x-2.bed.gz), and a name that is only an extension keeps
+  // it too (.bed -> -2.bed): the CLI reads a `.bed`/`.bed.gz` name under Auto as BED, as the request's decoder reads
+  // the resource's name.
   const compressedDot = /\.gz$/i.test(name) ? name.lastIndexOf('.', name.length - 4) : -1;
-  const dot = compressedDot > 0 ? compressedDot : name.lastIndexOf('.');
-  return dot > 0
+  const dot = compressedDot >= 0 ? compressedDot : name.lastIndexOf('.');
+  return dot >= 0
     ? `${name.slice(0, dot)}-${suffix}${name.slice(dot)}`
     : `${name}-${suffix}`;
 };
@@ -254,7 +260,9 @@ const allocateVisibleFilenames = ({ sourceMetadata, exactMetadata, sourceAvailab
     const key = filenameCollisionKey(name);
     const owner = `${namespace}:${path}`;
     if (used.has(key) && used.get(key) !== owner) {
-      throw recipeUnavailable(msg('multiple uploaded inputs use the visible filename "{name}".'), { name });
+      throw recipeUnavailable(entry.kind === 'generated'
+        ? msg('multiple required files use the visible filename "{name}".')
+        : msg('multiple uploaded inputs use the visible filename "{name}".'), { name });
     }
     entry.name = name;
     used.set(key, owner);
@@ -282,9 +290,13 @@ const allocateVisibleFilenames = ({ sourceMetadata, exactMetadata, sourceAvailab
   namespaces.forEach(([namespace, metadata]) => metadata.forEach((entry, path) => {
     if (entry.kind !== 'generated') reserveFixed(namespace, path, entry);
   }));
+  // A generated file whose whole name the CLI reads keeps it too; the other generated files take a suffix.
+  namespaces.forEach(([namespace, metadata]) => metadata.forEach((entry, path) => {
+    if (entry.kind === 'generated' && entry.keepsName) reserveFixed(namespace, path, entry);
+  }));
   let generatedIndex = 0;
   namespaces.forEach(([namespace, metadata]) => metadata.forEach((entry, path) => {
-    if (entry.kind !== 'generated') return;
+    if (entry.kind !== 'generated' || entry.keepsName) return;
     generatedIndex += 1;
     reserveGenerated(namespace, path, entry, generatedIndex);
   }));
@@ -538,7 +550,8 @@ const createRecipeFiles = (resources, webFiles, generatedFileNameHints, readReso
     fallback = 'helper.tsv',
     slot = '',
     nameHintSlot = '',
-    ownName = false
+    ownName = false,
+    keepName = false
   } = {}) => {
     const resourceId = String(resourceIdRaw || '').trim();
     const descriptor = descriptors[resourceId];
@@ -564,19 +577,21 @@ const createRecipeFiles = (resources, webFiles, generatedFileNameHints, readReso
     const resolvedSlot = generated
       ? (slot || `generatedFiles.source_recipe.${resourceId}`)
       : `resources.${resourceId}`;
+    const keepsReadName = readsAsReadName(name, readName(resourceId));
     fileMetadata.set(path, {
       path,
       name,
       slot: resolvedSlot,
       kind: generated ? 'generated' : 'uploaded',
-      resourceId
+      resourceId,
+      ...(keepName && keepsReadName ? { keepsName: /** @type {const} */ (true) } : {})
     });
     if (generated) {
       // Bytes a File holds are read when the recipe is complete (`readGeneratedFileBytes`).
       const data = resourceBytes(descriptor);
       generatedFiles.push(data ? { path, name, slot: resolvedSlot, data } : { path, name, slot: resolvedSlot, resourceId });
     }
-    if (readsAsReadName(name, readName(resourceId))) readNamesKept.add(resourceId);
+    if (keepsReadName) readNamesKept.add(resourceId);
     pathsByResourceId.set(resourceId, path);
     return path;
   };
@@ -2162,7 +2177,7 @@ const appendTrackOptions = (args, request) => {
 
 /**
  * The recipe files of the Circular comparison rings' BLAST tables. A ring without a label of its own is labeled by its
- * file's name (`_default_label` in gbdraw/analysis/conservation.py): its file keeps the name Load reads it by, and a
+ * file's name (`default_conservation_label` in gbdraw/analysis/conservation.py): its file keeps the name Load reads it by, and a
  * name no recipe file can keep, which could give another label, makes the recipe unavailable.
  * @param {readonly ({ resourceId?: unknown } | null | undefined)[]} blasts
  * @param {readonly unknown[]} labels
@@ -2173,6 +2188,7 @@ const conservationBlastPaths = (blasts, labels, files) => blasts.map((ref, index
   const unlabeled = !String(labels[index] ?? '').trim();
   const path = files.resourcePath(resourceId, {
     ownName: unlabeled,
+    keepName: unlabeled,
     fallback: `conservation-${index + 1}.tsv`,
     slot: `generatedFiles.source_recipe.conservation_blasts[${index}]`,
     nameHintSlot: `generatedFiles.circular_conservation_blasts[${index}]`

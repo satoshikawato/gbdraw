@@ -577,16 +577,21 @@ def test_the_name_of_a_stored_file_without_one_has_one_python_owner() -> None:
     reader = (services / "config.js").read_text(encoding="utf-8")
     assert "String(entry.name || DEPTH_FILE_DEFAULT_NAME)" in reader
     assert "String(entry.name || STORED_FILE_DEFAULT_NAME)" in reader
-    # The Web's readers and writers of a stored file's descriptor, and the Python Session readers.
+    # The Web's readers and writers of a stored file's descriptor (Save's sources of a File included), the Web's
+    # names of a File as Generate's descriptor names it, and the Python Session readers.
     holders = sorted(
         str(path.relative_to(REPO_ROOT))
         for path in (
             services / "config.js",
             services / "session-file.js",
             services / "session-resource-backing.js",
+            services / "session-resources.js",
+            services / "record-discovery.js",
             REPO_ROOT / "gbdraw/session_io.py",
         )
-        if re.search(r"""\|\| '(?:file|depth\.tsv)'|(?:or|else) "(?:file|depth\.tsv)"(?!\w)""", path.read_text("utf-8"))
+        if re.search(
+            r"""(?:\|\||\?\?) '(?:file|depth\.tsv)'|(?:or|else) "(?:file|depth\.tsv)"(?!\w)""", path.read_text("utf-8")
+        )
     )
     assert holders == []
 

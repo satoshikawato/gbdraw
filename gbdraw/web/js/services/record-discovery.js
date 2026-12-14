@@ -4,7 +4,7 @@ import {
   runDiagramHelperOperation
 } from './diagram-generation.js';
 import { genbankHeaderIds, pythonStrip, scanGenBankHeader } from './genbank-header.js';
-import { ORGANISM_NAME_RULE } from '../contracts/schema.generated.js';
+import { ORGANISM_NAME_RULE, STORED_FILE_DEFAULT_NAME } from '../contracts/schema.generated.js';
 import { sha256Hex, textToBytes } from './byte-utils.js';
 import { diagnosticError } from '../utils/error-normalization.js';
 import { readRingScales } from './linear-units.js';
@@ -1093,7 +1093,7 @@ export const planRingScales = (reference, rings, program) => {
     /** @type {RingGenomeInput[]} */
     const ringInputs = await Promise.all(rings.map(async ({ files: ringFiles }) => ({
       // A File without a name is named as Generate's descriptor names it (`serializeFile`).
-      names: ringFiles.map((file) => String(file.name || 'file')),
+      names: ringFiles.map((file) => String(file.name || STORED_FILE_DEFAULT_NAME)),
       files: (await readComparisonSequence({ files: ringFiles })).genomeFiles.map(({ length, recordLengths }) => ({
         length, recordLengths: [...recordLengths]
       }))

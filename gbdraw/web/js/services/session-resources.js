@@ -28,6 +28,7 @@ import {
   isCanonicalResourceReferenceField
 } from './canonical-resource-references.js';
 import { isResourceBackedCanonicalComparison, writeDraftComparisons } from './canonical-comparisons.js';
+import { STORED_FILE_DEFAULT_NAME } from '../contracts/schema.generated.js';
 import {
   boundResourceFileNames, committedResourceReadNames, loadedResourceFileName, storedResourceName
 } from './loaded-resource-names.js';
@@ -122,7 +123,7 @@ const storedFileSource = async (file) => {
   const stored = await storedFileBytes(file);
   const readStored = async () => new Uint8Array(await new Response(await stored.open()).arrayBuffer());
   const descriptor = fileBackedDescriptor({
-    kind: 'web-file', name: String(file.name ?? 'file'), type: String(file.type || 'application/octet-stream'),
+    kind: 'web-file', name: String(file.name || STORED_FILE_DEFAULT_NAME), type: String(file.type || 'application/octet-stream'),
     size: stored.size, lastModified: Number(file.lastModified) || 0
   }, readStored, stored);
   return { descriptor, readBytes: readStored };
@@ -429,7 +430,7 @@ const sourceOfFile = async (file, storedFileSources) => {
   const readFile = fileBackedReaderOf(described);
   if (described && readFile) {
     const descriptor = fileBackedDescriptor({
-      kind: 'web-file', name: String(file.name ?? 'file'), type: String(file.type || 'application/octet-stream'),
+      kind: 'web-file', name: String(file.name || STORED_FILE_DEFAULT_NAME), type: String(file.type || 'application/octet-stream'),
       size: Number(described.size), lastModified: Number(file.lastModified) || 0
     }, readFile);
     return { descriptor, readBytes: readFile };
