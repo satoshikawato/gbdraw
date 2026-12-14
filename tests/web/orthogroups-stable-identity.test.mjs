@@ -68,6 +68,10 @@ await copyModule('gbdraw/web/js/services/drawing/feature-edits.js', 'services/dr
 await copyModule('gbdraw/web/js/services/drawing/paint.js', 'services/drawing/paint.js');
 // linear-sources.js reads a card's gencode with the card owner.
 await copyModule('gbdraw/web/js/services/drawing/inputs.js', 'services/drawing/inputs.js');
+// linear-sources.js counts a search's outfmt columns with the LOSAT cache owner.
+await copyModule('gbdraw/web/js/services/losat-cache.js', 'services/losat-cache.js');
+await copyModule('gbdraw/web/js/services/losat-build.generated.js', 'services/losat-build.generated.js');
+await copyModule('gbdraw/web/js/contracts/derived-result-shape.generated.js', 'contracts/derived-result-shape.generated.js');
 await copyModule('gbdraw/web/js/services/history-files.js', 'services/history-files.js');
 await copyModule('gbdraw/web/js/utils/vue-raw.js', 'utils/vue-raw.js');
 // It reads location-part numbers with the decimal-number owner.

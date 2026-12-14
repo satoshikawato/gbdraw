@@ -50,9 +50,11 @@ if len(args) == 2 and args[1] == "-help":
 def ids(path):
     with open(path, encoding="utf-8") as handle:
         return [line[1:].split()[0] for line in handle if line.startswith(">")]
+# A LOSATP hsp search asks for the BTOP column after the 12 standard ones (-outfmt "6 std btop").
+btop = ["30"] if args[args.index("-outfmt") + 1].endswith("btop") else []
 for query in ids(args[args.index("-query") + 1])[:3]:
     for subject in ids(args[args.index("-subject") + 1])[:3]:
-        print("\\t".join([query, subject, "95.000", "30", "1", "0", "1", "30", "1", "30", "1e-5", "50"]))
+        print("\\t".join([query, subject, "95.000", "30", "1", "0", "1", "30", "1", "30", "1e-5", "50", *btop]))
 """
 
 

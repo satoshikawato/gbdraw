@@ -44,9 +44,13 @@ import { prepareLosatRuntime, runLosatJobsByFile, runLosatPairsParallel, runUnti
 import {
   requestedLosatExecutionMode, requestedLosatParallelWorkers, requestedLosatThreadsPerJob, requestedLosatTotalThreadBudget
 } from '../services/losat-thread-plan.js';
-import { ABSENT_COLLINEAR_INFER_ORTHOGROUPS, DEFAULT_COLLINEAR_ANCHOR_MODE, DEFAULT_MERGE_ORIENTATION, readCollinearMergeOrientation } from '../services/losat-normalization.js';
 import {
-  losatSearchSequences, nucleotideLosatArgs, prepareLosatSourceBatches, proteinLosatArgs, requireLosatGeneticCode,
+  ABSENT_COLLINEAR_INFER_ORTHOGROUPS, DEFAULT_COLLINEAR_ANCHOR_MODE, DEFAULT_MERGE_ORIENTATION, readCollinearMergeOrientation,
+  storedComparisonSetting
+} from '../services/losat-normalization.js';
+/** @import { ProteinBlastpMatchExtent } from '../services/losat-normalization.js' */
+import {
+  losatSearchOf, losatSearchSequences, nucleotideLosatArgs, prepareLosatSourceBatches, proteinLosatArgs, requireLosatGeneticCode,
   runSearchableLosatSourceJobs, searchedLosatGencode,
   splitLosatSourceResult
 } from '../services/linear-sources.js';
@@ -851,6 +855,7 @@ const sameNumber = (left, right) => Number(left) === Number(right);
  * @property {string | number} [alignmentLength]
  * @property {number | null} candidateLimit
  * @property {number} maxHits
+ * @property {ProteinBlastpMatchExtent | null} matchExtent The match extent of a Pairwise search; null for another mode.
  * @property {string} orthogroupMembershipMode
  * @property {number | null} memberMaxHits
  * @property {number} minAnchors
@@ -962,7 +967,8 @@ const canReuseResolvedProteinArtifacts = ({
   }
 
   if (active.mode === 'pairwise') {
-    return sameNumber(settings.proteinBlastpMaxHits ?? 5, active.maxHits);
+    return sameNumber(settings.proteinBlastpMaxHits ?? 5, active.maxHits)
+      && storedComparisonSetting(settings, 'proteinBlastpMatchExtent') === active.matchExtent;
   }
   if (
     String(settings.orthogroupMembershipMode || ORTHOGROUP_INFERENCE_VERSION)
@@ -4013,6 +4019,12 @@ export const createRunAnalysis = ({
         const blastpMaxHits = usePairwiseBlastp
           ? requireCurrentProteinBlastpMaxHits(searchDrawing.losat.blastp?.maxHits)
           : 5;
+        // The match extent of a Pairwise search (issue #2166), which decides the HSPs LOSATP keeps per subject, and the
+        // `-outfmt` of this Generate's LOSAT searches, which their raw entries, cache keys and split read.
+        const searchRun = losatSearchOf({
+          pairwise: usePairwiseBlastp, matchExtent: searchDrawing.losat.blastp?.matchExtent,
+          outfmt: searchDrawing.losat.outfmt
+        });
         const blastpCandidateLimit = useProteinBlastp
           ? resolveProteinBlastpCandidateLimit(searchDrawing.losat.blastp?.candidateLimit)
           : null;
@@ -4082,6 +4094,7 @@ export const createRunAnalysis = ({
               candidateLimit: blastpCandidateLimit,
               ...comparisonThresholds,
               maxHits: blastpMaxHits,
+              matchExtent: searchRun.pairwiseExtent,
               orthogroupMembershipMode,
               memberMaxHits: orthogroupMemberMaxHits,
               minAnchors: collinearMinAnchors,
@@ -4494,7 +4507,7 @@ export const createRunAnalysis = ({
             return {
               identityKind: 'protein',
               program: 'blastp',
-              outfmt: String(searchDrawing.losat.outfmt || '6'),
+              outfmt: searchRun.outfmt,
               args: argsKey,
               queryProteinSetHash: queryEntry.proteinSetHash,
               subjectProteinSetHash: subjectEntry.proteinSetHash,
@@ -4509,7 +4522,7 @@ export const createRunAnalysis = ({
           return {
             identityKind: 'nucleotide',
             program: searchDrawing.losatProgram.value,
-            outfmt: String(searchDrawing.losat.outfmt || '6'),
+            outfmt: searchRun.outfmt,
             args: argsKey,
             queryCanonicalHash: queryHash,
             subjectCanonicalHash: subjectHash
@@ -4663,7 +4676,7 @@ export const createRunAnalysis = ({
             });
           }
           return proteinLosatArgs({
-            pairwise: !useOrthogroupBlastp && !useCollinearBlastp, candidateLimit: getBlastpCandidateLimit(), databaseSize: scale
+            pairwiseExtent: searchRun.pairwiseExtent, candidateLimit: getBlastpCandidateLimit(), databaseSize: scale
           });
         };
 
@@ -4941,7 +4954,7 @@ export const createRunAnalysis = ({
                 subjectSequenceKey,
                 queryCanonicalHash,
                 subjectCanonicalHash,
-                outfmt: searchDrawing.losat.outfmt || '6',
+                outfmt: searchRun.outfmt,
                 extraArgs: losatArgs,
                 cacheMetadata,
                 batch
@@ -4958,7 +4971,7 @@ export const createRunAnalysis = ({
             sourceJobs.push({
               ...members[0],
               cacheKey: await hashText(JSON.stringify([
-                searchDrawing.losatProgram.value, searchDrawing.losat.outfmt || '6', batch.args,
+                searchDrawing.losatProgram.value, searchRun.outfmt, batch.args,
                 batch.query.hash, batch.subject.hash
               ])),
               querySequenceKey: batch.query.sequenceKey,
@@ -5015,7 +5028,7 @@ export const createRunAnalysis = ({
             const losatResults = sourceResults.flatMap((result) => {
               const job = sourceJobs.find((item) => item.cacheKey === result.cacheKey);
               if (!job) throw new Error('LOSAT returned an unknown source job.');
-              return splitLosatSourceResult(result.text, job.batch, job.members);
+              return splitLosatSourceResult(result.text, job.batch, job.members, searchRun.outfmt);
             });
             losatResults.forEach((result) => {
               const job = losatJobs.find((item) => item.cacheKey === result.cacheKey);
@@ -5031,7 +5044,7 @@ export const createRunAnalysis = ({
                 ...(isProteinEntry ? { idEncoding: 'runtime-handle-v1' } : {}),
                 text: result.text,
                 program: searchDrawing.losatProgram.value,
-                outfmt: String(searchDrawing.losat.outfmt || '6'),
+                outfmt: searchRun.outfmt,
                 args: job?.extraArgs || [],
                 ...(cacheMetadata.searchContext ? { searchContext: cacheMetadata.searchContext } : {}),
                 ...(isProteinEntry
@@ -5094,6 +5107,8 @@ export const createRunAnalysis = ({
                 subjectIndex: pair.subjectIndex,
                 displayPair: pair.displayPair,
                 cacheKey: pair.cacheKey,
+                // The outfmt of the search that wrote the raw TSV (its cache key holds it), which the converter reads.
+                outfmt: searchRun.outfmt,
                 rawTsvOffset,
                 rawTsvBytes
               });
@@ -5295,7 +5310,7 @@ export const createRunAnalysis = ({
             candidateLimitEffective: useProteinBlastp ? blastpCandidateLimit : null,
             collinearSearchScope: useCollinearBlastp ? collinearSearchScope : null,
             program: useProteinBlastp ? 'blastp' : searchDrawing.losatProgram.value,
-            outfmt: String(searchDrawing.losat.outfmt || '6'),
+            outfmt: searchRun.outfmt,
             rawTsvEntryCount: losatTiming.rawTsvEntryCount,
             rawTsvBytes: losatTiming.rawTsvBytes,
             rawTsvLargestEntryBytes: losatTiming.rawTsvLargestEntryBytes,
