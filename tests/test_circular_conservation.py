@@ -543,11 +543,25 @@ def test_rotated_ring_hit_across_the_drawn_origin_names_each_fragment_span() -> 
     assert spans == [("109", "120", "0"), ("0", "10", "1")]
 
 
+def _gc_record(record_id: str = "rec1") -> SeqRecord:
+    """A record whose GC content and GC skew tracks draw at ``_GC_WINDOW``: a track that draws nothing has no Legend
+    row for a ring's row to share a name with."""
+
+    record = _record(record_id)
+    record.seq = Seq("A" * 60 + "GGC" * 20)
+    return record
+
+
+# A window and step shorter than ``_gc_record``.
+_GC_WINDOW = {"window": 20, "step": 10}
+
+
 def _ring_name_inputs(labels: list[str], *, legend: str, overrides: dict[str, object] | None = None,
                       slot_order: tuple[int, ...] | None = None) -> CircularAssemblyInputs:
     """Rings with ``labels`` (track indexes 1, 2, ...) drawn in ``slot_order`` (outermost first) when given."""
 
     return CircularAssemblyInputs(
+        **_GC_WINDOW,
         cfg=apply_config_overrides(None, overrides),
         conservation_dataframes=[
             _comparison_frame([_hit(subject="rec1", sstart=11, send=60, identity=95.0)]) for _ in labels
@@ -612,19 +626,28 @@ def test_ring_groups_name_the_ring_as_its_legend_row_draws_it(
     when no Legend is drawn, so the Web's ring popup names the rings as the Legend does."""
 
     shown = assemble_circular_diagram_from_record(
-        _record(), _ring_name_inputs(labels, legend="right", overrides=overrides, slot_order=slot_order)
+        _gc_record(), _ring_name_inputs(labels, legend="right", overrides=overrides, slot_order=slot_order)
     ).tostring()
     assert _ring_legend_texts(shown) == expected
     svg = shown if legend == "right" else assemble_circular_diagram_from_record(
-        _record(), _ring_name_inputs(labels, legend=legend, overrides=overrides, slot_order=slot_order)
+        _gc_record(), _ring_name_inputs(labels, legend=legend, overrides=overrides, slot_order=slot_order)
     ).tostring()
     assert sorted(_ring_group_names(svg)) == sorted(expected.items())
+
+
+@pytest.mark.parametrize("legend", ["right", "none"])
+def test_a_ring_named_like_a_left_out_gc_row_keeps_its_name_with_and_without_a_legend(legend: str) -> None:
+    """On a record whose GC content track draws nothing, the Legend leaves its row out (OV-4259), so a ring named
+    "GC content" shares its name with no row, whether the Legend is drawn or only names the rings."""
+
+    svg = assemble_circular_diagram_from_record(_record(), _ring_name_inputs(["GC content"], legend=legend)).tostring()
+    assert _ring_group_names(svg) == [("1", "GC content")]
 
 
 def test_multi_record_ring_groups_name_the_ring_as_the_shared_legend_draws_it() -> None:
     """On the Multi-Record Canvas the Legend is shared: every record's copy of a ring carries that Legend's name."""
 
-    records = [_record("rec1"), _record("rec2")]
+    records = [_gc_record("rec1"), _gc_record("rec2")]
     frames = [
         _comparison_frame([_hit(subject="rec1", sstart=11, send=60), _hit(subject="rec2", sstart=11, send=60)])
         for _ in range(2)
@@ -634,6 +657,7 @@ def test_multi_record_ring_groups_name_the_ring_as_the_shared_legend_draws_it() 
         svg = assemble_circular_diagram_from_records(
             records,
             CircularAssemblyInputs(
+                **_GC_WINDOW,
                 cfg=apply_config_overrides(None, None),
                 conservation_dataframes=frames,
                 conservation_reference="subject",

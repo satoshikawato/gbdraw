@@ -4928,6 +4928,10 @@ def _assemble_circular_record(
     )
 
     legend_slots = circular_legend_slot_sources(planned.slots, planned.circular_track_axis_index)
+    # The table the Legend draws; with no Legend, the one that names the rings (a Multi-Record Canvas names them
+    # from its shared Legend before it draws each record, and leaves out its GC series there).
+    unnamed = any(ring.legend_name is None for ring in record.conservation_rings or ())
+    builds_table = canvas_config.legend_position != "none" or unnamed
     legend_sources = LegendSources.of(
         configurators.feature,
         configurators.gc,
@@ -4945,15 +4949,12 @@ def _assemble_circular_record(
                 gc_config=configurators.gc,
                 skew_config=configurators.skew,
             )
-            if canvas_config.legend_position != "none"
+            if builds_table
             else ()
         ),
     )
-    # The table the Legend draws; with no Legend, the one that names the rings (a Multi-Record Canvas names them
-    # from its shared Legend before it draws each record).
     legend_table = LegendTable()
-    unnamed = any(ring.legend_name is None for ring in record.conservation_rings or ())
-    if canvas_config.legend_position != "none" or unnamed:
+    if builds_table:
         legend_table = circular_legend_table(
             legend_records,
             legend_sources,

@@ -4408,6 +4408,9 @@ def test_multi_record_top_bottom_legend_centers_each_wrapped_row(
             length=2100,
         ),
     ]
+    for record in records:
+        # Two halves of different GC, so the GC tracks draw their Legend rows (a flat track draws none).
+        record.seq = Seq("A" * (len(record.seq) // 2) + "G" * (len(record.seq) - len(record.seq) // 2))
     selected_features = ["CDS", "tRNA", "rRNA", "tmRNA", "ncRNA", "misc_RNA", "repeat_region"]
 
     canvas = assemble_circular_diagram_from_records(

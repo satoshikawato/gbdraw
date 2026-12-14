@@ -41,6 +41,16 @@ def gc_percent_of_sequences(seqs: Iterable[Seq | MutableSeq | bytes]) -> float:
     return round(100.0 * gc_count / known, 2)
 
 
+def gc_content_has_values(gc_df: DataFrame, *, dinucleotide: str) -> bool:
+    """Whether ``gc_df`` has a window with a ``dinucleotide`` content (a window of unknown bases only has none,
+    OV-2799). ``gc_content_percent_df`` is empty without one, so a GC content track in percent draws nothing."""
+
+    column = f"{dinucleotide} content"
+    if column not in gc_df.columns and not gc_df.empty:
+        raise ValidationError(f"gc_content data frame must include '{column}'.")
+    return not gc_df.empty and bool(gc_df[column].notna().any())
+
+
 def gc_content_percent_df(
     gc_df: DataFrame,
     *,
@@ -59,9 +69,7 @@ def gc_content_percent_df(
 
     column = f"{dinucleotide} content"
     columns = ["position", "percent", "value", "value_normalized"]
-    if column not in gc_df.columns and not gc_df.empty:
-        raise ValidationError(f"gc_content data frame must include '{column}'.")
-    if gc_df.empty or not gc_df[column].notna().any():
+    if not gc_content_has_values(gc_df, dinucleotide=dinucleotide):
         return pd.DataFrame(columns=columns)
 
     axis_min = float(min_percent)
@@ -92,4 +100,4 @@ def gc_content_percent_df(
     )
 
 
-__all__ = ["calculate_gc_percent", "gc_content_percent_df"]
+__all__ = ["calculate_gc_percent", "gc_content_has_values", "gc_content_percent_df"]

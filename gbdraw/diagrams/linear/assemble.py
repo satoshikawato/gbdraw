@@ -3331,6 +3331,7 @@ def _linear_legend_table(
         configurators.gc,
         configurators.skew,
         feature_density_legend(tracks.record_feature_density[0] if tracks.record_feature_density else None, profile),
+        # Read only where the table is built.
         left_out=(
             left_out_dinucleotide_series(
                 slots,
