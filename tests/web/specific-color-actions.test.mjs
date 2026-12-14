@@ -1429,7 +1429,7 @@ test('the popup\'s Legend item scope recolors and restrokes every row a merged r
       getLegendRowRules: (_drawing, rowKey) => (rowKey === SHARED ? state.manualSpecificRules : []),
       otherLegendRowType: (caption) => (caption === 'other proteins' ? 'CDS' : null),
       effectiveLegendCaptions: () => () => key,
-      findFeaturesWithSameLegendItem: () => [], findFeaturesWithSameDisplayedLabel: () => [],
+      findFeaturesWithSameDisplayedLabel: () => [],
       findFeaturesWithSameIndividualLabel: () => [], getDisplayedFeatureLabel: () => '', getIndividualFeatureLabel: () => '',
       getFeatureQualifier: (feature) => ({ qual: 'hash', val: feature.svg_id }), groupColorRules: () => assert.fail('a merged rule row is recolored through its rule'),
       runWithRuleMatches: (_rules, commit) => commit()
@@ -1940,12 +1940,12 @@ for (const [kind, later] of Object.entries(afterHeldPattern)) {
 // builds its rules from the table at its turn, so a write never drops a
 // pending Add. A pattern keystroke or a drawer close cancels only pattern
 // commits, never a pending color edit.
-// The rule owner's functions the color owner takes as its fifteen ports, by name.
+// The rule owner's functions the color owner takes as its fourteen ports, by name.
 const colorRulePorts=({commitSpecificRules,countFeaturesMatchingRule,findExistingColorForCaption,findFeaturesWithSameDisplayedLabel,
-  findFeaturesWithSameIndividualLabel,findFeaturesWithSameLegendItem,findMatchingRegexRule,getDisplayedFeatureLabel,effectiveLegendCaptions,
+  findFeaturesWithSameIndividualLabel,findMatchingRegexRule,getDisplayedFeatureLabel,effectiveLegendCaptions,
   getIndividualFeatureLabel,getFeatureQualifier,getLegendRowRules,groupColorRules,reviseColorRules,runWithRuleMatches})=>({commitSpecificRules,
   countFeaturesMatchingRule,findExistingColorForCaption,findFeaturesWithSameDisplayedLabel,findFeaturesWithSameIndividualLabel,
-  findFeaturesWithSameLegendItem,findMatchingRegexRule,getDisplayedFeatureLabel,effectiveLegendCaptions,getIndividualFeatureLabel,
+  findMatchingRegexRule,getDisplayedFeatureLabel,effectiveLegendCaptions,getIndividualFeatureLabel,
   getFeatureQualifier,getLegendRowRules,groupColorRules,reviseColorRules,runWithRuleMatches});
 const popupFor=(s,ports={})=>{
   Object.assign(s.state,{clickedFeature:{value:null},svgContainer:{value:null},biologicalFeatures:{value:[]},

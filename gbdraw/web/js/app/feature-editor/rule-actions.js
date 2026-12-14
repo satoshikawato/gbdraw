@@ -44,7 +44,7 @@ import {
   displayedDrawnFeatures, displayedLegendRowContext, displayedRuleFills, featureDrawnContext, legendRowsShowable, legendRuleOrder,
   resultLegendRowKeys, ruleWriteDrawsFeature
 } from '../../services/feature-visibility.js';
-import { featuresOfLegendRows, legendRowTakesPlace, shownLegendKeys, shownPythonLegendRow } from '../../services/legend-svg.js';
+import { legendRowTakesPlace, shownLegendKeys, shownPythonLegendRow } from '../../services/legend-svg.js';
 import {
   legendEntryKey,
   replaceAddedLegendCaptions,
@@ -1527,12 +1527,6 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
     return count;
   };
 
-  // The other features drawn in the Legend rows of `rows` (a key, or the keys a merged Legend row stands for,
-  // `legendRowKeys`), in the order of `rows`; an empty key is the feature's own row (`featuresOfLegendRows`).
-  /** @param {ColorFeature} currentFeat @param {string | readonly string[] | null} [rows] */
-  const findFeaturesWithSameLegendItem = (currentFeat, rows = null) => featuresOfLegendRows(
-    /** @type {ColorFeature[]} */ (extractedFeatures.value), effectiveLegendCaptions(), rows, currentFeat);
-
   /** @param {ColorFeature} currentFeat @param {string | null} [label] */
   const findFeaturesWithSameIndividualLabel = (currentFeat, label = null) => {
     const targetLabel = normalizeCaption(label || getIndividualFeatureLabel(currentFeat));
@@ -1615,10 +1609,8 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
     countFeaturesMatchingRule,
     downloadSpecificRulesTsv,
     findExistingColorForCaption,
-    findFeaturesWithSameCaption: findFeaturesWithSameLegendItem,
     findFeaturesWithSameDisplayedLabel,
     findFeaturesWithSameIndividualLabel,
-    findFeaturesWithSameLegendItem,
     findMatchingRegexRule,
     getFeatureColor,
     getFeatureColorValue,

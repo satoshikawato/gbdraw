@@ -86,8 +86,6 @@ const editorOf = ({ clicked = null } = {}) => {
     getLegendRowRules: (_drawing, key) => legendRowRules(key, legendRows()),
     otherLegendRowType: () => null,
     getFeatureQualifier: (feature) => ({ qual: 'hash', val: feature.svg_id }),
-    // The rule owner's port binds the one reader of a Legend row's features to the same captions.
-    findFeaturesWithSameLegendItem: (feat, rows) => featuresOfLegendRows(featureList.value, (feature) => feature.legendCaption, rows, feat),
     findFeaturesWithSameDisplayedLabel: () => [], findFeaturesWithSameIndividualLabel: () => [],
     getDisplayedFeatureLabel: (feature) => feature.product, getIndividualFeatureLabel: (feature) => feature.product,
     groupColorRules: ruleOwner.groupColorRules, reviseColorRules: ruleOwner.reviseColorRules,
@@ -113,6 +111,19 @@ test('a Legend-tab rename of a merged row renames every row it stands for', asyn
 test('the popup of a merged Legend row counts the features of every row it stands for', () => {
   const editor = editorOf();
   assert.deepEqual([STAR_TRNA, STAR_CDS].map((key) => editor.actions.countLegendRowFeatures(key)), [1, 2]);
+});
+
+// Rule rows are told apart by their selectors, whose patterns are case-sensitive: the rows of `^abc$` and `^ABC$`
+// are two rows, and each reads only its own features (a key is compared as it is written, not in lower case).
+test('the features of a rule row are those of its own selector, not of one that differs only in letter case', () => {
+  const lower = { feat: 'CDS', qual: 'product', val: '^abc$', color: '#ff0000', cap: 'Lower' };
+  const upper = { ...lower, val: '^ABC$', color: '#0000ff', cap: 'Upper' };
+  const drawn = [cds('a1', 'abc', ruleRowId(lower)), cds('a2', 'ABC', ruleRowId(upper)), cds('a3', 'abc', ruleRowId(lower))];
+  const rowOf = (feature) => feature.legendCaption;
+  assert.deepEqual([lower, upper].map((rule) => featuresOfLegendRows(drawn, rowOf, ruleRowId(rule)).map((feature) => feature.svg_id)),
+    [['a1', 'a3'], ['a2']]);
+  assert.deepEqual(featuresOfLegendRows(drawn, rowOf, '', drawn[0]).map((feature) => feature.svg_id), ['a3'],
+    'an empty key is the left-out feature\'s own row');
 });
 
 for (const svgId of ['c1', 'n1']) {

@@ -79,9 +79,10 @@ test('a popup fill reset without a dialog commits inside its History step', asyn
     },
     countFeaturesMatchingRule: () => 0, findExistingColorForCaption: () => null,
     findFeaturesWithSameDisplayedLabel: () => [], findFeaturesWithSameIndividualLabel: () => [],
-    findFeaturesWithSameLegendItem: () => [], findMatchingRegexRule: () => null, getDisplayedFeatureLabel: () => '',
+    findMatchingRegexRule: () => null, getDisplayedFeatureLabel: () => '',
     getIndividualFeatureLabel: (feature) => feature.qualifiers.product[0],
-    effectiveLegendCaptions: () => () => 'CDS',
+    // Each feature is in its own rule's row.
+    effectiveLegendCaptions: () => (feature) => feature.product,
     getFeatureQualifier: (feature) => ({ qual: 'hash', val: feature.svg_id }),
     // Python takes the feature's own rules back (PD-OI-069 revision 2).
     groupColorRules: groupColorRulesOver(preparation),

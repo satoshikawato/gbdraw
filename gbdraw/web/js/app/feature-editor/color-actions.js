@@ -93,7 +93,6 @@ import { normalizeCaughtError, retryCanSucceed } from '../../utils/error-normali
 /**
  * The other features drawn in the Legend rows of `rows`: a key, or the keys a merged Legend row stands for
  * (`legendRowKeys`), read in one pass; default (or an empty key): the feature's row.
- * @typedef {(feature: ColorFeature, rows?: string | readonly string[] | null) => ColorFeature[]} FindFeaturesWithSameLegendItemPort
  */
 /**
  * The first rule other than a `hash` rule that matches the feature, or null.
@@ -188,7 +187,6 @@ import { normalizeCaughtError, retryCanSucceed } from '../../utils/error-normali
  * @property {FindExistingColorForCaptionPort} findExistingColorForCaption
  * @property {FindFeaturesWithSameDisplayedLabelPort} findFeaturesWithSameDisplayedLabel
  * @property {FindFeaturesWithSameIndividualLabelPort} findFeaturesWithSameIndividualLabel
- * @property {FindFeaturesWithSameLegendItemPort} findFeaturesWithSameLegendItem
  * @property {FindMatchingRegexRulePort} findMatchingRegexRule
  * @property {GetDisplayedFeatureLabelPort} getDisplayedFeatureLabel
  * @property {EffectiveLegendCaptionsPort} effectiveLegendCaptions
@@ -419,7 +417,7 @@ export const createFeatureColorActions = ({
   state,
   showEditorIntent = null,
   // R13: the rule owner's lookups and commit of specific-color rules.
-  commitSpecificRules, countFeaturesMatchingRule, findExistingColorForCaption, findFeaturesWithSameDisplayedLabel, findFeaturesWithSameIndividualLabel, findFeaturesWithSameLegendItem,
+  commitSpecificRules, countFeaturesMatchingRule, findExistingColorForCaption, findFeaturesWithSameDisplayedLabel, findFeaturesWithSameIndividualLabel,
   findMatchingRegexRule, getDisplayedFeatureLabel, effectiveLegendCaptions, getIndividualFeatureLabel, getFeatureQualifier, getLegendRowRules, otherLegendRowType, groupColorRules, reviseColorRules, runWithRuleMatches,
   // R13: the mounted feature element lookups.
   getFeatureElements,
@@ -743,7 +741,7 @@ export const createFeatureColorActions = ({
 
     const matchingRule = findMatchingRegexRule(feat);
     const ruleMatchCount = matchingRule ? countFeaturesMatchingRule(matchingRule) : 0;
-    const siblings = findFeaturesWithSameLegendItem(feat, legendRowKeys(getCurrentSvg(), legendName));
+    const siblings = legendRowFeatures(legendRowKeys(getCurrentSvg(), legendName), feat);
     const siblingCount = siblings.length;
     const displayLabel = normalizeCaption(getDisplayedFeatureLabel(feat));
     const displayLabelSiblings = displayLabel ? findFeaturesWithSameDisplayedLabel(feat, displayLabel) : [];
@@ -956,9 +954,10 @@ export const createFeatureColorActions = ({
   };
 
   // The features drawn in the Legend rows of `rows` (a key, or the keys a merged Legend row stands for,
-  // `legendRowKeys`), in the order of `rows` (`featuresOfLegendRows`).
-  /** @param {string | readonly string[]} rows */
-  const legendRowFeatures = (rows) => featuresOfLegendRows(/** @type {ColorFeature[]} */ (extractedFeatures.value), effectiveLegendCaptions(), rows);
+  // `legendRowKeys`), in the order of `rows`, but `except`; an empty key is `except`'s own row (`featuresOfLegendRows`).
+  /** @param {string | readonly string[]} rows @param {ColorFeature | null} [except] */
+  const legendRowFeatures = (rows, except = null) => featuresOfLegendRows(
+    /** @type {ColorFeature[]} */ (extractedFeatures.value), effectiveLegendCaptions(), rows, except);
 
   // Whether a rename takes every feature of the row of `sourceKey` (also a
   // row without features): the row is renamed whole, in its place; else the
@@ -1625,8 +1624,7 @@ export const createFeatureColorActions = ({
         showClickedFeatureColor(feat, color);
       } else {
         // The rows the Legend row stands for (D-35), so it stays one row.
-        const siblings = findFeaturesWithSameLegendItem(feat,
-          legendRowKeys(getCurrentSvg(), /** @type {PythonLegendKey} */ (targetLegendName)));
+        const siblings = legendRowFeatures(legendRowKeys(getCurrentSvg(), /** @type {PythonLegendKey} */ (targetLegendName)), feat);
         await applyColorToFeatureGroup(drawing, [feat, ...siblings], legendRowName(targetLegendName), color);
       }
     } else if (choice === 'displayLabel') {
@@ -1837,7 +1835,7 @@ export const createFeatureColorActions = ({
     // (OV-3498): its name, and the row's other drawn features, as the Color
     // Change Scope dialog counts them.
     const caption = normalizeCaption(getEffectiveLegendCaption(feat));
-    const siblings = findFeaturesWithSameLegendItem(feat, caption);
+    const siblings = legendRowFeatures(caption, feat);
 
     if (siblings.length > 0) {
       resetColorDialog.show = true;
@@ -2002,8 +2000,7 @@ export const createFeatureColorActions = ({
     } else if (choice === 'caption') {
       // An open dialog holds the feature's row (a key) or a typed name (`openFeatureStyleScopeDialog`),
       // read as a key as the fill choice reads it.
-      targetFeatures = [feat, ...findFeaturesWithSameLegendItem(feat,
-        legendRowKeys(getCurrentSvg(), /** @type {PythonLegendKey} */ (legendName)))];
+      targetFeatures = [feat, ...legendRowFeatures(legendRowKeys(getCurrentSvg(), /** @type {PythonLegendKey} */ (legendName)), feat)];
       legendCaption = normalizeCaption(legendName);
     } else if (choice === 'displayLabel') {
       targetFeatures = [feat, ...findFeaturesWithSameDisplayedLabel(feat, displayLabel)];

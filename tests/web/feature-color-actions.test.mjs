@@ -148,7 +148,6 @@ const runWithRuleMatchesOf = (preparation, state) => (rules, commit) => runWhenP
 // The state.js members a rule preparation reads besides the features and rules, as state.js creates them.
 const preparationMembers = () => ({ svgResultIdentity: ref(null), mode: ref('circular'), results: ref([]), selectedResultIndex: ref(0) });
 const preparationState = { ...preparationMembers(), extractedFeatures, biologicalFeatures, manualSpecificRules };
-let legendSiblings = [featureB, hashOnlyFeature];
 let matchingRegexRule = specificRule;
 const preparedRuleSets = [];
 const actionsPreparation = createRulePreparation({ state: withDrawings(preparationState), evaluate: evaluatePythonRules, synthesize: synthesizePythonColorRules, synthesisQualifiers: synthesisPythonQualifiers });
@@ -223,7 +222,6 @@ const actions = createFeatureColorActions({ readDrawnTracks: () => [], writeLege
       (feature.displayLabel || feature.product) === label
   ),
   findFeaturesWithSameIndividualLabel: () => [],
-  findFeaturesWithSameLegendItem: () => legendSiblings,
   findMatchingRegexRule: () => matchingRegexRule,
   getDisplayedFeatureLabel: (feature) => feature.displayLabel || feature.product || '',
   effectiveLegendCaptions: () => () => 'Core',
@@ -281,7 +279,7 @@ assert.equal(legendColorOverrides['Manual row'], undefined);
 // (it was siblings x features on a large Session).
 {
   manualSpecificRules.splice(0);
-  legendSiblings = Array.from({ length: 50 }, (_, index) => ({
+  extractedFeatures.value = [featureA, ...Array.from({ length: 50 }, (_, index) => ({
     id: `sibling-${index}`,
     svg_id: `hash-sibling-${index}`,
     type: 'CDS',
@@ -289,13 +287,13 @@ assert.equal(legendColorOverrides['Manual row'], undefined);
     qualifiers: { product: [`product ${index}`] },
     start: 100 + index,
     end: 110 + index
-  }));
+  }))];
   preparedRuleSets.length = 0;
   clickedFeature.value = { feat: featureA, legendName: 'Core' };
   await actions.updateClickedFeatureColor('#123456');
   const distinctRuleKeys = new Set(preparedRuleSets.flat());
   assert.ok(distinctRuleKeys.size <= 3, `prepared ${distinctRuleKeys.size} distinct rules for 50 siblings`);
-  legendSiblings = [featureB, hashOnlyFeature];
+  extractedFeatures.value = [featureA, featureB, hashOnlyFeature];
   clickedFeature.value = null;
   Object.assign(featureStyleScopeDialog, { show: false });
   manualSpecificRules.splice(0);
@@ -329,10 +327,11 @@ assert.equal(legendColorOverrides['Manual row'], undefined);
     ['updateClickedFeatureColor (scope dialog)', () => actions.updateClickedFeatureColor('#123456'), savedKeys],
     ['updateClickedFeatureColor (no dialog)', async () => {
       matchingRegexRule = null;
-      legendSiblings = [];
+      // The clicked feature is alone in its Legend row.
+      extractedFeatures.value = [popupFeature];
       try { await actions.updateClickedFeatureColor('#123456'); } finally {
         matchingRegexRule = specificRule;
-        legendSiblings = [featureB, hashOnlyFeature];
+        extractedFeatures.value = [featureA, featureB, hashOnlyFeature];
       }
     }, clickedKeys],
     // Review r1: Selected features writes Python's table, which Python verified,
@@ -863,6 +862,8 @@ assert.equal(featureStyleScopeDialog.show, false);
 assert.deepEqual([clickedFeature.value?.svg_id, clickedFeature.value?.strokeWidth], [strokeFeature.svg_id, 1],
   'OV-1278: Cancel leaves the popup open with the stroke the feature has');
 
+// The Legend row `Core` draws the stroked feature and two others.
+extractedFeatures.value = [strokeFeature, featureB, hashOnlyFeature];
 clickedFeature.value = {
   svg_id: strokeFeature.svg_id,
   feat: strokeFeature,
@@ -996,9 +997,6 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
     getLegendRowRules: (_drawing, caption) => legendRowRules(caption, { rules: resetRules, pythonRows: new Map() }),
     otherLegendRowType: () => null,
     getFeatureQualifier: (feature) => ({ qual: 'hash', val: feature.svg_id }),
-    // rule-actions.js: the other drawn features of the feature's Legend row.
-    findFeaturesWithSameLegendItem: (current, caption = null) => resetFeatures.value
-      .filter((other) => other.svg_id !== current.svg_id && resetRowOf(other) === (caption || resetRowOf(current))),
     findFeaturesWithSameDisplayedLabel: () => [],
     findFeaturesWithSameIndividualLabel: () => [],
     getDisplayedFeatureLabel: (feature) => feature.product,
@@ -1165,7 +1163,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
       getLegendRowRules: (_drawing, key) => rowRules(key),
       otherLegendRowType: (key) => otherRows[key] ?? null,
       getFeatureQualifier: (feature) => ({ qual: 'hash', val: feature.svg_id }),
-      findFeaturesWithSameLegendItem: () => [], findFeaturesWithSameDisplayedLabel: () => [],
+      findFeaturesWithSameDisplayedLabel: () => [],
       findFeaturesWithSameIndividualLabel: () => [], getDisplayedFeatureLabel: (feature) => feature.product,
       getIndividualFeatureLabel: (feature) => feature.product,
       groupColorRules: ruleOwner ? ruleOwner.groupColorRules : groupColorRulesOver(renamePreparation, (feature) => [feature.product], rowRules),
@@ -1816,10 +1814,13 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   // `Shared [#112233]` is no label, and a label that repeats a row's name can
   // select other features.
   const scoped = (legendName, { legend, display, annotation }) => {
-    const others = (ids) => () => ids.map((id) => ({ ...trna, id, svg_id: id, product: 'Shared' }));
+    const feature = (id, legendCaption) => ({ ...trna, id, svg_id: id, product: 'Shared', legendCaption });
+    const others = (ids) => () => ids.map((id) => feature(id, legendName));
+    // The row's other features are drawn (`legend`); a label's other features are in another row.
+    const elsewhere = [...new Set([...display, ...annotation])].filter((id) => !legend.includes(id));
     const fixture = build({ entries: [{ caption: legendName, color: '#e8b441', featureIds: ['t1'] }], order: [legendName],
-      features: [{ ...trna, product: 'Shared', legendCaption: legendName }],
-      scopeDialog: {}, ruleOverrides: { findFeaturesWithSameLegendItem: others(legend), findFeaturesWithSameDisplayedLabel: others(display),
+      features: [feature(trna.svg_id, legendName), ...legend.map((id) => feature(id, legendName)), ...elsewhere.map((id) => feature(id, 'Elsewhere'))],
+      scopeDialog: {}, ruleOverrides: { findFeaturesWithSameDisplayedLabel: others(display),
         findFeaturesWithSameIndividualLabel: others(annotation), getDisplayedFeatureLabel: () => 'Shared',
         findMatchingRegexRule: () => null, countFeaturesMatchingRule: () => 0, findExistingColorForCaption: () => null } });
     return fixture;
@@ -2531,7 +2532,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
     otherLegendRowType: () => null,
     getFeatureQualifier: (feature) => ({ qual: 'hash', val: feature.svg_id }),
     findMatchingRegexRule: () => null,
-    findFeaturesWithSameLegendItem: () => [], findFeaturesWithSameDisplayedLabel: () => [],
+    findFeaturesWithSameDisplayedLabel: () => [],
     findFeaturesWithSameIndividualLabel: () => [], getDisplayedFeatureLabel: () => '',
     getIndividualFeatureLabel: () => '',
     getFeatureElements: () => [fl1Element],

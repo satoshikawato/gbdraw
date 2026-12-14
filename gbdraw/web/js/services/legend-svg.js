@@ -168,7 +168,8 @@ export const legendRowKeys = (svg, key) => [...new Set([key, ...featureLegendRow
 // The features drawn in the Legend rows of `rows` (a key, or the keys a merged
 // row stands for, `legendRowKeys`), in the order of `rows`, read in one pass
 // over the features (OV-193: a merged row of K rule rows over K features is
-// read in O(K)). `rowOf` gives a feature's row key. `except` is left out, and
+// read in O(K)). `rowOf` gives a feature's row key; keys are compared as
+// written (a rule row's selector is case-sensitive). `except` is left out, and
 // an empty key (or `rows` null) is its row; without it an empty key is no row.
 // The one reader of a Legend row's features: the color and rule actions bind it.
 /**
@@ -179,7 +180,7 @@ export const legendRowKeys = (svg, key) => [...new Set([key, ...featureLegendRow
  */
 export const featuresOfLegendRows = (features, rowOf, rows, except = null) => {
   /** @param {unknown} key */
-  const matchKey = (key) => String(key || '').trim().toLowerCase();
+  const matchKey = (key) => String(key || '').trim();
   /** @type {Map<string, F[]>} */
   const byRow = new Map();
   for (const key of rows === null || typeof rows === 'string' ? [rows] : rows) {

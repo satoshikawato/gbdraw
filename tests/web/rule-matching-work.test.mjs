@@ -10,6 +10,7 @@ import { displayedFeatureAddressing } from '../../gbdraw/web/js/services/feature
 import { createFeatureColorActions } from '../../gbdraw/web/js/app/feature-editor/color-actions.js';
 import { createFeatureRuleActions } from '../../gbdraw/web/js/app/feature-editor/rule-actions.js';
 import { ruleRowId } from '../../gbdraw/web/js/services/specific-color-rules.js';
+import { featuresOfLegendRows } from '../../gbdraw/web/js/services/legend-svg.js';
 import { withDrawings } from './helpers/drawing-state.mjs';
 import { groupColorRulesOver, synthesisPythonQualifiers, synthesizePythonColorRules } from './helpers/python-evaluator.mjs';
 import { ruleOwnerPorts } from './helpers/rule-preparation-ports.mjs';
@@ -123,7 +124,6 @@ test('"All features with legend item" over K features with K hash rules does O(K
       commitSpecificRules: async (build) => { committed = await build(rules, (row, patch) => ({ ...row, ...patch })); return true; },
       countFeaturesMatchingRule: () => 0, findExistingColorForCaption: () => null,
       findFeaturesWithSameDisplayedLabel: () => [], findFeaturesWithSameIndividualLabel: () => [],
-      findFeaturesWithSameLegendItem: (feature) => features.filter((other) => other !== feature),
       findMatchingRegexRule: () => null, getDisplayedFeatureLabel: () => '', getIndividualFeatureLabel: () => '',
       effectiveLegendCaptions: () => caption,
       getFeatureQualifier: (feature) => ({ qual: 'hash', val: feature.svg_id }),
@@ -161,7 +161,8 @@ test('the Legend item of K features, whose K hash rules name a row of another co
     assert.equal(new Set(legendItem).size, count);
     /** @type {Record<string, any>[]} */
     let siblings = [];
-    measured.push(await count_.measure(() => { siblings = actions.findFeaturesWithSameLegendItem(features[0], legendItem); }));
+    // The color owner's read of a row's features: the one reader over the rule owner's row of each feature.
+    measured.push(await count_.measure(() => { siblings = featuresOfLegendRows(features, actions.effectiveLegendCaptions(), legendItem, features[0]); }));
     assert.equal(siblings.length, count - 1);
   }
   linear(...measured);
