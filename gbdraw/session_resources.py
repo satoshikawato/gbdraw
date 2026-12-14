@@ -16,9 +16,8 @@ from pathlib import Path
 from typing import Callable, Collection, Mapping, Sequence
 
 from gbdraw import session_io
-from gbdraw.api.options import source_path_key
 from gbdraw.session_io import SessionResourceDescriptor, SessionResources
-from gbdraw.io.filenames import safe_embedded_filename, unique_filename
+from gbdraw.io.filenames import given_file_name, safe_embedded_filename, unique_filename
 from gbdraw.session_container import BytesResourceSource, FileResourceSource, SessionResourceSource
 from gbdraw.session_contract import SESSION_ID_RE, SessionContainerResource
 from gbdraw.session_migration import held_resource_names
@@ -391,7 +390,7 @@ class RequestResources:
         """The name the file at ``path`` was given as: the request's ``file_names`` entry for it (a replay's copy,
         OV-4124), else the path's own name."""
 
-        return self._given_names.get(source_path_key(path), Path(path).name)
+        return given_file_name(self._given_names, path)
 
     def add_bytes(
         self,

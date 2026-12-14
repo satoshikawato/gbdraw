@@ -23,13 +23,14 @@ from dataclasses import dataclass
 import io
 import os
 import re
-from typing import Literal, Sequence
+from typing import Literal, Mapping, Sequence
 
 from Bio import SeqIO
 from Bio.Seq import Seq, UndefinedSequenceError
 from Bio.SeqRecord import SeqRecord
 
 from gbdraw.exceptions import ValidationError
+from gbdraw.io.filenames import given_file_name
 from gbdraw.io.input_text import GZIP_ERRORS, read_sequence_text
 
 ComparisonSequenceFormat = Literal["fasta", "genbank"]
@@ -226,9 +227,9 @@ class ComparisonGenome:
     def record_label(self) -> str | None:
         return self.files[0].record_label
 
-    @property
-    def repeated_record_ids(self) -> tuple[RepeatedRecordIds, ...]:
-        """Each file with a record ID that names more than one of its records, in file order."""
+    def repeated_record_ids(self, file_names: Mapping[str, str]) -> tuple[RepeatedRecordIds, ...]:
+        """Each file with a record ID that names more than one of its records, in file order, named by the name
+        it was given as (:func:`given_file_name` of a request's ``file_names``)."""
 
         repeated = []
         for file in self.files:
@@ -237,7 +238,7 @@ class ComparisonGenome:
                 counts[str(record.id)] = counts.get(str(record.id), 0) + 1
             ids = tuple(record_id for record_id, count in counts.items() if count > 1)
             if ids:
-                repeated.append(RepeatedRecordIds(os.path.basename(file.path), ids, file.path))
+                repeated.append(RepeatedRecordIds(given_file_name(file_names, file.path), ids, file.path))
         return tuple(repeated)
 
 
@@ -249,7 +250,7 @@ def comparison_genome(files: Sequence[ComparisonSequenceFile]) -> ComparisonGeno
     (``INPUT_INVALID`` / ``UNIQUE_IDS``), and an empty file among others is
     refused (``INPUT_UNREADABLE`` / ``SEQUENCE_MISSING``). One file is read as before; an ID
     that names two records of one file is drawn and warned about
-    (:attr:`ComparisonGenome.repeated_record_ids`, Owner 2026-11-09 「Q2=C」).
+    (:meth:`ComparisonGenome.repeated_record_ids`, Owner 2026-11-09 「Q2=C」).
     """
 
     if not files:

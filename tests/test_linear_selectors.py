@@ -402,9 +402,9 @@ def test_legacy_replay_warns_when_a_reversed_region_has_stored_comparisons(
     ]
     if comparison:
         args += ["-b", str(inputs / "AP027078_AP027131.tblastx.out")]
-    spec = SimpleNamespace(args=args, cli_invocation_args=args, file_bindings=())
+    spec = SimpleNamespace(args=args, cli_invocation_args=args, file_bindings=(), file_names={})
     monkeypatch.setattr(linear_cli_module, "session_to_cli_args", lambda *_, **__: spec)
-    monkeypatch.setattr(linear_cli_module, "run_linear_from_namespace", lambda _: None)
+    monkeypatch.setattr(linear_cli_module, "run_linear_from_namespace", lambda _, **__: None)
     monkeypatch.setattr(linear_cli_module, "save_session_sidecar_if_requested", lambda **_: None)
     request = SessionCliRequest(
         session_path="stored.gbdraw", output=None, format=None,

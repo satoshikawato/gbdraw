@@ -186,8 +186,8 @@ from .api.options import (
     LosatSearchOptions,
     _invalid_input,
     losatp_analysis_mode,
-    source_path_key,
 )
+from .io.filenames import source_path_key
 from .comparisons.losat_runtime import AUTOMATIC_LOSAT_BIN
 from .api.requests import (
     CircularBatchRequest,

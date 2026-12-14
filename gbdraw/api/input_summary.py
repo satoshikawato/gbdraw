@@ -36,6 +36,7 @@ from gbdraw.features.selector_values import get_feature_type
 from gbdraw.features.visibility import should_render_feature
 from gbdraw.io.comparison_sequences import RepeatedRecordIds
 from gbdraw.io.comparisons import ComparisonThresholdName, ComparisonThresholdTally
+from gbdraw.io.filenames import given_file_name
 from gbdraw.io.record_fit import FeatureOutsideRecord
 from gbdraw.layout.linear import RecordCaptionsLeftOut
 from gbdraw.layout.linear_wrap import LinearWrapSummary
@@ -316,10 +317,10 @@ def summarize_inputs(
     feature_visibility_rules: list[dict[str, object]] | None,
     specific_color_rules: Mapping[str, object] | None,
     record_features: Sequence[ResolvedRecordFeatureInputs] = (),
-    comparisons: Sequence[ComparisonTableTally] = (),
     draws_features: bool = True,
     annotation_sets_left_out: Sequence[str] = (),
     left_off_circle: Mapping[int, int] | None = None,
+    file_names: Mapping[str, str] | None = None,
 ) -> InputSummary:
     """The input summary of the drawn ``records`` (aligned with their ``provenance``).
 
@@ -328,7 +329,8 @@ def summarize_inputs(
     the track stack has no features track: no feature is counted as drawn.
     ``annotation_sets_left_out`` names the region annotation sets the track
     stack draws nothing of. ``left_off_circle`` maps the index of each record one circle leaves out to the
-    shortest record it draws.
+    shortest record it draws. ``file_names`` are the request's: each record is named by the name its file was given
+    as (:func:`given_file_name`), not by the name of a copy it was read from.
     """
 
     summaries = []
@@ -340,7 +342,7 @@ def summarize_inputs(
         summaries.append(RecordInputSummary(
             record_index=index,
             record_id=str(record.id),
-            source_name=item.source_name,
+            source_name=given_file_name(file_names or {}, item.source_paths[0]) if item.source_paths else "in-memory record",
             source_paths=item.source_paths,
             source_record_index=item.source_record_index,
             source_record_count=item.source_record_count,
@@ -364,7 +366,6 @@ def summarize_inputs(
         ))
     return InputSummary(
         records=tuple(summaries),
-        comparisons=tuple(comparisons),
         annotation_sets_left_out=tuple(annotation_sets_left_out),
     )
 

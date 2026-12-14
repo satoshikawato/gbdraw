@@ -802,7 +802,7 @@ def linear_comparison_rows(
     records: tuple[SeqRecord, ...],
     rows_by_record: tuple[int, ...],
     multi_record_enabled: bool,
-    blast_names: tuple[str, ...] = (),
+    blast_paths: tuple[str, ...] = (),
 ) -> LinearComparisonRows:
     """Filter, merge, validate and project the comparisons (render stage ``comparison_rows``).
 
@@ -810,15 +810,16 @@ def linear_comparison_rows(
     this stage projects them onto the records. The ordered tables (comparison
     files, then protein comparisons) pair record ``i`` with ``i + 1``;
     explicit comparisons (given, then protein pairs) name their records.
-    ``blast_names`` names the comparison files.
+    ``blast_paths`` are the comparison files' paths; each tally of one is named by the path's own name.
     """
 
     proteins = protein_comparisons or ProteinComparisonFrames()
     tallies = (
         *(
             ComparisonTableTally(
-                blast_names[index] if index < len(blast_names) else None,
+                Path(blast_paths[index]).name if index < len(blast_paths) else None,
                 index, index + 1, comparison_row_tally(table, thresholds),
+                source_path=blast_paths[index] if index < len(blast_paths) else None,
             )
             for index, table in enumerate(blast_tables)
         ),
@@ -2494,7 +2495,7 @@ def _linear_comparisons(
         tuple(records),
         tuple(frame.rows_by_record),
         bool(frame.multi_record_enabled),
-        tuple(Path(path).name for path in comparison_inputs.blast_files or ()),
+        tuple(comparison_inputs.blast_files or ()),
     )
     normalized_comparisons = list(comparison_rows.comparisons)
     comparisons = [item.matches for item in normalized_comparisons]

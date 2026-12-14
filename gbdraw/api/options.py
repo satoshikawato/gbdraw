@@ -63,6 +63,7 @@ from gbdraw.config.models.objects import (
 from gbdraw.config.modify import checked_config_overrides
 from gbdraw.exceptions import ValidationError, stated_diagnostic
 from gbdraw.io.colors import current_palette_name
+from gbdraw.io.filenames import given_file_name, source_path_key
 from gbdraw.features.shapes import (
     normalize_feature_shape_overrides,
 )
@@ -370,13 +371,6 @@ class DepthTrackInput:
             check_depth_range(self.min_value, self.max_value, log_scale=False, fields=("min_value", "max_value"))
         if not isinstance(self.unit, str):
             raise ValidationError("DepthTrackInput.unit must be a string (empty for no unit).")
-
-
-def source_path_key(path: str | Path) -> str:
-    """The key of a source path in a ``file_names`` map (:attr:`DepthTrackInput.file_names`, a request's
-    ``file_names``): the same file given as text or as a ``Path`` is one key."""
-
-    return str(Path(path))
 
 
 def checked_file_names(given: object, *, where: str) -> dict[str, str]:
@@ -2132,8 +2126,9 @@ def _given_sources(given: object) -> list[object]:
     return [given]
 
 
-def _named_sources(sources: Sequence[object], table_noun: str) -> list[str]:
-    """The name of each source: a file's name, or ``"<table_noun> N"`` for the Nth table given in memory."""
+def _named_sources(sources: Sequence[object], table_noun: str, file_names: Mapping[str, str]) -> list[str]:
+    """The name of each source: the name a file was given as (:func:`given_file_name` of ``file_names``), or
+    ``"<table_noun> N"`` for the Nth table given in memory."""
 
     names: list[str] = []
     tables = 0
@@ -2142,16 +2137,18 @@ def _named_sources(sources: Sequence[object], table_noun: str) -> list[str]:
             tables += 1
             names.append(f"{table_noun} {tables}")
         elif source is not None:
-            names.append(Path(str(source)).name)
+            names.append(given_file_name(file_names, str(source)))
     return names
 
 
 def one_circle_omissions(
-    options: CircularDiagramOptions, annotations: ResolvedAnnotationBundle | None
+    options: CircularDiagramOptions,
+    annotations: ResolvedAnnotationBundle | None,
+    file_names: Mapping[str, str] | None = None,
 ) -> tuple[OneCircleOmission, ...]:
     """The inputs of ``options`` that several records on one circle do not draw (:func:`drawn_on_one_circle`): each
     region annotation set of ``annotations`` that holds annotations, and each depth and conservation source, once,
-    in the order of ``_ONE_CIRCLE_INPUT_FIELDS``."""
+    in the order of ``_ONE_CIRCLE_INPUT_FIELDS``; a file is named by the name the request's ``file_names`` give it."""
 
     # The Nth sequence list belongs to the Nth ring: a ring with a table is named by it alone.
     rings_with_a_table = len(options.conservation_blast_files or ()) + len(options.conservation_dataframes or ())
@@ -2166,7 +2163,7 @@ def one_circle_omissions(
     for set_id in annotation_sets_with_annotations(annotations) if annotations is not None else ():
         named[("regions", set_id)] = None
     for kind, table_noun in (("depth", "depth table"), ("conservation", "conservation table")):
-        for source_name in _named_sources(sources[kind], table_noun):
+        for source_name in _named_sources(sources[kind], table_noun, file_names or {}):
             named[(kind, source_name)] = None
     return tuple(OneCircleOmission(kind, name) for kind, name in named)
 

@@ -133,6 +133,7 @@ from gbdraw.io.comparison_sequences import (
     read_comparison_sequence_file,
 )
 from gbdraw.io.comparisons import COMPARISON_COLUMNS, read_comparison_resource
+from gbdraw.io.filenames import given_file_name
 from gbdraw.io.genome import load_fasta, parse_gff_fasta, source_genome_length
 from gbdraw.io.record_select import select_record_units
 from gbdraw.labels.filtering import (
@@ -534,8 +535,9 @@ class _ComparisonSequenceSources:
             )
         return self._genomes
 
-    def repeated_record_ids(self) -> tuple[RepeatedRecordIds, ...]:
-        """The repeated record IDs of the genomes this render read (OV-2954), each file once.
+    def repeated_record_ids(self, file_names: Mapping[str, str]) -> tuple[RepeatedRecordIds, ...]:
+        """The repeated record IDs of the genomes this render read (OV-2954), each file once, each file named by
+        the name the request's ``file_names`` give it.
 
         Only a genome the render read (for the LOSAT query or the interactive
         span export) is reported: a ring that reads no file names no record.
@@ -544,7 +546,7 @@ class _ComparisonSequenceSources:
         found: dict[RepeatedRecordIds, None] = {}
         for genome in self._genomes or ():
             if genome is not None:
-                found.update(dict.fromkeys(genome.repeated_record_ids))
+                found.update(dict.fromkeys(genome.repeated_record_ids(file_names)))
         return tuple(found)
 
 
@@ -2303,6 +2305,7 @@ def plan_linear_request(
             ),
             records=collection.records,
             layout=resolved_layout,
+            file_names=projected_request.file_names,
         )
         resolved_options, losat_cache_entries = _resolve_nucleotide_losat(
             resolved_options, collection, resolved_layout
@@ -3696,12 +3699,20 @@ def _plan_input_summary(
     one_circle = _draws_one_circle(plan.request)
     # One circle names each input it does not draw (``one_circle_omissions``): a set it leaves out is not for a slot.
     left_out = () if one_circle else annotation_sets_left_out(bundle, slots)
-    omitted = one_circle_omissions(cast(CircularDiagramOptions, plan.request.options), bundle) if one_circle else ()
-    comparisons = linear_metadata.comparison_tallies if linear_metadata is not None else ()
+    file_names = plan.request.file_names
+    omitted = (
+        one_circle_omissions(cast(CircularDiagramOptions, plan.request.options), bundle, file_names) if one_circle else ()
+    )
+    # A -b table is named by the name its file was given as, as every file of the summary (given_file_name).
+    comparisons = tuple(
+        replace(tally, source_name=given_file_name(file_names or {}, tally.source_path))
+        if tally.source_path is not None else tally
+        for tally in (linear_metadata.comparison_tallies if linear_metadata is not None else ())
+    )
     captions_left_out = linear_metadata.record_captions_left_out if linear_metadata is not None else ()
     if not plan.provenance:  # A plan built without record planning has no sources to name.
         return InputSummary(
-            (), tuple(comparisons), left_out, record_captions_left_out=captions_left_out, one_circle_omitted=omitted
+            (), comparisons, left_out, record_captions_left_out=captions_left_out, one_circle_omitted=omitted
         )
     inputs = plan.inputs
     summary = summarize_inputs(
@@ -3711,16 +3722,17 @@ def _plan_input_summary(
         feature_visibility_rules=inputs.features.feature_visibility_rules if inputs is not None else None,
         specific_color_rules=inputs.features.specific_color_rules if inputs is not None else None,
         record_features=inputs.record_features if inputs is not None else (),
-        comparisons=comparisons,
         draws_features=slots_draw_features(slots),
         annotation_sets_left_out=left_out,
         left_off_circle=_plan_records_left_off_circle(plan),
+        file_names=file_names,
     )
     # The record keys the drawing's groups carry, of the drawn records in order: whose scale marks each fact is.
     keys = [str(record_key_at(record, index)) for index, record in enumerate(plan.records)]
     thinned = drawn_scale_marks_thinned(drawing, keys)
     return replace(
         with_scale_marks_thinned(summary, plan.records, plan.provenance, thinned),
+        comparisons=comparisons,
         record_captions_left_out=captions_left_out,
         one_circle_omitted=omitted,
     )
@@ -3935,7 +3947,7 @@ def _render_request_diagram(
             include_feature_catalog=include_feature_catalog,
         )
     sources = prepared.inputs.comparison_sequences if prepared.inputs is not None else None
-    repeated_ids = sources.repeated_record_ids() if sources is not None else ()
+    repeated_ids = sources.repeated_record_ids(prepared.request.file_names or {}) if sources is not None else ()
     if isinstance(prepared, PreparedCircularBatchRequest):
         return CircularBatchRenderResult(
             request=prepared.request,

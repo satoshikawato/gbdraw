@@ -55,6 +55,7 @@ from gbdraw.io.cli_tables import (
     read_records_table,
 )
 from gbdraw.io.comparisons import read_comparison_resource
+from gbdraw.io.filenames import given_file_name
 from gbdraw.io.genome import (
     feature_types_left_out, filter_features_by_type, load_fasta, load_gbks, parse_gff_fasta, require_record_sequence,
 )
@@ -343,11 +344,6 @@ class ResolvedRecordProvenance:
             window_of=self.window_of,
             source_file_length=self.source_file_length,
         )
-
-    @property
-    def source_name(self) -> str:
-        """The file name of the record's source, as the input summary names it."""
-        return Path(self.source_paths[0]).name if self.source_paths else "in-memory record"
 
     @property
     def is_circular(self) -> bool:
@@ -2736,8 +2732,13 @@ def resolve_linear_options(
     *,
     records: Sequence[SeqRecord],
     layout: LinearMultiRecordOptions | None,
+    file_names: Mapping[str, str] | None = None,
 ) -> LinearDiagramOptions:
-    """Resolve an optional comparison manifest against displayed records."""
+    """Resolve an optional comparison manifest against displayed records.
+
+    Each comparison a manifest row reads is named by the name its file was given as (:func:`given_file_name` of
+    the request's ``file_names``).
+    """
 
     positions = layout.multi_record_positions if layout is not None else None
     _ordered, rows_by_record = resolve_record_row_positions(records, positions)
@@ -2824,7 +2825,7 @@ def resolve_linear_options(
                 f"{table.table_path}: row {row.row_number}, column 'blast': {exc}"
             ) from exc
         comparisons.append(
-            LinearComparison(query_index, subject_index, matches, source_name=Path(row.blast).name)
+            LinearComparison(query_index, subject_index, matches, source_name=given_file_name(file_names or {}, row.blast))
         )
     search = options.losat_search
     if losat_pairs and search is None:

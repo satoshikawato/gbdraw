@@ -2911,7 +2911,7 @@ def _released_linear_blast_session(tmp_path: Path, *, cli: bool) -> dict[str, ob
 
 @pytest.mark.parametrize("cli", (True, False), ids=("cli-invocation", "web-form"))
 def test_a_replayed_session_30_names_its_comparison_and_files_by_their_names_not_their_copies(
-    tmp_path: Path, cli: bool
+    tmp_path: Path, cli: bool, caplog: pytest.LogCaptureFixture
 ) -> None:
     # OV-4161: a Session 27-30 replays from copies named '<role>-<file>' ('arg4-pair hits.tsv'); the Session the
     # replay writes names the comparison and every file by the name the Session gave it, and keeps it on.
@@ -2919,8 +2919,17 @@ def test_a_replayed_session_30_names_its_comparison_and_files_by_their_names_not
     session_path.write_text(json.dumps(_released_linear_blast_session(tmp_path, cli=cli)), encoding="utf-8")
     first, second = tmp_path / "first.gbdraw", tmp_path / "second.gbdraw"
     for source, sidecar in ((session_path, first), (first, second)):
-        linear_main(["--session", str(source), "--output", str(tmp_path / sidecar.stem), "--format", "svg",
-                     "--session_output", str(sidecar)])
+        caplog.clear()
+        with caplog.at_level("INFO"):
+            linear_main(["--session", str(source), "--output", str(tmp_path / sidecar.stem), "--format", "svg",
+                         "--session_output", str(sidecar)])
+        # The log and the input summary name each file so too (S2d), not 'arg1-query-a.gb' / 'arg4-pair_hits.tsv'.
+        logged = [record.getMessage() for record in caplog.records]
+        assert [line.partition(" (")[2].partition(")")[0] for line in logged if line.startswith("Record ")
+                and ", record 1 of 1" in line] == ["query-a.gb", "subject-b.gb"]
+        assert [line.partition(" (record #")[0] for line in logged if line.startswith("Comparison table ")] == [
+            "Comparison table pair hits.tsv"
+        ]
         saved = load_session_document(sidecar)
         request = drawing_view(saved.to_dict(), mode="linear")["renderRequest"]
         assert [item.get("sourceName") for item in request["comparisons"] if item["kind"] == "nucleotideBlast"] == [
