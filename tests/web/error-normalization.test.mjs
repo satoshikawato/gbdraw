@@ -1109,7 +1109,7 @@ test('a field a user can type or choose is named by its control label', () => {
     ['renderer', 'Renderer'], ['side', 'Track placement'], ['spacing', 'Spacing'], ['depth_min', 'Depth Min'], ['depth_max', 'Depth Max'],
     ['min_depth', 'Depth Min'], ['max_depth', 'Depth Max'], ['conservation_ring_gap', 'Ring Gap'],
     ['multi_record_min_radius_ratio', 'Min Radius Ratio'], ['multi_record_column_gap_ratio', 'Column Gap Ratio'],
-    ['multi_record_row_gap_ratio', 'Row Gap Ratio']
+    ['multi_record_row_gap_ratio', 'Row Gap Ratio'], ['losatp_match_extent', 'Match extent']
   ]) assert.equal(labels({ code: 'INPUT_INVALID', stage: 'request-validation', context: { field, reason: 'FINITE' } }), label, field);
 });
 

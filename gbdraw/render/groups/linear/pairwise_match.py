@@ -156,6 +156,9 @@ _OPTIONAL_METADATA_ATTRIBUTES = (
     ("subject_locus_id", "data-subject-locus-id"),
     ("query_display_name", "data-query-display-name"),
     ("subject_display_name", "data-subject-display-name"),
+    # A LOSATP Pairwise hsp band's identity within its protein pair: its HSP and its place in that HSP (#2166).
+    ("hsp_ordinal", "data-hsp-ordinal"),
+    ("band_ordinal", "data-band-ordinal"),
 )
 
 

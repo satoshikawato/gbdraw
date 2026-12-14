@@ -243,6 +243,14 @@ it differs from its default, so a track drawn as before is written as before;
 a request or Session without them reads each track with the defaults and draws
 as it did. An entry with any other key is refused.
 
+The settings of a LOSATP search (`generatedProteinComparison`) in request
+schema 10 may also hold `proteinBlastpMatchExtent`, the match extent of
+`--losatp_match_extent` (Python `losatp_match_extent`): a writer writes it only
+for `hsp`, so a `cds` request is written as before, and a request or Session
+without it draws each Pairwise match over both whole CDSs. A request with any
+other value, or with `hsp` beside Similarity groups or Collinear results, is
+refused.
+
 Request schema 10 also writes `diagramOptions.conservationFastaFiles` as one
 list of file references per similarity ring: the files of the ring's
 comparison genome in the listed order, or an empty list for a ring without

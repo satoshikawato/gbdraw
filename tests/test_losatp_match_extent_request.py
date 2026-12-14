@@ -11,8 +11,10 @@ from typing import Any
 
 import pytest
 
+from gbdraw.analysis.protein_colinearity import OrthogroupResult
 from gbdraw.api.options import LinearDiagramOptions, LosatSearchOptions
 from gbdraw.api.requests import GenBankInputSource, LinearDiagramRequest, RecordInput
+from gbdraw.exceptions import ValidationError
 from gbdraw.linear import describe_protein_comparison_flags
 from gbdraw.session_request_codec import (
     CanonicalRequestDecodingError,
@@ -68,6 +70,31 @@ def test_a_stored_hsp_with_another_mode_is_refused(tmp_path: Path) -> None:
     marker["pairs"] = []
     with pytest.raises(CanonicalRequestDecodingError, match="match extent hsp applies only to --losatp_mode pairwise"):
         _decode(encoded, tmp_path)
+
+
+_STORED_RESULTS = {
+    "orthogroups": OrthogroupResult(orthogroups={}, member_by_protein_id={}),
+    "collinearity_blocks": (),
+}
+
+
+@pytest.mark.parametrize(("stored", "mode"), [("orthogroups", "similarity_groups"), ("collinearity_blocks", "collinear")])
+def test_hsp_on_a_marker_of_mode_none_is_refused_beside_results_of_another_mode(stored: str, mode: str) -> None:
+    # OV-4298: mode none keeps the settings of the search whose results the request stores, so the results' mode
+    # decides, as the Web's storedProteinResultMode reads it; the Python APIs reach the same refusal.
+    marker = LosatSearchOptions(program="losatp", losatp_mode="none", losatp_match_extent="hsp")
+    with pytest.raises(ValidationError, match=f"match extent hsp applies only to --losatp_mode pairwise .*not {mode}"):
+        LinearDiagramOptions(losat_search=marker, **{stored: _STORED_RESULTS[stored]})
+    cds = LosatSearchOptions(program="losatp", losatp_mode="none")
+    LinearDiagramOptions(losat_search=cds, **{stored: _STORED_RESULTS[stored]})
+    # Beside protein tables alone (a stored Pairwise result) or nothing, hsp is the stored search's setting.
+    LinearDiagramOptions(losat_search=marker)
+
+
+@pytest.mark.parametrize("mode", ["similarity_groups", "collinear"])
+def test_hsp_with_a_searching_mode_other_than_pairwise_is_refused(mode: str) -> None:
+    with pytest.raises(ValidationError, match=f"match extent hsp applies only to --losatp_mode pairwise .*not {mode}"):
+        LosatSearchOptions(program="losatp", losatp_mode=mode, losatp_match_extent="hsp")  # type: ignore[arg-type]
 
 
 def test_the_description_holds_the_optional_setting_with_its_absent_reading() -> None:
