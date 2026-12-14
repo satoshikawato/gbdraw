@@ -462,6 +462,7 @@ under "Cited ids without a record".
 
 - [PD-OI-066](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-066-live-edit-and-regeneration-parity): Live-edit and regeneration parity. ACCEPTED, concern `web.live-edit.regeneration-parity`, scenario revision 3, supersedes scenario revision 2.
   - `tests/web/candidate-render.test.mjs`
+  - `tests/web/color-captions.playwright.spec.js`
   - `tests/web/contracts/live-generate-parity-allowed.json`
   - `tests/web/feature-visibility-actions.test.mjs`
   - `tests/web/feature-visibility-rule-writers.test.mjs`

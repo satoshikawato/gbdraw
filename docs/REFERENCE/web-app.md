@@ -2230,9 +2230,9 @@ editor with those fields and the **Move rule up**, **Move rule down** and
 would color no feature of the current Result, so a rule that leaves the figure
 unchanged is never written unnoticed. It names the reason: the features have
 their own color (set with **This feature only**), which wins over every color
-rule; an earlier rule colors them first; or no drawn feature matches the
+rule; another rule colors them first; or no drawn feature matches the
 pattern. When features have their own color, **Reset their own colors** writes
-the rule and resets the own colors of the features it matches, so the rule
+the rule and resets the own colors of the features it would color, so the rule
 colors them; no other feature changes. **Add the rule anyway** (**Apply the edit
 anyway**, **Move the rule anyway**) writes the rule alone; it colors those
 features once what wins over it is gone. **Cancel** (or Escape) writes nothing:
