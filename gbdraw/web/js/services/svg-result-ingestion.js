@@ -1888,11 +1888,11 @@ const recordSavedLegendKeys = (svg, renames) => {
 // Legend edits name (`caption` or `caption [fill]`); Load moved those edits to
 // the ids of the rules that draw the row now (`sessionLegendEditsByRuleRowId`).
 // The saved row moves with them: its key (and a rename's record of it) is the
-// first rule's id, it is named by the rules' caption when it has no name, and
-// each further rule (every rule when the row also stays a renderer row,
-// `kept`) gets a copy of the row right after it under its own id, which the
-// naming pass merges into the row (D-28), so every rule's row is a row the
-// Result holds. Python's recorded order lists the ids in the key's place.
+// first rule's id (the caption when the row also stays a renderer row, `kept`),
+// and each further rule gets a copy of the row right after it under its own
+// id; each row whose key is not the caption is named by it, so the naming pass
+// merges the copies into the row (D-28) as a Generate draws the rules' rows
+// (OV-4384), and every rule's row is a row the Result holds. Python's recorded order lists the ids in the key's place.
 // Returns whether it moved a row.
 /** @param {SvgResultRoot} svg @param {readonly LegendRuleRowRekey[]} rekeys @returns {boolean} */
 const rekeySavedRuleRows = (svg, rekeys) => {
@@ -1904,15 +1904,21 @@ const rekeySavedRuleRows = (svg, rekeys) => {
       const rekey = byKey.get(pythonLegendKey(row));
       if (!rekey || rekey.toKeys.length === 0) return;
       const keyAttribute = row.hasAttribute(keyRecord) ? keyRecord : 'data-legend-key';
+      // A row of the move with no name of its own is named by the rules' caption where that is not its key, as
+      // Python's writer names a rule's row (`write_legend_row_names`); a renamed row shows its name.
+      /** @param {Element} target @param {string} key */
+      const keyRow = (target, key) => {
+        if (!target.hasAttribute('data-legend-name') && !target.hasAttribute(keyRecord) && rekey.name !== key) {
+          target.setAttribute('data-legend-name', rekey.name);
+        }
+        target.setAttribute(keyAttribute, key);
+      };
       const [first, ...further] = ruleRowTargets(rekey);
-      if (!row.hasAttribute('data-legend-name') && !row.hasAttribute(keyRecord) && rekey.name !== first) {
-        row.setAttribute('data-legend-name', rekey.name);
-      }
-      row.setAttribute(keyAttribute, first);
+      keyRow(row, first);
       let after = row;
       further.forEach((key) => {
         const copy = /** @type {Element} */ (row.cloneNode(true));
-        copy.setAttribute(keyAttribute, key);
+        keyRow(copy, key);
         const siblings = Array.from(/** @type {Element} */ (after.parentElement).children);
         /** @type {Element} */ (after.parentElement).insertBefore(copy, siblings[siblings.indexOf(after) + 1] ?? null);
         after = copy;
