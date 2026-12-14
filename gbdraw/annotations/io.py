@@ -400,8 +400,14 @@ def read_annotation_table(
             row_numbers.append(row_number)
     except ValidationError:
         raise
-    except (OSError, UnicodeError, csv.Error) as exc:
-        raise ValidationError(f"Unable to read annotation table {str(path)!r}: {exc}") from exc
+    except OSError as exc:  # A missing or unreadable file; read_table_lines refuses bytes that are not UTF-8.
+        raise ValidationError(
+            f"Unable to read annotation table {str(path)!r}: {exc}", diagnostic={"code": "INPUT_UNREADABLE"}
+        ) from exc
+    except csv.Error as exc:  # A cell longer than the csv module's field limit.
+        raise ValidationError(
+            f"Unable to read annotation table {str(path)!r}: {exc}", diagnostic=table_invalid_diagnostic()
+        ) from exc
     return _annotation_sets(pd.DataFrame(values, columns=header), row_numbers, mode=mode)
 
 

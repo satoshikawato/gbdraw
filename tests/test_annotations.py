@@ -369,9 +369,25 @@ def test_annotation_table_refusals_name_the_file_line(tmp_path: Path, text: str,
     assert payload["context"]["row"] == line
 
 
-def test_annotation_file_read_failure_has_context(tmp_path) -> None:
-    with pytest.raises(ValidationError, match="Unable to read annotation table"):
-        read_annotation_table(tmp_path / "missing.tsv")
+@pytest.mark.parametrize(
+    ("content", "code"),
+    [
+        (None, "INPUT_UNREADABLE"),  # A missing file.
+        (f"{_HEADER}\tlabel\ns\ta\tband\t1\t2\t{'x' * 131_073}\n", "TABLE_INVALID"),  # Over the csv field limit.
+    ],
+    ids=["missing", "cell-over-field-limit"],
+)
+def test_annotation_file_read_failure_has_context(tmp_path: Path, content: str | None, code: str) -> None:
+    from gbdraw.web_support.error_adapter import serialize_web_error
+
+    path = tmp_path / "annotations.tsv"
+    if content is not None:
+        path.write_text(content, encoding="utf-8")
+
+    with pytest.raises(ValidationError, match=f"^Unable to read annotation table {re.escape(repr(str(path)))}: ") as caught:
+        read_annotation_table(path)
+    payload = serialize_web_error(caught.value, operation="generate", stage="request-validation")
+    assert (payload["code"], payload["context"]) == (code, {})
 
 
 def test_lane_assignment_is_deterministic_and_separates_overlap() -> None:
