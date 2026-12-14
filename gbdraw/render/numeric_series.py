@@ -235,11 +235,14 @@ def left_out_dinucleotide_series(
     show_skew: bool,
     gc_config: GcContentConfigurator,
     skew_config: GcSkewConfigurator,
+    legend_position: str,
 ) -> frozenset[DinucleotideSeries]:
     """The GC content and GC skew series a figure's tracks draw (``drawn_dinucleotide_series``) that draw nothing
     (``NumericSeriesPlot.draws``) on any of the records it draws together, ``record_frames`` holding each record's
-    ``skew_df`` frame by dinucleotide. The figure's Legend leaves out their rows (``LegendSources.left_out``), with
-    one INFO line for each. Every Legend of both modes reads this one answer."""
+    ``skew_df`` frame by dinucleotide. The figure's Legend leaves out their rows (``LegendSources.left_out``), and
+    when the figure draws a Legend (``legend_position`` other than ``none``) one INFO line says so for each; with
+    none the answer still names the similarity rings as a drawn Legend would. Every Legend of both modes reads
+    this one answer."""
 
     series = drawn_dinucleotide_series(
         slots, show_gc=show_gc, show_skew=show_skew, dinucleotide=str(gc_config.dinucleotide)
@@ -251,13 +254,15 @@ def left_out_dinucleotide_series(
         )
         if any(_frame_draws(config, frames.get(nt)) for frames in record_frames):
             continue
+        left_out.append((kind, nt))
+        if legend_position == "none":
+            continue
         logger.info(
             "%s %s track is left out of the Legend: in each drawn record its windows have one value (or none), "
             "so it draws nothing.",
             nt,
             kind,
         )
-        left_out.append((kind, nt))
     return frozenset(left_out)
 
 

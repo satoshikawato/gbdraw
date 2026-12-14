@@ -2423,12 +2423,6 @@ def _gc_frames_by_dinucleotide(
     return {str(default_nt).upper(): default_df, **(dinucleotide_dataframes or {})}
 
 
-def _circular_record_gc_frames(record: CircularRecordData, dinucleotide: str) -> dict[str, DataFrame]:
-    """A record's GC frames by dinucleotide (``_gc_frames_by_dinucleotide``), ``dinucleotide`` being the figure's."""
-
-    return _gc_frames_by_dinucleotide(record.gc_df, dinucleotide, record.dinucleotide_dataframes)
-
-
 def _slot_dataframe_for_nt(
     *,
     nt: str,
@@ -4941,13 +4935,14 @@ def _assemble_circular_record(
             left_out_dinucleotide_series(
                 legend_slots,
                 [
-                    _circular_record_gc_frames(data, configurators.gc.dinucleotide)
+                    _gc_frames_by_dinucleotide(data.gc_df, configurators.gc.dinucleotide, data.dinucleotide_dataframes)
                     for data in ([record] if one_circle is None else [unit.record for unit in one_circle.units])
                 ],
                 show_gc=profile.show_gc,
                 show_skew=profile.show_skew,
                 gc_config=configurators.gc,
                 skew_config=configurators.skew,
+                legend_position=canvas_config.legend_position,
             )
             if builds_table
             else ()

@@ -59,7 +59,7 @@ from ...configurators import (
     GcSkewConfigurator,
 )
 from ...configurators.bundle import DiagramConfigurators
-from ...configurators.gc import _slot_skew_config
+from ...configurators.gc import _slot_skew_config, config_with_dinucleotide
 from ...configurators.legend import measure_legend
 from ...core.text import calculate_svg_bbox_dimensions, drawn_text_box
 from ...render.group_content import (
@@ -549,20 +549,6 @@ def _apply_depth_track_heights_to_linear_slots(
 
 def _depth_slot_track_index(slot) -> int:
     return depth_slot_track_index(str(getattr(slot, "id", "")), getattr(slot, "params", {}) or {})
-
-
-def _clone_gc_config_with_dinucleotide(gc_config: GcContentConfigurator, dinucleotide: str) -> GcContentConfigurator:
-    cloned = copy.copy(gc_config)
-    cloned.dinucleotide = str(dinucleotide).upper()
-    return cloned
-
-
-
-
-
-
-
-
 
 
 def _sync_legend_table_for_linear_slots(
@@ -2875,7 +2861,7 @@ def _linear_depth_data(
 
         primary_depth_track = depth_by_index.get(primary_depth_track_index)
         return _gc_config_matching_linear_depth_axis_font_size(
-            gc_config=_clone_gc_config_with_dinucleotide(
+            gc_config=config_with_dinucleotide(
                 gc_config, slot_dinucleotide(slot_params, str(gc_config.dinucleotide))
             ),
             depth_config=(
@@ -3343,6 +3329,7 @@ def _linear_legend_table(
                 show_skew=profile.show_skew,
                 gc_config=configurators.gc,
                 skew_config=configurators.skew,
+                legend_position=canvas_config.legend_position,
             )
             if canvas_config.legend_position != "none"
             else ()
