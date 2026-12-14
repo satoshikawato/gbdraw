@@ -3026,17 +3026,22 @@ const unseenAdd = (answers = [], { evaluate = evaluatePythonRules, rules = [OWN_
     }, ...options });
   s.state.errorLog = { value: null };
   s.state.manualSpecificRules.push(...structuredClone(rules));
+  // The state after a Generate: its rule table is prepared (`afterGenerate`), so the drawn features are known.
+  const ready = async () => {
+    await s.preparation.prepare();
+    await s.history.initializeIntentBaseline();
+  };
   /** @param {string} val @param {string} [qual] */
   const add = async (val, qual = 'gene') => {
     Object.assign(s.state.newSpecRule, { qual, val, cap: 'Shared' });
-    await s.history.initializeIntentBaseline();
+    await ready();
     return s.actions.addSpecificRule();
   };
   const table = () => s.state.manualSpecificRules.map((rule) => `${rule.qual} ${rule.val}`);
   const steps = () => [s.history.getUndoCount(), s.history.stackEntries('undo').at(-1)?.label];
   const question = (request = asked.at(-1)) => request && [request.title, request.description, request.items,
     request.actions.map(({ id, label, detail, tone }) => [id, label, detail, tone])];
-  return { s, asked, add, table, steps, question };
+  return { s, asked, add, ready, table, steps, question };
 };
 const OWN_COLOR_QUESTION = ['Color Rule Not Shown', 'The rule "Shared" colors no drawn feature:',
   ['1 feature has its own color, which wins over every color rule.'],
@@ -3109,6 +3114,21 @@ test('no question while a match is declined, while no Result is shown, or for a 
     assert.deepEqual([u.asked, u.table()], [[], [...OWN_ROWS, 'gene ^z$']]);
   }
 }));
+// Right after a Session Load the shown table's rule matches are not prepared, so the drawn features are unknown:
+// the Add asks nothing and sends only its own commit's request, so a table whose pattern Python rejects stays
+// repairable (OV-4245, design section 2: an unknown match asks nothing).
+test('an Add while the shown table is not prepared asks nothing and sends one request (OV-4245)', () => withDocument(async () => {
+  /** @type {string[][]} */
+  const sent = [];
+  const u = unseenAdd(['cancel'], { evaluate: async (payload) => {
+    if (payload.kind === 'color') sent.push(payload.rules.map((rule) => rule.val));
+    return evaluatePythonRules(payload);
+  } });
+  Object.assign(u.s.state.newSpecRule, { qual: 'gene', val: '^a$', cap: 'Shared' });
+  await u.s.history.initializeIntentBaseline();
+  assert.equal(await u.s.actions.addSpecificRule(), true);
+  assert.deepEqual([u.asked, u.table().at(-1), sent.length], [[], 'gene ^a$', 1]);
+}));
 // A rule that matches a feature of a type the drawing does not select draws
 // it (Python's should_render_feature): it is seen, so nothing asks, while a
 // selected-type feature with its own color still asks (OV-4245, review 1).
@@ -3133,7 +3153,7 @@ const editAnswers = (write) => [...OWN_COLOR_QUESTION.slice(0, 3), [OWN_COLOR_QU
   ['anyway', write, 'Nothing changes now.', undefined]]];
 test('a color edit of a rule over own colors asks; Cancel leaves the row, Apply the edit anyway writes it in one step (OV-4245)', () => withDocument(async () => {
   const u = unseenAdd(['cancel', 'anyway'], { rules: COVERED_TABLE });
-  await u.s.history.initializeIntentBaseline();
+  await u.ready();
   assert.equal(await u.s.actions.setSpecificRuleField(2, 'color', '#445566'), false);
   assert.deepEqual(u.question(), editAnswers('Apply the edit anyway'));
   assert.deepEqual([u.s.state.manualSpecificRules[2].color, u.steps()[0]], ['#112233', 0]);
@@ -3146,7 +3166,7 @@ test('a color edit of a rule over own colors asks; Cancel leaves the row, Apply 
 }));
 test('Reset on a table edit writes the edit and removes the own color rows in one step (OV-4245)', () => withDocument(async () => {
   const u = unseenAdd(['reset'], { rules: COVERED_TABLE });
-  await u.s.history.initializeIntentBaseline();
+  await u.ready();
   assert.equal(await u.s.actions.setSpecificRuleField(2, 'cap', 'Renamed'), true);
   assert.deepEqual([u.table(), u.s.state.manualSpecificRules[0].cap, u.steps()], [['gene ^a$'], 'Renamed', [1, 'Edit specific color rule']]);
   await u.s.history.undo();
@@ -3154,7 +3174,7 @@ test('Reset on a table edit writes the edit and removes the own color rows in on
 }));
 test('a pattern edit that leaves a rule unseen asks; Cancel reverts the draft; one that colors a feature asks nothing (OV-4245)', () => withDocument(async () => {
   const u = unseenAdd(['cancel'], { rules: COVERED_TABLE });
-  await u.s.history.initializeIntentBaseline();
+  await u.ready();
   const row = u.s.state.manualSpecificRules[2];
   assert.equal(await u.s.actions.setSpecificRuleField(2, 'val', 'a'), false);
   assert.deepEqual(u.question(), editAnswers('Apply the edit anyway'));
@@ -3164,7 +3184,7 @@ test('a pattern edit that leaves a rule unseen asks; Cancel reverts the draft; o
 }));
 test('a Move of a rule that colors nothing asks; a Move of a rule that colors a feature does not (OV-4245)', () => withDocument(async () => {
   const u = unseenAdd(['cancel', 'anyway'], { rules: [...COVERED_TABLE, { ...COVERED, val: '^b$', cap: 'B' }] });
-  await u.s.history.initializeIntentBaseline();
+  await u.ready();
   assert.equal(await u.s.actions.moveSpecificRuleUp(2), false);
   assert.deepEqual(u.question(), editAnswers('Move the rule anyway'));
   assert.deepEqual([u.table(), u.steps()[0]], [[...OWN_ROWS, 'gene ^a$', 'gene ^b$'], 0]);
@@ -3175,7 +3195,7 @@ test('a Move of a rule that colors nothing asks; a Move of a rule that colors a 
 }));
 test('an edit that takes the color off the features a rule colored is visible and asks nothing (OV-4245)', () => withDocument(async () => {
   const u = unseenAdd([], { rules: [{ ...COVERED, val: '^b$', cap: 'B' }] });
-  await u.s.history.initializeIntentBaseline();
+  await u.ready();
   assert.equal(await u.s.actions.setSpecificRuleField(0, 'val', '^z$'), true);
   assert.deepEqual([u.asked, u.table(), u.steps()], [[], ['gene ^z$'], [1, 'Edit specific color rule']]);
 }));
