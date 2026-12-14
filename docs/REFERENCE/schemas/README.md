@@ -290,7 +290,7 @@ classDiagram
     +selectedFeatureRecordIdx? any
   }
   class SessionModeSliceConfigAdv {
-    109 fields
+    114 fields
   }
   class SessionModeSliceConfigForm {
     33 fields

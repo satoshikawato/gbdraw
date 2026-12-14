@@ -88,26 +88,29 @@ def skew_df(record: SeqRecord, window: int, step: int, nt: str, *, circular: boo
 
 
 class DeviationScale(NamedTuple):
-    """The baseline and scale of a GC content or skew track drawn as deviation: the mean of the windows with a
-    value, and the largest distance of one of them from it."""
+    """The baseline and scale of a GC content or skew track drawn as deviation: the value its baseline stands for
+    (the mean of the windows with a value, or the series' set baseline), and the largest distance of one of them
+    from it."""
 
-    mean: float
+    centre: float
     max_diff: float
 
 
-def deviation_scale(series: Series) -> DeviationScale | None:
+def deviation_scale(series: Series, centre: float | None = None) -> DeviationScale | None:
     """The deviation baseline and scale of one ``skew_df`` column, read from the windows with a value only (a window
-    of unknown bases has none, OV-2799); None when no window has a value. The track draws a window without a value
-    on its baseline (the mean). A series of one value has no scale (0), so it draws on its baseline: its distance from
-    its own computed mean is rounding only, which a scale would stretch to the band's edge (OV-4256)."""
+    of unknown bases has none, OV-2799), about ``centre`` (None: their mean); None when no window has a value. The
+    track draws a window without a value on its baseline. A series of one value about its own mean has no scale (0),
+    so it draws on its baseline: its distance from its computed mean is rounding only, which a scale would stretch to
+    the band's edge (OV-4256). A set centre scales by the largest distance from it."""
 
     if not series.notna().any():
         return None
-    lowest, highest = float(series.min()), float(series.max())
-    if lowest == highest:
-        return DeviationScale(lowest, 0.0)
-    mean = float(series.mean())
-    return DeviationScale(mean, float((series - mean).abs().max()))
+    if centre is None:
+        lowest, highest = float(series.min()), float(series.max())
+        if lowest == highest:
+            return DeviationScale(lowest, 0.0)
+        centre = float(series.mean())
+    return DeviationScale(float(centre), float((series - centre).abs().max()))
 
 
 __all__ = [

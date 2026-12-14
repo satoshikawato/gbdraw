@@ -3190,3 +3190,54 @@ test('a protein result without its search stays without a Source recipe, with a 
   assert.equal(recipe.unavailableReason,
     'Source recipe unavailable: a saved protein comparison result without its search has no current CLI projection.');
 });
+
+// D-26, D-70, D-71: the GC content and GC skew series leaves of a request are written as the options that set them,
+// in both modes, and the CLI reads the recipe to the config the Web's leaves give (CLI = Web).
+const GC_SERIES_VALUES = Object.freeze({
+  'objects.gc_content.style': ['--gc_content_style', 'line'],
+  'objects.gc_content.negative_color': ['--gc_content_negative_color', '#ff0000'],
+  'objects.gc_content.baseline': ['--gc_content_baseline', 45.5],
+  'objects.gc_skew.style': ['--gc_skew_style', 'line'],
+  'objects.gc_skew.baseline': ['--gc_skew_baseline', -0.02]
+});
+
+test('the GC series leaves have their CLI flags in the Source recipe, read back to the same config', async () => {
+  for (const [mode, gallery] of [['circular', circularGallerySession], ['linear', linearGallerySession]]) {
+    const session = structuredClone(gallery);
+    const overrides = session.renderRequest.diagramOptions.configOverrides;
+    for (const [leaf, [, value]] of Object.entries(GC_SERIES_VALUES)) overrides[leaf] = value;
+    const recipe = await buildSourceRecipe(session);
+    assert.equal(recipe.available, true, recipe.unavailableReason);
+    for (const [leaf, [flag, value]] of Object.entries(GC_SERIES_VALUES)) {
+      assert.equal(recipe.args[recipe.args.indexOf(flag) + 1], String(value), `${mode}: ${leaf} ${JSON.stringify(recipe.args)}`);
+    }
+    await assertCliParserAccepts(recipe);
+    const stated = { ...overrides };
+    // A baseline given as a word reads back too.
+    overrides['objects.gc_content.baseline'] = 'mean';
+    const worded = await buildSourceRecipe(session);
+    assert.equal(worded.args[worded.args.indexOf('--gc_content_baseline') + 1], 'mean', mode);
+    for (const each of [recipe, worded]) {
+      const [cli, web] = await evaluatePython([
+        'from gbdraw.circular import _get_args as circular_args',
+        'from gbdraw.linear import _get_args as linear_args',
+        'from gbdraw.cli_utils.diagram_run import gc_series_overrides',
+        'from gbdraw.config.models import GbdrawConfig',
+        'from gbdraw.config.modify import modify_config_dict',
+        'from gbdraw.config.toml import load_config_toml',
+        'args = (linear_args if payload["mode"] == "linear" else circular_args)(payload["args"])',
+        'cli = {k: v for k, v in gc_series_overrides(args, gc_content_mode=args.gc_content_mode).items() if v is not None}',
+        'def objects(overrides):',
+        '    config = GbdrawConfig.from_dict(modify_config_dict(load_config_toml("gbdraw.data", "config.toml"), overrides))',
+        '    return [repr(config.objects.gc_content), repr(config.objects.gc_skew)]',
+        'web = {k: v for k, v in payload["overrides"].items() if k.startswith(("objects.gc_content.", "objects.gc_skew."))}',
+        'result = [objects(cli), objects(web)]'
+      ].join('\n'), {
+        mode,
+        args: each.args.map((token) => each.fileMetadata.get(token)?.name || token),
+        overrides: each === recipe ? stated : { ...overrides }
+      });
+      assert.deepEqual(cli, web, mode);
+    }
+  }
+});

@@ -30,7 +30,7 @@ from ..layout.scalar_axis import (
     deviation_samples,
     series_baseline_fraction,
 )
-from ..layout.series_style import ScalarAxisStyle, SeriesPaint
+from ..layout.series_style import ScalarAxisStyle, SeriesBaseline, SeriesPaint
 
 # The render stage that builds each kind's track group; a stage keeps its own name, so a cache entry of one kind
 # never serves another.
@@ -157,20 +157,34 @@ def depth_axis(config: DepthConfigurator, depth_df: DataFrame) -> ScalarAxis | N
     )
 
 
+def _content_fraction_baseline(baseline: SeriesBaseline) -> SeriesBaseline:
+    """A GC content baseline on the content column, which holds fractions: a number, a percent, as a fraction."""
+
+    return baseline if isinstance(baseline, str) else float(baseline) / 100.0
+
+
 def gc_content_series(config: GcContentConfigurator, gc_df: DataFrame) -> NumericSeriesPlot:
-    """A GC content track: the deviation of each window's content from the mean, or, in percent mode, the content
-    on its axis with the band frame."""
+    """A GC content track: the deviation of each window's content from its baseline (``baseline``: the mean, or a
+    percent), or, in percent mode, the content on its axis from its baseline, with the band frame; as an area or a
+    line (``series_style``)."""
 
     paint = config.series_paint
     if config.mode != "percent":
         samples = None if gc_df.empty else deviation_samples(
-            gc_df[f"{config.dinucleotide} content"], closes_at_record_end=True
+            gc_df[f"{config.dinucleotide} content"],
+            closes_at_record_end=True,
+            baseline=_content_fraction_baseline(config.baseline),
+            style=config.series_style,
         )
         return NumericSeriesPlot(samples, paint, None, None, "")
     axis_min, axis_max = _percent_bounds(config)
     plot_df = gc_content_percent_df(gc_df, dinucleotide=config.dinucleotide, min_percent=axis_min, max_percent=axis_max)
+    mean = float(plot_df["percent"].mean()) if not plot_df.empty else math.nan
+    baseline = series_baseline_fraction(config.baseline, axis_min, axis_max, mean, log_scale=False)
     return NumericSeriesPlot(
-        band_samples(plot_df, "value_normalized", closes_at_record_end=True),
+        band_samples(
+            plot_df, "value_normalized", closes_at_record_end=True, baseline=baseline, style=config.series_style
+        ),
         paint,
         gc_content_band_frame(config),
         gc_content_axis(config),
@@ -179,11 +193,15 @@ def gc_content_series(config: GcContentConfigurator, gc_df: DataFrame) -> Numeri
 
 
 def gc_skew_series(config: GcSkewConfigurator, gc_df: DataFrame) -> NumericSeriesPlot:
-    """A GC skew track: the deviation of each window's skew from the mean, in the high colour above the baseline
-    and the low colour below it."""
+    """A GC skew track: the deviation of each window's skew from its baseline (``baseline``: the mean, or a skew
+    value), in the high colour above the baseline and the low colour below it, as an area or a line
+    (``series_style``)."""
 
     samples = None if gc_df.empty else deviation_samples(
-        gc_df[f"{config.dinucleotide} skew"], closes_at_record_end=False
+        gc_df[f"{config.dinucleotide} skew"],
+        closes_at_record_end=False,
+        baseline=config.baseline,
+        style=config.series_style,
     )
     return NumericSeriesPlot(samples, config.series_paint, None, None, config.dinucleotide)
 

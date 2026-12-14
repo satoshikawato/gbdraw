@@ -403,6 +403,13 @@ export const LOSAT_GENETIC_CODES = Object.freeze([1, 2, 3, 4, 5, 6, 9, 10, 11, 1
 // gbdraw/comparisons/losat_runtime.py: LOSAT_GENETIC_CODE_TEXT
 export const LOSAT_GENETIC_CODE_TEXT = '1–6, 9–16, 21–33';
 
+// gbdraw/config/models/objects.py: SERIES_BASELINE_WORDS
+/** @type {readonly ['auto', 'mean']} */
+export const SERIES_BASELINE_WORDS = Object.freeze(['auto', 'mean']);
+
+// gbdraw/config/models/objects.py: DEFAULT_SERIES_BASELINE
+export const DEFAULT_SERIES_BASELINE = 'auto';
+
 // gbdraw/web_support/capabilities.py: get_web_runtime_capabilities()
 export const EXPECTED_WEB_RUNTIME_CAPABILITIES = Object.freeze({
   schema: 1,
@@ -951,6 +958,22 @@ export const DEPTH_SERIES_FLAGS = Object.freeze({
   unit: '--depth_track_unit'
 });
 
+// gbdraw/cli_utils/common.py: describe_gc_series_flags()
+export const GC_SERIES_FLAGS = Object.freeze({
+  "objects.gc_content.mode": '--gc_content_mode',
+  "objects.gc_content.axis_labels": '--gc_content_axis_labels',
+  "objects.gc_content.min_percent": '--gc_content_min_percent',
+  "objects.gc_content.max_percent": '--gc_content_max_percent',
+  "objects.gc_content.large_tick_interval": '--gc_content_large_tick_interval',
+  "objects.gc_content.small_tick_interval": '--gc_content_small_tick_interval',
+  "objects.gc_content.tick_font_size": '--gc_content_tick_font_size',
+  "objects.gc_content.style": '--gc_content_style',
+  "objects.gc_content.negative_color": '--gc_content_negative_color',
+  "objects.gc_content.baseline": '--gc_content_baseline',
+  "objects.gc_skew.style": '--gc_skew_style',
+  "objects.gc_skew.baseline": '--gc_skew_baseline'
+});
+
 // gbdraw/analysis/protein_colinearity.py: OrthogroupMember.role
 /** @type {Readonly<{ values: readonly ('anchor' | 'coortholog' | 'inparalog' | 'low_confidence' | 'local_paralog')[], default: 'anchor' }>} */
 export const ORTHOGROUP_MEMBER_ROLE = Object.freeze({
@@ -970,6 +993,13 @@ export const ORTHOGROUP_MEMBER_CONFIDENCE = Object.freeze({
 export const SCALAR_AXIS_LABELS = Object.freeze({
   values: /** @type {readonly ('range' | 'numbered')[]} */ (Object.freeze(['range', 'numbered'])),
   default: 'range'
+});
+
+// gbdraw/config/models/objects.py: ObjectsGcContentConfig.style
+/** @type {Readonly<{ values: readonly ('area' | 'line')[], default: 'area' }>} */
+export const SERIES_STYLES = Object.freeze({
+  values: /** @type {readonly ('area' | 'line')[]} */ (Object.freeze(['area', 'line'])),
+  default: 'area'
 });
 
 // gbdraw/io/record_select.py: RECORD_INDEX_SELECTOR_PATTERN

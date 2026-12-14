@@ -3266,6 +3266,11 @@ _CONFIG_FIELDS_WRITTEN_WHEN_SET: tuple[tuple[str, ...], ...] = (
     ("objects", "legends", "row_names"),
     ("objects", "legends", "hidden_rows"),
     ("objects", "legends", "row_order"),
+    ("objects", "gc_content", "style"),
+    ("objects", "gc_content", "negative_color"),
+    ("objects", "gc_content", "baseline"),
+    ("objects", "gc_skew", "style"),
+    ("objects", "gc_skew", "baseline"),
 )
 
 
