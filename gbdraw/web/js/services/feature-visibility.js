@@ -23,6 +23,7 @@ import { featureOverrideKey } from './feature-override-identity.js';
 import { createRuleLegendCaptions, featureLegendRows, ruleFillsOf, ruleRowFills } from './specific-color-rules.js';
 /** @import { PaintSlice } from './drawing/paint.js' */
 /** @import { ExtractedFeature } from './feature-metadata-extraction.js' */
+/** @import { CatalogFeatureProjection } from './feature-catalog.js' */
 /** @import { FeatureEditsSlice } from './drawing/feature-edits.js' */
 /** @import { AnnotationRow, AnnotationSetRow, AnnotationSetsSlice } from './drawing/annotation-sets.js' */
 /** @import { AnnotationTarget } from './annotation-state.js' */
@@ -1008,15 +1009,14 @@ export const featureDrawnInResult = (feature, context, catalogFeatures) => (
  * @param {FeatureDrawnContext} context
  */
 export const listFeatureRows = (catalogFeatures, context) => {
-  /** @type {VisibilityFeature[]} */
+  /** @type {CatalogFeatureProjection[]} */
   const rows = [];
-  /** @type {Map<VisibilityFeature, boolean | null>} */
+  /** @type {Map<CatalogFeatureProjection, boolean | null>} */
   const drawn = new Map();
-  /** @type {Set<VisibilityFeature>} */
+  /** @type {Set<CatalogFeatureProjection>} */
   const rendered = new Set();
   const { selectedTypes, featureOverrides } = context;
-  // The catalog's rows are untyped (`any`) at their provider; this reads the fields of `VisibilityFeature`.
-  catalogFeatures.biological.forEach((/** @type {VisibilityFeature} */ feature) => {
+  catalogFeatures.biological.forEach((feature) => {
     const shown = catalogFeatures.renderedByIdentity.get(stableKeyOf(feature));
     const row = shown || feature;
     const isDrawn = featureDrawnInResult(row, context, catalogFeatures);

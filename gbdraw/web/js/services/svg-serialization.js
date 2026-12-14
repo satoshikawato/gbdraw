@@ -158,7 +158,7 @@ const renderedLabelTextOverrides = (item, drawing) => {
     .map((row) => [`${row.recordKey}\u0000${row.biologicalFeatureId}`, row.labelText]));
   (Array.isArray(item?.features) ? item.features : []).forEach((feature) => {
     const text = textByFeature.get(`${feature?.recordKey}\u0000${feature?.biologicalFeatureId}`);
-    if (text) overrides[feature.svgId] = text;
+    if (text) overrides[String(feature.svgId)] = text;
   });
   return overrides;
 };

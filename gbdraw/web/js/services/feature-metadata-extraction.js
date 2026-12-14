@@ -7,10 +7,32 @@ import { inputContentBlob } from './file-content-cache.js';
 /** @import { FileLike } from './session-resource-backing.js' */
 
 /**
- * A feature as the Python extraction returns it: JSON keyed by field name. It is
- * also the row type of the app state's `extractedFeatures` and `biologicalFeatures`
- * (state.js), which hold these rows or the catalog admission's projections of them.
- * @typedef {Record<string, unknown>} ExtractedFeature
+ * The text fields of a feature that the Features list, its search and the color actions read
+ * (`ColorFeature`). Python's extraction (`extract_features_from_records_payload`) writes each as text, and a
+ * catalog biological row keeps them when they are not empty; every writer of either (the extraction, the catalog
+ * writer, the Interactive SVG fallback) writes them as text or leaves them out, so the type rests on its producers
+ * and no reader checks it.
+ * @typedef {object} FeatureLabelFields
+ * @property {string} [type]
+ * @property {string} [product]
+ * @property {string} [gene]
+ * @property {string} [locus_tag]
+ * @property {string} [note] At most 50 characters.
+ * @property {string} [protein_id]
+ * @property {string} [gene_id]
+ * @property {string} [old_locus_tag]
+ */
+
+/**
+ * A feature row of the app state's `extractedFeatures` and `biologicalFeatures` (state.js). The two producers
+ * differ in their other fields, read by name: a row of Python's extraction (the Worker payload, numbered by
+ * `normalizeBiologicalFeature`) and a row the catalog admission projects (`CatalogFeatureProjection` in
+ * feature-catalog.js). Both write the label fields as text and the stable identity fields as text; only a
+ * projection names its biological feature (`record_key`, `biological_feature_id`, text).
+ * @typedef {Record<string, unknown> & FeatureLabelFields & {
+ *   svg_id?: string, stable_svg_id?: string, stable_feature_id?: string,
+ *   record_key?: string, biological_feature_id?: string
+ * }} ExtractedFeature
  */
 /** @typedef {ExtractedFeature & { svg_id: string, stable_svg_id: string, stable_feature_id: string }} NormalizedFeature */
 
