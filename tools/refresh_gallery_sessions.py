@@ -1202,8 +1202,8 @@ def _read_session_file(session_path: Path) -> dict[str, Any]:
 
 
 def _with_mode_scoped_file_names(payload: dict[str, Any]) -> dict[str, Any]:
-    """``payload`` (a JSON Session) storing, if it is a Session 46-50 that stores no file name (a CLI Session), the
-    name each file is shown by, as Web Load stores it: the file the command read for each table
+    """``payload`` (a JSON Session) storing, if it is a Session 46-50 that stores no file name (every CLI Session 46-50;
+    a Web one without stored names gets the names the Web shows it by), the name each file is shown by, as Web Load stores it: the file the command read for each table
     (:func:`gbdraw.session.mode_scoped_file_names`)."""
 
     if payload.get("version") not in MODE_SCOPED_SESSION_VERSIONS:
