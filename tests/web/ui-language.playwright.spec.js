@@ -751,17 +751,18 @@ const cutTexts = (page) => evaluateWithRetainedPromise(page, async () => {
   }
   // A field that takes its hint's width (`.hint-width-field`) stays inside its row (the grid or flex box its cell is in)
   // and off the row's other cells; else a neighbour covers its hint (OV-4265). A field with no row inside its scroll
-  // area has none: the pane around that area is not its row, nor the pane's bars its cells (OV-4281).
+  // area stays inside that area, which has no other cells: the pane around the area is not its row, nor the pane's bars
+  // its cells (OV-4281), and a field wider than the area hides its hint's end under the area's edge.
   const scrolls = (element) => /auto|scroll/.test(getComputedStyle(element).overflowY);
   for (const field of document.querySelectorAll('.hint-width-field > :is(input, select)')) {
     if (!shown(field)) continue;
     let cell = field.parentElement;
     while (cell.parentElement && !scrolls(cell) && !/grid|flex/.test(getComputedStyle(cell.parentElement).display)) cell = cell.parentElement;
-    const row = scrolls(cell) ? null : cell.parentElement;
+    const row = scrolls(cell) ? cell : cell.parentElement;
     if (!row) continue;
     const box = field.getBoundingClientRect();
     const room = contentBox(row);
-    const overlaps = [...row.children].filter((other) => other !== cell && shown(other)).map((other) => {
+    const overlaps = [...(row === cell ? [] : row.children)].filter((other) => other !== cell && shown(other)).map((other) => {
       const near = other.getBoundingClientRect();
       return near.top < box.bottom - 0.5 && box.top < near.bottom - 0.5 ? Math.min(box.right, near.right) - Math.max(box.left, near.left) : 0;
     });
