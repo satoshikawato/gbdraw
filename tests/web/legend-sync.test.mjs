@@ -8,15 +8,8 @@ import { makeTempDir } from './helpers/temp-dir.cjs';
 const repoRoot = process.cwd();
 globalThis.CSS = { escape: (value) => String(value) };
 const tempRoot = await makeTempDir('gbdraw-legend-sync-');
-await cp(join(repoRoot, 'gbdraw', 'web', 'js', 'app'), join(tempRoot, 'app'), { recursive: true });
-await cp(join(repoRoot, 'gbdraw', 'web', 'js', 'services'), join(tempRoot, 'services'), { recursive: true });
-await cp(join(repoRoot, 'gbdraw', 'web', 'js', 'utils'), join(tempRoot, 'utils'), { recursive: true });
-await cp(join(repoRoot, 'gbdraw', 'web', 'js', 'contracts'), join(tempRoot, 'contracts'), { recursive: true });
-await cp(join(repoRoot, 'gbdraw', 'web', 'js', 'config.js'), join(tempRoot, 'config.js'));
-// track-slot-display.js reads the generated size-class boundaries.
-await cp(join(repoRoot, 'gbdraw', 'web', 'js', 'mode-profiles.generated.js'), join(tempRoot, 'mode-profiles.generated.js'));
-// specific-color-rules.js reads the earlier palette rows a saved reset rule may be written in.
-await cp(join(repoRoot, 'gbdraw', 'web', 'js', 'mode-slice-defaults.generated.js'), join(tempRoot, 'mode-slice-defaults.generated.js'));
+// The whole module tree, so an import a module adds (a generated file among them) is there.
+await cp(join(repoRoot, 'gbdraw', 'web', 'js'), tempRoot, { recursive: true });
 await writeFile(join(tempRoot, 'package.json'), '{"type":"module"}\n', 'utf8');
 
 const {
