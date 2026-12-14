@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import gzip
 import tracemalloc
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -377,6 +378,20 @@ def test_a_position_past_int64_is_refused_as_a_value_the_reader_cannot_hold(
     message = str(caught.value)
     assert message.startswith(f"Unable to parse depth file '{path}': a number in column ")
     assert column in message and message.endswith(f" is above {2**63 - 1}")
+
+
+@pytest.mark.parametrize("position", ["-1e400", "1e30", "2.5", "nan"])
+def test_a_position_that_is_not_whole_is_refused_without_a_warning(position: str, tmp_path: Path) -> None:
+    """The refusal is the only report: no numpy warning about the cast reaches the CLI's output beside it."""
+
+    path = _write(tmp_path / "depth.tsv", f"1\t5\n{position}\t7\n3\t0\n")
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with pytest.raises(GbdrawError) as caught:
+            parse_depth_tsv(str(path))
+
+    assert caught.value.diagnostic == {"code": "DEPTH_INVALID", "reason": "DEPTH_VALUES"}
 
 
 def test_the_cli_draws_a_bedgraph_as_the_per_base_file_of_the_same_values(tmp_path: Path) -> None:
