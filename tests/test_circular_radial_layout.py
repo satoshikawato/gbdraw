@@ -1299,3 +1299,41 @@ def test_an_annotation_row_reserves_at_least_the_band_it_draws(
                 slot.reserved_band_px.inner_px >= regions.draw_band_px.outer_px - 1e-6
                 or slot.reserved_band_px.outer_px <= regions.draw_band_px.inner_px + 1e-6
             ), slot.id
+
+
+@pytest.mark.parametrize("radius", ["430px", "440px"])
+def test_ticks_below_a_pinned_row_keep_their_place_when_the_axis_gap_leaves_no_room(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, radius: str
+) -> None:
+    # A features row pinned just above an outside ticks row leaves no room for the tick labels to keep the axis
+    # gap as well: the pin wins, and the ticks are drawn where they were before that rule (no refusal).
+    layouts = _drawn_layouts(
+        tmp_path,
+        monkeypatch,
+        [
+            "--circular_track_slot",
+            f"features:features@r={radius}",
+            "--circular_track_slot",
+            "ticks:ticks",
+            "--circular_track_axis_index",
+            "2",
+        ],
+    )
+
+    ticks = next(slot for slot in layouts[-1].slots if slot.id == "ticks")
+    assert ticks.packing_band_px is not None
+    assert ticks.packing_band_px.inner_px == pytest.approx(393.9, abs=0.1)
+    assert ticks.packing_band_px.outer_px == pytest.approx(401.7, abs=0.1)
+
+
+@pytest.mark.parametrize("seed", [15, 98, 101, 105, 121])
+def test_generated_figures_draw_their_tick_labels_clear_of_everything(seed: int) -> None:
+    # Generated figures (``tests.utils.svg_figure_configs``) whose tick labels were drawn over the axis line or over
+    # an annotation row's band: the tick-label sub-area of the figure invariants reads the drawn figure.
+    from tests.test_figure_invariants import _sub_area_violations
+    from tests.utils.svg_figure import read_figure
+    from tests.utils.svg_figure_configs import circular_figure_config, render_figure
+
+    outcome = render_figure(circular_figure_config(seed))
+    assert outcome.svg is not None, outcome.refusal_code
+    assert _sub_area_violations("tick labels", read_figure(outcome.svg)) == ()
