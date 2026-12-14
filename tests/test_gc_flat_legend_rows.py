@@ -1,0 +1,185 @@
+"""A GC content or GC skew track that draws nothing in a figure is left out of its Legend (OV-4259, D-112).
+
+A record no longer than its GC window has one value in every window, so its deviation track lies flat on its
+baseline and paints nothing (OV-4256). The figure's Legend then leaves out the track's rows and one INFO line says
+so. When another record of the same figure draws the track (One circle, Multi-Record Canvas, a Linear figure), or
+the track paints its baseline with a visible stroke, or it is drawn in percent, the rows stay. The ring keeps its
+place, so the figure changes only in its Legend.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+
+import numpy as np
+import pytest
+from Bio.Seq import Seq
+from Bio.SeqFeature import SeqFeature, SimpleLocation
+from Bio.SeqRecord import SeqRecord
+
+from gbdraw.api.assembly_inputs import CircularAssemblyInputs, LinearAssemblyInputs
+from gbdraw.api.config import apply_config_overrides
+from gbdraw.api.diagram import (
+    assemble_circular_diagram_from_record,
+    assemble_circular_diagram_from_records,
+    assemble_linear_diagram_from_records,
+)
+from gbdraw.api.options import CircularMultiRecordOptions
+from gbdraw.legend.row_facts import collect_legend_row_facts
+
+SHORT = 8_500
+LONG = 60_000
+WINDOW = 10_000
+STEP = 1_000
+GC_ROWS = ("GC content", "GC skew (+)", "GC skew (-)")
+CONTENT_OUT = (
+    "GC content track is left out of the Legend: in each drawn record its windows have one value (or none), "
+    "so it draws nothing."
+)
+SKEW_OUT = (
+    "GC skew track is left out of the Legend: in each drawn record its windows have one value (or none), "
+    "so it draws nothing."
+)
+_KEY = re.compile(r'data-legend-key="([^"]*)"')
+
+
+def _record(record_id: str, length: int, seed: int) -> SeqRecord:
+    rng = np.random.default_rng(seed)
+    # Two halves of different composition, so a window shorter than the record sees GC content and skew vary.
+    half = length // 2
+    bases = "".join(rng.choice(list("ACGT"), size=half, p=[0.3, 0.15, 0.25, 0.3])) + "".join(
+        rng.choice(list("ACGT"), size=length - half, p=[0.2, 0.35, 0.15, 0.3])
+    )
+    record = SeqRecord(Seq(bases), id=record_id, name=record_id, description=f"{record_id} record")
+    record.annotations.update({"topology": "circular", "molecule_type": "DNA"})
+    record.features = [
+        SeqFeature(SimpleLocation(0, length, strand=1), type="source"),
+        SeqFeature(SimpleLocation(100, 1600, strand=1), type="CDS", qualifiers={"product": ["protein"]}),
+    ]
+    return record
+
+
+def _keys(drawing: object) -> list[str]:
+    return _KEY.findall(getattr(drawing, "drawing", drawing).tostring())  # type: ignore[attr-defined]
+
+
+def _gc_rows(drawing: object) -> list[str]:
+    # A Linear figure writes each Legend key twice.
+    return list(dict.fromkeys(key for key in _keys(drawing) if key.startswith("GC ")))
+
+
+def _left_out_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [record.getMessage() for record in caplog.records if "left out of the Legend" in record.getMessage()]
+
+
+def _circular(record: SeqRecord, window: int = WINDOW, step: int = STEP, **overrides: object) -> object:
+    cfg = apply_config_overrides(None, {"canvas.show_skew": True, **overrides})
+    return assemble_circular_diagram_from_record(record, CircularAssemblyInputs(cfg=cfg, window=window, step=step))
+
+
+def _circular_records(records: list[SeqRecord], layout: str) -> object:
+    cfg = apply_config_overrides(None, {"canvas.show_skew": True})
+    return assemble_circular_diagram_from_records(
+        records,
+        CircularAssemblyInputs(cfg=cfg, window=WINDOW, step=STEP),
+        layout=CircularMultiRecordOptions(record_layout=layout),  # type: ignore[arg-type]
+    )
+
+
+def test_a_record_no_longer_than_its_window_leaves_the_gc_rows_out(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.INFO):
+        drawing = _circular(_record("short", SHORT, 1))
+    assert _gc_rows(drawing) == []
+    assert "CDS" in _keys(drawing)
+    assert _left_out_lines(caplog) == [CONTENT_OUT, SKEW_OUT]
+
+
+def test_a_window_shorter_than_the_record_keeps_the_gc_rows(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.INFO):
+        drawing = _circular(_record("short", SHORT, 1), window=1_000, step=100)
+    assert _gc_rows(drawing) == list(GC_ROWS)
+    assert _left_out_lines(caplog) == []
+
+
+def test_a_flat_track_with_a_visible_stroke_draws_its_baseline_and_keeps_its_row(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.INFO):
+        drawing = _circular(
+            _record("short", SHORT, 1),
+            **{"objects.gc_content.stroke_color": "#000000", "objects.gc_content.stroke_width": 1.0},
+        )
+    assert _gc_rows(drawing) == ["GC content"]
+    assert _left_out_lines(caplog) == [SKEW_OUT]
+
+
+def test_gc_content_in_percent_draws_its_band_and_keeps_its_row() -> None:
+    drawing = _circular(_record("short", SHORT, 1), **{"objects.gc_content.mode": "percent"})
+    assert _gc_rows(drawing) == ["GC content"]
+
+
+def test_explicit_slots_leave_out_their_flat_gc_rows() -> None:
+    cfg = apply_config_overrides(None, {"canvas.show_skew": True})
+    drawing = assemble_circular_diagram_from_record(
+        _record("short", SHORT, 1),
+        CircularAssemblyInputs(
+            cfg=cfg,
+            window=WINDOW,
+            step=STEP,
+            circular_track_slots=[
+                "features:features",
+                "gc_content:dinucleotide_content@nt=GC,legend_label=GC ring",
+                "gc_skew:dinucleotide_skew@nt=GC",
+            ],
+        ),
+    )
+    assert [key for key in _keys(drawing) if key.startswith("GC")] == []
+
+
+def test_the_left_out_rows_are_suppressed_not_stale() -> None:
+    """The Web keeps a Legend edit of a left-out row: the row facts name it as suppressed, like a switched-off
+    track's."""
+
+    facts = collect_legend_row_facts(_circular(_record("short", SHORT, 1)), result_index=0, result_name="short")
+    assert not set(GC_ROWS) & set(facts["drawn"])
+    assert set(GC_ROWS) <= set(facts["suppressed"])
+
+
+@pytest.mark.parametrize("layout", ["one_circle", "grid"])
+def test_a_figure_keeps_the_gc_rows_when_one_of_its_records_draws_them(
+    layout: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.INFO):
+        drawing = _circular_records([_record("short", SHORT, 1), _record("long", LONG, 2)], layout)
+    assert _gc_rows(drawing) == list(GC_ROWS)
+    assert _left_out_lines(caplog) == []
+
+
+@pytest.mark.parametrize("layout", ["one_circle", "grid"])
+def test_a_figure_whose_records_all_draw_flat_leaves_the_gc_rows_out(
+    layout: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.INFO):
+        drawing = _circular_records([_record("short1", SHORT, 1), _record("short2", SHORT + 500, 3)], layout)
+    assert _gc_rows(drawing) == []
+    assert _left_out_lines(caplog) == [CONTENT_OUT, SKEW_OUT]
+
+
+def _linear(records: list[SeqRecord]) -> object:
+    cfg = apply_config_overrides(None, {"canvas.show_gc": True, "canvas.show_skew": True})
+    return assemble_linear_diagram_from_records(records, LinearAssemblyInputs(cfg=cfg, window=WINDOW, step=STEP))
+
+
+def test_linear_leaves_out_the_gc_rows_of_a_flat_figure(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.INFO):
+        drawing = _linear([_record("short", SHORT, 1)])
+    assert _gc_rows(drawing) == []
+    assert _left_out_lines(caplog) == [CONTENT_OUT, SKEW_OUT]
+
+
+def test_linear_keeps_the_gc_rows_when_one_record_draws_them(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.INFO):
+        drawing = _linear([_record("long", LONG, 2), _record("short", SHORT, 1)])
+    assert _gc_rows(drawing) == list(GC_ROWS)
+    assert _left_out_lines(caplog) == []

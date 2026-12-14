@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import copy
+from typing import TypeVar
 
 from pandas import DataFrame
 
@@ -151,7 +152,22 @@ class GcSkewConfigurator:
             self.high_fill_color, self.stroke_color, self.stroke_width, self.fill_opacity, self.low_fill_color, None
         )
 
+_DinucleotideConfig = TypeVar("_DinucleotideConfig", GcContentConfigurator, GcSkewConfigurator)
+
+
+def config_with_dinucleotide(config: _DinucleotideConfig, dinucleotide: str) -> _DinucleotideConfig:
+    """The configuration of ``config``'s track for ``dinucleotide``: ``config`` itself when it reads it already,
+    else a copy that reads it."""
+
+    if config.dinucleotide.upper() == str(dinucleotide).upper():
+        return config
+    cloned = copy.copy(config)
+    cloned.dinucleotide = str(dinucleotide).upper()
+    return cloned
+
+
 __all__ = [
     "GcContentConfigurator",
     "GcSkewConfigurator",
+    "config_with_dinucleotide",
 ]

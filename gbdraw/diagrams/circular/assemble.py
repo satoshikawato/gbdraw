@@ -61,7 +61,7 @@ from ...configurators import (
     LegendMeasurement,
 )
 from ...configurators.bundle import DiagramConfigurators
-from ...configurators.gc import _slot_skew_config
+from ...configurators.gc import _slot_skew_config, config_with_dinucleotide
 from ...configurators.legend import measure_legend
 from ...render_stages import _pre_keyed, render_stage
 from ...config.modify import with_config_overrides, with_fit_row_overrides
@@ -195,7 +195,7 @@ from ...render.drawers.circular.record_band import (
     RecordBandArc,
     record_band_group,
 )
-from ...render.numeric_series import gc_content_band_frame, numeric_series_plot
+from ...render.numeric_series import gc_content_band_frame, left_out_dinucleotide_series, numeric_series_plot
 from ...render.groups.circular.conservation import conservation_ring_ink, conservation_ring_paints_band_edges
 from ...render.groups.circular.ticks import TickGroup
 from ...svg.circular_tracks import CircularTrackPlace
@@ -2328,20 +2328,12 @@ def _resolve_radial_layout_fitting_definition(
     return _CentreDefinitionFit(layout, reserved, narrow_radius)
 
 
-def _slot_config_with_dinucleotide(config: GcContentConfigurator, nt: str) -> GcContentConfigurator:
-    if config.dinucleotide.upper() == str(nt).upper():
-        return config
-    cloned = copy.copy(config)
-    cloned.dinucleotide = str(nt).upper()
-    return cloned
-
-
 def _slot_gc_config_with_axis_font_size(
     config: GcContentConfigurator,
     nt: str,
     tick_font_size: float | None,
 ) -> GcContentConfigurator:
-    slot_config = _slot_config_with_dinucleotide(config, nt)
+    slot_config = config_with_dinucleotide(config, nt)
     if tick_font_size is None or slot_config.tick_font_size is not None:
         return slot_config
     cloned = copy.copy(slot_config)
@@ -2422,6 +2414,21 @@ def _gc_content_axis_font_size(
     )
 
 
+def _gc_frames_by_dinucleotide(
+    default_df: DataFrame, default_nt: str, dinucleotide_dataframes: Mapping[str, DataFrame] | None
+) -> dict[str, DataFrame]:
+    """A record's GC frames by dinucleotide, as its content and skew tracks read them: ``default_df`` for the
+    figure's dinucleotide, and each frame of ``dinucleotide_dataframes``, which wins."""
+
+    return {str(default_nt).upper(): default_df, **(dinucleotide_dataframes or {})}
+
+
+def _circular_record_gc_frames(record: CircularRecordData, dinucleotide: str) -> dict[str, DataFrame]:
+    """A record's GC frames by dinucleotide (``_gc_frames_by_dinucleotide``), ``dinucleotide`` being the figure's."""
+
+    return _gc_frames_by_dinucleotide(record.gc_df, dinucleotide, record.dinucleotide_dataframes)
+
+
 def _slot_dataframe_for_nt(
     *,
     nt: str,
@@ -2429,12 +2436,7 @@ def _slot_dataframe_for_nt(
     default_nt: str,
     dinucleotide_dataframes: dict[str, DataFrame] | None,
 ) -> DataFrame:
-    normalized_nt = str(nt).upper()
-    if dinucleotide_dataframes and normalized_nt in dinucleotide_dataframes:
-        return dinucleotide_dataframes[normalized_nt]
-    if normalized_nt == str(default_nt).upper():
-        return default_df
-    return DataFrame()
+    return _gc_frames_by_dinucleotide(default_df, default_nt, dinucleotide_dataframes).get(str(nt).upper(), DataFrame())
 
 
 def _slot_content_source(
@@ -4782,6 +4784,8 @@ def build_circular_legend_table(
     features_present, used_color_rules, default_used_features = feature_legend_presence(
         records, sources.features, slots
     )
+    # The GC content and GC skew series that draw nothing in the figure have no rows (``sources.left_out``).
+    show_gc, show_skew = sources.series_shown(show_gc=show_gc, show_skew=show_skew)
     singleton_depth = bool(
         show_depth
         and depth is not None
@@ -4801,7 +4805,9 @@ def build_circular_legend_table(
     )
     legend_table = _sync_legend_table_for_circular_slots(
         legend_table,
-        slots=_circular_legend_slots(slots, depth_tracks, show_gc=show_gc, show_skew=show_skew, gc=sources.gc),
+        slots=sources.series_slots(
+            _circular_legend_slots(slots, depth_tracks, show_gc=show_gc, show_skew=show_skew, gc=sources.gc)
+        ),
         gc=sources.gc,
         skew=sources.skew,
         depth=depth if has_depth_frame else None,
@@ -4921,8 +4927,27 @@ def _assemble_circular_record(
         record_transform=presentation.record_transform,
     )
 
+    legend_slots = circular_legend_slot_sources(planned.slots, planned.circular_track_axis_index)
     legend_sources = LegendSources.of(
-        configurators.feature, configurators.gc, configurators.skew, feature_density_legend(record.feature_density, profile)
+        configurators.feature,
+        configurators.gc,
+        configurators.skew,
+        feature_density_legend(record.feature_density, profile),
+        left_out=(
+            left_out_dinucleotide_series(
+                legend_slots,
+                [
+                    _circular_record_gc_frames(data, configurators.gc.dinucleotide)
+                    for data in ([record] if one_circle is None else [unit.record for unit in one_circle.units])
+                ],
+                show_gc=profile.show_gc,
+                show_skew=profile.show_skew,
+                gc_config=configurators.gc,
+                skew_config=configurators.skew,
+            )
+            if canvas_config.legend_position != "none"
+            else ()
+        ),
     )
     # The table the Legend draws; with no Legend, the one that names the rings (a Multi-Record Canvas names them
     # from its shared Legend before it draws each record).
@@ -4937,7 +4962,7 @@ def _assemble_circular_record(
             depth_df=record.depth_df,
             depth_tracks=record.depth_tracks,
             depth_track_count_value=resolved_depth_track_count,
-            slots=circular_legend_slot_sources(planned.slots, planned.circular_track_axis_index),
+            slots=legend_slots,
             annotations=planned.annotations,
             conservation_legend=conservation_legend_sources(record.conservation_rings),
             conservation_min_identity=record.conservation_min_identity,
