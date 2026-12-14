@@ -2559,6 +2559,9 @@ def test_a_label_edit_rebuilds_no_feature_stage_and_keeps_the_catalog(tmp_path: 
         assert reply["featureCatalog"] is None
         assert reply["featureCatalogRevision"] == revision
         fresh, _ = _render(tmp_path, PreparedBiologicalInputCache(), document, request_id=10 + request_id)
+        # The page keeps its catalog, and the rule matches it holds on its features: that catalog
+        # is the one a fresh render of the edit builds.
+        assert fresh["featureCatalog"] == generated["featureCatalog"]
         assert _drawings(reply) == _drawings(fresh)
         assert _drawings(reply) != _drawings(previous)
         previous = reply
