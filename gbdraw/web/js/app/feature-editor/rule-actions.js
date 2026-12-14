@@ -258,14 +258,15 @@ const unseenRulesNotice = (found) => ({
  * What a write that asks or tells when its rule is not shown reads (`unseenRowReader`).
  * @typedef {object} UnseenRulePorts
  * @property {AskChoice} askChoice The root's choice dialog.
- * @property {(rules: readonly Partial<SpecificColorRule>[]) => Promise<import('../rule-matching.js').RuleCandidate | null>} prepareRules
- *   The rule table as the commit prepares it: its rows as `normalizeSpecificRule` writes them, with their matches.
+ * @property {(rules: readonly Partial<SpecificColorRule>[], options: { alsoMatch: readonly Partial<SpecificColorRule>[] }) => Promise<import('../rule-matching.js').RuleCandidate | null>} prepareRules
+ *   The rule table as the commit prepares it: its rows as `normalizeSpecificRule` writes them, with their matches;
+ *   `options.alsoMatch` (the shown rows) are matched in the same request but are not rows of the candidate.
  * @property {() => number} shownResults How many Results the drawing shows.
  * @property {() => Iterable<import('../../services/feature-visibility.js').VisibilityFeature>} catalogFeatures
  *   The catalog features, drawn or not (the biological features), which a rule may make drawn.
  */
 // The drawn features, or null while the rule matches of the table they depend on are not prepared (a Session just
-// loaded, a row the write replaces never matched): reading them would prepare the table the write replaces, a second
+// loaded, a row the write replaces that Python never accepted): reading them would prepare the table the write replaces, a second
 // request that a pattern Python rejects refuses, so the table could not be repaired. Unknown matches ask nothing
 // (design section 2).
 /** @param {Parameters<SpecificRuleBuild>[2]} drawnFeatures */
@@ -282,8 +283,9 @@ const drawnIfKnown = (drawnFeatures) => {
  * @typedef {{ unseen: UnseenRule<Partial<SpecificColorRule>>, rule: Partial<SpecificColorRule>, rules: readonly Partial<SpecificColorRule>[] }} UnseenRow
  */
 // The one reader of both the question and the notice: the next table prepared (the request its commit sends anyway,
-// so the commit finds it prepared), then the drawn features, which that request has prepared when the next table
-// keeps every row of the shown one (an Add, a Move, an import; OV-4248), then for the row at `at` of it (and the row it revises in the current table,
+// so the commit finds it prepared), then the drawn features, which that request has prepared: it matches the shown rows
+// with the next table's, those the next table keeps (an Add, a Move, an import; OV-4248) and those Python has accepted
+// that it replaces (a preset after a rerender; OV-4249), then for the row at `at` of it (and the row it revises in the current table,
 // null for a new one) whether it colors no drawn feature, as Generate draws the next table (`unseenRule`), and draws
 // no feature that is not drawn now (`ruleWriteDrawsFeature`). Null when that cannot be known: not one Result shown
 // (with none nothing is drawn, and a batch's other Results are not read), the drawn features unknown, or a failed
@@ -299,7 +301,7 @@ const unseenRowReader = ({ prepareRules, shownResults, catalogFeatures }) => (
    */
   async (drawing, current, next, drawnFeatures) => {
     if (shownResults() !== 1) return null;
-    const candidate = await prepareRules(next);
+    const candidate = await prepareRules(next, { alsoMatch: current });
     const drawn = candidate && drawnIfKnown(drawnFeatures);
     if (!candidate || !drawn) return null;
     const { rules } = candidate;

@@ -376,8 +376,10 @@ export const ruleTargets = ({ extractedFeatures, biologicalFeatures }) => [...ne
  *   `strict` rejects when the color preparation fails and resolves to false when it is stale, as a run does.
  *   `view` marks a preparation that only reads the matches (a popup opening): it does not raise `blocking`.
  * @property {(rules?: readonly Partial<SpecificColorRule>[]) => boolean} isPrepared
- * @property {(rules?: readonly Partial<SpecificColorRule>[], options?: RulePreparationTargets & { asGiven?: boolean } & RuleEvaluationOptions) => Promise<RuleCandidate | null>} prepareCandidate
+ * @property {(rules?: readonly Partial<SpecificColorRule>[], options?: RulePreparationTargets & { asGiven?: boolean, alsoMatch?: readonly Partial<SpecificColorRule>[] } & RuleEvaluationOptions) => Promise<RuleCandidate | null>} prepareCandidate
  *   `options.asGiven` prepares the rules as they are, without writing them as `normalizeSpecificRule` does.
+ *   `options.alsoMatch` are rows the same request also matches, not rows of the candidate: those whose keys Python
+ *   has accepted (a row it never accepted is left out, so it cannot refuse the request).
  * @property {(group: GroupColorEdit, rules: readonly SpecificColorRule[]) => Promise<SynthesizedColorRules>} synthesizeGroup
  *   Python's rules for coloring `group.features` as one group over the rule table `rules` and the whole catalog.
  * @property {() => RuleInputsSnapshot} snapshot The inputs the matches depend on.
@@ -644,11 +646,14 @@ export const createRulePreparation = ({
   // never rewrites one; the Legend numbers the names it draws). `options` are
   // the caller's evaluation options (a run's progress observer). A run that
   // only reads the matches of rules it keeps as they are asks for `asGiven`.
+  // A write that replaces the shown rows asks for them as `alsoMatch`, so the
+  // one request also prepares the drawn features those rows decide (OV-4249).
   /** @type {RulePreparation['prepareCandidate']} */
-  const prepareCandidate = async (rules = state.activeDrawing().manualSpecificRules, { asGiven = false, ...options } = {}) => {
+  const prepareCandidate = async (rules = state.activeDrawing().manualSpecificRules, { asGiven = false, alsoMatch = [], ...options } = {}) => {
     const before = snapshot();
     const candidate = asGiven ? rules : rules.map(rule => normalizeSpecificRule(rule));
-    return await prepare(candidate, options) && isCurrent(before) ? { rules: candidate, snapshot: before } : null;
+    const accepted = alsoMatch.filter((rule) => validated.has(ruleKey(rule)));
+    return await prepare([...candidate, ...accepted], options) && isCurrent(before) ? { rules: candidate, snapshot: before } : null;
   };
   /** @type {RulePreparation['synthesizeGroup']} */
   const synthesizeGroup = (edit, rules) => synthesizeGroupOver(features(), edit, rules, appliedFeatureColors(state), synthesize,
