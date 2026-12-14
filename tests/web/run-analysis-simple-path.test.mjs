@@ -3330,6 +3330,37 @@ test('neutral conservation replay delegates lazy resources to the shared reader'
     assert.match(downloadedFilename, /^typed/);
     state.featureCatalog.value = shownCatalog;
 
+    // Issue #2166: Save Raw LOSAT TSV writes a LOSATP Pairwise hsp result as Python hydrates it. The helper receives
+    // the stored entry unchanged (its 13-column text and its outfmt, which Python checks the columns by), and the file
+    // is the helper's text, BTOP column included.
+    {
+      const { PROTEIN_LOSAT_CACHE_SCHEMA } = await import('../../gbdraw/web/js/contracts/schema.generated.js');
+      const stored = { info: state.losatCacheInfo.value, cache: state.losatCache.value };
+      const hspText = 'q1\ts1\t90.0\t10\t1\t0\t1\t10\t1\t10\t1e-05\t30.0\t4A-5\n';
+      const hydratedText = 'QP_1\tSP_1\t90.0\t10\t1\t0\t1\t10\t1\t10\t1e-05\t30.0\t4A-5\n';
+      const hspEntry = {
+        schema: PROTEIN_LOSAT_CACHE_SCHEMA, kind: 'raw-losat', identityKind: 'protein', idEncoding: 'runtime-handle-v1',
+        program: 'blastp', outfmt: '6 std btop', args: ['--max-target-seqs', '5'], text: hspText,
+        queryProteinSetHash: 'query-set', subjectProteinSetHash: 'subject-set', queryRuntimeBindingHash: 'query-binding',
+        subjectRuntimeBindingHash: 'subject-binding', queryRecordInstanceKey: 'query-record',
+        subjectRecordInstanceKey: 'subject-record'
+      };
+      state.losatCacheInfo.value = [{ key: 'hsp-raw', edgeKey: wholeFilePair, filename: 'hsp.losatp.tsv', display: true }];
+      state.losatCache.value = new Map([['hsp-raw', hspEntry]]);
+      workerHelperResponses.push({ ok: true, result: { status: 'ok', text: hydratedText, utf8Bytes: hydratedText.length } });
+      downloadedFilename = '';
+      await runner.downloadLosatPair(state.activeDrawing(), wholeFilePair, '');
+      const hydrate = workerMessages.findLast(({ type, operation }) => type === 'helper' && operation === 'hydrateProteinLosatTsv');
+      assert.equal(hydrate.payload.entry.text, hspText);
+      assert.equal(hydrate.payload.entry.outfmt, '6 std btop');
+      assert.equal(downloadedFilename, 'hsp.losatp.tsv');
+      const saved = await downloadedBlob.text();
+      assert.equal(saved, hydratedText);
+      assert.equal(saved.trimEnd().split('\t').length, 13);
+      state.losatCacheInfo.value = stored.info;
+      state.losatCache.value = stored.cache;
+    }
+
     // OV-3326: a TLOSATX Gencode that is not an NCBI table LOSAT reads stops Generate before any search, and the
     // Generation Error panel names the card, its field and the tables.
     let searches = 0;
