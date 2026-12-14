@@ -12,7 +12,11 @@ from Bio.SeqFeature import CompoundLocation, FeatureLocation, SeqFeature
 from Bio.SeqRecord import SeqRecord
 
 from gbdraw.analysis.protein_colinearity import extract_cds_proteins
-from gbdraw.core.sequence import translate_cds
+from gbdraw.core.sequence import (
+    cds_frame_qualifiers_before_five_prime_cut,
+    cds_qualifiers_after_five_prime_cut,
+    translate_cds,
+)
 from gbdraw.crop_genbank import crop_and_shift_features
 from gbdraw.io.regions import parse_region_spec, crop_record_to_region
 
@@ -146,3 +150,22 @@ def test_region_crop_protein_is_the_suffix_of_the_uncut_protein(start: int) -> N
     (protein,) = extract_cds_proteins([cropped]).proteins_by_record[0]
 
     assert protein.sequence == whole[-(-(start - 1) // 3):]
+
+
+@pytest.mark.parametrize("source_frame", [1, 2, 3])
+@pytest.mark.parametrize("cut", [0, 1, 2, 4])
+@pytest.mark.parametrize("edited_frame", [1, 2, 3])
+def test_an_edited_frame_moved_back_through_the_cut_is_cut_to_the_edited_frame(
+    source_frame: int, cut: int, edited_frame: int,
+) -> None:
+    """``cds_frame_qualifiers_before_five_prime_cut`` inverts the cut's move: the source frame it writes is cut to the
+    edited frame again, for /codon_start and for a GFF3 phase."""
+
+    for key, shift in (("codon_start", 0), ("phase", 1)):
+        source = {"locus_tag": ["c"], key: [str(source_frame - shift)]}
+        cut_qualifiers = cds_qualifiers_after_five_prime_cut(source, cut, [0])
+        edited = {**cut_qualifiers, key: [str(edited_frame - shift)]}
+        frame = cds_frame_qualifiers_before_five_prime_cut(source, edited, cut, [0])
+        assert frame is not None
+        replayed = cds_qualifiers_after_five_prime_cut({"locus_tag": ["c"], **frame}, cut, [0])
+        assert replayed.get(key) == edited[key]
