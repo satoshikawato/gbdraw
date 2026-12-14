@@ -171,6 +171,22 @@ def test_circular_cli_warns_once_of_a_thinned_typed_interval(tmp_path: Path, cap
     assert drawn > asked and _is_round_multiple(drawn, asked)
 
 
+
+def test_circular_cli_warns_of_each_figure_of_one_record_drawn_at_another_scale(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Two figures of one run that draw two regions of one record at other scales each write their own warning: the
+    run log writes a warning once per input and text, so the second figure's interval is not dropped."""
+    from gbdraw.circular import circular_main
+
+    source = _gbk(tmp_path, "WIN1.1", file_name="w.gb")
+    table = tmp_path / "records.tsv"
+    table.write_text(f"gbk\tregion\n{source}\t1-150000\n{source}\t1-20000\n", encoding="utf-8")
+    caplog.set_level(logging.WARNING)
+    circular_main(["--records_table", str(table), "--scale_interval", "10", "-o", str(tmp_path / "c"), "-f", "svg"])
+    assert sorted(path.name for path in tmp_path.glob("c_*.svg")) == ["c_1.svg", "c_2.svg"]
+    assert _thinned_warnings(caplog) == [("WIN1.1", 500, 10), ("WIN1.1", 50, 10)]
+
 def test_circular_cli_warns_nothing_at_auto_or_a_sparse_interval(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:

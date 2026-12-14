@@ -145,13 +145,13 @@ class InputWarning:
     message: str
     # The input it concerns, by identity: a record's place in its files (in the drawing when it has no file; for the
     # features left out of a record with no file, the content of its source record), a comparison table's place
-    # among the Result's comparisons, a region annotation set's ID, a comparison sequence file's path. A Result and a
-    # run each give one warning of a code per input.
+    # among the Result's comparisons, a region annotation set's ID, a comparison sequence file's path. A Result gives
+    # one warning of a code per input; a run writes each warning of an input once per text (``log_input_warnings``).
     subject: tuple[str, ...]
 
 
-# A warning of one input (``InputWarning.code``, ``InputWarning.subject``): what a batch logs once.
-InputWarningKey = tuple[InputWarningCode, tuple[str, ...]]
+# A warning of one input (``InputWarning.code``, ``InputWarning.subject``): what a Result gives once.
+_InputWarningKey = tuple[InputWarningCode, tuple[str, ...]]
 
 
 @dataclass(frozen=True)
@@ -683,14 +683,15 @@ def input_warnings(summary: InputSummary) -> tuple[InputWarning, ...]:
         for row in summary.record_captions_left_out
     )
     warnings.extend(_scale_marks_thinned_warnings(summary))
-    return tuple(_first_per_input(warnings, set()))
+    return tuple(_first_per_input(warnings))
 
 
-def _first_per_input(warnings: Iterable[InputWarning], seen: set[InputWarningKey]) -> Iterator[InputWarning]:
-    """The warnings of inputs not in ``seen``, by code and input, each added to it: one warning per input."""
+def _first_per_input(warnings: Iterable[InputWarning]) -> Iterator[InputWarning]:
+    """The first of ``warnings`` of each code and input: one warning per input."""
 
+    seen: set[_InputWarningKey] = set()
     for warning in warnings:
-        key: InputWarningKey = (warning.code, warning.subject)
+        key: _InputWarningKey = (warning.code, warning.subject)
         if key not in seen:
             seen.add(key)
             yield warning
@@ -708,22 +709,26 @@ def log_one_circle_omissions(summary: InputSummary) -> None:
         logger.warning("%s", item.message)
 
 
-def log_input_warnings(summary: InputSummary, *, warned: set[InputWarningKey] | None = None) -> None:
+def log_input_warnings(summary: InputSummary, *, warned: set[InputWarning] | None = None) -> None:
     """Write the summary's warnings as WARNING lines (the Python API's ``draw_circular`` and ``draw_linear``), but
     those of the inputs one circle does not draw, which :func:`log_one_circle_omissions` wrote.
 
-    ``warned`` holds the warnings the earlier Results of a batch wrote, by code and
-    input: a warning of an input they share (one comparison file every Result
-    reads) is written once, and the new ones join it. Two inputs whose warnings
-    read alike (two files of one base name) are each written.
+    ``warned`` holds the warnings the earlier Results of a batch wrote, each by its code, input and text: a warning
+    a later Result repeats (one comparison file every Result reads) is written once, and the new ones join it. A
+    warning of an input that reads otherwise is written too, since its text is the figure's (a record drawn at
+    another scale in another figure). Two inputs whose warnings read alike (two files of one base name) are each
+    written.
     """
 
-    for warning in _first_per_input(input_warnings(summary), set() if warned is None else warned):
-        if warning.code != ONE_CIRCLE_INPUT_NOT_DRAWN:
-            logger.warning("%s", warning.message)
+    seen = set() if warned is None else warned
+    for warning in input_warnings(summary):
+        if warning not in seen:
+            seen.add(warning)
+            if warning.code != ONE_CIRCLE_INPUT_NOT_DRAWN:
+                logger.warning("%s", warning.message)
 
 
-def log_input_summary(summary: InputSummary, *, warned: set[InputWarningKey] | None = None) -> None:
+def log_input_summary(summary: InputSummary, *, warned: set[InputWarning] | None = None) -> None:
     """Write the summary as CLI INFO lines and its warnings as WARNING lines, each of a batch once (``warned``)."""
 
     for line in input_summary_lines(summary):
@@ -820,7 +825,6 @@ __all__ = [
     "InputSummaryPayload",
     "InputWarning",
     "InputWarningCode",
-    "InputWarningKey",
     "InputWarningPayload",
     "LinearWrapPayload",
     "NO_DRAWABLE_FEATURES",

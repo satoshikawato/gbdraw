@@ -696,6 +696,32 @@ def test_one_file_given_twice_warns_once_in_the_web_reply(tmp_path: Path) -> Non
     ]
 
 
+
+def test_a_run_log_writes_each_warning_once_per_input_and_text(caplog: pytest.LogCaptureFixture) -> None:
+    """A run writes each warning of an input once: a later Result that repeats it (one file every Result reads) writes
+    nothing, and one whose warning of that input reads otherwise (its record drawn at another scale) writes its own."""
+    import logging
+
+    from gbdraw.api.input_summary import InputWarning, RecordInputSummary, log_input_warnings
+    from gbdraw.render.group_content import DrawnScaleMarksThinned, ScaleMarksThinned
+
+    def figure(length: int, drawn: int) -> InputSummary:
+        record = RecordInputSummary(
+            0, "WIN1.1", "w.gb", ("w.gb",), 0, 1, length, 200_000, (1, length), (), source_subject=("0", "", "w.gb")
+        )
+        return InputSummary((record,), scale_marks_thinned=(DrawnScaleMarksThinned(0, ScaleMarksThinned(10, drawn)),))
+
+    warned: set[InputWarning] = set()
+    with caplog.at_level(logging.WARNING):
+        for summary in (figure(150_000, 500), figure(20_000, 50), figure(150_000, 500)):
+            log_input_warnings(summary, warned=warned)
+
+    assert [record.getMessage() for record in caplog.records if "the scale" in record.getMessage()] == [
+        f"Record WIN1.1 (w.gb): the scale draws its marks every {drawn} bp, not every 10 bp, so that neighbouring "
+        "marks keep a gap of one mark width."
+        for drawn in (500, 50)
+    ]
+
 def test_records_without_a_file_each_warn_in_the_python_api(caplog: pytest.LogCaptureFixture) -> None:
     """A record held in memory has no file to name it: each one drawn is its own input and warns."""
     from gbdraw import read_genbank

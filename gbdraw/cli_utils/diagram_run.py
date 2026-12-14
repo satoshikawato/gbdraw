@@ -13,7 +13,7 @@ from typing import Mapping, Sequence, TypedDict
 
 from gbdraw.analysis.feature_density import FeatureDensityTrack
 from gbdraw.annotations.models import AnnotationOptions
-from gbdraw.api.input_summary import InputWarningKey, log_input_summary
+from gbdraw.api.input_summary import InputWarning, log_input_summary
 from gbdraw.api.options import ColorOptions, DepthTrackInput
 from gbdraw.api.request_render import RequestRenderResult
 from gbdraw.api.requests import RenderOutputRequest
@@ -242,10 +242,11 @@ def log_render_notices(rendered_items: Sequence[RequestRenderResult]) -> None:
 
     One call is one run or one Session drawing: a warning of one input is logged once in it, also when its Results
     share the input (one comparison file every Result of a batch reads) or a Result reads it twice (one file given
-    twice).
+    twice); a later Result's warning of that input that reads otherwise (another drawn region at another scale) is
+    logged too.
     """
 
-    warned: set[InputWarningKey] = set()
+    warned: set[InputWarning] = set()
     for rendered_item in rendered_items:
         for warning in rendered_item.annotation_warnings:
             logger.warning("%s: %s/%s record #%s (%s): %s", warning.code,
