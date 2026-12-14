@@ -791,9 +791,9 @@
       "sha256": "98ca631db9d501e2651e7f5774989725f1b971a309695c39ba0c8cb52de8cea9"
     },
     "gallery/media/tobacco-chloroplast/manual-04-04-labels-preview.webp": {
-      "asset": "ba75f9c6f017-manual-04-04-labels-preview.webp",
-      "bytes": 385584,
-      "sha256": "ba75f9c6f017b4602af52e3046bf0641c3dae6bf522c251ed7b411cacd06ded9"
+      "asset": "ce7f1d4717a2-manual-04-04-labels-preview.webp",
+      "bytes": 381662,
+      "sha256": "ce7f1d4717a26ee47619fc6208794c31f4490c2f48dc9eff7172338cd4b02edf"
     },
     "gallery/media/tobacco-chloroplast/manual-05-01-preset-scheme.webp": {
       "asset": "566d61fe8df9-manual-05-01-preset-scheme.webp",
@@ -801,9 +801,9 @@
       "sha256": "566d61fe8df92d22a707e79b0b00b262792eeb262eba4c2e21849ea43f27d4d8"
     },
     "gallery/media/tobacco-chloroplast/manual-05-02-colors-preview.webp": {
-      "asset": "f18b67d59268-manual-05-02-colors-preview.webp",
-      "bytes": 376770,
-      "sha256": "f18b67d592680e183980cad5b8a76316647a57eeb26ad947cdc9f9b7d902d6db"
+      "asset": "b7bbb4c8dc08-manual-05-02-colors-preview.webp",
+      "bytes": 373566,
+      "sha256": "b7bbb4c8dc0839b6a8b78140281fea7dc155f93127bb2cacf4c6a74cefdac671"
     },
     "gallery/media/tobacco-chloroplast/manual-06-01-region-annotations.webp": {
       "asset": "a2a8b8935f24-manual-06-01-region-annotations.webp",
@@ -816,9 +816,9 @@
       "sha256": "2845a55eb20421de6c4835294512fc8cee2507bcc9a95d1b3446de4a56273135"
     },
     "gallery/media/tobacco-chloroplast/manual-06-03-regions-preview.webp": {
-      "asset": "746ebc9ab652-manual-06-03-regions-preview.webp",
-      "bytes": 422752,
-      "sha256": "746ebc9ab652b2e76c74d3ae9dd50d26a5016f5866b8d4646083473bac30c440"
+      "asset": "55f20f77bc56-manual-06-03-regions-preview.webp",
+      "bytes": 422014,
+      "sha256": "55f20f77bc5691fc64f303d54abd8ffd7e15b0cf2ef28902ba44d0f2c797acec"
     },
     "gallery/media/tobacco-chloroplast/manual-07-01-custom-track-slots.webp": {
       "asset": "d8c3acbc477d-manual-07-01-custom-track-slots.webp",
@@ -826,9 +826,9 @@
       "sha256": "d8c3acbc477d1d0f3f416b908424b54a47e087fbb5eb243976070a32ef5d29ea"
     },
     "gallery/media/tobacco-chloroplast/manual-07-02-tint-preview.webp": {
-      "asset": "4e9e8a8c84f8-manual-07-02-tint-preview.webp",
-      "bytes": 422024,
-      "sha256": "4e9e8a8c84f8faa7fdbf8d414a6dc80dd8b035d70d13393a73d2f94f87c423d2"
+      "asset": "37eeba1c0eff-manual-07-02-tint-preview.webp",
+      "bytes": 420906,
+      "sha256": "37eeba1c0eff99d4ba9adfe34fe8b166eb782de4f0fc357e4a50e1f0015b5d7e"
     },
     "gallery/media/tobacco-chloroplast/manual-08-01-layout-options.webp": {
       "asset": "3d6cf7331839-manual-08-01-layout-options.webp",
@@ -836,9 +836,9 @@
       "sha256": "3d6cf733183952b25271bd3c7e36159217506c771e09366dc825bdf25e41b32d"
     },
     "gallery/media/tobacco-chloroplast/manual-08-02-chloroplast-preview.webp": {
-      "asset": "3e40fa0983b4-manual-08-02-chloroplast-preview.webp",
-      "bytes": 456116,
-      "sha256": "3e40fa0983b4853007c5b2bbf78dc9591a83baec679e082815550549493629c8"
+      "asset": "a1db53b433bc-manual-08-02-chloroplast-preview.webp",
+      "bytes": 452434,
+      "sha256": "a1db53b433bc2196dff19edd5f580e1230c49478ba1069bb53538a950b7a72ec"
     },
     "gallery/media/vibrio-harveyi-group-collinear/manual-02-01-file1-defaults.webp": {
       "asset": "c8fafb278d8e-manual-02-01-file1-defaults.webp",
