@@ -367,3 +367,15 @@ test('a text that a focused control describes after the focus came shows on the 
   assert.equal(appended[appended.length - 1].removed, true);
   texts.delete(name.id);
 });
+
+// Every field whose hint is its automatic value (`autoValueText(...)` in index.html) takes its hint's width
+// (`v-hint-width` in a `.hint-width-field` cell), so the automatic text shows whole in every language (OV-4283: a
+// Depth series' Small Tick kept a fixed column and cut id 'Tidak ada' and vi 'Không có').
+test('every automatic-value field in the page takes its hint\'s width', async () => {
+  const { readFileSync } = await import('node:fs');
+  const page = readFileSync(new URL('../../gbdraw/web/index.html', import.meta.url), 'utf8');
+  const fields = [...page.matchAll(/<(?:input|select)\b[^>]*:placeholder="autoValueText\([^>]*>/g)].map((match) => match[0]);
+  assert.ok(fields.length > 0);
+  const fixed = fields.filter((field) => !/\sv-hint-width[\s>]/.test(field));
+  assert.deepEqual(fixed, []);
+});
