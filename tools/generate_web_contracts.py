@@ -227,6 +227,8 @@ _DERIVED: tuple[tuple[str, str, str], ...] = (
     # The option of each GC content and GC skew config leaf a value option sets: the Source recipe writes the leaves
     # of a request with them.
     ("GC_SERIES_FLAGS", "gbdraw.cli_utils.common", "describe_gc_series_flags"),
+    # The numbers a GC content and a GC skew baseline may be: the Web's baseline number fields carry them.
+    ("SERIES_BASELINE_BOUNDS", "gbdraw.config.models.objects", "describe_series_baseline_bounds"),
 )
 # (Web name, Python module, dataclass, field): the values of a field typed as a
 # string Literal (typing.get_args, in the owner's order) and the field's

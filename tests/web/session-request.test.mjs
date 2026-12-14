@@ -587,7 +587,7 @@ state.form.multi_record_canvas = false;
   for (const leaf of SCALAR_AXIS_LABEL_LEAVES) delete older.renderRequest.diagramOptions.configOverrides[leaf];
   assert.deepEqual(draftOf(older), ['numbered', 'numbered']);
 }
-// D-26, D-70, D-71: a request states the GC series settings of its draft only when set; at their defaults it states
+// A request states the GC series settings of its draft only when set; at their defaults it states
 // none of them (the characterized requests below are unchanged), and Load reads each set one back into the draft.
 {
   const SERIES = {

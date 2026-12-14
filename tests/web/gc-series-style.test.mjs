@@ -1,11 +1,12 @@
-// D-26, D-70, D-71: the GC content and GC skew tracks' style, the GC content colour below its baseline, and each
-// track's baseline are drawing settings of both modes (`adv`). Load reads them with the words and the default
+// The GC content and GC skew tracks' style, the GC content colour below its baseline, and each track's baseline are
+// drawing settings of both modes (`adv`). Load reads them with the words and the default
 // Python owns (generated contracts); a stored value Python would refuse reads as the default, with a row.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const { defaultSettingsContainers, installStoredSettings } = await import('../../gbdraw/web/js/services/config-field-readers.js');
-const { DEFAULT_SERIES_BASELINE, SERIES_BASELINE_WORDS, SERIES_STYLES } = await import('../../gbdraw/web/js/contracts/schema.generated.js');
+const { DEFAULT_SERIES_BASELINE, SERIES_BASELINE_BOUNDS, SERIES_BASELINE_WORDS, SERIES_STYLES } = await import('../../gbdraw/web/js/contracts/schema.generated.js');
 const { MODE_SCOPED_SETTINGS } = await import('../../gbdraw/web/js/mode-scoped-settings.generated.js');
 
 const KEYS = ['gc_content_style', 'gc_content_negative_color', 'gc_content_baseline', 'gc_skew_style', 'gc_skew_baseline'];
@@ -25,6 +26,23 @@ test('the words and defaults come from Python', () => {
   assert.equal(SERIES_STYLES.default, 'area');
   assert.deepEqual([...SERIES_BASELINE_WORDS], ['auto', 'mean']);
   assert.equal(DEFAULT_SERIES_BASELINE, 'auto');
+});
+
+// No GC content lies outside 0-100 % and no GC skew outside -1..1; Python refuses a baseline outside them, and each
+// baseline number field carries its own leaf's bounds.
+test('each GC baseline number field carries the bounds Python sets for its leaf', () => {
+  assert.deepEqual(JSON.parse(JSON.stringify(SERIES_BASELINE_BOUNDS)), {
+    'objects.gc_content.baseline': { min: 0, max: 100 },
+    'objects.gc_skew.baseline': { min: -1, max: 1 }
+  });
+  const html = readFileSync(new URL('../../gbdraw/web/index.html', import.meta.url), 'utf8');
+  for (const [key, path] of [['gc_content_baseline', 'objects.gc_content.baseline'], ['gc_skew_baseline', 'objects.gc_skew.baseline']]) {
+    const fields = html.match(new RegExp(`<input v-if="typeof adv\\.${key} === 'number'"[^>]*>`, 'g')) ?? [];
+    assert.equal(fields.length, 1, key);
+    for (const end of ['min', 'max']) {
+      assert.ok(fields[0].includes(`:${end}="SERIES_BASELINE_BOUNDS['${path}'].${end}"`), `${key} ${end}`);
+    }
+  }
 });
 
 test('a new drawing of either mode holds the defaults, and each key is a setting of both modes', () => {
@@ -74,7 +92,7 @@ test('a Session saved before the settings reads as the defaults, with no row', (
   }
 });
 
-test('a baseline control stores a word, a number, or Value keeping the number it holds', async () => {
+test('a GC baseline control stores a word, a number, or Value and a blank field keeping the number it holds', async () => {
   // The app module reads Vue from the page; none of its reactive parts runs here.
   globalThis.window = { Vue: { computed: (read) => ({ get value() { return read(); } }), ref: (value) => ({ value }), reactive: (value) => value, watch: () => {} } };
   const { seriesBaselineFromControl } = await import('../../gbdraw/web/js/app/depth-tracks.js');
@@ -82,5 +100,6 @@ test('a baseline control stores a word, a number, or Value keeping the number it
   assert.equal(seriesBaselineFromControl('value', 'auto'), 0, 'Value with no number yet');
   assert.equal(seriesBaselineFromControl('mean', 42), 'mean');
   assert.equal(seriesBaselineFromControl('45.5', 'auto'), 45.5, 'a number field');
-  assert.equal(seriesBaselineFromControl('', 42), DEFAULT_SERIES_BASELINE, 'a blank field is unset');
+  assert.equal(seriesBaselineFromControl('', 42), 42, 'a blank number field keeps the number, as a Depth series does');
+  assert.equal(seriesBaselineFromControl('AUTO', 42), DEFAULT_SERIES_BASELINE, 'a word in any case');
 });
