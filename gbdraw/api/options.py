@@ -1169,20 +1169,18 @@ class LosatSearchOptions:
             )
 
     def _validate_losatp_match_extent(self) -> None:
-        """The one check of ``losatp_match_extent``, which the CLI and both Python APIs reach: ``hsp`` draws
-        Pairwise matches, so another LOSATP mode refuses it."""
+        """The check of ``losatp_match_extent`` that the CLI and both Python APIs reach: a value outside
+        ``LOSATP_MATCH_EXTENTS``, or ``hsp`` with a searching mode other than Pairwise, is refused. Mode ``"none"``
+        keeps the settings of the search whose results a request stores (``_resolved_losat_search``), so the
+        request checks it against the mode of those results (``LinearDiagramOptions``)."""
 
         if self.losatp_match_extent not in LOSATP_MATCH_EXTENTS:
             raise ValidationError(
                 "losatp_match_extent must be one of: " + ", ".join(LOSATP_MATCH_EXTENTS) + ".",
-                diagnostic={"code": "COMPARISON_INPUT"},
+                diagnostic={"code": "COMPARISON_INPUT", "reason": "CHOICE", "field": "losatp_match_extent"},
             )
-        if self.losatp_match_extent == "hsp" and self.losatp_mode != "pairwise":
-            raise ValidationError(
-                "LOSATP match extent hsp applies only to --losatp_mode pairwise (Python: losatp_mode='pairwise'), "
-                f"not {self.losatp_mode}.",
-                diagnostic={"code": "COMPARISON_INPUT", "reason": "LOSAT_PLAN", "field": "losatp_mode"},
-            )
+        if self.losatp_mode != "none":
+            _require_pairwise_match_extent(self.losatp_match_extent, str(self.losatp_mode))
 
     def _validate_nucleotide(self) -> None:
         if self.losatp_mode is not None:
@@ -1244,6 +1242,20 @@ def _normalize_record_pairs(
             raise ValidationError("pairs must contain integer index pairs", diagnostic={"code": "COMPARISON_INPUT"})
         normalized.append((int(pair[0]), int(pair[1])))
     return tuple(normalized)
+
+
+def _require_pairwise_match_extent(extent: str, mode: str) -> None:
+    """Refuse ``hsp`` with a LOSATP ``mode`` other than Pairwise: ``hsp`` draws each HSP of a Pairwise match.
+
+    ``mode`` is a search's mode, or for a marker of mode ``"none"`` the mode of the results the request stores.
+    """
+
+    if extent == "hsp" and mode != "pairwise":
+        raise ValidationError(
+            "LOSATP match extent hsp applies only to --losatp_mode pairwise (Python: losatp_mode='pairwise'), "
+            f"not {mode}.",
+            diagnostic={"code": "COMPARISON_INPUT", "reason": "LOSAT_PLAN", "field": "losatp_mode"},
+        )
 
 
 def losatp_analysis_mode(search: LosatSearchOptions | None) -> str:
@@ -1958,6 +1970,15 @@ class LinearDiagramOptions(_ModeDiagramOptions):
             raise ValidationError(
                 "losat_search must be LosatSearchOptions or None.",
                 diagnostic={"code": "COMPARISON_INPUT"},
+            )
+        search = self.losat_search
+        if search is not None and search.program == "losatp" and search.losatp_mode == "none":
+            # The stored results' mode, as the Web reads it (storedProteinResultMode); tables alone are Pairwise.
+            _require_pairwise_match_extent(
+                search.losatp_match_extent,
+                "collinear" if self.collinearity_blocks is not None
+                else "similarity_groups" if self.orthogroups is not None
+                else "pairwise",
             )
         object.__setattr__(
             self,

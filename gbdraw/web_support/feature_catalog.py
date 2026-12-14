@@ -431,6 +431,8 @@ _MATCH_ATTRIBUTES = {
     "subject_locus_id": "data-subject-locus-id",
     "query_display_name": "data-query-display-name",
     "subject_display_name": "data-subject-display-name",
+    "hsp_ordinal": "data-hsp-ordinal",
+    "band_ordinal": "data-band-ordinal",
 }
 
 _MATCH_SNAPSHOT_ATTRIBUTES = tuple(
