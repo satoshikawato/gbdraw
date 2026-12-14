@@ -13,7 +13,13 @@ from ....canvas import CircularCanvasGeometry
 from ....config.models import CircularRenderProfile
 from ....labels.label_style import scale_label_stride
 from ....layout.circular import RadialBand
-from ....layout.circular_ink import CircularInk, CircularInkPolygon, CircularInkRing, stroke_meets_ink
+from ....layout.circular_ink import (
+    CircularInk,
+    CircularInkPolygon,
+    CircularInkRing,
+    stroke_meets_ink,
+    stroke_radial_reach,
+)
 from ....render.drawers.circular.annotations import LeaderSegment
 from ....render.drawers.label_backing import BACKING_PADDING_EM, SectorBacking, sector_backing
 from ....render.group_content import GroupContent, ScaleMarksThinned
@@ -79,16 +85,32 @@ class TickSlotLayout:
     pad_px: float
 
 
+# How far past a band a leader's radial reach still counts (px): far above rounding, far below a drawn width.
+_REACH_SLACK_PX = 1e-6
+
+
 def backed_tick_numbers(layout: TickSlotLayout, feature_leaders: Sequence[LeaderSegment]) -> tuple[int, ...]:
     """The numbers (their places in ``layout.numbers``) a feature label's leader runs behind or within
-    ``layout.pad_px`` of (render stage ``ticks_backed_numbers``)."""
+    ``layout.pad_px`` of (render stage ``ticks_backed_numbers``).
 
+    A leader whose radii (``stroke_radial_reach``) miss a number's band cannot meet its letters, so only the
+    leaders that reach the band are tested; the slack keeps a pair the test could count on rounding.
+    """
+
+    leaders = [
+        (leader, leader.half_width + layout.pad_px, *stroke_radial_reach(
+            leader.start, leader.end, leader.half_width + layout.pad_px
+        ))
+        for leader in feature_leaders
+    ]
     return tuple(
         index
         for index, number in enumerate(layout.numbers)
         if any(
-            stroke_meets_ink(leader.start, leader.end, leader.half_width + layout.pad_px, number.letters)
-            for leader in feature_leaders
+            nearest - _REACH_SLACK_PX <= number.letters.band.outer_px
+            and farthest + _REACH_SLACK_PX >= number.letters.band.inner_px
+            and stroke_meets_ink(leader.start, leader.end, half_width, number.letters)
+            for leader, half_width, nearest, farthest in leaders
         )
     )
 
