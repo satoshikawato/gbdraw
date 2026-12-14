@@ -548,10 +548,14 @@ def circular_label_defects(
     )
 
 
-def _touching(labels: Sequence[CircularLabel]) -> bool:
-    """Whether labels touching with their margins overlap: horizontal labels only, none once a label is radial."""
+def _touching(labels: Sequence[CircularLabel], *, radial: bool = False) -> bool:
+    """Whether labels touching with their margins overlap: horizontal labels only, none once a label is radial, as
+    a label is once placed with its rotated box (``oriented_corners``), or before that, an external label that
+    ``radial`` placement will place."""
 
-    return not any(label.get("oriented_corners") for label in labels)
+    return not any(
+        label.get("oriented_corners") or (radial and not label.get("is_embedded")) for label in labels
+    )
 
 
 def _label_y_bounds(label: CircularLabel, total_len: int, minimum_margin: float) -> tuple[float, float]:
@@ -6054,16 +6058,21 @@ class _PreparedLabels:
             label["is_inner"] = not outer
             (self.outer if outer else self.inner).append(label)
 
-    def overprint_hidden(self, total_length: int, *, touching: bool) -> None:
+    def overprint_hidden(self, total_length: int, *, radial: bool) -> None:
         """Draw inside, as two overprinted embedded labels, each hidden label whose letters inside would meet another
         embedded or hidden label's, so the fit count stops the record and offers to separate overlapping features
-        (LP-D52, OV-4292); the others stay outside (OV-4182). The lists keep their input order."""
+        (LP-D52, OV-4292); the others stay outside (OV-4182). The lists keep their input order.
+
+        Letters meet as the fit count reads them (``_touching``), with the external labels that the ``radial``
+        placement will place. Those labels are read before the hidden labels leave them: once every one has left,
+        no hidden label is left outside for the count's rule to differ on."""
 
         if not self.hidden:
             return
         inside = [label for _outside, label in self.hidden]
         shapes = [circular_label_shape(label, total_length).parts for label in (*self.embedded, *inside)]
         first = len(self.embedded)
+        touching = _touching((*self.embedded, *inside, *self.outer, *self.inner), radial=radial)
         overprinted = sorted(
             {index - first for pair in overlapping_pairs(shapes, touching=touching) for index in pair if index >= first}
         )
@@ -6490,7 +6499,7 @@ def prepare_label_list(
                 label_lanes.outer_slot_id if is_outer_label else label_lanes.inner_slot_id, total_length,
                 outer=is_outer_label, drawn_outside=label_rendering != "embedded_only",
             )
-    prepared.overprint_hidden(total_length, touching=profile.label_placement == "horizontal")
+    prepared.overprint_hidden(total_length, radial=profile.label_placement == "radial")
 
     if profile.label_placement == "radial":
         outer_reserved_radius_px = 0.0
