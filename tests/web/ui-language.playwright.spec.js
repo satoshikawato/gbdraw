@@ -653,9 +653,10 @@ test('a Linear definition line Style row holds its hints and Color state in ever
 
 // Every shown text that is cut, after every section and File card is opened, each as
 // "<kind> <source> "<text>" over <n> px :: <element>". One rule: a text from the shown language's catalog (a value of
-// its catalog or an English key, whole) is never cut, and user content is cut only where app/field-hint.js shows it
-// whole on pointer and keyboard focus. A catalog template filled with `{name}` values is user content: its length comes
-// from the values (a file name, a record ID). Kinds: `hint` (a field's hint) and `option` (a select's
+// its catalog or an English key) is never cut, and user content is cut only where app/field-hint.js shows it whole on
+// pointer and keyboard focus. A text that fills a catalog template's `{name}` places is catalog text when some template
+// it matches holds only numbers or whole catalog strings in them ("12 (auto)"), and user content when each holds a
+// user text, which gives it its length (a file name, a record ID). Kinds: `hint` (a field's hint) and `option` (a select's
 // shown option), judged by textFit of app/field-hint.js, imported from the page (the module instance the app runs);
 // `ellipsis` (a text that a clipping box ends with an ellipsis); `covered` (a field sized by its hint that leaves its row
 // or meets another cell of it); `spill` (a text leaving its box: the content box of its
@@ -669,9 +670,13 @@ const cutTexts = (page) => evaluateWithRetainedPromise(page, async () => {
   const { textFit, cutTextHolder } = await import(new URL('js/app/field-hint.js', document.baseURI).href);
   const normal = (text) => String(text || '').replace(/\s+/g, ' ').trim();
   const texts = new Set();
+  const templates = [];
   const add = (value) => {
     const text = normal(value);
-    if (text && !/\{\w+\}/.test(text)) texts.add(text);
+    if (!text) return;
+    if (/\{\w+\}/.test(text)) {
+      templates.push(new RegExp(`^${text.split(/\{\w+\}/).map((part) => part.replace(/[.*+?^$()|[\]\\{}]/g, '\\$&')).join('(.+)')}$`));
+    } else texts.add(text);
   };
   const catalog = async (tag) => (await import(new URL(`js/utils/i18n-catalogs/${tag}.js`, document.baseURI).href)).default;
   // English keys, without their context.
@@ -680,7 +685,12 @@ const cutTexts = (page) => evaluateWithRetainedPromise(page, async () => {
   if (language !== 'en') {
     for (const value of Object.values(await catalog(language))) (typeof value === 'string' ? [value] : Object.values(value)).forEach(add);
   }
-  const source = (text) => (texts.has(text) ? 'catalog' : 'user');
+  // A number as the catalog's parameters show it: a sign, digits and separators, then a unit of up to three letters
+  // ("12.5 px", "120 bp", "−3 %").
+  const number = /^[+\-\u2212]?\p{Nd}[\p{Nd}\s.,:%\u00d7]*\p{L}{0,3}$/u;
+  const catalogFill = (value) => number.test(value) || texts.has(normal(value));
+  const source = (text) => (texts.has(text)
+    || templates.some((pattern) => pattern.exec(text)?.slice(1).every(catalogFill)) ? 'catalog' : 'user');
   // Screen-reader-only text is not shown; a box squeezed to nothing still is, so a text it cuts to nothing is judged.
   const shown = (element) => element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
     && !element.closest('.sr-only');
