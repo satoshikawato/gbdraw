@@ -20,6 +20,7 @@ from Bio.SeqRecord import SeqRecord
 
 from gbdraw.api.assembly_inputs import CircularAssemblyInputs, LinearAssemblyInputs
 from gbdraw.api.config import apply_config_overrides
+import gbdraw.api.diagram as diagram_module
 from gbdraw.api.diagram import (
     assemble_circular_diagram_from_record,
     assemble_circular_diagram_from_records,
@@ -119,6 +120,20 @@ def test_gc_content_in_percent_draws_its_band_and_keeps_its_row() -> None:
     assert _gc_rows(drawing) == ["GC content"]
 
 
+def test_gc_content_in_percent_without_a_value_draws_nothing_and_leaves_its_row_out(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A record of unknown bases only has no value in any window: in percent its band draws nothing (OV-2799), so
+    its row is left out like a flat deviation track's."""
+
+    record = _record("unknown", SHORT, 1)
+    record.seq = Seq("N" * SHORT)
+    with caplog.at_level(logging.INFO):
+        drawing = _circular(record, window=1_000, step=100, **{"objects.gc_content.mode": "percent"})
+    assert _gc_rows(drawing) == []
+    assert _left_out_lines(caplog) == [CONTENT_OUT, SKEW_OUT]
+
+
 def test_explicit_slots_leave_out_their_flat_gc_rows() -> None:
     cfg = apply_config_overrides(None, {"canvas.show_skew": True})
     drawing = assemble_circular_diagram_from_record(
@@ -154,6 +169,21 @@ def test_a_figure_keeps_the_gc_rows_when_one_of_its_records_draws_them(
         drawing = _circular_records([_record("short", SHORT, 1), _record("long", LONG, 2)], layout)
     assert _gc_rows(drawing) == list(GC_ROWS)
     assert _left_out_lines(caplog) == []
+
+
+def test_a_multi_record_canvas_computes_each_records_gc_frames_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The shared Legend and each record's drawing read one set of GC frames per record."""
+
+    calls: list[str] = []
+    original = diagram_module._circular_gc_frames
+
+    def counting(record: SeqRecord, **kwargs: object) -> object:
+        calls.append(record.id)
+        return original(record, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(diagram_module, "_circular_gc_frames", counting)
+    _circular_records([_record("short", SHORT, 1), _record("long", LONG, 2)], "grid")
+    assert calls == ["short", "long"]
 
 
 @pytest.mark.parametrize("layout", ["one_circle", "grid"])

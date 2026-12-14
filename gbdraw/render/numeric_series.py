@@ -23,7 +23,7 @@ from typing import Literal
 
 from pandas import DataFrame
 
-from ..analysis.gc import gc_content_percent_df
+from ..analysis.gc import gc_content_has_values, gc_content_percent_df
 from ..analysis.skew import DeviationScales
 from ..configurators import DepthConfigurator, GcContentConfigurator, GcSkewConfigurator
 from ..configurators.gc import config_with_dinucleotide
@@ -277,7 +277,15 @@ def left_out_dinucleotide_series(
 
 
 def _frame_draws(config: GcContentConfigurator | GcSkewConfigurator, frame: DataFrame | None) -> bool:
-    return frame is not None and not frame.empty and numeric_series_plot(config, frame).draws
+    if frame is None or frame.empty:
+        return False
+    if isinstance(config, GcContentConfigurator) and config.mode == "percent":
+        # A band draws exactly when it has samples (``NumericSeriesPlot.draws``), which its percent frame has exactly
+        # when the frame it is built from has a value (``gc_content_percent_df``): asked of that rule, so the Legend
+        # does not build the percent frame a second time. A twin of ``draws`` until each record's series is built once
+        # and read by its ink, its drawing and the Legend (Circular already builds it twice: ink and drawing).
+        return gc_content_has_values(frame, dinucleotide=str(config.dinucleotide))
+    return numeric_series_plot(config, frame).draws
 
 
 def numeric_series_plot(
