@@ -40,14 +40,14 @@ from gbdraw.io.colors import load_default_colors
 from gbdraw.labels.filtering import preprocess_label_filtering
 from gbdraw.layout.spatial import Aabb, AabbIndex, IntervalIndex, candidate_aabb_partners
 from gbdraw.labels.linear import (
-    _find_lowest_available_track_indexed,
-    _insert_external_label_index,
+    _RowsByX,
     _label_corners,
+    _lowest_free_row,
+    _row_span,
     _row_label_aabb,
     _rotated_label_rects_intersect,
     calculate_label_bounds,
     LinearLabelFrame,
-    find_lowest_available_track,
     linear_label_fit,
     linear_record_labels,
     place_linear_label_row,
@@ -56,6 +56,7 @@ from gbdraw.core.text import TEXT_ANCHOR_SHARE, calculate_svg_bbox_dimensions, d
 from gbdraw.exceptions import LabelLeadersCrossWarning
 from gbdraw.render.drawers.linear.labels import LabelDrawer
 from tests.utils.svg_compare import assert_nested_approx
+from tests.utils.linear_label_rows import lowest_free_track
 from tests.utils.linear_render_context import alone_sequence_widths, make_linear_record_render_context
 from gbdraw.api.assembly_inputs import LinearAssemblyInputs
 
@@ -1271,42 +1272,27 @@ def test_linear_external_label_spacing_override_increases_track_gap() -> None:
 
 
 @pytest.mark.linear
-def test_linear_external_label_track_index_matches_legacy_scan() -> None:
+def test_linear_external_label_row_index_matches_legacy_scan() -> None:
     # At 10 px each label keeps 1.25 px free on each side: the last one, 1 px after its neighbour,
     # takes another row.
     labels = [
         {"start": start, "end": end, "font_size": 10.0, "is_embedded": False}
         for start, end in ((0.0, 50.0), (20.0, 70.0), (80.0, 110.0), (45.0, 90.0), (112.0, 140.0), (141.0, 160.0))
     ]
+    spans = [_row_span(label, 0.0) for label in labels]
+    held = _RowsByX(sorted({end for span in spans for end in (span.start, span.end)}))
     legacy_tracks: dict[str, list[dict]] = {}
-    indexed_tracks: dict[str, list[dict]] = {}
-    indexed_track_indexes = {}
-    indexed_label_by_id: dict[int, dict] = {}
     legacy_assignments: list[int] = []
     indexed_assignments: list[int] = []
 
-    for label in labels:
-        legacy_track = find_lowest_available_track(legacy_tracks, label)
+    for label, span in zip(labels, spans):
+        legacy_track = lowest_free_track(legacy_tracks, label)
         legacy_assignments.append(legacy_track)
         legacy_tracks.setdefault(f"track_{legacy_track}", []).append(label)
 
-        indexed_track = _find_lowest_available_track_indexed(
-            indexed_tracks,
-            indexed_track_indexes,
-            indexed_label_by_id,
-            label,
-        )
-        indexed_assignments.append(indexed_track)
-        indexed_tracks.setdefault(f"track_{indexed_track}", []).append(label)
-        label_id = len(indexed_label_by_id)
-        indexed_label_by_id[label_id] = label
-        _insert_external_label_index(
-            indexed_track_indexes,
-            f"track_{indexed_track}",
-            label_id,
-            label,
-            bucket_size=16.0,
-        )
+        row = _lowest_free_row(held.rows_meeting(span.start, span.end), None)
+        indexed_assignments.append(row)
+        held.hold(span.start, span.end, 1 << row)
 
     assert indexed_assignments == legacy_assignments
     assert indexed_assignments[-1] != indexed_assignments[-2]
