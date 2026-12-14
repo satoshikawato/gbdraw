@@ -327,8 +327,7 @@ export const createFeatureEditor = ({
     preparePreviewItemAffordances: featureSvgActions.preparePreviewItemAffordances,
     openPreviewItemPopup: featureSvgActions.openPreviewItemPopup,
     // The legend-entry popup's feature count: the features a Legend row colors.
-    /** @param {string} caption */
-    countLegendCaptionFeatures: (caption) => findFeaturesWithSameLegendItem({ svg_id: null }, caption).length,
+    countLegendCaptionFeatures: colorActions.countLegendRowFeatures,
     previewAlignmentCandidate: featureSvgActions.previewAlignmentCandidate,
     clearAlignmentCandidatePreview: featureSvgActions.clearAlignmentCandidatePreview,
     showAlignmentOverlay: featureSvgActions.showAlignmentOverlay,

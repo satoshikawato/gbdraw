@@ -16,6 +16,7 @@ import { getFeatureColorRuleHash, getFeatureHashCandidates } from '../../service
 import { exactRegexValue, literalPatternText, namedFeatureInstance } from '../../services/feature-selector.js';
 import {
   drawnLegendRowStroke,
+  featuresOfLegendRows,
   drawnLegendRowKey,
   legendRowKeys,
   legendRowsFeatureStrokes,
@@ -955,23 +956,9 @@ export const createFeatureColorActions = ({
   };
 
   // The features drawn in the Legend rows of `rows` (a key, or the keys a merged Legend row stands for,
-  // `legendRowKeys`, D-35), in the order of `rows`, in one pass over the features (OV-193).
+  // `legendRowKeys`), in the order of `rows` (`featuresOfLegendRows`).
   /** @param {string | readonly string[]} rows */
-  const getFeaturesForLegendCaption = (rows) => {
-    /** @type {Map<string, ColorFeature[]>} */
-    const byRow = new Map();
-    for (const key of typeof rows === 'string' ? [rows] : rows) {
-      const target = normalizeCaptionKey(key);
-      if (target && !byRow.has(target)) byRow.set(target, []);
-    }
-    if (byRow.size === 0) return [];
-    const captionOf = effectiveLegendCaptions();
-    for (const feat of /** @type {ColorFeature[]} */ (extractedFeatures.value)) {
-      const row = byRow.get(normalizeCaptionKey(captionOf(feat)));
-      if (row) row.push(feat);
-    }
-    return [...byRow.values()].flat();
-  };
+  const legendRowFeatures = (rows) => featuresOfLegendRows(/** @type {ColorFeature[]} */ (extractedFeatures.value), effectiveLegendCaptions(), rows);
 
   // Whether a rename takes every feature of the row of `sourceKey` (also a
   // row without features): the row is renamed whole, in its place; else the
@@ -980,7 +967,7 @@ export const createFeatureColorActions = ({
   const takesWholeRow = (sourceKey, features) => {
     const selected = new Set(features.map(feature => feature.svg_id));
     // A feature of no row (D-26, key '') takes no row: it splits off into a row of its own.
-    return Boolean(sourceKey) && getFeaturesForLegendCaption(legendRowKeys(getCurrentSvg(), sourceKey)).every(feature => selected.has(feature.svg_id));
+    return Boolean(sourceKey) && legendRowFeatures(legendRowKeys(getCurrentSvg(), sourceKey)).every(feature => selected.has(feature.svg_id));
   };
 
   // The rename of a Legend row without rules, or of a type's palette row
@@ -1128,7 +1115,7 @@ export const createFeatureColorActions = ({
 
     let features = Array.isArray(request.features) ? request.features.filter(Boolean) : [];
     if (!request.sourceScope) {
-      const availableFeatures = request.source === 'popup' ? getFeaturesForLegendCaption(legendRowKeys(getCurrentSvg(), request.sourceKey)) : features;
+      const availableFeatures = request.source === 'popup' ? legendRowFeatures(legendRowKeys(getCurrentSvg(), request.sourceKey)) : features;
       const siblingCount = Math.max(0, availableFeatures.length - 1);
       if (request.source === 'popup' && siblingCount > 0) {
         openLegendRenameScopeDialog(
@@ -1149,7 +1136,7 @@ export const createFeatureColorActions = ({
     if (request.sourceScope === 'single') {
       features = request.feat ? [request.feat] : [];
     } else if (request.sourceScope === 'group') {
-      features = features.length > 0 ? features : getFeaturesForLegendCaption(legendRowKeys(getCurrentSvg(), request.sourceKey));
+      features = features.length > 0 ? features : legendRowFeatures(legendRowKeys(getCurrentSvg(), request.sourceKey));
     } else {
       features = [];
     }
@@ -1193,7 +1180,7 @@ export const createFeatureColorActions = ({
       caption: group ? group.name : legendEntryName(targetRow),
       color: group ? group.color : String((deletedTarget
         ? displayedLegendRowColors(state, drawing, readDrawnTracks()).deleted(deletedTarget) : listedRowColor(drawing, listedTarget)) || ''),
-      types: otherLegendRowType(legendEntryKey(targetRow)) === null ? featureTypes(getFeaturesForLegendCaption(legendEntryKey(targetRow))) : new Set(),
+      types: otherLegendRowType(legendEntryKey(targetRow)) === null ? featureTypes(legendRowFeatures(legendEntryKey(targetRow))) : new Set(),
       ruleOnly: false
     } : targetGroup && { key: null, caption: targetGroup.name, color: targetGroup.color, types: new Set(targetGroup.types), ruleOnly: true };
     const featureOrRuleRename = features.length > 0 || ofLegendRow(getCurrentSvg(), request.sourceKey, getLegendRowRules.bind(null, drawing)).length > 0;
@@ -1294,7 +1281,7 @@ export const createFeatureColorActions = ({
     // The rules take `color`; the Legend and the popup show the fill it draws (`appliedRuleFill`).
     const fill = appliedRuleFill(state, color, features[0].type);
     const existingEntry = findLegendRowOfName(drawing, caption, fill);
-    const contributors = getFeaturesForLegendCaption(caption);
+    const contributors = legendRowFeatures(caption);
     const captionOf = effectiveLegendCaptions();
     const selectedIds = new Set(features.map(feature => feature.svg_id));
     const replacesExistingGroup = existingEntry && contributors.length > 0
@@ -1355,7 +1342,7 @@ export const createFeatureColorActions = ({
   /** @param {DrawingState} drawing @param {PythonLegendKey} key */
   const legendRowDrawers = (drawing, key) => legendRowKeys(getCurrentSvg(), key).map((each) => {
     const rules = getLegendRowRules(drawing, each);
-    return { key: each, type: defaultColorType(drawing, each, getFeaturesForLegendCaption(each), rules), rules };
+    return { key: each, type: defaultColorType(drawing, each, legendRowFeatures(each), rules), rules };
   });
   // OV-1281: the types whose default colors draw the row of `key`, none when no default color does (reads prepared
   // rule matches).
@@ -1606,7 +1593,7 @@ export const createFeatureColorActions = ({
       sourceKey: key,
       newCaption: requestedCaption,
       currentColor: resolveColorToHex(shownColor) || shownColor || '#cccccc',
-      features: otherLegendRowType(key) === null ? getFeaturesForLegendCaption(legendRowKeys(getCurrentSvg(), key)) : []
+      features: otherLegendRowType(key) === null ? legendRowFeatures(legendRowKeys(getCurrentSvg(), key)) : []
     });
   };
 
@@ -2099,6 +2086,9 @@ export const createFeatureColorActions = ({
     updateClickedFeatureStroke: strokeAction(updateClickedFeatureStroke),
     /** @param {string} key */
     legendRowDefaultColorChanges: (key) => legendRowDefaultColorChanges(state.activeDrawing(), key),
+    // The features the Legend row of `key` colors: those of every row it stands for (a merged row's too).
+    /** @param {PythonLegendKey} key */
+    countLegendRowFeatures: (key) => legendRowFeatures(legendRowKeys(getCurrentSvg(), key)).length,
     preparedLegendRowDefaultColorTypes: colorAction(legendRowDefaultColorTypes, { targetRules: false }),
     setLegendRowColor: colorAction(applyColorToLegendRow, { targetRules: false })
   };

@@ -469,6 +469,21 @@ const cliLegendRowKey = (moves) => (key) => {
   return moved === undefined ? key : `${moved}${key.slice(typed + 1)}`;
 };
 
+// The Legend row edit leaves of a request's config overrides (`take` reads each one), keyed as the CLI's Legend
+// keys the rows (`cliLegendRowKey`).
+/** @param {(path: string) => unknown} take @param {CliLegendRowMoves} moves */
+const cliLegendRowLeaves = (take, moves) => {
+  const cliKey = cliLegendRowKey(moves);
+  /** @param {unknown} keys */
+  const cliKeys = (keys) => (Array.isArray(keys) ? keys.map(cliKey) : keys);
+  const names = take(LEGEND_EDIT_CONFIG_PATHS.rowNames);
+  return {
+    names: Array.isArray(names) ? names.map((pair) => (Array.isArray(pair) ? [cliKey(pair[0]), ...pair.slice(1)] : pair)) : names,
+    hidden: cliKeys(take(LEGEND_EDIT_CONFIG_PATHS.hiddenRows)),
+    order: cliKeys(take(LEGEND_EDIT_CONFIG_PATHS.rowOrder))
+  };
+};
+
 // gbdraw/features/overrides.py::FEATURE_OVERRIDE_TABLE_COLUMNS
 const FEATURE_OVERRIDE_TABLE_COLUMNS = [
   'record', 'feature_selector', 'feature_visibility', 'label_visibility', 'label_text'
@@ -1623,15 +1638,7 @@ const appendConfigOverrides = (args, request, files, legendRowMoves) => {
   appendBooleanOption(args, take('objects.depth.share_axis'), '--share_depth_axis');
   appendBooleanOption(args, take('objects.scale.show'), '', '--hide_scale');
   appendOption(args, '--canvas_padding', canvasPaddingArg(take(LEGEND_EDIT_CONFIG_PATHS.canvasPadding)));
-  const cliKey = cliLegendRowKey(legendRowMoves);
-  /** @param {unknown} keys */
-  const cliKeys = (keys) => (Array.isArray(keys) ? keys.map(cliKey) : keys);
-  const names = take(LEGEND_EDIT_CONFIG_PATHS.rowNames);
-  const legendRows = legendRowsTable({
-    names: Array.isArray(names) ? names.map((pair) => (Array.isArray(pair) ? [cliKey(pair[0]), ...pair.slice(1)] : pair)) : names,
-    hidden: cliKeys(take(LEGEND_EDIT_CONFIG_PATHS.hiddenRows)),
-    order: cliKeys(take(LEGEND_EDIT_CONFIG_PATHS.rowOrder))
-  });
+  const legendRows = legendRowsTable(cliLegendRowLeaves(take, legendRowMoves));
   if (legendRows) {
     args.push('--legend_rows', files.generatedTextPath('legend-rows.tsv', legendRows, 'generatedFiles.source_recipe.legend_rows'));
   }

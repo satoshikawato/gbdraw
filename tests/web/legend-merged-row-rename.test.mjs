@@ -17,6 +17,7 @@ const { createFeatureColorActions } = await import('../../gbdraw/web/js/app/feat
 const { createFeatureRuleActions } = await import('../../gbdraw/web/js/app/feature-editor/rule-actions.js');
 const { createRulePreparation, runWhenPrepared } = await import('../../gbdraw/web/js/app/rule-matching.js');
 const { legendRowRules, ruleRowId } = await import('../../gbdraw/web/js/services/specific-color-rules.js');
+const { featuresOfLegendRows } = await import('../../gbdraw/web/js/services/legend-svg.js');
 
 const ref = (value) => ({ value });
 const BLUE = '#54bcf8';
@@ -85,9 +86,9 @@ const editorOf = ({ clicked = null } = {}) => {
     getLegendRowRules: (_drawing, key) => legendRowRules(key, legendRows()),
     otherLegendRowType: () => null,
     getFeatureQualifier: (feature) => ({ qual: 'hash', val: feature.svg_id }),
-    // The port reads a key or the keys a merged row stands for (`legendRowKeys`), in their order.
-    findFeaturesWithSameLegendItem: (feat, rows) => (typeof rows === 'string' ? [rows] : rows).flatMap((key) => (
-      featureList.value.filter((other) => other.svg_id !== feat.svg_id && other.legendCaption === key))), findFeaturesWithSameDisplayedLabel: () => [], findFeaturesWithSameIndividualLabel: () => [],
+    // The rule owner's port binds the one reader of a Legend row's features to the same captions.
+    findFeaturesWithSameLegendItem: (feat, rows) => featuresOfLegendRows(featureList.value, (feature) => feature.legendCaption, rows, feat),
+    findFeaturesWithSameDisplayedLabel: () => [], findFeaturesWithSameIndividualLabel: () => [],
     getDisplayedFeatureLabel: (feature) => feature.product, getIndividualFeatureLabel: (feature) => feature.product,
     groupColorRules: ruleOwner.groupColorRules, reviseColorRules: ruleOwner.reviseColorRules,
     findMatchingRegexRule: ruleOwner.findMatchingRegexRule, countFeaturesMatchingRule: ruleOwner.countFeaturesMatchingRule,
@@ -105,6 +106,13 @@ test('a Legend-tab rename of a merged row renames every row it stands for', asyn
   await editor.actions.renameLegendEntry(1, 'Renamed');
   if (editor.legendRenameDialog.mode === 'scope') await editor.actions.handleLegendRenameChoice('group');
   assert.deepEqual(editor.committed, RENAMED_BOTH);
+});
+
+// OV-4387: the Legend row popup counts the features of every row a merged row stands for, as its rules and its edits
+// read them (D-43), not only those of the shown row's own key.
+test('the popup of a merged Legend row counts the features of every row it stands for', () => {
+  const editor = editorOf();
+  assert.deepEqual([STAR_TRNA, STAR_CDS].map((key) => editor.actions.countLegendRowFeatures(key)), [1, 2]);
 });
 
 for (const svgId of ['c1', 'n1']) {

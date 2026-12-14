@@ -165,6 +165,35 @@ export const drawnLegendRowKey = (svg, key) => /** @type {PythonLegendKey} */ (f
 export const legendRowKeys = (svg, key) => [...new Set([key, ...featureLegendRows(svg)
   .filter((row) => row.getAttribute(LEGEND_MERGED_ROW) === key).map(pythonLegendKey)])];
 
+// The features drawn in the Legend rows of `rows` (a key, or the keys a merged
+// row stands for, `legendRowKeys`), in the order of `rows`, read in one pass
+// over the features (OV-193: a merged row of K rule rows over K features is
+// read in O(K)). `rowOf` gives a feature's row key. `except` is left out, and
+// an empty key (or `rows` null) is its row; without it an empty key is no row.
+// The one reader of a Legend row's features: the color and rule actions bind it.
+/**
+ * @template {{ svg_id?: string | null }} F
+ * @param {readonly F[]} features @param {(feature: F) => string} rowOf
+ * @param {string | readonly string[] | null} rows @param {F | null} [except]
+ * @returns {F[]}
+ */
+export const featuresOfLegendRows = (features, rowOf, rows, except = null) => {
+  /** @param {unknown} key */
+  const matchKey = (key) => String(key || '').trim().toLowerCase();
+  /** @type {Map<string, F[]>} */
+  const byRow = new Map();
+  for (const key of rows === null || typeof rows === 'string' ? [rows] : rows) {
+    const target = matchKey(key || (except ? rowOf(except) : ''));
+    if (target && !byRow.has(target)) byRow.set(target, []);
+  }
+  if (byRow.size === 0) return [];
+  for (const feature of features) {
+    if (except && feature.svg_id === except.svg_id) continue;
+    byRow.get(matchKey(rowOf(feature)))?.push(feature);
+  }
+  return [...byRow.values()].flat();
+};
+
 // The keys of the feature Legend rows a Result shows (a renamed row's key,
 // not the name it shows).
 /** @param {SVGSVGElement | null | undefined} svg @returns {Set<string>} */
