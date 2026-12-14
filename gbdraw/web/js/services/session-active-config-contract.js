@@ -134,7 +134,7 @@ export const createDefaultAdv = (mode = 'circular') => ({
   linear_track_slots_axis_index: null, linear_track_slots: createDefaultLinearTrackSlots(), gc_content_mode: 'deviation', gc_content_min_percent: 0,
   gc_content_max_percent: 100, gc_content_show_axis: true, gc_content_show_ticks: true, gc_content_axis_labels: SCALAR_AXIS_LABELS.default, gc_content_tick_interval: 20, gc_content_small_tick_interval: null,
   gc_content_tick_font_size: null,
-  // How the GC content and GC skew tracks draw (D-26, D-70, D-71): Python's style and baseline; no negative colour is
+  // How the GC content and GC skew tracks draw: Python's style and baseline; no negative colour is
   // the track colour. A request states each only when it differs (services/session-request.js).
   gc_content_style: /** @type {SeriesStyle} */ (SERIES_STYLES.default), gc_content_negative_color: /** @type {string | null} */ (null),
   gc_content_baseline: /** @type {SeriesBaseline} */ (DEFAULT_SERIES_BASELINE), gc_skew_style: /** @type {SeriesStyle} */ (SERIES_STYLES.default),

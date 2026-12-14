@@ -132,7 +132,7 @@ def test_gc_content_fills_below_its_baseline_in_its_negative_colour(mode: str, g
     (below,) = [path for path in paths if path.get("fill") == "#ff0000"]
     assert below.get("clip-path", "").startswith("url(#")
     assert above.get("d") == below.get("d")
-    # One Legend row, in the series colour (D-70 item 3).
+    # One Legend row, in the series colour, whatever the negative colour.
     assert {row for row in _legend_rows(svg) if row[0].startswith("GC content")} == {("GC content", GC_COLOUR)}
 
 
@@ -151,8 +151,10 @@ def test_a_percent_baseline_closes_the_area_at_that_percent() -> None:
     content, _ = _configs(**{"objects.gc_content.mode": "percent", "objects.gc_content.min_percent": 20,
                              "objects.gc_content.max_percent": 70, "objects.gc_content.baseline": 50})
     assert gc_content_series(content, _frame()).samples.baseline == pytest.approx(0.6)  # type: ignore[union-attr]
-    content, _ = _configs(**{"objects.gc_content.mode": "percent", "objects.gc_content.baseline": 150})
-    assert gc_content_series(content, _frame()).samples.baseline == pytest.approx(1.0)  # type: ignore[union-attr]
+    for baseline, fraction in ((90, 1.0), (10, 0.0)):
+        content, _ = _configs(**{"objects.gc_content.mode": "percent", "objects.gc_content.min_percent": 20,
+                                 "objects.gc_content.max_percent": 70, "objects.gc_content.baseline": baseline})
+        assert gc_content_series(content, _frame()).samples.baseline == pytest.approx(fraction)  # type: ignore[union-attr]
 
 
 @pytest.mark.parametrize("mode", MODES)
@@ -246,13 +248,44 @@ def test_a_deviation_line_inks_its_line_alone() -> None:
         ("objects.gc_content.baseline", "median"),
         ("objects.gc_skew.baseline", float("inf")),
         ("objects.gc_skew.baseline", True),
+        # No GC content lies outside 0-100 % and no GC skew outside -1..1: such a baseline draws a flat line.
+        ("objects.gc_content.baseline", 100.5),
+        ("objects.gc_content.baseline", -1),
+        ("objects.gc_content.baseline", "150"),
+        ("objects.gc_skew.baseline", 1.5),
+        ("objects.gc_skew.baseline", -1.01),
     ],
 )
 def test_a_bad_value_is_refused_with_its_path(path: str, value: object) -> None:
     with pytest.raises(ValidationError) as refused:
         apply_config_overrides(None, {path: value})
     assert refused.value.diagnostic is not None
+    assert refused.value.diagnostic.get("code") == "INPUT_INVALID"
     assert refused.value.diagnostic.get("configPath") == path
+
+
+@pytest.mark.parametrize(("path", "value"), [("objects.gc_content.baseline", 150), ("objects.gc_skew.baseline", 5)])
+def test_web_generate_names_the_baseline_out_of_its_range(path: str, value: float) -> None:
+    from gbdraw.web_support.error_adapter import serialize_web_error
+
+    with pytest.raises(ValidationError) as refused:
+        apply_config_overrides(None, {path: value})
+    payload = serialize_web_error(refused.value, operation="generate", stage="render")
+    assert (payload["code"], payload["context"].get("configPath")) == ("INPUT_INVALID", path)
+
+
+@pytest.mark.parametrize(
+    ("path", "value"),
+    [
+        ("objects.gc_content.baseline", 0),
+        ("objects.gc_content.baseline", 100),
+        ("objects.gc_skew.baseline", -1),
+        ("objects.gc_skew.baseline", 1),
+    ],
+)
+def test_a_baseline_at_either_end_of_its_range_is_kept(path: str, value: float) -> None:
+    section = path.split(".")[1]
+    assert getattr(apply_config_overrides(None, {path: value}).objects, section).baseline == value
 
 
 @pytest.mark.parametrize(
@@ -297,6 +330,8 @@ def _gbdraw(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
         ("--gc_skew_style", "dots"),
         ("--gc_content_baseline", "median"),
         ("--gc_skew_baseline", "inf"),
+        ("--gc_content_baseline", "150"),
+        ("--gc_skew_baseline", "-2"),
         ("--gc_content_negative_color", "notacolour"),
     ],
 )
@@ -306,7 +341,8 @@ def test_the_cli_refuses_a_bad_value_by_its_option(
     status, err = _gbdraw(monkeypatch, capsys, "linear", "--gbk", str(MITO), option, value, "-o", str(tmp_path / "x"),
                           "-f", "svg")
     assert status == 2
-    assert option in err
+    # The option's own check refuses the value (not argparse's "unrecognized arguments").
+    assert f"argument {option}:" in err
 
 
 @pytest.mark.parametrize("mode", MODES)

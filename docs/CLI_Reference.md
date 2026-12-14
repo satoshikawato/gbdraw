@@ -795,15 +795,15 @@ options:
   --gc_content_baseline VALUE
                         The value the GC content track is drawn from: auto
                         (the mean GC content; in percent mode 0, or the bottom
-                        of a range above 0), mean, or a GC percent such as 50.
-                        Default: auto.
+                        of a range above 0), mean, or a GC percent from 0 to
+                        100, such as 50. Default: auto.
   --gc_skew_style STYLE
                         Draw the GC skew track as a filled area or as a line.
                         Default: area.
   --gc_skew_baseline VALUE
                         The value the GC skew track is drawn from: auto (the
-                        mean GC skew), mean, or a skew value such as 0.
-                        Default: auto.
+                        mean GC skew), mean, or a skew value from -1 to 1,
+                        such as 0. Default: auto.
   --gc_skew_width GC_SKEW_WIDTH
                         GC skew track width for circular mode (in px; must be
                         > 0).
@@ -1749,15 +1749,15 @@ options:
   --gc_content_baseline VALUE
                         The value the GC content track is drawn from: auto
                         (the mean GC content; in percent mode 0, or the bottom
-                        of a range above 0), mean, or a GC percent such as 50.
-                        Default: auto.
+                        of a range above 0), mean, or a GC percent from 0 to
+                        100, such as 50. Default: auto.
   --gc_skew_style STYLE
                         Draw the GC skew track as a filled area or as a line.
                         Default: area.
   --gc_skew_baseline VALUE
                         The value the GC skew track is drawn from: auto (the
-                        mean GC skew), mean, or a skew value such as 0.
-                        Default: auto.
+                        mean GC skew), mean, or a skew value from -1 to 1,
+                        such as 0. Default: auto.
   --depth_track DEPTH [DEPTH ...]
                         Repeatable numeric series (depth) track. Provide one
                         file for all records or one file per input record. A
