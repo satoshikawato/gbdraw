@@ -97,7 +97,7 @@ class LabelsGroup:
         feature_anchor_radius = float(self.geometry.radius)
         letters = Group()
         for label, _ink, _contact, _line in drawn:
-            drawer.draw(label, letters, self.record_length, feature_anchor_radius, self.geometry.track_ratio)
+            drawer.draw(label, letters, self.record_length, feature_anchor_radius)
         if style.protection == "halo":
             for (label, _ink, _contact, _line), text in zip(drawn, letters.elements):
                 group.add(label_halo(text, stable_svg_id("label_text", label["stable_id"], label["input_order"])))

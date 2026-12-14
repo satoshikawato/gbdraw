@@ -111,7 +111,6 @@ def test_circular_label_drawer_uses_label_entry_font_size() -> None:
         Group(id="test"),
         int(cfg.labels.length_threshold.circular) - 1,
         float(cfg.canvas.circular.radius),
-        float(cfg.canvas.circular.track_ratio),
     )
     text = group.elements[-1]
 

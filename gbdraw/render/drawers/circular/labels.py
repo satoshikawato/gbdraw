@@ -18,10 +18,7 @@ from ...label_binding import bind_label_part
 
 class LabelDrawer:
     def __init__(self, *, profile: CircularRenderProfile) -> None:
-        cfg = profile.config
-        self._profile = profile
-        self._cfg = cfg
-        self.strandedness = profile.strandedness
+        self._cfg = profile.config
 
     def set_feature_label_anchor_value(
         self,
@@ -115,9 +112,6 @@ class LabelDrawer:
         group,
         record_length,
         radius,
-        track_ratio,
-        feature_track_ratio_factor_override: float | None = None,
-        track_preset: str | None = None,
     ):
         cfg = self._cfg
         length_threshold = cfg.labels.length_threshold.circular
@@ -125,7 +119,6 @@ class LabelDrawer:
         fallback_font_size = cfg.labels.font_size.for_length_param(length_param)
         self.font_size = label.get("font_size", fallback_font_size)
         self.font_family = label.get("font_family", cfg.objects.text.font_family)
-        self.strandedness = self._profile.strandedness
         if label["is_embedded"] is True:
             group = self.embed_label(group, label, record_length)
         else:
