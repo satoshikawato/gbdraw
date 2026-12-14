@@ -1,0 +1,19 @@
+{
+  "purpose": "Positive fixture for OV-4435: a Session 30 as the release 0.13.0 Web saved it after a Generate with one Circular TLOSATX similarity ring. It holds no cliInvocation and no renderRequest, only the drawing's GUI state, the ring's comparison sequence and its LOSAT cache row, so the command line replays it from its GUI state.",
+  "inputs": {
+    "precomputed-ring-unlabelled-cli.v30.gbdraw-session.json.gz": "tests/fixtures/sessions/precomputed-ring-unlabelled-cli.v30.gbdraw-session.json.gz (sha256 26525bdf1562c40425a16af41296b4eebbdacb7c28d8830cff1ed6900ed33f18), a Session 30 that tag 0.13.0 wrote, for the record HmmtDNA.gbk and the settings",
+    "NC_002333.2.fna": "gbdraw/web/tutorial-data/metazoan-mitochondria-comparison/NC_002333.2.fna (sha256 2fc1138b90e4ae0e38f7ca9d8e0dfa944842ea1c175670dccfe0c292d873ed93), the ring's comparison sequence",
+    "danio-human.tlosatx.tsv": "gbdraw/web/tutorial-data/metazoan-mitochondria-comparison/danio-human.tlosatx.tsv (sha256 4135025ba9fc6f346551757ad3d842b30c2f813bb2a412882d571997ff95c597), the text of the cached ring row"
+  },
+  "compression": "gzip -9 with mtime 0 (Python gzip.compress)",
+  "fixtures": {
+    "web-losat-ring.v30.gbdraw-session.json.gz": {
+      "history": "release tag 0.13.0 (8be9e3a5a2e1bc4cd983b502716ae44330396f28)",
+      "writer": "the 0.13.0 Web Save after a Circular LOSAT ring Generate, rebuilt field by field from the base Session: app/run-info.js isCliInvocationSessionExportable writes no cliInvocation when an argument binds a generated file (the ring table binds generatedFiles.circular_conservation_blasts[0]); the Web Save writes no config.cliOptions; app/conservation-series.js mergeSeriesEntry writes the series entry (sourceKey name|size|lastModified|0, fileName, sourceIndex, label, color, losat_gencode); app/run-analysis.js runCircularLosatConservation writes the cache row (schema 2, kind raw-losat, program tblastx, args --query-gencode 1 --db-gencode 1, flow circular-conservation, key = sha256 of the JSON payload of cacheSchema, program, outfmt, args and the two canonical sequence hashes); services/config.js serializeLosatCache names it <stem>.circular_conservation.tlosatx.tsv with display true",
+      "stored": "config.circularConservation {enabled, source losat, losat_program tblastx, subject_gencode 1, reference auto, labels '', ring_width null, ring_gap null, one series entry labelled 'Danio rerio' with colour #d62728}; files.c_conservation_fastas [NC_002333.2.fna, lastModified 1767225600000]; files.c_conservation_blasts []; results []; no cliInvocation",
+      "webTarget": "the current Web loads it and its Generate searches the ring again with LOSAT (it reuses no TLOSATX row of a Session before 44, OV-2377) and draws one ring labelled 'Danio rerio' in #d62728",
+      "sessionVersion": 30,
+      "sha256": "e85e45aa7a0445784b26f5f83e0960c40e51c62525b14d06fbc276e66c56746f"
+    }
+  }
+}

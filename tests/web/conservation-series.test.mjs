@@ -9,6 +9,7 @@ import test from 'node:test';
 const {
   applyComparisonSequenceRecordLabel,
   conservationSourceDescriptors,
+  conservationSourcesOfSeries,
   defaultConservationSeriesLabel,
   effectiveRingColor,
   moveConservationSeriesEntry,
@@ -73,6 +74,20 @@ test('the file-name default follows the shared vectors of the Python ring reader
   ));
   for (const { fileName, expected } of cases) {
     assert.equal(defaultConservationSeriesLabel(file(fileName), 0), expected, fileName);
+  }
+});
+
+test('the ring order of a Session the Web saved from its GUI state follows the shared vectors of the replay', async () => {
+  // OV-4435, OV-4436: tests/test_losat_circular_rings.py runs the command line's replay reader on the same cases.
+  const { cases } = JSON.parse(await readFile(
+    new URL('../fixtures/conservation_series_order_vectors.json', import.meta.url), 'utf8'
+  ));
+  for (const { name, sourceFiles, circularConservation, expected } of cases) {
+    const rings = orderedConservationSources(sourceFiles, circularConservation)
+      .map(({ placeIndex, label, color, losat_gencode }) => ({ placeIndex, label, color, losat_gencode }));
+    const { matched } = conservationSourcesOfSeries(sourceFiles, circularConservation);
+    const withoutFile = matched.flatMap((source, position) => (source ? [] : [position]));
+    assert.deepEqual({ rings, withoutFile }, expected, name);
   }
 });
 

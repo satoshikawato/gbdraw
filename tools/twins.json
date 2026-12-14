@@ -1674,8 +1674,7 @@
       "whyNotAskPython": "Web Generate, the ring keys and Add Seq read the ring order on the page, synchronously, from the drawing's state; a Load that needs no Python leaves the Worker unconstructed, and the command line cannot run the Web's code.",
       "whyNotGenerate": "The rule is a matching over each side's own form of the state (the Web's drawing, the Session JSON the command line reads), not a value; the default label it uses is already one registered twin (comparison_ring_default_label_cases.json), and there is no further Python value to generate from.",
       "retireBy": "2027-03-31",
-      "waiver": "The row registers the twin of a fix pull request before that fix lands; no row was retired first because this authority-only pull request holds no production change. Released Sessions (0.12.x, 0.13.0) can only be replayed with their rings through this matching.",
-      "pending": true
+      "waiver": "The row registers the twin of a fix pull request before that fix lands; no row was retired first because this authority-only pull request holds no production change. Released Sessions (0.12.x, 0.13.0) can only be replayed with their rings through this matching."
     }
   ]
 }
