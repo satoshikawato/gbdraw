@@ -265,8 +265,9 @@ const unseenRulesNotice = (found) => ({
  *   The catalog features, drawn or not (the biological features), which a rule may make drawn.
  */
 // The drawn features, or null while the rule matches of the table they depend on are not prepared (a Session just
-// loaded): reading them would prepare the table the write replaces, a second request that a pattern Python rejects
-// refuses, so the table could not be repaired. Unknown matches ask nothing (design section 2).
+// loaded, a row the write replaces never matched): reading them would prepare the table the write replaces, a second
+// request that a pattern Python rejects refuses, so the table could not be repaired. Unknown matches ask nothing
+// (design section 2).
 /** @param {Parameters<SpecificRuleBuild>[2]} drawnFeatures */
 const drawnIfKnown = (drawnFeatures) => {
   try {
@@ -281,7 +282,8 @@ const drawnIfKnown = (drawnFeatures) => {
  * @typedef {{ unseen: UnseenRule<Partial<SpecificColorRule>>, rule: Partial<SpecificColorRule>, rules: readonly Partial<SpecificColorRule>[] }} UnseenRow
  */
 // The one reader of both the question and the notice: the next table prepared (the request its commit sends anyway,
-// so the commit finds it prepared), then for the row at `at` of it (and the row it revises in the current table,
+// so the commit finds it prepared), then the drawn features, which that request has prepared when the next table
+// keeps every row of the shown one (an Add, a Move, an import; OV-4248), then for the row at `at` of it (and the row it revises in the current table,
 // null for a new one) whether it colors no drawn feature, as Generate draws the next table (`unseenRule`), and draws
 // no feature that is not drawn now (`ruleWriteDrawsFeature`). Null when that cannot be known: not one Result shown
 // (with none nothing is drawn, and a batch's other Results are not read), the drawn features unknown, or a failed
@@ -297,10 +299,9 @@ const unseenRowReader = ({ prepareRules, shownResults, catalogFeatures }) => (
    */
   async (drawing, current, next, drawnFeatures) => {
     if (shownResults() !== 1) return null;
-    const drawn = drawnIfKnown(drawnFeatures);
-    if (!drawn) return null;
     const candidate = await prepareRules(next);
-    if (!candidate) return null;
+    const drawn = candidate && drawnIfKnown(drawnFeatures);
+    if (!candidate || !drawn) return null;
     const { rules } = candidate;
     return (at, before) => {
       const rule = rules[at];

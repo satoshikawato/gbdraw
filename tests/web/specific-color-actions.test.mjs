@@ -3114,20 +3114,20 @@ test('no question while a match is declined, while no Result is shown, or for a 
     assert.deepEqual([u.asked, u.table()], [[], [...OWN_ROWS, 'gene ^z$']]);
   }
 }));
-// Right after a Session Load the shown table's rule matches are not prepared, so the drawn features are unknown:
-// the Add asks nothing and sends only its own commit's request, so a table whose pattern Python rejects stays
-// repairable (OV-4245, design section 2: an unknown match asks nothing).
-test('an Add while the shown table is not prepared asks nothing and sends one request (OV-4245)', () => withDocument(async () => {
+// The shown table's rule matches may not be prepared: right after a Session Load, or after This feature only, whose
+// own color row Python has not matched yet (OV-4248). An Add keeps every row of that table, so the request its own
+// commit sends prepares them too: it asks then, and sends only that request (OV-4245).
+test('an Add while the shown table is not prepared asks once its own request has prepared it, and sends that request only (OV-4245, OV-4248)', () => withDocument(async () => {
   /** @type {string[][]} */
   const sent = [];
-  const u = unseenAdd(['cancel'], { evaluate: async (payload) => {
+  const u = unseenAdd(['anyway'], { evaluate: async (payload) => {
     if (payload.kind === 'color') sent.push(payload.rules.map((rule) => rule.val));
     return evaluatePythonRules(payload);
   } });
   Object.assign(u.s.state.newSpecRule, { qual: 'gene', val: '^a$', cap: 'Shared' });
   await u.s.history.initializeIntentBaseline();
   assert.equal(await u.s.actions.addSpecificRule(), true);
-  assert.deepEqual([u.asked, u.table().at(-1), sent.length], [[], 'gene ^a$', 1]);
+  assert.deepEqual([u.asked.map((request) => u.question(request)), u.table().at(-1), sent.length], [[OWN_COLOR_QUESTION], 'gene ^a$', 1]);
 }));
 // A rule that matches a feature of a type the drawing does not select draws
 // it (Python's should_render_feature): it is seen, so nothing asks, while a
@@ -3246,9 +3246,17 @@ test('no notice after an import while no Result is shown, for a batch, or while 
     assert.equal(await u.s.actions.importSpecificRules(BULK_TSV), 3);
     assert.deepEqual(u.notices, []);
   }
-  // Right after a Session Load (design section 2): unknown matches show nothing, and only the commit's request is sent.
+  // A preset replaces a table whose matches are not prepared (a Session just loaded): the drawn features stay unknown,
+  // so it shows nothing, and only the commit's request is sent.
   const loaded = unseenBulk();
   await loaded.s.history.initializeIntentBaseline();
-  assert.equal(await loaded.s.actions.importSpecificRules(BULK_TSV), 3);
-  assert.deepEqual([loaded.notices, loaded.sent.length], [[], 1]);
+  await withPreset(loaded.s, 'CDS\tgene\t^z$\t#123456\tTypo\n');
+  assert.deepEqual([loaded.notices, loaded.sent.length, loaded.table()], [[], 1, ['gene ^z$']]);
+}));
+// An import keeps the rows of a table whose matches are not prepared, so its own request prepares them (OV-4248).
+test('an import into a table whose matches are not prepared shows the notice from its own request (OV-4245, OV-4248)', () => withDocument(async () => {
+  const u = unseenBulk();
+  await u.s.history.initializeIntentBaseline();
+  assert.equal(await u.s.actions.importSpecificRules(BULK_TSV), 3);
+  assert.deepEqual([u.shown().map(([text]) => text), u.sent.length], [['2 new color rules color no drawn feature:'], 1]);
 }));

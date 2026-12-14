@@ -3,7 +3,8 @@ const fs = require('node:fs/promises');
 const { execFileSync } = require('node:child_process');
 const { load, generate, download, loadEditorLegendRows } = require('./helpers/mode-transition.cjs');
 const { showPhonePane } = require('./helpers/drawing-bar.cjs');
-const { evaluateWithRetainedPromise, getDiagramWorkerActivity } = require('./helpers/app-lifecycle.cjs');
+const { evaluateWithRetainedPromise, getDiagramWorkerActivity, answerChoicePrompt } = require('./helpers/app-lifecycle.cjs');
+const { expectLiveEqualsGenerate } = require('./helpers/live-generate-parity.cjs');
 
 // A rule edit that changes the Legend asks for the automatic rerender (OV-42,
 // OV-43, #857), so the Result is read once Python has drawn it.
@@ -391,3 +392,113 @@ for (const width of [1440, 390]) {
     }
   });
 }
+
+// OV-4245 (Owner D-429, 2026-12-14): a feature's own color wins over every rule, so a rule added over it colors
+// nothing; Add asks Color Rule Not Shown first. The question holds the click's History step (Cancel makes none),
+// Reset writes the rule and drops the own color in one step, the Result then equals a fresh Generate
+// (PD-OI-066), and one Undo brings the own color back.
+const ND1_RULE = { feat: 'CDS', qual: 'gene', val: '^ND1$', color: '#54bcf8', cap: 'ND1 rule' };
+const nd1State = page => page.evaluate(async () => {
+  const a = window.__GBDRAW_APP__;
+  const { state: s } = await import('./js/state.js');
+  const nd1 = a.extractedFeatures.find(f => f.type === 'CDS' && f.gene === 'ND1');
+  const fill = svg => [...svg.querySelectorAll('path[data-gbdraw-feature-part="block"]')]
+    .filter(e => e.getAttribute('data-gbdraw-feature-id') === nd1.svg_id).map(e => e.getAttribute('fill'));
+  const result = new DOMParser().parseFromString(a.currentResults()[a.selectedResultIndex].content, 'image/svg+xml');
+  return {
+    mounted: fill(a.svgContainer.querySelector('svg')), result: fill(result),
+    rules: s.activeDrawing().manualSpecificRules.map(({ feat, qual, val, color, cap }) => ({ feat, qual, val, color, cap })),
+    undo: window.__GBDRAW_HISTORY__.getUndoCount(),
+    undoLabel: window.__GBDRAW_HISTORY__.timeline().undo.at(-1)?.label ?? null,
+    draft: a.newSpecRule.val
+  };
+});
+const colorNd1Only = async page => {
+  await page.evaluate(() => {
+    const a = window.__GBDRAW_APP__;
+    a.openFeatureEditorFromList(a.extractedFeatures.find(f => f.type === 'CDS' && f.gene === 'ND1'), { clientX: 220, clientY: 220 });
+  });
+  await page.getByRole('dialog', { name: /Feature details:/ }).getByLabel('Feature fill color').first().fill('#ff0000');
+  await page.getByText('This feature only', { exact: true }).click();
+  await page.waitForFunction(() => !window.__GBDRAW_APP__.featureStyleScopeDialog.show);
+  await expect.poll(async () => (await nd1State(page)).mounted).toEqual(['#ff0000']);
+  if (await page.locator('.feature-popup').isVisible()) await page.getByRole('button', { name: 'Close feature popup', exact: true }).click();
+};
+const addNd1Rule = async page => {
+  await page.evaluate(rule => Object.assign(window.__GBDRAW_APP__.newSpecRule, rule), ND1_RULE);
+  const add = page.getByRole('button', { name: 'Add color rule', exact: true });
+  if (!await add.isVisible()) await page.getByRole('button', { name: 'Go to Colors', exact: true }).click();
+  await add.click();
+};
+const expectNd1Question = async page => {
+  const prompt = page.locator('[data-choice-prompt]');
+  await expect(prompt.getByRole('heading', { name: 'Color Rule Not Shown', exact: true })).toBeVisible({ timeout: 120_000 });
+  await expect(prompt.locator('#choice-prompt-description p')).toHaveText('The rule "ND1 rule" colors no drawn feature:');
+  await expect(prompt.locator('#choice-prompt-description li')).toHaveText(['1 feature has its own color, which wins over every color rule.']);
+  await expect(prompt.locator('[data-choice-prompt-action]')).toHaveText([/Reset its own color \(1\)This rule then colors it\./, /Add the rule anywayNothing changes now\./]);
+  return prompt;
+};
+
+test('a rule added over a feature with its own color asks, and Reset colors it in one History step', async ({ browser }) => {
+  test.setTimeout(600_000);
+  const page = await load(browser, 'gbdraw/web/gallery/sessions/HmmtDNA_basic_circular.gbdraw', { width: 1440, height: 1000 });
+  try {
+    await generate(page);
+    await colorNd1Only(page);
+    const own = await nd1State(page);
+    expect(own.rules.filter(rule => rule.qual === 'hash')).toHaveLength(1);
+    await addNd1Rule(page);
+    const prompt = await expectNd1Question(page);
+    // The question opens before the click's History step is settled: no step while it is open.
+    expect((await nd1State(page)).undo).toBe(own.undo);
+    await prompt.locator('.choice-cancel').click();
+    await expect(prompt).toHaveCount(0);
+    await expect.poll(() => nd1State(page)).toEqual({ ...own, draft: '^ND1$' });
+    await addNd1Rule(page);
+    await answerChoicePrompt(page, 'Color Rule Not Shown', 'reset');
+    await expect.poll(async () => (await nd1State(page)).mounted).toEqual(['#54bcf8']);
+    const reset = await nd1State(page);
+    expect(reset.undo).toBe(own.undo + 1);
+    expect(reset.undoLabel).toBe('Add specific color rule');
+    expect(reset.rules).toEqual([ND1_RULE]);
+    expect(reset.result).toEqual(['#54bcf8']);
+    await expectLiveEqualsGenerate(page, { label: 'Reset of an own color for a new rule' });
+    await history(page, 'Undo');
+    await expect.poll(async () => (await nd1State(page)).mounted).toEqual(['#ff0000']);
+    expect((await nd1State(page)).rules).toEqual(own.rules);
+    expect(page.externalRequests).toEqual([]);
+  } finally {
+    await page.context().close();
+  }
+});
+
+// OV-4245 after a Session Load: the Load shows the stored Result without preparing the rule table, so the first
+// rule written over a feature with its own color asks once the write has prepared it.
+test('a rule added at once after a Session Load over a feature with its own color asks', async ({ browser }, info) => {
+  test.setTimeout(600_000);
+  const page = await load(browser, 'gbdraw/web/gallery/sessions/HmmtDNA_basic_circular.gbdraw', { width: 1440, height: 1000 });
+  let fresh;
+  try {
+    await generate(page);
+    await colorNd1Only(page);
+    await evaluateWithRetainedPromise(page, async () => {
+      const a = window.__GBDRAW_APP__;
+      Object.assign(a.newSpecRule, { feat: 'CDS', qual: 'gene', val: '^ND2$', color: '#112233', cap: 'ND2 rule' });
+      await a.addSpecificRule();
+    });
+    const saved = info.outputPath('own-color-and-rule.gbdraw');
+    await download(page, 'Save Session', saved);
+    fresh = await load(browser, saved, { width: 1440, height: 1000 });
+    const loaded = await nd1State(fresh);
+    expect(loaded.mounted).toEqual(['#ff0000']);
+    await addNd1Rule(fresh);
+    await expectNd1Question(fresh);
+    expect((await nd1State(fresh)).undo).toBe(loaded.undo);
+    await answerChoicePrompt(fresh, 'Color Rule Not Shown', 'reset');
+    await expect.poll(async () => (await nd1State(fresh)).mounted).toEqual(['#54bcf8']);
+    expect(fresh.externalRequests).toEqual([]);
+  } finally {
+    await page.context().close();
+    if (fresh) await fresh.context().close();
+  }
+});
