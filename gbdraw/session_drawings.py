@@ -67,9 +67,11 @@ from gbdraw.session_io import (
     OTHER_MODE_RESULT_UI_FIELDS,
     WEB_BINDING_CARD_SLOTS,
     ROW_KEYED_LEGEND_SESSION_MIN_VERSION,
+    RULE_ROW_ID_LEGEND_SESSION_MIN_VERSION,
     WEB_BINDING_INPUT_SLOT,
     WEB_BINDING_MODE_SLOTS,
     session_legend_edits_by_row_key,
+    session_legend_edits_by_rule_row_id,
     session_mode,
 )
 from gbdraw.web_support.mode_scoped_settings import (
@@ -1182,7 +1184,9 @@ def drawings_document_from_mode_scoped(
     bindings, request metadata and the file cards' bindings, and a copy of
     the LOSAT artifacts (:func:`_drawing_of_view`); the IDs and names are the
     modes'. A Session 46 gets its Legend edits keyed by row key first
-    (:func:`gbdraw.session_io.session_legend_edits_by_row_key`). Resources no
+    (:func:`gbdraw.session_io.session_legend_edits_by_row_key`), then every
+    Session 46-50 its rule rows' edits keyed by rule id
+    (:func:`gbdraw.session_io.session_legend_edits_by_rule_row_id`). Resources no
     drawing names are left out. The Web's ``upgradeModeScopedSession`` is the
     twin; ``tests/fixtures/sessions/drawings-vectors.json`` pins both.
     """
@@ -1197,6 +1201,8 @@ def drawings_document_from_mode_scoped(
     source: Mapping[str, Any] = data
     if version < ROW_KEYED_LEGEND_SESSION_MIN_VERSION:
         source, _outcomes = session_legend_edits_by_row_key(data)
+    if version < RULE_ROW_ID_LEGEND_SESSION_MIN_VERSION:
+        source, _rekeys = session_legend_edits_by_rule_row_id(source)
     source = circular_sources_of_mode_scoped(source)
     committed = {drawing.mode: dict(drawing.artifacts.fields) for drawing in read_session_drawings(source)}
     if not committed:

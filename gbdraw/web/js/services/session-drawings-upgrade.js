@@ -12,7 +12,12 @@
 // row key): `legendEditsByRowKey` and `sessionLegendEditsByRowKey`, twins of
 // `legend_edits_by_row_key` and `session_legend_edits_by_row_key`
 // (gbdraw/session_io.py), pinned by
-// tests/fixtures/sessions/legend-row-key-vectors.json.
+// tests/fixtures/sessions/legend-row-key-vectors.json. It owns the Session
+// 46-50 move of the Legend rows of color rules to the rules' ids (Session 51):
+// `legendRuleRowRekeys`, `legendEditsByRuleRowId` and
+// `sessionLegendEditsByRuleRowId`, twins of the functions of those names in
+// gbdraw/session_io.py, pinned by
+// tests/fixtures/sessions/legend-rule-row-id-vectors.json.
 import {
   EXPANDED_RECORD_KEY_SEPARATOR,
   FILE_IMPORT_ORIGIN_SESSION_VERSION,
@@ -21,6 +26,7 @@ import {
   OTHER_MODE_RESULT_LEGEND_FIELDS,
   OTHER_MODE_RESULT_UI_FIELDS,
   ROW_KEYED_LEGEND_SESSION_VERSION,
+  RULE_ROW_ID_LEGEND_SESSION_VERSION,
   SESSION_DRAWINGS_LAYOUT
 } from '../contracts/schema.generated.js';
 import { MODE_SCOPED_SETTINGS } from '../mode-scoped-settings.generated.js';
@@ -28,6 +34,8 @@ import { MODE_SLICE_DEFAULTS } from '../mode-slice-defaults.generated.js';
 import { MODE_SLICE_CONTAINERS } from './mode-scoped-migration.js';
 import { CIRCULAR_SOURCE_UID } from './drawing/inputs.js';
 import { legendEntryKey } from './drawing/paint.js';
+import { legendColorIdentity } from './legend-row-names.js';
+import { ruleRowId, savedRuleCaption } from './specific-color-rules.js';
 import { withoutUnarrangedEntries } from './linear-record-layout.js';
 import { isCliRecordKey, recordSelectorNumber } from './record-draw-selection.js';
 import { normalizeDefaultColor } from '../utils/color-utils.js';
@@ -192,6 +200,264 @@ export const sessionLegendEditsByRowKey = (session, version, unread = null) => {
     },
     outcomes
   };
+};
+
+// ---------------------------------------------------------------------------
+// The move of a Session 46-50 Legend's rule rows to the rules' ids.
+
+/**
+ * One row key of a Session 46-50 Legend that a group of color rules drew
+ * (`legendRuleRowRekeys`): `fromKey`, the ids of the rules that draw the row
+ * now (`toKeys`, in rule order), the rules' caption (`name`), and whether
+ * `fromKey` is also a renderer row of the same fill that the rules joined
+ * (`kept`); `slice`: the mode slice (`sessionLegendEditsByRuleRowId`).
+ * @typedef {{ fromKey: string, toKeys: string[], name: string, kept: boolean, slice?: string }} LegendRuleRowRekey
+ */
+
+const LEGEND_ROW_LISTS = /** @type {const} */ (['entries', 'dormantEntries', 'deletedEntries']);
+const LEGEND_KEY_LISTS = /** @type {const} */ (['originalOrder', 'addedCaptions']);
+const LEGEND_KEYED_STORES = /** @type {const} */ (['colorOverrides', 'strokeOverrides', 'originalColors']);
+
+/** @param {Fields} entry */
+const legendRecordKey = (entry) => String(entry.originalCaption || entry.caption || '').trim();
+/** @param {Fields} legend @param {string} store @returns {Fields[]} */
+const legendRowsOf = (legend, store) => {
+  const rows = legend[store];
+  return Array.isArray(rows) ? rows.filter(isObject) : [];
+};
+// Python's order of `str`: by code point, not by UTF-16 code unit.
+/** @param {string} left @param {string} right */
+const byCodePoint = (left, right) => {
+  const a = [...left];
+  const b = [...right];
+  for (let index = 0; index < Math.min(a.length, b.length); index += 1) {
+    const difference = /** @type {number} */ (a[index].codePointAt(0)) - /** @type {number} */ (b[index].codePointAt(0));
+    if (difference) return difference;
+  }
+  return a.length - b.length;
+};
+/** `unique_legend_key`. @param {ReadonlySet<string>} reserved @param {string} preferred */
+const uniqueLegendKey = (reserved, preferred) => {
+  if (!reserved.has(preferred)) return preferred;
+  let suffix = 2;
+  while (reserved.has(`${preferred} (${suffix})`)) suffix += 1;
+  return `${preferred} (${suffix})`;
+};
+
+/** `_legend_stored_keys`: every row key a Legend's stores hold. @param {Fields} legend */
+const legendStoredKeys = (legend) => {
+  const keys = new Set(LEGEND_ROW_LISTS.flatMap((store) => legendRowsOf(legend, store).map(legendRecordKey)));
+  for (const store of [...LEGEND_KEY_LISTS, ...LEGEND_KEYED_STORES]) {
+    const values = legend[store];
+    const held = Array.isArray(values) ? values : isObject(values) ? Object.keys(mapping(values)) : [];
+    held.forEach((key) => { if (typeof key === 'string') keys.add(key); });
+  }
+  return keys;
+};
+
+/**
+ * `_legend_row_fills`: the fill identity of each row a Legend stores, by row
+ * key: the color of its first record (entries, then dormant, then deleted),
+ * else its original color when `originalOrder` lists it.
+ * @param {Fields} legend
+ */
+const legendRowFills = (legend) => {
+  /** @type {Map<string, string>} */
+  const fills = new Map();
+  LEGEND_ROW_LISTS.forEach((store) => legendRowsOf(legend, store).forEach((row) => {
+    const key = legendRecordKey(row);
+    if (!fills.has(key)) fills.set(key, legendColorIdentity(row.color));
+  }));
+  const colors = legend.originalColors;
+  const order = legend.originalOrder;
+  if (Array.isArray(order) && isObject(colors)) {
+    order.forEach((key) => {
+      if (typeof key === 'string' && Object.hasOwn(mapping(colors), key) && !fills.has(key)) fills.set(key, legendColorIdentity(mapping(colors)[key]));
+    });
+  }
+  return fills;
+};
+
+/**
+ * `_rule_row_groups`: a slice's color rules (`config.rules`) by caption as read
+ * (`savedRuleCaption`) and fill identity, each with the ids of the rows its
+ * rules draw (`ruleRowId`; none for a rule of every feature type, which drew
+ * no row).
+ * @param {unknown} rules
+ */
+const ruleRowGroups = (rules) => {
+  /** @type {Map<string, Map<string, string[]>>} */
+  const groups = new Map();
+  (Array.isArray(rules) ? rules : []).filter(isObject).forEach((/** @type {Fields} */ rule) => {
+    const color = String(rule.color || '').trim();
+    const caption = savedRuleCaption(String(rule.cap || ''), color);
+    if (!caption.trim()) return;
+    const fills = groups.get(caption) || new Map();
+    groups.set(caption, fills);
+    const fill = legendColorIdentity(color);
+    const members = fills.get(fill) || [];
+    fills.set(fill, members);
+    const featureType = String(rule.feat || '').trim();
+    if (featureType === '*') return;
+    const id = ruleRowId({ feat: featureType, qual: String(rule.qual || ''), val: String(rule.val || ''), color, cap: caption });
+    if (!members.includes(id)) members.push(id);
+  });
+  return groups;
+};
+
+/**
+ * The row keys a Session 46-50 Legend gave the rows of its color rules, each
+ * with the ids of the rules that draw that row now: the twin of
+ * `legend_rule_row_rekeys` (gbdraw/session_io.py), which says how v0.14.5
+ * allocated them. `legend` is a slice's Legend with its set's `originalOrder`
+ * and `originalColors`.
+ * @param {Fields} legend
+ * @param {unknown} rules
+ * @returns {LegendRuleRowRekey[]}
+ */
+export const legendRuleRowRekeys = (legend, rules) => {
+  const groups = ruleRowGroups(rules);
+  const stored = legendStoredKeys(legend);
+  const rowFills = legendRowFills(legend);
+  const originalColors = mapping(legend.originalColors);
+  const reserved = new Set([...groups.keys(), ...Object.keys(originalColors)]);
+  /** @type {LegendRuleRowRekey[]} */
+  const rekeys = [];
+  for (const caption of [...groups.keys()].sort(byCodePoint)) {
+    const fills = /** @type {Map<string, string[]>} */ (groups.get(caption));
+    for (const fill of [...fills.keys()].sort(byCodePoint)) {
+      const bracket = uniqueLegendKey(reserved, `${caption} [${fill}]`);
+      let key = caption;
+      if (fills.size > 1 || (rowFills.get(caption) ?? fill) !== fill || stored.has(bracket)) {
+        key = bracket;
+        reserved.add(key);
+      }
+      const members = /** @type {string[]} */ (fills.get(fill));
+      if (!members.length) continue;
+      const kept = key === caption && Object.hasOwn(originalColors, caption) && legendColorIdentity(originalColors[caption]) === fill;
+      rekeys.push({ fromKey: key, toKeys: [...members], name: caption, kept });
+    }
+  }
+  return rekeys;
+};
+
+/** @param {LegendRuleRowRekey} rekey */
+const ruleRowTargets = (rekey) => (rekey.kept ? [rekey.fromKey, ...rekey.toKeys] : [...rekey.toKeys]);
+
+/**
+ * A Legend (a slice's, or its set's) with each row key of `rekeys` read as
+ * the ids of the rules that draw that row now: the twin of
+ * `legend_edits_by_rule_row_id` (gbdraw/session_io.py), which says where
+ * each store's values go.
+ * @param {Fields} legend
+ * @param {readonly LegendRuleRowRekey[]} rekeys
+ * @returns {Fields}
+ */
+export const legendEditsByRuleRowId = (legend, rekeys) => {
+  const byKey = new Map(rekeys.map((rekey) => [rekey.fromKey, rekey]));
+  /** @type {Fields} */
+  const changed = { ...legend };
+  /** @param {Fields} row @param {LegendRuleRowRekey} rekey @param {string} target */
+  const named = (row, rekey, target) => ({
+    ...row,
+    caption: String(row.caption || '').trim() === rekey.fromKey ? rekey.name : row.caption,
+    originalCaption: target
+  });
+  for (const store of LEGEND_KEYED_STORES) {
+    if (!isObject(legend[store])) continue;
+    const values = mapping(legend[store]);
+    /** @type {Fields} */
+    const keyed = {};
+    for (const [key, value] of Object.entries(values)) {
+      const rekey = byKey.get(key);
+      for (const target of rekey ? ruleRowTargets(rekey) : [key]) {
+        if ((target === key || !Object.hasOwn(values, target)) && !Object.hasOwn(keyed, target)) keyed[target] = value;
+      }
+    }
+    changed[store] = keyed;
+  }
+  for (const store of LEGEND_ROW_LISTS) {
+    const rows = legend[store];
+    if (!Array.isArray(rows)) continue;
+    const held = new Set(rows.filter(isObject).map(legendRecordKey));
+    changed[store] = rows.flatMap((row) => {
+      const key = isObject(row) ? legendRecordKey(row) : '';
+      const rekey = byKey.get(key);
+      const all = rekey ? ruleRowTargets(rekey) : [];
+      const targets = (store === 'deletedEntries' ? all : all.slice(0, 1)).filter((target) => target === key || !held.has(target));
+      return rekey && targets.length ? targets.map((target) => named(row, rekey, target)) : [row];
+    });
+  }
+  for (const store of LEGEND_KEY_LISTS) {
+    const keys = legend[store];
+    if (!Array.isArray(keys)) continue;
+    /** @type {unknown[]} */
+    const ordered = [];
+    for (const key of keys) {
+      const rekey = typeof key === 'string' ? byKey.get(key) : undefined;
+      for (const target of rekey ? ruleRowTargets(rekey) : [key]) {
+        if (!ordered.includes(target) && (target === key || !keys.includes(target))) ordered.push(target);
+      }
+    }
+    changed[store] = ordered;
+  }
+  return changed;
+};
+
+/** @param {unknown} holder @returns {Fields | null} */
+const editorLegend = (holder) => {
+  const legend = mapping(mapping(holder).editorState).legend;
+  return isObject(legend) ? mapping(legend) : null;
+};
+/** @param {Fields} holder @param {Fields} legend @returns {Fields} */
+const withEditorLegend = (holder, legend) => ({ ...holder, editorState: { ...mapping(holder.editorState), legend } });
+
+/**
+ * A Session 46-50 with each Legend's rule rows keyed by the ids of their
+ * rules, and the rekeys, each naming its `slice`: the twin of
+ * `session_legend_edits_by_rule_row_id` (gbdraw/session_io.py). Each mode
+ * slice is read against its own rules and its mode's committed set (the
+ * top-level one for the mode of its `renderRequest`, `otherModeResult` for
+ * the mode of its own); those set Legends move with their slice. Session 51
+ * or later is returned as it is.
+ * @template {Fields} Session
+ * @param {Session} session
+ * @param {number} version
+ * @returns {{ session: Session, rekeys: LegendRuleRowRekey[] }}
+ */
+export const sessionLegendEditsByRuleRowId = (session, version) => {
+  /** @type {LegendRuleRowRekey[]} */
+  const rekeys = [];
+  if (version >= RULE_ROW_ID_LEGEND_SESSION_VERSION || !isObject(session.modes)) return { session, rekeys };
+  const other = session.otherModeResult;
+  /** @type {Map<string | null, 'top' | 'otherModeResult'>} */
+  const setOf = new Map([[isObject(other) ? requestMode(mapping(other)) : null, 'otherModeResult'], [requestMode(session), 'top']]);
+  /** @type {Fields} */
+  const changed = { ...session };
+  /** @type {Fields} */
+  const changedModes = { ...mapping(session.modes) };
+  for (const [mode, modeSlice] of Object.entries(mapping(session.modes))) {
+    const sliceLegend = editorLegend(modeSlice);
+    const setName = setOf.get(mode);
+    const setHolder = setName === 'top' ? session : setName ? mapping(other) : null;
+    const setLegend = editorLegend(setHolder);
+    const read = {
+      ...(sliceLegend || {}),
+      ...Object.fromEntries(['originalOrder', 'originalColors'].filter((store) => setLegend && Object.hasOwn(setLegend, store))
+        .map((store) => [store, /** @type {Fields} */ (setLegend)[store]]))
+    };
+    const found = legendRuleRowRekeys(read, mapping(mapping(modeSlice).config).rules);
+    if (!found.length) continue;
+    found.forEach((rekey) => rekeys.push({ ...rekey, slice: mode }));
+    if (sliceLegend) changedModes[mode] = withEditorLegend(mapping(modeSlice), legendEditsByRuleRowId(sliceLegend, found));
+    if (setLegend && setHolder) {
+      const moved = legendEditsByRuleRowId(setLegend, found);
+      if (setName === 'top') changed.editorState = { ...mapping(session.editorState), legend: moved };
+      else changed.otherModeResult = withEditorLegend(setHolder, moved);
+    }
+  }
+  changed.modes = changedModes;
+  return { session: /** @type {Session} */ (changed), rekeys };
 };
 
 // ---------------------------------------------------------------------------
@@ -810,14 +1076,17 @@ export const circularSourcesOfModeScoped = (data) => {
  * order and the one that opens are `migratedDrawingModes`'s. Each drawing keeps its own mode's slice, input
  * bindings, request metadata, the file cards' bindings and a copy of the
  * LOSAT artifacts; IDs and names are the modes'. A Session 46 gets its Legend
- * edits keyed by row key first (`sessionLegendEditsByRowKey`). Resources no
- * drawing names are left out.
+ * edits keyed by row key first (`sessionLegendEditsByRowKey`), then every
+ * Session 46-50 its rule rows' edits keyed by rule id
+ * (`sessionLegendEditsByRuleRowId`). Resources no drawing names are left out.
  * @param {SessionChecked46} checked
  * @param {number} version The admitted source version.
  * @returns {ModeScopedUpgrade}
  */
 export const upgradeModeScopedSession = (checked, version) => upgradeRowKeyedModeScopedSession(
-  /** @type {SessionChecked46} */ (/** @type {unknown} */ (sessionLegendEditsByRowKey(/** @type {Fields} */ (checked), version).session)),
+  /** @type {SessionChecked46} */ (/** @type {unknown} */ (sessionLegendEditsByRuleRowId(
+    sessionLegendEditsByRowKey(/** @type {Fields} */ (checked), version).session, version
+  ).session)),
   version
 );
 

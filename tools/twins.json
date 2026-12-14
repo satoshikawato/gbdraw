@@ -1050,6 +1050,24 @@
       "source": "OV-1665 (tests/fixtures subfolders; twin.unregistered.v1 on origin/dev f0b23d4ac)"
     },
     {
+      "id": "vector:tests/fixtures/sessions/legend-rule-row-id-vectors.json",
+      "concern": "Session 46-50 Legend edits of color rule rows move from the row key (caption, or caption [fill]) to the rules' ids (Session 51)",
+      "pythonOwner": [
+        "gbdraw/session_io.py:legend_rule_row_rekeys",
+        "gbdraw/session_io.py:legend_edits_by_rule_row_id",
+        "gbdraw/session_io.py:session_legend_edits_by_rule_row_id"
+      ],
+      "jsOwner": [
+        "gbdraw/web/js/services/session-drawings-upgrade.js:legendRuleRowRekeys",
+        "gbdraw/web/js/services/session-drawings-upgrade.js:legendEditsByRuleRowId",
+        "gbdraw/web/js/services/session-drawings-upgrade.js:sessionLegendEditsByRuleRowId"
+      ],
+      "vector": "tests/fixtures/sessions/legend-rule-row-id-vectors.json",
+      "reason": "Python's Session upgrade and the Web Load both read a Session 46-50 Legend of rule rows; each case pins the rekeys and the stores.",
+      "retireWhen": "the JS Session 27-44 migrations are deleted and Python alone migrates a legacy Session at Load (BA-D02, multi-drawing X step)",
+      "source": "legend row identity: Session migration of Legend row keys to rule row ids"
+    },
+    {
       "id": "vector:tests/fixtures/sessions/mode-split-vectors.json",
       "concern": "Session 27-44 flat draft into Session 46 mode slices (cases of Python's split_draft_into_modes)",
       "pythonOwner": [

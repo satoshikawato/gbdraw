@@ -62,7 +62,7 @@ def _key_of_name(name: str) -> LegendRowKey:
     return LegendRowKey(name)
 
 
-def _unique_legend_key(reserved: Iterable[str], preferred: str) -> LegendRowKey:
+def unique_legend_key(reserved: Iterable[str], preferred: str) -> LegendRowKey:
     """A row key no reserved key equals: ``preferred``, else ``preferred (2)``, ``(3)``, ..."""
 
     taken = set(reserved)
@@ -203,7 +203,7 @@ class LegendTable(Mapping[LegendRowKey, LegendEntry]):
         of the other sources do not depend on which rows are shared.
         """
 
-        self._add(name, entry, _unique_legend_key([*self._rows, *self._shared_keys], name))
+        self._add(name, entry, unique_legend_key([*self._rows, *self._shared_keys], name))
 
     def add_numeric_source(self, name: str, paint: SeriesPaint) -> None:
         """Add the rows of a numeric series slot (GC content, GC skew, depth) named ``name``
@@ -1032,6 +1032,7 @@ __all__ = [
     "resolve_legend_row_key",
     "rule_row_id",
     "series_legend_rows",
+    "unique_legend_key",
     "write_legend_row_names",
 ]
 

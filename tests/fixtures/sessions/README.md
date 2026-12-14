@@ -439,6 +439,18 @@ copies by their stored places, and a candidate of the committed request keeps ea
 provenance file; its decompressed SHA-256 is
 `8b9d53299e683bee642bed370686df29c00245d0cb99d98454685f46ad7d2189`.
 
+`HmmtDNA-legend-rule-rows.v50-web0145.gbdraw-session.json.gz` is a released flat Session
+50 (tag `v0.14.5`) that the tag's own Web app wrote after Legend edits of the rows its color
+rules drew on `tests/test_inputs/HmmtDNA.gbk`: seven CDS rules draw the rows `Hits [#e63946]`
+(two rules), `Hits [#2a9d8f]`, `fake rRNA` (renamed from `rRNA [#123456]`), `Marker` and
+`Dark`, and join the `tRNA` type row. The tag stored those edits under its row keys (the
+caption, or `caption [fill]`); Session 51 keys the row of a rule by the rule's id. Load moves
+each edit to the ids of the rules that draw the row (`session_legend_edits_by_rule_row_id`
+in `gbdraw/session_io.py` and its Web twin; `tests/test_session_io.py`, which also runs the
+shared cases of `legend-rule-row-id-vectors.json`). The route is in its provenance file; its
+decompressed SHA-256 is
+`3501fae70cb40ab2b711256bf2e08726bf9d84e102b250cc3977f97ff69ecc41`.
+
 `hidden-definition-circular.v49.gbdraw-session.json.gz` is a Web **Save
 Session** download of the current writer (Session 49, PD-OI-109), written by
 `tests/web/circular-hide-definition.playwright.spec.js` and recompressed with
