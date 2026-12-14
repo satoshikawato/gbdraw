@@ -106,6 +106,14 @@ def test_default_colors_file_reads_a_shared_valid_row(tmp_path: Path) -> None:
     assert _resolve_default_colors(tmp_path, entry["value"]) == entry["normalized"]
 
 
+@pytest.mark.parametrize(
+    "entry", [item for item in DEFAULT_COLOR_DOMAIN["valid"] if item["value"] != item["value"].strip()], ids=lambda entry: repr(entry["value"])
+)
+def test_default_colors_file_writes_a_color_without_the_spaces_around_it(tmp_path: Path, entry: dict) -> None:
+    # OV-4173: the check reads the color without them, as the Web import keeps it; a browser draws no color with them.
+    assert _resolve_default_colors(tmp_path, entry["value"]) == entry["normalized"]
+
+
 @pytest.mark.parametrize("cell", ["", "   "], ids=repr)
 def test_default_colors_file_keeps_the_built_in_color_for_a_blank_cell(tmp_path: Path, cell: str) -> None:
     # A blank or whitespace-only cell is a missing color on both surfaces (the Web

@@ -107,6 +107,28 @@ test('a recolored row of Python\'s holds no color, its override does, and Load s
   assert.deepEqual(legend.deletedEntries.map((entry) => shown.deleted(entry)), ['#ddce76']);
 });
 
+// OV-4171: the Legend popup asks whether a pick is the paint a row shows; a
+// color with alpha below 1 is its own paint, not black and not another one.
+test('a Legend pick of black, or of another translucent color, on a translucent row is applied', () => {
+  const svg = drawnResult();
+  const state = withDrawings({
+    results: ref([{ name: 'r.svg', content: 'unchanged' }]), selectedResultIndex: ref(0),
+    svgContainer: ref({ querySelector: (selector) => (selector === 'svg' ? svg : null) }),
+    displayedResultMetadata: () => null, extractedFeatures: ref([]), adv: {},
+    legendEntries: ref([]), deletedLegendEntries: ref([]), dormantLegendEntries: ref([]),
+    originalLegendOrder: ref([]), originalLegendColors: ref({}),
+    legendStrokeOverrides: {}, legendColorOverrides: { CDS: '#00000080', tRNA: '#ff000080' }, manualSpecificRules: [],
+    skipCaptureBaseConfig: ref(false), svgContent: ref(null)
+  });
+  const actions = createLegendEntryActions({ state, readLegendRowColors: (drawing) => displayedLegendRowColors(state, drawing, []) });
+  actions.extractLegendEntries({ replaceGeneratedInventory: true });
+  assert.equal(actions.updateLegendEntryColor(0, '#000000'), true, '#000000 on a row shown #00000080 is a change');
+  assert.equal(actions.updateLegendEntryColor(1, '#00000080'), true, '#00000080 on a row shown #ff000080 is a change');
+  assert.equal(actions.updateLegendEntryColor(1, '#00000080'), false, 'the paint the row shows is no change');
+  assert.equal(actions.updateLegendEntryColor(0, 'black'), false, 'black is #000000');
+  assert.deepEqual(captureLegendPaint(state.activeDrawing().slices.paint).legendColorOverrides, { CDS: '#000000', tRNA: '#00000080' });
+});
+
 // OV-1725: each extraction writes Python's swatch of every row the Result
 // draws, so a second Generate's swatches replace the first's, and a row with
 // no derived color shows its swatch of the newest Result.

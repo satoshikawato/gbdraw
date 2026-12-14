@@ -1,7 +1,7 @@
 // @ts-check
 import { namedColorHex } from './named-colors.js';
 import { t } from './i18n.js';
-import { FALLBACK_TYPE_COLOR, PALETTE_NAME_ALIASES, TYPE_COLOR_VALUE } from '../contracts/schema.generated.js';
+import { FALLBACK_TYPE_COLOR, PALETTE_NAME_ALIASES, PYTHON_SPACE_PATTERN, TYPE_COLOR_VALUE } from '../contracts/schema.generated.js';
 /**
  * @param {string} hex
  * @returns {{ r: number, g: number, b: number }}
@@ -133,16 +133,17 @@ export const estimateColorFactor = (currentColor, minColor, maxColor) => {
   return Math.max(0, Math.min(1, currentDist / totalDist));
 };
 
-// Two paints that name one opaque color (`opaqueColorHex`: a name and its hex,
-// any letter case, #RGB and #RRGGBB, an alpha digit of full alpha, an opaque
-// rgb() or hsl()). A paint that names no such color compares as written, in
-// any letter case, without the CSS whitespace around it.
+// The key of a paint, one for every spelling of one paint: the #rrggbb of an
+// opaque color (`opaqueColorHex`: a name and its hex, any letter case, #RGB and
+// #RRGGBB, an alpha digit of full alpha, an opaque rgb() or hsl()); any other
+// paint, such as a color with alpha below 1, as written, in lower case, without
+// the CSS whitespace around it. Read where a Map or a list keys colors.
+/** @param {unknown} value @returns {string} */
+export const paintKey = (value) => opaqueColorHex(value) ?? cssTrim(value).toLowerCase();
+
+// Whether two paints are one (`paintKey`).
 /** @param {unknown} left @param {unknown} right */
-export const samePaint = (left, right) => {
-  /** @param {unknown} value */
-  const color = (value) => opaqueColorHex(value) ?? cssTrim(value).toLowerCase();
-  return color(left) === color(right);
-};
+export const samePaint = (left, right) => paintKey(left) === paintKey(right);
 
 // A CSS color name resolves through the table Python shares (OV-160), so
 // Load, the Session split and Python agree with or without a browser; a name
@@ -196,13 +197,19 @@ export const isTypeColorValue = (color) => typeof color === 'string' && color.tr
 // Default colors (-d) domain, shared with Python's is_user_color minus
 // svgwrite's other paint values (OV-272, OV-302): `none` or `transparent`, a
 // color name of the shared table resolved to hex, #RGB, #RGBA, #RRGGBB,
-// #RRGGBBAA, or rgb()/rgba()/hsl()/hsla() with the arguments
-// `_is_css_color_function` reads, both as written. Anything else is null.
-// A number as that domain reads it; the group captures a "." with no digit
-// after it, which no CSS number token holds (CSS Syntax 3, 4.3.12).
-const CSS_NUMBER = String.raw`[+-]?(?:\d+(?:\.\d+|(\.))?|\.\d+)(?:[eE][+-]?\d+)?`;
+// #RRGGBBAA, or rgb()/rgba()/hsl()/hsla() that `_is_css_color_function`
+// reads, both as written without the spaces Python's str.strip() takes around
+// them (R4). Anything else is null.
+// A number as Python's float() reads it, which the domain takes (the digits of
+// any script, a "." with no digit after it), and a CSS number token (CSS
+// Syntax 3, 4.3.12), which a browser reads.
+const FLOAT_NUMBER = String.raw`[+-]?(?:\p{Nd}+(?:\.\p{Nd}*)?|\.\p{Nd}+)(?:[eE][+-]?\p{Nd}+)?`;
+const CSS_NUMBER = String.raw`[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?`;
+const HUE_UNITS = '(?:deg|grad|rad|turn)?';
+const FLOAT_NUMBER_OR_PERCENT = new RegExp(`^${FLOAT_NUMBER}%?$`, 'u');
+const FLOAT_HUE = new RegExp(`^${FLOAT_NUMBER}${HUE_UNITS}$`, 'iu');
 const CSS_NUMBER_OR_PERCENT = new RegExp(`^${CSS_NUMBER}%?$`);
-const CSS_HUE = new RegExp(`^${CSS_NUMBER}(?:deg|grad|rad|turn)?$`, 'i');
+const CSS_HUE = new RegExp(`^${CSS_NUMBER}${HUE_UNITS}$`, 'i');
 /**
  * A committed paint read with the Default colors domain (D-41): '' when it is
  * unset, its color, or null when it names no color. The live projection
@@ -220,56 +227,71 @@ export const readCommittedPaint = (value) => {
  * @returns {string | null}
  */
 export const normalizeDefaultColor = (colorValue) => {
-  const color = String(colorValue ?? '').trim();
+  const color = String(colorValue ?? '').replace(PYTHON_TRIM, '');
   const keyword = color.toLowerCase();
   if (keyword === 'none' || keyword === 'transparent') return keyword;
   if (/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(color)) return color;
-  return cssColorFunction(color) ? color : namedColorHex(color) || null;
+  return cssColorFunction(color)?.drawn ? color : namedColorHex(color) || null;
 };
 
 // CSS whitespace (CSS Syntax 3, 4.2): JavaScript's trim() and \s also take
 // U+00A0, U+3000 and other spaces, around which a browser draws nothing.
 const CSS_SPACE = '[ \\t\\n\\r\\f]';
-const NOT_CSS_SPACE = new RegExp(`(?!${CSS_SPACE})\\s`);
 const CSS_TRIM = new RegExp(`^${CSS_SPACE}+|${CSS_SPACE}+$`, 'g');
 /** A value without the CSS whitespace around it. @param {unknown} value */
 const cssTrim = (value) => String(value ?? '').replace(CSS_TRIM, '');
+// The spaces Python's str.strip() and str.split() take (R4); of them, those
+// that are not CSS whitespace, and those that no XML document holds: a value
+// with one breaks the whole SVG, so no output draws it.
+const PYTHON_TRIM = new RegExp(`^${PYTHON_SPACE_PATTERN}+|${PYTHON_SPACE_PATTERN}+$`, 'g');
+const PYTHON_SPACES = new RegExp(`${PYTHON_SPACE_PATTERN}+`);
+const NOT_CSS_SPACE = new RegExp(`(?!${CSS_SPACE})${PYTHON_SPACE_PATTERN}`);
+const NOT_XML = /[\v\f\x1c-\x1f]/;
+/** @param {string} text */
+const pythonStrip = (text) => text.replace(PYTHON_TRIM, '');
 /**
  * The arguments of rgb()/rgba()/hsl()/hsla() as `_is_css_color_function`
- * reads them (three channels, the first a hue for hsl, an optional alpha,
- * whether commas separate them, and whether CSS reads them as written: every
- * number a CSS number token and only CSS whitespace between them), or null
- * when `color` is no such function. No color name holds a parenthesis.
- * @typedef {{ hsl: boolean, commas: boolean, css: boolean, channels: string[], alpha: string | null }} CssColorFunction
+ * reads them (three channels, the first a hue for hsl, an optional alpha),
+ * whether CSS reads them as written (`css`: CSS numbers and CSS whitespace;
+ * with commas, rgb() channels of one kind, all numbers or all percentages, and
+ * hsl() saturation and lightness in percent), and whether some output draws
+ * them (`drawn`: CSS, or CairoSVG, the PNG and PDF export, which reads rgb()
+ * with three and rgba() with four comma-separated channels through Python's
+ * float(); a character no XML document holds draws nothing), or null when `color` is no such function. No color name holds a
+ * parenthesis.
+ * @typedef {{ hsl: boolean, css: boolean, drawn: boolean, channels: string[], alpha: string | null }} CssColorFunction
  * @param {string} color trimmed
  * @returns {CssColorFunction | null}
  */
 const cssColorFunction = (color) => {
   const fn = /^(rgba?|hsla?)\(([\s\S]*)\)$/i.exec(color);
   if (!fn) return null;
-  const args = fn[2].trim();
+  const name = fn[1].toLowerCase();
+  const args = pythonStrip(fn[2]);
   let channels;
   let alpha;
   const commas = args.includes(',');
   if (commas) {
-    const parts = args.split(',').map((part) => part.trim());
+    const parts = args.split(',').map(pythonStrip);
     if (args.includes('/') || (parts.length !== 3 && parts.length !== 4)) return null;
     [channels, alpha] = [parts.slice(0, 3), parts.slice(3)];
   } else {
     const slash = args.indexOf('/');
-    const words = (/** @type {string} */ text) => text.split(/\s+/).filter(Boolean);
+    const words = (/** @type {string} */ text) => text.split(PYTHON_SPACES).filter(Boolean);
     channels = words(slash < 0 ? args : args.slice(0, slash));
     alpha = slash < 0 ? [] : words(args.slice(slash + 1));
     if (channels.length !== 3 || (slash >= 0 && alpha.length !== 1)) return null;
   }
-  const hsl = fn[1].toLowerCase().startsWith('hsl');
-  let css = !NOT_CSS_SPACE.test(fn[2]);
-  for (const [index, part] of [...channels, ...alpha].entries()) {
-    const number = (index === 0 && hsl ? CSS_HUE : CSS_NUMBER_OR_PERCENT).exec(part);
-    if (!number) return null;
-    if (number[1] !== undefined) css = false;
-  }
-  return { hsl, commas, css, channels, alpha: alpha[0] ?? null };
+  const hsl = name.startsWith('hsl');
+  const parts = [...channels, ...alpha];
+  /** @param {RegExp} hue @param {RegExp} other */
+  const reads = (hue, other) => parts.every((part, index) => (index === 0 && hsl ? hue : other).test(part));
+  if (!reads(FLOAT_HUE, FLOAT_NUMBER_OR_PERCENT)) return null;
+  const percent = channels.map((channel) => channel.endsWith('%'));
+  const css = !NOT_CSS_SPACE.test(fn[2]) && reads(CSS_HUE, CSS_NUMBER_OR_PERCENT)
+    && (!commas || (hsl ? percent[1] && percent[2] : percent.every((each) => each === percent[0])));
+  const drawn = !NOT_XML.test(color) && (css || (commas && ((name === 'rgb' && parts.length === 3) || (name === 'rgba' && parts.length === 4))));
+  return { hsl, css, drawn, channels, alpha: alpha[0] ?? null };
 };
 
 /** A number or percentage argument; a percentage is of `whole`. @param {string} text @param {number} whole */
@@ -300,8 +322,6 @@ export const opaqueColorHex = (value) => {
   const fn = fullAlpha ? null : cssColorFunction(color);
   if (!fn) return normalizeOptionalHexColor(fullAlpha ? fullAlpha[1] ?? fullAlpha[2] : color);
   if (!fn.css || (fn.alpha !== null && !(cssAmount(fn.alpha, 1) >= 1))) return null;
-  const percent = fn.channels.map((channel) => channel.endsWith('%'));
-  if (fn.commas && !(fn.hsl ? percent[1] && percent[2] : percent.every((each) => each === percent[0]))) return null;
   let rgb = fn.channels.map((channel) => cssAmount(channel, 255));
   if (fn.hsl) {
     const unit = /** @type {keyof typeof HUE_DEGREES} */ (/[a-z]+$/i.exec(fn.channels[0])?.[0].toLowerCase() ?? 'deg');

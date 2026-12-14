@@ -79,10 +79,15 @@ assert.equal(samePaint('rgb(50%, 128, 128)', '#808080'), false);
 assert.equal(samePaint('hsl(0, 0, 50)', 'gray'), false);
 assert.equal(toNativeColorInputValue('rgb(50%, 128, 128)', '#aabbcc'), '#aabbcc');
 assert.equal(toNativeColorInputValue('hsl(0, 0, 50)', '#aabbcc'), '#aabbcc');
-// The reader alone is stricter: Default colors keep both as written, as
-// Python's is_user_color does, until OV-4173 decides that domain.
+// Default colors keep the first, which CairoSVG (the PNG and PDF export)
+// draws, and refuse the second, which no output draws (OV-4173; the shared
+// vectors of tests/fixtures/default_color_domain.json hold the rest).
 assert.equal(normalizeDefaultColor('rgb(50%, 128, 128)'), 'rgb(50%, 128, 128)');
-assert.equal(normalizeDefaultColor('hsl(0, 0, 50)'), 'hsl(0, 0, 50)');
+assert.equal(normalizeDefaultColor('hsl(0, 0, 50)'), null);
+// Python's str.strip() takes no U+FEFF around a value (OV-4174); the Web's table
+// reader trims a cell before, so the shared table vectors cannot hold this.
+assert.equal(normalizeDefaultColor('\ufeff#808080'), null);
+assert.equal(normalizeDefaultColor('\u0085#808080\u001f'), '#808080');
 // Each spelling with the color Chromium 159 paints for it as an SVG fill and on
 // a canvas: the reader answers that color. Without commas CSS reads channels
 // of both kinds, and hsl() saturation and lightness without %.

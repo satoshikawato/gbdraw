@@ -191,9 +191,20 @@ def named_color_hex(color_name: str) -> str | None:
 
 _HEX_COLOR = re.compile(r"#(?:[0-9A-Fa-f]{3,4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})")
 _COLOR_FUNCTION = re.compile(r"(rgba?|hsla?)\((.*)\)", re.IGNORECASE | re.DOTALL)
-_CSS_NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
+# A number as float() reads it, which the domain takes (the digits of any script, a "." with no digit after it) ...
+_FLOAT_NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
+# ... and a CSS number token (CSS Syntax 3, 4.3.12), which a browser reads.
+_CSS_NUMBER = r"[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?"
+_HUE_UNITS = r"(?:deg|grad|rad|turn)?"
+_FLOAT_NUMBER_OR_PERCENT = re.compile(rf"{_FLOAT_NUMBER}%?")
+_FLOAT_HUE = re.compile(rf"{_FLOAT_NUMBER}{_HUE_UNITS}", re.IGNORECASE)
 _CSS_NUMBER_OR_PERCENT = re.compile(rf"{_CSS_NUMBER}%?")
-_CSS_HUE = re.compile(rf"{_CSS_NUMBER}(?:deg|grad|rad|turn)?", re.IGNORECASE)
+_CSS_HUE = re.compile(rf"{_CSS_NUMBER}{_HUE_UNITS}", re.IGNORECASE)
+# A space str.split() takes that is not CSS whitespace an SVG document holds (CSS Syntax 3, 4.2; XML 1.0 holds no
+# U+000C) ...
+_NOT_CSS_SPACE = re.compile(r"[^\S \t\n\r]")
+# ... and one no XML document holds: a value with one breaks the whole SVG.
+_NOT_XML = re.compile("[\x0b\x0c\x1c-\x1f]")
 _PAINT_KEYWORDS = frozenset({"none", "transparent"})
 # svgwrite's paint type takes these too, but the embedding document decides
 # their color, so a user color is never one of them (OV-272).
@@ -202,11 +213,22 @@ USER_COLOR_FORMS = "none, an SVG color name, #RGB, #RRGGBB, rgb(), or hsl()"
 
 
 def _is_css_color_function(text: str) -> bool:
+    """Whether ``text`` is an rgb()/rgba()/hsl()/hsla() that an output draws (OV-4173).
+
+    A browser draws it when CSS reads it: CSS numbers, CSS whitespace, and, with commas, rgb() channels of one
+    kind (all numbers or all percentages) and hsl() saturation and lightness in percent. CairoSVG (the PNG, PDF,
+    EPS and PS export) reads rgb() with three and rgba() with four comma-separated channels through float(),
+    which also takes the other numbers and spaces of the domain. No output draws hsl() that CSS does not read.
+    """
+
     match = _COLOR_FUNCTION.fullmatch(text)
-    if match is None:
+    if match is None or _NOT_XML.search(text):
         return False
+    name = match.group(1).lower()
+    hsl = name.startswith("hsl")
     arguments = match.group(2).strip()
-    if "," in arguments:
+    commas = "," in arguments
+    if commas:
         parts = [part.strip() for part in arguments.split(",")]
         if "/" in arguments or len(parts) not in (3, 4):
             return False
@@ -217,10 +239,18 @@ def _is_css_color_function(text: str) -> bool:
         alpha = alpha_text.split() if _slash else []
         if len(channels) != 3 or (_slash and len(alpha) != 1):
             return False
-    first = _CSS_HUE if match.group(1).lower().startswith("hsl") else _CSS_NUMBER_OR_PERCENT
-    return bool(first.fullmatch(channels[0])) and all(
-        _CSS_NUMBER_OR_PERCENT.fullmatch(part) for part in (*channels[1:], *alpha)
+    first, other = (_FLOAT_HUE if hsl else _FLOAT_NUMBER_OR_PERCENT), _FLOAT_NUMBER_OR_PERCENT
+    if not first.fullmatch(channels[0]) or not all(other.fullmatch(part) for part in (*channels[1:], *alpha)):
+        return False
+    percent = [channel.endswith("%") for channel in channels]
+    css_reads = (
+        _NOT_CSS_SPACE.search(match.group(2)) is None
+        and (_CSS_HUE if hsl else _CSS_NUMBER_OR_PERCENT).fullmatch(channels[0]) is not None
+        and all(_CSS_NUMBER_OR_PERCENT.fullmatch(part) for part in (*channels[1:], *alpha))
+        and (not commas or (percent[1] and percent[2] if hsl else len(set(percent)) == 1))
     )
+    cairosvg_reads = commas and (name, len(channels) + len(alpha)) in (("rgb", 3), ("rgba", 4))
+    return css_reads or cairosvg_reads
 
 
 def is_user_color(value: object) -> bool:
@@ -315,6 +345,8 @@ def read_default_color_overrides(user_defined_default_colors: str) -> DataFrame:
                     "keeping built-in value."
                 )
             user_df = user_df[~missing]
+        # The color as the check reads it (``is_user_color``) and the Web import keeps it: without the spaces around it.
+        user_df["color"] = user_df["color"].astype(str).str.strip()
     except FileNotFoundError:
         raise InputFileError(
             f"Override file '{user_defined_default_colors}' not found"
