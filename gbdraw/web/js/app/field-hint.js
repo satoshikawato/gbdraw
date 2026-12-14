@@ -38,8 +38,10 @@
 //   slot's automatic value) stands in for the field's hidden hint, under the
 //   pointer too, while it is shown; once the field holds the focus the cell
 //   hides it and the hint shows. Escape
-//   hides it until the element is left; an Escape pressed in the element goes
-//   no further, one pressed elsewhere goes on to its popup or list. Screen
+//   hides it until the element is left; an Escape pressed in the element whose
+//   own text it shows goes no further, one pressed elsewhere, or in a control
+//   that only holds or describes the texts, goes on to its popup, list or
+//   dialog. Screen
 //   readers read the whole text from the placeholder, the option, the
 //   element's text or the control's description, so the tooltip is
 //   `aria-hidden`.
@@ -306,6 +308,12 @@ const describedCutTexts = (element) => (element.getAttribute('aria-describedby')
   });
 
 /**
+ * A text a holder can show whole (`heldCutTexts`), and whether it is the
+ * holder's own text (`own`) rather than one it holds or describes.
+ * @typedef {{ element: Element, own: boolean }} HeldCutText
+ */
+
+/**
  * The texts a holder shows whole while they are cut: its own text (a field, a
  * select, a `data-cut-text` element) or the `data-cut-text` elements it holds;
  * and, while it holds the keyboard focus, those it describes (`describedCutTexts`). A
@@ -315,16 +323,18 @@ const describedCutTexts = (element) => (element.getAttribute('aria-describedby')
  * field while its hint is hidden), under the pointer too.
  * @param {Element} holder
  * @param {boolean} focus
- * @returns {Element[]}
+ * @returns {HeldCutText[]}
  */
 const heldCutTexts = (holder, focus) => {
   const described = holder instanceof HTMLInputElement || focus ? describedCutTexts(holder) : [];
   const over = holder instanceof HTMLInputElement
     ? described.filter((text) => text.parentElement === holder.parentElement && text.getClientRects().length > 0)
     : [];
+  const own = over.length ? over : (holder.matches(OWN_TEXT) ? [holder] : []);
   return [
-    ...(over.length ? over : (holder.matches(OWN_TEXT) ? [holder] : holder.querySelectorAll('[data-cut-text]'))),
-    ...(focus ? described.filter((text) => !over.includes(text)) : [])
+    ...own.map((element) => ({ element, own: true })),
+    ...[...(own.length ? [] : holder.querySelectorAll('[data-cut-text]')), ...(focus ? described.filter((text) => !over.includes(text)) : [])]
+      .map((element) => ({ element, own: false }))
   ];
 };
 
@@ -351,17 +361,17 @@ export const cutTextHolder = (target, focus = false) => {
  * The whole text the tooltip shows for a holder (`cutTextHolder`), or null
  * while none of its texts is cut: each cut text it holds (`heldCutTexts`), one
  * per line in page order (a Sequence search hit row whose query and record are
- * both cut shows both).
+ * both cut shows both); and whether one of them is the holder's own text.
  * @param {Element} holder
  * @param {boolean} focus
- * @returns {string | null}
+ * @returns {{ text: string, own: boolean } | null}
  */
 const cutText = (holder, focus) => {
-  const texts = heldCutTexts(holder, focus).flatMap((element) => {
+  const texts = heldCutTexts(holder, focus).flatMap(({ element, own }) => {
     const fit = textFit(element);
-    return fit?.cut ? [fit.text] : [];
+    return fit?.cut ? [{ text: fit.text, own }] : [];
   });
-  return texts.length ? texts.join('\n') : null;
+  return texts.length ? { text: texts.map(({ text }) => text).join('\n'), own: texts.some(({ own }) => own) } : null;
 };
 
 // The element under a hovering (not touch) pointer, the element that holds the
@@ -375,8 +385,9 @@ let focusTarget = null;
 let focusedByKeyboard = false;
 /** @type {Element | null} */
 let dismissed = null;
-// The tooltip and the element whose text it shows, while it is shown.
-/** @type {{ element: HTMLDivElement, holder: Element } | null} */
+// The tooltip, the element whose texts it shows, and whether one of them is
+// that element's own text, while it is shown.
+/** @type {{ element: HTMLDivElement, holder: Element, own: boolean } | null} */
 let shown = null;
 
 const hide = () => {
@@ -402,10 +413,11 @@ const showCutText = () => {
       element.setAttribute('role', 'tooltip');
       element.setAttribute('aria-hidden', 'true');
       document.body.append(element);
-      shown = { element, holder };
+      shown = { element, holder, own: whole.own };
     }
     shown.holder = holder;
-    if (shown.element.textContent !== whole) shown.element.textContent = whole;
+    shown.own = whole.own;
+    if (shown.element.textContent !== whole.text) shown.element.textContent = whole.text;
     Object.assign(shown.element.style, placeTooltip(holder.getBoundingClientRect(), shown.element, window.innerWidth));
     return;
   }
@@ -447,11 +459,13 @@ const recheckLater = () => { requestAnimationFrame(showCutText); };
 const onKeyDown = (event) => {
   const key = /** @type {KeyboardEvent} */ (event);
   if (key.key === 'Escape' && !key.isComposing && shown) {
-    // Escape hides the shown tooltip. Pressed in its element, it goes no
-    // further, as a help tip's does; pressed elsewhere (the tooltip shows for
-    // the element under the pointer), it also reaches the popup or list it was
-    // meant for.
-    if (cutTextHolder(event.target, true) === shown.holder) event.stopPropagation();
+    // Escape hides the shown tooltip. Pressed in the element whose own text it
+    // shows (a field's hint, a select's option, a cut text), it goes no
+    // further, as a help tip's does. Pressed elsewhere (the tooltip shows for
+    // the element under the pointer), or in a control whose tooltip shows only
+    // texts it holds or describes (a History row's values, a search field's
+    // status line), it also reaches the popup, list or dialog it was meant for.
+    if (shown.own && cutTextHolder(event.target, true) === shown.holder) event.stopPropagation();
     dismissed = shown.holder;
     hide();
     return;

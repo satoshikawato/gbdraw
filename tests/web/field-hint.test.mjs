@@ -368,6 +368,22 @@ test('a text that a focused control describes after the focus came shows on the 
   texts.delete(name.id);
 });
 
+test('Escape pressed in a control whose tooltip shows only a text it describes hides it and goes on', () => {
+  // A search field's status line, a History row's values: the key is meant for the popup, list or dialog around the
+  // control, which closes with the same press (OV-4014 fix round 8: the compact Editor and the History list).
+  const radio = new FakeRadio();
+  const name = new FakeText('cut-escape-described', 'a-very-long-record-name-that-is-cut:', 100);
+  texts.set(name.id, name);
+  radio.setAttribute('aria-describedby', name.id);
+  listener('focusin')(/** @type {Event} */ (/** @type {unknown} */ ({ target: radio })));
+  const tooltip = appended[appended.length - 1];
+  assert.equal(tooltip.textContent, name.textContent);
+  assert.equal(escapeTo(radio), false);
+  assert.equal(tooltip.removed, true);
+  listener('focusout')(/** @type {Event} */ (/** @type {unknown} */ ({ target: radio })));
+  texts.delete(name.id);
+});
+
 // An element out of the Tab order (tabindex -1) that the focus reaches: a control of a roving tabindex (a drawing tab
 // that is not selected, which the arrow keys focus), or a dialog that takes the focus when it opens. It holds a text
 // within it, marked `data-cut-text`.
