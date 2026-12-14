@@ -145,11 +145,11 @@ nothing states that they are reviewed.
   English does (`tr` İz satırı {rows}), because the code cannot capitalise the
   first letter.
 - Quotes follow the English: a `{name}` that the English key quotes is quoted
-  in the target language's quotes (`ja` 「」, `zh-Hans` “ ”, `zh-Hant` 「」,
-  `ko` ‘ ’, `es` and `pt` “ ”, `fr` « », `id` straight double
-  quotes "…", `vi` “ ”, `th` “ ” with nested ‘ ’);
-  one the English leaves bare stays bare (D-25). English double quotes never
-  appear in `ja` or `zh-*` prose.
+  in the target language's quotes (`ja` 「」, `zh-Hans` “ ”, `zh-Hant` 「」, `ko`
+  ‘ ’, `es` and `pt` “ ”, `fr` « », `id` straight double quotes "…", `ar`
+  straight double quotes "…", `vi` “ ”, `th` “ ” with nested ‘ ’); one the
+  English leaves bare stays bare (D-25). English double quotes never appear
+  in `ja` or `zh-*` prose.
 
 ### 1.4 Words and capitals
 
@@ -2871,11 +2871,21 @@ left to right, and the app isolates each inserted `{value}`. Text uses the syste
   (a line of a file), اطلاعیه (Notice), درباره (About), استناد (citation), مجوز (license).
 - **Kept in English** (Latin letters, no Persian suffix): the §1.1 names, units, DNA, RNA, query,
   subject, seed, E-value, Bitscore, qualifier, locus tag, orthogroup, coortholog, inparalog, syntenic,
-  singleton, GC skew, AT skew, skew, reciprocal best hit, RBH. Each follows its Persian class noun:
-  ترک GC skew، توالی query. qualifier is its own class noun and stands bare as the head of its
-  phrase or as a list item (مقدار qualifier، نام qualifier، qualifier gene؛ «..., qualifier، عبارت
-  باقاعده ...»); کلید precedes it only where the English says key (کلید qualifier for Qualifier key)
-  and in the aria names of a qualifier-key input (Annotation qualifier, Track {id} qualifier).
+  singleton, GC skew, AT skew, skew, reciprocal best hit, RBH. Each term from DNA to RBH follows its
+  Persian class noun: ترک GC skew، توالی query; a unit follows its number (§20.3). A §1.1 name of a
+  program, product, library or browser feature (gbdraw, LOSAT, LOSATN, LOSATP, TLOSATX, BLAST, blastn,
+  Python, Pyodide, WebAssembly, SharedArrayBuffer, Web Workers) is a proper noun and stands as the
+  English writes it (Microsoft 4.1.4: Windows Platform Update را نصب کنید; 4.1.8): bare as subject,
+  object or after a preposition (LOSATN یا TLOSATX را انتخاب کنید، این مرورگر SharedArrayBuffer را
+  ارائه نمی‌دهد، با LOSAT مقایسه می‌کنند). برنامهٔ precedes it only where the English says program
+  (برنامهٔ LOSAT انتخاب‌شده), at the start of a value (§20.3: برنامهٔ LOSAT به‌طور غیرمنتظره متوقف شد)
+  and where it also heads a placeholder (§20.5: برنامهٔ LOSAT یا {program} را نصب کنید); a noun that
+  carries the English sense stays (این نسخهٔ gbdraw for this gbdraw). §20.3 is unchanged for the
+  abbreviations and format names (رابط CLI، فایل GenBank، قالب FASTA). qualifier is its own class noun
+  and stands bare as the head of its phrase or as a list item (مقدار qualifier، نام qualifier،
+  qualifier gene؛ «..., qualifier، عبارت باقاعده ...»); کلید precedes it only where the English says
+  key (کلید qualifier for Qualifier key) and in the aria names of a qualifier-key input (Annotation
+  qualifier, Track {id} qualifier).
 - **Without a class noun**: a BLAST role after به‌عنوان when the sentence already names the sequence or
   file that takes the role (از فایل مرجع به‌عنوان subject استفاده کنید); a command that names neither keeps
   the class noun (استفاده به‌عنوان توالی query). GC skew after محتوای GC و when the two name the computed
@@ -3159,8 +3169,13 @@ Arabic science or software has no word in use, the English word stays in Latin l
 
 - `{name}` is copied verbatim with a space on each side, except next to `( ) : " /` or the edge of the value. No letter
   is glued to it: no article (ال{file}), preposition (ب{name}, ل{record}) or pronoun ({file}ه), because the value may
-  be Latin, a number or Arabic. Give it a class noun that takes the article and the case (الملف {file}, السجل
-  {record}, التسمية "{label}", بالمسار {track}) or use a colon (الصفوف: {count}).
+  be Latin, a number or Arabic. Give it a class noun that carries the case (الملف {file}, السجل {record}, بالمسار
+  {track}) or use a colon (الصفوف: {count}). Quotes follow the English (§1.3, D-25): a `{name}` the English quotes is
+  quoted ("…", as الصف "{used}"); one the English leaves bare stays bare, also when it inserts a translated label,
+  control, section or table name. A value the code inserts in Arabic follows an indefinite class noun in construct
+  (علامة {mark}, جدول {table}, قسم {section}, لون سطر تعريف {label}), never a definite one, after which an indefinite
+  Arabic value reads as the predicate of a sentence (العلامة خط); a definite class noun takes only a value that is
+  Latin, a number or a file name (الملف {file}, الخيار {option} for a CLI option).
 - **Plural shape** (D-09): `Intl.PluralRules('ar')` gives zero (0), one (1), two (2), few (n % 100 in 3..10), many
   (n % 100 in 11..99) and other (100-102, 200, fractions). The `one` key is the text for exactly 1, a string with the
   English one's placeholders. The `other` key is the object {zero, two, few, many, other}; every form holds {count} when the English has one.
