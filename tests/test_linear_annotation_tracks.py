@@ -2570,9 +2570,10 @@ def test_a_later_region_label_request_meets_the_earlier_labels_where_the_next_fi
     assert messages == [] and label_fit_report(drawing) is None
 
 
-def test_a_request_that_moves_feature_labels_off_a_region_label_on_leader_lines_is_made_only_where_its_backing_clears() -> None:
-    """A request that moves feature labels off a region label and leaves it on leader lines of the next figure is
-    made only where that figure's backing test passes there: the next assembly backs the label only then, so a
+def test_a_request_that_leaves_a_region_label_in_place_on_leader_lines_is_made_only_where_its_backing_clears() -> None:
+    """A request that does not move a region label past other region labels and leaves it on leader lines of the
+    next figure (here the requests placed before it moved the feature labels it met off it, so it moves none itself)
+    is made only where that figure's backing test passes there: the next assembly backs the label only then, so a
     request whose backing meets another label's next backing would leave it over that label. Here such a request
     is not made, another way is taken, and every region label reads clear (379.18). Before, the request was made,
     the next figure left the label in conflict with the other's backing, and the figure kept three region labels

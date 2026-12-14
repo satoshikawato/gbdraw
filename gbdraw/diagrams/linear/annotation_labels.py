@@ -737,9 +737,9 @@ def _past_way(
     it (where the next assembly may draw it backed), else by its letters (``_make_way`` with ``past_requests``: met
     where the next assembly draws them, moved to another row or a new one), so the request asks for their rows
     too. Where they cannot clear it, or where it would rest on leader lines whose backing test fails there, the
-    request moves the label only, as before they were measured: the next assembly places it again, and a refused
-    figure leaves the request out. With a label spacing below the backing's pad that move still clears more
-    region labels than leaving the label in place."""
+    request moves the label only, as before they were measured: the next assembly places it again, and the request
+    is kept or left out as any other (a refused figure in which the label is still in conflict leaves it out). With a
+    label spacing below the backing's pad that move still clears more region labels than leaving the label in place."""
 
     past = _past_region_labels(
         label, origin_y, obstacles, gap, above=above, may_back=may_back, record_index=record.record_index
