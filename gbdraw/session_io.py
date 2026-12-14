@@ -6125,8 +6125,7 @@ def _attach_current_web_file_bindings(
     Else it shares a resource of equal bytes only under the name Web Load
     gives that drawing's reference to it in ``payload`` and the Sessions
     ``named_by`` (a Session saved again)
-    (:func:`gbdraw.session_migration.held_resource_names`, D-44, D-48, D-53),
-    or its copy's name after those.
+    (:func:`gbdraw.session_migration.held_resource_names`, D-44, D-48, D-53).
     """
 
     from .session_resources import SessionResourceTable

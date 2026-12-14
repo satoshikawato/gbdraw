@@ -456,10 +456,14 @@ def _derive_selected(
     ) if target_mode == "circular" and len(records) > 1 else None
     if defaults:
         # The mode's defaults draw the records: nothing of the source to adapt or to leave behind.
+        # A kept file keeps the name it was given as (the request's file_names, OV-4124).
         request: DiagramRequest = (
-            LinearDiagramRequest(records=records)
+            LinearDiagramRequest(records=records, file_names=source.file_names)
             if target_mode == "linear"
-            else CircularDiagramRequest(records=records, layout=layout, grouping="single" if layout is None else "grid")
+            else CircularDiagramRequest(
+                records=records, layout=layout, grouping="single" if layout is None else "grid",
+                file_names=source.file_names,
+            )
         )
         # The uploaded comparison and ring tables are not copied either, and are listed (PD-OI-090 (4)).
         tables = tuple(NotCarried(kind, source_mode) for kind, _count in _uploaded_tables(source.options))
@@ -640,6 +644,7 @@ def derive_from_source(
             options=LinearDiagramOptions(**values),
             output=output,
             layout=derived.layout if isinstance(derived.layout, LinearMultiRecordOptions) else None,
+            file_names=source.file_names,
         )
     else:
         if isinstance(options, CircularDiagramOptions):
@@ -659,6 +664,7 @@ def derive_from_source(
             options=CircularDiagramOptions(**values),
             output=output,
             layout=derived.layout if isinstance(derived.layout, CircularMultiRecordOptions) else None,
+            file_names=source.file_names,
         )
     return RegionRequest(request=request, mode=target_mode, adaptation=adaptation, not_carried=tuple(dropped))
 

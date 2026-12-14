@@ -324,18 +324,12 @@ class DepthTrackInput:
                 ),
             )
         self._check_series_settings()
-        given = self.file_names
-        if given is not None and (
-            not isinstance(given, Mapping)
-            or not all(isinstance(path, str) and isinstance(name, str) for path, name in given.items())
-        ):
-            raise ValidationError("DepthTrackInput.file_names must map source paths to file names.")
-        given_by_key = {} if given is None else {_source_path_key(path): name for path, name in given.items()}
+        given_by_key = checked_file_names(self.file_names, where="DepthTrackInput.file_names")
         sources = self.source if isinstance(self.source, tuple) else (self.source,)
         names = {
             key: given_by_key.get(key, Path(item).name)
             for item in sources if isinstance(item, (str, Path))
-            for key in (_source_path_key(item),)
+            for key in (source_path_key(item),)
         }
         # Every surface makes the track with the names it has (D-36), and every copy of the track (dataclasses.replace)
         # carries them by path, so read_format reads a kept file by the same name again (D-48) and a new file by its
@@ -356,7 +350,7 @@ class DepthTrackInput:
         the file under it, so the saved request reads as this track does."""
 
         assert self.file_names is not None
-        return self.file_names[_source_path_key(path)]
+        return self.file_names[source_path_key(path)]
 
     def _check_series_settings(self) -> None:
         """Refuse a format, aggregate or style that is not one of its kind, a baseline or range bound that is not
@@ -378,11 +372,24 @@ class DepthTrackInput:
             raise ValidationError("DepthTrackInput.unit must be a string (empty for no unit).")
 
 
-def _source_path_key(path: str | Path) -> str:
-    """The key of a source path in :attr:`DepthTrackInput.file_names`: the same file given as text or as a ``Path``
-    is one key."""
+def source_path_key(path: str | Path) -> str:
+    """The key of a source path in a ``file_names`` map (:attr:`DepthTrackInput.file_names`, a request's
+    ``file_names``): the same file given as text or as a ``Path`` is one key."""
 
     return str(Path(path))
+
+
+def checked_file_names(given: object, *, where: str) -> dict[str, str]:
+    """``given``, a ``file_names`` map (None: empty) of source path to the name that file was given as, by
+    :func:`source_path_key`; anything else is refused with a message naming ``where``."""
+
+    if given is None:
+        return {}
+    if not isinstance(given, Mapping) or not all(
+        isinstance(path, str) and isinstance(name, str) for path, name in given.items()
+    ):
+        raise ValidationError(f"{where} must map source paths to file names.")
+    return {source_path_key(path): name for path, name in given.items()}
 
 
 class DepthSeriesSettings(TypedDict, total=False):

@@ -1053,6 +1053,7 @@ class CircularBatchRequestPlan:
                 else item_options,
                 output=output,
                 grouping="single",
+                file_names=self.request.file_names,
             )
             plans.append(
                 CircularRequestPlan(

@@ -186,6 +186,7 @@ from .api.options import (
     LosatSearchOptions,
     _invalid_input,
     losatp_analysis_mode,
+    source_path_key,
 )
 from .comparisons.losat_runtime import AUTOMATIC_LOSAT_BIN
 from .api.requests import (
@@ -846,7 +847,7 @@ def _encode_canonical_request(
 
     from gbdraw.session_resources import SessionResourceTable
 
-    resources = (table if table is not None else SessionResourceTable()).request()
+    resources = (table if table is not None else SessionResourceTable()).request(file_names=request.file_names)
     mode: Literal["circular", "linear"] = (
         "circular"
         if isinstance(request, (CircularDiagramRequest, CircularBatchRequest))
@@ -990,6 +991,8 @@ def _decode_canonical_request(
         )
 
     names = _resource_file_names(resource_paths, resource_names or {})
+    # Every path input of the request keeps the name its file was given as (the request's file_names, OV-4124).
+    file_names = {source_path_key(path): names[resource_id] for resource_id, path in resource_paths.items()}
     raw_records = top["records"]
     if not isinstance(raw_records, list) or not raw_records:
         raise CanonicalRequestDecodingError(
@@ -1069,6 +1072,7 @@ def _decode_canonical_request(
             layout=linear_layout,
             similarity_alignment=similarity_alignment,
             output=output,
+            file_names=file_names,
         )
         if legacy_similarity_alignment is not None:
             _with_legacy_similarity_alignment(
@@ -1094,6 +1098,7 @@ def _decode_canonical_request(
                 output_directory=output_directory,
                 record_count=len(records),
             ),
+            file_names=file_names,
         )
     output = _decode_output(top["output"], output_directory=output_directory)
     return CircularDiagramRequest(
@@ -1102,6 +1107,7 @@ def _decode_canonical_request(
         layout=layout,
         output=output,
         grouping=grouping,
+        file_names=file_names,
     )
 
 
@@ -1455,11 +1461,11 @@ def _encode_records(
                 source_payload[field] = resources.add_bytes(
                     f"record-{first}-{kind}",
                     kind=kind,
-                    name=Path(path).name,
+                    name=resources.given_name(path),
                     # As the file holds them: a gzip input stays gzip in the Session file.
                     content=Path(path).read_bytes(),
                     # The file's own bytes, read by its name (D-47).
-                    file_name=Path(path).name,
+                    file_name=resources.given_name(path),
                 )
             ids = [origins[position].source_record_id for position in members]
             record_indexes = [origins[position].source_record_index for position in members]
@@ -1537,7 +1543,7 @@ def _genbank_resource(
 ) -> dict[str, Any]:
     """A GenBank resource of in-memory records, named after their one source file when they have one."""
 
-    name = Path(paths[0]).name if len(paths) == 1 and Path(paths[0]).name else f"record-{index}.gbk"
+    name = resources.given_name(paths[0]) if len(paths) == 1 and Path(paths[0]).name else f"record-{index}.gbk"
     return {"kind": "genbank", "resourceId": resources.add_bytes(
         f"record-{index}-genbank", kind="genbank", name=name, content=_genbank_bytes(records, index=index),
     )}
@@ -4630,7 +4636,7 @@ def _nucleotide_blast_resource(
         ) from exc
     content = reverse_endpoint_table_text(text, frames[0], frames[1])
     return resources.add_bytes(
-        resource_id, kind="nucleotide-blast", name=source.name, content=content.encode("utf-8")
+        resource_id, kind="nucleotide-blast", name=resources.given_name(source), content=content.encode("utf-8")
     )
 
 

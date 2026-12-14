@@ -1737,9 +1737,10 @@ def replace_drawing_request(
     dropped, unless ``keep_result`` (the request draws the same figure).
     A file the request reads, under the name Web Load gives this drawing's
     reference to a held resource of equal bytes (its own Web file binding
-    name, else its original or stored name, or the name of the copy a replay
-    reads), keeps that resource's ID; a file under another name takes a
-    resource of its own (D-53).
+    name, else its original or stored name; a replayed request names each
+    copy so, by its ``file_names``), keeps that resource's ID; a file under
+    another name, the name of a replay's copy included, takes a resource of
+    its own (D-53, OV-4124).
     """
 
     if document.version < DRAWINGS_SESSION_MIN_VERSION:
