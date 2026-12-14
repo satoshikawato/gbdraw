@@ -3589,6 +3589,7 @@ export const requestLegendEditLeaves = (state, drawing) => {
     dormantLegendEntries: drawing.dormantLegendEntries.value,
     originalLegendOrder: inventory,
     pythonRowKeys: pythonLegendRowKeys(inventory, results),
+    orderEdited: drawing.legendOrderEdited.value,
     rules: drawing.manualSpecificRules,
     results: drawingDrawnResults(state, drawing, requestDrawingMode(drawing), pythonRowsOfResults(results)),
     canvasPadding: drawing.canvasPadding

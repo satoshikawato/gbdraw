@@ -80,6 +80,7 @@ const setup = (evaluate = evaluatePythonRules, { createHistory = null, linear = 
   let lastTypeRowsTakenOver = null;
   let lastRowSources = null;
   let lastDefaultRowOf = null;
+  let lastLegendOrder = null;
   let openTransaction = null;
   const legendApplies = [];
   let rerenders = 0;
@@ -96,8 +97,9 @@ const setup = (evaluate = evaluatePythonRules, { createHistory = null, linear = 
   const actions = createFeatureRuleActions({ref:value=>({value}),computed:get=>({get value(){return get();}}),state: view, ...ruleOwnerPorts(preparation),
     runUndoableCheckpoint: history?.runUndoableCheckpoint || transact('checkpoint'),
     runUndoable: history?.runUndoable || transact('intent'),
-    prepareFileLegendEntries: async (intents, {isCurrent,ownedKeys: owned,rekeyed,typeRowsTakenOver,rowSources,defaultRowOf}) => {
+    prepareFileLegendEntries: async (intents, {isCurrent,ownedKeys: owned,rekeyed,typeRowsTakenOver,rowSources,defaultRowOf,legendOrder}) => {
     ownedKeys=owned;
+    lastLegendOrder=legendOrder ?? null;
     lastRekeyed=rekeyed;
     lastTypeRowsTakenOver=typeRowsTakenOver;
     lastRowSources=rowSources;
@@ -114,7 +116,7 @@ const setup = (evaluate = evaluatePythonRules, { createHistory = null, linear = 
   // `state` already has its drawing store, which a test may have made per mode.
   moveLegendRecords: (...args) => createLegendManager({ state, commitLegendRowRules: () => true }).moveLegendRecords(...args),
   projectPaletteAndRules:()=>true, ports:{requestAutomaticRerender:()=>{rerenders+=1;return true;}}, nextTick:async()=>{}, watch, ...options});
-  return {state,view,actions,history,preparation,transactions,transactionScopes,legendApplies, setLegendPreparation: fn => {prepareLegend=fn;}, ownedKeys:()=>ownedKeys, rekeyed:()=>lastRekeyed, typeRowsTakenOver:()=>lastTypeRowsTakenOver, rowSources:()=>lastRowSources, defaultRowOf:()=>lastDefaultRowOf, rerenders:()=>rerenders, setRerendering};
+  return {state,view,actions,history,preparation,transactions,transactionScopes,legendApplies, setLegendPreparation: fn => {prepareLegend=fn;}, ownedKeys:()=>ownedKeys, rekeyed:()=>lastRekeyed, typeRowsTakenOver:()=>lastTypeRowsTakenOver, rowSources:()=>lastRowSources, defaultRowOf:()=>lastDefaultRowOf, legendOrder:()=>lastLegendOrder, rerenders:()=>rerenders, setRerendering};
 };
 // Waits until a held Legend preparation has started (`ready`). A commit that
 // ends or throws before its Legend step fails the test at once instead of
@@ -831,7 +833,7 @@ const typeRowCommit = async ({ edit, commit = [], ...result }) => {
   // makes the commit prepare once more, and that second answer is not the one to read.
   s.setLegendPreparation(async (intents) => {
     if (live) return;
-    const prepared = await legend.prepareFileLegendEntries(intents, { ownedKeys: s.ownedKeys(), rekeyed: s.rekeyed(), typeRowsTakenOver: s.typeRowsTakenOver(), rowSources: s.rowSources(), defaultRowOf: s.defaultRowOf() });
+    const prepared = await legend.prepareFileLegendEntries(intents, { ownedKeys: s.ownedKeys(), rekeyed: s.rekeyed(), typeRowsTakenOver: s.typeRowsTakenOver(), rowSources: s.rowSources(), defaultRowOf: s.defaultRowOf(), legendOrder: s.legendOrder() });
     prepared.apply();
     const drawing = s.view.activeDrawing();
     live = {
@@ -844,7 +846,7 @@ const typeRowCommit = async ({ edit, commit = [], ...result }) => {
   assert.equal(await s.actions.commitSpecificRules(edit, ...commit), true);
   return live;
 };
-const BEFORE_A = [['other proteins', '#54bcf8'], ['tRNA [#ff0000]', '#ff0000'], ['tRNA', '#e6194b']];
+const BEFORE_A = [['tRNA [#ff0000]', '#ff0000'], ['other proteins', '#54bcf8'], ['tRNA', '#e6194b']];
 const JOINED = [['tRNA [#ff0000]', '#ff0000'], ['tRNA [#e6194b]', '#e6194b']];
 // OV-4040: Generate draws the new rule in the palette tRNA row's color as "tRNA [#e6194b]" and retires the
 // row "tRNA"; the records of that row go to the new key.
@@ -870,7 +872,7 @@ test('a rule of the type color value in its type row\'s name commits as the same
   assert.deepEqual(byPalette, byHex);
   // Feature b takes no rule here, so "other proteins" stays; the rule takes every tRNA feature, so the commit takes
   // the type row "tRNA" and lists the rule's row "tRNA [#e6194b]" in its place.
-  assert.deepEqual(byHex.keys, ['other proteins', 'tRNA [#ff0000]', 'tRNA [#e6194b]']);
+  assert.deepEqual(byHex.keys, ['tRNA [#ff0000]', 'other proteins', 'tRNA [#e6194b]']);
   assert.deepEqual(byHex.intents.map((intent) => [intent.caption, intent.color]), [['tRNA [#ff0000]', '#ff0000'], ['tRNA [#e6194b]', '#e6194b']]);
   assert.equal(byPalette.intents.some((intent) => intent.color === TYPE_COLOR_VALUE), false, 'an intent is in the applied color');
 });
@@ -938,8 +940,9 @@ test('adding a rule that takes a type row\'s features re-keys another rule\'s ro
 });
 // OV-1486 (PD-OI-063): removing the only captioned CDS rule from a sorted Legend gives the CDS type its own row back
 // ("other proteins" becomes "CDS"). The type still draws a row, so the commit does not take its listed row: the row
-// stays listed with its records, so the sorted order stays edited and Generate replays it. The returning "CDS" row
-// follows the listed rows, as Python ignores a listed key it does not draw.
+// stays listed in its sorted place with its records. The commit leaves the record of the user's order as the Sort
+// wrote it (this case starts without one; the browser case of OV-1486 sorts first). The returning "CDS" row follows the
+// listed rows, as Python ignores a listed key it does not draw.
 test('removing a rule keeps the listed row of the type it gives back in a sorted Legend (OV-1486)', async () => {
   const alphaRule = { feat: 'CDS', qual: 'gene', val: '^a$', color: '#ff0000', cap: 'alpha' };
   const live = await typeRowCommit({
@@ -947,7 +950,7 @@ test('removing a rule keeps the listed row of the type it gives back in a sorted
     features: [fa, fb, ft], rules: [alphaRule], edit: (current) => current.filter((rule) => rule.cap !== 'alpha'), strokeOn: 'other proteins'
   });
   assert.equal(live.owned.includes('other proteins'), false, 'the commit does not take the CDS type\'s row');
-  assert.deepEqual(live.keys, ['tRNA', 'other proteins'], 'the CDS type\'s row stays listed, so the sorted order stays edited');
+  assert.deepEqual(live.keys, ['tRNA', 'other proteins'], 'the CDS type\'s row stays listed in its sorted place');
   assert.deepEqual({ ...live.strokes['other proteins'] }, STROKE, 'and its records');
 });
 // OV-4130: a deletion hides a row by its key. With the type row "tRNA" deleted, adding rule H gives rule G's row
@@ -1021,7 +1024,7 @@ const recolorBlueRed = (current) => current.map((rule) => (rule.color === '#0000
 test('a rule edit that joins a deleted rule row and a listed one keeps the joined row listed', async () => {
   const live = await typeRowCommit({ ...ALPHA_JOIN, edit: recolorBlueRed });
   assert.deepEqual(live.rekeyed, [['alpha [#ff0000]', 'alpha']], 'the deleted row\'s rules are drawn under "alpha"');
-  assert.deepEqual(live.keys, ['tRNA', 'alpha'], 'the Legend keys of `gbdraw circular`: the joined row is listed');
+  assert.deepEqual(live.keys, ['alpha', 'tRNA'], 'the Legend keys of `gbdraw circular`: the joined row is listed');
   assert.deepEqual(live.deleted, [], 'and the deletion of the row it joined goes');
 });
 test('Undo of a rule edit that joins a deleted rule row and a listed one deletes the row again', () => withDocument(async () => {
@@ -1045,7 +1048,8 @@ test('Undo of a rule edit that joins a deleted rule row and a listed one deletes
   legend = await typeRowState(s, ALPHA_JOIN);
   await s.history.initializeIntentBaseline();
   assert.equal(await s.actions.commitSpecificRules(recolorBlueRed), true);
-  assert.deepEqual(s.state.legendEntries.value.map(legendEntryKey), ['tRNA', 'alpha']);
+  // In the default order the joined row takes the place Generate draws it in (OV-4137).
+  assert.deepEqual(s.state.legendEntries.value.map(legendEntryKey), ['alpha', 'tRNA']);
   assert.deepEqual(s.state.deletedLegendEntries.value.map(legendEntryKey), []);
   await s.history.undo();
   assert.deepEqual(s.state.manualSpecificRules.map((rule) => rule.color), ['#ff0000', '#0000ff']);
@@ -1579,7 +1583,8 @@ test('a whole-row Legend rename asks no rerender, an appended or partial one ask
     ['one type', [tagRule('A', 'delta'), tagRule('B', 'beta')], [ruleRow(1), ruleRow(0), 'other proteins'], ['beta', 'delta', 'other proteins'], null],
     ['two types', [trnaRule, tagRule('B', 'beta')], [ruleRow(1), ruleRow(0, 'tRNA')], ['beta', 'delta'], null],
     ['Keep both', [tagRule('A', 'delta'), tagRule('B', 'beta')], [ruleRow(0), ruleRow(1)], null, { name: 'delta', color: '#112233', at: 'beta' }],
-    ['no answer', [tagRule('A', 'delta'), tagRule('B', 'beta')], null, null, null]
+    // With no answer, in the default order, the rows Generate draws from the next table (OV-4137).
+    ['no answer', [tagRule('A', 'delta'), tagRule('B', 'beta')], null, ['delta', 'beta'], null]
   ]) {
     state.manualSpecificRules.splice(0, state.manualSpecificRules.length, tagRule('A', 'beta'), tagRule('B', 'beta'));
     state.legendEntries.value = [{ caption: 'beta', color: '#112233' }];
@@ -2530,7 +2535,7 @@ test('a rule commit keeps a shown rule row while another rule\'s match is not kn
   let live = null;
   s.setLegendPreparation(async (intents) => {
     if (live) return;
-    const prepared = await legend.prepareFileLegendEntries(intents, { ownedKeys: s.ownedKeys(), rekeyed: s.rekeyed(), typeRowsTakenOver: s.typeRowsTakenOver(), rowSources: s.rowSources(), defaultRowOf: s.defaultRowOf() });
+    const prepared = await legend.prepareFileLegendEntries(intents, { ownedKeys: s.ownedKeys(), rekeyed: s.rekeyed(), typeRowsTakenOver: s.typeRowsTakenOver(), rowSources: s.rowSources(), defaultRowOf: s.defaultRowOf(), legendOrder: s.legendOrder() });
     prepared.apply();
     const drawing = s.view.activeDrawing();
     live = {
@@ -2723,14 +2728,15 @@ test('the Legend item popup of a type row a rule shares names the default color 
 });
 // The rows of one drawer keep their result: a type's own row sets the type's default color, a rule row and a row of
 // several rules revise their rules; no Legend color, one History step, and Undo restores every drawer. (The Legend
-// panel's color of a row without rules stays a Legend color of the row, as before.)
+// panel's color of a row without rules stays a Legend color of the row, as before.) The rows are listed in the
+// default order, the order Generate draws them in.
 const alphaND1 = { feat: 'CDS', qual: 'gene', val: '^ND1$', color: '#ff0000', cap: 'alpha' };
 const ONE_DRAWER_ROWS = [
   ['a type\'s own row', { rows: [['tRNA', '#e8b441'], ['other proteins', '#54bcf8']], features: [trnaF, nd1], clicked: trnaF },
     { palette: { tRNA: '#123456', CDS: '#54bcf8' }, rules: [] }],
-  ['a rule row', { rows: [['alpha', '#ff0000'], ['other proteins', '#54bcf8'], ['tRNA', '#e8b441']], features: [trnaF, nd1, cox1],
+  ['a rule row', { rows: [['tRNA', '#e8b441'], ['alpha', '#ff0000'], ['other proteins', '#54bcf8']], features: [trnaF, nd1, cox1],
     rules: [alphaND1], clicked: nd1, key: 'alpha' }, { palette: { tRNA: '#e8b441', CDS: '#54bcf8' }, rules: [['^ND1$', '#123456', 'alpha']] }],
-  ['a row of several rules', { rows: [['alpha', '#ff0000'], ['tRNA', '#e8b441']], features: [trnaF, nd1, cox1],
+  ['a row of several rules', { rows: [['tRNA', '#e8b441'], ['alpha', '#ff0000']], features: [trnaF, nd1, cox1],
     rules: [alphaND1, { ...alphaND1, val: '^COX1$' }], clicked: nd1, key: 'alpha' },
   { palette: { tRNA: '#e8b441', CDS: '#54bcf8' }, rules: [['^ND1$', '#123456', 'alpha'], ['^COX1$', '#123456', 'alpha']] }]
 ];
@@ -2868,3 +2874,125 @@ for (const route of ['popup', 'scope', 'legend']) {
     assert.deepEqual(undone, before, 'Undo restores the rules');
   });
 }
+
+// ---- OV-4134, OV-4136, OV-4137: the Legend order a rule commit leaves, and the row order Generate sends ----
+// The user's order is the recorded flag the order acts write (`legendOrderEdited`); a commit with no answer from
+// Python places its added rows, in the default order, where Python's rows of the next rule table put them.
+const { legendEditConfigLeaves } = await import('../../gbdraw/web/js/services/legend-draft-rows.js');
+const fr = { type: 'rRNA', svg_id: 'r', fill_color: '#2ca02c', qualifiers: { gene: ['r'] } };
+const ORDER_PALETTE = { CDS: '#54bcf8', tRNA: '#e6194b', rRNA: '#2ca02c' };
+const ROWS3 = [['tRNA', '#e6194b'], ['rRNA', '#2ca02c'], ['CDS', '#54bcf8']];
+const NO_PAD = { top: 0, right: 0, bottom: 0, left: 0 };
+// No rules reach the leaves below, so no Result's features are read.
+const NO_RESULTS = { renderedFeaturesByResult: [[]], palette: {} };
+// The Legend `listed` in the order an order act left (`edited`, the flag it wrote), a rule commit `edit` with no
+// answer from Python, and what the commit leaves: the list, the flag, and the row order a request then sends.
+const orderCommit = async ({ rows, features, listed, edited, edit, inventory = null, palette = ORDER_PALETTE }) => {
+  const s = setup();
+  const legend = await typeRowState(s, { rows, features, rules: [], listed, palette, strokeOn: rows[0][0] });
+  if (inventory) s.state.originalLegendOrder.value = [...inventory];
+  s.view.activeDrawing().legendOrderEdited.value = edited;
+  let live = null;
+  s.setLegendPreparation(async (intents) => {
+    if (live) return;
+    const prepared = await legend.prepareFileLegendEntries(intents, {
+      ownedKeys: s.ownedKeys(), rekeyed: s.rekeyed(), typeRowsTakenOver: s.typeRowsTakenOver(), rowSources: s.rowSources(),
+      defaultRowOf: s.defaultRowOf(), legendOrder: s.legendOrder()
+    });
+    prepared.apply();
+    const drawing = s.view.activeDrawing();
+    const entries = drawing.legendEntries.value;
+    const listedAfter = entries.map(legendEntryKey);
+    live = {
+      listed: listedAfter, edited: drawing.legendOrderEdited.value,
+      // The request after the redraw, which draws every listed row: Python's rows are the listed ones.
+      rowOrder: legendEditConfigLeaves({
+        rules: [], results: NO_RESULTS, canvasPadding: NO_PAD, pythonRowKeys: listedAfter, orderEdited: drawing.legendOrderEdited.value,
+        legendEntries: entries, deletedLegendEntries: drawing.deletedLegendEntries.value,
+        dormantLegendEntries: drawing.dormantLegendEntries.value, originalLegendOrder: [...s.state.originalLegendOrder.value]
+      })['objects.legends.row_order'] ?? null
+    };
+  });
+  assert.equal(await s.actions.commitSpecificRules(edit), true);
+  return live;
+};
+const alphaOnA = { feat: 'CDS', qual: 'gene', val: '^a$', color: '#ff0000', cap: 'alpha' };
+const xOnTrna = { feat: 'tRNA', qual: 'gene', val: '^t$', color: '#00aa00', cap: 'x' };
+for (const [name, input, expected] of [
+  ['P-A (OV-4136): after a Move of CDS to the top, a rule on one CDS keeps the user\'s order',
+    { rows: ROWS3, features: [ft, fr, fa, fb], listed: ['CDS', 'tRNA', 'rRNA'], edited: true, edit: (c) => [...c, alphaOnA] },
+    { listed: ['tRNA', 'rRNA', 'alpha'], edited: true, rowOrder: ['tRNA', 'rRNA', 'alpha'] }],
+  ['P-B (OV-4136): after a Move of tRNA to the bottom, a rule on every tRNA adds its row last, and Generate keeps it there',
+    { rows: ROWS3, features: [ft, fr, fa, fb], listed: ['rRNA', 'CDS', 'tRNA'], edited: true, edit: (c) => [...c, xOnTrna] },
+    { listed: ['rRNA', 'CDS', 'x'], edited: true, rowOrder: ['rRNA', 'CDS', 'x'] }],
+  ['P-C (OV-4136): a Sort Z to A stays the user\'s order when a rule takes one of its rows',
+    { rows: [['CDS', '#54bcf8'], ['tRNA', '#e6194b']], features: [fa, fb, ft], listed: ['tRNA', 'CDS'], edited: true, edit: (c) => [...c, alphaOnA] },
+    { listed: ['tRNA', 'alpha'], edited: true, rowOrder: ['tRNA', 'alpha'] }],
+  ['P-D (OV-4137): in the default order a rule\'s row takes the place Generate draws it in',
+    { rows: ROWS3, features: [ft, fr, fa, fb], listed: ['tRNA', 'rRNA', 'CDS'], edited: false, edit: (c) => [...c, xOnTrna] },
+    { listed: ['x', 'rRNA', 'CDS'], edited: false, rowOrder: null }],
+  ['P-E: in the default order a row Generate draws last is added last',
+    { rows: ROWS3, features: [ft, fr, fa, fb], listed: ['tRNA', 'rRNA', 'CDS'], edited: false, edit: (c) => [...c, alphaOnA] },
+    { listed: ['tRNA', 'rRNA', 'alpha'], edited: false, rowOrder: null }],
+  ['OV-4134: a rule committed again after Clear All, with no Move, goes before the GC rows and sends no row order',
+    { rows: [...ROWS3, ['GC content', '#888888']], features: [ft, fr, fa, fb], listed: ['tRNA', 'rRNA', 'CDS', 'GC content'],
+      inventory: ['tRNA', 'rRNA', 'CDS', 'alpha', 'GC content'], edited: false, edit: (c) => [...c, alphaOnA] },
+    { listed: ['tRNA', 'rRNA', 'alpha', 'GC content'], edited: false, rowOrder: null }]
+]) {
+  test(`the Legend order a rule commit leaves: ${name}`, async () => {
+    assert.deepEqual(await orderCommit(input), expected);
+  });
+}
+// Owner 2026-10-30: a Keep both row stays right after its target row, the row of its new name. That place is the
+// user's order: the commit records it in its History step, so the automatic redraw replays it, Generate sends it as
+// the row order, and Undo and Redo keep it. This holds when the target is the last ranked row too (OV-4244), where
+// "right after it" is also last in the default order but Python draws a new rule row first.
+for (const [name, target] of [
+  ['a row Keep both splits off stays right after its target row in the request, after Undo and after Redo', 'rRNA'],
+  ['OV-4244: a row Keep both splits off the last ranked row stays right after it in the request, after Undo and after Redo', 'CDS']
+]) test(name, () => withDocument(async () => {
+  const fu = { type: 'tRNA', svg_id: 'u', fill_color: '#e6194b', qualifiers: { gene: ['u'] } };
+  let legend = null;
+  /** @param {Record<string, any>} state */
+  const snapshot = (state) => () => structuredClone({
+    rules: state.manualSpecificRules, entries: state.legendEntries.value, edited: state.legendOrderEdited.value
+  });
+  /** @param {Record<string, any>} state */
+  const restore = (state) => ({ rules, entries, edited }) => {
+    state.manualSpecificRules.splice(0, Infinity, ...structuredClone(rules));
+    state.legendEntries.value = structuredClone(entries);
+    state.legendOrderEdited.value = edited;
+  };
+  const s = setup(undefined, {
+    createHistory: (state) => createHistoryManager({
+      buildIntent: snapshot(state), applyIntent: restore(state), buildCheckpoint: snapshot(state), applyCheckpoint: restore(state)
+    }),
+    prepareFileLegendEntries: (...args) => legend.prepareFileLegendEntries(...args)
+  });
+  legend = await typeRowState(s, { rows: ROWS3, features: [ft, fu, fr, fa, fb], rules: [], strokeOn: 'tRNA', palette: ORDER_PALETTE });
+  await s.history.initializeIntentBaseline();
+  const drawing = s.view.activeDrawing();
+  // What the Legend name edit of one tRNA feature named `target`, with Keep both, passes (color-actions.js).
+  const keepBoth = { feat: 'tRNA', qual: 'gene', val: '^t$', color: '#e6194b', cap: target };
+  assert.equal(await s.actions.commitSpecificRules((current) => [...current, keepBoth], 'Rename legend item',
+    { legendPlacement: { name: target, color: '#e6194b', at: target } }), true);
+  const live = () => {
+    const listed = drawing.legendEntries.value.map(legendEntryKey);
+    return {
+      listed, edited: drawing.legendOrderEdited.value,
+      rowOrder: legendEditConfigLeaves({
+        rules: [], results: NO_RESULTS, canvasPadding: NO_PAD, pythonRowKeys: listed, orderEdited: drawing.legendOrderEdited.value,
+        legendEntries: drawing.legendEntries.value, deletedLegendEntries: drawing.deletedLegendEntries.value,
+        dormantLegendEntries: drawing.dormantLegendEntries.value, originalLegendOrder: [...s.state.originalLegendOrder.value]
+      })['objects.legends.row_order'] ?? null
+    };
+  };
+  const placed = live();
+  assert.equal(placed.listed.indexOf(`${target} [#e6194b]`), placed.listed.indexOf(target) + 1, `the split row goes right after "${target}"`);
+  assert.deepEqual(placed, { listed: placed.listed, edited: true, rowOrder: placed.listed },
+    'the commit records the order as the user\'s own, and a request sends it');
+  await s.history.undo();
+  assert.deepEqual(live(), { listed: ['tRNA', 'rRNA', 'CDS'], edited: false, rowOrder: null }, 'Undo gives back the default order');
+  await s.history.redo();
+  assert.deepEqual(live(), placed, 'Redo gives back the split row after its target, recorded as the user\'s order');
+}));

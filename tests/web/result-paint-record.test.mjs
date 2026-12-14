@@ -330,9 +330,9 @@ test('a Generate names the paint it drew as its request is built', () => {
   const drawing = {
     manualSpecificRules: [], featureColorOverrides: { k: { color: '#111111' }, gone: { color: '#222222' } }, legendColorOverrides: {},
     featureOverrides: {}, featureVisibilityManualRules: [], featureStrokeOverrides: {}, legendStrokeOverrides: {},
-    deletedLegendEntries: { value: [] }, labelTextBulkOverrides: {}, legendEntries: { value: [] }
+    deletedLegendEntries: { value: [] }, labelTextBulkOverrides: {}, legendEntries: { value: [] }, legendOrderEdited: { value: false }
   };
-  const request = requestPaintOf(drawing, Object.freeze({ name: 'request', colors: { CDS: '#abcdef' } }), { value: [] });
+  const request = requestPaintOf(drawing, Object.freeze({ name: 'request', colors: { CDS: '#abcdef' } }));
   assert.equal(request.palette.name, 'request');
   assert.deepEqual(request.bound.colors[0], { CDS: '#abcdef' }, 'the palette of the request, not the one shown when it binds');
   drawing.featureColorOverrides = {};

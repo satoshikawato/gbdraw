@@ -437,6 +437,21 @@ Session 46-50 writer wrote them, so a Session 46-50 slice that holds one is refu
 a `setting-replaced` row. Python's step of a Session 27-44 through the Session 50 layout writes none of them
 (`mode_slice_of_version`), so the drawing takes their defaults. The rows Sessions 48-50 added carry no `since` yet.
 
+Session 51 also records whether the user put a drawing's Legend rows in an order of their own, in
+`editorState.legend.orderEdited` of the drawing's slice (a boolean; registry row `since` 51). The Web's order acts
+write it: Move and Sort A-Z or Z-A write whether the new order differs from the Result's default order, and Default
+order writes `false`. Keep both, which lists the row a feature's new Legend name splits off right after the row of
+that name, writes `true`: that place is the user's even where the default order lists the row there too, as Python
+draws a new rule row first (OV-4244). Before, the Web read this from the rows each time it needed it, comparing them
+with the Result's Legend inventory, so a rule commit that added a row away from its default place read as an edited order (OV-4134), and
+a Move followed by a rule commit could read as none (OV-4136). A Session without the key (Sessions 27-50, a Session 51
+written before this change, and every command line and Python API Session) reads it once at Load from its rows as
+before: whether the listed rows differ from the default order of the saved inventory (`savedResultEdits` in
+`services/config.js`). A Session 46-50 slice that holds it is refused by Python and loaded by the Web without it, with
+a `session-field-dropped` row (the Session contract's band of those versions has no such field). A value that is not a
+boolean is read as absent and listed in the Load dialog. Python reads nothing of it. The version does not change
+(Session 51 has not reached `main`). Fixture: `tests/fixtures/sessions/HmmtDNA-legend-order-edited.v51-web.gbdraw`.
+
 Session 51 also stops saving a color with the rows Python draws in `editorState.legend.entries`: an entry keeps
 `color` only for an editor row (a row not in `originalOrder`); a row of Python's has none, since `originalColors`
 holds its swatch and `colorOverrides` its user Legend color. Load reads an entry without `color`, and discards the

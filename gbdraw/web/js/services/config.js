@@ -220,7 +220,7 @@ import { normalizeAnnotationSets } from './annotation-state.js';
 import {
   applySpecificRuleProvenance, resultLegendRowContexts, savedFeatureColorEdits, savedResetTypeColors, savedRuleRowRekeys, savedSpecificRules
 } from './specific-color-rules.js';
-import { recordedLegendColor, rekeyLegendRecords } from './legend-svg.js';
+import { isLegendOrderEdited, recordedLegendColor, rekeyLegendRecords } from './legend-svg.js';
 import { editorStateOfLegendEditLeaves, readLegendEditLeaves } from './legend-draft-rows.js';
 import { PAINT_SLICE, captureFeatureFills, captureLegendPaint, legendEntryKey } from './drawing/paint.js';
 import { SETTINGS_SLICE } from './drawing/settings.js';
@@ -1188,6 +1188,7 @@ export const buildEditorStateData = (drawing) => {
   return {
     legend: {
       entries: paint.legendEntries,
+      orderEdited: paint.legendOrderEdited,
       deletedEntries: paint.deletedLegendEntries,
       dormantEntries: paint.dormantLegendEntries,
       ...artifact.legend,
@@ -1312,10 +1313,17 @@ export const normalizeEditorStateData = (editorState = {}, {
     ...normalizeSessionLegendEntries(legend.dormantEntries, 'dormantEntries', legendLoad),
     ...entries.filter((entry) => entry.dormant === true)
   ].map(({ dormant: _dormant, ...entry }) => entry);
+  // Whether the user put the rows in an order of their own (Session 51); a
+  // Session without it (null) has it derived from its rows at Load
+  // (`savedResultEdits`, `readStoredDrawingDraft`).
+  /** @type {boolean | null} */
+  const orderEdited = typeof legend.orderEdited === 'boolean' ? legend.orderEdited : null;
+  if (orderEdited === null && !isUnsetValue(legend.orderEdited)) losses?.push({ at: 'legend.orderEdited', stored: legend.orderEdited, used: null });
 
   const read = {
     legend: {
       entries: entries.filter((entry) => entry.dormant !== true),
+      orderEdited,
       deletedEntries: normalizeSessionLegendEntries(legend.deletedEntries, 'deletedEntries', legendLoad),
       dormantEntries,
       originalOrder,
@@ -1638,6 +1646,7 @@ const applyDrawingEditorData = (drawing, normalized) => {
   const { legend, featureStrokes } = normalized;
   PAINT_SLICE.install(drawing.slices.paint, {
     legendEntries: legend.entries,
+    legendOrderEdited: legend.orderEdited === true,
     deletedLegendEntries: legend.deletedEntries,
     dormantLegendEntries: legend.dormantEntries,
     legendColorOverrides: legend.colorOverrides,
@@ -1670,6 +1679,7 @@ export const buildModeSliceData = (drawing, mode, { selectedFeatureRecordIdx = 0
     editorState: {
       legend: {
         entries: [...legend.entries, ...legend.dormantEntries.map((entry) => ({ ...entry, dormant: true }))],
+        orderEdited: legend.orderEdited,
         deletedEntries: legend.deletedEntries,
         colorOverrides: legend.colorOverrides,
         strokeOverrides: legend.strokeOverrides,
@@ -3455,7 +3465,9 @@ const openedCommittedSession = (committed, openedWebFiles, sessionWebFiles) => {
 // from them on a Result of a Session that saved no such records. `rules` are
 // the color rules the mode's drawing loads, as saved: Load names the rule rows
 // of a Result an older build saved by their captions (D-19), read as the
-// drawing reads them (`savedSpecificRules`).
+// drawing reads them (`savedSpecificRules`). Whether the listed rows stand in
+// an order of the user's own is read from them against the inventory, for a
+// Session that recorded no `orderEdited` (`readStoredDrawingDraft`).
 /**
  * @param {Record<string, any>} data
  * @param {'circular' | 'linear'} mode
@@ -3493,6 +3505,9 @@ export const savedResultEdits = (data, mode, setEditorState, sessionVersion, sou
     legendStrokeOverrides: legend.strokeOverrides,
     originalLegendColors: legend.originalColors,
     originalLegendOrder: legend.originalOrder,
+    listedOrderEdited: isLegendOrderEdited(
+      rekeyLegendRecords({ entries: edits.legend.entries }, legendRekeys).entries, legend.originalOrder
+    ),
     rules: savedSpecificRules(rules, typeColors),
     palette: drawn.palette,
     legendRekeys,
@@ -7378,6 +7393,8 @@ const liveFileStateOf = ({ target, linearSeqs, circularSources }) => /** @type {
  * @property {Record<string, unknown>} config
  * @property {ReadonlyMap<PythonLegendKey, PythonLegendKey>} legendRekeys
  * @property {SavedPaletteFields | null} resultUi The `ui` saved with the drawing's Results (`storedPalette`); null without.
+ * @property {boolean} listedOrderEdited Whether its saved rows stand in an order of the user's own
+ *   (`SavedResultEdits`), read when its slice records no `orderEdited`.
  * @property {{ at: string, target: { files: Record<string, unknown> }, linearSeqs: readonly { uid?: unknown }[] }} files
  * @property {unknown} storedConservationBlasts A Session 27-30's stored table list (`files.c_conservation_blasts`), else null.
  * @property {boolean} resolveTrackPlacements False for settings only or a stored slice without its request projection.
@@ -7428,9 +7445,8 @@ const readStoredDrawingDraft = async (view, repairs) => {
   // new key already has is kept, and the moved one is listed (B39).
   /** @type {DroppedLegendRecord[]} */
   const droppedLegendRecords = [];
-  const loadedEditorState = {
-    ...editorState, legend: rekeyLegendRecords(editorState.legend, view.legendRekeys, droppedLegendRecords)
-  };
+  const legend = rekeyLegendRecords(editorState.legend, view.legendRekeys, droppedLegendRecords);
+  const loadedEditorState = { ...editorState, legend: { ...legend, orderEdited: legend.orderEdited ?? view.listedOrderEdited } };
   droppedLegendRecords.forEach(({ collection, from, to }) => repairs.push(loadRepair({
     code: 'legend-edit-rekey-dropped', path: `${editorPath}.legend.${collection}`, effect: 'dropped', label: from, used: to
   })));
@@ -7574,7 +7590,7 @@ export const prepareStoredDrawing = async ({ mode, renderRequest, resources, sou
     id, mode, part, config,
     // A drawing that holds a request and no Result draws no feature.
     legendRekeys: savedLegendRekeys(config.rules, { originalOrder: [], originalColors: {} }, { renderedFeaturesByResult: NO_RESULT_FEATURES, palette: storedFeatureColors(config, null) }),
-    resultUi: null, files, storedConservationBlasts: null, resolveTrackPlacements: true, validatedConfig: null,
+    listedOrderEdited: false, resultUi: null, files, storedConservationBlasts: null, resolveTrackPlacements: true, validatedConfig: null,
     sourceSessionVersion: SESSION_VERSION, sliceVersion: SESSION_VERSION
   }, repairs);
   return {
@@ -9032,7 +9048,8 @@ const importSessionDocument = async (e, options = {}) => {
     })));
     for (const { id, mode } of plan.drawings) {
       const { draft, settings } = await readStoredDrawingDraft({
-        id, mode, part: draftPartOf(id), config: sliceDraftConfigOf(id), legendRekeys: legendRekeysOf(id), resultUi: resultUiOf(id), files: filesOf(id),
+        id, mode, part: draftPartOf(id), config: sliceDraftConfigOf(id), legendRekeys: legendRekeysOf(id), resultUi: resultUiOf(id),
+        listedOrderEdited: savedEditsOf.get(id)?.listedOrderEdited ?? false, files: filesOf(id),
         storedConservationBlasts: canonicalSession ? null : /** @type {UnvalidatedFields<'c_conservation_blasts'>} */ (data.files)?.c_conservation_blasts,
         resolveTrackPlacements: !settingsOnly && !isStoredSlice(id),
         validatedConfig: unmanagedConfigValidation ? restoredConfig : null,

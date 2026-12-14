@@ -52,7 +52,7 @@ export const RULE_WRITERS = Object.freeze({
 });
 
 // The paint intent: the Vue refs (written through `.value`) and the stores.
-const PAINT_INTENT_REFS = ['legendEntries', 'deletedLegendEntries', 'dormantLegendEntries', 'addedLegendCaptions'];
+const PAINT_INTENT_REFS = ['legendEntries', 'legendOrderEdited', 'deletedLegendEntries', 'dormantLegendEntries', 'addedLegendCaptions'];
 const PAINT_INTENT_NAMES = [
   ...PAINT_INTENT_REFS, 'legendColorOverrides', 'legendStrokeOverrides', 'featureColorOverrides', 'featureStrokeOverrides'
 ];

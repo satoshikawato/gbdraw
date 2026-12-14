@@ -32,7 +32,6 @@ import {
   defaultLegendKeyOrder,
   drawnBlockStroke,
   getAllFeatureLegendGroups,
-  isLegendOrderEdited,
   legendRowKeys,
   ownLegendColor,
   recordedLegendOrder,
@@ -44,6 +43,7 @@ import {
 import {
   deleteLegendRow,
   legendEntryKey,
+  orderLegendRows,
   recolorLegendRows,
   rekeyLegendPaint,
   replaceDormantLegendRows,
@@ -616,8 +616,7 @@ export const createLegendEntryActions = ({
     const generatedEntries = restored.filter((entry) => !editorRow(entry));
     const restoresDefault = [...inventoryByResult.values()].some((inventory) => (
       generatedEntries.every((entry) => inventory.includes(legendEntryKey(entry)))
-      && !isLegendOrderEdited(restored, inventory)
-    ));
+    )) && !drawing.legendOrderEdited.value;
     if (orderChanged || returning.length > 0) {
       const order = originalLegendOrder.value.length > 0 && restoresDefault
         ? defaultLegendKeyOrder(entries, [...originalLegendOrder.value])
@@ -695,18 +694,23 @@ export const createLegendEntryActions = ({
     const diff = diffLegendIntents([...owned, ...reusable], intents);
     if (!isCurrent() || svgContainer.value?.querySelector('svg') !== mountedSvg) return false;
     const removedKeys = new Set(diff.remove.map(({ caption }) => caption));
-    const inDefaultOrder = () => !isLegendOrderEdited(drawing.legendEntries.value, originalLegendOrder.value);
+    const inDefaultOrder = () => !drawing.legendOrderEdited.value;
     /** @param {EntryRecord} entry */
     const keyOf = (entry) => legendEntryKey(entry);
     // Whether Python's answer, in the default order, moves a listed row the
     // commit keeps: the displayed Result shows the answer's order at once
     // (`order`), which no later live compile keeps, so the commit asks for
     // the automatic rerender (`reorders`).
-    /** @param {readonly EntryRecord[]} kept @param {readonly EntryRecord[]} answered */
+    /** @template T @param {readonly T[]} kept @param {readonly T[]} answered */
     const movesKeptRow = (kept, answered) => answered.filter((entry) => kept.includes(entry)).some((entry, index) => entry !== kept[index]);
-    const listedKept = drawing.legendEntries.value.filter((/** @type {EntryRecord} */ entry) => !removedKeys.has(keyOf(entry)));
+    // The re-keyed rows the commit keeps in place under their new keys (`rekeyedRowMoves`): a kept row too, so a
+    // re-keyed row the answer moves (its first drawing rule changes, OV-2264) is shown and recorded there (OV-4375).
+    const { moves, replaced } = rekeyedRowMoves(rekeyed, removedKeys, new Map(diff.add.map((row) => [row.caption, row])), owned, typeRowsTakenOver, handover);
+    /** @type {PythonLegendKey[]} */
+    const listedKept = drawing.legendEntries.value.map(keyOf).flatMap((/** @type {PythonLegendKey} */ key) => (
+      moves.has(key) ? [/** @type {PythonLegendKey} */ (moves.get(key))] : removedKeys.has(key) || replaced.has(key) ? [] : [key]));
     const reorders = Boolean(legendOrder) && inDefaultOrder()
-      && movesKeptRow(listedKept, inAnsweredLegendOrder(listedKept, new Map(), legendOrder || [], keyOf, true).items);
+      && movesKeptRow(listedKept, inAnsweredLegendOrder(listedKept, new Map(), legendOrder || [], String, true).items);
     return {
       diff,
       reorders,
@@ -735,7 +739,6 @@ export const createLegendEntryActions = ({
         // another rule's row the type row's key, OV-4043) replaces that row,
         // whose records go; so does a deleted row whose rules join a row the
         // user did not delete (`deletionHandover`).
-        const { moves, replaced } = rekeyedRowMoves(rekeyed, removed, added, owned, typeRowsTakenOver, handover);
         /** @type {Map<string, string>} A row the commit adds, and the row it is shown before. */
         const before = new Map([...moves].map(([from, to]) => [to, from]));
         if (moves.size > 0 || replaced.size > 0) {
@@ -747,8 +750,9 @@ export const createLegendEntryActions = ({
           moves.forEach((to) => added.delete(to));
         }
         // D-29: a row a commit splits off a row goes right after the row of
-        // its name, so the editor list records the edited order Generate
-        // replays (PD-OI-063), and the Result shows it there.
+        // its name, and the Result shows it there. That place is the user's
+        // order: the commit records it as a Move does (`orderLegendRows`), in
+        // its History step, so the redraw and Generate replay it (PD-OI-063).
         /** @type {PythonLegendKey[]} The added rows placed in the list. */
         const placed = [];
         const split = placement && added.get(placement.caption);
@@ -783,7 +787,13 @@ export const createLegendEntryActions = ({
           const next = entries[entries.findIndex((entry) => legendEntryKey(entry) === key) + 1];
           if (next) before.set(key, legendEntryKey(next));
         }
-        replaceLegendRows(drawing.slices.paint, listedRowsOf([...entries, ...added.values()]));
+        // The record of the user's order (as a Move writes it): a split row
+        // placed right after its target row makes the order the user's own
+        // (Owner 2026-10-30: a Keep both row stays right after its target
+        // row), even where that place is last, which the default order also
+        // puts last but Python draws a new rule row first (OV-4244); an
+        // edited order stays edited, and a commit that places none keeps it.
+        orderLegendRows(drawing.slices.paint, listedRowsOf([...entries, ...added.values()]), !inDefault || target >= 0);
         const rows = {
           add: diff.add.map(({ caption, color }) => ({
             caption, color, ...(names.get(caption) ? { name: names.get(caption) } : {}),
@@ -1133,9 +1143,10 @@ export const createLegendEntryActions = ({
     }
     const visuallySortedEntries = mounted.entries;
 
-    // The entries shown before this extraction decide, as in Generate, whether
-    // the displayed Result replays an edited order (D-08).
-    const orderEdited = isLegendOrderEdited(drawing.legendEntries.value, originalLegendOrder.value);
+    // The recorded order (`legendOrderEdited`, written by the order acts)
+    // decides, as in Generate, whether the displayed Result replays an edited
+    // order (D-08).
+    const orderEdited = drawing.legendOrderEdited.value;
     replaceLegendRows(drawing.slices.paint, listedRowsOf(visuallySortedEntries));
     // OV-120: a draw keeps the rename of each row it does not draw; the rename
     // applies again when a later Generate draws the row.

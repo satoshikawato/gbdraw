@@ -131,6 +131,7 @@ export const createEditorIntentShow = ({
       deletedLegendEntries: drawing.deletedLegendEntries.value,
       dormantLegendEntries: drawing.dormantLegendEntries.value,
       originalLegendOrder: originalLegendOrder.value,
+      legendOrderEdited: drawing.legendOrderEdited.value,
       addedLegendCaptions: drawing.addedLegendCaptions.value,
       legendColorOverrides: drawing.legendColorOverrides,
       legendStrokeOverrides: drawing.legendStrokeOverrides,

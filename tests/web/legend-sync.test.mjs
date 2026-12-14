@@ -398,13 +398,15 @@ const mockLegendEntry = (caption, color, x) => {
   actions.extractLegendEntries();
   assert.deepEqual(state.originalLegendOrder.value, ['Alpha', 'Beta', 'Deleted']);
   actions.extractLegendEntries({ replaceGeneratedInventory: true });
-  assert.deepEqual(state.originalLegendOrder.value, ['Beta', 'Deleted', 'Gamma']);
+  // No Move or Sort recorded the order as the user's own (`legendOrderEdited`), so the drawn order becomes the
+  // default order; the deleted row keeps its place.
+  assert.deepEqual(state.originalLegendOrder.value, ['Gamma', 'Beta', 'Deleted']);
   assert.deepEqual(state.legendEntries.value.map(e => e.caption), ['Gamma', 'Beta', 'Manual']);
   actions.extractLegendEntries();
-  assert.deepEqual(state.originalLegendOrder.value, ['Beta', 'Deleted', 'Gamma']);
+  assert.deepEqual(state.originalLegendOrder.value, ['Gamma', 'Beta', 'Deleted']);
   featureLegend.children[0].remove();
   actions.extractLegendEntries();
-  assert.deepEqual(state.originalLegendOrder.value, ['Beta', 'Deleted', 'Gamma']);
+  assert.deepEqual(state.originalLegendOrder.value, ['Gamma', 'Beta', 'Deleted']);
   actions.extractLegendEntries({ replaceGeneratedInventory: true });
   assert.deepEqual(state.originalLegendOrder.value, ['Beta', 'Deleted']);
   assert.deepEqual(state.legendEntries.value.map(e => e.caption), ['Beta', 'Manual']);
@@ -452,7 +454,8 @@ const mockLegendEntry = (caption, color, x) => {
     const replayed = compileDirectEditorMutationPlan({
       catalogAdmission: { resultNames: ['diagram.svg'], renderedTargetsByOverrideKey: new Map(), resultIndexesByRenderedId: new Map() },
       legendEntries: state.legendEntries.value,
-      originalLegendOrder: state.originalLegendOrder.value
+      originalLegendOrder: state.originalLegendOrder.value,
+      legendOrderEdited: state.legendOrderEdited.value
     }).operationsByResult[0].legendOrder.map(({ captions }) => [...captions]);
     render(...rendered);
     actions.extractLegendEntries({ replaceGeneratedInventory: true });
@@ -466,8 +469,9 @@ const mockLegendEntry = (caption, color, x) => {
   assert.deepEqual(generate('Core', 'Added', 'Other'), [], 'an unedited Legend order replays no order');
 
   // Sort Z-A, then Generate replays it; a new category follows the edited order.
-  render('Other', 'Core', 'Added');
-  actions.extractLegendEntries();
+  createLegendSortActions({ state: withDrawings(state), showLegendStructure: () => render(...state.legendEntries.value.map((entry) => entry.caption)) })
+    .sortLegendEntries('desc');
+  assert.equal(state.legendOrderEdited.value, true, 'the Sort records the order as the user\'s own');
   assert.deepEqual(generate('Other', 'Core', 'Added', 'Late'), [['Other', 'Core', 'Added']]);
   assert.deepEqual(state.originalLegendOrder.value, ['Core', 'Added', 'Other', 'Late']);
   assert.deepEqual(generate('Other', 'Core', 'Added', 'Late'), [['Other', 'Core', 'Added', 'Late']]);
@@ -599,6 +603,45 @@ const mockLegendEntry = (caption, color, x) => {
 }
 
 {
+  // The order acts record whether the listed order is the user's own: Move
+  // and Sort record it, a Move back to the default order and Default order
+  // (also on a list already in the default order) clear it. The paint reset
+  // (a new drawing, Reset this drawing's slice) clears it; Settings Reset keeps
+  // the rows in their order, so it keeps the record with them.
+  const { PAINT_SLICE, resetPaintEdits } = await import(pathToFileURL(join(tempRoot, 'services', 'drawing', 'paint.js')));
+  const ref = (value) => ({ value });
+  const row = (caption) => ({ caption, originalCaption: caption, color: '#112233' });
+  const drawing = withDrawings({
+    legendEntries: ref([row('CDS'), row('tRNA'), row('rRNA')]),
+    originalLegendOrder: ref(['CDS', 'tRNA', 'rRNA'])
+  });
+  let shows = 0;
+  const sortActions = createLegendSortActions({ state: drawing, showLegendStructure: () => { shows += 1; } });
+  const listed = () => drawing.legendEntries.value.map((entry) => entry.caption);
+  const edited = () => drawing.legendOrderEdited?.value;
+  sortActions.moveLegendEntry(0, 2);
+  assert.deepEqual([listed(), edited()], [['tRNA', 'rRNA', 'CDS'], true], 'Move records the user order');
+  sortActions.moveLegendEntry(2, 0);
+  assert.deepEqual([listed(), edited()], [['CDS', 'tRNA', 'rRNA'], false], 'a Move back to the default order is no edit');
+  sortActions.sortLegendEntries('asc');
+  assert.deepEqual([listed(), edited()], [['CDS', 'rRNA', 'tRNA'], true], 'Sort A-Z records the user order');
+  sortActions.sortLegendEntriesByDefault();
+  assert.deepEqual([listed(), edited()], [['CDS', 'tRNA', 'rRNA'], false], 'Default order clears the record');
+  const before = shows;
+  PAINT_SLICE.install(drawing.slices.paint, { legendOrderEdited: true });
+  sortActions.sortLegendEntriesByDefault();
+  assert.deepEqual([listed(), edited(), shows], [['CDS', 'tRNA', 'rRNA'], false, before + 1],
+    'Default order on a list already in the default order clears the record and shows once');
+  sortActions.sortLegendEntriesByDefault();
+  assert.equal(shows, before + 1, 'Default order with nothing to change records nothing');
+  sortActions.sortLegendEntries('desc');
+  resetPaintEdits(drawing.slices.paint);
+  assert.deepEqual([listed(), edited()], [['tRNA', 'rRNA', 'CDS'], true], 'Settings Reset keeps the rows and their record');
+  PAINT_SLICE.reset(drawing.slices.paint);
+  assert.deepEqual([listed(), edited()], [[], false], 'the paint reset clears the rows and the record');
+}
+
+{
   // OV-47: each batch Result has its own generated Legend order. A draw made
   // while Result 2 is displayed does not replace the order of Result 1, which
   // is read from its Legend when it is displayed first, and each Result gets
@@ -663,6 +706,8 @@ const mockLegendEntry = (caption, color, x) => {
   state.originalLegendOrder.value = ['A', 'B'];
   render('B', 'A');
   actions.extractLegendEntries();
+  // The Move that listed B first recorded the order as the user's own.
+  state.legendOrderEdited.value = true;
   identity = 'result-2';
   actions.extractLegendEntries({ replaceGeneratedInventory: true, liveResultIdentities: ['result-1', 'result-2', 'result-3'] });
   render('B', 'A', 'Own');
@@ -902,7 +947,10 @@ const mockLegendEntry = (caption, color, x) => {
   });
   assert.deepEqual(split.apply(), { add: [{ caption: 'CDS [#00aa00]', name: 'CDS', color: '#00aa00', before: 'New' }], retire: [] });
   assert.deepEqual(listed(), [['CDS', '#112233'], ['CDS [#00aa00]', '#00aa00'], ['New', '#aa0000'], ['tRNA', '#334455']]);
+  // That place is the user's order, which the commit records as a Move does, so the redraw and Generate replay it.
+  assert.equal(state.legendOrderEdited.value, true, 'the split row\'s place is recorded as the user\'s order');
   state.legendEntries.value = state.legendEntries.value.filter(({ caption }) => caption !== 'CDS [#00aa00]');
+  state.legendOrderEdited.value = false;
   // OV-2194, OV-2247 (Owner 2026-10-29): the rows go where Python's answer
   // puts them (the keys of its feature rows in Legend order). A row the commit
   // adds goes before the first listed row the answer puts after it, and the
@@ -938,6 +986,8 @@ const mockLegendEntry = (caption, color, x) => {
   // and so does the inventory.
   state.originalLegendOrder.value = [...inventory];
   state.legendEntries.value = [listedRows[2], listedRows[0], listedRows[1]];
+  // The Move that listed tRNA first recorded the order as the user's own (OV-4136).
+  state.legendOrderEdited.value = true;
   const edited = await actions.prepareFileLegendEntries(twoNews, {
     ownedKeys: new Set(['New']), legendOrder: ['CDS', 'Newer', 'New', 'tRNA']
   });
@@ -945,6 +995,7 @@ const mockLegendEntry = (caption, color, x) => {
   assert.deepEqual(listed().map(([caption]) => caption), ['Newer', 'tRNA', 'CDS', 'New']);
   assert.deepEqual(state.originalLegendOrder.value, inventory);
   state.legendEntries.value = listedRows;
+  state.legendOrderEdited.value = false;
   // A rule color change draws no row; a listed row the rules do not own keeps
   // its color or stops the commit.
   const recolored = await actions.prepareFileLegendEntries([{ caption: 'New', color: '#00aa00' }], {
@@ -972,6 +1023,25 @@ const mockLegendEntry = (caption, color, x) => {
   assert.equal(reused.apply(), null);
   assert.equal(shownRows(), drawnRows, 'a rule commit leaves the Result to the executor');
   assert.equal(commits, 0);
+  // OV-4375 (OV-2264): in the default order, a re-keyed row that Python's answer
+  // moves (its first drawing rule is now after another row's) is a kept row the
+  // answer moves: the Result shows the answer's order at once (`order`), the
+  // inventory takes it, the commit asks for the rerender (`reorders`), and the
+  // order stays the default one, not the user's.
+  state.legendEntries.value = listedRows;
+  state.originalLegendOrder.value = ['CDS', 'New', 'tRNA'];
+  state.legendOrderEdited.value = false;
+  const rekeyedRow = await actions.prepareFileLegendEntries([{ caption: 'New [#aa0000]', name: 'New', color: '#aa0000' }], {
+    ownedKeys: new Set(['New']), rekeyed: new Map([['New', 'New [#aa0000]']]), legendOrder: ['CDS', 'tRNA', 'New [#aa0000]']
+  });
+  assert.equal(rekeyedRow.reorders, true, 'the re-keyed row the answer moves asks for the rerender');
+  assert.deepEqual(rekeyedRow.apply(), {
+    add: [{ caption: 'New [#aa0000]', name: 'New', color: '#aa0000', before: 'New' }], retire: ['New'],
+    order: ['CDS', 'tRNA', 'New [#aa0000]']
+  });
+  assert.deepEqual(listed().map(([caption]) => caption), ['CDS', 'tRNA', 'New [#aa0000]']);
+  assert.deepEqual(state.originalLegendOrder.value, ['CDS', 'tRNA', 'New [#aa0000]']);
+  assert.equal(state.legendOrderEdited.value, false, 'Python\'s order is no edit of the Legend order');
 }
 
 {

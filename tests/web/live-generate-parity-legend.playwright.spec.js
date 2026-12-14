@@ -1996,6 +1996,61 @@ test('legend names: a rule row keeps its place when its key changes with the sha
   await expectNamesLiveAndGenerated(page, ['other proteins', 'alpha', 'repeat_region', 'beta'], 'the name stops being shared in a user order');
 });
 
+// OV-4136: a Move records the order as the user's own. A color rule that takes
+// every tRNA then adds its row last (PD-OI-063), and the redraw and Generate
+// keep the user's order with the row there (PD-OI-066).
+test('a color rule that adds a row after a Move keeps the user\'s order with its row last, live = Generate (OV-4136, circular)', async ({ page }) => {
+  test.setTimeout(240_000);
+  await openWithGenBank(page, 'tests/test_inputs/HmmtDNA.gbk');
+  await generate(page);
+  const tracks = ['GC content', 'GC skew (+)', 'GC skew (-)'];
+  await appAction(page, 'moveLegendEntry', 0, 5);
+  await expectLegendNames(page, ['rRNA', 'CDS', ...tracks, 'tRNA'], 'the user moves tRNA to the bottom');
+  const names = ['rRNA', 'CDS', ...tracks, 'x'];
+  const committed = await evaluateWithRetainedPromise(page, async (fields) => {
+    const app = window.__GBDRAW_APP__;
+    Object.assign(app.newSpecRule, fields);
+    await app.addSpecificRule();
+    return app.legendEntries.map((entry) => app.shownLegendName(entry.caption));
+  }, { feat: 'tRNA', qual: 'gene', val: '^TR', color: '#00aa00', cap: 'x' });
+  expect(committed, 'the Legend tab right after the commit').toEqual(names);
+  await settleLive(page);
+  await expectNamesLiveAndGenerated(page, names, 'a rule on every tRNA after the Move');
+});
+
+// Owner 2026-10-30: a Keep both row stays right after its target row. The row
+// Keep both splits off one feature goes right after the row of the name typed,
+// and that place is the user's order: the automatic redraw, Undo and Redo, and
+// Generate keep it there.
+test('a row Keep both splits off one tRNA stays right after its target row, after Undo and Redo, live = Generate (circular)', async ({ page }) => {
+  test.setTimeout(300_000);
+  await openWithGenBank(page, 'tests/test_inputs/HmmtDNA.gbk');
+  await generate(page);
+  // The popup's Legend name "rRNA" on one tRNA, "This feature only", then Keep both.
+  const said = await evaluateWithRetainedPromise(page, async () => {
+    const app = window.__GBDRAW_APP__;
+    await app.openFeatureEditorFromList(app.filteredFeatures.find((feature) => feature.type === 'tRNA'), null);
+    await window.Vue.nextTick();
+    app.clickedFeature.legendName = 'rRNA';
+    await app.handleLegendNameCommit();
+    if (app.legendRenameDialog.show && app.legendRenameDialog.mode === 'scope') await app.handleLegendRenameChoice('single');
+    if (!app.legendRenameDialog.show) throw new Error('no Keep both dialog');
+    const { keepBothName, targetNameAfter } = app.legendRenameDialog;
+    await app.handleLegendRenameChoice('keep-both');
+    app.clickedFeature = null;
+    return { name: keepBothName, target: targetNameAfter || 'rRNA' };
+  });
+  await settleLive(page);
+  const { shown } = await legendNameFacts(page);
+  expect(shown.indexOf(said.name), `"${said.name}" right after "${said.target}" after the redraw: ${shown.join(', ')}`)
+    .toBe(shown.indexOf(said.target) + 1);
+  await expectLegendNames(page, shown, 'Keep both on one tRNA, after the redraw');
+  await history(page, 'undo');
+  expect((await legendNameFacts(page)).shown, 'Undo takes the split row back').not.toContain(said.name);
+  await history(page, 'redo');
+  await expectNamesLiveAndGenerated(page, shown, 'Keep both on one tRNA, after Undo and Redo');
+});
+
 // OV-1235: a rule color that writes a caption in a second color splits its
 // row in two (`alpha [#e63946]`, `alpha [#2a9d8f]`), which Python places in
 // rule order; the live edit asks Python, as for any row that loses part of its

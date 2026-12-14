@@ -91,6 +91,7 @@ const editedIntentPartOf = (path, value) => (
  * @typedef {{
  *   legend?: {
  *     entries?: unknown,
+ *     orderEdited?: unknown,
  *     deletedEntries?: unknown,
  *     dormantEntries?: unknown,
  *     colorOverrides?: unknown,
@@ -105,6 +106,7 @@ const editedIntentPartOf = (path, value) => (
  * their edits) and the shown set's generated Legend (`ShownSetLegend`).
  * @typedef {ShownSetLegend & {
  *   entries: LegendEntry[],
+ *   orderEdited: boolean,
  *   deletedEntries: KeptLegendEntry[],
  *   dormantEntries: KeptLegendEntry[],
  *   colorOverrides: Record<string, string>,
@@ -322,6 +324,7 @@ const buildFeatureIntentData = (features = {}) => ({
 const editorIntentOf = (paint) => ({
   legend: {
     entries: paint.legendEntries,
+    orderEdited: paint.legendOrderEdited,
     deletedEntries: paint.deletedLegendEntries,
     dormantEntries: paint.dormantLegendEntries,
     colorOverrides: paint.legendColorOverrides,
@@ -418,6 +421,7 @@ const applyEditorIntentData = (drawing, editorState = {}) => {
   // A captured copy of the drawing's paint is its paint (the casts).
   PAINT_SLICE.install(drawing.slices.paint, {
     legendEntries: /** @type {LegendEntry[]} */ (capturedRows(legend.entries)),
+    legendOrderEdited: legend.orderEdited === true,
     deletedLegendEntries: capturedRows(legend.deletedEntries),
     dormantLegendEntries: capturedRows(legend.dormantEntries),
     legendColorOverrides: /** @type {Record<string, string>} */ (clonePlainObject(legend.colorOverrides)),
@@ -1594,6 +1598,7 @@ export const createHistorySnapshotService = ({
     const editorState = {
       legend: {
         entries: paint.legendEntries,
+        orderEdited: paint.legendOrderEdited,
         deletedEntries: paint.deletedLegendEntries,
         dormantEntries: paint.dormantLegendEntries,
         originalOrder: [...state.originalLegendOrder.value],
