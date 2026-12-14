@@ -242,6 +242,9 @@ const laneSidesOf = (state) => MODES.map((mode) => draftPlacementTargets({ mode,
 // field list that writes no input. A new writer fails here.
 const WRITERS = {
   'app/feature-editor/placement-actions.js': { changeLayoutSetting: 'transition', restoreTrackLayout: 'transition' },
+  // The Overview button: it writes the drawing only as the transition's apply (else a plain copy, to plan the press),
+  // and when the transition's question is cancelled it puts back the settings it read before the press.
+  'app/overview-preset.js': { writeOverview: 'transition', applyOverview: 'restore' },
   'app/run-analysis.js': { runAnalysisInternal: 'reconcile' },
   'services/config.js': { applyConfigData: 'restore',
     reconcileDepthTrackStateAfterSessionFiles: 'restore', restoreStoredNonCanonicalConfig: 'payload' },

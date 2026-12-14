@@ -2,15 +2,15 @@
 // The Overview button (diagram-generation.overview-preset in the Option Integrity Product Contract): it writes
 // Overview's settings, its feature density tracks and its track stack into the shown drawing as one History step.
 // It writes the draft only; Generate draws it (R1). The settings reach the draft through the request mapping's own
-// reverse (`draftSettingsForConfigValues`), and the stack through the stack editors' own builders and the feature
+// reverse (`draftSettingsForConfigValues`, a port), and the stack through the stack editors' own builders and the feature
 // placement transition (R10). The composition root passes each port (R13).
 /** @import { DrawingState, SessionBusy } from '../state.js' */
 /** @import { AskChoice, ChoiceRequest, ShowNotice } from './app-messages.js' */
 /** @import { ChangeTrackLayout, LayoutControl } from './track-slot-edits.js' */
 /** @import { RebuildCircularStack } from './circular-track-slots.js' */
 /** @import { CanonicalFeatureDensityTrack } from '../contracts/request.generated.js' */
+/** @import { ModeProfileName } from '../mode-profiles.js' */
 import { overviewGcSize, overviewPreset } from '../mode-profiles.js';
-import { draftSettingsForConfigValues } from '../services/session-request.js';
 import { oneCircleLeftAfter } from '../services/one-circle-layout.js';
 import { buildsTrackStackFromSimpleControls } from '../services/track-slot-validation.js';
 import { circularStacksNoSessionSaved } from '../services/circular-track-slot-model.js';
@@ -28,11 +28,18 @@ import { msg, t, tm } from '../utils/i18n.js';
  * @property {ShowNotice} showNotice
  * @property {ChangeTrackLayout} changeTrackLayout The feature placement transition, composed with the Legend port.
  * @property {RebuildCircularStack} rebuildCircularStack The Circular stack editor's Reset to preset.
+ * @property {DraftSettings} draftSettings The request mapping's reverse (`draftSettingsForConfigValues`).
  */
 
 /**
  * Overview's settings as the draft holds them (`draftSettingsForConfigValues`).
  * @typedef {{ form: Record<string, number | string | boolean>, adv: Record<string, number | string | boolean> }} OverviewSettings
+ */
+
+/**
+ * The draft settings that the request mapping projects config values to, for a mode and the drawing's draft.
+ * @typedef {(values: Readonly<Record<string, number | string | boolean>>, mode: ModeProfileName,
+ *   adv: Readonly<Record<string, unknown>>) => OverviewSettings} DraftSettings
  */
 
 /** The field a press may change, and the word its notice lists it by. @type {Readonly<Record<string, string>>} */
@@ -163,7 +170,7 @@ export const createOverviewPresetAction = (ports) => ({
     const busy = ports.busy();
     if (busy) return busy;
     const drawing = ports.shownDrawing();
-    const settings = draftSettingsForConfigValues(overviewPreset(drawing.mode).configOverrides, drawing.mode, drawing.adv);
+    const settings = ports.draftSettings(overviewPreset(drawing.mode).configOverrides, drawing.mode, drawing.adv);
     const planned = { ...drawing, form: plainCopy(drawing.form), adv: plainCopy(drawing.adv),
       circularConservation: plainCopy(drawing.circularConservation) };
     writeOverview(planned, ports.rebuildCircularStack, settings);

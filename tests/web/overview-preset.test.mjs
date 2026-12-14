@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createOverviewPresetAction } from '../../gbdraw/web/js/app/overview-preset.js';
+import { draftSettingsForConfigValues } from '../../gbdraw/web/js/services/session-request.js';
 import { createCircularTrackSlotEditor } from '../../gbdraw/web/js/app/circular-track-slots.js';
 import { restoreTrackLayout, saveTrackLayout } from '../../gbdraw/web/js/app/feature-editor/placement-actions.js';
 import { createDefaultAdv } from '../../gbdraw/web/js/services/session-active-config-contract.js';
@@ -54,6 +55,7 @@ const setup = (drawing, { answer = 'apply', lane = false, busy = null } = {}) =>
       if (snapshot(drawing) !== before) steps.push({ label, before });
       return result;
     },
+    draftSettings: draftSettingsForConfigValues,
     showNotice: (notice) => { notices.push({ text: notice.text(), items: (notice.items || []).map((item) => item()) }); },
     changeTrackLayout: (apply) => {
       if (!lane) return apply();
