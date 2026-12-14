@@ -3518,14 +3518,16 @@ def _translate_cds_feature(record: SeqRecord, feature: SeqFeature) -> str | None
         # A part past the origin of a record drawn circular reads as the join it is (OV-3724).
         protein = translate_cds(feature, location_over_origin(feature.location, len(record.seq)).extract(record.seq))
     except Exception as exc:
-        logger.debug(
-            "Skipping CDS feature %s on %s: translation failed: %s",
-            getattr(feature, "id", ""),
-            record.id,
-            exc,
-        )
+        _log_cds_left_out(logging.DEBUG, record, feature, f"translation failed: {exc}")
         return None
     return _clean_protein_sequence(protein)
+
+
+def _log_cds_left_out(level: int, record: SeqRecord, feature: SeqFeature, reason: str) -> None:
+    """The one line that says a CDS has no protein (:func:`_read_cds_protein`), naming it as its label does."""
+
+    name = _first_qualifier_from_any(feature, ("locus_tag", "protein_id", "gene", "product")) or str(feature.location)
+    logger.log(level, "Skipping CDS '%s' on %s: %s", name, record.id, reason)
 
 
 def _cds_span(location: Location) -> tuple[int, int, int | None] | None:
@@ -3559,16 +3561,16 @@ class _ProteinCodingLocation(NamedTuple):
     frame_error: str | None
 
 
-def _five_prime_offset(
-    read_parts: tuple[tuple[int, int, int | None], ...],
+def _source_offset(
+    part: tuple[int, int, int | None],
     source_parts: tuple[tuple[int, int, int | None], ...],
     source_length: int,
-) -> int:
-    """The bases of ``source_parts`` before the 5' base of ``read_parts`` (both in biological order): the bases a crop
-    cut from the 5' end. A base is found in the first source part of its strand that holds it on one turn of
-    ``source_length``, where a part as written may run past the origin."""
+) -> int | None:
+    """The bases of ``source_parts`` (biological order) before the 5' base of ``part``; ``None`` when no source part
+    holds it. A base is found in the first source part of its strand that holds it on one turn of ``source_length``,
+    where a part as written may run past the origin."""
 
-    read_start, read_end, read_strand = read_parts[0]
+    read_start, read_end, read_strand = part
     minus = read_strand == -1
     five_prime = read_end - 1 if minus else read_start
     offset = 0
@@ -3577,38 +3579,101 @@ def _five_prime_offset(
         if (strand == -1) == minus and inside < end - start:
             return offset + (end - start - 1 - inside if minus else inside)
         offset += end - start
-    raise RuntimeError(f"CDS location {read_parts!r} starts outside its source location {source_parts!r}")
+    return None
+
+
+def _five_prime_offset(
+    read_parts: tuple[tuple[int, int, int | None], ...],
+    source_parts: tuple[tuple[int, int, int | None], ...],
+    source_length: int,
+) -> int:
+    """The bases of ``source_parts`` before the 5' base of ``read_parts`` (both in biological order): the bases a crop
+    cut from the 5' end (:func:`_source_offset`)."""
+
+    offset = _source_offset(read_parts[0], source_parts, source_length)
+    if offset is None:
+        raise RuntimeError(f"CDS location {read_parts!r} starts outside its source location {source_parts!r}")
+    return offset
+
+
+def _reads_one_stretch(
+    read_parts: tuple[tuple[int, int, int | None], ...],
+    source_parts: tuple[tuple[int, int, int | None], ...],
+    source_length: int,
+) -> bool:
+    """Whether reading ``read_parts`` in order reads one stretch of the bases of ``source_parts`` (both in biological
+    order): each part lies inside one source part and starts at the source base after the last base of the part
+    before it. A crop that keeps parts on both sides of a stretch it leaves out (a middle exon, or the middle of one
+    part in a window across the origin) breaks it (OV-4296)."""
+
+    if not read_parts or read_parts == source_parts:
+        return True
+    offset = _source_offset(read_parts[0], source_parts, source_length)
+    if offset is None:
+        return False
+    for start, end, strand in read_parts:
+        held = _source_base(source_parts, offset)
+        if held is None:
+            return False
+        source_start, source_end, source_strand, inside = held
+        minus = strand == -1
+        expected = source_end - 1 - inside if minus else source_start + inside
+        if (source_strand == -1) != minus or ((end - 1 if minus else start) - expected) % source_length:
+            return False
+        if inside + end - start > source_end - source_start:
+            return False
+        offset += end - start
+    return True
+
+
+def _source_base(
+    source_parts: tuple[tuple[int, int, int | None], ...], offset: int
+) -> tuple[int, int, int | None, int] | None:
+    """The source part (start, end, strand) that holds base ``offset`` of ``source_parts`` read in biological order,
+    with the offset inside it from its 5' end; ``None`` past their end."""
+
+    for start, end, strand in source_parts:
+        if offset < end - start:
+            return start, end, strand, offset
+        offset -= end - start
+    return None
 
 
 def _protein_coding_location(
     feature: SeqFeature,
-    record: SeqRecord,
-    drawn_location: Location,
+    read_parts: tuple[tuple[int, int, int | None], ...],
     source_parts: tuple[tuple[int, int, int | None], ...],
+    source_length: int,
     *,
     translated: bool,
 ) -> _ProteinCodingLocation:
     """The location a CDS protein's letters were read from and the frame of its residue 1 there (``CdsProtein``).
 
-    A translated protein was read from ``drawn_location`` (a crop's cut location), mapped here to source coordinates,
-    in the frame its qualifiers name; its parts are kept only where they differ from ``source_parts``. A /translation
-    protein numbers the residues of ``source_parts``: its frame is the source frame, the frame its qualifiers name
-    moved back by the bases a crop cut from the 5' end (a crop writes the moved frame, OV-4295). A frame the
-    qualifiers do not give (``_cds_reading_frame``) leaves no frame and keeps the reader's message.
+    A translated protein was read from ``read_parts`` (a crop's cut location in source coordinates,
+    :func:`_source_read_parts`) in the frame its qualifiers name; its parts are kept only where they differ from
+    ``source_parts``. A /translation protein numbers the residues of ``source_parts``: its frame is the source frame,
+    the frame its qualifiers name moved back by the bases a crop cut from the 5' end (a crop writes the moved frame,
+    OV-4295). A frame the qualifiers do not give (``_cds_reading_frame``) leaves no frame and keeps the reader's
+    message.
     """
 
     try:
         frame = _cds_reading_frame(feature.qualifiers)
     except ValueError as error:
         return _ProteinCodingLocation(None, None, str(error))
-    coord_base, coord_step = _read_coord_map(record)
-    read_parts = _mapped_feature_location_parts(
-        SeqFeature(drawn_location), coord_base=coord_base, coord_step=coord_step, period=_source_period(record)
-    )
     if translated:
         return _ProteinCodingLocation(None if read_parts == source_parts else read_parts, frame, None)
-    cut = _five_prime_offset(read_parts, source_parts, record_source_frame(record).source_length)
+    cut = _five_prime_offset(read_parts, source_parts, source_length)
     return _ProteinCodingLocation(None, (frame - 1 + cut) % 3 + 1, None)
+
+
+def _source_read_parts(record: SeqRecord, drawn_location: Location) -> tuple[tuple[int, int, int | None], ...]:
+    """``drawn_location`` (a CDS as ``record`` draws it) in the coordinates of the record ``record`` was cut from."""
+
+    coord_base, coord_step = _read_coord_map(record)
+    return _mapped_feature_location_parts(
+        SeqFeature(drawn_location), coord_base=coord_base, coord_step=coord_step, period=_source_period(record)
+    )
 
 
 def _read_cds_protein(
@@ -3618,15 +3683,27 @@ def _read_cds_protein(
     source_parts: tuple[tuple[int, int, int | None], ...],
 ) -> tuple[str, _ProteinCodingLocation] | None:
     """A CDS's protein, its /translation or else its translation of ``drawn_location``, and where its letters were
-    read from; ``None`` when it has neither."""
+    read from; ``None`` when it has neither. A CDS without /translation whose drawn parts leave out a stretch of its
+    source location between parts they keep has none (:func:`_reads_one_stretch`, OV-4296)."""
 
     written = _clean_protein_sequence(_first_qualifier(feature, "translation"))
+    read_parts = _source_read_parts(record, drawn_location)
+    source_length = record_source_frame(record).source_length
+    if written is None and not _reads_one_stretch(read_parts, source_parts, source_length):
+        _log_cds_left_out(logging.INFO, record, feature, _GAP_LEFT_OUT)
+        return None
     protein = written if written is not None else _translate_cds_feature(record, feature)
     if protein is None:
         return None
     return protein, _protein_coding_location(
-        feature, record, drawn_location, source_parts, translated=written is None
+        feature, read_parts, source_parts, source_length, translated=written is None
     )
+
+
+_GAP_LEFT_OUT = (
+    "the drawn region leaves out a stretch of its location between parts it keeps, so it is not translated and "
+    "takes no part in protein comparisons."
+)
 
 
 def _parts_in_one_turn(

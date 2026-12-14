@@ -16,7 +16,7 @@ import pandas as pd
 import pytest
 from Bio import SeqIO
 from Bio.Seq import Seq
-from Bio.SeqFeature import FeatureLocation, SeqFeature
+from Bio.SeqFeature import CompoundLocation, FeatureLocation, SeqFeature
 from Bio.SeqRecord import SeqRecord
 
 from gbdraw.analysis.protein_colinearity import (
@@ -279,3 +279,114 @@ def test_the_web_helper_writes_each_info_line_once_over_a_run_as_the_cli(
     assert web_lines == lines() == [
         "LOSATP match extent hsp: CDS 'b1' is drawn whole: its location holds 5 codons for a 9-residue protein."
     ]
+
+
+# OV-4296: a region that keeps a CDS's parts on both sides of a stretch it leaves out. A CDS without /translation has
+# no protein there (reading the kept parts in order reads across the gap); one with /translation keeps it.
+
+_RPS12_ORF = "ATG" + "GCT" * 122 + "TAA"  # 372 bases, 123 residues
+
+
+def _rps12_like(*, translation: bool = False) -> SeqRecord:
+    """A trans-spliced minus-strand CDS as tobacco rps12 is written: exon 1 (114 bases) at 1001..1114, exon 2 (232)
+    at 15001..15232, exon 3 (26) at 12001..12026, joined in that order."""
+
+    exons = (_RPS12_ORF[:114], _RPS12_ORF[114:346], _RPS12_ORF[346:])
+    starts = (1000, 15000, 12000)
+    bases = ["C"] * 20000
+    for start, exon in zip(starts, exons):
+        bases[start:start + len(exon)] = str(Seq(exon).reverse_complement())
+    qualifiers = {"locus_tag": ["rps12"]}
+    if translation:
+        qualifiers["translation"] = [str(Seq(_RPS12_ORF).translate(to_stop=True))]
+    location = CompoundLocation([FeatureLocation(start, start + len(exon), strand=-1) for start, exon in zip(starts, exons)])
+    feature = SeqFeature(location, type="CDS", qualifiers=qualifiers)
+    record = SeqRecord(Seq("".join(bases)), id="cp", annotations={"molecule_type": "DNA", "topology": "circular"})
+    record.features = [feature]
+    return record
+
+
+def _plasmid() -> SeqRecord:
+    """A 3,000-base circular record with one CDS at 501..1703 (+)."""
+
+    orf = "ATG" + "GCT" * 399 + "TAA"
+    bases = ["C"] * 3000
+    bases[500:1703] = orf
+    record = SeqRecord(Seq("".join(bases)), id="plasmid", annotations={"molecule_type": "DNA", "topology": "circular"})
+    record.features = [SeqFeature(FeatureLocation(500, 1703, strand=1), type="CDS", qualifiers={"locus_tag": ["c1"]})]
+    return record
+
+
+_LEFT_OUT = (
+    "Skipping CDS '{label}' on {record}: the drawn region leaves out a stretch of its location between parts it "
+    "keeps, so it is not translated and takes no part in protein comparisons."
+)
+
+
+def _info_lines(caplog) -> list[str]:
+    return [record.getMessage() for record in caplog.records if record.name == _LOGGER and record.levelno >= logging.INFO]
+
+
+@pytest.mark.parametrize(
+    ("source", "region", "label"),
+    [
+        (_rps12_like(), "cp:900-12100", "rps12"),  # exon 2 lies outside the region
+        (_rps12_like(), "cp:900-15100", "rps12"),  # exon 2's 5' end (15101..15232) lies outside the region
+        (_plasmid(), "plasmid:1301-1000:origin", "c1"),  # the window across the origin leaves out 1001..1300
+    ],
+    ids=["rps12-exon2-out", "rps12-exon2-cut", "plasmid-origin-window"],
+)
+@pytest.mark.parametrize("reverse", [False, True], ids=["forward", "reversed"])
+def test_a_cds_without_translation_whose_region_drops_a_middle_stretch_is_left_out(
+    caplog, source: SeqRecord, region: str, label: str, reverse: bool
+) -> None:
+    drawn = _drawn(source, region, reverse=reverse)
+    assert [len(feature.location.parts) for feature in drawn.features if feature.type == "CDS"] in ([2], [3])
+    caplog.set_level(logging.INFO, logger=_LOGGER)
+
+    extraction = extract_cds_proteins([drawn])
+
+    assert extraction.proteins_by_record == [[]]
+    assert _info_lines(caplog) == [_LEFT_OUT.format(label=label, record=source.id)]
+
+
+@pytest.mark.parametrize(
+    "region", ["cp:11000-16000", "cp:12010-16000", "cp:900-1100"], ids=["exon1-out", "exon3-cut", "exon1-cut"]
+)
+def test_a_cds_without_translation_cut_only_at_its_ends_is_translated(caplog, region: str) -> None:
+    caplog.set_level(logging.INFO, logger=_LOGGER)
+
+    (protein,) = extract_cds_proteins([_drawn(_rps12_like(), region)]).proteins_by_record[0]
+
+    assert protein.sequence and set(protein.sequence[1:]) <= {"A", "L", "C"}
+    assert _info_lines(caplog) == []
+
+
+@pytest.mark.parametrize("reverse", [False, True], ids=["forward", "reversed"])
+def test_a_cds_with_translation_keeps_its_protein_when_the_region_drops_a_middle_stretch(caplog, reverse: bool) -> None:
+    source = _rps12_like(translation=True)
+    drawn = _drawn(source, "cp:900-12100", reverse=reverse)
+    caplog.set_level(logging.INFO, logger=_LOGGER)
+
+    (protein,) = extract_cds_proteins([drawn]).proteins_by_record[0]
+    (whole,) = extract_cds_proteins([source]).proteins_by_record[0]
+
+    (cds,) = [feature for feature in drawn.features if feature.type == "CDS"]
+    assert (protein.start, protein.end) == (int(cds.location.start), int(cds.location.end))
+    assert protein.sequence == whole.sequence == source.features[0].qualifiers["translation"][0]
+    assert protein.feature_hash_parts == whole.feature_hash_parts and protein.coding_parts is None
+    assert _info_lines(caplog) == []
+
+
+def test_the_web_helper_leaves_out_the_same_cds_with_the_same_line(tmp_path, caplog) -> None:
+    path = tmp_path / "cp.gb"
+    SeqIO.write([_rps12_like()], path, "genbank")
+    caplog.set_level(logging.INFO, logger=_LOGGER)
+
+    extracted = json.loads(str(_web_helpers()["extract_cds_protein_fasta"](
+        str(path), "genbank", region_spec="cp:900-12100", reverse_flag="0", record_index=0, record_instance_key="r_1",
+    )))
+
+    assert "error" not in extracted, extracted.get("error")
+    assert extracted["protein_map"] == {}
+    assert _info_lines(caplog) == [_LEFT_OUT.format(label="rps12", record="cp")]
