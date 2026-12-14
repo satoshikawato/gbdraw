@@ -79,6 +79,8 @@ const freshResults = (rows, stored = null) => ({
 /** @type {WeakMap<object, RequestRuleResults>} The results of each request, by the request object, and of each
  * stored-rows array, by the array. */
 const resultsByRequest = new WeakMap();
+/** @type {WeakMap<RequestRuleResults, RuleRowsRequest>} The request whose rows `rows` stages, for results of requests. */
+const rowsRequest = new WeakMap();
 /**
  * The results of the rows the last render admitted, with the revision Python named them by. The next admission
  * replaces them, so a render over equal rows reads them whatever its request or row objects, and an earlier revision
@@ -125,6 +127,7 @@ const resultsOfRequest = (request, features = []) => {
   let results = resultsByRequest.get(key);
   if (!results) {
     results = request ? freshResults(requestRows(request)) : storedResults(features);
+    if (request) rowsRequest.set(results, request);
     resultsByRequest.set(key, results);
   }
   return results;
@@ -147,8 +150,9 @@ const adopted = { features: null, request: null, results: null };
  * @param {string} rowsRevision
  */
 export const admitRuleRows = (request, features, rowsRevision) => {
-  const results = lastAdmitted.revision === rowsRevision && lastAdmitted.results
-    ? lastAdmitted.results : freshResults(requestRows(request));
+  const reused = lastAdmitted.revision === rowsRevision ? lastAdmitted.results : null;
+  const results = reused ?? freshResults(requestRows(request));
+  if (!reused) rowsRequest.set(results, request);
   Object.assign(lastAdmitted, { revision: rowsRevision, results });
   resultsByRequest.set(request, results);
   features.forEach((feature) => {
@@ -163,6 +167,9 @@ export const admitRuleRows = (request, features, rowsRevision) => {
  * request it admitted them with (`admitRuleRows`); the others (a Session Load's catalog) are rows of `request`, the
  * committed request (null: a Result without one), and read its results from now on. The last adoption is kept, so a
  * preparation that finds its matches known walks no feature.
+ * Python matches the rows over the request the caller names when the results are that request's too: renders under
+ * one rows revision share their results, and the Worker keeps the resources of the committed request and of the
+ * render it stages, not those of the first request admitted under that revision, which a later render releases.
  * @param {RuleRowsRequest | null} request
  * @param {readonly RuleFeature[]} features
  * @returns {RequestRuleResults}
@@ -177,6 +184,10 @@ export const requestRuleResults = (request, features) => {
   // The rows of one catalog are rows of one request.
   const admitted = features.find((feature) => admittedRows.has(toRaw(feature)));
   const results = (admitted && resultsOf(admitted)) || committed;
+  if (request && resultsByRequest.get(request) === results && rowsRequest.get(results) !== request) {
+    results.rows = requestRows(request);
+    rowsRequest.set(results, request);
+  }
   Object.assign(adopted, { features, request, results });
   return results;
 };
