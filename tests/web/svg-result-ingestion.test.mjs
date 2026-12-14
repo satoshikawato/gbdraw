@@ -1039,6 +1039,112 @@ test('a mounted Result shown again after its edits were removed returns to what 
   assert.equal(serializeNode(mounted), python);
 });
 
+// OV-3951: an attribute set back to Python's value keeps no record, so a Result
+// whose color changed and changed back is the Result Python drew, byte for byte.
+test('a Legend color changed and changed back leaves the Result as Python drew it', () => {
+  const { admission } = currentFixture();
+  const mounted = buildSvgRoot();
+  const python = serializeNode(mounted);
+  /** @param {string} color */
+  const legendColor = (color) => compileDirectEditorMutationPlan({
+    catalogAdmission: admission,
+    legendEntries: [{ caption: 'CDS', originalCaption: 'CDS', color }],
+    legendColorOverrides: { CDS: color },
+    originalLegendOrder: ['CDS']
+  }).operationsByResult[0];
+  reconcileMountedResult(mounted, legendColor('#334455'));
+  assert.match(serializeNode(mounted), /<path fill="#334455" data-gbdraw-base-fill="#aaaaaa"><\/path>/);
+  reconcileMountedResult(mounted, legendColor('#aaaaaa'));
+  assert.equal(serializeNode(mounted), python);
+});
+
+// OV-4038: a paint Python drew as a CSS color function or with an opaque alpha
+// (Default colors keep them as written) and set back through the color picker,
+// which gives #rrggbb, keeps no record and gets Python's spelling back.
+test('a Legend color Python drew as rgb(), hsl() or #RRGGBBAA, changed and set back by the picker, leaves the Result as Python drew it', () => {
+  const { admission } = currentFixture();
+  for (const drawn of ['rgb(128, 128, 128)', 'hsl(0 0% 50%)', '#808080ff']) {
+    const mounted = buildSvgRoot();
+    mounted.querySelector('g[data-legend-key]').children[0].setAttribute('fill', drawn);
+    const python = serializeNode(mounted);
+    /** @param {string} color */
+    const legendColor = (color) => compileDirectEditorMutationPlan({
+      catalogAdmission: admission,
+      legendEntries: [{ caption: 'CDS', originalCaption: 'CDS', color }],
+      legendColorOverrides: { CDS: color },
+      originalLegendOrder: ['CDS']
+    }).operationsByResult[0];
+    reconcileMountedResult(mounted, legendColor('#ff0000'));
+    assert.ok(serializeNode(mounted).includes(`<path fill="#ff0000" data-gbdraw-base-fill="${drawn}"></path>`), drawn);
+    reconcileMountedResult(mounted, legendColor('#808080'));
+    assert.equal(serializeNode(mounted), python, drawn);
+  }
+});
+
+// OV-4038: a paint Python drew in a spelling CSS does not read (Default colors
+// keep it as written) draws no color, so #808080 set through the picker is a
+// change from it: the record of Python's value stays.
+test('a Legend color Python drew as rgb() that CSS does not read, changed and set to the color its numbers name, keeps its record', () => {
+  const { admission } = currentFixture();
+  const mounted = buildSvgRoot();
+  mounted.querySelector('g[data-legend-key]').children[0].setAttribute('fill', 'rgb(50%, 128, 128)');
+  /** @param {string} color */
+  const legendColor = (color) => compileDirectEditorMutationPlan({
+    catalogAdmission: admission,
+    legendEntries: [{ caption: 'CDS', originalCaption: 'CDS', color }],
+    legendColorOverrides: { CDS: color },
+    originalLegendOrder: ['CDS']
+  }).operationsByResult[0];
+  reconcileMountedResult(mounted, legendColor('#ff0000'));
+  reconcileMountedResult(mounted, legendColor('#808080'));
+  assert.ok(serializeNode(mounted).includes('<path fill="#808080" data-gbdraw-base-fill="rgb(50%, 128, 128)"></path>'));
+});
+
+// OV-3951: a stroke color set back to Python's color in another spelling (a
+// hex for its name) keeps no record and gets Python's spelling back, so the
+// Result is the one Python drew.
+test('a stroke set back to Python\'s color in another spelling leaves the Result as Python drew it', () => {
+  const { admission } = currentFixture();
+  const mounted = buildSvgRoot();
+  const part = mounted.querySelector('[data-gbdraw-feature-id]');
+  part.setAttribute('stroke', 'gray');
+  part.setAttribute('stroke-width', '2');
+  const python = serializeNode(mounted);
+  /** @param {string} strokeColor @param {number} strokeWidth */
+  const stroke = (strokeColor, strokeWidth) => compileDirectEditorMutationPlan({
+    catalogAdmission: admission,
+    featureStrokeOverrides: { [biologicalFeatureKey('record-a', 'feature-a')]: { strokeColor, strokeWidth } }
+  }).operationsByResult[0];
+  // The color Python drew, spelled as the picker spells it: no change.
+  reconcileMountedResult(mounted, stroke('#808080', 2));
+  assert.equal(serializeNode(mounted), python);
+  reconcileMountedResult(mounted, stroke('#123456', 3));
+  assert.match(serializeNode(mounted), /stroke="#123456" stroke-width="3" data-gbdraw-base-stroke="gray" data-gbdraw-base-stroke-width="2"/);
+  reconcileMountedResult(mounted, stroke('#808080', 2));
+  assert.equal(serializeNode(mounted), python);
+});
+
+// A stroke width keeps the spelling of the edit that set it. Python draws its
+// block stroke width as "2.0"; the executor writes the edit's "2" over it, live
+// and at Generate, and keeps it through every later reconcile.
+test('a stroke width edit keeps its own spelling over the one Python drew for it', () => {
+  const { admission } = currentFixture();
+  const mounted = buildSvgRoot();
+  const part = mounted.querySelector('[data-gbdraw-feature-id]');
+  part.setAttribute('stroke', '#e63946');
+  part.setAttribute('stroke-width', '2.0');
+  const edit = compileDirectEditorMutationPlan({
+    catalogAdmission: admission,
+    featureStrokeOverrides: { [biologicalFeatureKey('record-a', 'feature-a')]: { strokeColor: '#e63946', strokeWidth: 2 } }
+  }).operationsByResult[0];
+  const shown = /stroke="#e63946" stroke-width="2" data-gbdraw-base-stroke-width="2.0"/;
+  reconcileMountedResult(mounted, edit);
+  assert.match(serializeNode(mounted), shown);
+  const once = serializeNode(mounted);
+  reconcileMountedResult(mounted, edit);
+  assert.equal(serializeNode(mounted), once);
+});
+
 test('a reconcile returns only the listed paint domains to Python and applies every operation', () => {
   const { admission } = currentFixture();
   const mounted = buildSvgRoot();

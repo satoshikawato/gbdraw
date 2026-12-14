@@ -1,7 +1,8 @@
 // @ts-check
 import {
   SOURCE_FEATURE_INDEX_KEYS,
-  nonnegativeIntegerAliasStatus
+  nonnegativeIntegerAliasStatus,
+  overrideKeyTargets
 } from './feature-identity.js';
 import {
   createOrthogroupFeatureProjection
@@ -23,6 +24,7 @@ import {
 /** @import { OrthogroupFeatureIndex } from './orthogroup-feature-metadata.js' */
 /** @import { RenderedFeatureId } from './legend-svg.js' */
 /** @import { RenderedIdentityCollection } from './session-feature-metadata.js' */
+/** @import { RenderedTargetAddressing } from './feature-identity.js' */
 
 const FEATURE_CATALOG_RELOAD_MESSAGE =
   'The diagram engine returned incompatible feature metadata. Reload the page and Generate again.';
@@ -428,22 +430,6 @@ export const biologicalFeatureKey = (recordKey, biologicalFeatureId) => {
     ? `${normalizedRecordKey}\u0000${normalizedFeatureId}`
     : '';
 };
-
-/**
- * What an admission gives the lookup of a feature's rendered features: a
- * catalog's admission, or the features read from a Result without a catalog
- * (services/feature-override-identity.js displayedFeatureAddressing).
- * @typedef {{ readonly renderedTargetsByOverrideKey: ReadonlyMap<string, readonly { resultIndex: number, renderedId: string }[]> }} RenderedTargetAddressing
- */
-
-/**
- * The rendered features of an override key in each Result of an admission:
- * the one lookup of a key (design Q4 6.2, R2).
- * @param {RenderedTargetAddressing} addressing
- * @param {string} key
- * @returns {readonly { resultIndex: number, renderedId: string }[]}
- */
-export const overrideKeyTargets = (addressing, key) => addressing.renderedTargetsByOverrideKey.get(key) || [];
 
 /**
  * The rendered features of a per-feature row's source identity in each Result

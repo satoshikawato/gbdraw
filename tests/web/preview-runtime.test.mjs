@@ -29,6 +29,9 @@ const serviceNames = [
   'specific-color-rules.js',
   'svg-result-normalization.js',
   'svg-result-ingestion.js',
+  // svg-result-ingestion.js finds an override key's rendered features with feature-identity.js.
+  'feature-identity.js',
+  'input-types.js',
   'svg-sanitization.js',
   'svg-serialization.js',
   'preview-affordances.js',
