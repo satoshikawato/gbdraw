@@ -895,17 +895,18 @@ const typeRowCommit = async ({ edit, commit = [], ...result }) => {
 // across a commit that adds, removes or recolors another rule, and a type row whose features a rule takes goes.
 const RULE_A = ruleRowId(ruleA);
 const RULE_B = ruleRowId(ruleB);
-const BEFORE_A = [['other proteins', '#54bcf8'], [RULE_A, '#ff0000'], ['tRNA', '#e6194b']];
+const BEFORE_A = [[RULE_A, '#ff0000'], ['other proteins', '#54bcf8'], ['tRNA', '#e6194b']];
 const JOINED = [[RULE_A, '#ff0000'], [RULE_B, '#e6194b'], ['tRNA', '#e6194b']];
 // OV-4040: a new rule in the palette tRNA row's name and color draws its own row; the type row keeps its key and
-// its records.
+// its records. The rows are listed in the default order, so the new row takes the place Generate draws it in
+// (OV-4137).
 for (const [name, added] of [
   ['a rule in a type row\'s name and color draws its own row beside that row', ruleB],
   ['a rule of any feature type in a type row\'s name and color draws its own row beside that row', { ...ruleB, feat: '*' }]
 ]) {
   test(`${name} (OV-4040)`, async () => {
     const live = await typeRowCommit({ rows: BEFORE_A, features: [fa, fb, ft], rules: [ruleA], edit: (current) => [...current, added], strokeOn: 'tRNA' });
-    assert.deepEqual(live.keys, [RULE_A, 'tRNA', ruleRowId(added)], 'the Legend keys of `gbdraw circular` for the same rules');
+    assert.deepEqual(live.keys, [RULE_A, ruleRowId(added), 'tRNA'], 'the Legend keys of `gbdraw circular` for the same rules');
     assert.deepEqual({ ...live.strokes.tRNA }, STROKE, 'the type row keeps its stroke record');
     assert.equal(Object.hasOwn(live.strokes, ruleRowId(added)), false, 'which does not move to the rule\'s row');
   });
@@ -922,7 +923,7 @@ test('a rule of the type color value in its type row\'s name commits as the same
   assert.deepEqual(byPalette, byHex);
   // Feature b takes no rule here, so "other proteins" stays; the rule takes every tRNA feature, so the commit takes
   // the type row "tRNA" and lists the rule's row in its place.
-  assert.deepEqual(byHex.keys, ['other proteins', RULE_A, ruleRowId(joining)]);
+  assert.deepEqual(byHex.keys, [RULE_A, 'other proteins', ruleRowId(joining)]);
   assert.deepEqual(byHex.intents.map((intent) => [intent.caption, intent.color]), [[RULE_A, '#ff0000'], [ruleRowId(joining), '#e6194b']]);
   assert.equal(byPalette.intents.some((intent) => intent.color === TYPE_COLOR_VALUE), false, 'an intent is in the applied color');
 });
@@ -1139,7 +1140,8 @@ test('a rename to another listed row\'s name keeps each row and its records (OV-
       legendPlacement: { name: 'alpha', at: BETA, replaces: true }
     }]
   });
-  assert.deepEqual(live.keys, [BETA, DELTA, ALPHA], 'each row keeps its place');
+  // In the default order the rows take the places Generate draws them in, by the rules' new order (OV-4137).
+  assert.deepEqual(live.keys, [DELTA, BETA, ALPHA], 'each row stays listed, where Generate draws it');
   assert.deepEqual({ ...live.strokes[BETA] }, STROKE, 'the renamed row keeps its stroke record');
   assert.deepEqual({ ...live.strokes[ALPHA] }, alphaStroke, 'the other row keeps its stroke record');
   assert.deepEqual(live.colors, { [ALPHA]: '#123456' }, 'and its Legend color');
@@ -2955,26 +2957,28 @@ const orderCommit = async ({ rows, features, listed, edited, edit, inventory = n
 };
 const alphaOnA = { feat: 'CDS', qual: 'gene', val: '^a$', color: '#ff0000', cap: 'alpha' };
 const xOnTrna = { feat: 'tRNA', qual: 'gene', val: '^t$', color: '#00aa00', cap: 'x' };
+// A rule row is keyed by its rule's row id (`ruleRowId`), never by its caption.
+const [ALPHA_ROW, X_ROW] = [alphaOnA, xOnTrna].map((rule) => ruleRowId(rule));
 for (const [name, input, expected] of [
   ['P-A (OV-4136): after a Move of CDS to the top, a rule on one CDS keeps the user\'s order',
     { rows: ROWS3, features: [ft, fr, fa, fb], listed: ['CDS', 'tRNA', 'rRNA'], edited: true, edit: (c) => [...c, alphaOnA] },
-    { listed: ['tRNA', 'rRNA', 'alpha'], edited: true, rowOrder: ['tRNA', 'rRNA', 'alpha'] }],
+    { listed: ['tRNA', 'rRNA', ALPHA_ROW], edited: true, rowOrder: ['tRNA', 'rRNA', ALPHA_ROW] }],
   ['P-B (OV-4136): after a Move of tRNA to the bottom, a rule on every tRNA adds its row last, and Generate keeps it there',
     { rows: ROWS3, features: [ft, fr, fa, fb], listed: ['rRNA', 'CDS', 'tRNA'], edited: true, edit: (c) => [...c, xOnTrna] },
-    { listed: ['rRNA', 'CDS', 'x'], edited: true, rowOrder: ['rRNA', 'CDS', 'x'] }],
+    { listed: ['rRNA', 'CDS', X_ROW], edited: true, rowOrder: ['rRNA', 'CDS', X_ROW] }],
   ['P-C (OV-4136): a Sort Z to A stays the user\'s order when a rule takes one of its rows',
     { rows: [['CDS', '#54bcf8'], ['tRNA', '#e6194b']], features: [fa, fb, ft], listed: ['tRNA', 'CDS'], edited: true, edit: (c) => [...c, alphaOnA] },
-    { listed: ['tRNA', 'alpha'], edited: true, rowOrder: ['tRNA', 'alpha'] }],
+    { listed: ['tRNA', ALPHA_ROW], edited: true, rowOrder: ['tRNA', ALPHA_ROW] }],
   ['P-D (OV-4137): in the default order a rule\'s row takes the place Generate draws it in',
     { rows: ROWS3, features: [ft, fr, fa, fb], listed: ['tRNA', 'rRNA', 'CDS'], edited: false, edit: (c) => [...c, xOnTrna] },
-    { listed: ['x', 'rRNA', 'CDS'], edited: false, rowOrder: null }],
+    { listed: [X_ROW, 'rRNA', 'CDS'], edited: false, rowOrder: null }],
   ['P-E: in the default order a row Generate draws last is added last',
     { rows: ROWS3, features: [ft, fr, fa, fb], listed: ['tRNA', 'rRNA', 'CDS'], edited: false, edit: (c) => [...c, alphaOnA] },
-    { listed: ['tRNA', 'rRNA', 'alpha'], edited: false, rowOrder: null }],
+    { listed: ['tRNA', 'rRNA', ALPHA_ROW], edited: false, rowOrder: null }],
   ['OV-4134: a rule committed again after Clear All, with no Move, goes before the GC rows and sends no row order',
     { rows: [...ROWS3, ['GC content', '#888888']], features: [ft, fr, fa, fb], listed: ['tRNA', 'rRNA', 'CDS', 'GC content'],
-      inventory: ['tRNA', 'rRNA', 'CDS', 'alpha', 'GC content'], edited: false, edit: (c) => [...c, alphaOnA] },
-    { listed: ['tRNA', 'rRNA', 'alpha', 'GC content'], edited: false, rowOrder: null }]
+      inventory: ['tRNA', 'rRNA', 'CDS', ALPHA_ROW, 'GC content'], edited: false, edit: (c) => [...c, alphaOnA] },
+    { listed: ['tRNA', 'rRNA', ALPHA_ROW, 'GC content'], edited: false, rowOrder: null }]
 ]) {
   test(`the Legend order a rule commit leaves: ${name}`, async () => {
     assert.deepEqual(await orderCommit(input), expected);
@@ -3025,7 +3029,7 @@ for (const [name, target] of [
     };
   };
   const placed = live();
-  assert.equal(placed.listed.indexOf(`${target} [#e6194b]`), placed.listed.indexOf(target) + 1, `the split row goes right after "${target}"`);
+  assert.equal(placed.listed.indexOf(ruleRowId(keepBoth)), placed.listed.indexOf(target) + 1, `the split row goes right after "${target}"`);
   assert.deepEqual(placed, { listed: placed.listed, edited: true, rowOrder: placed.listed },
     'the commit records the order as the user\'s own, and a request sends it');
   await s.history.undo();
