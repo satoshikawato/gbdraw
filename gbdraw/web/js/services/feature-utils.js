@@ -2,6 +2,8 @@
 import { numberText } from '../utils/i18n.js';
 import { classifyOptionalNumber } from '../utils/optional-positive-number.js';
 
+/** @import { FeatureLabelFields } from './feature-metadata-extraction.js' */
+
 /**
  * A feature or Orthogroup member row: Python and JSON fields read by name.
  * @typedef {{
@@ -22,11 +24,10 @@ import { classifyOptionalNumber } from '../utils/optional-positive-number.js';
  * }} FeatureSelector
  */
 /**
- * A feature row of the Features list, as the feature color actions read it: its type and its
- * rendered id (null for the row-less placeholder of the Legend popup's count),
- * and the label fields Python writes as text, beside the Python fields that rule
- * matching reads by name.
- * @typedef {Readonly<Record<string, unknown>> & { type?: string, svg_id?: string | null, product?: string, gene?: string, locus_tag?: string, note?: string }} ColorFeature
+ * A feature row of the Features list, as the feature color actions read it: its label fields
+ * (`FeatureLabelFields`, its type among them) and its rendered id (null for the row-less placeholder
+ * of the Legend popup's count), beside the Python fields that rule matching reads by name.
+ * @typedef {Readonly<Record<string, unknown> & FeatureLabelFields> & { svg_id?: string | null }} ColorFeature
  */
 /**
  * What a feature search matched in one feature: the field's label, its value, and the matched text

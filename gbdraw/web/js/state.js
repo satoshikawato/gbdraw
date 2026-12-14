@@ -3,7 +3,7 @@
 /** @import { FileImports, ParsedSpecificRule } from './services/file-imports.js' */
 /** @import { NamedCardRecords } from './services/record-draw-selection.js' */
 /** @import { ResolvedTrackSlotGeometry, SessionAnnotationWarning, SessionComparisonWarning, SessionFeatureIdentityNotice, SessionSvgStroke } from './contracts/session.generated.js' */
-/** @import { FeatureCatalogRow } from './services/feature-catalog.js' */
+/** @import { CatalogOrthogroupRow } from './services/feature-catalog.js' */
 /** @import { OrthogroupFeatureIndex } from './services/orthogroup-feature-metadata.js' */
 /** @typedef {import('./services/drawing/inputs.js').LinearSeq} LinearSeq */
 import { msg, numberText, t, tn } from './utils/i18n.js';
@@ -246,7 +246,7 @@ const legacyProteinDerivedEvidence = typedRef(/** @type {LosatEvidence['legacyPr
 const losatNamedKeys = typedRef(/** @type {ReadonlySet<string>} */ (new Set()));
 /** @import { OrthogroupGroup } from './services/orthogroup-feature-metadata.js' */
 const orthogroups = typedRef(/** @type {OrthogroupGroup[]} */ ([]));
-const collinearGroups = typedRef(/** @type {FeatureCatalogRow[]} */ ([]));
+const collinearGroups = typedRef(/** @type {CatalogOrthogroupRow[]} */ ([]));
 const featureOrthogroupIndex = typedRef(/** @type {OrthogroupFeatureIndex} */ (new Map()));
 const selectedOrthogroupAlignmentFeature = typedRef('');
 /** @import { CanonicalSimilarityAlignmentPlan } from './contracts/request.generated.js' */
@@ -866,9 +866,8 @@ const filteredFeatures = typedComputed(() => {
   // Then apply search filter
   if (featureSearch.value) {
     const q = featureSearch.value.toLowerCase();
-    // A Features list row: Python writes its type and label fields as text (web_support/feature_metadata.py).
     features = features.filter(
-      (/** @type {ColorFeature} */ f) =>
+      (f) =>
         (f.product || '').toLowerCase().includes(q) ||
         (f.gene || '').toLowerCase().includes(q) ||
         (f.locus_tag || '').toLowerCase().includes(q) ||
