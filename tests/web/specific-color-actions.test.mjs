@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import {
   colorRuleLegendGroups, diffLegendIntents, joinedGroupColor, joinedRuleColor, legendRowRules, listedRuleRowRemoval,
   prepareSpecificColorImport, reviseLegendRowRules, revisesWholeRuleRows, ruleCommitLegendRows, ruleLegendCaptions, savedResetTypeColors,
-  savedRuleCaption, savedRuleRowRekeys, savedSpecificRules, specificRuleHasQualifier, captionedRuleRows, ruleRowId
+  savedRuleCaption, savedSpecificRules, specificRuleHasQualifier, captionedRuleRows, ruleRowId
 } from '../../gbdraw/web/js/services/specific-color-rules.js';
 import { isTypeColorValue } from '../../gbdraw/web/js/utils/color-utils.js';
 import { displayedLegendRowContext, legendRuleOrder } from '../../gbdraw/web/js/services/feature-visibility.js';
@@ -2133,17 +2133,6 @@ test('revising one of two rules a palette rule and a literal rule draw one name 
   const other = { feat: 'CDS', qual: 'product', val: 'y', color: '#123456', cap: 'Other' };
   assert.equal(revisesWholeRuleRows([palette, other], [palette, { ...other, color: '#000000' }], [other], fills), true,
     'a rule alone in its row is revised whole');
-});
-// OV-3803: the reading of saved captions pairs each row a rule draws with the
-// same row of its reading. A row is keyed by its selector, so no row, of a rule for every type or
-// of another, changes its key when a saved caption is read.
-test('the saved captions re-key no row, also not the row of each type a palette rule for every type draws (OV-3803)', () => {
-  const savedLiteral = { feat: 'CDS', qual: 'product', val: 'y', color: '#54bcf8', cap: 'Ribosomal [#54bcf8]' };
-  const context = {
-    rules: [everyPalette, savedLiteral], pythonRows: new Map(), features: [{ type: 'rRNA' }, { type: 'CDS' }], palette: TYPE_COLORS,
-    originalLegendOrder: []
-  };
-  assert.deepEqual([...savedRuleRowRekeys(context)], []);
 });
 // Bug C (review finding 5) and finding 4: the color "Use existing" shows and
 // writes for a feature joining the row of a rule of the caption it is named

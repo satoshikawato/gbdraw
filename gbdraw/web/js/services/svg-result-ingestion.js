@@ -2,8 +2,9 @@
 /** @import { FeatureCatalogAdmission } from './feature-catalog.js' */
 /** @import { FeatureRowKeys, LegendRowReach, PythonLegendKey, PythonLegendRow, RenderedFeatureId } from './legend-svg.js' */
 /** @import { RenderedIdentityCollection } from './session-feature-metadata.js' */
-/** @import { FeatureTypeColors, LegendRowFeature, ResultRenderedFeatures, SpecificColorRule } from './specific-color-rules.js' */
+/** @import { FeatureTypeColors, LegendRowFeature, SpecificColorRule } from './specific-color-rules.js' */
 /** @import { SvgSanitizer } from './svg-sanitization.js' */
+/** @import { LegendRuleRowRekey } from './session-drawings-upgrade.js' */
 /** @import { LabelSourceRow } from './preview-affordances.js' */
 /** @import { DecodedSvgDocument, HeldSegment } from './current-worker-result-source.js' */
 import {
@@ -43,7 +44,7 @@ import { legendEntryKey } from './drawing/paint.js';
 import { isCurrentWorkerGenerationResponse, SEGMENTS } from './current-worker-result-source.js';
 import { diagnosticError } from '../utils/error-normalization.js';
 import { drawnLegendNames, legendRowIdentity } from './legend-row-names.js';
-import { captionedRuleRows, drawnFeatureRowKeys, otherFeatureRowKey, resultLegendRowContexts } from './specific-color-rules.js';
+import { drawnFeatureRowKeys, otherFeatureRowKey, resultLegendRowContexts } from './specific-color-rules.js';
 import { sanitizeSvgContent, unwrapSvgFragment, wrapSvgFragment } from './svg-sanitization.js';
 import { LEGEND_ORDER_RECORD, RESULT_BASE_SELECTOR, resultBaseAttribute } from './result-paint-bases.js';
 import { serializeCleanSvg } from './svg-serialization.js';
@@ -1619,8 +1620,8 @@ export const reconcileMountedResult = (svg, operations, { resultIndex = 0, domai
  * @property {string[]} originalLegendOrder The captions of the rows Python drew (the Legend inventory).
  * @property {readonly Partial<SpecificColorRule>[]} rules The color rules the mode's drawing loads, read as saved rules.
  * @property {FeatureTypeColors} palette The drawing's type colors, in which its Results' rule rows are keyed.
- * @property {ReadonlyMap<PythonLegendKey, PythonLegendKey>} [legendRekeys] The rule rows whose key that reading
- *   changes (`savedRuleRowRekeys`, F2), old key to new; the other fields are already under the new keys.
+ * @property {readonly LegendRuleRowRekey[]} [ruleRowRekeys] The rows of the mode's Legend that Load moved to the ids
+ *   of their rules (`sessionLegendEditsByRuleRowId`); the other fields are already under the ids.
  * @property {'circular' | 'linear'} mode
  * @property {boolean} resultsRecordPythonPaint The Session's Results carry records of Python's paint
  *   (`SourceFacts`, read from the file's own version: a Session 27-44 Python converted saved none).
@@ -1843,58 +1844,52 @@ const recordSavedLegendKeys = (svg, renames) => {
   return recorded;
 };
 
-// F2: a rule row whose key the reading of the saved captions changes (a
-// caption saved with its own color ID whose rule is the only rule of that
-// caption) shows its old key in the saved figure. Load moves the row to its
-// new key, as it moves the edits stored under it (`rekeyLegendRecords`), and
-// draws the names. A rename's record of the old key moves with it. Returns
-// whether it moved a row.
-/** @param {SvgResultRoot} svg @param {ReadonlyMap<PythonLegendKey, PythonLegendKey>} rekeyed @returns {boolean} */
-const rekeySavedRuleRows = (svg, rekeyed) => {
-  const lookup = /** @type {ReadonlyMap<string, string>} */ (rekeyed);
+// A Session 46-50 Result drew a color rule's row under the key the Session's
+// Legend edits name (`caption` or `caption [fill]`); Load moved those edits to
+// the ids of the rules that draw the row now (`sessionLegendEditsByRuleRowId`).
+// The saved row moves with them: its key (and a rename's record of it) is the
+// first rule's id, it is named by the rules' caption when it has no name, and
+// each further rule (every rule when the row also stays a renderer row,
+// `kept`) gets a copy of the row right after it under its own id, which the
+// naming pass merges into the row (D-28), so every rule's row is a row the
+// Result holds. Python's recorded order lists the ids in the key's place.
+// Returns whether it moved a row.
+/** @param {SvgResultRoot} svg @param {readonly LegendRuleRowRekey[]} rekeys @returns {boolean} */
+const rekeySavedRuleRows = (svg, rekeys) => {
+  const byKey = new Map(rekeys.map((rekey) => [rekey.fromKey, rekey]));
+  const keyRecord = resultBaseAttribute('data-legend-key');
+  /** @param {LegendRuleRowRekey} rekey */
+  const keysOf = (rekey) => (rekey.kept ? [rekey.fromKey, ...rekey.toKeys] : rekey.toKeys);
   let moved = false;
-  getAllFeatureLegendGroups(svg).flatMap((group) => Array.from(group.querySelectorAll('g[data-legend-key]'))).forEach((row) => {
-    ['data-legend-key', resultBaseAttribute('data-legend-key')].forEach((attribute) => {
-      const to = lookup.get(text(row.getAttribute(attribute)));
-      if (to === undefined) return;
-      row.setAttribute(attribute, to);
+  getAllFeatureLegendGroups(svg).forEach((group) => {
+    Array.from(group.querySelectorAll('g[data-legend-key]')).forEach((row) => {
+      const rekey = byKey.get(pythonLegendKey(row));
+      if (!rekey || rekey.toKeys.length === 0) return;
+      const keyAttribute = row.hasAttribute(keyRecord) ? keyRecord : 'data-legend-key';
+      const [first, ...further] = keysOf(rekey);
+      if (!row.hasAttribute('data-legend-name') && !row.hasAttribute(keyRecord) && rekey.name !== first) {
+        row.setAttribute('data-legend-name', rekey.name);
+      }
+      row.setAttribute(keyAttribute, first);
+      let after = row;
+      further.forEach((key) => {
+        const copy = /** @type {Element} */ (row.cloneNode(true));
+        copy.setAttribute(keyAttribute, key);
+        const siblings = Array.from(/** @type {Element} */ (after.parentElement).children);
+        /** @type {Element} */ (after.parentElement).insertBefore(copy, siblings[siblings.indexOf(after) + 1] ?? null);
+        after = copy;
+      });
       moved = true;
     });
+    const order = recordedGroupOrder(group);
+    if (order && order.some((key) => byKey.has(key))) {
+      group.setAttribute(LEGEND_ORDER_RECORD, JSON.stringify(order.flatMap((key) => {
+        const rekey = byKey.get(key);
+        return rekey && rekey.toKeys.length > 0 ? keysOf(rekey) : [key];
+      })));
+    }
   });
   return moved && (nameLegendRows(svg), true);
-};
-
-// D-19: a build of first-parent main (fe6861f0 to this naming rule) drew a
-// color rule's row under its key, `Complex IV [#ffe700]` or `tRNA [#ff0000]`,
-// as the row's text and wrote no `data-legend-name`. Load names such a row
-// once, as Python names it now: the row whose key the key mirror allocates to
-// a loaded rule takes that rule's caption as its name, and the naming pass
-// draws the names. The key stays, so the edits saved under it stay on the row.
-// A row that has a name, or shows a rename, keeps it. The rows are keyed in
-// what the Result draws: its Legend state (`resultLegendRowContexts`) of its
-// rendered features, the saved type colors, and its own rows. Returns whether
-// it named a row.
-const SAVED_COLOR_ID = / \[(?:#[0-9a-f]{6}|none)\]/;
-/**
- * @param {SvgResultRoot} svg @param {SavedResultEdits} edits
- * @param {ResultRenderedFeatures | undefined} rendered The Result's rendered features (none without a catalog).
- * @returns {boolean}
- */
-const nameSavedRuleRows = (svg, edits, rendered) => {
-  const [context] = resultLegendRowContexts({ rules: edits.rules, originalLegendOrder: edits.originalLegendOrder },
-    { renderedFeaturesByResult: [rendered], palette: edits.palette, pythonRowsByResult: [pythonLegendRows(svg)] });
-  /** @type {Map<string, string>} */
-  const names = new Map(captionedRuleRows(context).map((row) => [row.key, row.name]));
-  const keyRecord = resultBaseAttribute('data-legend-key');
-  let named = false;
-  namedLegends(svg).flatMap((legend) => Array.from(legend.querySelectorAll('g[data-legend-key]'))).forEach((row) => {
-    const key = pythonLegendKey(row);
-    const name = names.get(key);
-    if (!name || name === key || row.hasAttribute('data-legend-name') || row.hasAttribute(keyRecord)) return;
-    row.setAttribute('data-legend-name', name);
-    named = true;
-  });
-  return named && (nameLegendRows(svg), true);
 };
 
 /**
@@ -1911,9 +1906,9 @@ const nameSavedRuleRows = (svg, edits, rendered) => {
  * Session 27-44, `SourceFacts`), the records of the edits it shows
  * (`recordSavedEditBases`);
  * for each Result the records of Python's key on the rows a Session
- * renamed without one (`recordSavedLegendKeys`); and for each Result whose
- * text shows a color ID while the Session has captioned color rules, the names
- * of its rule rows (`nameSavedRuleRows`).
+ * renamed without one (`recordSavedLegendKeys`); and for each Result of a
+ * Session 46-50 whose Legend's rule rows Load moved to their rules' ids, the
+ * move of its rows (`rekeySavedRuleRows`).
  * @param {readonly { content?: unknown }[]} results
  * @param {FeatureCatalogAdmission} catalogAdmission
  * @param {SavedResultEdits | null} edits
@@ -1930,15 +1925,13 @@ export const createSavedResultPlan = (results, catalogAdmission, edits, legacy =
   const normalizes = (/** @type {{ content?: unknown }} */ result) => Boolean(legacy?.applies(result?.content));
   const legacyNormalizationCount = results.filter(normalizes).length;
   const renames = edits ? savedLegendRenames(edits) : new Map();
-  const captioned = Boolean(edits?.rules.some((rule) => text(rule.cap)));
-  const namesRuleRows = (/** @type {{ content?: unknown }} */ result) => captioned && SAVED_COLOR_ID.test(String(result?.content ?? ''));
-  const rekeyed = edits?.legendRekeys ?? new Map();
+  const rekeys = edits?.ruleRowRekeys ?? [];
   // The rows' label source texts (`labelSources`), and a Result an older build
   // saved with the label binder's marks (OV-3848).
   const recordsLabels = (/** @type {{ content?: unknown }} */ result, /** @type {number} */ resultIndex) => (
     labelSources.has(resultIndex) || String(result?.content ?? '').includes(LABEL_EDITABLE_ATTRIBUTE)
   );
-  if (legacyNormalizationCount === 0 && renames.size === 0 && !needsRecords && rekeyed.size === 0 && !results.some(namesRuleRows)
+  if (legacyNormalizationCount === 0 && renames.size === 0 && !needsRecords && rekeys.length === 0
     && !results.some(recordsLabels)) {
     return createEmptySvgMutationPlan(results.length);
   }
@@ -1950,18 +1943,14 @@ export const createSavedResultPlan = (results, catalogAdmission, edits, legacy =
       // The records find a row by the key the normalized Legend shows, so the
       // normalization comes first, then the re-key of the rows whose stored
       // edits Load moved; the paint records find a renamed row by the key it
-      // shows, so they come before the key records. The names read Python's
-      // fills and the renamed rows, so they come last.
+      // shows, so they come before the key records.
       const transforms = [
         ...(legacy && normalizes(result) ? [legacy.transform] : []),
-        ...(rekeyed.size > 0 ? [(/** @type {SvgResultRoot} */ svg) => rekeySavedRuleRows(svg, rekeyed)] : []),
+        ...(rekeys.length > 0 ? [(/** @type {SvgResultRoot} */ svg) => rekeySavedRuleRows(svg, rekeys)] : []),
         ...(needsRecords
           ? [(/** @type {SvgResultRoot} */ svg) => recordSavedEditBases(svg, { resultIndex, catalogAdmission, edits: savedEdits })]
           : []),
         ...(renames.size > 0 ? [(/** @type {SvgResultRoot} */ svg) => recordSavedLegendKeys(svg, renames)] : []),
-        ...(namesRuleRows(result)
-          ? [(/** @type {SvgResultRoot} */ svg) => nameSavedRuleRows(svg, savedEdits, catalogAdmission.renderedFeaturesByResult[resultIndex])]
-          : []),
         ...(recordsLabels(result, resultIndex)
           ? [(/** @type {SvgResultRoot} */ svg) => recordLabelSourceTexts(svg, labelSources.get(resultIndex) ?? new Map())]
           : [])

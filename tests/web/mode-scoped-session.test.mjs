@@ -687,7 +687,7 @@ test('Load reads each drawing\'s draft from its own part of the file by drawing 
     assert.equal(new RegExp(`\\b${name}\\b`).test(body), false, name);
   }
   assert.equal(/draftConfigOf\((?:'linear'|'circular'|mode|generatedMode)\)/.test(body), false, 'draftConfigOf by mode');
-  assert.equal(/legendRekeysOf\((?:mode|generatedMode)\)/.test(body), false, 'legendRekeysOf by mode');
+  assert.equal(/ruleRowRekeysOf\((?:mode|generatedMode)\)/.test(body), false, 'ruleRowRekeysOf by mode');
   assert.equal(/committed\.find\(\(drawing\) => drawing\.mode === 'linear'\)/.test(body), false, 'the Linear drawing by mode');
 });
 

@@ -10,7 +10,9 @@ import {
   createEmptySvgMutationPlan, createSavedResultPlan, reconcileMountedResult
 } from '../../gbdraw/web/js/services/svg-result-ingestion.js';
 import { getLegendEntrySwatch as legendSwatch, pythonLegendKey } from '../../gbdraw/web/js/services/legend-svg.js';
-import { sessionSourceFactsOf } from '../../gbdraw/web/js/services/session-drawings-upgrade.js';
+import {
+  sessionLegendEditsByRowKey, sessionLegendEditsByRuleRowId, sessionSourceFactsOf
+} from '../../gbdraw/web/js/services/session-drawings-upgrade.js';
 
 // A Legend row's key is read in one place, `pythonLegendKey`: the key record a
 // rename keeps, else the row's `data-legend-key`. The Result executor
@@ -260,24 +262,30 @@ test('a new editor row is placed before the next editor row added after it', () 
   assert.deepEqual(editorRecords(svg), [null, null, null]);
 });
 
-// Load names a color-rule row an older build saved (D-19) by the key it reads
-// from the row; a row with a key record is a renamed row of Python's and is
-// skipped, whatever its shown key is.
-test('Load names a saved rule row by its key and skips a row that carries a key record', () => {
-  const session = sessionFixture('rule-captions-with-color-id.v46.gbdraw-session.json.gz');
+// Load moves a color-rule row a Session 46-50 saved to its rule's id by the
+// key it reads from the row (`pythonLegendKey`): a row with a key record is a
+// renamed row of Python's, whose record moves and whose rename stays shown,
+// unnamed, whatever its shown key is.
+test('Load moves a saved rule row by its key, and the key record of a renamed row', () => {
+  const stored = sessionFixture('rule-captions-with-color-id.v46.gbdraw-session.json.gz');
+  const { session, rekeys } = sessionLegendEditsByRuleRowId(
+    sessionLegendEditsByRowKey(stored, stored.version).session, stored.version
+  );
   const results = normalizeLogicalResults(session.results);
   const admission = admitFeatureCatalog(session.editorState.featureCatalog, results, { adopt: true, mode: 'circular' });
-  const edits = savedResultEdits(session, 'circular', session.editorState, session.version, sessionSourceFactsOf(session.version, false), NONE_DRAWN, session.modes.circular.config.rules);
-  const named = (patch) => {
+  const edits = savedResultEdits(session, 'circular', session.editorState, session.version, sessionSourceFactsOf(session.version, false),
+    NONE_DRAWN, session.modes.circular.config.rules, undefined, rekeys);
+  const [cox1, cox2] = ['COX1', 'COX2'].map((gene) => `rule:${JSON.stringify(['CDS', 'gene', `^${gene}$`])}`);
+  const moved = (patch) => {
     const svg = parseSvgText(results[0].content);
-    patch(svg);
+    const complexIv = rowsOf(svg).filter((row) => row.getAttribute('data-legend-key').startsWith('Complex IV'));
+    patch(complexIv);
     createSavedResultPlan(results, admission, edits).operationsByResult[0].callerTransforms.forEach((transform) => transform(svg));
-    return rowsOf(svg).filter((row) => row.getAttribute('data-legend-key').startsWith('Complex IV'))
-      .map((row) => [row.getAttribute('data-legend-key'), row.getAttribute('data-legend-name')]);
+    return complexIv.map((row) => [row.getAttribute('data-legend-key'), row.getAttribute(KEY_RECORD), row.getAttribute('data-legend-name')]);
   };
-  assert.deepEqual(named(() => {}), [['Complex IV [#ffe700]', 'Complex IV'], ['Complex IV [#1f77b4]', 'Complex IV']]);
-  assert.deepEqual(named((svg) => rowsOf(svg).find((row) => row.getAttribute('data-legend-key') === 'Complex IV [#ffe700]')
-    .setAttribute(KEY_RECORD, 'Complex IV [#ffe700]')), [['Complex IV [#ffe700]', null], ['Complex IV [#1f77b4]', 'Complex IV']]);
+  assert.deepEqual(moved(() => {}), [[cox1, null, 'Complex IV'], [cox2, null, 'Complex IV']]);
+  assert.deepEqual(moved(([first]) => first.setAttribute(KEY_RECORD, 'Complex IV [#ffe700]')),
+    [['Complex IV [#ffe700]', cox1, null], [cox2, null, 'Complex IV']]);
 });
 
 // The executor reads an editor row's key where it reads every row's: through

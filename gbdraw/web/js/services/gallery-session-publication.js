@@ -8,7 +8,7 @@ import {
 } from './layout-preferences.js';
 import { validateModeSliceFields } from './mode-scoped-migration.js';
 import {
-  circularSourcesOfModeScoped, drawingViewOf, sessionDocumentOfViews, sessionLegendEditsByRowKey
+  circularSourcesOfModeScoped, drawingViewOf, sessionDocumentOfViews, sessionLegendEditsByRowKey, sessionLegendEditsByRuleRowId
 } from './session-drawings-upgrade.js';
 import {
   CANONICAL_REQUEST_SCHEMA as CURRENT_REQUEST_SCHEMA,
@@ -570,8 +570,9 @@ export const createGallerySessionPublication = (owners) => {
       // A Session 46 differs only in the keys of its Legend edits, 47 in its protein result frame; a Session 46-50
       // binds its Circular input in `c_gb`, `c_gff` and `c_fasta`, which become File cards as at Load. A request of an
       // earlier schema (saved before windows) is read as Load reads it, promoted by the one request reader
-      // (`readRequest`); the publication writes the current schema only.
-      const legacy = sessionLegendEditsByRowKey(session, version).session;
+      // (`readRequest`); the publication writes the current schema only. Its Legend's rule rows move to the rules'
+      // ids, as at Load (`sessionLegendEditsByRuleRowId`); the replay draws its Results, so no saved row moves.
+      const legacy = sessionLegendEditsByRuleRowId(sessionLegendEditsByRowKey(session, version).session, version).session;
       // The migration changes only the bindings and the Circular slice; `validateCurrentFields` checks the result.
       const stored = version === CURRENT_VERSION ? session : /** @type {PublicationSession} */ (
         { ...legacy, ...circularSourcesOfModeScoped(legacy), version: CURRENT_VERSION });

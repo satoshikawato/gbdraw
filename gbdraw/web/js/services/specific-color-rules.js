@@ -982,51 +982,6 @@ export const legendColorCopies = (overrides, removedRows) => {
   return copies;
 };
 
-// The rule rows the reading of saved captions re-keys (F2): a caption saved
-// with its own rule's color ID is read without it (`savedSpecificRules`), and
-// when the read caption has one swatch, its row's key is the caption, no
-// longer the text saved. `context.rules` are the rules as saved; each row a
-// rule draws (`typedRowFills`: a rule for every type of the type color value,
-// one per drawn type) is paired with the same row of its reading, which keeps
-// the rule's type and color. A caption still written in several colors, or
-// naming a row of another swatch, keeps its key.
-/**
- * @param {LegendRowContext} context
- * @returns {Map<PythonLegendKey, PythonLegendKey>}
- */
-export const savedRuleRowRekeys = (context) => {
-  const saved = [...context.rules || []];
-  const read = savedSpecificRules(saved);
-  const fills = ruleFillsOf(context);
-  /** @type {[SpecificColorRule, SpecificColorRule][]} */
-  const pairs = saved.flatMap((rule, index) => {
-    // The reading changes no rule's type and no rule for every type's color, so both draw the same rows.
-    const readRows = typedRowFills(read[index], fills);
-    return typedRowFills(rule, fills).map(({ row }, at) => /** @type {[SpecificColorRule, SpecificColorRule]} */ ([row, readRows[at].row]));
-  });
-  return changedRowKeys(pairs, ruleLegendCaptions({ ...context, rules: saved }), ruleLegendCaptions({ ...context, rules: read }));
-};
-
-// Old key to new key of each pair of one rule before and after a change whose key differs.
-/**
- * @param {readonly [Partial<SpecificColorRule>, Partial<SpecificColorRule>][]} pairs
- * @param {(rule: Partial<SpecificColorRule>) => PythonLegendKey} keyBefore
- * @param {(rule: Partial<SpecificColorRule>) => PythonLegendKey} keyAfter
- * @returns {Map<PythonLegendKey, PythonLegendKey>}
- */
-const changedRowKeys = (pairs, keyBefore, keyAfter) => {
-  /** @type {Map<PythonLegendKey, PythonLegendKey>} */
-  const rekeyed = new Map();
-  for (const [before, after] of pairs) {
-    if (!normalizeText(before.cap) || !normalizeText(after.cap)) continue;
-    const from = keyBefore(before);
-    const to = keyAfter(after);
-    if (from !== to) rekeyed.set(from, to);
-  }
-  return rekeyed;
-};
-
-
 // The key of the Legend row Generate draws for a rule, for a feature of `type`: its id (`ruleRowId`), the rule
 // resolved in the context's type colors and drawn types (`ruleInFills`). A rule for every type of the type color
 // value takes its row's type. A rule that comes resolved for one row (a row of `ruleRowFills`) keeps that row's

@@ -218,9 +218,9 @@ import { storedLeafKey } from './stored-leaf-readings.js';
 import { askBeforeLargeDownload, downloadBlob } from './text-download.js';
 import { normalizeAnnotationSets } from './annotation-state.js';
 import {
-  applySpecificRuleProvenance, resultLegendRowContexts, savedFeatureColorEdits, savedResetTypeColors, savedRuleRowRekeys, savedSpecificRules
+  applySpecificRuleProvenance, savedFeatureColorEdits, savedResetTypeColors, savedSpecificRules
 } from './specific-color-rules.js';
-import { isLegendOrderEdited, recordedLegendColor, rekeyLegendRecords } from './legend-svg.js';
+import { isLegendOrderEdited, recordedLegendColor } from './legend-svg.js';
 import { editorStateOfLegendEditLeaves, readLegendEditLeaves } from './legend-draft-rows.js';
 import { PAINT_SLICE, captureFeatureFills, captureLegendPaint, legendEntryKey } from './drawing/paint.js';
 import { SETTINGS_SLICE } from './drawing/settings.js';
@@ -339,7 +339,7 @@ import {
   validateModeSliceFields
 } from './mode-scoped-migration.js';
 import {
-  drawingViewOf, requestMode, sessionDocumentOfViews, sessionLegendEditsByRowKey, sessionSourceFactsOf, sliceDiffersFromDefault,
+  drawingViewOf, requestMode, sessionDocumentOfViews, sessionLegendEditsByRowKey, sessionLegendEditsByRuleRowId, sessionSourceFactsOf, sliceDiffersFromDefault,
   upgradeRowKeyedModeScopedSession
 } from './session-drawings-upgrade.js';
 import { CANVAS_SLICE } from './drawing/canvas.js';
@@ -391,7 +391,7 @@ export const buildLosatExecutionData = () => cloneJsonData(Object.fromEntries(
 /** @import { ImportedComparisonIntent } from './imported-comparison-intent.js' */
 /** @import { FeatureCatalog, FeatureCatalogFeatureState, FeatureCatalogResult } from './feature-catalog.js' */
 /** @import { CurrentResultsPort, LegacyResultNormalization, SavedResultEdits, SvgResultCandidate } from './svg-result-ingestion.js' */
-/** @import { DroppedLegendRecord, PythonLegendKey, PythonLegendRow } from './legend-svg.js' */
+/** @import { PythonLegendKey } from './legend-svg.js' */
 /** @import { SessionResourceDrawing } from './session-resources.js' */
 /** @import { LoadedTrackSettings } from './track-legend-rows.js' */
 /** @import { ArtifactSlot, ArtifactSlotStore, LoadedArtifactSlots, ShownSetLegend } from './artifact-slot.js' */
@@ -403,7 +403,7 @@ export const buildLosatExecutionData = () => cloneJsonData(Object.fromEntries(
 /** @import { DrawingResults, SpecificColorRule } from './specific-color-rules.js' */
 /** @import { RecordDisplayDraft } from './record-display-model.js' */
 /** @import { SessionChecked46 } from '../contracts/session.generated.js' */
-/** @import { ModeScopedUpgrade, Session51, SessionDrawing51, SourceFacts } from './session-drawings-upgrade.js' */
+/** @import { LegendRuleRowRekey, ModeScopedUpgrade, Session51, SessionDrawing51, SourceFacts } from './session-drawings-upgrade.js' */
 /** @import { InputFileRef, InputFileStore } from './history-files.js' */
 /** @import { CircularSourceInput } from './input-types.js' */
 /** @import { NamedCardRecord, NamedCardRecords } from './record-draw-selection.js' */
@@ -3083,9 +3083,15 @@ const readSessionImportParts = async (stored, sessionData, repairs, uncomposedSe
       used: outcome.rowKey
     }));
   });
+  // A Session 46-50 Legend keyed its rule rows by their captions; the rows
+  // are the rules' ids now (`sessionLegendEditsByRuleRowId`, the receipt of
+  // PD-OI-061 form 2). Its re-keys move the rows of the saved Results too.
+  const ruleRowRead = drawingsBand
+    ? { session: legendRead.session, rekeys: [] }
+    : sessionLegendEditsByRuleRowId(legendRead.session, sourceSessionVersion);
   const resourceTableOf = loadResourceTable();
-  const tokenRecordIds = await readTokenRecordIdsBeforeRequests(legendRead.session, resourceTableOf);
-  const requestRead = readSessionRequests(legendRead.session, sourceSessionVersion, repairs, tokenRecordIds);
+  const tokenRecordIds = await readTokenRecordIdsBeforeRequests(ruleRowRead.session, resourceTableOf);
+  const requestRead = readSessionRequests(ruleRowRead.session, sourceSessionVersion, repairs, tokenRecordIds);
   const requestData = readSettingsOnlyMode(requestRead.data, repairs);
   // R4 decided by the request row of a Session 31-41 (K22): nothing after can restore it.
   if (restoresNothing(stored, repairs)) throw SESSION_FIELDS_ERROR();
@@ -3097,7 +3103,7 @@ const readSessionImportParts = async (stored, sessionData, repairs, uncomposedSe
   /** @type {StoredSetProject} */
   const project = { resources: authorityData.resources };
   // Each set's request as the file stored it, by where the file holds the set: a receipt bound it (OV-2772).
-  const storedRequests = new Map(storedResultSets(legendRead.session).map(({ at, set }) => [at, set.renderRequest]));
+  const storedRequests = new Map(storedResultSets(ruleRowRead.session).map(({ at, set }) => [at, set.renderRequest]));
   const rawData = await readEachResultSet(authorityData, (entry) => readResultSetResetReceipt(
     entry, project, repairs, storedRequests.get(entry.at)));
   const leafReadings = await readStoredLeaves(rawData);
@@ -3198,7 +3204,7 @@ const readSessionImportParts = async (stored, sessionData, repairs, uncomposedSe
   return {
     sourceSessionVersion, drawingsBand, openedDrawingAt, requestRead, currentSession, upgrade, adoptedSession,
     currentResourceTable, validatedFeatureCatalog, setCatalogs, normalizedEditorState, data: cacheData, leafReadings,
-    resourceTexts
+    resourceTexts, ruleRowRekeys: ruleRowRead.rekeys
   };
 };
 
@@ -3405,6 +3411,7 @@ const preflightSessionImport = async (stored, sessionData, repairs, uncomposedSe
   return {
     data,
     sourceSessionVersion,
+    ruleRowRekeys: read.ruleRowRekeys,
     // Sessions 27-47 keep protein results in the drawn frame (a Session 27-44
     // until Python converts it, B2d-4); a Session 51 holds none.
     /** @type {ProteinFrameSource} */
@@ -3463,9 +3470,10 @@ const openedCommittedSession = (committed, openedWebFiles, sessionWebFiles) => {
 // slice, else the flat draft) and the values the Session kept as Python's
 // (`setEditorState`: the set's own editor state). Load records Python's values
 // from them on a Result of a Session that saved no such records. `rules` are
-// the color rules the mode's drawing loads, as saved: Load names the rule rows
-// of a Result an older build saved by their captions (D-19), read as the
-// drawing reads them (`savedSpecificRules`). Whether the listed rows stand in
+// the color rules the mode's drawing loads, as saved, read as the drawing
+// reads them (`savedSpecificRules`); `ruleRowRekeys` are the rows of the mode's
+// Legend that Load moved to the ids of their rules (`sessionLegendEditsByRuleRowId`),
+// which move the rows of its saved Results. Whether the listed rows stand in
 // an order of the user's own is read from them against the inventory, for a
 // Session that recorded no `orderEdited` (`readStoredDrawingDraft`).
 /**
@@ -3479,9 +3487,10 @@ const openedCommittedSession = (committed, openedWebFiles, sessionWebFiles) => {
  * @param {unknown} [storedRules]
  * @param {() => readonly Readonly<Record<string, string>>[]} [typeColors] The type colors of the drawing the rules
  *   are of (`storedTypeColors`), which read an older Reset fill color rule (`savedSpecificRules`).
+ * @param {readonly LegendRuleRowRekey[]} [ruleRowRekeys] The mode's re-keys (`slice` is `mode`).
  * @returns {SavedResultEdits}
  */
-export const savedResultEdits = (data, mode, setEditorState, sessionVersion, sourceFacts, drawn, storedRules, typeColors) => {
+export const savedResultEdits = (data, mode, setEditorState, sessionVersion, sourceFacts, drawn, storedRules, typeColors, ruleRowRekeys = []) => {
   // An entry that is no object is no rule (the rules' reader drops it, listed).
   const rules = Array.isArray(storedRules) ? storedRules.filter(isPlainObject) : [];
   const slice = versionKeepsModeSlices(sessionVersion)
@@ -3489,28 +3498,18 @@ export const savedResultEdits = (data, mode, setEditorState, sessionVersion, sou
     : { editorState: data.editorState, features: data.features };
   const edits = normalizeEditorStateData(isPlainObject(slice?.editorState) ? slice.editorState : {});
   const kept = normalizeEditorStateData(isPlainObject(setEditorState) ? /** @type {Record<string, any>} */ (setEditorState) : {});
-  const legendRekeys = savedLegendRekeys(rules, kept.legend, drawn);
-  const legend = rekeyLegendRecords({
-    entries: [...edits.legend.entries, ...edits.legend.dormantEntries],
-    colorOverrides: edits.legend.colorOverrides,
-    strokeOverrides: edits.legend.strokeOverrides,
-    originalColors: kept.legend.originalColors,
-    originalOrder: kept.legend.originalOrder
-  }, legendRekeys);
   return {
     featureColorOverrides: savedFeatureColorEdits(cloneJsonObject(slice?.features?.featureColorOverrides)),
     featureStrokeOverrides: edits.featureStrokes.overrides,
-    legendEntries: legend.entries,
-    legendColorOverrides: legend.colorOverrides,
-    legendStrokeOverrides: legend.strokeOverrides,
-    originalLegendColors: legend.originalColors,
-    originalLegendOrder: legend.originalOrder,
-    listedOrderEdited: isLegendOrderEdited(
-      rekeyLegendRecords({ entries: edits.legend.entries }, legendRekeys).entries, legend.originalOrder
-    ),
+    legendEntries: [...edits.legend.entries, ...edits.legend.dormantEntries],
+    legendColorOverrides: edits.legend.colorOverrides,
+    legendStrokeOverrides: edits.legend.strokeOverrides,
+    originalLegendColors: kept.legend.originalColors,
+    originalLegendOrder: kept.legend.originalOrder,
+    listedOrderEdited: isLegendOrderEdited(edits.legend.entries, kept.legend.originalOrder),
     rules: savedSpecificRules(rules, typeColors),
     palette: drawn.palette,
-    legendRekeys,
+    ruleRowRekeys,
     mode,
     resultsRecordPythonPaint: sourceFacts.resultsRecordPythonPaint,
     featureOverrides: featureOverridesForState(slice?.features?.featureOverrides)
@@ -3523,35 +3522,6 @@ export const savedResultEdits = (data, mode, setEditorState, sessionVersion, sou
  * catalog) and the type colors they were drawn in (`storedFeatureColors`).
  * @typedef {Pick<DrawingResults, 'renderedFeaturesByResult' | 'palette'>} SavedDrawnResults
  */
-
-// The rule rows whose key the reading of the saved captions `rules` changes
-// (F2), allocated over the generated rows a saved Result set kept (`kept`: its
-// inventory and Python's colors, the shown Result's, which a set keeps for
-// every Result; none for a mode without a Result), in each Result alone
-// (`resultLegendRowContexts`): the re-keys of every Result, the first Result
-// that re-keys a row giving its key.
-/**
- * @param {unknown} rules
- * @param {{ originalOrder: readonly PythonLegendKey[], originalColors: Record<string, string> }} kept
- * @param {SavedDrawnResults} drawn
- * @returns {Map<PythonLegendKey, PythonLegendKey>}
- */
-const savedLegendRekeys = (rules, kept, drawn) => {
-  /** @type {Map<PythonLegendKey, PythonLegendRow>} */
-  const pythonRows = new Map();
-  kept.originalOrder.forEach((key) => {
-    const color = kept.originalColors[key];
-    if (color) pythonRows.set(key, { key, color: /** @type {PythonLegendRow['color']} */ (color) });
-  });
-  const contexts = resultLegendRowContexts({ rules: Array.isArray(rules) ? rules : [], originalLegendOrder: kept.originalOrder },
-    { ...drawn, pythonRowsByResult: drawn.renderedFeaturesByResult.map(() => pythonRows) });
-  /** @type {Map<PythonLegendKey, PythonLegendKey>} */
-  const rekeys = new Map();
-  for (const context of contexts) {
-    for (const [from, to] of savedRuleRowRekeys(context)) if (!rekeys.has(from)) rekeys.set(from, to);
-  }
-  return rekeys;
-};
 
 // The Results of one drawing's saved Result set of a current Session,
 // admitted with that set's catalog in its mode.
@@ -3605,8 +3575,6 @@ const buildLoadedArtifactSlot = (set, {
     isPlainObject(set.editorState) ? /** @type {Record<string, any>} */ (set.editorState) : {},
     { featureCatalog, ...(repairs ? { repairs, path: `${at}editorState` } : {}) }
   );
-  // The set's generated inventory and colors under the keys its rows have after Load (F2).
-  const keptLegend = rekeyLegendRecords(editorState.legend, savedEdits?.legendRekeys ?? new Map());
   const ui = isPlainObject(set.ui) ? /** @type {Record<string, any>} */ (set.ui) : {};
   const runMetadata = isPlainObject(set.runMetadata) ? /** @type {Record<string, any>} */ (set.runMetadata) : {};
   const generatedLegend = readLegendPositionOfMode(ui.generatedLegendPosition, mode, `${at}ui.generatedLegendPosition`);
@@ -3643,7 +3611,7 @@ const buildLoadedArtifactSlot = (set, {
       // The set's own manifest, adopted once it validates (D-197).
       proteinIdentityManifest: loadedProteinIdentityManifest(set.proteinIdentityManifest, { adoptCurrent: true })
     },
-    legend: keptLegend,
+    legend: editorState.legend,
     // The artifact's committed request, as `canonicalRenderArtifactOwner` restores it.
     runtimeState: { canonical: /** @satisfies {CanonicalArtifactState} */ ({
       committedCanonicalSession: adoptRuntimeCanonicalSession({
@@ -7385,13 +7353,12 @@ const liveFileStateOf = ({ target, linearSeqs, circularSources }) => /** @type {
  * One stored drawing as Load reads its draft (`readStoredDrawingDraft`): its
  * identity, its draft part of the file, its draft config (its restored
  * settings when Load projects it, else its slice over its mode's defaults),
- * the legend keys the reading of its saved captions changes, and its files.
+ * and its files.
  * @typedef {object} StoredDrawingDraftView
  * @property {DrawingId} id
  * @property {'circular' | 'linear'} mode
  * @property {LoadedDraftPart} part
  * @property {Record<string, unknown>} config
- * @property {ReadonlyMap<PythonLegendKey, PythonLegendKey>} legendRekeys
  * @property {SavedPaletteFields | null} resultUi The `ui` saved with the drawing's Results (`storedPalette`); null without.
  * @property {boolean} listedOrderEdited Whether its saved rows stand in an order of the user's own
  *   (`SavedResultEdits`), read when its slice records no `orderEdited`.
@@ -7440,16 +7407,10 @@ const readStoredDrawingDraft = async (view, repairs) => {
   const editorState = normalizeEditorStateData(isPlainObject(storedEditorState) ? storedEditorState : {}, {
     repairs, path: editorPath, sessionVersion: view.sourceSessionVersion
   });
-  // The rule rows whose key the reading of the saved captions changes
-  // take the Legend records stored under the old key (F2); an edit the
-  // new key already has is kept, and the moved one is listed (B39).
-  /** @type {DroppedLegendRecord[]} */
-  const droppedLegendRecords = [];
-  const legend = rekeyLegendRecords(editorState.legend, view.legendRekeys, droppedLegendRecords);
-  const loadedEditorState = { ...editorState, legend: { ...legend, orderEdited: legend.orderEdited ?? view.listedOrderEdited } };
-  droppedLegendRecords.forEach(({ collection, from, to }) => repairs.push(loadRepair({
-    code: 'legend-edit-rekey-dropped', path: `${editorPath}.legend.${collection}`, effect: 'dropped', label: from, used: to
-  })));
+  // A Session that recorded no `orderEdited` reads it from its saved rows.
+  const loadedEditorState = {
+    ...editorState, legend: { ...editorState.legend, orderEdited: editorState.legend.orderEdited ?? view.listedOrderEdited }
+  };
   // A field the file's version did not write yet is dropped with a row, as any other field no writer wrote.
   const unwritten = unwrittenSliceFields(slice.config, view.sliceVersion);
   unwritten.forEach((field) => repairs.push(loadRepair({
@@ -7588,8 +7549,6 @@ export const prepareStoredDrawing = async ({ mode, renderRequest, resources, sou
   const part = /** @type {LoadedDraftPart} */ ({ slice: {}, at: '' });
   const { draft } = await readStoredDrawingDraft({
     id, mode, part, config,
-    // A drawing that holds a request and no Result draws no feature.
-    legendRekeys: savedLegendRekeys(config.rules, { originalOrder: [], originalColors: {} }, { renderedFeaturesByResult: NO_RESULT_FEATURES, palette: storedFeatureColors(config, null) }),
     listedOrderEdited: false, resultUi: null, files, storedConservationBlasts: null, resolveTrackPlacements: true, validatedConfig: null,
     sourceSessionVersion: SESSION_VERSION, sliceVersion: SESSION_VERSION
   }, repairs);
@@ -8726,6 +8685,17 @@ const importSessionDocument = async (e, options = {}) => {
         slice: drawingDraftPartOf(entry), at: draftPartAt(entry.mode, drawingSetPath(index))
       }));
     }
+    /**
+     * The rows of each Session 46-50 drawing's Legend that Load moved to the
+     * ids of their rules (`readSessionImportParts`), by drawing ID: those of
+     * the mode slice the drawing's draft part is.
+     * @type {Map<DrawingId, readonly LegendRuleRowRekey[]>}
+     */
+    const ruleRowRekeys = new Map((upgraded?.drawings ?? []).map((entry) => [
+      /** @type {DrawingId} */ (entry.id), preflight.ruleRowRekeys.filter((rekey) => rekey.slice === entry.mode)
+    ]));
+    /** @param {DrawingId} drawingId */
+    const ruleRowRekeysOf = (drawingId) => ruleRowRekeys.get(drawingId) ?? [];
     /** @param {DrawingId} drawingId @returns {LoadedDraftPart} */
     const draftPartOf = (drawingId) => /** @type {LoadedDraftPart} */ (draftParts.get(drawingId));
     /**
@@ -8893,7 +8863,8 @@ const importSessionDocument = async (e, options = {}) => {
       data, generatedMode, data.editorState, sourceSessionVersion, upgrade.sourceFacts, {
         renderedFeaturesByResult: currentCatalogFeatureState ? currentCatalogFeatureState.renderedFeaturesByResult : NO_RESULT_FEATURES,
         palette: storedFeatureColors(draftConfigOf(committedSetDrawingId), committedResultUi)
-      }, draftConfigOf(committedSetDrawingId)?.rules, storedTypeColors(draftConfigOf(committedSetDrawingId), committedResultUi)
+      }, draftConfigOf(committedSetDrawingId)?.rules, storedTypeColors(draftConfigOf(committedSetDrawingId), committedResultUi),
+      ruleRowRekeysOf(committedSetDrawingId)
     );
     const committedImportedResults = currentSchemaSession && validatedSessionCatalog
       ? admitLoadedSetResults(logicalImportedResults, {
@@ -8951,7 +8922,7 @@ const importSessionDocument = async (e, options = {}) => {
         sourceSessionVersion, upgrade.sourceFacts, {
           renderedFeaturesByResult: featureStateFromCatalog(catalog, { mode }).renderedFeaturesByResult,
           palette: storedFeatureColors(draftConfigOf(drawing.id), setResultUi(set))
-        }, draftConfigOf(drawing.id)?.rules, storedTypeColors(draftConfigOf(drawing.id), setResultUi(set)));
+        }, draftConfigOf(drawing.id)?.rules, storedTypeColors(draftConfigOf(drawing.id), setResultUi(set)), ruleRowRekeysOf(drawing.id));
       savedEditsOf.set(drawing.id, savedEdits);
       storedSetSlots.push(buildLoadedArtifactSlot(set, {
         ...slotOptions,
@@ -8966,13 +8937,6 @@ const importSessionDocument = async (e, options = {}) => {
         conservationPairs: loadedConservationPairsOf(drawing.id)
       }));
     }
-    // The rule rows of each drawing whose keys the reading of its saved
-    // captions changes (F2): its Result set's, else over no generated rows
-    // and no drawn feature (a drawing without a Result draws none).
-    /** @param {DrawingId} drawingId @returns {ReadonlyMap<PythonLegendKey, PythonLegendKey>} */
-    const legendRekeysOf = (drawingId) => savedEditsOf.get(drawingId)?.legendRekeys
-      ?? savedLegendRekeys(draftConfigOf(drawingId)?.rules, { originalOrder: [], originalColors: {} },
-        { renderedFeaturesByResult: NO_RESULT_FEATURES, palette: storedFeatureColors(draftConfigOf(drawingId), null) });
     // The `ui` saved with a drawing's Results (`storedPalette`): the committed set's, a stored set's; none without.
     /** @param {DrawingId} drawingId @returns {SavedPaletteFields | null} */
     const resultUiOf = (drawingId) => (drawingId === committedSetDrawingId ? committedResultUi
@@ -9048,7 +9012,7 @@ const importSessionDocument = async (e, options = {}) => {
     })));
     for (const { id, mode } of plan.drawings) {
       const { draft, settings } = await readStoredDrawingDraft({
-        id, mode, part: draftPartOf(id), config: sliceDraftConfigOf(id), legendRekeys: legendRekeysOf(id), resultUi: resultUiOf(id),
+        id, mode, part: draftPartOf(id), config: sliceDraftConfigOf(id), resultUi: resultUiOf(id),
         listedOrderEdited: savedEditsOf.get(id)?.listedOrderEdited ?? false, files: filesOf(id),
         storedConservationBlasts: canonicalSession ? null : /** @type {UnvalidatedFields<'c_conservation_blasts'>} */ (data.files)?.c_conservation_blasts,
         resolveTrackPlacements: !settingsOnly && !isStoredSlice(id),
@@ -9421,7 +9385,7 @@ const importSessionDocument = async (e, options = {}) => {
     recordSessionLifecycleEvent('session-candidate-adopted');
     recordSessionLifecycleEvent('preview-mount-start');
     applyResultsData(committedImportedResults, ui);
-    applyEditorArtifactData({ ...artifactEditorState, legend: rekeyLegendRecords(artifactEditorState.legend, legendRekeysOf(committedSetDrawingId)) });
+    applyEditorArtifactData(artifactEditorState);
     state.annotationWarnings.value = cloneJsonData(
       projectionResult?.artifactState?.runMetadata?.annotationWarnings || []
     );
