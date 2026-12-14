@@ -1463,9 +1463,10 @@ def merge_circular_record_part(
 
     The copy drops the single-record composition roles and suffixes the fixed
     top-level ids; its ids must then be ``planned_ids``, which the record's id
-    plan named (``renames``, ``renamed``). The stored content is not changed:
-    its children are copies (``copy_element_tree``; perf-0140 D-07 keeps the
-    copy).
+    plan named (``renames``, ``renamed``). It keeps the content's scale marks
+    fact (``scale_marks_thinned``) for the input summary. The stored content is
+    not changed: its children are copies (``copy_element_tree``; perf-0140 D-07
+    keeps the copy).
     """
 
     group = Group(debug=False)
@@ -1480,7 +1481,7 @@ def merge_circular_record_part(
     _apply_record_ids(
         copied, renames, request_index=request_index, renamed=renamed, bind_record_identity=bind_record_identity
     )
-    return GroupContent.of(copied)
+    return GroupContent.of(copied, scale_marks_thinned=content.scale_marks_thinned)
 
 
 def merge_circular_record(

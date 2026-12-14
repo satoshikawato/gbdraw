@@ -26,7 +26,7 @@ from gbdraw.config.toml import load_config_toml
 from tests.utils import svg_figure_configs
 from tests.utils.cli_in_process import run_gbdraw
 from tests.utils.svg_figure import DrawnFigure, DrawnPaint, DrawnText, read_figure
-from tests.utils.svg_figure_checks import Violation, figure_violations
+from tests.utils.svg_figure_checks import Violation, figure_violations, mark_gap_violations
 from tests.utils.svg_figure_configs import (
     CircularFigureConfig,
     FeatureCase,
@@ -68,15 +68,23 @@ def _draw(seed: int) -> _Drawing:
         return _Drawing(seed, config, None, f"seed {seed}: {error}\n  command: {figure_command(config)}")
     if outcome.svg is not None:
         try:
-            read_figure(outcome.svg)
+            figure = read_figure(outcome.svg)
         except ValueError as error:
             broken = f"seed {seed}: the reader cannot read the figure ({error}) of {config!r}"
+            return _Drawing(seed, config, outcome, broken)
+        # Neighbouring scale marks keep a gap of one mark width, on every ring (OV-4102, OV-4116).
+        merged = mark_gap_violations(figure, mode="circular", paints=lambda paint: paint.kind == "tick-mark")
+        if merged:
+            broken = (
+                f"seed {seed}: {len(merged)} pairs of scale marks stand closer than one mark width (the first by "
+                f"{merged[0].depth_px:.4f} px at {merged[0].where})\n  command: {figure_command(config)}"
+            )
             return _Drawing(seed, config, outcome, broken)
     return _Drawing(seed, config, outcome, None)
 
 
 def _failures(drawings: Iterable[_Drawing]) -> tuple[list[str], Counter[str]]:
-    """The refusal-rule violations (seed, error, configuration) and the refusal counts by code."""
+    """The refusal-rule, reader and mark-gap violations (seed, error, configuration) and the refusal counts by code."""
 
     violations: list[str] = []
     refusals: Counter[str] = Counter()

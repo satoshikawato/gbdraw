@@ -385,7 +385,7 @@ export const AUTOMATIC_ANNOTATION_LANE_SIDES = Object.freeze({
 
 // gbdraw/api/input_summary.py: INPUT_WARNINGS_OF_DRAWN_INPUT
 /** @type {readonly string[]} */
-export const INPUT_WARNINGS_OF_DRAWN_INPUT = Object.freeze(['comparison_record_id_repeated']);
+export const INPUT_WARNINGS_OF_DRAWN_INPUT = Object.freeze(['comparison_record_id_repeated', 'scale_marks_thinned']);
 
 // gbdraw/api/input_summary.py: ONE_CIRCLE_INPUT_NOT_DRAWN
 export const ONE_CIRCLE_INPUT_NOT_DRAWN = 'one_circle_input_not_drawn';

@@ -7,13 +7,13 @@ from typing import NamedTuple
 from Bio.SeqRecord import SeqRecord
 from gbdraw.svg.elements import Group, Line, Rect, Text
 
-from ....auto_sizes import linear_tick_interval
 from ....canvas.linear import LinearCanvasGeometry
 from ....core.record_metadata import _read_coord_map, _record_source_start, _source_period, _wrap_source_base
 from ...drawers.linear.features import FeatureDrawer
 from ...drawers.label_backing import feature_label_box, label_halo, underline_casing
 from ...drawers.linear.labels import LabelDrawer
 from ...drawers.linear.wrap_rows import wrap_row_group
+from ...group_content import ScaleMarksThinned
 from ....labels.label_ink import linear_label_ink
 from ....labels.label_style import label_leader_width_px
 from ....labels.linear import linear_leader_polyline, linear_record_labels, place_linear_label_row
@@ -24,13 +24,13 @@ from ....features.factory import FeatureBuildResult
 from ....configurators import FeatureDrawingConfigurator
 from ....svg.ids import stable_svg_id
 from ....layout.linear_wrap import drawn_axis_length
-from ....layout.record_labels import coordinate_map_ticks, source_ruler_ticks
 from ...label_binding import bind_label_part
 from .feature_identity import LinearFeatureDomIndex
 from .length_bar import (
     RULER_LABEL_OFFSET,
     RULER_TICK_LENGTH,
-    format_linear_tick_label,
+    RulerNumberFont,
+    axis_ruler_marks,
 )
 
 
@@ -125,9 +125,9 @@ class SeqRecordGroup:
         self.scale_font_weight = scale_cfg.font_weight
         self.scale_font_family = cfg.objects.text.font_family
         self.scale_interval = scale_cfg.interval
-        self.auto_scale_interval = linear_tick_interval(max(1, int(self.geometry.longest_genome)))
-        self.scale_label_context_length = max(1, int(self.geometry.longest_genome))
         self.axis_stroke_width = self._cfg.objects.axis.linear.stroke_width.for_length_param(self.length_param)
+        # Set by ``_draw_axis_ruler`` when the ruler's marks are drawn wider apart than asked.
+        self.scale_marks_thinned: ScaleMarksThinned | None = None
         self.record_group: Group = self.setup_record_group()
 
     @property
@@ -217,35 +217,24 @@ class SeqRecordGroup:
         return rows
 
     def _draw_axis_ruler(
-        self, group: Group, *, bar_length: float, record_length: int, row_groups: Sequence[Group] | None = None
+        self, group: Group, *, bar_length: float, row_groups: Sequence[Group] | None = None
     ) -> None:
-        if not self.axis_ruler_enabled or bar_length <= 0 or record_length <= 0:
+        if not self.axis_ruler_enabled:
             return
-
-        interval = (
-            int(self.scale_interval)
-            if (self.scale_interval is not None and int(self.scale_interval) > 0)
-            else int(self.auto_scale_interval)
+        marks = axis_ruler_marks(
+            self.gb_record,
+            self.record_transform,
+            typed_interval=self.scale_interval,
+            longest_genome=int(self.geometry.longest_genome),
+            bar_length=bar_length,
+            mark_width=self.axis_stroke_width,
+            record_local=self.record_local_ruler,
+            wrapped=row_groups is not None,
+            font=RulerNumberFont(self.scale_font_family, self.ruler_label_font_size, self.scale_font_weight),
         )
-        if interval <= 0:
+        if marks is None:
             return
-
-        # Each tick: its label's base, its x, and its wrap row (None draws it on ``group``).
-        ticks: list[tuple[int, float, int | None]]
-        if self.record_transform is not None and self.record_transform.projects:
-            ticks = [
-                (tick.base, bar_length * tick.offset / record_length, tick.row if row_groups is not None else None)
-                for tick in source_ruler_ticks(self.record_transform, interval)
-            ]
-        else:
-            ticks = [
-                (tick.base, bar_length * tick.position, None)
-                for tick in coordinate_map_ticks(
-                    self.gb_record, record_length, interval, record_local=self.record_local_ruler
-                )
-            ]
-        if not ticks:
-            return
+        self.scale_marks_thinned = marks.thinned
 
         label_y = RULER_LABEL_OFFSET
         tick_start_y = 0 - (0.5 * self.axis_stroke_width)
@@ -257,29 +246,21 @@ class SeqRecordGroup:
             tick_end_y = -RULER_TICK_LENGTH
             dominant_baseline = "text-after-edge"
 
-        for coord, x_pos, row in ticks:
-            target = group if row is None or row_groups is None else row_groups[row]
-            if x_pos < 0.0:
-                x_pos = 0.0
-            elif x_pos > bar_length:
-                x_pos = bar_length
-
+        for tick in marks.ticks:
+            target = group if tick.row is None or row_groups is None else row_groups[tick.row]
             tick_line = Line(
-                start=(x_pos, tick_start_y),
-                end=(x_pos, tick_end_y),
+                start=(tick.x, tick_start_y),
+                end=(tick.x, tick_end_y),
                 stroke=self.scale_stroke_color,
                 stroke_width=self.axis_stroke_width,
             )
             target.add(tick_line)
+            if tick.number is None:
+                continue
 
-            label_text = format_linear_tick_label(
-                int(coord),
-                context_length=self.scale_label_context_length,
-                tick_interval=interval,
-            )
             text_element = Text(
-                label_text,
-                insert=(x_pos, label_y),
+                tick.number,
+                insert=(tick.x, label_y),
                 stroke="none",
                 fill=self.scale_label_color,
                 font_size=self.ruler_label_font_size,
@@ -309,7 +290,7 @@ class SeqRecordGroup:
             row_axes = self._row_axis_groups(group, bar_length, record_length)
         else:
             group.add(self.draw_linear_axis(alignment_width))
-        self._draw_axis_ruler(group, bar_length=bar_length, record_length=record_length, row_groups=row_axes)
+        self._draw_axis_ruler(group, bar_length=bar_length, row_groups=row_axes)
 
         feature_group = group
         has_feature_shift = abs(self.feature_offset_y) > 1e-9

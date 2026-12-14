@@ -41,6 +41,7 @@ from gbdraw.layout.linear import RecordCaptionsLeftOut
 from gbdraw.layout.linear_wrap import LinearWrapSummary
 from gbdraw.linear_comparison import ComparisonTableTally
 from gbdraw.mode_profiles import OneCircleOmission, OneCircleRefusedInput
+from gbdraw.render.group_content import DrawnScaleMarksThinned
 
 from .record_planning import ResolvedRecordProvenance
 
@@ -55,6 +56,7 @@ InputWarningCode = Literal[
     "feature_outside_record",
     "record_captions_overlap",
     "one_circle_input_not_drawn",
+    "scale_marks_thinned",
 ]
 NO_DRAWABLE_FEATURES: InputWarningCode = "no_drawable_features"
 COMPARISON_ROWS_FILTERED_OUT: InputWarningCode = "comparison_rows_filtered_out"
@@ -66,8 +68,11 @@ FEATURE_OUTSIDE_RECORD: InputWarningCode = "feature_outside_record"
 _FEATURES_OUTSIDE_RECORD_NAMED = 3
 RECORD_CAPTIONS_OVERLAP: InputWarningCode = "record_captions_overlap"
 ONE_CIRCLE_INPUT_NOT_DRAWN: InputWarningCode = "one_circle_input_not_drawn"
+SCALE_MARKS_THINNED: InputWarningCode = "scale_marks_thinned"
 # Warnings of inputs drawn in full: the Web does not head them "Part of the input was not drawn".
-INPUT_WARNINGS_OF_DRAWN_INPUT: frozenset[InputWarningCode] = frozenset({COMPARISON_RECORD_ID_REPEATED})
+INPUT_WARNINGS_OF_DRAWN_INPUT: frozenset[InputWarningCode] = frozenset(
+    {COMPARISON_RECORD_ID_REPEATED, SCALE_MARKS_THINNED}
+)
 
 _THRESHOLD_WORDING: dict[ComparisonThresholdName, tuple[str, str, str]] = {
     # name: (relation of a left-out row, threshold name, unit)
@@ -122,8 +127,9 @@ class RecordInputSummary:
     left_off_circle_under_bp: int | None = None
     # The features left out because they do not fit in the source record (``fit_features_to_record``).
     features_outside_record: tuple[FeatureOutsideRecord, ...] = ()
-    # For a record that leaves features out, the identity of its source record (``source_record_subject``), which
-    # the whole record and its crops share, so they warn once about those features; empty for any other record.
+    # For a record that leaves features out, or whose source record draws its scale marks wider apart than asked in
+    # one of its drawn records, the identity of its source record (``source_record_subject``), which the whole record
+    # and its crops share, so they warn once about those features and those marks; empty for any other record.
     source_subject: tuple[str, ...] = ()
 
     @property
@@ -163,6 +169,9 @@ class InputSummary:
     record_captions_left_out: tuple[RecordCaptionsLeftOut, ...] = ()
     # The inputs records on one circle do not draw (``gbdraw.api.options.one_circle_omissions``), in input order.
     one_circle_omitted: tuple[OneCircleOmission, ...] = ()
+    # The drawn records, and the scale ruler, whose scale marks the drawing draws wider apart than asked
+    # (``drawn_scale_marks_thinned``).
+    scale_marks_thinned: tuple[DrawnScaleMarksThinned, ...] = ()
 
 
 class InputWarningPayload(TypedDict):
@@ -360,6 +369,36 @@ def summarize_inputs(
     )
 
 
+def with_scale_marks_thinned(
+    summary: InputSummary,
+    records: Sequence[SeqRecord],
+    provenance: Sequence[ResolvedRecordProvenance],
+    thinned: Sequence[DrawnScaleMarksThinned],
+) -> InputSummary:
+    """``summary`` (of the drawn ``records``, aligned with their ``provenance``) with the scale marks its drawing
+    draws wider apart than asked: each drawn record of a source record they concern carries the identity of that
+    source record (``source_record_subject``), so the whole record and its windows warn once, and the warning knows
+    whether the source record has more than one drawn record."""
+
+    if not thinned:
+        return summary
+    digests: dict[int, str] = {}
+    subjects = [
+        record.source_subject
+        or source_record_subject(records[record.record_index], provenance[record.record_index], digests)
+        for record in summary.records
+    ]
+    concerned = {subjects[item.record_index] for item in thinned if item.record_index is not None}
+    return replace(
+        summary,
+        records=tuple(
+            replace(record, source_subject=subject) if subject in concerned else record
+            for record, subject in zip(summary.records, subjects)
+        ),
+        scale_marks_thinned=tuple(thinned),
+    )
+
+
 def _count(value: int, noun: str, plural: str | None = None) -> str:
     return f"{value:,} {noun}" if value == 1 else f"{value:,} {plural or noun + 's'}"
 
@@ -539,6 +578,39 @@ def _features_outside_record_warning(record: RecordInputSummary) -> InputWarning
     )
 
 
+def _scale_marks_thinned_warnings(summary: InputSummary) -> Iterator[InputWarning]:
+    """The warnings of scale marks drawn wider apart than asked: one of the ruler, and one per source record, so the
+    whole record and its windows warn once. A source record with more than one drawn record (windows, or the record
+    drawn twice) names the drawn region of each interval, so the warning is true of every drawn record of it; the
+    interval asked is the plan's one scale interval."""
+
+    drawn_records = Counter(record.source_subject for record in summary.records if record.source_subject)
+    # subject: (label, interval asked, the drawn intervals with their regions, or with None when none is named)
+    by_subject: dict[tuple[str, ...], tuple[str, int, set[tuple[tuple[int, int] | None, int]]]] = {}
+    for item in summary.scale_marks_thinned:
+        subject: tuple[str, ...]
+        region: tuple[int, int] | None = None
+        if item.record_index is None:
+            subject, label = ("scale ruler",), "The scale ruler"
+        else:
+            record = summary.records[item.record_index]
+            subject, label = record.source_subject, f"{_record_label(record)}: the scale"
+            if drawn_records[subject] > 1:
+                region = record.region or (1, record.drawn_length)
+        by_subject.setdefault(subject, (label, item.marks.asked, set()))[2].add((region, item.marks.drawn))
+    for subject, (label, asked, drawn) in by_subject.items():
+        intervals = " and ".join(
+            f"every {interval:,} bp" + (f" in {_region_text(region)}" if region is not None else "")
+            for region, interval in sorted(drawn, key=lambda pair: (pair[0] or (0, 0), pair[1]))
+        )
+        yield InputWarning(
+            SCALE_MARKS_THINNED,
+            f"{label} draws its marks {intervals}, not every {asked:,} bp, so that neighbouring marks keep a gap of "
+            "one mark width.",
+            subject,
+        )
+
+
 def input_warnings(summary: InputSummary) -> tuple[InputWarning, ...]:
     """The reasons the drawing shows nothing of a record, of a comparison table, of a region annotation set, or of an
     input records on one circle do not draw, and the comparison files whose hover and span export name some records ambiguously: one per input and code, so one
@@ -610,6 +682,7 @@ def input_warnings(summary: InputSummary) -> tuple[InputWarning, ...]:
         )
         for row in summary.record_captions_left_out
     )
+    warnings.extend(_scale_marks_thinned_warnings(summary))
     return tuple(_first_per_input(warnings, set()))
 
 
@@ -757,6 +830,7 @@ __all__ = [
     "RecordInputSummary",
     "RecordPayload",
     "RegionPayload",
+    "SCALE_MARKS_THINNED",
     "input_summary_lines",
     "input_summary_payload",
     "input_warnings",
@@ -766,5 +840,6 @@ __all__ = [
     "source_names_by_file",
     "source_record_subject",
     "summarize_inputs",
+    "with_scale_marks_thinned",
     "with_source_names",
 ]
