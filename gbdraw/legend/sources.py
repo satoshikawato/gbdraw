@@ -20,7 +20,7 @@ from gbdraw.comparisons.identity_scale import IdentityColorDomain
 from gbdraw.core.sequence import check_feature_presence
 from gbdraw.features.colors import TypeRuleUse, precompute_used_color_rules
 from gbdraw.layout.series_style import SeriesPaint
-from gbdraw.tracks.parsing import SlotView, slot_skew_fill_colors, slots_draw_features
+from gbdraw.tracks.parsing import SlotView, slot_dinucleotide, slot_skew_fill_colors, slots_draw_features
 
 if TYPE_CHECKING:
     from gbdraw.annotations.models import AnnotationTrackParams
@@ -153,6 +153,32 @@ class GcSkewLegendSource(DinucleotideLegendSource):
         return replace(self.paint, fill=fill, below_fill=below_fill)
 
 
+# One GC content or GC skew series of a figure: its kind and its dinucleotide, the two words of its Legend row's name.
+DinucleotideSeries = tuple[Literal["content", "skew"], str]
+_SERIES_RENDERERS: dict[str, Literal["content", "skew"]] = {
+    "dinucleotide_content": "content",
+    "dinucleotide_skew": "skew",
+}
+
+
+def _slot_series(slot: SlotView, default_dinucleotide: str) -> DinucleotideSeries | None:
+    kind = _SERIES_RENDERERS.get(slot.renderer)
+    return None if kind is None else (kind, slot_dinucleotide(slot.params, default_dinucleotide).upper())
+
+
+def drawn_dinucleotide_series(
+    slots: Sequence[SlotView] | None, *, show_gc: bool, show_skew: bool, dinucleotide: str
+) -> tuple[DinucleotideSeries, ...]:
+    """The GC content and GC skew series a figure's tracks draw, in order: one per enabled dinucleotide slot of
+    ``slots``, else, without slots, the switched-on tracks of ``dinucleotide``."""
+
+    if slots is not None:
+        found = (_slot_series(slot, dinucleotide) for slot in slots if slot.enabled)
+        return tuple(dict.fromkeys(series for series in found if series is not None))
+    nt = dinucleotide.upper()
+    return tuple(series for show, series in ((show_gc, ("content", nt)), (show_skew, ("skew", nt))) if show)
+
+
 @dataclass(frozen=True)
 class DepthLegendSource:
     """The row of a depth track, in its colour (its configurator's ``legend_paint``: one row whatever its style and
@@ -199,12 +225,14 @@ class FeatureDensityLegendSource:
 
 @dataclass(frozen=True)
 class LegendSources:
-    """The feature, GC content, GC skew and feature density sources of one drawing's legend."""
+    """The feature, GC content, GC skew and feature density sources of one drawing's legend, and the GC content
+    and GC skew series that draw nothing in the figure (``left_out``), whose rows the legend leaves out."""
 
     features: FeatureLegendSource
     gc: GcContentLegendSource
     skew: GcSkewLegendSource
     feature_density: tuple[FeatureDensityLegendSource, ...] = ()
+    left_out: frozenset[DinucleotideSeries] = frozenset()
 
     @classmethod
     def of(
@@ -213,13 +241,32 @@ class LegendSources:
         gc_config: GcContentConfigurator,
         skew_config: GcSkewConfigurator,
         feature_density: Sequence[FeatureDensityLegendSource] = (),
+        left_out: Iterable[DinucleotideSeries] = (),
     ) -> LegendSources:
         return cls(
             FeatureLegendSource.of(feature_config),
             GcContentLegendSource.of(gc_config),
             GcSkewLegendSource.of(skew_config),
             tuple(feature_density),
+            frozenset(left_out),
         )
+
+    def series_shown(self, *, show_gc: bool, show_skew: bool) -> tuple[bool, bool]:
+        """Whether the legend shows the rows of the GC content and the GC skew track that has no slot of its own:
+        switched on, and not left out."""
+
+        return (
+            show_gc and ("content", self.gc.dinucleotide.upper()) not in self.left_out,
+            show_skew and ("skew", self.skew.dinucleotide.upper()) not in self.left_out,
+        )
+
+    def series_slots(self, slots: tuple[LegendSlotSource, ...] | None) -> tuple[LegendSlotSource, ...] | None:
+        """``slots`` without the GC content and GC skew slots whose series is left out: the slots whose numeric
+        rows the legend shows."""
+
+        if slots is None or not self.left_out:
+            return slots
+        return tuple(slot for slot in slots if _slot_series(slot, self.gc.dinucleotide) not in self.left_out)
 
 
 @dataclass(frozen=True)
@@ -295,6 +342,7 @@ __all__ = [
     "ComparisonLegendSource",
     "DepthLegendSource",
     "DinucleotideLegendSource",
+    "DinucleotideSeries",
     "FeatureDensityLegendSource",
     "FeatureLegendSource",
     "GcContentLegendSource",
@@ -303,6 +351,7 @@ __all__ = [
     "LegendSources",
     "SidedSlotView",
     "depth_legend_sources",
+    "drawn_dinucleotide_series",
     "feature_legend_presence",
     "legend_slot_sources",
 ]

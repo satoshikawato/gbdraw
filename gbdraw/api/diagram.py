@@ -269,7 +269,7 @@ from gbdraw.layout.record_units import circle_units, record_units
 from gbdraw.layout.similarity_alignment import SimilarityAlignmentPlan
 from gbdraw.layout.spatial import Aabb
 from gbdraw.legend.row_facts import LegendRowFacts, attach_legend_row_facts
-from gbdraw.legend.sources import LegendSources
+from gbdraw.legend.sources import DinucleotideSeries, LegendSources
 from gbdraw.legend.table import (
     DrawnLegendName,
     LegendTable,
@@ -315,6 +315,7 @@ from gbdraw.render.groups.circular.definition import (
 )
 from gbdraw.render.groups.circular.legend import circular_legend_content
 from gbdraw.render.groups.linear.plot_title import plot_title_content as linear_plot_title_content
+from gbdraw.render.numeric_series import left_out_dinucleotide_series
 from gbdraw.render.track_slot_metadata import CircularTrackSlotRecord, attach_track_slot_geometry
 from gbdraw.render_stages import render_stage
 from gbdraw.svg.elements import Group
@@ -595,6 +596,17 @@ def _circular_slots_define_renderer(
     renderer: str,
 ) -> bool:
     return any(str(slot.renderer) == renderer for slot in (slots or []))
+
+
+def _requested_dinucleotides(
+    slots: Sequence[CircularTrackSlot] | None, cfg: GbdrawConfig, dinucleotide: str
+) -> set[str]:
+    """The dinucleotides a Circular record's GC frames are computed for, only those its tracks draw: its slots'
+    pairs, else the figure's ``dinucleotide`` when GC content or GC skew is switched on."""
+
+    if slots is not None:
+        return _dinucleotides_from_circular_slots(slots, default_nt=dinucleotide)
+    return {str(dinucleotide).upper()} if (cfg.canvas.show_gc or cfg.canvas.show_skew) else set()
 
 
 def _dinucleotides_from_circular_slots(
@@ -3312,14 +3324,7 @@ def _circular_record_frames(
 
     cfg, context, tracks = stack.cfg, checked.context, stack.tracks
     window, step = windows.window, windows.step
-    # Circular drawing expects precomputed dinucleotide dataframes, but only when needed.
-    if tracks.slots is not None:
-        requested_nts = _dinucleotides_from_circular_slots(
-            tracks.slots,
-            default_nt=inputs.dinucleotide,
-        )
-    else:
-        requested_nts = {str(inputs.dinucleotide).upper()} if (cfg.canvas.show_gc or cfg.canvas.show_skew) else set()
+    requested_nts = _requested_dinucleotides(tracks.slots, cfg, inputs.dinucleotide)
     record_transform = bind_record_transforms(
         [gb_record], None if context.record_transform is None else [context.record_transform]
     )[0]
@@ -3964,6 +3969,7 @@ def _circular_grid_legend(grid: _CircularGrid) -> _CircularGridLegend:
         gc_config,
         skew_config,
         feature_density_legend(grid.feature_density[0] if grid.feature_density else None, profile),
+        left_out=_circular_grid_left_out_series(grid, gc_config, skew_config) if inputs.legend != "none" else (),
     )
     legend_table, ring_names = _canvas_legend_table_and_ring_names(
         grid.records.records,
@@ -3978,6 +3984,38 @@ def _circular_grid_legend(grid: _CircularGrid) -> _CircularGridLegend:
         conservation_min_identity=float(grid.thresholds.identity),
     )
     return _CircularGridLegend(legend_canvas_config, legend_sources, legend_table, ring_names)
+
+
+def _circular_grid_left_out_series(
+    grid: _CircularGrid, gc_config: GcContentConfigurator, skew_config: GcSkewConfigurator
+) -> frozenset[DinucleotideSeries]:
+    """The GC series the canvas's shared Legend leaves out (``left_out_dinucleotide_series``): those that draw
+    nothing on any of its records, each read in the frames it draws with, at its own window."""
+
+    inputs = grid.inputs
+    requested_nts = _requested_dinucleotides(grid.tracks.slots, grid.cfg, inputs.dinucleotide)
+    transforms = bind_record_transforms(grid.records.records, grid.records.transforms)
+    record_frames = []
+    for record, transform in zip(grid.records.records, transforms):
+        window, step = _resolve_circular_window_step(record, grid.cfg, window=inputs.window, step=inputs.step)
+        record_frames.append(
+            _circular_gc_frames(
+                record,
+                dinucleotide=str(inputs.dinucleotide),
+                window=int(window),
+                step=int(step),
+                nts=requested_nts,
+                circular=transform.is_circular,
+            )[1]
+        )
+    return left_out_dinucleotide_series(
+        circular_legend_slot_sources(grid.tracks.slots, grid.tracks.axis_index),
+        record_frames,
+        show_gc=grid.profile.show_gc,
+        show_skew=grid.profile.show_skew,
+        gc_config=gc_config,
+        skew_config=skew_config,
+    )
 
 
 def _grid_record_drawing(

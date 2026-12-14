@@ -8,12 +8,16 @@ The Circular and Linear drawers (``render/drawers/{circular,linear}/numeric_seri
 else, so what a track paints, what the Circular label placement reserves for it (its ink), the room both modes keep
 for its axis and its Legend rows come from one owner. A GC content or skew track drawn as deviation reads its
 baseline and scale from its own windows, or, on records that share one circle, from the scales they share
-(``DeviationScales``).
+(``DeviationScales``). Whether a track paints anything at all (``draws``) is that owner's answer too: a figure's
+Legend leaves out the GC content and GC skew series that draw nothing on any of its records
+(``left_out_dinucleotide_series``).
 """
 
 from __future__ import annotations
 
+import logging
 import math
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -22,7 +26,8 @@ from pandas import DataFrame
 from ..analysis.gc import gc_content_percent_df
 from ..analysis.skew import DeviationScales
 from ..configurators import DepthConfigurator, GcContentConfigurator, GcSkewConfigurator
-from ..layout.circular_ink import paint_shows
+from ..configurators.gc import config_with_dinucleotide
+from ..layout.circular_ink import paint_shows, stroke_pad_px
 from ..layout.scalar_axis import (
     PERCENT_UNIT,
     ScalarAxis,
@@ -34,6 +39,10 @@ from ..layout.scalar_axis import (
     series_baseline_fraction,
 )
 from ..layout.series_style import ScalarAxisStyle, SeriesPaint
+from ..legend.sources import DinucleotideSeries, drawn_dinucleotide_series
+from ..tracks.parsing import SlotView
+
+logger = logging.getLogger(__name__)
 
 # The render stage that builds each kind's track group; a stage keeps its own name, so a cache entry of one kind
 # never serves another.
@@ -88,6 +97,17 @@ class NumericSeriesPlot:
     axis: ScalarAxis | None
     # The dinucleotide the clip id of the part below the baseline names (GC skew); empty without one.
     clip_key: str
+
+    @property
+    def draws(self) -> bool:
+        """Whether the track paints anything. It paints nothing without samples, and a deviation series whose
+        windows all lie on its baseline (one value in every window, OV-4256) paints only its baseline, which shows
+        only with a stroke that shows (``circular_series_ink``)."""
+
+        if self.samples is None:
+            return False
+        scale = self.samples.deviation
+        return scale is None or scale.max_diff > 0 or stroke_pad_px(self.paint.stroke, self.paint.stroke_width) > 0
 
 
 def gc_content_band_frame(config: GcContentConfigurator) -> SeriesBandFrame | None:
@@ -222,6 +242,42 @@ def depth_series(config: DepthConfigurator, depth_df: DataFrame) -> NumericSerie
     )
 
 
+def left_out_dinucleotide_series(
+    slots: Sequence[SlotView] | None,
+    record_frames: Sequence[Mapping[str, DataFrame | None]],
+    *,
+    show_gc: bool,
+    show_skew: bool,
+    gc_config: GcContentConfigurator,
+    skew_config: GcSkewConfigurator,
+) -> frozenset[DinucleotideSeries]:
+    """The GC content and GC skew series a figure's tracks draw (``drawn_dinucleotide_series``) that draw nothing
+    (``NumericSeriesPlot.draws``) on any of the records it draws together, ``record_frames`` holding each record's
+    ``skew_df`` frame by dinucleotide. The figure's Legend leaves out their rows (``LegendSources.left_out``), with
+    one INFO line for each. Every Legend of both modes reads this one answer."""
+
+    series = drawn_dinucleotide_series(
+        slots, show_gc=show_gc, show_skew=show_skew, dinucleotide=str(gc_config.dinucleotide)
+    )
+    left_out: list[DinucleotideSeries] = []
+    for kind, nt in series:
+        config = config_with_dinucleotide(gc_config if kind == "content" else skew_config, nt)
+        if any(_frame_draws(config, frames.get(nt)) for frames in record_frames):
+            continue
+        logger.info(
+            "%s %s track is left out of the Legend: in each drawn record its windows have one value (or none), "
+            "so it draws nothing.",
+            nt,
+            kind,
+        )
+        left_out.append((kind, nt))
+    return frozenset(left_out)
+
+
+def _frame_draws(config: GcContentConfigurator | GcSkewConfigurator, frame: DataFrame | None) -> bool:
+    return frame is not None and not frame.empty and numeric_series_plot(config, frame).draws
+
+
 def numeric_series_plot(
     config: NumericSeriesConfig, frame: DataFrame, scales: DeviationScales | None = None
 ) -> NumericSeriesPlot:
@@ -247,5 +303,6 @@ __all__ = [
     "gc_content_band_frame",
     "gc_content_series",
     "gc_skew_series",
+    "left_out_dinucleotide_series",
     "numeric_series_plot",
 ]
