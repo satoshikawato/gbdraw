@@ -61,7 +61,8 @@ def _only_protein(record: SeqRecord) -> CdsProtein:
 
 
 def _side(protein: CdsProtein) -> HspCdsSide:
-    side = protein_hsp_side(protein)
+    # The source records are linear: no part passes an origin, so the parts need no source length.
+    side = protein_hsp_side(protein, source_length=None)
     assert side is not None
     return side
 
@@ -130,7 +131,7 @@ def test_an_unreadable_codon_start_gives_no_frame_and_keeps_the_readers_message(
     protein = _only_protein(_record(1, {"translation": [_PROTEIN], "codon_start": ["x"]}))
 
     assert (protein.coding_frame, protein.coding_frame_error) == (None, "codon_start is invalid: x")
-    assert protein_hsp_side(protein) is None
+    assert protein_hsp_side(protein, source_length=protein.record_length) is None
 
 
 def test_a_gff3_cds_reads_its_frame_from_its_phase(tmp_path: Path) -> None:
