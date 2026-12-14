@@ -100,15 +100,7 @@ class SeqRecordGroup:
             label_drawer = LabelDrawer(profile=self.render_context.profile)
             for label in label_list:
                 if label["is_embedded"]:
-                    group = label_drawer.draw(
-                        label,
-                        group,
-                        record_length,
-                        feature_anchor_radius,
-                        self.geometry.track_ratio,
-                        feature_track_ratio_factor_override=self.feature_track_ratio_factor_override,
-                        track_preset=self.render_context.track_preset,
-                    )
+                    group = label_drawer.draw(label, group, record_length, feature_anchor_radius)
         return group
 
     def setup_record_group(self) -> Group:
