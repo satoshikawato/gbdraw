@@ -37,3 +37,12 @@ def test_a_region_spec_that_does_not_parse_is_refused_with_its_reason(spec: str 
     assert caught.value.diagnostic == {"code": "REGION_INVALID", "reason": reason}
     payload = serialize_web_error(caught.value, operation="generate", stage="request-validation")
     assert (payload["code"], payload["context"]) == ("REGION_INVALID", {"reason": reason})
+
+
+def test_a_reference_region_that_does_not_parse_keeps_its_reason() -> None:
+    from gbdraw.cli_utils.locate import _reference_windows
+
+    with pytest.raises(GbdrawError, match="--reference_region 'chr1:ten-20'") as caught:
+        _reference_windows(["chr1:ten-20"])
+
+    assert caught.value.diagnostic == {"code": "REGION_INVALID", "reason": "REGION_FORMAT"}
