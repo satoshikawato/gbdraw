@@ -2000,8 +2000,9 @@ export const createCircularTrackSlotEditor = ({
         ? formatCircularMeasureAuto('radius', resolved.radiusFactor)
         : formatCircularMeasureAuto('radius', tickAnchor, { awayFromAxis: true });
     }
-    if (field === 'inner_gap_px') return formatPxAuto(resolved.innerGapPx);
-    if (field === 'outer_gap_px') return formatPxAuto(resolved.outerGapPx);
+    if (field === 'inner_gap_px' || field === 'outer_gap_px') {
+      return formatPxAuto(field === 'inner_gap_px' ? resolved.innerGapPx : resolved.outerGapPx);
+    }
     return '';
   };
 

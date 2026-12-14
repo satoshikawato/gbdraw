@@ -3724,9 +3724,16 @@ test('the Depth settings show their words whole in both modes (OV-3885)', async 
     await expect(sharedAxis).toBeVisible();
     expect(await shownWhole(sharedAxis.locator('xpath=following-sibling::span[1]')), mode)
       .toEqual({ text: 'Shared Y-axis', lines: 1, cut: false, outside: false });
+    // An empty field's automatic value is its hint (OV-4014), cut or not by textFit of app/field-hint.js.
     const depthMin = page.getByRole('spinbutton', { name: 'Depth Min', exact: true });
-    expect(await shownWhole(depthMin.locator('xpath=preceding-sibling::span[contains(@class, "auto-value-placeholder")]')), mode)
-      .toEqual({ text: '0 or below (auto)', lines: 1, cut: false, outside: false });
+    expect(await depthMin.evaluate(async (field) => {
+      const { textFit } = await import(new URL('js/app/field-hint.js', document.baseURI).href);
+      return {
+        text: field.placeholder,
+        cut: textFit(field)?.cut,
+        outside: field.getBoundingClientRect().right > field.parentElement.closest('.rounded').getBoundingClientRect().right + 0.5
+      };
+    }), mode).toEqual({ text: '0 or below (auto)', cut: false, outside: false });
     const negativeColor = await reveal(page.getByLabel('Depth negative color', { exact: true }));
     const negativeState = negativeColor.locator('xpath=following-sibling::span[1]');
     expect(await shownWhole(negativeState), mode).toEqual({ text: 'Default', lines: 1, cut: false, outside: false });
@@ -3736,12 +3743,13 @@ test('the Depth settings show their words whole in both modes (OV-3885)', async 
     // OV-3886: every auto text of the Depth settings box and of the series row shows whole, without an ellipsis.
     const autoTexts = await page.evaluate(async (shownMode) => {
       await document.fonts.ready;
+      const { textFit } = await import(new URL('js/app/field-hint.js', document.baseURI).href);
       const box = document.querySelector(`input[type=checkbox][aria-describedby="help-${shownMode}-shared-y-axis"]`).closest('div.rounded');
       const series = document.querySelector(`select[aria-describedby^="help-${shownMode}-depth-format-"]`).closest('.rounded.border');
-      return [box, series].flatMap((root) => Array.from(root.querySelectorAll('.auto-value-placeholder'), (span) => ({
-        field: span.parentElement.querySelector('input').getAttribute('aria-label'),
-        text: span.textContent.trim(),
-        cut: window.cutByEllipsis(span)
+      return [box, series].flatMap((root) => Array.from(root.querySelectorAll('.auto-value-input:placeholder-shown'), (field) => ({
+        field: field.getAttribute('aria-label'),
+        text: field.placeholder,
+        cut: textFit(field)?.cut
       })));
     }, mode);
     expect(autoTexts.filter((row) => row.cut), mode).toEqual([]);
