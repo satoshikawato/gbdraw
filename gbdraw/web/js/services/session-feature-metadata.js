@@ -1,5 +1,6 @@
 // @ts-check
 import { ANNOTATION_WARNING_CODES, ANNOTATION_WARNING_FIELDS } from '../contracts/schema.generated.js';
+import { t } from '../utils/i18n.js';
 /** @import { FeatureCatalogItem, FeatureCatalogRow } from './feature-catalog.js' */
 /** @import { SessionAnnotationWarning } from '../contracts/session.generated.js' */
 
@@ -54,6 +55,21 @@ export const validateAnnotationWarnings = (warnings, results) => {
     || results?.[warning.resultIndex]?.name !== warning.resultName
   ))) throw new Error('Annotation warnings do not match the successful Result metadata schema.');
   return warnings;
+};
+
+/**
+ * The notice line of one annotation warning: the record by its number after `#` and its ID, or by its ID only when
+ * `recordNumber` gives null (a Linear card that cannot be read, OV-4225: never another card's number).
+ * @param {SessionAnnotationWarning} warning
+ * @param {(unit: number) => string | null} recordNumber The warning's request index (Python's) as the Web numbers the
+ *   record after `#`, or null.
+ * @returns {string}
+ */
+export const annotationWarningText = (warning, recordNumber) => {
+  const n = recordNumber(warning.recordIndex);
+  const params = { set: warning.setId, annotation: warning.annotationId, record: warning.recordId, message: warning.message };
+  return n === null ? t('{set}/{annotation} · record {record}: {message}', params)
+    : t('{set}/{annotation} · record #{n} ({record}): {message}', { n, ...params });
 };
 
 const FEATURE_ID_SELECTOR = [

@@ -135,6 +135,13 @@ test('a request unit is named by its card among all cards, and by its window (OV
   assert.equal(linearUnitSides(search, all.slice(0, 2))(2), null);
 });
 
+test('the records of a whole-file card are named by that card\'s number (OV-4225, D-63)', () => {
+  // A card m that draws every record of its file (a CLI or older Session, cardinality 'all') is drawn as m:1 and
+  // m:2, then card c: both of m's records read m's place, the number its badge shows.
+  const sides = catalogUnitSides({ items: [{ recordKeys: ['m:1', 'm:2', 'c'] }] }, [{ uid: 'm' }, { uid: 'c' }]);
+  assert.deepEqual([0, 1, 2].map(sides), [{ card: 0, window: null }, { card: 0, window: null }, { card: 1, window: null }]);
+});
+
 for (const testCase of cases) {
   test(`the Web asks for and searches Python's unit plan: ${testCase.id}`, async () => {
     const { cards } = testCase;

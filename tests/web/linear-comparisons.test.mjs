@@ -557,8 +557,8 @@ const reverseTimeline = buildLinearComparisonTimeline({
 const reversePair = timelinePairs(reverseTimeline).find((pair) => pair.edgeKey === 'd->b');
 assert.equal(reversePair.queryUid, 'd');
 assert.equal(reversePair.subjectUid, 'b');
-assert.equal(reversePair.queryIndex, 3);
-assert.equal(reversePair.subjectIndex, 1);
+assert.equal(reversePair.queryCard, 3);
+assert.equal(reversePair.subjectCard, 1);
 
 const attachedFile = file('attached.tsv');
 const attachedPlan = {
@@ -581,8 +581,8 @@ const reorderedTimeline = buildLinearComparisonTimeline({
   resolution: reorderedResolution
 });
 const attachedPair = timelinePairs(reorderedTimeline).find((pair) => pair.edgeKey === 'a->b');
-assert.equal(attachedPair.queryIndex, 1);
-assert.equal(attachedPair.subjectIndex, 0);
+assert.equal(attachedPair.queryCard, 1);
+assert.equal(attachedPair.subjectCard, 0);
 assert.equal(attachedPair.draft.id, 'attached');
 assert.equal(attachedPair.draft.file, attachedFile);
 assert.equal(attachedPair.draft.losatFilename, 'attached.raw.tsv');
@@ -746,24 +746,26 @@ for (const blastpMode of ['orthogroup', 'collinear']) {
 
 {
   // OV-4225: a pair names each record by its card's place among all cards, OFF cards counted, as the card badges do;
-  // `queryIndex` / `subjectIndex` stay places in the drawn list, which the request and the LOSAT jobs read.
+  // a resolved edge's `queryIndex` / `subjectIndex` stay places in the drawn list, which the request and the LOSAT
+  // jobs read. A timeline pair carries only the card places its row shows.
   const cards = sequences.slice(0, 3);
   const plan = { mode: LINEAR_COMPARISON_MODES.SELECTED, defaultSource: 'upload', edges: [uploadEdge('b', 'c')] };
-  const sides = (pair) => [pair.queryCard, pair.subjectCard, pair.queryIndex, pair.subjectIndex];
+  const sides = (edge) => [edge.queryCard, edge.subjectCard, edge.queryIndex, edge.subjectIndex];
+  const pairCards = (timeline) => timeline.rows.flatMap((row) => row.boundaryAfter?.pairs || [])
+    .map((pair) => [pair.queryCard, pair.subjectCard, Object.hasOwn(pair, 'queryIndex'), Object.hasOwn(pair, 'subjectIndex')]);
   const aOff = resolveLinearComparisonPlan({ plan, sequences: cards, recordsOff: ['a'] });
   assert.deepEqual(aOff.edges.map(sides), [[1, 2, 0, 1]]);
   assert.deepEqual(missingUploadPairsToResolve(aOff), [
     { edgeKey: linearComparisonEdgeKey('b', 'c'), queryCard: 1, subjectCard: 2, label: '#2 → #3' }
   ]);
   const aOffTimeline = buildLinearComparisonTimeline({ sequences: cards, recordsOff: ['a'], plan, resolution: aOff });
-  assert.deepEqual(aOffTimeline.rows.flatMap((row) => row.boundaryAfter?.pairs || []).map(sides), [[1, 2, 0, 1]]);
+  assert.deepEqual(pairCards(aOffTimeline), [[1, 2, false, false]]);
   // Every card drawn: the card place is the drawn place, and the texts are as before.
   const allDrawn = resolveLinearComparisonPlan({ plan, sequences: cards });
   assert.deepEqual(allDrawn.edges.map(sides), [[1, 2, 1, 2]]);
   assert.deepEqual(missingUploadPairsToResolve(allDrawn).map((row) => row.label), ['#2 → #3']);
   const allDrawnTimeline = buildLinearComparisonTimeline({ sequences: cards, plan, resolution: allDrawn });
-  assert.deepEqual(allDrawnTimeline.rows.flatMap((row) => row.boundaryAfter?.pairs || []).map(sides),
-    [[0, 1, 0, 1], [1, 2, 1, 2]]);
+  assert.deepEqual(pairCards(allDrawnTimeline), [[0, 1, false, false], [1, 2, false, false]]);
 }
 
 {

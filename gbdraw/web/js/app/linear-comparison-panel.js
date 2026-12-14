@@ -382,21 +382,19 @@ export const createLinearLayoutReaders = ({ state, shownDrawingOfMode, losatCach
   const linearWindowPairSide = (cardIndex, window) => (
     window === null ? String(cardIndex + 1) : t('{n} window {window}', { n: cardIndex + 1, window })
   );
-  // The shown Linear Result's units by their cards (OV-4225, OV-4172), from the catalog of the Result they drew.
-  const shownUnitSides = computed(() => {
-    const drawing = shownDrawingOfMode('linear');
-    return drawing === null ? null : catalogUnitSides(state.featureCatalog.value, drawing.linearSeqs);
-  });
   /**
    * The number after `#` of a record a warning of the shown Result names by its request index (Python's): in Linear,
-   * as a pair row names its card ("2", "2 window 1"); outside Linear mode, or for a unit the Result's catalog does not
-   * name, the request's own number.
+   * as a pair row names its card ("2", "2 window 1"), read through the units of the Result's catalog (OV-4225,
+   * OV-4172), or null when the catalog does not name the unit or its card is gone: the warning then names the record
+   * by its ID only, never by another card's number. Outside Linear mode, the request's own number.
    * @param {number} unit
-   * @returns {string}
+   * @returns {string | null}
    */
   const resultRecordNumber = (unit) => {
-    const side = shownUnitSides.value === null ? null : shownUnitSides.value(unit);
-    return side === null ? String(unit + 1) : linearWindowPairSide(side.card, side.window);
+    const drawing = shownDrawingOfMode('linear');
+    if (drawing === null) return String(unit + 1);
+    const side = catalogUnitSides(state.featureCatalog.value, drawing.linearSeqs)(unit);
+    return side === null ? null : linearWindowPairSide(side.card, side.window);
   };
   return {
     shownLinearRecordRowFor, linearLayoutTokens, linearLosatCacheInfoByEdgeKey, linearLosatWindowPairs,

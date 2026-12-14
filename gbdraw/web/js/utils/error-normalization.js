@@ -1222,14 +1222,22 @@ const leadSentence = (error) => {
  */
 const pairDisplayOf = (context, unitSides) => {
   const { queryCard, subjectCard, queryWindow, subjectWindow, queryRecordIndex, subjectRecordIndex } = context;
-  if (queryCard !== undefined && subjectCard !== undefined) return { queryCard, subjectCard, queryWindow, subjectWindow };
+  if (queryCard !== undefined && subjectCard !== undefined) return pairDisplay({ card: queryCard, window: queryWindow ?? null },
+    { card: subjectCard, window: subjectWindow ?? null });
   const query = unitSides && queryRecordIndex !== undefined ? unitSides(queryRecordIndex) : null;
   const subject = unitSides && subjectRecordIndex !== undefined ? unitSides(subjectRecordIndex) : null;
-  return query && subject ? {
-    queryCard: query.card, subjectCard: subject.card,
-    queryWindow: query.window ?? undefined, subjectWindow: subject.window ?? undefined
-  } : null;
+  return query && subject ? pairDisplay(query, subject) : null;
 };
+/**
+ * The display keys of a pair, a window's only for a record drawn in several windows.
+ * @param {ComparisonPairSide} query @param {ComparisonPairSide} subject
+ * @returns {ComparisonPairDisplay}
+ */
+const pairDisplay = (query, subject) => ({
+  queryCard: query.card, subjectCard: subject.card,
+  ...(query.window === null ? {} : { queryWindow: query.window }),
+  ...(subject.window === null ? {} : { subjectWindow: subject.window })
+});
 /**
  * A record of the pair after `#`: its card's number, and its window's when it is one of several ("2 window 1"), as
  * the window pair rows name it.
@@ -1259,14 +1267,10 @@ export const normalizeUserFacingError = (value, {
     context: contextFor(source.context),
     secondary: /** @type {{ code: string, stage: string }[]} */ ([])
   });
+  // The producer's display keys, or those its request indexes read through the run's units (no producer writes a
+  // window without its card).
   const pair = pairDisplayOf(result.context, unitSides);
-  delete result.context.queryWindow;
-  delete result.context.subjectWindow;
-  if (pair) {
-    Object.assign(result.context, { queryCard: pair.queryCard, subjectCard: pair.subjectCard },
-      pair.queryWindow === undefined ? {} : { queryWindow: pair.queryWindow },
-      pair.subjectWindow === undefined ? {} : { subjectWindow: pair.subjectWindow });
-  }
+  Object.assign(result.context, pair);
   for (const item of Array.isArray(source.secondary) ? source.secondary.slice(0, 2) : []) {
     if (item?.code !== 'CLEANUP_FAILED' || item?.stage !== 'cleanup') continue;
     result.secondary.push({ code: 'CLEANUP_FAILED', stage: 'cleanup' });

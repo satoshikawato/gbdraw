@@ -84,6 +84,7 @@ import { readRegionAxisRecords, shownAxisRecords as shownAxisRecordsOf } from '.
 import { requestRecordSpanSequences } from '../services/record-span-sequences.js';
 import { catalogSequenceHelpers, createCatalogSequences } from '../services/catalog-sequences.js';
 import { comparisonWarningText } from '../services/comparison-warnings.js';
+import { annotationWarningText } from '../services/session-feature-metadata.js';
 import { createSequenceReads } from './sequence-reads.js';
 import { downloadTextFile } from '../services/text-download.js';
 import {
@@ -3820,7 +3821,7 @@ export const createAppSetup = () => {
     linearComparisonTimeline,
     linearComparisonRecordLabel,
     linearComparisonRecordName,
-    linearLosatCacheInfoByEdgeKey, linearLosatWindowPairs, linearWindowPairSide, resultRecordNumber, comparisonWarningText,
+    linearLosatCacheInfoByEdgeKey, linearLosatWindowPairs, linearWindowPairSide, resultRecordNumber, comparisonWarningText, annotationWarningText,
     linearLayoutTokens,
     syncLinearRecordLayout,
     setLinearRecordLayoutEnabled,

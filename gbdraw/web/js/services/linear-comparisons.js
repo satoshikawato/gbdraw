@@ -923,16 +923,14 @@ const presentationSource = ({ normalizedPlan, candidateKind, draft, resolved }) 
 
 /** @typedef {'zipped' | 'resolved' | 'draft'} LinearComparisonCandidateKind Where a pair came from. */
 /**
- * One pair of the timeline between two adjacent rows; `queryIndex` and `subjectIndex`
- * are positions in the drawn list, `queryCard` and `subjectCard` the cards' places
- * among all cards, OFF cards counted (`linearCardPlaces`), which the pair row shows.
+ * One pair of the timeline between two adjacent rows; `queryCard` and `subjectCard`
+ * are the cards' places among all cards, OFF cards counted (`linearCardPlaces`),
+ * which the pair row shows.
  * @typedef {object} LinearComparisonPair
  * @property {string} edgeKey
  * @property {string} edgeId
  * @property {string} queryUid
  * @property {string} subjectUid
- * @property {number | undefined} queryIndex
- * @property {number | undefined} subjectIndex
  * @property {number | undefined} queryCard
  * @property {number | undefined} subjectCard
  * @property {LinearComparisonSource | 'none'} source
@@ -960,7 +958,7 @@ export const buildLinearComparisonTimeline = ({
   plan = createDefaultLinearComparisonPlan(),
   resolution = null
 } = {}) => {
-  const { normalized: normalizedPlan, sequenceList, drawnPlaces, cardPlaces } = drawnComparisonInputs(
+  const { normalized: normalizedPlan, sequenceList, cardPlaces } = drawnComparisonInputs(
     plan, Array.isArray(sequences) ? sequences : [], recordsOff
   );
   const {
@@ -1101,8 +1099,6 @@ export const buildLinearComparisonTimeline = ({
       edgeId: draft?.id || resolved?.id || `linear-derived-${edgeKey}`,
       queryUid,
       subjectUid,
-      queryIndex: drawnPlaces.get(queryUid),
-      subjectIndex: drawnPlaces.get(subjectUid),
       queryCard: cardPlaces.get(queryUid),
       subjectCard: cardPlaces.get(subjectUid),
       source: presentationSource({ normalizedPlan, candidateKind, draft, resolved }),
