@@ -1,7 +1,8 @@
 // @ts-check
-// A list cut to a line limit, and the one line that stands for the rest (OV-3495): the Load repair dialog and the
-// preview's notices (`NoticeLines` in components.js) show long lists this way.
-import { tn } from './i18n.js';
+// A shown list that leaves items out, and what stands for them: a list cut to a line limit with the one line that
+// stands for the rest (OV-3495; the Load repair dialog and the preview's notices, `NoticeLines` in components.js), and
+// a list in a sentence that ends in how many more (`listWithMoreText`).
+import { englishCountText, englishListText, listText, tn } from './i18n.js';
 
 /**
  * @template T
@@ -27,3 +28,21 @@ export const limitedList = (items, limit) => Object.freeze(items.length > limit
  * @returns {string}
  */
 export const moreLine = (count) => tn(count, 'and one more', 'and {count} more');
+
+/**
+ * The first items of a list and how many it leaves out, as one list that ends in "and" (`listText`): "A, B, C, and
+ * one more", "A, B, C, and 2 more"; the items alone ("A, B, and C") when it leaves none out (`more` absent, 0 or
+ * below). The item that stands for the rest, "one more" / "{count} more", names no kind of item, so one pair serves
+ * every such list (file names, color keys, the values of a Load repair, the files of an upload), and a language words
+ * it with a noun that suits any kind (Persian مورد). The one owner of that list; `english` words it in English in every
+ * UI language (the English text of an error, utils/error-normalization.js) with the English forms of the same pair
+ * (`englishCountText`, `englishListText`).
+ * @param {readonly string[]} items each already a shown text
+ * @param {number} [more] how many items the list leaves out after `items`
+ * @param {boolean} [english]
+ * @returns {string}
+ */
+export const listWithMoreText = (items, more = 0, english = false) => {
+  const rest = more > 0 ? [english ? englishCountText(more, 'one more', '{count} more') : tn(more, 'one more', '{count} more')] : [];
+  return english ? englishListText([...items, ...rest]) : listText([...items, ...rest]);
+};

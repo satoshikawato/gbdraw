@@ -7,7 +7,7 @@ import {
 } from '../services/drawing/palette.js';
 /** @import { PaletteDrawing } from '../services/drawing/palette.js' */
 /** @import { DrawingId } from '../services/drawing-view.js' */
-import { listWithMoreText } from '../utils/error-normalization.js';
+import { listWithMoreText } from '../utils/limited-list.js';
 import { importedDefaultColors, withoutImportedDefaultColors } from '../services/file-imports.js';
 /** @import { FileImports } from '../services/file-imports.js' */
 

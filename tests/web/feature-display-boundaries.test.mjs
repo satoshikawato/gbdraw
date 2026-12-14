@@ -17,6 +17,8 @@ for (const path of [
   'utils/error-normalization.js',
   // error-normalization.js writes its selector forms with the selector syntax owner.
   'utils/selector-syntax.js',
+  // error-normalization.js lists the items of a list that leaves some out with this leaf.
+  'utils/limited-list.js',
   // feature-utils.js and error-normalization.js write numbers with numberText.
   'utils/i18n.js',
   // error-normalization.js reads Python's figure length units from the generated mode profiles,

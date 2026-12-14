@@ -573,8 +573,6 @@ const SELF_FORMATTED_NUMBER = /\.(?:toFixed|toPrecision|toLocaleString)\(|(?<![\
 // Each is the whole property as the source writes it (spaces folded), with its file. A value typed as text is passed
 // as it is, never through String().
 const TEXT_VALUES = new Set([
-  // Two shown file names (itemListText) and "+N" (numberText).
-  'js/components.js: names: `${firstNames}${suffix}`',
   // The selector syntax a table row writes, with its placeholders.
   "js/app/annotations.js: recordSelector: `record=${recordIndexSelector('<position>')}`",
   "js/app/annotations.js: featureSelector: `feature_selector=${hashSelector('<feature hash>')}`"
@@ -625,8 +623,8 @@ test('the self-formatted number guard finds a number a text call or an error tex
   assert.deepEqual(selfFormattedNumberCalls(planted, 'planted.js').map((problem) => problem.split(': ')[0]),
     ['planted.js:1', 'planted.js:2', 'planted.js:3', 'planted.js:3', 'planted.js:6', 'planted.js:7', 'planted.js:8',
       'planted.js:11']);
-  assert.deepEqual(selfFormattedNumberCalls("t('{count} files: {names}', { count: n, names: `${firstNames}${suffix}` });",
-    'js/components.js'), [], 'a listed text value');
+  assert.deepEqual(selfFormattedNumberCalls("t('{recordSelector}', { recordSelector: `record=${recordIndexSelector('<position>')}` });",
+    'js/app/annotations.js'), [], 'a listed text value');
 });
 test('no text call formats its number itself', () => {
   const problems = sourceFiles().flatMap((path) => selfFormattedNumberCalls(readSource(path).text, webPath(path)));

@@ -39,7 +39,15 @@ def test_collinearity_popup_uses_display_ids_and_hides_internal_rows(tmp_path: P
         .replace("../mode-profiles.generated.js", "./mode-profiles.generated.mjs")
         .replace("../contracts/schema.generated.js", "./schema.generated.mjs")
         .replace("./i18n.js", "./i18n.mjs")
-        .replace("./selector-syntax.js", "./selector-syntax.mjs"),
+        .replace("./selector-syntax.js", "./selector-syntax.mjs")
+        .replace("./limited-list.js", "./limited-list.mjs"),
+        encoding="utf-8",
+    )
+    # error-normalization.js lists the items of a list that leaves some out with this leaf.
+    (tmp_path / "limited-list.mjs").write_text(
+        (WEB_ROOT / "js" / "utils" / "limited-list.js")
+        .read_text(encoding="utf-8")
+        .replace("./i18n.js", "./i18n.mjs"),
         encoding="utf-8",
     )
     # error-normalization.js writes its selector forms with the selector syntax owner.

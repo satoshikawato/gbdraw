@@ -829,14 +829,18 @@ const searchMatchSnippet = (value, matchText) => {
   return `${start > 0 ? '...' : ''}${text.slice(start, end)}${end < text.length ? '...' : ''}`;
 };
 
-/** @param {SearchMatchDetail | null | undefined} detail */
+/**
+ * "Matched" and what: the field the match is in and the text it matched are two values of one sentence, so the UI
+ * language places them and writes the sign between them; one of them alone when the other is empty.
+ * @param {SearchMatchDetail | null | undefined} detail
+ */
 const formatSearchMatchDetail = (detail) => {
   if (!detail) return '';
   const label = collapseWhitespace(detail.label);
   const snippet = searchMatchSnippet(detail.value, detail.match);
   if (!label && !snippet) return '';
-  if (!snippet) return label;
-  return label ? `${label}: ${snippet}` : snippet;
+  if (label && snippet) return t('Matched {label}: {value}', { label, value: snippet });
+  return t('Matched {detail}', { detail: label || snippet });
 };
 
 // The line under the search row. The record comes first so that a truncated
@@ -850,5 +854,5 @@ export const formatSearchMatchLine = (feature, details) => {
   const detailText = details?.length ? formatSearchMatchDetail(details[0]) : '';
   if (!detailText) return '';
   const recordId = String(feature?.record_id || '');
-  return `${recordId ? `${t('Record {id}', { id: recordId })} · ` : ''}${t('Matched {detail}', { detail: detailText })}`;
+  return `${recordId ? `${t('Record {id}', { id: recordId })} · ` : ''}${detailText}`;
 };
