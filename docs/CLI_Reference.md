@@ -1375,8 +1375,9 @@ usage: gbdraw linear [-h] [--feature_placement_table TSV]
               [--losatn_task {megablast,blastn,dc-megablast}]
               [--losat_gencode CODE [CODE ...]] [--losat_bin PATH |
               --ncbi_blast_bin PATH] [--losat_threads N] [--losatp_max_hits N]
-              [--losatp_max_target_seqs N] [--losatp_member_max_hits N]
-              [--losat_output_dir DIR] [--similarity_alignment_feature ID]
+              [--losatp_match_extent {cds,hsp}] [--losatp_max_target_seqs N]
+              [--losatp_member_max_hits N] [--losat_output_dir DIR]
+              [--similarity_alignment_feature ID]
               [--collinear_unit_mode {auto,cds,locus}]
               [--collinear_search_scope {adjacent,all}]
               [--collinear_infer_orthogroups {on,off}]
@@ -1574,6 +1575,12 @@ options:
                         (default: runtime default).
   --losatp_max_hits N   Maximum distinct subject proteins per query protein in
                         --losatp_mode pairwise links (default: 5).
+  --losatp_match_extent {cds,hsp}
+                        Match extent of --losatp_mode pairwise links: cds
+                        draws each link over both whole CDSs; hsp runs the
+                        search for every HSP (local alignment) of a protein
+                        pair and draws each over the CDS bases of its aligned
+                        residues (default: cds).
   --losatp_max_target_seqs N
                         LOSATP -max_target_seqs per query; 'none' for no cap
                         (default: none). In a within-record search the

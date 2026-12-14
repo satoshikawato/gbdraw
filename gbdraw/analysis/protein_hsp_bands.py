@@ -38,7 +38,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Literal, NamedTuple
+from typing import Literal, NamedTuple, get_args
 
 from gbdraw.exceptions import ValidationError
 
@@ -48,6 +48,7 @@ _OUTPUT_DIAGNOSTIC = {"code": "LOSAT_RUNTIME", "reason": "OUTPUT"}
 # The LOSATP Pairwise option ``match extent``: ``cds`` draws each kept protein pair over both whole CDSs from the
 # pair's best HSP; ``hsp`` draws each kept HSP over the CDS bases of its aligned residues (:func:`hsp_bands`).
 LosatpMatchExtent = Literal["cds", "hsp"]
+LOSATP_MATCH_EXTENTS: tuple[LosatpMatchExtent, ...] = get_args(LosatpMatchExtent)
 
 
 class CdsPart(NamedTuple):

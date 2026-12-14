@@ -86,6 +86,7 @@ from gbdraw.analysis.protein_colinearity import (
     build_rbh_orthogroup_protein_blastp_comparisons,
     normalize_orthogroup_membership_mode,
 )
+from gbdraw.analysis.protein_hsp_bands import LosatpMatchExtent
 from gbdraw.analysis.skew import skew_df
 from gbdraw.annotations import (
     ResolvedAnnotationBundle,
@@ -2109,10 +2110,7 @@ def _invoke_protein_analysis_helper(
     orthogroup_membership_mode: OrthogroupMembershipMode,
     orthogroup_member_max_hits: int | None,
     max_paralog_links_per_orthogroup: int,
-    evalue: float,
-    bitscore: float,
-    identity: float,
-    alignment_length: int,
+    thresholds: ComparisonThresholds,
     collinearity_params: LosslessCollinearityParameters | None,
     collinearity_unit_mode: CollinearityUnitMode | str,
     collinearity_anchor_mode: CollinearityAnchorMode,
@@ -2125,8 +2123,11 @@ def _invoke_protein_analysis_helper(
     feature_visibility_rules: list[dict[str, object]] | None,
     cache_filenames: Sequence[str] | None,
     pairwise_pairs: Sequence[tuple[int, int]] | None = None,
+    match_extent: LosatpMatchExtent = "cds",
 ) -> ProteinComparisonAnalysis:
-    """The ``protein_analysis`` stage: one analysis-helper call on a fork of the raw cache."""
+    """The ``protein_analysis`` stage: one analysis-helper call on a fork of the raw cache.
+
+    ``pairwise_pairs`` and ``match_extent`` apply to the ``pairwise`` mode."""
 
     losatp_cache = (
         LosatpCacheManager.from_state(cache_state) if cache_state is not None else None
@@ -2142,9 +2143,8 @@ def _invoke_protein_analysis_helper(
             losatp_threads=losatp_threads,
             max_hits=pairwise_max_hits,
             candidate_limit=candidate_limit,
-            thresholds=ComparisonThresholds(
-                evalue=evalue, bitscore=bitscore, identity=identity, alignment_length=alignment_length
-            ),
+            thresholds=thresholds,
+            match_extent=match_extent,
             losatp_cache=losatp_cache,
             protein_extraction=protein_extraction,
             feature_visibility_rules=feature_visibility_rules,
@@ -2161,10 +2161,10 @@ def _invoke_protein_analysis_helper(
             orthogroup_membership_mode=orthogroup_membership_mode,
             orthogroup_member_max_hits=orthogroup_member_max_hits,
             max_related_edges_per_orthogroup=max_paralog_links_per_orthogroup,
-            evalue=evalue,
-            bitscore=bitscore,
-            identity=identity,
-            alignment_length=alignment_length,
+            evalue=thresholds.evalue,
+            bitscore=thresholds.bitscore,
+            identity=thresholds.identity,
+            alignment_length=thresholds.alignment_length,
             losatp_cache=losatp_cache,
             protein_extraction=protein_extraction,
             feature_visibility_rules=feature_visibility_rules,
@@ -2183,10 +2183,10 @@ def _invoke_protein_analysis_helper(
             orthogroup_membership_mode=orthogroup_membership_mode,
             orthogroup_member_max_hits=orthogroup_member_max_hits,
             max_paralog_links_per_orthogroup=max_paralog_links_per_orthogroup,
-            evalue=evalue,
-            bitscore=bitscore,
-            identity=identity,
-            alignment_length=alignment_length,
+            evalue=thresholds.evalue,
+            bitscore=thresholds.bitscore,
+            identity=thresholds.identity,
+            alignment_length=thresholds.alignment_length,
             params=collinearity_params,
             unit_mode=collinearity_unit_mode,
             edge_mode=collinearity_anchor_mode,
@@ -2676,7 +2676,6 @@ def _linear_protein_analysis(
 
     inputs, modes = assembly.inputs, assembly.modes
     runtime = inputs.losat_search.runtime if inputs.losat_search is not None else LosatRuntimeOptions()
-    thresholds = assembly.thresholds
     analysis = render_stage(
         "protein_analysis",
         _invoke_protein_analysis_helper,
@@ -2689,6 +2688,9 @@ def _linear_protein_analysis(
         pairwise_max_hits=(
             inputs.losat_search.losatp_max_hits if inputs.losat_search is not None else 5
         ),
+        match_extent=(
+            inputs.losat_search.losatp_match_extent if inputs.losat_search is not None else "cds"
+        ),
         candidate_limit=(
             inputs.losat_search.losatp_max_target_seqs if inputs.losat_search is not None else None
         ),
@@ -2699,10 +2701,7 @@ def _linear_protein_analysis(
         max_paralog_links_per_orthogroup=int(
             inputs.collinear_max_paralog_links_per_orthogroup
         ),
-        evalue=thresholds.evalue,
-        bitscore=thresholds.bitscore,
-        identity=thresholds.identity,
-        alignment_length=thresholds.alignment_length,
+        thresholds=assembly.thresholds,
         collinearity_params=inputs.collinearity_params,
         collinearity_unit_mode=inputs.collinearity_unit_mode,
         collinearity_anchor_mode=modes.collinearity_anchor_mode,
