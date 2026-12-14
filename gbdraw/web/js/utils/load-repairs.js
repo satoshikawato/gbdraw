@@ -1,8 +1,8 @@
 // @ts-check
 
-import { SESSION_TABLE_LABELS, listWithMoreText } from './error-normalization.js';
+import { SESSION_TABLE_LABELS } from './error-normalization.js';
 import { t, tm, tn } from './i18n.js';
-import { limitedList, moreLine } from './limited-list.js';
+import { limitedList, listWithMoreText, moreLine } from './limited-list.js';
 
 /**
  * What Load did with a value it could not restore as stored. `kept`: the
@@ -57,6 +57,9 @@ import { limitedList, moreLine } from './limited-list.js';
  * @property {string} [used] The value used instead.
  * @property {number} [count] When one record stands for several values.
  * @property {string} [label] The name the app shows for the place (a Legend caption), bounded.
+ * @property {readonly string[]} [names] The names of what the place held, each whole (the input files of a dropped
+ *   legacy `files`, `session-field-dropped`); the dialog lists them as the UI language lists items, the first five and
+ *   then how many more, so no name is cut.
  * @property {'circular' | 'linear'} [mode] The drawing a record names (`other-result-set-dropped`).
  * @property {true} [drawingStays] `request-dropped`: the request is a Session 51 drawing's, which stays without it, with
  *   its settings and the input files its settings name (`withStoredResultSet`); absent: the file loads as settings
@@ -194,7 +197,8 @@ const WORDING = {
     SESSION_PART_WORDING[path]?.(path)
     ?? t('Session file: {path} could not be read and is left out.', { path }))),
   'session-field-dropped': (repairs) => {
-    const items = cappedList(repairs.map(({ path, label }) => (label === undefined ? path : `${path} (${label})`)));
+    // A field that held inputs is named with them (`names`), one list of the UI language.
+    const items = cappedList(repairs.map(({ path, names }) => (names === undefined ? path : t('{path} ({names})', { path, names: cappedList(names) }))));
     return [tn(repairs.length,
       'Session file: the field {items} could not be read and was left out.',
       'Session file: the fields {items} could not be read and were left out.', { items })];
@@ -326,7 +330,7 @@ const WORDING = {
  * @returns {LoadRepair[]}
  */
 export const distinctLoadRepairs = (repairs) => [...new Map(repairs.map((repair) => [
-  JSON.stringify([repair.code, repair.path, repair.effect, repair.stored, repair.used, repair.count, repair.label, repair.mode, repair.line]), repair
+  JSON.stringify([repair.code, repair.path, repair.effect, repair.stored, repair.used, repair.count, repair.label, repair.names, repair.mode, repair.line]), repair
 ])).values()];
 
 /** @type {ReadonlySet<unknown>} */

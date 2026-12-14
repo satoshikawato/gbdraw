@@ -33,6 +33,12 @@ await writeFile(
   await readFile(join(repoRoot, 'gbdraw', 'web', 'js', 'mode-slice-defaults.generated.js'), 'utf8'),
   'utf8'
 );
+// error-normalization.js lists the items of a list that leaves some out with this leaf.
+await writeFile(
+  join(tempRoot, 'utils', 'limited-list.js'),
+  await readFile(join(repoRoot, 'gbdraw', 'web', 'js', 'utils', 'limited-list.js'), 'utf8'),
+  'utf8'
+);
 // error-normalization.js reads Python's figure length units from the generated mode profiles.
 await writeFile(
   join(tempRoot, 'mode-profiles.generated.js'),

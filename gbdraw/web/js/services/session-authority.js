@@ -359,7 +359,7 @@ const bandRepair = (row, stored, root) => {
       : bandHolds(root, key) && SESSION_PART_PATHS.includes(row.path) ? 'session-part-dropped' : 'session-field-dropped',
     path: row.path,
     effect: row.effect,
-    ...(inputs.length ? { label: inputs.join(', ') } : {})
+    ...(inputs.length ? { names: inputs } : {})
   });
 };
 

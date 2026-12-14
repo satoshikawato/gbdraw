@@ -74,3 +74,26 @@ test('the names in a repair sentence are a list: "a and b" in English, the local
     await setUiLocale(SOURCE_LOCALE);
   }
 });
+
+// OV-4226: the inputs a dropped field held are one list of the UI language after the field, each name whole: the
+// first five, then how many more (`listWithMoreText`), never an English ', ' join cut at 60 characters.
+test('the inputs a dropped field held are listed whole, as the UI language lists items', async () => {
+  const long = `${'n'.repeat(70)}.gb`;
+  const names = ['phage.gb', long, 'c.gb', 'd.gb', 'e.gb', 'f.gb', 'g.gb'];
+  const held = (list) => [{ code: 'session-field-dropped', path: 'files', effect: 'dropped', names: list }];
+  assert.deepEqual(items(held(['phage.gb', 'phage.gff'])),
+    ['Session file: the field files (phage.gb and phage.gff) could not be read and was left out.']);
+  assert.deepEqual(items(held(names)),
+    [`Session file: the field files (phage.gb, ${long}, c.gb, d.gb, e.gb, and 2 more) could not be read and was left out.`]);
+  try {
+    await setUiLocale('ja', async () => ({ default: {
+      '{path} ({names})': '{path}（{names}）', '{count} more': 'ほか{count}件',
+      'Session file: the field {items} could not be read and was left out.': 'Session ファイル: フィールド {items} は読めませんでした。'
+    } }));
+    const [line] = items(held(names));
+    assert.ok(line.includes(`files（phage.gb、${long}、c.gb、d.gb、e.gb、ほか2件）`), line);
+    assert.doesNotMatch(line, /, |…/);
+  } finally {
+    await setUiLocale(SOURCE_LOCALE);
+  }
+});

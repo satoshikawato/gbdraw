@@ -587,10 +587,8 @@ const SELF_FORMATTED_NUMBER = /\.(?:toFixed|toPrecision|toLocaleString)\(|(?<![\
 // Values written as a template literal that are texts, not numbers: each composes texts, so it needs the template.
 // Each is the whole property as the source writes it (spaces folded), with its file. A value typed as text is passed
 // as it is, never through String().
-const TEXT_VALUES = new Set([
-  // Two shown file names (itemListText) and "+N" (numberText).
-  'js/components.js: names: `${firstNames}${suffix}`',
-]);
+// None is listed on dev: every such value is a numberText call or a text passed as it is.
+const TEXT_VALUES = new Set([]);
 /** The properties of the object literal whose `{` is at `open`. @param {string} text @param {number} open */
 const objectProperties = (text, open) => {
   const properties = [];
@@ -637,8 +635,6 @@ test('the self-formatted number guard finds a number a text call or an error tex
   assert.deepEqual(selfFormattedNumberCalls(planted, 'planted.js').map((problem) => problem.split(': ')[0]),
     ['planted.js:1', 'planted.js:2', 'planted.js:3', 'planted.js:3', 'planted.js:6', 'planted.js:7', 'planted.js:8',
       'planted.js:11']);
-  assert.deepEqual(selfFormattedNumberCalls("t('{count} files: {names}', { count: n, names: `${firstNames}${suffix}` });",
-    'js/components.js'), [], 'a listed text value');
 });
 test('no text call formats its number itself', () => {
   const problems = sourceFiles().flatMap((path) => selfFormattedNumberCalls(readSource(path).text, webPath(path)));

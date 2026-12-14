@@ -11,7 +11,7 @@ import { buildMatchPopupPayload, matchSpanFasta, matchSpanUnavailableReason } fr
 import { STANDALONE_INTERACTIVE_SCRIPT } from '../../gbdraw/web/js/services/standalone-interactivity-assets.js';
 import { featureSequenceKey } from '../../gbdraw/web/js/services/catalog-sequences.js';
 import { MATCH_SPAN_REASON_TEXTS } from '../../gbdraw/web/js/services/drawn-attributes.generated.js';
-import { numberText } from '../../gbdraw/web/js/utils/i18n.js';
+import { SOURCE_LOCALE, numberText, setUiLocale } from '../../gbdraw/web/js/utils/i18n.js';
 import { renderErrorText } from '../../gbdraw/web/js/utils/error-normalization.js';
 import {
   FEATURE_CATALOG_SCHEMA,
@@ -357,6 +357,22 @@ test('the match line names the record of the active match', () => {
   ]) {
     assert.equal(formatSearchMatchLine(feature, details), expected);
     assert.equal(embeddedLine(feature, details), expected);
+  }
+});
+
+// Review r1 finding 1: the field a match is in and the text it matched are two values of one sentence, so the UI
+// language places them and writes the sign between them (Japanese a full-width colon, French a space before it), never
+// an English ': ' glued inside one value.
+test('the match line gives the field and the matched text to the UI language as two values', async () => {
+  const gene = { label: 'Qualifier gene', value: 'dnaA', match: 'dnaA' };
+  try {
+    await setUiLocale('ja', async () => ({ default: {
+      'Record {id}': 'レコード {id}', 'Matched {label}: {value}': '{label}：{value} に一致', 'Matched {detail}': '{detail} に一致'
+    } }));
+    assert.equal(formatSearchMatchLine({ record_id: 'NC_022349.1' }, [gene]), 'レコード NC_022349.1 · Qualifier gene：dnaA に一致');
+    assert.equal(formatSearchMatchLine(null, [{ label: 'Qualifier gene', value: '', match: '' }]), 'Qualifier gene に一致');
+  } finally {
+    await setUiLocale(SOURCE_LOCALE);
   }
 });
 
