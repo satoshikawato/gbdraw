@@ -2228,7 +2228,8 @@ editor with those fields and the **Move rule up**, **Move rule down** and
 
 **Color Rule Not Shown** asks before a rule is added, edited, or moved when it
 would color no feature of the current Result, so a rule that leaves the figure
-unchanged is never written unnoticed. It names the reason: the features have
+unchanged is never written unnoticed. An edit or a move of a rule that colors
+features asks nothing: those features change. It names the reason: the features have
 their own color (set with **This feature only**), which wins over every color
 rule; another rule colors them first; or no drawn feature matches the
 pattern. When features have their own color, **Reset their own colors** writes
