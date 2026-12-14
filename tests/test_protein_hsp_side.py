@@ -52,11 +52,7 @@ def _five_prime_cut(record: SeqRecord, strand: int, cut: int, *, reverse: bool =
         raw=f"rec1:{start}-{end}", file_selector=None, record_id="rec1", record_index=None,
         start=start, end=end, reverse_complement=reverse,
     )
-    cropped = crop_record_to_region(record, spec)
-    # OV-4295: a crop moves a cut CDS's frame by the bases cut from its 5' end; set the moved frame until that fix
-    # reaches dev (a no-op after it).
-    cropped.features[0].qualifiers["codon_start"] = [str((-cut) % 3 + 1)]
-    return cropped
+    return crop_record_to_region(record, spec)
 
 
 def _only_protein(record: SeqRecord) -> CdsProtein:
