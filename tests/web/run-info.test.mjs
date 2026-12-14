@@ -1629,6 +1629,91 @@ test('the depth series settings have their CLI flags in the Source recipe and re
   assert.deepEqual(stated.args.slice(statedFlag, statedFlag + 2), ['--depth_track_format', 'auto'], 'a stated format keeps its flag');
 });
 
+// Review r1 M-1 (names follow-up): the recipe names each file by the name Load reads it by (its binding name before
+// its original name, as stored), so the CLI reads every name-derived meaning of a file as the Web does. A name that
+// cannot be a file name in the recipe (a control character) leaves the recipe unavailable when the series reads its
+// format from the name: the recipe would draw another figure (BED, where the Web reads the file by its columns).
+test('the Source recipe reads each depth file by the name Load reads it by (review r1 M-1)', async () => {
+  const { committedResourceReadNameMap } = await import(
+    pathToFileURL(join(tempDir, 'js', 'services', 'loaded-resource-names.js')).href
+  );
+  const withName = ({ original, bound, format }) => {
+    const session = structuredClone(circularCanonical);
+    session.renderRequest.diagramOptions.configOverrides['canvas.show_depth'] = true;
+    session.renderRequest.diagramOptions.depthTracks = [{
+      source: { resourceId: 'depth-0', representation: 'file' }, label: 'S1', color: '#112233', height: null,
+      largeTickInterval: null, smallTickInterval: null, tickFontSize: null, ...(format ? { format } : {})
+    }];
+    session.resources['depth-0'] = resource('depth-track-file', 'depth-0-stored.tsv', 'input\t0\t10\n');
+    session.webFiles = {
+      ...session.webFiles,
+      resourceOriginalNames: { ...session.webFiles?.resourceOriginalNames, 'depth-0': original },
+      bindings: bound === undefined ? {} : { depthTracks: [{ resourceId: 'depth-0', name: bound }] }
+    };
+    return session;
+  };
+  const readFormats = async (session) => {
+    const recipe = await buildSourceRecipe(session);
+    if (!recipe.available) return { recipe, cli: null, web: null };
+    const cli = await evaluatePython([
+      'from gbdraw.circular import _get_args',
+      'from gbdraw.cli_utils.common import depth_track_inputs_from_args',
+      'result = [track.read_format for track in depth_track_inputs_from_args(_get_args(payload["args"]))]'
+    ].join('\n'), { args: recipe.args.map((token) => recipe.fileMetadata.get(token)?.name || token) });
+    // The Web stages each file under its index and gives the decoder the name Load reads it by.
+    const web = await evaluatePython([
+      'import base64, pathlib, tempfile',
+      'from gbdraw.session_request_codec import decode_canonical_request',
+      'root = pathlib.Path(tempfile.mkdtemp())',
+      'paths = {}',
+      'for index, (resource_id, descriptor) in enumerate(payload["resources"].items(), 1):',
+      '    path = root / f"{index:04d}.bin"',
+      '    path.write_bytes(base64.b64decode(descriptor["data"]))',
+      '    paths[resource_id] = str(path)',
+      'request = decode_canonical_request(payload["request"], resource_paths=paths, output_directory=str(root / "out"),',
+      '                                   resource_names=payload["names"])',
+      'result = [track.read_format for track in request.options.depth_tracks]'
+    ].join('\n'), {
+      request: session.renderRequest, resources: session.resources, names: committedResourceReadNameMap(session)
+    });
+    return { recipe, cli, web };
+  };
+  // The binding name comes first, as on Load: the Web reads 'peaks.bedgraph' by its columns.
+  const bound = await readFormats(withName({ original: 'peaks.bed', bound: 'peaks.bedgraph' }));
+  assert.equal(bound.recipe.available, true, bound.recipe.unavailableReason);
+  assert.deepEqual({ cli: bound.cli, web: bound.web }, { cli: ['auto'], web: ['auto'] }, JSON.stringify(bound.recipe.args));
+  // Spaces at the ends: the recipe file drops them, and the CLI reads the name as the Web does.
+  const spaced = await readFormats(withName({ original: ' y.bed ' }));
+  assert.equal(spaced.recipe.available, true, spaced.recipe.unavailableReason);
+  assert.deepEqual({ cli: spaced.cli, web: spaced.web }, { cli: ['bed'], web: ['bed'] }, JSON.stringify(spaced.recipe.args));
+  // A control character: the Web reads 'peaks.bed\x07' by its columns; no recipe file can carry that name.
+  const control = await readFormats(withName({ original: 'peaks.bed\x07', bound: 'peaks.bed\x07' }));
+  assert.equal(control.recipe.available, false, JSON.stringify(control.recipe.args));
+  assert.match(control.recipe.unavailableReason, /depth track 1/);
+  // A stated format reads no name, so the recipe keeps it.
+  const stated = await readFormats(withName({ original: 'peaks.bed\x07', format: 'bedgraph' }));
+  assert.equal(stated.recipe.available, true, stated.recipe.unavailableReason);
+  assert.deepEqual({ cli: stated.cli, web: stated.web }, { cli: ['bedgraph'], web: ['bedgraph'] });
+
+  // A ring without a label of its own is labeled by its file's name (D-03): its recipe file has the name Load reads
+  // it by, and a name no recipe file can keep leaves the recipe unavailable until the ring has a label.
+  const ring = (name, labels) => {
+    const session = structuredClone(circularCanonical);
+    session.renderRequest.diagramOptions.conservationBlastFiles = [{ resourceId: 'ring', representation: 'file' }];
+    session.renderRequest.diagramOptions.conservationLabels = labels;
+    session.resources.ring = resource('conservation-blast-file', 'ring-stored.tsv', '');
+    session.webFiles = { ...session.webFiles, bindings: { rings: [{ resourceId: 'ring', name }] } };
+    return session;
+  };
+  const named = await buildSourceRecipe(ring('Ring B.tsv', null));
+  assert.equal(named.available, true, named.unavailableReason);
+  assert.equal(named.fileMetadata.get(named.args[named.args.indexOf('--conservation_blast') + 1])?.name, 'Ring B.tsv');
+  const odd = await buildSourceRecipe(ring('Ring\x07.tsv', null));
+  assert.equal(odd.available, false, JSON.stringify(odd.args));
+  assert.match(odd.unavailableReason, /comparison ring 1/);
+  assert.equal((await buildSourceRecipe(ring('Ring\x07.tsv', ['Ring B']))).available, true);
+});
+
 test('a negative number with an exponent is written in Run Info as digits the CLI reads back (review r1 L5)', async () => {
   // Review r1 L5: a negative number JavaScript writes with an exponent (-1e-7) was written as such, which argparse
   // reads as an option; it is written in plain digits that read back as the same number.

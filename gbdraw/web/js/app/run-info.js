@@ -16,6 +16,7 @@ import {
 } from '../services/linear-track-slot-model.js';
 import { countGenBankRecords } from '../services/genbank-header.js';
 import { DEPTH_SERIES_DEFAULTS, SERIES_SETTINGS } from '../services/depth-track-state.js';
+import { committedResourceReadNames, givenResourceFileNames } from '../services/loaded-resource-names.js';
 import { identityScalePathForMode } from '../mode-profiles.js';
 import { msg, t } from '../utils/i18n.js';
 import { encodeAnnotationTable } from './annotations/table-codec.js';
@@ -64,10 +65,14 @@ import { LEGEND_EDIT_CONFIG_PATHS } from '../services/legend-draft-rows.js';
  * @typedef {(resourceId: string) => Promise<Uint8Array | null>} ResourceFileBytesReader The bytes a File holds for a
  *   resource whose descriptor holds none (a File Generate described), as stored (a gzip input unexpanded), else null.
  * @typedef {{ source?: boolean, fallback?: string, slot?: string, nameHintSlot?: string, ownName?: boolean }} RecipeResourcePathOptions
- *   `ownName`: a resource without an original name keeps the name its descriptor stores (with its suffix, which a
- *   reader may read the file's format from) before the hints and the fallback.
+ *   `ownName`: a resource that its Web files do not name keeps the name Load reads it by (its stored name without
+ *   the "<ID>-" prefix, with its suffix, which a reader may read the file's format from) before the hints and the
+ *   fallback.
  * @typedef {object} RecipeFiles The files a recipe names, by visible name and resource.
  * @property {(resourceId: unknown, options?: RecipeResourcePathOptions) => string} resourcePath
+ * @property {(resourceId: unknown) => boolean} keepsReadName Whether the file `resourcePath` named for a resource has
+ *   the name Load reads the resource by; else the CLI may read another meaning from its name (a depth format, a ring
+ *   label), and the recipe states that meaning or is unavailable.
  * @property {(nameRaw: unknown, data: string | ((finalNameForPath: FinalNameForPath) => string), slot: string | undefined) => string} generatedTextPath
  * @property {(path: string) => string} visibleName
  * @property {(resourceId: unknown, kind: 'genbank' | 'fasta') => Promise<number>} resourceRecordCount
@@ -137,8 +142,14 @@ const isPlainObject = (value) => Boolean(
   value && typeof value === 'object' && !Array.isArray(value)
 );
 
-/** @param {unknown} value */
-const visibleBasename = (value) => {
+/**
+ * A name as a recipe file can carry it: the recipe's files become ZIP entries and command-line paths, so a file name
+ * keeps the text after its last folder separator, without control characters or spaces at the ends, and is never
+ * '.' or '..' ('' when nothing remains). A read name it changes may mean another thing to the CLI
+ * (`RecipeFiles.keepsReadName`).
+ * @param {unknown} value
+ */
+const recipeFileLeaf = (value) => {
   // `split` always returns at least one element, so `pop` returns a string.
   const name = /** @type {string} */ (String(value || '')
     .replace(/\\/g, '/')
@@ -148,6 +159,16 @@ const visibleBasename = (value) => {
     .trim();
   return name && name !== '.' && name !== '..' ? name : '';
 };
+
+/**
+ * Whether the CLI reads a recipe file's `name` as the Web reads the file's `readName`: the same name, or the name
+ * without the spaces at its ends (`recipeFileLeaf`), which Python's name rules (the depth format, a ring's label)
+ * do not read either (`str.strip`), U+FEFF aside, which `trim` removes and `str.strip` keeps.
+ * @param {string} name
+ * @param {string} readName
+ */
+const readsAsReadName = (name, readName) => name === readName
+  || (name === readName.trim() && !/^\s*\uFEFF|\uFEFF\s*$/.test(readName));
 
 /** @param {unknown} path */
 const fallbackNameFromPath = (path) => {
@@ -226,7 +247,7 @@ const allocateVisibleFilenames = ({ sourceMetadata, exactMetadata, sourceAvailab
    * @param {RecipeFileMetadata} entry
    */
   const reserveFixed = (namespace, path, entry) => {
-    const name = visibleBasename(entry.name);
+    const name = recipeFileLeaf(entry.name);
     if (!name) {
       throw recipeUnavailable(msg('an uploaded input has no safe visible filename.'));
     }
@@ -245,7 +266,7 @@ const allocateVisibleFilenames = ({ sourceMetadata, exactMetadata, sourceAvailab
    * @param {number} index
    */
   const reserveGenerated = (namespace, path, entry, index) => {
-    const base = visibleBasename(entry.name) || visibleBasename(path) || `helper-${index}`;
+    const base = recipeFileLeaf(entry.name) || recipeFileLeaf(path) || `helper-${index}`;
     let name = base;
     let suffix = 2;
     while (used.has(filenameCollisionKey(name))) {
@@ -438,37 +459,6 @@ const featureOverrideTable = (renderRequest, rows) => tsv(
   FEATURE_OVERRIDE_TABLE_COLUMNS, rows.map((row) => featureOverrideTableRow(renderRequest, row))
 );
 
-/**
- * @param {unknown} value
- * @param {Map<string, string>} hints
- */
-const collectBindingNameHints = (value, hints) => {
-  if (Array.isArray(value)) {
-    value.forEach((entry) => collectBindingNameHints(entry, hints));
-    return;
-  }
-  if (!isPlainObject(value)) return;
-  const resourceId = String(value.resourceId || '').trim();
-  const name = visibleBasename(value.name);
-  if (resourceId && name && !hints.has(resourceId)) hints.set(resourceId, name);
-  Object.values(value).forEach((entry) => collectBindingNameHints(entry, hints));
-};
-
-/** @param {Record<string, unknown> | null | undefined} webFiles */
-const originalResourceNameHints = (webFiles) => {
-  /** @type {Map<string, string>} */
-  const hints = new Map();
-  const stored = isPlainObject(webFiles?.resourceOriginalNames)
-    ? webFiles.resourceOriginalNames
-    : {};
-  Object.entries(stored).forEach(([resourceId, name]) => {
-    const visible = visibleBasename(name);
-    if (resourceId && visible) hints.set(resourceId, visible);
-  });
-  collectBindingNameHints(webFiles?.bindings, hints);
-  return hints;
-};
-
 /** @param {Map<string, string> | Record<string, string> | null | undefined} hints */
 const normalizeNameHints = (hints) => new Map(
   hints instanceof Map
@@ -507,7 +497,11 @@ const descriptorText = (resources, resourceId) => {
  */
 const createRecipeFiles = (resources, webFiles, generatedFileNameHints, readResourceRecordCount) => {
   const descriptors = isPlainObject(resources) ? resources : {};
-  const originalNames = originalResourceNameHints(webFiles);
+  // Each file is named by the name Load reads it by (binding name, else original name, else stored name).
+  const givenName = givenResourceFileNames(webFiles);
+  const readName = committedResourceReadNames({ webFiles, resources: descriptors });
+  /** @type {Set<string>} The resources whose recipe file has the name Load reads them by. */
+  const readNamesKept = new Set();
   const generatedNames = normalizeNameHints(generatedFileNameHints);
   /** @type {Map<string, RecipeFileMetadata>} */
   const fileMetadata = new Map();
@@ -554,13 +548,13 @@ const createRecipeFiles = (resources, webFiles, generatedFileNameHints, readReso
     // `has` holds, so the entry is a string.
     if (pathsByResourceId.has(resourceId)) return /** @type {string} */ (pathsByResourceId.get(resourceId));
 
-    const originalName = originalNames.get(resourceId) || '';
+    const originalName = recipeFileLeaf(givenName(resourceId));
     if (source && !originalName) {
       throw recipeUnavailable(msg('this session does not contain sufficient source-file provenance.'));
     }
     const generated = !originalName;
-    const name = originalName || visibleBasename(
-      (ownName ? descriptor.name : '') || generatedNames.get(resourceId) || generatedNames.get(nameHintSlot) || fallback
+    const name = originalName || recipeFileLeaf(
+      (ownName ? readName(resourceId) : '') || generatedNames.get(resourceId) || generatedNames.get(nameHintSlot) || fallback
     );
     if (!name) {
       throw recipeUnavailable(msg('a generated helper has no trustworthy visible filename.'));
@@ -582,6 +576,7 @@ const createRecipeFiles = (resources, webFiles, generatedFileNameHints, readReso
       const data = resourceBytes(descriptor);
       generatedFiles.push(data ? { path, name, slot: resolvedSlot, data } : { path, name, slot: resolvedSlot, resourceId });
     }
+    if (readsAsReadName(name, readName(resourceId))) readNamesKept.add(resourceId);
     pathsByResourceId.set(resourceId, path);
     return path;
   };
@@ -593,7 +588,7 @@ const createRecipeFiles = (resources, webFiles, generatedFileNameHints, readReso
    */
   const generatedTextPath = (nameRaw, data, slot) => {
     generatedIndex += 1;
-    const name = visibleBasename(nameRaw) || `helper-${generatedIndex}.tsv`;
+    const name = recipeFileLeaf(nameRaw) || `helper-${generatedIndex}.tsv`;
     const path = `/run-info-generated-${generatedIndex}`;
     const resolvedSlot = slot || `generatedFiles.source_recipe.helper_${generatedIndex}`;
     fileMetadata.set(path, { path, name, slot: resolvedSlot, kind: 'generated' });
@@ -634,6 +629,7 @@ const createRecipeFiles = (resources, webFiles, generatedFileNameHints, readReso
   };
   return {
     resourcePath,
+    keepsReadName: (resourceId) => readNamesKept.has(String(resourceId || '').trim()),
     generatedTextPath,
     visibleName,
     resourceRecordCount,
@@ -1765,6 +1761,11 @@ const appendDepthOptions = (args, options, files) => {
     if (!paths.some(Boolean)) {
       throw recipeUnavailable(msg('depth track {n} has no source file.'), { n: trackIndex + 1 });
     }
+    // Under auto the CLI reads a series' format from its files' names (D-36); a name no recipe file keeps could read
+    // otherwise, and the recipe cannot tell how without Python's name rule.
+    if ((track?.format ?? 'auto') === 'auto' && refs.some((ref) => referencedResourceId(ref) && !files.keepsReadName(referencedResourceId(ref)))) {
+      throw recipeUnavailable(msg('depth track {n} reads its format from the name of a file that no recipe file can keep; choose the track\'s Format.'), { n: trackIndex + 1 });
+    }
     args.push('--depth_track', ...paths);
   });
   /**
@@ -2160,6 +2161,29 @@ const appendTrackOptions = (args, request) => {
 };
 
 /**
+ * The recipe files of the Circular comparison rings' BLAST tables. A ring without a label of its own is labeled by its
+ * file's name (`_default_label` in gbdraw/analysis/conservation.py): its file keeps the name Load reads it by, and a
+ * name no recipe file can keep, which could give another label, makes the recipe unavailable.
+ * @param {readonly ({ resourceId?: unknown } | null | undefined)[]} blasts
+ * @param {readonly unknown[]} labels
+ * @param {RecipeFiles} files
+ */
+const conservationBlastPaths = (blasts, labels, files) => blasts.map((ref, index) => {
+  const resourceId = referencedResourceId(ref);
+  const unlabeled = !String(labels[index] ?? '').trim();
+  const path = files.resourcePath(resourceId, {
+    ownName: unlabeled,
+    fallback: `conservation-${index + 1}.tsv`,
+    slot: `generatedFiles.source_recipe.conservation_blasts[${index}]`,
+    nameHintSlot: `generatedFiles.circular_conservation_blasts[${index}]`
+  });
+  if (unlabeled && !files.keepsReadName(resourceId)) {
+    throw recipeUnavailable(msg('comparison ring {n} is labeled by the name of a file that no recipe file can keep; give the ring a label.'), { n: index + 1 });
+  }
+  return path;
+});
+
+/**
  * @param {string[]} args
  * @param {CanonicalRenderRequest} request
  * @param {RecipeFiles} files
@@ -2180,17 +2204,7 @@ const appendComparisonOptions = (args, request, files, units) => {
       }));
     const labels = Array.isArray(options.conservationLabels) ? options.conservationLabels : [];
     const colors = Array.isArray(options.conservationColors) ? options.conservationColors : [];
-    args.push(
-      '--conservation_blast',
-      ...blasts.map((ref, index) => files.resourcePath(
-        referencedResourceId(ref),
-        {
-          fallback: `conservation-${index + 1}.tsv`,
-          slot: `generatedFiles.source_recipe.conservation_blasts[${index}]`,
-          nameHintSlot: `generatedFiles.circular_conservation_blasts[${index}]`
-        }
-      ))
-    );
+    args.push('--conservation_blast', ...conservationBlastPaths(blasts, labels, files));
     // One file per ring keeps --conservation_sequence; a genome in several files needs
     // --conservation_genome, once per ring ('' alone for a ring without a genome).
     if (genomes.some((paths) => paths.length > 1)) {

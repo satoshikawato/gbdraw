@@ -101,10 +101,22 @@ export const boundResourceFileNames = (bindings) => {
  * @returns {(id: string) => string}
  */
 export const committedResourceReadNames = ({ webFiles, resources }) => {
+  const given = givenResourceFileNames(webFiles);
+  return (id) => given(id)
+    || withoutResourceIdPrefix(id, nameAsStored(/** @type {{ readonly name?: unknown }} */ (resources[id]).name));
+};
+
+/**
+ * The name a drawing's Web files give each resource, by resource ID: its binding name, else its original name, as
+ * stored; '' for a resource they do not name (a file the Web made, which `committedResourceReadNames` names by its
+ * stored name). The Source recipe names an input file by it.
+ * @param {Readonly<Record<string, unknown>> | null | undefined} webFiles
+ * @returns {(id: string) => string}
+ */
+export const givenResourceFileNames = (webFiles) => {
   const bound = boundResourceFileNames(webFiles?.bindings);
   const originalNames = isPlainRecord(webFiles?.resourceOriginalNames) ? webFiles.resourceOriginalNames : {};
-  return (id) => bound.get(id)
-    || loadedResourceFileName(originalNames, id, /** @type {{ readonly name?: unknown }} */ (resources[id]).name);
+  return (id) => bound.get(id) || nameAsStored(Object.hasOwn(originalNames, id) ? originalNames[id] : '');
 };
 
 /**
