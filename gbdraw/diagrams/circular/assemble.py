@@ -1249,7 +1249,8 @@ def _feature_labels_making_way(
     label overlaps where ``placed`` then draws it, as its warning counts it. A region label they cannot clear where
     it is drawn is tried, in order, at its other places with as few conflicts (``not_clear.other_places``, OV-2041):
     the first place where it overlaps nothing after they make way, and every region label cleared before stays
-    cleared, is kept. One they clear at none is drawn and warns (CIR-REGION-WARN). Every region label is found by its slot id and annotation id."""
+    cleared, is kept. One they clear at none is drawn and warns (CIR-REGION-WARN). Every region label is found by its
+    slot id and annotation id."""
 
     keys = list(not_clear.letters)
     places = {
@@ -1261,7 +1262,9 @@ def _feature_labels_making_way(
     overlapped = [not_clear.overlapped[key] for key in keys]
 
     def making_way(
-        letters: Sequence[BoxedLetters], places: Mapping[_RegionLabelKey, RegionLabelPlace]
+        letters: Sequence[BoxedLetters],
+        places: Mapping[_RegionLabelKey, RegionLabelPlace],
+        needed: frozenset[int] = frozenset(),
     ) -> _MadeWay | None:
         # What the region labels overlap after each move tried, by the region labels cleared with it: the last kept
         # move is the only one tried with the cleared labels the run returns.
@@ -1287,6 +1290,7 @@ def _feature_labels_making_way(
             region_overlaps=region_overlaps,
             definition_text=definition_text,
             drawn_parts=lambda label: _feature_label_drawn_parts(label, total_length, style),
+            needed=needed,
         )
         if made_way is None:
             return None
@@ -1301,14 +1305,10 @@ def _feature_labels_making_way(
         for other in not_clear.other_places.get(keys[at], ()):
             trial_letters = [*letters[:at], other.letters, *letters[at + 1 :]]
             trial_places = {**places, keys[at]: other.place}
-            trial = making_way(trial_letters, trial_places)
+            # A trial that leaves this label, or one cleared before, not cleared is not kept: it stops there.
+            trial = making_way(trial_letters, trial_places, frozenset((at, *(best.cleared if best else ()))))
             # Kept only where the label is clear after the move, not merely no worse than where it is drawn.
-            if (
-                trial is not None
-                and at in trial.cleared
-                and not trial.overlapped[at]
-                and (best is None or best.cleared <= trial.cleared)
-            ):
+            if trial is not None and not trial.overlapped[at]:
                 letters, places, best = trial_letters, trial_places, trial
                 break
     if best is None:

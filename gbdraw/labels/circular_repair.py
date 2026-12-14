@@ -38,7 +38,7 @@ reach it.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Literal, NamedTuple, TypeAlias
 
@@ -1142,10 +1142,12 @@ def make_way_for_region_labels(
     region_overlaps: RegionLabelOverlaps,
     definition_text: Sequence[Aabb] = (),
     drawn_parts: FeatureLabelDrawnParts = _no_drawn_parts,
+    needed: Collection[int] = (),
 ) -> tuple[list[CircularLabel], tuple[int, ...]] | None:
     """The record's labels moved off the letters of each region label of ``blocked`` they can clear (indices into
     ``regions``, a region label drawn over their letters, CIR-RGN-YIELD, OV-3017), and the indices cleared; None when
-    they clear none.
+    they clear none, or as soon as they cannot clear one of ``needed`` (a caller that keeps the result only when they
+    clear all of those, OV-2041).
 
     ``regions`` holds the letters of every region label the record draws and
     their height, grown by the label spacing; ``overlapped`` what each of them
@@ -1178,24 +1180,26 @@ def make_way_for_region_labels(
     made_way_for = [0.0] * len(current)
     for index in blocked:
         target, height = regions[index]
-        if not target:
-            continue
-        repair = _Repair(
-            current,
-            total_length,
-            definition_text,
-            [MAX_TEXT_SHIFT_PX + max(height, before) for before in made_way_for],
-            target=target,
-            others=[region.parts for at, region in enumerate(regions) if at != index],
-            origin=labels,
-            drawn_parts=drawn_parts,
-        )
-        if not repair.run(boxes_only=True):
-            continue
-        moved = [label.copy() for label in repair.labels]
-        moved_defects = _record_defects(moved, total_length, definition_text)
-        moved_overlaps = region_overlaps(moved, (*cleared, index))
-        if not moved_defects <= own or any(not after <= before for after, before in zip(moved_overlaps, overlaps)):
+        kept = False
+        if target:
+            repair = _Repair(
+                current,
+                total_length,
+                definition_text,
+                [MAX_TEXT_SHIFT_PX + max(height, before) for before in made_way_for],
+                target=target,
+                others=[region.parts for at, region in enumerate(regions) if at != index],
+                origin=labels,
+                drawn_parts=drawn_parts,
+            )
+            if repair.run(boxes_only=True):
+                moved = [label.copy() for label in repair.labels]
+                moved_defects = _record_defects(moved, total_length, definition_text)
+                moved_overlaps = region_overlaps(moved, (*cleared, index))
+                kept = moved_defects <= own and all(after <= before for after, before in zip(moved_overlaps, overlaps))
+        if not kept:
+            if index in needed:
+                return None
             continue
         made_way_for = [
             max(before, height) if new != old else before for before, new, old in zip(made_way_for, moved, current)
