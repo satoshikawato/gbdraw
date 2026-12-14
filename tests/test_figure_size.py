@@ -770,8 +770,10 @@ def test_a_circular_size_larger_than_auto_grows_the_map(monkeypatch) -> None:
 
 
 def test_label_fit_rows_redraw_the_circular_map_at_the_fitted_radius(monkeypatch) -> None:
-    """MjeNMV at 180 mm: its centre definition reaches a track, so label fit rows are verified, and each redraws the
-    map at the radius the fit kept, not the configured one."""
+    """MjeNMV at 180 mm with its definition font set to 18 px: its centre definition reaches a track, so label fit
+    rows are verified, and each redraws the map at the radius the fit kept, not the configured one. An Auto font
+    draws the definition smaller instead and offers no rows (PD-OI-078 AUTO-DEFINITION-FONT-SHRINK: a set size,
+    18 included, is drawn as set and notified)."""
 
     import gbdraw.api.diagram as diagram_module
     from gbdraw.labels.circular_capacity import label_capacity_checked
@@ -787,7 +789,12 @@ def test_label_fit_rows_redraw_the_circular_map_at_the_fitted_radius(monkeypatch
     records = gbdraw.read_genbank(Path(__file__).resolve().parents[1] / "examples" / "MjeNMV.gb")
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        gbdraw.draw_circular(records, options=gbdraw.CircularOptions(figure_width="180mm"))
+        gbdraw.draw_circular(
+            records,
+            options=gbdraw.CircularOptions(
+                figure_width="180mm", config_overrides={"objects.definition.circular.font_size": 18}
+            ),
+        )
     fitted = [radius for radius, checked in assemblies if checked]
     rows = [radius for radius, checked in assemblies if not checked]
     assert rows and fitted[-1] < 390.0
