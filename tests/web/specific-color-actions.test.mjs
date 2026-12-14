@@ -711,7 +711,8 @@ test('a rule commit owns no type row of the displayed Result for a feature it do
 // commit still takes the rule's caption out of the Legend editor's record of
 // added rows (`addedLegendCaptions`), as before.
 test('a rule edit on a Result the rule does not color owns no row there and still clears its added caption (OV-2187)', async () => {
-  const s = setup();
+  // The rule colors no drawn feature, so the edit asks Color Rule Not Shown: applied anyway (OV-4245).
+  const s = setup(undefined, { askChoice: async () => 'anyway' });
   const a1 = { type: 'CDS', svg_id: 'a1', fill_color: '#54bcf8', qualifiers: { locus_tag: ['A1'] } };
   const a2 = { type: 'CDS', svg_id: 'a2', fill_color: '#54bcf8', qualifiers: { locus_tag: ['A2'] } };
   s.state.extractedFeatures.value = [a1, a2];
@@ -1718,9 +1719,11 @@ test('a commit whose answer moves a listed row is a checkpoint step, so Undo kee
 // commit supersedes a pending one. An Add is never dropped that way: a second
 // Add, or an edit made while an Add is pending, waits for it and applies to
 // the table that holds its rule; an Add waits for a pending edit the same way.
-// Each write is its own History step (R11).
+// Each write is its own History step (R11). The `zz` row colors no feature, so
+// an edit or a move of it asks Color Rule Not Shown, answered "anyway" (OV-4245).
+const ADD_ANYWAY = { askChoice: async () => 'anyway' };
 /** @param {Parameters<typeof setup>[1]} [options] */
-const queuedRuleWrites = (options) => {
+const queuedRuleWrites = (options = ADD_ANYWAY) => {
   const s=setup(undefined, options);
   s.state.errorLog={value:null};
   s.state.manualSpecificRules.push(
@@ -1752,7 +1755,6 @@ const ruleEdits={
 };
 // The second rule is shadowed by an earlier one of its pattern, which colors its feature: it asks, and is added
 // anyway (OV-4245).
-const ADD_ANYWAY = { askChoice: async () => 'anyway' };
 for (const second of ['a', 'b']) {
   test(`a second Add while the first is pending adds both rules, one History step each (OV-445, pattern ${second})`, () => withDocument(async () => {
     const {s,held,table}=queuedRuleWrites(ADD_ANYWAY);
@@ -3170,4 +3172,10 @@ test('a Move of a rule that colors nothing asks; a Move of a rule that colors a 
   assert.deepEqual([u.asked.length, u.table(), u.steps()], [1, [...OWN_ROWS, 'gene ^b$', 'gene ^a$'], [1, 'Move specific color rule']]);
   assert.equal(await u.s.actions.moveSpecificRuleUp(3), true);
   assert.deepEqual([u.asked.length, u.table(), u.steps()[0]], [2, [...OWN_ROWS, 'gene ^a$', 'gene ^b$'], 2]);
+}));
+test('an edit that takes the color off the features a rule colored is visible and asks nothing (OV-4245)', () => withDocument(async () => {
+  const u = unseenAdd([], { rules: [{ ...COVERED, val: '^b$', cap: 'B' }] });
+  await u.s.history.initializeIntentBaseline();
+  assert.equal(await u.s.actions.setSpecificRuleField(0, 'val', '^z$'), true);
+  assert.deepEqual([u.asked, u.table(), u.steps()], [[], ['gene ^z$'], [1, 'Edit specific color rule']]);
 }));

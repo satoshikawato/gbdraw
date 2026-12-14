@@ -8,7 +8,7 @@ const { execFileSync } = require('node:child_process');
 const { mkdirSync, readFileSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
 const {
-  evaluateWithRetainedPromise, generateAndWaitForResult, installPageProbe, warmAppTest: test
+  answerChoicePrompt, evaluateWithRetainedPromise, generateAndWaitForResult, installPageProbe, warmAppTest: test
 } = require('./helpers/app-lifecycle.cjs');
 const {
   diffSemanticSnapshots, expectLiveEqualsGenerate, semanticSnapshot, settleLive, showResult
@@ -154,7 +154,7 @@ const chooseKeepBoth = async (page) => {
 test('a Legend rename onto the name of a color rule without a drawn row asks and keeps both', async ({ page }) => {
   test.setTimeout(120_000);
   await open(page, { mode: 'circular', results: 'single', reflow: 'on' });
-  await addColorRule(page, { feat: 'CDS', qual: 'locus_tag', val: '^NOMATCH$', color: '#c83366', cap: 'Zeta' });
+  await addColorRule(page, { feat: 'CDS', qual: 'locus_tag', val: '^NOMATCH$', color: '#c83366', cap: 'Zeta' }, { unseen: true });
   await renameRow(page, 'GC content', 'Zeta');
   await expect(page.getByRole('heading', { name: 'Legend Name Conflict' })).toBeVisible();
   await expect(page.locator('#legend-rename-description p'), 'OV-586: the dialog says what the name is')
@@ -922,7 +922,7 @@ const legendFills = async (page) => Object.fromEntries(
 test('a pick from the popup Legend name list joins the picked group with its color', async ({ page }) => {
   test.setTimeout(180_000);
   await open(page, { mode: 'circular', results: 'single', reflow: 'on' });
-  for (const rule of [...RULE_ROWS, UNDRAWN_RULE]) await addColorRule(page, rule);
+  for (const rule of [...RULE_ROWS, UNDRAWN_RULE]) await addColorRule(page, rule, { unseen: rule === UNDRAWN_RULE });
   const before = { rows: await legendState(page), rules: await ruleTable(page) };
   const shown = await semanticSnapshot(page);
   const list = await openPopup(page, { locus_tag: 'FL2' });
@@ -952,7 +952,7 @@ test('a pick from the popup Legend name list joins the picked group with its col
 test('a pick of a color rule that draws no row asks the scope and draws the feature in the rule color', async ({ page }) => {
   test.setTimeout(180_000);
   await open(page, { mode: 'circular', results: 'single', reflow: 'on' });
-  for (const rule of [RULE_ROWS[0], UNDRAWN_RULE]) await addColorRule(page, rule);
+  for (const rule of [RULE_ROWS[0], UNDRAWN_RULE]) await addColorRule(page, rule, { unseen: rule === UNDRAWN_RULE });
   const list = await openPopup(page, { locus_tag: 'FL2' });
   await list.selectOption({ label: 'Connector' });
   await expect(page.getByRole('heading', { name: 'Legend Name Scope' })).toBeVisible();
@@ -1019,7 +1019,7 @@ test('the popup list offers a rule for every feature type, and a pick joins a gr
     RULE_ROWS[2],
     { feat: 'CDS', qual: 'locus_tag', val: '^NOMATCH$', color: RULE_ROWS[2].color, cap: 'rep' },
     { feat: '*', qual: 'locus_tag', val: '^NOMATCH2$', color: '#123456', cap: 'Everything' }
-  ]) await addColorRule(page, rule);
+  ]) await addColorRule(page, rule, { unseen: rule !== RULE_ROWS[2] });
   const pick = async (locusTag, name) => {
     const list = await openPopup(page, { locus_tag: locusTag });
     expect(await list.locator('option').allTextContents().then((names) => names.map((text) => text.trim())),
@@ -2205,13 +2205,18 @@ test('a Legend row stroke moves with its row when a rule caption edit re-keys it
   test.setTimeout(240_000);
   await open(page, { mode: 'linear', results: 'single', reflow: 'on' });
   await popupEdit(page, { type: 'CDS', start: 2000, end: 2600 }, { fill: '#e63946', scope: 'useExisting' });
-  await addColorRule(page, { feat: 'CDS', qual: 'locus_tag', val: '^FL2$', color: '#e63946', cap: 'CDS' });
+  // FL2 has its own color from the popup, which wins over the rule: the rule colors no drawn feature, so its add
+  // and each caption edit ask Color Rule Not Shown (OV-4245), which the case answers "anyway".
+  await addColorRule(page, { feat: 'CDS', qual: 'locus_tag', val: '^FL2$', color: '#e63946', cap: 'CDS' }, { unseen: true });
   await popupEdit(page, { type: 'CDS', start: 2000, end: 2600 }, { stroke: '#123456', scope: 'caption' });
   const setCaption = async (value) => {
-    await evaluateWithRetainedPromise(page, (caption) => {
-      const app = window.__GBDRAW_APP__;
-      return app.setSpecificRuleField(app.manualSpecificRules.findIndex((rule) => rule.val === '^FL2$'), 'cap', caption);
-    }, value);
+    await Promise.all([
+      evaluateWithRetainedPromise(page, (caption) => {
+        const app = window.__GBDRAW_APP__;
+        return app.setSpecificRuleField(app.manualSpecificRules.findIndex((rule) => rule.val === '^FL2$'), 'cap', caption);
+      }, value),
+      answerChoicePrompt(page, 'Color Rule Not Shown', 'anyway')
+    ]);
     await settleLive(page);
   };
   const cdsRow = (snapshot) => snapshot.legend.find((row) => row.caption === 'CDS');

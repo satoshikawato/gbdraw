@@ -338,6 +338,13 @@ const applyStep = (page, step) => evaluateWithRetainedPromise(page, async (step)
     let picked = 0;
     const choose = (choices) => choices[(current.picks?.[picked++ % current.picks.length] ?? 0) % choices.length];
 
+    // The open Color Rule Not Shown prompt, or null.
+    const unseenRulePrompt = () => {
+      const prompt = document.querySelector('[data-choice-prompt]');
+      const heading = prompt && [...prompt.querySelectorAll('h1, h2, h3, [role="heading"]')]
+        .find((node) => node.textContent.trim() === 'Color Rule Not Shown');
+      return heading ? prompt : null;
+    };
     // Answers the dialogs the edit opens until the edit has finished and none is open.
     const answerDialogs = async (applied) => {
       // An answer can wait for a later dialog (a hidden label text answer opens
@@ -406,6 +413,14 @@ const applyStep = (page, step) => evaluateWithRetainedPromise(page, async (step)
           const choice = choose(app.paletteColorsDialog.kind === 'reset' ? ['reset', 'cancel'] : ['keep', 'palette']);
           notes.push(`palette colors ${choice}`);
           answer(app.handlePaletteColorsChoice(choice));
+        } else if (unseenRulePrompt()) {
+          // Color Rule Not Shown (OV-4245), the root's choice dialog: it has no state object, so it is read in the DOM.
+          const prompt = unseenRulePrompt();
+          const offered = ['anyway', 'reset'].filter((id) => prompt.querySelector(`[data-choice-prompt-action="${id}"]`));
+          const choice = choose(offered);
+          notes.push(`color rule not shown ${choice} of [${offered}]`);
+          prompt.querySelector(`[data-choice-prompt-action="${choice}"]`).click();
+          await sleep(20);
         } else if (finished && outstanding === 0) {
           break;
         } else {
@@ -487,7 +502,7 @@ const applyStep = (page, step) => evaluateWithRetainedPromise(page, async (step)
         break;
       case 'colorRuleAdd':
         Object.assign(app.newSpecRule, current.fields);
-        await app.addSpecificRule();
+        await answerDialogs(Promise.resolve(app.addSpecificRule()));
         break;
       case 'colorRuleEdit':
         await answerDialogs(Promise.resolve(app.setSpecificRuleField(current.index, current.field, current.value)));

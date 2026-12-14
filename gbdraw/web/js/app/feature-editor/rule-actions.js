@@ -118,8 +118,8 @@ import {
 
 /**
  * @typedef {object} FeatureRuleActionsOptions
- * @property {Pick<WebState, 'activeDrawing' | 'appliedPaletteColors' | 'appliedPaletteName' | 'displayedResultMetadata'
- *   | 'editableLabels' | 'errorLog' | 'extractedFeatures' | 'labelReflowProcessing' | 'newColorFeat' | 'newColorVal'
+ * @property {Pick<WebState, 'activeDrawing' | 'appliedPaletteColors' | 'appliedPaletteName' | 'biologicalFeatures'
+ *   | 'displayedResultMetadata' | 'editableLabels' | 'errorLog' | 'extractedFeatures' | 'labelReflowProcessing' | 'newColorFeat' | 'newColorVal'
  *   | 'newFeatureToAdd' | 'newPriorityRule' | 'newSpecRule' | 'originalLegendOrder' | 'paletteDefinitions' | 'results'
  *   | 'selectedResultIndex' | 'selectedSpecificPreset' | 'sessionOperationAvailability' | 'specificRulePresetLoading'
  *   | 'specificRulePresets' | 'svgContainer'>} state
@@ -280,13 +280,15 @@ const askingWhenUnseen = ({ askChoice, prepareRules, shownResults, catalogFeatur
 // A <select> shows the option chosen until its model changes. A write that ends unwritten (Cancel on Color Rule Not
 // Shown, a failure) leaves the model, so the select shows the stored value again.
 /**
+ * @template T
  * @param {HTMLInputElement | HTMLSelectElement} select
- * @param {Promise<boolean>} commit
+ * @param {Promise<T>} commit Resolves to true when the write is applied.
  * @param {unknown} stored The value the row keeps.
+ * @returns {Promise<T>}
  */
 const settleSelect = async (select, commit, stored) => {
   const applied = await commit;
-  if (!applied && select.isConnected) select.value = String(stored ?? '');
+  if (applied !== true && select.isConnected) select.value = String(stored ?? '');
   return applied;
 };
 
