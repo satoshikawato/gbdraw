@@ -57,7 +57,7 @@ class ComparisonSequenceFile:
 
     @property
     def label(self) -> str:
-        return self.record_label or _default_label(self.name)
+        return self.record_label or comparison_default_label(self.name)
 
 
 def comparison_file_stem(path: str | os.PathLike[str]) -> str:
@@ -71,7 +71,9 @@ def comparison_file_stem(path: str | os.PathLike[str]) -> str:
     return re.sub(r"\.[^.]+$", "", os.path.basename(os.fspath(path)))
 
 
-def _default_label(name: str) -> str:
+def comparison_default_label(name: str) -> str:
+    """The label of a ring whose file names none (D-03): :func:`comparison_file_stem` of ``name``, else ``name``."""
+
     return comparison_file_stem(name).strip() or name
 
 
@@ -294,6 +296,7 @@ __all__ = [
     "ComparisonGenome",
     "ComparisonSequenceFile",
     "RepeatedRecordIds",
+    "comparison_default_label",
     "comparison_file_stem",
     "comparison_genome",
     "read_comparison_sequence_file",

@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import io
 import logging
-import os
 from dataclasses import dataclass, replace
 from typing import Iterable, Literal, Mapping, Sequence, TypeAlias, cast
 
@@ -19,7 +18,8 @@ from gbdraw.annotations.resolve import _source_interval_to_local
 from gbdraw.core.record_metadata import _read_coord_map, _record_frame_base
 from gbdraw.exceptions import ValidationError
 from gbdraw.io.colors import resolve_color_to_hex
-from gbdraw.io.comparison_sequences import comparison_file_stem
+from gbdraw.io.comparison_sequences import comparison_default_label
+from gbdraw.io.filenames import given_file_name
 from gbdraw.tracks.circular import CircularTrackSlot
 from gbdraw.io.comparisons import (
     COMPARISON_COLUMNS,
@@ -65,10 +65,14 @@ class ConservationTable:
 
     A figure assembled again with other settings (the label fit rows) filters
     these rows instead of reading the file again (OV-720). ``name`` is the
-    file path or search result name that labels the source.
+    file path or search result name; ``given_name`` is the name the file was
+    given as (:func:`given_file_name` of the request's file names: the Web's or
+    a replay's copy reads under another path), which a ring with no label is
+    labeled by.
     """
 
     name: str
+    given_name: str
     rows: DataFrame | None
     reason: str | None = None
 
@@ -102,6 +106,7 @@ def _read_conservation_input(source: ConservationInput, file_names: Mapping[str,
 
     if isinstance(source, ConservationTable):
         return source
+    given_name = given_file_name(file_names, _input_name(source))
     # Deferred: gbdraw.api imports this module.
     from gbdraw.api.prepared import register_prepared_value_identity
 
@@ -116,10 +121,10 @@ def _read_conservation_input(source: ConservationInput, file_names: Mapping[str,
         else:
             rows = read_comparison_resource(source)
     except ComparisonFileError as exc:
-        return ConservationTable(_input_name(source), None, str(exc.given_name(file_names)))
+        return ConservationTable(_input_name(source), given_name, None, str(exc.given_name(file_names)))
     except ValidationError as exc:
-        return ConservationTable(_input_name(source), None, str(exc))
-    return ConservationTable(_input_name(source), rows)
+        return ConservationTable(_input_name(source), given_name, None, str(exc))
+    return ConservationTable(_input_name(source), given_name, rows)
 
 
 ConservationReferenceSide = Literal["query", "subject"]
@@ -237,14 +242,17 @@ def empty_normalized_conservation_hits() -> DataFrame:
     return DataFrame(columns=NORMALIZED_CONSERVATION_COLUMNS)
 
 
-def _default_label(source_index: int, path: ConservationInput | None) -> str:
-    """The file name without its last extension (D-03), as for a FASTA ring and in the Web."""
+def default_conservation_label(source_index: int, given_name: str | None) -> str:
+    """The label of ring ``source_index`` whose file names none: :func:`comparison_default_label` of the name its
+    file was given as (D-03, as for a FASTA ring and in the Web), or ``Conservation <n>`` without a file."""
 
-    if path is not None and _input_name(path):
-        basename = os.path.basename(_input_name(path))
-        if basename:
-            return comparison_file_stem(basename).strip() or basename
-    return f"Conservation {int(source_index) + 1}"
+    return comparison_default_label(given_name) if given_name else f"Conservation {int(source_index) + 1}"
+
+
+def _given_name(source: ConservationInput) -> str:
+    """The name a ring's file was given as: read by :func:`read_conservation_inputs`, else the path's own name."""
+
+    return source.given_name if isinstance(source, ConservationTable) else given_file_name({}, _input_name(source))
 
 
 def normalize_conservation_color(value: object | None) -> str | None:
@@ -405,13 +413,9 @@ def load_conservation_sources(
 
     for source_index in range(logical_count):
         path = files[source_index] if source_index < len(files) else None
-        label = (
-            str(labels[source_index]).strip()
-            if labels is not None
-            else _default_label(source_index, path)
-        )
+        label = str(labels[source_index]).strip() if labels is not None else ""
         if not label:
-            label = _default_label(source_index, path)
+            label = default_conservation_label(source_index, _given_name(path) if path is not None else None)
         color = normalize_conservation_color(colors[source_index]) if colors is not None else None
 
         valid_frames: list[DataFrame] = []
@@ -716,6 +720,7 @@ __all__ = [
     "DrawnConservationRing",
     "NORMALIZED_CONSERVATION_COLUMNS",
     "conservation_legend_sources",
+    "default_conservation_label",
     "named_conservation_rings",
     "conservation_slot_ring",
     "conservation_slot_track",

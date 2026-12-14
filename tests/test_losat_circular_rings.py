@@ -515,6 +515,92 @@ def test_a_session_without_a_precomputed_ring_label_keeps_the_file_name(
     assert svgs["stored"] == svgs["labelled"]
 
 
+def _ring_label_list(svg: bytes) -> list[str]:
+    return re.findall(r'data-track-label="([^"]*)"', svg.decode("utf-8"))
+
+
+def _ring_files(tmp_path: Path, given: tuple[str, ...]) -> list[Path]:
+    paths = []
+    for index, name in enumerate(given):
+        path = tmp_path / "given" / str(index) / name
+        path.parent.mkdir(parents=True)
+        path.write_bytes(PRECOMPUTED_TSV.read_bytes())
+        paths.append(path)
+    return paths
+
+
+def _worker_staged_request(tmp_path: Path, paths: list[Path], labels: str) -> CircularDiagramRequest:
+    """The request the Web Worker renders: each resource staged as ``NNNN.bin`` and named by the name it was read
+    by (``resource_names``), its ring labels stored null or, before D-03, not at all."""
+
+    from gbdraw.session_request_codec import decode_canonical_request
+
+    encoded = encode_canonical_request(
+        CircularDiagramRequest(
+            records=(RecordInput(source=GenBankInputSource(path=str(HUMAN))),),
+            options=CircularDiagramOptions(
+                conservation_blast_files=[str(path) for path in paths], conservation_reference="subject"
+            ),
+            output=RenderOutputRequest(output_prefix="web", formats=("svg",)),
+        )
+    )
+    payload = json.loads(json.dumps(encoded.payload))
+    options = payload["diagramOptions"]
+    if labels == "absent":
+        del options["conservationLabels"]
+    else:
+        options["conservationLabels"] = None
+    staged = tmp_path / "staged"
+    staged.mkdir()
+    resource_paths = {}
+    for index, resource in enumerate(encoded.resources, start=1):
+        path = staged / f"{index:04d}.bin"
+        path.write_bytes(resource.content if resource.content is not None else Path(resource.source_path).read_bytes())
+        resource_paths[resource.resource_id] = str(path)
+    return decode_canonical_request(
+        payload,
+        resource_paths=resource_paths,
+        output_directory=tmp_path / "web-out",
+        resource_names=encoded.file_names,
+    )
+
+
+@pytest.mark.circular
+@pytest.mark.parametrize(
+    ("given", "labels", "drawn"),
+    [
+        (("Ring A.tsv", "Ring B.tsv"), "null", ["Ring A", "Ring B"]),
+        # Writers before D-03 stored no label and drew the file's whole name.
+        (("Ring A.tsv", "Ring B.tsv"), "absent", ["Ring A.tsv", "Ring B.tsv"]),
+        # Two files read by one name: each side draws that name twice.
+        (("hits.tsv", "hits.tsv"), "null", ["hits", "hits"]),
+        (("hits.tsv", "hits.tsv"), "absent", ["hits.tsv", "hits.tsv"]),
+    ],
+)
+def test_a_web_staged_ring_without_a_label_takes_the_name_its_file_was_given(
+    tmp_path: Path, given: tuple[str, ...], labels: str, drawn: list[str]
+) -> None:
+    """OV-4437: a ring with no label is labeled by the name its file was given as, not by its staged copy
+    (``0002.bin``): the Web draws what the CLI draws for the same files, and the request written again stores it."""
+
+    paths = _ring_files(tmp_path, given)
+    request = _worker_staged_request(tmp_path, paths, labels)
+    render_request(request)
+    web = _ring_label_list((tmp_path / "web-out" / "web.svg").read_bytes())
+
+    cli_prefix = tmp_path / "cli"
+    cli_args = ["--gbk", str(HUMAN), "--conservation_blast", *map(str, paths), "--conservation_reference", "subject"]
+    if labels == "absent":
+        # The CLI before D-03, which these Sessions come from, drew the file name; a label states it now.
+        cli_args += ["--conservation_labels", *given]
+    circular_main([*cli_args, "-o", str(cli_prefix), "-f", "svg"])
+    cli = _ring_label_list(cli_prefix.with_suffix(".svg").read_bytes())
+
+    assert web == cli
+    assert sorted(set(web)) == sorted(set(drawn))
+    assert encode_canonical_request(request).payload["diagramOptions"]["conservationLabels"] == drawn
+
+
 # The subject database is the whole subject-side source file (Owner D-25, OV-1682).
 
 _SUBJECT_SEQUENCES = {
