@@ -118,13 +118,15 @@ def test_new_request_fields_preserve_released_positional_arguments() -> None:
 
     assert request.grouping == "single"
     assert request.record_options == RecordCollectionOptions()
-    # Ring LOSAT fields (PR-4) follow the released fields.
-    assert [item.name for item in fields(CircularDiagramOptions)][-5:] == [
+    # Ring LOSAT fields (PR-4) follow the released fields, then origin_feature
+    # and record_order in the order they were added.
+    assert [item.name for item in fields(CircularDiagramOptions)][-6:] == [
         "conservation_table_file",
         "losat_search",
         "conservation_losat_gencodes",
         "conservation_search_results",
         "origin_feature",
+        "record_order",
     ]
     assert [item.name for item in fields(LinearDiagramOptions)][-4:] == [
         "comparison_table_file", "wrap_defaults", "auto_orient", "anchor_feature",

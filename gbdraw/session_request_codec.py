@@ -803,6 +803,8 @@ def _encode_canonical_request(
             unresolved_reasons.append(f"{ring_search.program} ring search")
         if request.options.origin_feature is not None:
             unresolved_reasons.append("origin_feature record rotation")
+        if request.options.record_order is not None:
+            unresolved_reasons.append("record_order record order")
     if isinstance(request, LinearDiagramRequest):
         if request.output.resolve_prefix_from_first_record:
             unresolved_reasons.append("record-derived output prefix")
@@ -2253,8 +2255,9 @@ def _stored_record_gap(value: object, *, schema: int) -> float | None:
 # The planner consumes it: a Session stores what the figure drew with
 # (origin_feature: the record display starts it resolves to; auto_orient: the
 # reverse flags of the records it reverses; anchor_feature: the record
-# translations it resolves to, with_anchor_feature_translations).
-_PLANNER_ONLY_FIELDS = frozenset({"wrap_defaults", "origin_feature", "auto_orient", "anchor_feature"})
+# translations it resolves to, with_anchor_feature_translations; record_order:
+# the layout's record positions it resolves to).
+_PLANNER_ONLY_FIELDS = frozenset({"wrap_defaults", "origin_feature", "auto_orient", "anchor_feature", "record_order"})
 
 _PLACEMENT_INPUT_FIELDS = frozenset({
     "feature_placements", "feature_placement_table", "feature_placement_table_file",

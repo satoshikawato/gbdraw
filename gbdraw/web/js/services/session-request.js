@@ -6969,8 +6969,8 @@ const canvasRecordIdentity = (record, cardOfRecord) => {
  * review 2 M2) by the identity the reader gives that record (`canvasRecordIdentity`), else by its key, which is its
  * identity in a committed request (OV-2845); a token whose record is not known keeps its selector text (the first
  * settled read of the cards places it, `placeCircularRecordChoices`, OV-2906). The row is the one `recordOrderRows`
- * reads; a token whose row the renderer refuses is left out: only a one-circle layout keeps one at Load
- * (`refusedRecordPlacement`), and the renderer does not read it there (OV-3313).
+ * reads; a token whose row the renderer refuses is left out (Load refuses such a list in either Circular layout,
+ * `refusedRecordPlacement`, OV-3313).
  * @param {unknown} tokens
  * @param {readonly unknown[]} sourceRecords The request's records, in its order.
  * @param {{ records: readonly IdentityRequestRecord[], projectedIndexBySourceIndex: ReadonlyMap<number, number>,
@@ -8977,11 +8977,10 @@ export const readStoredRenderRequest = (value, context) => {
 /**
  * Where the CLI refuses a request because of where it places its records, and why: the first token whose row the
  * renderer refuses (`recordOrderRows`; "multi_record_position entry '#1@1.0' must use a positive integer row."; reason
- * `pattern`), except in a one-circle layout, which the renderer draws without reading its tokens
- * (`_assemble_one_circle`); then a Linear request's placement (`refusedLinearPlacement`), or a Circular canvas's
- * tokens when each of its records draws one record (`recordOrderPlaces` in Circular mode, as `_circular_drawn_order`
- * resolves them: a record named twice, a `#N` past the records, an ID no record has, a record left out; OV-3313 review
- * 2 M2). A record of a file drawn whole, or drawn in several windows, draws records only Python counts: its tokens are
+ * `pattern`); then a Linear request's placement (`refusedLinearPlacement`), or the tokens of a Circular canvas or of
+ * One circle, which draws its records in the order they give (`_assemble_one_circle`), when each of its records draws
+ * one record (`recordOrderPlaces` in Circular mode, as `_circular_drawn_order` resolves them: a record named twice, a
+ * `#N` past the records, an ID no record has, a record left out; OV-3313 review 2 M2). A record of a file drawn whole, or drawn in several windows, draws records only Python counts: its tokens are
  * not read here. Null where the CLI draws it. Such a request leaves nothing to draw, as a layout its owner refuses
  * does (C-OD20; OV-3313).
  * @param {StoredRequestBeforeSchema8} stored The request as stored.
@@ -8993,7 +8992,7 @@ export const readStoredRenderRequest = (value, context) => {
 const refusedRecordPlacement = (stored, read, path, readings) => {
   const at = `${path}.layout.multiRecordPositions`;
   const layout = isPlainObject(read.layout) ? read.layout : {};
-  const tokens = Array.isArray(layout.multiRecordPositions) && layout.recordLayout !== 'one_circle' ? layout.multiRecordPositions : [];
+  const tokens = Array.isArray(layout.multiRecordPositions) ? layout.multiRecordPositions : [];
   const index = recordOrderRows(tokens).indexOf(null);
   if (index >= 0) return { path: `${at}[${index}]`, reason: 'pattern' };
   const records = Array.isArray(read.records) ? read.records : [];

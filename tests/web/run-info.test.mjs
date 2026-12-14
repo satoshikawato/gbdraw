@@ -1805,6 +1805,43 @@ test('a reordered Circular multi-record canvas keeps its order in the records ta
   assert.deepEqual(drawn, ['TESTB', 'TESTA']);
 });
 
+// C4 PR-A review r1 finding 1: One circle draws the records in the order the record positions give, so the
+// recipe of two files writes the positions the way the canvas recipe does, and running it draws that order.
+test('a One circle recipe of two files keeps the drawn record order', async () => {
+  const text = await readFile(join(repoRoot, 'tests', 'fixtures', 'web_batch_two_records.gb'), 'utf8');
+  const [first, second] = text.split(/(?<=^\/\/\n)/m);
+  const session = canonical({
+    mode: 'circular',
+    records: [1, 2].map((index) => ({
+      recordKey: `record-${index}`,
+      cardinality: 'exactly_one',
+      source: { kind: 'genbank', resourceId: `record-${index}-genbank` },
+      selector: null,
+      windows: [],
+      presentation: presentation()
+    })),
+    resources: {
+      'record-1-genbank': resource('genbank', 'record-1-genbank-alpha.gbk', first),
+      'record-2-genbank': resource('genbank', 'record-2-genbank-beta.gbk', second)
+    },
+    webFiles: { resourceOriginalNames: { 'record-1-genbank': 'alpha.gbk', 'record-2-genbank': 'beta.gbk' } }
+  });
+  session.renderRequest.layout = {
+    multiRecordSizeMode: 'equal', recordLayout: 'one_circle', oneCircleGapDegrees: 2.5, oneCircleMinLength: 0,
+    multiRecordPositions: ['#2@1', '#1@1']
+  };
+  const recipe = await buildSourceRecipe(session);
+  assert.equal(recipe.available, true, recipe.unavailableReason);
+  assert.equal(recipe.generatedFiles.some((file) => file.name === 'records.tsv'), false);
+  const positionArgs = recipe.args.flatMap((arg, index) => (arg === '--multi_record_position' ? [recipe.args[index + 1]] : []));
+  assert.deepEqual(positionArgs, ['#2@1', '#1@1']);
+  const svg = await readFile(await materializeAndRunRecipe(
+    session, recipe, buildRunInfo({ mode: recipe.mode, sourceRecipe: recipe }), 'one circle order'
+  ), 'utf8');
+  const drawn = [...new Set([...svg.matchAll(/data-gbdraw-record-id="([^"]+)"/g)].map((match) => match[1]))];
+  assert.deepEqual(drawn, ['TESTB', 'TESTA']);
+});
+
 // OV-3313: the records table reads a Record Order token's row as the renderer reads it (`recordOrderRows`): `+1`,
 // `01` and ` 1 ` are row 1; `1.0`, `0x1` and `1e0`, which the CLI refuses, give no records table.
 test('the records table recipe reads a Record Order row as the renderer reads it', async () => {

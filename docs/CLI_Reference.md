@@ -176,6 +176,7 @@ usage: gbdraw circular [-h] [--feature_placement_table TSV]
               [--multi_record_canvas] [--one_circle]
               [--one_circle_gap_degrees ONE_CIRCLE_GAP_DEGREES]
               [--one_circle_min_length BP] [--one_circle_no_record_band]
+              [--record_order {file,length}]
               [--multi_record_size_mode {auto,linear,equal}]
               [--multi_record_min_radius_ratio MULTI_RECORD_MIN_RADIUS_RATIO]
               [--multi_record_column_gap_ratio MULTI_RECORD_COLUMN_GAP_RATIO]
@@ -618,6 +619,11 @@ options:
   --one_circle_no_record_band
                         Leave out the band that names each record on one
                         circle.
+  --record_order {file,length}
+                        Order of the records on one circle or on the multi-
+                        record canvas: file (as read) or length (longest
+                        first, records of the same length as read). The
+                        Session stores the order drawn (default: file).
   --multi_record_size_mode {auto,linear,equal}
                         Size mode for multi-record circular canvas ("auto",
                         "linear", "equal"; default: "auto").
@@ -632,9 +638,10 @@ options:
                         Additional gap ratio between multi-record row content
                         bounds (>= 0; default: 0.05).
   --multi_record_position MULTI_RECORD_POSITION
-                        Record placement for multi-record canvas (repeatable):
-                        <selector>@<row> where selector is #index or record_id
-                        and row starts at 1.
+                        Record placement for multi-record canvas, or record
+                        order on one circle (repeatable): <selector>@<row>
+                        where selector is #index or record_id and row starts
+                        at 1.
   --plot_title_position {none,top,bottom}
                         Plot title position in circular mode ("none", "top",
                         "bottom"; default: "none").
@@ -914,6 +921,23 @@ comparisons (`--conservation_blast`, `--conservation_sequence`,
 them, runs no ring search, and writes one warning for each set or file it left
 out, such as `cover.depth.tsv: Depth tracks are not drawn when several records
 share one circle.` A Session saved from that command keeps them.
+
+With `--one_circle` or `--multi_record_canvas`, records are drawn in file order
+unless you choose another order. `--record_order length` draws the longest
+record first (its drawn length, so a record cropped with `--region` counts its
+crop); records of the same length keep their file order. On the canvas, each
+row then holds as many records as the default grid gives it. To set the order
+yourself, repeat `--multi_record_position SELECTOR@ROW` once for every record;
+on one circle, records are drawn clockwise in the order the rows and then the
+options give. `--record_order length` cannot be combined with
+`--multi_record_position` or with a records table that gives any row an
+`order`, `row`, or `column` value, which already give the order; a records
+table without those columns lists its records in table order, and length
+orders them. Several records also need one of the two layouts, as records
+drawn as separate figures have no order to change. With one record drawn and
+nothing else giving the order, `--record_order length` changes nothing. A Session saved from
+the command stores the order drawn as record positions, so its replay and the
+web app draw the same order.
 
 Circular BLAST similarity rings use one ring per `--conservation_blast` source and a shared identity gradient legend. The rings display raw HSPs rather than an inferred measure of evolutionary conservation. Without `--conservation_labels`, a ring is labelled with its table's file name without the last extension (`danio-human.tlosatx.tsv` gives `danio-human.tlosatx`), as in the web app. BLAST tables must be outfmt 6 or 7. Coordinates on the selected reference side are in the search frame of the drawn record (after its crop, on its source strand, 1-based; a row outside it is skipped with a warning) and are normalized from BLAST 1-based inclusive coordinates to drawing spans; `start > end` marks reverse orientation and is not interpreted as a circular-origin-spanning hit.
 

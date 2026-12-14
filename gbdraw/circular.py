@@ -26,6 +26,7 @@ from .api.options import (
     LosatSearchOptions,
     CircularMultiRecordOptions,
     CircularOutputOptions,
+    CircularRecordOrderOptions,
     ONE_CIRCLE_GAP_DEGREES_RANGE,
     CircularRequestTrackOptions,
     DepthTrackInput,
@@ -302,6 +303,14 @@ def _add_record_layout_args(parser: argparse.ArgumentParser) -> None:
         '--one_circle_no_record_band',
         help='Leave out the band that names each record on one circle.',
         action='store_true')
+    parser.add_argument(
+        '--record_order',
+        choices=['file', 'length'],
+        help=(
+            'Order of the records on one circle or on the multi-record canvas: file (as read) or length (longest '
+            'first, records of the same length as read). The Session stores the order drawn (default: file).'
+        ),
+        default='file')
 
 
 class _OneCircleLayoutFields(TypedDict):
@@ -588,7 +597,7 @@ def _add_multi_record_canvas_args(parser: argparse.ArgumentParser) -> None:
         default=0.05)
     parser.add_argument(
         '--multi_record_position',
-        help="Record placement for multi-record canvas (repeatable): <selector>@<row> where selector is #index or record_id and row starts at 1.",
+        help="Record placement for multi-record canvas, or record order on one circle (repeatable): <selector>@<row> where selector is #index or record_id and row starts at 1.",
         type=_parse_multi_record_position_arg,
         action='append',
         default=[])
@@ -1277,9 +1286,9 @@ def _read_circular_inputs(args: argparse.Namespace) -> _CircularInputs:
     tracks = _circular_track_input(args)
     gc_content_mode = cast("str | None", _profile_values(args).get("objects.gc_content.mode"))
     depth_tracks = depth_track_inputs_from_args(args)
-    if not args.multi_record_canvas and multi_record_positions:
+    if not (args.multi_record_canvas or args.one_circle) and multi_record_positions:
         logger.info(
-            "Ignoring --multi_record_position because --multi_record_canvas is disabled."
+            "Ignoring --multi_record_position because neither --multi_record_canvas nor --one_circle is given."
         )
     return _CircularInputs(
         feature_shapes,
@@ -1464,6 +1473,13 @@ def _circular_request_options(
         species=args.species or None,
         strain=args.strain or None,
         origin_feature=args.origin_feature,
+        record_order=(
+            None
+            if args.record_order == "file"
+            else CircularRecordOrderOptions(
+                by=args.record_order, input_ordered=inputs.record_manifest.input_ordered
+            )
+        ),
     )
 
 

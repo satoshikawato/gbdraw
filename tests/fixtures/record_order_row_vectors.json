@@ -1012,7 +1012,7 @@
       "cells": null
     }
   ],
-  "circularCountsDescription": "Circular canvases whose records, with the IDs `recordIds`, are drawn whole or cropped to one window (`windows`), with Record Order `tokens`, and whether Python's renderer refuses the list (`refused`): a Circular record with one window draws one record, so the tokens count the request's records (the Web's Load check of a canvas whose records each draw one record, `refusedRecordPlacement`, services/session-request.js). tests/test_web_contracts_generated.py draws each case with `build_request_diagram`; tests/web/stored-request-read.test.mjs loads each into tests/fixtures/sessions/cli-circular-record-order.v51.gbdraw.",
+  "circularCountsDescription": "Circular canvases, and One circle where `recordLayout` is \"one_circle\" (it draws its records in the order the tokens give, `_assemble_one_circle`), whose records, with the IDs `recordIds`, are drawn whole or cropped to one window (`windows`), with Record Order `tokens`, and whether Python's renderer refuses the list (`refused`): a Circular record with one window draws one record, so the tokens count the request's records (the Web's Load check of a canvas whose records each draw one record, `refusedRecordPlacement`, services/session-request.js). tests/test_web_contracts_generated.py draws each case with `build_request_diagram`; tests/web/stored-request-read.test.mjs loads each into tests/fixtures/sessions/cli-circular-record-order.v51.gbdraw.",
   "circularCounts": [
     {
       "recordIds": [
@@ -1132,6 +1132,100 @@
         "#2@1",
         "BOGUS@2"
       ],
+      "refused": true
+    },
+    {
+      "recordIds": [
+        "TESTA",
+        "REGEX.1"
+      ],
+      "windows": [
+        [
+          [
+            1,
+            500
+          ]
+        ],
+        []
+      ],
+      "tokens": [
+        "#2@1",
+        "#1@1"
+      ],
+      "recordLayout": "one_circle",
+      "refused": false
+    },
+    {
+      "recordIds": [
+        "TESTA",
+        "REGEX.1"
+      ],
+      "windows": [
+        [],
+        []
+      ],
+      "tokens": [
+        "REGEX.1@1",
+        "TESTA@1"
+      ],
+      "recordLayout": "one_circle",
+      "refused": false
+    },
+    {
+      "recordIds": [
+        "TESTA",
+        "REGEX.1"
+      ],
+      "windows": [
+        [
+          [
+            1,
+            500
+          ]
+        ],
+        []
+      ],
+      "tokens": [
+        "#1@1"
+      ],
+      "recordLayout": "one_circle",
+      "refused": true
+    },
+    {
+      "recordIds": [
+        "TESTA",
+        "REGEX.1"
+      ],
+      "windows": [
+        [],
+        []
+      ],
+      "tokens": [
+        "TESTA@1",
+        "TESTA@2"
+      ],
+      "recordLayout": "one_circle",
+      "refused": true
+    },
+    {
+      "recordIds": [
+        "TESTA",
+        "REGEX.1"
+      ],
+      "windows": [
+        [
+          [
+            1,
+            500
+          ]
+        ],
+        []
+      ],
+      "tokens": [
+        "#2@1",
+        "BOGUS@1"
+      ],
+      "recordLayout": "one_circle",
       "refused": true
     }
   ]

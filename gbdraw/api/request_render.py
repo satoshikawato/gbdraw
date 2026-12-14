@@ -144,7 +144,7 @@ from gbdraw.legend.row_facts import LeftOutRecord, cover_records_left_out
 from gbdraw.layout.linear_multi_record import drawn_unit_rows, grid_display_pairs, record_key_at
 from gbdraw.layout.record_coordinates import RecordDisplayTransform
 from gbdraw.layout.record_transform import detected_topology, reads_over_origin, unset_record_transform
-from gbdraw.layout.record_units import left_off_circle, record_units
+from gbdraw.layout.record_units import left_off_circle, record_units, units_longest_first
 from gbdraw.linear_comparison import auto_orient_reversed_records, search_frame_linear_comparisons
 from gbdraw.mode_profiles import ComparisonThresholds
 from gbdraw.layout.record_placement import (
@@ -184,6 +184,7 @@ from .diagram import (
     build_circular_diagram,
     build_circular_multi_diagram,
     build_linear_diagram_result,
+    circular_record_rows,
     label_fit_report,
     resolve_default_colors,
     resolve_feature_inputs,
@@ -2092,6 +2093,47 @@ def _with_origin_feature(
     )
 
 
+def _with_record_order(request: _CircularRequestT, collection: ResolvedRecordCollection) -> _CircularRequestT:
+    """Resolve ``record_order`` once into the layout's record positions, which both Circular layouts read
+    (``_circular_drawn_order``), so a Session stores the order the figure drew. Longest first by drawn length,
+    records of the same length in file order; each row holds as many records as the default grid's. An order the
+    request already gives is refused first; then one drawn record, already in length order, is drawn as without the
+    option."""
+
+    order = request.options.record_order
+    if order is None:
+        return request
+    request = replace(request, options=replace(request.options, record_order=None))
+    if order.by == "file":
+        return request
+    layout = request.layout if isinstance(request, CircularDiagramRequest) else None
+    # A records table's row and column values arrive as grid rows; its order values only as ``input_ordered``.
+    if (
+        order.input_ordered
+        or (layout is not None and layout.multi_record_positions)
+        or any(record.presentation.grid_row is not None for record in request.records)
+    ):
+        raise ValidationError(
+            f"record_order {order.by} cannot be combined with multi_record_position or a records table's order, row "
+            "or column values, which already give the order.",
+            diagnostic={"code": "INPUT_INVALID", "reason": "FIELDS"},
+        )
+    records = collection.records
+    if len(records) < 2:
+        return request
+    if layout is None:
+        raise ValidationError(
+            f"record_order {order.by} orders several records drawn in one figure: draw them on one circle or on a "
+            "Multi-Record Canvas.",
+            diagnostic={"code": "INPUT_INVALID", "reason": "FIELDS"},
+        )
+    drawn = [unit.record_index for unit in units_longest_first(record_units(records, collection.transforms or None))]
+    rows = circular_record_rows(records, None)
+    logger.info("Records ordered by length.")
+    positions = tuple(f"#{index + 1}@{rows[place] + 1}" for place, index in enumerate(drawn))
+    return replace(request, layout=replace(layout, multi_record_positions=positions))
+
+
 def plan_circular_request(
     request: CircularDiagramRequest,
 ) -> CircularRequestPlan:
@@ -2117,6 +2159,7 @@ def plan_circular_request(
         inputs = _with_records_left_out(unresolved_request, collection, inputs, parsed_sources)
     with _request_render_diagnostic_phase("preparation"):
         unresolved_request, collection, rotated = _with_origin_feature(unresolved_request, collection)
+        unresolved_request = _with_record_order(unresolved_request, collection)
         inputs = _materialize_feature_inputs(unresolved_request, collection, inputs)
         records = collection.records
         projected_request = replace(
@@ -2184,6 +2227,7 @@ def plan_circular_batch_request(
         inputs = _with_records_left_out(unresolved_request, collection, inputs, parsed_sources)
     with _request_render_diagnostic_phase("preparation"):
         unresolved_request, collection, rotated = _with_origin_feature(unresolved_request, collection)
+        unresolved_request = _with_record_order(unresolved_request, collection)
         inputs = _materialize_feature_inputs(unresolved_request, collection, inputs)
         records = collection.records
         outputs = (

@@ -2379,13 +2379,15 @@ const appendLayoutOptions = (args, request, recordsTableUsed = false) => {
     appendOption(args, '--one_circle_gap_degrees', layout.oneCircleGapDegrees);
     appendOption(args, '--one_circle_min_length', layout.oneCircleMinLength);
     if (layout.oneCircleRecordBand === false) args.push('--one_circle_no_record_band');
-    return;
+  } else {
+    args.push('--multi_record_canvas');
+    appendOption(args, '--multi_record_size_mode', layout.multiRecordSizeMode);
+    appendOption(args, '--multi_record_min_radius_ratio', layout.multiRecordMinRadiusRatio);
+    appendOption(args, '--multi_record_column_gap_ratio', layout.multiRecordColumnGapRatio);
+    appendOption(args, '--multi_record_row_gap_ratio', layout.multiRecordRowGapRatio);
   }
-  args.push('--multi_record_canvas');
-  appendOption(args, '--multi_record_size_mode', layout.multiRecordSizeMode);
-  appendOption(args, '--multi_record_min_radius_ratio', layout.multiRecordMinRadiusRatio);
-  appendOption(args, '--multi_record_column_gap_ratio', layout.multiRecordColumnGapRatio);
-  appendOption(args, '--multi_record_row_gap_ratio', layout.multiRecordRowGapRatio);
+  // One circle and the canvas both draw their records in the order the positions give (`_circular_drawn_order`);
+  // a records table carries them as its rows and columns instead.
   if (!recordsTableUsed && Array.isArray(layout.multiRecordPositions)) {
     layout.multiRecordPositions.forEach((position) => appendOption(args, '--multi_record_position', position));
   }
