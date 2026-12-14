@@ -1739,7 +1739,17 @@ row's drawn name changes, the dialog says so in one sentence, for example
 shows, such as `CDS (2)`, opens the dialog for that row; **Keep both** then
 keeps `CDS (2)` as written, and the numbering of `CDS` skips it. Rows of one
 name and one swatch are one row, so **Keep both** with an equal swatch gives
-one row and its button names it without a number. When the rename takes only
+one row and its button names it without a number. When the other row has the
+same swatch (fill and line), even a row of another feature type, the
+dialog says before you choose that the two will be listed as one Legend item, and the button reads
+**Keep both: name it "<name>" (one Legend item)**. To keep the rows apart,
+type another name in the dialog's **Another name** field and choose
+**Rename**, or press Enter in the field: the row takes that name instead.
+**Rename** is unavailable while the field is blank or holds the name you
+typed first. A name of the row itself, such as the numbered name the legend
+draws for it, changes nothing and closes the dialog. A name that another row
+uses too opens the dialog for that name, and one **Undo** returns the row's old
+name. When the rename takes only
 some features of a row, their new row goes right after the row of that name,
 so the legend draws the name the dialog showed. Renaming a whole row that no specific color
 rule draws, such as `CDS`, changes only the row's name: it writes no specific color rule, its

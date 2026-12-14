@@ -748,6 +748,71 @@ test('Keep both onto a type row given another default color numbers both rows, l
   expect(await rows(), 'Generate keeps both rows').toEqual(kept);
 });
 
+// OV-4210 (PD-OI-061 scenario revision 6): the Legend item popup draws the type rRNA in tRNA's color, and the
+// rRNA row is renamed "tRNA". The rows cannot merge (two feature types), but one name and one swatch are one
+// Legend item: the dialog says so, and its Another name field renames the row instead, in one History step.
+const sameColorConflict = async (page) => {
+  await openWithGenBank(page, 'tests/test_inputs/HmmtDNA.gbk');
+  await generate(page);
+  const color = await page.evaluate(() => String(window.__GBDRAW_APP__.appliedPaletteColors.tRNA).toLowerCase());
+  await evaluateWithRetainedPromise(page, async (value) => {
+    const app = window.__GBDRAW_APP__;
+    await app.updateLegendEntryColorInPopup(app.legendEntries.findIndex((entry) => entry.caption === 'rRNA'), value);
+  }, color);
+  await settleLive(page);
+  const rows = async () => (await semanticSnapshot(page)).legend.map((row) => [row.caption, row.fill.toLowerCase()]);
+  const before = await rows();
+  expect(before, 'tRNA and rRNA are drawn in one color').toEqual(expect.arrayContaining([['tRNA', color], ['rRNA', color]]));
+  await renameRow(page, 'rRNA', 'tRNA');
+  await conflictAsked(page);
+  await expect(page.locator('[data-legend-rename-reason]'), 'the dialog says the two become one Legend item')
+    .toHaveText('"tRNA" already exists in the same color, so tRNA and rRNA will be listed as one Legend item, "tRNA".');
+  await expect(keepBothButton(page)).toHaveText('Keep both: name it "tRNA" (one Legend item)');
+  return { color, rows, before };
+};
+const conflictClosed = async (page) => {
+  await expect(page.getByRole('heading', { name: 'Legend Name Conflict' }), 'the dialog closed').toHaveCount(0);
+  await settleLive(page);
+};
+
+test('a rename onto a type row in the same color says one Legend item, and Rename gives another name in one History step (OV-4210)', async ({ page }) => {
+  test.setTimeout(240_000);
+  const { rows, before } = await sameColorConflict(page);
+  const field = page.getByLabel('Another name');
+  const rename = page.getByRole('button', { name: 'Rename', exact: true });
+  await expect(field, 'the field holds the typed name').toHaveValue('tRNA');
+  await expect(rename, 'Rename waits for another name').toBeDisabled();
+  await field.fill('   ');
+  await expect(rename, 'a blank name renames nothing').toBeDisabled();
+  await field.fill('ribosomal RNA');
+  await expect(rename).toBeEnabled();
+  await field.press('Enter');
+  await conflictClosed(page);
+  const renamed = before.map(([caption, fill]) => [caption === 'rRNA' ? 'ribosomal RNA' : caption, fill]);
+  expect(await rows(), 'the row takes the other name; the other rows are unchanged').toEqual(renamed);
+  await history(page, 'undo');
+  expect(await rows(), 'one Undo restores the old name').toEqual(before);
+  await history(page, 'redo');
+  expect(await rows(), 'Redo renames it again').toEqual(renamed);
+  await expectLiveEqualsGenerate(page, { label: 'rRNA renamed with the conflict dialog\'s Another name' });
+  expect(await rows(), 'Generate keeps the other name').toEqual(renamed);
+});
+
+test('Keep both onto a type row in the same color draws one Legend item, live = Generate (OV-4210)', async ({ page }) => {
+  test.setTimeout(240_000);
+  const { color, rows, before } = await sameColorConflict(page);
+  await keepBothButton(page).click();
+  await conflictClosed(page);
+  const named = async () => (await rows()).filter(([caption]) => /^[tr]RNA/.test(caption));
+  expect(await named(), 'one "tRNA" item for both types').toEqual([['tRNA', color]]);
+  await history(page, 'undo');
+  expect(await rows(), 'one Undo restores both rows').toEqual(before);
+  await history(page, 'redo');
+  expect(await named(), 'Redo joins them again').toEqual([['tRNA', color]]);
+  await expectLiveEqualsGenerate(page, { label: 'rRNA renamed onto tRNA in the same color with Keep both' });
+  expect(await named(), 'Generate draws one "tRNA" item').toEqual([['tRNA', color]]);
+});
+
 // OV-4213 (a Legend row color edit recolors every drawer of the row): a rule captioned "tRNA" in tRNA's default
 // color shares the "tRNA" row with the tRNA features. The Legend item popup's color gives tRNA the new default color
 // and revises the rule, so the Legend keeps one "tRNA" row in the new color, live = Generate; one Undo restores both.

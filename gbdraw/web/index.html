@@ -8698,7 +8698,8 @@
                                 <i18n-text :text="t('Rename &quot;{from}&quot; to &quot;{to}&quot;?')"><template #from><span class="font-semibold text-slate-800">{{ shownLegendName(legendRenameDialog.sourceKey) }}</span></template><template #to><span class="font-semibold text-slate-800">{{ legendRenameDialog.newCaption }}</span></template></i18n-text>
                             </p>
                             <div v-else id="legend-rename-description" class="text-sm text-slate-600 mb-4">
-                                <p data-legend-rename-reason>{{ legendRenameDialog.reason }}</p>
+                                <p v-if="legendRenameDialog.joinsTarget" data-legend-rename-reason>{{ t('"{name}" already exists in the same color, so {target} and {renamed} will be listed as one Legend item, "{item}".', { name: legendRenameDialog.newCaption, target: legendRenameDialog.targetKey ? shownLegendName(legendRenameDialog.targetKey) : legendRenameDialog.targetCaption, renamed: shownLegendName(legendRenameDialog.sourceKey), item: legendRenameDialog.keepBothName }) }}</p>
+                                <p v-else data-legend-rename-reason>{{ legendRenameDialog.reason }}</p>
                                 <p v-if="legendRenameDialog.targetNameAfter" class="mt-2">
                                     {{ t('The existing "{name}" becomes "{after}".', { name: shownLegendName(legendRenameDialog.targetKey), after: legendRenameDialog.targetNameAfter }) }}
                                 </p>
@@ -8743,8 +8744,21 @@
                                         data-history-managed
                                         :class="['choice-option', { 'is-primary': !legendRenameDialog.mergeAvailable }]" :disabled="!semanticMutationAvailable">
                                     <span class="w-5 h-5 rounded border border-slate-300 shrink-0" :style="{ backgroundColor: legendRenameDialog.currentColor }"></span>
-                                    <span>{{ t('Keep both: name it "{name}"', { name: legendRenameDialog.keepBothName }) }}</span>
+                                    <span v-if="legendRenameDialog.joinsTarget">{{ t('Keep both: name it "{name}" (one Legend item)', { name: legendRenameDialog.keepBothName }) }}</span>
+                                    <span v-else>{{ t('Keep both: name it "{name}"', { name: legendRenameDialog.keepBothName }) }}</span>
                                 </button>
+                                <form data-history-managed data-legend-rename-another @submit.prevent="handleLegendRenameChoice('rename')" class="mt-2">
+                                    <label for="legend-rename-another-name" class="block text-xs font-semibold text-slate-600 mb-1">{{ t('Another name') }}</label>
+                                    <div class="flex items-center gap-2">
+                                        <input id="legend-rename-another-name" type="text" v-model="legendRenameDialog.renameTo"
+                                               class="form-input flex-1 min-w-0" :disabled="!semanticMutationAvailable">
+                                        <button type="submit"
+                                                class="choice-option w-auto shrink-0"
+                                                :disabled="!semanticMutationAvailable || !legendRenameDialog.renameTo.trim() || legendRenameDialog.renameTo.trim() === legendRenameDialog.newCaption">
+                                            {{ t('Rename') }}
+                                        </button>
+                                    </div>
+                                </form>
                             </div>
 
                             <button @click="handleLegendRenameChoice('cancel')"

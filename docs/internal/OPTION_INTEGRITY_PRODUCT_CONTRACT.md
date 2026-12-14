@@ -8965,8 +8965,13 @@ Decision date: 2026-10-18
 ### PD-OI-061: Legend rename collisions for every entry
 
 - Concern key: `web.legend.rename-collision`
-- Scenario revision: `5`
-- Supersedes: `PD-OI-061`, scenario revision `4`. Scenario revision `5`
+- Scenario revision: `6`
+- Supersedes: `PD-OI-061`, scenario revision `5`. Scenario revision `6`
+  keeps every outcome of scenario revision `5` and the conditions of
+  **Merge**, makes **Keep both** onto a row of the same swatch that cannot be
+  merged one Legend item, and adds a **Rename** choice to the Legend Name
+  Conflict dialog; its Revision #2234 entry below says what changes. Scenario
+  revision `5`
   keeps the outcome `B / MERGE-SAME-FEATURE-TYPE-ONLY`, the choices, and the
   conditions of **Merge**, and retires the naming in which the original row
   keeps its name without a number and only the renamed row gets a numbered
@@ -8982,12 +8987,19 @@ Decision date: 2026-10-18
 - Status: `ACCEPTED`
 - Selected outcomes: `B / MERGE-SAME-FEATURE-TYPE-ONLY` (scenario revision
   `2`, and scenario revision `4` with the names of color rules and the
-  popup's list), the label change of scenario revision `3`, and the naming of
-  **Keep both** of scenario revision `5`; the receipts of scenario revisions
-  `3` and `5` name no choice code
-- Normative outcome: exactly the four approved `PRODUCT_DECISION` receipts
+  popup's list), the label change of scenario revision `3`, the naming of
+  **Keep both** of scenario revision `5`, and the one Legend item of **Keep
+  both** for rows in one swatch with the **Rename** choice of scenario
+  revision `6`; the receipts of scenario revisions `3`, `5`, and `6` name no
+  choice code
+- Normative outcome: exactly the five approved `PRODUCT_DECISION` receipts
   and their nine-field JSON representations below, read together, and the
   Owner's Replies 4, 5, and 6 of the Revision 49 entry with their questions.
+  Where the scenario-6 receipt differs from an earlier receipt, the
+  scenario-6 receipt governs: **Keep both** onto a row that cannot be merged
+  and has the same swatch (fill and line) gives one Legend item, the dialog
+  says so before the choice, and every Legend Name Conflict dialog offers
+  **Rename** with another name.
   Where the scenario-5 receipt differs from an earlier receipt, the
   scenario-5 receipt governs: **Keep both** keeps the typed name, and every
   row of that name is numbered in legend order. Where the scenario-4 receipt
@@ -9027,6 +9039,14 @@ Decision date: 2026-10-18
   acceptance evidence.
 - Receipt SHA-256 (scenario revision `5`; UTF-8, excluding the final newline):
   `fe82de9744104885fea0d9f44209565f879373c6b9462ae6f44df99f06247f63`.
+- Decision source (scenario revision `6`): the Owner replies of `2026-12-13`
+  quoted verbatim in its Revision #2234 entry below. The fifth receipt and JSON
+  below reproduce all nine supplied fields without translation or additional
+  terms. The runtime, tests, and documentation that implement it merge with
+  it (static Product Contract co-change); this record supplies no runtime
+  acceptance evidence.
+- Receipt SHA-256 (scenario revision `6`; UTF-8, excluding the final newline):
+  `1d3e232cb5f710361c975a63feb54cb033668822b2ecc509575e440bb76d5ad2`.
 - Acceptance contracts: `OIC-006`. These obligations and the complete
   selected outcome are jointly required; their citation does not claim
   completed dependent-runtime checks.
@@ -9144,6 +9164,85 @@ Decision date: 2026-10-13
   "decisionDate": "2026-10-13"
 }
 ```
+
+Scenario revision `6` receipt, confirmed by `satoshikawato` on `2026-12-13`:
+
+```text
+PRODUCT_DECISION
+Concern: web.legend.rename-collision
+Scenario revision: 6
+Choice: 名前を入力して既存の名前に変えたとき、変えた行と衝突先が Merge できない組み合わせ（別の feature type など）でも、見本（塗りと線）が同じなら、Keep both で 1 つの凡例項目になる（PD-OI-095）。ダイアログは選ぶ前にそれを示す（説明 "<name>" already exists in the same color, so <衝突先の名前> and <変えた行の名前> will be listed as one Legend item, "<Keep both で付く名前>".、ボタン Keep both: name it "<Keep both で付く名前>" (one Legend item)）。Keep both で付く名前はふつう <name> で、<name> の行がほかの見本にもあって番号付きで示されるときは、その番号付きの名前（"tRNA (1)" など）になる。衝突先が削除した凡例項目でも、見本が同じならダイアログは同じことを示し、Keep both はその項目を元に戻して 1 つの凡例項目にする。その項目の色をあとで変えると、両方の feature type の色が変わる。Legend Name Conflict ダイアログには、どの衝突でも、別の名前を入力する欄（Another name、入力した名前が入っている）と Rename ボタンを加える。Rename はその名前で同じ rename をやり直し、その名前も衝突するときは、同じダイアログでその衝突を示す。選択肢は Merge / Keep both / Rename / Cancel で、Merge の条件は変えない。
+Rationale: Keep both の結果を「同じ名前で見本が同じ行は 1 つにまとめる」規則（PD-OI-095）にそろえ、ダイアログが示す結果と描かれる凡例を一致させる。1 つにまとめたくないときは、ダイアログからそのまま別の名前を付けられる。
+Must preserve: scenario revision 5 の内容すべて（見本が違う行の番号付けを含む）。Merge は同じ track の同じ feature type の項目どうしだけ。Rename も 1 回の Undo で戻ること（Cancel は何も変えない）、Redo、Generate と Session での保持。
+May retire: Merge できない組み合わせで見本が同じ行に Keep both を選んだとき、ダイアログが "cannot be merged" と示したまま 1 つの凡例項目に描く動作。scenario revision 2 の「別のものを 1 つの凡例項目にまとめない」と「別の feature type の項目に同じ名前を付けたいときは Suffix の付いた名前になる」を、見本が同じ行に使うこと。
+Accepted residual risk: 別の feature type の行に同じ名前と同じ色を付けると 1 つの凡例項目になり、凡例からは 2 つの type を区別できない（区別するときは色を変えるか、Rename で別の名前を付ける）。
+Owner: satoshikawato
+Decision date: 2026-12-13
+```
+
+```json
+{
+  "concern": "web.legend.rename-collision",
+  "scenarioRevision": 6,
+  "choice": "名前を入力して既存の名前に変えたとき、変えた行と衝突先が Merge できない組み合わせ（別の feature type など）でも、見本（塗りと線）が同じなら、Keep both で 1 つの凡例項目になる（PD-OI-095）。ダイアログは選ぶ前にそれを示す（説明 \"<name>\" already exists in the same color, so <衝突先の名前> and <変えた行の名前> will be listed as one Legend item, \"<Keep both で付く名前>\".、ボタン Keep both: name it \"<Keep both で付く名前>\" (one Legend item)）。Keep both で付く名前はふつう <name> で、<name> の行がほかの見本にもあって番号付きで示されるときは、その番号付きの名前（\"tRNA (1)\" など）になる。衝突先が削除した凡例項目でも、見本が同じならダイアログは同じことを示し、Keep both はその項目を元に戻して 1 つの凡例項目にする。その項目の色をあとで変えると、両方の feature type の色が変わる。Legend Name Conflict ダイアログには、どの衝突でも、別の名前を入力する欄（Another name、入力した名前が入っている）と Rename ボタンを加える。Rename はその名前で同じ rename をやり直し、その名前も衝突するときは、同じダイアログでその衝突を示す。選択肢は Merge / Keep both / Rename / Cancel で、Merge の条件は変えない。",
+  "rationale": "Keep both の結果を「同じ名前で見本が同じ行は 1 つにまとめる」規則（PD-OI-095）にそろえ、ダイアログが示す結果と描かれる凡例を一致させる。1 つにまとめたくないときは、ダイアログからそのまま別の名前を付けられる。",
+  "mustPreserve": "scenario revision 5 の内容すべて（見本が違う行の番号付けを含む）。Merge は同じ track の同じ feature type の項目どうしだけ。Rename も 1 回の Undo で戻ること（Cancel は何も変えない）、Redo、Generate と Session での保持。",
+  "mayRetire": "Merge できない組み合わせで見本が同じ行に Keep both を選んだとき、ダイアログが \"cannot be merged\" と示したまま 1 つの凡例項目に描く動作。scenario revision 2 の「別のものを 1 つの凡例項目にまとめない」と「別の feature type の項目に同じ名前を付けたいときは Suffix の付いた名前になる」を、見本が同じ行に使うこと。",
+  "acceptedResidualRisk": "別の feature type の行に同じ名前と同じ色を付けると 1 つの凡例項目になり、凡例からは 2 つの type を区別できない（区別するときは色を変えるか、Rename で別の名前を付ける）。",
+  "owner": "satoshikawato",
+  "decisionDate": "2026-12-13"
+}
+```
+
+#### Revision #2234
+
+`PD-OI-061` gains scenario revision `6` (concern
+`web.legend.rename-collision`). A row can be renamed onto the name of a row
+it cannot be merged with: a row of another feature type, a rule of another
+type, or a deleted Legend item. When the two rows have the same swatch (fill
+and line), **Keep both** now gives one Legend item, as `PD-OI-095` lists rows
+of one name and one swatch, and the Legend Name Conflict dialog says so before
+the choice, in its sentence and on the **Keep both** button. Until now the
+dialog said that the two cannot be merged and named two numbered rows, while
+the Legend listed one item. Every Legend Name Conflict dialog also gains a
+field **Another name** and a **Rename** button, which runs the same rename
+again with the name in the field. The conditions of **Merge**, the numbered
+names of rows in different swatches, and the other outcomes of scenario
+revisions `2` to `5` stay. The entry comes from the Product Decision Owner
+`satoshikawato`'s replies of `2026-12-13` in Claude Code sessions of the
+campaign `figure-size-1427` (`DECISIONS.md` `D-414` and `D-425`; bug
+`OV-4210`):
+
+- `12:22 JST`. A question batch asked, as Q7,
+  「別の種類の凡例項目（rRNA と tRNA など）を、同じ色・同じ名前にしたときの扱い（OV-4210）」
+  and offered three outcomes. A:
+  「1 行にまとめ、ダイアログもそう書く（ボタン「Keep both: name it "tRNA" (one Legend item)」）。その後この行の色を変えると tRNA と rRNA の両方が変わります。Python・CLI の結果は今のままで、変わるのは Web のダイアログだけ。PD-OI-061 に「同じ色のとき」の例外ができ、文言 1 つ分の翻訳が要ります。」
+  B:
+  「「tRNA (1)」「tRNA (2)」の 2 行に分ける。今のダイアログの文言どおりですが、同じ見た目の行が 2 つ並び、見る人には区別できません。Python の行の決め方を作り直す大きな作業になります。」
+  C:
+  「受け付けない（理由を書き、Cancel だけを出す）。今できる操作ができなくなります。」
+  The Owner replied 「Q7=Aというか、リネームする選択肢を設けて。」 ("A, or
+  rather: provide a choice to rename"). It selects outcome A and adds the
+  **Rename** choice.
+- `17:09 JST`. The session showed the complete receipt above as 「受領文1b」,
+  with its three differences from a text shown at `14:57 JST` marked. The
+  Owner replied 「受領文1b=承認」 ("receipt 1b: approved"). An earlier reply
+  of the same day, 「受領文1=承認」, approved the `14:57 JST` text; that text
+  was corrected before any serialization (the name **Keep both** gives is the
+  numbered name when the target is shown numbered, and a deleted target in the
+  same swatch is covered) and is not part of this contract.
+- New receipt SHA-256: `PD-OI-061` scenario revision `6`
+  `1d3e232cb5f710361c975a63feb54cb033668822b2ecc509575e440bb76d5ad2`.
+- `PD-OI-061` scenario revision `6` supersedes scenario revision `5` only as
+  its May retire says: for rows of the same swatch, the dialog's "cannot be
+  merged" sentence over a Legend that lists one item, and the two scenario-2
+  statements that receipt quotes. The receipts of scenario revisions `2` to
+  `5` stay in this record. No other record is amended or retired; `PD-OI-095`
+  keeps its text.
+- The runtime, tests, and documentation that implement this outcome merge
+  with it, by the static Product Contract co-change route
+  (`docs/internal/NORMS_INDEX.md` is regenerated). This record supplies no
+  runtime acceptance evidence. The Review is `REQUIRED`.
 
 ### PD-OI-062: Batch live edits projected on Result mount
 
