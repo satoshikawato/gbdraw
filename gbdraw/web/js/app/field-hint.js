@@ -12,7 +12,13 @@
 // - A number field's spin buttons and a search field's clear button take room
 //   from its text (Chromium keeps the clear button's room while the field is
 //   empty, OV-4010). That room is measured once per kind and font; the hidden
-//   copy reserves it and the cut check below subtracts it. `hintFit` is the
+//   copy reserves it and the cut check below subtracts it. Copies are written
+//   in batches that read every field before writing any copy, so a batch
+//   recalculates style once (OV-4202): the fields mounted, or rendered with a
+//   new hint or classes, right after that render; the fields rendered with
+//   neither changed (a Session Load renders many times while it builds the
+//   page) in the next frame, before it paints, where only a font from where
+//   the field sits can have changed their room. `hintFit` is the
 //   one judge of a cut hint: the tooltip uses it, and a browser check can
 //   import this module from the page to read the same judgement.
 // - A hint wider than its field ends with an ellipsis (`input:placeholder-shown`
@@ -73,26 +79,91 @@ const buttonRoom = (field) => {
 };
 
 /**
- * Write the field's hint, classes and buttons' room into its hidden copy,
- * where they differ.
+ * The hidden copy beside a `v-hint-width` field.
  * @param {HTMLInputElement} field
+ * @returns {HTMLElement}
  */
-const writeHintCopy = (field) => {
+const hintCopyOf = (field) => {
   const cell = field.parentElement;
   const copy = cell && cell.classList.contains('hint-width-field') ? cell.querySelector(':scope > [data-hint-width]') : null;
   if (!(copy instanceof HTMLElement)) throw new Error('v-hint-width needs its field in a .hint-width-field beside a [data-hint-width] copy.');
-  const room = `${buttonRoom(field)}px`;
-  if (copy.style.getPropertyValue(HINT_BUTTON_ROOM_PROPERTY) !== room) copy.style.setProperty(HINT_BUTTON_ROOM_PROPERTY, room);
-  if (copy.className !== field.className) copy.className = field.className;
-  if (copy.textContent !== field.placeholder) copy.textContent = field.placeholder;
+  return copy;
+};
+
+/**
+ * Write each field's hint, classes and buttons' room into its hidden copy,
+ * where they differ. Every field is read before any copy is written, so the
+ * batch recalculates style once, not once per field. A field the page has
+ * removed is skipped.
+ * @param {Iterable<HTMLInputElement>} fields
+ */
+const writeHintCopies = (fields) => {
+  const shown = [...fields].filter((field) => field.isConnected);
+  const rooms = shown.map(buttonRoom);
+  shown.forEach((field, index) => {
+    const copy = hintCopyOf(field);
+    const room = `${rooms[index]}px`;
+    if (copy.style.getPropertyValue(HINT_BUTTON_ROOM_PROPERTY) !== room) copy.style.setProperty(HINT_BUTTON_ROOM_PROPERTY, room);
+    if (copy.className !== field.className) copy.className = field.className;
+    if (copy.textContent !== field.placeholder) copy.textContent = field.placeholder;
+  });
+};
+
+/**
+ * The copies written once the render that queued them has finished (a
+ * microtask, so before the next paint even when the render runs inside a
+ * frame callback): the fields mounted, or rendered with a new hint or classes.
+ * @type {Set<HTMLInputElement>}
+ */
+const writesAfterRender = new Set();
+/**
+ * The copies checked in the next frame, before it paints: the fields rendered
+ * with the same hint and classes, whose room only a font from where the field
+ * sits can have changed.
+ * @type {Set<HTMLInputElement>}
+ */
+const writesNextFrame = new Set();
+
+/**
+ * Empty a queue and write its copies.
+ * @param {Set<HTMLInputElement>} queue
+ */
+const flush = (queue) => {
+  const fields = [...queue];
+  queue.clear();
+  writeHintCopies(fields);
+};
+const flushAfterRender = () => flush(writesAfterRender);
+const flushNextFrame = () => flush(writesNextFrame);
+
+/**
+ * Queue a field's copy for the batch that follows its render.
+ * @param {HTMLInputElement} field
+ */
+const queueAfterRender = (field) => {
+  if (writesAfterRender.size === 0) queueMicrotask(flushAfterRender);
+  writesAfterRender.add(field);
 };
 
 // `v-hint-width` on the input of a `.hint-width-field`.
 export const hintWidth = {
   /** @param {HTMLInputElement} field */
-  mounted: writeHintCopy,
+  mounted: queueAfterRender,
   /** @param {HTMLInputElement} field */
-  updated: writeHintCopy
+  updated: (field) => {
+    const copy = hintCopyOf(field);
+    if (copy.className !== field.className || copy.textContent !== field.placeholder) {
+      queueAfterRender(field);
+      return;
+    }
+    if (writesNextFrame.size === 0) requestAnimationFrame(flushNextFrame);
+    writesNextFrame.add(field);
+  },
+  /** @param {HTMLInputElement} field */
+  unmounted: (field) => {
+    writesAfterRender.delete(field);
+    writesNextFrame.delete(field);
+  }
 };
 
 /**
