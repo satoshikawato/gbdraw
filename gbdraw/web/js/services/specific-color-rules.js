@@ -59,6 +59,14 @@ export const specificRuleIdentity = (rule) => {
 /** @param {SpecificRuleInput} rule */
 const identityKey = (rule) => JSON.stringify(specificRuleIdentity(rule));
 
+// The selector part of a rule's row id (`ruleRowId`): `rule:` and the JSON of its selector. A rule for every type in
+// the type color value keys each of its rows `<this>@<type>`.
+/** @param {SpecificRuleInput} rule @returns {string} */
+export const ruleSelectorRowId = (rule) => {
+  const normalized = normalizeSpecificRule(rule);
+  return `rule:${JSON.stringify([normalized.feat, normalized.qual, normalized.val])}`;
+};
+
 // THE id of the Legend row a rule draws for features of `type` (Python's `rule_row_id`,
 // gbdraw/legend/table.py): `rule:` and the JSON of its selector (feature type, qualifier, pattern), and
 // `@<type>` for a rule for every type in the type color value, which draws a row per type. It never
@@ -72,7 +80,7 @@ const identityKey = (rule) => JSON.stringify(specificRuleIdentity(rule));
 export const ruleRowId = (rule, type) => {
   if (typeof rule?.rowId === 'string') return /** @type {PythonLegendKey} */ (rule.rowId);
   const normalized = normalizeSpecificRule(rule);
-  const id = `rule:${JSON.stringify([normalized.feat, normalized.qual, normalized.val])}`;
+  const id = ruleSelectorRowId(normalized);
   if (normalized.feat !== '*' || !isTypeColorValue(normalized.color)) return /** @type {PythonLegendKey} */ (id);
   if (!normalizeText(type)) throw new Error('A color rule for every feature type in the type color is keyed per feature type: read its rows with captionedRuleRows.');
   return /** @type {PythonLegendKey} */ (`${id}@${normalizeText(type)}`);
