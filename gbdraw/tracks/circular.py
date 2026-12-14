@@ -122,7 +122,6 @@ _GENERIC_LAYOUT_KEYS = {
     "show",
     "visible",
 }
-_TICK_SIDE_VALUES = {"inside", "outside", "both", "none"}
 _TICK_LABEL_LAYOUT_VALUES = {
     "label_out_tick_in",
     "label_in_tick_out",
@@ -135,15 +134,18 @@ DEFAULT_TICK_LABEL_LAYOUT = "label_out_tick_in"
 class CircularTickLabelLayoutByFeaturePlace(TypedDict):
     """The tick label layout of a ticks row that names none, by its place in the stack relative to the first
     features row: ``before`` it (outside the features) the labels stand outside, next to their ticks and away from
-    the features; ``after`` it, the preset's own ticks row (labels inside, ticks outward)."""
+    the features; ``after`` it, the preset's own ticks row (labels inside, ticks outward); ``no_features``, in a
+    stack without a features row (Overview), the labels stand outside their ticks."""
 
     before: str
     after: str
+    no_features: str
 
 
 _TICK_LABEL_LAYOUT_BY_FEATURE_PLACE: CircularTickLabelLayoutByFeaturePlace = {
     "before": "label_out_tick_in",
     "after": "label_in_tick_out",
+    "no_features": "label_out_tick_in",
 }
 _SIDE_VALUES = {"inside", "outside", "overlay"}
 # The side a features row draws on for each lane direction; a split row lies on the Axis.
@@ -286,13 +288,6 @@ def _normalize_side_value(raw: object, *, field_name: str = "side") -> str:
     return side
 
 
-def _normalize_tick_side(raw: object, *, field_name: str) -> str:
-    side = str(raw).strip().lower()
-    if side not in _TICK_SIDE_VALUES:
-        raise ValueError(f"{field_name} must be one of inside, outside, both, none")
-    return side
-
-
 def normalize_tick_label_layout(raw: object | None) -> str:
     layout = str(raw or DEFAULT_TICK_LABEL_LAYOUT).strip().lower()
     if layout not in _TICK_LABEL_LAYOUT_VALUES:
@@ -316,25 +311,12 @@ def tick_sides_for_tick_label_layout(layout: object | None, side: object | None 
     return single_side, "none"
 
 
-def tick_label_layout_from_sides(label_side: object, tick_side: object) -> str:
-    label = _normalize_tick_side(label_side, field_name="label_side")
-    tick = _normalize_tick_side(tick_side, field_name="tick_side")
-    if label == "outside" and tick == "inside":
-        return "label_out_tick_in"
-    if label == "inside" and tick == "outside":
-        return "label_in_tick_out"
-    if label == "none" and tick != "none":
-        return "tick_only"
-    if label != "none" and tick == "none":
-        return "label_only"
-    return DEFAULT_TICK_LABEL_LAYOUT
-
-
 def circular_tick_label_layout_for_place(slot_index: int, feature_index: int | None) -> str:
-    """The layout a ticks row that names none is drawn with, by its place before or after the features row."""
+    """The layout a ticks row that names none is drawn with, by its place before or after the features row, or in a
+    stack without one."""
 
     if feature_index is None:
-        return DEFAULT_TICK_LABEL_LAYOUT
+        return _TICK_LABEL_LAYOUT_BY_FEATURE_PLACE["no_features"]
     return _TICK_LABEL_LAYOUT_BY_FEATURE_PLACE["before" if slot_index < feature_index else "after"]
 
 

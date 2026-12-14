@@ -363,7 +363,8 @@ export const MODE_PROFILE_DATA = deepFreeze({
     ],
     "tickLabelLayoutByFeaturePlace": {
       "after": "label_in_tick_out",
-      "before": "label_out_tick_in"
+      "before": "label_out_tick_in",
+      "no_features": "label_out_tick_in"
     }
   },
   "comparisonDomains": {
