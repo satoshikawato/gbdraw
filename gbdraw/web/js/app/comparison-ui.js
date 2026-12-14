@@ -12,7 +12,8 @@ import { joinSentences, listText, msg, sentenceBody, t, tm, tn } from '../utils/
 /** @import { ComparisonState } from '../mode-profiles.js' */
 /** @import { CanonicalProteinComparisonSettings } from '../contracts/request.generated.js' */
 /** @import { ProteinBlastpMode } from '../services/current-option-values.js' */
-import { DEFAULT_COLLINEAR_ANCHOR_MODE } from '../services/losat-normalization.js';
+/** @import { ProteinBlastpMatchExtent } from '../services/losat-normalization.js' */
+import { DEFAULT_COLLINEAR_ANCHOR_MODE, PROTEIN_BLASTP_MATCH_EXTENTS } from '../services/losat-normalization.js';
 
 const LINEAR_COMPARISON_INTENT_KEYS = Object.freeze({
   NONE: 'none',
@@ -47,6 +48,7 @@ const LINEAR_COMPARISON_SECTION_KEYS = Object.freeze({
     BLASTN_TASK: 'blastn-task',
     RECORD_GENETIC_CODES: 'record-genetic-codes',
     BLASTP_MAX_HITS: 'blastp-max-hits',
+    BLASTP_MATCH_EXTENT: 'blastp-match-extent',
     MEMBER_HITS: 'member-hits',
     COLLINEAR_PRIMARY: 'collinear-primary',
     COLLINEAR_SEARCH_SCOPE: 'collinear-search-scope',
@@ -101,6 +103,11 @@ const LOSATP_MODES = Object.freeze([
     label: msg('Pairwise matches')
   })
 ]);
+
+// The labels of Match extent (issue #2166), one per extent of the request description; its values and their order
+// come from there (`PROTEIN_BLASTP_MATCH_EXTENTS`).
+/** @type {Readonly<Record<ProteinBlastpMatchExtent, string>>} */
+const LOSATP_MATCH_EXTENT_TEXT = Object.freeze({ cds: msg('Whole CDS'), hsp: msg('Aligned regions (HSP)') });
 
 const LOSAT_MODE_BY_KEY = new Map(LOSAT_MODES.map((mode) => [mode.key, mode]));
 /** @type {ReadonlyMap<string, LosatpModeEntry>} */
@@ -311,6 +318,12 @@ const projectLosatModes = (activeKey) => Object.freeze(LOSAT_MODES.map((mode) =>
   requiredIntentActionKey: null
 })));
 
+/** The choices of Match extent, in the UI language. */
+const projectLosatpMatchExtents = () => Object.freeze(PROTEIN_BLASTP_MATCH_EXTENTS.map((key) => Object.freeze({
+  key,
+  label: tm(LOSATP_MATCH_EXTENT_TEXT[key])
+})));
+
 /**
  * @param {LinearComparisonPlan} plan
  * @param {string} activeKey
@@ -365,7 +378,7 @@ const projectSettingsSectionKeys = ({
     } else if (losatModeKey === LINEAR_COMPARISON_LOSAT_MODE_KEYS.TLOSATX) {
       keys.push(LINEAR_COMPARISON_SECTION_KEYS.SETTINGS.RECORD_GENETIC_CODES);
     } else if (losatpModeKey === LINEAR_COMPARISON_LOSATP_MODE_KEYS.PAIRWISE) {
-      keys.push(LINEAR_COMPARISON_SECTION_KEYS.SETTINGS.BLASTP_MAX_HITS);
+      keys.push(LINEAR_COMPARISON_SECTION_KEYS.SETTINGS.BLASTP_MAX_HITS, LINEAR_COMPARISON_SECTION_KEYS.SETTINGS.BLASTP_MATCH_EXTENT);
     } else if (
       !selectedTopology &&
       losatpModeKey === LINEAR_COMPARISON_LOSATP_MODE_KEYS.SIMILARITY_GROUPS
@@ -654,6 +667,7 @@ export const projectLinearComparisonUi = ({
     activeLosatpModeKey: losatpModeKey,
     activeLosatpModeLabel: losatpModeLabel,
     losatpModes: projectLosatpModes(normalizedPlan, losatpModeKey),
+    losatpMatchExtents: projectLosatpMatchExtents(),
     emptyPlanNotice: activePairCount === 0 && EMPTY_PLAN_NOTICES[intentKey] ? tm(EMPTY_PLAN_NOTICES[intentKey]) : '',
     filterSummary: filterSummary.text,
     filterSummaryIsDefault: filterSummary.isDefault,
