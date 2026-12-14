@@ -21,7 +21,7 @@ from typing import Any, Callable, Iterator, NamedTuple, Sequence
 
 import pandas as pd
 
-from ..exceptions import ParseError
+from ..exceptions import ParseError, ValidationError
 from .input_text import GZIP_ERRORS, open_input_text
 
 logger = logging.getLogger(__name__)
@@ -45,22 +45,60 @@ def read_table_lines(filepath: str) -> list[str]:
     readers must not use the pandas ``comment`` option, which cuts a line at
     its first ``#``. A line of only tabs and spaces has no cell, as in the Web
     readers (``services/file-imports.js``). A blanked line keeps its position,
-    so line numbers in later error messages still match the file. A leading
-    UTF-8 byte order mark is dropped, so it cannot hide a first-line comment.
+    so line numbers in later error messages still match the file. Every UTF-8
+    byte order mark at the start of the file is dropped (a file saved again may
+    hold two), so none can hide a first-line comment or start the first cell,
+    and pandas, which drops one more, reads the same lines as the caller.
+    A file that is not UTF-8 text, or a damaged gzip file, raises
+    :class:`ParseError` with the ``INPUT_UNREADABLE`` diagnostic.
     """
     try:
-        with open_input_text(filepath, encoding="utf-8-sig") as handle:
-            return [
-                "\n" if not raw_line.strip() or raw_line.lstrip().startswith("#") else raw_line
-                for raw_line in handle
-            ]
-    except GZIP_ERRORS as exc:  # A gzip table cut off or damaged.
+        with open_input_text(filepath, encoding="utf-8") as handle:
+            raw_lines = list(handle)
+    except (UnicodeError, *GZIP_ERRORS) as exc:  # Not UTF-8 text, or a gzip table cut off or damaged.
         raise ParseError(f"Table {filepath} could not be read: {exc}", diagnostic={"code": "INPUT_UNREADABLE"}) from exc
+    if raw_lines:
+        raw_lines[0] = raw_lines[0].lstrip("\ufeff")
+    return ["\n" if not raw_line.strip() or raw_line.lstrip().startswith("#") else raw_line for raw_line in raw_lines]
+
+
+def refuse_missing_values(df: pd.DataFrame, required_cols: Sequence[str], filepath: str) -> None:
+    """Refuse the first row of a table read with an empty ``required_cols`` cell, naming its line and columns."""
+
+    null_rows = df[df[list(required_cols)].isnull().any(axis=1)]
+    if null_rows.empty:
+        return
+    row = null_rows.iloc[0]
+    line = int(null_rows.index[0]) + 1
+    missing = [c for c in required_cols if pd.isna(row[c])]
+    raise ValidationError(
+        f"Missing values in '{filepath}' at line {line}. Missing columns: {missing}.",
+        diagnostic=table_invalid_diagnostic(line, reason="REQUIRED"),
+    )
 
 
 def table_text_stream(lines: list[str]) -> io.StringIO:
     """Return the lines from :func:`read_table_lines` as one stream for ``pandas.read_csv``."""
     return io.StringIO("".join(lines))
+
+
+def table_invalid_diagnostic(
+    row: int | None = None,
+    field: str | None = None,
+    reason: str | None = None,
+    *,
+    column_count: int | None = None,
+) -> dict[str, object]:
+    """The diagnostic of a refused table: its line, column, reason and expected column count, each when known.
+
+    ``field`` is the column name; the Web adapter keeps it only when it is in its field vocabulary.
+    """
+
+    diagnostic: dict[str, object] = {"code": "TABLE_INVALID"}
+    for key, value in (("row", row), ("field", field), ("reason", reason), ("columnCount", column_count)):
+        if value is not None:
+            diagnostic[key] = value
+    return diagnostic
 
 
 class LegacyRows(NamedTuple):
@@ -200,7 +238,7 @@ def read_literal_table(
                 f"Malformed line in {label} '{filepath}' at line {line_no}: "
                 f"expected {len(names)} columns."
             )
-            raise ParseError(message)
+            raise ParseError(message, diagnostic=table_invalid_diagnostic(line_no, column_count=len(names)))
     options.setdefault("engine", "python")
     options.setdefault("on_bad_lines", "error")
     frame = pd.read_csv(

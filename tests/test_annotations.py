@@ -299,9 +299,95 @@ def test_annotation_file_keeps_quotes_literally_and_skips_blank_lines(tmp_path) 
     assert labels == ['"lead', '"quoted"', 'a"b', '"two words"']
 
 
-def test_annotation_file_read_failure_has_context(tmp_path) -> None:
-    with pytest.raises(ValidationError, match="Unable to read annotation table"):
-        read_annotation_table(tmp_path / "missing.tsv")
+_HEADER = "set_id\tid\tmark\tstart\tend"
+# Each refusal of the annotation table reader: the table, the Web code and the Web context of its diagnostic.
+_ANNOTATION_TABLE_REFUSALS = {
+    "missing-columns": ("set_id\tid\n", "TABLE_INVALID", {"reason": "FIELDS"}),
+    "duplicate-columns": ("set_id\tid\tmark\tid\n", "TABLE_INVALID", {}),
+    "column-count": (f"{_HEADER}\ns\ta\tband\t1\n", "TABLE_INVALID", {"row": 2, "columnCount": 5}),
+    "empty-set-id": (f"{_HEADER}\n\ta\tband\t1\t2\n", "TABLE_INVALID", {"row": 2, "field": "set_id", "reason": "REQUIRED"}),
+    "empty-id": (f"{_HEADER}\ns\t\tband\t1\t2\n", "TABLE_INVALID", {"row": 2, "reason": "REQUIRED"}),
+    "empty-mark": (f"{_HEADER}\ns\ta\t\t1\t2\n", "TABLE_INVALID", {"row": 2, "reason": "REQUIRED"}),
+    "start-not-integer": (f"{_HEADER}\ns\ta\tband\tx\t2\n", "TABLE_INVALID", {"row": 2, "field": "start", "reason": "INTEGER"}),
+    "end-missing": (f"{_HEADER}\ns\ta\tband\t1\t\n", "TABLE_INVALID", {"row": 2, "field": "end", "reason": "REQUIRED"}),
+    "end-not-integer": (f"{_HEADER}\ns\ta\tband\t1\tx\n", "TABLE_INVALID", {"row": 2, "field": "end", "reason": "INTEGER"}),
+    "lane-not-integer": (f"{_HEADER}\tlane\ns\ta\tband\t1\t2\tq\n", "TABLE_INVALID", {"row": 2, "reason": "INTEGER"}),
+    "no-target": (f"{_HEADER}\ns\ta\tband\t\t\n", "TABLE_INVALID", {"row": 2}),
+    "record-selector": (f"{_HEADER}\trecord\ns\ta\tband\t1\t2\t#x\n", "RECORD_SELECTION", {"reason": "SELECTOR_FORMAT"}),
+    "wraps-not-boolean": (f"{_HEADER}\twraps_origin\ns\ta\tband\t1\t2\tmaybe\n", "TABLE_INVALID", {"row": 2, "reason": "BOOLEAN"}),
+    "width-not-number": (f"{_HEADER}\tstroke_width\ns\ta\tband\t1\t2\tx\n", "TABLE_INVALID", {"row": 2, "reason": "FINITE"}),
+    "style-color": (f"{_HEADER}\tstroke\ns\ta\tband\t1\t2\tnot-a-color\n", "TABLE_INVALID", {"row": 2}),
+    "style-opacity": (f"{_HEADER}\tfill_opacity\ns\ta\tband\t1\t2\t2\n", "TABLE_INVALID", {"row": 2}),
+    "unknown-mark": (f"{_HEADER}\ns\ta\tzigzag\t1\t2\n", "TABLE_INVALID", {"row": 2}),
+    "coordinate-below-one": (f"{_HEADER}\ns\ta\tband\t0\t2\n", "TABLE_INVALID", {"row": 2}),
+    # The other model checks: a coordinate span, a feature span and a hatch.
+    "coordinate-space": (f"{_HEADER}\tcoordinate_space\ns\ta\tband\t1\t2\tweird\n", "TABLE_INVALID", {"row": 2}),
+    "feature-envelope": ("set_id\tid\tmark\tfeature_selector\tenvelope\ns\ta\tband\tlocus_tag=A\tweird\n", "TABLE_INVALID", {"row": 2}),
+    "hatch-spacing": (f"{_HEADER}\thatch_spacing\ns\ta\tband\t1\t2\t0\n", "TABLE_INVALID", {"row": 2}),
+    "hatch-width-not-number": (f"{_HEADER}\thatch_width\ns\ta\tband\t1\t2\tx\n", "TABLE_INVALID", {"row": 2, "reason": "FINITE"}),
+    # A refusal of the row's values keeps the reason its producer states.
+    "selector-value-empty": ("set_id\tid\tmark\tfeature_selector\ns\ta\tband\tlocus_tag=\n", "TABLE_INVALID", {"row": 2, "reason": "REQUIRED"}),
+    "duplicate-id": (f"{_HEADER}\ns\ta\tband\t1\t2\ns\ta\tband\t3\t4\n", "INPUT_INVALID", {}),
+}
+
+
+@pytest.mark.parametrize("case", sorted(_ANNOTATION_TABLE_REFUSALS))
+def test_annotation_table_refusals_carry_a_diagnostic(tmp_path: Path, case: str) -> None:
+    from gbdraw.web_support.error_adapter import serialize_web_error
+
+    text, code, context = _ANNOTATION_TABLE_REFUSALS[case]
+    path = tmp_path / "annotations.tsv"
+    path.write_text(text, encoding="utf-8")
+
+    with pytest.raises(ValidationError) as caught:
+        read_annotation_table(path)
+
+    payload = serialize_web_error(caught.value, operation="generate", stage="request-validation")
+    assert (payload["code"], payload["context"]) == (code, context), str(caught.value)
+    # A refusal names its row once, whether a cell reader or a model check refused it.
+    assert str(caught.value).count("Annotation table row") <= 1, str(caught.value)
+
+
+@pytest.mark.parametrize(
+    ("text", "line"),
+    [
+        # Comment and blank lines before a bad cell: the row is the cell's file line.
+        (f"{_HEADER}\n# note\n\ns\ta\tband\t1\t2\ns\tb\tband\tx\t2\n", 5),
+        # A comment above the header and a short row.
+        (f"# made by hand\n{_HEADER}\n\ns\ta\tband\t1\n", 4),
+    ],
+)
+def test_annotation_table_refusals_name_the_file_line(tmp_path: Path, text: str, line: int) -> None:
+    from gbdraw.web_support.error_adapter import serialize_web_error
+
+    path = tmp_path / "annotations.tsv"
+    path.write_text(text, encoding="utf-8")
+
+    with pytest.raises(ValidationError, match=rf"^Annotation table row {line}[:,]") as caught:
+        read_annotation_table(path)
+    payload = serialize_web_error(caught.value, operation="generate", stage="request-validation")
+    assert payload["context"]["row"] == line
+
+
+@pytest.mark.parametrize(
+    ("content", "code"),
+    [
+        (None, "INPUT_UNREADABLE"),  # A missing file.
+        (f"{_HEADER}\tlabel\ns\ta\tband\t1\t2\t{'x' * 131_073}\n", "TABLE_INVALID"),  # Over the csv field limit.
+    ],
+    ids=["missing", "cell-over-field-limit"],
+)
+def test_annotation_file_read_failure_has_context(tmp_path: Path, content: str | None, code: str) -> None:
+    from gbdraw.web_support.error_adapter import serialize_web_error
+
+    path = tmp_path / "annotations.tsv"
+    if content is not None:
+        path.write_text(content, encoding="utf-8")
+
+    with pytest.raises(ValidationError, match=f"^Unable to read annotation table {re.escape(repr(str(path)))}: ") as caught:
+        read_annotation_table(path)
+    payload = serialize_web_error(caught.value, operation="generate", stage="request-validation")
+    assert (payload["code"], payload["context"]) == (code, {})
 
 
 def test_lane_assignment_is_deterministic_and_separates_overlap() -> None:

@@ -65,7 +65,7 @@ DINUCLEOTIDE CANNOT_FIT CENTER_RESERVED THREE_COLUMNS DEPTH_COLUMNS INTERVAL DEP
 REFERENCE_REQUIRED REFERENCE_MISMATCH DISPLAY_START_BOUNDS ADJACENT_ALL WINDOWED_FILE_COMPARISON COLLINEAR_ANCHOR_MODE COLLINEAR_COLOR_MODE COLLINEAR_MERGE_ORIENTATION COLOR SEARCH_FRAME GENETIC_CODE
 LOSAT_OPTION_PROGRAM LOSAT_PLAN LOSAT_TASK UNAVAILABLE FAILED OUTPUT NO_PROTEINS
 RING_LOSAT_PROGRAM RING_LOSAT_INPUT SEQUENCE_MISSING SPLIT_LANES OVERLAY_LANES ANNOTATION_LANE_CONFLICT CIRCULAR_SETTING LINEAR_SETTING
-ORDER ROW_WIDTH ROW_AUTO_GAPS ROW_WINDOW_MARKS RECORD_BOUNDS START_AFTER_END EMPTY_FILE FASTA_IN_GENBANK NOT_GENBANK GENBANK_PARSE SEQUENCE_UNDEFINED GFF_NO_FEATURES FASTA_NO_ENTRIES NOT_NUCLEOTIDE NOT_SEQUENCE EMPTY_SEQUENCE RECORD_ID UNIQUE_IDS OUTFMT7_FIELDS UNDERLAY_FEATURE_SLOTS FONT_FILE FONT_EMBEDDING FONT_RASTER LABEL_CAPACITY WRAP
+ORDER ROW_WIDTH ROW_AUTO_GAPS ROW_WINDOW_MARKS RECORD_BOUNDS START_AFTER_END REGION_FORMAT SELECTOR_FORMAT ORIGIN_ORDER EMPTY_FILE FASTA_IN_GENBANK NOT_GENBANK GENBANK_PARSE SEQUENCE_UNDEFINED GFF_NO_FEATURES FASTA_NO_ENTRIES NOT_NUCLEOTIDE NOT_SEQUENCE EMPTY_SEQUENCE RECORD_ID UNIQUE_IDS OUTFMT7_FIELDS UNDERLAY_FEATURE_SLOTS FONT_FILE FONT_EMBEDDING FONT_RASTER LABEL_CAPACITY WRAP
 WRAP_ANCHOR_FEATURE WRAP_RECORD_POSITION WRAP_TRACK_LAYOUT WRAP_SCALE_STYLE WRAP_NORMALIZE_LENGTH WRAP_GRID_ROW
 SELECTOR_NO_MATCH SELECTOR_AMBIGUOUS ANCHOR_SHARED_ROW ANCHOR_RECORD_CARDS PNG_SIZE PDF_SIZE GZIP_EXPANDED_SIZE
 JSON_FORMAT""".split()) | frozenset(FIGURE_SIZE_REASONS)
@@ -173,10 +173,6 @@ _TEMPLATES = (
     (r"Record index must be >= 1 in selector '[\s\S]*'\.", "RECORD_SELECTION", "POSITIVE_INTEGER"),
     (r"RecordInput #([0-9]+) resolved no records\.", "NO_RECORDS", "REQUIRED"),
     (r"RecordInput #([0-9]+) requires exactly one record; resolved ([0-9]+)\.[\s\S]*", "RECORD_SELECTION", "SELECT_ONE"),
-    (r"Region spec is (?:missing|empty)\.", "REGION_INVALID", "REQUIRED"),
-    (r"Invalid region spec: '[\s\S]*'\. Expected format:[\s\S]*", "REGION_INVALID", "REGION_FORMAT"),
-    (r"Region coordinates must be >= 1: '[\s\S]*'\.", "REGION_INVALID", "POSITIVE_INTEGER"),
-    (r"(?:Invalid record index|Record index must be >= 1) in region spec '[\s\S]*'\.[\s\S]*", "REGION_INVALID", "SELECTOR_FORMAT"),
     (r"Unsupported format: [\s\S]*", "INPUT_INVALID", "FORMAT"),
     (r"Record ID not found: [\s\S]*", "RECORD_SELECTION", "NO_MATCH"),
     (r"Record index out of range: [0-9]+", "RECORD_SELECTION", "OUT_OF_RANGE"),
@@ -305,11 +301,6 @@ def _validation(error: BaseException) -> tuple[str, dict]:
     missing = re.fullmatch(r"Missing (record_id|feature_type|qualifier|value regex) token in (?:label override|feature visibility) table at row ([0-9]+)\.", message)
     if missing:
         return "TABLE_INVALID", {"field": "pattern" if missing[1] == "value regex" else missing[1], "row": int(missing[2]), "reason": "REQUIRED"}
-    columns = re.fullmatch(r"Malformed line in (?:label override|feature visibility) file '[\s\S]*' at line ([0-9]+): expected ([0-9]+) columns\.", message)
-    if columns:
-        return "TABLE_INVALID", {"row": int(columns[1]), "columnCount": int(columns[2])}
-    if re.fullmatch(r"Missing values in '[\s\S]*'\. See log for details\.", message):
-        return "TABLE_INVALID", {"reason": "REQUIRED"}
     # Native field paths contain document IDs elsewhere. Only known final fields
     # and fixed constraint clauses are retained; no arbitrary path is public.
     for clause, reason in _CONSTRAINTS.items():

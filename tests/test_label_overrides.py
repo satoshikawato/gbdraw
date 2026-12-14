@@ -128,6 +128,16 @@ def test_read_label_override_file_not_found_raises_input_file_error() -> None:
         read_label_override_file("tests/test_inputs/does_not_exist.label_override.tsv")
 
 
+def test_read_label_override_file_not_utf8_is_refused_as_unreadable(tmp_path: Path) -> None:
+    from gbdraw.web_support.error_adapter import serialize_web_error
+
+    table = tmp_path / "label_override.tsv"
+    table.write_bytes(b"*\tCDS\tlabel\t^geneA$\tGene \xff\n")
+    with pytest.raises(ParseError, match=f"^Table {re.escape(str(table))} could not be read:") as caught:
+        read_label_override_file(str(table))
+    assert serialize_web_error(caught.value, operation="generate", stage="request-validation")["code"] == "INPUT_UNREADABLE"
+
+
 def test_read_label_override_file_empty_label_text_allowed(tmp_path: Path) -> None:
     table = tmp_path / "label_override_empty_text.tsv"
     table.write_text("rec1\tCDS\thash\t^f123$\t\n", encoding="utf-8")
