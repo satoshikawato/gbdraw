@@ -1966,6 +1966,15 @@ _REGION_CASES = {
                               (2370, 2390, "Ra label2", {"label_offset": 45}),
                               (2490, 2510, "Region B with a very long label3", {"label_offset": 12}),
                               (2180, 2200, "Ra label4", {"label_offset": 0})), 10.0),
+    # Five region labels around 1290-1710; at no label spacing a move past others is requested where its backing fails.
+    "past_unbacked_at_no_spacing": (((1450, 1465, "cytochrome b 0", 1), (1600, 1615, "NADH dehydrogenase subunit 4L 1", 1),
+                                     (1725, 1740, "tRNA-Leu with a long product name 2", 1),
+                                     (2500, 2515, "tRNA-Pro with a long product name 3", 1),
+                                     (3000, 3300, "photosystem II protein D1", 1)),
+                                    ((1290, 1310, "Rc0", {"label_offset": 36}), (1690, 1710, "Rc1", {"label_offset": 60}),
+                                     (1380, 1400, "A long region label here2", {"label_offset": 12}),
+                                     (1360, 1380, "Region B with a very long label3", {"label_offset": 0}),
+                                     (1550, 1570, "A long region label here4", {"label_offset": 12})), 10.0),
     # Four region labels around 2370-2610; no retry is kept, and a refused one has fewer overlaps than the first.
     "refused_with_fewer": (((825, 840, "tRNA-Ser long name 0", 1), (1350, 1365, "cytochrome b 1", 1),
                             (1525, 1540, "NADH dehydrogenase subunit 4L 2", 1),
@@ -2561,12 +2570,14 @@ def test_a_later_region_label_request_meets_the_earlier_labels_where_the_next_fi
     assert messages == [] and label_fit_report(drawing) is None
 
 
-def test_a_region_label_request_on_leader_lines_is_made_only_where_its_backing_clears_in_the_next_figure() -> None:
-    """A request that leaves a region label on leader lines of the next figure is made only where that figure's
-    backing test passes there: the next assembly backs the label only then, so a request whose backing meets
-    another label's next backing would leave it over that label. Here such a request is not made, another way is
-    taken, and every region label reads clear (379.18). Before, the request was made, the next figure left the
-    label in conflict with the other's backing, and the figure kept three region labels over others."""
+def test_a_request_that_moves_feature_labels_off_a_region_label_on_leader_lines_is_made_only_where_its_backing_clears() -> None:
+    """A request that moves feature labels off a region label and leaves it on leader lines of the next figure is
+    made only where that figure's backing test passes there: the next assembly backs the label only then, so a
+    request whose backing meets another label's next backing would leave it over that label. Here such a request
+    is not made, another way is taken, and every region label reads clear (379.18). Before, the request was made,
+    the next figure left the label in conflict with the other's backing, and the figure kept three region labels
+    over others. (A move past other region labels whose backing test fails is still requested, of the label only:
+    ``test_a_move_past_region_labels_is_requested_of_the_label_only_where_its_backing_would_not_clear``.)"""
 
     from gbdraw.api.diagram import label_fit_report
 
@@ -2574,6 +2585,21 @@ def test_a_region_label_request_on_leader_lines_is_made_only_where_its_backing_c
 
     view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
     assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(379.18, abs=0.01)
+    assert messages == [] and label_fit_report(drawing) is None
+
+
+def test_a_move_past_region_labels_is_requested_of_the_label_only_where_its_backing_would_not_clear() -> None:
+    """With no label spacing (``labels.spacing.linear`` 0, below the backing's pad), a region label moved past
+    others can rest on leader lines where its backing would meet another label; the move is still requested, of
+    the label only, and the next figure places it again: every region label reads clear (298.507), with no
+    warning. Requesting nothing there instead leaves one region label overlap at the same height."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    drawing, messages = _region_case("past_unbacked_at_no_spacing", {"labels.spacing.linear": 0}, style=RegionAnnotationStyle())
+
+    view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
+    assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(298.507, abs=0.01)
     assert messages == [] and label_fit_report(drawing) is None
 
 
