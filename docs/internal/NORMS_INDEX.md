@@ -334,7 +334,6 @@ under "Cited ids without a record".
   - `tests/web/feature-color-actions.test.mjs`
   - `tests/web/feature-identity-overrides.playwright.spec.js`
   - `tests/web/legend-row-names.test.mjs`
-  - `tests/web/legend-source.test.mjs`
   - `tests/web/live-edit-generate-equivalence.playwright.spec.js`
   - `tests/web/live-generate-parity-legend.playwright.spec.js`
   - `tests/web/preview-item-popup.playwright.spec.js`
