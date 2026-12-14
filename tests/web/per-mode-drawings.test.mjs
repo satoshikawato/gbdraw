@@ -371,7 +371,7 @@ const WRITES = {
   paint: {
     replaceLegendRows: (h, drawing) => modules.paint.replaceLegendRows(h, [drawing.legendEntries.value[1]]),
     orderLegendRows: (h, drawing) => modules.paint.orderLegendRows(h, [drawing.legendEntries.value[1]], true),
-    deleteLegendRow: (h) => modules.paint.deleteLegendRow(h, 0),
+    deleteLegendRows: (h) => modules.paint.deleteLegendRows(h, [0, 1]),
     restoreLegendRows: (h, drawing) => modules.paint.restoreLegendRows(h, new Set([0]),
       [...drawing.legendEntries.value, drawing.deletedLegendEntries.value[0]]),
     replaceDormantLegendRows: (h) => modules.paint.replaceDormantLegendRows(h, []),
@@ -382,6 +382,7 @@ const WRITES = {
     rekeyLegendPaint: (h) => modules.paint.rekeyLegendPaint(h,
       { deletedEntries: [], dormantEntries: [], colorOverrides: {}, strokeOverrides: {}, addedCaptions: [] }),
     retireLegendPaint: (h) => modules.paint.retireLegendPaint(h, new Set(['CDS'])),
+    retireRuleRowRecords: (h) => modules.paint.retireRuleRowRecords(h, new Set(['rRNA'])),
     resetPaintEdits: (h) => modules.paint.resetPaintEdits(h),
     clearSessionPaint: (h) => modules.paint.clearSessionPaint(h),
     setLegendColor: (h) => modules.paint.setLegendColor(h, 'tRNA', '#000008'),

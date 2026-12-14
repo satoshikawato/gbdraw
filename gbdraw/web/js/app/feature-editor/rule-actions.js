@@ -1086,9 +1086,10 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
     /** @type {SpecificColorRule[]} */
     const before = [...drawing.manualSpecificRules];
     const kept = keep(before);
+    const entries = drawing.legendEntries.value;
     const gone = listedRuleRowRemoval(before, kept, displayedRuleFills(state, drawing));
     replaceColorRules(drawing.slices.colorRules, kept);
-    moveLegendRecords(drawing, drawing.legendEntries.value, NO_ROW_MOVES, { removed: gone });
+    moveLegendRecords(drawing, entries, NO_ROW_MOVES, { removed: gone });
   };
 
   const applySpecificRulePreset = async () => {

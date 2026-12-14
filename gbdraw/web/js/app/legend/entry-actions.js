@@ -128,15 +128,15 @@ const rowsStoodFor = (listed, index, svg) => {
   return [index, ...legendRowKeys(svg, legendEntryKey(entry)).slice(1)
     .map((key) => listed.findIndex((each) => legendEntryKey(each) === key)).filter((at) => at >= 0)];
 };
-// D-43: each deleted row as Restore groups it: rows the displayed Result holds
-// (hidden) of one name and one swatch would be one row (D-28,
+// D-43: each deleted row of `drawing` as Restore groups it: rows the displayed
+// Result holds (hidden) of one name and one swatch would be one row (D-28,
 // `legendRowIdentity`); a row the Result does not hold is its own (null).
 /**
- * @param {readonly EntryRecord[]} deleted
+ * @param {DrawingState} drawing
  * @param {ReadonlyMap<PythonLegendKey, ShownLegendRowNames>} names The displayed Result's rows (`shownLegendRowNames`).
  * @returns {(string | null)[]}
  */
-const deletedRowIdentities = (deleted, names) => deleted.map((entry) => {
+const deletedRowIdentities = (drawing, names) => drawing.deletedLegendEntries.value.map((/** @type {EntryRecord} */ entry) => {
   const row = names.get(legendEntryKey(entry));
   return row ? legendRowIdentity(row) : null;
 });
@@ -1254,7 +1254,7 @@ export const createLegendEntryActions = ({
     if (sessionBusy) return sessionBusy;
     /** @type {readonly EntryRecord[]} */
     const deleted = drawing.deletedLegendEntries.value;
-    const picked = withRowsTogether(deletedRowIdentities(deleted, legendRowNames.value),
+    const picked = withRowsTogether(deletedRowIdentities(drawing, legendRowNames.value),
       indexes ?? deleted.map((/** @type {unknown} */ _, /** @type {number} */ index) => index));
     const returning = deleted.filter((/** @type {unknown} */ _, /** @type {number} */ index) => picked.has(index));
     if (!svgContainer.value?.querySelector?.('svg') || returning.length === 0) return false;
@@ -1274,7 +1274,7 @@ export const createLegendEntryActions = ({
     deleteLegendEntry,
     // Whether Restore leaves out the deleted row at `index` (D-43, `mergedIntoEarlier`).
     deletedLegendEntryMerged: (/** @type {number} */ index) => (
-      mergedIntoEarlier(deletedRowIdentities(state.activeDrawing().deletedLegendEntries.value, legendRowNames.value), index)),
+      mergedIntoEarlier(deletedRowIdentities(state.activeDrawing(), legendRowNames.value), index)),
     extractLegendEntries,
     findLegendRowNamed,
     keepBothNamesOf,
