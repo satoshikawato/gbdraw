@@ -438,20 +438,6 @@ def _web_strand_symbol(strand):
         return "+" if int(strand) == 1 else "-"
     return str(strand or "").strip()
 
-def _web_read_record_coord_map(record):
-    annotations = getattr(record, "annotations", {}) or {}
-    try:
-        base = int(annotations.get("gbdraw_coord_base", 1))
-    except Exception:
-        base = 1
-    try:
-        step = int(annotations.get("gbdraw_coord_step", 1))
-    except Exception:
-        step = 1
-    if step == 0:
-        step = 1
-    return base, (1 if step > 0 else -1)
-
 def _compute_web_feature_svg_id(record_id, feature_type, start, end, strand):
     from gbdraw.features.ids import compute_feature_hash_from_parts
 
@@ -625,7 +611,6 @@ def _load_single_linear_record_for_proteins(path, fmt, fasta_path=None, region_s
     return records[0]
 
 def _serialize_cds_protein(protein, record=None, view_hash_parts_index=None):
-    coord_base, coord_step = _web_read_record_coord_map(record)
     source_feature_position = getattr(
         protein,
         "source_feature_position",
@@ -646,8 +631,6 @@ def _serialize_cds_protein(protein, record=None, view_hash_parts_index=None):
     return {
         **cds_protein_json(protein),
         "view_feature_hash_parts": [list(part) for part in view_feature_hash_parts],
-        "coord_base": coord_base,
-        "coord_step": coord_step,
     }
 
 def extract_cds_protein_fasta(path, fmt, fasta_path=None, region_spec=None, record_selector=None, reverse_flag=None, record_index=None, record_instance_key=None, feature_visibility_table_path=None, feature_overrides_json=None, window_of=None, is_circular=None):
@@ -1052,7 +1035,10 @@ def hydrate_protein_losat_tsv_json(entry_json, identity_manifest_json):
         return json.dumps({'status': 'error', 'error': serialize_web_error(error, operation='hydrateProteinLosatTsv', stage="helper")})
 
 def _build_display_web_cds_protein_map(raw_map, view_transform):
+    from dataclasses import replace
+
     from gbdraw.analysis.origin_arcs import reversed_arc
+    from gbdraw.analysis.protein_colinearity import reflected_source_frame
 
     normalized = _normalize_web_view_transform(view_transform)
     if not normalized["reverse"]:
@@ -1084,7 +1070,11 @@ def _build_display_web_cds_protein_map(raw_map, view_transform):
         if data.get("origin_arc") is not None:
             display_data["origin_arc"] = reversed_arc(data["origin_arc"], normalized["length"])
         display_map[str(protein_id)] = display_data
-    return _build_web_cds_protein_map(display_map)
+    length = normalized["length"]
+    return {
+        protein_id: replace(protein, source_frame=reflected_source_frame(protein.source_frame, length))
+        for protein_id, protein in _build_web_cds_protein_map(display_map).items()
+    }
 
 def _web_protein_map_bindings(record_payloads):
     """Each record's search-frame binding, built from its Web protein map (OV-1145).
@@ -1548,6 +1538,8 @@ def convert_losatp_blastp_pairs_to_genomic_payload(
 
         if normalized_mode == "pairwise":
             drawn_pairs = []
+            # One set over the run: each CDS drawn whole gets one INFO line, as the CLI's builder writes it.
+            logged_whole_cds = set()
             for item in pair_items:
                 display_hits = select_top_hits_per_query(
                     item["hits"],
@@ -1559,6 +1551,7 @@ def convert_losatp_blastp_pairs_to_genomic_payload(
                     item["query_map"],
                     item["subject_map"],
                     orthogroups=None,
+                    logged_whole_cds=logged_whole_cds,
                 )
                 drawn_pairs.append((item["pair_index"], item["query_index"], item["subject_index"], converted))
             stored_pairs, _ = _web_search_frame_results(_web_protein_map_bindings(record_payloads), drawn_pairs)

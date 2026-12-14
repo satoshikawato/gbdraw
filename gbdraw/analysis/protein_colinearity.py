@@ -77,8 +77,8 @@ from gbdraw.comparisons.losat_runtime import (
 )
 from gbdraw.core.numeric import compensated_sum
 from gbdraw.core.record_metadata import (
-    WINDOW_OF_ANNOTATION, _feature_source_index_map, _mapped_feature_location_parts, _read_coord_map,
-    _source_period, location_over_origin,
+    WINDOW_OF_ANNOTATION, RecordSourceFrame, _feature_source_index_map, _mapped_feature_location_parts,
+    _read_coord_map, _source_period, location_over_origin, record_source_frame,
 )
 from gbdraw.core.sequence import _cds_reading_frame, translate_cds
 from gbdraw.exceptions import ParseError, ValidationError
@@ -240,6 +240,10 @@ class CdsProtein:
     ``feature_hash_parts`` (a crop's cut location), else
     ``feature_hash_parts``. It is ``None`` when the CDS's frame cannot be read;
     ``coding_frame_error`` then holds why (:func:`_protein_coding_location`).
+
+    ``source_frame`` is where the record's bases lie in the record it was cut from (its coordinate map,
+    :func:`gbdraw.core.record_metadata.record_source_frame`); ``None`` reads the record as its own source
+    (:attr:`frame`).
     """
 
     protein_id: str
@@ -288,6 +292,17 @@ class CdsProtein:
     window_of: str | None = None
     coding_parts: tuple[tuple[int, int, int | None], ...] | None = None
     coding_frame_error: str | None = None
+    source_frame: RecordSourceFrame | None = None
+
+    @property
+    def frame(self) -> RecordSourceFrame:
+        """``source_frame``, or the identity frame of a record that is its own source."""
+
+        if self.source_frame is not None:
+            return self.source_frame
+        if self.record_length is None:
+            raise ValueError(f"protein {self.protein_id!r} has neither a source frame nor a record length")
+        return RecordSourceFrame(1, 1, int(self.record_length))
 
     @property
     def arc(self) -> Arc:
@@ -356,6 +371,7 @@ class CdsProteinJson(_CdsProteinJsonRequired, total=False):
     window_of: str | None
     coding_parts: list[list[int | None]] | None
     coding_frame_error: str | None
+    source_frame: list[int] | None
 
 
 def cds_protein_json(protein: CdsProtein) -> CdsProteinJson:
@@ -380,6 +396,7 @@ def cds_protein_from_json(data: CdsProteinJson, *, sequence: str) -> CdsProtein:
 
     arc = data.get("origin_arc")
     coding_parts = data.get("coding_parts")
+    frame = data.get("source_frame")
     return CdsProtein(
         protein_id=data["protein_id"],
         record_index=data["record_index"],
@@ -427,6 +444,9 @@ def cds_protein_from_json(data: CdsProteinJson, *, sequence: str) -> CdsProtein:
         window_of=data.get("window_of"),
         coding_parts=None if coding_parts is None else _json_location_parts(coding_parts),
         coding_frame_error=data.get("coding_frame_error"),
+        source_frame=None if frame is None else RecordSourceFrame(
+            int(frame[0]), -1 if int(frame[1]) == -1 else 1, int(frame[2])
+        ),
     )
 
 
@@ -1093,6 +1113,7 @@ class _CdsProteinCandidate:
     coding_frame: int | None
     coding_parts: tuple[tuple[int, int, int | None], ...] | None
     coding_frame_error: str | None
+    source_frame: RecordSourceFrame
 
 
 LosatpRunner = Callable[[str, str], DataFrame]
@@ -1736,12 +1757,24 @@ def _search_frame_extent(protein: CdsProtein, record: SeqRecord) -> tuple[int, i
 
 
 def _reflected_protein(protein: CdsProtein, record_length: int) -> CdsProtein:
-    """``protein`` on the reverse complement of its record of ``record_length`` bases: its extent and strand there."""
+    """``protein`` on the reverse complement of its record of ``record_length`` bases: its extent, strand and
+    source frame there."""
 
     strand = -protein.strand if protein.strand in {-1, 1} else protein.strand
     return replace(
-        protein, start=record_length - int(protein.end), end=record_length - int(protein.start), strand=strand
+        protein,
+        start=record_length - int(protein.end),
+        end=record_length - int(protein.start),
+        strand=strand,
+        source_frame=reflected_source_frame(protein.source_frame, record_length),
     )
+
+
+def reflected_source_frame(frame: RecordSourceFrame | None, record_length: int) -> RecordSourceFrame:
+    """A protein's ``source_frame`` (``None``: its record is its own source) once its record of ``record_length``
+    bases is reverse complemented: the one reflection of a frame, which the Web's display map reads too."""
+
+    return (frame or RecordSourceFrame(1, 1, record_length)).reflected(record_length)
 
 
 def _protein_binding_metadata(
@@ -3574,8 +3607,7 @@ def _protein_coding_location(
     )
     if translated:
         return _ProteinCodingLocation(None if read_parts == source_parts else read_parts, frame, None)
-    source_length = int((record.annotations or {}).get("gbdraw_source_length") or len(record))
-    cut = _five_prime_offset(read_parts, source_parts, source_length)
+    cut = _five_prime_offset(read_parts, source_parts, record_source_frame(record).source_length)
     return _ProteinCodingLocation(None, (frame - 1 + cut) % 3 + 1, None)
 
 
@@ -3598,7 +3630,7 @@ def _read_cds_protein(
 
 
 def _parts_in_one_turn(
-    parts: tuple[tuple[int, int, int | None], ...], source_length: int | None
+    parts: tuple[tuple[int, int, int | None], ...], source_length: int
 ) -> tuple[CdsPart, ...]:
     """``parts`` as CDS parts inside ``0..source_length``: a part written past a circular record's end is cut at the
     origin into two parts in biological order. A part without a strand reads as plus, as Biopython extracts it."""
@@ -3606,9 +3638,9 @@ def _parts_in_one_turn(
     cut: list[CdsPart] = []
     for start, end, strand in parts:
         sign: Literal[1, -1] = -1 if strand == -1 else 1
-        if source_length is not None and start >= source_length:
+        if start >= source_length:
             start, end = start - source_length, end - source_length
-        if source_length is None or end <= source_length:
+        if end <= source_length:
             cut.append(CdsPart(start, end, sign))
             continue
         pieces = [CdsPart(start, source_length, sign), CdsPart(0, end - source_length, sign)]
@@ -3616,22 +3648,21 @@ def _parts_in_one_turn(
     return tuple(cut)
 
 
-def protein_hsp_side(
-    protein: CdsProtein, *, source_length: int | None, window: tuple[tuple[int, int], ...] | None = None
-) -> HspCdsSide | None:
+def protein_hsp_side(protein: CdsProtein) -> HspCdsSide | None:
     """``protein`` as one side of an HSP for :func:`gbdraw.analysis.protein_hsp_bands.hsp_bands`: the parts its
-    letters were read from inside one turn of a source of ``source_length`` bases (``None``: parts as written), its
-    frame and length, and the shown ``window`` in source coordinates. ``None`` when its frame cannot be read
+    letters were read from inside one turn of its source (:attr:`CdsProtein.frame`), its frame and length, and the
+    source intervals its record shows as the window. ``None`` when its frame cannot be read
     (``protein.coding_frame_error``)."""
 
     if protein.coding_frame is None:
         return None
     parts = protein.coding_parts if protein.coding_parts is not None else protein.feature_hash_parts
+    frame = protein.frame
     return HspCdsSide(
-        parts=_parts_in_one_turn(parts, source_length),
+        parts=_parts_in_one_turn(parts, frame.source_length),
         frame=protein.coding_frame,
         protein_length=protein.protein_length,
-        window=window,
+        window=frame.shown(int(cast(int, protein.record_length))),
     )
 
 
@@ -3763,6 +3794,7 @@ def extract_cds_proteins(
                     coding_frame=coding.frame,
                     coding_parts=coding.parts,
                     coding_frame_error=coding.frame_error,
+                    source_frame=record_source_frame(record),
                 )
             )
 
@@ -3819,6 +3851,7 @@ def extract_cds_proteins(
                 coding_frame=candidate.coding_frame,
                 coding_parts=candidate.coding_parts,
                 coding_frame_error=candidate.coding_frame_error,
+                source_frame=candidate.source_frame,
             )
             record_proteins.append(cds_protein)
             protein_map[protein_id] = cds_protein
@@ -6473,12 +6506,12 @@ def _log_whole_cds(protein: CdsProtein, reason: str, logged: set[str]) -> None:
 def _hsp_bands_or_whole(
     query: CdsProtein, subject: CdsProtein, hsp: _KeptHsp, logged: set[str]
 ) -> tuple[HspBand, ...] | None:
-    """The bands of ``hsp`` (:func:`hsp_bands` on whole records), or ``None`` when it is drawn over both whole CDSs:
+    """The bands of ``hsp`` in source coordinates (:func:`hsp_bands`), or ``None`` when it is drawn over both whole CDSs:
     a side whose frame cannot be read, or whose location does not hold its protein codon for codon. Each such CDS
     gets one INFO line. A BTOP that disagrees with the coordinates raises the mapper's error, naming the HSP."""
 
-    query_side = protein_hsp_side(query, source_length=query.record_length)
-    subject_side = protein_hsp_side(subject, source_length=subject.record_length)
+    query_side = protein_hsp_side(query)
+    subject_side = protein_hsp_side(subject)
     if query_side is None or subject_side is None:
         for protein, side in ((query, query_side), (subject, subject_side)):
             if side is None:
@@ -6506,14 +6539,22 @@ def _link_rows(
     row: dict[str, object], query: CdsProtein, subject: CdsProtein, hsp: _KeptHsp | None, logged: set[str]
 ) -> list[dict[str, object]]:
     """``row`` placed on the records: over both whole CDSs for a hit without an alignment, else one row per band of
-    the HSP, each with the HSP's values and its ordinals (``LOSATP_HSP_IDENTITY_COLUMNS``). Whole records: the
-    source frame of the bands is the frame the rows are read in."""
+    the HSP inside the shown source, each with the HSP's values and its ordinals (``LOSATP_HSP_IDENTITY_COLUMNS``)
+    and its ends moved from the source onto each record by the record's coordinate map (:attr:`CdsProtein.frame`)."""
 
     if hsp is None:
         return _whole_cds_rows(row, query, subject)
     bands = _hsp_bands_or_whole(query, subject, hsp, logged)
+    on_query, on_subject = query.frame.local_base, subject.frame.local_base
     pieces = _whole_cds_rows(row, query, subject) if bands is None else [
-        {**row, "qstart": band.qstart, "qend": band.qend, "sstart": band.sstart, "send": band.send} for band in bands
+        {
+            **row,
+            "qstart": on_query(band.qstart),
+            "qend": on_query(band.qend),
+            "sstart": on_subject(band.sstart),
+            "send": on_subject(band.send),
+        }
+        for band in bands
     ]
     return [
         {**piece, HSP_ORDINAL_COLUMN: hsp.ordinal, BAND_ORDINAL_COLUMN: band_ordinal}
@@ -7692,6 +7733,7 @@ __all__ = [
     "cds_protein_from_json",
     "cds_protein_json",
     "protein_hsp_side",
+    "reflected_source_frame",
     "LEGACY_PROTEIN_LOSAT_CACHE_SCHEMA",
     "LEGACY_PROTEIN_RAW_CANDIDATE_SCHEMA",
     "LOSAT_CACHE_SCHEMA",
