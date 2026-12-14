@@ -22,11 +22,12 @@ from gbdraw.features.colors import (
     TypeRuleUse,
     build_default_color_map,
     color_identity,
+    color_rule_row_id,
     feature_type_color,
-    is_type_color_value,
     legend_rule_use,
     other_feature_row_name,
     rule_color,
+    rule_selector_id,
     rule_use,
 )
 from gbdraw.svg.result_records import LEGEND_MERGED_ROW, result_base_attribute
@@ -717,15 +718,15 @@ LegendRule = tuple[str, str, str] | tuple[str, str, str, str, str]
 
 
 def rule_row_id(rule: LegendRule, drawn_type: str) -> LegendRowKey:
-    """THE id of the Legend row a rule draws for features of ``drawn_type``: ``rule:`` and the JSON of its selector
-    (feature type, qualifier, pattern), and ``@<type>`` for a rule for every type in the type color value, which draws
-    a row per type. It never depends on the caption, the color or the other rules (the Web's twin: ``ruleRowId``)."""
+    """The id of the Legend row a rule draws for features of ``drawn_type`` (``color_rule_row_id`` of its selector
+    id, ``rule_selector_id``): ``rule:`` and the JSON of its trimmed selector (feature type, qualifier, pattern), and
+    ``@<type>`` for a rule for every type in the type color value, which draws a row per type. It never depends on the
+    caption, the color or the other rules (the Web's twin: ``ruleRowId``)."""
 
     feature_type, _caption, color, *selector = rule
     qualifier, pattern = (selector + ["", ""])[:2]
-    key = "rule:" + json.dumps([str(feature_type).strip(), str(qualifier).strip(), str(pattern).strip()],
-                               ensure_ascii=False, separators=(",", ":"))
-    return LegendRowKey(f"{key}@{drawn_type}" if feature_type == "*" and is_type_color_value(color) else key)
+    return LegendRowKey(color_rule_row_id(rule_selector_id(feature_type, qualifier, pattern), feature_type, color,
+                                          drawn_type))
 
 
 class LegendRuleRow(NamedTuple):
@@ -750,7 +751,9 @@ class FeatureLegendRows:
     and ``default_types`` are what ``legend_rule_use`` reads of the drawn
     features (``used`` None: every captioned rule counts as used, for callers
     that do not read the features). A rule is used for a type when features of
-    that type take it (OV-3465), the same for explicit and ``*`` rules.
+    that type take it (OV-3465), the same for explicit and ``*`` rules, by its
+    row id: a rule no feature takes draws no row beside one of its caption and
+    color that features take (D-44).
     ``palette`` holds the type colors (``feature_type_color``), in which a rule
     of ``TYPE_COLOR_VALUE`` draws each type (``rule_color``); such a rule
     without a caption draws its features as features of no rule (``rule_use``).
@@ -767,13 +770,14 @@ class FeatureLegendRows:
 
     @classmethod
     def of(
-        cls, rules: Iterable[LegendRule], drawn: Sequence[tuple[str, RuleUse | None]], palette: Mapping[str, str]
+        cls, rules: Iterable[LegendRule], drawn: Sequence[tuple[str, LegendRule | None]], palette: Mapping[str, str]
     ) -> FeatureLegendRows:
-        """The rows of the drawn features, each given by its type and the rule it takes, as written (None: no
-        rule)."""
+        """The rows of the drawn features, each given by its type and the rule it takes, as written with its
+        selector (None: no rule)."""
 
         used, default_types = legend_rule_use(
-            (feature_type, None if winner is None else rule_use(feature_type, *winner, palette))
+            (feature_type, None if winner is None else rule_use(feature_type, winner[1], winner[2], palette),
+             None if winner is None else rule_row_id(winner, feature_type))
             for feature_type, winner in drawn
         )
         return cls(
@@ -796,7 +800,7 @@ class FeatureLegendRows:
         ]
 
     def _drawn(self, feature_type: str, rule: LegendRuleRow) -> bool:
-        return self.used is None or (feature_type, rule.caption, rule.fill) in self.used
+        return self.used is None or (feature_type, rule.key) in self.used
 
     def rules_draw(self, feature_type: str) -> bool:
         """Whether features of the type take a captioned rule of the type: its features of no rule then form an
@@ -818,7 +822,7 @@ class FeatureLegendRows:
             return _other_feature_legend_key(feature_type) if feature_type in self.default_types else None
         return _key_of_name(feature_type)
 
-    def row_of(self, feature_type: str, winner: RuleUse | None) -> LegendRowKey | RuleUse | None:
+    def row_of(self, feature_type: str, winner: LegendRule | None) -> LegendRowKey | RuleUse | None:
         """The row a feature of the type is in, by the rule it takes, as written
         (None: no rule): a captioned rule's row, as (caption, the fill it draws
         the type in); else its type's row or its "other" row, also for
@@ -826,7 +830,7 @@ class FeatureLegendRows:
         for another uncaptioned rule once captioned rules of the type are used.
         A feature that is not drawn gets the row it would join."""
 
-        use = None if winner is None else rule_use(feature_type, *winner, self.palette)
+        use = None if winner is None else rule_use(feature_type, winner[1], winner[2], self.palette)
         if use is not None and use[0].strip():
             return use
         if not self.rules_draw(feature_type):
@@ -900,8 +904,8 @@ def prepare_legend_table(
 
     Args:
         comparison: The pairwise identity gradient; ``None`` without comparisons.
-        used_color_rules: Optional set of (feature type, caption, color) tuples
-            that features of that type actually took (``legend_rule_use``). If
+        used_color_rules: Optional set of (feature type, rule row id) tuples
+            of the rules features of that type actually took (``legend_rule_use``). If
             provided, only these rules will be included in the legend. If None, all rules for present feature types
             will be included (legacy behavior).
         default_used_features: Optional set of feature types that fell back to

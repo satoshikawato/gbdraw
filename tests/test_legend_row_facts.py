@@ -463,8 +463,8 @@ def test_generated_legend_rows_are_the_rows_the_web_reads_from_their_keys(case):
     )
     fills = _generated_legend_rows(
         FeatureLegendRows(
-            tuple((feature_type, caption, color) for feature_type, rows in case["feature_specific_colors"].items()
-                  for caption, color in rows),
+            tuple((feature_type, *rule) for feature_type, rows in case["feature_specific_colors"].items()
+                  for rule in rows),
             tuple(case["features_present"]),
             frozenset(tuple(row) for row in case["used_color_rules"]),
             frozenset(case["default_used_features"]),
@@ -499,7 +499,7 @@ def test_each_drawn_feature_is_in_a_row_generate_draws(case):
     """The one owner of the feature rows answers the vector the Web's twin answers (featureLegendRows), and
     Generate's rows are the rows of the drawn features: each feature's row is drawn, and each drawn row has one."""
     rules = [tuple(rule) for rule in case["rules"]]
-    drawn = [(feature_type, None if winner is None else rules[winner][1:3]) for feature_type, winner in case["drawn"]]
+    drawn = [(feature_type, None if winner is None else rules[winner]) for feature_type, winner in case["drawn"]]
     rows = FeatureLegendRows.of(rules, drawn, case["palette"])
 
     def answer(row):

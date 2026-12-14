@@ -172,7 +172,9 @@
         "gbdraw/legend/table.py:FeatureLegendRows",
         "gbdraw/legend/table.py:prepare_legend_table",
         "gbdraw/legend/table.py:LegendTable",
-        "gbdraw/legend/table.py:rule_row_id"
+        "gbdraw/legend/table.py:rule_row_id",
+        "gbdraw/features/colors.py:rule_selector_id",
+        "gbdraw/features/colors.py:color_rule_row_id"
       ],
       "jsOwner": [
         "gbdraw/web/js/services/track-legend-rows.js:trackLegendRows",

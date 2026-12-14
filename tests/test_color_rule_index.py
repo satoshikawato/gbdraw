@@ -84,7 +84,7 @@ def test_hash_rules_test_only_the_rules_a_feature_can_match():
         )}}
         for value in hashes:
             feature = SimpleNamespace(type="CDS", qualifiers={})
-            colors = [color for color, _, _ in iter_specific_color_rules(
+            colors = [color for color, *_ in iter_specific_color_rules(
                 feature, color_map, selector={"hash": value.upper()}, instance=None)]
             assert colors == [str(hashes.index(value)), str(count + hashes.index(value))]
         assert searches[0] == 2 * count
@@ -96,6 +96,6 @@ def test_a_short_list_and_a_non_ascii_value_test_every_rule():
     rules = ColorRuleList([(_CountingPattern(f"^{letter}$", searches), letter, "")
                            for letter in string.ascii_letters[:40]])
     feature = SimpleNamespace(type="CDS", qualifiers={})
-    assert [color for color, _, _ in iter_specific_color_rules(
+    assert [color for color, *_ in iter_specific_color_rules(
         feature, {"CDS": {"hash": rules}}, selector={"hash": "K"}, instance=None)] == ["k", "K"]
     assert searches[0] == 40

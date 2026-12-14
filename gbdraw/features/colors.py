@@ -1,6 +1,7 @@
 #!/usr/bin/env python
 # coding: utf-8
 
+import json
 import re
 from typing import Any, Iterable, Mapping, Optional, Tuple, cast
 
@@ -11,16 +12,23 @@ from gbdraw.core.color import normalize_hex_color
 from gbdraw.exceptions import ValidationError
 
 from .ids import compute_feature_hash as compute_feature_hash
-from .selector_values import ColorRuleList, feature_matches_specific_color_rule, find_specific_color_rule
+from .selector_values import (
+    ColorRuleList,
+    feature_matches_specific_color_rule,
+    find_specific_color_rule,
+    iter_specific_color_rules,
+)
 
 
 def build_specific_color_rules(color_table: Optional[DataFrame]) -> dict[str, dict[str, ColorRuleList]]:
     """Compile the rows of a color table into feature_type -> qualifier -> rules.
 
-    Each rule is ``(pattern, color, caption)``; patterns match case-insensitively.
+    Each rule is ``(pattern, color, caption, selector id)``; patterns match case-insensitively. The selector id
+    (``rule_selector_id``) is what the Legend keys the rule's row by (``color_rule_row_id``), so the features that
+    take the rule name its row and no other rule's (D-44).
     """
 
-    rows: dict[str, dict[str, list[tuple[re.Pattern[str], str, str]]]] = {}
+    rows: dict[str, dict[str, list[tuple[re.Pattern[str], str, str, str]]]] = {}
     if isinstance(color_table, DataFrame) and not color_table.empty:
         for row in color_table.itertuples(index=False):
             pattern = re.compile(row.value, re.IGNORECASE)
@@ -28,7 +36,9 @@ def build_specific_color_rules(color_table: Optional[DataFrame]) -> dict[str, di
             rule_list = qualifier_rules.setdefault(row.qualifier_key, [])
             # Include caption for legend tracking
             caption = getattr(row, 'caption', '') or ''
-            rule_list.append((pattern, row.color, caption))
+            rule_list.append(
+                (pattern, row.color, caption, rule_selector_id(row.feature_type, row.qualifier_key, row.value))
+            )
     return {
         feature_type: {key: ColorRuleList(rule_list) for key, rule_list in qualifier_rules.items()}
         for feature_type, qualifier_rules in rows.items()
@@ -78,6 +88,23 @@ def is_type_color_value(color: object) -> bool:
     return isinstance(color, str) and color.strip().lower() == TYPE_COLOR_VALUE
 
 
+def rule_selector_id(feature_type: object, qualifier: object, pattern: object) -> str:
+    """The id of a color rule's selector: ``rule:`` and the JSON of its feature type, qualifier and pattern, each
+    trimmed; never its caption or color."""
+
+    fields = [str(field).strip() for field in (feature_type, qualifier, pattern)]
+    return "rule:" + json.dumps(fields, ensure_ascii=False, separators=(",", ":"))
+
+
+def color_rule_row_id(selector_id: str, feature_type: object, color: object, drawn_type: str) -> str:
+    """THE id of the Legend row a rule of ``selector_id`` (``rule_selector_id``), written for ``feature_type`` in
+    ``color``, draws for features of ``drawn_type``: its selector id, and ``@<type>`` for a rule for every type in
+    the type color value, which draws a row per type. The Legend's rows (``rule_row_id``) and the rules the drawn
+    features take (``legend_rule_use``) read it; the Web's twin is ``ruleRowId``."""
+
+    return f"{selector_id}@{drawn_type}" if feature_type == "*" and is_type_color_value(color) else selector_id
+
+
 def rule_color(feature_type: str, color: str, palette: Mapping[str, str]) -> str:
     """The color a rule of ``color`` draws a feature of the type in: the type's
     color (``feature_type_color`` of ``palette``) for ``TYPE_COLOR_VALUE``, else
@@ -112,8 +139,8 @@ def other_feature_row_name(feature_type: str) -> str:
 # none) and its color.
 RuleUse = tuple[str, str]
 # A captioned rule a drawn feature takes, as a Legend counts it: the feature's
-# type, the caption and the color.
-TypeRuleUse = tuple[str, str, str]
+# type and the id of the rule's row for that type (``color_rule_row_id``; D-44).
+TypeRuleUse = tuple[str, str]
 
 
 def rule_use(feature_type: str, caption: Optional[str], color: str, palette: Mapping[str, str]) -> RuleUse | None:
@@ -151,14 +178,33 @@ def get_color_with_info(
         ``instance`` is the feature's instance (``ids.feature_instances``),
         which a `hash` rule may name; None for a feature without one.
     """
-    matched_rule = find_specific_color_rule(feature, color_map, record_id=record_id, instance=instance)
-    if matched_rule is not None:
-        use = rule_use(feature.type, matched_rule[1], matched_rule[0], default_color_map)
+    color, caption, _rule = _color_and_rule(
+        feature, color_map, default_color_map, record_id=record_id, instance=instance
+    )
+    return color, caption
+
+
+def _color_and_rule(
+    feature: SeqFeature,
+    color_map: Mapping[str, Any],
+    default_color_map: Mapping[str, str],
+    record_id: Optional[str],
+    *,
+    instance: Optional[str],
+) -> tuple[str, Optional[str], Optional[str]]:
+    """``get_color_with_info`` and the Legend row id of the captioned rule the feature takes for its type
+    (``color_rule_row_id``; None with no caption)."""
+
+    matched = next(iter_specific_color_rules(feature, color_map, record_id, instance=instance), None)
+    if matched is not None:
+        color, caption, _rank, selector_id, written_type = matched
+        use = rule_use(feature.type, caption, color, default_color_map)
         if use is not None:
-            return use[1], matched_rule[1]
+            row_id = color_rule_row_id(selector_id, written_type, color, feature.type) if use[0] else None
+            return use[1], caption, row_id
 
     # Fallback to default color if no specific rule matched
-    return feature_type_color(default_color_map, feature.type), None
+    return feature_type_color(default_color_map, feature.type), None, None
 
 
 def get_color(
@@ -181,28 +227,29 @@ def get_color(
 
 
 def legend_rule_use(
-    drawn: Iterable[tuple[str, Optional[RuleUse]]],
+    drawn: Iterable[tuple[str, Optional[RuleUse], Optional[str]]],
 ) -> tuple[set[TypeRuleUse], set[str]]:
     """Which color rules a Legend counts as used, per drawn type, from each drawn
-    feature's type and the rule it takes as ``rule_use`` reads it (None: no
-    rule, its type's color).
+    feature's type, the rule it takes as ``rule_use`` reads it (None: no
+    rule, its type's color) and that rule's row id for the type (``color_rule_row_id``).
 
     The one reading of the drawn features for the Legend (Generate's
     ``precompute_used_color_rules``, the Web's Legend order and the row of each
     feature, ``FeatureLegendRows``): the captioned rules features take, as
-    (type, caption, color), and the types of the features no rule colors. A
-    rule is used for a type only when features of that type take it, so a
-    type it colors none of keeps its own row (Legend contract 05A4-04 L-C3,
-    OV-3465). An uncaptioned rule names no row.
+    (type, row id), and the types of the features no rule colors. A rule is
+    used for a type only when features of that type take it, so a type it
+    colors none of keeps its own row (Legend contract 05A4-04 L-C3, OV-3465),
+    and a rule no feature takes is not used because another rule of its
+    caption and color is (D-44). An uncaptioned rule names no row.
     """
 
     used: set[TypeRuleUse] = set()
     default_types: set[str] = set()
-    for feature_type, winner in drawn:
+    for feature_type, winner, row_id in drawn:
         if winner is None:
             default_types.add(feature_type)
-        elif winner[0]:
-            used.add((feature_type, *winner))
+        elif winner[0] and row_id is not None:
+            used.add((feature_type, row_id))
     return used, default_types
 
 
@@ -230,7 +277,7 @@ def precompute_used_color_rules(
 
     Returns:
         (used_rules, default_used_features)
-        used_rules: Set of (feature type, caption, color) tuples for the captioned
+        used_rules: Set of (feature type, rule row id) tuples for the captioned
             rules features of that type take (``legend_rule_use``)
         default_used_features: Set of feature types that fell back to default color
     """
@@ -241,7 +288,7 @@ def precompute_used_color_rules(
     if isinstance(records, SeqRecord):
         records = [records]
 
-    drawn: list[tuple[str, RuleUse | None]] = []
+    drawn: list[tuple[str, RuleUse | None, str | None]] = []
     for index, record in enumerate(records):
         override_of = feature_override_lookup(
             record, record_features[index].overrides if record_features else None
@@ -259,10 +306,10 @@ def precompute_used_color_rules(
                 instance=instance,
             ):
                 continue
-            color, caption = get_color_with_info(
+            color, caption, row_id = _color_and_rule(
                 feature, color_map, default_color_map, record_id=record.id, instance=instance
             )
-            drawn.append((feature.type, None if caption is None else (caption, color)))
+            drawn.append((feature.type, None if caption is None else (caption, color), row_id))
     return legend_rule_use(drawn)
 
 
@@ -279,6 +326,8 @@ __all__ = [
     "build_default_color_map",
     "build_specific_color_rules",
     "color_identity",
+    "color_rule_row_id",
+    "rule_selector_id",
     "feature_type_color",
     "is_type_color_value",
     "other_feature_row_name",

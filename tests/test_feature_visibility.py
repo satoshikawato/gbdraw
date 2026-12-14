@@ -23,7 +23,13 @@ from gbdraw.api.record_planning import resolve_record_inputs
 from gbdraw.api.requests import LinearDiagramRequest
 from gbdraw.core.sequence import check_feature_presence
 from gbdraw.exceptions import InputFileError, ParseError, ValidationError
-from gbdraw.features.colors import build_default_color_map, compute_feature_hash, precompute_used_color_rules, preprocess_color_tables
+from gbdraw.features.colors import (
+    build_default_color_map,
+    compute_feature_hash,
+    precompute_used_color_rules,
+    preprocess_color_tables,
+    rule_selector_id,
+)
 from gbdraw.features.factory import create_feature_dict, create_feature_layers
 from gbdraw.features.visibility import (
     compile_feature_visibility_rules,
@@ -709,13 +715,13 @@ def test_gff_popup_catalog_lists_nested_features_once_in_source_order(tmp_path: 
         pytest.param("CDS", None, {"CDS": "#d3d3d3"}, id="L-C1-default-CDS"),
         pytest.param(
             "CDS", "^geneA$",
-            {"Specific A": "#b56576", "other proteins": "#d3d3d3"},
+            {rule_selector_id("CDS", "gene", "^geneA$"): "#b56576", "other proteins": "#d3d3d3"},
             id="L-C2-matched-CDS-and-remainder",
         ),
         pytest.param("CDS", "^absent$", {"CDS": "#d3d3d3"}, id="L-C3-unused-rule"),
         pytest.param(
             "gene", "^geneA$",
-            {"Specific A": "#b56576", "other genes": "#d3d3d3"},
+            {rule_selector_id("gene", "gene", "^geneA$"): "#b56576", "other genes": "#d3d3d3"},
             id="non-CDS-control",
         ),
     ],
@@ -745,13 +751,17 @@ def test_legend_partition_tracks_actual_rule_membership(
             [feature_type], used_color_rules=used, default_used_features=remainder,
             show_gc=False, show_skew=False, show_depth=False,
         )
-        return {caption: entry["fill"] for caption, entry in legend.items()}
+        return {key: entry["fill"] for key, entry in legend.items()}
 
     assert regenerate(rules) == expected
     # L-C4: removing the specific rule and regenerating restores the plain caption.
     assert regenerate(rules.iloc[0:0]) == {feature_type: "#d3d3d3"}
     # Restoring the rule recomputes the same semantic partition.
     assert regenerate(rules) == expected
+
+
+# The Legend row id of the rule "Gene A" of the two tests below (its selector id; caption and color are no part of it).
+GENE_A_ROW = rule_selector_id("gene", "hash", "^fgene1234$")
 
 
 def test_prepare_legend_table_falls_back_to_default_color_for_gene_other_entry() -> None:
@@ -767,14 +777,14 @@ def test_prepare_legend_table_falls_back_to_default_color_for_gene_other_entry()
         skew_config,
         feature_config,
         ["gene"],
-        used_color_rules={("gene", "Gene A", "#b56576")},
+        used_color_rules={("gene", GENE_A_ROW)},
         default_used_features={"gene"},
         show_gc=False,
         show_skew=False,
         show_depth=False,
     )
 
-    assert legend_table["Gene A"]["fill"] == "#b56576"
+    assert legend_table[GENE_A_ROW]["fill"] == "#b56576"
     assert legend_table["other genes"]["fill"] == "#d3d3d3"
 
 
@@ -791,14 +801,14 @@ def test_prepare_legend_table_skips_gene_other_entry_without_default_usage() -> 
         skew_config,
         feature_config,
         ["gene"],
-        used_color_rules={("gene", "Gene A", "#b56576")},
+        used_color_rules={("gene", GENE_A_ROW)},
         default_used_features=set(),
         show_gc=False,
         show_skew=False,
         show_depth=False,
     )
 
-    assert legend_table["Gene A"]["fill"] == "#b56576"
+    assert legend_table[GENE_A_ROW]["fill"] == "#b56576"
     assert "other genes" not in legend_table
 
 

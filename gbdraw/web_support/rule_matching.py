@@ -277,7 +277,7 @@ def _color_rule_ranks(item: _MatchFeature, color_rules: IndexedColorRules) -> di
     feature = SimpleNamespace(type=item["type"], qualifiers=item["qualifiers"])
     ranks: dict[int, int] = {}
     selector = item["selector"]
-    for color, _, rank in iter_specific_color_rules(feature, color_rules, item["record"],
+    for color, _, rank, _, _ in iter_specific_color_rules(feature, color_rules, item["record"],
                                                     selector=selector, instance=selector["instance"]):
         ranks.setdefault(int(color), rank)
     return ranks
@@ -521,27 +521,27 @@ def _legend_order(rules: Sequence[ColorRuleRow], features: Sequence[_MatchFeatur
     reads of the drawing: the drawn types in the order they first appear, the
     caption and color each drawn feature takes from its winning rule (none
     from an uncaptioned one), and the types of the drawn features no rule
-    colors. A rule row is the index of its first rule of its type, caption and
-    color with the type it is drawn for (``LegendOrderRuleRow``; a rule of
-    ``TYPE_COLOR_VALUE`` draws in that type's color, ``rule_color``). Rows of one name and one fill are one row, at the first, as
+    colors. A rule row is the index of the rule whose row it is, by the rule's
+    row id (``rule_row_id``: a rule no drawn feature takes is no row, D-44), with
+    the type it is drawn for (``LegendOrderRuleRow``; a rule of
+    ``TYPE_COLOR_VALUE`` draws in that type's color, ``rule_color``); rules of
+    one selector are one row, at the first. Rows of one name and one fill are one row, at the first, as
     the Legend table adds them: a rule named like a renderer row in its color
     is that row. `winners` are the rules of `rules` that color each feature of
     `features` (-1 for none), and `palette` the type colors."""
+    table = [(rule["feat"], rule["cap"], rule["color"], rule["qual"], rule["val"]) for rule in rules]
     rows = FeatureLegendRows.of(
-        [(rule["feat"], rule["cap"], rule["color"]) for rule in rules],
-        [(features[i]["type"], None if winners[i] < 0 else (rules[winners[i]]["cap"], rules[winners[i]]["color"]))
-         for i in drawn],
-        palette,
+        table, [(features[i]["type"], None if winners[i] < 0 else table[winners[i]]) for i in drawn], palette
     )
-    first: dict[tuple[str, str, str], int] = {}
-    for index, rule in enumerate(rules):
-        first.setdefault((rule["feat"], str(rule["cap"]), rule["color"]), index)
     renderer_type = {rows.type_row(feature_type): feature_type for feature_type in rows.present}
     order: dict[tuple[str, str], LegendOrderRuleRow | str] = {}
+    rule_rows: set[str] = set()
     for row in rows.rows():
         if isinstance(row, LegendRuleRow):
-            entry: LegendOrderRuleRow | str = LegendOrderRuleRow(
-                rule=first[(rules[row.rule]["feat"], str(row.caption), rules[row.rule]["color"])], type=row.feature_type)
+            if row.key in rule_rows:
+                continue
+            rule_rows.add(row.key)
+            entry: LegendOrderRuleRow | str = LegendOrderRuleRow(rule=row.rule, type=row.feature_type)
             name, fill = str(row.caption), row.fill
         else:
             entry, name, fill = row, row, feature_type_color(palette, renderer_type[row])

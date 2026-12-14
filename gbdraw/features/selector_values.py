@@ -275,10 +275,14 @@ def _iter_color_rule_sets(color_map: dict, feature_type: str):
         yield wildcard_rules
 
 
-def _unpack_color_rule(rule) -> tuple[Any, str, Optional[str]]:
+def _unpack_color_rule(rule) -> tuple[Any, str, Optional[str], str]:
+    """A compiled rule (``build_specific_color_rules``) as (pattern, color, caption, selector id); a rule compiled
+    without a caption or a selector id has none ("" for the id)."""
+    if len(rule) >= 4:
+        return rule[0], rule[1], rule[2], rule[3]
     if len(rule) >= 3:
-        return rule[0], rule[1], rule[2]
-    return rule[0], rule[1], None
+        return rule[0], rule[1], rule[2], ""
+    return rule[0], rule[1], None, ""
 
 
 # A rule list of one feature type and key with at least this many rules is
@@ -371,7 +375,7 @@ class _LiteralRuleIndex:
 
 
 class ColorRuleList(list):
-    """The `(pattern, color, caption)` rules of one feature type and key in
+    """The `(pattern, color, caption, selector id)` rules of one feature type and key in
     table order. A long list carries an index of its literal patterns, built
     with the color map, so a lookup does not test every rule."""
 
@@ -393,7 +397,9 @@ class ColorRuleList(list):
 
 
 def iter_specific_color_rules(feature, color_map, record_id=None, *, selector=None, instance):
-    """Yield matching rules and their stable renderer precedence rank.
+    """Yield matching rules and their stable renderer precedence rank, as (color, caption, rank, selector id, the
+    feature type the rule is written for: the feature's or ``*``); the Legend keys the rule's row by the last two
+    (``colors.color_rule_row_id``).
 
     A `hash` rule is searched in the feature's stable hash, which every feature
     with the same record ID, type, and location shares, and must match the
@@ -405,7 +411,9 @@ def iter_specific_color_rules(feature, color_map, record_id=None, *, selector=No
     qualifiers = get_feature_qualifiers(feature)
     keys = ["hash", "record_location", *qualifiers, "location"]
     for rules in _iter_color_rule_sets(color_map, feature_type):
-        offset = 0 if rules is color_map.get(feature_type) else len(keys)
+        own = rules is color_map.get(feature_type)
+        offset = 0 if own else len(keys)
+        written_type = feature_type if own else "*"
         for index, key in enumerate(keys):
             if key not in rules:
                 continue
@@ -425,9 +433,9 @@ def iter_specific_color_rules(feature, color_map, record_id=None, *, selector=No
             rule_list = rules[key]
             candidates = rule_list.candidates([*values, *whole]) if isinstance(rule_list, ColorRuleList) else rule_list
             for rule in candidates:
-                pattern, color, caption = _unpack_color_rule(rule)
+                pattern, color, caption, selector_id = _unpack_color_rule(rule)
                 if any(pattern.search(value) for value in values) or any(pattern.fullmatch(value) for value in whole):
-                    yield color, caption, offset + index
+                    yield color, caption, offset + index, selector_id, written_type
 
 
 def find_specific_color_rule(feature, color_map, record_id=None, *, selector=None, instance):

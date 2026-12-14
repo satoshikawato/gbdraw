@@ -255,7 +255,7 @@ export const savedFeatureColorEdits = (edits) => Object.fromEntries(Object.entri
  * The row a feature is in: a type's own row or its "other" row, by its key; a captioned rule's row, as the
  * caption and color of its rules (its key: `ruleRowId`); null
  * for none.
- * @typedef {PythonLegendKey | Pick<SpecificColorRule, 'cap' | 'color'> | null} FeatureLegendRow
+ * @typedef {PythonLegendKey | Pick<SpecificColorRule, 'cap' | 'color' | 'rowId'> | null} FeatureLegendRow
  */
 
 /**
@@ -267,8 +267,8 @@ export const savedFeatureColorEdits = (edits) => Object.fromEntries(Object.entri
  * @property {(type: string) => PythonLegendKey | null} typeRow The renderer's own row of a drawn type.
  * @property {(type: string, winner: SpecificRuleInput | null) => FeatureLegendRow} rowOf The row a feature of
  *   the type is in, by the rule it takes; a feature that is not drawn gets the row it would join.
- * @property {(rule: SpecificRuleInput) => boolean} drawsRow Whether the rules of a captioned rule's caption
- *   and color draw a row.
+ * @property {(rule: SpecificRuleInput) => boolean} drawsRow Whether a captioned rule draws a row: whether drawn
+ *   features take it, by its row id (`ruleRowId`; D-44).
  * @property {(key: string) => string | null} otherRowType The drawn type whose "other" row (a row the drawing
  *   names, of its features of no rule) `key` is; null when `key` is no such row.
  * @property {() => FeatureLegendRowEntry[]} rows THE order in which the Legend adds the feature rows: for each
@@ -340,7 +340,9 @@ export const drawsAsTypeColor = (rule) => {
 // draws: both answer tests/fixtures/legend_generated_rows.json (`feature_rows`).
 // A rule for every type (`*`) is read as the same rule written for each type
 // (OV-3460). The captioned rules the drawn features take, by the features'
-// type, caption and color, are used (Python's `legend_rule_use`; OV-3465): a
+// type and the rule's row id (`ruleRowId`), are used (Python's `legend_rule_use`;
+// OV-3465): a rule no feature takes draws no row beside a rule of its caption
+// and color that features take (D-44). A
 // type whose features take a captioned rule draws its "other" row for its
 // features of no rule, and no row for its features of an uncaptioned rule;
 // any other type draws its own row (Legend contract 05A4-04 L-C2, L-C3). A
@@ -355,10 +357,8 @@ export const drawsAsTypeColor = (rule) => {
  */
 export const featureLegendRows = (rules, drawn, palette) => {
   const table = rules.map((rule) => normalizeSpecificRule(rule));
-  /** @param {Pick<SpecificColorRule, 'cap' | 'color'>} rule */
-  const use = (rule) => JSON.stringify([rule.cap, rule.color]);
-  /** @param {string} type @param {Pick<SpecificColorRule, 'cap' | 'color'>} rule */
-  const typeUse = (type, rule) => JSON.stringify([type, rule.cap, rule.color]);
+  /** @param {string} type @param {SpecificColorRule} rule A rule resolved for the type (`useOf`), with its row id. */
+  const typeUse = (type, rule) => JSON.stringify([type, rule.rowId]);
   // A rule as the Legend reads a feature of the type that takes it: its
   // caption and the fill it draws the type in; null for an uncaptioned rule
   // of the type color value (Python's `rule_use`).
@@ -404,10 +404,8 @@ export const featureLegendRows = (rules, drawn, palette) => {
     },
     drawsRow: (rule) => {
       const normalized = normalizeSpecificRule(rule);
-      return Boolean(normalized.cap) && [...present].some((type) => {
-        const group = /** @type {Pick<SpecificColorRule, 'cap' | 'color'>} */ (useOf(type, normalized));
-        return used.has(typeUse(type, group)) && typeRules(type).some((each) => use(each) === use(group));
-      });
+      return Boolean(normalized.cap)
+        && [...present].some((type) => used.has(typeUse(type, /** @type {SpecificColorRule} */ (useOf(type, normalized)))));
     },
     otherRowType: (key) => [...present].find((type) => key !== type && typeRow(type) === key) ?? null,
     rows: () => {

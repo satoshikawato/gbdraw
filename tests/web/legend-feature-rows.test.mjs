@@ -4,7 +4,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { TYPE_COLOR_VALUE } from '../../gbdraw/web/js/contracts/schema.generated.js';
 import { sameLegendLine } from '../../gbdraw/web/js/services/legend-row-names.js';
 import { recordRuleMatches, ruleKey } from '../../gbdraw/web/js/services/rule-matchers.js';
 import {
@@ -33,14 +32,13 @@ test('each drawn feature is in the row Python draws for it', () => {
       ([, , , qual, val]) => qual === rule.qual && val === rule.val);
     assert.deepEqual(rows.rows().map((row) => (typeof row === 'string' ? row : ruleIndex(row))), order, `${name}: row order`);
     assert.deepEqual(rows.rows().map((row) => (typeof row === 'string' ? row : row.rowId)), ids, `${name}: row ids`);
-    // A captioned rule draws a row exactly when a drawn feature is in it, in a fill the rule draws a drawn type in
-    // (the type color value: each type's own color).
-    const drawnRows = new Set(uses.map(({ type, winner }) => JSON.stringify(answer(rows.rowOf(type, winner)))));
+    // A captioned rule draws a row exactly when a drawn feature is in its row, by the row's id for a drawn type
+    // (D-44: not when only another rule of its caption and color is taken).
+    const drawnRowIds = new Set(uses.map(({ type, winner }) => rows.rowOf(type, winner))
+      .flatMap((row) => (row && typeof row === 'object' && typeof row.rowId === 'string' ? [row.rowId] : [])));
     for (const rule of table.filter((each) => each.cap)) {
-      const fills = rule.color.toLowerCase() === TYPE_COLOR_VALUE
-        ? rows.present.filter((type) => rule.feat === '*' || rule.feat === type).map((type) => palette[type] ?? palette.default)
-        : [rule.color];
-      assert.equal(rows.drawsRow(rule), fills.some((fill) => drawnRows.has(JSON.stringify([rule.cap, fill]))), `${name}: ${rule.cap}`);
+      const types = rows.present.filter((type) => rule.feat === '*' || rule.feat === type);
+      assert.equal(rows.drawsRow(rule), types.some((type) => drawnRowIds.has(ruleRowId(rule, type))), `${name}: ${rule.val}`);
     }
   }
 });

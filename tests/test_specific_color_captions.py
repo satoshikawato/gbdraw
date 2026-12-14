@@ -279,7 +279,7 @@ def test_rule_caption_equal_to_a_default_type_with_the_same_color_shares_one_row
         numeric,
         feature_config,
         ["tRNA", "rRNA"],
-        used_color_rules={("tRNA", "rRNA", "#71ee7d")},
+        used_color_rules={("tRNA", rule_key("tRNA", "product", ".*"))},
         default_used_features={"rRNA"},
         show_gc=False,
         show_skew=False,
@@ -614,7 +614,7 @@ def test_rule_captioned_like_a_comparison_legend_row_keeps_its_own_row(caption: 
     table = prepare_legend_table(
         numeric, numeric, features, ["CDS"],
         comparison=ComparisonLegendSource.of(SimpleNamespace(min_color="#ffffff", max_color="#000000", identity_domain=identity_color_domain(0, None))),
-        used_color_rules={("CDS", caption, "#ff0000")},
+        used_color_rules={("CDS", rule_key("CDS", "locus_tag", "FL1"))},
         show_gc=False, show_skew=False, show_depth=False,
         pairwise_identity_legend=legend,
     )
@@ -709,8 +709,8 @@ def test_the_color_table_domain_holds_palette_and_default_colors_do_not(tmp_path
 def test_a_palette_rule_for_every_type_draws_a_row_in_each_type_color():
     from gbdraw.legend.table import FeatureLegendRows
 
-    rows = FeatureLegendRows.of([("*", "Ribosomal", "palette")], [("rRNA", ("Ribosomal", "palette")),
-                                                                 ("CDS", ("Ribosomal", "palette"))],
+    rule = ("*", "Ribosomal", "palette")
+    rows = FeatureLegendRows.of([rule], [("rRNA", rule), ("CDS", rule)],
                                 {"rRNA": "#71ee7d", "CDS": "#54bcf8", "default": "#d3d3d3"})
     # One row per drawn type, each keyed by the rule's selector and its type (rule_row_id).
     assert [
