@@ -9,7 +9,7 @@
 import { displayedLegendRowColors, editLegendRow, LIVE_EDIT_DOMAINS, namedLegendCaption } from '../candidate-render.js';
 import { draftLegendRows } from '../../services/legend-draft-rows.js';
 import { reportRuleRunFailure } from '../rule-matching.js';
-import { ruleMatcher, ruleMatchesFeature } from '../../services/rule-matchers.js';
+import { isHashSpecificRule, ruleMatcher, ruleMatchesFeature } from '../../services/rule-matchers.js';
 import { appliedFeatureColorOf, appliedFeatureColors, appliedRuleFill, isTypeColorValue, resolveColorToHex } from '../../utils/color-utils.js';
 import { TYPE_COLOR_VALUE } from '../../contracts/schema.generated.js';
 import { getFeatureColorRuleHash, getFeatureHashCandidates } from '../../services/feature-utils.js';
@@ -366,8 +366,6 @@ const WITHOUT_HISTORY = (_label, fn) => fn();
 const normalizeColor = (value) => String(value || '').trim().toLowerCase();
 /** @param {unknown} left @param {unknown} right */
 const colorsMatch = (left, right) => normalizeColor(left) === normalizeColor(right);
-/** @param {ColorRule | null | undefined} rule */
-const isHashSpecificRule = (rule) => String(rule?.qual || '').toLowerCase() === 'hash';
 /** @param {Readonly<Record<string, unknown>> | null | undefined} object @param {string} key */
 const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object || {}, key);
 

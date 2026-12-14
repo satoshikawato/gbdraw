@@ -3,14 +3,15 @@
 /** @import { LegendRow } from '../../services/drawing/paint.js' */
 /** @import { PythonLegendKey } from '../../services/legend-svg.js' */
 /** @import { FeatureLegendRows, RuleLegendIntent, RuleRowColor, SpecificColorRule, SpecificRuleBuild, SpecificRuleInput } from '../../services/specific-color-rules.js' */
-/** @import { AskChoice, NoticeRequest, ShowNotice } from '../app-messages.js' */
+/** @import { AskChoice, ChoiceRequest, NoticeRequest, ShowNotice } from '../app-messages.js' */
+/** @import { UnseenRule } from '../../services/rule-matchers.js' */
 import { createSpecificRulePatternDrafts } from './pattern-drafts.js';
 import { untilIdle } from './label-actions.js';
-import { msg, t } from '../../utils/i18n.js';
+import { msg, t, tn } from '../../utils/i18n.js';
 import { normalizeUserFacingError } from '../../utils/error-normalization.js';
 import { joinedLegendRow, runWhenPrepared, synthesizedRuleTable } from '../rule-matching.js';
 import { settleCommittedField } from '../committed-value.js';
-import { ruleMatcher, ruleMatchesFeature } from '../../services/rule-matchers.js';
+import { isHashSpecificRule, ruleMatcher, ruleMatchesFeature, unseenRule } from '../../services/rule-matchers.js';
 import { appliedFeatureColorOf, appliedFeatureColors, isTypeColorValue, resolveColorToHex } from '../../utils/color-utils.js';
 import { isCardRow, serializeSpecificRules, withoutImportedRows } from '../../services/file-imports.js';
 import { formatFeatureRange, getFeatureColorRuleHash } from '../../services/feature-utils.js';
@@ -186,6 +187,85 @@ const buildOnPreparedMatches = async (prepared, build, drawnFeatures, legendRows
     throw error;
   }
 };
+
+/**
+ * A rule table write that asks when its rule colors no drawn feature (OV-4245).
+ * @typedef {'add' | 'edit' | 'move'} UnseenRuleWrite
+ */
+/** @type {Readonly<Record<UnseenRuleWrite, string>>} The choice that writes anyway, per write. */
+const UNSEEN_RULE_ANYWAY = Object.freeze({
+  add: msg('Add the rule anyway'), edit: msg('Apply the edit anyway'), move: msg('Move the rule anyway')
+});
+/** @param {Partial<SpecificColorRule>} rule A rule's name: its Legend name, else its pattern. */
+const ruleName = (rule) => String(rule.cap || rule.val || '');
+// Color Rule Not Shown (OV-4245, Owner D-429 2026-12-14): why the rule colors no drawn feature, one line per reason,
+// and the choices. Reset is offered for the features whose own color wins over the rule.
+/**
+ * @param {UnseenRule<Partial<SpecificColorRule>>} unseen
+ * @param {Partial<SpecificColorRule>} rule
+ * @param {UnseenRuleWrite} write
+ * @returns {ChoiceRequest}
+ */
+const unseenRuleQuestion = (unseen, rule, write) => {
+  const { ownColored, otherRules } = unseen;
+  const colored = otherRules.reduce((sum, { count }) => sum + count, 0);
+  const otherLine = otherRules.length === 1
+    ? tn(colored, '{count} feature is colored first by the rule "{other}".', '{count} features are colored first by the rule "{other}".',
+      { other: ruleName(otherRules[0].rule) })
+    : t('{count} features are colored first by other rules.', { count: colored });
+  return {
+    title: t('Color Rule Not Shown'),
+    description: t('The rule "{name}" colors no drawn feature:', { name: ruleName(rule) }),
+    items: [
+      ownColored ? tn(ownColored, '{count} feature has its own color, which wins over every color rule.',
+        '{count} features have their own colors, which win over every color rule.') : '',
+      colored ? otherLine : '',
+      unseen.noMatch ? t('No drawn feature matches it.') : ''
+    ].filter(Boolean),
+    actions: [
+      ...(ownColored ? [{ id: 'reset', tone: /** @type {const} */ ('primary'),
+        label: tn(ownColored, 'Reset its own color ({count})', 'Reset their own colors ({count})'),
+        detail: tn(ownColored, 'This rule then colors it.', 'This rule then colors them.') }] : []),
+      { id: 'anyway', label: t(UNSEEN_RULE_ANYWAY[write]), detail: t('Nothing changes now.') }
+    ]
+  };
+};
+
+/**
+ * What a write that asks when its rule is not shown reads (`askingWhenUnseen`).
+ * @typedef {object} UnseenRulePorts
+ * @property {AskChoice} askChoice The root's choice dialog.
+ * @property {(rules: readonly Partial<SpecificColorRule>[]) => Promise<import('../rule-matching.js').RuleCandidate | null>} prepareRules
+ *   The rule table as the commit prepares it: its rows as `normalizeSpecificRule` writes them, with their matches.
+ * @property {() => number} shownResults How many Results the drawing shows.
+ */
+// OV-4245 (Owner D-429, 2026-12-14): a rule write's `build`, asking first when the rule it names (`row`: added or
+// moved, in the next table; edited, the row of the current table it revises) would color no drawn feature, as
+// Generate draws the next table (`unseenRule`). The next table is prepared here, the request its commit sends
+// anyway, so the commit finds it prepared. Reset writes the table without the own color rows of the features the
+// rule would color; Cancel writes nothing. The answer is kept, so a build again (a stale write, Retry) does not ask
+// again. Only while one Result is shown: with none nothing is drawn, and a batch's other Results are not read.
+/** @param {UnseenRulePorts} ports */
+const askingWhenUnseen = ({ askChoice, prepareRules, shownResults }) => (
+  /** @type {(build: SpecificRuleBuild, row: SpecificColorRule, write: UnseenRuleWrite) => SpecificRuleBuild} */
+  (build, row, write) => {
+    /** @type {string | null} */
+    let answer = null;
+    return async (current, revise, drawnFeatures, legendRows) => {
+      const next = await build(current, revise, drawnFeatures, legendRows);
+      if (!Array.isArray(next) || answer === 'anyway' || shownResults() !== 1) return next;
+      const candidate = await prepareRules(next);
+      if (!candidate) return next;
+      const at = next.includes(row) ? next.indexOf(row) : current.indexOf(row);
+      const rule = candidate.rules[at];
+      const unseen = unseenRule({ rules: candidate.rules, rule }, current.includes(row) ? { rules: current, rule: row } : null,
+        drawnFeatures());
+      if (!unseen) return next;
+      answer ??= await askChoice(unseenRuleQuestion(unseen, rule, write));
+      const reset = new Set(answer === 'reset' ? unseen.ownColorRows.map((own) => candidate.rules.indexOf(own)) : []);
+      return answer === 'cancel' ? null : next.filter((_, index) => !reset.has(index));
+    };
+  });
 
 /** @param {unknown} caption A row whose key is its caption. */
 const captionKey = (caption) => /** @type {PythonLegendKey} */ (String(caption || '').trim());
@@ -634,6 +714,7 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
    * @param {Parameters<import('../rule-matching.js').RulePreparation['prepareCandidate']>[1]} [options]
    */
   const prepareRules = (rules, options) => prepareRuleCandidate(rules, options);
+  const askWhenUnseen = askingWhenUnseen({ askChoice, prepareRules, shownResults: () => state.results.value.length });
   // Runs `commit` once the color rule matches of `rules` are prepared; a
   // prepared table answers at once, so the commit runs in the caller's tick.
   // Rules Python must still match wait for the automatic rerender in flight:
@@ -1044,7 +1125,7 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
       color: String(newSpecRule.color || '#000000'),
       cap: String(newSpecRule.cap || '')
     };
-    return commitPrepared(drawing, (current) => [...current, rule], msg('Add specific color rule'), () => {
+    return commitPrepared(drawing, askWhenUnseen((current) => [...current, rule], rule, 'add'), msg('Add specific color rule'), () => {
       if (newSpecRule.val === rule.val) newSpecRule.val = '';
     }, document.querySelector?.('[data-new-specific-rule-pattern]'));
   };
@@ -1292,12 +1373,12 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
   /** @param {ColorFeature} feat */
   const findMatchingRegexRule = (feat) => {
     const drawing = state.activeDrawing();
-    return ruleMatcher(drawing.manualSpecificRules.filter((/** @type {SpecificColorRule} */ rule) => rule.qual !== 'hash')).first(feat);
+    return ruleMatcher(drawing.manualSpecificRules.filter((/** @type {SpecificColorRule} */ rule) => !isHashSpecificRule(rule))).first(feat);
   };
 
   /** @param {Partial<SpecificColorRule> | null | undefined} rule */
   const countFeaturesMatchingRule = (rule) => {
-    if (!rule || String(rule.qual || '').toLowerCase() === 'hash') return 0;
+    if (!rule || isHashSpecificRule(rule)) return 0;
 
     let count = 0;
     for (const feat of extractedFeatures.value) {
@@ -1349,7 +1430,7 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
     if (!targetCaption) return null;
 
     for (const rule of drawing.manualSpecificRules) {
-      if (captionMatches(rule.cap, targetCaption) && String(rule.qual || '').toLowerCase() === 'hash') {
+      if (captionMatches(rule.cap, targetCaption) && isHashSpecificRule(rule)) {
         return { rule, color: rule.color };
       }
     }

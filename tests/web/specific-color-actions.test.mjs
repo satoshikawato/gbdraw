@@ -1750,9 +1750,12 @@ const ruleEdits={
   move:{run:s=>s.actions.moveSpecificRuleUp(1),label:'Move specific color rule',table:['zz #778899 ','b #445566 ']},
   remove:{run:s=>s.actions.removeSpecificRule(0),label:'Remove specific color rule',table:['zz #778899 ']}
 };
+// The second rule is shadowed by an earlier one of its pattern, which colors its feature: it asks, and is added
+// anyway (OV-4245).
+const ADD_ANYWAY = { askChoice: async () => 'anyway' };
 for (const second of ['a', 'b']) {
   test(`a second Add while the first is pending adds both rules, one History step each (OV-445, pattern ${second})`, () => withDocument(async () => {
-    const {s,held,table}=queuedRuleWrites();
+    const {s,held,table}=queuedRuleWrites(ADD_ANYWAY);
     const [first,release]=await held(s.actions.addSpecificRule());
     s.state.newSpecRule.val=second;
     const next=s.actions.addSpecificRule();
@@ -1767,7 +1770,9 @@ for (const second of ['a', 'b']) {
 // at the answer, so it also applies to the table an earlier Add wrote.
 test('an Add that asks about a slow pattern applies after a pending Add, to the table with its rule', () => withDocument(async () => {
   let answer;
-  const {s,held,table}=queuedRuleWrites({askChoice:()=>new Promise(resolve=>{answer=resolve;})});
+  // The Add's rule is shadowed by the pending one (OV-4245): it is added anyway.
+  const {s,held,table}=queuedRuleWrites({askChoice:(request)=>(request.title==='Color Rule Not Shown'
+    ? ADD_ANYWAY.askChoice() : new Promise(resolve=>{answer=resolve;}))});
   const [first,release]=await held(s.actions.addSpecificRule());
   s.state.newSpecRule.val='(a+)+';
   const asked=s.actions.addSpecificRule();
@@ -2995,4 +3000,110 @@ for (const [name, target] of [
   assert.deepEqual(live(), { listed: ['tRNA', 'rRNA', 'CDS'], edited: false, rowOrder: null }, 'Undo gives back the default order');
   await s.history.redo();
   assert.deepEqual(live(), placed, 'Redo gives back the split row after its target, recorded as the user\'s order');
+}));
+
+// OV-4245 (Owner D-429, 2026-12-14): an Add whose rule would color no drawn
+// feature asks first (Color Rule Not Shown), through the root's choice dialog
+// and the real History manager. Feature a has its own color ("This feature
+// only": a `hash` row naming its instance), here twice.
+const OWN_A = { feat: 'CDS', qual: 'hash', val: '^a@record-1$', color: '#ff0000', cap: '' };
+const OWN_A_AGAIN = { ...OWN_A, val: 'a@record-1', color: '#00ff00' };
+/** @param {string[]} answers The dialog's answers, in order; Cancel once they run out. */
+const unseenAdd = (answers = [], { evaluate = evaluatePythonRules, rules = [OWN_A, OWN_A_AGAIN], ...options } = {}) => {
+  /** @type {import('../../gbdraw/web/js/app/app-messages.js').ChoiceRequest[]} */
+  const asked = [];
+  /** @param {Record<string, any>} state */
+  const sides = (state) => ({
+    build: () => structuredClone({ rules: state.manualSpecificRules }),
+    apply: ({ rules: restored }) => { state.manualSpecificRules.splice(0, Infinity, ...structuredClone(restored)); }
+  });
+  const s = setup(evaluate, { askChoice: async (request) => { asked.push(request); return answers.shift() ?? 'cancel'; },
+    createHistory: (state) => {
+      const { build, apply } = sides(state);
+      return createHistoryManager({ buildIntent: build, applyIntent: apply, buildCheckpoint: build, applyCheckpoint: apply });
+    }, ...options });
+  s.state.errorLog = { value: null };
+  s.state.manualSpecificRules.push(...structuredClone(rules));
+  /** @param {string} val @param {string} [qual] */
+  const add = async (val, qual = 'gene') => {
+    Object.assign(s.state.newSpecRule, { qual, val, cap: 'Shared' });
+    await s.history.initializeIntentBaseline();
+    return s.actions.addSpecificRule();
+  };
+  const table = () => s.state.manualSpecificRules.map((rule) => `${rule.qual} ${rule.val}`);
+  const steps = () => [s.history.getUndoCount(), s.history.stackEntries('undo').at(-1)?.label];
+  const question = (request = asked.at(-1)) => request && [request.title, request.description, request.items,
+    request.actions.map(({ id, label, detail, tone }) => [id, label, detail, tone])];
+  return { s, asked, add, table, steps, question };
+};
+const OWN_COLOR_QUESTION = ['Color Rule Not Shown', 'The rule "Shared" colors no drawn feature:',
+  ['1 feature has its own color, which wins over every color rule.'],
+  [['reset', 'Reset its own color (1)', 'This rule then colors it.', 'primary'], ['anyway', 'Add the rule anyway', 'Nothing changes now.', undefined]]];
+const OWN_ROWS = ['hash ^a@record-1$', 'hash a@record-1'];
+test('an Add over features with their own colors asks; Cancel writes nothing and keeps the form (OV-4245)', () => withDocument(async () => {
+  const u = unseenAdd(['cancel']);
+  assert.equal(await u.add('^a$'), false);
+  assert.deepEqual(u.question(), OWN_COLOR_QUESTION);
+  assert.deepEqual([u.table(), u.steps()[0], u.s.state.newSpecRule.val], [OWN_ROWS, 0, '^a$']);
+}));
+test('Add the rule anyway writes the rule only, in one step (OV-4245)', () => withDocument(async () => {
+  const u = unseenAdd(['anyway']);
+  assert.equal(await u.add('^a$'), true);
+  assert.deepEqual([u.asked.length, u.table(), u.steps()], [1, [...OWN_ROWS, 'gene ^a$'], [1, 'Add specific color rule']]);
+}));
+test('Reset its own color writes the rule and removes every own color row of the feature in one step; Undo restores them (OV-4245)', () => withDocument(async () => {
+  const u = unseenAdd(['reset'], { rules: [OWN_A, { ...OWN_A, val: '^b@record-1$' }, OWN_A_AGAIN] });
+  assert.equal(await u.add('^a$'), true);
+  assert.deepEqual([u.table(), u.steps()], [['hash ^b@record-1$', 'gene ^a$'], [1, 'Add specific color rule']]);
+  await u.s.history.undo();
+  assert.deepEqual(u.table(), ['hash ^a@record-1$', 'hash ^b@record-1$', 'hash a@record-1']);
+}));
+test('an Add that colors some of its features asks nothing (OV-4245)', () => withDocument(async () => {
+  const u = unseenAdd();
+  assert.equal(await u.add('.'), true);
+  assert.deepEqual([u.asked, u.table()], [[], [...OWN_ROWS, 'gene .']]);
+}));
+test('an Add that matches no drawn feature asks without Reset (OV-4245)', () => withDocument(async () => {
+  const u = unseenAdd(['anyway']);
+  assert.equal(await u.add('^z$'), true);
+  assert.deepEqual(u.question(), ['Color Rule Not Shown', 'The rule "Shared" colors no drawn feature:',
+    ['No drawn feature matches it.'], [['anyway', 'Add the rule anyway', 'Nothing changes now.', undefined]]]);
+  assert.deepEqual(u.table(), [...OWN_ROWS, 'gene ^z$']);
+}));
+test('an Add shadowed by an earlier rule of the same qualifier asks without Reset (OV-4245)', () => withDocument(async () => {
+  const u = unseenAdd(['cancel'], { rules: [{ feat: 'CDS', qual: 'gene', val: '^b$', color: '#445566', cap: 'First' }] });
+  assert.equal(await u.add('b'), false);
+  assert.deepEqual(u.question(), ['Color Rule Not Shown', 'The rule "Shared" colors no drawn feature:',
+    ['1 feature is colored first by the rule "First".'], [['anyway', 'Add the rule anyway', 'Nothing changes now.', undefined]]]);
+  assert.deepEqual(u.table(), ['gene ^b$']);
+}));
+test('a failed match shows the Rule error without the question; Retry asks then, and a Retry after an answer does not ask again (OV-4245)', () => withDocument(async () => {
+  let failing = true;
+  const u = unseenAdd(['anyway'], { evaluate: async (payload) => {
+    if (failing && payload.rules.some((rule) => rule.val === '^z$')) throw new Error('worker failed');
+    return evaluatePythonRules(payload);
+  } });
+  assert.equal(await u.add('^z$'), false);
+  assert.deepEqual([u.asked.length, u.table(), u.steps()[0], Boolean(u.s.state.errorLog.value)], [0, OWN_ROWS, 0, true]);
+  failing = false;
+  // The answered question, then a Legend step that fails once.
+  let legendFails = true;
+  u.s.setLegendPreparation(async () => { if (legendFails) { legendFails = false; throw new Error('legend failed'); } });
+  assert.equal(await u.s.actions.retrySpecificRuleFailure(), false);
+  assert.deepEqual([u.asked.length, u.table()], [1, OWN_ROWS]);
+  assert.equal(await u.s.actions.retrySpecificRuleFailure(), true);
+  assert.deepEqual([u.asked.length, u.table(), u.steps()], [1, [...OWN_ROWS, 'gene ^z$'], [1, 'Add specific color rule']]);
+}));
+test('no question while a match is declined, while no Result is shown, or for a batch of Results (OV-4245)', () => withDocument(async () => {
+  const declined = unseenAdd();
+  declined.s.state.extractedFeatures.value.push({ type: 'CDS', svg_id: 'c', record_key: 'record-1', biological_feature_id: 'c',
+    qualifiers: { gene: ['c'] }, drawnSelector: null, selector: { hash: 'not-c' } });
+  assert.equal(await declined.add('^1..9$', 'location'), true);
+  assert.deepEqual([declined.asked, declined.table().at(-1)], [[], 'location ^1..9$']);
+  for (const results of [[], [{ name: 'one', content: 'a' }, { name: 'two', content: 'b' }]]) {
+    const u = unseenAdd();
+    u.s.state.results.value = results;
+    assert.equal(await u.add('^z$'), true);
+    assert.deepEqual([u.asked, u.table()], [[], [...OWN_ROWS, 'gene ^z$']]);
+  }
 }));

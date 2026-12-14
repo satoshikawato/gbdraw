@@ -1,5 +1,6 @@
 // @ts-check
 import { toRaw } from '../utils/vue-raw.js';
+import { namedFeatureInstance } from './feature-selector.js';
 
 // Ephemeral Python results belong to feature objects, never a session or a SVG.
 // An absent result is pending, not a non-match; a declined one is settled but
@@ -187,6 +188,80 @@ export const ruleMatcher = (rules) => {
   };
 };
 /** @typedef {ReturnType<typeof ruleMatcher>} RuleMatcher */
+
+/** @param {ColorRule | null | undefined} rule */
+export const isHashSpecificRule = (rule) => String(rule?.qual || '').toLowerCase() === 'hash';
+
+/**
+ * A color rule and the table it is read in.
+ * @template {ColorRule} Rule
+ * @typedef {{ rules: readonly Rule[], rule: Rule }} RuleInTable
+ */
+/**
+ * Why a color rule colors no drawn feature (OV-4245).
+ * @template {ColorRule} Rule
+ * @typedef {object} UnseenRule
+ * @property {number} matched The drawn features the rule matches.
+ * @property {number} ownColored Of them, those whose own color wins over the rule, which the rule colors once
+ *   `ownColorRows` go.
+ * @property {Rule[]} ownColorRows Every `hash` row that names one of those features' instances (their own color), in
+ *   table order; a duplicate would win next, so every one is listed.
+ * @property {{ rule: Rule, count: number }[]} otherRules The rules that color the other matched features first, in
+ *   table order, each with how many it colors; a `hash` row naming a stable hash (it can color several features) is one.
+ * @property {boolean} noMatch Whether the rule matches no drawn feature.
+ */
+// Whether a color rule write is seen: null when `after.rule` colors one of
+// `features` (or `before.rule` colored one before the write), and null when a
+// match is unknown (pending or declined), so it never answers on a guess; else
+// why it colors none. Python's ranks decide every winner (`ruleMatcher`). A
+// feature's own color is a `hash` row naming its instance ("This feature
+// only"); a matched feature counts under it when the rule colors it once its
+// own color rows go, else under the rule that colors it first then.
+/**
+ * @template {ColorRule} Rule
+ * @param {RuleInTable<Rule>} after The rule as written, in the table after the write.
+ * @param {RuleInTable<Rule> | null} before The rule before the write in the table before it; null for an added rule.
+ * @param {Iterable<RuleFeature>} features The drawn features.
+ * @returns {UnseenRule<Rule> | null}
+ */
+export const unseenRule = (after, before, features) => {
+  const colors = ruleMatcher(after.rules);
+  const colorsBefore = before && ruleMatcher(before.rules);
+  const ownColorRows = after.rules.filter((row) => row !== after.rule && namedFeatureInstance(row));
+  const withoutOwnColors = ruleMatcher(after.rules.filter((row) => !ownColorRows.includes(row)));
+  /** @type {Set<Rule>} */
+  const own = new Set();
+  /** @type {Map<unknown, number>} */
+  const others = new Map();
+  let matched = 0;
+  let ownColored = 0;
+  for (const feature of features) {
+    const was = colorsBefore?.firstIfKnown(feature);
+    if (colorsBefore && (was === undefined || was === before?.rule)) return null;
+    const matches = ruleMatchesFeature(feature, after.rule);
+    if (!matches) {
+      if (matches === null) return null;
+      continue;
+    }
+    const winner = colors.firstIfKnown(feature);
+    if (winner === undefined || winner === after.rule) return null;
+    matched += 1;
+    const next = withoutOwnColors.first(feature);
+    if (next === after.rule) {
+      ownColored += 1;
+      ownColorRows.forEach((row) => { if (ruleMatchesFeature(feature, row)) own.add(row); });
+    } else {
+      others.set(next, (others.get(next) ?? 0) + 1);
+    }
+  }
+  return {
+    matched,
+    ownColored,
+    ownColorRows: ownColorRows.filter((row) => own.has(row)),
+    otherRules: after.rules.filter((row) => others.has(row)).map((rule) => ({ rule, count: others.get(rule) ?? 0 })),
+    noMatch: matched === 0
+  };
+};
 
 // Feature visibility rules (gbdraw/features/visibility.py) are matched by the
 // same Python helper on the same feature payloads; `resolveFeatureDrawn` in
