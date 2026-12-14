@@ -404,13 +404,26 @@ test('every record name in the page shows whole on keyboard focus of its row', a
   assert.deepEqual(unreached, []);
 });
 
-// The elements of a template that an ellipsis may cut (`truncate`, `text-ellipsis` or `line-clamp-<n>` in a class), each
-// with its line, its open tag, the open tags around it and the `{{ ... }}` values it shows. A value inside a
-// `data-cut-text` element within it counts as that element's own. Tags are read with their quoted attribute values
-// whole; void and self-closed tags hold nothing.
-const cutElements = (source) => {
+// The class sets that a page's own stylesheet cuts with an ellipsis or a line clamp: each selector made only of classes
+// (`.a` or `.a.b`) of a rule that sets `text-overflow: ellipsis` or `-webkit-line-clamp`.
+const styleCuts = (source) => [...source.matchAll(/<style>([\s\S]*?)<\/style>/g)]
+  .flatMap((style) => [...style[1].matchAll(/([^{}]+)\{([^{}]*)\}/g)])
+  .filter((rule) => /text-overflow:\s*ellipsis|-webkit-line-clamp/.test(rule[2]))
+  .flatMap((rule) => rule[1].replace(/\/\*[\s\S]*?\*\//g, '').split(',').map((selector) => selector.trim()))
+  .filter((selector) => /^(?:\.[\w-]+)+$/.test(selector))
+  .map((selector) => selector.slice(1).split('.'));
+
+// The elements of a template that an ellipsis may cut (`truncate`, `text-ellipsis` or `line-clamp-<n>` in a class, or
+// a class set in `stylesheetCuts`), each with its line, its open tag, the open tags around it and the `{{ ... }}` values
+// it shows. A value inside a `data-cut-text` element within it counts as that element's own. Tags are read with their
+// quoted attribute values whole; void and self-closed tags hold nothing.
+const cutElements = (source, stylesheetCuts = []) => {
   const VOID = new Set(['input', 'img', 'br', 'hr', 'meta', 'link', 'source', 'col', 'area', 'base', 'wbr', 'embed', 'param', 'track']);
   const CUT = /\b(?:truncate|text-ellipsis|line-clamp-\d+)\b/;
+  const cuts = (classes) => {
+    const tokens = new Set(classes.split(/\s+/));
+    return CUT.test(classes) || stylesheetCuts.some((set) => set.every((name) => tokens.has(name)));
+  };
   const marked = (tag) => /\s:?data-cut-text(?=[\s=>/])/.test(tag);
   const stack = [];
   const closed = [];
@@ -427,7 +440,7 @@ const cutElements = (source) => {
     const classes = [...tag.matchAll(/\s:?class="([^"]*)"/g)].map((part) => part[1]).join(' ');
     const element = {
       name, tag, start: match.index + tag.length, end: match.index + tag.length,
-      line: source.slice(0, match.index).split('\n').length, around: stack.map((open) => open.tag), cut: CUT.test(classes)
+      line: source.slice(0, match.index).split('\n').length, around: stack.map((open) => open.tag), cut: cuts(classes)
     };
     if (VOID.has(name) || tag.endsWith('/>')) closed.push(element);
     else stack.push(element);
@@ -465,7 +478,7 @@ test('every cut text that shows a bound value shows whole on pointer and keyboar
     return Boolean(id) && described.some((value) => value.includes(id));
   };
   const site = (element) => `${element.line}: ${element.tag.replace(/\s+/g, ' ').slice(0, 120)}`;
-  const pageTexts = cutElements(page).filter(bound);
+  const pageTexts = cutElements(page, styleCuts(page)).filter(bound);
   const componentTexts = [...components.matchAll(/template: `([^`]*)`/g)].flatMap((match) => cutElements(match[1])).filter(bound);
   assert.ok(pageTexts.length > 0 && componentTexts.length > 0);
   assert.deepEqual([...pageTexts, ...componentTexts].filter((element) => !element.holder).map(site), [], 'no data-cut-text');

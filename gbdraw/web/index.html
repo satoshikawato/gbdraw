@@ -999,13 +999,6 @@
             text-transform: uppercase;
             letter-spacing: 0.05em;
         }
-        /* The product line under the title wraps to two lines. */
-        .feature-popup-product {
-            display: -webkit-box;
-            -webkit-line-clamp: 2;
-            -webkit-box-orient: vertical;
-            overflow: hidden;
-        }
         /* A one-line note under a popup control. */
         .feature-popup-note {
             margin-top: 0.25rem;
@@ -7551,7 +7544,7 @@
                             <div class="w-4 h-4 rounded mt-1 shrink-0" :style="{ backgroundColor: clickedFeature.color }"></div>
                             <div class="min-w-0 flex-1">
                                 <div id="cut-feature-popup-title" dir="auto" tabindex="-1" data-dialog-initial-focus class="text-base font-bold text-slate-700 truncate" data-cut-text data-feature-popup-title>{{ clickedFeatureHeading.title }}</div>
-                                <div v-if="clickedFeatureHeading.product" class="feature-popup-product text-sm text-slate-600" data-feature-popup-product>{{ clickedFeatureHeading.product }}</div>
+                                <div v-if="clickedFeatureHeading.product" class="text-sm text-slate-600 break-words" data-feature-popup-product>{{ clickedFeatureHeading.product }}</div>
                                 <div class="text-xs text-slate-500 mt-0.5 break-all" data-feature-popup-summary>{{ clickedFeatureSummary }}</div>
                             </div>
                             <button @click="closeFeaturePopup" class="text-slate-500 hover:text-slate-600 ms-auto text-xl shrink-0" :aria-label="t('Close feature popup')" aria-describedby="cut-feature-popup-title">
