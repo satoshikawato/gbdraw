@@ -1634,6 +1634,291 @@
           }
         }
       }
+    },
+    {
+      "name": "D-55: a set with a request and no Results reads a v0.14.x Reset fill rule in its applied palette, not its slice's queued palette; a slice whose mode has no set reads its own palette",
+      "typeColorsOfSlice": true,
+      "session": {
+        "version": 50,
+        "renderRequest": {
+          "mode": "circular"
+        },
+        "ui": {
+          "appliedPaletteName": "default",
+          "appliedPaletteColors": {}
+        },
+        "modes": {
+          "circular": {
+            "config": {
+              "palette": "autumn",
+              "colors": {},
+              "rules": [
+                {
+                  "feat": "CDS",
+                  "qual": "hash",
+                  "val": "^f1@record-1$",
+                  "color": "#54bcf8",
+                  "cap": "other proteins"
+                }
+              ]
+            },
+            "editorState": {
+              "legend": {
+                "strokeOverrides": {
+                  "other proteins": {
+                    "strokeColor": "#000000",
+                    "strokeWidth": 2
+                  }
+                }
+              }
+            }
+          },
+          "linear": {
+            "config": {
+              "palette": "mint",
+              "colors": {
+                "CDS": "#445566"
+              },
+              "rules": [
+                {
+                  "feat": "CDS",
+                  "qual": "hash",
+                  "val": "^f1@record-1$",
+                  "color": "#445566",
+                  "cap": "other proteins"
+                }
+              ]
+            },
+            "editorState": {
+              "legend": {
+                "strokeOverrides": {
+                  "other proteins": {
+                    "strokeColor": "#000000",
+                    "strokeWidth": 2
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "version": 50,
+        "renderRequest": {
+          "mode": "circular"
+        },
+        "ui": {
+          "appliedPaletteName": "default",
+          "appliedPaletteColors": {}
+        },
+        "modes": {
+          "circular": {
+            "config": {
+              "palette": "autumn",
+              "colors": {},
+              "rules": [
+                {
+                  "feat": "CDS",
+                  "qual": "hash",
+                  "val": "^f1@record-1$",
+                  "color": "#54bcf8",
+                  "cap": "other proteins"
+                }
+              ]
+            },
+            "editorState": {
+              "legend": {
+                "strokeOverrides": {
+                  "other proteins": {
+                    "strokeColor": "#000000",
+                    "strokeWidth": 2
+                  }
+                }
+              }
+            }
+          },
+          "linear": {
+            "config": {
+              "palette": "mint",
+              "colors": {
+                "CDS": "#445566"
+              },
+              "rules": [
+                {
+                  "feat": "CDS",
+                  "qual": "hash",
+                  "val": "^f1@record-1$",
+                  "color": "#445566",
+                  "cap": "other proteins"
+                }
+              ]
+            },
+            "editorState": {
+              "legend": {
+                "strokeOverrides": {
+                  "other proteins": {
+                    "strokeColor": "#000000",
+                    "strokeWidth": 2
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "rekeys": []
+    },
+    {
+      "name": "D-55: a rule in the queued palette's type color, or in another slice's, is no Reset fill rule",
+      "typeColorsOfSlice": true,
+      "session": {
+        "version": 50,
+        "renderRequest": {
+          "mode": "circular"
+        },
+        "ui": {
+          "appliedPaletteName": "default",
+          "appliedPaletteColors": {}
+        },
+        "modes": {
+          "circular": {
+            "config": {
+              "palette": "autumn",
+              "colors": {},
+              "rules": [
+                {
+                  "feat": "CDS",
+                  "qual": "hash",
+                  "val": "^f1@record-1$",
+                  "color": "#f2994a",
+                  "cap": "other proteins"
+                }
+              ]
+            },
+            "editorState": {
+              "legend": {
+                "strokeOverrides": {
+                  "other proteins": {
+                    "strokeColor": "#000000",
+                    "strokeWidth": 2
+                  }
+                }
+              }
+            }
+          },
+          "linear": {
+            "config": {
+              "palette": "mint",
+              "colors": {
+                "CDS": "#445566"
+              },
+              "rules": [
+                {
+                  "feat": "CDS",
+                  "qual": "hash",
+                  "val": "^f1@record-1$",
+                  "color": "#54bcf8",
+                  "cap": "other proteins"
+                }
+              ]
+            },
+            "editorState": {
+              "legend": {
+                "strokeOverrides": {
+                  "other proteins": {
+                    "strokeColor": "#000000",
+                    "strokeWidth": 2
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "version": 50,
+        "renderRequest": {
+          "mode": "circular"
+        },
+        "ui": {
+          "appliedPaletteName": "default",
+          "appliedPaletteColors": {}
+        },
+        "modes": {
+          "circular": {
+            "config": {
+              "palette": "autumn",
+              "colors": {},
+              "rules": [
+                {
+                  "feat": "CDS",
+                  "qual": "hash",
+                  "val": "^f1@record-1$",
+                  "color": "#f2994a",
+                  "cap": "other proteins"
+                }
+              ]
+            },
+            "editorState": {
+              "legend": {
+                "strokeOverrides": {
+                  "rule:[\"CDS\",\"hash\",\"^f1@record-1$\"]": {
+                    "strokeColor": "#000000",
+                    "strokeWidth": 2
+                  }
+                }
+              }
+            }
+          },
+          "linear": {
+            "config": {
+              "palette": "mint",
+              "colors": {
+                "CDS": "#445566"
+              },
+              "rules": [
+                {
+                  "feat": "CDS",
+                  "qual": "hash",
+                  "val": "^f1@record-1$",
+                  "color": "#54bcf8",
+                  "cap": "other proteins"
+                }
+              ]
+            },
+            "editorState": {
+              "legend": {
+                "strokeOverrides": {
+                  "rule:[\"CDS\",\"hash\",\"^f1@record-1$\"]": {
+                    "strokeColor": "#000000",
+                    "strokeWidth": 2
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "rekeys": [
+        {
+          "fromKey": "other proteins",
+          "toKeys": [
+            "rule:[\"CDS\",\"hash\",\"^f1@record-1$\"]"
+          ],
+          "name": "other proteins",
+          "kept": false,
+          "slice": "circular"
+        },
+        {
+          "fromKey": "other proteins",
+          "toKeys": [
+            "rule:[\"CDS\",\"hash\",\"^f1@record-1$\"]"
+          ],
+          "name": "other proteins",
+          "kept": false,
+          "slice": "linear"
+        }
+      ]
     }
   ]
 }

@@ -559,7 +559,7 @@ const savedAppliedPalette = (ui, draft) => ({
 // (`savedAppliedPalette` over its config's palette).
 /**
  * @param {Readonly<Record<string, unknown>> | null | undefined} config
- * @param {SavedPaletteFields | null} resultUi The `ui` saved with the drawing's Results; null without Results.
+ * @param {SavedPaletteFields | null} resultUi The `ui` of the drawing's set (`storedSliceTypeColors`); null without one.
  */
 const storedPalette = (config, resultUi) => savedAppliedPalette(resultUi, {
   name: String(config?.palette || ''),
@@ -591,9 +591,30 @@ const storedTypeColors = (config, resultUi) => () => savedResetTypeColors(
   storedFeatureColors(config, resultUi), storedPalette(config, resultUi).name
 );
 
-// The `ui` a stored Result set saved with its Results (`storedPalette`).
+// The `ui` a stored Result set saved with its request and Results (`storedPalette`).
 /** @param {{ ui?: unknown } | undefined} set @returns {SavedPaletteFields | null} */
 const setResultUi = (set) => (set && isPlainObject(set.ui) ? /** @type {SavedPaletteFields} */ (set.ui) : null);
+/**
+ * A stored drawing's set as `storedSliceTypeColors` reads it: its request and
+ * its `ui` (unvalidated); null when the drawing has no set.
+ * @typedef {{ renderRequest?: unknown, ui?: unknown } | null} StoredSetPaletteSource
+ */
+// The type colors a stored slice's v0.14.x Reset fill color rules are read in
+// (`savedResetTypeColors`, D-55), for the rule-row migration and the slice's
+// saved rules (`savedSpecificRules`): the applied palette of its set
+// (`ui.appliedPaletteName`, `ui.appliedPaletteColors`) when the set has a
+// request, with or without Results, else the slice's own palette (`config`).
+// A queued palette (Instant Preview off) is the draft and drew nothing; the
+// request was drawn in the applied one. Python's twin is
+// gbdraw/session_drawings.py::stored_slice_type_colors; both answer
+// tests/fixtures/sessions/legend-rule-row-id-vectors.json (`typeColorsOfSlice`).
+/**
+ * @param {{ config: Readonly<Record<string, unknown>> | null | undefined, set: StoredSetPaletteSource }} slice
+ * @returns {() => readonly Readonly<Record<string, string>>[]}
+ */
+export const storedSliceTypeColors = ({ config, set }) => storedTypeColors(
+  config, set && isPlainObject(set.renderRequest) ? setResultUi(set) : null
+);
 // One Result that draws no feature: a drawing without Results or a catalog (`SavedDrawnResults`).
 /** @type {SavedDrawnResults['renderedFeaturesByResult']} */
 const NO_RESULT_FEATURES = Object.freeze([new Map()]);
@@ -3098,9 +3119,7 @@ const readSessionImportParts = async (stored, sessionData, repairs, uncomposedSe
   const droppedRuleRowRecords = [];
   const ruleRowRead = drawingsBand
     ? { session: legendRead.session, rekeys: [] }
-    : sessionLegendEditsByRuleRowId(legendRead.session, sourceSessionVersion, ({ config, set }) => storedTypeColors(
-      config, set && Array.isArray(set.results) && set.results.length > 0 ? setResultUi(set) : null
-    ), droppedRuleRowRecords);
+    : sessionLegendEditsByRuleRowId(legendRead.session, sourceSessionVersion, storedSliceTypeColors, droppedRuleRowRecords);
   droppedRuleRowRecords.forEach(({ at, store, fromKey, name }) => repairs.push(loadRepair({
     code: 'legend-edit-rekey-dropped', path: `${at}.${store}`, effect: 'dropped', label: fromKey, used: name
   })));
@@ -3501,7 +3520,7 @@ const openedCommittedSession = (committed, openedWebFiles, sessionWebFiles) => {
  *   their rule rows are keyed.
  * @param {unknown} [storedRules]
  * @param {() => readonly Readonly<Record<string, string>>[]} [typeColors] The type colors of the drawing the rules
- *   are of (`storedTypeColors`), which read an older Reset fill color rule (`savedSpecificRules`).
+ *   are of (`storedSliceTypeColors`), which read an older Reset fill color rule (`savedSpecificRules`).
  * @param {readonly LegendRuleRowRekey[]} [ruleRowRekeys] The mode's re-keys (`slice` is `mode`).
  * @returns {SavedResultEdits}
  */
@@ -7374,7 +7393,7 @@ const liveFileStateOf = ({ target, linearSeqs, circularSources }) => /** @type {
  * @property {'circular' | 'linear'} mode
  * @property {LoadedDraftPart} part
  * @property {Record<string, unknown>} config
- * @property {SavedPaletteFields | null} resultUi The `ui` saved with the drawing's Results (`storedPalette`); null without.
+ * @property {StoredSetPaletteSource} set The drawing's saved set: its request and `ui` (`storedSliceTypeColors`).
  * @property {boolean} listedOrderEdited Whether its saved rows stand in an order of the user's own
  *   (`SavedResultEdits`), read when its slice records no `orderEdited`.
  * @property {{ at: string, target: { files: Record<string, unknown> }, linearSeqs: readonly { uid?: unknown }[] }} files
@@ -7443,7 +7462,7 @@ const readStoredDrawingDraft = async (view, repairs) => {
   config = older.config;
   // A caption an older build saved with its own rule's color ID is read without it (PD-OI-042 scenario revision 2),
   // and a rule an older Reset fill color wrote as the type color value, by the drawing's type colors.
-  if (Array.isArray(config.rules)) config.rules = savedSpecificRules(config.rules, storedTypeColors(config, view.resultUi));
+  if (Array.isArray(config.rules)) config.rules = savedSpecificRules(config.rules, storedSliceTypeColors({ config, set: view.set }));
   // A Linear drawing's files hold its record rows, a Circular drawing's its conservation rows.
   if (mode === 'linear') config = withBoundLinearRecordsOff(config, files.linearSeqs);
   else {
@@ -7565,7 +7584,7 @@ export const prepareStoredDrawing = async ({ mode, renderRequest, resources, sou
   const part = /** @type {LoadedDraftPart} */ ({ slice: {}, at: '' });
   const { draft } = await readStoredDrawingDraft({
     id, mode, part, config,
-    listedOrderEdited: false, resultUi: null, files, storedConservationBlasts: null, resolveTrackPlacements: true, validatedConfig: null,
+    listedOrderEdited: false, set: null, files, storedConservationBlasts: null, resolveTrackPlacements: true, validatedConfig: null,
     sourceSessionVersion: SESSION_VERSION, sliceVersion: SESSION_VERSION, ruleRowRekeys: []
   }, repairs);
   return {
@@ -8878,11 +8897,15 @@ const importSessionDocument = async (e, options = {}) => {
     // one, older than 40, has none here; it holds no rule of the type color value, so no key reads them), in the
     // palette the Results were drawn with (`ui`).
     const committedResultUi = logicalImportedResults.length > 0 ? ui : null;
+    // A drawing's saved set, request and `ui` (`storedSliceTypeColors`), found by its ID; null without one.
+    /** @param {DrawingId} drawingId @returns {StoredSetPaletteSource} */
+    const storedSetOf = (drawingId) => upgraded.drawings.find((entry) => entry.id === drawingId) ?? null;
     const committedSavedEdits = savedResultEdits(
       data, generatedMode, data.editorState, sourceSessionVersion, upgrade.sourceFacts, {
         renderedFeaturesByResult: currentCatalogFeatureState ? currentCatalogFeatureState.renderedFeaturesByResult : NO_RESULT_FEATURES,
         palette: storedFeatureColors(draftConfigOf(committedSetDrawingId), committedResultUi)
-      }, draftConfigOf(committedSetDrawingId)?.rules, storedTypeColors(draftConfigOf(committedSetDrawingId), committedResultUi),
+      }, draftConfigOf(committedSetDrawingId)?.rules,
+      storedSliceTypeColors({ config: draftConfigOf(committedSetDrawingId), set: storedSetOf(committedSetDrawingId) }),
       ruleRowRekeysOf(committedSetDrawingId)
     );
     const committedImportedResults = currentSchemaSession && validatedSessionCatalog
@@ -8941,7 +8964,7 @@ const importSessionDocument = async (e, options = {}) => {
         sourceSessionVersion, upgrade.sourceFacts, {
           renderedFeaturesByResult: featureStateFromCatalog(catalog, { mode }).renderedFeaturesByResult,
           palette: storedFeatureColors(draftConfigOf(drawing.id), setResultUi(set))
-        }, draftConfigOf(drawing.id)?.rules, storedTypeColors(draftConfigOf(drawing.id), setResultUi(set)), ruleRowRekeysOf(drawing.id));
+        }, draftConfigOf(drawing.id)?.rules, storedSliceTypeColors({ config: draftConfigOf(drawing.id), set }), ruleRowRekeysOf(drawing.id));
       savedEditsOf.set(drawing.id, savedEdits);
       storedSetSlots.push(buildLoadedArtifactSlot(set, {
         ...slotOptions,
@@ -8956,10 +8979,6 @@ const importSessionDocument = async (e, options = {}) => {
         conservationPairs: loadedConservationPairsOf(drawing.id)
       }));
     }
-    // The `ui` saved with a drawing's Results (`storedPalette`): the committed set's, a stored set's; none without.
-    /** @param {DrawingId} drawingId @returns {SavedPaletteFields | null} */
-    const resultUiOf = (drawingId) => (drawingId === committedSetDrawingId ? committedResultUi
-      : setResultUi(storedSets.find((stored) => stored.drawing.id === drawingId)?.set));
     // The slot the Load opens: the shown drawing's set when it is not the committed one.
     const openingSlot = storedSetSlots.find((slot) => slot.drawingId === plan.activeDrawingId) ?? null;
 
@@ -9031,7 +9050,7 @@ const importSessionDocument = async (e, options = {}) => {
     })));
     for (const { id, mode } of plan.drawings) {
       const { draft, settings } = await readStoredDrawingDraft({
-        id, mode, part: draftPartOf(id), config: sliceDraftConfigOf(id), resultUi: resultUiOf(id),
+        id, mode, part: draftPartOf(id), config: sliceDraftConfigOf(id), set: storedSetOf(id),
         listedOrderEdited: savedEditsOf.get(id)?.listedOrderEdited ?? false, files: filesOf(id),
         storedConservationBlasts: canonicalSession ? null : /** @type {UnvalidatedFields<'c_conservation_blasts'>} */ (data.files)?.c_conservation_blasts,
         resolveTrackPlacements: !settingsOnly && !isStoredSlice(id),

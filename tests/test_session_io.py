@@ -66,6 +66,7 @@ from tests.utils.session_files import (
     write_session_file,
     write_unchecked_session_file,
 )
+from gbdraw.session_drawings import stored_slice_type_colors
 from gbdraw.session_io import (
     CURRENT_FEATURE_CATALOG_SCHEMA,
     SEQUENCE_FEATURE_CATALOG_SCHEMA,
@@ -767,8 +768,11 @@ def test_session_50_legends_move_to_the_rule_row_ids_by_slice(case: dict) -> Non
     source = copy.deepcopy(case["session"])
     by_slice = case.get("typeColors", {})
     dropped: list = []
+    # A case of ``typeColorsOfSlice`` reads each slice's type colors as the CLI and Web Load do.
     read = session_legend_edits_by_rule_row_id(
-        source, lambda mode, _config, _set: lambda: by_slice.get(mode, []), dropped
+        source,
+        stored_slice_type_colors if case.get("typeColorsOfSlice") else lambda mode, _config, _set: lambda: by_slice.get(mode, []),
+        dropped,
     )
     assert read == (case["expected"], case["rekeys"])
     assert dropped == case.get("dropped", [])

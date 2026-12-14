@@ -64,8 +64,6 @@ from gbdraw.session_io import (
     safe_embedded_filename,
     seal_protein_identity_manifest,
     session_legend_edits_by_row_key,
-    NO_SAVED_TYPE_COLORS,
-    SliceTypeColors,
     split_resource_bytes,
     thaw_protein_identity_manifest,
     validate_session_resources,
@@ -81,12 +79,12 @@ from gbdraw.session_drawings import (
     other_mode_fields,
     read_session_drawings,
     replace_session_drawings,
+    stored_slice_type_colors,
     write_session_drawings,
 )
 
 if TYPE_CHECKING:
     from gbdraw.api.migration_report import SessionMigrationReport
-    from gbdraw.legend.table import SavedTypeColors
     from gbdraw.api.request_render import (
         CircularBatchRenderResult,
         CurrentRequestArtifacts,
@@ -2061,9 +2059,7 @@ def _upgraded_session(
     # (``to_dict`` thaws it), and builds a new document that SessionDocument
     # copies: the manifest is not checked again.
     # The CLI redraws the Results it keeps, so the rule rows' moves are not needed here.
-    current_drawings, _rule_row_rekeys = _drawings_of_current(
-        upgrade.document._data, type_colors_of=_drawn_type_colors(upgrade.document, temporary_directory)
-    )
+    current_drawings, _rule_row_rekeys = _drawings_of_current(upgrade.document._data)
     drawings = cast(Mapping[str, Any], current_drawings)
     sources = upgrade.document._resource_sources
     moved = (SessionDocument._built(drawings, sources) if checked
@@ -2071,54 +2067,20 @@ def _upgraded_session(
     return SessionUpgrade(moved, upgrade.warnings)
 
 
-def _drawn_type_colors(document: SessionDocument, temporary_directory: str | Path | None) -> SliceTypeColors:
-    """The type colors of each mode slice of a mode-scoped (46-50) ``document``, for its move's reading of the
-    rule rows (``SliceTypeColors``): those of the request of its mode's drawing, as its Results were drawn
-    (``request_type_colors``), with the earlier palette rows (``saved_reset_type_colors``), the source
-    :func:`_with_saved_rule_captions` reads too. A slice whose mode has no request has none. The request is
-    decoded only when the reading asks for them, within its resources' lifetime under ``temporary_directory``.
-    Web Load's ``storedTypeColors`` (gbdraw/web/js/services/config.js) gives the Web's."""
-
-    from gbdraw.api.request_render import request_type_colors
-    from gbdraw.session_drawings import saved_reset_type_colors
-
-    requested: dict[str, SessionDrawingParts] = {
-        drawing.mode: drawing for drawing in document._drawings if drawing.request is not None
-    }
-
-    def type_colors_of(mode: str, _config: Mapping[str, Any], _set: Mapping[str, Any] | None) -> SavedTypeColors:
-        drawing = requested.get(mode)
-        if drawing is None:
-            return tuple
-
-        def drawn() -> tuple[Mapping[str, str], ...]:
-            with materialize_session(
-                document, output_directory=Path("."), temporary_directory=temporary_directory
-            ) as materialized:
-                colors = _decode_drawing(materialized, drawing).options.colors
-                if colors is None:
-                    return ()
-                return saved_reset_type_colors(request_type_colors(colors), colors.default_colors_palette)
-
-        return drawn
-
-    return type_colors_of
-
-
 def _drawings_of_current(
     data: Mapping[str, Any],
     *,
-    type_colors_of: SliceTypeColors,
     stored_results: StoredResults | None = None,
 ) -> tuple[GbdrawSession51, list[LegendRuleRowRekey]]:
     """A mode-scoped (46-50) document's data moved to drawings, the drawings of
     ``stored_results`` counting as drawings with a Result, its rule rows read in
-    the type colors ``type_colors_of`` gives (:func:`_drawn_type_colors`), and
-    the moves of those rows; a refusal is a :class:`SessionConversionError`."""
+    each slice's stored type colors (``stored_slice_type_colors``, as Web Load
+    reads them), and the moves of those rows; a refusal is a
+    :class:`SessionConversionError`."""
 
     try:
         drawings, _source_facts, rule_row_rekeys = drawings_document_of_mode_scoped(
-            data, stored_result_modes=frozenset(stored_results or ()), type_colors_of=type_colors_of
+            data, stored_result_modes=frozenset(stored_results or ()), type_colors_of=stored_slice_type_colors
         )
     except SessionError:
         raise
@@ -2180,8 +2142,7 @@ def drawings_document_from_legacy(
     report = DraftMigrationReport()
     stored_results: StoredResults = {}
     # A drawing without a request (Session 27-30) was not drawn, and holds no Reset fill color rule: main wrote
-    # the first in Session 39 (``is_saved_reset_rule``).
-    type_colors_of = NO_SAVED_TYPE_COLORS
+    # the first in Session 39 (``is_saved_reset_rule``), so its slices' type colors read none of its rules.
     if loaded._drawing_parts().request is None:
         current, sources = _request_less_data(
             loaded, temporary_directory, report=report, stored_results=stored_results
@@ -2192,10 +2153,7 @@ def drawings_document_from_legacy(
             stored_request_schema=stored_request_schema,
         ).document
         current, sources = upgraded.to_dict(), upgraded._resource_sources
-        type_colors_of = _drawn_type_colors(upgraded, temporary_directory)
-    drawings, rule_row_rekeys = _drawings_of_current(
-        current, type_colors_of=type_colors_of, stored_results=stored_results
-    )
+    drawings, rule_row_rekeys = _drawings_of_current(current, stored_results=stored_results)
     drawing_ids = {drawing["id"] for drawing in drawings["drawings"]}
     if not stored_results.keys() <= drawing_ids:
         raise SessionConversionError(

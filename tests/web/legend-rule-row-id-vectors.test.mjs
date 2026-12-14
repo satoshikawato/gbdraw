@@ -22,9 +22,27 @@ import { RULE_ROW_ID_LEGEND_SESSION_VERSION, SESSION_VERSION } from '../../gbdra
  *   cases: { name: string, legend: Fields, rules: Fields[], typeColors?: Record<string, string>[], rekeys: unknown[],
  *     expected: Fields, dropped?: unknown[] }[],
  *   sessionCases: { name: string, session: Fields, typeColors?: Record<string, Record<string, string>[]>,
- *     rekeys: unknown[], expected: Fields, dropped?: unknown[] }[] }}
+ *     typeColorsOfSlice?: boolean, rekeys: unknown[], expected: Fields, dropped?: unknown[] }[] }}
  */
 const vectors = JSON.parse(readFileSync(new URL('../fixtures/sessions/legend-rule-row-id-vectors.json', import.meta.url), 'utf8'));
+
+// A case of `typeColorsOfSlice` reads each slice's type colors as Load does
+// (`storedSliceTypeColors`, Python's `stored_slice_type_colors`), in the packaged palettes.
+Object.assign(globalThis, {
+  window: {
+    Vue: {
+      ref: (/** @type {unknown} */ value) => ({ value }), reactive: (/** @type {unknown} */ value) => value,
+      computed: (/** @type {() => unknown} */ getter) => ({ get value() { return getter(); } }), nextTick: async () => {}
+    },
+    DOMPurify: { sanitize: (/** @type {unknown} */ value) => value }
+  },
+  document: {}
+});
+const { storedSliceTypeColors } = await import('../../gbdraw/web/js/services/config.js');
+const { state } = await import('../../gbdraw/web/js/state.js');
+const { normalizePaletteDefinitions } = await import('../../gbdraw/web/js/utils/color-utils.js');
+const palettes = JSON.parse(readFileSync(new URL('../../gbdraw/web/gallery/palettes/palettes.json', import.meta.url), 'utf8'));
+state.paletteDefinitions.value = normalizePaletteDefinitions(palettes.palettes || palettes);
 
 test('the vectors read Session 50, the version before the rule-keyed Legend', () => {
   assert.equal(RULE_ROW_ID_LEGEND_SESSION_VERSION, vectors.readsSessionVersion + 1);
@@ -43,12 +61,14 @@ for (const { name, legend, rules, typeColors = [], rekeys, expected, dropped = [
   });
 }
 
-for (const { name, session, typeColors = {}, rekeys, expected, dropped = [] } of vectors.sessionCases) {
+for (const { name, session, typeColors = {}, typeColorsOfSlice = false, rekeys, expected, dropped = [] } of vectors.sessionCases) {
   test(`legend rule row id session vector: ${name}`, () => {
     const source = structuredClone(session);
     /** @type {DroppedRuleRowRecord[]} */
     const lost = [];
-    const read = sessionLegendEditsByRuleRowId(source, 50, ({ mode }) => () => typeColors[mode] ?? [], lost);
+    const read = sessionLegendEditsByRuleRowId(
+      source, 50, typeColorsOfSlice ? storedSliceTypeColors : ({ mode }) => () => typeColors[mode] ?? [], lost
+    );
     assert.deepEqual(read, { session: expected, rekeys });
     assert.deepEqual(lost, dropped);
     assert.deepEqual(source, session);

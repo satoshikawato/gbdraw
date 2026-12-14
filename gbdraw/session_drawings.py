@@ -855,6 +855,53 @@ def saved_reset_type_colors(type_colors: Mapping[str, str], palette: str) -> tup
     return (type_colors,) if not earlier else (type_colors, {**type_colors, **earlier})
 
 
+def _saved_palette_colors(value: object) -> dict[str, str] | None:
+    """A saved palette's colors as Load reads them (the Web's ``readPaletteColors``): a color that names no color
+    is dropped, a color name is read as its hex code; None when ``value`` is no object."""
+
+    from gbdraw.io.colors import is_user_color, named_color_hex
+
+    if not isinstance(value, Mapping):
+        return None
+    colors: dict[str, str] = {}
+    for key, color in value.items():
+        text = str(color or "").strip()
+        if text and not is_user_color(text):
+            continue
+        colors[str(key)] = text if not text or text.startswith("#") else named_color_hex(text) or text
+    return colors
+
+
+def stored_slice_type_colors(
+    _mode: str, config: Mapping[str, object], set_fields: Mapping[str, object] | None
+) -> Callable[[], Sequence[Mapping[str, str]]]:
+    """The type colors a mode slice's v0.14.x Reset fill color rules are read in (``SliceTypeColors``, D-55):
+    ``saved_reset_type_colors`` of the applied palette of the slice's set (``ui.appliedPaletteName``,
+    ``ui.appliedPaletteColors``, over the packaged palette) when the set has a request, with or without Results,
+    else of the slice's own palette (``config.palette``, ``config.colors``). A queued palette (Instant Preview
+    off) is the draft and drew nothing; the request was drawn in the applied one. The Web's twin is
+    ``storedSliceTypeColors`` (gbdraw/web/js/services/config.js); both answer
+    tests/fixtures/sessions/legend-rule-row-id-vectors.json (``typeColorsOfSlice``)."""
+
+    ui = set_fields.get("ui") if set_fields is not None and isinstance(set_fields.get("renderRequest"), Mapping) else None
+    applied: Mapping[str, object] = ui if isinstance(ui, Mapping) else {}
+
+    def type_colors() -> tuple[Mapping[str, str], ...]:
+        from gbdraw.io.colors import packaged_color_palettes
+
+        name = str(applied.get("appliedPaletteName") or config.get("palette") or "default")
+        colors = _saved_palette_colors(applied.get("appliedPaletteColors"))
+        if colors is None:
+            draft = config.get("colors")
+            colors = {str(key): str(color) for key, color in draft.items() if color} if isinstance(draft, Mapping) else {}
+        palette = packaged_color_palettes().get(name) or {}
+        return saved_reset_type_colors(
+            {**palette, **{key: color for key, color in colors.items() if color.strip()}}, name
+        )
+
+    return type_colors
+
+
 def _normalized(row: ModeScopedSetting, value: object) -> object:
     """``value`` without the run-time identities the packaged rules name for ``row``."""
 
@@ -1192,7 +1239,7 @@ def drawings_document_from_mode_scoped(
     Session 46-50 its rule rows' edits keyed by rule id
     (:func:`gbdraw.session_io.session_legend_edits_by_rule_row_id`), read in
     the type colors ``type_colors_of`` gives (the caller's: the CLI's are
-    those its requests draw; none by default, as in the Web twin, whose
+    ``stored_slice_type_colors``; none by default, as in the Web twin, whose
     Load passes its own before this move). The third item lists those
     moves, each naming its mode slice (``LegendRuleRowRekey``): the stored
     Results still key the rows by caption, and Web Load of a Session 27-44,
