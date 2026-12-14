@@ -981,7 +981,7 @@ def replay_legacy_session(
         if args.conservation_blast and not args.losat and not args.conservation_labels:
             # D-03, OV-202: an unlabelled ring keeps the file name its original run
             # drew, which the Session binds; the replay reads a temporary copy.
-            names = {run_spec.args[binding.argIndex]: binding.name for binding in run_spec.file_bindings}
+            names = run_spec.file_names
             args.conservation_labels = [names.get(path, Path(path).name) for path in args.conservation_blast]
         args.overwrite = session_request.overwrite
         args.embed_fonts = session_request.embed_fonts
@@ -995,7 +995,7 @@ def replay_legacy_session(
             or session_request.session_output
         )
         with noting_session_png_dpi(png):
-            run_result = run_circular_from_namespace(args)
+            run_result = run_circular_from_namespace(args, file_names=run_spec.file_names)
         save_session_sidecar_if_requested(
             save_session=session_request.save_session,
             session_output=session_request.session_output,
@@ -1215,6 +1215,7 @@ def _drawn_request(request: DiagramRequest) -> DiagramRequest:
         output=request.outputs[0],
         grouping="single",
         record_options=request.record_options,
+        file_names=request.file_names,
     )
 
 
@@ -1489,8 +1490,12 @@ def _circular_request(
     options: CircularDiagramOptions,
     out_formats: list[str],
     dpi: int | None,
+    file_names: Mapping[str, str] | None = None,
 ) -> CircularDiagramRequest | CircularBatchRequest:
-    """One diagram of every record (a grid canvas or one circle), else a batch of one diagram per record."""
+    """One diagram of every record (a grid canvas or one circle), else a batch of one diagram per record.
+
+    ``file_names`` names, by path, the files a Session replay reads from copies
+    (:attr:`gbdraw.session_io.SessionRunSpec.file_names`)."""
 
     record_manifest = inputs.record_manifest
     if not (args.multi_record_canvas or args.one_circle):
@@ -1505,6 +1510,7 @@ def _circular_request(
                 dpi=dpi,
             ),
             record_options=record_manifest.record_options,
+            file_names=file_names,
         )
     layout = CircularMultiRecordOptions(
         # argparse restricts --multi_record_size_mode to these choices.
@@ -1532,6 +1538,7 @@ def _circular_request(
         output=output,
         record_options=record_manifest.record_options,
         grouping="grid",
+        file_names=file_names,
     )
 
 
@@ -1625,8 +1632,10 @@ def _circular_run_result(
     )
 
 
-def run_circular_from_namespace(args: argparse.Namespace) -> DiagramRunResult:
-    """Run circular rendering from an already parsed argparse namespace."""
+def run_circular_from_namespace(
+    args: argparse.Namespace, *, file_names: Mapping[str, str] | None = None
+) -> DiagramRunResult:
+    """Run circular rendering from an already parsed argparse namespace; ``file_names`` as :func:`_circular_request`."""
 
     inputs = _read_circular_inputs(args)
     config = _circular_config(args, inputs)
@@ -1639,7 +1648,7 @@ def run_circular_from_namespace(args: argparse.Namespace) -> DiagramRunResult:
         depth_track_count=len(inputs.depth_tracks or ()),
     )
     options = _circular_request_options(args, inputs, config, track_slots)
-    request = _circular_request(args, inputs, options, out_formats, dpi)
+    request = _circular_request(args, inputs, options, out_formats, dpi, file_names)
     return _circular_run_result(_render_circular(args, request), out_formats)
 
 

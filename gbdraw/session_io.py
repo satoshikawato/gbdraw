@@ -324,6 +324,21 @@ class SessionRunSpec:
     cli_invocation_args: tuple[str, ...] = ()
     file_bindings: tuple[SessionFileBinding, ...] = ()
 
+    @property
+    def file_names(self) -> dict[str, str]:
+        """By the path of the copy the replay reads (``args``), the name the Session gave that file, for a request's
+        ``file_names``: the copy is named '<role>-<file>' (OV-202, OV-4161). The name is the ``name`` of the file's
+        slot entry, as Web Load names the file (``deserializeFile`` in ``services/config.js``), not its binding's
+        name, which is sanitized for a file path ('pair hits.tsv' -> 'pair_hits.tsv'); a slot entry with no name
+        is named by its binding."""
+
+        def given_name(binding: SessionFileBinding) -> str:
+            entry = get_session_slot(self.source_session, binding.slot)
+            name = entry.get("name") if isinstance(entry, Mapping) else None
+            return name if isinstance(name, str) and name else binding.name
+
+        return {self.args[binding.argIndex]: given_name(binding) for binding in self.file_bindings}
+
 
 @dataclass(frozen=True)
 class SessionBuildContext:

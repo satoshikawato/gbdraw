@@ -4519,8 +4519,8 @@ def _encode_comparisons(
                 "resourceId": resource_id,
                 "queryRecordIndex": index - 1,
                 "subjectRecordIndex": index,
-                # The name the fresh render shows (``Path(path).name``, linear_comparison_rows).
-                "sourceName": Path(str(path)).name,
+                # The name the file was given as (a replay reads a copy, OV-4161), as its resource is named.
+                "sourceName": resources.given_name(str(path)),
             }
         )
     for index, table in enumerate(options.protein_comparisons or (), start=1):

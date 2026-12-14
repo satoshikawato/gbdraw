@@ -2863,3 +2863,72 @@ def test_binding_names_read_the_web_bindings_as_the_web_walker_does() -> None:
     empty: dict[str, str] = {}
     session_migration._binding_names(None, empty)
     assert empty == {}
+
+
+def _released_linear_blast_session(tmp_path: Path, *, cli: bool) -> dict[str, object]:
+    """A Session 30 of two records and the BLAST table between them, as its CLI (``cliInvocation``) or Web
+    (``files.linearSeqs[0].blast``) wrote it."""
+
+    def embedded(path: Path) -> dict[str, object]:
+        content = path.read_bytes()
+        return {"name": path.name, "type": "text/plain", "size": len(content), "lastModified": 0,
+                "data": base64.b64encode(content).decode("ascii")}
+
+    rows = []
+    for index, record_id in enumerate(("query-a", "subject-b")):
+        sequence = "".join("ACGT"[(position * (index + 3)) % 4] for position in range(600))
+        SeqIO.write(SeqRecord(Seq(sequence), id=record_id, annotations={"molecule_type": "DNA"}),
+                    tmp_path / f"{record_id}.gb", "genbank")
+    rows.append("query-a\tsubject-b\t95.0\t200\t10\t0\t101\t300\t151\t350\t1e-50\t300\n")
+    (tmp_path / "pair hits.tsv").write_text("".join(rows), encoding="utf-8")
+    seqs = [
+        {"uid": "cli-seq-1", "gb": embedded(tmp_path / "query-a.gb"), "blast": embedded(tmp_path / "pair hits.tsv")},
+        {"uid": "cli-seq-2", "gb": embedded(tmp_path / "subject-b.gb"), "blast": None},
+    ]
+    session: dict[str, object] = {
+        "format": "gbdraw-session",
+        "version": 30,
+        "createdAt": "2026-07-30T00:00:00Z",
+        "config": {"form": {"prefix": "released-blast"}, "adv": {}},
+        "ui": {"mode": "linear", "lInputType": "gb"},
+        "files": {"linearSeqs": seqs},
+    }
+    if cli:
+        session["cliInvocation"] = {
+            "schema": 1,
+            "mode": "linear",
+            "args": ["--gbk", "query-a.gb", "subject-b.gb", "-b", "pair hits.tsv", "--format", "svg"],
+            "renderFormats": ["svg"],
+            "fileBindings": [
+                {"argIndex": 1, "slot": "files.linearSeqs[0].gb", "name": "query-a.gb"},
+                {"argIndex": 2, "slot": "files.linearSeqs[1].gb", "name": "subject-b.gb"},
+                {"argIndex": 4, "slot": "files.linearSeqs[0].blast", "name": "pair hits.tsv"},
+            ],
+            "generatedBy": "gbdraw",
+        }
+    return session
+
+
+@pytest.mark.parametrize("cli", (True, False), ids=("cli-invocation", "web-form"))
+def test_a_replayed_session_30_names_its_comparison_and_files_by_their_names_not_their_copies(
+    tmp_path: Path, cli: bool
+) -> None:
+    # OV-4161: a Session 27-30 replays from copies named '<role>-<file>' ('arg4-pair hits.tsv'); the Session the
+    # replay writes names the comparison and every file by the name the Session gave it, and keeps it on.
+    session_path = tmp_path / "released-blast.json"
+    session_path.write_text(json.dumps(_released_linear_blast_session(tmp_path, cli=cli)), encoding="utf-8")
+    first, second = tmp_path / "first.gbdraw", tmp_path / "second.gbdraw"
+    for source, sidecar in ((session_path, first), (first, second)):
+        linear_main(["--session", str(source), "--output", str(tmp_path / sidecar.stem), "--format", "svg",
+                     "--session_output", str(sidecar)])
+        saved = load_session_document(sidecar)
+        request = drawing_view(saved.to_dict(), mode="linear")["renderRequest"]
+        assert [item.get("sourceName") for item in request["comparisons"] if item["kind"] == "nucleotideBlast"] == [
+            "pair hits.tsv"
+        ]
+        # Each file is one resource, stored under its name as a fresh run of the same files stores it (the writer
+        # keeps a file-safe name, 'pair_hits.tsv'), not under its copy's name.
+        assert sorted(descriptor["name"] for descriptor in saved.resources.descriptors.values()) == [
+            "pair_hits.tsv", "query-a.gb", "subject-b.gb"
+        ]
+    assert (tmp_path / "first.svg").read_bytes() == (tmp_path / "second.svg").read_bytes()
