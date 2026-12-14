@@ -98,7 +98,7 @@ class SeriesSamples(NamedTuple):
     that is missing lies on the baseline (GC content in deviation mode, GC skew). Without one each value is the
     fraction of the band it fills from the band's bottom (GC content in percent, depth), and the area closes on
     ``baseline``, a fraction of the band (0: its bottom). ``closes_at_record_end`` repeats a first sample at 0 at
-    the record's end on a whole circular molecule (GC content in both modes, and a series drawn as a line); only the
+    the record's end on a whole circular molecule (GC content in both modes, and GC skew drawn as a line); only the
     Circular drawer reads it. ``style`` draws the area, or the line alone."""
 
     positions: Index
