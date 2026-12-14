@@ -2,7 +2,7 @@
 /** @import { DrawingState, WebState } from '../../state.js' */
 /** @import { LegendRow } from '../../services/drawing/paint.js' */
 /** @import { PythonLegendKey } from '../../services/legend-svg.js' */
-/** @import { FeatureLegendRows, RuleLegendIntent, RuleRowColor, SpecificColorRule, SpecificRuleBuild } from '../../services/specific-color-rules.js' */
+/** @import { FeatureLegendRows, RuleLegendIntent, RuleRowColor, SpecificColorRule, SpecificRuleBuild, SpecificRuleInput } from '../../services/specific-color-rules.js' */
 /** @import { AskChoice, NoticeRequest, ShowNotice } from '../app-messages.js' */
 import { createSpecificRulePatternDrafts } from './pattern-drafts.js';
 import { untilIdle } from './label-actions.js';
@@ -242,7 +242,7 @@ const nextRuleTableRows = (next) => {
 /**
  * @param {import('../../services/specific-color-rules.js').AnsweredRuleTable['legend'] | null} legendOrder
  * @param {readonly Partial<SpecificColorRule>[]} rules
- * @param {ReturnType<typeof createRuleLegendCaptions>} commitKey
+ * @param {(rule: SpecificRuleInput, type?: unknown) => PythonLegendKey} commitKey
  * @param {boolean} orderEdited
  * @param {() => ReturnType<ReturnType<typeof drawnRuleMatches>['rows']['rows']> | null} defaultRows
  * @returns {PythonLegendKey[] | null}
