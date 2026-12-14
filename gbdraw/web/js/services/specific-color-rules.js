@@ -618,15 +618,15 @@ export const joinedGroupColor = (rules, group, type, palette) => {
 export const ruleRowFills = (rule, fills) => typedRowFills(rule, fills).map(({ row }) => row);
 /** @param {readonly SpecificRuleInput[]} rules @param {RuleFills} fills */
 export const rulesInFills = (rules, fills) => rules.flatMap((rule) => ruleRowFills(rule, fills));
-// The rows of `rules`, each as its key (`keyOf` of the rule in that row's
-// fill) and the color it draws the row in (`ruleRowFills`).
+// The rows of `rules`, each as its id (`ruleRowId` of the rule in that row's
+// fill, so a rule for every type of the type color value is keyed per type,
+// OV-3816) and the color it draws the row in (`ruleRowFills`).
 /**
  * @param {readonly SpecificRuleInput[]} rules
  * @param {RuleFills} fills
- * @param {(rule: SpecificColorRule) => PythonLegendKey} keyOf
- * @returns {{ caption: PythonLegendKey, color: string }[]}
+ * @returns {RuleRowColor[]}
  */
-export const ruleRowColors = (rules, fills, keyOf) => rulesInFills(rules, fills).map((row) => ({ caption: keyOf(row), color: row.color }));
+export const ruleRowColors = (rules, fills) => rulesInFills(rules, fills).map((row) => ({ caption: ruleRowId(row), color: row.color }));
 
 // The Python rows of feature types the rules take, read from the displayed
 // features and their known rule matches (`drawnRuleMatches`; a match not
@@ -1029,14 +1029,15 @@ const changedRowKeys = (pairs, keyBefore, keyAfter) => {
 
 // The key of the Legend row Generate draws for a rule, for a feature of `type`: its id (`ruleRowId`), the rule
 // resolved in the context's type colors and drawn types (`ruleInFills`). A rule for every type of the type color
-// value takes its row's type.
+// value takes its row's type. A rule that comes resolved for one row (a row of `ruleRowFills`) keeps that row's
+// id: resolving it again would read it in its row's color and drop its type (OV-3816).
 /**
  * @param {LegendRowContext} context
  * @returns {(rule: Partial<SpecificColorRule> | null | undefined, type?: unknown) => PythonLegendKey}
  */
 export const ruleLegendCaptions = (context) => {
   const fills = ruleFillsOf(context);
-  return (rule, type) => ruleRowId(ruleInFills(rule ?? {}, fills, type), type);
+  return (rule, type) => (typeof rule?.rowId === 'string' ? ruleRowId(rule) : ruleRowId(ruleInFills(rule ?? {}, fills, type), type));
 };
 
 // THE rows the captioned rules of `context.rules` draw: each rule once in

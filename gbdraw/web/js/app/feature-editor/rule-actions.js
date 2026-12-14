@@ -17,7 +17,7 @@ import { formatFeatureRange, getFeatureColorRuleHash } from '../../services/feat
 import {
   buildLegendIntents, drawnRuleMatches, legendColorCopies, legendRowRules, listedRuleRowRemoval,
   inRuleGroup, prepareSpecificColorImport, reviseLegendRowRules, revisesWholeRuleRows, ruleCommitLegendRows, ruleFillsOf, ruleLegendCaptions, ruleRowColors,
-  ruleRowFills, ruleRowId, rulesInFills, specificRuleHasQualifier
+  ruleRowFills, ruleRowId, specificRuleHasQualifier
 } from '../../services/specific-color-rules.js';
 import { downloadTextFile } from '../../services/text-download.js';
 import {
@@ -340,10 +340,9 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
     // A rule of the type color value draws its rows in its type's color (`ruleRowFills`).
     const fills = ruleFillsOf(displayed);
     const currentMatches = drawnRuleMatches({ rules: drawing.manualSpecificRules, features: displayed.features, palette: displayed.palette });
-    const displayedKey = ruleLegendCaptions(displayed);
     /** @type {SpecificColorRule[]} */
     const captioned = drawing.manualSpecificRules.filter((/** @type {SpecificColorRule} */ rule) => rule.cap);
-    const ruleRows = ruleRowColors(captioned, fills, displayedKey);
+    const ruleRows = ruleRowColors(captioned, fills);
     // OV-2265 (OV-61): a rule row with a Legend color of its own shows that
     // color, as Generate draws it, until a commit recolors the row's rule:
     // that commit retires the Legend color (`supersededLegendColors`).
@@ -354,9 +353,9 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
       return Object.hasOwn(overrides, row.caption) && current && resolveColorToHex(current.color) === resolveColorToHex(row.color)
         ? { ...row, color: overrides[row.caption] } : row;
     };
-    // Each drawn rule row in the fill it draws (`ruleRowFills`): a rule of the type color value in its type's color.
-    const drawnRuleKeys = rulesInFills(currentMatches.known ? captioned.filter(currentMatches.rows.drawsRow) : captioned, fills)
-      .map(row => displayedKey(row));
+    // Each drawn rule row by its id (`ruleRowColors`): a rule for every type of the type color value once per type.
+    const drawnRuleKeys = ruleRowColors(currentMatches.known ? captioned.filter(currentMatches.rows.drawsRow) : captioned, fills)
+      .map(row => row.caption);
     /** @type {readonly LegendRow[]} */
     const listed = drawing.legendEntries.value;
     const takenRowKeys = listed.map(entry => legendEntryKey(entry)).filter(key => takenKeys.has(key));
