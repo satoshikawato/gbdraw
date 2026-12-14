@@ -7623,6 +7623,24 @@ _PAIRWISE_SEARCH_BY_MATCH_EXTENT: Mapping[LosatpMatchExtent, LosatSearchArgs] = 
     "cds": _BEST_HSP_SEARCH,
     "hsp": LosatSearchArgs(outfmt="6 std btop"),
 }
+
+
+class LosatpPairwiseSearch(TypedDict):
+    """The search one LOSATP Pairwise match extent runs, as the Web reads it: its ``-outfmt`` and its
+    ``--max-hsps-per-subject`` (None: not passed)."""
+
+    outfmt: LosatOutfmt
+    maxHspsPerSubject: int | None
+
+
+def describe_losatp_pairwise_searches() -> dict[LosatpMatchExtent, LosatpPairwiseSearch]:
+    """The search of each LOSATP Pairwise match extent (``_PAIRWISE_SEARCH_BY_MATCH_EXTENT``), generated into the
+    Web contracts so the Web runs the search the CLI runs."""
+
+    return {
+        extent: {"outfmt": search.outfmt, "maxHspsPerSubject": search.max_hsps}
+        for extent, search in _PAIRWISE_SEARCH_BY_MATCH_EXTENT.items()
+    }
 _PAIRWISE_DEFAULT_THRESHOLDS = ComparisonThresholds(evalue=1e-5, bitscore=50.0, identity=70.0)
 
 
@@ -7808,6 +7826,8 @@ def build_rbh_orthogroup_protein_blastp_comparisons(
 
 __all__ = [
     "CdsProtein",
+    "LosatpPairwiseSearch",
+    "describe_losatp_pairwise_searches",
     "CdsProteinJson",
     "cds_protein_from_json",
     "cds_protein_json",

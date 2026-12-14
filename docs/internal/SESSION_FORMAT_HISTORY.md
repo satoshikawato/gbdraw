@@ -564,7 +564,7 @@ tables beside a marker of mode `none` that keeps `hsp`, as it keeps the other
 search settings. `dev` before this key refuses an `hsp` request (an unknown
 key) and reads a `cds` one as before; `main`'s build (0.14.5) refuses every
 Session 51 file. Positive fixture:
-`tests/fixtures/losatp_hsp/cli-linear-losatp-hsp.v51.gbdraw` (CLI `--save_session`).
+`tests/fixtures/sessions/cli-linear-losatp-hsp.v51.gbdraw` (CLI `--save_session`).
 
 ## Unreleased: depth and GC Percent axis label styles
 

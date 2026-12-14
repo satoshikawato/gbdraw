@@ -229,14 +229,15 @@ assert.equal(cache.releaseValidatedProteinIdentityIndex(identityIndex), true);
 const queryRuntimeIds = new Set([runtimeA]);
 const subjectRuntimeIds = new Set([runtimeB]);
 assert.equal(
-  cache.rawProteinTextMatchesBindings(proteinEntry.text, queryRuntimeIds, subjectRuntimeIds),
+  cache.rawProteinTextMatchesBindings(proteinEntry.text, queryRuntimeIds, subjectRuntimeIds, '6'),
   true
 );
 assert.equal(
   cache.rawProteinTextMatchesBindings(
     `${runtimeA}\t${runtimeB}\n`,
     queryRuntimeIds,
-    subjectRuntimeIds
+    subjectRuntimeIds,
+    '6'
   ),
   false,
   'binding IDs alone are not a valid LOSAT outfmt 6 row'
@@ -245,7 +246,8 @@ assert.equal(
   cache.rawProteinTextMatchesBindings(
     `${proteinEntry.text.trimEnd()}\textra\n`,
     queryRuntimeIds,
-    subjectRuntimeIds
+    subjectRuntimeIds,
+    '6'
   ),
   false,
   'LOSAT outfmt 6 rows must not contain unexpected columns'
@@ -254,7 +256,8 @@ assert.equal(
   cache.rawProteinTextMatchesBindings(
     `${runtimeA}\t${runtimeB}\tnot-a-number\t1\t0\t0\t1\t1\t1\t1\t0\t50\n`,
     queryRuntimeIds,
-    subjectRuntimeIds
+    subjectRuntimeIds,
+    '6'
   ),
   false,
   'LOSAT outfmt 6 numeric columns must be parseable'
@@ -263,10 +266,35 @@ assert.equal(
   cache.rawProteinTextMatchesBindings(
     `${runtimeA}\t${runtimeB}\t100\t1\t0\t0\t1\t1\t1\t1\t0\t\n`,
     queryRuntimeIds,
-    subjectRuntimeIds
+    subjectRuntimeIds,
+    '6'
   ),
   false,
   'LOSAT outfmt 6 numeric columns must not be empty'
+);
+
+// A raw entry has the columns of its outfmt (OV-4299): an hsp search writes "6 std btop", the 12 numeric columns
+// and BTOP, whose grammar Python checks when it reads the text.
+const btopText = `${proteinEntry.text.trimEnd()}\t5M\n`;
+assert.equal(
+  cache.validateProteinRawEntryReferences({ ...proteinEntry, outfmt: '6 std btop', text: btopText }, manifest),
+  true,
+  'an outfmt "6 std btop" entry with 13 columns resolves'
+);
+assert.equal(
+  cache.validateProteinRawEntryReferences({ ...proteinEntry, outfmt: '6 std btop' }, manifest),
+  false,
+  'an outfmt "6 std btop" entry needs its BTOP column'
+);
+assert.equal(
+  cache.validateProteinRawEntryReferences({ ...proteinEntry, text: btopText }, manifest),
+  false,
+  'an outfmt 6 entry has 12 columns'
+);
+assert.equal(
+  cache.validateProteinRawEntryReferences({ ...proteinEntry, outfmt: '7', text: btopText }, manifest),
+  false,
+  'an outfmt gbdraw does not read resolves nothing'
 );
 
 const manifestWithQueryRuntimeIds = (runtimeIds) => ({
@@ -371,7 +399,8 @@ for (const numericCase of numericContract) {
     cache.rawProteinTextMatchesBindings(
       currentCase.text,
       queryRuntimeIds,
-      subjectRuntimeIds
+      subjectRuntimeIds,
+      '6'
     ),
     numericCase.valid,
     `${numericCase.name}: raw text contract`
@@ -432,7 +461,7 @@ const probePath = join(tempRoot, 'services', 'counted-cache.js');
 let probeSource = await readFile(join(tempRoot, 'services', 'losat-cache.js'), 'utf8');
 for (const [signature, counter] of [
   ['export const validateProteinIdentityManifest = (manifest) => {', 'manifest'],
-  ['export const rawProteinTextMatchesBindings = (text, queryIds, subjectIds) => {', 'tsv']
+  ['export const rawProteinTextMatchesBindings = (text, queryIds, subjectIds, outfmt) => {', 'tsv']
 ]) {
   assert.ok(probeSource.includes(signature));
   probeSource = probeSource.replace(signature, `${signature}\n  counts.${counter}++;${counter === 'manifest' ? ' manifestCalls.push(manifest);' : ''}`);

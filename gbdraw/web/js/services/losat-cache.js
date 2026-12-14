@@ -4,6 +4,7 @@ import {
   LEGACY_LOSAT_DERIVED_CACHE_SCHEMA,
   LEGACY_PROTEIN_CANDIDATE_SCHEMA,
   LOSAT_DERIVED_CACHE_SCHEMA,
+  LOSAT_OUTFMT_COLUMN_COUNTS,
   NUCLEOTIDE_LOSAT_CACHE_SCHEMA,
   PROTEIN_IDENTITY_MANIFEST_SCHEMA,
   PROTEIN_LOSAT_CACHE_SCHEMA
@@ -17,7 +18,8 @@ import { LOSAT_WASM_BUILD } from './losat-build.generated.js';
 // Membership is tested on unvalidated Session values, hence `ReadonlySet<unknown>`.
 /** @type {ReadonlySet<unknown>} */
 const LEGACY_CANDIDATE_STATES = new Set(['pending', 'promoted', 'rejected']);
-const LOSAT_OUTFMT6_COLUMN_COUNT = 12;
+// The 12 standard columns, which outfmt 6 writes alone; a later column (BTOP) is Python's to read.
+const LOSAT_STANDARD_COLUMN_COUNT = LOSAT_OUTFMT_COLUMN_COUNTS['6'];
 const LOSAT_OUTFMT6_INTEGER_COLUMN_INDEXES = new Set([3, 4, 5, 6, 7, 8, 9]);
 const STRICT_DECIMAL_INTEGER_RE = /^[+-]?[0-9]+$/;
 const STRICT_DECIMAL_NUMBER_RE =
@@ -720,8 +722,9 @@ const indexedProteinIdentity = (manifest, index) => {
 
 /**
  * The raw table each protein raw entry was last verified against (OV-1554): its text and the two runtime ID Sets
- * of an admitted manifest. The scan's answer depends on nothing else, and an admitted manifest's Sets never change.
- * @type {WeakMap<object, { text: string, queryIds: Set<string>, subjectIds: Set<string> }>}
+ * of an admitted manifest, and the outfmt it was read as. The scan's answer depends on nothing else, and an admitted
+ * manifest's Sets never change.
+ * @type {WeakMap<object, { text: string, outfmt: unknown, queryIds: Set<string>, subjectIds: Set<string> }>}
  */
 const verifiedRawProteinTexts = new WeakMap();
 
@@ -792,16 +795,19 @@ export const validateProteinRawEntryReferences = (
     || new Set(Object.values(queryInstance.runtimeIds));
   const subjectIds = indexedIdentity?.runtimeIdsByInstance.get(entry.subjectRecordInstanceKey)
     || new Set(Object.values(subjectInstance.runtimeIds));
+  // An entry without `outfmt` was written before outfmt was stored: outfmt 6, as Python reads it.
+  const outfmt = entry.outfmt ?? '6';
   const verified = verifiedRawProteinTexts.get(entry);
   if (
     verified
     && verified.text === entry.text
+    && verified.outfmt === outfmt
     && verified.queryIds === queryIds
     && verified.subjectIds === subjectIds
   ) return true;
-  if (!rawProteinTextMatchesBindings(entry.text, queryIds, subjectIds)) return false;
+  if (!rawProteinTextMatchesBindings(entry.text, queryIds, subjectIds, outfmt)) return false;
   if (isAdmittedProteinIdentityManifest(manifest)) {
-    verifiedRawProteinTexts.set(entry, { text: entry.text, queryIds, subjectIds });
+    verifiedRawProteinTexts.set(entry, { text: entry.text, outfmt, queryIds, subjectIds });
   }
   return true;
 };
@@ -829,20 +835,38 @@ const proteinSearchResolvesIn = (entry, manifest) => {
 };
 
 /**
+ * The number of columns a LOSAT search with `-outfmt <outfmt>` writes (Python's `losat_outfmt_columns`), or null
+ * for an outfmt gbdraw does not read.
+ * @param {unknown} outfmt
+ * @returns {number | null}
+ */
+export const losatOutfmtColumnCount = (outfmt) => (
+  typeof outfmt === 'string' && Object.hasOwn(LOSAT_OUTFMT_COLUMN_COUNTS, outfmt)
+    ? LOSAT_OUTFMT_COLUMN_COUNTS[/** @type {keyof typeof LOSAT_OUTFMT_COLUMN_COUNTS} */ (outfmt)]
+    : null
+);
+
+/**
+ * Whether every data line of a raw protein search's text binds a query and a subject ID of its records and has the
+ * columns of its outfmt, the 12 standard ones numeric where LOSAT writes a number.
  * @param {unknown} text
  * @param {unknown} queryIds
  * @param {unknown} subjectIds
+ * @param {unknown} outfmt The entry's `-outfmt`; one gbdraw does not read matches nothing.
  * @returns {boolean}
  */
-export const rawProteinTextMatchesBindings = (text, queryIds, subjectIds) => {
-  if (typeof text !== 'string' || !(queryIds instanceof Set) || !(subjectIds instanceof Set)) {
+export const rawProteinTextMatchesBindings = (text, queryIds, subjectIds, outfmt) => {
+  const columnCount = losatOutfmtColumnCount(outfmt);
+  if (
+    typeof text !== 'string' || !(queryIds instanceof Set) || !(subjectIds instanceof Set) || columnCount === null
+  ) {
     return false;
   }
   for (const rawLine of text.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line || line.startsWith('#')) continue;
     const columns = rawLine.split('\t');
-    const hasInvalidNumericField = columns.slice(2).some((value, offset) => {
+    const hasInvalidNumericField = columns.slice(2, LOSAT_STANDARD_COLUMN_COUNT).some((value, offset) => {
       const columnIndex = offset + 2;
       const pattern = LOSAT_OUTFMT6_INTEGER_COLUMN_INDEXES.has(columnIndex)
         ? STRICT_DECIMAL_INTEGER_RE
@@ -850,7 +874,7 @@ export const rawProteinTextMatchesBindings = (text, queryIds, subjectIds) => {
       return !pattern.test(value) || !Number.isFinite(Number(value));
     });
     if (
-      columns.length !== LOSAT_OUTFMT6_COLUMN_COUNT ||
+      columns.length !== columnCount ||
       !queryIds.has(columns[0]) ||
       !subjectIds.has(columns[1]) ||
       hasInvalidNumericField
