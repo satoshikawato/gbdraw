@@ -146,7 +146,7 @@ globalThis.document = {
   },
 };
 
-const { FIELD_HINT_LISTENERS, hintWidth } = await import('../../gbdraw/web/js/app/field-hint.js');
+const { FIELD_HINT_LISTENERS, KEYBOARD_CONTROL, hintWidth } = await import('../../gbdraw/web/js/app/field-hint.js');
 const listener = (type) => FIELD_HINT_LISTENERS.find(([name]) => name === type)[1];
 
 /** The text of the tooltip a focus on the field shows, or null; the focus then leaves. */
@@ -368,6 +368,44 @@ test('a text that a focused control describes after the focus came shows on the 
   texts.delete(name.id);
 });
 
+// An element out of the Tab order (tabindex -1) that the focus reaches: a control of a roving tabindex (a drawing tab
+// that is not selected, which the arrow keys focus), or a dialog that takes the focus when it opens. It holds a text
+// within it, marked `data-cut-text`.
+class FakeFocusTarget extends FakeInput {
+  /** @param {string} role @param {FakeText} text */
+  constructor(role, text) {
+    super({ type: 'button', offsetWidth: 100, paddingInClientWidth: false });
+    this.role = role;
+    this.text = text;
+    this.tabIndex = -1;
+    /** @type {never[]} */
+    this.labels = [];
+  }
+  matches(selector) {
+    return selector === ':focus-visible' || selector.split(',').map((part) => part.trim()).includes(`[role="${this.role}"]`);
+  }
+  closest() { return null; }
+  querySelectorAll() { return [this.text]; }
+}
+
+test('a control out of the Tab order shows its cut text on keyboard focus; a dialog that takes the focus shows none', () => {
+  const name = new FakeText('drawing-name', 'A drawing name much longer than its tab holds', 100);
+  const focusIn = (target) => listener('focusin')(/** @type {Event} */ (/** @type {unknown} */ ({ target })));
+  const focusOut = (target) => listener('focusout')(/** @type {Event} */ (/** @type {unknown} */ ({ target })));
+  const before = appended.length;
+  const tab = new FakeFocusTarget('tab', name);
+  focusIn(tab);
+  assert.equal(appended.length, before + 1, 'the arrow keys focus a tab that is not selected: its cut name shows');
+  assert.equal(appended[appended.length - 1].textContent, name.textContent);
+  focusOut(tab);
+  assert.equal(appended[appended.length - 1].removed, true);
+  // A dialog opened from the keyboard takes the focus (its container, tabindex -1): no tooltip the user did not ask for.
+  const dialog = new FakeFocusTarget('dialog', name);
+  focusIn(dialog);
+  assert.equal(appended.length, before + 1, 'a dialog that takes the focus shows no tooltip');
+  focusOut(dialog);
+});
+
 // Every field whose hint is its automatic value (`autoValueText(...)` in index.html) takes its hint's width
 // (`v-hint-width` in a `.hint-width-field` cell), so the automatic text shows whole in every language (OV-4283: a
 // Depth series' Small Tick kept a fixed column and cut id 'Tidak ada' and vi 'Không có'). A tag is read with its
@@ -470,8 +508,24 @@ test('every cut text that shows a bound value shows whole on pointer and keyboar
   const translated = /^t\(\s*'(?:[^'\\]|\\.)*'\s*\)$/;
   const bound = (element) => element.values.some((value) => !translated.test(value));
   const described = [...page.matchAll(/\s:?aria-describedby="([^"]*)"/g)].map((match) => match[1]);
-  // A label holds its field's text: the field's focus shows it.
-  const focusable = (tag) => /^<(?:button|a|summary|select|textarea|label)\b/.test(tag) || /\s:?tabindex="(?!-1")/.test(tag);
+  // A tag matches a part of the tooltip's selector list of controls (`KEYBOARD_CONTROL`: `name`, `name[attribute]`,
+  // `[attribute="value"]`), its attributes written as text or bound.
+  const matchesPart = (tag, part) => {
+    const [, name, attribute, value] = /^([\w-]*)(?:\[([\w-]+)(?:="([^"]*)")?\])?$/.exec(part) ?? [];
+    if (name === undefined || (name && name !== /^<([\w-]+)/.exec(tag)?.[1])) return false;
+    const found = attribute ? new RegExp(`\\s:?${attribute}(?:="([^"]*)")?[\\s/>]`).exec(tag) : null;
+    return !attribute || (Boolean(found) && (value === undefined || found?.[1] === value));
+  };
+  const control = (tag) => KEYBOARD_CONTROL.split(',').some((part) => matchesPart(tag, part.trim()));
+  // A label holds its field's text: the field's focus shows it. An element out of the Tab order is reached only when
+  // something moves the focus to it, as the tooltip judges it: a roving tabindex (bound, -1 while it is not current,
+  // and the arrow keys focus it) reaches a control (`KEYBOARD_CONTROL`), never another element; a fixed tabindex -1
+  // reaches nothing (a dialog that takes the focus when it opens shows no tooltip).
+  const focusable = (tag) => {
+    if (/\stabindex="-1"/.test(tag)) return false;
+    if (/\s:tabindex="[^"]*-1/.test(tag)) return control(tag);
+    return /^<(?:button|a|summary|select|textarea|label)\b/.test(tag) || /\s:?tabindex="/.test(tag);
+  };
   // An id is written as text, as a template (`cut-...-${key}`), or as a value whose name the describing control reads.
   const named = (tag) => {
     const id = /\sid="([^"]+)"/.exec(tag)?.[1] ?? /\s:id="`(.*?)`"/.exec(tag)?.[1] ?? /\s:id="[^"]*?([\w$]+)"/.exec(tag)?.[1];

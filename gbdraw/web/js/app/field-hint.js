@@ -280,6 +280,17 @@ export const textFit = (element) => {
 // file name or a record ID, that may end with an ellipsis).
 const OWN_TEXT = 'input[placeholder], select, [data-cut-text]';
 
+// The controls that hold the texts within them on keyboard focus even out of
+// the Tab order (tabindex -1): HTML's controls and the ARIA roles of one
+// control (WAI-ARIA 1.2 widget roles, not a composite or a panel), as a
+// roving tabindex focuses them with the arrow keys (a drawing tab that is not
+// selected). An element that is focusable only by tabindex -1 and is no
+// control (a dialog, a heading or an error that takes the focus when it
+// opens) holds none: a dialog opened from the keyboard shows no tooltip.
+export const KEYBOARD_CONTROL = ['button', 'a[href]', 'input', 'select', 'textarea', 'summary',
+  ...['button', 'checkbox', 'gridcell', 'link', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option', 'radio',
+    'switch', 'tab', 'treeitem'].map((role) => `[role="${role}"]`)].join(', ');
+
 /**
  * The `data-cut-text` elements that an element's `aria-describedby` names: a
  * row's own control (a Remove button, a checkbox, a search field) names the
@@ -322,7 +333,8 @@ const heldCutTexts = (holder, focus) => {
  * field, the select, or the `data-cut-text` element it is in; else, for a
  * focusable target (a row, a button, a checkbox), itself or its label when it
  * holds `data-cut-text` elements, or, under the keyboard focus, when it describes one;
- * null otherwise.
+ * a control out of the Tab order (`KEYBOARD_CONTROL`) only under the keyboard
+ * focus; null otherwise.
  * @param {EventTarget | null} target
  * @param {boolean} [focus] Whether the target holds the keyboard focus (not the pointer).
  * @returns {Element | null}
@@ -330,7 +342,7 @@ const heldCutTexts = (holder, focus) => {
 export const cutTextHolder = (target, focus = false) => {
   if (!(target instanceof Element)) return null;
   const own = target.closest(OWN_TEXT);
-  if (own || !(target instanceof HTMLElement) || target.tabIndex < 0) return own;
+  if (own || !(target instanceof HTMLElement) || (target.tabIndex < 0 && !(focus && target.matches(KEYBOARD_CONTROL)))) return own;
   const labels = target instanceof HTMLInputElement ? [...(target.labels ?? [])] : [];
   return [target, ...labels].find((holder) => heldCutTexts(holder, focus).length > 0) ?? null;
 };

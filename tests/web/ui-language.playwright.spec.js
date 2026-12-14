@@ -58,7 +58,7 @@ const { join } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { evaluateWithRetainedPromise, generateAndWaitForResult, openApp } = require('./helpers/app-lifecycle.cjs');
 const { circularFileInput } = require('./helpers/circular-inputs.cjs');
-const { offerTab } = require('./helpers/drawing-bar.cjs');
+const { drawingIds, drawingTab, offerTab, takeLinearOffer } = require('./helpers/drawing-bar.cjs');
 
 test.use({ actionTimeout: 20_000, locale: 'ja-JP', viewport: { width: 1280, height: 800 } });
 
@@ -1035,9 +1035,10 @@ test('a cut file name or record ID shows whole in the house tooltip on pointer a
 
 // Other user texts that end with an ellipsis show whole in the same tooltip (OV-4410): a record's label in the
 // Multi-Record Canvas order on pointer, with no title, and on keyboard focus of the row's select, which names it
-// through aria-describedby; and a long Session title in the History list on keyboard focus of its row. Soft checks, so
-// a run on a base where these texts have no `data-cut-text` lists every miss.
-test('a cut record order label and History value show whole on pointer and on keyboard focus', async ({ page }) => {
+// through aria-describedby; a long Session title in the History list on keyboard focus of its row; and a long drawing
+// name on a tab that is not selected, which the arrow keys focus (a roving tabindex: the tab is out of the Tab order).
+// Soft checks, so a run on a base where these texts have no `data-cut-text` lists every miss.
+test('a cut record order label, History value and drawing name show whole on pointer and on keyboard focus', async ({ page }) => {
   await openApp(page);
   const tip = page.locator('.ui-tooltip');
   const ids = [1, 2].map((n) => `A_RECORD_ID_MUCH_LONGER_THAN_THE_RECORD_ORDER_ROW_HOLDS_${'X'.repeat(40)}_${n}`);
@@ -1075,6 +1076,25 @@ test('a cut record order label and History value show whole on pointer and on ke
   await expect(value).toHaveText(title);
   expect(await value.evaluate((element) => element.scrollWidth > element.clientWidth), 'the History value is cut').toBe(true);
   await expect.soft(tip, 'keyboard focus on the History row shows its cut value whole').toHaveText(title);
+  const [first] = await drawingIds(page);
+  const second = await takeLinearOffer(page);
+  const drawingName = `A drawing name much longer than its tab holds ${'Z'.repeat(40)}`;
+  const menu = page.locator('.drawing-bar-menu');
+  await menu.locator('summary').click();
+  await menu.getByRole('button', { name: 'Rename…', exact: true }).click();
+  const renameDrawing = page.getByRole('dialog', { name: 'Rename drawing' });
+  await renameDrawing.getByRole('textbox', { name: 'Drawing name' }).fill(drawingName);
+  await renameDrawing.getByRole('button', { name: 'Rename', exact: true }).click();
+  const secondName = drawingTab(page, second).locator('[data-cut-text]');
+  await expect(secondName).toHaveText(drawingName);
+  await drawingTab(page, first).click();
+  await page.mouse.move(0, 0);
+  await expect(drawingTab(page, second)).toHaveAttribute('tabindex', '-1');
+  expect(await secondName.evaluate((element) => element.scrollWidth > element.clientWidth), 'the drawing name is cut').toBe(true);
+  await drawingTab(page, first).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(drawingTab(page, second)).toBeFocused();
+  await expect.soft(tip, 'the arrow keys focus a tab that is not selected: its cut drawing name shows whole').toHaveText(drawingName);
 });
 
 // The Circular plot title's automatic value carries the species and strain, a user text of any length: the field

@@ -4,10 +4,10 @@
 - Fixed: in the Web app, a Session title too long for the header's button, or a list showing a value wider than the list,
   now shows its whole text in a tooltip on pointer and on keyboard focus. A file name, record ID, query, feature,
   drawing or group name, or other text from your files or Session that ends with an ellipsis in a panel, list or dialog
-  now shows whole in the same tooltip on pointer and on keyboard focus: of its row, or of the checkbox, radio button,
-  field or button in its row or its section's heading, which screen readers now read together with the name. A preview
-  item's or a pairwise match's popup heading, and the product under a feature popup's title, wrap to show their whole
-  text instead of stopping after two lines.
+  now shows whole in the same tooltip on pointer and on keyboard focus: of its row or tab, or of the checkbox, radio
+  button, field or button in its row or its section's heading, which screen readers now read together with the name.
+  A preview item's or a pairwise match's popup heading, and the product under a feature popup's title, wrap to show
+  their whole text instead of stopping after two lines.
   The tooltip takes more width for a long name, without leaving the window, and a name with no space or hyphen that is
   still too long wraps inside the tooltip instead of running past its edge.
 - Fixed: in the Web app, the Preset scheme, Record size mode, title Position, Label rendering and color mode menus show
