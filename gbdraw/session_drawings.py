@@ -61,6 +61,7 @@ from gbdraw.session_io import (
     MODE_SCOPED_CIRCULAR_INPUT_SLOTS,
     MODE_SCOPED_SESSION_MAX_VERSION,
     MODE_SCOPED_SESSION_MIN_VERSION,
+    NO_SAVED_TYPE_COLORS,
     OTHER_MODE_RESULT_EDITOR_FIELDS,
     OTHER_MODE_RESULT_FIELDS,
     OTHER_MODE_RESULT_LEGEND_FIELDS,
@@ -1202,7 +1203,7 @@ def drawings_document_from_mode_scoped(
     if version < ROW_KEYED_LEGEND_SESSION_MIN_VERSION:
         source, _outcomes = session_legend_edits_by_row_key(data)
     if version < RULE_ROW_ID_LEGEND_SESSION_MIN_VERSION:
-        source, _rekeys = session_legend_edits_by_rule_row_id(source)
+        source, _rekeys = session_legend_edits_by_rule_row_id(source, NO_SAVED_TYPE_COLORS)
     source = circular_sources_of_mode_scoped(source)
     committed = {drawing.mode: dict(drawing.artifacts.fields) for drawing in read_session_drawings(source)}
     if not committed:

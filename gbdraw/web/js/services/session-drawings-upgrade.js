@@ -35,13 +35,14 @@ import { MODE_SLICE_CONTAINERS } from './mode-scoped-migration.js';
 import { CIRCULAR_SOURCE_UID } from './drawing/inputs.js';
 import { legendEntryKey } from './drawing/paint.js';
 import { legendColorIdentity } from './legend-row-names.js';
-import { ruleRowId, savedRuleCaption } from './specific-color-rules.js';
+import { isSavedResetRule, ruleRowId, savedRuleCaption } from './specific-color-rules.js';
 import { withoutUnarrangedEntries } from './linear-record-layout.js';
 import { isCliRecordKey, recordSelectorNumber } from './record-draw-selection.js';
-import { normalizeDefaultColor } from '../utils/color-utils.js';
+import { isTypeColorValue, normalizeDefaultColor, ruleFill } from '../utils/color-utils.js';
 import { diagnosticError } from '../utils/error-normalization.js';
 import { normalizeLegendColorOverrides, normalizeStrokeOverrideMap } from './style-overrides.js';
 /** @import { LegendEditsUnread } from './style-overrides.js' */
+/** @import { FeatureTypeColors } from './specific-color-rules.js' */
 /** @import { SessionChecked46 } from '../contracts/session.generated.js' */
 /** @import { ResultSetPath } from './session-authority.js' */
 
@@ -279,26 +280,50 @@ const legendRowFills = (legend) => {
 };
 
 /**
+ * The type colors a slice's drawing may have drawn its rules in, called only
+ * for a rule that needs them: those Load reads the drawing's saved Results in
+ * (`savedResetTypeColors` of its stored palette), the drawn ones first.
+ * @typedef {() => readonly FeatureTypeColors[]} SavedTypeColors
+ */
+/**
+ * The type colors of each mode slice (`SavedTypeColors`), given its `mode`,
+ * its `config` and its mode's committed set (`set`: the Session's top level or
+ * `otherModeResult`; null when no set is of its mode). The caller owns them:
+ * Load passes the colors it reads the saved Results in; a caller without
+ * drawn colors passes `NO_SAVED_TYPE_COLORS`.
+ * @typedef {(slice: { mode: string, config: Fields, set: Fields | null }) => SavedTypeColors} SliceTypeColors
+ */
+/** No type colors: no rule reads as a reset rule, a type color rule keeps its fill identity. @type {SliceTypeColors} */
+export const NO_SAVED_TYPE_COLORS = () => () => [];
+
+/**
  * `_rule_row_groups`: a slice's color rules (`config.rules`) by caption as read
  * (`savedRuleCaption`) and fill identity, each with the ids of the rows its
  * rules draw (`ruleRowId`; none for a rule of every feature type, which drew
- * no row).
+ * no row). A rule of the type color value takes the fill `typeColorFill`
+ * gives its caption and type, as v0.14.5 keyed its row in its type's color.
+ * A rule an older Reset fill color wrote (`isSavedResetRule`) still took its
+ * part in v0.14.5's keys, but Load reads it as a rule of the type color value
+ * without a caption, which draws no rule row: like a rule of every type, it
+ * draws no row here.
  * @param {unknown} rules
+ * @param {SavedTypeColors} typeColors
+ * @param {(caption: string, featureType: string, color: string) => string} typeColorFill
  */
-const ruleRowGroups = (rules) => {
+const ruleRowGroups = (rules, typeColors, typeColorFill) => {
   /** @type {Map<string, Map<string, string[]>>} */
   const groups = new Map();
   (Array.isArray(rules) ? rules : []).filter(isObject).forEach((/** @type {Fields} */ rule) => {
     const color = String(rule.color || '').trim();
     const caption = savedRuleCaption(String(rule.cap || ''), color);
     if (!caption.trim()) return;
+    const featureType = String(rule.feat || '').trim();
     const fills = groups.get(caption) || new Map();
     groups.set(caption, fills);
-    const fill = legendColorIdentity(color);
+    const fill = isTypeColorValue(color) ? typeColorFill(caption, featureType, color) : legendColorIdentity(color);
     const members = fills.get(fill) || [];
     fills.set(fill, members);
-    const featureType = String(rule.feat || '').trim();
-    if (featureType === '*') return;
+    if (featureType === '*' || isSavedResetRule(rule, caption, typeColors)) return;
     const id = ruleRowId({ feat: featureType, qual: String(rule.qual || ''), val: String(rule.val || ''), color, cap: caption });
     if (!members.includes(id)) members.push(id);
   });
@@ -310,15 +335,28 @@ const ruleRowGroups = (rules) => {
  * with the ids of the rules that draw that row now: the twin of
  * `legend_rule_row_rekeys` (gbdraw/session_io.py), which says how v0.14.5
  * allocated them. `legend` is a slice's Legend with its set's `originalOrder`
- * and `originalColors`.
+ * and `originalColors`. A rule of the type color value was keyed in its
+ * type's color: of the drawing's type colors (`typeColors`), the one its row
+ * is stored in (that name's row fill, or a `caption [fill]` key the Legend
+ * holds), else the drawn one.
  * @param {Fields} legend
  * @param {unknown} rules
+ * @param {SavedTypeColors} typeColors
  * @returns {LegendRuleRowRekey[]}
  */
-export const legendRuleRowRekeys = (legend, rules) => {
-  const groups = ruleRowGroups(rules);
+export const legendRuleRowRekeys = (legend, rules, typeColors) => {
+  /** @type {readonly FeatureTypeColors[] | null} */
+  let colors = null;
+  const colorsOnce = () => (colors ||= typeColors());
   const stored = legendStoredKeys(legend);
   const rowFills = legendRowFills(legend);
+  /** @param {string} caption @param {string} featureType @param {string} color */
+  const typeColorFill = (caption, featureType, color) => {
+    const fills = [...new Set(colorsOnce().map((drawn) => legendColorIdentity(ruleFill(color, featureType, drawn))))];
+    return fills.find((fill) => rowFills.get(caption) === fill || stored.has(`${caption} [${fill}]`))
+      ?? fills[0] ?? legendColorIdentity(color);
+  };
+  const groups = ruleRowGroups(rules, colorsOnce, typeColorFill);
   const originalColors = mapping(legend.originalColors);
   const reserved = new Set([...groups.keys(), ...Object.keys(originalColors)]);
   /** @type {LegendRuleRowRekey[]} */
@@ -341,8 +379,13 @@ export const legendRuleRowRekeys = (legend, rules) => {
   return rekeys;
 };
 
-/** @param {LegendRuleRowRekey} rekey */
-const ruleRowTargets = (rekey) => (rekey.kept ? [rekey.fromKey, ...rekey.toKeys] : [...rekey.toKeys]);
+/**
+ * The keys a row of `rekey` takes: its rules' ids, after `fromKey` when that
+ * stays a renderer row (`kept`).
+ * @param {LegendRuleRowRekey} rekey
+ * @returns {string[]}
+ */
+export const ruleRowTargets = (rekey) => (rekey.kept ? [rekey.fromKey, ...rekey.toKeys] : [...rekey.toKeys]);
 
 /**
  * A Legend (a slice's, or its set's) with each row key of `rekeys` read as
@@ -419,13 +462,15 @@ const withEditorLegend = (holder, legend) => ({ ...holder, editorState: { ...map
  * slice is read against its own rules and its mode's committed set (the
  * top-level one for the mode of its `renderRequest`, `otherModeResult` for
  * the mode of its own); those set Legends move with their slice. Session 51
- * or later is returned as it is.
+ * or later is returned as it is. `typeColorsOf` gives each slice's type
+ * colors (`SliceTypeColors`).
  * @template {Fields} Session
  * @param {Session} session
  * @param {number} version
+ * @param {SliceTypeColors} typeColorsOf
  * @returns {{ session: Session, rekeys: LegendRuleRowRekey[] }}
  */
-export const sessionLegendEditsByRuleRowId = (session, version) => {
+export const sessionLegendEditsByRuleRowId = (session, version, typeColorsOf) => {
   /** @type {LegendRuleRowRekey[]} */
   const rekeys = [];
   if (version >= RULE_ROW_ID_LEGEND_SESSION_VERSION || !isObject(session.modes)) return { session, rekeys };
@@ -446,7 +491,8 @@ export const sessionLegendEditsByRuleRowId = (session, version) => {
       ...Object.fromEntries(['originalOrder', 'originalColors'].filter((store) => setLegend && Object.hasOwn(setLegend, store))
         .map((store) => [store, /** @type {Fields} */ (setLegend)[store]]))
     };
-    const found = legendRuleRowRekeys(read, mapping(mapping(modeSlice).config).rules);
+    const config = mapping(mapping(modeSlice).config);
+    const found = legendRuleRowRekeys(read, config.rules, typeColorsOf({ mode, config, set: setHolder }));
     if (!found.length) continue;
     found.forEach((rekey) => rekeys.push({ ...rekey, slice: mode }));
     if (sliceLegend) changedModes[mode] = withEditorLegend(mapping(modeSlice), legendEditsByRuleRowId(sliceLegend, found));
@@ -1085,7 +1131,7 @@ export const circularSourcesOfModeScoped = (data) => {
  */
 export const upgradeModeScopedSession = (checked, version) => upgradeRowKeyedModeScopedSession(
   /** @type {SessionChecked46} */ (/** @type {unknown} */ (sessionLegendEditsByRuleRowId(
-    sessionLegendEditsByRowKey(/** @type {Fields} */ (checked), version).session, version
+    sessionLegendEditsByRowKey(/** @type {Fields} */ (checked), version).session, version, NO_SAVED_TYPE_COLORS
   ).session)),
   version
 );

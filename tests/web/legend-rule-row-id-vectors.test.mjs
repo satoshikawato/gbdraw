@@ -10,6 +10,7 @@ import { gunzipSync } from 'node:zlib';
 import {
   legendEditsByRuleRowId,
   legendRuleRowRekeys,
+  NO_SAVED_TYPE_COLORS,
   sessionLegendEditsByRuleRowId
 } from '../../gbdraw/web/js/services/session-drawings-upgrade.js';
 import { RULE_ROW_ID_LEGEND_SESSION_VERSION, SESSION_VERSION } from '../../gbdraw/web/js/contracts/schema.generated.js';
@@ -17,8 +18,10 @@ import { RULE_ROW_ID_LEGEND_SESSION_VERSION, SESSION_VERSION } from '../../gbdra
 /**
  * @typedef {Record<string, unknown>} Fields
  * @type {{ readsSessionVersion: number,
- *   cases: { name: string, legend: Fields, rules: Fields[], rekeys: unknown[], expected: Fields }[],
- *   sessionCases: { name: string, session: Fields, rekeys: unknown[], expected: Fields }[] }}
+ *   cases: { name: string, legend: Fields, rules: Fields[], typeColors?: Record<string, string>[], rekeys: unknown[],
+ *     expected: Fields }[],
+ *   sessionCases: { name: string, session: Fields, typeColors?: Record<string, Record<string, string>[]>,
+ *     rekeys: unknown[], expected: Fields }[] }}
  */
 const vectors = JSON.parse(readFileSync(new URL('../fixtures/sessions/legend-rule-row-id-vectors.json', import.meta.url), 'utf8'));
 
@@ -26,20 +29,21 @@ test('the vectors read Session 50, the version before the rule-keyed Legend', ()
   assert.equal(RULE_ROW_ID_LEGEND_SESSION_VERSION, vectors.readsSessionVersion + 1);
 });
 
-for (const { name, legend, rules, rekeys, expected } of vectors.cases) {
+for (const { name, legend, rules, typeColors = [], rekeys, expected } of vectors.cases) {
   test(`legend rule row id vector: ${name}`, () => {
     const source = structuredClone(legend);
-    const read = legendRuleRowRekeys(source, rules);
+    const read = legendRuleRowRekeys(source, rules, () => typeColors);
     assert.deepEqual(read, rekeys);
     assert.deepEqual(legendEditsByRuleRowId(source, read), expected);
     assert.deepEqual(source, legend);
   });
 }
 
-for (const { name, session, rekeys, expected } of vectors.sessionCases) {
+for (const { name, session, typeColors = {}, rekeys, expected } of vectors.sessionCases) {
   test(`legend rule row id session vector: ${name}`, () => {
     const source = structuredClone(session);
-    assert.deepEqual(sessionLegendEditsByRuleRowId(source, 50), { session: expected, rekeys });
+    const read = sessionLegendEditsByRuleRowId(source, 50, ({ mode }) => () => typeColors[mode] ?? []);
+    assert.deepEqual(read, { session: expected, rekeys });
     assert.deepEqual(source, session);
   });
 }
@@ -47,7 +51,7 @@ for (const { name, session, rekeys, expected } of vectors.sessionCases) {
 test('a Session 51 is read as it is', () => {
   const [{ session }] = vectors.sessionCases;
   const current = { ...session, version: SESSION_VERSION };
-  const read = sessionLegendEditsByRuleRowId(current, SESSION_VERSION);
+  const read = sessionLegendEditsByRuleRowId(current, SESSION_VERSION, NO_SAVED_TYPE_COLORS);
   assert.equal(read.session, current);
   assert.deepEqual(read.rekeys, []);
 });
@@ -57,7 +61,7 @@ test('a Session 51 is read as it is', () => {
 // reading of it is tests/test_session_io.py::test_session_50_legend_edits_of_rule_rows_move_to_the_rule_row_ids.
 test('the v0.14.5 rule rows Session reads its Legend edits under the rule ids', () => {
   const fixture = JSON.parse(gunzipSync(readFileSync(new URL('../fixtures/sessions/HmmtDNA-legend-rule-rows.v50-web0145.gbdraw-session.json.gz', import.meta.url))).toString('utf8'));
-  const { session, rekeys } = sessionLegendEditsByRuleRowId(fixture, fixture.version);
+  const { session, rekeys } = sessionLegendEditsByRuleRowId(fixture, fixture.version, NO_SAVED_TYPE_COLORS);
   /** @param {string} gene */
   const id = (gene) => `rule:["CDS","gene","^${gene}$"]`;
   assert.deepEqual(rekeys.map(({ fromKey, toKeys, kept }) => [fromKey, toKeys, kept]), [

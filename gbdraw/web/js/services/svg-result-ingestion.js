@@ -5,6 +5,7 @@
 /** @import { FeatureTypeColors, LegendRowFeature, SpecificColorRule } from './specific-color-rules.js' */
 /** @import { SvgSanitizer } from './svg-sanitization.js' */
 /** @import { LegendRuleRowRekey } from './session-drawings-upgrade.js' */
+import { ruleRowTargets } from './session-drawings-upgrade.js';
 /** @import { LabelSourceRow } from './preview-affordances.js' */
 /** @import { DecodedSvgDocument, HeldSegment } from './current-worker-result-source.js' */
 import {
@@ -1858,15 +1859,13 @@ const recordSavedLegendKeys = (svg, renames) => {
 const rekeySavedRuleRows = (svg, rekeys) => {
   const byKey = new Map(rekeys.map((rekey) => [rekey.fromKey, rekey]));
   const keyRecord = resultBaseAttribute('data-legend-key');
-  /** @param {LegendRuleRowRekey} rekey */
-  const keysOf = (rekey) => (rekey.kept ? [rekey.fromKey, ...rekey.toKeys] : rekey.toKeys);
   let moved = false;
   getAllFeatureLegendGroups(svg).forEach((group) => {
     Array.from(group.querySelectorAll('g[data-legend-key]')).forEach((row) => {
       const rekey = byKey.get(pythonLegendKey(row));
       if (!rekey || rekey.toKeys.length === 0) return;
       const keyAttribute = row.hasAttribute(keyRecord) ? keyRecord : 'data-legend-key';
-      const [first, ...further] = keysOf(rekey);
+      const [first, ...further] = ruleRowTargets(rekey);
       if (!row.hasAttribute('data-legend-name') && !row.hasAttribute(keyRecord) && rekey.name !== first) {
         row.setAttribute('data-legend-name', rekey.name);
       }
@@ -1885,7 +1884,7 @@ const rekeySavedRuleRows = (svg, rekeys) => {
     if (order && order.some((key) => byKey.has(key))) {
       group.setAttribute(LEGEND_ORDER_RECORD, JSON.stringify(order.flatMap((key) => {
         const rekey = byKey.get(key);
-        return rekey && rekey.toKeys.length > 0 ? keysOf(rekey) : [key];
+        return rekey && rekey.toKeys.length > 0 ? ruleRowTargets(rekey) : [key];
       })));
     }
   });
@@ -1926,12 +1925,18 @@ export const createSavedResultPlan = (results, catalogAdmission, edits, legacy =
   const legacyNormalizationCount = results.filter(normalizes).length;
   const renames = edits ? savedLegendRenames(edits) : new Map();
   const rekeys = edits?.ruleRowRekeys ?? [];
+  // A Result holds a row of a re-key only when its text holds the key, as its
+  // rows and order record write it; a key with a character those may escape
+  // (or not printable ASCII) may be written otherwise, so its Result is parsed.
+  const holdsRekeyedRow = (/** @type {{ content?: unknown }} */ result) => rekeys.some(({ fromKey }) => (
+    /[^ !#-%(-;=?-[\]-~]/.test(fromKey) || String(result?.content ?? '').includes(fromKey)
+  ));
   // The rows' label source texts (`labelSources`), and a Result an older build
   // saved with the label binder's marks (OV-3848).
   const recordsLabels = (/** @type {{ content?: unknown }} */ result, /** @type {number} */ resultIndex) => (
     labelSources.has(resultIndex) || String(result?.content ?? '').includes(LABEL_EDITABLE_ATTRIBUTE)
   );
-  if (legacyNormalizationCount === 0 && renames.size === 0 && !needsRecords && rekeys.length === 0
+  if (legacyNormalizationCount === 0 && renames.size === 0 && !needsRecords && !results.some(holdsRekeyedRow)
     && !results.some(recordsLabels)) {
     return createEmptySvgMutationPlan(results.length);
   }
@@ -1946,7 +1951,7 @@ export const createSavedResultPlan = (results, catalogAdmission, edits, legacy =
       // shows, so they come before the key records.
       const transforms = [
         ...(legacy && normalizes(result) ? [legacy.transform] : []),
-        ...(rekeys.length > 0 ? [(/** @type {SvgResultRoot} */ svg) => rekeySavedRuleRows(svg, rekeys)] : []),
+        ...(holdsRekeyedRow(result) ? [(/** @type {SvgResultRoot} */ svg) => rekeySavedRuleRows(svg, rekeys)] : []),
         ...(needsRecords
           ? [(/** @type {SvgResultRoot} */ svg) => recordSavedEditBases(svg, { resultIndex, catalogAdmission, edits: savedEdits })]
           : []),

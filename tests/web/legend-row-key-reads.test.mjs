@@ -11,7 +11,7 @@ import {
 } from '../../gbdraw/web/js/services/svg-result-ingestion.js';
 import { getLegendEntrySwatch as legendSwatch, pythonLegendKey } from '../../gbdraw/web/js/services/legend-svg.js';
 import {
-  sessionLegendEditsByRowKey, sessionLegendEditsByRuleRowId, sessionSourceFactsOf
+  NO_SAVED_TYPE_COLORS, sessionLegendEditsByRowKey, sessionLegendEditsByRuleRowId, sessionSourceFactsOf
 } from '../../gbdraw/web/js/services/session-drawings-upgrade.js';
 
 // A Legend row's key is read in one place, `pythonLegendKey`: the key record a
@@ -269,7 +269,7 @@ test('a new editor row is placed before the next editor row added after it', () 
 test('Load moves a saved rule row by its key, and the key record of a renamed row', () => {
   const stored = sessionFixture('rule-captions-with-color-id.v46.gbdraw-session.json.gz');
   const { session, rekeys } = sessionLegendEditsByRuleRowId(
-    sessionLegendEditsByRowKey(stored, stored.version).session, stored.version
+    sessionLegendEditsByRowKey(stored, stored.version).session, stored.version, NO_SAVED_TYPE_COLORS
   );
   const results = normalizeLogicalResults(session.results);
   const admission = admitFeatureCatalog(session.editorState.featureCatalog, results, { adopt: true, mode: 'circular' });

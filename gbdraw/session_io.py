@@ -9,6 +9,7 @@ import base64
 import binascii
 import copy
 import csv
+import functools
 import hashlib
 import json
 import math
@@ -66,8 +67,8 @@ from .io.cli_tables import COMPARISON_SEQUENCE_SEPARATOR
 from .io.colors import current_palette_name, is_user_color, named_color_hex, packaged_color_palettes
 from .io.filenames import _SAFE_FILENAME_RE, safe_embedded_filename, unique_filenames
 from .io.regions import region_text
-from .features.colors import color_identity
-from .legend.table import rule_row_id, saved_rule_caption, unique_legend_key
+from .features.colors import color_identity, feature_type_color, is_type_color_value
+from .legend.table import SavedTypeColors, is_saved_reset_rule, rule_row_id, saved_rule_caption, unique_legend_key
 from .render.formats import normalize_format_token
 from .session_container import (
     SESSION_FILE_UNREADABLE,
@@ -3970,11 +3971,32 @@ def _legend_row_fills(legend: Mapping[str, Any]) -> dict[str, str]:
     return fills
 
 
-def _rule_row_groups(rules: object) -> dict[str, dict[str, list[str]]]:
+# The type colors of each mode slice, given its mode, its ``config`` and its mode's committed set (the Session's top
+# level or ``otherModeResult``; None when no set is of its mode). The caller owns them: the Web's Load passes the
+# colors it reads the saved Results in; a caller without drawn colors passes ``NO_SAVED_TYPE_COLORS``.
+SliceTypeColors = Callable[[str, Mapping[str, Any], Mapping[str, Any] | None], SavedTypeColors]
+
+
+def _no_saved_type_colors(_mode: str, _config: Mapping[str, Any], _set: Mapping[str, Any] | None) -> SavedTypeColors:
+    return tuple
+
+
+# No type colors: no rule reads as a reset rule, a type color rule keeps its fill identity.
+NO_SAVED_TYPE_COLORS: SliceTypeColors = _no_saved_type_colors
+
+
+def _rule_row_groups(
+    rules: object, type_colors: SavedTypeColors, type_color_fill: Callable[[str, str, str], str]
+) -> dict[str, dict[str, list[str]]]:
     """The color rules of a slice (``config.rules``) by caption as read
     (``saved_rule_caption``) and fill identity, each with the ids of the rows
     its rules draw (``rule_row_id``; none for a rule of every feature type,
-    which drew no row)."""
+    which drew no row). A rule of the type color value takes the fill
+    ``type_color_fill`` gives its caption and type, as v0.14.5 keyed its row in
+    its type's color. A rule an older Reset fill color wrote
+    (``is_saved_reset_rule``) still took its part in v0.14.5's keys, but Load
+    reads it as a rule of the type color value without a caption, which draws
+    no rule row: like a rule of every type, it draws no row here."""
 
     groups: dict[str, dict[str, list[str]]] = {}
     for rule in rules if isinstance(rules, list) else ():
@@ -3984,9 +4006,11 @@ def _rule_row_groups(rules: object) -> dict[str, dict[str, list[str]]]:
         caption = saved_rule_caption(_js_string(rule.get("cap") or ""), color)
         if not _js_text(caption):
             continue
-        members = groups.setdefault(caption, {}).setdefault(color_identity(color), [])
         feature_type = _js_text(rule.get("feat") or "")
-        if feature_type == "*":
+        fill = type_color_fill(caption, feature_type, color) if is_type_color_value(color) else color_identity(color)
+        members = groups.setdefault(caption, {}).setdefault(fill, [])
+        qualifier = _js_text(rule.get("qual") or "")
+        if feature_type == "*" or is_saved_reset_rule(feature_type, qualifier, caption, color, type_colors):
             continue
         selector = (_js_text(rule.get("qual") or ""), _js_text(rule.get("val") or ""))
         row_id = str(rule_row_id((feature_type, caption, color, *selector), feature_type))
@@ -3995,7 +4019,9 @@ def _rule_row_groups(rules: object) -> dict[str, dict[str, list[str]]]:
     return groups
 
 
-def legend_rule_row_rekeys(legend: Mapping[str, Any], rules: object) -> list[LegendRuleRowRekey]:
+def legend_rule_row_rekeys(
+    legend: Mapping[str, Any], rules: object, type_colors: SavedTypeColors
+) -> list[LegendRuleRowRekey]:
     """The row keys a Session 46-50 Legend gave the rows of its color rules,
     each with the ids of the rules that draw that row now.
 
@@ -4007,16 +4033,26 @@ def legend_rule_row_rekeys(legend: Mapping[str, Any], rules: object) -> list[Leg
     its set's ``originalOrder`` and ``originalColors``: a row of that name is
     its stored record's fill, else its original color; a ``caption [fill]`` key
     it stores is also that row's (a renderer row of the same fill drawn with
-    another stroke). Rules of every feature type drew no row.
+    another stroke). Rules of every feature type drew no row. A rule of the
+    type color value was keyed in its type's color: of the drawing's type
+    colors (``type_colors``), the one its row is stored in (that name's row
+    fill, or a ``caption [fill]`` key the Legend holds), else the drawn one.
 
     The twin of ``legendRuleRowRekeys`` in the Web
     ``services/session-drawings-upgrade.js``;
     ``tests/fixtures/sessions/legend-rule-row-id-vectors.json`` pins both.
     """
 
-    groups = _rule_row_groups(rules)
     stored = _legend_stored_keys(legend)
     row_fills = _legend_row_fills(legend)
+    colors_once = functools.cache(type_colors)
+
+    def type_color_fill(caption: str, feature_type: str, color: str) -> str:
+        fills = list(dict.fromkeys(color_identity(feature_type_color(drawn, feature_type)) for drawn in colors_once()))
+        found = (fill for fill in fills if row_fills.get(caption) == fill or f"{caption} [{fill}]" in stored)
+        return next(found, fills[0] if fills else color_identity(color))
+
+    groups = _rule_row_groups(rules, colors_once, type_color_fill)
     original = legend.get("originalColors")
     original_colors = original if isinstance(original, Mapping) else {}
     reserved = {*groups, *(str(key) for key in original_colors)}
@@ -4118,7 +4154,7 @@ def _with_editor_legend(holder: Mapping[str, Any], legend: Mapping[str, Any]) ->
 
 
 def session_legend_edits_by_rule_row_id(
-    session: Mapping[str, Any],
+    session: Mapping[str, Any], type_colors_of: SliceTypeColors
 ) -> tuple[dict[str, Any], list[LegendRuleRowRekey]]:
     """The fields of a Session 46-50 with each Legend's rule rows keyed by the
     ids of their rules (:func:`legend_edits_by_rule_row_id`), and the rekeys,
@@ -4128,7 +4164,8 @@ def session_legend_edits_by_rule_row_id(
     ``originalOrder`` and ``originalColors`` of its mode's committed set: the
     top-level ``editorState.legend`` for the mode of its ``renderRequest``,
     that of ``otherModeResult`` for the mode of its own; those set Legends move with their
-    slice. The Web's ``sessionLegendEditsByRuleRowId`` is the twin.
+    slice. ``type_colors_of`` gives each slice's type colors (``SliceTypeColors``).
+    The Web's ``sessionLegendEditsByRuleRowId`` is the twin.
     """
 
     changed = dict(session)
@@ -4148,7 +4185,11 @@ def session_legend_edits_by_rule_row_id(
         read = {**(slice_legend or {}), **{
             store: set_legend[store] for store in ("originalOrder", "originalColors") if set_legend and store in set_legend
         }}
-        rekeys = legend_rule_row_rekeys(read, config.get("rules") if isinstance(config, Mapping) else None)
+        slice_config = config if isinstance(config, Mapping) else {}
+        set_fields = set_holder if isinstance(set_holder, Mapping) else None
+        rekeys = legend_rule_row_rekeys(
+            read, slice_config.get("rules"), type_colors_of(str(mode), slice_config, set_fields)
+        )
         if not rekeys:
             continue
         outcomes.extend({**rekey, "slice": str(mode)} for rekey in rekeys)

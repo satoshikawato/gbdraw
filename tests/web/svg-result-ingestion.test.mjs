@@ -40,7 +40,7 @@ import {
 import { PAINT_SLICE } from '../../gbdraw/web/js/services/drawing/paint.js';
 import { isSingleThreadedCheck, runSingleThreadedCheck } from './helpers/single-threaded-check.mjs';
 import {
-  sessionLegendEditsByRowKey, sessionLegendEditsByRuleRowId, sessionSourceFactsOf
+  NO_SAVED_TYPE_COLORS, sessionLegendEditsByRowKey, sessionLegendEditsByRuleRowId, sessionSourceFactsOf
 } from '../../gbdraw/web/js/services/session-drawings-upgrade.js';
 import { LEGEND_ORDER_RECORD, stripResultBaseAttributes } from '../../gbdraw/web/js/services/result-paint-bases.js';
 import {
@@ -1980,7 +1980,7 @@ const COX1 = ruleId('COX1');
 const COX2 = ruleId('COX2');
 const ND1 = ruleId('ND1');
 const loadedLegendEdits = (session) => sessionLegendEditsByRuleRowId(
-  sessionLegendEditsByRowKey(session, session.version).session, session.version
+  sessionLegendEditsByRowKey(session, session.version).session, session.version, NO_SAVED_TYPE_COLORS
 );
 const loadedCircularEdits = (stored) => {
   const { session, rekeys } = loadedLegendEdits(stored);
@@ -2018,10 +2018,10 @@ test('Load moves the color-rule rows of a saved Result to the ids of their rules
   assert.equal(savedStroke, '#d62728');
   assert.deepEqual(callerTransforms.map((transform) => transform(svg)), [false, false], 'a moved Result is moved once');
   assert.equal(reconcileMountedResult(svg, createEmptySvgMutationPlan(1).operationsByResult[0]).legendChanged, false, 'the naming pass keeps the names');
-  // A Result without the rows moves none.
+  // A Result whose text holds none of the moved keys is not re-keyed (nor parsed for it).
   const empty = parseSvgText('<svg/>');
   assert.deepEqual(createSavedResultPlan([{ ...results[0], content: '<svg/>' }], admission, edits).operationsByResult[0].callerTransforms
-    .map((transform) => transform(empty)), [false, false]);
+    .map((transform) => transform(empty)), [false]);
 });
 
 // The other allocated key: a rule named like a renderer row of another swatch

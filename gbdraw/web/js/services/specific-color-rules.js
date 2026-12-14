@@ -138,7 +138,7 @@ export const savedRuleCaption = (caption, color) => {
  * @param {string} caption The caption as `savedRuleCaption` reads it.
  * @param {() => readonly FeatureTypeColors[]} typeColors
  */
-const isSavedResetRule = (rule, caption, typeColors) => {
+export const isSavedResetRule = (rule, caption, typeColors) => {
   const type = normalizeText(rule.feat);
   return normalizeText(rule.qual).toLowerCase() === 'hash' && caption === otherFeatureRowKey(type)
     && typeColors().some((colors) => fillIdentity(ruleFill(TYPE_COLOR_VALUE, type, colors)) === fillIdentity(rule.color));

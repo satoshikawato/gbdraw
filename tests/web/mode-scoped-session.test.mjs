@@ -9,6 +9,7 @@ import { gunzipSync } from 'node:zlib';
 import { gallerySessionDocument, readSavedSession, sessionLoadEvent } from './helpers/session-documents.mjs';
 import { installSessionImportWorker } from './helpers/session-import-node.mjs';
 import { withBootPalettes } from './helpers/boot-palettes.mjs';
+import { installFakeSvgDom } from './fake-svg-dom.mjs';
 import { buildPaletteColorOverrideRows } from '../../gbdraw/web/js/utils/color-utils.js';
 import { modeDrawing, withModeDrawings } from './helpers/drawing-state.mjs';
 import { callerSession } from './helpers/session-caller.mjs';
@@ -1815,8 +1816,11 @@ test('a Linear draft re-projected from a loaded request keeps its stored results
 // file's; Load validates the list with it and marks each adopted entry with it, so the first Save checks none again.
 // A manifest Load did not check (a new object, as a Generate installs) is never trusted: Save checks every entry.
 // The stub converter returns no resource: these Sessions' reversed protein Results need Python's frame conversion,
-// which the LOSAT cache entries do not pass through.
+// which the LOSAT cache entries do not pass through. Load moves the rule rows of their Results to the rules' ids
+// (`rekeySavedRuleRows`), which parses them: the test gives them an SVG DOM.
 test('a Session 47 Load then Save reuses Load\'s check of each protein LOSAT entry, and only with the manifest Load checked (OV-3277)', async () => {
+  const { DOMParser: parser, XMLSerializer: serializer } = globalThis;
+  installFakeSvgDom();
   const { setStoredProteinResultFrameConverter } = await import('../../gbdraw/web/js/services/main-session-comparison-frame.js');
   setStoredProteinResultFrameConverter(async () => ({ result: { resources: {} } }));
   try {
@@ -1850,6 +1854,7 @@ test('a Session 47 Load then Save reuses Load\'s check of each protein LOSAT ent
     }
   } finally {
     setStoredProteinResultFrameConverter(null);
+    Object.assign(globalThis, { DOMParser: parser, XMLSerializer: serializer });
   }
 });
 

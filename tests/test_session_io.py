@@ -754,7 +754,7 @@ LEGEND_RULE_ROW_ID_VECTORS = json.loads(
 def test_session_50_legend_rule_rows_move_to_the_rule_row_ids(case: dict) -> None:
     assert LEGEND_RULE_ROW_ID_VECTORS["readsSessionVersion"] + 1 == RULE_ROW_ID_LEGEND_SESSION_MIN_VERSION
     source = copy.deepcopy(case["legend"])
-    rekeys = legend_rule_row_rekeys(source, case["rules"])
+    rekeys = legend_rule_row_rekeys(source, case["rules"], lambda: case.get("typeColors", []))
     assert rekeys == case["rekeys"]
     assert legend_edits_by_rule_row_id(source, rekeys) == case["expected"]
     assert source == case["legend"]
@@ -763,7 +763,9 @@ def test_session_50_legend_rule_rows_move_to_the_rule_row_ids(case: dict) -> Non
 @pytest.mark.parametrize("case", LEGEND_RULE_ROW_ID_VECTORS["sessionCases"], ids=lambda case: case["name"])
 def test_session_50_legends_move_to_the_rule_row_ids_by_slice(case: dict) -> None:
     source = copy.deepcopy(case["session"])
-    assert session_legend_edits_by_rule_row_id(source) == (case["expected"], case["rekeys"])
+    by_slice = case.get("typeColors", {})
+    read = session_legend_edits_by_rule_row_id(source, lambda mode, _config, _set: lambda: by_slice.get(mode, []))
+    assert read == (case["expected"], case["rekeys"])
     assert source == case["session"]
 
 
@@ -780,7 +782,7 @@ def test_every_session_46_50_route_keys_the_rule_rows_once() -> None:
     assert {**legend_46, "strokeOverrides": list(legend_46["strokeOverrides"])} == {
         **moved_legend, "strokeOverrides": list(moved_legend["strokeOverrides"])
     }
-    rekeys = legend_rule_row_rekeys(moved_legend, once["drawings"][0]["config"]["rules"])
+    rekeys = legend_rule_row_rekeys(moved_legend, once["drawings"][0]["config"]["rules"], tuple)
     assert legend_edits_by_rule_row_id(moved_legend, rekeys) == moved_legend
 
 

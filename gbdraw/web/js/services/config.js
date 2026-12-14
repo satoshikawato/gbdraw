@@ -3088,7 +3088,9 @@ const readSessionImportParts = async (stored, sessionData, repairs, uncomposedSe
   // PD-OI-061 form 2). Its re-keys move the rows of the saved Results too.
   const ruleRowRead = drawingsBand
     ? { session: legendRead.session, rekeys: [] }
-    : sessionLegendEditsByRuleRowId(legendRead.session, sourceSessionVersion);
+    : sessionLegendEditsByRuleRowId(legendRead.session, sourceSessionVersion, ({ config, set }) => storedTypeColors(
+      config, set && Array.isArray(set.results) && set.results.length > 0 ? setResultUi(set) : null
+    ));
   const resourceTableOf = loadResourceTable();
   const tokenRecordIds = await readTokenRecordIdsBeforeRequests(ruleRowRead.session, resourceTableOf);
   const requestRead = readSessionRequests(ruleRowRead.session, sourceSessionVersion, repairs, tokenRecordIds);

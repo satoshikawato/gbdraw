@@ -862,6 +862,232 @@
         ],
         "originalColors": {}
       }
+    },
+    {
+      "name": "OV-3818: a rule of the type color value was keyed in its type's color, so its caption of two fills keys it caption [type color]",
+      "rules": [
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^COX1$",
+          "color": "palette",
+          "cap": "Complex IV"
+        },
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^COX2$",
+          "color": "#ff0000",
+          "cap": "Complex IV"
+        }
+      ],
+      "typeColors": [
+        {
+          "CDS": "#54bcf8",
+          "default": "#d3d3d3"
+        }
+      ],
+      "legend": {
+        "strokeOverrides": {
+          "Complex IV [#54bcf8]": {
+            "strokeColor": "#000000",
+            "strokeWidth": 2
+          },
+          "Complex IV [#ff0000]": {
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        },
+        "colorOverrides": {},
+        "originalOrder": [
+          "Complex IV [#54bcf8]",
+          "Complex IV [#ff0000]"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8"
+        }
+      },
+      "rekeys": [
+        {
+          "fromKey": "Complex IV [#54bcf8]",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^COX1$\"]"
+          ],
+          "name": "Complex IV",
+          "kept": false
+        },
+        {
+          "fromKey": "Complex IV [#ff0000]",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^COX2$\"]"
+          ],
+          "name": "Complex IV",
+          "kept": false
+        }
+      ],
+      "expected": {
+        "strokeOverrides": {
+          "rule:[\"CDS\",\"gene\",\"^COX1$\"]": {
+            "strokeColor": "#000000",
+            "strokeWidth": 2
+          },
+          "rule:[\"CDS\",\"gene\",\"^COX2$\"]": {
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        },
+        "colorOverrides": {},
+        "originalOrder": [
+          "rule:[\"CDS\",\"gene\",\"^COX1$\"]",
+          "rule:[\"CDS\",\"gene\",\"^COX2$\"]"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8"
+        }
+      }
+    },
+    {
+      "name": "OV-3818: of the drawing's type colors, a rule of the type color value takes the one its row is stored in (the palette's 0.14.5 row)",
+      "rules": [
+        {
+          "feat": "misc_feature",
+          "qual": "note",
+          "val": "^spacer$",
+          "color": "palette",
+          "cap": "Spacer"
+        }
+      ],
+      "typeColors": [
+        {
+          "misc_feature": "#a0a0a0",
+          "default": "#a0a0a0"
+        },
+        {
+          "misc_feature": "#d3d3d3",
+          "default": "#d3d3d3"
+        }
+      ],
+      "legend": {
+        "entries": [
+          {
+            "caption": "Spacer",
+            "originalCaption": "Spacer",
+            "color": "#d3d3d3"
+          }
+        ],
+        "strokeOverrides": {
+          "Spacer": {
+            "strokeColor": "#000000",
+            "strokeWidth": 2
+          }
+        },
+        "originalOrder": [
+          "Spacer"
+        ],
+        "originalColors": {}
+      },
+      "rekeys": [
+        {
+          "fromKey": "Spacer",
+          "toKeys": [
+            "rule:[\"misc_feature\",\"note\",\"^spacer$\"]"
+          ],
+          "name": "Spacer",
+          "kept": false
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "caption": "Spacer",
+            "originalCaption": "rule:[\"misc_feature\",\"note\",\"^spacer$\"]",
+            "color": "#d3d3d3"
+          }
+        ],
+        "strokeOverrides": {
+          "rule:[\"misc_feature\",\"note\",\"^spacer$\"]": {
+            "strokeColor": "#000000",
+            "strokeWidth": 2
+          }
+        },
+        "originalOrder": [
+          "rule:[\"misc_feature\",\"note\",\"^spacer$\"]"
+        ],
+        "originalColors": {}
+      }
+    },
+    {
+      "name": "OV-3818: a v0.14.5 Reset fill color rule draws no rule row, but its fill still made the caption one of two fills",
+      "rules": [
+        {
+          "feat": "rRNA",
+          "qual": "hash",
+          "val": "^f24a47546@record-1$",
+          "color": "#71ee7d",
+          "cap": "other rRNAs"
+        },
+        {
+          "feat": "rRNA",
+          "qual": "product",
+          "val": "^s-rRNA$",
+          "color": "#ff00ff",
+          "cap": "other rRNAs"
+        }
+      ],
+      "typeColors": [
+        {
+          "rRNA": "#71ee7d",
+          "default": "#d3d3d3"
+        }
+      ],
+      "legend": {
+        "strokeOverrides": {
+          "other rRNAs [#71ee7d]": {
+            "strokeColor": "#000000",
+            "strokeWidth": 2
+          },
+          "other rRNAs [#ff00ff]": {
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        },
+        "originalOrder": [
+          "other rRNAs [#71ee7d]",
+          "other rRNAs [#ff00ff]"
+        ],
+        "originalColors": {
+          "rRNA": "#71ee7d"
+        }
+      },
+      "rekeys": [
+        {
+          "fromKey": "other rRNAs [#ff00ff]",
+          "toKeys": [
+            "rule:[\"rRNA\",\"product\",\"^s-rRNA$\"]"
+          ],
+          "name": "other rRNAs",
+          "kept": false
+        }
+      ],
+      "expected": {
+        "strokeOverrides": {
+          "other rRNAs [#71ee7d]": {
+            "strokeColor": "#000000",
+            "strokeWidth": 2
+          },
+          "rule:[\"rRNA\",\"product\",\"^s-rRNA$\"]": {
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        },
+        "originalOrder": [
+          "other rRNAs [#71ee7d]",
+          "rule:[\"rRNA\",\"product\",\"^s-rRNA$\"]"
+        ],
+        "originalColors": {
+          "rRNA": "#71ee7d"
+        }
+      }
     }
   ],
   "sessionCases": [
@@ -1097,6 +1323,145 @@
           "slice": "linear"
         }
       ]
+    },
+    {
+      "name": "OV-3818: each slice reads its rules of the type color value in its own type colors",
+      "session": {
+        "version": 50,
+        "renderRequest": {
+          "mode": "circular"
+        },
+        "editorState": {
+          "legend": {
+            "originalOrder": [
+              "Complex IV [#54bcf8]",
+              "Complex IV [#ff0000]"
+            ],
+            "originalColors": {
+              "CDS": "#54bcf8"
+            }
+          }
+        },
+        "modes": {
+          "circular": {
+            "config": {
+              "rules": [
+                {
+                  "feat": "CDS",
+                  "qual": "gene",
+                  "val": "^COX1$",
+                  "color": "palette",
+                  "cap": "Complex IV"
+                },
+                {
+                  "feat": "CDS",
+                  "qual": "gene",
+                  "val": "^COX2$",
+                  "color": "#ff0000",
+                  "cap": "Complex IV"
+                }
+              ]
+            },
+            "editorState": {
+              "legend": {
+                "strokeOverrides": {
+                  "Complex IV [#54bcf8]": {
+                    "strokeColor": "#000000",
+                    "strokeWidth": 2
+                  },
+                  "Complex IV [#ff0000]": {
+                    "strokeColor": "#8b0000",
+                    "strokeWidth": 3
+                  }
+                },
+                "colorOverrides": {}
+              }
+            }
+          }
+        }
+      },
+      "typeColors": {
+        "circular": [
+          {
+            "CDS": "#54bcf8",
+            "default": "#d3d3d3"
+          }
+        ]
+      },
+      "rekeys": [
+        {
+          "fromKey": "Complex IV [#54bcf8]",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^COX1$\"]"
+          ],
+          "name": "Complex IV",
+          "kept": false,
+          "slice": "circular"
+        },
+        {
+          "fromKey": "Complex IV [#ff0000]",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^COX2$\"]"
+          ],
+          "name": "Complex IV",
+          "kept": false,
+          "slice": "circular"
+        }
+      ],
+      "expected": {
+        "version": 50,
+        "renderRequest": {
+          "mode": "circular"
+        },
+        "editorState": {
+          "legend": {
+            "originalOrder": [
+              "rule:[\"CDS\",\"gene\",\"^COX1$\"]",
+              "rule:[\"CDS\",\"gene\",\"^COX2$\"]"
+            ],
+            "originalColors": {
+              "CDS": "#54bcf8"
+            }
+          }
+        },
+        "modes": {
+          "circular": {
+            "config": {
+              "rules": [
+                {
+                  "feat": "CDS",
+                  "qual": "gene",
+                  "val": "^COX1$",
+                  "color": "palette",
+                  "cap": "Complex IV"
+                },
+                {
+                  "feat": "CDS",
+                  "qual": "gene",
+                  "val": "^COX2$",
+                  "color": "#ff0000",
+                  "cap": "Complex IV"
+                }
+              ]
+            },
+            "editorState": {
+              "legend": {
+                "strokeOverrides": {
+                  "rule:[\"CDS\",\"gene\",\"^COX1$\"]": {
+                    "strokeColor": "#000000",
+                    "strokeWidth": 2
+                  },
+                  "rule:[\"CDS\",\"gene\",\"^COX2$\"]": {
+                    "strokeColor": "#8b0000",
+                    "strokeWidth": 3
+                  }
+                },
+                "colorOverrides": {}
+              }
+            }
+          }
+        }
+      }
     }
   ]
 }
