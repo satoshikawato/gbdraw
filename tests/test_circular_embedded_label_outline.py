@@ -392,3 +392,36 @@ def test_the_margin_over_several_drawn_over_blocks_is_the_least_over_each_alone(
         least = min(margin(other), margin(slanted_edge))
         assert margin(other, slanted_edge) == pytest.approx(least, abs=1e-12)
         assert margin(slanted_edge, other) == pytest.approx(least, abs=1e-12)
+
+
+def test_a_hidden_label_meets_another_embedded_label_by_the_rule_of_the_fit_count() -> None:
+    """OV-4292: a hidden label is drawn inside, overprinting another embedded label, where its letters meet that
+    label's as the fit count reads them (``_touching``): sectors that only touch meet while no label is drawn radially,
+    so also under radial placement once no label is drawn outside (``--label_rendering embedded_only``), and do not
+    while a label is drawn outside under radial placement."""
+
+    from gbdraw.labels.circular import _PreparedLabels
+
+    total_length = 10_000
+
+    def label(order: int, center_radius_px: float, *, embedded: bool) -> dict[str, object]:
+        # A quarter of the centre radius wide: every label covers the same arc, a quarter radian.
+        return {
+            "input_order": order, "middle": 2_500.0, "width_px": 0.25 * center_radius_px, "height_px": 4.0,
+            "feature_center_radius_px": center_radius_px, "is_embedded": embedded,
+        }
+
+    def drawn_inside(*, radial: bool, drawn_outside: bool) -> bool:
+        # The sectors 98..102 px and 102..106 px over the same arc share the arc at 102 px: they only touch.
+        prepared = _PreparedLabels(embedded=[label(0, 100.0, embedded=True)])
+        outside, inside = label(1, 104.0, embedded=False), label(1, 104.0, embedded=True)
+        prepared.hidden.append((outside, inside))
+        if drawn_outside:
+            prepared.outer.append(outside)
+        prepared.overprint_hidden(total_length, radial=radial)
+        assert (outside in prepared.outer) == (drawn_outside and inside not in prepared.embedded)
+        return inside in prepared.embedded
+
+    assert drawn_inside(radial=False, drawn_outside=True)
+    assert drawn_inside(radial=True, drawn_outside=False)
+    assert not drawn_inside(radial=True, drawn_outside=True)
