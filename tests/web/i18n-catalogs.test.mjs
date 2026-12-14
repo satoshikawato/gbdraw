@@ -472,6 +472,21 @@ test('every catalog has a lint list and matches none of its error rules', async 
   }
 });
 
+test('th-whitespace allows a word joiner only between two Thai letters (I18N_STYLE 11.3)', () => {
+  const rule = parseLintRules(readFileSync(join(lintRoot, 'th.tsv'), 'utf8')).find(({ id }) => id === 'th-whitespace');
+  assert.ok(rule);
+  assert.equal(rule.pattern.test('ได⁠นิว⁠คลี⁠โอ⁠ไทด์'), false, 'a joiner inside a Thai word passes');
+  for (const value of ['ได ⁠นิว', 'ได⁠ นิว', 'GC⁠ได', 'ได⁠GC', '⁠ได', 'ได⁠', 'ได⁠.', 'ได⁠⁠นิว',
+    'ได​นิว', 'ได‌นิว', 'ได‍นิว', 'ได นิว', 'ได﻿นิว']) {
+    assert.equal(rule.pattern.test(value), true, JSON.stringify(value));
+  }
+});
+
+test('the th Dinucleotide label joins the parts the Thai line breaker splits, so it stays on one line (OV-4267)', async () => {
+  const { default: catalog } = await import(pathToFileURL(join(CATALOG_ROOT, 'th.js')).href);
+  assert.equal(catalog.Dinucleotide, 'ได⁠นิว⁠คลี⁠โอ⁠ไทด์');
+});
+
 test('English passes through with its placeholders filled', () => {
   assert.equal(uiLocale.value, SOURCE_LOCALE);
   assert.equal(t('Save Session'), 'Save Session');

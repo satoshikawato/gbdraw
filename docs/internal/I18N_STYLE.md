@@ -1712,6 +1712,11 @@ Linux without a Thai font shows missing-glyph boxes) at 12 px or more, with
   a Latin letter, digit or `{placeholder}`, on either side: ปริมาณ GC,
   {count} ระเบียน, ไฟล์ {name} ไม่ถูกต้อง. Units keep the source spacing
   (100 bp, 20px); % attaches to its number. No NBSP or ZWSP.
+- **Word joiner**: U+2060 WORD JOINER (WJ) may stand only between two Thai
+  letters of one transliterated loanword, at each point where the browser's
+  line breaker splits that word, so the word stays on one line
+  (Dinucleotide: ได|นิว|คลี|โอ|ไทด์ with a WJ at each `|`); no WJ anywhere
+  else, and no other invisible character.
 - **Colon** in a label: attached, one space after: สถานะ: {state}.
 - **Parentheses**: one space outside, none inside: บริเวณ (ไม่บังคับ).
 - **Quotes**: “ ”, nested ‘ ’; never ASCII quotes.
@@ -1806,7 +1811,7 @@ fails the test and `warn` is printed. Each rule flags:
 - `th-ellipsis` (error): three periods instead of `…`.
 - `th-quotes` (warn): an ASCII quote instead of “ ” or ‘ ’.
 - `th-long-run` (warn): 60 or more Thai characters without a space.
-- `th-whitespace` (warn): a leading, trailing or doubled space, or NBSP, ZWSP, ZWNJ, ZWJ, WJ or BOM.
+- `th-whitespace` (warn): a leading, trailing or doubled space, or NBSP, ZWSP, ZWNJ, ZWJ or BOM, or a WJ (U+2060) that is not between two Thai letters; it skips a WJ between two Thai letters, which §11.3 allows inside one transliterated loanword.
 - `th-retired-term` (error): a term the r1 term audit retired (แอนโนเทชัน, ความคล้าย without คลึง, …เป็นคู่, ออร์โธล็อก / พาราล็อก, การอนุรักษ์, ต้นน้ำ / ปลายน้ำ).
 - `th-identity-thai` (warn): the English word identity outside a “(identity)” gloss or a code value.
 - `th-line-stroke` (warn): เส้นขอบของแกน / เส้นขอบของเส้น, or ไม่ยอมรับ.
