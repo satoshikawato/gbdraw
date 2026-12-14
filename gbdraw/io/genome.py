@@ -145,7 +145,6 @@ def _attach_source_annotations(record: SeqRecord, source_file: str) -> None:
     if getattr(record, "annotations", None) is None:
         record.annotations = {}
     record.annotations["gbdraw_source_file"] = source_file
-    record.annotations["gbdraw_source_basename"] = os.path.basename(source_file)
     # Coordinate mapping from current left-to-right index (0-based) to absolute
     # genomic coordinate: coord = base + step * index.
     # Defaults for untouched records: 1..len (step=+1).

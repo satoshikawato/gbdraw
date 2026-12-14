@@ -225,9 +225,7 @@ from .prepared import (
     register_prepared_value_identity,
 )
 from .record_planning import (
-    FastaLoader,
-    GenBankLoader,
-    GffFastaLoader,
+    RecordLoaders,
     ResolvedRecordCollection,
     ResolvedRecordDisplay,
     ResolvedRecordProvenance,
@@ -1524,7 +1522,7 @@ def _with_records_left_out(
     return replace(inputs, records_left_out=tuple(left_out))
 
 
-def _render_source_loaders() -> tuple[GenBankLoader, GffFastaLoader, FastaLoader]:
+def _render_source_loaders() -> RecordLoaders:
     """The loaders a request render reads its record sources with (read when called).
 
     The prepared parsed-source key names no loader, so every build under it
@@ -1532,16 +1530,13 @@ def _render_source_loaders() -> tuple[GenBankLoader, GffFastaLoader, FastaLoader
     lookup (:func:`load_render_source_records`).
     """
 
-    return load_gbks, parse_gff_fasta, load_fasta
+    return RecordLoaders(load_gbks, parse_gff_fasta, load_fasta)
 
 
 def load_render_source_records(source: RecordInputSource) -> ParsedRecordInputs:
     """Parse one record source as a request render does, under its prepared key when staged."""
 
-    genbank_loader, gff_loader, fasta_loader = _render_source_loaders()
-    return _load_source_records(
-        source, genbank_loader=genbank_loader, gff_loader=gff_loader, fasta_loader=fasta_loader
-    )
+    return _load_source_records(source, loaders=_render_source_loaders())
 
 
 def _normalize_request_records(
@@ -1549,17 +1544,15 @@ def _normalize_request_records(
     inputs: PreparedDiagramInputs,
 ) -> ResolvedRecordCollection:
     def resolve() -> ResolvedRecordCollection:
-        genbank_loader, gff_loader, fasta_loader = _render_source_loaders()
         return resolve_record_inputs(
             request.records,
             record_options=request.record_options,
             gff_candidate_features=inputs.gff_candidate_features,
             gff_keep_all_features=inputs.gff_keep_all_features,
-            genbank_loader=genbank_loader,
-            gff_loader=gff_loader,
-            fasta_loader=fasta_loader,
+            loaders=_render_source_loaders(),
             parsed_sources=inputs.parsed_sources,
             circle_diagram=circle_diagram,
+            file_names=request.file_names,
         )
 
     circle_diagram = not isinstance(request, LinearDiagramRequest)
@@ -1597,7 +1590,7 @@ def _normalize_request_records(
     )
     gff_type_key = None if gff_types is None else tuple(sorted(gff_types))
     input_keys = tuple(_record_input_preparation_key(item) for item in request.records)
-    collection_key = _record_collection_preparation_key(request.record_options)
+    collection_key = _record_collection_preparation_key(request)
     # Whether each record reads a feature part past its end over its origin decides whether that part fits, by the
     # rule record planning fits by (``reads_over_origin``); a record read alike in both modes keeps its hit across a
     # mode switch.
@@ -1697,10 +1690,18 @@ def _record_input_preparation_key(value: RecordInput) -> Hashable:
     )
 
 
-def _record_collection_preparation_key(
-    value: RecordCollectionOptions,
-) -> Hashable:
-    return tuple(_region_preparation_key(region) for region in value.regions)
+def _record_collection_preparation_key(request: DiagramRequest) -> Hashable:
+    """The collection regions, and while there are any, the name each input's files were given as: a region's file
+    selector matches a file by that name (OV-4162), so a collection cached under other names never answers."""
+
+    regions = request.record_options.regions
+    if not regions:
+        return ()
+    names = tuple(
+        tuple(given_file_name(request.file_names or {}, path) for path in _source_details(item.source)[1])
+        for item in request.records
+    )
+    return tuple(_region_preparation_key(region) for region in regions), names
 
 
 def _relabelled(presentation: RecordPresentation, labelled: RecordPresentation) -> RecordPresentation:

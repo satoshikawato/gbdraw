@@ -138,6 +138,15 @@ logger = logging.getLogger(__name__)
 GenBankLoader = Callable[..., list[SeqRecord]]
 GffFastaLoader = Callable[..., list[SeqRecord]]
 FastaLoader = Callable[..., list[SeqRecord]]
+
+
+class RecordLoaders(NamedTuple):
+    """The readers a record source is parsed with, one per kind of file."""
+
+    genbank: GenBankLoader = load_gbks
+    gff_fasta: GffFastaLoader = parse_gff_fasta
+    fasta: FastaLoader = load_fasta
+
 # What a record was read from: the planner's name for each record source type.
 
 
@@ -1730,19 +1739,17 @@ def _gff_feature_types(
 def _load_source_records(
     source: RecordInputSource,
     *,
-    genbank_loader: GenBankLoader,
-    gff_loader: GffFastaLoader,
-    fasta_loader: FastaLoader = load_fasta,
+    loaders: RecordLoaders,
 ) -> ParsedRecordInputs:
     def load() -> ParsedRecordInputs:
         gff_catalogs: list[SourceFeatureCatalog] = []
         if isinstance(source, GenBankInputSource):
-            records = genbank_loader([str(source.path)])
+            records = loaders.genbank([str(source.path)])
         elif isinstance(source, FastaInputSource):
-            records = fasta_loader([str(source.fasta_path)])
+            records = loaders.fasta([str(source.fasta_path)])
         elif isinstance(source, GffFastaInputSource):
             # One parse serves every type filter: ``resolve_record_inputs`` applies it in memory.
-            records = gff_loader(
+            records = loaders.gff_fasta(
                 str(source.gff_path),
                 str(source.fasta_path),
                 source_feature_catalogs=gff_catalogs,
@@ -1970,7 +1977,6 @@ def _apply_provenance_annotations(
     # (gbdraw/io/genome.py), and file-qualified region selectors of an in-memory record read them.
     if provenance.source_paths:
         record.annotations["gbdraw_source_file"] = provenance.source_paths[0]
-        record.annotations["gbdraw_source_basename"] = Path(provenance.source_paths[0]).name
 
 
 def numbered_places(places: Sequence[InputPlace]) -> tuple[InputPlace, ...]:
@@ -2027,6 +2033,7 @@ class _PendingRecord:
 def _expand_record_windows(
     pending: Sequence[_PendingRecord],
     options: RecordCollectionOptions,
+    file_names: Mapping[str, str],
 ) -> ResolvedRecordCollection:
     """Crop by collection regions, orient, and give each window of a record its own drawn unit (D-01).
 
@@ -2039,7 +2046,7 @@ def _expand_record_windows(
 
     try:
         collection_specs = (
-            assign_region_specs([item.units[0] for item in pending], options.regions) if options.regions else {}
+            assign_region_specs([item.units[0] for item in pending], options.regions, file_names) if options.regions else {}
         )
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
@@ -2200,11 +2207,10 @@ def resolve_record_inputs(
     record_options: RecordCollectionOptions | None = None,
     gff_candidate_features: Sequence[str] | None,
     gff_keep_all_features: bool,
-    genbank_loader: GenBankLoader = load_gbks,
-    gff_loader: GffFastaLoader = parse_gff_fasta,
-    fasta_loader: FastaLoader = load_fasta,
+    loaders: RecordLoaders = RecordLoaders(),
     parsed_sources: MutableMapping[tuple[object, ...], ParsedRecordInputs] | None = None,
     circle_diagram: bool = False,
+    file_names: Mapping[str, str] | None = None,
 ) -> ResolvedRecordCollection:
     """Load each unique source once, then apply typed selection and transforms.
 
@@ -2213,6 +2219,9 @@ def resolve_record_inputs(
 
     ``parsed_sources`` keeps the parses across calls: a caller that resolves the
     same sources again with other GFF3 candidate types does not parse them again.
+
+    ``file_names`` are the request's (:func:`gbdraw.io.filenames.given_file_name`): a collection region's file
+    selector names a file by the name it was given as (``assign_region_specs``).
     """
 
     inputs = tuple(record_inputs)
@@ -2229,12 +2238,7 @@ def resolve_record_inputs(
         key = _source_key(record_input.source)
         parsed = cache.get(key)
         if parsed is None:
-            parsed = cache[key] = _load_source_records(
-                record_input.source,
-                genbank_loader=genbank_loader,
-                gff_loader=gff_loader,
-                fasta_loader=fasta_loader,
-            )
+            parsed = cache[key] = _load_source_records(record_input.source, loaders=loaders)
         if key not in id_counts:
             id_counts[key] = Counter(str(record.id) for record in parsed.records)
         selections.append((key, parsed, _cardinality_indexes(
@@ -2321,7 +2325,7 @@ def resolve_record_inputs(
                 _apply_record_key(unit, record_key=record_key)
                 _apply_provenance_annotations(unit, item)
             pending.append(_PendingRecord(units, item, input_windows, reverse, bool(input_windows)))
-    return _expand_record_windows(pending, record_options or RecordCollectionOptions())
+    return _expand_record_windows(pending, record_options or RecordCollectionOptions(), file_names or {})
 
 
 def _normalized_cli_values(

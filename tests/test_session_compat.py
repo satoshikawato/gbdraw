@@ -2941,3 +2941,31 @@ def test_a_replayed_session_30_names_its_comparison_and_files_by_their_names_not
             "pair_hits.tsv", "query-a.gb", "subject-b.gb"
         ]
     assert (tmp_path / "first.svg").read_bytes() == (tmp_path / "second.svg").read_bytes()
+
+
+def test_a_replayed_session_30_crops_a_region_named_by_its_file_as_a_fresh_run_does(tmp_path: Path) -> None:
+    # OV-4162: a Session 27-30 replays from copies named '<role>-<file>' ('arg1-query-a.gb'); a saved
+    # '--region query-a.gb:...' selects the record by the name the Session gave its file, as the fresh run did.
+    region = "query-a.gb:query-a:100-400"
+    legacy = _released_linear_blast_session(tmp_path, cli=True)
+    invocation = legacy["cliInvocation"]
+    assert isinstance(invocation, dict)
+    invocation["args"] = [*invocation["args"], "--region", region]
+    session_path = tmp_path / "released-blast.json"
+    session_path.write_text(json.dumps(legacy), encoding="utf-8")
+    fresh, first, second = tmp_path / "fresh.gbdraw", tmp_path / "first.gbdraw", tmp_path / "second.gbdraw"
+    linear_main(["--gbk", str(tmp_path / "query-a.gb"), str(tmp_path / "subject-b.gb"), "-b", str(tmp_path / "pair hits.tsv"),
+                 "--region", region, "--output", str(tmp_path / "fresh"), "--format", "svg", "--session_output", str(fresh)])
+    # The legacy replay, then the canonical replay of the Session it writes.
+    for source, sidecar in ((session_path, first), (first, second)):
+        linear_main(["--session", str(source), "--output", str(tmp_path / sidecar.stem), "--format", "svg",
+                     "--session_output", str(sidecar)])
+    windows = [
+        [record["windows"] for record in drawing_view(load_session_document(path).to_dict(), mode="linear")[
+            "renderRequest"]["records"]]
+        for path in (fresh, first, second)
+    ]
+    assert windows[0] == [[{"start": 100, "end": 400, "reverseComplement": False, "column": None}], []]
+    assert windows[1] == windows[0] and windows[2] == windows[0]
+    assert (tmp_path / "first.svg").read_bytes() == (tmp_path / "fresh.svg").read_bytes()
+    assert (tmp_path / "second.svg").read_bytes() == (tmp_path / "fresh.svg").read_bytes()
