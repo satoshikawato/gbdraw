@@ -892,7 +892,8 @@ const legendEntryGroup = {
   querySelectorAll: (selector) => selector === 'path' ? [legendPath] : []
 };
 const legendFeatureGroup = {
-  querySelector: (selector) => selector.includes('Short caption') ? legendEntryGroup : null
+  querySelector: (selector) => selector.includes('Short caption') ? legendEntryGroup : null,
+  querySelectorAll: () => []
 };
 const svg = legendSvg(legendFeatureGroup);
 svgContainer.value = { querySelector: (selector) => selector === 'svg' ? svg : null };
