@@ -858,23 +858,31 @@ const keepPaintAttribute = (index, element, name) => {
   index.painted.set(element, (index.painted.get(element) || new Set()).add(name));
 };
 
+// Two values the executor writes as one: a color in any spelling of it, as
+// the picker cannot give Python's spelling back (OV-4038); any other value, a
+// stroke width included, as written. The executor writes an edit's width in
+// its own spelling, so a Result shows the edit's "2" live and after Generate,
+// where Python draws it as "2.0".
+/** @param {string} name @param {string} left @param {string} right */
+const sameWrittenValue = (name, left, right) => (name === 'fill' || name === 'stroke' ? samePaint(left, right) : left === right);
+
 // Two values of one attribute that draw the same: a color in any spelling of
 // it (`samePaint`), a stroke width as a number ("2" and Python's "2.0"), any
-// other attribute (a Legend key, `display`) as written. The one comparison of
-// both writers of the records of Python's values: the executor and Load.
+// other attribute (a Legend key, `display`) as written. Load reads with it
+// whether a saved element shows Python's value or the edit.
 /** @param {string} name @param {unknown} left @param {unknown} right */
 const sameAttributeValue = (name, left, right) => {
   const a = text(left);
   const b = text(right);
   if (name === 'stroke-width' && a && b) return Number(a) === Number(b);
-  return name === 'fill' || name === 'stroke' ? samePaint(a, b) : a === b;
+  return sameWrittenValue(name, a, b);
 };
 
 // A paint attribute the executor changes keeps Python's value beside it
 // (`resultBaseAttribute`), recorded on the first change. A value back at the
-// recorded one, in any spelling, writes Python's spelling and drops the
+// recorded one (`sameWrittenValue`) writes Python's spelling and drops the
 // record, so an element at Python's value is as Python drew it (OV-3951); any
-// other value that draws as the element does changes nothing. The index notes
+// other value the executor writes as the element's changes nothing. The index notes
 // each attribute an operation sets, so a reconcile leaves it alone, and
 // whether the pass changed the Result.
 /**
@@ -892,9 +900,9 @@ const setPaintAttribute = (index, element, name, value) => {
   // '' records that Python drew no attribute.
   const back = recorded !== null && (recorded === '' || requested === null
     ? (recorded || null) === requested
-    : sameAttributeValue(name, recorded, requested));
+    : sameWrittenValue(name, recorded, requested));
   const next = back ? recorded || null : requested;
-  if (!back && (current === null || next === null ? current === next : sameAttributeValue(name, current, next))) return false;
+  if (!back && (current === null || next === null ? current === next : sameWrittenValue(name, current, next))) return false;
   if (back) element.removeAttribute(base);
   else if (recorded === null) element.setAttribute(base, current ?? '');
   if (next === null) element.removeAttribute(name);
