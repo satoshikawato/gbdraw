@@ -471,8 +471,10 @@ const { annotationWarningText } = await import(pathToFileURL(join(repoRoot, 'gbd
 const annotationLine = { ...warning, setId: 'set1', annotationId: 'ann1', recordId: 'B', message: 'no feature matched' };
 assert.equal(annotationWarningText(annotationLine, (unit) => (unit === annotationLine.recordIndex ? '2 window 1' : null), () => null), 'set1/ann1 · record #2 window 1 (B): no feature matched');
 assert.equal(annotationWarningText(annotationLine, () => null, () => null), 'set1/ann1 · record B: no feature matched');
-// A Circular record by its Record Order name (OV-4371), which replaces its number and ID.
-assert.equal(annotationWarningText(annotationLine, () => '9', () => 'abc.gb: B [#2]'), 'set1/ann1 · record abc.gb: B [#2]: no feature matched');
+// A Circular record by its Record Order name (OV-4371), which replaces its number and ID: with several files the
+// whole name, with one file its Record Order number and its ID.
+assert.equal(annotationWarningText(annotationLine, () => '9', () => ({ n: null, record: 'abc.gb: B [#2]' })), 'set1/ann1 · record abc.gb: B [#2]: no feature matched');
+assert.equal(annotationWarningText(annotationLine, () => '9', () => ({ n: '3', record: 'B' })), 'set1/ann1 · record #3 (B): no feature matched');
 // The Session validator checks a saved warning against the saved Results.
 assert.throws(() => validateSessionAuthorityInventory({
   ...frozen, runMetadata: { comparisonWarnings: [comparisonWarning] }

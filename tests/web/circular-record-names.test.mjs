@@ -177,9 +177,10 @@ test('the drawn count is the record set the drawing draws; the automatic option 
 });
 
 // OV-4371: an annotation warning of the shown Circular Result names its record (Python's request index, counted
-// among the drawn records of its Result) as the Record Order list names it, read through the Result's catalog item:
-// with record A of one file OFF, B is "#2 (B)", not "#1"; with several files it is the row's "<file>: <ID>"; a
-// record the catalog does not name, or whose card is gone, is named by its ID only. The notice reads it as
+// among the records the request draws, whatever the grouping) as the Record Order list names it, read through the
+// Results' catalog items in turn: with record A of one file OFF, B is "#2 (B)", not "#1"; with several files it is
+// the row's "<file>: <ID>"; an index that is no record of the warning's Result, or a record whose card is gone, is
+// named by its ID only. The notice reads it as
 // index.html does (`annotationWarningText(warning, resultRecordNumber, shownResultRecordLabel)`).
 test('an annotation warning of the shown Circular Result names its record as its Record Order row does (OV-4371)', () => {
   const warning = (resultIndex, recordIndex, recordId) => ({
@@ -201,10 +202,17 @@ test('an annotation warning of the shown Circular Result names its record as its
   const canvasNotice = noticeOf(canvas);
   assert.equal(canvasNotice(warning(0, 0, 'B')), 'set1/ann1 · record #2 (B): no feature matched');
   assert.equal(canvasNotice(warning(0, 1, 'C')), 'set1/ann1 · record #3 (C): no feature matched');
-  // Separate diagrams: each Result draws one record, and its warning counts within it.
+  // Separate diagrams: each Result draws one record, and Python keeps its warning's index among the drawn records
+  // of the whole request (gbdraw/api/request_render.py, tests/test_web_request_render.py): A OFF, C is Result 1,
+  // index 1.
   const batch = panelOf({ selector: '', files: one, read: abc, recordsOff: [`${ONE}:1`],
     catalog: { schema: 6, items: [item(0, [`${ONE}:2`]), item(1, [`${ONE}:3`])] } });
-  assert.equal(noticeOf(batch)(warning(1, 0, 'C')), 'set1/ann1 · record #3 (C): no feature matched');
+  assert.equal(noticeOf(batch)(warning(1, 1, 'C')), 'set1/ann1 · record #3 (C): no feature matched');
+  // All ON, separate diagrams: B is Result 1, index 1; C is Result 2, index 2.
+  const allOn = panelOf({ selector: '', files: one, read: abc,
+    catalog: { schema: 6, items: [item(0, [`${ONE}:1`]), item(1, [`${ONE}:2`]), item(2, [`${ONE}:3`])] } });
+  assert.equal(noticeOf(allOn)(warning(1, 1, 'B')), 'set1/ann1 · record #2 (B): no feature matched');
+  assert.equal(noticeOf(allOn)(warning(2, 2, 'C')), 'set1/ann1 · record #3 (C): no feature matched');
   // Two files: the row's own form.
   const twoFiles = panelOf({ selector: '', files: { [ONE]: 'abc.gb', [TWO]: 'z.gb' }, read: [...abc, readRecord(TWO, 1, 'Z', TWO)],
     recordsOff: [`${ONE}:1`], catalog: { schema: 6, items: [item(0, [`${ONE}:2`, `${ONE}:3`, TWO])] } });
@@ -214,9 +222,36 @@ test('an annotation warning of the shown Circular Result names its record as its
   // No catalog, a unit the catalog does not name, or a card removed since the Result: the record's ID only.
   canvas.state.featureCatalog.value = null;
   assert.equal(canvasNotice(warning(0, 0, 'B')), 'set1/ann1 · record B: no feature matched');
-  assert.equal(noticeOf(batch)(warning(1, 1, 'C')), 'set1/ann1 · record C: no feature matched');
+  assert.equal(noticeOf(batch)(warning(1, 2, 'C')), 'set1/ann1 · record C: no feature matched');
+  // An index that names a record of another Result is no record of this one.
+  assert.equal(noticeOf(allOn)(warning(1, 0, 'B')), 'set1/ann1 · record B: no feature matched');
   const removed = panelOf({ selector: '', files: { [TWO]: 'z.gb' }, read: [readRecord(TWO, 1, 'Z', TWO)],
     catalog: { schema: 6, items: [item(0, [`${ONE}:2`, TWO])] } });
   assert.equal(noticeOf(removed)(warning(0, 0, 'B')), 'set1/ann1 · record B: no feature matched');
   assert.equal(noticeOf(removed)(warning(0, 1, 'Z')), 'set1/ann1 · record #1 (Z): no feature matched');
+});
+
+// OV-4371 review r2 M1: with one file the notice keeps the numbered wording (`#{n} ({record})`, n the Record Order
+// number), so a translated language keeps its translation; only the several-files name uses the record-only wording.
+test('an annotation warning of a one-file Circular Result keeps its translated numbered wording (OV-4371)', async () => {
+  const { SOURCE_LOCALE, setUiLocale } = await import('../../gbdraw/web/js/utils/i18n.js');
+  const { default: ja } = await import('../../gbdraw/web/js/utils/i18n-catalogs/ja.js');
+  const key = '{set}/{annotation} · record #{n} ({record}): {message}';
+  assert.ok(ja[key], 'the numbered wording is translated');
+  const abc = [readRecord(ONE, 1, 'A'), readRecord(ONE, 2, 'B'), readRecord(ONE, 3, 'C')];
+  const { panel, state } = panelOf({ selector: '', files: { [ONE]: 'abc.gb' }, read: abc, recordsOff: [`${ONE}:1`],
+    catalog: { schema: 6, items: [{ resultIndex: 0, resultName: 'result-0', recordKeys: [`${ONE}:2`, `${ONE}:3`] }] } });
+  const { resultRecordNumber } = createLinearLayoutReaders({
+    state, shownDrawingOfMode: (mode) => (mode === 'circular' ? state.activeDrawing() : null), losatCacheInfo: { value: [] }
+  });
+  const line = { code: 'feature_selector_unmatched', setId: 'set1', annotationId: 'ann1', recordId: 'C', recordIndex: 1,
+    missingCount: 1, message: 'no feature matched', resultIndex: 0, resultName: 'result-0' };
+  await setUiLocale('ja', async () => ({ default: ja }));
+  try {
+    assert.equal(annotationWarningText(line, resultRecordNumber, panel.shownResultRecordLabel),
+      ja[key].replace('{set}', 'set1').replace('{annotation}', 'ann1').replace('{n}', '3').replace('{record}', 'C')
+        .replace('{message}', 'no feature matched'));
+  } finally {
+    await setUiLocale(SOURCE_LOCALE);
+  }
 });

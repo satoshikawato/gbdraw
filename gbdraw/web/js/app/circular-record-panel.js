@@ -16,6 +16,7 @@ import { buildDefaultMultiRecordPositions } from './run-analysis.js';
 /** @import { DiagramMode, DrawingState, SessionBusy, WebState } from '../state.js' */
 /** @import { MultiRecordPosition } from '../services/config.js' */
 /** @import { ShownRecordName } from './shown-drawing-readers.js' */
+/** @import { RecordNoticeName } from '../services/annotation-warnings.js' */
 
 const { computed } = window.Vue;
 
@@ -77,11 +78,35 @@ const unnamedRecordName = (drawing, value) => {
  * @typedef {{ uid: unknown, recordId: string, selector: string, usesIndex: boolean }} RecordOrderEntry
  */
 // A Record Order row names its record by identity, read or not, from its entry: with
-// several cards as the Record select does, with one card as `#k (<record ID>)`.
+// several cards as the Record select does (`n` null), with one card by its number `n`
+// (its `#k`) and its record ID.
+/** @param {DrawingState} drawing @param {RecordOrderEntry} entry @returns {RecordNoticeName} */
+const recordOrderName = (drawing, entry) => {
+  const fileName = cardFileNames(drawing)(String(entry.uid));
+  return fileName ? { n: null, record: `${recordName(fileName, entry.recordId)}${recordIndexSuffix(entry)}` }
+    : { n: entry.selector.replace(/^#/, ''), record: entry.recordId };
+};
 /** @param {DrawingState} drawing @param {RecordOrderEntry} entry */
 const recordOrderLabel = (drawing, entry) => {
-  const fileName = cardFileNames(drawing)(String(entry.uid));
-  return fileName ? `${recordName(fileName, entry.recordId)}${recordIndexSuffix(entry)}` : `${entry.selector} (${entry.recordId})`;
+  const { n, record } = recordOrderName(drawing, entry);
+  return n === null ? record : `#${n} (${record})`;
+};
+
+/**
+ * The record key Python's request index names in the shown Results (OV-4371): Python counts a record's index over the
+ * records its request draws, in request order, whatever the grouping, and the Results' catalog items list those
+ * records in turn (one Result: every record; separate diagrams: one each, in Result order). Null for an index that is
+ * no record of the warning's Result.
+ * @param {readonly { recordKeys: string[], windowOf?: Record<string, string> }[]} items The admitted catalog's items,
+ *   one per Result in Result order.
+ * @param {{ resultIndex: number, recordIndex: number }} unit
+ * @returns {string | null}
+ */
+const requestRecordKeyOf = (items, { resultIndex, recordIndex }) => {
+  const before = items.slice(0, resultIndex).reduce((count, item) => count + item.recordKeys.length, 0);
+  const item = items[resultIndex];
+  const at = recordIndex - before;
+  return item && at >= 0 ? (catalogUnitRecords(item.recordKeys, item.windowOf).recordKeys[at] ?? null) : null;
 };
 
 /**
@@ -134,21 +159,20 @@ const createCircularRecordNames = ({ state, shownDrawingOfMode, shownRecordIds }
     return entry ? recordOrderLabel(drawing, entry) : unnamedRecordName(drawing, normalized);
   };
   /**
-   * The Record Order name (`recordOrderLabel`) of a record a notice of the shown Circular Result names by its
-   * Result and request index (Python's, as an annotation warning gives them; OV-4371): the record key the Result's
-   * catalog item gives that unit (`catalogUnitRecords`), named by its entry. Null outside Circular, without that
-   * catalog item or unit, and for a record whose entry cannot be read (its card removed): the notice then names the
-   * record by its ID only, never by its place among the drawn records.
+   * The Record Order name (`recordOrderName`) of a record a notice of the shown Circular Results names by its
+   * Result and request index (Python's, as an annotation warning gives them; OV-4371): the record key that index
+   * names among the records the request draws (`requestRecordKeyOf`), named by its entry. Null outside Circular,
+   * without a catalog, for an index that is no record of the Result, and for a record whose entry cannot be read
+   * (its card removed): the notice then names the record by its ID only, never by its place among the drawn records.
    * @param {{ resultIndex: number, recordIndex: number }} unit
-   * @returns {string | null}
+   * @returns {RecordNoticeName | null}
    */
-  const shownResultRecordLabel = ({ resultIndex, recordIndex }) => {
+  const shownResultRecordLabel = (unit) => {
     const drawing = shownDrawingOfMode('circular');
-    if (drawing === null) return null;
-    const item = state.featureCatalog.value?.items.find((candidate) => candidate.resultIndex === resultIndex);
-    const recordKey = item && catalogUnitRecords(item.recordKeys, item.windowOf).recordKeys[recordIndex];
-    const entry = recordKey === undefined ? null : recordEntryOf(drawing, recordKey);
-    return entry === null ? null : recordOrderLabel(drawing, entry);
+    const items = state.featureCatalog.value?.items;
+    const recordKey = drawing === null || !items ? null : requestRecordKeyOf(items, unit);
+    const entry = drawing === null || recordKey === null ? null : recordEntryOf(drawing, recordKey);
+    return drawing === null || entry === null ? null : recordOrderName(drawing, entry);
   };
   return { selectedRecordName, getCircularRecordOrderLabel, shownResultRecordLabel };
 };

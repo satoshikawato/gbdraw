@@ -775,6 +775,62 @@ def test_a_linear_annotation_warning_counts_the_drawn_units_the_result_catalog_n
     assert item["recordKeys"][warning["recordIndex"]] == "warned"
 
 
+@pytest.mark.parametrize("grouping", ["batch", "grid"])
+def test_a_circular_annotation_warning_counts_the_records_of_the_request_across_results(grouping, tmp_path) -> None:
+    """OV-4371: a Circular warning's ``recordIndex`` is the place of its record among the records the request draws,
+    whatever the grouping; the Results' catalog items list those records in turn (separate diagrams: one each, in
+    Result order). The Web reads the record there (``requestRecordKeyOf`` in app/circular-record-panel.js)."""
+
+    from dataclasses import replace
+
+    from gbdraw.annotations import AnnotationOptions, AnnotationSet, FeatureSpan, RegionAnnotation
+    from gbdraw.api import CircularDiagramOptions, CircularMultiRecordOptions
+    from gbdraw.io.record_select import parse_record_selector
+
+    inputs = tuple(
+        RecordInput(
+            InMemoryRecordSource(
+                SeqRecord(Seq("ACGT" * 100), id=record_id, annotations={"molecule_type": "DNA", "topology": "circular"})
+            ),
+            record_key=f"key-{record_id}",
+        )
+        for record_id in ("A", "B", "C")
+    )
+    options = CircularDiagramOptions(annotations=AnnotationOptions(sets=(AnnotationSet("s", tuple(
+        RegionAnnotation(f"missing-{record_id}", FeatureSpan(parse_record_selector(record_id), ("gene=MISSING",)))
+        for record_id in ("B", "C")
+    )),)))
+    output = RenderOutputRequest(output_prefix="circular-warning", formats=("interactive_svg",))
+    request = (
+        CircularBatchRequest(
+            records=inputs, options=options,
+            outputs=tuple(replace(output, output_prefix=f"circular-warning-{i}") for i in range(3)),
+        )
+        if grouping == "batch"
+        else CircularDiagramRequest(
+            records=inputs, options=options, output=output, layout=CircularMultiRecordOptions(), grouping="grid"
+        )
+    )
+    document = drawing_view(_embedded_document(build_session_document(request)))
+    result = render_embedded_canonical_web_request(
+        document["renderRequest"], resources=document["resources"], workspace=tmp_path / "render",
+    )
+    items = result["featureCatalog"]["items"]
+    assert [item["resultIndex"] for item in items] == list(range(len(result["results"])))
+    request_keys = [key for item in items for key in item["recordKeys"]]
+    assert request_keys == ["key-A", "key-B", "key-C"]
+    warnings = sorted(
+        (warning["recordId"], warning["resultIndex"], warning["recordIndex"])
+        for warning in result["metadata"]["annotationWarnings"]
+    )
+    assert warnings == (
+        [("B", 1, 1), ("C", 2, 2)] if grouping == "batch" else [("B", 0, 1), ("C", 0, 2)]
+    )
+    for record_id, result_index, record_index in warnings:
+        assert request_keys[record_index] == f"key-{record_id}"
+        assert request_keys[record_index] in items[result_index]["recordKeys"]
+
+
 _RECORDED_PROTEIN_REPLY_DIGESTS = {
     # Recorded at the base (a86dd2d74), where the Web build still built the
     # derived LOSAT entries: the reply does not change when it stops. Updated
