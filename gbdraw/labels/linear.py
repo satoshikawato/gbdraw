@@ -1561,8 +1561,9 @@ class FeatureLabelRows:
     """Label rows a figure needs room for, one per feature label: the feature labels its first assembly moved
     within their rows (``moved``) and the region labels' requests for more room (``requests``). The figure is assembled again
     with them and kept when that clears the overlaps of every requesting label and makes no other count larger
-    (``keeps_feature_label_rows``); otherwise one side of each conflict it still has is left out (``left_out_by``)
-    and the others are proposed again (``LabelRoomProposal``)."""
+    (``keeps_feature_label_rows``); otherwise, for each region label it still has over another label or line, the
+    request of at most one label is left out (``left_out_by``) and the others are proposed again
+    (``LabelRoomProposal``)."""
 
     moved: tuple[FeatureLabelRow, ...]
     requests: tuple[LabelRoomRequest, ...]
@@ -1601,14 +1602,15 @@ class FeatureLabelRows:
         return tuple(request.shift for request in self.requests if request.shift is not None)
 
     def left_out_by(self, conflicts: Collection[RegionLabelConflict]) -> frozenset[tuple[int, int]]:
-        """The region labels whose requests a figure drawn with these rows and still in ``conflicts`` leaves out, one
-        request per conflict: the request of the label in conflict; for a label that requested nothing, the last
-        placed of the requests that may have put something in its way: the requests of the region labels it meets
-        (whatever they moved: a request moves its label past other letters, or moves feature labels so that the
-        next figure backs it where the first drew it unbacked) and of those that moved a feature label it meets
-        (to any row). The requests placed before it were measured without it, so
-        the next proposal still asks for them and the figure may keep them. Each label named requests room here,
-        so a proposal that leaves it out leaves out one request more."""
+        """The region labels whose requests a figure drawn with these rows leaves out, for the region labels it
+        still has in ``conflicts``: at most one label for each conflict. For a label in conflict that requested
+        room, its own request; for one that requested nothing, the request of the last placed of the labels that
+        requested room and may have put something in its way: the region labels it meets (whatever they moved: a
+        request moves its label past other letters, or moves feature labels so that the next figure backs it
+        where the first drew it unbacked) and those that moved a feature label it meets (to any row); none when no
+        such label requested room. The requests placed before it were measured without it, so
+        the next proposal still asks for them and the figure may keep them. Each label named requests room in
+        these rows, so a proposal that leaves it out leaves out the request of one label more than these rows did."""
 
         requesters = set(self.region_labels)
 

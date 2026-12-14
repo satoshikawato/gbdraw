@@ -1339,8 +1339,8 @@ def test_feature_label_rows_are_kept_only_when_the_region_label_that_asked_for_t
 
 
 def test_a_refused_figure_leaves_out_one_side_of_each_conflict() -> None:
-    """A region label in conflict names the region labels and feature labels it meets. The request left out for
-    each conflict is the label's own; for a label that requested nothing, the last placed of the requests of the
+    """A region label in conflict names the region labels and feature labels it meets. At most one request is left
+    out for each conflict: the label's own; for a label that requested nothing, the last placed of the requests of the
     region labels it meets and of those that moved a feature label it meets, so the requests placed before it are
     proposed again. Other requests are kept: none is named for a region label met that requested nothing or a
     feature label met that no request moved."""

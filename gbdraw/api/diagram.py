@@ -4876,14 +4876,14 @@ def _checked_linear_build(
     for (a feature label they move is met, and moved on, only in the row they
     ask for), is assembled once more with it, and that figure is kept when
     ``keeps_feature_label_rows`` accepts it and it fits a requested height
-    (``fits_figure_height``). Otherwise one request per
-    conflict that figure still has is left out
-    (``FeatureLabelRows.left_out_by``: the request of the label in conflict,
-    or, when it requested nothing, the last placed of the requests of the region
-    labels it meets and of those that moved a feature label it meets), the other labels propose their
+    (``fits_figure_height``). Otherwise, for each region label that figure
+    still has over another label or line, the request of at most one label
+    is left out (``FeatureLabelRows.left_out_by``: the label's own request,
+    or, when it requested nothing, that of the last placed of the labels that
+    requested room and that it meets or that moved a feature label it meets), the other labels propose their
     requests again past the labels before them where these are drawn
     (``LabelRoomProposal``), and those are tried the same way. Each try
-    leaves out at least one request more, and the tries end when a refused
+    leaves out the request of at least one more label, and the tries end when a refused
     figure names none or no label requests room. When no label
     requests room, the first figure is drawn; when no try is kept, the refused
     try with the fewest region label overlaps among those that fit a requested

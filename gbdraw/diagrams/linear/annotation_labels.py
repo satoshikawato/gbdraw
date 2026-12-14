@@ -30,10 +30,11 @@ left in conflict, which the next assembly may draw in place on its backing,
 at that backing), with the
 feature labels whose letters it meets there moved to other rows as for any
 request, and the next assembly draws the label there with room for it. When that figure is
-refused, one request per conflict it still has is left out (the request of the
-label in conflict, or, when it requested nothing, the last placed of the
-requests of the region labels it meets and of those that moved a feature label
-it meets), and the others are proposed again, each past the labels before it
+refused, then for each region label it still has over another label or line,
+the request of at most one label is left out (the label's own request, or,
+when it requested nothing, that of the last placed of the labels that requested
+room and that it meets or that moved a feature label it meets), and the others
+are proposed again, each past the labels before it
 where they are then drawn. The font never changes, and the label keeps one line. A
 conflict that remains is drawn and counted: one pair per label and each thing
 it overlaps (a feature label with its leader, a text band, a bar, an
