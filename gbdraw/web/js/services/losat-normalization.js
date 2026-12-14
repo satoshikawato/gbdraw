@@ -53,6 +53,27 @@ export const storedComparisonSetting = (settings, key) => {
   if (Object.hasOwn(settings, key)) return settings[key];
   return COMPARISON_SETTINGS_SHAPE.optional.includes(key) ? COMPARISON_SETTINGS_SHAPE.defaults?.[key] : undefined;
 };
+/** @typedef {NonNullable<CanonicalProteinComparisonSettings['proteinBlastpMatchExtent']>} ProteinBlastpMatchExtent */
+/** The LOSATP Pairwise match extents, in the request description's order (issue #2166). */
+export const PROTEIN_BLASTP_MATCH_EXTENTS = /** @type {readonly ProteinBlastpMatchExtent[]} */ (
+  /** @type {LiteralShape} */ (COMPARISON_SETTINGS.proteinBlastpMatchExtent).values
+);
+/** The match extent of a comparison without the setting: whole CDSs. */
+export const DEFAULT_PROTEIN_BLASTP_MATCH_EXTENT = /** @type {ProteinBlastpMatchExtent} */ (
+  storedComparisonSetting({}, 'proteinBlastpMatchExtent')
+);
+/**
+ * A LOSATP Pairwise match extent; any other value is refused as Python refuses `--losatp_match_extent`.
+ * @param {unknown} value
+ * @returns {ProteinBlastpMatchExtent}
+ */
+export const requireProteinBlastpMatchExtent = (value) => {
+  const extent = PROTEIN_BLASTP_MATCH_EXTENTS.find((item) => item === value);
+  if (extent === undefined) {
+    throw diagnosticError('COMPARISON_INPUT', { field: 'losatp_match_extent', reason: 'CHOICE' });
+  }
+  return extent;
+};
 /**
  * Each of the five is a literal with spellings (tests/web/current-option-values.test.mjs).
  * @param {ComparisonSettingName} name

@@ -347,6 +347,13 @@ def losat_outfmt_columns(outfmt: LosatOutfmt) -> tuple[str, ...]:
     return COMPARISON_COLUMNS + LOSAT_OUTFMT_EXTRA_COLUMNS[outfmt]
 
 
+def describe_losat_outfmt_column_counts() -> dict[LosatOutfmt, int]:
+    """How many columns each outfmt gbdraw reads writes (``losat_outfmt_columns``), generated into the Web contracts:
+    the Web checks a stored raw entry's column count with it."""
+
+    return {outfmt: len(losat_outfmt_columns(outfmt)) for outfmt in LOSAT_OUTFMT_EXTRA_COLUMNS}
+
+
 def losat_outfmt(value: object) -> LosatOutfmt:
     """``value``, a stored raw entry's ``outfmt``, as an outfmt gbdraw reads; ValidationError for any other."""
 
@@ -617,6 +624,7 @@ __all__ = [
     "ComparisonThresholdTally",
     "comparison_row_tally",
     "comparison_table_text",
+    "describe_losat_outfmt_column_counts",
     "filter_comparison_dataframe",
     "losat_outfmt",
     "losat_outfmt_columns",

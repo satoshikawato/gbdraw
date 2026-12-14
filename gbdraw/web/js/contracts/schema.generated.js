@@ -957,6 +957,24 @@ export const DEPTH_SERIES_FLAGS = Object.freeze({
   unit: '--depth_track_unit'
 });
 
+// gbdraw/analysis/protein_colinearity.py: describe_losatp_pairwise_searches()
+export const LOSATP_PAIRWISE_SEARCHES = Object.freeze({
+  cds: Object.freeze({
+    outfmt: '6',
+    maxHspsPerSubject: 1
+  }),
+  hsp: Object.freeze({
+    outfmt: '6 std btop',
+    maxHspsPerSubject: null
+  })
+});
+
+// gbdraw/io/comparisons.py: describe_losat_outfmt_column_counts()
+export const LOSAT_OUTFMT_COLUMN_COUNTS = Object.freeze({
+  6: 12,
+  "6 std btop": 13
+});
+
 // gbdraw/analysis/protein_colinearity.py: OrthogroupMember.role
 /** @type {Readonly<{ values: readonly ('anchor' | 'coortholog' | 'inparalog' | 'low_confidence' | 'local_paralog')[], default: 'anchor' }>} */
 export const ORTHOGROUP_MEMBER_ROLE = Object.freeze({

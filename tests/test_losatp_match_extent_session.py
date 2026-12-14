@@ -31,7 +31,7 @@ from tests.utils.web_render_result import web_result_svg
 # Outside tests/fixtures/sessions/ until the Web reads the raw LOSAT cache entry of an hsp search (OV-4299): the
 # Session corpus of tests/web/session-fixture-round-trip.test.mjs requires a Load without a repair, and the Web's Load
 # drops that entry today (cache-entry-dropped drawings[0].losatCache.entries[0]).
-FIXTURE = Path(__file__).parent / "fixtures" / "losatp_hsp" / "cli-linear-losatp-hsp.v51.gbdraw"
+FIXTURE = Path(__file__).parent / "fixtures" / "sessions" / "cli-linear-losatp-hsp.v51.gbdraw"
 KEY = "proteinBlastpMatchExtent"
 _PROTEIN = "MKFGPKFGPKFGPKF"  # 15 residues: 48 bases with the stop codon
 # Two HSPs of each pair, in LOSAT output order: residues 1-8 and 10-15 of both proteins, identical (BTOP = length).
