@@ -253,7 +253,9 @@ test('a warning of the shown Linear Result numbers its record by the card, with 
   drawing.linearSeqs = cards;
   state.featureCatalog.value = null;
   assert.deepEqual([0, 1, 2].map(resultRecordNumber), [null, null, null]);
-  // Outside Linear mode the request's own number stays.
+  // Outside Linear mode no number: a Circular record is named by its Record Order row (OV-4371,
+  // tests/web/circular-record-names.test.mjs), never by its place among the drawn records.
+  state.featureCatalog.value = catalog;
   shownMode = 'circular';
-  assert.deepEqual([0, 1, 2].map(resultRecordNumber), ['1', '2', '3']);
+  assert.deepEqual([0, 1, 2].map(resultRecordNumber), [null, null, null]);
 });

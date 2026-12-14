@@ -84,7 +84,7 @@ import { readRegionAxisRecords, shownAxisRecords as shownAxisRecordsOf } from '.
 import { requestRecordSpanSequences } from '../services/record-span-sequences.js';
 import { catalogSequenceHelpers, createCatalogSequences } from '../services/catalog-sequences.js';
 import { comparisonWarningText } from '../services/comparison-warnings.js';
-import { annotationWarningText } from '../services/session-feature-metadata.js';
+import { annotationWarningText } from '../services/annotation-warnings.js';
 import { createSequenceReads } from './sequence-reads.js';
 import { downloadTextFile } from '../services/text-download.js';
 import {
@@ -3256,9 +3256,9 @@ export const createAppSetup = () => {
   };
 
   const {
-    getCircularRecordOrderLabel, circularRecordDiscoveryState, circularRecordInspectionEnabled, inspectCircularSourceRecords,
-    circularDrawnRecordCount, circularRecordPresentationOptions, circularRecordPresentationError, circularOwnRecordBlock,
-    circularSingleRecordPresentationEnabled, circularRecordLayout
+    getCircularRecordOrderLabel, shownResultRecordLabel, circularRecordDiscoveryState, circularRecordInspectionEnabled,
+    inspectCircularSourceRecords, circularDrawnRecordCount, circularRecordPresentationOptions, circularRecordPresentationError,
+    circularOwnRecordBlock, circularSingleRecordPresentationEnabled, circularRecordLayout
   } = createCircularRecordPresentation({
     state, mode, semanticMutationAvailable, sessionOperationAvailability, shownDrawingOfMode, refreshCircularRecordOrder, shownRecordIds
   });
@@ -3821,7 +3821,8 @@ export const createAppSetup = () => {
     linearComparisonTimeline,
     linearComparisonRecordLabel,
     linearComparisonRecordName,
-    linearLosatCacheInfoByEdgeKey, linearLosatWindowPairs, linearWindowPairSide, resultRecordNumber, comparisonWarningText, annotationWarningText,
+    linearLosatCacheInfoByEdgeKey, linearLosatWindowPairs, linearWindowPairSide, resultRecordNumber, shownResultRecordLabel,
+    comparisonWarningText, annotationWarningText,
     linearLayoutTokens,
     syncLinearRecordLayout,
     setLinearRecordLayoutEnabled,

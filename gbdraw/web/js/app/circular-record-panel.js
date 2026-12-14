@@ -8,6 +8,7 @@ import { circularDiscoveryForInput } from '../services/record-discovery.js';
 import { circularDrawingRecordSet, circularRecordEntries, circularRecordSelection, formatRecordLength } from '../services/record-options.js';
 import { cardHoldsRecordKey, circularRecordsOff, circularRecordsToDraw, recordKeyExpansion } from '../services/record-draw-selection.js';
 import { circularSourceInputs } from '../services/input-types.js';
+import { catalogUnitRecords } from '../services/linear-units.js';
 import { msg, t, tm, tn } from '../utils/i18n.js';
 import { circularRecordLayoutOf } from '../services/one-circle-layout.js';
 import { RECORDS_NOT_INSPECTED_LABEL } from './linear-record-selector.js';
@@ -72,13 +73,23 @@ const unnamedRecordName = (drawing, value) => {
 };
 
 /**
- * The record select, its inspection, and the single-record fields of the shown Circular drawing.
- * @param {CircularRecordPresentationPorts} ports
+ * The parts of a record's named entry (`recordEntryOf`) its Record Order row names it by.
+ * @typedef {{ uid: unknown, recordId: string, selector: string, usesIndex: boolean }} RecordOrderEntry
  */
-export const createCircularRecordPresentation = ({
-  state, mode, semanticMutationAvailable, sessionOperationAvailability, shownDrawingOfMode, refreshCircularRecordOrder,
-  shownRecordIds
-}) => {
+// A Record Order row names its record by identity, read or not, from its entry: with
+// several cards as the Record select does, with one card as `#k (<record ID>)`.
+/** @param {DrawingState} drawing @param {RecordOrderEntry} entry */
+const recordOrderLabel = (drawing, entry) => {
+  const fileName = cardFileNames(drawing)(String(entry.uid));
+  return fileName ? `${recordName(fileName, entry.recordId)}${recordIndexSuffix(entry)}` : `${entry.selector} (${entry.recordId})`;
+};
+
+/**
+ * The names of the shown Circular drawing's records, read or not: the one owner of how the Record select, the Record
+ * Order rows and a notice of the shown Result name a record by its identity.
+ * @param {Pick<CircularRecordPresentationPorts, 'state' | 'shownDrawingOfMode' | 'shownRecordIds'>} ports
+ */
+const createCircularRecordNames = ({ state, shownDrawingOfMode, shownRecordIds }) => {
   /**
    * The named entry of a record identity (`<uid>`, `<uid>:<k>`), read or not; the
    * one owner of the parts a Record select or Record Order label names a record
@@ -114,18 +125,45 @@ export const createCircularRecordPresentation = ({
     return entry ? `${recordName(cardFileNames(drawing)(String(entry.uid)), entry.recordId)}${recordIndexSuffix(entry)}`
       : unnamedRecordName(drawing, value);
   };
-  // A Record Order row names its record by identity, read or not, from its entry: with
-  // several cards as the Record select does, with one card as `#k (<record ID>)`.
   /** @param {unknown} identity */
   const getCircularRecordOrderLabel = (identity) => {
     const normalized = String(identity || '').trim();
     if (!normalized) return '';
     const drawing = state.activeDrawing();
     const entry = recordEntryOf(drawing, normalized);
-    if (!entry) return unnamedRecordName(drawing, normalized);
-    const fileName = cardFileNames(drawing)(String(entry.uid));
-    return fileName ? `${recordName(fileName, entry.recordId)}${recordIndexSuffix(entry)}` : `${entry.selector} (${entry.recordId})`;
+    return entry ? recordOrderLabel(drawing, entry) : unnamedRecordName(drawing, normalized);
   };
+  /**
+   * The Record Order name (`recordOrderLabel`) of a record a notice of the shown Circular Result names by its
+   * Result and request index (Python's, as an annotation warning gives them; OV-4371): the record key the Result's
+   * catalog item gives that unit (`catalogUnitRecords`), named by its entry. Null outside Circular, without that
+   * catalog item or unit, and for a record whose entry cannot be read (its card removed): the notice then names the
+   * record by its ID only, never by its place among the drawn records.
+   * @param {{ resultIndex: number, recordIndex: number }} unit
+   * @returns {string | null}
+   */
+  const shownResultRecordLabel = ({ resultIndex, recordIndex }) => {
+    const drawing = shownDrawingOfMode('circular');
+    if (drawing === null) return null;
+    const item = state.featureCatalog.value?.items.find((candidate) => candidate.resultIndex === resultIndex);
+    const recordKey = item && catalogUnitRecords(item.recordKeys, item.windowOf).recordKeys[recordIndex];
+    const entry = recordKey === undefined ? null : recordEntryOf(drawing, recordKey);
+    return entry === null ? null : recordOrderLabel(drawing, entry);
+  };
+  return { selectedRecordName, getCircularRecordOrderLabel, shownResultRecordLabel };
+};
+
+/**
+ * The record select, its inspection, and the single-record fields of the shown Circular drawing.
+ * @param {CircularRecordPresentationPorts} ports
+ */
+export const createCircularRecordPresentation = ({
+  state, mode, semanticMutationAvailable, sessionOperationAvailability, shownDrawingOfMode, refreshCircularRecordOrder,
+  shownRecordIds
+}) => {
+  const { selectedRecordName, getCircularRecordOrderLabel, shownResultRecordLabel } = createCircularRecordNames({
+    state, shownDrawingOfMode, shownRecordIds
+  });
 
   const circularRecordDiscoveryState = computed(() => circularDiscoveryForInput(state.activeDrawing()));
   const circularRecordInspectionEnabled = computed(() => semanticMutationAvailable.value
@@ -217,9 +255,9 @@ export const createCircularRecordPresentation = ({
   // The shown drawing's record layout (`circularRecordLayoutOf`), which the layout checkboxes and texts name.
   const circularRecordLayout = computed(() => circularRecordLayoutOf(state.activeDrawing()));
   return {
-    getCircularRecordOrderLabel, circularRecordDiscoveryState, circularRecordInspectionEnabled, inspectCircularSourceRecords,
-    circularDrawnRecordCount, circularRecordPresentationOptions, circularRecordPresentationError, circularOwnRecordBlock,
-    circularSingleRecordPresentationEnabled, circularRecordLayout
+    getCircularRecordOrderLabel, shownResultRecordLabel, circularRecordDiscoveryState, circularRecordInspectionEnabled,
+    inspectCircularSourceRecords, circularDrawnRecordCount, circularRecordPresentationOptions, circularRecordPresentationError,
+    circularOwnRecordBlock, circularSingleRecordPresentationEnabled, circularRecordLayout
   };
 };
 

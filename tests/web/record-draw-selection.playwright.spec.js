@@ -422,6 +422,19 @@ test('Circular draws the ON records in the canvas and as separate diagrams', asy
   const card = await page.evaluate(async () => (await import('./js/state.js')).state.activeDrawing().circularSources[0].uid);
   expect((await lastRequest(page)).records.map((entry) => entry.recordKey)).toEqual([`${card}:2`, `${card}:4`]);
   expect(await drawnRecordIds(page)).toEqual([['C2', 'C4']]);
+  // OV-4371: a warning of the shown Result names its record as the Record Order row does ("#4 (C4)"), not by its
+  // place among the drawn records (Python's request index 1).
+  const warnOn = (recordIndex, recordId) => page.evaluate(async ([index, id]) => {
+    const { state } = await import('./js/state.js');
+    const [result] = window.__GBDRAW_APP__.currentResults();
+    state.annotationWarnings.value = [{
+      code: 'feature_selector_unmatched', setId: 'regions', annotationId: 'row-1', recordIndex: index, recordId: id,
+      missingCount: 1, message: 'no feature matches gene=MISSING', resultIndex: 0, resultName: result.name
+    }];
+  }, [recordIndex, recordId]);
+  const notice = page.getByTestId('annotation-resolution-notice').locator('p').nth(1);
+  await warnOn(1, 'C4');
+  await expect(notice).toHaveText('regions/row-1 · record #4 (C4): no feature matches gene=MISSING');
 
   await page.locator('[data-record-list-open="circular"]').click();
   await list.locator('[data-record-list-row$=":2"]').uncheck();
@@ -430,6 +443,8 @@ test('Circular draws the ON records in the canvas and as separate diagrams', asy
   await generateAndWaitForResult(page);
   // All records stays separate diagrams with one ON record (PD-OI-044).
   expect(await drawnRecordIds(page)).toEqual([['C4']]);
+  await warnOn(0, 'C4');
+  await expect(notice).toHaveText('regions/row-1 · record #4 (C4): no feature matches gene=MISSING');
 });
 
 // Review F1: a record's OFF state belongs to the file it was read from.

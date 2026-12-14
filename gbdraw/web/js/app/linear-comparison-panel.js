@@ -386,13 +386,14 @@ export const createLinearLayoutReaders = ({ state, shownDrawingOfMode, losatCach
    * The number after `#` of a record a warning of the shown Result names by its request index (Python's): in Linear,
    * as a pair row names its card ("2", "2 window 1"), read through the units of the Result's catalog (OV-4225,
    * OV-4172), or null when the catalog does not name the unit or its card is gone: the warning then names the record
-   * by its ID only, never by another card's number. Outside Linear mode, the request's own number.
+   * by its ID only, never by another card's number. Null outside Linear mode: a Circular record is named as its
+   * Record Order row names it (`shownResultRecordLabel`, OV-4371), never by its place among the drawn records.
    * @param {number} unit
    * @returns {string | null}
    */
   const resultRecordNumber = (unit) => {
     const drawing = shownDrawingOfMode('linear');
-    if (drawing === null) return String(unit + 1);
+    if (drawing === null) return null;
     const side = catalogUnitSides(state.featureCatalog.value, drawing.linearSeqs)(unit);
     return side === null ? null : linearWindowPairSide(side.card, side.window);
   };
