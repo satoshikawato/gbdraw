@@ -507,3 +507,34 @@ test('a rule added at once after a Session Load over a feature with its own colo
     if (fresh) await fresh.context().close();
   }
 });
+
+// OV-4249: the rerender after a rules file import replaces the drawn features, and a preset replaces every rule row.
+// Its one request also matches the rows the import brought, so the preset still lists its rules that color no drawn
+// feature (the COG preset: this genome has no COG db_xref).
+test('a preset applied after a rules file import lists its rules that color no drawn feature', async ({ browser }, info) => {
+  test.setTimeout(600_000);
+  const page = await load(browser, 'gbdraw/web/gallery/sessions/HmmtDNA_basic_circular.gbdraw', { width: 1440, height: 1000 });
+  try {
+    await generate(page);
+    const tsv = info.outputPath('rules.tsv');
+    await fs.writeFile(tsv, 'CDS\tgene\t^ND9$\t#e76f51\tND9 rule\nCDS\tgene\t^ND3$\t#2a9d8f\tND3 rule\n');
+    await page.getByRole('button', { name: 'Go to Colors', exact: true }).click();
+    const file = page.getByLabel('Specific rules file', { exact: true });
+    await reveal(file);
+    await file.setInputFiles(tsv);
+    const notice = page.locator('[data-app-notice]');
+    await expect(notice).toContainText('1 new color rule colors no drawn feature:', { timeout: 120_000 });
+    await expect(notice).toContainText('The rule "ND9 rule": No drawn feature matches it.');
+    await inspect(page);
+    await page.getByLabel('Preset scheme', { exact: true }).selectOption('cog');
+    await page.getByRole('button', { name: 'Apply preset', exact: true }).click();
+    await expect.poll(() => page.evaluate(async () => (await import('./js/state.js')).state.activeDrawing().manualSpecificRules
+      .every(rule => rule.val !== '^ND9$')), { timeout: 180_000 }).toBe(true);
+    const count = await page.evaluate(async () => (await import('./js/state.js')).state.activeDrawing().manualSpecificRules.length);
+    expect(count).toBeGreaterThan(1);
+    await expect(notice).toContainText(`${count} new color rules color no drawn feature:`, { timeout: 120_000 });
+    expect(page.externalRequests).toEqual([]);
+  } finally {
+    await page.context().close();
+  }
+});
