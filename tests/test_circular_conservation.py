@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from types import SimpleNamespace
 import xml.etree.ElementTree as ET
@@ -636,12 +637,20 @@ def test_ring_groups_name_the_ring_as_its_legend_row_draws_it(
 
 
 @pytest.mark.parametrize("legend", ["right", "none"])
-def test_a_ring_named_like_a_left_out_gc_row_keeps_its_name_with_and_without_a_legend(legend: str) -> None:
+def test_a_ring_named_like_a_left_out_gc_row_keeps_its_name_with_and_without_a_legend(
+    legend: str, caplog: pytest.LogCaptureFixture
+) -> None:
     """On a record whose GC content track draws nothing, the Legend leaves its row out (OV-4259), so a ring named
-    "GC content" shares its name with no row, whether the Legend is drawn or only names the rings."""
+    "GC content" shares its name with no row, whether the Legend is drawn or only names the rings. Only a drawn
+    Legend writes the INFO line."""
 
-    svg = assemble_circular_diagram_from_record(_record(), _ring_name_inputs(["GC content"], legend=legend)).tostring()
+    with caplog.at_level(logging.INFO):
+        svg = assemble_circular_diagram_from_record(
+            _record(), _ring_name_inputs(["GC content"], legend=legend)
+        ).tostring()
     assert _ring_group_names(svg) == [("1", "GC content")]
+    left_out = [record.getMessage() for record in caplog.records if "left out of the Legend" in record.getMessage()]
+    assert bool(left_out) == (legend == "right")
 
 
 def test_multi_record_ring_groups_name_the_ring_as_the_shared_legend_draws_it() -> None:

@@ -79,11 +79,11 @@ def _circular(record: SeqRecord, window: int = WINDOW, step: int = STEP, **overr
     return assemble_circular_diagram_from_record(record, CircularAssemblyInputs(cfg=cfg, window=window, step=step))
 
 
-def _circular_records(records: list[SeqRecord], layout: str) -> object:
+def _circular_records(records: list[SeqRecord], layout: str, legend: str = "right") -> object:
     cfg = apply_config_overrides(None, {"canvas.show_skew": True})
     return assemble_circular_diagram_from_records(
         records,
-        CircularAssemblyInputs(cfg=cfg, window=WINDOW, step=STEP),
+        CircularAssemblyInputs(cfg=cfg, window=WINDOW, step=STEP, legend=legend),
         layout=CircularMultiRecordOptions(record_layout=layout),  # type: ignore[arg-type]
     )
 
@@ -194,6 +194,28 @@ def test_a_figure_whose_records_all_draw_flat_leaves_the_gc_rows_out(
         drawing = _circular_records([_record("short1", SHORT, 1), _record("short2", SHORT + 500, 3)], layout)
     assert _gc_rows(drawing) == []
     assert _left_out_lines(caplog) == [CONTENT_OUT, SKEW_OUT]
+
+
+@pytest.mark.parametrize("layout", ["one_circle", "grid"])
+@pytest.mark.parametrize("legend", ["right", "none"])
+def test_the_info_lines_are_written_only_when_a_legend_is_drawn(
+    layout: str, legend: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The INFO lines say what a drawn Legend leaves out: with no Legend a figure writes none, whether its records
+    share a circle or a Multi-Record Canvas, as a figure of one record does."""
+
+    with caplog.at_level(logging.INFO):
+        _circular_records([_record("short1", SHORT, 1), _record("short2", SHORT + 500, 3)], layout, legend)
+    assert _left_out_lines(caplog) == ([CONTENT_OUT, SKEW_OUT] if legend == "right" else [])
+
+
+def test_a_record_without_a_legend_writes_no_info_line(caplog: pytest.LogCaptureFixture) -> None:
+    cfg = apply_config_overrides(None, {"canvas.show_skew": True})
+    with caplog.at_level(logging.INFO):
+        assemble_circular_diagram_from_record(
+            _record("short", SHORT, 1), CircularAssemblyInputs(cfg=cfg, window=WINDOW, step=STEP, legend="none")
+        )
+    assert _left_out_lines(caplog) == []
 
 
 def _linear(records: list[SeqRecord]) -> object:

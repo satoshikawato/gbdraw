@@ -269,7 +269,7 @@ from gbdraw.layout.record_units import circle_units, record_units
 from gbdraw.layout.similarity_alignment import SimilarityAlignmentPlan
 from gbdraw.layout.spatial import Aabb
 from gbdraw.legend.row_facts import LegendRowFacts, attach_legend_row_facts
-from gbdraw.legend.sources import LegendSources
+from gbdraw.legend.sources import LegendSources, drawn_dinucleotide_series
 from gbdraw.legend.table import (
     DrawnLegendName,
     LegendTable,
@@ -340,7 +340,6 @@ from gbdraw.diagrams.feature_density import (
 )
 from gbdraw.tracks.parsing import (
     feature_density_slot_id,
-    slot_dinucleotide,
     with_feature_density_slots,
 )
 
@@ -601,25 +600,14 @@ def _circular_slots_define_renderer(
 def _requested_dinucleotides(
     slots: Sequence[CircularTrackSlot] | None, cfg: GbdrawConfig, dinucleotide: str
 ) -> set[str]:
-    """The dinucleotides a Circular record's GC frames are computed for, only those its tracks draw: its slots'
-    pairs, else the figure's ``dinucleotide`` when GC content or GC skew is switched on."""
+    """The dinucleotides a Circular record's GC frames are computed for: those of the series its tracks draw
+    (``drawn_dinucleotide_series``, the rule the Legend reads), with GC content and GC skew switched on as
+    configured."""
 
-    if slots is not None:
-        return _dinucleotides_from_circular_slots(slots, default_nt=dinucleotide)
-    return {str(dinucleotide).upper()} if (cfg.canvas.show_gc or cfg.canvas.show_skew) else set()
-
-
-def _dinucleotides_from_circular_slots(
-    slots: Sequence[CircularTrackSlot] | None,
-    *,
-    default_nt: str,
-) -> set[str]:
-    nts: set[str] = set()
-    for slot in slots or []:
-        if not slot.enabled or str(slot.renderer) not in {"dinucleotide_content", "dinucleotide_skew"}:
-            continue
-        nts.add(slot_dinucleotide(slot.params, default_nt))
-    return nts
+    series = drawn_dinucleotide_series(
+        slots, show_gc=bool(cfg.canvas.show_gc), show_skew=bool(cfg.canvas.show_skew), dinucleotide=str(dinucleotide)
+    )
+    return {nt for _kind, nt in series}
 
 
 def _parse_linear_track_slot_inputs(
@@ -3979,6 +3967,7 @@ def _circular_grid_legend(grid: _CircularGrid) -> _CircularGridLegend:
             show_skew=profile.show_skew,
             gc_config=gc_config,
             skew_config=skew_config,
+            legend_position=legend_canvas_config.legend_position,
         ),
     )
     legend_table, ring_names = _canvas_legend_table_and_ring_names(
