@@ -436,11 +436,18 @@ def _type_names_of_other_rows(
 def resolve_legend_row_key(legend_table: LegendTable, key: LegendRowKey) -> tuple[LegendRowKey, ...]:
     """THE reading of a row key of a request's Legend row edits (the Web's, a Session's, the CLI's
     ``--legend_rows``): the row of that id (``data-legend-key``); else the rows drawn with that name before the edits
-    (``Hits (2)``); else every row written with that name (a rule's caption, ``Hits``). None when no row has it."""
+    (``Hits (2)``); else every row written with that name (a rule's caption, ``Hits``). None when no row has it.
 
-    if key in legend_table._rows:
-        return (key,)
+    A feature row drawn as one with others of its name and swatch (a merged row, step 4 of
+    ``apply_legend_row_edits``) is read as every row it stands for, as the Web writes an edit of a merged row for
+    each of them (``legendRowKeys``, D-45): its id reads as its drawn name before the edits, which names them all."""
+
     names = legend_table.names()
+    row = legend_table._rows.get(key)
+    if row is not None:
+        if row.swatch[0] != "solid" or key not in names:
+            return (key,)
+        key = LegendRowKey(names[key].drawn)
     for reading in (lambda row: names[row].drawn if row in names else None, lambda row: legend_table._rows[row].name):
         rows = tuple(row for row in legend_table._rows if reading(row) == key)
         if rows:

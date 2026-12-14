@@ -4,6 +4,13 @@ written name), and rows of one drawn name and one swatch are merged after the ed
 
 from __future__ import annotations
 
+import html
+import re
+import sys
+from pathlib import Path
+
+import pytest
+
 from gbdraw.legend.table import (
     LegendRowEdits,
     LegendRowKey,
@@ -80,15 +87,111 @@ def rrna_table() -> tuple[LegendTable, LegendRowKey]:
     return table, rule
 
 
-def test_a_renamed_type_row_leaves_a_rule_row_of_its_caption_in_its_own_row():
+def test_a_key_of_a_merged_row_reads_every_row_it_stands_for():
+    """D-45: the type row rRNA and a rule row "rRNA" in rRNA's color are one row; a key of either names both, as the
+    Web writes an edit of the merged row for every row it stands for (``legendRowKeys``)."""
     table, rule = rrna_table()
     assert drawn(apply_legend_row_edits(table, LegendRowEdits())) == {"rRNA": "rRNA"}
-    assert drawn(apply_legend_row_edits(table, edits(("rRNA", "ribosomal")))) == {"rRNA": "ribosomal", rule: "rRNA"}
+    assert resolve_legend_row_key(table, LegendRowKey("rRNA")) == ("rRNA", rule)
+    assert resolve_legend_row_key(table, rule) == ("rRNA", rule)
+    assert resolve_legend_row_key(hits_table(RED), ND1) == (ND1, COX1)
+    assert resolve_legend_row_key(hits_table(RED), COX1) == (ND1, COX1)
+    # Rows of one name in two swatches are two rows: a key names its own.
+    assert resolve_legend_row_key(hits_table(TEAL), ND1) == (ND1,)
 
 
-def test_a_deleted_type_row_leaves_a_rule_row_of_its_caption_shown():
+def test_a_renamed_merged_row_is_drawn_once_with_the_new_name():
     table, rule = rrna_table()
-    assert drawn(apply_legend_row_edits(table, edits(hidden=("rRNA",)))) == {rule: "rRNA"}
+    for key in ("rRNA", rule):
+        renamed = apply_legend_row_edits(table, edits((key, "ribosomal")))
+        assert drawn(renamed) == {"rRNA": "ribosomal"}
+        assert renamed.hidden_entry(rule) is not None
+
+
+def test_a_deleted_merged_row_draws_none_of_its_rows():
+    table, rule = rrna_table()
+    for key in ("rRNA", rule):
+        assert drawn(apply_legend_row_edits(table, edits(hidden=(key,)))) == {}
+    for key in (ND1, COX1, "Hits"):
+        assert drawn(apply_legend_row_edits(hits_table(RED), edits(hidden=(key,)))) == {
+            "other proteins": "other proteins"}
+
+
+def test_an_ordered_merged_row_moves_with_every_row_it_stands_for():
+    table = hits_table(RED)
+    moved = apply_legend_row_edits(table, LegendRowEdits(order=(LegendRowKey("other proteins"), COX1)))
+    assert list(moved.names()) == ["other proteins", ND1]
+    assert moved.drawn_keys() == ("other proteins", ND1, COX1)
+
+
+def test_one_key_of_a_merged_row_draws_what_the_web_writes_for_every_row():
+    """A Web Session lists every row of a merged row (``legendRowKeys``); the CLI's one key draws the same, and the
+    Session's keys, each read as the merged row, have no second effect."""
+    table, rule = rrna_table()
+    for one, every in (
+        (edits(hidden=("rRNA",)), edits(hidden=("rRNA", rule))),
+        (edits(("rRNA", "ribosomal")), edits(("rRNA", "ribosomal"), (rule, "ribosomal"))),
+    ):
+        a, b = apply_legend_row_edits(table, one), apply_legend_row_edits(table, every)
+        assert (a.names(), a._hidden, a.drawn_keys()) == (b.names(), b._hidden, b.drawn_keys())
+
+
+INPUTS = Path(__file__).resolve().parent / "test_inputs"
+MITO = INPUTS / "HmmtDNA.gbk"
+# The rRNA type row's default fill in HmmtDNA's drawing, and a rule captioned "rRNA" in it: the joined form.
+JOINED_TABLE = "CDS\tgene\t^ND1$\t#71ee7d\trRNA\n"
+JOINED_RULE = rule_row_id(("CDS", "rRNA", "#71ee7d", "gene", "^ND1$"), "CDS")
+
+
+def _gbdraw(monkeypatch, capsys, *args: str) -> tuple[int, str]:
+    from gbdraw import cli
+
+    monkeypatch.setattr(sys, "argv", ["gbdraw", *args])
+    try:
+        cli.main()
+        status = 0
+    except SystemExit as exit_:
+        status = int(exit_.code or 0)
+    return status, capsys.readouterr().err
+
+
+def _shown_rows(svg: str) -> list[tuple[str, str]]:
+    """The shown feature Legend rows of each Legend group (a Linear figure draws two): key and text, once each."""
+
+    rows: dict[tuple[str, str], None] = {}
+    for match in re.finditer(r'<g ([^>]*data-legend-key="[^"]*"[^>]*)>(.*?)</g>', svg):
+        attributes = dict(re.findall(r'([\w:-]+)="([^"]*)"', match[1]))
+        text = re.search(r"<text[^>]*>([^<]*)</text>", match[2])
+        if attributes.get("display") != "none":
+            rows[html.unescape(attributes["data-legend-key"]), html.unescape(text[1]) if text else ""] = None
+    return list(rows)
+
+
+@pytest.mark.parametrize("mode", ["circular", "linear"])
+def test_the_cli_key_of_a_merged_row_edits_every_row_it_stands_for(mode: str, tmp_path: Path, monkeypatch, capsys):
+    """D-45 through ``gbdraw --legend_rows``: in the joined form, ``rRNA hidden`` draws no rRNA row and ``rRNA
+    ribosomal`` draws one; the Web's form of each (every row's key) draws the same SVG."""
+
+    colors = tmp_path / "rules.tsv"
+    colors.write_text(JOINED_TABLE, encoding="utf-8")
+
+    def draw(name: str, rows: str) -> str:
+        table = tmp_path / f"{name}.tsv"
+        table.write_text("key\tname\thidden\tposition\n" + rows, encoding="utf-8")
+        status, err = _gbdraw(monkeypatch, capsys, mode, "--gbk", str(MITO), "-t", str(colors), "--legend_rows",
+                              str(table), "-o", str(tmp_path / name), "-f", "svg")
+        assert status == 0, err
+        return (tmp_path / f"{name}.svg").read_text(encoding="utf-8")
+
+    plain = _shown_rows(draw("plain", ""))
+    assert [text for _key, text in plain].count("rRNA") == 1
+    hidden = draw("hidden", "rRNA\t\ttrue\n")
+    assert [row for row in _shown_rows(hidden) if row[1] == "rRNA"] == []
+    assert hidden == draw("hidden_web", f"rRNA\t\ttrue\n{JOINED_RULE}\t\ttrue\n")
+    renamed = _shown_rows(draw("renamed", "rRNA\tribosomal\n"))
+    assert [text for _key, text in renamed].count("ribosomal") == 1
+    assert [row for row in renamed if row[1] == "rRNA"] == []
+    assert renamed == _shown_rows(draw("renamed_web", f"rRNA\tribosomal\n{JOINED_RULE}\tribosomal\n"))
 
 
 def test_a_hidden_record_for_each_row_of_a_merged_row_draws_none_of_them_before_and_after_a_split():
