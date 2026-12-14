@@ -221,6 +221,7 @@ from gbdraw.labels.linear import (
     LabelRoomProposal,
     LinearLabelFit,
     check_linear_label_fit,
+    draws_refused_figure,
     keeps_feature_label_rows,
 )
 from gbdraw.layout.composition import (
@@ -4880,8 +4881,11 @@ def _checked_linear_build(
     labels it meets and of those that moved a feature label it meets), the other labels propose their
     requests again past the labels before them where these are drawn
     (``LabelRoomProposal``), and those are tried the same way. Each try
-    leaves out at least one request more; when none can be named, or no label
-    requests room, the first figure is drawn. A
+    leaves out at least one request more, so the tries end. When no label
+    requests room, the first figure is drawn; when no try is kept, the refused
+    figure with the fewest region label overlaps among those with no count the
+    keep rule checks larger than the first figure's (``draws_refused_figure``;
+    the earliest on a tie), or the first figure when none has fewer. A
     requested figure width sets the sequence width (D-09) by measuring that
     kept figure, which is then the drawn one; label fit rows draw at the
     same sequence width. The
@@ -4894,18 +4898,21 @@ def _checked_linear_build(
         label_fit = _linear_label_fit(_linear_drawing(first))
         rows = label_fit.new_rows
         left_out: frozenset[tuple[int, int]] = frozenset()
+        drawn, drawn_fit = first, label_fit.fit
         while rows is not None:
             second = assemble(overrides, rows)
             after = _linear_label_fit(_linear_drawing(second))
             if keeps_feature_label_rows(replace(label_fit, new_rows=rows), after):
                 return second
+            if draws_refused_figure(label_fit.fit, drawn_fit, after.fit):
+                drawn, drawn_fit = second, after.fit
             named = rows.left_out_by(after.region_conflicts)
             if not named:
                 break
             # The labels left out request nothing, so each try leaves out more of them, and the tries end.
             left_out |= named
             rows = _linear_label_fit(_linear_drawing(assemble(overrides, LabelRoomProposal(left_out)))).new_rows
-        return first
+        return drawn
 
     fitted: dict[str, LabelFitValue] = {}
     if figure_size.width is None:

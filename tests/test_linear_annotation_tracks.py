@@ -1966,6 +1966,16 @@ _REGION_CASES = {
                               (2370, 2390, "Ra label2", {"label_offset": 45}),
                               (2490, 2510, "Region B with a very long label3", {"label_offset": 12}),
                               (2180, 2200, "Ra label4", {"label_offset": 0})), 10.0),
+    # Four region labels around 2370-2610; no retry is kept, and a refused one has fewer overlaps than the first.
+    "refused_with_fewer": (((825, 840, "tRNA-Ser long name 0", 1), (1350, 1365, "cytochrome b 1", 1),
+                            (1525, 1540, "NADH dehydrogenase subunit 4L 2", 1),
+                            (1825, 1840, "tRNA-Leu with a long product name 3", 1), (1850, 1865, "cytochrome b 4", 1),
+                            (2075, 2090, "tRNA-Pro with a long product name 5", 1), (2475, 2490, "cytochrome b 6", 1),
+                            (3000, 3300, "photosystem II protein D1", 1)),
+                           ((2520, 2540, "Region B with a very long label0", {"label_offset": 24}),
+                            (2400, 2420, "Rc1", {"label_offset": 45}),
+                            (2590, 2610, "Region B with a very long label2", {"label_offset": 0}),
+                            (2370, 2390, "Region B with a very long label3", {"label_offset": 12})), 10.0),
 }
 
 
@@ -2571,6 +2581,23 @@ def test_a_refused_figure_leaves_out_the_request_of_a_region_label_met_that_move
     assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(280.6705, abs=0.01)
     assert messages == [
         "met_by_a_row_request: 5 region labels do not fit at 10 px (1 region label overlap). The figure is drawn."
+    ]
+
+
+def test_a_figure_that_keeps_no_try_draws_the_refused_try_with_fewer_region_label_overlaps() -> None:
+    """When no try is kept, the refused try with the fewest region label overlaps is drawn if it makes no count
+    the keep rule checks larger than the first figure's. Here the first retry clears both requesting labels but
+    leaves one that requested nothing over another (one overlap where the first figure has five) and is refused;
+    the second keeps two. The first retry is drawn, one row taller (2367.9975 x 346.3435), and the warning counts
+    its one overlap. Before, the first figure was drawn with five overlaps although that retry had been built."""
+
+    drawing, messages = _region_case("refused_with_fewer", style=RegionAnnotationStyle())
+
+    view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
+    assert view_box is not None
+    assert [float(value) for value in view_box.group(1).split()[2:]] == pytest.approx([2367.9975, 346.3435], abs=0.01)
+    assert messages == [
+        "refused_with_fewer: 4 region labels do not fit at 10 px (1 region label overlap). The figure is drawn."
     ]
 
 

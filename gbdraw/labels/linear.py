@@ -1708,10 +1708,26 @@ def keeps_feature_label_rows(before: LinearLabelFit, after: LinearLabelFit) -> b
 
     if before.new_rows is None:
         return False
-    old, new = before.fit, after.fit
+    return {conflict.region_label for conflict in after.region_conflicts}.isdisjoint(
+        before.new_rows.region_labels
+    ) and _no_count_larger(before.fit, after.fit, cleared=before.new_rows.overlaps)
+
+
+def draws_refused_figure(first: LabelFit, drawn: LabelFit, refused: LabelFit) -> bool:
+    """Whether a figure ``keeps_feature_label_rows`` refused (``refused``) is drawn in place of the one drawn so far
+    (``drawn``: the first figure, or a figure refused before it) when no try is kept: it has fewer region label
+    overlaps than that figure, and no count the keep rule checks is larger than in the first figure (``first``).
+    Equal region label overlaps keep the earlier figure."""
+
+    return refused.region_overlaps < drawn.region_overlaps and _no_count_larger(first, refused, cleared=0)
+
+
+def _no_count_larger(old: LabelFit, new: LabelFit, *, cleared: int) -> bool:
+    """The counts the keep rule checks: ``new`` has no more region label overlaps than ``old`` less ``cleared``,
+    and no more label overlaps, leader line crossings or label overlaps with the definition line."""
+
     return (
-        {conflict.region_label for conflict in after.region_conflicts}.isdisjoint(before.new_rows.region_labels)
-        and new.region_overlaps <= old.region_overlaps - before.new_rows.overlaps
+        new.region_overlaps <= old.region_overlaps - cleared
         and new.overlap_pairs <= old.overlap_pairs
         and new.crossing_pairs <= old.crossing_pairs
         and new.definition_overlaps <= old.definition_overlaps
@@ -1758,6 +1774,7 @@ __all__ = [
     "RegionLabelConflict",
     "calculate_label_bounds",
     "check_linear_label_fit",
+    "draws_refused_figure",
     "keeps_feature_label_rows",
     "linear_label_fit",
     "linear_label_in_row",
