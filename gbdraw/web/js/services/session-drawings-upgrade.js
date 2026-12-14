@@ -214,6 +214,18 @@ export const sessionLegendEditsByRowKey = (session, version, unread = null) => {
  * (`kept`); `slice`: the mode slice (`sessionLegendEditsByRuleRowId`).
  * @typedef {{ fromKey: string, toKeys: string[], name: string, kept: boolean, slice?: string }} LegendRuleRowRekey
  */
+/**
+ * A Legend edit or entry of a Session 46-50 that the move to the rule ids
+ * could not place (`legendEditsByRuleRowId`): the `store` and key it was
+ * under (`fromKey`), the id it moved to (`toKey`), which already held a
+ * record of its own (stored there, or moved there first), and the name of
+ * that row (`name`: the caption of the record that holds it). Load lists
+ * each (`legend-edit-rekey-dropped`); `at`: the path of its Legend in the
+ * Session (`sessionLegendEditsByRuleRowId`). The twin of
+ * `DroppedRuleRowRecord` (gbdraw/session_io.py).
+ * @typedef {{ store: 'colorOverrides' | 'strokeOverrides' | 'entries' | 'dormantEntries' | 'deletedEntries',
+ *   fromKey: string, toKey: string, name: string, at?: string }} DroppedRuleRowRecord
+ */
 
 const LEGEND_ROW_LISTS = /** @type {const} */ (['entries', 'dormantEntries', 'deletedEntries']);
 const LEGEND_KEY_LISTS = /** @type {const} */ (['originalOrder', 'addedCaptions']);
@@ -391,12 +403,14 @@ export const ruleRowTargets = (rekey) => (rekey.kept ? [rekey.fromKey, ...rekey.
  * A Legend (a slice's, or its set's) with each row key of `rekeys` read as
  * the ids of the rules that draw that row now: the twin of
  * `legend_edits_by_rule_row_id` (gbdraw/session_io.py), which says where
- * each store's values go.
+ * each store's values go. A record already under an id wins: each edit or
+ * entry that could not be placed so is dropped and added to `dropped`.
  * @param {Fields} legend
  * @param {readonly LegendRuleRowRekey[]} rekeys
+ * @param {DroppedRuleRowRecord[] | null} [dropped]
  * @returns {Fields}
  */
-export const legendEditsByRuleRowId = (legend, rekeys) => {
+export const legendEditsByRuleRowId = (legend, rekeys, dropped = null) => {
   const byKey = new Map(rekeys.map((rekey) => [rekey.fromKey, rekey]));
   /** @type {Fields} */
   const changed = { ...legend };
@@ -411,10 +425,17 @@ export const legendEditsByRuleRowId = (legend, rekeys) => {
     const values = mapping(legend[store]);
     /** @type {Fields} */
     const keyed = {};
+    /** @type {Map<string, string>} The caption of the record each key holds. */
+    const holder = new Map();
     for (const [key, value] of Object.entries(values)) {
       const rekey = byKey.get(key);
       for (const target of rekey ? ruleRowTargets(rekey) : [key]) {
-        if ((target === key || !Object.hasOwn(values, target)) && !Object.hasOwn(keyed, target)) keyed[target] = value;
+        if ((target === key || !Object.hasOwn(values, target)) && !Object.hasOwn(keyed, target)) {
+          keyed[target] = value;
+          holder.set(target, rekey ? rekey.name : target);
+        } else if (rekey && store !== 'originalColors') {
+          dropped?.push({ store, fromKey: key, toKey: target, name: holder.get(target) ?? target });
+        }
       }
     }
     changed[store] = keyed;
@@ -422,13 +443,23 @@ export const legendEditsByRuleRowId = (legend, rekeys) => {
   for (const store of LEGEND_ROW_LISTS) {
     const rows = legend[store];
     if (!Array.isArray(rows)) continue;
-    const held = new Set(rows.filter(isObject).map(legendRecordKey));
+    /** @type {Map<string, string>} The caption of each record held under a key. */
+    const held = new Map();
+    rows.filter(isObject).forEach((row) => {
+      const key = legendRecordKey(row);
+      if (!held.has(key)) held.set(key, String(row.caption || key).trim());
+    });
     changed[store] = rows.flatMap((row) => {
       const key = isObject(row) ? legendRecordKey(row) : '';
       const rekey = byKey.get(key);
-      const all = rekey ? ruleRowTargets(rekey) : [];
-      const targets = (store === 'deletedEntries' ? all : all.slice(0, 1)).filter((target) => target === key || !held.has(target));
-      return rekey && targets.length ? targets.map((target) => named(row, rekey, target)) : [row];
+      if (!rekey) return [row];
+      const all = ruleRowTargets(rekey);
+      const targets = store === 'deletedEntries' ? all : all.slice(0, 1);
+      const placed = targets.filter((target) => target === key || !held.has(target));
+      targets.filter((target) => !placed.includes(target)).forEach((target) => dropped?.push({
+        store, fromKey: key, toKey: target, name: /** @type {string} */ (held.get(target))
+      }));
+      return placed.map((target) => named(row, rekey, target));
     });
   }
   for (const store of LEGEND_KEY_LISTS) {
@@ -463,14 +494,16 @@ const withEditorLegend = (holder, legend) => ({ ...holder, editorState: { ...map
  * top-level one for the mode of its `renderRequest`, `otherModeResult` for
  * the mode of its own); those set Legends move with their slice. Session 51
  * or later is returned as it is. `typeColorsOf` gives each slice's type
- * colors (`SliceTypeColors`).
+ * colors (`SliceTypeColors`). Each Legend record the move could not place is
+ * added to `dropped`, with the path of its Legend (`at`).
  * @template {Fields} Session
  * @param {Session} session
  * @param {number} version
  * @param {SliceTypeColors} typeColorsOf
+ * @param {DroppedRuleRowRecord[] | null} [dropped]
  * @returns {{ session: Session, rekeys: LegendRuleRowRekey[] }}
  */
-export const sessionLegendEditsByRuleRowId = (session, version, typeColorsOf) => {
+export const sessionLegendEditsByRuleRowId = (session, version, typeColorsOf, dropped = null) => {
   /** @type {LegendRuleRowRekey[]} */
   const rekeys = [];
   if (version >= RULE_ROW_ID_LEGEND_SESSION_VERSION || !isObject(session.modes)) return { session, rekeys };
@@ -495,9 +528,17 @@ export const sessionLegendEditsByRuleRowId = (session, version, typeColorsOf) =>
     const found = legendRuleRowRekeys(read, config.rules, typeColorsOf({ mode, config, set: setHolder }));
     if (!found.length) continue;
     found.forEach((rekey) => rekeys.push({ ...rekey, slice: mode }));
-    if (sliceLegend) changedModes[mode] = withEditorLegend(mapping(modeSlice), legendEditsByRuleRowId(sliceLegend, found));
+    /** @param {Fields} legend @param {string} at @returns {Fields} */
+    const moveAt = (legend, at) => {
+      /** @type {DroppedRuleRowRecord[]} */
+      const lost = [];
+      const moved = legendEditsByRuleRowId(legend, found, lost);
+      lost.forEach((record) => dropped?.push({ ...record, at: `${at}editorState.legend` }));
+      return moved;
+    };
+    if (sliceLegend) changedModes[mode] = withEditorLegend(mapping(modeSlice), moveAt(sliceLegend, `modes.${mode}.`));
     if (setLegend && setHolder) {
-      const moved = legendEditsByRuleRowId(setLegend, found);
+      const moved = moveAt(setLegend, setName === 'top' ? '' : 'otherModeResult.');
       if (setName === 'top') changed.editorState = { ...mapping(session.editorState), legend: moved };
       else changed.otherModeResult = withEditorLegend(setHolder, moved);
     }

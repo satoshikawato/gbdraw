@@ -789,7 +789,9 @@ def test_session_50_legend_rule_rows_move_to_the_rule_row_ids(case: dict) -> Non
     source = copy.deepcopy(case["legend"])
     rekeys = legend_rule_row_rekeys(source, case["rules"], lambda: case.get("typeColors", []))
     assert rekeys == case["rekeys"]
-    assert legend_edits_by_rule_row_id(source, rekeys) == case["expected"]
+    dropped: list = []
+    assert legend_edits_by_rule_row_id(source, rekeys, dropped) == case["expected"]
+    assert dropped == case.get("dropped", [])
     assert source == case["legend"]
 
 
@@ -797,8 +799,12 @@ def test_session_50_legend_rule_rows_move_to_the_rule_row_ids(case: dict) -> Non
 def test_session_50_legends_move_to_the_rule_row_ids_by_slice(case: dict) -> None:
     source = copy.deepcopy(case["session"])
     by_slice = case.get("typeColors", {})
-    read = session_legend_edits_by_rule_row_id(source, lambda mode, _config, _set: lambda: by_slice.get(mode, []))
+    dropped: list = []
+    read = session_legend_edits_by_rule_row_id(
+        source, lambda mode, _config, _set: lambda: by_slice.get(mode, []), dropped
+    )
     assert read == (case["expected"], case["rekeys"])
+    assert dropped == case.get("dropped", [])
     assert source == case["session"]
 
 

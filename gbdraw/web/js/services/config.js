@@ -403,7 +403,7 @@ export const buildLosatExecutionData = () => cloneJsonData(Object.fromEntries(
 /** @import { DrawingResults, SpecificColorRule } from './specific-color-rules.js' */
 /** @import { RecordDisplayDraft } from './record-display-model.js' */
 /** @import { SessionChecked46 } from '../contracts/session.generated.js' */
-/** @import { LegendRuleRowRekey, ModeScopedUpgrade, Session51, SessionDrawing51, SourceFacts } from './session-drawings-upgrade.js' */
+/** @import { DroppedRuleRowRecord, LegendRuleRowRekey, ModeScopedUpgrade, Session51, SessionDrawing51, SourceFacts } from './session-drawings-upgrade.js' */
 /** @import { InputFileRef, InputFileStore } from './history-files.js' */
 /** @import { CircularSourceInput } from './input-types.js' */
 /** @import { NamedCardRecord, NamedCardRecords } from './record-draw-selection.js' */
@@ -3086,11 +3086,17 @@ const readSessionImportParts = async (stored, sessionData, repairs, uncomposedSe
   // A Session 46-50 Legend keyed its rule rows by their captions; the rows
   // are the rules' ids now (`sessionLegendEditsByRuleRowId`, the receipt of
   // PD-OI-061 form 2). Its re-keys move the rows of the saved Results too.
+  // An edit or entry an id already holds one of is dropped and listed (B39).
+  /** @type {DroppedRuleRowRecord[]} */
+  const droppedRuleRowRecords = [];
   const ruleRowRead = drawingsBand
     ? { session: legendRead.session, rekeys: [] }
     : sessionLegendEditsByRuleRowId(legendRead.session, sourceSessionVersion, ({ config, set }) => storedTypeColors(
       config, set && Array.isArray(set.results) && set.results.length > 0 ? setResultUi(set) : null
-    ));
+    ), droppedRuleRowRecords);
+  droppedRuleRowRecords.forEach(({ at, store, fromKey, name }) => repairs.push(loadRepair({
+    code: 'legend-edit-rekey-dropped', path: `${at}.${store}`, effect: 'dropped', label: fromKey, used: name
+  })));
   const resourceTableOf = loadResourceTable();
   const tokenRecordIds = await readTokenRecordIdsBeforeRequests(ruleRowRead.session, resourceTableOf);
   const requestRead = readSessionRequests(ruleRowRead.session, sourceSessionVersion, repairs, tokenRecordIds);

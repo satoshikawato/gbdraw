@@ -14,14 +14,15 @@ import {
   sessionLegendEditsByRuleRowId
 } from '../../gbdraw/web/js/services/session-drawings-upgrade.js';
 import { RULE_ROW_ID_LEGEND_SESSION_VERSION, SESSION_VERSION } from '../../gbdraw/web/js/contracts/schema.generated.js';
+/** @import { DroppedRuleRowRecord } from '../../gbdraw/web/js/services/session-drawings-upgrade.js' */
 
 /**
  * @typedef {Record<string, unknown>} Fields
  * @type {{ readsSessionVersion: number,
  *   cases: { name: string, legend: Fields, rules: Fields[], typeColors?: Record<string, string>[], rekeys: unknown[],
- *     expected: Fields }[],
+ *     expected: Fields, dropped?: unknown[] }[],
  *   sessionCases: { name: string, session: Fields, typeColors?: Record<string, Record<string, string>[]>,
- *     rekeys: unknown[], expected: Fields }[] }}
+ *     rekeys: unknown[], expected: Fields, dropped?: unknown[] }[] }}
  */
 const vectors = JSON.parse(readFileSync(new URL('../fixtures/sessions/legend-rule-row-id-vectors.json', import.meta.url), 'utf8'));
 
@@ -29,21 +30,27 @@ test('the vectors read Session 50, the version before the rule-keyed Legend', ()
   assert.equal(RULE_ROW_ID_LEGEND_SESSION_VERSION, vectors.readsSessionVersion + 1);
 });
 
-for (const { name, legend, rules, typeColors = [], rekeys, expected } of vectors.cases) {
+for (const { name, legend, rules, typeColors = [], rekeys, expected, dropped = [] } of vectors.cases) {
   test(`legend rule row id vector: ${name}`, () => {
     const source = structuredClone(legend);
     const read = legendRuleRowRekeys(source, rules, () => typeColors);
     assert.deepEqual(read, rekeys);
-    assert.deepEqual(legendEditsByRuleRowId(source, read), expected);
+    /** @type {DroppedRuleRowRecord[]} */
+    const lost = [];
+    assert.deepEqual(legendEditsByRuleRowId(source, read, lost), expected);
+    assert.deepEqual(lost, dropped);
     assert.deepEqual(source, legend);
   });
 }
 
-for (const { name, session, typeColors = {}, rekeys, expected } of vectors.sessionCases) {
+for (const { name, session, typeColors = {}, rekeys, expected, dropped = [] } of vectors.sessionCases) {
   test(`legend rule row id session vector: ${name}`, () => {
     const source = structuredClone(session);
-    const read = sessionLegendEditsByRuleRowId(source, 50, ({ mode }) => () => typeColors[mode] ?? []);
+    /** @type {DroppedRuleRowRecord[]} */
+    const lost = [];
+    const read = sessionLegendEditsByRuleRowId(source, 50, ({ mode }) => () => typeColors[mode] ?? [], lost);
     assert.deepEqual(read, { session: expected, rekeys });
+    assert.deepEqual(lost, dropped);
     assert.deepEqual(source, session);
   });
 }

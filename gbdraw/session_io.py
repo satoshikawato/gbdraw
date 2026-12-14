@@ -3928,10 +3928,38 @@ class LegendRuleRowRekey(_LegendRuleRowRekeyRequired, total=False):
     slice: str
 
 
+DroppedRuleRowStore = Literal["colorOverrides", "strokeOverrides", "entries", "dormantEntries", "deletedEntries"]
+
+
+class _DroppedRuleRowRecordRequired(TypedDict):
+    store: DroppedRuleRowStore
+    fromKey: str
+    toKey: str
+    name: str
+
+
+class DroppedRuleRowRecord(_DroppedRuleRowRecordRequired, total=False):
+    """A Legend edit or entry of a Session 46-50 that the move to the rule ids
+    could not place (:func:`legend_edits_by_rule_row_id`): the ``store`` and
+    key it was under (``fromKey``), the id it moved to (``toKey``), which
+    already held a record of its own (stored there, or moved there first), and
+    the name of that row (``name``: the caption of the record that holds it);
+    ``at``: the path of its Legend in the Session
+    (:func:`session_legend_edits_by_rule_row_id`). The Web's Load lists each;
+    the twin of ``DroppedRuleRowRecord`` in
+    gbdraw/web/js/services/session-drawings-upgrade.js."""
+
+    at: str
+
+
 # The Legend lists of drawn rows, the lists of row keys, and the stores keyed by row key.
-_LEGEND_ROW_LISTS = ("entries", "dormantEntries", "deletedEntries")
+_LEGEND_ROW_LISTS: tuple[Literal["entries", "dormantEntries", "deletedEntries"], ...] = (
+    "entries", "dormantEntries", "deletedEntries"
+)
 _LEGEND_KEY_LISTS = ("originalOrder", "addedCaptions")
-_LEGEND_KEYED_STORES = ("colorOverrides", "strokeOverrides", "originalColors")
+_LEGEND_KEYED_STORES: tuple[Literal["colorOverrides", "strokeOverrides", "originalColors"], ...] = (
+    "colorOverrides", "strokeOverrides", "originalColors"
+)
 
 
 def _legend_record_key(entry: Mapping[str, Any]) -> str:
@@ -3965,7 +3993,9 @@ def _legend_row_fills(legend: Mapping[str, Any]) -> dict[str, str]:
             fills.setdefault(_legend_record_key(row), color_identity(row.get("color")))
     colors = legend.get("originalColors")
     order = legend.get("originalOrder")
-    for key in order if isinstance(order, list) and isinstance(colors, Mapping) else ():
+    if not isinstance(order, list) or not isinstance(colors, Mapping):
+        return fills
+    for key in order:
         if isinstance(key, str) and key in colors:
             fills.setdefault(key, color_identity(colors[key]))
     return fills
@@ -4075,7 +4105,11 @@ def _rule_row_targets(rekey: LegendRuleRowRekey) -> list[str]:
     return [rekey["fromKey"], *rekey["toKeys"]] if rekey["kept"] else list(rekey["toKeys"])
 
 
-def legend_edits_by_rule_row_id(legend: Mapping[str, Any], rekeys: Sequence[LegendRuleRowRekey]) -> dict[str, Any]:
+def legend_edits_by_rule_row_id(
+    legend: Mapping[str, Any],
+    rekeys: Sequence[LegendRuleRowRekey],
+    dropped: list[DroppedRuleRowRecord] | None = None,
+) -> dict[str, Any]:
     """A Legend (a slice's, or its set's) with each row key of ``rekeys`` read
     as the ids of the rules that draw that row now (:func:`legend_rule_row_rekeys`).
 
@@ -4086,7 +4120,8 @@ def legend_edits_by_rule_row_id(legend: Mapping[str, Any], rekeys: Sequence[Lege
     record per id, so Restore brings back the whole row; the key lists
     (``originalOrder``, ``addedCaptions``) list every id in its place. A
     joined row (``kept``) keeps its key first. A record or value already under
-    an id wins; other keys are left as they are.
+    an id wins: each edit or entry that could not be placed so is dropped and
+    added to ``dropped``; other keys are left as they are.
     """
 
     by_key = {rekey["fromKey"]: rekey for rekey in rekeys}
@@ -4098,33 +4133,48 @@ def legend_edits_by_rule_row_id(legend: Mapping[str, Any], rekeys: Sequence[Lege
 
     for store in _LEGEND_KEYED_STORES:
         values = legend.get(store)
+        listed_store: DroppedRuleRowStore | None = None
+        if store != "originalColors":
+            listed_store = store
         if isinstance(values, Mapping):
             keyed: dict[str, Any] = {}
+            holder: dict[str, str] = {}  # the caption of the record each key holds
             for key, value in values.items():
                 rekey = by_key.get(key)
                 for target in _rule_row_targets(rekey) if rekey else [key]:
-                    if target == key or target not in values:
-                        keyed.setdefault(target, value)
+                    if (target == key or target not in values) and target not in keyed:
+                        keyed[target] = value
+                        holder[target] = rekey["name"] if rekey else target
+                    elif rekey and listed_store and dropped is not None:
+                        dropped.append(DroppedRuleRowRecord(
+                            store=listed_store, fromKey=key, toKey=target, name=holder.get(target, target)
+                        ))
             changed[store] = keyed
-    for store in _LEGEND_ROW_LISTS:
-        rows = legend.get(store)
+    for row_store in _LEGEND_ROW_LISTS:
+        rows = legend.get(row_store)
         if not isinstance(rows, list):
             continue
-        held = {_legend_record_key(row) for row in rows if isinstance(row, Mapping)}
+        held: dict[str, str] = {}  # the caption of each record held under a key
+        for row in rows:
+            if isinstance(row, Mapping):
+                held.setdefault(_legend_record_key(row), _js_text(row.get("caption") or _legend_record_key(row)))
         listed: list[Any] = []
         for row in rows:
             key = _legend_record_key(row) if isinstance(row, Mapping) else ""
             rekey = by_key.get(key)
-            targets = _rule_row_targets(rekey) if rekey else []
-            targets = targets if store == "deletedEntries" else targets[:1]
-            targets = [target for target in targets if target == key or target not in held]
-            if rekey and targets:
-                listed.extend(named(row, rekey, target) for target in targets)
-            else:
+            if not rekey:
                 listed.append(row)
-        changed[store] = listed
-    for store in _LEGEND_KEY_LISTS:
-        keys = legend.get(store)
+                continue
+            targets = _rule_row_targets(rekey)
+            targets = targets if row_store == "deletedEntries" else targets[:1]
+            for target in targets:
+                if target == key or target not in held:
+                    listed.append(named(row, rekey, target))
+                elif dropped is not None:
+                    dropped.append(DroppedRuleRowRecord(store=row_store, fromKey=key, toKey=target, name=held[target]))
+        changed[row_store] = listed
+    for key_store in _LEGEND_KEY_LISTS:
+        keys = legend.get(key_store)
         if not isinstance(keys, list):
             continue
         ordered: list[Any] = []
@@ -4133,7 +4183,7 @@ def legend_edits_by_rule_row_id(legend: Mapping[str, Any], rekeys: Sequence[Lege
             for target in _rule_row_targets(rekey) if rekey else [key]:
                 if target not in ordered and (target == key or target not in keys):
                     ordered.append(target)
-        changed[store] = ordered
+        changed[key_store] = ordered
     return changed
 
 
@@ -4154,7 +4204,9 @@ def _with_editor_legend(holder: Mapping[str, Any], legend: Mapping[str, Any]) ->
 
 
 def session_legend_edits_by_rule_row_id(
-    session: Mapping[str, Any], type_colors_of: SliceTypeColors
+    session: Mapping[str, Any],
+    type_colors_of: SliceTypeColors,
+    dropped: list[DroppedRuleRowRecord] | None = None,
 ) -> tuple[dict[str, Any], list[LegendRuleRowRekey]]:
     """The fields of a Session 46-50 with each Legend's rule rows keyed by the
     ids of their rules (:func:`legend_edits_by_rule_row_id`), and the rekeys,
@@ -4165,7 +4217,9 @@ def session_legend_edits_by_rule_row_id(
     top-level ``editorState.legend`` for the mode of its ``renderRequest``,
     that of ``otherModeResult`` for the mode of its own; those set Legends move with their
     slice. ``type_colors_of`` gives each slice's type colors (``SliceTypeColors``).
-    The Web's ``sessionLegendEditsByRuleRowId`` is the twin.
+    Each Legend record the move could not place is added to ``dropped``, with
+    the path of its Legend (``at``). The Web's ``sessionLegendEditsByRuleRowId``
+    is the twin.
     """
 
     changed = dict(session)
@@ -4193,10 +4247,18 @@ def session_legend_edits_by_rule_row_id(
         if not rekeys:
             continue
         outcomes.extend({**rekey, "slice": str(mode)} for rekey in rekeys)
+
+        def move_at(legend: Mapping[str, Any], at: str, rekeys: list[LegendRuleRowRekey] = rekeys) -> dict[str, Any]:
+            lost: list[DroppedRuleRowRecord] = []
+            moved = legend_edits_by_rule_row_id(legend, rekeys, lost)
+            if dropped is not None:
+                dropped.extend({**record, "at": f"{at}editorState.legend"} for record in lost)
+            return moved
+
         if slice_legend is not None and isinstance(mode_slice, Mapping):
-            changed_modes[mode] = _with_editor_legend(mode_slice, legend_edits_by_rule_row_id(slice_legend, rekeys))
+            changed_modes[mode] = _with_editor_legend(mode_slice, move_at(slice_legend, f"modes.{mode}."))
         if set_legend is not None and isinstance(set_holder, Mapping):
-            moved = legend_edits_by_rule_row_id(set_legend, rekeys)
+            moved = move_at(set_legend, "" if set_name == "top" else "otherModeResult.")
             if set_name == "top":
                 changed["editorState"] = {**session["editorState"], "legend": moved}
             else:

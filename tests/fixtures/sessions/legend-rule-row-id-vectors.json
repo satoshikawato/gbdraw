@@ -577,11 +577,6 @@
         "entries": [
           {
             "caption": "Q",
-            "originalCaption": "Q",
-            "color": "#ff0000"
-          },
-          {
-            "caption": "Q",
             "originalCaption": "rule:[\"CDS\",\"gene\",\"^Q$\"]",
             "color": "#ff0000"
           },
@@ -611,7 +606,115 @@
           "Stale"
         ],
         "originalColors": {}
-      }
+      },
+      "dropped": [
+        {
+          "store": "strokeOverrides",
+          "fromKey": "Q",
+          "toKey": "rule:[\"CDS\",\"gene\",\"^Q$\"]",
+          "name": "rule:[\"CDS\",\"gene\",\"^Q$\"]"
+        },
+        {
+          "store": "entries",
+          "fromKey": "Q",
+          "toKey": "rule:[\"CDS\",\"gene\",\"^Q$\"]",
+          "name": "Q"
+        }
+      ]
+    },
+    {
+      "name": "D-47: two captions of one selector are one row: the edit moved there first is used, the later one is dropped and listed",
+      "rules": [
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^A$",
+          "color": "#ff0000",
+          "cap": "Alpha"
+        },
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^A$",
+          "color": "#0000ff",
+          "cap": "Beta"
+        },
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^B$",
+          "color": "#0000ff",
+          "cap": "Beta"
+        }
+      ],
+      "legend": {
+        "strokeOverrides": {
+          "Alpha": {
+            "strokeColor": "#000000",
+            "strokeWidth": 2
+          },
+          "Beta": {
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        },
+        "colorOverrides": {
+          "Beta": "#00ff00"
+        },
+        "originalOrder": [
+          "Alpha",
+          "Beta"
+        ],
+        "originalColors": {}
+      },
+      "rekeys": [
+        {
+          "fromKey": "Alpha",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^A$\"]"
+          ],
+          "name": "Alpha",
+          "kept": false
+        },
+        {
+          "fromKey": "Beta",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^A$\"]",
+            "rule:[\"CDS\",\"gene\",\"^B$\"]"
+          ],
+          "name": "Beta",
+          "kept": false
+        }
+      ],
+      "expected": {
+        "strokeOverrides": {
+          "rule:[\"CDS\",\"gene\",\"^A$\"]": {
+            "strokeColor": "#000000",
+            "strokeWidth": 2
+          },
+          "rule:[\"CDS\",\"gene\",\"^B$\"]": {
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        },
+        "colorOverrides": {
+          "rule:[\"CDS\",\"gene\",\"^A$\"]": "#00ff00",
+          "rule:[\"CDS\",\"gene\",\"^B$\"]": "#00ff00"
+        },
+        "originalOrder": [
+          "rule:[\"CDS\",\"gene\",\"^A$\"]",
+          "rule:[\"CDS\",\"gene\",\"^B$\"]"
+        ],
+        "originalColors": {}
+      },
+      "dropped": [
+        {
+          "store": "strokeOverrides",
+          "fromKey": "Beta",
+          "toKey": "rule:[\"CDS\",\"gene\",\"^A$\"]",
+          "name": "Alpha"
+        }
+      ]
     },
     {
       "name": "a caption [fill] key another caption holds takes (2)",
@@ -1462,6 +1565,184 @@
           }
         }
       }
+    },
+    {
+      "name": "D-47: an edit the move cannot place is listed with the path of its Legend",
+      "session": {
+        "version": 50,
+        "renderRequest": {
+          "mode": "circular"
+        },
+        "editorState": {
+          "legend": {
+            "originalOrder": [
+              "Alpha",
+              "Beta"
+            ],
+            "originalColors": {},
+            "strokeOverrides": {
+              "Beta": {
+                "strokeColor": "#8b0000",
+                "strokeWidth": 3
+              },
+              "rule:[\"CDS\",\"gene\",\"^A$\"]": {
+                "strokeColor": "#000000",
+                "strokeWidth": 2
+              }
+            }
+          }
+        },
+        "modes": {
+          "circular": {
+            "config": {
+              "rules": [
+                {
+                  "feat": "CDS",
+                  "qual": "gene",
+                  "val": "^A$",
+                  "color": "#ff0000",
+                  "cap": "Alpha"
+                },
+                {
+                  "feat": "CDS",
+                  "qual": "gene",
+                  "val": "^A$",
+                  "color": "#0000ff",
+                  "cap": "Beta"
+                },
+                {
+                  "feat": "CDS",
+                  "qual": "gene",
+                  "val": "^B$",
+                  "color": "#0000ff",
+                  "cap": "Beta"
+                }
+              ]
+            },
+            "editorState": {
+              "legend": {
+                "strokeOverrides": {
+                  "Alpha": {
+                    "strokeColor": "#000000",
+                    "strokeWidth": 2
+                  },
+                  "Beta": {
+                    "strokeColor": "#8b0000",
+                    "strokeWidth": 3
+                  }
+                },
+                "colorOverrides": {}
+              }
+            }
+          }
+        }
+      },
+      "rekeys": [
+        {
+          "fromKey": "Alpha",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^A$\"]"
+          ],
+          "name": "Alpha",
+          "kept": false,
+          "slice": "circular"
+        },
+        {
+          "fromKey": "Beta",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^A$\"]",
+            "rule:[\"CDS\",\"gene\",\"^B$\"]"
+          ],
+          "name": "Beta",
+          "kept": false,
+          "slice": "circular"
+        }
+      ],
+      "expected": {
+        "version": 50,
+        "renderRequest": {
+          "mode": "circular"
+        },
+        "editorState": {
+          "legend": {
+            "originalOrder": [
+              "rule:[\"CDS\",\"gene\",\"^A$\"]",
+              "rule:[\"CDS\",\"gene\",\"^B$\"]"
+            ],
+            "originalColors": {},
+            "strokeOverrides": {
+              "rule:[\"CDS\",\"gene\",\"^B$\"]": {
+                "strokeColor": "#8b0000",
+                "strokeWidth": 3
+              },
+              "rule:[\"CDS\",\"gene\",\"^A$\"]": {
+                "strokeColor": "#000000",
+                "strokeWidth": 2
+              }
+            }
+          }
+        },
+        "modes": {
+          "circular": {
+            "config": {
+              "rules": [
+                {
+                  "feat": "CDS",
+                  "qual": "gene",
+                  "val": "^A$",
+                  "color": "#ff0000",
+                  "cap": "Alpha"
+                },
+                {
+                  "feat": "CDS",
+                  "qual": "gene",
+                  "val": "^A$",
+                  "color": "#0000ff",
+                  "cap": "Beta"
+                },
+                {
+                  "feat": "CDS",
+                  "qual": "gene",
+                  "val": "^B$",
+                  "color": "#0000ff",
+                  "cap": "Beta"
+                }
+              ]
+            },
+            "editorState": {
+              "legend": {
+                "strokeOverrides": {
+                  "rule:[\"CDS\",\"gene\",\"^A$\"]": {
+                    "strokeColor": "#000000",
+                    "strokeWidth": 2
+                  },
+                  "rule:[\"CDS\",\"gene\",\"^B$\"]": {
+                    "strokeColor": "#8b0000",
+                    "strokeWidth": 3
+                  }
+                },
+                "colorOverrides": {}
+              }
+            }
+          }
+        }
+      },
+      "dropped": [
+        {
+          "store": "strokeOverrides",
+          "fromKey": "Beta",
+          "toKey": "rule:[\"CDS\",\"gene\",\"^A$\"]",
+          "name": "Alpha",
+          "at": "modes.circular.editorState.legend"
+        },
+        {
+          "store": "strokeOverrides",
+          "fromKey": "Beta",
+          "toKey": "rule:[\"CDS\",\"gene\",\"^A$\"]",
+          "name": "rule:[\"CDS\",\"gene\",\"^A$\"]",
+          "at": "editorState.legend"
+        }
+      ]
     }
   ]
 }
