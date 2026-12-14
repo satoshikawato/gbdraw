@@ -1378,20 +1378,74 @@ export const axisIndexAfterReconcile = (stored, placed, readsAs) => (isUnsetValu
 
 /**
  * Whether a stored stack is one the Web holds when a Session saved none (`unsaved`, the mode's stacks for that case):
- * row for row the same ids, renderers, switches, sides and params as one of them. Use custom stack builds such a stack
- * again from the simple controls, with the feature density rows; it adds no row to any other stored stack, so rows a
- * user deleted or turned off do not come back (as PD-OI-058 decides for Depth rows).
- * @typedef {{ id: string, renderer: string, enabled?: boolean, side?: string | null, params?: Record<string, unknown> }} StoredStackRow
+ * row for row the same value in every field as one of them (id, renderer, switch, side, sizes, gaps, z, params, and any
+ * other field a row holds), an empty field ('', null or none) reading as any other empty one. So a stack that differs
+ * from it only in a size field the user typed is no such stack (OV-4065). Use custom stack builds such a stack again
+ * from the simple controls with every track (`buildsTrackStackFromSimpleControls`).
+ * @typedef {Readonly<Record<string, unknown>>} StoredStackRow
  */
 /**
  * @param {readonly StoredStackRow[]} rows
  * @param {readonly (readonly StoredStackRow[])[]} unsaved
  * @returns {boolean}
  */
-export const isUnsavedDefaultStack = (rows, unsaved) => {
-  const key = (/** @type {readonly StoredStackRow[]} */ list) => JSON.stringify(list.map(({ id, renderer, enabled, side, params }) => [id, renderer, enabled, side, params]));
+const isUnsavedDefaultStack = (rows, unsaved) => {
+  const key = (/** @type {readonly StoredStackRow[]} */ list) => JSON.stringify(list.map((row) => (
+    Object.entries(row).filter(([, value]) => !isUnsetValue(value)).sort(([a], [b]) => (a < b ? -1 : 1)))));
   return unsaved.some((stack) => key(stack) === key(rows));
 };
+
+/**
+ * Whether Use custom stack, turned on, builds the drawing's stack of `stack` again from the simple controls (with the
+ * Depth, GC and feature density rows they draw), so the custom stack draws what the simple layout drew: a stack nobody
+ * placed (`placesTrackStack`; rows that joined it, such as a Depth file's, leave it unplaced, OV-3926), or a stack that is
+ * row for row one no Session saved (`isUnsavedDefaultStack`; a Web before OV-3696 set the Axis index of every stack it
+ * normalized). Any other stack is kept as it is; a stack the request drew stays placed when it is turned off
+ * (`turnedOffTrackStack`). Read before the switch is written. One rule for both modes.
+ * @param {Readonly<Record<string, unknown>>} adv The drawing's settings.
+ * @param {'circular' | 'linear'} stack
+ * @param {readonly (readonly StoredStackRow[])[]} unsaved The mode's stacks no Session saved.
+ * @returns {boolean}
+ */
+export const buildsTrackStackFromSimpleControls = (adv, stack, unsaved) => {
+  const rows = adv[`${stack}_track_slots`];
+  // A list of the drawing's rows, read as the stored rows the comparison reads.
+  return !Array.isArray(rows) || !placesTrackStack(adv, stack) || isUnsavedDefaultStack(/** @type {readonly StoredStackRow[]} */ (rows), unsaved);
+};
+
+/**
+ * The settings that Use custom stack, turned off, writes for the drawing's stack of `stack`: the switch off, and for a
+ * stack the request drew an unset Axis index set to `readsAs`, the index its rows read as (no row changes side), as an
+ * edit of the stack sets it. So that stack stays placed, and Use custom stack turned on again keeps it
+ * (`buildsTrackStackFromSimpleControls`, OV-3926). Writes nothing; the stack editor applies them. One rule for both modes.
+ * @param {Readonly<Record<string, unknown>>} adv The drawing's settings.
+ * @param {'circular' | 'linear'} stack
+ * @param {unknown} readsAs The index the slot model reads the stack about (`circularTrackAxisIndexOf`,
+ *   `linearTrackAxisIndexOf`, the one reading of an unset index that Generate's request also uses); written only for an
+ *   unset stored index, where it is the index read from the rows.
+ * @returns {Record<string, unknown>}
+ */
+export const turnedOffTrackStack = (adv, stack, readsAs) => {
+  const axisKey = `${stack}_track_slots_axis_index`;
+  const drawn = adv[`${stack}_track_slots_enabled`] === true && isUnsetValue(adv[axisKey]);
+  return { [`${stack}_track_slots_enabled`]: false, ...(drawn ? { [axisKey]: readsAs } : {}) };
+};
+
+/**
+ * The settings that an edit of a row of the drawing's stack of `stack` writes besides the row: for a stack nobody placed
+ * (`placesTrackStack`), the Axis index its rows read as (`readsAs`, no row changes side); for a placed stack none
+ * (null). So every edit of the stack places it, also one that changes no side or order (a row's ID, a field, a color),
+ * as the edits that normalize the stack do, and Use custom stack turned on keeps the edit
+ * (`buildsTrackStackFromSimpleControls`, OV-3926). Writes nothing; the stack editor applies them in the feature placement
+ * transition. One rule for both modes.
+ * @param {Readonly<Record<string, unknown>>} adv The drawing's settings.
+ * @param {'circular' | 'linear'} stack
+ * @param {() => number} readsAs The index the stack editor reads the rows about; read only for a stack nobody placed.
+ * @returns {Record<string, number> | null}
+ */
+export const trackStackPlacedByRowEdit = (adv, stack, readsAs) => (
+  placesTrackStack(adv, stack) ? null : { [`${stack}_track_slots_axis_index`]: readsAs() }
+);
 
 /**
  * The ID of a track slot or annotation set that Add creates, in both modes: the

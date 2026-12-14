@@ -982,6 +982,8 @@ under "Cited ids without a record".
   - `tests/web/linear-multi-record.playwright.spec.js`
   - `tests/web/specific-color-actions.test.mjs`
 
+- [PD-OI-2203](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2203-use-custom-stack-rebuilds-a-track-stack-nobody-touched-a-loaded-one-included): Use custom stack rebuilds a track stack nobody touched, a loaded one included. ACCEPTED, concern `web.track-stack.rebuild-untouched-stack`, scenario revision 1.
+
 ### Cited ids without a record
 
 - `PD-OI-086`: no record. Records that mention it: [PD-OI-089](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-089-default-colors-a-user-edits-win-over-the-palette), [PD-OI-090](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-090-project-with-drawings).

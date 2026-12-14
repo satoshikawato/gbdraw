@@ -15257,6 +15257,23 @@ when off). The list of fields in this record's Choice reads with that
 checkbox added; every other term of this record stays, and none is retired.
 The approval is quoted in the Revision #2194 entry of `PD-OI-2194`.
 
+#### Revision #2203
+
+`PD-OI-2203` (concern `web.track-stack.rebuild-untouched-stack`) retires one
+part of the fourth item of this record's Choice. With Use custom stack Off,
+that item treated a track stack that a Session saved as saved even when
+nobody had changed a row: Add and Duplicate put the track's row into it, and
+turning Use custom stack On did not rebuild it. Now only whether the user
+touched the track stack decides, as the receipt of `PD-OI-2203` defines it.
+With Use custom stack Off, Add and Duplicate put no row into an untouched
+track stack, and turning Use custom stack On rebuilds it from the simple
+settings with a row for every track; this holds for a track stack loaded
+from a Session too, except one saved by a Web before #2144, as the Accepted
+residual risk of `PD-OI-2203` says. A track stack the user touched is used
+as it is, as before. This record's Accepted residual risk stays, every
+other term of this record stays, and nothing else is retired. The approval
+is quoted in the Revision #2203 entry of `PD-OI-2203`.
+
 ### PD-OI-127: Session file container
 
 - Concern key: `session.file-container`
@@ -15802,6 +15819,86 @@ Owner `satoshikawato`'s replies to the campaign `legend-row-identity-20261117`
 - The receipt's SHA-256 is `3c2b4fdc027241a511c4f1e3202fe2485580e0fbf36d6bcd88d1c07e9cb65bd4`. It narrows one preservation term of
   `PD-OI-2108`, as the Revision #2201 entry of that record says. No other
   record is amended or retired.
+- This change is a static Product Contract co-change: the runtime and tests
+  that implement it are in the same pull request, and the Review is
+  `REQUIRED`.
+
+### PD-OI-2203: Use custom stack rebuilds a track stack nobody touched, a loaded one included
+
+- Concern key: `web.track-stack.rebuild-untouched-stack`
+- Scenario revision: `1`
+- Supersedes: none. It retires one part of the fourth item of the Choice of
+  `PD-OI-126` (with Use custom stack Off, a track stack that a Session saved
+  counts as saved even when nobody changed a row), as its receipt's May
+  retire says; the Revision #2203 entry of that record records this.
+  `PD-OI-058` and the other terms of `PD-OI-126` stay.
+- Status: `ACCEPTED`
+- Selected outcome: `B / REBUILD-UNTOUCHED-SESSION-STACK`
+- Normative outcome: exactly the complete approved `PRODUCT_DECISION` receipt
+  and its nine-field JSON representation below.
+- Decision source: its Revision #2203 entry below. The receipt and JSON below
+  reproduce all nine fields of the approved receipt without translation or
+  additional terms. The runtime that implements it merges with it (static
+  Product Contract co-change); this record supplies no runtime acceptance
+  evidence.
+- Receipt SHA-256 (UTF-8, excluding the final newline):
+  `58f8be2c3b298c7dadbfe7129f08ad38171cfef9d9af5f589ea566ff25574ea0`.
+
+```text
+PRODUCT_DECISION
+Concern: web.track-stack.rebuild-untouched-stack
+Scenario revision: 1
+Choice: B / REBUILD-UNTOUCHED-SESSION-STACK
+  - Use custom stack を On にしたとき、利用者が手を加えていない track stack は、Session から読み込んだものでも（#2144 より前の Web で保存したものは除く。Accepted residual risk を参照）、すべてのトラックの行（Depth とフィーチャー密度の行を含む）を含めて簡易の設定から作り直す。手を加えたとは、Use custom stack を On にしたことがある、track stack の行を 1 つでも変えた、または track stack の Reset かテンプレート（Tuckin、Middle、Spreadout）を押したことをいう。行を変えると、その track stack の Axis index が未設定なら、そのときの行の並びから決まる値に設定され（行の並びも Axis のどちら側かも変わらない）、Save Session はそれを書く。
+  - 手を加えた track stack は、Session から読み込んだものも、今の文書で手を加えたものも、今までどおり On でそのまま使う。ただし、どの行のどの欄も、どの Session も保存していない既定の track stack と同じ track stack は、今までどおり作り直す（PD-OI-126 の Accepted residual risk）。
+  - Feature density の Add と複製も同じ規則を読む。Use custom stack が Off で、手を加えていない track stack には行を加えない（On にしたとき作り直す track stack に、そのトラックの行が入る）。
+Rationale: Use custom stack が Off のまま Depth ファイルを加えると、track stack にその行が加わり、既定の形でなくなる（そのあとに加えたフィーチャー密度トラックの行も加わる）。今の Web は既定の形でない track stack を作り直さないため、On にすると簡易の設定が描いていた図と違う図になる（Linear では Features が軸に重なり Track layout の Above が効かず、簡易の設定で描いていた GC content と GC skew の行がない。Circular ではフィーチャー密度の行がない）。読み込んだ track stack と、今の文書で手を加えていない track stack はデータが同じで見分けられない。Session から読み込んだ track stack だけを今までどおり残すには、図ごとに「Session から読み込んだ」という印を History、Load、Save、図の複製に通す新しい状態が要る。B はその状態を加えずに、Save Session と Load の前後で同じ操作が同じ図になる。作り直した track stack は、Off のとき簡易の設定が描いていた図と同じ図を描く。
+Must preserve: Load と Generate は変えない（読み込んだ Session のトラック、その id と track stack の行は読み込んだとおりに描く。#1836）。手を加えた track stack は、On にしたとき今までどおりに使い、作り直さない。Use custom stack が On の間の Add と複製は、今までどおり行を加える。利用者が削除した行や Off にした行を Add が戻さないこと（PD-OI-058）。描かれていた track stack を Off にして On に戻したとき（Save Session と Load をはさんでも）、行の並びと Axis のどちら側かは Off にする前と同じであること。行を変える操作は、Axis index が決まることも含めて 1 回の Undo で戻ること。新しい文書と Reset Settings の既定（トラックなし）。
+May retire: PD-OI-126 の Choice の 4 つめで、Use custom stack が Off のとき、Session が保存した track stack を、行を変えていなくても保存したものとして扱い、Add と複製で行を加え、On にしたとき作り直さない部分（この判断では、利用者が手を加えたかどうかだけで決める）。
+Accepted residual risk: #2144（2026-11-19）より前の Web（gbdraw.app で公開している 0.14.5 の Web を含む）は、Depth ファイルを加えたときや Session を読み込んだときにも Axis index を設定した。その Web で保存した Session の track stack は、利用者が手を加えていなくても手を加えたものと読み、既定の形でない（Depth の行がある）ときは、On にしても今までどおりそのまま使う（Linear では Features が軸に重なり、簡易の設定で描いていた GC content と GC skew の行がないまま。Gallery と試験用の Session に 11 個ある）。また、この変更より前に dev から作った開発中の Web（gbdraw.app で公開している 0.14.5 の Web ではない）は、行の色、Legend label、ID、Show labels、大きさなどの欄を変えても Axis index を設定しなかった。その Web で Use custom stack が Off のまま欄だけを変えて保存した Session では、track stack を手を加えていないものと読み、On にすると簡易の設定から作り直して、その欄の変更は図から消える（元のファイルには残る）。
+Owner: satoshikawato
+Decision date: 2026-12-13
+```
+
+```json
+{
+  "concern": "web.track-stack.rebuild-untouched-stack",
+  "scenarioRevision": 1,
+  "choice": "B / REBUILD-UNTOUCHED-SESSION-STACK\n  - Use custom stack を On にしたとき、利用者が手を加えていない track stack は、Session から読み込んだものでも（#2144 より前の Web で保存したものは除く。Accepted residual risk を参照）、すべてのトラックの行（Depth とフィーチャー密度の行を含む）を含めて簡易の設定から作り直す。手を加えたとは、Use custom stack を On にしたことがある、track stack の行を 1 つでも変えた、または track stack の Reset かテンプレート（Tuckin、Middle、Spreadout）を押したことをいう。行を変えると、その track stack の Axis index が未設定なら、そのときの行の並びから決まる値に設定され（行の並びも Axis のどちら側かも変わらない）、Save Session はそれを書く。\n  - 手を加えた track stack は、Session から読み込んだものも、今の文書で手を加えたものも、今までどおり On でそのまま使う。ただし、どの行のどの欄も、どの Session も保存していない既定の track stack と同じ track stack は、今までどおり作り直す（PD-OI-126 の Accepted residual risk）。\n  - Feature density の Add と複製も同じ規則を読む。Use custom stack が Off で、手を加えていない track stack には行を加えない（On にしたとき作り直す track stack に、そのトラックの行が入る）。",
+  "rationale": "Use custom stack が Off のまま Depth ファイルを加えると、track stack にその行が加わり、既定の形でなくなる（そのあとに加えたフィーチャー密度トラックの行も加わる）。今の Web は既定の形でない track stack を作り直さないため、On にすると簡易の設定が描いていた図と違う図になる（Linear では Features が軸に重なり Track layout の Above が効かず、簡易の設定で描いていた GC content と GC skew の行がない。Circular ではフィーチャー密度の行がない）。読み込んだ track stack と、今の文書で手を加えていない track stack はデータが同じで見分けられない。Session から読み込んだ track stack だけを今までどおり残すには、図ごとに「Session から読み込んだ」という印を History、Load、Save、図の複製に通す新しい状態が要る。B はその状態を加えずに、Save Session と Load の前後で同じ操作が同じ図になる。作り直した track stack は、Off のとき簡易の設定が描いていた図と同じ図を描く。",
+  "mustPreserve": "Load と Generate は変えない（読み込んだ Session のトラック、その id と track stack の行は読み込んだとおりに描く。#1836）。手を加えた track stack は、On にしたとき今までどおりに使い、作り直さない。Use custom stack が On の間の Add と複製は、今までどおり行を加える。利用者が削除した行や Off にした行を Add が戻さないこと（PD-OI-058）。描かれていた track stack を Off にして On に戻したとき（Save Session と Load をはさんでも）、行の並びと Axis のどちら側かは Off にする前と同じであること。行を変える操作は、Axis index が決まることも含めて 1 回の Undo で戻ること。新しい文書と Reset Settings の既定（トラックなし）。",
+  "mayRetire": "PD-OI-126 の Choice の 4 つめで、Use custom stack が Off のとき、Session が保存した track stack を、行を変えていなくても保存したものとして扱い、Add と複製で行を加え、On にしたとき作り直さない部分（この判断では、利用者が手を加えたかどうかだけで決める）。",
+  "acceptedResidualRisk": "#2144（2026-11-19）より前の Web（gbdraw.app で公開している 0.14.5 の Web を含む）は、Depth ファイルを加えたときや Session を読み込んだときにも Axis index を設定した。その Web で保存した Session の track stack は、利用者が手を加えていなくても手を加えたものと読み、既定の形でない（Depth の行がある）ときは、On にしても今までどおりそのまま使う（Linear では Features が軸に重なり、簡易の設定で描いていた GC content と GC skew の行がないまま。Gallery と試験用の Session に 11 個ある）。また、この変更より前に dev から作った開発中の Web（gbdraw.app で公開している 0.14.5 の Web ではない）は、行の色、Legend label、ID、Show labels、大きさなどの欄を変えても Axis index を設定しなかった。その Web で Use custom stack が Off のまま欄だけを変えて保存した Session では、track stack を手を加えていないものと読み、On にすると簡易の設定から作り直して、その欄の変更は図から消える（元のファイルには残る）。",
+  "owner": "satoshikawato",
+  "decisionDate": "2026-12-13"
+}
+```
+
+#### Revision #2203
+
+`PD-OI-2203` is added (`B / REBUILD-UNTOUCHED-SESSION-STACK`, concern
+`web.track-stack.rebuild-untouched-stack`). It comes from the Product
+Decision Owner `satoshikawato`'s reply of `2026-12-13`:
+
+- Question. A Claude Code session asked, as Q9 of a page of questions to the
+  Owner,
+  「Use custom stack を On にしたとき、手を加えていない track stack を、Session から読み込んだものも作り直すか（OV-3926）」,
+  with two options: A keeps a track stack loaded from a Session as before,
+  which needs a new "loaded from a Session" state carried through History,
+  Load, Save and the duplication of a drawing; B rebuilds a loaded track
+  stack too when nobody touched it (recommended). Under the options, the
+  page showed the complete text of the receipt above as
+  「受領文 2（Q9 が B のとき）」. Its answer template for this question was
+  「Q9=B 受領文2=承認」 or 「Q9=A」.
+- Reply. The Owner answered
+  「Q1=C Q1b=1本 Q2=A Q3=A Q4=ハローなしでも文字の背景を半透明の塗りつぶしにすればよくね？てか前そうだったよね？ Q5=A 受領文1=承認 Q6=A Q7=Aというか、リネームする選択肢を設けて。 Q8=b Q8b=A Q9=B 受領文2=承認 受領文3=承認 Q10=B Q11=A Q12=A Q13=A」
+  (Claude Code session `1c2dafdd`, 12:22 JST). 「Q9=B 受領文2=承認」 chose B
+  and approved the receipt; the other keys answer other questions of the
+  page.
+- The receipt's SHA-256 is `58f8be2c3b298c7dadbfe7129f08ad38171cfef9d9af5f589ea566ff25574ea0`. It
+  retires one part of the fourth item of the Choice of `PD-OI-126`, as the
+  Revision #2203 entry of that record says. No other record is amended or
+  retired.
 - This change is a static Product Contract co-change: the runtime and tests
   that implement it are in the same pull request, and the Review is
   `REQUIRED`.

@@ -777,18 +777,14 @@ export const createDefaultCircularTrackSlots = ({
   }
   if (showDepth) {
     const count = Math.max(1, Number(depthTrackCount) || 1);
-    if (count === 1) {
-      slots.push(makeSlot({ id: 'depth', renderer: 'depth' }));
-    } else {
-      for (let index = 0; index < count; index += 1) {
-        slots.push(makeSlot({
-          id: `depth_${index + 1}`,
-          renderer: 'depth',
-          params: {
-            track_index: index
-          }
-        }));
-      }
+    for (let index = 0; index < count; index += 1) {
+      slots.push(makeSlot({
+        id: count === 1 ? 'depth' : `depth_${index + 1}`,
+        renderer: 'depth',
+        params: {
+          track_index: index
+        }
+      }));
     }
   }
   if (showGc) {

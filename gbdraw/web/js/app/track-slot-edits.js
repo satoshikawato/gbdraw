@@ -8,7 +8,7 @@
 /** @import { DepthSourceLoss } from '../services/depth-track-state.js' */
 /** @import { AnnotationSetRow } from '../services/drawing/annotation-sets.js' */
 /** @import { DrawingState } from '../state.js' */
-import { annotationRowSetId, annotationSetForNewRow, annotationSetIdsOf, overlayRowsReaching } from '../services/track-slot-validation.js';
+import { annotationRowSetId, annotationSetForNewRow, annotationSetIdsOf, overlayRowsReaching, trackStackPlacedByRowEdit } from '../services/track-slot-validation.js';
 import { joinSentences, listText, msg, t, tn } from '../utils/i18n.js';
 
 /**
@@ -64,6 +64,98 @@ export const featureSlotEdits = (changeTrackLayout, actions) => /** @type {Actio
     return changeTrackLayout(() => action(...args), event?.currentTarget);
   }])
 ));
+
+/**
+ * What an edit of stack rows is compared on: every field of the rows, so an edit that wrote them as they were (the
+ * same value, a refused entry) is no edit.
+ * @param {unknown} rows A row, or a stack's rows.
+ */
+const stackContent = (rows) => JSON.stringify(rows ?? null);
+
+/**
+ * The row setters of a track stack editor whose write no `change` of the row's group follows (OV-3926): a clear-color
+ * button and the Linear row switch, whose confirmed question writes after its `change`. A field that a `change` follows
+ * places the stack through its row group instead (`stackRowEdits`), which compares the rows of the whole edit, so a value
+ * typed and typed back places nothing. Each setter takes the row first; when it changed the row, `rowEdited` places the
+ * stack (`trackStackPlacedByRowEdit`), so Use custom stack turned on keeps the edit. A setter that wrote nothing (a
+ * Session operation runs, the same value) places nothing.
+ * @template {Record<string, (slot: never, ...args: never[]) => unknown>} Setters
+ * @param {() => void} rowEdited The editor's hook for an edit of a row of its stack.
+ * @param {Setters} setters
+ * @returns {Setters} The same names and signatures.
+ */
+export const placingRowSetters = (rowEdited, setters) => /** @type {Setters} */ (/** @type {unknown} */ (Object.fromEntries(
+  Object.entries(setters).map(([name, setter]) => [name, (/** @type {unknown} */ slot, /** @type {unknown[]} */ ...args) => {
+    const before = stackContent(slot);
+    const outcome = /** @type {(slot: unknown, ...args: unknown[]) => unknown} */ (setter)(slot, ...args);
+    if (stackContent(slot) !== before) rowEdited();
+    return outcome;
+  }])
+)));
+
+/** `Event.CAPTURING_PHASE`, read without the DOM's `Event`. */
+const CAPTURING_PHASE = 1;
+/**
+ * The listener of a stack row's group (index.html) for every field of the row that a `change` follows (`v-model` on the
+ * row, and the row setters its fields call on `input` or `change`): the capture of the group's first `input` or `change`
+ * keeps the stack's rows, and the bubbling `change` calls `rowEdited` only when the rows differ from those, so a refused
+ * entry, a value typed back, and a row switch that asks first (the step of its answer places the stack) place nothing
+ * (OV-3926). A `focusout` that takes the focus from the field forgets an input that ended without a change. The
+ * `change` bubbles to the group before the History input adapter's root listener commits, so the placing is in the
+ * edit's History step.
+ * @param {() => unknown} rows The shown stack's rows.
+ * @param {(event: Event) => void} rowEdited The editor's hook for an edit of a row of its stack.
+ * @returns {(event?: Event) => void} The listener the group binds to capture `input` and `change`, bubbling `change`,
+ *   and `focusout`.
+ */
+const rowGroupEdits = (rows, rowEdited) => {
+  /** @type {WeakMap<EventTarget, string>} */
+  const before = new WeakMap();
+  return (event) => {
+    const group = event?.currentTarget;
+    if (!event || !group) return;
+    if (event.type === 'focusout') {
+      // A focusout while the field keeps focus (its window lost focus, as to a color picker of its own) ends no input.
+      const field = /** @type {Element | null} */ (event.target);
+      if (field?.ownerDocument.activeElement !== field) before.delete(group);
+    } else if (event.eventPhase === CAPTURING_PHASE) {
+      if (!before.has(group)) before.set(group, stackContent(rows()));
+    } else if (event.type === 'change') {
+      const kept = before.get(group);
+      before.delete(group);
+      if (kept !== stackContent(rows())) rowEdited(event);
+    }
+  };
+};
+
+/**
+ * A mode's track stack as an edit of its rows places it (`stackRowEdits`).
+ * @typedef {object} RowEditedStack
+ * @property {'circular' | 'linear'} key The stack's mode.
+ * @property {(drawing: DrawingState) => number} readsAs The index the mode's editor reads the drawing's rows about.
+ * @property {(drawing: DrawingState, placed: Record<string, number>) => void} place The write of the settings that
+ *   place the stack, which `stackRowEdits` runs in the feature placement transition. It lies in the mode's stack
+ *   editor, the module whose writes of the track stack settings the R10 guard checks as the stack's own.
+ */
+/**
+ * The hooks of an edit of a row of the shown stack (OV-3926), one rule for both modes. `rowEdited` places the stack
+ * (`trackStackPlacedByRowEdit`): a stack nobody placed gets the Axis index its rows read as, in the feature placement
+ * transition (R10); a placed stack is left as it is. The row setters that no `change` follows call it
+ * (`placingRowSetters`). `rowGroupEvent` is the listener of a row's group (index.html): it calls `rowEdited` when an
+ * edit of the row's fields changed the stack's rows (`rowGroupEdits`).
+ * @param {ChangeTrackLayout} changeTrackLayout
+ * @param {() => DrawingState | null} shownDrawing The shown drawing of the mode, or null.
+ * @param {RowEditedStack} stack
+ */
+export const stackRowEdits = (changeTrackLayout, shownDrawing, { key, readsAs, place }) => {
+  /** @param {Event} [event] The change of the row's group; its element names the control. */
+  const rowEdited = (event) => {
+    const drawing = shownDrawing();
+    const placed = drawing && trackStackPlacedByRowEdit(drawing.adv, key, () => readsAs(drawing));
+    if (placed) changeTrackLayout(() => place(drawing, placed), /** @type {HTMLElement | null} */ (event?.currentTarget ?? null));
+  };
+  return { rowEdited, rowGroupEvent: rowGroupEdits(() => shownDrawing()?.adv[`${key}_track_slots`], rowEdited) };
+};
 
 /**
  * A stack row as a hide reads and turns it off: its slot id and its switch.
