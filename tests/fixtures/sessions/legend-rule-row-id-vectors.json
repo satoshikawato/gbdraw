@@ -1524,6 +1524,116 @@
           "at": "editorState.legend"
         }
       ]
+    },
+    {
+      "name": "a Session without a request (a Session 27-39 that Python moves) reads its slice against the top-level set of its ui mode, as read_session_drawings finds that set; the set's Legend moves with it",
+      "session": {
+        "version": 50,
+        "ui": {
+          "mode": "linear"
+        },
+        "editorState": {
+          "legend": {
+            "originalOrder": [
+              "Core biosynthetic genes",
+              "other proteins"
+            ],
+            "originalColors": {
+              "Core biosynthetic genes": "#d03535",
+              "other proteins": "#dddddd"
+            }
+          }
+        },
+        "modes": {
+          "linear": {
+            "config": {
+              "rules": [
+                {
+                  "feat": "CDS",
+                  "qual": "gene_kind",
+                  "val": "biosynthetic$",
+                  "color": "#d03535",
+                  "cap": "Core biosynthetic genes"
+                }
+              ]
+            },
+            "editorState": {
+              "legend": {
+                "entries": [
+                  {
+                    "caption": "Core biosynthetic genes",
+                    "originalCaption": "Core biosynthetic genes"
+                  },
+                  {
+                    "caption": "other proteins",
+                    "originalCaption": "other proteins"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "rekeys": [
+        {
+          "fromKey": "Core biosynthetic genes",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene_kind\",\"biosynthetic$\"]"
+          ],
+          "name": "Core biosynthetic genes",
+          "kept": true,
+          "slice": "linear"
+        }
+      ],
+      "expected": {
+        "version": 50,
+        "ui": {
+          "mode": "linear"
+        },
+        "editorState": {
+          "legend": {
+            "originalOrder": [
+              "Core biosynthetic genes",
+              "rule:[\"CDS\",\"gene_kind\",\"biosynthetic$\"]",
+              "other proteins"
+            ],
+            "originalColors": {
+              "Core biosynthetic genes": "#d03535",
+              "rule:[\"CDS\",\"gene_kind\",\"biosynthetic$\"]": "#d03535",
+              "other proteins": "#dddddd"
+            }
+          }
+        },
+        "modes": {
+          "linear": {
+            "config": {
+              "rules": [
+                {
+                  "feat": "CDS",
+                  "qual": "gene_kind",
+                  "val": "biosynthetic$",
+                  "color": "#d03535",
+                  "cap": "Core biosynthetic genes"
+                }
+              ]
+            },
+            "editorState": {
+              "legend": {
+                "entries": [
+                  {
+                    "caption": "Core biosynthetic genes",
+                    "originalCaption": "Core biosynthetic genes"
+                  },
+                  {
+                    "caption": "other proteins",
+                    "originalCaption": "other proteins"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
     }
   ]
 }

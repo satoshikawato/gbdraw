@@ -480,9 +480,9 @@ const withEditorLegend = (holder, legend) => ({ ...holder, editorState: { ...map
  * A Session 46-50 with each Legend's rule rows keyed by the ids of their
  * rules, and the rekeys, each naming its `slice`: the twin of
  * `session_legend_edits_by_rule_row_id` (gbdraw/session_io.py). Each mode
- * slice is read against its own rules and its mode's committed set (the
- * top-level one for the mode of its `renderRequest`, `otherModeResult` for
- * the mode of its own); those set Legends move with their slice. Session 51
+ * slice is read against its own rules and its mode's committed set
+ * (`committedViews`: the top level's or `otherModeResult`'s); those set
+ * Legends move with their slice. Session 51
  * or later is returned as it is. `typeColorsOf` gives each slice's type
  * colors (`SliceTypeColors`). Each Legend record the move could not place is
  * added to `dropped`, with the path of its Legend (`at`).
@@ -498,8 +498,10 @@ export const sessionLegendEditsByRuleRowId = (session, version, typeColorsOf, dr
   const rekeys = [];
   if (version >= RULE_ROW_ID_LEGEND_SESSION_VERSION || !isObject(session.modes)) return { session, rekeys };
   const other = session.otherModeResult;
-  /** @type {Map<string | null, 'top' | 'otherModeResult'>} */
-  const setOf = new Map([[isObject(other) ? requestMode(mapping(other)) : null, 'otherModeResult'], [requestMode(session), 'top']]);
+  // Where the file holds each mode's committed set (`committedViews`): a Session without a request holds that of its
+  // `ui` mode at the top level.
+  /** @type {Map<string, 'top' | 'otherModeResult'>} */
+  const setOf = new Map([...committedViews(session)].map(([mode, { at }]) => [mode, at === '' ? 'top' : 'otherModeResult']));
   /** @type {Fields} */
   const changed = { ...session };
   /** @type {Fields} */

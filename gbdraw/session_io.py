@@ -4193,6 +4193,28 @@ def _with_editor_legend(holder: Mapping[str, Any], legend: Mapping[str, Any]) ->
     return {**holder, "editorState": {**holder["editorState"], "legend": legend}}
 
 
+def _committed_set_names(session: Mapping[str, Any]) -> dict[str, Literal["top", "otherModeResult"]]:
+    """Where a Session 46-50 holds each mode's committed Result set, by mode,
+    as :func:`gbdraw.session_drawings.read_session_drawings` finds them: a
+    Session without a request holds one, at the top level, of its ``ui`` mode;
+    else the top level holds the set of its request's mode and
+    ``otherModeResult`` that of its own (the later one of a mode wins, as the
+    Web's ``committedViews`` reads them)."""
+
+    if session.get("renderRequest") is None:
+        ui = session.get("ui")
+        shown = ui.get("mode") if isinstance(ui, Mapping) else None
+        return {shown: "top"} if shown in {"circular", "linear"} else {}
+    top_mode = _request_mode_of(session)
+    if top_mode is None:
+        return {}
+    names: dict[str, Literal["top", "otherModeResult"]] = {top_mode: "top"}
+    other_mode = _request_mode_of(session.get("otherModeResult"))
+    if other_mode is not None:
+        names[other_mode] = "otherModeResult"
+    return names
+
+
 def session_legend_edits_by_rule_row_id(
     session: Mapping[str, Any],
     type_colors_of: SliceTypeColors,
@@ -4203,10 +4225,9 @@ def session_legend_edits_by_rule_row_id(
     each naming its ``slice``.
 
     Each mode slice is read against its own rules (``config.rules``) and the
-    ``originalOrder`` and ``originalColors`` of its mode's committed set: the
-    top-level ``editorState.legend`` for the mode of its ``renderRequest``,
-    that of ``otherModeResult`` for the mode of its own; those set Legends move with their
-    slice. ``type_colors_of`` gives each slice's type colors (``SliceTypeColors``).
+    ``originalOrder`` and ``originalColors`` of its mode's committed set
+    (:func:`_committed_set_names`): the ``editorState.legend`` of the top
+    level or of ``otherModeResult``; those set Legends move with their slice. ``type_colors_of`` gives each slice's type colors (``SliceTypeColors``).
     Each Legend record the move could not place is added to ``dropped``, with
     the path of its Legend (``at``). The Web's ``sessionLegendEditsByRuleRowId``
     is the twin.
@@ -4217,7 +4238,7 @@ def session_legend_edits_by_rule_row_id(
     if not isinstance(modes, Mapping):
         return changed, []
     other = session.get("otherModeResult")
-    set_of = {_request_mode_of(other): "otherModeResult", _request_mode_of(session): "top"}
+    set_of = _committed_set_names(session)
     outcomes: list[LegendRuleRowRekey] = []
     changed_modes = dict(modes)
     for mode, mode_slice in modes.items():
