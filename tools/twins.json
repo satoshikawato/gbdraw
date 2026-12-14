@@ -1605,6 +1605,26 @@
       "retireBy": "2027-03-31",
       "waiver": "The row registers the twin of a fix pull request before that fix lands; no row was retired first because this authority-only pull request holds no production change. The row retires when Web Load reads a stored request's set and Auto sizes through Python.",
       "pending": true
+    },
+    {
+      "id": "constant:gallery-remote-assets",
+      "concern": "The Gallery relay map: its path in the Cloudflare bundle (gallery/remote-assets.json) and its row fields (url, sha256)",
+      "pythonOwner": [
+        "tools/gallery_artifact_manifest.py:REMOTE_MANIFEST_PATH",
+        "tools/gallery_artifact_manifest.py:RemoteAsset"
+      ],
+      "jsOwner": [
+        "gbdraw/web/cloudflare-worker.js:REMOTE_ASSET_MANIFEST_PATH",
+        "gbdraw/web/cloudflare-worker.js:isRemoteAsset"
+      ],
+      "vector": null,
+      "reason": "tools/prepare_cloudflare_pages.py writes remote_assets() into the bundle at REMOTE_MANIFEST_PATH; the Worker reads the map at its own copy of the path and relays a row only when it has a url and a sha256 (its ETag), so a rename on one side alone serves every Gallery output from the static assets, where they are not. tests/web/cloudflare-worker.test.mjs runs the Worker on rows and the path that Python prints; no shared vector.",
+      "retireWhen": "the Worker reads the path and the row fields from a module generated from tools/gallery_artifact_manifest.py, or the relay map is removed",
+      "whyNotAskPython": "The Worker runs on Cloudflare's edge with no Python; it already reads the map Python wrote at deploy time, and only the map's path and its two field names are copied.",
+      "whyNotGenerate": "tools/generate_web_contracts.py writes the Web's contracts from the gbdraw package, and this owner is a tool outside it; the Worker is one module that wrangler.toml deploys and its test loads without imports, so a generated module would add an import and a generator input for a path and two field names.",
+      "retireBy": "2027-06-30",
+      "waiver": "No row was retired first. The Worker has copied the relay map's path since the map was added (June 2026), before the registry existed (2026-10-13); the row fields url and sha256 are new in this change, where each row was a URL string before. The twin cannot be generated: the Worker is one module without imports, and tools/generate_web_contracts.py writes only from the gbdraw package. This change registers the path and the two field names and changes no other twin.",
+      "source": "review of the move of the Gallery outputs to the gallery-assets Release; the detector does not see it"
     }
   ]
 }

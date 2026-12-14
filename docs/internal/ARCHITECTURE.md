@@ -159,6 +159,9 @@ flowchart LR
   without the Web app, which the Web Worker installs into Pyodide.
 - The hosted Web app is https://gbdraw.app/. `tools/prepare_cloudflare_pages.py`
   writes its bundle: the Web app, the browser wheel under a URL that carries
-  its content hash, and the Gallery. `wrangler.toml` deploys the bundle with
-  `gbdraw/web/cloudflare-worker.js`, which serves it and the Gallery assets.
+  its content hash, and the Gallery page with the small Gallery files kept in
+  git. `wrangler.toml` deploys the bundle with
+  `gbdraw/web/cloudflare-worker.js`, which serves it and relays the Gallery
+  Sessions, SVGs and media from the `gallery-assets` GitHub Release
+  (`gallery/remote-assets.json` maps each to its download URL and sha256).
   No server draws a diagram: every Generate runs in the browser.

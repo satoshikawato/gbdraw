@@ -64,9 +64,9 @@ qualifiers, labels, record definitions and Session fields.
   browser, in Web Workers (Pyodide and LOSAT WebAssembly). Input files are not
   uploaded: the app sends no request that carries file contents
   ([Execution, privacy, and offline use](docs/REFERENCE/web-app.md#execution-privacy-and-offline-use)).
-  The site's Worker serves the packaged files and forwards large Gallery files
-  from `raw.githubusercontent.com` at a fixed commit; those requests carry no
-  user data.
+  The site's Worker serves the packaged files and relays the Gallery's output
+  files (Sessions, figures and media) from the `gallery-assets` release of this
+  GitHub repository; those requests carry no user data.
 - **The local GUI.** `gbdraw gui` serves the same app on `127.0.0.1` only.
 - **Sessions on the command line and in Python.** Files embedded in a Session
   are written by base name into a new temporary directory. A Session's output

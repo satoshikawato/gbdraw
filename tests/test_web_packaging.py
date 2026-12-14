@@ -26,6 +26,7 @@ import pytest
 from tests.utils.session_drawing_view import drawing_view, session_view
 from PIL import Image
 from tests.utils.web_markup import read_english_index
+from tools import test_data
 
 from gbdraw.render.interactive_svg import enrich_svg
 from gbdraw.session_io import (
@@ -1414,10 +1415,6 @@ def test_cloudflare_bundle_includes_google_analytics_and_hosted_analytics_flag(
     cloudflare_module = _load_prepare_cloudflare_pages_module()
     output_root = tmp_path / "cloudflare-pages"
     commit_sha = "abcdef1234567890abcdef1234567890abcdef12"
-    remote_base = (
-        "https://raw.githubusercontent.com/satoshikawato/gbdraw/"
-        f"{commit_sha}/gbdraw/web/"
-    )
     bundle_path = cloudflare_module.build_cloudflare_pages_bundle(
         output_root=output_root,
         commit_sha=commit_sha,
@@ -1491,50 +1488,76 @@ def test_cloudflare_bundle_includes_google_analytics_and_hosted_analytics_flag(
     assert "/gallery/examples/*" in headers
     assert "! Content-Security-Policy" in headers
     assert "frame-ancestors 'self'" in headers
-    assert "gallery/media/**/*" in cloudflare_module.GALLERY_REMOTE_ASSET_PATTERNS
-    assert (
-        "gallery/sessions/*.gbdraw"
-        in cloudflare_module.GALLERY_REMOTE_ASSET_PATTERNS
+    _assert_gallery_outputs_relayed_from_the_release(bundle_path)
+
+
+def _assert_gallery_outputs_relayed_from_the_release(bundle_path: Path) -> None:
+    """The bundle carries no file kept in the gallery-assets Release; the Worker's relay map names each."""
+
+    manifest = json.loads((WEB_ROOT / "gallery" / "artifact-manifest.json").read_text(encoding="utf-8"))
+    release = test_data.Release(**manifest["release"])
+    expected = {
+        relative: {"url": test_data.download_url(release, row["asset"]), "sha256": row["sha256"]}
+        for relative, row in manifest["files"].items()
+        if "asset" in row
+    }
+    assert {relative.split("/")[1] for relative in expected} == {"sessions", "examples", "sources", "media"}
+    remote_assets = json.loads((bundle_path / "gallery" / "remote-assets.json").read_text(encoding="utf-8"))
+    assert remote_assets == expected
+    for folder in ("sessions", "examples", "sources", "media"):
+        carried = [path for path in (bundle_path / "gallery" / folder).rglob("*") if path.is_file()]
+        assert carried == [], folder
+    # The files kept in git ship in the bundle, byte for byte.
+    for relative, row in manifest["files"].items():
+        if "asset" not in row:
+            assert hashlib.sha256((bundle_path / relative).read_bytes()).hexdigest() == row["sha256"], relative
+
+
+@pytest.mark.browser
+def test_cloudflare_bundle_builds_from_a_checkout_without_the_release_files(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    # The Cloudflare build checks out the repository and fetches nothing: the
+    # Gallery outputs kept in the Release are absent there.
+    ensure_prepared_browser_wheel()
+    cloudflare_module = _load_prepare_cloudflare_pages_module()
+    gallery_manifest = cloudflare_module._load_gallery_artifact_manifest_module()
+    bare_web = tmp_path / "web"
+    bare_web.mkdir()
+    for entry in WEB_ROOT.iterdir():
+        if entry.name != "gallery":
+            (bare_web / entry.name).symlink_to(entry, target_is_directory=entry.is_dir())
+    (bare_web / "gallery").mkdir()
+    for entry in (WEB_ROOT / "gallery").iterdir():
+        if entry.name not in gallery_manifest.RELEASE_FOLDERS:
+            (bare_web / "gallery" / entry.name).symlink_to(entry, target_is_directory=entry.is_dir())
+    monkeypatch.setattr(cloudflare_module, "WEB_ROOT", bare_web)
+    monkeypatch.setattr(gallery_manifest, "WEB_ROOT", bare_web)
+    monkeypatch.setattr(gallery_manifest, "GALLERY_ROOT", bare_web / "gallery")
+    monkeypatch.setattr(gallery_manifest, "MANIFEST_PATH", bare_web / "gallery" / "artifact-manifest.json")
+    monkeypatch.setattr(cloudflare_module, "_load_gallery_artifact_manifest_module", lambda: gallery_manifest)
+
+    bundle_path = cloudflare_module.build_cloudflare_pages_bundle(
+        output_root=tmp_path / "cloudflare-pages",
+        commit_sha="abcdef1234567890abcdef1234567890abcdef12",
     )
-    remote_assets = json.loads(
-        (bundle_path / "gallery" / "remote-assets.json").read_text(encoding="utf-8")
-    )
-    assert (
-        remote_assets["gallery/examples/Vnig_TUMSAT-TG-2018.svg"]
-        == f"{remote_base}gallery/examples/Vnig_TUMSAT-TG-2018.svg"
-    )
-    assert (
-        "gallery/sessions/Vnig_TUMSAT-TG-2018.gbdraw"
-        not in remote_assets
-    )
-    # A Gallery Session over the 25 MiB Pages asset limit is served by the
-    # Worker from the pinned commit; one under it ships in the bundle. (The
-    # Vibrio Session, 28.4 MiB as gzip JSON, is 23.0 MiB as a Session file.)
-    for session in sorted((WEB_ROOT / "gallery" / "sessions").glob("*.gbdraw")):
-        key = f"gallery/sessions/{session.name}"
-        if session.stat().st_size > cloudflare_module.GALLERY_REMOTE_ASSET_LIMIT_BYTES:
-            assert remote_assets[key] == f"{remote_base}{key}"
-            assert not (bundle_path / key).exists()
-        else:
-            assert key not in remote_assets
-            assert (bundle_path / key).read_bytes() == session.read_bytes()
-    assert "gallery/examples/vibrio-harveyi-group-collinear.svg" not in remote_assets
-    assert all("/main/" not in url for url in remote_assets.values())
-    assert not (
-        bundle_path / "gallery" / "examples" / "Vnig_TUMSAT-TG-2018.svg"
-    ).exists()
-    assert (
-        bundle_path / "gallery" / "examples" / "vibrio-harveyi-group-collinear.svg"
-    ).exists()
-    assert (
-        bundle_path
-        / "gallery"
-        / "sessions"
-        / "Vnig_TUMSAT-TG-2018.gbdraw"
-    ).exists()
-    assert (
-        bundle_path / "gallery" / "examples" / "majanivirus_orthogroup.svg"
-    ).exists()
+
+    _assert_gallery_outputs_relayed_from_the_release(bundle_path)
+
+
+def test_cloudflare_bundle_has_no_raw_github_relay_left() -> None:
+    # Every Gallery output comes from the Release: no size threshold, no
+    # raw.githubusercontent base, and no environment variables to set them.
+    cloudflare_module = _load_prepare_cloudflare_pages_module()
+    source = Path(cloudflare_module.__file__).read_text(encoding="utf-8")
+    for name in ("GBDRAW_GALLERY_REMOTE_REF", "GBDRAW_GALLERY_REMOTE_BASE", "raw.githubusercontent", "25 * 1024"):
+        assert name not in source, name
+    for attribute in ("GALLERY_REMOTE_ASSET_LIMIT_BYTES", "GALLERY_REMOTE_ASSET_PATTERNS", "_default_gallery_remote_base"):
+        assert not hasattr(cloudflare_module, attribute), attribute
+    manifest_source = (REPO_ROOT / "tools" / "gallery_artifact_manifest.py").read_text(encoding="utf-8")
+    assert "commit_sha" not in manifest_source
+    assert "raw.githubusercontent" not in manifest_source
 
 
 def test_hosted_analytics_flag_is_set_only_by_the_cloudflare_bundle(
@@ -1567,36 +1590,6 @@ def test_hosted_analytics_flag_is_set_only_by_the_cloudflare_bundle(
     stamped_index = (stamped_root / "index.html").read_text(encoding="utf-8")
     assert cloudflare_module.HOSTED_ANALYTICS_META_NAME not in stamped_index
     assert "googletagmanager" not in stamped_index
-
-
-def test_cloudflare_gallery_remote_base_rejects_mutable_refs(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    cloudflare_module = _load_prepare_cloudflare_pages_module()
-    monkeypatch.delenv(cloudflare_module.GALLERY_REMOTE_BASE_ENV, raising=False)
-    monkeypatch.setenv(cloudflare_module.GALLERY_REMOTE_REF_ENV, "main")
-
-    with pytest.raises(RuntimeError, match="full 40-character commit SHA"):
-        cloudflare_module._default_gallery_remote_base()
-
-
-def test_cloudflare_gallery_remote_base_uses_resolved_commit(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    cloudflare_module = _load_prepare_cloudflare_pages_module()
-    commit_sha = "1234567890abcdef1234567890abcdef12345678"
-    monkeypatch.delenv(cloudflare_module.GALLERY_REMOTE_BASE_ENV, raising=False)
-    monkeypatch.delenv(cloudflare_module.GALLERY_REMOTE_REF_ENV, raising=False)
-    monkeypatch.setattr(
-        cloudflare_module,
-        "_load_stamp_web_build_module",
-        lambda: SimpleNamespace(resolve_commit_sha=lambda: commit_sha),
-    )
-
-    assert cloudflare_module._default_gallery_remote_base() == (
-        "https://raw.githubusercontent.com/satoshikawato/gbdraw/"
-        f"{commit_sha}/gbdraw/web/"
-    )
 
 
 def test_cloudflare_gallery_manifest_loader_is_script_safe() -> None:
@@ -1647,7 +1640,7 @@ def test_cloudflare_prepare_treats_gallery_as_read_only(
     monkeypatch.setattr(
         cloudflare_module,
         "build_cloudflare_pages_bundle",
-        lambda *, output_root=cloudflare_module.DEFAULT_OUTPUT_ROOT, google_analytics_measurement_id=cloudflare_module.DEFAULT_GOOGLE_ANALYTICS_MEASUREMENT_ID, gallery_remote_base=None: (
+        lambda *, output_root=cloudflare_module.DEFAULT_OUTPUT_ROOT, google_analytics_measurement_id=cloudflare_module.DEFAULT_GOOGLE_ANALYTICS_MEASUREMENT_ID: (
             calls.append(("bundle", output_root)) or output_root
         ),
     )
@@ -1684,7 +1677,7 @@ def test_cloudflare_prepare_refreshes_open_source_notices_before_copy(
     monkeypatch.setattr(
         cloudflare_module,
         "build_cloudflare_pages_bundle",
-        lambda *, output_root=cloudflare_module.DEFAULT_OUTPUT_ROOT, google_analytics_measurement_id=cloudflare_module.DEFAULT_GOOGLE_ANALYTICS_MEASUREMENT_ID, gallery_remote_base=None: (
+        lambda *, output_root=cloudflare_module.DEFAULT_OUTPUT_ROOT, google_analytics_measurement_id=cloudflare_module.DEFAULT_GOOGLE_ANALYTICS_MEASUREMENT_ID: (
             calls.append("copy") or output_root
         ),
     )

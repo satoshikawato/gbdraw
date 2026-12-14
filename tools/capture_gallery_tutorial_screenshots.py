@@ -32,6 +32,8 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from gbdraw.session_container import read_session_container  # noqa: E402
+from tools import test_data  # noqa: E402
+from tools.gallery_artifact_manifest import regenerating_gallery_outputs  # noqa: E402
 
 WEB_ROOT = REPO_ROOT / "gbdraw" / "web"
 GALLERY_ROOT = WEB_ROOT / "gallery"
@@ -2638,12 +2640,17 @@ def capture_operation(page, sample: dict[str, Any], operation: dict[str, Any], b
         assert_capture_records_read(page)
     assert_capture_app_state(page, capture)
     assert_capture_visible_contract(page, capture, clip)
-    png_bytes = page.screenshot(type="png", clip=clip)
-
-    target.parent.mkdir(parents=True, exist_ok=True)
-    with Image.open(io.BytesIO(png_bytes)) as image:
-        image.convert("RGB").save(target, "WEBP", quality=quality, method=6)
+    save_webp(page.screenshot(type="png", clip=clip), target, quality)
     return target
+
+
+def save_webp(png_bytes: bytes, target: Path, quality: int) -> None:
+    """Write a PNG screenshot to ``target`` as WebP, replacing the file (fetch places read-only links)."""
+
+    output = io.BytesIO()
+    with Image.open(io.BytesIO(png_bytes)) as image:
+        image.convert("RGB").save(output, "WEBP", quality=quality, method=6)
+    test_data.replace_file(target, output.getvalue())
 
 
 def capture_examples(
@@ -2757,6 +2764,7 @@ def main() -> int:
     samples = load_ready_examples(None if args.all else args.example)
 
     if args.check:
+        test_data.fetch(require=True)
         result = validate_tutorial_media(
             samples,
             max_width=args.max_width,
@@ -2765,13 +2773,15 @@ def main() -> int:
         )
         return print_validation(result, strict=args.strict)
 
-    _, failures = capture_examples(
-        samples,
-        operation_filter=args.operation,
-        quality=args.quality,
-        device_scale_factor=args.device_scale_factor,
-        keep_going=args.keep_going,
-    )
+    # The manifest names the screenshots that were captured, also when others failed.
+    with regenerating_gallery_outputs():
+        _, failures = capture_examples(
+            samples,
+            operation_filter=args.operation,
+            quality=args.quality,
+            device_scale_factor=args.device_scale_factor,
+            keep_going=args.keep_going,
+        )
     return 1 if failures else 0
 
 

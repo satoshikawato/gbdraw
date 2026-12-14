@@ -3,16 +3,18 @@
 // every drawing (`sliceHashes`, the random walk's reader), and the saved documents must match,
 // and each Load must leave no UNKNOWN or VALIDATION_UNCLASSIFIED alert, page or console error,
 // or NaN or undefined in Run Info. Restrict the set with AUDIT_SESSIONS=name1,name2.
-const { readdirSync } = require('node:fs');
-const { join } = require('node:path');
+const { readFileSync } = require('node:fs');
+const { basename, join } = require('node:path');
 const { test, expect } = require('@playwright/test');
 const A = require('./helpers/audit-common.cjs');
 const { restoredChanges, sliceHashes } = require('../../tests/web/helpers/drawing-slice-hashes.mjs');
 
 const SESSION_DIR = join(A.REPO_ROOT, 'gbdraw/web/gallery/sessions');
+// The Gallery's own list, which git keeps; the global setup's fetch places the Session files.
 const names = process.env.AUDIT_SESSIONS
   ? process.env.AUDIT_SESSIONS.split(',')
-  : readdirSync(SESSION_DIR).filter((name) => name.endsWith('.gbdraw')).sort();
+  : JSON.parse(readFileSync(join(A.REPO_ROOT, 'gbdraw/web/gallery/examples.json'), 'utf8'))
+    .map((example) => basename(example.session)).sort();
 
 // Volatile document paths that differ between two saves of the same state.
 const VOLATILE = /savedAt|createdAt|exportedAt/;

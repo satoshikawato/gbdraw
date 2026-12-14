@@ -255,7 +255,7 @@ jobs:
       - name: Install the managed LOSAT runtime
         uses: ./.github/actions/managed-losat
 
-      - name: Cache the test inputs
+      - name: Fetch the files kept in Releases
         uses: ./.github/actions/test-data-cache
 
       # With coverage, pytest-cov fails this step when the total line coverage
@@ -317,7 +317,7 @@ jobs:
       - name: Install the managed LOSAT runtime
         uses: ./.github/actions/managed-losat
 
-      - name: Cache the test inputs
+      - name: Fetch the files kept in Releases
         uses: ./.github/actions/test-data-cache
 
       - name: Run core tests
@@ -380,7 +380,7 @@ jobs:
       - name: Install the managed LOSAT runtime
         uses: ./.github/actions/managed-losat
 
-      - name: Cache the test inputs
+      - name: Fetch the files kept in Releases
         uses: ./.github/actions/test-data-cache
 
       - name: Run standard recipe tests
@@ -441,7 +441,7 @@ jobs:
       - name: Install the managed LOSAT runtime
         uses: ./.github/actions/managed-losat
 
-      - name: Cache the test inputs
+      - name: Fetch the files kept in Releases
         uses: ./.github/actions/test-data-cache
 
       - name: Run Gallery tests
@@ -539,7 +539,7 @@ jobs:
       - name: Install the managed LOSAT runtime
         uses: ./.github/actions/managed-losat
 
-      - name: Cache the test inputs
+      - name: Fetch the files kept in Releases
         uses: ./.github/actions/test-data-cache
 
       - name: Compare examples/ with a fresh render
@@ -595,7 +595,7 @@ jobs:
       - name: Install the managed LOSAT runtime
         uses: ./.github/actions/managed-losat
 
-      - name: Cache the test inputs
+      - name: Fetch the files kept in Releases
         uses: ./.github/actions/test-data-cache
 
       - name: Restore Playwright system packages
@@ -702,7 +702,7 @@ jobs:
       - name: Install the managed LOSAT runtime
         uses: ./.github/actions/managed-losat
 
-      - name: Cache the test inputs
+      - name: Fetch the files kept in Releases
         uses: ./.github/actions/test-data-cache
 
       - name: Restore Playwright system packages
@@ -803,6 +803,9 @@ jobs:
 
       - name: Install the managed LOSAT runtime
         uses: ./.github/actions/managed-losat
+
+      - name: Fetch the files kept in Releases
+        uses: ./.github/actions/test-data-cache
 
       - name: Restore Playwright system packages
         id: playwright-apt
@@ -910,6 +913,10 @@ jobs:
         if: steps.shard.outputs.files != ''
         uses: ./.github/actions/managed-losat
 
+      - name: Fetch the files kept in Releases
+        if: steps.shard.outputs.files != ''
+        uses: ./.github/actions/test-data-cache
+
       - name: Restore Playwright system packages
         if: steps.shard.outputs.files != ''
         id: playwright-apt
@@ -1005,6 +1012,9 @@ jobs:
       - name: Install the managed LOSAT runtime
         uses: ./.github/actions/managed-losat
 
+      - name: Fetch the files kept in Releases
+        uses: ./.github/actions/test-data-cache
+
       - name: Restore Playwright system packages
         id: playwright-apt
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1085,7 +1095,7 @@ jobs:
       - name: Install the managed LOSAT runtime
         uses: ./.github/actions/managed-losat
 
-      - name: Cache the test inputs
+      - name: Fetch the files kept in Releases
         uses: ./.github/actions/test-data-cache
 
       - name: Install browser runtime
@@ -1160,7 +1170,7 @@ jobs:
       - name: Install the managed LOSAT runtime
         uses: ./.github/actions/managed-losat
 
-      - name: Cache the test inputs
+      - name: Fetch the files kept in Releases
         uses: ./.github/actions/test-data-cache
 
       - name: Set up Node.js
@@ -1220,6 +1230,9 @@ jobs:
 
       - name: Install the managed LOSAT runtime
         uses: ./.github/actions/managed-losat
+
+      - name: Fetch the files kept in Releases
+        uses: ./.github/actions/test-data-cache
 
       - name: Restore Playwright system packages
         id: playwright-apt
@@ -1281,7 +1294,7 @@ jobs:
       - name: Install the managed LOSAT runtime
         uses: ./.github/actions/managed-losat
 
-      - name: Cache the test inputs
+      - name: Fetch the files kept in Releases
         uses: ./.github/actions/test-data-cache
 
       # Each module's chains share one module-scoped fixture, so a module runs on one worker (loadscope).
@@ -1365,6 +1378,9 @@ jobs:
       - name: Install the managed LOSAT runtime
         uses: ./.github/actions/managed-losat
 
+      - name: Fetch the files kept in Releases
+        uses: ./.github/actions/test-data-cache
+
       - name: Restore Playwright system packages
         id: playwright-apt
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1428,6 +1444,9 @@ jobs:
         uses: ./.github/actions/managed-losat
         with:
           optional: "true"
+
+      - name: Fetch the files kept in Releases
+        uses: ./.github/actions/test-data-cache
 
       - name: Set the audit evidence folder
         run: echo "GBDRAW_AUDIT_OUT=$RUNNER_TEMP/promotion-audit" >> "$GITHUB_ENV"
@@ -1533,6 +1552,9 @@ jobs:
       - name: Install the managed LOSAT runtime
         uses: ./.github/actions/managed-losat
 
+      - name: Fetch the files kept in Releases
+        uses: ./.github/actions/test-data-cache
+
       - name: Restore Playwright system packages
         id: playwright-apt
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1632,6 +1654,9 @@ jobs:
       - name: Install the managed LOSAT runtime
         uses: ./.github/actions/managed-losat
 
+      - name: Fetch the files kept in Releases
+        uses: ./.github/actions/test-data-cache
+
       - name: Restore Playwright system packages
         id: playwright-apt
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1720,6 +1745,9 @@ jobs:
 
       - name: Install the managed LOSAT runtime
         uses: ./.github/actions/managed-losat
+
+      - name: Fetch the files kept in Releases
+        uses: ./.github/actions/test-data-cache
 
       - name: Restore Playwright system packages
         id: playwright-apt
