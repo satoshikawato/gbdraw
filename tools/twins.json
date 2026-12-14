@@ -80,16 +80,14 @@
       "id": "vector:tests/fixtures/default_color_domain.json",
       "concern": "Accepted color domain of a Default colors table (-d)",
       "pythonOwner": [
-        "gbdraw/io/colors.py:is_user_color",
-        "gbdraw/io/colors.py:browser_color_spelling"
+        "gbdraw/io/colors.py:is_user_color"
       ],
       "jsOwner": [
         "gbdraw/web/js/utils/color-utils.js:normalizeDefaultColor",
-        "gbdraw/web/js/services/file-imports.js:parseColorTable",
-        "gbdraw/web/js/utils/color-utils.js:browserColorSpelling"
+        "gbdraw/web/js/services/file-imports.js:parseColorTable"
       ],
       "vector": "tests/fixtures/default_color_domain.json",
-      "reason": "The Web editor checks a table row as the user types, and the live preview writes a color in the spelling Python writes into the SVG (D-68, the vector's `drawn`); the vector pins both to the Python owners. OV-272 (one documented domain) waits for the Owner.",
+      "reason": "The Web editor checks a table row as the user types; the vector pins it to the Python check. OV-272 (one documented domain) waits for the Owner.",
       "retireWhen": "the Web calls the Python owner (Worker) instead of its own copy",
       "source": "inventory C section B (colour validity; OV-272, OV-302)"
     },
