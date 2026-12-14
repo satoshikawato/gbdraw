@@ -410,7 +410,8 @@ neither does, for example `hsl(0, 0, 50)` without `%` signs. A value that only
 the PNG and PDF export reads as written, such as `rgb(50%, 128, 128)`, is
 written into the SVG as the same color in a form a browser draws too, here
 `rgb(127.5, 128, 128)`; this also holds for a Specific-colors `color` without
-captions, a depth track color, and the default colors of the Python API. The
+captions, a depth track color, a configuration color, and the default colors of
+the Python API. The
 spaces around a Default colors value are dropped when it is read.
 The Web app converts a Default colors color name to hex when it reads the
 table. PNG, PDF, EPS, and PS export draw `hsl()` and `hsla()`, the space syntax

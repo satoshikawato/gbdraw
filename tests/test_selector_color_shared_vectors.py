@@ -181,3 +181,37 @@ def test_depth_track_color_writes_a_function_a_browser_draws(entry: dict) -> Non
     from gbdraw.analysis.depth_tracks import clone_depth_config
 
     assert clone_depth_config(SimpleNamespace(fill_color="#000000"), fill_color=entry["value"]).fill_color == entry["drawn"]
+
+
+# D-69 (b): the config colors (a config file's color leaves and a color config override) are read the same way: the
+# typed configuration holds the spelling a browser draws, and the override as given stays what a request stores.
+_CONFIG_COLOR_PATH = "objects.scale.stroke_color"
+
+
+@_DRAWN_ROWS
+def test_config_file_color_writes_a_function_a_browser_draws(entry: dict) -> None:
+    from gbdraw.config.models import GbdrawConfig
+    from gbdraw.config.toml import load_config_toml
+
+    raw = load_config_toml("gbdraw.data", "config.toml")
+    raw["objects"]["scale"]["stroke_color"] = entry["value"]
+    assert GbdrawConfig.from_dict(raw).objects.scale.stroke_color == entry["drawn"]
+
+
+@_DRAWN_ROWS
+def test_config_override_color_writes_a_function_a_browser_draws(entry: dict) -> None:
+    from gbdraw.api.config import apply_config_overrides
+    from gbdraw.config.modify import validate_config_overrides
+
+    overrides = {_CONFIG_COLOR_PATH: entry["value"]}
+    assert apply_config_overrides(None, overrides).objects.scale.stroke_color == entry["drawn"]
+    assert validate_config_overrides(overrides) == ((_CONFIG_COLOR_PATH, entry["value"]),)
+
+
+@pytest.mark.parametrize(
+    "entry", [item for item in DEFAULT_COLOR_DOMAIN["valid"] if "drawn" not in item], ids=lambda entry: repr(entry["value"])
+)
+def test_config_color_a_browser_draws_stays_as_written(entry: dict) -> None:
+    from gbdraw.api.config import apply_config_overrides
+
+    assert apply_config_overrides(None, {_CONFIG_COLOR_PATH: entry["value"]}).objects.scale.stroke_color == entry["value"]

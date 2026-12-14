@@ -2,13 +2,13 @@ from __future__ import annotations
 
 import logging
 import math
-from dataclasses import dataclass, fields, is_dataclass
+from dataclasses import dataclass, fields, is_dataclass, replace
 from numbers import Real
-from typing import TYPE_CHECKING, Any, Callable, Iterator, Mapping
+from typing import TYPE_CHECKING, Any, Callable, Iterator, Mapping, TypeVar
 
 from gbdraw.core.numeric import ascii_float, parse_ascii_nonnegative_integer
 from gbdraw.exceptions import ValidationError
-from gbdraw.io.colors import USER_COLOR_FORMS, is_user_color
+from gbdraw.io.colors import USER_COLOR_FORMS, browser_color_spelling, is_user_color
 
 from .canvas import CanvasConfig
 from .labels import LabelsConfig
@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from _typeshed import DataclassInstance
 
 logger = logging.getLogger(__name__)
+_Section = TypeVar("_Section", bound="DataclassInstance")
 
 
 # D-27 (PD-OI-081): only values whose meaning SVG/CSS fixes are constrained.
@@ -154,6 +155,27 @@ def _typed_leaves(value: DataclassInstance, prefix: str = "") -> Iterator[tuple[
             yield path, child
 
 
+def _browser_spelled(section: _Section, prefix: str) -> _Section:
+    """``section`` with each ``COLOR`` leaf in the spelling a browser draws (``browser_color_spelling``, D-69 b).
+
+    A color a browser draws stays as written, and a section without such a leaf stays the same object.
+    """
+
+    changes: dict[str, object] = {}
+    for config_field in fields(section):
+        child = getattr(section, config_field.name)
+        path = f"{prefix}{config_field.name}"
+        if is_dataclass(child) and not isinstance(child, type):
+            spelled: object = _browser_spelled(child, f"{path}.")
+        elif isinstance(child, str) and (style_leaf_domain(path) or ("",))[0] == "COLOR":
+            spelled = browser_color_spelling(child)
+        else:
+            continue
+        if spelled is not child:
+            changes[config_field.name] = spelled
+    return replace(section, **changes) if changes else section
+
+
 @dataclass(frozen=True)
 class GbdrawConfig:
     canvas: CanvasConfig
@@ -163,6 +185,10 @@ class GbdrawConfig:
     def __post_init__(self) -> None:
         for path, value in _typed_leaves(self):
             validate_style_leaf(path, value, prefix="Invalid configuration value at")
+        # One reader for every config color, from a config file or an override: a color only CairoSVG reads as
+        # written is held in the spelling a browser draws too, as the Default colors reader writes it (D-66 b).
+        for section in fields(self):
+            object.__setattr__(self, section.name, _browser_spelled(getattr(self, section.name), f"{section.name}."))
 
     @classmethod
     def from_dict(cls, config_dict: Mapping[str, Any]) -> "GbdrawConfig":
