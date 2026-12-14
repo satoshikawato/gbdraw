@@ -279,8 +279,16 @@ test('renders that name equal rows revisions match the rules of their rows once'
   assert.deepEqual(evaluated, ['request 0', 'request 2'], 'other rows are matched again');
   const added = [...rules, { feat: 'CDS', qual: 'product', val: 'p1', color: '#222222', cap: 'CDS one' }];
   await renderOver(requests[3], 'rows-b', added);
-  // The rows of request 2 are the rows Python matches the added rule over.
-  assert.deepEqual(evaluated, ['request 0', 'request 2', 'request 2'], 'an added rule is matched over equal rows');
+  // Python matches the added rule over request 3, the render's own: the Worker keeps its resources, while those of
+  // request 2, which first admitted these rows, a later render releases (the Worker's cache missed them, OV-4405).
+  assert.deepEqual(evaluated, ['request 0', 'request 2', 'request 3'], 'an added rule is matched over equal rows');
   await renderOver(requests[4], 'rows-a');
-  assert.deepEqual(evaluated, ['request 0', 'request 2', 'request 2', 'request 4'], 'an earlier revision is matched again');
+  assert.deepEqual(evaluated, ['request 0', 'request 2', 'request 3', 'request 4'], 'an earlier revision is matched again');
+  // A render that admits equal rows and is not committed (superseded): the page's rows still match over the committed
+  // request, whose resources the Worker keeps, not over the request it never committed.
+  const superseded = { renderRequest: {}, resources: {} };
+  admitRuleRows(superseded, ruleTargets(admittedFeatureState()), 'rows-a');
+  const third = [...added, { feat: 'CDS', qual: 'product', val: 'p2', color: '#333333', cap: 'CDS two' }];
+  assert.equal(await preparation.prepare(third), true);
+  assert.deepEqual(evaluated.at(-1), 'request 4', 'the page matches over its committed request');
 });
