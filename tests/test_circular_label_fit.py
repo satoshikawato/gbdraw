@@ -28,6 +28,7 @@ from gbdraw.labels.linear import (
     RecordRegionLabels,
     RegionLabelConflict,
     check_linear_label_fit,
+    draws_refused_figure,
     keeps_feature_label_rows,
     linear_label_fit,
 )
@@ -1339,10 +1340,10 @@ def test_feature_label_rows_are_kept_only_when_the_region_label_that_asked_for_t
 
 def test_a_refused_figure_leaves_out_one_side_of_each_conflict() -> None:
     """A region label in conflict names the region labels and feature labels it meets. The request left out for
-    each conflict is the label's own; for a label that requested nothing, the last placed of those that may have put
-    something in its way (the request of a region label it meets, a request that moved a feature label it meets to
-    a new row), so the requests placed before it are proposed again. Other requests are kept: none is named for a
-    region label met that requested nothing or a feature label met that no request moved."""
+    each conflict is the label's own; for a label that requested nothing, the last placed of the requests of the
+    region labels it meets and of those that moved a feature label it meets, so the requests placed before it are
+    proposed again. Other requests are kept: none is named for a region label met that requested nothing or a
+    feature label met that no request moved."""
 
     from gbdraw.annotations.layout import RegionLabelShift
 
@@ -1374,6 +1375,36 @@ def test_a_refused_figure_leaves_out_one_side_of_each_conflict() -> None:
 
     assert rows.left_out_by(conflicts) == {(0, 1), (1, 0), (1, 1)}
     assert rows.left_out_by(()) == frozenset()
+
+
+_FIRST = LabelFit(1, 1, definition_overlaps=1, region_overlaps=5)
+
+
+@pytest.mark.parametrize(
+    ("drawn", "refused", "draws"),
+    [
+        # Fewer region label overlaps and no other count larger than the first figure's: drawn.
+        (_FIRST, LabelFit(1, 1, definition_overlaps=1, region_overlaps=1), True),
+        # Fewer region label overlaps, but one more label overlap, crossing or definition line overlap: not drawn.
+        (_FIRST, LabelFit(2, 1, definition_overlaps=1, region_overlaps=1), False),
+        (_FIRST, LabelFit(1, 2, definition_overlaps=1, region_overlaps=1), False),
+        (_FIRST, LabelFit(1, 1, definition_overlaps=2, region_overlaps=1), False),
+        # The other counts are the first figure's to keep, not those of a refused figure drawn so far.
+        (LabelFit(0, 0, region_overlaps=3), LabelFit(1, 1, definition_overlaps=1, region_overlaps=2), True),
+        # Equal region label overlaps: the earlier figure stays drawn, the first or a refused one.
+        (_FIRST, LabelFit(1, 1, definition_overlaps=1, region_overlaps=5), False),
+        (LabelFit(1, 1, definition_overlaps=1, region_overlaps=2), LabelFit(0, 0, region_overlaps=2), False),
+    ],
+)
+def test_a_refused_linear_figure_is_drawn_only_with_fewer_region_label_overlaps_and_no_other_count_larger(
+    drawn: LabelFit, refused: LabelFit, draws: bool
+) -> None:
+    """When no try is kept, a refused figure replaces the figure drawn so far (the first, or a refused one before
+    it) only when it has fewer region label overlaps than that figure and no count the keep rule checks (label
+    overlaps, leader line crossings, label overlaps with the definition line) larger than the first figure's; on a
+    tie the earlier figure stays."""
+
+    assert draws_refused_figure(_FIRST, drawn, refused) is draws
 
 
 def test_overlapping_feature_labels_stop_and_name_the_region_count_too() -> None:

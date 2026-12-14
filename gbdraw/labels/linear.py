@@ -1603,9 +1603,10 @@ class FeatureLabelRows:
     def left_out_by(self, conflicts: Collection[RegionLabelConflict]) -> frozenset[tuple[int, int]]:
         """The region labels whose requests a figure drawn with these rows and still in ``conflicts`` leaves out, one
         request per conflict: the request of the label in conflict; for a label that requested nothing, the last
-        placed of the requests that may have put something in its way (that of a region label it meets, which a
-        request moves past other letters or draws where the feature labels it moved leave it backed, or one that
-        moved a feature label it meets to a new row). The requests placed before it were measured without it, so
+        placed of the requests that may have put something in its way: the requests of the region labels it meets
+        (whatever they moved: a request moves its label past other letters, or moves feature labels so that the
+        next figure backs it where the first drew it unbacked) and of those that moved a feature label it meets
+        (to any row). The requests placed before it were measured without it, so
         the next proposal still asks for them and the figure may keep them. Each label named requests room here,
         so a proposal that leaves it out leaves out one request more."""
 

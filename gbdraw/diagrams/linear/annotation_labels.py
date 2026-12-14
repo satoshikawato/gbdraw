@@ -31,8 +31,9 @@ at that backing), with the
 feature labels whose letters it meets there moved to other rows as for any
 request, and the next assembly draws the label there with room for it. When that figure is
 refused, one request per conflict it still has is left out (the request of the
-label in conflict, or, when it requested nothing, those that moved something
-over it), and the others are proposed again, each past the labels before it
+label in conflict, or, when it requested nothing, the last placed of the
+requests of the region labels it meets and of those that moved a feature label
+it meets), and the others are proposed again, each past the labels before it
 where they are then drawn. The font never changes, and the label keeps one line. A
 conflict that remains is drawn and counted: one pair per label and each thing
 it overlaps (a feature label with its leader, a text band, a bar, an
@@ -426,8 +427,10 @@ def _next_footprint(
     label: LinearAnnotationLabel, origin_y: float, obstacles: Sequence[LabelObstacle], record_index: int, *, may_back: bool
 ) -> Aabb:
     """What ``label`` covers where the next assembly draws it, with the other labels where ``obstacles`` has
-    them (the places the next assembly draws them at): its backing where it draws it backed (in a track that may
-    back it, on leader lines, ``_on_leaders``, as ``_make_way`` decides), else its letters. The one measure of a
+    them (the places the next assembly draws them at): its backing where the next assembly may back it, at its
+    current x (in a track that may back it, on leader lines, ``_on_leaders``: the precondition of ``_make_way``'s
+    backing, which must also clear the front ink and may slide along the span), else its letters; never smaller
+    than the letters. The one measure of a
     region label at a place the requests propose, read wherever a later label is measured against it
     (``_next_places``) and where a move past other region labels meets them (``_past_region_labels``)."""
 
@@ -577,7 +580,8 @@ def _another_row(
     new_rows: bool,
     past_requests: bool,
 ) -> tuple[int, bool, LinearLabel, list[LabelObstacle]] | None:
-    """The row the feature label ``owner`` moves to, off the region label's letters ``region``:
+    """The row the feature label ``owner`` moves to, off what the region label covers, ``region`` (its
+    footprint: its backing for a ``backed`` label, else its letters):
     another row of its side, the nearest first (the outer one on a tie), then, when ``new_rows``,
     a new row beyond them, the nearest first, up to one beyond the rows the requests placed before
     asked for (``_Record.requested``). ``views`` are the record's labels as this figure draws them and as the
@@ -658,7 +662,10 @@ def _make_way(
     request that moves no feature label to a new row and leaves ``label`` on
     leader lines there is made only where the next assembly's backing test
     passes in ``next_view`` (its backing covers nothing there but those
-    leaders), as that assembly backs it only then; one with a new row is left
+    leaders), as that assembly backs it only then (for a move past other region
+    labels, ``_past_way``, that test reads ``next_view`` only, with no ``hard``
+    boxes: the feature glyphs, the axis and the other tracks are left to the
+    next assembly, which places the label again); one with a new row is left
     to the next assembly, whose plan makes that row's room, so ``next_view``
     does not have the places it draws. A way the figure draws now is measured
     in it only, as when no label requests room.
@@ -721,7 +728,8 @@ def _past_way(
 ) -> _Way | None:
     """``label`` moved on past the region labels it meets (``_past_region_labels``; ``obstacles`` has them where
     the next assembly draws them), as a request; ``None`` where it meets none. The record's feature labels whose
-    letters what it covers at that place (``_next_footprint``) meets make way for it as for any request (``_make_way`` with ``past_requests``: met
+    letters it meets at that place make way for it as for any request, met by its backing in a track that may back
+    it (where the next assembly may draw it backed), else by its letters (``_make_way`` with ``past_requests``: met
     where the next assembly draws them, moved to another row or a new one), so the request asks for their rows
     too; where they cannot clear it, the request moves the label only, as before they were measured."""
 
@@ -871,7 +879,7 @@ def place_linear_annotation_labels(
             elif way is not None:
                 # The next assembly places them, and the figure keeps it when it is better (``keeps_feature_label_rows``).
                 # A way found past other region labels (``_past_way``) moves the label there too.
-                shift = None if way.label is moved else RegionLabelShift(slot.id, record_index, moved.annotation_id, way.label.y - moved.y)
+                shift = None if way.label.y == moved.y else RegionLabelShift(slot.id, record_index, moved.annotation_id, way.label.y - moved.y)
                 requests.append(LabelRoomRequest(key, conflicts, way.rows, shift))
                 requests[:-1] = _moved_on(requests[:-1], way.rows)
                 # The later requests' rows are measured with these labels where the next assembly draws them.
