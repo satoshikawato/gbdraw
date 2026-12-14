@@ -557,6 +557,41 @@ def test_the_circular_conservation_flow_has_one_python_owner() -> None:
 
 
 @pytest.mark.browser
+def test_the_name_of_a_stored_file_without_one_has_one_python_owner() -> None:
+    """Load names a stored file that holds no name ('depth.tsv' for a Depth payload, else 'file') by the names the
+    Python replay gives it, read from the generator; no reader of a stored file holds the names as literals."""
+    from gbdraw.session_io import (
+        DEPTH_FILE_DEFAULT_NAME,
+        DEPTH_FILE_ENCODING,
+        STORED_FILE_DEFAULT_NAME,
+        stored_file_name,
+    )
+
+    assert stored_file_name({"encoding": DEPTH_FILE_ENCODING, "name": ""}) == DEPTH_FILE_DEFAULT_NAME == "depth.tsv"
+    assert stored_file_name({"encoding": "base64"}) == STORED_FILE_DEFAULT_NAME == "file"
+    assert stored_file_name({"encoding": DEPTH_FILE_ENCODING, "name": "cov.tsv"}) == "cov.tsv"
+    generated = (REPO_ROOT / "gbdraw/web/js/contracts/schema.generated.js").read_text(encoding="utf-8")
+    assert f"export const DEPTH_FILE_DEFAULT_NAME = '{DEPTH_FILE_DEFAULT_NAME}';" in generated
+    assert f"export const STORED_FILE_DEFAULT_NAME = '{STORED_FILE_DEFAULT_NAME}';" in generated
+    services = REPO_ROOT / "gbdraw/web/js/services"
+    reader = (services / "config.js").read_text(encoding="utf-8")
+    assert "String(entry.name || DEPTH_FILE_DEFAULT_NAME)" in reader
+    assert "String(entry.name || STORED_FILE_DEFAULT_NAME)" in reader
+    # The Web's readers and writers of a stored file's descriptor, and the Python Session readers.
+    holders = sorted(
+        str(path.relative_to(REPO_ROOT))
+        for path in (
+            services / "config.js",
+            services / "session-file.js",
+            services / "session-resource-backing.js",
+            REPO_ROOT / "gbdraw/session_io.py",
+        )
+        if re.search(r"""\|\| '(?:file|depth\.tsv)'|(?:or|else) "(?:file|depth\.tsv)"(?!\w)""", path.read_text("utf-8"))
+    )
+    assert holders == []
+
+
+@pytest.mark.browser
 def test_the_gallery_drawn_drawing_count_has_one_python_owner() -> None:
     """The Web publication reads how many drawn drawings a Gallery Session shows from the generator."""
     from gbdraw.session_contract import GALLERY_SESSION_DRAWN_DRAWINGS

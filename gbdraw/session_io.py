@@ -280,6 +280,10 @@ FEATURE_OVERRIDE_DRAFT_FIELDS = keys_of(FeatureOverrideDraftRow)
 _SESSION_FIELDS_INVALID = {"code": "INPUT_INVALID", "field": "schema", "reason": "FIELDS"}
 DEPTH_FILE_ENCODING = "gbdraw-depth-table-v1"
 DEPTH_FILE_SCHEMA = 1
+# The names a stored file entry that holds no name is read by (:func:`stored_file_name`): a Depth payload's, and
+# any other's. The Web reads them from the generated contracts.
+DEPTH_FILE_DEFAULT_NAME = "depth.tsv"
+STORED_FILE_DEFAULT_NAME = "file"
 
 _DEPTH_COLUMNS = ("reference_name", "position", "depth")
 _SLOT_PART_RE = re.compile(rf"([^\[\]]+)|\[({ASCII_NONNEGATIVE_INTEGER_PATTERN})\]")
@@ -5090,7 +5094,7 @@ def file_resource_entry(path: str | Path) -> SessionResourceFile:
         stat = file_path.stat()
     except OSError as exc:
         raise ValidationError(f"Could not read file for the Session: {file_path}") from exc
-    name = file_path.name or "file"
+    name = file_path.name or STORED_FILE_DEFAULT_NAME
     metadata = written_file_metadata()
     descriptor: SessionContainerResource = {
         "kind": "web-file",
@@ -5111,14 +5115,14 @@ def file_resource_entry(path: str | Path) -> SessionResourceFile:
 
 def stored_file_name(entry: Mapping[str, object]) -> str:
     """The name a stored file entry (a Session 27-30 slot, a Web file binding's file) was given: its ``name``, else
-    the name Web Load gives a file stored without one, 'depth.tsv' for a depth payload and 'file' for any other
-    (``deserializeFile`` in ``services/config.js``, a twin of this rule). The replay's request and the Session writer
-    both name the file by it, so the file is one resource under one name."""
+    ``DEPTH_FILE_DEFAULT_NAME`` for a depth payload and ``STORED_FILE_DEFAULT_NAME`` for any other, the names Web Load
+    reads from the generated contracts. The replay's request and the Session writer both name the file by it, so the
+    file is one resource under one name."""
 
     name = entry.get("name")
     if name:
         return str(name)
-    return "depth.tsv" if entry.get("encoding") == DEPTH_FILE_ENCODING else "file"
+    return DEPTH_FILE_DEFAULT_NAME if entry.get("encoding") == DEPTH_FILE_ENCODING else STORED_FILE_DEFAULT_NAME
 
 
 def materialize_embedded_file(
@@ -6008,7 +6012,7 @@ def _project_web_file_binding(
         "resourceId": resource_id,
         "descriptor": resource,
         "source": resources.source(resource_id),
-        "name": binding["name"] if schema == 2 else str(binding.get("name") or resource.get("name") or "file"),
+        "name": binding["name"] if schema == 2 else str(binding.get("name") or resource.get("name") or STORED_FILE_DEFAULT_NAME),
         "type": binding["type"] if schema == 2 else str(binding.get("type") or resource.get("type") or ""),
         "lastModified": (
             binding["lastModified"] if schema == 2

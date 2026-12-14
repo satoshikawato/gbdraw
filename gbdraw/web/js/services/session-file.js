@@ -1,5 +1,6 @@
 // @ts-check
 import { diagnosticError } from '../utils/error-normalization.js';
+import { STORED_FILE_DEFAULT_NAME } from '../contracts/schema.generated.js';
 import { GZIP_SIGNATURE, isGzipBytes, readCappedStream } from './byte-utils.js';
 import { testByteCap } from './runtime-test-hooks.js';
 import { writeSessionContainer } from './session-container.js';
@@ -354,7 +355,7 @@ const jsonByteLength = async (data) => {
  */
 export const sessionContainerResources = (resources) => Object.fromEntries(Object.entries(resources).map(([id, descriptor]) => [id, {
   kind: String(descriptor.kind || 'web-file'),
-  name: String(descriptor.name || 'file'),
+  name: String(descriptor.name || STORED_FILE_DEFAULT_NAME),
   type: String(descriptor.type || 'application/octet-stream'),
   size: /** @type {number} */ (descriptor.size),
   lastModified: Number(descriptor.lastModified) || 0

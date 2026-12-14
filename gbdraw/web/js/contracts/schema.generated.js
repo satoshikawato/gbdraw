@@ -147,6 +147,12 @@ export const DEPTH_FILE_SCHEMA = 1;
 // gbdraw/session_io.py: DEPTH_FILE_ENCODING
 export const DEPTH_FILE_ENCODING = 'gbdraw-depth-table-v1';
 
+// gbdraw/session_io.py: DEPTH_FILE_DEFAULT_NAME
+export const DEPTH_FILE_DEFAULT_NAME = 'depth.tsv';
+
+// gbdraw/session_io.py: STORED_FILE_DEFAULT_NAME
+export const STORED_FILE_DEFAULT_NAME = 'file';
+
 // gbdraw/session_contract.py: GALLERY_SESSION_DRAWN_DRAWINGS
 export const GALLERY_SESSION_DRAWN_DRAWINGS = 1;
 
