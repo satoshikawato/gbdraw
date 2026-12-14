@@ -1035,46 +1035,26 @@ def hydrate_protein_losat_tsv_json(entry_json, identity_manifest_json):
         return json.dumps({'status': 'error', 'error': serialize_web_error(error, operation='hydrateProteinLosatTsv', stage="helper")})
 
 def _build_display_web_cds_protein_map(raw_map, view_transform):
+    """The proteins of a raw (search-frame) map as the record is drawn: a reversed record's proteins reflected by
+    Python's one owner (reflected_protein), each with the feature SVG ID of its drawn location."""
     from dataclasses import replace
 
-    from gbdraw.analysis.origin_arcs import reversed_arc
-    from gbdraw.analysis.protein_colinearity import reflected_source_frame
+    from gbdraw.analysis.protein_colinearity import reflected_protein
 
     normalized = _normalize_web_view_transform(view_transform)
-    if not normalized["reverse"]:
-        return _build_web_cds_protein_map(raw_map)
+    protein_map = _build_web_cds_protein_map(raw_map)
+    if not normalized["reverse"] or not isinstance(raw_map, dict):
+        return protein_map
     display_map = {}
-    if not isinstance(raw_map, dict):
-        return {}
     for protein_id, data in raw_map.items():
         if not isinstance(data, dict):
             continue
-        display_data = dict(data)
-        start, end, strand = _web_transform_cds_span(
-            display_data.get("start", 0),
-            display_data.get("end", 0),
-            display_data.get("strand"),
-            normalized,
-        )
+        protein = reflected_protein(protein_map[str(protein_id)], normalized["length"])
         view_feature_svg_id = _display_feature_svg_id_from_data(
-            data,
-            start,
-            end,
-            strand,
-            normalized,
+            data, protein.start, protein.end, protein.strand, normalized
         )
-        display_data["start"] = start
-        display_data["end"] = end
-        display_data["strand"] = strand
-        display_data["view_feature_svg_id"] = view_feature_svg_id
-        if data.get("origin_arc") is not None:
-            display_data["origin_arc"] = reversed_arc(data["origin_arc"], normalized["length"])
-        display_map[str(protein_id)] = display_data
-    length = normalized["length"]
-    return {
-        protein_id: replace(protein, source_frame=reflected_source_frame(protein.source_frame, length))
-        for protein_id, protein in _build_web_cds_protein_map(display_map).items()
-    }
+        display_map[str(protein_id)] = replace(protein, view_feature_svg_id=view_feature_svg_id)
+    return display_map
 
 def _web_protein_map_bindings(record_payloads):
     """Each record's search-frame binding, built from its Web protein map (OV-1145).

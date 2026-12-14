@@ -40,7 +40,14 @@ from Bio.SeqRecord import SeqRecord
 from Bio.SeqFeature import Location, SeqFeature
 from pandas import DataFrame
 
-from gbdraw.analysis.origin_arcs import Arc, LinkSide, directed_arc, location_origin_arc, rows_inside_records
+from gbdraw.analysis.origin_arcs import (
+    Arc,
+    LinkSide,
+    directed_arc,
+    location_origin_arc,
+    reversed_arc,
+    rows_inside_records,
+)
 from gbdraw.analysis.protein_hsp_bands import (
     CdsPart,
     HspAlignment,
@@ -1752,13 +1759,14 @@ def _search_frame_extent(protein: CdsProtein, record: SeqRecord) -> tuple[int, i
     (PD-OI-073). A record analysis names its proteins there, so the drawn frame of the caller (the CLI extracts from
     the drawn records, the Web from the search frame) does not change its display binding."""
 
-    framed = protein if _read_coord_map(record)[1] == 1 else _reflected_protein(protein, len(record))
+    framed = protein if _read_coord_map(record)[1] == 1 else reflected_protein(protein, len(record))
     return int(framed.start), int(framed.end)
 
 
-def _reflected_protein(protein: CdsProtein, record_length: int) -> CdsProtein:
-    """``protein`` on the reverse complement of its record of ``record_length`` bases: its extent, strand and
-    source frame there."""
+def reflected_protein(protein: CdsProtein, record_length: int) -> CdsProtein:
+    """``protein`` on the reverse complement of its record of ``record_length`` bases: its extent, strand, origin
+    arc and source frame there (a ``source_frame`` of ``None`` reads the record as its own source). The one
+    reflection of a protein: the CLI's search frame and the Web's display map both read it."""
 
     strand = -protein.strand if protein.strand in {-1, 1} else protein.strand
     return replace(
@@ -1766,15 +1774,9 @@ def _reflected_protein(protein: CdsProtein, record_length: int) -> CdsProtein:
         start=record_length - int(protein.end),
         end=record_length - int(protein.start),
         strand=strand,
-        source_frame=reflected_source_frame(protein.source_frame, record_length),
+        origin_arc=None if protein.origin_arc is None else reversed_arc(protein.origin_arc, record_length),
+        source_frame=(protein.source_frame or RecordSourceFrame(1, 1, record_length)).reflected(record_length),
     )
-
-
-def reflected_source_frame(frame: RecordSourceFrame | None, record_length: int) -> RecordSourceFrame:
-    """A protein's ``source_frame`` (``None``: its record is its own source) once its record of ``record_length``
-    bases is reverse complemented: the one reflection of a frame, which the Web's display map reads too."""
-
-    return (frame or RecordSourceFrame(1, 1, record_length)).reflected(record_length)
 
 
 def _protein_binding_metadata(
@@ -2709,7 +2711,7 @@ def _legacy_writer_frames(proteins: Sequence[CdsProtein]) -> tuple[Sequence[CdsP
         return (proteins,)
     record_length = int(cast(int, next(iter(lengths))))
     drawn_reversed = sorted(
-        (_reflected_protein(protein, record_length) for protein in proteins),
+        (reflected_protein(protein, record_length) for protein in proteins),
         key=lambda protein: int(protein.start),
     )
     return (proteins, drawn_reversed)
@@ -4008,7 +4010,7 @@ def search_frame_proteins(record: SeqRecord, proteins: Sequence[CdsProtein]) -> 
     listed = [proteins[index] for index in _search_frame_order(record, positions)]
     if _read_coord_map(record)[1] == 1:
         return listed
-    return [_reflected_protein(protein, len(record)) for protein in listed]
+    return [reflected_protein(protein, len(record)) for protein in listed]
 
 
 def search_frame_extraction(
@@ -7810,7 +7812,7 @@ __all__ = [
     "cds_protein_from_json",
     "cds_protein_json",
     "protein_hsp_side",
-    "reflected_source_frame",
+    "reflected_protein",
     "LEGACY_PROTEIN_LOSAT_CACHE_SCHEMA",
     "LEGACY_PROTEIN_RAW_CANDIDATE_SCHEMA",
     "LOSAT_CACHE_SCHEMA",
