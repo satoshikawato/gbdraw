@@ -556,6 +556,33 @@ state.form.multi_record_canvas = false;
   for (const leaf of SCALAR_AXIS_LABEL_LEAVES) delete older.renderRequest.diagramOptions.configOverrides[leaf];
   assert.deepEqual(draftOf(older), ['numbered', 'numbered']);
 }
+// D-26, D-70, D-71: a request states the GC series settings of its draft only when set; at their defaults it states
+// none of them (the characterized requests below are unchanged), and Load reads each set one back into the draft.
+{
+  const SERIES = {
+    gc_content_style: ['objects.gc_content.style', 'line'],
+    gc_content_negative_color: ['objects.gc_content.negative_color', '#ff0000'],
+    gc_content_baseline: ['objects.gc_content.baseline', 45.5],
+    gc_skew_style: ['objects.gc_skew.style', 'line'],
+    gc_skew_baseline: ['objects.gc_skew.baseline', 'mean']
+  };
+  const leavesOf = (request) => {
+    const overrides = request.renderRequest.diagramOptions.configOverrides;
+    return Object.values(SERIES).filter(([leaf]) => Object.hasOwn(overrides, leaf)).map(([leaf]) => [leaf, overrides[leaf]]);
+  };
+  // The hand-built draft above holds none of them: a draft without them reads as the defaults.
+  assert.deepEqual(leavesOf(buildCanonicalRenderRequestRaw({ state, filesData })), []);
+  const defaults = {
+    gc_content_style: 'area', gc_content_negative_color: null, gc_content_baseline: 'auto', gc_skew_style: 'area',
+    gc_skew_baseline: 'auto'
+  };
+  assert.deepEqual(leavesOf(buildCanonicalRenderRequestRaw({ state: { ...state, adv: { ...state.adv, ...defaults } }, filesData })), []);
+  const values = Object.fromEntries(Object.entries(SERIES).map(([key, [, value]]) => [key, value]));
+  const stated = buildCanonicalRenderRequestRaw({ state: { ...state, adv: { ...state.adv, ...values } }, filesData });
+  assert.deepEqual(leavesOf(stated), Object.values(SERIES));
+  const { adv } = projectStoredSession(stated).config;
+  assert.deepEqual(Object.fromEntries(Object.keys(SERIES).map((key) => [key, adv[key]])), values);
+}
 assert.equal(canonical.renderRequest.schema, CANONICAL_REQUEST_SCHEMA);
 // Schema 10 carries per-feature edits by source identity (design Q4); this
 // state has no edits.

@@ -26,6 +26,7 @@ from gbdraw.analysis.protein_colinearity import (
     OrthogroupResult,
 )
 from gbdraw.config.models import GbdrawConfig
+from gbdraw.config.models.objects import parse_series_baseline
 from gbdraw.config.models.canvas import LINEAR_WRAP_LENGTH_PATH, LinearWrapLength, linear_wrap_length_from_config
 from gbdraw.config.modify import modify_config_dict, raw_config_value, with_config_overrides
 from gbdraw.exceptions import ValidationError
@@ -1569,10 +1570,12 @@ def cli_series_baseline(value: object | None, *, field_name: str) -> SeriesBasel
 
     if value is None:
         return None
-    text = str(value).strip().lower()
-    if text == "auto":
-        return "auto"
-    return "mean" if text == "mean" else _cli_number(text, field_name=field_name, words="auto or mean")
+    baseline = parse_series_baseline(str(value))
+    if baseline is None:
+        raise ValidationError(
+            f"{field_name} values must be finite numbers or auto or mean; got {str(value).strip().lower()!r}."
+        )
+    return baseline
 
 
 def depth_track_inputs_from_cli(

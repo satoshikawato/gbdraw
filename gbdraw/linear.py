@@ -132,7 +132,7 @@ from .cli_utils.common import (
 from .cli_utils.diagram_run import (
     cli_output_formats,
     depth_overrides,
-    gc_content_overrides,
+    gc_series_overrides,
     label_filtering_override,
     label_style_overrides,
     legend_size_overrides,
@@ -1643,7 +1643,7 @@ def _linear_override_candidates(
         "labels.linear.rotation": args.label_rotation,
         "objects.features.line_stroke_color": args.line_stroke_color,
         "canvas.show_gc": args.show_gc,
-        **gc_content_overrides(args, gc_content_mode=args.gc_content_mode),
+        **gc_series_overrides(args, gc_content_mode=args.gc_content_mode),
         "canvas.show_skew": args.show_skew,
         "canvas.show_depth": bool(args.depth_track),
         "objects.depth.fill_color": args.depth_color,

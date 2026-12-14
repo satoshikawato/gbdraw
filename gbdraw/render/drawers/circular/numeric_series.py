@@ -115,9 +115,9 @@ def _axis_ink(axis: ScalarAxis, place: CircularTrackPlace) -> list[CircularInk]:
 
 def circular_series_ink(plot: NumericSeriesPlot, place: CircularTrackPlace) -> tuple[CircularInk, ...]:
     """What ``draw_circular_series`` paints with the same arguments: the area between the baseline and the line,
-    with half its stroke (a ``line`` series: the line and half its stroke); a deviation series also its baseline
-    (with a stroke); a band series its frame when it shows and its axis, the labels measured in the figure's font
-    as they are written."""
+    with half its stroke (a ``line`` series of either kind: the line and half its stroke, no baseline); a deviation
+    area also its baseline (with a stroke); a band series its frame when it shows and its axis, the labels measured
+    in the figure's font as they are written."""
 
     if plot.samples is None:
         return ()
@@ -126,18 +126,25 @@ def circular_series_ink(plot: NumericSeriesPlot, place: CircularTrackPlace) -> t
         return ()
     pad = stroke_pad_px(plot.paint.stroke, plot.paint.stroke_width)
     record_len = place.record_len
+    if plot.samples.style == "line":
+        along = CircularInkProfile.along(line.positions, line.radii, record_length=record_len, pad_px=pad)
+        return (along, *_band_inks(plot, place))
     if plot.samples.deviation is not None:
         base = float(place.radius) * float(place.norm_factor)
         area = CircularInkProfile.between(line.positions, line.radii, record_length=record_len, base_px=base, pad_px=pad)
         # The baseline closes along the record's own arc (``circle_unit_turns``), the whole circle for a record alone.
         baseline = CircularInkRing(RadialBand(base - pad, base + pad), *circle_unit_turns(place.record_transform))
         return (area, baseline) if pad > 0 else (area,)
-    inks: list[CircularInk] = [
-        CircularInkProfile.along(line.positions, line.radii, record_length=record_len, pad_px=pad)
-        if plot.samples.style == "line"
-        else CircularInkProfile.between(line.positions, line.radii, record_length=record_len,
-                                        base_px=line.baseline_radius, pad_px=pad)
-    ]
+    area = CircularInkProfile.between(
+        line.positions, line.radii, record_length=record_len, base_px=line.baseline_radius, pad_px=pad
+    )
+    return (area, *_band_inks(plot, place))
+
+
+def _band_inks(plot: NumericSeriesPlot, place: CircularTrackPlace) -> tuple[CircularInk, ...]:
+    """The ink of a band series' frame, when it shows, and of its axis (none for a deviation series)."""
+
+    inks: list[CircularInk] = []
     if plot.frame is not None:
         inks.extend(_frame_ink(plot.frame, place))
     if plot.axis is not None:

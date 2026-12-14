@@ -15,7 +15,7 @@ from gbdraw.analysis.skew import DeviationScale, deviation_scale
 from gbdraw.auto_sizes import TickedAxisSource
 from gbdraw.config.models.objects import ScalarAxisLabelStyle
 
-from .series_style import DEFAULT_SERIES_STYLE, DEPTH_UNIT, ScalarAxisStyle, SeriesBaseline, SeriesStyle
+from .series_style import DEFAULT_SERIES_BASELINE, DEFAULT_SERIES_STYLE, DEPTH_UNIT, ScalarAxisStyle, SeriesBaseline, SeriesStyle
 from .record_coordinates import DisplaySeries, RecordDisplayTransform, SeriesPoint
 
 
@@ -93,12 +93,13 @@ class ScalarAxisSource(TickedAxisSource, Protocol):
 class SeriesSamples(NamedTuple):
     """The samples a numeric series track draws, record-local, its baseline rule and its style.
 
-    With a ``deviation`` scale the baseline is the series mean, along the middle of the band, and each value is
-    drawn as its deviation from it, the largest at the band's edge; a value that is missing lies on the baseline
-    (GC content in deviation mode, GC skew). Without one each value is the fraction of the band it fills from the
-    band's bottom (GC content in percent, depth), and the area closes on ``baseline``, a fraction of the band (0:
-    its bottom). ``closes_at_record_end`` repeats a first sample at 0 at the record's end on a whole circular
-    molecule (GC content in both modes). ``style`` draws the area, or the line alone."""
+    With a ``deviation`` scale the baseline is the scale's centre (the series mean, or its set baseline), along the
+    middle of the band, and each value is drawn as its deviation from it, the largest at the band's edge; a value
+    that is missing lies on the baseline (GC content in deviation mode, GC skew). Without one each value is the
+    fraction of the band it fills from the band's bottom (GC content in percent, depth), and the area closes on
+    ``baseline``, a fraction of the band (0: its bottom). ``closes_at_record_end`` repeats a first sample at 0 at
+    the record's end on a whole circular molecule (GC content in both modes). ``style`` draws the area, or the line
+    alone."""
 
     positions: Index
     values: Series
@@ -108,14 +109,21 @@ class SeriesSamples(NamedTuple):
     style: SeriesStyle
 
 
-def deviation_samples(series: Series, *, closes_at_record_end: bool) -> SeriesSamples | None:
-    """The samples of ``series`` (indexed by window start) drawn as deviation from their mean; none when it has no
-    value at all (``deviation_scale``)."""
+def deviation_samples(
+    series: Series,
+    *,
+    closes_at_record_end: bool,
+    baseline: SeriesBaseline = DEFAULT_SERIES_BASELINE,
+    style: SeriesStyle = DEFAULT_SERIES_STYLE,
+) -> SeriesSamples | None:
+    """The samples of ``series`` (indexed by window start) drawn as deviation from ``baseline``
+    (``series_baseline_value``: the mean unless it is a number); none when it has no value at all
+    (``deviation_scale``)."""
 
-    scale = deviation_scale(series)
+    scale = deviation_scale(series, series_baseline_value(baseline, float(series.mean()), axis=None))
     if series.empty or scale is None:
         return None
-    return SeriesSamples(series.index, series, scale, closes_at_record_end, 0.0, "area")
+    return SeriesSamples(series.index, series, scale, closes_at_record_end, 0.0, style)
 
 
 def band_samples(
@@ -367,19 +375,31 @@ def _depth_axis_bounds(depth_df: DataFrame, min_depth: float | None, max_depth: 
     return axis_min, max(axis_min, axis_max)
 
 
-def series_baseline_fraction(
-    baseline: SeriesBaseline, axis_min: float, axis_max: float, mean: float, *, log_scale: bool
-) -> float:
-    """Where a band series' area closes, as a fraction of its axis: ``auto`` at 0 when the axis holds it, else at
-    its lower end; ``mean`` at the series' ``mean``; a number at that value; each held within the axis."""
+def series_baseline_value(baseline: SeriesBaseline, mean: float, *, axis: tuple[float, float] | None) -> float:
+    """The value a series' area closes on, the one rule of every series track. A number is that value and ``mean``
+    the series' ``mean``. ``auto`` is the mean of a deviation series (no ``axis``) and, on an axis, 0 when the axis
+    holds it, else its lower end. On an axis the value is held within it, and a mean that is not a number (no value)
+    is its lower end."""
 
+    if axis is None:
+        return mean if baseline in ("auto", "mean") else float(baseline)
+    axis_min, axis_max = axis
     if baseline == "mean":
         value = mean if math.isfinite(mean) else axis_min
     elif baseline == "auto":
         value = 0.0 if axis_min <= 0.0 <= axis_max else axis_min
     else:
         value = float(baseline)
-    return scaled_axis_fraction(min(max(value, axis_min), axis_max), axis_min, axis_max, log_scale=log_scale)
+    return min(max(value, axis_min), axis_max)
+
+
+def series_baseline_fraction(
+    baseline: SeriesBaseline, axis_min: float, axis_max: float, mean: float, *, log_scale: bool
+) -> float:
+    """Where a band series' area closes (``series_baseline_value`` on its axis), as a fraction of the axis."""
+
+    value = series_baseline_value(baseline, mean, axis=(axis_min, axis_max))
+    return scaled_axis_fraction(value, axis_min, axis_max, log_scale=log_scale)
 
 
 def _axis_scale_value(value: float, *, log_scale: bool) -> float:
@@ -500,4 +520,5 @@ __all__ = [
     "scaled_axis_fraction",
     "scaled_scalar_fraction",
     "series_baseline_fraction",
+    "series_baseline_value",
 ]

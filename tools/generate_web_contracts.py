@@ -192,6 +192,9 @@ _CONSTANTS: tuple[tuple[str, str, str], ...] = (
     # The genetic codes LOSAT reads, and how a refusal names them: Generate refuses any other before a search (OV-3326).
     ("LOSAT_GENETIC_CODES", "gbdraw.comparisons.losat_runtime", "LOSAT_GENETIC_CODES"),
     ("LOSAT_GENETIC_CODE_TEXT", "gbdraw.comparisons.losat_runtime", "LOSAT_GENETIC_CODE_TEXT"),
+    # The words a GC content or GC skew baseline takes besides a number, and the baseline when none is set.
+    ("SERIES_BASELINE_WORDS", "gbdraw.config.models.objects", "SERIES_BASELINE_WORDS"),
+    ("DEFAULT_SERIES_BASELINE", "gbdraw.config.models.objects", "DEFAULT_SERIES_BASELINE"),
 )
 # (Web name, Python module, function): values a Python function derives from
 # its owner, written in this order after the constants.
@@ -218,6 +221,9 @@ _DERIVED: tuple[tuple[str, str, str], ...] = (
     ("PROTEIN_COMPARISON_FLAGS", "gbdraw.linear", "describe_protein_comparison_flags"),
     # The option of each depth track series setting: the Source recipe writes a series' settings with them.
     ("DEPTH_SERIES_FLAGS", "gbdraw.cli_utils.common", "describe_depth_series_flags"),
+    # The option of each GC content and GC skew config leaf a value option sets: the Source recipe writes the leaves
+    # of a request with them.
+    ("GC_SERIES_FLAGS", "gbdraw.cli_utils.common", "describe_gc_series_flags"),
 )
 # (Web name, Python module, dataclass, field): the values of a field typed as a
 # string Literal (typing.get_args, in the owner's order) and the field's
@@ -228,6 +234,8 @@ _LITERAL_FIELDS: tuple[tuple[str, str, str, str], ...] = (
     ("ORTHOGROUP_MEMBER_CONFIDENCE", "gbdraw.analysis.protein_colinearity", "OrthogroupMember", "confidence"),
     # How a depth or GC Percent axis is labelled (Web: the Numbered Ticks checkboxes).
     ("SCALAR_AXIS_LABELS", "gbdraw.config.models.objects", "ObjectsDepthConfig", "axis_labels"),
+    # How a GC content or GC skew track draws its values (Web: the GC Content Style and GC Skew Style menus).
+    ("SERIES_STYLES", "gbdraw.config.models.objects", "ObjectsGcContentConfig", "style"),
 )
 # (Web name, Python module, name): the regular expression a Python reader reads
 # a text with, as an ECMA-262 pattern that matches the same texts

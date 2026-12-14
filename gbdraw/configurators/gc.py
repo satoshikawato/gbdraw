@@ -9,7 +9,13 @@ from pandas import DataFrame
 
 from gbdraw.config.models import RenderProfile
 from gbdraw.config.models.objects import ScalarAxisLabelStyle
-from gbdraw.layout.series_style import ScalarAxisStyle, SeriesPaint
+from gbdraw.layout.series_style import (
+    ScalarAxisStyle,
+    SeriesBaseline,
+    SeriesPaint,
+    SeriesStyle,
+    series_negative_color,
+)
 from gbdraw.tracks.parsing import SlotWithParams, slot_skew_fill_colors
 
 
@@ -86,12 +92,30 @@ class GcContentConfigurator:
         self.percent_background_opacity: float = cfg.objects.gc_content.percent_background_opacity
         self.percent_border_color: str = cfg.objects.gc_content.percent_border_color
         self.percent_border_width: float = cfg.objects.gc_content.percent_border_width
+        self.series_style: SeriesStyle = cfg.objects.gc_content.style
+        # The paint of the part below the baseline; None: the series colour.
+        self.negative_color: str | None = cfg.objects.gc_content.negative_color
+        # A number is a percent, in both modes.
+        self.baseline: SeriesBaseline = cfg.objects.gc_content.baseline
 
     @property
     def series_paint(self) -> SeriesPaint:
-        """How the track's path is painted, as drawn and as its Legend row shows it."""
+        """How the track's path is painted (``SeriesPaint.of_style``): an ``area`` or a ``line`` in the GC content
+        colour, the part below the baseline in the negative colour when it is another colour."""
 
-        return SeriesPaint(self.fill_color, self.stroke_color, self.stroke_width, self.fill_opacity, None, None)
+        return SeriesPaint.of_style(
+            self.series_style, self.fill_color, series_negative_color(self.negative_color, self.fill_color),
+            stroke=self.stroke_color, stroke_width=self.stroke_width, fill_opacity=self.fill_opacity,
+        )
+
+    @property
+    def legend_paint(self) -> SeriesPaint:
+        """The paint of the track's one Legend row: its colour as an area, whatever its style and negative colour."""
+
+        return SeriesPaint.of_style(
+            "area", self.fill_color, None,
+            stroke=self.stroke_color, stroke_width=self.stroke_width, fill_opacity=self.fill_opacity,
+        )
 
     @property
     def axis_style(self) -> ScalarAxisStyle | None:
@@ -141,15 +165,27 @@ class GcSkewConfigurator:
         self.stroke_color: str = cfg.objects.gc_skew.stroke_color
         self.stroke_width: float = cfg.objects.gc_skew.stroke_width
         self.fill_opacity: float = cfg.objects.gc_skew.fill_opacity
+        self.series_style: SeriesStyle = cfg.objects.gc_skew.style
+        self.baseline: SeriesBaseline = cfg.objects.gc_skew.baseline
+
+    def _paint(self, style: SeriesStyle) -> SeriesPaint:
+        return SeriesPaint.of_style(
+            style, self.high_fill_color, self.low_fill_color,
+            stroke=self.stroke_color, stroke_width=self.stroke_width, fill_opacity=self.fill_opacity,
+        )
 
     @property
     def series_paint(self) -> SeriesPaint:
-        """How the track's path is painted, as drawn and as its Legend rows show it: the high fill above the
-        baseline and the low fill below it."""
+        """How the track's path is painted (``SeriesPaint.of_style``): an ``area`` or a ``line`` in the high colour
+        above the baseline and the low colour below it."""
 
-        return SeriesPaint(
-            self.high_fill_color, self.stroke_color, self.stroke_width, self.fill_opacity, self.low_fill_color, None
-        )
+        return self._paint(self.series_style)
+
+    @property
+    def legend_paint(self) -> SeriesPaint:
+        """The paint of the track's Legend rows: the high and the low colour as areas, whatever its style."""
+
+        return self._paint("area")
 
 __all__ = [
     "GcContentConfigurator",

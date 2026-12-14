@@ -39,6 +39,8 @@ import {
   uploadedDepthFileCount
 } from '../services/depth-track-state.js';
 import { msg, t, tm, tn } from '../utils/i18n.js';
+import { readSeriesBaseline } from '../services/config-field-readers.js';
+/** @import { SeriesBaseline } from '../services/config-field-readers.js' */
 import { askTrackSourceRemoval } from './track-slot-edits.js';
 /** @import { DiagramMode, DrawingState, LinearSeq, SessionBusy, WebState } from '../state.js' */
 /** @import { AskingStackPorts, SwitchedTrackRow } from './track-slot-edits.js' */
@@ -159,6 +161,17 @@ export const depthSeriesChoices = (key) => [
  */
 export const depthSeriesMenuValue = (value) => (
   typeof value === 'number' ? DEPTH_SERIES_VALUE : value === null || value === undefined ? DEPTH_SERIES_SHARED : String(value)
+);
+/**
+ * A baseline from its menu or its number field, for a Depth series and for the GC content and GC skew tracks alike
+ * (Python's SeriesBaseline): the menu's Value keeps the number the setting holds (0 when it holds none); a word or a
+ * number's text reads as the request reads it (blank: the default).
+ * @param {string} value
+ * @param {unknown} current The baseline the setting holds.
+ * @returns {SeriesBaseline}
+ */
+export const seriesBaselineFromControl = (value, current) => (
+  value === DEPTH_SERIES_VALUE ? (typeof current === 'number' ? current : 0) : readSeriesBaseline(value).value
 );
 /**
  * What a series setting's control gives as the value it stores: a menu's Value as the series' number, or 0 when it

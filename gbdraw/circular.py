@@ -123,7 +123,7 @@ from .cli_utils.common import (
 from .cli_utils.diagram_run import (
     cli_output_formats,
     depth_overrides,
-    gc_content_overrides,
+    gc_series_overrides,
     label_filtering_override,
     label_style_overrides,
     legend_size_overrides,
@@ -1319,7 +1319,7 @@ def _circular_config(args: argparse.Namespace, inputs: _CircularInputs) -> dict:
         "canvas.resolve_overlaps": args.resolve_overlaps,
         "canvas.feature_overlap_tolerance_bp": args.feature_overlap_tolerance_bp,
         "canvas.show_gc": args.show_gc,
-        **gc_content_overrides(args, gc_content_mode=inputs.gc_content_mode),
+        **gc_series_overrides(args, gc_content_mode=inputs.gc_content_mode),
         "canvas.show_skew": inputs.show_skew,
         "canvas.show_depth": bool(args.depth_track),
         "objects.depth.fill_color": args.depth_color,
