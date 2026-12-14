@@ -199,7 +199,7 @@ test('Linear automatic replicon names follow Generate and preserve saved subtitl
   expect((await definitionLines(page)).filter((line) => line.kind === 'subtitle')).toMatchObject([{ text: 'p1' }]);
   // An explicit clear returns to the file default, including after another load.
   await openLinearFileCards(page);
-  await page.getByLabel('Default subtitle for file 1').fill('File default');
+  await page.getByLabel('Subtitle / title for file 1').fill('File default');
   await page.evaluate(() => {
     const app = window.__GBDRAW_APP__;
     app.linearSeqs[0].record_subtitle = '';
@@ -4831,8 +4831,8 @@ test('File-level default organism and subtitle apply across records and allow pe
 
   await expect.poll(() => page.evaluate(() => window.__GBDRAW_APP__.linearSeqs.length)).toBe(2);
 
-  const defInput = page.getByLabel('Default definition for file 1');
-  const subInput = page.getByLabel('Default subtitle for file 1');
+  const defInput = page.getByLabel('Organism / strain for file 1');
+  const subInput = page.getByLabel('Subtitle / title for file 1');
   await expect(defInput).toBeVisible();
   await expect(subInput).toBeVisible();
 
@@ -4866,7 +4866,7 @@ test('File-level default organism and subtitle apply across records and allow pe
   });
 
   const record1Card = page.locator('[data-linear-record-card]').first();
-  const record1DefInput = page.getByLabel('Definition for sequence 1');
+  const record1DefInput = page.getByLabel('Organism / strain for sequence 1');
   await expect(record1DefInput).toHaveAttribute('placeholder', '<i>Escherichia coli</i> O157:H7');
   await expect(record1Card.getByText('Using file default').first()).toBeVisible();
 
@@ -4947,10 +4947,10 @@ FEATURES             Location/Qualifiers
     effective: '<i>Escherichia coli</i> O157:H7 str. Sakai'
   });
 
-  await expect(page.getByLabel('Default definition for file 1')).toHaveValue('');
-  await expect(page.getByLabel('Default subtitle for file 1')).toHaveValue('');
+  await expect(page.getByLabel('Organism / strain for file 1')).toHaveValue('');
+  await expect(page.getByLabel('Subtitle / title for file 1')).toHaveValue('');
   await expect(page.getByText('Using file default')).toHaveCount(0);
   // A blank record Definition previews what Generate draws: the inferred value.
-  await expect(page.getByLabel('Definition for sequence 1'))
+  await expect(page.getByLabel('Organism / strain for sequence 1'))
     .toHaveAttribute('placeholder', '<i>Escherichia coli</i> O157:H7 str. Sakai');
 });

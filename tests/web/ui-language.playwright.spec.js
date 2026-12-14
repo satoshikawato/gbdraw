@@ -716,7 +716,7 @@ test('every shown empty field shows its whole hint, and every shown button keeps
   test.setTimeout(240_000);
   await openApp(page);
   const tags = await menu(page).locator('option').evaluateAll((options) => options.map((option) => option.value));
-  expect(tags).toHaveLength(17);
+  expect(tags).toHaveLength(19);
   const cut = [];
   const count = async (mode) => {
     for (const tag of tags) {
@@ -748,7 +748,7 @@ test('every shown empty field shows its whole hint, and every shown button keeps
     const app = window.__GBDRAW_APP__;
     app.setLinearSourceDefaultDefinition(app.linearSourceGroups[0], 'x');
   });
-  await expect(page.getByLabel('Default subtitle for file 1', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Subtitle / title for file 1', { exact: true })).toBeVisible();
   await count('Linear File names');
   expect(cut).toEqual([]);
 });
@@ -797,20 +797,20 @@ test('Arabic and Persian take their script font and the 12 px floor', async ({ p
   expect(errors).toEqual([]);
 });
 
-// The choice dialog at a phone width (360 px): its panel, every text of it and the page stay inside the window, so a
-// name with no break point (a file or drawing name, a Load repair name at its 200-character bound) breaks inside
-// itself only as a last resort; each piece of an item between spaces and the item's `<wbr>` points (OV-3761) that fits
-// its line is not split over two lines.
+// The choice dialog at a phone width (360 px): its panel, every text of it (its option buttons included) and the page
+// stay inside the window, so a name with no break point (a file or drawing name, a Load repair name at its 200-character
+// bound, an annotation set id in an option) breaks inside itself only as a last resort; each piece of an item or an
+// option between spaces and the item's `<wbr>` points (OV-3761) that fits its line is not split over two lines.
 const choiceDialogFit = (page) => page.evaluate(() => {
   const panel = document.querySelector('[data-choice-prompt] [role="dialog"]');
   const box = panel.getBoundingClientRect();
-  const outside = [...panel.querySelectorAll('h2, p, li, li > span')].filter((element) => {
+  const outside = [...panel.querySelectorAll('h2, p, li, li > span, .choice-option, .choice-option span')].filter((element) => {
     const rect = element.getBoundingClientRect();
     return element.scrollWidth > element.clientWidth + 1 || rect.left < box.left - 0.5 || rect.right > box.right + 0.5;
   }).map((element) => `${element.tagName} ${element.textContent.slice(0, 40)}`);
   const canvas = document.createElement('canvas').getContext('2d');
   const split = [];
-  for (const item of panel.querySelectorAll('ul:not([data-choice-prompt-lines]) > li')) {
+  for (const item of panel.querySelectorAll('ul:not([data-choice-prompt-lines]) > li, .choice-option span.block')) {
     canvas.font = getComputedStyle(item).font;
     for (const node of item.childNodes) {
       if (node.nodeType !== Node.TEXT_NODE) continue;
@@ -834,6 +834,7 @@ const choiceDialogFit = (page) => page.evaluate(() => {
 });
 
 test('a choice dialog that names a long name with no break point fits a phone screen in English and Arabic', async ({ page }) => {
+  const ar = await catalogOf('ar');
   await openApp(page);
   const name = 'Vibrio_parahaemolyticus_RIMD2210633_chromosome_1_complete';
   const bound = `${'n'.repeat(199)}…`;
@@ -845,7 +846,10 @@ test('a choice dialog that names a long name with no break point fits a phone sc
     await menu(page).selectOption(tag);
     await expect.poll(() => pageLanguage(page)).toBe(tag);
     await page.setViewportSize({ width: 360, height: 760 });
-    await page.evaluate(({ name, bound, path }) => {
+    // An option names an annotation set as the Annotations row's choice does ('Draw {set} again', track-slot-edits.js).
+    const words = (key) => (tag === 'ar' ? ar[key] : key).replaceAll('{set}', name);
+    const option = { id: 'again', label: words('Draw {set} again'), detail: words('A second row draws {set}; the figure shows it twice.'), icon: 'ph-copy' };
+    await page.evaluate(({ name, bound, path, option }) => {
       Object.assign(window.__GBDRAW_APP__.choicePrompt, {
         title: `Delete ${name}?`,
         description: `${name} is also used in ${name}.`,
@@ -853,11 +857,11 @@ test('a choice dialog that names a long name with no break point fits a phone sc
         items: [`Saved diagram: the settings (${path}) of sample.gb could not be read.`, `files (${name}, a.gb)`, `files (${bound})`],
         breakPaths: [path, name, bound],
         note: `The font ${name} is kept.`,
-        actions: [{ id: 'ok', label: 'OK', tone: 'primary' }],
+        actions: [option, { id: 'ok', label: 'OK', tone: 'primary' }],
         cancelLabel: 'Cancel',
         show: true
       });
-    }, { name, bound, path });
+    }, { name, bound, path, option });
     const dialog = page.locator('[data-choice-prompt] [role="dialog"]');
     await expect(dialog).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.dir)).toBe(tag === 'ar' ? 'rtl' : 'ltr');
@@ -869,6 +873,105 @@ test('a choice dialog that names a long name with no break point fits a phone sc
   }
   const fitting = { inWindow: true, panel: true, page: true, outside: [], split: [] };
   expect(fits).toEqual({ en: fitting, ar: fitting });
+});
+
+// A choice dialog taller than the window (OV-4404): its overlay scrolls, so the panel starts at the top with its title
+// in the window and its last button is reached by scrolling; a short dialog stays centred between the top and bottom.
+const choiceDialogPlace = (page) => page.evaluate(() => {
+  const overlay = document.querySelector('[data-choice-prompt]');
+  const panel = overlay.querySelector('[role="dialog"]');
+  const title = panel.querySelector('h2').getBoundingClientRect();
+  const box = panel.getBoundingClientRect();
+  overlay.scrollTop = overlay.scrollHeight;
+  const buttons = [...panel.querySelectorAll('button')].map((button) => button.getBoundingClientRect());
+  const place = {
+    titleTop: Math.round(title.top),
+    centred: Math.abs(box.top - (window.innerHeight - box.bottom)) <= 1,
+    scrolls: overlay.scrollHeight > overlay.clientHeight,
+    buttonsReached: buttons.every((rect) => rect.top >= 0 && rect.bottom <= window.innerHeight + 0.5)
+  };
+  overlay.scrollTop = 0;
+  return place;
+});
+
+test('a choice dialog taller than a phone screen starts at its title and scrolls to its buttons; a short one stays centred', async ({ page }) => {
+  await openApp(page);
+  const places = {};
+  for (const tag of ['en', 'ar']) {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await menu(page).selectOption(tag);
+    await expect.poll(() => pageLanguage(page)).toBe(tag);
+    await page.setViewportSize({ width: 360, height: 640 });
+    for (const size of ['tall', 'short']) {
+      await page.evaluate((tall) => {
+        Object.assign(window.__GBDRAW_APP__.choicePrompt, {
+          title: 'Saved diagram could not be read',
+          description: 'Some settings of this Session could not be read.',
+          lines: [],
+          items: tall ? Array.from({ length: 30 }, (_, index) => `Setting ${index + 1} of sample.gb could not be read.`) : [],
+          breakPaths: [],
+          note: '',
+          actions: [
+            { id: 'keep', label: 'Keep the readable settings', detail: 'The others take their defaults.', icon: 'ph-check', tone: 'primary' },
+            { id: 'stop', label: 'Do not load', detail: 'The current diagram stays as it is.', icon: 'ph-x' }
+          ],
+          cancelLabel: 'Cancel',
+          show: true
+        });
+      }, size === 'tall');
+      const dialog = page.locator('[data-choice-prompt] [role="dialog"]');
+      await expect(dialog).toBeVisible();
+      const place = await choiceDialogPlace(page);
+      places[`${tag} ${size}`] = size === 'tall'
+        ? { titleInWindow: place.titleTop >= 0, scrolls: place.scrolls, buttonsReached: place.buttonsReached }
+        : { centred: place.centred, scrolls: place.scrolls };
+      await page.keyboard.press('Escape');
+      await expect(dialog).toHaveCount(0);
+    }
+  }
+  const tall = { titleInWindow: true, scrolls: true, buttonsReached: true };
+  const short = { centred: true, scrolls: false };
+  expect(places).toEqual({ 'en tall': tall, 'en short': short, 'ar tall': tall, 'ar short': short });
+});
+
+// A user's name in a sentence (OV-4417): the File removal question 'Remove {name}?' at a phone width moves a file
+// name that fits a line to the next line whole; break-all split it after 'Remove'.
+test('the File removal question keeps a file name that fits its line whole, in English and Arabic', async ({ page }) => {
+  const name = 'Vibrio_harveyi_3384.gb';
+  await openApp(page);
+  await circularFileInput(page, 'gb').setInputFiles({ name, mimeType: 'text/plain',
+    buffer: readFileSync(join(process.cwd(), 'tests/fixtures/feature_location_search.gb')) });
+  await expect.poll(() => page.evaluate(() => window.__GBDRAW_APP__.circularFileCards.cards.value.length)).toBe(1);
+  const result = {};
+  for (const tag of ['en', 'ar']) {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await menu(page).selectOption(tag);
+    await expect.poll(() => pageLanguage(page)).toBe(tag);
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.evaluate(() => {
+      const cards = window.__GBDRAW_APP__.circularFileCards;
+      cards.requestRemoval(cards.cards.value[0].uid);
+    });
+    const title = page.locator('#circular-source-removal-title');
+    await expect(title).toBeVisible();
+    result[tag] = await title.evaluate((element, name) => {
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      const node = walker.nextNode();
+      const at = node.data.indexOf(name);
+      const range = document.createRange();
+      range.setStart(node, at);
+      range.setEnd(node, at + name.length);
+      const lines = new Set([...range.getClientRects()].filter((rect) => rect.width > 0).map((rect) => Math.round(rect.top)));
+      const canvas = document.createElement('canvas').getContext('2d');
+      canvas.font = getComputedStyle(element).font;
+      return { nameFitsLine: canvas.measureText(name).width <= element.clientWidth, sentenceWraps: canvas.measureText(node.data).width > element.clientWidth,
+        nameLines: lines.size };
+    }, name);
+    await page.keyboard.press('Escape');
+    await expect(title).toHaveCount(0);
+  }
+  const whole = { nameFitsLine: true, sentenceWraps: true, nameLines: 1 };
+  expect(result).toEqual({ en: whole, ar: whole });
 });
 
 // The text of a rail name, as line boxes, against the rail column inside its

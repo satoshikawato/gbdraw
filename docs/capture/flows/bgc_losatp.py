@@ -157,7 +157,7 @@ def _set_bgc_inputs(page: Page) -> None:
         )
         record_options.click()
         definition_input = page.get_by_label(
-            f"Definition for sequence {index}",
+            f"Organism / strain for sequence {index}",
             exact=True,
         )
         definition_input.fill(definition)

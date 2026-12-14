@@ -340,7 +340,7 @@ def test_protein_flows_separate_bgc_groups_from_hepatoplasma_collinear() -> None
         'add_sequence.click()',
         'get_by_test_id(f"linear-genbank-{index}").set_input_files',
         'name=f"Record options for sequence {index}"',
-        'f"Definition for sequence {index}"',
+        'f"Organism / strain for sequence {index}"',
         'f"Subtitle / title for sequence {index}"',
         'f"Reverse complement for sequence {index}"',
         '"region", name="Linear input file 5", exact=True',

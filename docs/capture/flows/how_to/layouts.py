@@ -498,7 +498,7 @@ def capture_gui_linear_layout(
             )
             record_options.click()
             definition_input = page.get_by_label(
-                f"Definition for sequence {index}", exact=True
+                f"Organism / strain for sequence {index}", exact=True
             )
             definition_input.fill(definition)
             expect(definition_input).to_have_value(definition)
