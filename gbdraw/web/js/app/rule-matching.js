@@ -361,6 +361,10 @@ const createVisibilityVerdict = ({ visibilityRules: rules }) => {
  */
 export const ruleTargets = ({ extractedFeatures, biologicalFeatures }) => [...new Set([...extractedFeatures, ...biologicalFeatures])];
 
+// Whether Python has accepted a rule's key (`validated`): a key's syntax is a fact of its content.
+/** @param {ReadonlySet<string>} validated */
+const acceptedIn = (validated) => (/** @type {ColorRule | Partial<SpecificColorRule>} */ rule) => validated.has(ruleKey(rule));
+
 /**
  * The rule preparation: every owner that reads rule matches runs through it
  * (R13), as the whole-object `rulePreparation` or as one function of it.
@@ -561,7 +565,7 @@ export const createRulePreparation = ({
    * @param {ColorRule[]} draft
    */
   const matchesPrepared = (targets, draft) => !draft.length || (
-    draft.every((rule) => validated.has(ruleKey(rule))) && ruleMatcher(draft).ready(targets)
+    draft.every(acceptedIn(validated)) && ruleMatcher(draft).ready(targets)
   );
   /** @type {RulePreparation['isPrepared']} */
   const isPrepared = (rules = state.activeDrawing().manualSpecificRules) => {
@@ -652,8 +656,8 @@ export const createRulePreparation = ({
   const prepareCandidate = async (rules = state.activeDrawing().manualSpecificRules, { asGiven = false, alsoMatch = [], ...options } = {}) => {
     const before = snapshot();
     const candidate = asGiven ? rules : rules.map(rule => normalizeSpecificRule(rule));
-    const accepted = alsoMatch.filter((rule) => validated.has(ruleKey(rule)));
-    return await prepare([...candidate, ...accepted], options) && isCurrent(before) ? { rules: candidate, snapshot: before } : null;
+    return await prepare([...candidate, ...alsoMatch.filter(acceptedIn(validated))], options) && isCurrent(before)
+      ? { rules: candidate, snapshot: before } : null;
   };
   /** @type {RulePreparation['synthesizeGroup']} */
   const synthesizeGroup = (edit, rules) => synthesizeGroupOver(features(), edit, rules, appliedFeatureColors(state), synthesize,
