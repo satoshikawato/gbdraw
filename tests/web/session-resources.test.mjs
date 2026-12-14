@@ -65,9 +65,10 @@ activeFile.stream = () => {
   activeStreams += 1;
   return originalStream();
 };
+// Equal bytes share a resource only under one file name (OV-4123, D-44), as Generate names the committed record.
 const separatelyConstructedDuplicate = makeFile(
   activeText,
-  'linear-display.gb',
+  'circular-display.gb',
   { type: 'application/genbank', lastModified: 202 }
 );
 const sameMetadataDifferentA = makeFile('different-A', 'same.tsv', {
@@ -157,7 +158,7 @@ const committed = {
   },
   webFiles: {
     resourceOriginalNames: {
-      'record-source': 'original-active.gb',
+      'record-source': 'circular-display.gb',
       'removed-inactive-resource': 'removed-inactive.txt'
     },
     conservationLosatFastaSources: [['removed-inactive-resource']]
@@ -239,7 +240,7 @@ assert.equal(
 assert.equal(
   bindings.circularSources[0].gb.resourceId,
   bindings.linearSeqs[0].gb.resourceId,
-  'separate byte-identical File objects share payload bytes'
+  'separate byte-identical File objects of one name share payload bytes'
 );
 assert.notEqual(
   bindings.circularSources[0].gff.resourceId,
@@ -254,7 +255,7 @@ assert.deepEqual(bindings.circularSources[0].gb, {
 });
 assert.deepEqual(bindings.linearSeqs[0].gb, {
   resourceId: bindings.circularSources[0].gb.resourceId,
-  name: 'linear-display.gb',
+  name: 'circular-display.gb',
   type: 'application/genbank',
   lastModified: 202
 });
@@ -420,7 +421,8 @@ for (const adopted of [false, true]) {
   const cardsOf = (gbs, fasta = null) => gbs.map((gb, index) => ({
     uid: `record-${index + 1}`, gb, gff: null, fasta: index === 0 ? fasta : null
   }));
-  const state = boundState({ circularSources: cardsOf(views, makeFile('A\n', 'independent.fa')) });
+  // An independent File of the views' bytes and name shares their resource (one name per resource, OV-4123).
+  const state = boundState({ circularSources: cardsOf(views, makeFile('A\n', 'same.gb')) });
   const canonical = adopted ? authority.adoptRuntimeCanonicalSession(committed) : committed;
   const first = await buildSessionResources(state, canonical, bindingDrawings(state));
   const cards = first.webFiles.bindings.circularSources;
@@ -645,7 +647,8 @@ for (const adopted of [false, true]) {
     'depth-tracks-1-source-record-2': 'same.tsv', 'depth-tracks-2-source-record-2': 'same.tsv'
   } };
   const table = backing.adoptCurrentSessionResources(resources);
-  const view = (id) => backing.createSessionResourceFileView(table, id);
+  // Each file under the name Load gives it (OV-4123: equal bytes share a resource under one name).
+  const view = (id) => backing.createSessionResourceFileView(table, id, { name: webFiles.resourceOriginalNames[id] });
   const draft = boundState({
     files: {},
     linearSeqs: [1, 2].map((n) => ({ uid: `uid-${n}`, gb: view(`record-${n}-genbank`),
@@ -684,18 +687,19 @@ for (const adopted of [false, true]) {
   assert.strictEqual(resaved.renderRequest, saved.renderRequest);
 }
 
-// D-228: equal bytes merge only with an equal kind and an equal original name
-// (a missing name equals only a missing name), looked up per kind and name, so
-// of X, Y, Y with equal bytes the two Y copies merge.
+// D-228: equal bytes merge only with an equal kind and an equal name Load gives
+// the file (D-44: its original name, else its stored name without the "<ID>-"
+// prefix), looked up per kind and name, so of X, Y, Y with equal bytes the two
+// Y copies merge.
 {
-  const descriptorOf = (kind, id) => ({ kind, name: `${id}.dat`, type: 'text/plain', size: 5,
+  const descriptorOf = (kind, id, name = `${id}-same.dat`) => ({ kind, name, type: 'text/plain', size: 5,
     lastModified: 0, encoding: 'base64', data: base64('SAME\n') });
   const save = async (entries, names) => {
     const ids = entries.map(([id]) => id);
     const renderRequest = { schema: CANONICAL_REQUEST_SCHEMA, mode: 'circular', layout: {}, comparisons: [],
       records: [], diagramOptions: { depthTracks: ids.map((resourceId, index) => ({ id: `t${index}`, source: { resourceId } })) },
       output: { prefix: 'x', formats: ['svg'], overwrite: false } };
-    const resources = Object.fromEntries(entries.map(([id, kind]) => [id, descriptorOf(kind, id)]));
+    const resources = Object.fromEntries(entries.map(([id, kind, name]) => [id, descriptorOf(kind, id, name)]));
     const draft = boundState({ files: {}, linearSeqs: [], linearComparisonPlan: { edges: [] } });
     const saved = await buildSessionResources(draft, authority.adoptRuntimeCanonicalSession({
       renderRequest, resources, webFiles: { resourceOriginalNames: names }
@@ -709,6 +713,9 @@ for (const adopted of [false, true]) {
     'a missing name differs from a name');
   assert.deepEqual(await save([['a', depthKind], ['b', depthKind]], {}), ['a', 'a'],
     'two missing names are equal');
+  // Review r8b P-1: a stored name Load reads otherwise ('a.bed' against 'a.tsv') is not merged.
+  assert.deepEqual(await save([['a', depthKind, 'a.bed'], ['b', depthKind, 'a.tsv']], {}), ['a', 'b'],
+    'two stored names Load reads otherwise stay two');
   assert.deepEqual(await save([['x', 'fasta'], ['y1', depthKind], ['y2', depthKind]], { x: 's.tsv', y1: 's.tsv', y2: 's.tsv' }),
     ['x', 'y1', 'y1'], 'X, Y, Y: the two Y copies merge');
 }
@@ -738,4 +745,278 @@ for (const adopted of [false, true]) {
     'a loaded copy and a new pick of the same file merge');
   assert.deepEqual((await save({ a: picked('a', 'SAME\n'), b: picked('b', 'DIFF\n') })).ids, ['a', 'b'],
     'equal names, different bytes: two');
+}
+
+// OV-4123 (D-44): equal bytes share a resource only under one file name, as
+// Load gives every file of a resource one name and the reader rules read it
+// (a Depth file named .bed reads as BED). Files chosen in three drawings, and
+// two committed requests whose resource IDs collide, keep a 'b.txt' apart from
+// an 'a.bed' of the same bytes; the two 'a.bed' files still share.
+{
+  const store = createInputFileStore();
+  const depthFile = (name) => store.registerFile(makeFile('chr\t0\t10\t2\n', name));
+  const drawings = ['a.bed', 'b.txt', 'a.bed'].map((name) => ({
+    mode: 'circular', files: { c_depth: [depthFile(name)] }, linearSeqs: [], circularSources: []
+  }));
+  const built = await buildSessionDrawingResources({ inputFiles: store }, drawings.map((drawing) => ({ drawing, committed: null })));
+  const ids = built.written.map(({ webFiles }) => webFiles.bindings.c_depth[0].resourceId);
+  assert.equal(ids[0], ids[2], 'two files named a.bed share one resource');
+  assert.notEqual(ids[0], ids[1], 'b.txt of equal bytes gets its own resource');
+  assert.equal(Object.keys(built.resources).length, 2);
+
+  const committed = (originalName) => ({
+    renderRequest: {
+      schema: CANONICAL_REQUEST_SCHEMA, mode: 'circular', layout: {}, comparisons: [], records: [],
+      diagramOptions: { depthTracks: [{ id: 't0', source: { resourceId: 'record-1-depth' } }] },
+      output: { prefix: 'x', formats: ['svg'], overwrite: false }
+    },
+    resources: { 'record-1-depth': { kind: 'depth-track-file', name: 'record-1-depth.dat', type: 'text/plain',
+      size: 5, lastModified: 0, encoding: 'base64', data: base64('SAME\n') } },
+    webFiles: { resourceOriginalNames: { 'record-1-depth': originalName } }
+  });
+  const named = await buildSessionDrawingResources(
+    boundState({ files: {}, linearSeqs: [], linearComparisonPlan: { edges: [] } }),
+    [{ drawing: null, committed: committed('a.bed') }, { drawing: null, committed: committed('b.txt') }]
+  );
+  const committedIds = named.written.map((drawing) => drawing.renderRequest.diagramOptions.depthTracks[0].source.resourceId);
+  assert.notEqual(committedIds[0], committedIds[1], 'committed files of equal bytes under two names stay two');
+  assert.deepEqual(named.written.map((drawing, index) => drawing.webFiles.resourceOriginalNames[committedIds[index]]), ['a.bed', 'b.txt']);
+
+  // A committed resource that stores no original name answers to the name Load gives its file (its stored name
+  // without the "<ID>-" prefix), so the card file Load made of it shares it again at the next Save.
+  const unnamed = committed('a.bed');
+  unnamed.resources['record-1-depth'].name = 'record-1-depth-a.bed';
+  unnamed.webFiles = {};
+  const cardStore = createInputFileStore();
+  const card = { mode: 'circular', files: { c_depth: [cardStore.registerFile(makeFile('SAME\n', 'a.bed'))] },
+    linearSeqs: [], circularSources: [] };
+  const reloaded = await buildSessionDrawingResources({ inputFiles: cardStore }, [{ drawing: card, committed: unnamed }]);
+  assert.equal(Object.keys(reloaded.resources).length, 1, 'the card file shares the committed resource');
+
+  // The Web holds a committed resource under the name Load gives the drawing's reference to it (D-53): the drawing's
+  // own Web file binding's name first, else its original name, else its stored name without the "<ID>-" prefix. A new
+  // file named like the drawing's own binding shares the resource; a file of the request's Load name does not when the
+  // binding names it otherwise. For a request Save re-allocates, and for one Load adopted.
+  for (const adopted of [false, true]) {
+    const loaded = (storedName, webFiles, newName) => {
+      const request = committed('a.bed');
+      request.resources['record-1-depth'].name = storedName;
+      request.webFiles = webFiles;
+      const files = createInputFileStore();
+      const drawing = { mode: 'circular', files: { c_depth: [files.registerFile(makeFile('SAME\n', newName))] },
+        linearSeqs: [], circularSources: [] };
+      const canonical = adopted ? authority.adoptRuntimeCanonicalSession(request) : request;
+      return buildSessionDrawingResources({ inputFiles: files }, [{ drawing, committed: canonical }]);
+    };
+    const binding = { resourceId: 'record-1-depth', name: 'my peaks.tsv', type: 'text/plain', lastModified: 0 };
+    const bound = await loaded('record-1-depth-my_peaks.tsv', { bindings: { schema: 2, c_depth: [binding] } }, 'my peaks.tsv');
+    assert.equal(Object.keys(bound.resources).length, 1, `a new file named like its drawing's binding shares the resource (adopted ${adopted})`);
+    const loadName = await loaded('record-1-depth-my_peaks.tsv', { bindings: { schema: 2, c_depth: [binding] } }, 'my_peaks.tsv');
+    assert.equal(Object.keys(loadName.resources).length, 2,
+      `a file of the request's Load name gets its own resource when the drawing's binding names it otherwise (adopted ${adopted})`);
+    const renamed = await loaded('record-1-depth-bed', { resourceOriginalNames: { 'record-1-depth': 'サイト.bed' } }, 'bed');
+    assert.equal(Object.keys(renamed.resources).length, 2,
+      `the stored name without its prefix is not Load's name here (adopted ${adopted})`);
+  }
+}
+
+// Review r7b F-1, the Web twin of tests/test_session_resources.py::
+// test_a_new_file_shares_a_resource_only_under_the_binding_name_of_its_own_drawing (D-53): a drawing ('circular')
+// whose committed request references a resource that the drawing's own Web file binding names otherwise than its
+// stored name (no original names), and the same bytes picked again under the binding's name for that drawing and saved
+// without Generate: one resource, still bound. The same file picked for a second drawing ('circular-2') that has no
+// such binding gets its own resource (another drawing's binding name is not that drawing's). Names: the Python
+// fixture's ('resource-0001-Default_colors_file.tsv' bound as 'Default colors file.tsv') and a CLI sidecar's
+// ('x.bed' bound as 'x.bed~').
+{
+  const TEXT = 'NC_012920.1\t100\t400\nNC_012920.1\t300\t600\n';
+  const R = 'resource-0001';
+  for (const [stored, bindingName] of [['resource-0001-Default_colors_file.tsv', 'Default colors file.tsv'], ['x.bed', 'x.bed~']]) {
+    for (const adopted of [false, true]) {
+      const request = {
+        renderRequest: {
+          schema: CANONICAL_REQUEST_SCHEMA, mode: 'circular', layout: {}, comparisons: [], records: [],
+          diagramOptions: { depthTracks: [{ id: 't0', source: { resourceId: R } }] },
+          output: { prefix: 'x', formats: ['svg'], overwrite: false }
+        },
+        resources: { [R]: { kind: 'depth-track-file', name: stored, type: 'text/plain', size: TEXT.length,
+          lastModified: 0, encoding: 'base64', data: base64(TEXT) } },
+        webFiles: { bindings: { schema: 2, c_depth: [{ resourceId: R, name: bindingName, type: 'text/plain', lastModified: 0 }] } }
+      };
+      const committed = adopted ? authority.adoptRuntimeCanonicalSession(request) : request;
+      const files = createInputFileStore();
+      const pick = () => files.registerFile(makeFile(TEXT, bindingName));
+      const drawing = (id, cDepth) => ({ id, mode: 'circular', files: { c_depth: cDepth }, linearSeqs: [], circularSources: [] });
+      const label = `${bindingName}, adopted ${adopted}`;
+
+      const own = await buildSessionDrawingResources({ inputFiles: files }, [{ drawing: drawing('circular', [pick()]), committed }]);
+      const [written] = own.written;
+      const reference = written.renderRequest.diagramOptions.depthTracks[0].source.resourceId;
+      assert.equal(Object.keys(own.resources).length, 1, `its own drawing's binding name shares (${label})`);
+      assert.equal(written.webFiles.bindings.c_depth[0].resourceId, reference, `the pick stays bound to the request's resource (${label})`);
+
+      const other = await buildSessionDrawingResources({ inputFiles: files }, [
+        { drawing: drawing('circular', []), committed },
+        { drawing: drawing('circular-2', [pick()]), committed: null }
+      ]);
+      const otherReference = other.written[0].renderRequest.diagramOptions.depthTracks[0].source.resourceId;
+      assert.equal(Object.keys(other.resources).length, 2, `another drawing's binding name does not share (${label})`);
+      assert.notEqual(other.written[1].webFiles.bindings.c_depth[0].resourceId, otherReference, label);
+
+      // Both drawings committed, on one table (review r8b N-2): the second drawing ('circular-2') is not the primary.
+      const second = (secondBindings, references = true) => {
+        const value = {
+          renderRequest: { ...request.renderRequest, diagramOptions: { depthTracks: references ? request.renderRequest.diagramOptions.depthTracks : [] } },
+          resources: committed.resources,
+          webFiles: { bindings: secondBindings }
+        };
+        return adopted ? authority.adoptRuntimeCanonicalSession(value) : value;
+      };
+      const twoDrawings = (secondCommitted, name) => buildSessionDrawingResources({ inputFiles: files }, [
+        { drawing: drawing('circular', []), committed },
+        { drawing: drawing('circular-2', [files.registerFile(makeFile(TEXT, name))]), committed: secondCommitted }
+      ]);
+      // Review r8b N-1; Python twin: the case `_in_drawings(other={}, d={"bindings": _BINDING})` of
+      // test_equal_bytes_share_a_held_resource_only_under_a_name_load_gives_it. The second drawing binds the resource
+      // and its request references no file (a Result drawn before the pick): its own binding name shares.
+      const bindingOnly = await twoDrawings(second(request.webFiles.bindings, false), bindingName);
+      assert.equal(Object.keys(bindingOnly.resources).length, 1, `a second drawing's own binding name shares (${label})`);
+      assert.equal(bindingOnly.written[1].webFiles.bindings.c_depth[0].resourceId,
+        bindingOnly.written[0].renderRequest.diagramOptions.depthTracks[0].source.resourceId, label);
+      // Python twin: the case `("ring-1-ring.tsv", _in_drawings(other={"bindings": _BINDING}), True)` of the same
+      // test. Another drawing's binding does not stop the second drawing's Load name of its reference from sharing.
+      const loadName = stored.replace(/^resource-0001-/, '');
+      const unbound = await twoDrawings(second({ schema: 2 }), loadName);
+      assert.equal(Object.keys(unbound.resources).length, 1, `the second drawing's Load name shares (${label})`);
+      // Review r9b B-1; Python twin: test_a_new_file_shares_a_resource_only_under_the_binding_name_of_its_own_drawing
+      // with `regenerated` (the other drawing's request replaced first). The first drawing is generated again from the
+      // same file, on a table of its own with no bindings, and the second drawing stays on the table Load adopted,
+      // binding the resource with no reference: a file picked into it under its binding's name shares, whatever table
+      // its request uses.
+      if (adopted) {
+        const fresh = { renderRequest: request.renderRequest, resources: { [R]: { ...request.resources[R] } }, webFiles: {} };
+        const regenerated = await buildSessionDrawingResources({ inputFiles: files }, [
+          { drawing: drawing('circular', []), committed: fresh },
+          { drawing: drawing('circular-2', [files.registerFile(makeFile(TEXT, bindingName))]), committed: second(request.webFiles.bindings, false) }
+        ]);
+        assert.equal(Object.keys(regenerated.resources).length, 1,
+          `a second drawing's own binding name shares after the first is generated again (${label})`);
+        assert.equal(regenerated.written[1].webFiles.bindings.c_depth[0].resourceId,
+          regenerated.written[0].renderRequest.diagramOptions.depthTracks[0].source.resourceId, label);
+        // Review r10a N-1: an ID of another table is no resource of the first drawing's, so a resource the second
+        // drawing names shares one of equal bytes only under the name Load gives it. The fresh first drawing's file is
+        // written as 'resource-0001'. Python twins: the cases of
+        // tests/test_session_resources.py::
+        // test_a_file_of_equal_bytes_shares_a_resource_another_drawing_binds_only_under_its_load_name.
+        for (const [shape, loadedId, freshName, references, count] of [
+          // S1, the Python case 'Default_colors_file.tsv': another ID, the same Load name.
+          ['another ID, the same Load name', 'depth-1', loadName, false, 1],
+          // S3, the Python case 'other colors.tsv': the same ID, another name.
+          ['the same ID, another name', R, 'y.bed', false, 2],
+          // S8: S3 with the second drawing's request referencing the resource its own binding names.
+          ['the same ID, another name, referenced', R, 'y.bed', true, 2]
+        ]) {
+          const loaded = authority.adoptRuntimeCanonicalSession({
+            renderRequest: { ...request.renderRequest, diagramOptions: {
+              depthTracks: references ? [{ id: 't0', source: { resourceId: loadedId } }] : []
+            } },
+            resources: { [loadedId]: { ...request.resources[R], name: loadName } },
+            webFiles: { bindings: { schema: 2, c_depth: [{ ...request.webFiles.bindings.c_depth[0], resourceId: loadedId }] } }
+          });
+          const shared = await buildSessionDrawingResources({ inputFiles: files }, [
+            { drawing: drawing('circular', []), committed: { ...fresh, resources: { [R]: { ...request.resources[R], name: freshName } } } },
+            { drawing: drawing('circular-2', [files.registerFile(makeFile(TEXT, bindingName))]), committed: loaded }
+          ]);
+          assert.equal(Object.keys(shared.resources).length, count, `${shape} (${label})`);
+          assert.equal(shared.written[1].webFiles.bindings.c_depth[0].resourceId === shared.written[0].renderRequest
+            .diagramOptions.depthTracks[0].source.resourceId, count === 1, `${shape} (${label})`);
+        }
+        // The same through the file pass alone: the second drawing's slot holds Load's view of the Loaded table's
+        // 'resource-0001' (stored under another name than the first drawing's file), and its committed request
+        // references nothing, so only the file pass writes it. Python twin: the case 'other colors.tsv' above.
+        const loadedTable = { [R]: { ...request.resources[R], name: loadName } };
+        const loadedView = files.registerFile(backing.createSessionResourceFileView(backing.adoptCurrentSessionResources(loadedTable), R));
+        const unreferenced = { ...request.renderRequest, diagramOptions: { depthTracks: [] } };
+        const viewed = await buildSessionDrawingResources({ inputFiles: files }, [
+          { drawing: drawing('circular', []), committed: { ...fresh, resources: { [R]: { ...request.resources[R], name: 'y.bed' } } } },
+          { drawing: drawing('circular-2', [loadedView]), committed: authority.adoptRuntimeCanonicalSession({ ...request, renderRequest: unreferenced, resources: loadedTable, webFiles: {} }) }
+        ]);
+        assert.equal(Object.keys(viewed.resources).length, 2, `a Loaded view of another name (${label})`);
+        assert.notEqual(viewed.written[1].webFiles.bindings.c_depth[0].resourceId,
+          viewed.written[0].renderRequest.diagramOptions.depthTracks[0].source.resourceId, `the view keeps its own resource (${label})`);
+      }
+    }
+  }
+}
+
+// Review r8b P-1 (OV-4148): the name Load gave a committed reference stays with its drawing when the drawing's draft
+// no longer binds that resource and Save runs without Generate. A CLI sidecar stores 'x.bed' bound as 'x.bed~' (BED
+// rules against TSV rules); the draft drops the file, or picks 'x.bed' of equal bytes. Load of the written Session
+// must name the reference 'x.bed~' again. No Python twin: the Python writer keeps a kept drawing's bindings as they
+// are and writes the request it replaces with the names its files have (`_store_original_names` in gbdraw/session.py).
+{
+  const TEXT = 'NC_012920.1\t100\t400\nNC_012920.1\t300\t600\n';
+  const R = 'depth-tracks-1-source';
+  const { boundResourceFileNames, loadedResourceFileName } = await import(pathToFileURL(join(tempRoot, 'js', 'services', 'loaded-resource-names.js')));
+  const request = (bindingName, stored = 'x.bed') => ({
+    renderRequest: {
+      schema: CANONICAL_REQUEST_SCHEMA, mode: 'circular', layout: {}, comparisons: [], records: [],
+      diagramOptions: { depthTracks: [{ id: 't0', source: { resourceId: R } }] },
+      output: { prefix: 'x', formats: ['svg'], overwrite: false }
+    },
+    resources: { [R]: { kind: 'depth-track-file', name: stored, type: 'text/plain', size: TEXT.length,
+      lastModified: 0, encoding: 'base64', data: base64(TEXT) } },
+    webFiles: { bindings: { schema: 2, c_depth: [{ resourceId: R, name: bindingName, type: 'text/plain', lastModified: 0 }] } }
+  });
+  const drawing = (id, cDepth) => ({ id, mode: 'circular', files: { c_depth: cDepth }, linearSeqs: [], circularSources: [] });
+  // The name Web Load gives each drawing's reference: its binding's, else the project's original name, else the
+  // stored name without its prefix (the project keeps one map of original names, as `exportSession` writes it).
+  const loadNames = (built) => {
+    const project = Object.assign({}, ...built.written.map(({ webFiles }) => webFiles.resourceOriginalNames ?? {}));
+    return built.written.map(({ renderRequest, webFiles }) => {
+      const id = renderRequest.diagramOptions.depthTracks[0].source.resourceId;
+      return boundResourceFileNames(webFiles.bindings).get(id) ?? loadedResourceFileName(project, id, built.resources[id].name);
+    });
+  };
+  for (const adopted of [false, true]) {
+    const adopt = (value) => (adopted ? authority.adoptRuntimeCanonicalSession(value) : value);
+    const files = createInputFileStore();
+    const pick = (name) => files.registerFile(makeFile(TEXT, name));
+    for (const [label, cDepth] of [['the file removed', () => []], ['x.bed picked instead', () => [pick('x.bed')]]]) {
+      const built = await buildSessionDrawingResources({ inputFiles: files }, [{ drawing: drawing('circular', cDepth()), committed: adopt(request('x.bed~')) }]);
+      assert.deepEqual(loadNames(built), ['x.bed~'], `${label}, adopted ${adopted}`);
+    }
+    // Where the draft still binds it, or Load named it by its stored name, Save writes no original name.
+    const kept = await buildSessionDrawingResources({ inputFiles: files }, [{ drawing: drawing('circular', [pick('x.bed~')]), committed: adopt(request('x.bed~')) }]);
+    assert.deepEqual(loadNames(kept), ['x.bed~']);
+    assert.equal(kept.written[0].webFiles.resourceOriginalNames, undefined, `nothing more is written (adopted ${adopted})`);
+    const plain = await buildSessionDrawingResources({ inputFiles: files }, [{ drawing: drawing('circular', []), committed: adopt(request('x.bed')) }]);
+    assert.equal(plain.written[0].webFiles.resourceOriginalNames, undefined, `the stored name needs none (adopted ${adopted})`);
+    // Two drawings read one resource by two names (the second bound it as 'x.bed', its Load name), and both drafts
+    // drop it: the project holds one original name per resource, so the drawing whose name is not the stored one
+    // gets a resource of its own.
+    const first = adopt(request('x.bed~'));
+    const both = await buildSessionDrawingResources({ inputFiles: files }, [
+      { drawing: drawing('circular', []), committed: first },
+      { drawing: drawing('circular-2', []), committed: adopt({ ...request('x.bed'), resources: first.resources }) }
+    ]);
+    assert.deepEqual(loadNames(both), ['x.bed~', 'x.bed'], `two drawings, two names (adopted ${adopted})`);
+  }
+}
+
+// The name a drawing's Web file bindings give each resource, as Python's `_binding_names` in
+// gbdraw/session_migration.py reads them: document order at any depth (composites included), the first named binding
+// of a resource wins, and a binding without a name (schema 1) gives none.
+{
+  const { boundResourceFileNames } = await import(pathToFileURL(join(tempRoot, 'js', 'services', 'loaded-resource-names.js')));
+  const names = boundResourceFileNames({
+    schema: 2,
+    c_depth: [{ resourceId: 'r1', name: 'x.bed~' }, { resourceId: 'r2', name: '' }],
+    circularSources: [{ uid: 'card-1', gb: { resourceId: 'r3', name: 'a.gb', components: [{ resourceId: 'r4', name: 'b.gb' }] } }],
+    d_color: { resourceId: 'r1', name: 'later.tsv' },
+    t_color: { resourceId: 'r2', name: 'Default colors file.tsv' },
+    blacklist: null
+  });
+  assert.deepEqual([...names], [['r1', 'x.bed~'], ['r3', 'a.gb'], ['r4', 'b.gb'], ['r2', 'Default colors file.tsv']]);
+  assert.equal(boundResourceFileNames(undefined).size, 0);
 }

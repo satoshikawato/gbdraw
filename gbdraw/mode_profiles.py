@@ -200,6 +200,33 @@ ONE_CIRCLE_CONFIG_OVERRIDES: Mapping[str, object] = MappingProxyType(
 )
 
 
+# The inputs several records on one circle do not draw yet, each with the sentence that says so. A request with one
+# draws without it and names it (``OneCircleOmission``, one WARNING line each, in its sentence); the Web reads the
+# sentences (``oneCircleRefusals`` of the generated mode profiles) to refuse them before they are added.
+OneCircleRefusedInput = Literal["depth", "conservation", "regions"]
+ONE_CIRCLE_REFUSALS: Mapping[OneCircleRefusedInput, str] = MappingProxyType({
+    "depth": "Depth tracks are not drawn when several records share one circle.",
+    "conservation": "Conservation rings are not drawn when several records share one circle.",
+    "regions": "Region tracks are not drawn when several records share one circle.",
+})
+
+
+@dataclass(frozen=True)
+class OneCircleOmission:
+    """One input a request whose records share one circle does not draw: its kind and its name (a region
+    annotation set's ID, a file's name, or ``"depth table 2"`` for a table given in memory)."""
+
+    kind: OneCircleRefusedInput
+    name: str
+
+    @property
+    def message(self) -> str:
+        """The WARNING line that names it: the input, then the sentence of its kind (``ONE_CIRCLE_REFUSALS``)."""
+
+        subject = f"Region annotation set {self.name}" if self.kind == "regions" else self.name
+        return f"{subject}: {ONE_CIRCLE_REFUSALS[self.kind]}"
+
+
 def resolve_mode_profile_overrides(
     mode: DiagramMode | str,
     explicit_overrides: Mapping[str, object] | None = None,
@@ -293,6 +320,9 @@ __all__ = [
     "MODE_PROFILES",
     "ModeProfile",
     "ONE_CIRCLE_CONFIG_OVERRIDES",
+    "ONE_CIRCLE_REFUSALS",
+    "OneCircleOmission",
+    "OneCircleRefusedInput",
     "effective_linear_track_leaves",
     "get_mode_profile",
     "linear_wrap_default_overrides",

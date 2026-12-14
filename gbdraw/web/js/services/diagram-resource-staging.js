@@ -225,15 +225,19 @@ export const createDiagramResourceTransport = ({ readCommittedResourceSets = () 
   // The files each drawing's draft holds now while its request omits them stay
   // too, and those of the drawing a render draws (`drawingId`) are its
   // `heldResourceTokens`; a file the Worker never received is not held, read or staged.
+  // A resource is staged under its File's name, else the name `resourceNames` gives it (the name Load gave the file
+  // of a committed request, `committedResourceReadNames`), else its stored name: the depth reader reads a file's
+  // format from that name (OV-4149).
   /**
    * @param {{
    *   request?: unknown,
    *   resources?: Readonly<Record<string, Partial<ResourceDescriptor> | null | undefined>> | null,
+   *   resourceNames?: Readonly<Record<string, string>> | null,
    *   drawingId?: string | null,
    *   retain?: boolean
    * }} [payload]
    */
-  const stage = async ({ request, resources, drawingId = null, retain = false } = {}) => {
+  const stage = async ({ request, resources, resourceNames = null, drawingId = null, retain = false } = {}) => {
     const previousHeldTokens = heldTokens;
     const preparedEpoch = workerEpoch;
     const retained = committedHeldTokens();
@@ -276,7 +280,8 @@ export const createDiagramResourceTransport = ({ readCommittedResourceSets = () 
       resourceManifest.push({
         resourceId,
         cacheToken,
-        name: inputFileNameOf(owner) || String(descriptor.name || `${resourceId}.bin`),
+        name: inputFileNameOf(owner) || (resourceNames && Object.hasOwn(resourceNames, resourceId) ? resourceNames[resourceId] : '')
+          || String(descriptor.name || `${resourceId}.bin`),
         kind: String(descriptor.kind || 'web-file'),
         type: String(descriptor.type || 'application/octet-stream'),
         size: descriptor.size,

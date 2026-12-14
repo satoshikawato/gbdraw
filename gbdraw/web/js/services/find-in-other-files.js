@@ -34,6 +34,7 @@ export const LOCATE_OPERATION = 'findInOtherFiles';
  * @typedef {object} LocateHelperPayload
  * @property {CanonicalRenderRequest} canonicalRequest
  * @property {GenerationPayload['resources']} resources
+ * @property {Readonly<Record<string, string>>} resourceNames The name each resource is read by (`committedResourceReadNameMap`).
  * @property {LocateStep} locate
  */
 

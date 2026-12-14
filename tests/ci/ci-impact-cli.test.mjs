@@ -908,7 +908,7 @@ test('Gallery alone owns PR parity without expanding dev or release execution', 
   }
   assert.match(gallery, /node-version-file: \.node-version/);
   assert.match(gallery, /npm ci/);
-  assert.match(gallery, /npx playwright install --with-deps chromium/);
+  assert.match(gallery, /uses: \.\/\.github\/actions\/playwright-install\n {8}with:\n {10}runner: npx\n/);
   assert.equal((gallery.match(/run: python tools\/prepare_browser_wheel\.py/g) || []).length, 1);
   assert.match(gallery, /if: failure\(\) && env\.GBDRAW_GALLERY_PR_PARITY == 'true'/);
   assert.match(gallery, /path: test-results\//);
@@ -919,42 +919,93 @@ test('Gallery alone owns PR parity without expanding dev or release execution', 
   assert.match(smoke, /Upload Playwright PR smoke traces/);
 });
 
-test('every job that runs pytest caches the test inputs and gives each pytest step the workflow token', () => {
-  // conftest.py fetches the Release inputs at the start of every pytest run. The cache keeps a run
-  // off the network for them, and the token authenticates the API fallback when a download fails.
+test('every job that installs gbdraw from the checkout fetches the files kept in Releases through one action', () => {
+  // tests/test_data.json and the Gallery manifest keep large test inputs and Gallery outputs in
+  // GitHub Releases. Any step after the gbdraw install may read them (pytest, node tests,
+  // Playwright, the Gallery tools), so the action restores both caches and places every file
+  // right after the managed LOSAT runtime, under the same condition. Only a push to dev or main
+  // saves a Gallery cache it missed, so PR runs do not fill the cache quota with one entry each;
+  // main is the default branch, whose caches every branch can restore. Right before that save,
+  // under the same condition, it deletes the entries the manifest does not name: a restored entry
+  // looks freshly used, so fetch's 14-day rule never deletes one in CI and each key would carry
+  // every older output.
   const action = readFileSync(resolve(REPOSITORY_ROOT, '.github/actions/test-data-cache/action.yml'), 'utf8');
-  assert.match(action, /uses: actions\/cache@[0-9a-f]{40} # v\d+\.\d+\.\d+\n {6}with:\n {8}path: ~\/\.cache\/gbdraw\/test-data\n {8}key: test-data-v1-\$\{\{ hashFiles\('tests\/test_data\.json'\) \}\}\n/);
+  const testData = action.search(/uses: actions\/cache@[0-9a-f]{40} # v\d+\.\d+\.\d+\n {6}with:\n {8}path: ~\/\.cache\/gbdraw\/test-data\n {8}key: test-data-v1-\$\{\{ hashFiles\('tests\/test_data\.json'\) \}\}\n/);
+  const gallery = action.match(/\n {6}id: ([a-z-]+)\n {6}uses: actions\/cache\/restore@[0-9a-f]{40} # v\d+\.\d+\.\d+\n {6}with:\n {8}path: ~\/\.cache\/gbdraw\/gallery\n {8}key: gallery-v1-\$\{\{ hashFiles\('gbdraw\/web\/gallery\/artifact-manifest\.json'\) \}\}\n {8}restore-keys: gallery-v1-\n/);
+  assert.ok(testData > 0, 'the action restores and saves the test inputs keyed by their manifest');
+  assert.ok(gallery, 'the action restores the Gallery cache keyed by the Gallery manifest, with a prefix fallback');
+  const id = gallery[1];
+  const fetch = action.search(/\n {6}shell: bash\n {6}env:\n {8}GITHUB_TOKEN: \$\{\{ github\.token \}\}\n {6}run: python tools\/test_data\.py fetch --require\n/);
+  const saveCondition = `\n      if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main') && steps.${id}.outputs.cache-hit != 'true'\n`;
+  const save = action.indexOf(`${saveCondition}      uses: actions/cache/save@`);
+  const trim = action.indexOf(`${saveCondition}      shell: bash\n      run: python tools/test_data.py trim-gallery-cache\n`);
+  assert.ok(fetch > 0, 'the action fetches every file with the workflow token and fails when one is missing');
+  assert.ok(save > 0, 'only a push to dev or main that missed the Gallery cache saves it');
+  assert.ok(trim > fetch, 'the run that saves the Gallery cache first deletes the entries the manifest does not name');
+  assert.equal(action.slice(trim, save).split('\n    - name: ').length, 2, 'the trim step comes right before the save');
+  assert.match(action.slice(save), new RegExp(`with:\\n {8}path: ~/\\.cache/gbdraw/gallery\\n {8}key: \\$\\{\\{ steps\\.${id}\\.outputs\\.cache-primary-key \\}\\}\\n`));
+  assert.ok(testData < gallery.index && gallery.index < fetch && fetch < save, 'restore both caches, fetch, then save');
+  assert.equal((action.match(/uses: /g) || []).length, 3);
+  // The action sets up every gbdraw job, so a change to it runs the full plan.
+  assert.equal(classifyPath('.github/actions/test-data-cache/action.yml').impact, 'full');
+
   const workflowsDir = resolve(REPOSITORY_ROOT, '.github/workflows');
+  const managedThenFetch = /\n      - name: Install the managed LOSAT runtime\n((?:        (?:id|if): [^\n]+\n)*)        uses: \.\/\.github\/actions\/managed-losat\n(?:        with:\n(?:          [^\n]*\n)+)?\n?      - name: Fetch the files kept in Releases\n((?:        if: [^\n]+\n)?)        uses: \.\/\.github\/actions\/test-data-cache\n/;
+  const condition = (lines) => lines.match(/        if: ([^\n]+)\n/)?.[1] || '';
   const users = [];
   for (const name of readdirSync(workflowsDir).filter((file) => file.endsWith('.yml')).sort()) {
     const workflow = readFileSync(resolve(workflowsDir, name), 'utf8');
+    assert.ok(!workflow.includes('.cache/gbdraw/gallery') && !workflow.includes('test_data.py fetch'),
+      `${name} fetches the files kept in Releases only through the action`);
     const jobIds = [...workflow.slice(workflow.indexOf('\njobs:\n')).matchAll(/\n  ([a-z0-9-]+):\n/g)].map(([, id]) => id);
     for (const id of jobIds) {
       const source = workflowJobOf(workflow, id);
-      const steps = source.split('\n      - name: ').slice(1);
-      const pytestSteps = steps.filter((step) => /python -m pytest /.test(step));
-      if (!pytestSteps.length) continue;
+      const uses = source.split('uses: ./.github/actions/test-data-cache\n').length - 1;
+      const pytestSteps = source.split('\n      - name: ').slice(1).filter((step) => /python -m pytest /.test(step));
+      if (!source.includes('uses: ./.github/actions/managed-losat\n')) {
+        assert.equal(uses, 0, `${name}:${id} installs gbdraw before the action`);
+        assert.equal(pytestSteps.length, 0, `${name}:${id} runs pytest only after the action`);
+        continue;
+      }
       users.push(`${name}:${id}`);
-      assert.equal(source.split('uses: ./.github/actions/test-data-cache\n').length - 1, 1, `${name}:${id} caches the test inputs once`);
-      assert.ok(source.indexOf('uses: ./.github/actions/test-data-cache') < source.indexOf('python -m pytest '),
-        `${name}:${id} restores the cache before pytest`);
-      for (const step of pytestSteps) {
-        assert.ok(step.includes('\n          GITHUB_TOKEN: ${{ github.token }}\n'), `${name}:${id} gives pytest the token: ${step.split('\n')[0]}`);
+      assert.equal(uses, 1, `${name}:${id} fetches the files kept in Releases once`);
+      const step = source.match(managedThenFetch);
+      assert.ok(step, `${name}:${id} fetches the files kept in Releases right after the managed LOSAT runtime`);
+      assert.equal(condition(step[2]), condition(step[1]),
+        `${name}:${id} fetches under the condition of its managed LOSAT runtime`);
+      // conftest.py fetches again at the start of every pytest run; the token authenticates the
+      // API fallback when a download fails there.
+      for (const pytestStep of pytestSteps) {
+        assert.ok(source.indexOf(pytestStep) > step.index, `${name}:${id} fetches before pytest`);
+        assert.ok(pytestStep.includes('\n          GITHUB_TOKEN: ${{ github.token }}\n'),
+          `${name}:${id} gives pytest the token: ${pytestStep.split('\n')[0]}`);
       }
     }
   }
   assert.deepEqual(users, [
     'ci-inventory.yml:gff3-biopython-head',
     'deploy_web.yml:gallery-publication-browser',
+    'gallery-publication.yml:browser',
+    'gallery-publication.yml:performance',
     'test.yml:core',
     'test.yml:core-pr',
     'test.yml:recipes-standard',
     'test.yml:gallery',
+    'test.yml:examples',
     'test.yml:browser',
     'test.yml:web-contracts-pr',
+    'test.yml:web-pr-smoke',
+    'test.yml:playwright-functional',
+    'test.yml:playwright-performance',
     'test.yml:acceptance-supported-main',
     'test.yml:slow-main',
-    'test.yml:render-stage-universe-release'
+    'test.yml:vibrio-generate-release',
+    'test.yml:render-stage-universe-release',
+    'test.yml:losat-cache-browser-acceptance',
+    'test.yml:promotion-audit-recipes',
+    'test.yml:promotion-audit-sweeps',
+    'test.yml:promotion-audit-journeys',
+    'test.yml:promotion-audit-random-walk'
   ]);
 });
 
@@ -1036,7 +1087,7 @@ test('browser jobs seed apt from one verified cache and bound their test steps',
   )?.[0] || '';
   const jobIds = [...workflow.slice(workflow.indexOf('\njobs:\n')).matchAll(/\n  ([a-z0-9-]+):\n/g)]
     .map(([, id]) => id);
-  const browserJobs = jobIds.filter((id) => job(id).includes('playwright install --with-deps chromium'));
+  const browserJobs = jobIds.filter((id) => job(id).includes('uses: ./.github/actions/playwright-install'));
   assert.deepEqual(browserJobs, [
     'gallery',
     'browser',
@@ -1065,23 +1116,15 @@ test('browser jobs seed apt from one verified cache and bound their test steps',
     assert.ok(restore && install && save, `${id} must restore, install, and save`);
     assert.ok(source.indexOf(restore) < source.indexOf(install), id);
     assert.ok(source.indexOf(install) < source.indexOf(save), id);
-    assert.equal((source.match(/playwright install --with-deps chromium/g) || []).length, 1, id);
+    assert.doesNotMatch(source, /playwright install --with-deps chromium/, `${id}: the install lives in the composite action`);
     assert.match(restore, /id: playwright-apt\n[\s\S]*uses: actions\/cache\/restore@[0-9a-f]{40} # v\d+\.\d+\.\d+/);
     assert.ok(restore.includes(`key: ${prefix}\n`), id);
     assert.ok(restore.includes(`restore-keys: ${prefix}`), id);
-    // apt only receives cached files; the install command and its exit status are unchanged.
-    assert.match(
-      install,
-      /id: playwright-install\n[\s\S]*sudo cp -t \/var\/cache\/apt\/archives\/ ~\/\.cache\/playwright-apt\/\*\.deb [^\n]*\n {10}(?:npx|python -m) playwright install --with-deps chromium\n/
-    );
-    assert.doesNotMatch(install, /playwright install[^\n]*(?:\|\||continue-on-error)/);
+    // The install step is one composite action; its limit is the step's own.
+    assert.match(install, /id: playwright-install\n(?: {8}timeout-minutes: \d+\n)? {8}uses: \.\/\.github\/actions\/playwright-install\n {8}with:\n {10}runner: (?:npx|python)\n/);
+    assert.match(install, /\n {8}timeout-minutes: \d+\n/, `${id}: the install step needs its own limit`);
     assert.doesNotMatch(source, /continue-on-error/);
-    assert.match(install, /sudo apt-get autoclean/);
-    assert.match(install, /sha256sum -- \*\.deb \| LC_ALL=C sort \| sha256sum/);
-    assert.match(
-      install,
-      /echo "apt-cache-key=playwright-apt-v1-\$\{RUNNER_OS\}-\$\{RUNNER_ARCH\}-\$\{sum\}" >> "\$GITHUB_OUTPUT"/
-    );
+    assert.equal((source.match(/uses: \.\/\.github\/actions\/playwright-install/g) || []).length, 1, id);
     assert.match(save, /uses: actions\/cache\/save@[0-9a-f]{40} # v\d+\.\d+\.\d+/);
     assert.match(save, /steps\.playwright-install\.outputs\.apt-cache-key != ''/);
     assert.match(
@@ -1091,9 +1134,35 @@ test('browser jobs seed apt from one verified cache and bound their test steps',
     assert.match(save, /key: \$\{\{ steps\.playwright-install\.outputs\.apt-cache-key \}\}/);
     copies.add([restore, install, save].join('')
       .replace(/\n {8}if: (?:env\.GBDRAW_GALLERY_PR_PARITY == 'true'|matrix\.surface == 'browser'|steps\.shard\.outputs\.files != '')(?=\n)/g, '')
-      .replace('python -m playwright', 'npx playwright'));
+      .replace(/\n {8}timeout-minutes: \d+(?=\n)/g, '')
+      .replace('runner: python', 'runner: npx'));
   }
   assert.equal(copies.size, 1, 'every browser job must use the same cache steps');
+  const installAction = readFileSync(resolve(REPOSITORY_ROOT, '.github/actions/playwright-install/action.yml'), 'utf8');
+  // apt only receives cached files; the install command and its exit status are unchanged.
+  assert.match(
+    installAction,
+    /sudo cp -t \/var\/cache\/apt\/archives\/ ~\/\.cache\/playwright-apt\/\*\.deb [^\n]*\n[\s\S]*npx playwright install --with-deps chromium[^\n]*\n[\s\S]*python -m playwright install --with-deps chromium[^\n]*\n/
+  );
+  // Before the install, only the Ubuntu archive stays in apt's sources: another source failing `apt-get update` fails the install.
+  assert.match(
+    installAction,
+    /sudo find \/etc\/apt\/sources\.list\.d [^\n]*! -name ubuntu\.sources [^\n]*\|\| true\n[\s\S]*case "\$PLAYWRIGHT_RUNNER" in/
+  );
+  // A missing or misspelled runner fails the step; the accepted values are the ones the workflows pass.
+  assert.match(installAction, /\*\) echo "unknown runner: \$PLAYWRIGHT_RUNNER" >&2; exit 2 ;;/);
+  const accepted = [...installAction.matchAll(/^ {10}(\w+)\) /gm)].map((m) => m[1]);
+  assert.deepEqual(accepted, ['npx', 'python']);
+  assert.match(installAction, /\n {6}id: install\n/);
+  assert.match(installAction, /echo "apt-cache-key=[^\n]*" >> "\$GITHUB_OUTPUT"/);
+  assert.doesNotMatch(installAction, /playwright install[^\n]*(?:\|\||continue-on-error)/);
+  assert.match(installAction, /sudo apt-get autoclean/);
+  assert.match(installAction, /sha256sum -- \*\.deb \| LC_ALL=C sort \| sha256sum/);
+  assert.match(
+    installAction,
+    /echo "apt-cache-key=playwright-apt-v1-\$\{RUNNER_OS\}-\$\{RUNNER_ARCH\}-\$\{sum\}" >> "\$GITHUB_OUTPUT"/
+  );
+  assert.match(installAction, /value: \$\{\{ steps\.install\.outputs\.apt-cache-key \}\}/);
 
   const jobTimeouts = Object.fromEntries(browserJobs.map((id) => [
     id,
@@ -1128,6 +1197,19 @@ test('browser jobs seed apt from one verified cache and bound their test steps',
     'playwright-performance': { 'Run Playwright performance tests': 10 },
     'vibrio-generate-release': { 'Run Vibrio full generation': 25 }
   };
+  // The step is identical at every site, so one limit covers all of them: 1.5 times the longest
+  // green install over 230 runs (2348 samples, median 23 s, longest 487 s), rounded up to whole minutes.
+  const installLimit = 13;
+  for (const id of browserJobs) {
+    assert.match(step(job(id), 'Install Playwright Chromium and system packages'), new RegExp(`\\n {8}timeout-minutes: ${installLimit}\\n`), id);
+  }
+  // The same install runs in the publication and deploy workflows.
+  for (const [path, count] of [['gallery-publication.yml', 1], ['deploy_web.yml', 2]]) {
+    const workflow = readFileSync(resolve(REPOSITORY_ROOT, '.github/workflows', path), 'utf8');
+    assert.doesNotMatch(workflow, /playwright install/, path);
+    const steps = workflow.match(/- name: Install Playwright Chromium and system packages\n {8}timeout-minutes: 13\n {8}uses: \.\/\.github\/actions\/playwright-install\n {8}with:\n {10}runner: npx\n/g) || [];
+    assert.equal(steps.length, count, path);
+  }
   for (const [id, limits] of Object.entries(stepTimeouts)) {
     for (const [name, minutes] of Object.entries(limits)) {
       assert.match(step(job(id), name), new RegExp(`\\n {8}timeout-minutes: ${minutes}\\n`), `${id}: ${name}`);

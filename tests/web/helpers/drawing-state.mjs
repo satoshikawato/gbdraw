@@ -189,6 +189,11 @@ const withSliceHandles = (drawing) => {
   if (drawing.files && typeof drawing.files === 'object' && !Object.isFrozen(drawing.files)) {
     Object.entries(inputs.files).filter(([key]) => !(key in drawing.files)).forEach(([key, value]) => { drawing.files[key] = value; });
   }
+  // A fixture that lists Legend rows and no order record holds the default
+  // record (no order act yet), as every drawing's paint does.
+  if ('legendEntries' in drawing && !('legendOrderEdited' in drawing)) {
+    Object.defineProperty(drawing, 'legendOrderEdited', { value: PAINT_SLICE.create().view.legendOrderEdited, configurable: true, writable: true });
+  }
   const handles = {};
   const slices = {};
   for (const [name, slice] of Object.entries(DRAWING_SLICES)) {

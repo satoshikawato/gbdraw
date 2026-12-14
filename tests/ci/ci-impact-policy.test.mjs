@@ -94,6 +94,13 @@ test('subsystem paths classify without making unknown production paths selective
     ['.github/workflows/test.yml', 'ci-only'],
     ['playwright.config.js', 'ci-only'],
     ['tests/web/playwright/functional.config.js', 'ci-only'],
+    // The workflow that prunes the Gallery Release.
+    ['.github/workflows/gallery-assets.yml', 'ci-only'],
+    // The fetch owner of the files kept in Releases and the Playwright setup that runs it.
+    ['tools/test_data.py', 'full'],
+    ['tests/web/playwright/fetch-release-files.cjs', 'web-runtime'],
+    // A Gallery output regenerated and uploaded changes only the manifest in git.
+    ['gbdraw/web/gallery/artifact-manifest.json', 'gallery'],
     ['playwright.functional.config.js', 'full'],
     ['docs/internal/PRODUCT_IMPACT_RATCHET.md', 'policy-documentation'],
     ['pyproject.toml', 'packaging'],
@@ -164,7 +171,7 @@ test('a version-dependent path or the label runs the dev-tier Core matrix on the
   const gzip = classifyChanges([{ status: 'M', paths: ['gbdraw/io/input_text.py'] }]);
   assert.deepEqual(gzip.capabilities, ['python-versions', 'python-core']);
   assert.deepEqual(plan(gzip).requiredJobs,
-    ['web-change-budget', 'core-pr', 'core', 'gallery', 'examples', 'lint', 'web-contracts-pr', 'web-pr-smoke']);
+    ['web-change-budget', 'core-pr', 'core', 'recipes-standard', 'gallery', 'examples', 'lint', 'web-contracts-pr', 'web-pr-smoke']);
   const dependencies = classifyChanges([{ status: 'M', paths: ['pyproject.toml'] }]);
   assert.ok(plan(dependencies, { decision: 'full', basis: 'FULL_CHANGE', inheritedEvidence: null })
     .requiredJobs.includes('core'));
@@ -356,17 +363,17 @@ const jobsForPaths = (changes) => {
 test('representative PR routes require the changed subsystem and cross-layer smoke', () => {
   for (const [path, expected] of [
     ['README.md', ['recipes-standard']],
-    ['gbdraw/render/drawers/linear/features.py', ['web-change-budget', 'core-pr', 'gallery', 'examples', 'lint', 'web-contracts-pr', 'web-pr-smoke']],
+    ['gbdraw/render/drawers/linear/features.py', ['web-change-budget', 'core-pr', 'recipes-standard', 'gallery', 'examples', 'lint', 'web-contracts-pr', 'web-pr-smoke']],
     ['gbdraw/web/js/app/label-editor.js', ['web-change-budget', 'gallery', 'web-contracts-pr', 'web-pr-smoke', 'playwright-functional', 'playwright-performance']],
     ['gbdraw/web/js/services/session-request.js', ['web-change-budget', 'core-pr', 'recipes-standard', 'gallery', 'examples', 'lint', 'web-contracts-pr', 'web-pr-smoke', 'playwright-functional', 'playwright-performance']],
     ['gbdraw/web/gallery/examples.json', ['web-change-budget', 'gallery', 'examples', 'web-contracts-pr', 'web-pr-smoke', 'playwright-functional', 'playwright-performance']],
-    ['gbdraw/web/js/services/losat.js', ['web-change-budget', 'core-pr', 'gallery', 'examples', 'lint', 'web-contracts-pr', 'web-pr-smoke', 'playwright-functional', 'playwright-performance']]
+    ['gbdraw/web/js/services/losat.js', ['web-change-budget', 'core-pr', 'recipes-standard', 'gallery', 'examples', 'lint', 'web-contracts-pr', 'web-pr-smoke', 'playwright-functional', 'playwright-performance']]
   ]) assert.deepEqual(jobsForPaths([{ status: 'M', paths: [path] }]), expected, path);
 });
 
 test('mixed capabilities and both rename endpoints contribute independent required jobs', () => {
   const paths = ['gbdraw/render/drawers/linear/features.py', 'gbdraw/web/gallery/examples.json'];
-  const expected = ['web-change-budget', 'core-pr', 'gallery', 'examples', 'lint', 'web-contracts-pr', 'web-pr-smoke', 'playwright-functional', 'playwright-performance'];
+  const expected = ['web-change-budget', 'core-pr', 'recipes-standard', 'gallery', 'examples', 'lint', 'web-contracts-pr', 'web-pr-smoke', 'playwright-functional', 'playwright-performance'];
   for (const changes of [
     paths.map((path) => ({ status: 'M', paths: [path] })),
     [{ status: 'R100', paths }],
@@ -819,7 +826,7 @@ test('a merged pull request tree inherits only the dev jobs its pull request run
   const all = ['recipes-standard', 'gallery', 'playwright-functional', 'lint'];
   for (const [capabilities, inherited] of [
     [['web-runtime'], ['gallery', 'playwright-functional']],
-    [['python-core'], ['gallery', 'lint']],
+    [['python-core'], ['recipes-standard', 'gallery', 'lint']],
     [['packaging'], ['recipes-standard', 'gallery', 'lint']],
     [['documentation', 'renderer', 'web-runtime'], all],
     [['tests-only'], all],

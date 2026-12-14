@@ -1,7 +1,8 @@
 // PD-OI-126 in docs/internal/OPTION_INTEGRITY_PRODUCT_CONTRACT.md: the Feature density section's editor (#199,
 // app/feature-density-tracks.js): Add, Duplicate, Move and Remove
-// find a track by its id; a track's stack row follows it into a stack that draws or that a Session or the user saved,
-// and not into a stack no Session saved (Use custom stack builds that one again with every track); Remove asks first
+// find a track by its id; a track's stack row follows it into a stack that draws or that Use custom stack keeps, and not
+// into a stack Use custom stack builds again from the simple controls with every track (one nobody placed, also with a
+// Depth row, or one no Session saved; `buildsTrackStackFromSimpleControls`, OV-3926); Remove asks first
 // when another row starts at or extends to the track's row (PD-OI-104); a field writes the request's shape and
 // leaves the value checks to Python (R7).
 import assert from 'node:assert/strict';
@@ -11,6 +12,7 @@ import { createAskingStackPorts } from '../../gbdraw/web/js/app/track-slot-edits
 import { createDefaultAdv } from '../../gbdraw/web/js/services/session-active-config-contract.js';
 import { createDefaultCircularTrackSlots } from '../../gbdraw/web/js/services/circular-track-slot-model.js';
 import { createDefaultLinearTrackSlots } from '../../gbdraw/web/js/services/linear-track-slot-model.js';
+import { featureDensityTrackLeftOutWhenEmpty, requestFeatureDensityTracks } from '../../gbdraw/web/js/services/feature-density-tracks.js';
 import { MODE_PROFILE_DATA } from '../../gbdraw/web/js/mode-profiles.generated.js';
 
 const SLOTS_KEY = { circular: 'circular_track_slots', linear: 'linear_track_slots' };
@@ -56,7 +58,8 @@ for (const mode of ['circular', 'linear']) {
     assert.deepEqual(drawing.adv.feature_density_tracks[0], {
       id: 'track',
       query: { featureType: drawing.adv.features[0], qualifier: null, value: null, minLength: null, maxLength: null },
-      metric: choices.defaultMetric, style: choices.defaultStyle, window: null, step: null, color: null, caption: null
+      metric: choices.defaultMetric, style: choices.defaultStyle, window: null, step: null, color: null, caption: null,
+      empty: choices.defaultEmpty
     });
     // A drawing that draws no feature type counts every type.
     drawing.adv.features = [];
@@ -80,11 +83,32 @@ for (const mode of ['circular', 'linear']) {
     assert.equal(normalized.length, 2);
     // Each row change runs inside the feature placement transition (R10), before the row is in the stack.
     assert.deepEqual(transitions, [rows.length - 2, rows.length - 1]);
-    // With Use custom stack off, a stack the user changed (it differs from every stack no Session saved) gets the row.
+    // With Use custom stack off, a stack the user changed (the edit placed it, and it differs from every stack no
+    // Session saved) gets the row.
     const saved = drawingOf(mode);
     saved.adv[SLOTS_KEY[mode]].pop();
+    saved.adv[`${SLOTS_KEY[mode]}_axis_index`] = 0;
     setup(saved).editor.addFeatureDensityTrack();
     assert.deepEqual(densityRows(saved), ['density_track:track']);
+  });
+
+  // OV-3926: the rows that join a stack nobody placed (a Depth file's) leave it one Use custom stack builds again, so it
+  // gets no row; a row the user edited while Use custom stack is off placed the stack, which keeps the edit and gets the
+  // row. Add reads the rule Use custom stack reads (`buildsTrackStackFromSimpleControls`).
+  test(`${mode}: Add puts no row into a stack nobody placed that holds a Depth row, and one into a stack an edit placed (OV-3926)`, () => {
+    const unplaced = drawingOf(mode);
+    unplaced.adv[SLOTS_KEY[mode]].push({ id: 'depth', renderer: 'depth', enabled: true, side: null, params: { track_index: 0 } });
+    const { editor, transitions } = setup(unplaced);
+    editor.addFeatureDensityTrack();
+    assert.deepEqual(densityRows(unplaced), [], 'Use custom stack builds this stack again with every track');
+    assert.equal(transitions.length, 0);
+    const edited = drawingOf(mode);
+    const features = edited.adv[SLOTS_KEY[mode]].find(({ renderer }) => renderer === 'features');
+    features.id = 'genes';
+    edited.adv[`${SLOTS_KEY[mode]}_axis_index`] = 0;
+    setup(edited).editor.addFeatureDensityTrack();
+    assert.deepEqual(densityRows(edited), ['density_track:track']);
+    assert.equal(edited.adv[SLOTS_KEY[mode]].some(({ id }) => id === 'genes'), true, 'the edit stays');
   });
 
   test(`${mode}: Duplicate copies a track after it under the next copy id; Move changes the order`, () => {
@@ -172,6 +196,27 @@ test('a field writes the request\'s shape and leaves the value checks to Python 
   assert.deepEqual({ metric: track.metric, style: track.style, caption: track.caption },
     { metric: 'coverage', style: 'histogram', caption: 'LTR coverage' });
   assert.equal(editor.setFeatureDensityTrackField('missing', 'caption', 'x'), false);
+});
+
+// The track's checkbox "Leave out when no feature matches" writes the request's `empty`: `omit` when on,
+// `draw` when off; Generate and Save carry it, and Python decides per figure whether the track is drawn.
+test('the Leave out checkbox writes empty: omit into the request, and draw when it is off', () => {
+  const drawing = drawingOf('linear');
+  const { editor } = setup(drawing);
+  editor.addFeatureDensityTrack();
+  const [track] = drawing.adv.feature_density_tracks;
+  assert.equal(featureDensityTrackLeftOutWhenEmpty(track), false, 'a new track draws when empty (Python\'s default)');
+  assert.equal(editor.setFeatureDensityTrackField('track', 'empty', true), true);
+  assert.equal(track.empty, 'omit');
+  assert.equal(featureDensityTrackLeftOutWhenEmpty(track), true);
+  assert.equal(requestFeatureDensityTracks(drawing.adv).featureDensityTracks[0].empty, 'omit');
+  assert.equal(editor.setFeatureDensityTrackField('track', 'empty', true), false, 'unchanged');
+  assert.equal(editor.setFeatureDensityTrackField('track', 'empty', false), true);
+  assert.equal(track.empty, 'draw');
+  // A copy keeps the setting, as it keeps every field.
+  editor.setFeatureDensityTrackField('track', 'empty', true);
+  editor.duplicateFeatureDensityTrack('track');
+  assert.equal(drawing.adv.feature_density_tracks[1].empty, 'omit');
 });
 
 test('the editor has words for exactly Python\'s metric and style choices', () => {

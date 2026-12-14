@@ -29,6 +29,9 @@ const serviceNames = [
   'specific-color-rules.js',
   'svg-result-normalization.js',
   'svg-result-ingestion.js',
+  // svg-result-ingestion.js finds an override key's rendered features with feature-identity.js.
+  'feature-identity.js',
+  'input-types.js',
   'svg-sanitization.js',
   'svg-serialization.js',
   'preview-affordances.js',
@@ -58,6 +61,8 @@ await Promise.all(['color-utils.js', 'contract-shape.js', 'error-normalization.j
 }));
 // error-normalization.js reads Python's figure length units from the generated mode profiles.
 await cp(join(repoRoot, 'gbdraw', 'web', 'js', 'mode-profiles.generated.js'), join(tempDir, 'mode-profiles.generated.js'));
+// specific-color-rules.js reads the earlier palette rows a saved reset rule may be written in.
+await cp(join(repoRoot, 'gbdraw', 'web', 'js', 'mode-slice-defaults.generated.js'), join(tempDir, 'mode-slice-defaults.generated.js'));
 
 const { createPreviewRuntime } = await import(pathToFileURL(join(tempDir, 'app', 'preview-runtime.js')));
 

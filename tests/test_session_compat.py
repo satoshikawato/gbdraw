@@ -2839,3 +2839,27 @@ def test_upgrade_to_session_49_moves_a_session_47_after_its_current_upgrade(tmp_
     assert [drawing["id"] for drawing in data["drawings"]] == ["linear"]
     assert data["drawings"][0]["renderRequest"] == drawing_view(current.to_dict())["renderRequest"]
     assert upgrade_session_document(upgraded).document.to_dict() == data
+
+
+def test_binding_names_read_the_web_bindings_as_the_web_walker_does() -> None:
+    # The vector tests/web/session-resources.test.mjs pins `boundResourceFileNames` with
+    # (gbdraw/web/js/services/loaded-resource-names.js): document order at any depth (composites included), the first named
+    # binding of a resource wins, and a binding without a name gives none.
+    names: dict[str, str] = {}
+    session_migration._binding_names(
+        {
+            "schema": 2,
+            "c_depth": [{"resourceId": "r1", "name": "x.bed~"}, {"resourceId": "r2", "name": ""}],
+            "circularSources": [
+                {"uid": "card-1", "gb": {"resourceId": "r3", "name": "a.gb", "components": [{"resourceId": "r4", "name": "b.gb"}]}}
+            ],
+            "d_color": {"resourceId": "r1", "name": "later.tsv"},
+            "t_color": {"resourceId": "r2", "name": "Default colors file.tsv"},
+            "blacklist": None,
+        },
+        names,
+    )
+    assert list(names.items()) == [("r1", "x.bed~"), ("r3", "a.gb"), ("r4", "b.gb"), ("r2", "Default colors file.tsv")]
+    empty: dict[str, str] = {}
+    session_migration._binding_names(None, empty)
+    assert empty == {}

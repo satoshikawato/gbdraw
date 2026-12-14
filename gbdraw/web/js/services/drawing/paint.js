@@ -1,5 +1,6 @@
 // @ts-check
-// The paint slice of a drawing (R2): its Legend rows (`legendEntries`), the
+// The paint slice of a drawing (R2): its Legend rows (`legendEntries`), whether
+// the user put them in an order of their own (`legendOrderEdited`), the
 // rows a delete keeps for Restore and Generate (`deletedLegendEntries`), the
 // renamed rows a Generate did not draw (`dormantLegendEntries`, OV-120), the
 // captions of the rows the color rules add (`addedLegendCaptions`), and the
@@ -55,7 +56,7 @@ import { createSliceHandle, sliceMembers } from './slice-handle.js';
 /** @typedef {string | { color: string, caption?: string }} FeatureFill A feature's color edit (an older Session's: a bare color). */
 /**
  * @typedef {{
- *   legendEntries: Ref<LegendEntry[]>, deletedLegendEntries: Ref<KeptLegendEntry[]>,
+ *   legendEntries: Ref<LegendEntry[]>, legendOrderEdited: Ref<boolean>, deletedLegendEntries: Ref<KeptLegendEntry[]>,
  *   dormantLegendEntries: Ref<KeptLegendEntry[]>, addedLegendCaptions: Ref<Set<string>>,
  *   legendColorOverrides: Record<string, string>, legendStrokeOverrides: Record<string, StrokeOverride>,
  *   featureColorOverrides: Record<string, FeatureFill>, featureStrokeOverrides: Record<string, StrokeOverride>
@@ -64,15 +65,16 @@ import { createSliceHandle, sliceMembers } from './slice-handle.js';
 /**
  * What `capture` returns and `install` writes (the added captions as a list).
  * @typedef {{
- *   legendEntries: LegendEntry[], deletedLegendEntries: KeptLegendEntry[], dormantLegendEntries: KeptLegendEntry[],
- *   addedLegendCaptions: string[], legendColorOverrides: Record<string, string>,
+ *   legendEntries: LegendEntry[], legendOrderEdited: boolean, deletedLegendEntries: KeptLegendEntry[],
+ *   dormantLegendEntries: KeptLegendEntry[], addedLegendCaptions: string[], legendColorOverrides: Record<string, string>,
  *   legendStrokeOverrides: Record<string, StrokeOverride>, featureColorOverrides: Record<string, FeatureFill>,
  *   featureStrokeOverrides: Record<string, StrokeOverride>
  * }} PaintData
  */
 /**
  * @typedef {{
- *   readonly legendEntries: ReadonlyRef<LegendEntry[]>, readonly deletedLegendEntries: ReadonlyRef<KeptLegendEntry[]>,
+ *   readonly legendEntries: ReadonlyRef<LegendEntry[]>, readonly legendOrderEdited: ReadonlyRef<boolean>,
+ *   readonly deletedLegendEntries: ReadonlyRef<KeptLegendEntry[]>,
  *   readonly dormantLegendEntries: ReadonlyRef<KeptLegendEntry[]>, readonly addedLegendCaptions: ReadonlyRef<Set<string>>,
  *   readonly legendColorOverrides: Readonly<Record<string, string>>,
  *   readonly legendStrokeOverrides: DeepReadonly<Record<string, StrokeOverride>>,
@@ -127,6 +129,7 @@ const create = (members = {}) => {
     featureColorOverrides: members.featureColorOverrides ?? reactive(/** @type {Record<string, FeatureFill>} */ ({})),
     featureStrokeOverrides: members.featureStrokeOverrides ?? reactive(/** @type {Record<string, StrokeOverride>} */ ({})),
     legendEntries: members.legendEntries ?? ref(/** @type {LegendEntry[]} */ ([])),
+    legendOrderEdited: members.legendOrderEdited ?? ref(false),
     deletedLegendEntries: members.deletedLegendEntries ?? ref(/** @type {KeptLegendEntry[]} */ ([])),
     dormantLegendEntries: members.dormantLegendEntries ?? ref(/** @type {KeptLegendEntry[]} */ ([])),
     legendColorOverrides: members.legendColorOverrides ?? reactive(/** @type {Record<string, string>} */ ({})),
@@ -154,6 +157,7 @@ export const captureLegendPaint = (slice) => {
   return {
     featureStrokeOverrides: cloneJsonData({ ...members.featureStrokeOverrides }),
     legendEntries: cloneJsonData([...members.legendEntries.value]),
+    legendOrderEdited: members.legendOrderEdited.value,
     deletedLegendEntries: cloneJsonData([...members.deletedLegendEntries.value]),
     dormantLegendEntries: cloneJsonData([...members.dormantLegendEntries.value]),
     legendColorOverrides: { ...members.legendColorOverrides },
@@ -183,6 +187,7 @@ const capture = (slice) => ({ featureColorOverrides: captureFeatureFills(slice),
 const install = (slice, data) => {
   const members = membersOf(slice);
   if (data.legendEntries) members.legendEntries.value = listedCopy(data.legendEntries);
+  if (typeof data.legendOrderEdited === 'boolean') members.legendOrderEdited.value = data.legendOrderEdited;
   if (data.deletedLegendEntries) members.deletedLegendEntries.value = keptCopy(data.deletedLegendEntries);
   if (data.dormantLegendEntries) members.dormantLegendEntries.value = keptCopy(data.dormantLegendEntries);
   if (data.addedLegendCaptions) members.addedLegendCaptions.value = new Set(data.addedLegendCaptions);
@@ -201,7 +206,7 @@ const install = (slice, data) => {
 
 /** @param {PaintSlice} slice */
 const reset = (slice) => install(slice, {
-  legendEntries: [], deletedLegendEntries: [], dormantLegendEntries: [], addedLegendCaptions: [],
+  legendEntries: [], legendOrderEdited: false, deletedLegendEntries: [], dormantLegendEntries: [], addedLegendCaptions: [],
   legendColorOverrides: {}, legendStrokeOverrides: {}, featureColorOverrides: {}, featureStrokeOverrides: {}
 });
 
@@ -218,6 +223,21 @@ const reset = (slice) => install(slice, {
 export const replaceLegendRows = (slice, rows) => {
   // A row of the list is a list row (the cast: the slice owns the rows).
   membersOf(slice).legendEntries.value = /** @type {LegendEntry[]} */ ([...rows]);
+};
+
+/**
+ * The Legend list in an order an order act gave it (Move, Sort A-Z or Z-A,
+ * Default order, and the Keep both placement of a split row right after the
+ * row of its name), and whether that order is the user's own (`edited`): the
+ * one record of "the user reordered the Legend", which a History step and a
+ * Session keep with the rows. The rows are written only when given.
+ * @param {PaintSlice} slice
+ * @param {readonly LegendRow[] | null} rows
+ * @param {boolean} edited
+ */
+export const orderLegendRows = (slice, rows, edited) => {
+  membersOf(slice).legendOrderEdited.value = edited;
+  if (rows) replaceLegendRows(slice, rows);
 };
 
 /**
@@ -369,7 +389,9 @@ export const resetPaintEdits = (slice) => {
  * @param {PaintSlice} slice
  */
 export const clearSessionPaint = (slice) => {
-  install(slice, { legendEntries: [], dormantLegendEntries: [], featureColorOverrides: {}, featureStrokeOverrides: {} });
+  install(slice, {
+    legendEntries: [], legendOrderEdited: false, dormantLegendEntries: [], featureColorOverrides: {}, featureStrokeOverrides: {}
+  });
 };
 
 // ---- Color and stroke edits ----
@@ -444,7 +466,8 @@ export const clearStrokes = (slice) => {
 
 export const PAINT_SLICE = Object.freeze({
   members: Object.freeze([
-    'featureColorOverrides', 'featureStrokeOverrides', 'legendEntries', 'deletedLegendEntries', 'dormantLegendEntries',
+    'featureColorOverrides', 'featureStrokeOverrides', 'legendEntries', 'legendOrderEdited', 'deletedLegendEntries',
+    'dormantLegendEntries',
     'legendColorOverrides', 'legendStrokeOverrides', 'addedLegendCaptions'
   ]),
   create, capture, install, reset

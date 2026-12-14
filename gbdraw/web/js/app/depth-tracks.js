@@ -8,6 +8,7 @@
 // A series removal (`removeCircularDepthTrack`, `removeLinearDepthTrack`)
 // stays in app-setup.js: it writes the track slots as a listed reconcile (R10).
 import { bindDrawingInputFileTree } from '../services/drawing/inputs.js';
+import { unlessOneCircle } from '../services/one-circle-layout.js';
 import { linearSourceDepthStatus } from '../services/linear-sources.js';
 import {
   activeDepthTrackIndices,
@@ -20,25 +21,31 @@ import {
   depthTrackConfigForEdit,
   depthTrackEditDefaults,
   depthSeriesDefaultColor,
+  depthSlotTrackIndex,
   isRecordMajorDepthFileMatrix,
   normalizeDepthTrackConfig as normalizeDepthTrackConfigEntry,
   normalizeRecordMajorDepthFileRows,
   padDepthFileSlots,
   representativeDepthFiles,
   defaultDepthSeriesLabel,
+  DEPTH_SERIES_DEFAULTS,
+  depthSeriesSettings,
+  depthSeriesValueFits,
+  depthSeriesWords,
   getDepthTrackFileBaseName,
+  SERIES_SETTINGS,
   isDepthSeriesAutoLabel,
   syncDepthSlotLabels,
   uploadedDepthFileCount
 } from '../services/depth-track-state.js';
-import { msg, t, tn } from '../utils/i18n.js';
+import { msg, t, tm, tn } from '../utils/i18n.js';
 import { askTrackSourceRemoval } from './track-slot-edits.js';
 /** @import { DiagramMode, DrawingState, LinearSeq, SessionBusy, WebState } from '../state.js' */
 /** @import { AskingStackPorts, SwitchedTrackRow } from './track-slot-edits.js' */
 /** @import { FileLike } from '../services/session-resource-backing.js' */
 /** @import { InputFileCandidate, InputFileRef } from '../services/history-files.js' */
 /** @import { LinearSourceGroup } from '../services/linear-sources.js' */
-/** @import { DepthFileSlots, DepthSourceChange, DepthSourceLoss, RawDepthTrackConfig, SyncDepthSlotLabelsOptions } from '../services/depth-track-state.js' */
+/** @import { DepthFileSlots, DepthSeriesField, DepthSeriesKey, DepthSourceChange, DepthSourceLoss, RawDepthTrackConfig, SyncDepthSlotLabelsOptions } from '../services/depth-track-state.js' */
 /** @import { CircularTrackSlot } from '../services/circular-track-slot-model.js' */
 /** @import { LinearTrackSlot } from '../services/linear-track-slot-model.js' */
 
@@ -68,7 +75,7 @@ const depthFileCount = (value) => (
 /** @param {DepthFileSlots | DepthFileSlots[]} value */
 export const depthTrackCountLabel = (value) => {
   const count = depthFileCount(value);
-  return tn(count, '{count} TSV', '{count} TSVs');
+  return tn(count, '{count} file', '{count} files');
 };
 /** @param {DrawingState} drawing */
 const circularDrawingHasDepthFiles = (drawing) => depthFileCount(drawing.files.c_depth) > 0;
@@ -105,15 +112,72 @@ const sourceDepthTrackCount = (slots, uiCount = 1) => Math.max(
 const circularDepthTrackCount = (drawing) => sourceDepthTrackCount(drawing.files.c_depth, drawing.adv.depth_tracks.length);
 // The Depth panels read the drawing's series and never write them (OV-109):
 // the Depth transitions and the Session reconcile grow, trim and label the
-// list, and a series it does not hold yet shows its defaults.
+// list, and a series it does not hold yet shows its defaults. `series`: the
+// series settings its controls show, each it never set as its default.
 /** @param {DrawingState} drawing @param {number} count */
 const rowsForDepthTrackCount = (drawing, count) => {
   const normalizedCount = Math.max(1, Number(count) || 1);
-  return Array.from({ length: normalizedCount }, (_, index) => ({
-    index,
-    key: `depth-track-${index}`,
-    config: drawing.adv.depth_tracks[index] || normalizeDepthTrackConfig(drawing, null, index)
-  }));
+  return Array.from({ length: normalizedCount }, (_, index) => {
+    const config = drawing.adv.depth_tracks[index] || normalizeDepthTrackConfig(drawing, null, index);
+    return { index, key: `depth-track-${index}`, config, series: depthSeriesSettings(config) };
+  });
+};
+/** The menus of the series settings: a word's menu, or a number's (Baseline, Min, Max: a word or a Value). */
+/** @typedef {'format' | 'agg' | 'style' | 'baseline' | 'minValue' | 'maxValue'} DepthSeriesMenuKey */
+/**
+ * The words of the series settings a menu offers, as the menu names them (Python owns the words: `depthSeriesWords`).
+ * A menu of a setting that may hold a number adds Value, a number of the series' own; one that may be unset adds
+ * Shared first, the global Depth Min or Max.
+ * @type {Readonly<Record<DepthSeriesMenuKey, Readonly<Record<string, string>>>>}
+ */
+const DEPTH_SERIES_WORD_NAMES = Object.freeze({
+  format: { auto: msg('Auto'), samtools: msg('samtools depth'), bedgraph: msg('bedGraph'), bed: msg('BED'), position_value: msg('Position and value') },
+  agg: { mean: msg('Mean'), max: msg('Max'), sum: msg('Sum') },
+  style: { area: msg('Area'), line: msg('Line') },
+  baseline: { auto: msg('Auto'), mean: msg('Mean'), value: msg('Value') },
+  minValue: { shared: msg('Shared'), auto: msg('Auto'), value: msg('Value') },
+  maxValue: { shared: msg('Shared'), auto: msg('Auto'), value: msg('Value') }
+});
+/** A number menu's choice of a number of the series' own. */
+export const DEPTH_SERIES_VALUE = 'value';
+/** A range bound menu's choice of the global Depth Min or Max (the bound unset). */
+export const DEPTH_SERIES_SHARED = 'shared';
+/**
+ * The choices of a series setting's menu, in Python's order of its words (Shared before them, Value after them).
+ * @param {DepthSeriesMenuKey} key
+ * @returns {{ value: string, label: string }[]}
+ */
+export const depthSeriesChoices = (key) => [
+  ...(depthSeriesValueFits(key, null) ? [DEPTH_SERIES_SHARED] : []),
+  ...depthSeriesWords(key),
+  ...(depthSeriesValueFits(key, 0) ? [DEPTH_SERIES_VALUE] : [])
+].map((value) => ({ value, label: tm(DEPTH_SERIES_WORD_NAMES[key][value] ?? value) }));
+/**
+ * The choice a series setting's menu shows for the value the series holds: Value for a number, Shared when unset.
+ * @param {unknown} value
+ * @returns {string}
+ */
+export const depthSeriesMenuValue = (value) => (
+  typeof value === 'number' ? DEPTH_SERIES_VALUE : value === null || value === undefined ? DEPTH_SERIES_SHARED : String(value)
+);
+/**
+ * What a series setting's control gives as the value it stores: a menu's Value as the series' number, or 0 when it
+ * has none yet; a menu's Shared as unset; a number field's text as its number (blank: nothing to store); any other
+ * value as it is.
+ * @param {DepthSeriesKey} key
+ * @param {unknown} value
+ * @param {unknown} current The value the series holds.
+ * @returns {{ value: unknown } | null} null: nothing to store.
+ */
+const depthSeriesInputValue = (key, value, current) => {
+  const number = depthSeriesValueFits(key, 0);
+  if (number && value === DEPTH_SERIES_VALUE) return { value: typeof current === 'number' ? current : 0 };
+  if (value === DEPTH_SERIES_SHARED && depthSeriesValueFits(key, null)) return { value: null };
+  const word = typeof value === 'string' && depthSeriesValueFits(key, value);
+  if (typeof value !== 'string' || word || !number) return { value };
+  if (value.trim() === '') return null;
+  const numeric = Number(value);
+  return { value: Number.isFinite(numeric) ? numeric : value };
 };
 // A Linear drawing's Depth files, row by row (each record row holds its own).
 /** @param {DrawingState} drawing */
@@ -178,11 +242,10 @@ const linearDepthTrackCoverageLabelOf = (drawing, trackIndex) => {
   const total = drawing.linearSeqs.length;
   return tn(total, '{covered}/{count} record', '{covered}/{count} records', { covered });
 };
+// The series whose label a Depth row's label field shows and edits: the series the row names
+// (`depthSlotTrackIndex`), the first one for a row bound to none.
 /** @param {CircularTrackSlot | LinearTrackSlot | null | undefined} slot */
-export const normalizeDepthSlotTrackIndex = (slot) => {
-  const rawTrackIndex = Number(slot?.params?.track_index);
-  return Number.isInteger(rawTrackIndex) && rawTrackIndex >= 0 ? rawTrackIndex : 0;
-};
+export const normalizeDepthSlotTrackIndex = (slot) => depthSlotTrackIndex(slot) ?? 0;
 // A series' settings for an edit of the shown drawing, or null when the index
 // names no series of its mode: the edit is dropped and `depth_tracks` does not
 // grow (TK-03).
@@ -338,7 +401,7 @@ export const createDepthTrackPanels = ({ state, shownDrawingOfMode }) => {
     hasCircularDepthFiles, canShowDepthTrack, circularDepthTrackRows, linearDepthTrackRows, linearSourceDepthRows,
     linearSourceDepthSummary, depthTrackRows, linearDepthTrackCoverageLabel, linearDepthTrackIndexOptions,
     getDepthTrackLabel, depthSeriesDefaultName, depthSeriesName, getDepthTrackColor, getDepthTrackLegendLabelForSlot,
-    getCircularDepthFile
+    getCircularDepthFile, depthSeriesChoices, depthSeriesMenuValue
   };
 };
 
@@ -382,6 +445,22 @@ export const createDepthSeriesEdits = ({
       syncDepthTrackSlotLabelsForTrack(drawing, idx);
     });
   };
+  /**
+   * A series setting of the shown drawing's series `index`, from its control (`depthSeriesInputValue`). A setting
+   * set to its default is unset again, so the request leaves it out.
+   * @param {number} index @param {DepthSeriesField} field @param {unknown} value
+   */
+  const setDepthSeriesSetting = (index, field, value) => {
+    const sessionBusy = sessionOperationAvailability();
+    if (sessionBusy) return sessionBusy;
+    const config = depthTrackConfigForIndex(state.activeDrawing(), Math.max(0, Number(index) || 0));
+    const key = SERIES_SETTINGS.find(([name]) => name === field)?.[1];
+    if (!config || !key) return;
+    const input = depthSeriesInputValue(key, value, config[field]);
+    if (!input) return;
+    if (input.value === DEPTH_SERIES_DEFAULTS[key]) delete config[field];
+    else config[field] = input.value;
+  };
   /** @param {CircularTrackSlot | LinearTrackSlot | null | undefined} slot @param {unknown} value */
   const setDepthTrackLegendLabelForSlot = (slot, value) => {
     const sessionBusy = sessionOperationAvailability();
@@ -413,7 +492,7 @@ export const createDepthSeriesEdits = ({
     if (hasSource) delete slot.depth_binding_error;
     syncDepthTrackSlotLabelsForTrack(drawing, trackIndex);
   };
-  return { setDepthTrackColor, setDepthTrackLabel, setDepthTrackLegendLabelForSlot, syncDepthTrackSlotLabel };
+  return { setDepthTrackColor, setDepthTrackLabel, setDepthSeriesSetting, setDepthTrackLegendLabelForSlot, syncDepthTrackSlotLabel };
 };
 
 /**
@@ -547,13 +626,14 @@ export const createDepthFiles = ({
     source,
     index,
     null,
-    msg('Clear File Depth TSV'),
-    (apply) => runUndoable(msg('Clear File Depth TSV'), apply)
+    msg('Clear File numeric series'),
+    (apply) => runUndoable(msg('Clear File numeric series'), apply)
   );
-  const addCircularDepthTrack = () => shownAction('circular', (drawing) => {
+  // Add TSV; off on one circle, which draws no Depth track.
+  const addCircularDepthTrack = () => shownAction('circular', (drawing) => unlessOneCircle(drawing, 'depth', () => {
     ensureDepthTrackConfigCount(drawing, circularDepthTrackCount(drawing) + 1);
     retireLegendStylesOfUnnamedCaptions(drawing, () => changeCircularDepthSources(drawing, () => {}, { setsFile: false, series: 'added' }));
-  });
+  }));
   const addLinearDepthTrack = () => shownAction('linear', (drawing) => {
     const nextCount = linearDepthTrackUiCount(drawing) + 1;
     padLinearDepthRows(drawing, nextCount);

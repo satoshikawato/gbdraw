@@ -12,6 +12,7 @@ from gbdraw.exceptions import ValidationError
 from gbdraw.features.ids import make_linear_rendered_feature_id
 from gbdraw.features.objects import FeatureObject
 from gbdraw.layout.record_coordinates import RecordDisplayTransform
+from gbdraw.layout.record_transform import bind_record_transforms, spans_may_cross_origin
 from gbdraw.svg.ids import instance_svg_id
 from gbdraw.tracks.parsing import SlotView, slots_draw_features
 
@@ -21,7 +22,7 @@ from .models import (
     ResolvedAnnotationBundle,
     ResolvedRegionAnnotation,
 )
-from .resolve import annotation_midpoint, merge_annotation_segments
+from .resolve import annotation_midpoint, merge_annotation_segments, segments_cross_origin
 
 
 AUTO_FEATURE_UNDERLAY_KIND = "gbdraw:auto-feature-underlay"
@@ -43,6 +44,9 @@ def _collision_safe_id(preferred: str, occupied: set[str]) -> str:
 
 
 def _feature_segments(feature: FeatureObject) -> tuple[tuple[int, int], ...]:
+    """The region a feature covers: the union of its parts (``merge_annotation_segments``), as a region annotation
+    of the feature's segments (``envelope="segments"``) resolves it."""
+
     segments: list[tuple[int, int]] = []
     for part in getattr(feature, "coordinates", ()) or ():
         try:
@@ -52,18 +56,6 @@ def _feature_segments(feature: FeatureObject) -> tuple[tuple[int, int], ...]:
         if end > start:
             segments.append((start, end))
     return merge_annotation_segments(segments)
-
-
-def _underlay_display_parts(
-    feature: FeatureObject, transform: RecordDisplayTransform | None
-) -> RegionDisplayParts | None:
-    """The feature's blocks as the transform that projected them draws them, or ``None`` where nothing did."""
-
-    if feature.display_parts is None:
-        return None
-    if transform is None:
-        raise ValueError(f"Feature {feature.feature_id!r} has display parts but no transform projected them.")
-    return RegionDisplayParts.projected((part.fragment for part in feature.display_parts if part.kind == "block"), transform)
 
 
 def merge_feature_underlays(
@@ -76,9 +68,12 @@ def merge_feature_underlays(
     record_transforms: Sequence[RecordDisplayTransform | None],
 ) -> tuple[ResolvedAnnotationBundle, str | None]:
     """Append private resolved highlights without mutating the public bundle. ``record_transforms``, by record,
-    are those the records are drawn by, which projected the features' display parts (``None`` where nothing
-    projects them): an underlay's display parts carry what its transform says about the record's circle
-    (``RegionDisplayParts.projected``)."""
+    are those the records are drawn by (``None`` where the record is drawn by its unset transform).
+
+    An underlay shades the region its feature covers (``_feature_segments``), across the origin of a record whose
+    spans may cross it (``segments_cross_origin``), projected as every region annotation is
+    (``RegionDisplayParts.of_segments``): its mark draws it as one part where the drawing meets its pieces
+    (``mark_parts``), the same in every view."""
 
     if mode not in {"circular", "linear"}:
         raise ValidationError("Feature underlay mode must be 'circular' or 'linear'.")
@@ -102,7 +97,9 @@ def merge_feature_underlays(
     ):
         record_index = int(indices[local_index])
         record_length = len(record.seq)
-        transform = record_transforms[local_index]
+        transform_or_unset = record_transforms[local_index]
+        (transform,) = bind_record_transforms((record,), None if transform_or_unset is None else (transform_or_unset,))
+        may_cross_origin = spans_may_cross_origin(record, transform)
         stable_ids = [
             feature.feature_hash or str(feature.feature_id)
             for feature in features
@@ -111,6 +108,7 @@ def merge_feature_underlays(
             segments = _feature_segments(feature)
             if not segments:
                 continue
+            crosses_origin = segments_cross_origin(segments, record_length, is_circular=may_cross_origin)
             stable_id = stable_ids[feature_index]
             rendered_id = (
                 make_linear_rendered_feature_id(
@@ -139,8 +137,8 @@ def merge_feature_underlays(
                     set_id=set_id,
                     record_index=record_index,
                     segments=segments,
-                    display_parts=_underlay_display_parts(feature, transform),
-                    midpoint_bp=annotation_midpoint(segments, record_length, crosses_origin=False),
+                    display_parts=RegionDisplayParts.of_segments(segments, transform),
+                    midpoint_bp=annotation_midpoint(segments, record_length, crosses_origin=crosses_origin),
                     span_bp=sum(end - start for start, end in segments),
                     label="",
                     mark="highlight",
@@ -154,6 +152,7 @@ def merge_feature_underlays(
                         AUTO_FEATURE_RENDERED_ID: rendered_id,
                         AUTO_FEATURE_DOM_ID: dom_id,
                     },
+                    crosses_origin=crosses_origin,
                 )
             )
     if not resolved:

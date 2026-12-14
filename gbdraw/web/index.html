@@ -2915,26 +2915,29 @@
                             </div>
                         </details>
                         <details data-setting="depth-sources" class="rounded border border-slate-200 bg-white/70 p-2">
-                            <summary :aria-label="t('Depth TSV tracks')">
+                            <summary :aria-label="t('Numeric series tracks')">
                                 <i class="ph ph-chart-bar" aria-hidden="true"></i>
-                                {{ t('Depth TSV tracks') }}
+                                {{ t('Numeric series tracks') }}
                                 <setting-note setting="depth-sources"></setting-note>
-                                <help-tip :text="t('A tab-separated read-depth table drawn as a track. With several records, one file is used for the same series of every record; a loaded Session keeps each record\'s Depth TSV as saved, empty ones included.')"></help-tip>
+                                <help-tip :text="t('A table of values along the record drawn as a track: samtools depth output, a bedGraph, a BED file, or positions and values. With several records, one file is used for the same series of every record; a loaded Session keeps each record\'s file as saved, empty ones included.')"></help-tip>
                                 <span v-if="hasCircularDepthFiles" class="ms-auto text-[10px] font-semibold text-slate-500">{{ depthTrackCountLabel(files.c_depth) }}</span>
                             </summary>
                             <p v-if="circularRecordDiscoveryState.records.length > 1" class="ui-hint pt-1">{{ t('Each file is used for every record.') }}</p>
+                            <p v-if="oneCircleOmitted('depth')" class="ui-hint pt-1" data-one-circle-omitted="depth">{{ oneCircleOmitted('depth') }}</p>
                             <div v-if="!hasCircularDepthFiles" class="pt-1">
                                 <file-uploader
-                                    :label="t('Depth TSV')"
+                                    :label="t('Numeric series')"
                                     small
-                                    accept=".tsv,.tab,.txt,text/tab-separated-values,text/plain,text/*,.gz,application/gzip"
+                                    accept=".tsv,.tab,.txt,.bedgraph,.bdg,.bg,.bed,text/tab-separated-values,text/plain,text/*,.gz,application/gzip"
                                     :model-value="getCircularDepthFile(0)"
                                     @update:model-value="uploadCircularDepthFile(0, $event)" file-kind="depth"
+                                    :add-off="oneCircleAddRefusal('depth')"
                                 ></file-uploader>
                             </div>
                             <div v-else class="space-y-2 pt-1">
                                 <div class="rounded border border-slate-200 bg-white/80 p-2 space-y-2">
-                                    <div class="grid grid-cols-2 gap-y-1 gap-x-1">
+                                    <!-- The first column is as wide as its labels need, at least half when they need more, and the second takes the rest: in two equal columns "Shared Y-axis" broke at its hyphen and a long first-column word ran under the second column (OV-3885). -->
+                                    <div class="grid grid-cols-[fit-content(50%)_minmax(0,1fr)] gap-y-1 gap-x-1">
                                         <div class="flex items-center text-xs">
                                             <label class="option-label flex items-center gap-2 text-xs text-slate-700 cursor-pointer select-none">
                                                 <input type="checkbox" v-model="adv.depth_normalize" aria-describedby="help-circular-log-scale" class="form-checkbox" :disabled="!semanticMutationAvailable">
@@ -2989,18 +2992,18 @@
                                         <div>
                                             <span class="input-label text-[10px]">{{ t('Depth Min') }} <help-tip id="help-circular-depth-min" :text="t('Minimum depth for clipping and normalization. Leave blank for auto.')"></help-tip></span>
                                             <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
-                                                <input type="number" min="0" step="1" v-model.number="adv.depth_min" v-blank-null :aria-label="t('Depth Min')" aria-describedby="help-circular-depth-min" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('depthMin')">
+                                                <input type="number" step="any" v-model.number="adv.depth_min" v-blank-null :aria-label="t('Depth Min')" aria-describedby="help-circular-depth-min" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('depthMin')">
                                             </span>
                                         </div>
                                         <div>
                                             <span class="input-label text-[10px]">{{ t('Depth Max') }} <help-tip id="help-circular-depth-max" :text="t('Maximum depth for clipping and normalization. Leave blank for auto.')"></help-tip></span>
                                             <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
-                                                <input type="number" min="0" step="1" v-model.number="adv.depth_max" v-blank-null :aria-label="t('Depth Max')" aria-describedby="help-circular-depth-max" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('depthMax')">
+                                                <input type="number" step="any" v-model.number="adv.depth_max" v-blank-null :aria-label="t('Depth Max')" aria-describedby="help-circular-depth-max" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('depthMax')">
                                             </span>
                                         </div>
                                     </div>
                                     <div>
-                                        <span class="input-label text-[10px]">{{ t('Depth Width') }} <help-tip id="help-circular-depth-width" :text="t('Depth track width in px.')"></help-tip></span>
+                                        <span class="input-label text-[10px]">{{ t('Depth Width') }} <help-tip id="help-circular-depth-width" :text="t('Depth track width in {unit}.', { unit: SVG_SIZE_UNIT })"></help-tip></span>
                                         <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
                                             <input type="number" min="0.01" step="0.5" v-model.number="adv.depth_width_circular" v-blank-null :disabled="!semanticMutationAvailable || (adv.circular_track_slots_enabled)" :title="adv.circular_track_slots_enabled ? t('Custom stack geometry is active. Use each Depth row width, or Reset to copy this value into the stack.') : ''" :aria-label="t('Depth Width')" aria-describedby="help-circular-depth-width" class="form-input form-input-compact auto-value-input" v-hint-width :placeholder="autoValueText('circularDepthWidth')">
                                         </span>
@@ -3059,17 +3062,77 @@
                                                 </span>
                                             </div>
                                         </div>
+                                        <div class="grid grid-cols-2 gap-1.5 items-start">
+                                            <div class="min-w-0">
+                                                <span class="input-label text-[10px]">{{ t('Format') }} <help-tip :id="`help-circular-depth-format-${track.index}`" :text="t('How this series\' file is read. Auto reads a file named .bed or .bed.gz as BED and tells samtools depth, bedGraph, and position and value files apart by their columns. Choose BED for a BED file named otherwise, and samtools depth for a samtools depth file of several samples (its first sample is drawn).')"></help-tip></span>
+                                                <select :value="track.series.format" @change="setDepthSeriesSetting(track.index, 'format', $event.target.value)" :aria-label="track.index === 0 ? t('Depth format') : t('Depth {n} format', { n: track.index + 1 })" :aria-describedby="`help-circular-depth-format-${track.index}`" class="form-input form-input-compact min-w-0" :disabled="!semanticMutationAvailable">
+                                                    <option v-for="choice in depthSeriesChoices('format')" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
+                                                </select>
+                                            </div>
+                                            <div class="min-w-0">
+                                                <span class="input-label text-[10px]">{{ t('Style') }} <help-tip :id="`help-circular-depth-style-${track.index}`" :text="t('Area fills the series between its baseline and its values; Line draws its values as a line.')"></help-tip></span>
+                                                <select :value="track.series.style" @change="setDepthSeriesSetting(track.index, 'style', $event.target.value)" :aria-label="track.index === 0 ? t('Depth style') : t('Depth {n} style', { n: track.index + 1 })" :aria-describedby="`help-circular-depth-style-${track.index}`" class="form-input form-input-compact min-w-0" :disabled="!semanticMutationAvailable">
+                                                    <option v-for="choice in depthSeriesChoices('style')" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
+                                                </select>
+                                            </div>
+                                        </div>
+                                        <div class="grid grid-cols-2 gap-1.5 items-start">
+                                            <div class="min-w-0">
+                                                <span class="input-label text-[10px]">{{ t('Window value') }} <help-tip :id="`help-circular-depth-agg-${track.index}`" :text="t('The value drawn for each window: the mean of its bases, the largest base value, or the sum of its values.')"></help-tip></span>
+                                                <select :value="track.series.agg" @change="setDepthSeriesSetting(track.index, 'agg', $event.target.value)" :aria-label="track.index === 0 ? t('Depth window value') : t('Depth {n} window value', { n: track.index + 1 })" :aria-describedby="`help-circular-depth-agg-${track.index}`" class="form-input form-input-compact min-w-0" :disabled="!semanticMutationAvailable">
+                                                    <option v-for="choice in depthSeriesChoices('agg')" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
+                                                </select>
+                                            </div>
+                                            <div class="min-w-0">
+                                                <span class="input-label text-[10px]">{{ t('Baseline') }} <help-tip :id="`help-circular-depth-baseline-${track.index}`" :text="t('The value the series is drawn from. Auto: 0, or the bottom of a range above 0. Mean: the series mean. Value: the number you enter.')"></help-tip></span>
+                                                <select :value="depthSeriesMenuValue(track.series.baseline)" @change="setDepthSeriesSetting(track.index, 'baseline', $event.target.value)" :aria-label="track.index === 0 ? t('Depth baseline') : t('Depth {n} baseline', { n: track.index + 1 })" :aria-describedby="`help-circular-depth-baseline-${track.index}`" class="form-input form-input-compact min-w-0" :disabled="!semanticMutationAvailable">
+                                                    <option v-for="choice in depthSeriesChoices('baseline')" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
+                                                </select>
+                                                <input v-if="typeof track.series.baseline === 'number'" type="number" step="any" v-committed-value="track.series.baseline" @change="setDepthSeriesSetting(track.index, 'baseline', $event.target.value)" :aria-label="track.index === 0 ? t('Depth baseline value') : t('Depth {n} baseline value', { n: track.index + 1 })" :aria-describedby="`help-circular-depth-baseline-${track.index}`" class="form-input form-input-compact mt-1" :disabled="!semanticMutationAvailable">
+                                            </div>
+                                        </div>
+                                        <div class="grid grid-cols-2 gap-1.5 items-start">
+                                            <div class="min-w-0">
+                                                <span class="input-label text-[10px]">{{ t('Min') }} <help-tip :id="`help-circular-depth-min-${track.index}`" :text="t('Bottom of this series\' value range. Shared: Depth Min, which every series without its own takes. Auto: this series\' smallest value (0 when none is below 0). Value: the number you enter.')"></help-tip></span>
+                                                <select :value="depthSeriesMenuValue(track.series.min_value)" @change="setDepthSeriesSetting(track.index, 'min_value', $event.target.value)" :aria-label="track.index === 0 ? t('Depth series min') : t('Depth {n} series min', { n: track.index + 1 })" :aria-describedby="`help-circular-depth-min-${track.index}`" class="form-input form-input-compact min-w-0" :disabled="!semanticMutationAvailable">
+                                                    <option v-for="choice in depthSeriesChoices('minValue')" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
+                                                </select>
+                                                <input v-if="typeof track.series.min_value === 'number'" type="number" step="any" v-committed-value="track.series.min_value" @change="setDepthSeriesSetting(track.index, 'min_value', $event.target.value)" :aria-label="track.index === 0 ? t('Depth series min value') : t('Depth {n} series min value', { n: track.index + 1 })" :aria-describedby="`help-circular-depth-min-${track.index}`" class="form-input form-input-compact mt-1" :disabled="!semanticMutationAvailable">
+                                            </div>
+                                            <div class="min-w-0">
+                                                <span class="input-label text-[10px]">{{ t('Max') }} <help-tip :id="`help-circular-depth-max-${track.index}`" :text="t('Top of this series\' value range. Shared: Depth Max, which every series without its own takes. Auto: this series\' largest value (0 when none is above 0). Value: the number you enter.')"></help-tip></span>
+                                                <select :value="depthSeriesMenuValue(track.series.max_value)" @change="setDepthSeriesSetting(track.index, 'max_value', $event.target.value)" :aria-label="track.index === 0 ? t('Depth series max') : t('Depth {n} series max', { n: track.index + 1 })" :aria-describedby="`help-circular-depth-max-${track.index}`" class="form-input form-input-compact min-w-0" :disabled="!semanticMutationAvailable">
+                                                    <option v-for="choice in depthSeriesChoices('maxValue')" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
+                                                </select>
+                                                <input v-if="typeof track.series.max_value === 'number'" type="number" step="any" v-committed-value="track.series.max_value" @change="setDepthSeriesSetting(track.index, 'max_value', $event.target.value)" :aria-label="track.index === 0 ? t('Depth series max value') : t('Depth {n} series max value', { n: track.index + 1 })" :aria-describedby="`help-circular-depth-max-${track.index}`" class="form-input form-input-compact mt-1" :disabled="!semanticMutationAvailable">
+                                            </div>
+                                        </div>
+                                        <div class="grid grid-cols-2 gap-1.5 items-start">
+                                            <div class="min-w-0">
+                                                <span class="input-label text-[10px]">{{ t('Negative color') }} <help-tip :id="`help-circular-depth-negative-color-${track.index}`" :text="t('Color of the series below its baseline. Default: the series color.')"></help-tip></span>
+                                                <div class="flex items-center gap-1">
+                                                    <input type="color" v-committed-value="track.series.negative_color || getDepthTrackColor(track.index)" @input="setDepthSeriesSetting(track.index, 'negative_color', $event.target.value)" :aria-label="track.index === 0 ? t('Depth negative color') : t('Depth {n} negative color', { n: track.index + 1 })" :aria-describedby="`help-circular-depth-negative-color-${track.index}`" class="h-6 w-8 shrink-0 p-0 border rounded" :disabled="!semanticMutationAvailable">
+                                                    <span class="min-w-0 flex-1 truncate text-[9px] text-slate-500">{{ track.series.negative_color ? t('Custom') : t('Default') }}</span>
+                                                    <button type="button" @click="setDepthSeriesSetting(track.index, 'negative_color', null)" :aria-label="track.index === 0 ? t('Use the series color below the Depth baseline') : t('Use the series color below the Depth {n} baseline', { n: track.index + 1 })" :title="t('Use the series color')" class="btn btn-secondary h-6 w-6 shrink-0 p-0 text-[10px]" :disabled="!semanticMutationAvailable || !track.series.negative_color"><i class="ph ph-x" aria-hidden="true"></i></button>
+                                                </div>
+                                            </div>
+                                            <div class="min-w-0">
+                                                <span class="input-label text-[10px]">{{ t('Unit') }} <help-tip :id="`help-circular-depth-unit-${track.index}`" :text="t('Text after each axis number, such as x for coverage. Leave blank for none.')"></help-tip></span>
+                                                <input type="text" v-committed-value="track.series.unit" @change="setDepthSeriesSetting(track.index, 'unit', $event.target.value)" :aria-label="track.index === 0 ? t('Depth unit') : t('Depth {n} unit', { n: track.index + 1 })" :aria-describedby="`help-circular-depth-unit-${track.index}`" class="form-input form-input-compact" :disabled="!semanticMutationAvailable">
+                                            </div>
+                                        </div>
                                     </div>
                                     <file-uploader
-                                        :label="t('Depth TSV')"
+                                        :label="t('Numeric series')"
                                         small
-                                        accept=".tsv,.tab,.txt,text/tab-separated-values,text/plain,text/*,.gz,application/gzip"
+                                        accept=".tsv,.tab,.txt,.bedgraph,.bdg,.bg,.bed,text/tab-separated-values,text/plain,text/*,.gz,application/gzip"
                                         :model-value="getCircularDepthFile(track.index)"
                                         @update:model-value="uploadCircularDepthFile(track.index, $event)" file-kind="depth"
+                                        :add-off="oneCircleAddRefusal('depth')"
                                     ></file-uploader>
                                 </div>
-                                <button type="button" @click="addCircularDepthTrack" class="btn btn-secondary text-xs w-full" :disabled="!semanticMutationAvailable">
-                                    <i class="ph ph-plus" aria-hidden="true"></i> {{ t('Add TSV') }}
+                                <button type="button" @click="addCircularDepthTrack" class="btn btn-secondary text-xs w-full" :disabled="!semanticMutationAvailable || Boolean(oneCircleAddRefusal('depth'))">
+                                    <i class="ph ph-plus" aria-hidden="true"></i> {{ t('Add numeric series') }}
                                 </button>
                             </div>
                         </details>
@@ -3219,14 +3282,14 @@
                                             {{ t('Some records use different files or have no depth track. Choosing a file applies it to every record in this File.') }}
                                         </p>
                                         <file-uploader
-                                            :label="t('Depth TSV')"
+                                            :label="t('Numeric series')"
                                             small
-                                            accept=".tsv,.tab,.txt,text/tab-separated-values,text/plain,text/*,.gz,application/gzip"
+                                            accept=".tsv,.tab,.txt,.bedgraph,.bdg,.bg,.bed,text/tab-separated-values,text/plain,text/*,.gz,application/gzip"
                                             :model-value="track.status.file"
                                             @update:model-value="uploadLinearSourceDepthFile(source, track.index, $event)" file-kind="depth"
                                             :data-input-aria-label="sourceIndex === 0 && track.index === 0
-                                                ? t('Depth TSV')
-                                                : t('Depth TSV for file {file}, series {series}', { file: sourceIndex + 1, series: track.index + 1 })"
+                                                ? t('Numeric series')
+                                                : t('Numeric series {series} for file {file}', { file: sourceIndex + 1, series: track.index + 1 })"
                                             :test-id="`linear-source-depth-${sourceIndex + 1}-${track.index + 1}`"
                                         ></file-uploader>
                                         <button
@@ -3242,10 +3305,10 @@
                                     <button
                                         type="button"
                                         @click="addLinearDepthTrack()"
-                                        :aria-label="t('Add Depth TSV series to all files (file {n})', { n: sourceIndex + 1 })"
+                                        :aria-label="t('Add numeric series to all files (file {n})', { n: sourceIndex + 1 })"
                                         class="btn btn-secondary min-w-0 w-full text-xs"
                                      :disabled="!semanticMutationAvailable">
-                                        <i class="ph ph-plus" aria-hidden="true"></i> {{ t('Add Depth TSV series') }}
+                                        <i class="ph ph-plus" aria-hidden="true"></i> {{ t('Add numeric series') }}
                                     </button>
                                 </div>
                             </details>
@@ -3321,9 +3384,9 @@
                                     <record-display-control v-for="row in recordDisplayControls.rowsFor(seq.uid)" :key="row.key" :row="row" :controller="recordDisplayControls"></record-display-control>
 
                             <details v-if="source.records.length > 1" data-setting="depth-sources" class="rounded border border-slate-200 bg-white/70 p-2">
-                                <summary :aria-label="t('Per-record Depth TSV')">
+                                <summary :aria-label="t('Per-record numeric series')">
                                     <i class="ph ph-chart-bar" aria-hidden="true"></i>
-                                    {{ t('Per-record Depth TSV') }}
+                                    {{ t('Per-record numeric series') }}
                                     <setting-note setting="depth-sources"></setting-note>
                                     <span v-if="hasLinearDepthFiles(seq)" class="ms-auto text-[10px] font-semibold text-slate-500">{{ depthTrackCountLabel(seq.depth) }}</span>
                                 </summary>
@@ -3331,12 +3394,12 @@
                                     <div class="space-y-1.5">
                                         <div v-for="track in linearDepthTrackRows()" :key="`${seq.uid}-depth-${track.key}`" class="rounded border border-slate-200 bg-slate-50 p-2 space-y-1">
                                             <file-uploader
-                                                :label="t('Depth TSV · series {n}', { n: track.index + 1 })"
+                                                :label="t('Numeric series {n}', { n: track.index + 1 })"
                                                 small
-                                                accept=".tsv,.tab,.txt,text/tab-separated-values,text/plain,text/*,.gz,application/gzip"
+                                                accept=".tsv,.tab,.txt,.bedgraph,.bdg,.bg,.bed,text/tab-separated-values,text/plain,text/*,.gz,application/gzip"
                                                 :model-value="getLinearDepthFile(seq, track.index)"
                                                 @update:model-value="uploadLinearDepthFile(seq, track.index, $event)" file-kind="depth"
-                                                :data-input-aria-label="t('Depth TSV · series {series} for sequence {sequence}', { sequence: idx + 1, series: track.index + 1 })"
+                                                :data-input-aria-label="t('Numeric series {series} for sequence {sequence}', { sequence: idx + 1, series: track.index + 1 })"
                                             ></file-uploader>
                                         </div>
                                     </div>
@@ -3463,7 +3526,8 @@
                             <p class="ui-hint pt-1">{{ t('These settings are shared by the same numbered series across every File and record.') }}</p>
                             <div class="space-y-2 pt-2">
                                 <div class="rounded border border-slate-200 bg-white/80 p-2 space-y-2">
-                                    <div class="grid grid-cols-2 gap-y-1 gap-x-1">
+                                    <!-- The first column is as wide as its labels need, at least half when they need more, and the second takes the rest: in two equal columns "Shared Y-axis" broke at its hyphen and a long first-column word ran under the second column (OV-3885). -->
+                                    <div class="grid grid-cols-[fit-content(50%)_minmax(0,1fr)] gap-y-1 gap-x-1">
                                         <div class="flex items-center text-xs">
                                             <label class="option-label flex items-center gap-2 text-xs text-slate-700 cursor-pointer select-none">
                                                 <input type="checkbox" v-model="adv.depth_normalize" aria-describedby="help-linear-log-scale" class="form-checkbox" :disabled="!semanticMutationAvailable">
@@ -3518,13 +3582,13 @@
                                         <div>
                                             <span class="input-label text-[10px]">{{ t('Depth Min') }} <help-tip id="help-linear-depth-min" :text="t('Minimum depth for clipping and normalization. Leave blank for auto.')"></help-tip></span>
                                             <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
-                                                <input type="number" min="0" step="1" v-model.number="adv.depth_min" v-blank-null :aria-label="t('Depth Min')" aria-describedby="help-linear-depth-min" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('depthMin')">
+                                                <input type="number" step="any" v-model.number="adv.depth_min" v-blank-null :aria-label="t('Depth Min')" aria-describedby="help-linear-depth-min" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('depthMin')">
                                             </span>
                                         </div>
                                         <div>
                                             <span class="input-label text-[10px]">{{ t('Depth Max') }} <help-tip id="help-linear-depth-max" :text="t('Maximum depth for clipping and normalization. Leave blank for auto.')"></help-tip></span>
                                             <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
-                                                <input type="number" min="0" step="1" v-model.number="adv.depth_max" v-blank-null :aria-label="t('Depth Max')" aria-describedby="help-linear-depth-max" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('depthMax')">
+                                                <input type="number" step="any" v-model.number="adv.depth_max" v-blank-null :aria-label="t('Depth Max')" aria-describedby="help-linear-depth-max" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('depthMax')">
                                             </span>
                                         </div>
                                     </div>
@@ -3545,7 +3609,7 @@
                                             <i class="ph ph-trash" aria-hidden="true"></i> {{ t('Remove series') }}
                                         </button>
                                     </div>
-                                    <div class="grid grid-cols-[1fr_64px_44px] gap-1.5 items-end">
+                                    <div class="grid grid-cols-[1fr_84px_44px] gap-1.5 items-end">
                                         <div>
                                             <span class="input-label text-[10px]">{{ t('Legend title') }} <help-tip :id="`help-linear-depth-legend-title-${track.index}`" :text="t('Name of this Depth series in the legend. The legend label field of every Depth row that draws this series edits the same name. Leave blank for the default name: Depth, or Depth N when there are several series.')"></help-tip></span>
                                             <input
@@ -3560,7 +3624,7 @@
                                             >
                                         </div>
                                         <div>
-                                            <span class="input-label text-[10px]">{{ t('Height') }} <help-tip :id="`help-linear-depth-height-${track.index}`" :text="t('Height of this linear depth coverage track in px. Leave blank for auto.')"></help-tip></span>
+                                            <span class="input-label text-[10px]">{{ t('Height') }} <help-tip :id="`help-linear-depth-height-${track.index}`" :text="t('Height of this linear depth coverage track in {unit}. Leave blank for auto.', { unit: SVG_SIZE_UNIT })"></help-tip></span>
                                             <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
                                                 <input
                                                     :aria-label="track.index === 0 ? t('Depth height') : t('Depth {n} height', { n: track.index + 1 })"
@@ -3604,6 +3668,65 @@
                                                 <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
                                                     <input type="number" min="0.01" step="0.5" v-model.number="track.config.tick_font_size" v-blank-null :aria-label="track.index === 0 ? t('Depth tick font size') : t('Depth {n} tick font size', { n: track.index + 1 })" :aria-describedby="`help-linear-depth-tick-font-${track.index}`" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('depthTickFont', track)">
                                                 </span>
+                                            </div>
+                                        </div>
+                                        <div class="grid grid-cols-2 gap-1.5 items-start">
+                                            <div class="min-w-0">
+                                                <span class="input-label text-[10px]">{{ t('Format') }} <help-tip :id="`help-linear-depth-format-${track.index}`" :text="t('How this series\' file is read. Auto reads a file named .bed or .bed.gz as BED and tells samtools depth, bedGraph, and position and value files apart by their columns. Choose BED for a BED file named otherwise, and samtools depth for a samtools depth file of several samples (its first sample is drawn).')"></help-tip></span>
+                                                <select :value="track.series.format" @change="setDepthSeriesSetting(track.index, 'format', $event.target.value)" :aria-label="track.index === 0 ? t('Depth format') : t('Depth {n} format', { n: track.index + 1 })" :aria-describedby="`help-linear-depth-format-${track.index}`" class="form-input form-input-compact min-w-0" :disabled="!semanticMutationAvailable">
+                                                    <option v-for="choice in depthSeriesChoices('format')" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
+                                                </select>
+                                            </div>
+                                            <div class="min-w-0">
+                                                <span class="input-label text-[10px]">{{ t('Style') }} <help-tip :id="`help-linear-depth-style-${track.index}`" :text="t('Area fills the series between its baseline and its values; Line draws its values as a line.')"></help-tip></span>
+                                                <select :value="track.series.style" @change="setDepthSeriesSetting(track.index, 'style', $event.target.value)" :aria-label="track.index === 0 ? t('Depth style') : t('Depth {n} style', { n: track.index + 1 })" :aria-describedby="`help-linear-depth-style-${track.index}`" class="form-input form-input-compact min-w-0" :disabled="!semanticMutationAvailable">
+                                                    <option v-for="choice in depthSeriesChoices('style')" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
+                                                </select>
+                                            </div>
+                                        </div>
+                                        <div class="grid grid-cols-2 gap-1.5 items-start">
+                                            <div class="min-w-0">
+                                                <span class="input-label text-[10px]">{{ t('Window value') }} <help-tip :id="`help-linear-depth-agg-${track.index}`" :text="t('The value drawn for each window: the mean of its bases, the largest base value, or the sum of its values.')"></help-tip></span>
+                                                <select :value="track.series.agg" @change="setDepthSeriesSetting(track.index, 'agg', $event.target.value)" :aria-label="track.index === 0 ? t('Depth window value') : t('Depth {n} window value', { n: track.index + 1 })" :aria-describedby="`help-linear-depth-agg-${track.index}`" class="form-input form-input-compact min-w-0" :disabled="!semanticMutationAvailable">
+                                                    <option v-for="choice in depthSeriesChoices('agg')" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
+                                                </select>
+                                            </div>
+                                            <div class="min-w-0">
+                                                <span class="input-label text-[10px]">{{ t('Baseline') }} <help-tip :id="`help-linear-depth-baseline-${track.index}`" :text="t('The value the series is drawn from. Auto: 0, or the bottom of a range above 0. Mean: the series mean. Value: the number you enter.')"></help-tip></span>
+                                                <select :value="depthSeriesMenuValue(track.series.baseline)" @change="setDepthSeriesSetting(track.index, 'baseline', $event.target.value)" :aria-label="track.index === 0 ? t('Depth baseline') : t('Depth {n} baseline', { n: track.index + 1 })" :aria-describedby="`help-linear-depth-baseline-${track.index}`" class="form-input form-input-compact min-w-0" :disabled="!semanticMutationAvailable">
+                                                    <option v-for="choice in depthSeriesChoices('baseline')" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
+                                                </select>
+                                                <input v-if="typeof track.series.baseline === 'number'" type="number" step="any" v-committed-value="track.series.baseline" @change="setDepthSeriesSetting(track.index, 'baseline', $event.target.value)" :aria-label="track.index === 0 ? t('Depth baseline value') : t('Depth {n} baseline value', { n: track.index + 1 })" :aria-describedby="`help-linear-depth-baseline-${track.index}`" class="form-input form-input-compact mt-1" :disabled="!semanticMutationAvailable">
+                                            </div>
+                                        </div>
+                                        <div class="grid grid-cols-2 gap-1.5 items-start">
+                                            <div class="min-w-0">
+                                                <span class="input-label text-[10px]">{{ t('Min') }} <help-tip :id="`help-linear-depth-min-${track.index}`" :text="t('Bottom of this series\' value range. Shared: Depth Min, which every series without its own takes. Auto: this series\' smallest value (0 when none is below 0). Value: the number you enter.')"></help-tip></span>
+                                                <select :value="depthSeriesMenuValue(track.series.min_value)" @change="setDepthSeriesSetting(track.index, 'min_value', $event.target.value)" :aria-label="track.index === 0 ? t('Depth series min') : t('Depth {n} series min', { n: track.index + 1 })" :aria-describedby="`help-linear-depth-min-${track.index}`" class="form-input form-input-compact min-w-0" :disabled="!semanticMutationAvailable">
+                                                    <option v-for="choice in depthSeriesChoices('minValue')" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
+                                                </select>
+                                                <input v-if="typeof track.series.min_value === 'number'" type="number" step="any" v-committed-value="track.series.min_value" @change="setDepthSeriesSetting(track.index, 'min_value', $event.target.value)" :aria-label="track.index === 0 ? t('Depth series min value') : t('Depth {n} series min value', { n: track.index + 1 })" :aria-describedby="`help-linear-depth-min-${track.index}`" class="form-input form-input-compact mt-1" :disabled="!semanticMutationAvailable">
+                                            </div>
+                                            <div class="min-w-0">
+                                                <span class="input-label text-[10px]">{{ t('Max') }} <help-tip :id="`help-linear-depth-max-${track.index}`" :text="t('Top of this series\' value range. Shared: Depth Max, which every series without its own takes. Auto: this series\' largest value (0 when none is above 0). Value: the number you enter.')"></help-tip></span>
+                                                <select :value="depthSeriesMenuValue(track.series.max_value)" @change="setDepthSeriesSetting(track.index, 'max_value', $event.target.value)" :aria-label="track.index === 0 ? t('Depth series max') : t('Depth {n} series max', { n: track.index + 1 })" :aria-describedby="`help-linear-depth-max-${track.index}`" class="form-input form-input-compact min-w-0" :disabled="!semanticMutationAvailable">
+                                                    <option v-for="choice in depthSeriesChoices('maxValue')" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
+                                                </select>
+                                                <input v-if="typeof track.series.max_value === 'number'" type="number" step="any" v-committed-value="track.series.max_value" @change="setDepthSeriesSetting(track.index, 'max_value', $event.target.value)" :aria-label="track.index === 0 ? t('Depth series max value') : t('Depth {n} series max value', { n: track.index + 1 })" :aria-describedby="`help-linear-depth-max-${track.index}`" class="form-input form-input-compact mt-1" :disabled="!semanticMutationAvailable">
+                                            </div>
+                                        </div>
+                                        <div class="grid grid-cols-2 gap-1.5 items-start">
+                                            <div class="min-w-0">
+                                                <span class="input-label text-[10px]">{{ t('Negative color') }} <help-tip :id="`help-linear-depth-negative-color-${track.index}`" :text="t('Color of the series below its baseline. Default: the series color.')"></help-tip></span>
+                                                <div class="flex items-center gap-1">
+                                                    <input type="color" v-committed-value="track.series.negative_color || getDepthTrackColor(track.index)" @input="setDepthSeriesSetting(track.index, 'negative_color', $event.target.value)" :aria-label="track.index === 0 ? t('Depth negative color') : t('Depth {n} negative color', { n: track.index + 1 })" :aria-describedby="`help-linear-depth-negative-color-${track.index}`" class="h-6 w-8 shrink-0 p-0 border rounded" :disabled="!semanticMutationAvailable">
+                                                    <span class="min-w-0 flex-1 truncate text-[9px] text-slate-500">{{ track.series.negative_color ? t('Custom') : t('Default') }}</span>
+                                                    <button type="button" @click="setDepthSeriesSetting(track.index, 'negative_color', null)" :aria-label="track.index === 0 ? t('Use the series color below the Depth baseline') : t('Use the series color below the Depth {n} baseline', { n: track.index + 1 })" :title="t('Use the series color')" class="btn btn-secondary h-6 w-6 shrink-0 p-0 text-[10px]" :disabled="!semanticMutationAvailable || !track.series.negative_color"><i class="ph ph-x" aria-hidden="true"></i></button>
+                                                </div>
+                                            </div>
+                                            <div class="min-w-0">
+                                                <span class="input-label text-[10px]">{{ t('Unit') }} <help-tip :id="`help-linear-depth-unit-${track.index}`" :text="t('Text after each axis number, such as x for coverage. Leave blank for none.')"></help-tip></span>
+                                                <input type="text" v-committed-value="track.series.unit" @change="setDepthSeriesSetting(track.index, 'unit', $event.target.value)" :aria-label="track.index === 0 ? t('Depth unit') : t('Depth {n} unit', { n: track.index + 1 })" :aria-describedby="`help-linear-depth-unit-${track.index}`" class="form-input form-input-compact" :disabled="!semanticMutationAvailable">
                                             </div>
                                         </div>
                                     </div>
@@ -4111,7 +4234,7 @@
                                         </div>
                                     </template>
                                     <div>
-                                        <span class="linear-primary-label block">{{ t('Record gap (px)') }} <help-tip id="help-linear-record-gap" :text="t('Gap between the records of one row. Blank (Auto): {gap} px, narrowed in a row whose gaps would take more than {share}% of its width. A gap you type is kept; when a row cannot hold it, Generate stops and draws nothing.', { gap: numberText(DEFAULT_RECORD_GAP_PX), share: numberText(ROW_GAPS_MAX_SHARE * 100) })"></help-tip></span>
+                                        <span class="linear-primary-label block">{{ t('Record gap ({unit})', { unit: SVG_SIZE_UNIT }) }} <help-tip id="help-linear-record-gap" :text="t('Gap between the records of one row. Blank (Auto): {gap} {unit}, narrowed in a row whose gaps would take more than {share}% of its width. A gap you type is kept; when a row cannot hold it, Generate stops and draws nothing.', { gap: numberText(DEFAULT_RECORD_GAP_PX), unit: SVG_SIZE_UNIT, share: numberText(ROW_GAPS_MAX_SHARE * 100) })"></help-tip></span>
                                         <input type="number" min="0" step="1" v-model.number="linearRecordGap" v-blank-null :aria-label="t('Linear record gap')" aria-describedby="help-linear-record-gap" class="form-input mt-1 min-w-0 px-2 py-1.5 text-xs" :placeholder="t('Auto')" :disabled="!semanticMutationAvailable">
                                     </div>
                                 </div>
@@ -4192,16 +4315,18 @@
                         <summary :aria-label="t('Region Annotations')"><settings-section-title section="region-annotations"></settings-section-title> <setting-note setting="region-annotations"></setting-note> <help-tip :text="t('Highlights render automatically behind the feature track. Line, Bracket, and Band render in a separate annotation lane. Custom Track Slots can override this automatic placement.')"></help-tip></summary>
                         <div class="mt-2 space-y-2 pt-2 border-t border-slate-200">
                             <div class="flex flex-wrap gap-1">
-                                <button type="button" class="btn btn-secondary text-[10px] flex-auto px-2" @click="addAnnotationSet()" :disabled="!semanticMutationAvailable"><i class="ph ph-plus" aria-hidden="true"></i> {{ t('Add annotation set') }}</button>
-                                <button type="button" data-history-ignore class="btn btn-secondary text-[10px] flex-auto px-2" @click="$refs.annotationTsvInput.click()" :disabled="!semanticMutationAvailable"><i aria-hidden="true" class="ph ph-upload-simple"></i> {{ t('Import TSV') }}</button>
+                                <button type="button" class="btn btn-secondary text-[10px] flex-auto px-2" @click="addAnnotationSet()" :disabled="!semanticMutationAvailable || Boolean(annotationAddRefusal())"><i class="ph ph-plus" aria-hidden="true"></i> {{ t('Add annotation set') }}</button>
+                                <button type="button" data-history-ignore class="btn btn-secondary text-[10px] flex-auto px-2" @click="$refs.annotationTsvInput.click()" :disabled="!semanticMutationAvailable || Boolean(annotationAddRefusal())"><i aria-hidden="true" class="ph ph-upload-simple"></i> {{ t('Import TSV') }}</button>
                                 <input ref="annotationTsvInput" data-history-managed type="file" accept=".tsv,.tab,.txt,text/tab-separated-values,text/plain,.gz,application/gzip" class="hidden" @change="importAnnotationTableFile">
                                 <button type="button" data-history-ignore class="btn btn-secondary text-[10px] flex-auto px-2" @click="downloadAnnotationTable()" :disabled="!canDownloadAnnotationTable()"><i aria-hidden="true" class="ph ph-download-simple"></i> {{ t('Download TSV') }}</button>
                             </div>
+                            <p v-if="annotationAddRefusal()" class="ui-hint" data-annotation-add-reason>{{ annotationAddRefusal() }}</p>
+                            <p v-if="oneCircleOmitted('regions')" class="ui-hint" data-one-circle-omitted="regions">{{ oneCircleOmitted('regions') }}</p>
                             <p role="status" aria-live="polite" aria-atomic="true" class="text-[10px] text-slate-600 break-words">{{ annotationImportNotice }}</p>
                             <div v-for="(set, setIndex) in annotationSets" :key="set.id" class="rounded border border-slate-200 bg-white p-2 space-y-2">
                                 <div class="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-1">
                                     <input v-committed-value="set.id" @change="renameAnnotationSet(set, $event.target.value)" class="form-input px-1 py-0.5 text-[10px]" :aria-label="t('Annotation set id')" :disabled="!semanticMutationAvailable">
-                                    <button :aria-label="t('Duplicate set')" type="button" class="btn btn-secondary h-6 w-6 p-0 text-[10px]" @click="duplicateAnnotationSet(set)" :title="t('Duplicate set')" :disabled="!semanticMutationAvailable"><i class="ph ph-copy" aria-hidden="true"></i></button>
+                                    <button :aria-label="t('Duplicate set')" type="button" class="btn btn-secondary h-6 w-6 p-0 text-[10px]" @click="duplicateAnnotationSet(set)" :title="t('Duplicate set')" :disabled="!semanticMutationAvailable || Boolean(annotationAddRefusal())"><i class="ph ph-copy" aria-hidden="true"></i></button>
                                     <button :aria-label="t('Delete set')" type="button" class="btn btn-danger h-6 w-6 p-0 text-[10px]" @click="removeAnnotationSet(set)" :title="t('Delete set')" :disabled="!semanticMutationAvailable"><i class="ph ph-trash" aria-hidden="true"></i></button>
                                 </div>
                                 <input v-committed-value="set.legendLabel" @input="setAnnotationSetLegendLabel(set, $event.target.value)" :aria-label="t('Set legend label')" class="form-input px-1 py-0.5 text-[10px]" :placeholder="t('legend label')" :disabled="!semanticMutationAvailable">
@@ -4274,8 +4399,8 @@
                                     </details>
                                 </div>
                                 <div class="flex gap-1">
-                                    <button type="button" class="btn btn-secondary text-[10px] flex-1" @click="addCoordinateAnnotation(set)" :disabled="!semanticMutationAvailable"><i class="ph ph-plus" aria-hidden="true"></i> {{ t('Coordinates') }}</button>
-                                    <button type="button" class="btn btn-secondary text-[10px] flex-1" @click="addSelectedFeatureAnnotations(set)" :disabled="!semanticMutationAvailable || (selectedFeatureCount === 0)"><i class="ph ph-selection" aria-hidden="true"></i> {{ t('Selected features') }}</button>
+                                    <button type="button" class="btn btn-secondary text-[10px] flex-1" @click="addCoordinateAnnotation(set)" :disabled="!semanticMutationAvailable || Boolean(annotationAddRefusal())"><i class="ph ph-plus" aria-hidden="true"></i> {{ t('Coordinates') }}</button>
+                                    <button type="button" class="btn btn-secondary text-[10px] flex-1" @click="addSelectedFeatureAnnotations(set)" :disabled="!semanticMutationAvailable || (selectedFeatureCount === 0) || Boolean(annotationAddRefusal())"><i class="ph ph-selection" aria-hidden="true"></i> {{ t('Selected features') }}</button>
                                 </div>
                             </div>
                         </div>
@@ -4436,9 +4561,9 @@
                                 </div>
                                 <div class="grid grid-cols-2 gap-1.5">
                                     <label class="block"><span class="input-label text-[10px]">{{ t('Shortest (bp)') }}</span>
-                                        <input type="number" min="0" step="1" v-committed-value="track.query.minLength ?? ''" @change="setFeatureDensityTrackField(track.id, 'minLength', $event.target.value)" :aria-label="t('Track {id} shortest length', { id: track.id })" :placeholder="t('Any')" class="form-input form-input-compact" :disabled="!semanticMutationAvailable"></label>
+                                        <input type="number" min="0" step="1" v-committed-value="track.query.minLength ?? ''" @change="setFeatureDensityTrackField(track.id, 'minLength', $event.target.value)" :aria-label="t('Track {id} minimum feature length', { id: track.id })" :placeholder="t('Any')" class="form-input form-input-compact" :disabled="!semanticMutationAvailable"></label>
                                     <label class="block"><span class="input-label text-[10px]">{{ t('Longest (bp)') }}</span>
-                                        <input type="number" min="0" step="1" v-committed-value="track.query.maxLength ?? ''" @change="setFeatureDensityTrackField(track.id, 'maxLength', $event.target.value)" :aria-label="t('Track {id} longest length', { id: track.id })" :placeholder="t('Any')" class="form-input form-input-compact" :disabled="!semanticMutationAvailable"></label>
+                                        <input type="number" min="0" step="1" v-committed-value="track.query.maxLength ?? ''" @change="setFeatureDensityTrackField(track.id, 'maxLength', $event.target.value)" :aria-label="t('Track {id} maximum feature length', { id: track.id })" :placeholder="t('Any')" class="form-input form-input-compact" :disabled="!semanticMutationAvailable"></label>
                                 </div>
                                 <div class="grid grid-cols-2 gap-1.5">
                                     <label class="block"><span class="input-label text-[10px]">{{ t('Style') }}</span>
@@ -4468,6 +4593,13 @@
                                     <label class="block"><span class="input-label text-[10px]">{{ t('Legend name') }}</span>
                                         <input v-committed-value="track.caption ?? ''" @change="setFeatureDensityTrackField(track.id, 'caption', $event.target.value)" :aria-label="t('Track {id} Legend name', { id: track.id })" :placeholder="t('Auto')" class="form-input form-input-compact" :disabled="!semanticMutationAvailable"></label>
                                 </div>
+                                <div class="flex items-center text-xs">
+                                    <label class="option-label flex items-center gap-2 text-xs text-slate-700 cursor-pointer select-none">
+                                        <input type="checkbox" :checked="featureDensityTrackLeftOutWhenEmpty(track)" @change="setFeatureDensityTrackField(track.id, 'empty', $event.target.checked)" :aria-label="t('Track {id}: leave out when no feature matches', { id: track.id })" class="form-checkbox" :disabled="!semanticMutationAvailable">
+                                        <span>{{ t('Leave out when no feature matches') }}</span>
+                                    </label>
+                                    <help-tip :id="`help-feature-density-empty-${track.id}`" :text="t('Leave this track out of a figure in which no feature of the drawn records matches its query. When one drawn record has a match, the track is drawn on every record of the figure.')"></help-tip>
+                                </div>
                             </div>
                         </div>
                     </details>
@@ -4478,9 +4610,11 @@
                         <summary :aria-label="t('Pairwise Comparisons')"><settings-section-title section="pairwise-comparisons"></settings-section-title> <setting-note setting="pairwise-comparisons"></setting-note> <help-tip :text="t('Draw one circular pairwise comparison ring per uploaded BLAST outfmt 6/7 file or browser LOSATN/TLOSATX comparison sequence file (FASTA, GenBank, or DDBJ). Reverse BLAST coordinates are shown as reverse hits, not origin-spanning hits.')"></help-tip></summary>
                         <div class="mt-2 space-y-3 pt-2 border-t border-slate-200">
                             <div class="flex gap-4 text-sm font-bold">
-                                <label class="flex items-center gap-2 cursor-pointer hover:text-blue-600"><input type="radio" :checked="circularConservation.source === 'losat'" value="losat" @change="changeCircularConservationSource('losat')" class="text-blue-600" aria-describedby="pairwise-comparisons-run-reason" :disabled="Boolean(sessionOperationAvailability('not-during-run'))"> {{ t('Run LOSAT') }}</label>
+                                <label class="flex items-center gap-2 cursor-pointer hover:text-blue-600"><input type="radio" :checked="circularConservation.source === 'losat'" value="losat" @change="changeCircularConservationSource('losat')" class="text-blue-600" aria-describedby="pairwise-comparisons-run-reason" :disabled="Boolean(sessionOperationAvailability('not-during-run')) || Boolean(oneCircleAddRefusal('conservation'))"> {{ t('Run LOSAT') }}</label>
                                 <label class="flex items-center gap-2 cursor-pointer hover:text-blue-600"><input type="radio" :checked="circularConservation.source === 'upload'" value="upload" @change="changeCircularConservationSource('upload')" class="text-blue-600" aria-describedby="pairwise-comparisons-run-reason" :disabled="Boolean(sessionOperationAvailability('not-during-run'))"> {{ t('Upload BLAST TSV') }}</label>
                             </div>
+                            <p v-if="oneCircleAddRefusal('conservation')" class="ui-hint" data-one-circle-add-off="conservation">{{ oneCircleAddRefusal('conservation') }}</p>
+                            <p v-if="oneCircleOmitted('conservation')" class="ui-hint" data-one-circle-omitted="conservation">{{ oneCircleOmitted('conservation') }}</p>
                             <run-blocked-reason id="pairwise-comparisons-run-reason"></run-blocked-reason>
                             <div v-if="circularConservation.source === 'upload'" class="space-y-2">
                                 <file-uploader
@@ -4488,6 +4622,7 @@
                                     :model-value="files.c_conservation_blasts"
                                     @update:model-value="setCircularConservationUploadFiles" file-kind="comparison"
                                     :multiple="true"
+                                    :add-off="oneCircleAddRefusal('conservation')"
                                     accept=".tsv,.tab,.txt,.out,.blast,text/tab-separated-values,text/plain,text/*,.gz,application/gzip"
                                 ></file-uploader>
                                 <div>
@@ -4603,7 +4738,7 @@
                             <div v-if="circularConservation.source === 'losat' || circularConservationSeriesRows.length > 0" class="space-y-1">
                                 <span v-if="circularConservation.source === 'losat'" class="input-label mb-0 flex items-center">{{ t('Comparison sequence files') }} <help-tip :text="t('Add a comparison sequence file (FASTA, GenBank, or DDBJ) for each pairwise comparison ring; Add file on a ring adds more files of the same genome. Then set the ring name, color, and default order. Custom Track Slots can override the radial track order.')"></help-tip></span>
                                 <span v-else class="text-[9px] flex items-center">{{ t('Series') }} <help-tip :text="t('Set the ring name, color, and default order for each pairwise comparison source. Custom Track Slots can override the radial track order.')"></help-tip></span>
-                                <div v-for="row in circularConservationSeriesRows" :key="`conservation-series-${row.index}-${row.filename}`" class="grid grid-cols-[1.8rem_minmax(0,1fr)_auto] gap-1.5 items-center">
+                                <div v-for="row in circularConservationSeriesRows" :key="row.key" class="grid grid-cols-[1.8rem_minmax(0,1fr)_auto] gap-1.5 items-center">
                                     <input type="color" v-committed-value="row.color" @input="setCircularConservationRingColor(row.index, $event.target.value)" class="self-start h-7 w-7 p-0.5 rounded border border-slate-300 bg-white" :aria-label="t('Comparison ring color for {file}', { file: row.filename })" :disabled="!semanticMutationAvailable">
                                     <div class="min-w-0 space-y-0.5">
                                         <input type="text" v-model="circularConservation.series[row.index].label" @input="refreshCircularConservationSlots()" :aria-label="t('Comparison ring label {n}', { n: row.index + 1 })" :placeholder="row.defaultLabel" class="form-input px-1 py-0.5 text-xs" :disabled="!semanticMutationAvailable">
@@ -4618,8 +4753,8 @@
                                             <input type="file" multiple class="hidden"
                                                    accept=".fa,.fas,.fasta,.fna,.ffn,.gb,.gbk,.gbff,.genbank,.ddbj,.txt,text/plain,text/*,.gz,application/gzip"
                                                    :aria-label="t('Add file')"
-                                                   @change="addRingRowFiles(row.index, $event)" aria-describedby="pairwise-comparisons-run-reason" :disabled="Boolean(sessionOperationAvailability('not-during-run'))">
-                                            <button type="button" data-history-ignore data-ring-row-file-add class="btn btn-secondary h-5 px-1 text-[9px]" @click="$event.currentTarget.previousElementSibling.click()" aria-describedby="pairwise-comparisons-run-reason" :disabled="Boolean(sessionOperationAvailability('not-during-run'))"><i class="ph ph-plus" aria-hidden="true"></i> {{ t('Add file') }}</button>
+                                                   @change="addRingRowFiles(row.index, $event)" aria-describedby="pairwise-comparisons-run-reason" :disabled="Boolean(sessionOperationAvailability('not-during-run')) || Boolean(oneCircleAddRefusal('conservation'))">
+                                            <button type="button" data-history-ignore data-ring-row-file-add class="btn btn-secondary h-5 px-1 text-[9px]" @click="$event.currentTarget.previousElementSibling.click()" aria-describedby="pairwise-comparisons-run-reason" :disabled="Boolean(sessionOperationAvailability('not-during-run')) || Boolean(oneCircleAddRefusal('conservation'))"><i class="ph ph-plus" aria-hidden="true"></i> {{ t('Add file') }}</button>
                                         </div>
                                         <div v-if="circularConservation.source === 'losat' && circularConservation.losat_program === 'tblastx'" class="grid grid-cols-[minmax(0,1fr)_4.8rem] gap-1 items-center">
                                             <label class="text-[9px] text-slate-500 truncate">{{ t('Comparison gencode') }}</label>
@@ -4642,8 +4777,8 @@
                                     accept=".fa,.fas,.fasta,.fna,.ffn,.gb,.gbk,.gbff,.genbank,.ddbj,.txt,text/plain,text/*,.gz,application/gzip"
                                     @change="addCircularConservationComparisonFile"
                                     class="hidden"
-                                 aria-describedby="pairwise-comparisons-run-reason" :disabled="Boolean(sessionOperationAvailability('not-during-run'))">
-                                <button v-if="circularConservation.source === 'losat'" type="button" data-history-ignore class="btn btn-secondary text-xs w-full" @click="openCircularConservationComparisonFilePicker" aria-describedby="pairwise-comparisons-run-reason" :disabled="Boolean(sessionOperationAvailability('not-during-run'))">
+                                 aria-describedby="pairwise-comparisons-run-reason" :disabled="Boolean(sessionOperationAvailability('not-during-run')) || Boolean(oneCircleAddRefusal('conservation'))">
+                                <button v-if="circularConservation.source === 'losat'" type="button" data-history-ignore class="btn btn-secondary text-xs w-full" @click="openCircularConservationComparisonFilePicker" aria-describedby="pairwise-comparisons-run-reason" :disabled="Boolean(sessionOperationAvailability('not-during-run')) || Boolean(oneCircleAddRefusal('conservation'))">
                                     <i class="ph ph-plus" aria-hidden="true"></i> {{ t('Add comparison sequence') }}
                                 </button>
                             </div>
@@ -4818,7 +4953,7 @@
                                             <label
                                                 class="option-label flex items-center gap-2 text-xs select-none"
                                                 :class="depthToggleOptionClass"
-                                                :title="adv.linear_track_slots_enabled ? t('Simple mode only. Use Reset to rebuild the custom stack from this setting.') : (canShowDepthTrack ? '' : t('Upload a Depth TSV file to enable Show Depth.'))"
+                                                :title="adv.linear_track_slots_enabled ? t('Simple mode only. Use Reset to rebuild the custom stack from this setting.') : (canShowDepthTrack ? '' : t('Upload a numeric series file to enable Show Depth.'))"
                                             >
                                                 <input type="checkbox" :checked="form.show_depth" @change="setTrackShown('show_depth', $event.target.checked)" :disabled="!semanticMutationAvailable || (adv.linear_track_slots_enabled || !canShowDepthTrack)" aria-describedby="help-linear-show-depth" class="form-checkbox">
                                                 <span>{{ t('Show Depth') }}</span>
@@ -4874,7 +5009,7 @@
                                                 <div class="inline-flex min-w-0 items-center gap-1 font-semibold text-slate-600">
                                                     <i class="ph ph-stack" aria-hidden="true"></i>
                                                     <span class="truncate">{{ t('Linear track stack') }}</span>
-                                                    <help-tip :text="t('Rows before Axis render above it; rows after Axis render below it. A Depth slot selects one global series and does not control vertical order. A record without a Depth TSV for that series does not draw it, but its space in the stack stays reserved.')"></help-tip>
+                                                    <help-tip :text="t('Rows before Axis render above it; rows after Axis render below it. A Depth slot selects one global series and does not control vertical order. A record without a file for that series does not draw it, but its space in the stack stays reserved.')"></help-tip>
                                                 </div>
                                                 <span class="shrink-0 rounded border border-slate-200 bg-slate-50 px-1 py-0.5 text-[9px] leading-none text-slate-500">{{ linearTrackSlots().length }}</span>
                                             </div>
@@ -4883,6 +5018,10 @@
                                                 :key="entry.kind === 'axis' ? 'linear-axis-row' : linearTrackSlotEditorKey(entry.slot)"
                                                 :data-capture="entry.kind === 'axis' ? 'linear-track-axis-row' : `linear-track-slot-${entry.slot.id}`"
                                                 role="group"
+                                                @input.capture="linearTrackRowGroupEvent($event)"
+                                                @change.capture="linearTrackRowGroupEvent($event)"
+                                                @change="linearTrackRowGroupEvent($event)"
+                                                @focusout="linearTrackRowGroupEvent($event)"
                                                 :aria-label="entry.kind === 'axis' ? t('Linear track axis') : t('Linear track slot {id}', { id: entry.slot.id })"
                                             >
                                                 <div
@@ -5194,19 +5333,19 @@
                                         <label
                                             class="option-label flex items-center gap-2 text-xs select-none"
                                             :class="depthToggleOptionClass"
-                                            :title="adv.circular_track_slots_enabled ? t('Custom stack Depth rows control rendering. Disable the custom stack to change this simple control.') : (canShowDepthTrack ? '' : t('Upload a Depth TSV file to enable Show Depth.'))"
+                                            :title="oneCircleShowRefusal('depth') || (adv.circular_track_slots_enabled ? t('Custom stack Depth rows control rendering. Disable the custom stack to change this simple control.') : (canShowDepthTrack ? '' : t('Upload a numeric series file to enable Show Depth.')))"
                                         >
-                                            <input type="checkbox" :checked="form.show_depth" @change="setTrackShown('show_depth', $event.target.checked)" :disabled="!semanticMutationAvailable || (adv.circular_track_slots_enabled || !canShowDepthTrack)" class="form-checkbox">
+                                            <input type="checkbox" :checked="form.show_depth" @change="setTrackShown('show_depth', $event.target.checked)" :disabled="!semanticMutationAvailable || (adv.circular_track_slots_enabled || !canShowDepthTrack) || Boolean(oneCircleShowRefusal('depth'))" class="form-checkbox">
                                             <span>{{ t('Show Depth') }}</span>
                                         </label>
                                         <p v-if="adv.feature_density_tracks.length" data-feature-density-tracks class="text-[10px] text-slate-500">{{ tn(adv.feature_density_tracks.length, '{count} feature density track from the loaded Session', '{count} feature density tracks from the loaded Session') }}</p>
                                     </div>
                                     <label
                                         class="option-label flex items-center gap-2 text-xs select-none"
-                                        :class="circularConservationSeriesRows.length > 0 ? 'text-slate-700 cursor-pointer' : 'text-slate-400 cursor-not-allowed opacity-60'"
-                                        :title="circularConservationSeriesRows.length > 0 ? t('Draw the comparison rings. Generate runs their comparisons only while this is on.') : t('Add a comparison file in Pairwise Comparisons to enable Show Comparison Rings.')"
+                                        :class="circularConservationSeriesRows.length > 0 && !oneCircleShowRefusal('conservation') ? 'text-slate-700 cursor-pointer' : 'text-slate-400 cursor-not-allowed opacity-60'"
+                                        :title="oneCircleShowRefusal('conservation') || (circularConservationSeriesRows.length > 0 ? t('Draw the comparison rings. Generate runs their comparisons only while this is on.') : t('Add a comparison file in Pairwise Comparisons to enable Show Comparison Rings.'))"
                                     >
-                                        <input type="checkbox" :checked="circularConservation.enabled" @change="setCircularConservationShown($event.target.checked)" :disabled="!semanticMutationAvailable || circularConservationSeriesRows.length === 0" class="form-checkbox" data-testid="circular-show-comparison-rings">
+                                        <input type="checkbox" :checked="circularConservation.enabled" @change="setCircularConservationShown($event.target.checked)" :disabled="!semanticMutationAvailable || circularConservationSeriesRows.length === 0 || Boolean(oneCircleShowRefusal('conservation'))" class="form-checkbox" data-testid="circular-show-comparison-rings">
                                         <span>{{ t('Show Comparison Rings') }}</span>
                                     </label>
                                 </div>
@@ -5273,7 +5412,7 @@
                                         </div>
                                         <div class="grid grid-cols-2 gap-1.5 rounded border border-slate-200 bg-white/70 p-1.5">
                                             <div data-setting="track-geometry">
-                                                <span class="input-label text-[10px]">{{ t('Center Reserved Radius') }} <setting-note id="circular-center-reserved-radius-timing" setting="track-geometry"></setting-note> <help-tip id="help-circular-center-reserved-radius" :text="t('Override the center-label reserved radius in px. Lower values let inside tracks move closer to the center, where they may overlap the label.')"></help-tip></span>
+                                                <span class="input-label text-[10px]">{{ t('Center Reserved Radius') }} <setting-note id="circular-center-reserved-radius-timing" setting="track-geometry"></setting-note> <help-tip id="help-circular-center-reserved-radius" :text="t('Override the center-label reserved radius in {unit}. Lower values let inside tracks move closer to the center, where they may overlap the label.', { unit: SVG_SIZE_UNIT })"></help-tip></span>
                                                 <input type="number" min="0" step="1" v-model.number="adv.center_reserved_radius" v-blank-null :aria-label="t('Center Reserved Radius')" aria-describedby="help-circular-center-reserved-radius circular-center-reserved-radius-timing" class="form-input form-input-compact" :placeholder="t('Auto')" :disabled="!semanticMutationAvailable">
                                             </div>
                                         </div>
@@ -5291,6 +5430,10 @@
                                                 :key="entry.kind === 'axis' ? 'circular-axis-row' : circularTrackSlotEditorKey(entry.slot)"
                                                 :data-capture="entry.kind === 'axis' ? 'circular-track-axis-row' : `circular-track-slot-${entry.slot.id}`"
                                                 role="group"
+                                                @input.capture="circularTrackRowGroupEvent($event)"
+                                                @change.capture="circularTrackRowGroupEvent($event)"
+                                                @change="circularTrackRowGroupEvent($event)"
+                                                @focusout="circularTrackRowGroupEvent($event)"
                                                 :aria-label="entry.kind === 'axis' ? t('Circular track axis') : t('Circular track slot {id}', { id: entry.slot.id })"
                                             >
                                                 <div
@@ -5581,8 +5724,8 @@
                                         <input type="number" :min="ONE_CIRCLE_LIMITS.gapDegrees.minimum" :max="ONE_CIRCLE_LIMITS.gapDegrees.maximum" step="0.1" v-model.number="adv.one_circle_gap_degrees" v-blank-null class="form-input py-1 text-xs" :aria-label="t('Gap between records (degrees)')" aria-describedby="one-circle-gap-timing" :disabled="!semanticMutationAvailable">
                                     </div>
                                     <div>
-                                        <span class="input-label text-[10px] mb-1">{{ t('Shortest record drawn (bp)') }} <help-tip id="help-one-circle-min-length" :text="t('Shorter records are counted in the figure, not drawn.')"></help-tip></span>
-                                        <input type="number" :min="ONE_CIRCLE_LIMITS.minLength.minimum" step="1" v-model.number="adv.one_circle_min_length" v-blank-null class="form-input py-1 text-xs" :aria-label="t('Shortest record drawn (bp)')" aria-describedby="help-one-circle-min-length" :disabled="!semanticMutationAvailable">
+                                        <span class="input-label text-[10px] mb-1">{{ t('Minimum record length drawn (bp)') }} <help-tip id="help-one-circle-min-length" :text="t('Shorter records are counted in the figure, not drawn.')"></help-tip></span>
+                                        <input type="number" :min="ONE_CIRCLE_LIMITS.minLength.minimum" step="1" v-model.number="adv.one_circle_min_length" v-blank-null class="form-input py-1 text-xs" :aria-label="t('Minimum record length drawn (bp)')" aria-describedby="help-one-circle-min-length" :disabled="!semanticMutationAvailable">
                                     </div>
                                     <label class="col-span-2 flex items-center gap-2 text-xs select-none">
                                         <input type="checkbox" v-model="adv.one_circle_record_band" class="form-checkbox" :disabled="!semanticMutationAvailable">
@@ -5965,7 +6108,7 @@
                                     </div>
                                 </div>
 
-                                <specific-rule-rows :rules="manualSpecificRules" :feature-keys="featureKeys" :available="semanticMutationAvailable"
+                                <specific-rule-rows :rules="manualSpecificRules" :feature-keys="featureKeys" :available="semanticMutationAvailable" :type-colors="currentColors"
                                     :pattern-text="specificRulePattern" :pattern-draft="specificRulePatternDraft" :field-id="specificRulePatternFieldId"
                                     @set-field="setSpecificRuleField" @move-up="moveSpecificRuleUp" @move-down="moveSpecificRuleDown" @remove="removeSpecificRule"
                                     @edit-pattern="editSpecificRulePattern" @retry-pattern="retrySpecificRulePattern" @revert-pattern="revertSpecificRulePattern"></specific-rule-rows>
@@ -6144,7 +6287,7 @@
                                         </div>
                                     </div>
                                     <div v-if="mode === 'circular'">
-                                        <span class="input-label text-[10px]">{{ t('Feature Track Width') }} <help-tip id="help-feature-feature-track-width" :text="t('Feature band width in px. When set, circular tracks and label arena auto-relayout around the new feature thickness.')"></help-tip></span>
+                                        <span class="input-label text-[10px]">{{ t('Feature Track Width') }} <help-tip id="help-feature-feature-track-width" :text="t('Feature band width in {unit}. When set, circular tracks and label arena auto-relayout around the new feature thickness.', { unit: SVG_SIZE_UNIT })"></help-tip></span>
                                         <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
                                             <input type="number" min="0.01" step="0.5" v-model.number="adv.feature_width_circular" v-blank-null :disabled="!semanticMutationAvailable || (adv.circular_track_slots_enabled)" :title="adv.circular_track_slots_enabled ? t('Custom stack geometry is active. Use the Features row width, or Reset to copy this value into the stack.') : ''" :aria-label="t('Feature Track Width')" aria-describedby="help-feature-feature-track-width" class="form-input form-input-compact auto-value-input" v-hint-width :placeholder="autoValueText('circularFeatureWidth')">
                                         </span>
@@ -6326,7 +6469,7 @@
                                             <div>
                                                 <span class="input-label text-[10px] mb-0">
                                                     {{ t('Circular Label Spacing') }}
-                                                    <help-tip id="help-label-circular-label-spacing" :text="t('Minimum label-to-label vertical spacing for circular layouts in px.')"></help-tip>
+                                                    <help-tip id="help-label-circular-label-spacing" :text="t('Minimum label-to-label vertical spacing for circular layouts in {unit}.', { unit: SVG_SIZE_UNIT })"></help-tip>
                                                 </span>
                                                 <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
                                                     <input
@@ -6378,7 +6521,7 @@
                                             <div>
                                                 <span class="input-label text-[10px] mb-0">
                                                     {{ t('Linear Label Spacing') }}
-                                                    <help-tip id="help-label-linear-label-spacing" :text="t('Extra vertical spacing between stacked external labels in linear layouts, in px.')"></help-tip>
+                                                    <help-tip id="help-label-linear-label-spacing" :text="t('Extra vertical spacing between stacked external labels in linear layouts, in {unit}.', { unit: SVG_SIZE_UNIT })"></help-tip>
                                                 </span>
                                                 <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
                                                     <input
@@ -6745,7 +6888,7 @@
                                 <div class="field-pairs">
                                     <template v-if="!form.suppress_gc">
                                         <div>
-                                            <span class="input-label text-[10px]">{{ t('GC Content Width') }} <help-tip id="help-gc-gc-content-width" :text="t('GC content track width in px.')"></help-tip></span>
+                                            <span class="input-label text-[10px]">{{ t('GC Content Width') }} <help-tip id="help-gc-gc-content-width" :text="t('GC content track width in {unit}.', { unit: SVG_SIZE_UNIT })"></help-tip></span>
                                             <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
                                                 <input type="number" min="0.01" step="0.5" v-model.number="adv.gc_content_width_circular" v-blank-null :disabled="!semanticMutationAvailable || (adv.circular_track_slots_enabled)" :title="adv.circular_track_slots_enabled ? t('Custom stack geometry is active. Use the Dinucleotide content row width, or Reset to copy this value into the stack.') : ''" :aria-label="t('GC Content Width')" aria-describedby="help-gc-gc-content-width" class="form-input form-input-compact auto-value-input" v-hint-width :placeholder="autoValueText('circularGcWidth')">
                                             </span>
@@ -6759,7 +6902,7 @@
                                     </template>
                                     <template v-if="!form.suppress_skew">
                                         <div>
-                                            <span class="input-label text-[10px]">{{ t('GC Skew Width') }} <help-tip id="help-gc-gc-skew-width" :text="t('GC skew track width in px.')"></help-tip></span>
+                                            <span class="input-label text-[10px]">{{ t('GC Skew Width') }} <help-tip id="help-gc-gc-skew-width" :text="t('GC skew track width in {unit}.', { unit: SVG_SIZE_UNIT })"></help-tip></span>
                                             <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
                                                 <input type="number" min="0.01" step="0.5" v-model.number="adv.gc_skew_width_circular" v-blank-null :disabled="!semanticMutationAvailable || (adv.circular_track_slots_enabled)" :title="adv.circular_track_slots_enabled ? t('Custom stack geometry is active. Use the Dinucleotide skew row width, or Reset to copy this value into the stack.') : ''" :aria-label="t('GC Skew Width')" aria-describedby="help-gc-gc-skew-width" class="form-input form-input-compact auto-value-input" v-hint-width :placeholder="autoValueText('circularSkewWidth')">
                                             </span>
@@ -6982,8 +7125,14 @@
                     <p class="font-semibold">{{ t('Comparison table rows were placed by position.') }}</p>
                     <notice-lines :lines="comparisonWarnings" v-slot="{ line: warning }"><p>{{ warning.message }}</p></notice-lines>
                 </div>
+                <!-- The inputs the shown Result left out because it draws one circle (Python's `oneCircleOmitted`): kept, not drawn. -->
+                <div v-if="oneCircleOmitted() && !processing"
+                     role="status" aria-live="polite" aria-atomic="true" data-testid="one-circle-omitted-notice"
+                     class="border-b border-amber-200 bg-amber-50 px-5 py-3 text-sm text-amber-900 shrink-0 break-words">
+                    <p>{{ oneCircleOmitted() }}</p>
+                </div>
                 <!-- Python's input summary of the shown Result: a record or a comparison table it draws nothing of. -->
-                <div v-if="shownInputSummary && shownInputSummary.warnings.length && !shownInputSummaryStale && !processing"
+                <div v-if="shownInputSummary && shownInputSummary.warningGroups.length && !shownInputSummaryStale && !processing"
                      role="status" aria-live="polite" aria-atomic="true" data-testid="input-summary-notice"
                      class="border-b border-amber-200 bg-amber-50 px-5 py-3 text-sm text-amber-900 shrink-0 break-words">
                     <!-- The heading sits over the warnings that leave input out only; a warning of an input drawn in full follows apart.
@@ -6994,7 +7143,7 @@
                     </div>
                 </div>
                 <!-- A live Feature visibility edit no render drew: the summary's counts are the last render's. -->
-                <div v-if="shownInputSummaryStale && shownInputSummary.warnings.length && !processing"
+                <div v-if="shownInputSummaryStale && shownInputSummary.warningGroups.length && !processing"
                      role="status" aria-live="polite" aria-atomic="true" data-testid="input-summary-stale"
                      class="border-b border-slate-200 bg-slate-50 px-5 py-2 text-xs text-slate-700 shrink-0 break-words">
                     <p>{{ t('The input summary counts the last render. Feature visibility changed since; Generate to count it again.') }}</p>
@@ -7975,7 +8124,7 @@
                                                    class="h-7 w-10 cursor-pointer rounded border border-slate-300 p-0">
                                             <span id="preview-legend-color-value" :class="previewItemView.swatch.none ? 'text-xs text-slate-600' : 'match-mono'" :data-color-none="previewItemView.swatch.none ? '' : null">{{ previewItemView.swatch.label }}</span>
                                         </div>
-                                        <p v-if="previewItemView.defaultColorLine || previewItemView.colorSource" class="match-muted mt-1" data-preview-legend-color-source><default-color-scope-line v-if="previewItemView.defaultColorLine" :line="previewItemView.defaultColorLine"></default-color-scope-line><template v-else>{{ previewItemView.colorSource }}</template></p>
+                                        <p v-if="previewItemView.defaultColorLines.length || previewItemView.colorSource" class="match-muted mt-1" data-preview-legend-color-source><template v-if="previewItemView.defaultColorLines.length"><template v-for="(line, lineIndex) in previewItemView.defaultColorLines" :key="line.type"><template v-if="lineIndex">{{ sentenceSeparator() }}</template><default-color-scope-line :line="line"></default-color-scope-line></template></template><template v-else>{{ previewItemView.colorSource }}</template></p>
                                         <ul v-if="previewItemView.ruleLines.length" class="mt-1 space-y-0.5 text-xs text-slate-700">
                                             <li v-for="line in previewItemView.ruleLines" :key="line" class="match-mono flex items-start gap-1"><i class="ph ph-funnel mt-0.5" aria-hidden="true"></i><span>{{ line }}</span></li>
                                         </ul>
@@ -8058,8 +8207,9 @@
                                             :disabled="regionPopup.busy || regionPopup.featureCount === 0" @click="regionSelect.selectFeaturesInside()"><i class="ph ph-selection-plus" aria-hidden="true"></i><span>{{ regionPopup.selectFeaturesText }}</span></button>
                                     <div>
                                         <button type="button" class="btn btn-secondary w-full text-xs flex items-center justify-start gap-2 py-1.5" data-region-add-annotation
-                                                :disabled="!semanticMutationAvailable || regionPopup.busy" :aria-busy="regionPopup.add.busy ? 'true' : 'false'"
+                                                :disabled="!semanticMutationAvailable || regionPopup.busy || Boolean(annotationAddRefusal())" :aria-busy="regionPopup.add.busy ? 'true' : 'false'"
                                                 @click="regionSelect.addToAnnotationSet()"><i class="ph ph-note-pencil" aria-hidden="true"></i><span>{{ t('Add to annotation set') }}</span></button>
+                                        <p v-if="annotationAddRefusal()" class="text-xs text-slate-500 mt-0.5 px-1" data-region-add-reason>{{ annotationAddRefusal() }}</p>
                                         <p v-if="regionPopup.add.status" class="text-xs text-red-700 mt-0.5 px-1" role="status" data-region-add-status>{{ regionPopup.add.status }}</p>
                                     </div>
                                     <div>
@@ -8496,7 +8646,7 @@
                     </choice-dialog>
 
                     <!-- Feature Style Scope Dialog: the narrow scope first, the shared scopes grouped -->
-                    <choice-dialog v-if="featureStyleScopeDialog.show" :busy="dialogChoicePending" labelledby="feature-style-scope-title"
+                    <choice-dialog v-if="featureStyleScopeDialog.show" :busy="dialogChoicePending" :error="errorLog" labelledby="feature-style-scope-title"
                          @cancel="handleFeatureStyleScopeChoice('cancel')" @keydown.tab="trapDialogFocus"
                          class="fixed inset-0 bg-black/50 z-[60] flex items-center justify-center">
                             <h3 id="feature-style-scope-title" class="text-lg font-bold text-slate-800 mb-3">
@@ -8525,13 +8675,13 @@
                                 <button v-if="featureStyleScopeDialog.siblingCount > 0"
                                         @click="handleFeatureStyleScopeChoice('caption')"
                                         data-history-managed
-                                        :aria-describedby="featureStyleScopeDialog.defaultColorType ? 'feature-style-scope-default-color' : null"
+                                        :aria-describedby="featureStyleScopeDialog.defaultColorChanges.length ? 'feature-style-scope-default-color' : null"
                                         class="choice-option" :disabled="!semanticMutationAvailable">
                                     <i class="ph ph-list-bullets" aria-hidden="true"></i>
                                     <span>{{ t('Legend item "{name}" ({count})', { name: shownLegendName(featureStyleScopeDialog.legendName), count: featureStyleScopeDialog.siblingCount + 1 }) }}</span>
                                 </button>
-                                <p v-if="featureStyleScopeDialog.siblingCount > 0 && featureStyleScopeDialog.defaultColorType" id="feature-style-scope-default-color" data-default-color-scope-line class="choice-option-note">
-                                    <default-color-scope-line :line="defaultColorScopeLine(featureStyleScopeDialog.defaultColorType, featureStyleScopeDialog.replacedDefaultColor)"></default-color-scope-line>
+                                <p v-if="featureStyleScopeDialog.siblingCount > 0 && featureStyleScopeDialog.defaultColorChanges.length" id="feature-style-scope-default-color" data-default-color-scope-line class="choice-option-note">
+                                    <template v-for="(change, changeIndex) in featureStyleScopeDialog.defaultColorChanges" :key="change.type"><template v-if="changeIndex">{{ sentenceSeparator() }}</template><default-color-scope-line :line="defaultColorScopeLine(change)"></default-color-scope-line></template>
                                     <template v-if="hasPendingPaletteDraft">{{ sentenceSeparator() }}{{ t('Applies now, also over the queued palette.') }}</template>
                                 </p>
 
@@ -8571,7 +8721,7 @@
                     </choice-dialog>
 
                     <!-- Legend Rename Dialog -->
-                    <choice-dialog v-if="legendRenameDialog.show" :busy="dialogChoicePending" labelledby="legend-rename-title" describedby="legend-rename-description"
+                    <choice-dialog v-if="legendRenameDialog.show" :busy="dialogChoicePending" :error="errorLog" labelledby="legend-rename-title" describedby="legend-rename-description"
                          @cancel="handleLegendRenameChoice('cancel')" @keydown.tab="trapDialogFocus"
                          class="fixed inset-0 bg-black/50 z-[65] flex items-center justify-center">
                             <h3 id="legend-rename-title" class="text-lg font-bold text-slate-800 mb-2">
@@ -8581,7 +8731,8 @@
                                 <i18n-text :text="t('Rename &quot;{from}&quot; to &quot;{to}&quot;?')"><template #from><span class="font-semibold text-slate-800">{{ shownLegendName(legendRenameDialog.sourceKey) }}</span></template><template #to><span class="font-semibold text-slate-800">{{ legendRenameDialog.newCaption }}</span></template></i18n-text>
                             </p>
                             <div v-else id="legend-rename-description" class="text-sm text-slate-600 mb-4">
-                                <p data-legend-rename-reason>{{ legendRenameDialog.reason }}</p>
+                                <p v-if="legendRenameDialog.joinsTarget" data-legend-rename-reason>{{ t('"{name}" already exists in the same color, so {target} and {renamed} will be listed as one Legend item, "{item}".', { name: legendRenameDialog.newCaption, target: legendRenameDialog.targetKey ? shownLegendName(legendRenameDialog.targetKey) : legendRenameDialog.targetCaption, renamed: shownLegendName(legendRenameDialog.sourceKey), item: legendRenameDialog.keepBothName }) }}</p>
+                                <p v-else data-legend-rename-reason>{{ legendRenameDialog.reason }}</p>
                                 <p v-if="legendRenameDialog.targetNameAfter" class="mt-2">
                                     {{ t('The existing "{name}" becomes "{after}".', { name: shownLegendName(legendRenameDialog.targetKey), after: legendRenameDialog.targetNameAfter }) }}
                                 </p>
@@ -8626,8 +8777,21 @@
                                         data-history-managed
                                         :class="['choice-option', { 'is-primary': !legendRenameDialog.mergeAvailable }]" :disabled="!semanticMutationAvailable">
                                     <span class="w-5 h-5 rounded border border-slate-300 shrink-0" :style="{ backgroundColor: legendRenameDialog.currentColor }"></span>
-                                    <span>{{ t('Keep both: name it "{name}"', { name: legendRenameDialog.keepBothName }) }}</span>
+                                    <span v-if="legendRenameDialog.joinsTarget">{{ t('Keep both: name it "{name}" (one Legend item)', { name: legendRenameDialog.keepBothName }) }}</span>
+                                    <span v-else>{{ t('Keep both: name it "{name}"', { name: legendRenameDialog.keepBothName }) }}</span>
                                 </button>
+                                <form data-history-managed data-legend-rename-another @submit.prevent="handleLegendRenameChoice('rename')" class="mt-2">
+                                    <label for="legend-rename-another-name" class="block text-xs font-semibold text-slate-600 mb-1">{{ t('Another name') }}</label>
+                                    <div class="flex items-center gap-2">
+                                        <input id="legend-rename-another-name" type="text" v-model="legendRenameDialog.renameTo"
+                                               class="form-input flex-1 min-w-0" :disabled="!semanticMutationAvailable">
+                                        <button type="submit"
+                                                class="choice-option w-auto shrink-0"
+                                                :disabled="!semanticMutationAvailable || !legendRenameDialog.renameTo.trim() || legendRenameDialog.renameTo.trim() === legendRenameDialog.newCaption">
+                                            {{ t('Rename') }}
+                                        </button>
+                                    </div>
+                                </form>
                             </div>
 
                             <button @click="handleLegendRenameChoice('cancel')"
@@ -8685,7 +8849,7 @@
                     </choice-dialog>
 
                     <!-- Reset Color Dialog -->
-                    <choice-dialog v-if="resetColorDialog.show" :busy="dialogChoicePending" labelledby="reset-color-title" describedby="reset-color-description"
+                    <choice-dialog v-if="resetColorDialog.show" :busy="dialogChoicePending" :error="errorLog" labelledby="reset-color-title" describedby="reset-color-description"
                          @cancel="handleResetColorChoice('cancel')" @keydown.tab="trapDialogFocus"
                          class="fixed inset-0 bg-black/50 z-[60] flex items-center justify-center">
                             <h3 id="reset-color-title" class="text-lg font-bold text-slate-800 mb-2">{{ t('Reset Fill Color') }}</h3>
@@ -10394,6 +10558,7 @@
         <div ref="panel" role="dialog" aria-modal="true" :aria-labelledby="labelledby" :aria-describedby="describedby" tabindex="-1"
              :aria-busy="busy ? 'true' : null" class="bg-white rounded-xl shadow-2xl p-6 mx-4" :class="wide ? 'w-full max-w-4xl' : 'max-w-md'">
             <fieldset :disabled="busy" class="contents [&_button:disabled]:opacity-60 [&_button:disabled]:cursor-wait"><slot></slot></fieldset>
+            <operation-error v-if="choiceError" compact :error="choiceError" class="mt-3"></operation-error>
             <p v-if="busy" role="status" class="mt-3 text-xs text-slate-500">{{ busyStatus || t('Applying an edit…') }}</p>
         </div>
     </div>
@@ -10429,13 +10594,14 @@
 <script type="text/x-template" id="specific-rule-rows-template">
 <div class="space-y-1 mb-3">
     <div v-for="(rule, i) in rules" :key="fieldId(rule)" data-color-rule-row class="flex items-start gap-1 bg-white p-1 rounded border border-slate-200 text-[10px]">
-        <input type="color" v-committed-value="rule.color" @change="$emit('set-field', i, 'color', $event.target.value, $event.target)" :aria-label="t('Color rule {n} color', { n: i + 1 })" class="h-6 w-6 shrink-0 p-0 border rounded cursor-pointer" :disabled="!available">
+        <input type="color" v-committed-value="ruleSwatch(rule)" @change="$emit('set-field', i, 'color', $event.target.value, $event.target)" :aria-label="t('Color rule {n} color', { n: i + 1 })" class="h-6 w-6 shrink-0 p-0 border rounded cursor-pointer" :disabled="!available">
         <div class="min-w-0 flex-1">
         <details data-color-rule-editor>
             <summary class="flex min-w-0 cursor-pointer items-center gap-1 py-1 text-slate-700">
                 <span class="min-w-0 truncate"><span class="text-slate-500">{{ rule.feat }} ·</span> {{ rule.qual }} = <span dir="ltr" class="font-mono">{{ patternText(rule) }}</span></span>
                 <span v-if="patternDraft(rule)" class="shrink-0 font-semibold text-amber-700">{{ t('Not applied') }}</span>
                 <span v-else-if="rule.cap" class="ms-auto max-w-[40%] shrink-0 truncate text-slate-500" data-cut-text>{{ rule.cap }}</span>
+                <span v-if="!patternDraft(rule) && followsTypeColor(rule)" data-type-color-tag class="shrink-0 rounded bg-slate-100 px-1 text-slate-600" :class="{ 'ms-auto': !rule.cap }">{{ t('Palette color') }}</span>
             </summary>
             <div class="mt-1 space-y-1">
                 <div class="grid grid-cols-2 gap-1">
@@ -10655,7 +10821,7 @@
         <div v-if="hasSelection" class="flex justify-between items-end mb-1">
             <label class="input-label mb-0">{{ label }}</label>
             <button v-if="replace" type="button" @click.stop="uploadAvailable && $refs.input.click()" :disabled="!uploadAvailable" :aria-label="t('Replace {name}', { name: $attrs['data-input-aria-label'] || label })" class="text-[10px] text-blue-600 hover:text-blue-700 flex items-center gap-1"><i class="ph ph-arrow-counter-clockwise" aria-hidden="true"></i> {{ t('Replace') }}</button>
-            <button v-else @click.stop="clearFile" :disabled="!uploadAvailable" :aria-label="t('Remove {name}', { name: $attrs['data-input-aria-label'] || label })" class="text-[10px] text-red-600 hover:text-red-700 flex items-center gap-1"><i class="ph ph-trash" aria-hidden="true"></i> {{ t('Remove') }}</button>
+            <button v-else @click.stop="clearFile" :disabled="!removeAvailable" :aria-label="t('Remove {name}', { name: $attrs['data-input-aria-label'] || label })" class="text-[10px] text-red-600 hover:text-red-700 flex items-center gap-1"><i class="ph ph-trash" aria-hidden="true"></i> {{ t('Remove') }}</button>
         </div>
         <div class="flex items-center gap-1">
         <div
@@ -10692,6 +10858,7 @@
         </div>
         <!-- Outside the role=button zone, so the button's text equals its name; the zone's aria-describedby points here. -->
         <span v-if="drop" :id="dropHintId" class="block mt-1 text-center text-[10px] text-slate-500">{{ t('Choose several or drop them here.') }}</span>
+        <p v-if="addOff" class="ui-hint mt-1" data-file-add-off>{{ addOff }}</p>
         <select
             v-if="sessionFiles.length"
             class="form-input form-input-compact mt-1 w-full"

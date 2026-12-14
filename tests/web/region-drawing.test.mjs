@@ -41,6 +41,7 @@ const {
   prepareRegionDrawing, prepareStoredDrawing, projectDraftRequest
 } = await import('../../gbdraw/web/js/services/config.js');
 const { compareCanonicalRenderRequests, writtenTextResource } = await import('../../gbdraw/web/js/services/session-request.js');
+const { committedResourceReadNameMap } = await import('../../gbdraw/web/js/services/loaded-resource-names.js');
 const { annotationSourceKey, buildAnnotationRecordCatalog } = await import(
   '../../gbdraw/web/js/app/annotations/record-catalog.js'
 );
@@ -74,9 +75,12 @@ const genbankFile = (name, records) => new File([`${records.join('\n')}\n`], nam
 
 // The bytes the page stages to the Worker for a request (the staging owner,
 // `createDiagramResourceTransport`), by resource ID; Python writes each to a file.
-/** @param {unknown} request @param {Record<string, unknown>} resources */
-const stagedFiles = async (request, resources) => {
-  const { resourceManifest, stagedResources } = await createDiagramResourceTransport().prepare({ request, resources });
+/**
+ * @param {unknown} request @param {Record<string, unknown>} resources
+ * @param {Readonly<Record<string, string>> | null} [resourceNames] The names the helper payload sends.
+ */
+const stagedFiles = async (request, resources, resourceNames = null) => {
+  const { resourceManifest, stagedResources } = await createDiagramResourceTransport().prepare({ request, resources, resourceNames });
   const bytesByToken = new Map(await Promise.all(stagedResources.map(async ({ cacheToken, blob }) => [
     cacheToken, Buffer.from(await blob.arrayBuffer()).toString('base64')])));
   return Object.fromEntries(resourceManifest.map(({ resourceId, cacheToken, name }) => [resourceId, { name, base64: bytesByToken.get(cacheToken) }]));
@@ -117,7 +121,8 @@ from gbdraw.web_support.region_drawing import derive_web_region_drawing_json
 result = derive_web_region_drawing_json(
     json.dumps(payload['canonicalRequest']), json.dumps(paths), directory,
     json.dumps(payload['regions']), json.dumps(payload['adaptSizes']), json.dumps(payload['copy']))
-`, { ...payload, resources: undefined, staged: await stagedFiles(payload.canonicalRequest, payload.resources) })) });
+`, { ...payload, resources: undefined, resourceNames: undefined,
+  staged: await stagedFiles(payload.canonicalRequest, payload.resources, payload.resourceNames) })) });
 
 const noWorker = () => { throw new Error('the records are read by the fast path'); };
 /**
@@ -1337,7 +1342,7 @@ const deriveAsWorker = async (payload) => {
   const references = stagedHelperReferences(DIAGRAM_HELPER_OPERATIONS.DERIVE_REGION_DRAWING, payload);
   const staged = JSON.parse(await evaluatePython(`${STAGE}
 result = json.dumps(paths)
-`, { staged: await stagedFiles(references, payload.resources) }));
+`, { staged: await stagedFiles(references, payload.resources, payload.resourceNames) }));
   const { copy, sourcePaths } = pasteTargetPaths(payload.copy, staged, {});
   return { result: JSON.parse(await evaluatePython(`
 import json, tempfile
@@ -1356,10 +1361,11 @@ test('Copy into an existing drawing: one History step of that drawing, shown; it
   const sourceHash = hashOf(source.id);
   const targetHash = hashOf(target.id);
   const rowsBefore = target.linearSeqs.length;
+  const derivations = [];
   const owner = createRegionDrawing({
     shownDrawingId: () => state.activeDrawingId.value,
     projectShownRequest: () => projectOf(state.activeDrawing()),
-    deriveRegion: deriveAsWorker,
+    deriveRegion: (payload) => { derivations.push(payload); return deriveAsWorker(payload); },
     newDrawingFromRegion: drawingList.newDrawingFromRegion,
     readRecordSources: async () => ({ mode: 'circular', cards: new Map([['record-1', [
       { sourceIndex: 0, selector: '#1', recordId: 'recA', recordLength: 1200 }]]]) }),
@@ -1374,6 +1380,15 @@ test('Copy into an existing drawing: one History step of that drawing, shown; it
   await owner.setChoice({ target: target.id });
   assert.equal(owner.dialog.status, 'derived', owner.dialog.message);
   assert.deepEqual(owner.dialog.notCarried, ['Annotations of these records (1)']);
+  // The target's resources are staged under `paste-target-<n>` IDs, each read by the name the target's own envelope
+  // gives it (`committedResourceReadNameMap`), re-keyed to its staging ID.
+  const pastePayload = derivations.at(-1);
+  const targetNames = committedResourceReadNameMap((await projectOf(target)).envelope);
+  const rekeyed = Object.entries(pastePayload.copy.target.resourceIds);
+  assert.ok(rekeyed.length > 0 && rekeyed.every(([, stagingId]) => stagingId.startsWith('paste-target-')));
+  assert.deepEqual(Object.fromEntries(rekeyed.map(([, stagingId]) => [stagingId, pastePayload.resourceNames[stagingId]])),
+    Object.fromEntries(rekeyed.map(([resourceId, stagingId]) => [stagingId, targetNames[resourceId]])));
+  assert.ok(rekeyed.every(([, stagingId]) => pastePayload.resourceNames[stagingId]), 'every target resource has its name');
   await owner.confirm();
   assert.equal(state.activeDrawingId.value, target.id, 'the target drawing is shown');
   assert.equal(target.linearSeqs.length, rowsBefore + 1, 'the region is appended');

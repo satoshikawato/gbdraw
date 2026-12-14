@@ -1,11 +1,18 @@
-name: Test data cache
+name: Files kept in Releases
 description: >-
-  Cache the large test inputs that `tools/test_data.py` downloads from the
-  `test-data-*` GitHub Release into its default cache directory
-  (`~/.cache/gbdraw/test-data`, files named by SHA-256). The key follows the
-  manifest, so a run whose inputs are cached needs no network for them. Every
-  job that runs pytest uses this action before the pytest step and gives that
-  step `GITHUB_TOKEN` for the authenticated API fallback.
+  Place the files that `tools/test_data.py` keeps in GitHub Releases: the large
+  test inputs of tests/test_data.json and the Gallery outputs that
+  gbdraw/web/gallery/artifact-manifest.json names. It restores both caches
+  (files named by SHA-256 under `~/.cache/gbdraw/test-data` and
+  `~/.cache/gbdraw/gallery`), runs `python tools/test_data.py fetch --require`,
+  which downloads only what the caches lack and fails with the missing paths,
+  and saves a missed Gallery cache only on a push to dev or main, so pull
+  requests restore an existing entry instead of storing one each. Before that
+  save, `python tools/test_data.py trim-gallery-cache` deletes the entries the
+  manifest does not name, so each saved entry holds one manifest's outputs.
+  main is the default branch: its entries are readable by every branch, and
+  runs on main cannot read dev's. Every job that installs gbdraw from the
+  checkout runs it right after the managed LOSAT runtime.
 runs:
   using: composite
   steps:
@@ -14,3 +21,29 @@ runs:
       with:
         path: ~/.cache/gbdraw/test-data
         key: test-data-v1-${{ hashFiles('tests/test_data.json') }}
+
+    - name: Restore the Gallery outputs
+      id: gallery-cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/gbdraw/gallery
+        key: gallery-v1-${{ hashFiles('gbdraw/web/gallery/artifact-manifest.json') }}
+        restore-keys: gallery-v1-
+
+    - name: Fetch the files kept in Releases
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+      run: python tools/test_data.py fetch --require
+
+    - name: Keep only the Gallery outputs the manifest names
+      if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main') && steps.gallery-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: python tools/test_data.py trim-gallery-cache
+
+    - name: Save the Gallery outputs
+      if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main') && steps.gallery-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/gbdraw/gallery
+        key: ${{ steps.gallery-cache.outputs.cache-primary-key }}

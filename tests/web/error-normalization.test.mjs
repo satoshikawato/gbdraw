@@ -1005,7 +1005,7 @@ test('a FASTA-only refusal names the record and the letter Python found (PD-OI-0
 // TK-06: a Depth series with no file in any record names the series and offers
 // both recoveries, whether the request builder or the Generate check finds it.
 test('a Depth series without a file says to attach a TSV or remove the series (TK-06)', () => {
-  const expected = 'The depth input or settings are invalid. Depth series 2. Attach a Depth TSV to this series, or remove the series.';
+  const expected = 'The depth input or settings are invalid. Depth series 2. Attach a file to this numeric series, or remove the series.';
   assert.equal(producerSummary('DEPTH_INVALID', { reason: 'DEPTH_SERIES_SOURCE', seriesIndex: 1 }), expected);
   for (const message of [
     'Depth series #2 (logical track index 1) has no TSV source in any record.',
@@ -1085,4 +1085,21 @@ test('a field a user can type or choose is named by its control label', () => {
     ['multi_record_min_radius_ratio', 'Min Radius Ratio'], ['multi_record_column_gap_ratio', 'Column Gap Ratio'],
     ['multi_record_row_gap_ratio', 'Row Gap Ratio']
   ]) assert.equal(labels({ code: 'INPUT_INVALID', stage: 'request-validation', context: { field, reason: 'FINITE' } }), label, field);
+});
+
+// Review r1 M3, L1, L2, L4: a series setting's refusal names its field and its series, a negative value under the
+// log scale names Log Scale, and a BED row speaks of BED.
+test('a numeric series refusal names the series setting, Log Scale and BED rows', () => {
+  for (const [field, label] of [['min_value', 'Min'], ['max_value', 'Max'], ['negativeColor', 'Negative color'], ['baseline', 'Baseline'],
+    ['format', 'Format'], ['agg', 'Window value'], ['style', 'Style'], ['unit', 'Unit']]) {
+    assert.match(producerSummary('INPUT_INVALID', { field, reason: 'FINITE', seriesIndex: 0 }), new RegExp(`Depth series 1\\. Field: ${label}\\. Use a finite number\\.$`), field);
+  }
+  assert.equal(producerSummary('INPUT_INVALID', { field: 'min_value', reason: 'ORDER', seriesIndex: 1 }),
+    'An input value is invalid. Depth series 2. Field: Min. The start or minimum must not exceed the end or maximum.');
+  assert.match(producerSummary('INPUT_INVALID', { field: 'format', reason: 'CHOICE', seriesIndex: 0 }), /Field: Format\. Choose one of the values this setting's menu offers\.$/);
+  assert.match(producerSummary('DEPTH_INVALID', { reason: 'LOG_SCALE_NEGATIVE', seriesIndex: 0 }), /Depth series 1\. Log Scale draws only values of 0 or more\. Turn off Log Scale/);
+  assert.match(producerSummary('INPUT_INVALID', { field: 'min_value', reason: 'LOG_SCALE_NEGATIVE', seriesIndex: 0 }), /Field: Min\. Log Scale draws only values/);
+  const bed = producerSummary('DEPTH_INVALID', { reason: 'BED_INTERVAL', seriesIndex: 0 });
+  assert.match(bed, /A BED row is a reference, a 0-based start of 0 or more and an end greater than its start/);
+  assert.doesNotMatch(bed, /bedGraph|samtools/);
 });

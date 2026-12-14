@@ -188,6 +188,12 @@ export const LOSATP_NO_SEARCH_MODE = 'none';
 // gbdraw/features/ids.py: FEATURE_INSTANCE_SEPARATOR
 export const FEATURE_INSTANCE_SEPARATOR = '@';
 
+// gbdraw/features/colors.py: TYPE_COLOR_VALUE
+export const TYPE_COLOR_VALUE = 'palette';
+
+// gbdraw/features/colors.py: FALLBACK_TYPE_COLOR
+export const FALLBACK_TYPE_COLOR = '#d3d3d3';
+
 // gbdraw/api/record_planning.py: CLI_RECORD_KEY_PREFIX
 export const CLI_RECORD_KEY_PREFIX = 'record-';
 
@@ -380,6 +386,9 @@ export const AUTOMATIC_ANNOTATION_LANE_SIDES = Object.freeze({
 // gbdraw/api/input_summary.py: INPUT_WARNINGS_OF_DRAWN_INPUT
 /** @type {readonly string[]} */
 export const INPUT_WARNINGS_OF_DRAWN_INPUT = Object.freeze(['comparison_record_id_repeated']);
+
+// gbdraw/api/input_summary.py: ONE_CIRCLE_INPUT_NOT_DRAWN
+export const ONE_CIRCLE_INPUT_NOT_DRAWN = 'one_circle_input_not_drawn';
 
 // gbdraw/comparisons/losat_runtime.py: LOSAT_GENETIC_CODES
 /** @type {readonly number[]} */
@@ -576,51 +585,68 @@ export const RECORD_SOURCE_FILES = Object.freeze({
 export const FEATURE_DENSITY_TRACK_WORDS = Object.freeze([
   Object.freeze({
     word: 'id',
-    path: Object.freeze(['id'])
+    path: Object.freeze(['id']),
+    unwritten: null
   }),
   Object.freeze({
     word: 'type',
-    path: Object.freeze(['query', 'featureType'])
+    path: Object.freeze(['query', 'featureType']),
+    unwritten: null
   }),
   Object.freeze({
     word: 'qualifier',
-    path: Object.freeze(['query', 'qualifier'])
+    path: Object.freeze(['query', 'qualifier']),
+    unwritten: null
   }),
   Object.freeze({
     word: 'value',
-    path: Object.freeze(['query', 'value'])
+    path: Object.freeze(['query', 'value']),
+    unwritten: null
   }),
   Object.freeze({
     word: 'min_length',
-    path: Object.freeze(['query', 'minLength'])
+    path: Object.freeze(['query', 'minLength']),
+    unwritten: null
   }),
   Object.freeze({
     word: 'max_length',
-    path: Object.freeze(['query', 'maxLength'])
+    path: Object.freeze(['query', 'maxLength']),
+    unwritten: null
   }),
   Object.freeze({
     word: 'metric',
-    path: Object.freeze(['metric'])
+    path: Object.freeze(['metric']),
+    unwritten: null
   }),
   Object.freeze({
     word: 'style',
-    path: Object.freeze(['style'])
+    path: Object.freeze(['style']),
+    unwritten: null
   }),
   Object.freeze({
     word: 'window',
-    path: Object.freeze(['window'])
+    path: Object.freeze(['window']),
+    unwritten: null
   }),
   Object.freeze({
     word: 'step',
-    path: Object.freeze(['step'])
+    path: Object.freeze(['step']),
+    unwritten: null
   }),
   Object.freeze({
     word: 'color',
-    path: Object.freeze(['color'])
+    path: Object.freeze(['color']),
+    unwritten: null
   }),
   Object.freeze({
     word: 'caption',
-    path: Object.freeze(['caption'])
+    path: Object.freeze(['caption']),
+    unwritten: null
+  }),
+  Object.freeze({
+    word: 'empty',
+    path: Object.freeze(['empty']),
+    unwritten: 'draw'
   })
 ]);
 
@@ -905,6 +931,18 @@ export const PROTEIN_COMPARISON_FLAGS = Object.freeze({
     false: 'off',
     null: 'none'
   })
+});
+
+// gbdraw/cli_utils/common.py: describe_depth_series_flags()
+export const DEPTH_SERIES_FLAGS = Object.freeze({
+  format: '--depth_track_format',
+  agg: '--depth_track_agg',
+  style: '--depth_track_style',
+  negativeColor: '--depth_track_negative_color',
+  baseline: '--depth_track_baseline',
+  minValue: '--depth_track_min',
+  maxValue: '--depth_track_max',
+  unit: '--depth_track_unit'
 });
 
 // gbdraw/analysis/protein_colinearity.py: OrthogroupMember.role

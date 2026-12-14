@@ -153,17 +153,17 @@ card as it is, and a File that Undo brings back after **Remove file** returns
 folded if it was folded.
 
 Replacing a File with one that holds several records expands it into one row
-per record. The new rows keep only File-level values (the File, its Depth TSV,
+per record. The new rows keep only File-level values (the File, its numeric series files,
 and the file defaults); the crop, reverse complement, **Definition**, and
 **Subtitle** of the replaced File's row do not carry over. Replacing a single-record
 File with another single-record File keeps them.
 
-Each Linear File card starts with its **Depth TSV** disclosure closed. Its
+Each Linear File card starts with its depth track disclosure closed. Its
 summary line reports how many Depth tracks the File has attached, for example
 "No depth track attached". Click the summary, or focus it and press Enter or
 Space, to open the disclosure; the open state is not saved. Inside, each logical
 series reports whether its file is attached to all, some, or none of the File's
-records. Use **Add Depth TSV series** there to add one logical series
+records. Use **Add numeric series** there to add one logical series
 for every record while preserving existing assignments. A new series has no file,
 so it adds no track row; see [Custom Track Slots](#custom-track-slots).
 
@@ -306,7 +306,7 @@ show a separate always-on application status.
 | Kind of edit | When the Result changes |
 |---|---|
 | **Applies on Generate** (clock icon) | Every setting the Result draws that is not a live edit or **Apply required**, including **Feature placement** in the feature popup and the selection toolbar, and **Default colors** while a palette change waits. The clock sits in the heading of each such card or group. Adding a Depth file, or a Depth series while a Depth file is loaded, turns **Show Depth** on, and removing the last Depth file or the File that holds it turns it off; turning it off hides the drawn Depth track at once, and a Depth track from changed files appears on Generate. In a custom stack, adding, moving, or changing a row applies on Generate. Changing a Depth **Legend title** clears a Legend tab rename of the old title at once; the new title appears on Generate. **Output Prefix** names the Results of the next Generate, and exports take their file names from the Result. **Embed font in exported SVG** affects exported SVG files only, and **White background** affects PNG downloads only. |
-| Live edit (no mark) | Feature color, label text, and visibility, including **Feature Visibility** rules, update the current Result directly (leaving a feature out of protein search applies on Generate); an edit that adds or removes geometry rerenders the Result automatically. A label rerender uses the settings of the last Generate plus the current feature, label, color, and legend edits, and the live setting values changed since. Legend text, order, stroke, and removal, and stroke edits on selected features, are live. Palette selection is live when **Instant Preview** is on. The Legend card (position, swatch size, font size), the plot title (**Plot Title**, its position, and its font size), the definition text (**Species**, **Default font size**, and the Linear definition row **Size**, **Weight**, and **Color**; not **Strain**, or **Keep Full Definition**), record names (**Organism / strain** of a Linear File or record, and **Record label** and **Subtitle** of a Circular record; the record popup shows each field's note), the **Dinucleotide content/skew** **Window**, Region Annotation **Fill color** and **Line color**, Comparison **Match height**, **Center Reserved Radius**, and the custom-stack row **Height** in Linear, the Circular multi-record canvas layout (while the Result is a multi-record canvas; otherwise it applies on Generate and says so), and the Linear **Lock Definition Column** rerender the current Result automatically (in Circular, while a **Multi-Record Canvas** change waits for Generate, the Legend and Plot Title positions apply on Generate, and the notes say so; turning **Multi-Record Canvas** back to the shown canvas applies them) from the settings of the last Generate plus the changed values; if the rerender fails, the Result and the last Generate's settings stay, the control keeps its value, and **Live edit failed** appears. Region Annotation colors and a Linear row **Height** have a note per item: an item with a Legend label, an item added since the last Generate, and a features or Depth row say **Applies on Generate**. Record names say **Applies on Generate** when the Result is a Circular batch or grid, or when a Linear File card was moved, removed, or replaced, or its record changed, since the last Generate. **Show GC Content**, **Show GC Skew**, and **Show Depth** (Linear), **Hide GC Content**, **Hide GC Skew**, and **Show Depth** (Circular), turning a GC content, GC skew, or Depth row of the custom stack on or off or removing it, and **Use custom stack** rerender the current Result the same way: a track comes back as the last Generate built it, and other changed values of its row (a width, a color, the track type) still apply on Generate. An Overlay row that left with the track it names comes back the same way when the stack draws both again: by Undo, by turning it back on by hand while the track is back, or by turning **Use custom stack** back. Showing a track applies on Generate if the Result did not draw it when its Session was loaded (a track hidden at once after the load comes back at once); after a Depth file or series change, or a change of the records the Depth files map to; for a custom stack row added since the last Generate or a stack the last Generate could not build; and, with a Circular custom track stack or Circular track widths or radii, for **Hide GC Content** and **Hide GC Skew** turned off by hand (an Undo of that hide applies at once, with the rows it turned off). **Use custom stack** applies on Generate, with every track it would hide or show, when it is turned on after a Session load, and when it is set the other way than the Result was drawn while the Region Annotation sets differ from those the Result draws; turning it off after a Session load on a Linear Result drawn with the stack applies at once. A Circular Result drawn with a custom stack or with track widths or radii does not show which way it was drawn. After a Session load, **Use custom stack** set the other way than the Session saved it applies on Generate, with every track it would hide or show; while it stays as saved, the stack stays as it is and only the tracks a setting hides leave at once. Hiding a track always applies at once. Turning off or removing a custom stack row, **Hide GC Content** or **Hide GC Skew** when it turns off a stack row, removing a Depth series, removing a series' last Depth file (**Remove Depth TSV**, **Remove from all records**, or a record's own uploader), removing or clearing a Linear File that holds such a last file (from its card or with **Remove File** in the record list, after that question), and removing or replacing a source in Circular **Pairwise Comparisons** while **Use custom stack** is on and its ring row leaves with it, when another row starts at or extends to that track (an Overlay row's anchor or **Extend to**), ask first, with **Use custom stack** on or off for every change but the last: the dialog names those rows ("Track row N" and the row's ID) and offers to make the change and turn those rows off as one Undo step, or Cancel, which changes nothing (the file, series, or row stays). A Depth row with a width, spacing, or ID you set stays in the stack when its last file goes: when another row reaches it, the dialog says so and the choice turns it off too; when no row does, nothing asks and Generate reports the row issue. With two or more series, when another series keeps a file and Generate still draws Depth (**Show Depth** on, or with **Use custom stack** on a Depth row still on), the dialog also says the series stays empty and Generate will ask for a file or its removal; the series stays, and Generate refuses until it has one or is removed. While **Use custom stack** is on, **Hide GC Content** and **Hide GC Skew** ask also when no other row does. A Depth row with no width, spacing, or ID you set leaves with its last file, also after a Generate and in a saved Session, and Generate draws: a moved row leaves too, and a file added again puts it at the default place; a Linear row's **Height** is also its series' height, which stays, and a file added again draws at it; a row you turned off stays, off, and stays off when a file is added again. With no row reaching it, such a removal takes the Depth row out at once, and nothing asks. On a Result loaded from a Session saved without a render request (Session versions 27 to 30), the settings above that rerender the Result apply on Generate and say so; the edits that update the Result directly (such as feature color, Legend, and palette edits) stay live. |
+| Live edit (no mark) | Feature color, label text, and visibility, including **Feature Visibility** rules, update the current Result directly (leaving a feature out of protein search applies on Generate); an edit that adds or removes geometry rerenders the Result automatically. A label rerender uses the settings of the last Generate plus the current feature, label, color, and legend edits, and the live setting values changed since. Legend text, order, stroke, and removal, and stroke edits on selected features, are live. Palette selection is live when **Instant Preview** is on. The Legend card (position, swatch size, font size), the plot title (**Plot Title**, its position, and its font size), the definition text (**Species**, **Default font size**, and the Linear definition row **Size**, **Weight**, and **Color**; not **Strain**, or **Keep Full Definition**), record names (**Organism / strain** of a Linear File or record, and **Record label** and **Subtitle** of a Circular record; the record popup shows each field's note), the **Dinucleotide content/skew** **Window**, Region Annotation **Fill color** and **Line color**, Comparison **Match height**, **Center Reserved Radius**, and the custom-stack row **Height** in Linear, the Circular multi-record canvas layout (while the Result is a multi-record canvas; otherwise it applies on Generate and says so), and the Linear **Lock Definition Column** rerender the current Result automatically (in Circular, while a **Multi-Record Canvas** change waits for Generate, the Legend and Plot Title positions apply on Generate, and the notes say so; turning **Multi-Record Canvas** back to the shown canvas applies them) from the settings of the last Generate plus the changed values; if the rerender fails, the Result and the last Generate's settings stay, the control keeps its value, and **Live edit failed** appears. Region Annotation colors and a Linear row **Height** have a note per item: an item with a Legend label, an item added since the last Generate, and a features or Depth row say **Applies on Generate**. Record names say **Applies on Generate** when the Result is a Circular batch or grid, or when a Linear File card was moved, removed, or replaced, or its record changed, since the last Generate. **Show GC Content**, **Show GC Skew**, and **Show Depth** (Linear), **Hide GC Content**, **Hide GC Skew**, and **Show Depth** (Circular), turning a GC content, GC skew, or Depth row of the custom stack on or off or removing it, and **Use custom stack** rerender the current Result the same way: a track comes back as the last Generate built it, and other changed values of its row (a width, a color, the track type) still apply on Generate. An Overlay row that left with the track it names comes back the same way when the stack draws both again: by Undo, by turning it back on by hand while the track is back, or by turning **Use custom stack** back. Showing a track applies on Generate if the Result did not draw it when its Session was loaded (a track hidden at once after the load comes back at once); after a Depth file or series change, or a change of the records the Depth files map to; for a custom stack row added since the last Generate or a stack the last Generate could not build; and, with a Circular custom track stack or Circular track widths or radii, for **Hide GC Content** and **Hide GC Skew** turned off by hand (an Undo of that hide applies at once, with the rows it turned off). **Use custom stack** applies on Generate, with every track it would hide or show, when it is turned on after a Session load, and when it is set the other way than the Result was drawn while the Region Annotation sets differ from those the Result draws; turning it off after a Session load on a Linear Result drawn with the stack applies at once. A Circular Result drawn with a custom stack or with track widths or radii does not show which way it was drawn. After a Session load, **Use custom stack** set the other way than the Session saved it applies on Generate, with every track it would hide or show; while it stays as saved, the stack stays as it is and only the tracks a setting hides leave at once. Hiding a track always applies at once. Turning off or removing a custom stack row, **Hide GC Content** or **Hide GC Skew** when it turns off a stack row, removing a Depth series, removing a series' last Depth file (**Remove Numeric series**, **Remove from all records**, or a record's own uploader), removing or clearing a Linear File that holds such a last file (from its card or with **Remove File** in the record list, after that question), and removing or replacing a source in Circular **Pairwise Comparisons** while **Use custom stack** is on and its ring row leaves with it, when another row starts at or extends to that track (an Overlay row's anchor or **Extend to**), ask first, with **Use custom stack** on or off for every change but the last: the dialog names those rows ("Track row N" and the row's ID) and offers to make the change and turn those rows off as one Undo step, or Cancel, which changes nothing (the file, series, or row stays). A Depth row with a width, spacing, or ID you set stays in the stack when its last file goes: when another row reaches it, the dialog says so and the choice turns it off too; when no row does, nothing asks and Generate reports the row issue. With two or more series, when another series keeps a file and Generate still draws Depth (**Show Depth** on, or with **Use custom stack** on a Depth row still on), the dialog also says the series stays empty and Generate will ask for a file or its removal; the series stays, and Generate refuses until it has one or is removed. While **Use custom stack** is on, **Hide GC Content** and **Hide GC Skew** ask also when no other row does. A Depth row with no width, spacing, or ID you set leaves with its last file, also after a Generate and in a saved Session, and Generate draws: a moved row leaves too, and a file added again puts it at the default place; a Linear row's **Height** is also its series' height, which stays, and a file added again draws at it; a row you turned off stays, off, and stays off when a file is added again. With no row reaching it, such a removal takes the Depth row out at once, and nothing asks. On a Result loaded from a Session saved without a render request (Session versions 27 to 30), the settings above that rerender the Result apply on Generate and say so; the edits that update the Result directly (such as feature color, Legend, and palette edits) stay live. |
 | **Apply required** | Alignment choices stay in the review draft until **Apply** succeeds. |
 
 A live edit can succeed while other settings stay in the draft. **Live edit
@@ -588,12 +588,35 @@ length**) are checked before LOSAT runs against the same accepted ranges.
 
 A depth axis and a GC content axis in **Percent** mode print one range label,
 such as `[0–80x]` or `[10–55%]`, and draw every tick mark without a number.
-**Numbered Ticks** (in **Depth TSV tracks** and in **Dinucleotide
+**Numbered Ticks** (in **Numeric series tracks** and in **Dinucleotide
 content/skew**) prints a number on each large tick instead; a number that
 would overlap another is left out. The setting applies on Generate and is
 saved with the drawing. A Session saved before the setting existed loads with
 **Numbered Ticks** on, as it was drawn. On the command line the same settings
 are `--depth_axis_labels` and `--gc_content_axis_labels`.
+
+### Numeric series settings
+
+Each series in **Numeric series tracks** (Circular) and **Depth track settings**
+(Linear) has, under **Per-track settings**, the settings of how its file is read
+and drawn. **Format** is how the file is read: **Auto** reads a file named
+`.bed` or `.bed.gz` as BED and tells samtools depth, bedGraph, and position and
+value files apart by their columns; choose **BED** for a BED file named
+otherwise and **samtools depth** for a samtools depth file of several samples
+(its first sample is drawn). **Window value** is the value of each
+window: **Mean**, **Max**, or **Sum**. **Style** draws the series as an
+**Area** or a **Line**. **Baseline** is the value the series is drawn from:
+**Auto** (0, or the bottom of a range above 0), **Mean**, or **Value**, a
+number you enter. **Min** and **Max** set the bottom and top of the series'
+value range: **Shared** takes **Depth Min** or **Depth Max**, **Auto** the
+series' own smallest or largest value (0 when none is below or above 0), and
+**Value** the number you enter. **Negative color** is the color below the
+baseline; its clear button returns it to the series color. **Unit** is the text
+after each axis number (`x` by default; blank for none). The settings apply on
+Generate and are saved with the drawing. On the command line they are the
+`--depth_track_format`, `--depth_track_agg`, `--depth_track_style`,
+`--depth_track_baseline`, `--depth_track_min`, `--depth_track_max`,
+`--depth_track_negative_color`, and `--depth_track_unit` options.
 
 ### Circular track Width and Radius
 
@@ -676,11 +699,11 @@ series loses its last file, the rows that are on and still have their default
 settings are removed, also when you moved them; a row you turned off stays, off.
 This happens whether or not the custom stack is in use. Other settings never add,
 re-enable, or move a Depth row, so a row you removed, disabled, or moved stays as
-you left it. **Add Depth TSV series** and a series **Remove**
+you left it. **Add numeric series** and a series **Remove**
 add no row.
 
 An enabled Depth row whose series has no file, for example a row with a width,
-spacing, or ID you set after a Linear File's Depth TSV is cleared, shows "Depth track '<id>' has no logical Depth
+spacing, or ID you set after a Linear File's numeric series file is cleared, shows "Depth track '<id>' has no logical Depth
 source." **Generate Diagram** then stops on that row. Add a file, or disable or
 remove the row. A Session whose inactive custom stack has no Depth row does not
 gain one when you turn the stack on; use **Reset**.
@@ -870,7 +893,7 @@ circle, each on its own arc with its own ticks and GC content, as
 `gbdraw circular --one_circle` does. **Multi-Record Canvas** and **One circle**
 are two layouts of the same records, so turning one on turns the other off;
 turning both off draws each record as its own figure. **Gap between records
-(degrees)** defaults to 1, **Shortest record drawn (bp)** to 1000 (shorter
+(degrees)** defaults to 1, **Minimum record length drawn (bp)** to 1000 (shorter
 records are counted in the definition, not drawn), and **Record band**, on by
 default, draws a band outside the tracks that names each record: its
 chromosome, plasmid or organelle; where that does not fit its arc, "mt" for a
@@ -879,8 +902,15 @@ the record's number in the input; and no name only where even the number does
 not fit. Choosing
 **One circle** turns on **Hide GC Skew** and, unless you changed the GC content
 form first, draws GC content in percent, as the command does. Depth tracks,
-conservation rings and region tracks are not drawn on one circle; Generate
-says so. New pages and **Reset Settings** keep **Multi-Record Canvas**.
+conservation rings and region tracks are not drawn on one circle, so while it
+is on, the buttons that would add a region annotation set, a numeric series or a
+comparison, **Run LOSAT**, **Show Depth** and **Show Comparison Rings** are
+unavailable and say why; the two switches keep their values. Sets, numeric series and comparisons the drawing already
+holds stay, can be edited and removed, and are not drawn: Generate draws the
+figure without them, runs no comparison search, and names them above the
+Result and in the **Region Annotations**, **Numeric series tracks** and **Pairwise
+Comparisons** sections. Turning **One circle** off draws them again at the
+next Generate. New pages and **Reset Settings** keep **Multi-Record Canvas**.
 
 ## Record selection and layout
 
@@ -1709,7 +1739,17 @@ row's drawn name changes, the dialog says so in one sentence, for example
 shows, such as `CDS (2)`, opens the dialog for that row; **Keep both** then
 keeps `CDS (2)` as written, and the numbering of `CDS` skips it. Rows of one
 name and one swatch are one row, so **Keep both** with an equal swatch gives
-one row and its button names it without a number. When the rename takes only
+one row and its button names it without a number. When the other row has the
+same swatch (fill and line), even a row of another feature type, the
+dialog says before you choose that the two will be listed as one Legend item, and the button reads
+**Keep both: name it "<name>" (one Legend item)**. To keep the rows apart,
+type another name in the dialog's **Another name** field and choose
+**Rename**, or press Enter in the field: the row takes that name instead.
+**Rename** is unavailable while the field is blank or holds the name you
+typed first. A name of the row itself, such as the numbered name the legend
+draws for it, changes nothing and closes the dialog. A name that another row
+uses too opens the dialog for that name, and one **Undo** returns the row's old
+name. When the rename takes only
 some features of a row, their new row goes right after the row of that name,
 so the legend draws the name the dialog showed. Renaming a whole row that no specific color
 rule draws, such as `CDS`, changes only the row's name: it writes no specific color rule, its
@@ -1755,18 +1795,20 @@ one of them) moves the rule, the label, visibility, and stroke edits, the
 Feature placements, and the annotation targets of that record to its new key,
 and a record that the Generate does not draw keeps them until it is drawn
 again. A Generate that also replaces or removes the record's file moves none of
-its edits, except after a Replace in the same Circular File card: there each
-record's edits and Depth files go to the record of the new file with its
-accession (its record ID without the version) or, when two records of a file
-share an accession, with its record ID. A new version of a record
-(`NC_000913.3` replaced by `NC_000913.4`) keeps its Depth files but not its
-edits: a feature's ID includes its record ID with the version, so the new
-version's features have other IDs, and Generate removes the edits as it removes
-those of features the new record lacks. A record the new file has no such
-record for keeps neither: the question before the Replace names its Depth
-files, and its edits are not
-moved. Replacing the file removes those Depth files as **Remove Depth TSV**
-does: a Depth row with no width, spacing, or ID you set leaves with its
+its edits, except after a Replace in the same File card, Circular or Linear:
+there each record's edits, and in a Circular File card its Depth files, go to
+the record of the new file with its accession (its record ID without the
+version) or, when two records of a file share an accession, with its record
+ID. A new version of the same record
+(the same accession, `NC_000913.3` replaced by `NC_000913.4`) keeps its Depth
+files and its edits: at the next Generate, each feature's edits go to the
+feature of the new version with the same type, location, and strand.
+When the new version has no such feature, or more than one, or the old version
+had more than one, Generate removes that feature's edits as it removes those of
+features the new record lacks. A record the new file has no such record for
+keeps none of its edits. In a Circular File card it also loses its Depth files:
+the question before the Replace names them, and replacing the file removes them
+as **Remove Numeric series** does: a Depth row with no width, spacing, or ID you set leaves with its
 series' last file, the last Depth file turns **Show Depth** off, a row that
 starts at or extends to a row that leaves turns off too (the question names it),
 and the Legend name and color of a Depth series left with no file are
@@ -1775,9 +1817,14 @@ series keeps a file, the question also says that the series stays empty and
 that Generate will ask for a file or its removal. One **Undo** restores the
 file, the Depth files, **Show Depth**, the track rows, and the Legend name and
 color. When record IDs repeat or are missing in either file, every record's
-edits and Depth files go to the record at its place in the file. Edits of
-features the new record lacks are removed. Several Replaces before one
-Generate move the edits and the Depth files alike, from the records the last
+edits, and in a Circular File card its Depth files, go to the record at its
+place in the file. When the
+record there is a new version of the same record (the same accession), each
+feature's edits go to its feature there as they do for a new version; when it
+has another accession, the edits of features whose ID changed are removed.
+Edits of features the new record lacks are removed. Several Replaces before one
+Generate move the edits, and in a Circular File card the Depth files, alike,
+from the records the last
 Generate drew. **Undo** of that Generate puts them back. Edits made on an "all
 records" card of a gbdraw 0.13.0 Session do not follow its records after the
 first Generate splits the card. Resetting **This feature only** on

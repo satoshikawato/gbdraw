@@ -662,6 +662,20 @@ test('the processing overlay keeps each label notice Python sends while it rende
   assert.match(markup, /<div v-if="labelCapacityNotices\.length"[^>]*data-generation-notice[^>]*>\s*<p[^>]*>\{\{ t\('Labels may not fit'\) \}\}<\/p>\s*<p v-for="\(notice, index\) in labelCapacityNotices" :key="index">\{\{ labelCapacityNoticeText\(notice\) \}\}<\/p>/);
 });
 
+// OV-4034 (review r1 LOW-2): a Generate that waits for the records it draws (`readDrawingRecordIdentities`) or for
+// the moves of its edits (`generateEditMoves`, which may ask Python) stops right there when it was canceled or a newer
+// Generate started meanwhile, before it builds a request from the moved edits.
+test('a Generate stops after each wait for record identities or edit moves when canceled or superseded', async () => {
+  const source = readFileSync(new URL('../../gbdraw/web/js/app/run-analysis.js', import.meta.url), 'utf8');
+  for (const wait of ['identitySources = await readDrawingRecordIdentities(drawing)', 'editMoves = await generateEditMoves({']) {
+    const at = source.indexOf(wait);
+    assert.ok(at > 0, wait);
+    const after = source.slice(source.indexOf(';\n', at) + 2);
+    assert.ok(/^\s*throwIfGenerationCanceled\(\);\n\s*if \(generationToken !== latestGenerationToken\) return \{ status: 'stale' \};/.test(after),
+      `${wait} is followed by the cancel and stale checks`);
+  }
+});
+
 test('afterFrame crosses one post-bind frame before resolving', async () => {
   const frames = [];
   let resolved = false;
@@ -761,6 +775,36 @@ test('canonical execution carries the Worker comparison table ID warnings to the
     run({ comparisonWarnings: [{ ...warning, resultName: 'stale.svg' }] }),
     /Result metadata schema/
   );
+});
+
+// A run of a Loaded committed request (the automatic rerender after Load): its resources have no File, so each is
+// staged under the name Load gave its file (binding, else original name, else stored name without "<ID>-"), which the
+// depth reader reads the format from; never under the stored name ('x.bed' for a CLI sidecar's 'x.bed~').
+test('a run of a committed request names each resource as Load named its file', async () => {
+  /** @type {unknown} */
+  let staged = null;
+  await executeCanonicalRenderCandidate({
+    canonical: {
+      renderRequest: { schema: CANONICAL_REQUEST_SCHEMA },
+      resources: {
+        'depth-tracks-1-source': { name: 'x.bed' },
+        'resource-0002': { name: 'resource-0002-y.bed' },
+        'resource-0003': { name: 'resource-0003-z.tsv' }
+      },
+      webFiles: {
+        bindings: { schema: 2, c_depth: [[{ resourceId: 'depth-tracks-1-source', name: 'x.bed~' }]] },
+        resourceOriginalNames: { 'resource-0002': 'y.bed~' }
+      }
+    },
+    mode: 'circular',
+    kind: 'reflow',
+    generationExecutor: async (payload) => {
+      staged = payload.resourceNames;
+      return { results: [], metadata: {} };
+    },
+    shouldAdmit: () => false
+  });
+  assert.deepEqual(staged, { 'depth-tracks-1-source': 'x.bed~', 'resource-0002': 'y.bed~', 'resource-0003': 'z.tsv' });
 });
 
 test('a rerender admits the Results it draws again under their kept names (OV-136)', async () => {
@@ -1807,6 +1851,19 @@ test('Save Raw LOSAT TSV and both Clear buttons read the shown drawing\'s result
   assert.equal(html.includes(':aria-describedby="losatResultRows'), false);
 });
 
+// OV-4086 review r1: Save writes a drawing a conservation entry only when the entry's pair is one its request names,
+// and a one-circle Generate keeps the rows of those pairs (`conservationRowsOfPairs`). Both turn an entry into its pair
+// through one owner, `conservationPairOfEntry`. The filters agree on every entry today (an entry without two string
+// hashes names no pair a request records), so this guards the source: Save derives no pair itself.
+test('Save turns a conservation entry into its pair through the owner a one-circle Generate keeps rows by', () => {
+  const config = readFileSync(new URL('../../gbdraw/web/js/services/config.js', import.meta.url), 'utf8');
+  const keys = readFileSync(new URL('../../gbdraw/web/js/services/circular-conservation-keys.js', import.meta.url), 'utf8');
+  assert.match(keys, /^export const conservationPairOfEntry = /m);
+  const save = config.slice(config.indexOf('const losatEntriesOfDrawing = '));
+  assert.match(save.slice(0, save.indexOf('\n};\n')), /conservationPairs\.has\(conservationPairOfEntry\(entry\)/);
+  assert.equal(config.includes('conservationPairKey'), false, 'config.js builds no conservation pair key itself');
+});
+
 test('neutral conservation replay delegates lazy resources to the shared reader', async () => {
   const resourceMetrics = [];
   const previousTestHooks = globalThis.__GBDRAW_TEST_HOOKS__;
@@ -1961,6 +2018,8 @@ test('neutral conservation replay delegates lazy resources to the shared reader'
   let failLateArtifactAdoption = false;
   let committedRenderRequest = null;
   let committedCanonicalSession = null;
+  // The conservation hash pairs the last Generate gave the request it installed, which Save reads (D-15-124).
+  let committedConservationPairs = null;
   const recordDisplayRows = { value: [] };
   // The record selector's reads (OV-3227): a card with a selector reads the record it names, a card without one every
   // record of its file (`wholeFileRecords`); a card in `unreadCards` (a loaded Session's) is read by
@@ -1977,12 +2036,13 @@ test('neutral conservation replay delegates lazy resources to the shared reader'
     recordDisplayRows,
     writeSessionDocumentFile,
     serializeCanonicalFiles: (_snapshot, _catalog, drawing) => serializeActiveRenderFiles(state, drawing),
-    adoptCanonicalRenderArtifacts: (canonical) => {
+    adoptCanonicalRenderArtifacts: (canonical, { conservationPairs }) => {
       if (failLateArtifactAdoption) {
         throw new Error('injected LOSAT late artifact adoption failure');
       }
       committedRenderRequest = canonical.renderRequest;
       committedCanonicalSession = canonical;
+      committedConservationPairs = conservationPairs;
     },
     getCommittedCanonicalSession: () => (committedCanonicalSession
       ? { ...committedCanonicalSession, renderRequest: committedRenderRequest }
@@ -2076,6 +2136,34 @@ test('neutral conservation replay delegates lazy resources to the shared reader'
     state.losatCacheInfo.value = [...generatedRows, { ...generatedRows.at(-1), filename: 'same-genome-again.tsv' }];
     assert.deepEqual(await panelOf('circular'), { keys: ringKeys, downloads: ringFiles }, 'one row per cache key');
     state.losatCacheInfo.value = generatedRows;
+    // OV-4084: a Generate on one circle searches no ring and draws none, yet keeps the drawing's results of the rings
+    // its request names: the panel lists and saves all 3, the request names their pairs for Save, and a row of a
+    // search no ring of the request names goes.
+    {
+      const { conservationPairKey } = await import('../../gbdraw/web/js/services/circular-conservation-keys.js');
+      const drawing = modeDrawing(state, 'circular');
+      const layout = { multi: drawing.form.multi_record_canvas, layout: drawing.adv.circular_record_layout };
+      drawing.form.multi_record_canvas = true;
+      drawing.adv.circular_record_layout = 'one_circle';
+      try {
+        state.losatCacheInfo.value = [...generatedRows, { key: 'stale-ring', filename: 'old.tsv', display: true }];
+        const oneCircleResult = result('lazy-circular-one-circle.svg', 'lazy-circular-one-circle');
+        workerResponses.push(response(oneCircleResult, validCatalog(oneCircleResult.name)));
+        assert.deepEqual(await runner.runAnalysis(), { status: 'ok' }, JSON.stringify(state.errorLog.value));
+        assert.equal(losatCalls, 0, 'one circle searches no ring');
+        assert.deepEqual(await panelOf('circular'), { keys: ringKeys, downloads: ringFiles },
+          'the panel of a one-circle Result lists and saves its 3 ring results');
+        assert.deepEqual([...state.losatNamedKeys.value].sort(), [...ringKeys].sort());
+        assert.deepEqual([...committedConservationPairs].sort(), cacheEntries
+          .map(([, { subjectCanonicalHash, queryCanonicalHash }]) => conservationPairKey(subjectCanonicalHash, queryCanonicalHash)).sort(),
+          'Save writes the 3 ring results of the one-circle request');
+        assert.equal(committedRenderRequest.diagramOptions.conservationFastaFiles.length, 3, 'the request names the 3 rings');
+      } finally {
+        drawing.form.multi_record_canvas = layout.multi;
+        drawing.adv.circular_record_layout = layout.layout;
+        state.losatCacheInfo.value = generatedRows;
+      }
+    }
     // A copy of the drawing, Generated: its panel says 3 and saves its 3 files once. The harness keeps no artifact
     // slots, so the state's evidence is the copy's, as a Duplicate shares its source's.
     const copy = createDrawingState('circular-copy', 'circular');

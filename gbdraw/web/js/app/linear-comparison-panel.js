@@ -29,14 +29,14 @@ import { projectLinearComparisonUi } from './comparison-ui.js';
 /** @import { LinearComparisonPair, LinearComparisonResolvedEdge } from '../services/linear-comparisons.js' */
 /** @import { LinearRecordRow } from '../services/linear-record-layout.js' */
 /** @import { LinearWindowPair } from '../services/linear-units.js' */
-/** @import { EditLosatRows, LosatCacheInfoEntry } from '../services/losat-cache.js' */
+/** @import { EditLosatRows, LosatCacheInfoEntry, LosatEvidence } from '../services/losat-cache.js' */
 /** @import { UserFacingError } from '../utils/error-normalization.js' */
 /** @import { RevealSettingsSection } from './settings-pane.js' */
 
 const { computed, nextTick, watch } = window.Vue;
 
 /** @typedef {(drawingMode: DiagramMode) => DrawingState | null} ShownDrawingOfMode The shown drawing when it is of that mode. */
-/** @typedef {{ readonly value: unknown }} LosatCacheInfoRows The shown drawing's LOSAT result rows. */
+/** @typedef {{ readonly value: LosatEvidence['losatCacheInfo'] }} LosatCacheInfoRows The shown drawing's LOSAT result rows. */
 /**
  * The control of the Comparison card that an issue names, and the pair it is about.
  * @typedef {{ disclosureKey: string, focusTargetKey: string, edgeKey?: string, edgeId?: string }} LinearComparisonFocusTarget
@@ -359,11 +359,11 @@ export const createLinearLayoutReaders = ({ state, shownDrawingOfMode, losatCach
     );
   });
   // The shown Linear drawing's rows, its own (D-221, OV-3210).
-  /** @returns {LosatCacheInfoEntry[]} */
-  const cacheInfoRows = () => (shownDrawingOfMode('linear') === null || !Array.isArray(losatCacheInfo.value) ? [] : losatCacheInfo.value);
+  /** @returns {readonly LosatCacheInfoEntry[]} */
+  const cacheInfoRows = () => (shownDrawingOfMode('linear') === null ? [] : losatCacheInfo.value);
   const linearLosatCacheInfoByEdgeKey = computed(() => Object.fromEntries(
     cacheInfoRows()
-      .filter((entry) => String(entry?.edgeKey || ''))
+      .filter((entry) => String(entry.edgeKey || ''))
       .map((entry) => [String(entry.edgeKey), entry])
   ));
   // The window pairs of each card pair, by its edge key: one row each, with its own Save Raw LOSAT TSV and file name

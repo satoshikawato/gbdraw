@@ -163,7 +163,6 @@ def _reference_values(record: SeqRecord, metric: str, *, wraps: bool, window: in
     from gbdraw.analysis.windows import sliding_windows
 
     length = len(record.seq)
-    window = min(window, length) if wraps else window
     windows = sliding_windows(record, window, step, circular=wraps)
     features = [
         {base for part in feature.location.parts for base in range(int(part.start), int(part.end))}
@@ -269,7 +268,8 @@ def test_track_words_read_back_as_the_track(track: FeatureDensityTrack) -> None:
 
 def test_the_web_word_table_reads_a_request_track_as_python_writes_its_words() -> None:
     """``describe_feature_density_track_words`` (generated into the Web as FEATURE_DENSITY_TRACK_WORDS): each word's
-    path into a request's ``featureDensityTracks`` entry gives the value ``feature_density_track_words`` writes."""
+    path into a request's ``featureDensityTracks`` entry gives the value ``feature_density_track_words`` writes,
+    except the value a word does not write (``unwritten``, such as ``empty=draw``)."""
 
     from gbdraw.session_request_codec import _encode_feature_density_tracks, describe_feature_density_track_words
 
@@ -282,7 +282,7 @@ def test_the_web_word_table_reads_a_request_track_as_python_writes_its_words() -
         value: object = encoded
         for key in row["path"]:
             value = value[key]  # type: ignore[index]
-        if value is not None:
+        if value is not None and value != row["unwritten"]:
             words.append(f"{row['word']}={value}")
     assert tuple(words) == feature_density_track_words(track)
 

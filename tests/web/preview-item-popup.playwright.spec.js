@@ -224,6 +224,31 @@ test('a Legend row of color None shows empty and None; its popup Color still col
   expect(inputWarnings, 'no color input warns about "none"').toEqual([]);
 });
 
+// OV-4170: a Default color written as rgb(), hsl() or #RRGGBBAA (kept as written) is drawn grey; the Legend row
+// popup's and the Default colors panel's color inputs show that grey, not the palette's color.
+test('a color drawn as rgb(), hsl() or #RRGGBBAA shows as itself in the Legend popup and Default colors inputs', async ({ page }) => {
+  test.setTimeout(400_000);
+  await openFresh(page);
+  await loadSessionFile(page, HMMT_SESSION);
+  const colors = page.locator('summary[aria-label="Colors"]');
+  if ((await colors.locator('..').getAttribute('open')) === null) await colors.click();
+  const defaultColors = page.locator('h4[aria-label="DEFAULT COLORS"]').locator('../..');
+  for (const written of ['rgb(128, 128, 128)', 'hsl(0 0% 50%)', '#808080ff']) {
+    await page.getByLabel('Default colors file', { exact: true }).setInputFiles({ name: 'd.tsv', mimeType: 'text/plain', buffer: Buffer.from(`CDS\t${written}\n`) });
+    await expect.poll(() => page.evaluate(() => window.__GBDRAW_APP__.currentColors.CDS)).toBe(written);
+    await evaluateWithRetainedPromise(page, () => window.__GBDRAW_APP__.runAnalysis());
+    await settle(page);
+    await expect(legendRow(page, 'CDS').locator('path[fill]').first()).toHaveAttribute('fill', written);
+    await expect(defaultColors.getByLabel('CDS feature color', { exact: true }), written).toHaveValue('#808080');
+    await clickCentre(legendRow(page, 'CDS').locator('path').first());
+    const dialog = page.getByRole('dialog', { name: 'Legend item: CDS', exact: true });
+    await expect(dialog.getByLabel('Color of CDS', { exact: true }), written).toHaveValue('#808080');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    expect(await page.evaluate(() => window.__GBDRAW_APP__.currentColors.CDS), 'the color keeps its spelling').toBe(written);
+  }
+});
+
 test('a record definition opens its popup; its edits write the record settings', async ({ page }) => {
   test.setTimeout(300_000);
   await openFresh(page);

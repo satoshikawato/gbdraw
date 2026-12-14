@@ -29,6 +29,7 @@ from gbdraw.web_support.feature_override_table import read_feature_override_tabl
 from gbdraw.web_support.region_drawing import derive_web_region_drawing_json
 from gbdraw.web_support.locate import locate_web_json
 from gbdraw.web_support.record_spans import read_record_span_sequences_json
+from gbdraw.web_support.continued_features import continued_feature_ids_json
 from gbdraw.web_support.catalog_sequences import (
     read_embed_sequences_json,
     read_feature_sequences_json,
@@ -597,14 +598,13 @@ def _load_single_linear_record_for_proteins(path, fmt, fasta_path=None, region_s
         records = records[:1]
     else:
         raise ValueError(f"Unsupported format: {fmt}")
-    from gbdraw.io.genome import fit_features_to_record
-    from gbdraw.layout.record_transform import reads_over_origin
+    from gbdraw.layout.record_transform import fit_as_drawn
 
-    # The features the Linear drawing takes: none outside its record (OV-3678), by the rule record planning fits by.
+    # The features the Linear drawing takes: none outside its record (OV-3678), by record planning's fit.
     display_circular = _web_display_circular(is_circular)
     source_kind = "genbank" if fmt == "genbank" else "gff_fasta"
     records = [
-        fit_features_to_record(record, over_origin=reads_over_origin(False, display_circular, record, source_kind)).record
+        fit_as_drawn(record, circle_diagram=False, is_circular=display_circular, source_kind=source_kind).record
         for record in records
     ]
     specs = parse_region_specs([region_spec]) if region_spec else []
@@ -659,6 +659,7 @@ def extract_cds_protein_fasta(path, fmt, fasta_path=None, region_spec=None, reco
             search_frame_protein_fasta,
         )
         from gbdraw.features.visibility import compile_feature_visibility_rules, read_feature_visibility_file
+        from gbdraw.layout.record_transform import unset_record_transform
 
         override_rows = [] if _is_blank_or_js_nullish(feature_overrides_json) else json.loads(feature_overrides_json)
         source_feature_catalogs = [] if override_rows else None
@@ -714,6 +715,8 @@ def extract_cds_protein_fasta(path, fmt, fasta_path=None, region_spec=None, reco
             record_index_offset=record_index_offset,
             feature_visibility_rules=feature_visibility_rules,
             feature_overrides=feature_overrides,
+            # Read as the Linear drawing reads the record: drawn circular by its display option, else its file.
+            record_transforms=[unset_record_transform(record, is_circular=_web_display_circular(is_circular))],
         )
         # A record without a CDS protein extracts no proteins: it adds nothing to a search (OV-3493), and Python's
         # analysis refuses only a comparison with nothing to compare (require_comparable_proteins).
@@ -1894,6 +1897,8 @@ _WEB_JSON_HELPERS = {
     "plan_card_windows_json": (plan_card_windows_json, "planCardWindows"),
     # The columns a Source recipe's records table gives a placed file drawn whole, one per record (OV-3072).
     "plan_record_places_json": (plan_record_places_json, "planRecordPlaces"),
+    # The feature IDs a record keeps in a new version of its file, which a Generate moves feature edits to (OV-4034).
+    "continued_feature_ids_json": (continued_feature_ids_json, "continuedFeatureIds"),
     # Sequence search: the queries, and one search's rows as an annotation set (PD-OI-117).
     "read_search_queries_json": (read_search_queries_json, "readSearchQueries"),
     "sequence_search_annotation_set_json": (sequence_search_annotation_set_json, "searchHitAnnotationSet"),

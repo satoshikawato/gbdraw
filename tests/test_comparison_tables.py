@@ -35,6 +35,7 @@ from gbdraw.mode_profiles import ComparisonThresholds
 from gbdraw.session_request_codec import (
     CANONICAL_REQUEST_SCHEMA,
     _decode_comparisons,
+    _resource_file_names,
     decode_canonical_request,
 )
 from gbdraw.web_support.error_adapter import serialize_web_error
@@ -78,6 +79,7 @@ def _read_with_blast_option(path: Path) -> pd.DataFrame:
 
 
 def _read_with_canonical_codec(path: Path) -> pd.DataFrame:
+    resource_paths = {"comparison-nucleotide-1": path}
     decoded = _decode_comparisons(
         [
             {
@@ -89,8 +91,9 @@ def _read_with_canonical_codec(path: Path) -> pd.DataFrame:
         ],
         mode="linear",
         schema=CANONICAL_REQUEST_SCHEMA,
-        resource_paths={"comparison-nucleotide-1": path},
-        resource_names={},
+        resource_paths=resource_paths,
+        # As _decode_canonical_request gives it: the name of the file each resource was given as.
+        resource_names=_resource_file_names(resource_paths, {}),
     )
     return decoded["linear_comparisons"][0].matches
 

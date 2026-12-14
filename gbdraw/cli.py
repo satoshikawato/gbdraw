@@ -35,7 +35,7 @@ from .api.request_render import _without_derived_losat_entries
 from .circular import circular_main
 from .cli_utils.common import cli_label
 from .linear import linear_main
-from .exceptions import LabelLeadersCrossWarning, LabelsMayNotFitWarning, GbdrawError
+from .exceptions import LabelLeadersCrossWarning, LabelsMayNotFitWarning, GbdrawError, explicit_causes
 from .render.output_paths import CLI_OVERWRITE_OPTION, OutputExistsError
 from .version import __version_display__
 
@@ -227,13 +227,9 @@ def _cli_error_message(error: GbdrawError) -> str:
     A wrapper keeps the refusal as its cause (``raise ... from``).
     """
 
-    cause: BaseException | None = error
-    seen: set[int] = set()
-    while cause is not None and id(cause) not in seen:
-        seen.add(id(cause))
+    for cause in explicit_causes(error):
         if isinstance(cause, OutputExistsError):
             return cause.message(CLI_OVERWRITE_OPTION)
-        cause = cause.__cause__
     return str(error)
 
 

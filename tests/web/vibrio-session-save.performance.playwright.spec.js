@@ -22,7 +22,6 @@ const fixturePath = join(
   'sessions',
   'vibrio-harveyi-group-collinear.gbdraw'
 );
-const fixtureSha = createHash('sha256').update(readFileSync(fixturePath)).digest('hex');
 const OPERATION_TIMEOUT_MS = 900_000;
 const BASE_SAVE_WALL_MS = 22_341;
 const BASE_HEAP_DELTA_BYTES = 3_237_405_402 - 1_339_279_560;
@@ -581,7 +580,7 @@ test('Vibrio Session saves once within memory, responsiveness, and compatibility
       cwd: repoRoot,
       encoding: 'utf8'
     }).stdout.trim(),
-    fixtureSha,
+    fixtureSha: createHash('sha256').update(readFileSync(fixturePath)).digest('hex'),
     browser: {
       project: testInfo.project.name,
       version: browser.version(),

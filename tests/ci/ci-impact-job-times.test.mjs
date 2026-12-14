@@ -70,6 +70,7 @@ test('every job of the Tests workflow has its limit, and each run name finds its
   assert.equal(limits.flatMap(({ steps }) => steps).length, workflow.match(/^ {8}timeout-minutes:/gm).length);
   const browserSteps = limitOf(limits, 'Browser (Python 3.11)').steps;
   assert.deepEqual(browserSteps.map(({ name, limitMinutes }) => [name, limitMinutes]), [
+    ['Install Playwright Chromium and system packages', 13],
     ['Run Web JavaScript tests', 15],
     ['Run Python browser tests', 10],
     ['Run package build integration', 5],

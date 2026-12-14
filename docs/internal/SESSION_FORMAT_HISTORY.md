@@ -107,6 +107,26 @@ twin is `circularSourcesOfModeScoped`). Session 51 and binding schema 2 keep
 their numbers. Fixtures: the `v51` files that hold a Circular drawing in
 `tests/fixtures/sessions/`.
 
+Session 51 also names the File card of each Linear row (OV-3703): a row of
+`webFiles.bindings.linearSeqs` may hold `fileUid`, a non-empty string, the uid
+of its File card (the card's first row's uid). Save stores equal file bytes
+once, so two cards whose files have the same bytes name one resource; Load gives
+the rows of one `fileUid` one file, which is a source of its own, so the cards
+stay two Files (`applyWebFileBindings` in `services/session-request.js`) and
+Generate writes each card's file as a resource of its own, as it did before Save
+(`sessionResourceSourceKey` in `services/session-resource-backing.js`); a
+loaded Result still names the stored resource each card reads, so it matches its
+cards until the next Generate (`sessionResourceStoredDescriptor`). A row
+without the key (a Session written before it, or moved from 41 to 50) keeps the
+earlier rule: the rows that name one resource are one File. The Web writes it
+for every row; the CLI writes `cli-seq-<n>`, the row's own uid, since each
+`--gbk` value or `--gff`/`--fasta` pair is a card; Python keeps it when it writes
+a Session again (`_web_card_binding`) and refuses a value that is no non-empty
+string, which Web Load drops with its repair row (the values both readers
+accept and refuse: `tests/fixtures/linear-file-uid-vectors.json`). Session 51 has not
+reached `main`, so the version does not change. Positive fixture:
+`tests/fixtures/sessions/web-linear-equal-file-cards.v51.gbdraw`.
+
 Session 51 also stores each similarity ring's comparison genome as a list of files. A Circular drawing's
 `webFiles.bindings.c_conservation_fastas` and `c_conservation_sequence_sources` hold one list of bindings per ring, in
 the ring's file order (an empty list for a ring without files), and `webFiles.conservationLosatFastaSources` and
@@ -142,9 +162,11 @@ Session 51 also adds two keys to each record of a drawing's `runMetadata.trackSl
 row each with `xStartPx`, `xEndPx`, `yPx`, `bandTopPx`, `bandBottomPx`, `displayStart`, `displayEnd`) and which
 source base each drawn base shows (`source`: `anchorBase`, `recordBase`, `step`, `sourceLength`, `drawnLength`, and
 `isCircular`, whether a selected span may cross the record's origin: the record is circular and has no region
-applied, the annotation resolver's rule).
-Python writes them (`gbdraw/render/track_slot_metadata.py`); the Web app's Select region reads them
-(`services/region-axis.js`). The Session shape keeps each geometry record opaque (`Record<string, unknown>`), so
+applied, the annotation resolver's rule). A Circular `axis` may also hold `originJoins`, the sorted stable feature
+IDs of the features the record's drawing draws as one block over its origin, written only when there is one (OV-3865).
+Python writes them (`gbdraw/render/track_slot_metadata.py`); the Web app's Select region and its range selection
+read them (`services/region-axis.js`). A saved Result without `originJoins` orders a range selection by the written
+parts until the next Generate. The Session shape keeps each geometry record opaque (`Record<string, unknown>`), so
 the version does not change. A saved Result without them loads as before, and Select region stays off until the next
 Generate; no reader adds them. Fixture: `tests/fixtures/sessions/HmmtDNA-region-axis.v51-web.*`.
 
@@ -415,6 +437,21 @@ Session 46-50 writer wrote them, so a Session 46-50 slice that holds one is refu
 a `setting-replaced` row. Python's step of a Session 27-44 through the Session 50 layout writes none of them
 (`mode_slice_of_version`), so the drawing takes their defaults. The rows Sessions 48-50 added carry no `since` yet.
 
+Session 51 also records whether the user put a drawing's Legend rows in an order of their own, in
+`editorState.legend.orderEdited` of the drawing's slice (a boolean; registry row `since` 51). The Web's order acts
+write it: Move and Sort A-Z or Z-A write whether the new order differs from the Result's default order, and Default
+order writes `false`. Keep both, which lists the row a feature's new Legend name splits off right after the row of
+that name, writes `true`: that place is the user's even where the default order lists the row there too, as Python
+draws a new rule row first (OV-4244). Before, the Web read this from the rows each time it needed it, comparing them
+with the Result's Legend inventory, so a rule commit that added a row away from its default place read as an edited order (OV-4134), and
+a Move followed by a rule commit could read as none (OV-4136). A Session without the key (Sessions 27-50, a Session 51
+written before this change, and every command line and Python API Session) reads it once at Load from its rows as
+before: whether the listed rows differ from the default order of the saved inventory (`savedResultEdits` in
+`services/config.js`). A Session 46-50 slice that holds it is refused by Python and loaded by the Web without it, with
+a `session-field-dropped` row (the Session contract's band of those versions has no such field). A value that is not a
+boolean is read as absent and listed in the Load dialog. Python reads nothing of it. The version does not change
+(Session 51 has not reached `main`). Fixture: `tests/fixtures/sessions/HmmtDNA-legend-order-edited.v51-web.gbdraw`.
+
 Session 51 also stops saving a color with the rows Python draws in `editorState.legend.entries`: an entry keeps
 `color` only for an editor row (a row not in `originalOrder`); a row of Python's has none, since `originalColors`
 holds its swatch and `colorOverrides` its user Legend color. Load reads an entry without `color`, and discards the
@@ -462,8 +499,13 @@ read by `tests/web/run-analysis-simple-path.test.mjs`, and `tests/test_ring_geno
 Request schema 10 (not on `main` yet, so its number stays) adds the optional
 `diagramOptions.featureDensityTracks`: a list of tracks, each
 `{id, query: {featureType, qualifier, value, minLength, maxLength}, metric,
-style, window, step, color, caption}`, every key written (`null` where unset).
-`metric` is `count` or `coverage`, `style` `heatmap` or `histogram`. The writer
+style, window, step, color, caption, empty}`, every key written (`null` where unset).
+`metric` is `count` or `coverage`, `style` `heatmap` or `histogram`, `empty`
+`draw` or `omit` (whether a figure in which no feature of the drawn records
+matches the track draws it). `empty` became required before request schema 10
+reached `main`, so a development-build Session with tracks and no `empty` is
+refused with the decoder's missing-field text; no reader or migration covers it,
+and the fixture below was written again by the current writer. The writer
 is `_encode_feature_density_tracks` in `gbdraw/session_request_codec.py`, the
 typed owner `FeatureDensityTrack` (`gbdraw/analysis/feature_density.py`) and
 `FeatureQuery` (`gbdraw/features/query.py`). An absent key or `null` reads as no
@@ -479,6 +521,27 @@ so a CLI Session's tracks survive a Web Generate and Save. A stored config
 without the key reads as no tracks; an entry that leaves the request's track
 shape is dropped with its Load repair row (`services/feature-density-tracks.js`).
 Fixture: `tests/fixtures/sessions/HmmtDNA-feature-density.v51-cli.gbdraw`.
+
+## Unreleased: request schema 10 stores the series settings of depth tracks
+
+Request schema 10 and Session 51 (neither on `main` yet, so their numbers
+stay) let each `diagramOptions.depthTracks` entry hold the optional keys
+`format` (`auto`, `samtools`, `bedgraph`, `bed`, `position_value`), `agg`
+(`mean`, `max`, `sum`), `style` (`area`, `line`), `negativeColor` (a colour or
+`null`), `baseline` (`auto`, `mean`, or a number), `minValue` and `maxValue` (a
+number, `auto`, or `null`), and `unit` (text, `""` for none). The writer is
+`_encode_depth_tracks` in `gbdraw/session_request_codec.py`; the typed owner is
+`DepthTrackInput` (`gbdraw/api/options.py`, `DEPTH_TRACK_SERIES_FIELDS`), whose
+defaults are the values a track drew with before the keys existed (`auto`,
+`mean`, `area`, `null`, `auto`, `null`, `null`, `x`). The writer writes a key
+only when its value differs from that default, so a request whose tracks keep
+the defaults has the bytes it had before, and no stored Session or Gallery
+Session changes. The decoder reads an absent key as its default, so every
+request and Session written before reads and draws as it did; a key outside
+the declared set is refused, as before. The request description declares the
+keys optional (`request-shape.generated.js`), so the Web app's Load reads a
+stored entry without them as unchanged. Fixture:
+`tests/fixtures/sessions/HmmtDNA-depth-series-settings.v51-cli.gbdraw`.
 
 ## Unreleased: depth and GC Percent axis label styles
 

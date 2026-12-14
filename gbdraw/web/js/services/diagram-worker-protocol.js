@@ -73,6 +73,7 @@ export const DIAGRAM_HELPER_OPERATIONS = Object.freeze({
   BUILD_PROTEIN_LOSAT_CACHE_KEYS: 'buildProteinLosatCacheKeys',
   CHECK_EXPORT_LIMIT: 'checkExportLimit',
   COMPUTE_LABEL_FIT_ROW: 'computeLabelFitRow',
+  CONTINUED_FEATURE_IDS: 'continuedFeatureIds',
   CONVERT_LOSATP_PAIRS_TO_GENOMIC_PAYLOAD: 'convertLosatpPairsToGenomicPayload',
   CONVERT_RING_TABLES_TO_SEARCH_FRAME: 'convertRingTablesToSearchFrame',
   CONVERT_STORED_PROTEIN_RESULT_FRAMES: 'convertStoredProteinResultFrames',
@@ -159,6 +160,17 @@ const STAGED_HELPER_REFERENCES = Object.freeze({
  * @typedef {object} AutoOrientationHelperPayload
  * @property {CanonicalRenderRequest} canonicalRequest
  * @property {CommittedCanonicalSession['resources']} resources
+ * @property {Readonly<Record<string, string>>} resourceNames The name each resource is read by (`committedResourceReadNameMap`).
+ */
+
+/**
+ * The payload of `readFeatureOverrideTable`: the Feature Edits TSV and the committed request of the last Generate, whose
+ * resources the page stages (`resources`, its Session resource table, read by the names `resourceNames` gives).
+ * @typedef {object} FeatureOverrideTableHelperPayload
+ * @property {WorkerInputFile[]} files
+ * @property {CanonicalRenderRequest} canonicalRequest
+ * @property {CommittedCanonicalSession['resources']} resources
+ * @property {Readonly<Record<string, string>>} resourceNames The name each resource is read by (`committedResourceReadNameMap`).
  */
 
 /**
@@ -168,6 +180,7 @@ const STAGED_HELPER_REFERENCES = Object.freeze({
  * @typedef {object} GenomeScalesHelperPayload
  * @property {CanonicalRenderRequest} canonicalRequest
  * @property {CommittedCanonicalSession['resources']} resources
+ * @property {Readonly<Record<string, string>>} resourceNames The name each resource is read by (`committedResourceReadNameMap`).
  * @property {'losatn' | 'tlosatx' | 'losatp'} program
  */
 
@@ -213,6 +226,8 @@ const STAGED_HELPER_REFERENCES = Object.freeze({
  * @typedef {object} RegionDrawingHelperPayload
  * @property {CanonicalRenderRequest} canonicalRequest
  * @property {CommittedCanonicalSession['resources']} resources
+ * @property {Readonly<Record<string, string>>} resourceNames The name each resource is read by (`committedResourceReadNameMap`;
+ *   a paste re-keys the target's names to their `paste-target-<n>` IDs).
  * @property {readonly RegionDrawingRegion[]} regions
  * @property {boolean} adaptSizes
  * @property {NewDrawingCopy | PageExistingDrawingCopy} copy
@@ -269,6 +284,7 @@ const STAGED_HELPER_REFERENCES = Object.freeze({
  * @typedef {object} RecordSpanSequencesPayload
  * @property {CanonicalRenderRequest} canonicalRequest
  * @property {CommittedCanonicalSession['resources']} resources
+ * @property {Readonly<Record<string, string>>} resourceNames The name each resource is read by (`committedResourceReadNameMap`).
  * @property {readonly RecordSpanRead[]} spans
  */
 
@@ -321,6 +337,7 @@ const STAGED_HELPER_REFERENCES = Object.freeze({
  * @typedef {object} FeatureSequencesPayload
  * @property {CanonicalRenderRequest} canonicalRequest
  * @property {CommittedCanonicalSession['resources']} resources
+ * @property {Readonly<Record<string, string>>} resourceNames The name each resource is read by (`committedResourceReadNameMap`).
  * @property {readonly FeatureSequenceInput[]} features
  */
 
@@ -389,6 +406,7 @@ const STAGED_HELPER_REFERENCES = Object.freeze({
  * @typedef {object} MatchSequencesPayload
  * @property {CanonicalRenderRequest} canonicalRequest
  * @property {CommittedCanonicalSession['resources']} resources
+ * @property {Readonly<Record<string, string>>} resourceNames The name each resource is read by (`committedResourceReadNameMap`).
  * @property {readonly MatchSpanInput[]} spans
  */
 
@@ -424,6 +442,7 @@ const STAGED_HELPER_REFERENCES = Object.freeze({
  * @typedef {object} EmbedSequencesPayload
  * @property {CanonicalRenderRequest} canonicalRequest
  * @property {CommittedCanonicalSession['resources']} resources
+ * @property {Readonly<Record<string, string>>} resourceNames The name each resource is read by (`committedResourceReadNameMap`).
  * @property {[EmbedItemFile]} files
  * @property {EmbedPartInput} part
  */

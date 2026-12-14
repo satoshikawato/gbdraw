@@ -9,10 +9,19 @@ _SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
 
 
 def safe_embedded_filename(name: object, *, fallback: str = "embedded-file") -> str:
-    """Return a basename-only filename safe for materializing embedded content."""
+    """Return a basename-only filename safe for materializing embedded content.
+
+    Each run of other characters becomes ``_``, and leading and trailing ``.`` and ``_`` go. A stem with no safe
+    character is kept as ``_`` with its extension (``サイト.bed`` -> ``_.bed``), which a reader may read the file's
+    format from; a name with no safe character at all is ``fallback``.
+    """
 
     raw_name = str(name or "").replace("\\", "/").split("/")[-1].strip()
-    cleaned = _SAFE_FILENAME_RE.sub("_", raw_name).strip("._")
+    sanitized = _SAFE_FILENAME_RE.sub("_", raw_name)
+    cleaned = sanitized.strip("._")
+    stripped = sanitized[: len(sanitized) - len(sanitized.lstrip("._"))]
+    if cleaned and "_" in stripped and stripped.endswith("."):
+        return f"_.{cleaned}"
     return cleaned or fallback
 
 

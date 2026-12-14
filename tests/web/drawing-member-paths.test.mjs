@@ -275,6 +275,8 @@ const RESET_DECLARED = {
   // intent in gbdraw/web/CLAUDE.md): they stay listed, a renamed row back to
   // the caption Python draws.
   legendEntries: ({ before }) => /** @type {{ originalCaption: string }[]} */ (before).map((row) => ({ ...row, caption: row.originalCaption })),
+  // Reset keeps the rows in their order, so it keeps the record of a user order with them.
+  legendOrderEdited: ({ before }) => before,
   // The comparison rings are derived again from the kept ring files (OV-1167):
   // the rows of a LOSAT search of the old settings go with it (OV-2758), an
   // uploaded ring table stays.

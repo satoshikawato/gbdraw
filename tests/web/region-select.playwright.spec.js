@@ -544,16 +544,21 @@ test('a Session saved by the gbdraw command enables Select region at Load: a dra
   }
 });
 
-/** A 10 kb circular record whose four CDS lie in its first 1,200 bases, on both strands. */
-const arcGenbank = (id = 'ARC1') => {
+const ARC_CDS = [['f1', '101..300'], ['f2', 'complement(401..600)'], ['f3', '701..900'], ['f4', 'complement(1001..1200)']];
+
+/**
+ * A 10 kb circular record with the given CDS (gene, location); by default four CDS in its first 1,200 bases, on both
+ * strands.
+ */
+const arcGenbank = (id = 'ARC1', features = ARC_CDS) => {
   const sequence = 'ACGTTGCA'.repeat(1250);
   const origin = sequence.match(/.{1,60}/g).map((chunk, index) => (
     `${String(index * 60 + 1).padStart(9)} ${chunk.match(/.{1,10}/g).join(' ')}`
   )).join('\n');
-  const cds = [['f1', '101..300'], ['f2', 'complement(401..600)'], ['f3', '701..900'], ['f4', 'complement(1001..1200)']]
+  const cds = features
     .map(([gene, location]) => `     CDS             ${location}\n                     /gene="${gene}"\n                     /product="${gene} protein"`).join('\n');
   return `LOCUS       ${id}                   10000 bp    DNA     circular UNA 01-JAN-2000
-DEFINITION  Four CDS on one arc.
+DEFINITION  Synthetic CDS on one circle.
 ACCESSION   ${id}
 VERSION     ${id}
 KEYWORDS    .
@@ -592,6 +597,34 @@ test('Circular: Shift+click selects the features between two features along the 
   const selected = await page.evaluate(() => [...window.__GBDRAW_APP__.selectedFeatureIds].sort());
   expect(selected).toEqual([f1.id, f2.id, f3.id].sort());
   expect(selected).not.toContain(f4.id);
+});
+
+test('Circular: Shift+click across the origin selects a CDS joined over the origin, which is drawn there as one block', async ({ page }) => {
+  test.setTimeout(300_000);
+  await openFresh(page);
+  // join(1..300,9701..10000) is drawn as one block over the origin; its written parts span the whole record, so an
+  // order by written parts put it at base 5,001, opposite the origin (OV-3865).
+  const features = [['before', '9001..9200'], ['joined', 'join(1..300,9701..10000)'], ['after', '701..900'], ['middle', '4901..5100']];
+  await circularFileInput(page, 'gb').setInputFiles({ name: 'JOIN1.gbk', mimeType: 'text/plain', buffer: Buffer.from(arcGenbank('JOIN1', features)) });
+  await expect.poll(() => page.evaluate(() => window.__GBDRAW_APP__.circularRecordList.length)).toBe(1);
+  await generateAndWaitForResult(page);
+  await fitToPreview(page);
+  /** The drawn feature with gene `gene`: its id and the centre of its shape on the screen. */
+  const feature = (gene) => page.evaluate((name) => {
+    const row = window.__GBDRAW_APP__.extractedFeatures.find((entry) => entry.gene === name);
+    const box = document.querySelector('.preview-canvas svg').querySelector(`[id="${row.svg_id}"]`).getBoundingClientRect();
+    return { id: row.svg_id, x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  }, gene);
+  const [before, joined, after, middle] = [await feature('before'), await feature('joined'), await feature('after'), await feature('middle')];
+  await page.keyboard.down('Control');
+  await page.mouse.click(before.x, before.y);
+  await page.keyboard.up('Control');
+  await page.keyboard.down('Shift');
+  await page.mouse.click(after.x, after.y);
+  await page.keyboard.up('Shift');
+  const selected = await page.evaluate(() => [...window.__GBDRAW_APP__.selectedFeatureIds].sort());
+  expect(selected).toEqual([before.id, joined.id, after.id].sort());
+  expect(selected).not.toContain(middle.id);
 });
 
 test('Add to annotation set right after a Load reads the records first and binds the row to its record', async ({ page }, testInfo) => {

@@ -80,6 +80,12 @@ const revisionProblems = (source) => {
         + `${RECORD(LAST_LISTED_RECORD)} after its pull request (${RULE})`);
     }
   });
+  // Two pull requests that add records before the same `##` heading can merge
+  // into a second copy of that section; each `##` section appears once.
+  const sections = headings.filter(({ level }) => level === 2).map(({ text }) => text);
+  sections.filter((text, index) => sections.indexOf(text) !== index).forEach((text) => {
+    problems.push(`the section "## ${text}" appears more than once; keep one copy`);
+  });
   // An entry heading is one level below the section it ends: a record (###) or a
   // `##` section other than the record list, whose `###` headings start records.
   headings.forEach((heading, index) => {
@@ -129,6 +135,18 @@ test('a numbered revision, a current revision number, or a newly listed record i
   assert.match(revisionProblems(listed).join('\n'), new RegExp(`name ${RECORD(LAST_LISTED_RECORD + 1)};`));
   const numberedEntry = endSection(source, recordHeading('001'), entry(`#### Revision ${LAST_NUMBERED_REVISION + 1}`));
   assert.match(revisionProblems(numberedEntry).join('\n'), new RegExp(`numbers Revision ${LAST_NUMBERED_REVISION + 1};`));
+});
+
+test('a second copy of a `##` section fails', () => {
+  const source = read();
+  const catalog = ({ level, text }) => level === 2 && text === 'Acceptance contract catalog';
+  const records = ({ level, text }) => level === 2 && text === 'Product Decision records';
+  const copied = endSection(source, records, ['## Acceptance contract catalog', '', 'A copied table.']);
+  assert.ok(headingsOf(source).some(catalog));
+  const before = new Set(revisionProblems(source));
+  assert.deepEqual(revisionProblems(copied).filter((problem) => !before.has(problem)), [
+    'the section "## Acceptance contract catalog" appears more than once; keep one copy'
+  ]);
 });
 
 test('a new record is numbered after its pull request, not in sequence', () => {

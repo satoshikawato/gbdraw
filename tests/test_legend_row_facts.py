@@ -35,10 +35,24 @@ from gbdraw.api import (
 from gbdraw.api.request_render import render_request
 from gbdraw.legend.row_facts import collect_legend_row_facts
 from gbdraw.layout.series_style import SeriesPaint
-from gbdraw.legend.sources import DepthLegendSource, GcContentLegendSource, GcSkewLegendSource, legend_slot_sources
+from gbdraw.legend.sources import (
+    DepthLegendSource,
+    FeatureLegendSource,
+    GcContentLegendSource,
+    GcSkewLegendSource,
+    legend_slot_sources,
+)
 from gbdraw.diagrams.circular.assemble import _circular_legend_slots, _sync_legend_table_for_circular_slots
 from gbdraw.diagrams.linear.assemble import _sync_legend_table_for_linear_slots
-from gbdraw.legend.table import FeatureLegendRows, LegendTable, _generated_legend_rows
+from gbdraw.legend.table import (
+    FeatureLegendRows,
+    LegendRuleRow,
+    LegendTable,
+    _generated_legend_rows,
+    _solid_legend_entry,
+    legend_swatch,
+    prepare_legend_table,
+)
 from gbdraw.session_request_codec import CANONICAL_REQUEST_SCHEMA, _decode_track_slots
 from gbdraw.tracks.circular import normalize_circular_track_slots, parse_circular_track_slots
 from gbdraw.tracks.linear import default_linear_track_slots, normalize_linear_track_slots, parse_linear_track_slots
@@ -422,7 +436,7 @@ GENERATED_ROWS = json.loads(
 
 
 def _paint(fill: str, low_fill: str) -> SeriesPaint:
-    return SeriesPaint(fill, "none", 0, 1.0, low_fill)
+    return SeriesPaint(fill, "none", 0, 1.0, low_fill, None)
 
 
 @pytest.mark.parametrize("case", GENERATED_ROWS, ids=[case["name"] for case in GENERATED_ROWS])
@@ -483,9 +497,71 @@ def test_each_drawn_feature_is_in_a_row_generate_draws(case):
     assert [answer(rows.row_of(*feature)) for feature in drawn] == case["feature_rows"]
     assert {feature_type: rows.type_row(feature_type) for feature_type in rows.present} == case["type_rows"]
     drawn_rows = list(rows.rows())
-    assert [rules.index(row) if isinstance(row, tuple) else row for row in drawn_rows] == case["rows"]
+    # A rule row by the first rule written as its rule is (rules of one caption and color are one row).
+    assert [rules.index(rules[row.rule]) if isinstance(row, LegendRuleRow) else row for row in drawn_rows] == case["rows"]
     grouped = {row for row in (rows.row_of(*feature) for feature in drawn) if row is not None}
-    assert grouped == {row[1:] if isinstance(row, tuple) else row for row in drawn_rows}
+    assert grouped == {(row.caption, row.fill) if isinstance(row, LegendRuleRow) else row for row in drawn_rows}
+
+
+JOINED_ROWS = json.loads(
+    (Path(__file__).parent / "fixtures" / "legend_generated_rows.json").read_text(encoding="utf-8")
+)["joined_rows"]
+
+
+def python_joined_rows(case: dict) -> dict[str, list]:
+    """What Python's Legend gives for one ``joined_rows`` case: ``feature_rows``, the key of the row each drawn
+    feature is in (rows of one name and one swatch are one row, ``LegendTable``), else None; and ``rows``, each
+    row's [key, name, kind of the first source joined into it ("rule", "type"; "track" when none)] in Legend order.
+
+    The table is ``prepare_legend_table``'s; a source's row is the one of its name and swatch (``legend_swatch``)."""
+    palette = case["palette"]
+    block_stroke = tuple(case["block_stroke"])
+    rules = [tuple(rule) for rule in case["rules"]]
+    drawn = [(feature_type, None if winner is None else rules[winner][1:]) for feature_type, winner in case["drawn"]]
+    feature_rows = FeatureLegendRows.of(rules, drawn, palette)
+    default_colors = pd.DataFrame(list(palette.items()), columns=["feature_type", "color"])
+    gc = GcContentLegendSource("GC", SeriesPaint(*(case["gc"] or ("#000000", "none", 0)), 1.0, None, None))
+    skew = GcSkewLegendSource("GC", SeriesPaint("#000000", "none", 0, 1.0, None, None))
+    source = FeatureLegendSource(
+        color_table=pd.DataFrame(rules, columns=["feature_type", "caption", "color"]) if rules else None,
+        default_colors=default_colors, block_stroke_color=block_stroke[0], block_stroke_width=block_stroke[1],
+        selected_features=feature_rows.present, feature_visibility_rules=None, specific_color_rules={},
+        default_color_map=palette, record_features=())
+    table = prepare_legend_table(
+        gc, skew, source, list(feature_rows.present), used_color_rules=set(feature_rows.used or ()),
+        default_used_features=set(feature_rows.default_types), show_gc=case["gc"] is not None, show_skew=False,
+        show_depth=False)
+    names = table.names()
+    generated = _generated_legend_rows(
+        feature_rows, default_colors, gc=gc, skew=skew, depth=None, show_gc=False, show_skew=False,
+        show_depth=False, block_stroke=block_stroke)
+
+    def joined(name: str, entry: dict) -> str:
+        [key] = [key for key in table if names[key].name == name and legend_swatch(table[key]) == legend_swatch(entry)]
+        return key
+
+    def rule_row(caption: str, fill: str) -> str:
+        return joined(caption, _solid_legend_entry(fill, *block_stroke))
+
+    kinds: dict[str, str] = {}
+    for row in feature_rows.rows():
+        if isinstance(row, LegendRuleRow):
+            kinds.setdefault(rule_row(row.caption, row.fill), "rule")
+        else:
+            kinds.setdefault(joined(row, generated[row]), "type")
+    return {
+        "feature_rows": [
+            None if row is None else rule_row(*row) if isinstance(row, tuple) else joined(row, generated[row])
+            for row in (feature_rows.row_of(*feature) for feature in drawn)
+        ],
+        "rows": [[key, str(names[key].name), kinds.get(key, "track")] for key in table],
+    }
+
+
+@pytest.mark.parametrize("case", JOINED_ROWS, ids=[case["name"] for case in JOINED_ROWS])
+def test_rows_of_one_name_and_swatch_are_one_row(case):
+    """Python's join of Legend rows (PD-OI-095) answers the vector the Web's twin answers (tableLegendRows)."""
+    assert python_joined_rows(case) == {"feature_rows": case["feature_rows"], "rows": case["rows"]}
 
 
 # No feature drawn: the rows of the tracks alone.

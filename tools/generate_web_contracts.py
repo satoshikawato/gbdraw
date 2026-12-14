@@ -121,6 +121,10 @@ _CONSTANTS: tuple[tuple[str, str, str], ...] = (
     # A "This feature only" color rule names a feature instance; the Source
     # recipe names the CLI record of its record key.
     ("FEATURE_INSTANCE_SEPARATOR", "gbdraw.features.ids", "FEATURE_INSTANCE_SEPARATOR"),
+    # The color of a color rule that draws its features in their type's color (Reset fill color writes it).
+    ("TYPE_COLOR_VALUE", "gbdraw.features.colors", "TYPE_COLOR_VALUE"),
+    # The color such a rule draws a type in when the palette has neither the type nor a `default`.
+    ("FALLBACK_TYPE_COLOR", "gbdraw.features.colors", "FALLBACK_TYPE_COLOR"),
     ("CLI_RECORD_KEY_PREFIX", "gbdraw.api.record_planning", "CLI_RECORD_KEY_PREFIX"),
     ("EXPANDED_RECORD_KEY_SEPARATOR", "gbdraw.api.requests", "EXPANDED_RECORD_KEY_SEPARATOR"),
     ("CONFIG_UNSET_NUMBER_SPELLINGS", "gbdraw.core.numeric", "UNSET_NUMBER_SPELLINGS"),
@@ -183,6 +187,8 @@ _CONSTANTS: tuple[tuple[str, str, str], ...] = (
     ("AUTOMATIC_ANNOTATION_LANE_SIDES", "gbdraw.annotations.planning", "AUTOMATIC_ANNOTATION_LANE_SIDES"),
     # Input summary warnings of an input drawn in full (OV-2954): no "not drawn" heading.
     ("INPUT_WARNINGS_OF_DRAWN_INPUT", "gbdraw.api.input_summary", "INPUT_WARNINGS_OF_DRAWN_INPUT"),
+    # The warning of an input one circle leaves out: the one-circle notice names those inputs (OV-4086).
+    ("ONE_CIRCLE_INPUT_NOT_DRAWN", "gbdraw.api.input_summary", "ONE_CIRCLE_INPUT_NOT_DRAWN"),
     # The genetic codes LOSAT reads, and how a refusal names them: Generate refuses any other before a search (OV-3326).
     ("LOSAT_GENETIC_CODES", "gbdraw.comparisons.losat_runtime", "LOSAT_GENETIC_CODES"),
     ("LOSAT_GENETIC_CODE_TEXT", "gbdraw.comparisons.losat_runtime", "LOSAT_GENETIC_CODE_TEXT"),
@@ -210,6 +216,8 @@ _DERIVED: tuple[tuple[str, str, str], ...] = (
     ("DRAFT_ANNOTATION_STYLE", "gbdraw.session_request_codec", "describe_draft_annotation_style"),
     # The command line of a protein comparison: the Source recipe writes each setting that differs from its default.
     ("PROTEIN_COMPARISON_FLAGS", "gbdraw.linear", "describe_protein_comparison_flags"),
+    # The option of each depth track series setting: the Source recipe writes a series' settings with them.
+    ("DEPTH_SERIES_FLAGS", "gbdraw.cli_utils.common", "describe_depth_series_flags"),
 )
 # (Web name, Python module, dataclass, field): the values of a field typed as a
 # string Literal (typing.get_args, in the owner's order) and the field's

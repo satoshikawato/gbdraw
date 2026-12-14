@@ -216,7 +216,7 @@ const OTHER_LEAF_CHOICES = {
     ruler_label_color: COLOR, depth_color: COLOR,
     depth_tracks: [[{ label: 'Sample depth', color: '#123456', height: 9, large_tick_interval: 9, small_tick_interval: 3, tick_font_size: 9 }]],
     feature_density_tracks: [[{ id: 'density-1', query: { featureType: 'CDS', qualifier: null, value: null, minLength: null, maxLength: null },
-      metric: 'count', style: 'heatmap', window: 1000, step: 500, color: null, caption: 'Sample density' }]],
+      metric: 'count', style: 'heatmap', window: 1000, step: 500, color: null, caption: 'Sample density', empty: 'draw' }]],
     identity_scale: [[40, 90]], multi_record_positions: [[{ selector: '#1', row: 2 }]],
     // What choosing one circle keeps of the layout it leaves (`chooseRecordLayout`).
     one_circle_left: () => [{ layout: 'separate', gc_content_mode: GC_CONTENT_MODES.at(-1), suppress_skew: true }],
@@ -437,6 +437,8 @@ export const MEMBER_SAMPLES = {
   featureStrokeOverrides: { value: () => ({ 'record-1\u0000CDS_1': { strokeColor: '#654321', strokeWidth: 2 } }) },
   // Rows of Python's hold no color; the user's Legend color is in `legendColorOverrides` (V-OD22).
   legendEntries: { value: () => [{ caption: 'Renamed CDS', originalCaption: 'CDS', featureIds: [] }] },
+  // The user's own Legend order (an order act); a new drawing has none.
+  legendOrderEdited: { value: () => true },
   deletedLegendEntries: { value: () => [{ caption: 'tRNA', originalCaption: 'tRNA', featureIds: [] }] },
   dormantLegendEntries: { value: () => [{ caption: 'Coverage', originalCaption: 'depth', featureIds: [] }] },
   legendColorOverrides: { value: () => ({ CDS: '#abcdef' }) },

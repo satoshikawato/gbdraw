@@ -14,7 +14,7 @@
      "status": "error",
      "error": "SESSION_SAVE_REQUIRES_GENERATE"
     },
-    "areas": "7d708e3be64b"
+    "areas": "c075827ca23c"
    },
    "requests": {
     "committed": {
@@ -37,7 +37,7 @@
      "status": "error",
      "error": "SESSION_SAVE_REQUIRES_GENERATE"
     },
-    "areas": "095869c1b0b5"
+    "areas": "0de083a01126"
    },
    "requests": {
     "committed": {
@@ -60,7 +60,7 @@
      "status": "saved",
      "error": null
     },
-    "areas": "904923a1cd9f"
+    "areas": "ee908719877d"
    },
    "requests": {
     "committed": {
@@ -87,7 +87,7 @@
      "status": "error",
      "error": "SESSION_SAVE_REQUIRES_GENERATE"
     },
-    "areas": "1b8619ab1dd1"
+    "areas": "3a3fd526b679"
    },
    "requests": {
     "committed": {
@@ -112,7 +112,7 @@
      "status": "error",
      "error": "SESSION_SAVE_REQUIRES_GENERATE"
     },
-    "areas": "6dc4b9169aac"
+    "areas": "ad2de118a62d"
    },
    "requests": {
     "committed": {
@@ -137,7 +137,7 @@
      "status": "error",
      "error": "SESSION_SAVE_REQUIRES_GENERATE"
     },
-    "areas": "5557e9858321"
+    "areas": "5cab66f83aa8"
    },
    "requests": {
     "committed": {
@@ -150,7 +150,7 @@
   }
  },
  "areaSets": {
-  "095869c1b0b5": {
+  "0de083a01126": {
    "state.mode": "a61c6a9679c686ca",
    "state.sessionTitle": "7941c01c181e05cd",
    "state.results": "650520a1dcfa5736",
@@ -236,6 +236,7 @@
    "drawings.circular.layoutPreferences": "f53acab01407a584",
    "drawings.circular.legendColorOverrides": "44136fa355b3678a",
    "drawings.circular.legendEntries": "99bcfca61a865fe7",
+   "drawings.circular.legendOrderEdited": "1e544d43b574a8e3",
    "drawings.circular.legendStrokeOverrides": "44136fa355b3678a",
    "drawings.circular.linearComparisonPlan": "a658f2c797b87f6c",
    "drawings.circular.linearRecordGap": "1c197daef20de3f4",
@@ -288,6 +289,7 @@
    "drawings.linear.layoutPreferences": "5fadfe3fdb1966b4",
    "drawings.linear.legendColorOverrides": "44136fa355b3678a",
    "drawings.linear.legendEntries": "99bcfca61a865fe7",
+   "drawings.linear.legendOrderEdited": "1e544d43b574a8e3",
    "drawings.linear.legendStrokeOverrides": "44136fa355b3678a",
    "drawings.linear.linearComparisonPlan": "a658f2c797b87f6c",
    "drawings.linear.linearRecordGap": "1c197daef20de3f4",
@@ -314,7 +316,7 @@
    "drawings.linear.form.legend": "90ac7d874c657830",
    "drawings.linear.adv.plot_title_position": "90ac7d874c657830"
   },
-  "1b8619ab1dd1": {
+  "3a3fd526b679": {
    "state.mode": "a61c6a9679c686ca",
    "state.sessionTitle": "cff59dd7cecf22f4",
    "state.results": "2aabb5648dca5115",
@@ -400,6 +402,7 @@
    "drawings.circular.layoutPreferences": "959ec93d8f25a333",
    "drawings.circular.legendColorOverrides": "44136fa355b3678a",
    "drawings.circular.legendEntries": "9c044e39e0bb8938",
+   "drawings.circular.legendOrderEdited": "1e544d43b574a8e3",
    "drawings.circular.legendStrokeOverrides": "44136fa355b3678a",
    "drawings.circular.linearComparisonPlan": "a658f2c797b87f6c",
    "drawings.circular.linearRecordGap": "1c197daef20de3f4",
@@ -452,6 +455,7 @@
    "drawings.linear.layoutPreferences": "5fadfe3fdb1966b4",
    "drawings.linear.legendColorOverrides": "44136fa355b3678a",
    "drawings.linear.legendEntries": "99bcfca61a865fe7",
+   "drawings.linear.legendOrderEdited": "1e544d43b574a8e3",
    "drawings.linear.legendStrokeOverrides": "44136fa355b3678a",
    "drawings.linear.linearComparisonPlan": "cd8b0f39afd172e4",
    "drawings.linear.linearRecordGap": "cab47f574c69a069",
@@ -478,7 +482,7 @@
    "drawings.linear.form.legend": "90ac7d874c657830",
    "drawings.linear.adv.plot_title_position": "90ac7d874c657830"
   },
-  "5557e9858321": {
+  "5cab66f83aa8": {
    "state.mode": "5ca9f085671a9ddf",
    "state.sessionTitle": "279a8d6da9a1d36d",
    "state.results": "1605071a0d23c422",
@@ -564,6 +568,7 @@
    "drawings.circular.layoutPreferences": "959ec93d8f25a333",
    "drawings.circular.legendColorOverrides": "44136fa355b3678a",
    "drawings.circular.legendEntries": "99bcfca61a865fe7",
+   "drawings.circular.legendOrderEdited": "1e544d43b574a8e3",
    "drawings.circular.legendStrokeOverrides": "44136fa355b3678a",
    "drawings.circular.linearComparisonPlan": "a658f2c797b87f6c",
    "drawings.circular.linearRecordGap": "1c197daef20de3f4",
@@ -616,6 +621,7 @@
    "drawings.linear.layoutPreferences": "5fadfe3fdb1966b4",
    "drawings.linear.legendColorOverrides": "44136fa355b3678a",
    "drawings.linear.legendEntries": "13b847f0d9c5f294",
+   "drawings.linear.legendOrderEdited": "1e544d43b574a8e3",
    "drawings.linear.legendStrokeOverrides": "44136fa355b3678a",
    "drawings.linear.linearComparisonPlan": "cd8b0f39afd172e4",
    "drawings.linear.linearRecordGap": "1c197daef20de3f4",
@@ -642,7 +648,7 @@
    "drawings.linear.form.legend": "90ac7d874c657830",
    "drawings.linear.adv.plot_title_position": "90ac7d874c657830"
   },
-  "6dc4b9169aac": {
+  "ad2de118a62d": {
    "state.mode": "5ca9f085671a9ddf",
    "state.sessionTitle": "cff59dd7cecf22f4",
    "state.results": "50e30bd86f2ddc01",
@@ -728,6 +734,7 @@
    "drawings.circular.layoutPreferences": "959ec93d8f25a333",
    "drawings.circular.legendColorOverrides": "44136fa355b3678a",
    "drawings.circular.legendEntries": "99bcfca61a865fe7",
+   "drawings.circular.legendOrderEdited": "1e544d43b574a8e3",
    "drawings.circular.legendStrokeOverrides": "44136fa355b3678a",
    "drawings.circular.linearComparisonPlan": "a658f2c797b87f6c",
    "drawings.circular.linearRecordGap": "1c197daef20de3f4",
@@ -780,6 +787,7 @@
    "drawings.linear.layoutPreferences": "5fadfe3fdb1966b4",
    "drawings.linear.legendColorOverrides": "44136fa355b3678a",
    "drawings.linear.legendEntries": "e92cc0ace7195591",
+   "drawings.linear.legendOrderEdited": "1e544d43b574a8e3",
    "drawings.linear.legendStrokeOverrides": "44136fa355b3678a",
    "drawings.linear.linearComparisonPlan": "cd8b0f39afd172e4",
    "drawings.linear.linearRecordGap": "cab47f574c69a069",
@@ -806,7 +814,7 @@
    "drawings.linear.form.legend": "90ac7d874c657830",
    "drawings.linear.adv.plot_title_position": "90ac7d874c657830"
   },
-  "7d708e3be64b": {
+  "c075827ca23c": {
    "state.mode": "5ca9f085671a9ddf",
    "state.sessionTitle": "a536a4afcf7f36dd",
    "state.results": "db4ef099c7d90688",
@@ -892,6 +900,7 @@
    "drawings.circular.layoutPreferences": "5fadfe3fdb1966b4",
    "drawings.circular.legendColorOverrides": "44136fa355b3678a",
    "drawings.circular.legendEntries": "99bcfca61a865fe7",
+   "drawings.circular.legendOrderEdited": "1e544d43b574a8e3",
    "drawings.circular.legendStrokeOverrides": "44136fa355b3678a",
    "drawings.circular.linearComparisonPlan": "a658f2c797b87f6c",
    "drawings.circular.linearRecordGap": "1c197daef20de3f4",
@@ -944,6 +953,7 @@
    "drawings.linear.layoutPreferences": "872fad4c41833071",
    "drawings.linear.legendColorOverrides": "44136fa355b3678a",
    "drawings.linear.legendEntries": "99bcfca61a865fe7",
+   "drawings.linear.legendOrderEdited": "1e544d43b574a8e3",
    "drawings.linear.legendStrokeOverrides": "44136fa355b3678a",
    "drawings.linear.linearComparisonPlan": "a658f2c797b87f6c",
    "drawings.linear.linearRecordGap": "1c197daef20de3f4",
@@ -970,7 +980,7 @@
    "drawings.linear.form.legend": "6157fe4ca13ffd6b",
    "drawings.linear.adv.plot_title_position": "90ac7d874c657830"
   },
-  "904923a1cd9f": {
+  "ee908719877d": {
    "state.mode": "a61c6a9679c686ca",
    "state.sessionTitle": "61ac6de6a013163d",
    "state.results": "99bcfca61a865fe7",
@@ -1056,6 +1066,7 @@
    "drawings.circular.layoutPreferences": "959ec93d8f25a333",
    "drawings.circular.legendColorOverrides": "44136fa355b3678a",
    "drawings.circular.legendEntries": "99bcfca61a865fe7",
+   "drawings.circular.legendOrderEdited": "1e544d43b574a8e3",
    "drawings.circular.legendStrokeOverrides": "44136fa355b3678a",
    "drawings.circular.linearComparisonPlan": "a658f2c797b87f6c",
    "drawings.circular.linearRecordGap": "1c197daef20de3f4",
@@ -1108,6 +1119,7 @@
    "drawings.linear.layoutPreferences": "5fadfe3fdb1966b4",
    "drawings.linear.legendColorOverrides": "44136fa355b3678a",
    "drawings.linear.legendEntries": "99bcfca61a865fe7",
+   "drawings.linear.legendOrderEdited": "1e544d43b574a8e3",
    "drawings.linear.legendStrokeOverrides": "44136fa355b3678a",
    "drawings.linear.linearComparisonPlan": "cd8b0f39afd172e4",
    "drawings.linear.linearRecordGap": "cab47f574c69a069",
@@ -1138,7 +1150,7 @@
    "save.format": "a565d6c86d89f506",
    "save.losatCache": "d801aa1fb7ddcc33",
    "save.losatDerivedCache": "d801aa1fb7ddcc33",
-   "save.modes": "0f81034eba8be55a",
+   "save.modes": "23adc84052e2ba07",
    "save.orthogroupState": "3a1aa5a5259930f8",
    "save.proteinIdentityManifest": "5c1c64e8a4348221",
    "save.resources": "8de8e0adff9e68a9",

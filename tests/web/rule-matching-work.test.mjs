@@ -104,7 +104,7 @@ test('"All features with legend item" over K features with K hash rules does O(K
     // Not a palette row (D-15): Python writes one exact product rule per
     // feature (each product is its own), in place of its `hash` rule (OV-244).
     const featureStyleScopeDialog = {
-      show: true, feat: features[0], color: '#abcdef', legendName: 'CDS', defaultColorType: null
+      show: true, feat: features[0], color: '#abcdef', legendName: 'CDS', defaultColorChanges: []
     };
     Object.assign(state, {
       results: ref([]), selectedResultIndex: ref(0), svgContainer: ref(null), svgContent: ref(null), clickedFeature: ref(null),

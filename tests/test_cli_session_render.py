@@ -1053,7 +1053,11 @@ def test_a_session_call_keys_its_decoded_collinearity_by_its_resource(
         if identity.resource_id == resource_id
     ]
     assert identity.size == size
-    assert ("identity", identity) in set(_key_nodes(projection))
+    # Named by its resource and the decoder that read it.
+    assert [
+        node for node in _key_nodes(projection)
+        if isinstance(node, tuple) and node[:1] == ("identity",) and node[1][:2] == ("decoded", identity)
+    ]
     assert not [
         key for key in keys if "gbdraw.analysis.collinearity.CollinearityResult" in set(_key_nodes(key))
     ]

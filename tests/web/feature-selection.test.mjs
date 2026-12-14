@@ -240,6 +240,52 @@ assert.equal(interactivePairwise.getAttribute('role'), 'button');
     'Shift+Cmd adds the range from the anchor');
 }
 
+// OV-3865: on a Circular Result the range runs as Python draws the record. A join over both record ends that Python
+// draws as one block over the origin (listed in the unit's axis by its stable feature id) lies between a feature
+// before the origin and one after it; a feature in the middle of the record does not.
+{
+  const ref = (value) => ({ value });
+  const rows = [
+    ['late', [[2_500, 2_600]]], ['ends', [[0, 300], [2_700, 3_000]]], ['early', [[400, 500]]], ['middle', [[1_400, 1_600]]]
+  ];
+  const features = rows.map(([svg_id, parts]) => ({
+    svg_id, stable_feature_id: `hash-${svg_id}`, fileIdx: 0, record_idx: 0, record_id: 'REC', record_key: 'rec',
+    start: parts[0][0], end: parts[parts.length - 1][1], location_parts: parts.map(([start, end]) => ({ start, end }))
+  }));
+  const elements = features.map(() => Object.assign(new FakeElement(), {
+    getBoundingClientRect: () => ({ left: 0, right: 10, top: 0, bottom: 10 })
+  }));
+  elements.forEach((element, index) => element.setAttribute('data-gbdraw-feature-id', features[index].svg_id));
+  const svg = {
+    querySelectorAll: (selector) => (selector.startsWith('.')
+      ? elements.filter((element) => element.classTokens().includes(selector.slice(1)))
+      : elements)
+  };
+  const state = {
+    selectedFeatureIds: ref(new Set()), selectedFeatureAnchorId: ref(''), featureSelectionStatus: ref(''),
+    featureSelectionSuppressNextClick: ref(false), featureSelectionDrag: { active: false, committed: false },
+    extractedFeatures: ref(features), featuresBySvgId: ref(new Map(features.map((feature) => [feature.svg_id, feature]))),
+    svgContainer: ref({ querySelector: () => svg }), clickedFeature: ref(null),
+    clickedPairwiseMatch: ref(null), mode: ref('circular')
+  };
+  const axis = {
+    kind: 'circular', radiusPx: 100, bandInnerPx: 90, bandOuterPx: 110, startAngleDeg: -90, degreesPerBp: 0.12,
+    source: { anchorBase: 1, recordBase: 1, step: 1, sourceLength: 3_000, drawnLength: 3_000, isCircular: true },
+    originJoins: ['hash-ends']
+  };
+  const axisRecord = { resultIndex: 0, recordIndex: 0, recordKey: 'rec', windowIndex: null, recordId: 'REC', axis };
+  const selection = createFeatureSelection({ state, axisRecordOf: (key) => (key === 'rec' ? axisRecord : null) });
+  const click = (id, modifiers) => {
+    selection.selectFeatureByClick(id, { ctrlKey: false, metaKey: false, shiftKey: false, ...modifiers });
+    return [...state.selectedFeatureIds.value].sort();
+  };
+  click('late', { ctrlKey: true });
+  assert.deepEqual(click('early', { shiftKey: true }), ['early', 'ends', 'late'], 'the join over the origin is on the way');
+  click('early', { ctrlKey: true });
+  click('early', { ctrlKey: true });
+  assert.deepEqual(click('late', { shiftKey: true }), ['early', 'late', 'middle'], 'the other way holds the middle, not the join');
+}
+
 // OV-3677: the status of a Shift+click into another record is UI text, shown in the UI language.
 {
   const { SOURCE_LOCALE, setUiLocale } = await import(pathToFileURL(join(tempDir, 'utils', 'i18n.js')));

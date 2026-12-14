@@ -10,6 +10,7 @@ used by both circular and linear diagram commands.
 import argparse
 import csv
 import logging
+import re
 import sys
 from dataclasses import dataclass, replace
 from typing import Sequence, get_args
@@ -36,12 +37,21 @@ from gbdraw.config.models.objects import (
     legend_row_keys_from_config,
     legend_row_names_from_config,
 )
-from gbdraw.core.figure_length import argparse_figure_length
+from gbdraw.core.figure_length import SVG_SIZE_UNIT, argparse_figure_length
 from gbdraw.core.numeric import JS_WHITESPACE, argparse_float, argparse_integer, ascii_int, parse_ascii_finite_float
 from gbdraw.core.fonts import RegisteredFont, complete_font_family, font_family_list_for, register_font_file_faces
+from gbdraw.analysis.depth import DEPTH_AGGREGATIONS, DEPTH_FILE_FORMATS, DEPTH_RANGE_FIELDS, check_depth_range
+from gbdraw.analysis.depth_tracks import depth_track_number, series_bound, series_range_fields
 from gbdraw.exceptions import ValidationError
-from gbdraw.api.options import DepthTrackInput
-from gbdraw.api.record_planning import RecordInputManifest, depth_track_inputs_from_cli
+from gbdraw.layout.series_style import SERIES_STYLES, SeriesBound
+from gbdraw.api.options import DepthSeriesSettings, DepthTrackInput
+from gbdraw.api.record_planning import (
+    DepthTrackCliValues,
+    RecordInputManifest,
+    cli_series_baseline,
+    cli_series_bound,
+    depth_track_inputs_from_cli,
+)
 from gbdraw.api.requests import RecordCardinality, RecordDisplayOptions
 from gbdraw.features.shapes import parse_feature_shape_assignment
 from gbdraw.labels.label_style import (
@@ -73,14 +83,19 @@ _TRACK_VISIBILITY_FLAG_SPECS = (
     ("gc", "show_gc", "GC content"),
     ("skew", "show_skew", "GC skew"),
 )
+_DEPTH_TRACK_FORMS_HELP = (
+    "A file may be samtools depth output, a bedGraph, a BED file (each row adds its score, or 1, to the bases it "
+    "covers), or position-value rows, optionally gzip-compressed; values may be negative. "
+    "--depth_track_format names the form when its columns do not."
+)
 _DEPTH_TRACK_HELP_BY_MODE = {
     "circular": (
-        "Repeatable logical depth track. Provide one file for all records "
-        "or one file per record."
+        "Repeatable numeric series (depth) track. Provide one file for all records "
+        f"or one file per record. {_DEPTH_TRACK_FORMS_HELP}"
     ),
     "linear": (
-        "Repeatable logical depth track. Provide one file for all records "
-        "or one file per input record."
+        "Repeatable numeric series (depth) track. Provide one file for all records "
+        f"or one file per input record. {_DEPTH_TRACK_FORMS_HELP}"
     ),
 }
 # The rule ``--label_rendering`` meets in one mode, said in its help before the default.
@@ -225,7 +240,7 @@ def _add_block_stroke_args(parser: argparse.ArgumentParser) -> None:
         type=str)
     parser.add_argument(
         '--block_stroke_width',
-        help='Block stroke width (optional; float; default: 2 pt for genomes shorter than the short/long boundary (75 kb circular, 100 kb linear), 0 pt otherwise)',
+        help=f'Block stroke width (optional; float; default: 2 {SVG_SIZE_UNIT} for genomes shorter than the short/long boundary (75 kb circular, 100 kb linear), 0 {SVG_SIZE_UNIT} otherwise)',
         type=argparse_float)
 
 
@@ -269,7 +284,7 @@ def _add_figure_size_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         '--canvas_padding',
         help=(
-            'Room around the figure, outside its edge padding, in px: TOP,RIGHT,BOTTOM,LEFT (for example 0,40,0,0). '
+            f'Room around the figure, outside its edge padding, in {SVG_SIZE_UNIT}: TOP,RIGHT,BOTTOM,LEFT (for example 0,40,0,0). '
             'With --figure_width or --figure_height the figure fits inside the requested size with the padding. '
             'Default: 0,0,0,0.'
         ),
@@ -288,7 +303,7 @@ def argparse_canvas_padding(text: str) -> list[float]:
         return list(canvas_padding_from_config(sides))
     except (TypeError, ValueError, ValidationError) as exc:
         raise argparse.ArgumentTypeError(
-            f"expected four px numbers TOP,RIGHT,BOTTOM,LEFT, each 0 or more (for example 0,40,0,0); got {text!r}"
+            f"expected four {SVG_SIZE_UNIT} numbers TOP,RIGHT,BOTTOM,LEFT, each 0 or more (for example 0,40,0,0); got {text!r}"
         ) from exc
 
 
@@ -511,6 +526,94 @@ def _add_depth_track_label_color_args(parser: argparse.ArgumentParser) -> None:
         nargs='+')
 
 
+# The option of each series setting of a depth track (a field of DepthSeriesSettings), by its parser dest.
+_DEPTH_SERIES_DESTS = {
+    "format": "depth_track_format", "agg": "depth_track_agg", "style": "depth_track_style",
+    "negative_color": "depth_track_negative_color", "baseline": "depth_track_baseline", "min_value": "depth_track_min",
+    "max_value": "depth_track_max", "unit": "depth_track_unit",
+}
+
+
+def describe_depth_series_flags() -> dict[str, str]:
+    """The option of each depth track series setting as the parser spells it, by its request key (camelCase): the
+    Web's Source recipe writes them (``DEPTH_SERIES_FLAGS``, generated)."""
+
+    if set(_DEPTH_SERIES_DESTS) != set(DepthSeriesSettings.__annotations__):
+        raise RuntimeError("_DEPTH_SERIES_DESTS must name each series setting of DepthSeriesSettings once")
+    parser = argparse.ArgumentParser(add_help=False)
+    _add_depth_track_series_args(parser)
+    options = {action.dest: action.option_strings[0] for action in parser._actions if action.option_strings}
+    return {
+        re.sub(r"_([a-z])", lambda match: match.group(1).upper(), field): options[dest]
+        for field, dest in _DEPTH_SERIES_DESTS.items()
+    }
+
+
+def _add_depth_track_series_args(parser: argparse.ArgumentParser) -> None:
+    """The per-track numeric series options; each takes one value for every --depth_track or one per track."""
+
+    each = "Provide one value or one per --depth_track."
+    parser.add_argument(
+        '--depth_track_format',
+        metavar='FORMAT',
+        help='How each depth track file is read: auto, samtools, bedgraph, bed, or position_value. auto reads a '
+        'file named .bed or .bed.gz as bed and any other by its columns, so a three-column BED file named otherwise '
+        'reads as samtools depth unless bed is given. samtools reads the first sample of a file of several. '
+        f'Default: auto. {each}',
+        choices=DEPTH_FILE_FORMATS,
+        type=str,
+        nargs='+')
+    parser.add_argument(
+        '--depth_track_agg',
+        metavar='AGG',
+        help='The value of each window: mean, max (the largest base value), or sum. Default: mean. '
+        f'{each}',
+        choices=DEPTH_AGGREGATIONS,
+        type=str,
+        nargs='+')
+    parser.add_argument(
+        '--depth_track_style',
+        metavar='STYLE',
+        help=f'Draw each depth track as a filled area or as a line. Default: area. {each}',
+        choices=SERIES_STYLES,
+        type=str,
+        nargs='+')
+    parser.add_argument(
+        '--depth_track_negative_color',
+        metavar='COLOR',
+        help=f'Color of each depth track below its baseline. Default: the track color. {each}',
+        type=str,
+        nargs='+')
+    parser.add_argument(
+        '--depth_track_baseline',
+        metavar='VALUE',
+        help='The value each depth track is drawn from: auto (0, or the bottom of a range above 0), mean, or a '
+        f'number. Default: auto. {each}',
+        type=str,
+        nargs='+')
+    parser.add_argument(
+        '--depth_track_min',
+        metavar='VALUE',
+        help='Bottom of each depth track\'s value range: a number, or auto for its own smallest value; '
+        f'- for --depth_min. Default: --depth_min. {each}',
+        type=str,
+        nargs='+')
+    parser.add_argument(
+        '--depth_track_max',
+        metavar='VALUE',
+        help='Top of each depth track\'s value range: a number, or auto for its own largest value; '
+        f'- for --depth_max. Default: --depth_max. {each}',
+        type=str,
+        nargs='+')
+    parser.add_argument(
+        '--depth_track_unit',
+        metavar='TEXT',
+        help='Text after the axis numbers of a depth track; "" for none. Default: x. '
+        f'{each}',
+        type=str,
+        nargs='+')
+
+
 def _add_depth_track_tick_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         '--depth_track_large_tick_interval',
@@ -527,7 +630,7 @@ def _add_depth_track_tick_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         '--depth_track_tick_font_size',
         metavar='VALUE',
-        help='Depth track tick font size(s). Provide one value or one per --depth_track.',
+        help=f'Depth track tick font size(s) in {SVG_SIZE_UNIT}. Provide one value or one per --depth_track.',
         type=str,
         nargs='+')
 
@@ -547,11 +650,11 @@ def _add_depth_axis_args(parser: argparse.ArgumentParser) -> None:
         action='store_true')
     parser.add_argument(
         '--depth_min',
-        help='Minimum depth for clipping/normalization (optional; must be >= 0).',
+        help='Minimum depth for clipping/normalization (optional; may be negative, except with --depth_log_scale).',
         type=argparse_float)
     parser.add_argument(
         '--depth_max',
-        help='Maximum depth for clipping/normalization (optional; must be >= 0).',
+        help='Maximum depth for clipping/normalization (optional; may be negative, except with --depth_log_scale).',
         type=argparse_float)
     parser.add_argument(
         '--depth_log_scale',
@@ -603,7 +706,7 @@ def _add_depth_axis_args(parser: argparse.ArgumentParser) -> None:
         type=argparse_float)
     parser.add_argument(
         '--depth_tick_font_size',
-        help='Depth coverage tick label font size (optional; must be > 0).',
+        help=f'Depth coverage tick label font size in {SVG_SIZE_UNIT} (optional; must be > 0).',
         type=argparse_float)
 
 
@@ -630,24 +733,79 @@ def validate_depth_axis_args(
     """Refuse a depth range or tick interval out of bounds, and a per-track depth number that is not a number
     > 0 or ``auto`` (``track_heights``: also Linear's ``--depth_track_height``)."""
 
-    if args.depth_min is not None and args.depth_min < 0:
-        parser.error("--depth_min must be >= 0")
-    if args.depth_max is not None and args.depth_max < 0:
-        parser.error("--depth_max must be >= 0")
-    if args.depth_min is not None and args.depth_max is not None and args.depth_min > args.depth_max:
-        parser.error("--depth_min must be <= --depth_max")
+    log_scale = bool(args.depth_normalize)
+    _refuse_depth_range(parser, args.depth_min, args.depth_max, log_scale=log_scale, fields=DEPTH_RANGE_FIELDS)
+    _validate_depth_series_ranges(parser, args, log_scale=log_scale)
     require_positive_args(parser, args, "depth_large_tick_interval", "depth_small_tick_interval")
     per_track = (("depth_track_height",) if track_heights else ()) + _DEPTH_TRACK_NUMBER_OPTIONS
     for option_name in per_track:
         for option_value in getattr(args, option_name) or []:
-            option_text = str(option_value).strip().lower()
-            if option_text in {"", "auto", "none", "null", "-"}:
-                continue
-            numeric_option_value = parse_ascii_finite_float(str(option_value))
-            if numeric_option_value is None:
-                parser.error(f"--{option_name} values must be numbers or auto")
-            if numeric_option_value <= 0:
-                parser.error(f"--{option_name} values must be > 0")
+            # The option lists the values fill are named after the option, plural (depth_track_heights).
+            try:
+                depth_track_number(option_value, field_name=f"{option_name}s")
+            except ValidationError:
+                parser.error(f"--{option_name} values must be finite numbers > 0 or auto")
+
+
+# The options of the depth range fields ``check_depth_range`` names.
+_DEPTH_RANGE_OPTIONS = {
+    "min_depth": "--depth_min", "max_depth": "--depth_max", "min_value": "--depth_track_min", "max_value": "--depth_track_max",
+}
+
+
+def _refuse_depth_range(
+    parser: argparse.ArgumentParser,
+    low: float | None,
+    high: float | None,
+    *,
+    log_scale: bool,
+    fields: tuple[str, str],
+    where: str = "",
+) -> None:
+    """``check_depth_range`` with its refusal in the CLI's option names (``where``: the depth track it is of)."""
+
+    try:
+        check_depth_range(low, high, log_scale=log_scale, fields=fields)
+    except ValidationError as exc:
+        diagnostic = exc.diagnostic or {}
+        if diagnostic.get("reason") == "ORDER":
+            parser.error(f"{where}{_DEPTH_RANGE_OPTIONS[fields[0]]} must be <= {_DEPTH_RANGE_OPTIONS[fields[1]]}")
+        parser.error(f"{where}{_DEPTH_RANGE_OPTIONS[str(diagnostic.get('field'))]} must be >= 0 with --depth_log_scale")
+
+
+def _validate_depth_series_ranges(parser: argparse.ArgumentParser, args: argparse.Namespace, *, log_scale: bool) -> None:
+    """Refuse a ``--depth_track_min``/``--depth_track_max`` that is not a number or auto and a
+    ``--depth_track_baseline`` that is not a number, auto or mean, then each track's range (its own bounds, else
+    --depth_min/--depth_max) as ``check_depth_range`` does, all by the option names."""
+
+    parsed: dict[str, list[SeriesBound]] = {}
+    for option, words in (("depth_track_min", " or auto"), ("depth_track_max", " or auto"), ("depth_track_baseline", ", auto or mean")):
+        values = getattr(args, option) or []
+        try:
+            if option == "depth_track_baseline":
+                for value in values:
+                    cli_series_baseline(value, field_name=f"{option}s")
+            else:
+                parsed[option] = [cli_series_bound(value, field_name=f"{option}s") for value in values]
+        except ValidationError:
+            parser.error(f"--{option} values must be finite numbers{words}")
+    tracks = len(args.depth_track or [])
+    # One value is every track's; a count that is neither is refused with the series options (depth_track_inputs_from_cli).
+    lows, highs = (
+        values * tracks if len(values) == 1 else values for values in (parsed["depth_track_min"], parsed["depth_track_max"])
+    )
+    if not tracks or len(lows) not in (0, tracks) or len(highs) not in (0, tracks):
+        return
+    for index in range(tracks):
+        low, high = (lows[index] if lows else None), (highs[index] if highs else None)
+        _refuse_depth_range(
+            parser,
+            series_bound(low, args.depth_min),
+            series_bound(high, args.depth_max),
+            log_scale=log_scale,
+            fields=series_range_fields(low, high),
+            where=f"depth track {index + 1}: ",
+        )
 
 
 def _add_comparison_filter_args(parser: argparse.ArgumentParser) -> None:
@@ -748,7 +906,7 @@ def _add_gc_content_axis_args(parser: argparse.ArgumentParser) -> None:
         type=argparse_float)
     parser.add_argument(
         '--gc_content_tick_font_size',
-        help='GC content percent-mode tick label font size (optional; must be > 0).',
+        help=f'GC content percent-mode tick label font size in {SVG_SIZE_UNIT} (optional; must be > 0).',
         type=argparse_float)
     parser.add_argument(
         '--show_gc_content_axis',
@@ -827,7 +985,7 @@ def _add_legend_size_args(parser: argparse.ArgumentParser) -> None:
         type=argparse_float)
     parser.add_argument(
         '--legend_font_size',
-        help='Legend font size (optional; float; default: 20 (pt) for genomes shorter than the short/long boundary (75 kb circular, 100 kb linear), 16 otherwise).',
+        help=f'Legend font size (optional; float; default: 20 ({SVG_SIZE_UNIT}) for genomes shorter than the short/long boundary (75 kb circular, 100 kb linear), 16 ({SVG_SIZE_UNIT}) otherwise).',
         type=argparse_float)
 
 
@@ -1038,18 +1196,29 @@ def depth_track_inputs_from_args(
 
     return depth_track_inputs_from_cli(
         args.depth_track,
-        labels=_cli_list(args.depth_track_label),
-        colors=_cli_list(args.depth_track_color),
-        heights=_cli_list(heights),
-        large_tick_intervals=_cli_list(args.depth_track_large_tick_interval),
-        small_tick_intervals=_cli_list(args.depth_track_small_tick_interval),
-        tick_font_sizes=_cli_list(args.depth_track_tick_font_size),
+        DepthTrackCliValues(
+            labels=_cli_list(args.depth_track_label),
+            colors=_cli_list(args.depth_track_color),
+            heights=_cli_list(heights),
+            large_tick_intervals=_cli_list(args.depth_track_large_tick_interval),
+            small_tick_intervals=_cli_list(args.depth_track_small_tick_interval),
+            tick_font_sizes=_cli_list(args.depth_track_tick_font_size),
+            formats=_cli_list(args.depth_track_format),
+            aggs=_cli_list(args.depth_track_agg),
+            styles=_cli_list(args.depth_track_style),
+            negative_colors=_cli_list(args.depth_track_negative_color),
+            baselines=_cli_list(args.depth_track_baseline),
+            min_values=_cli_list(args.depth_track_min),
+            max_values=_cli_list(args.depth_track_max),
+            units=_cli_list(args.depth_track_unit),
+        ),
     )
 
 
 def _add_depth_track_source_args(parser: argparse.ArgumentParser, *, mode: str) -> None:
     _add_depth_track_arg(parser, mode=mode)
     _add_depth_track_label_color_args(parser)
+    _add_depth_track_series_args(parser)
 
 
 def add_feature_density_args(parser: argparse.ArgumentParser) -> None:
@@ -1058,8 +1227,10 @@ def add_feature_density_args(parser: argparse.ArgumentParser) -> None:
         metavar='KEY=VALUE',
         help='A feature density track, as key=value words: id=<name> type=<feature type, or * for every type> '
         '[qualifier=<name> [value=<regex>]] [min_length=<bp>] [max_length=<bp>] [metric=count|coverage] '
-        '[style=heatmap|histogram] [window=<bp>] [step=<bp>] [color=<color>] [caption=<text>]. '
+        '[style=heatmap|histogram] [window=<bp>] [step=<bp>] [color=<color>] [caption=<text>] [empty=draw|omit]. '
         'count: the features in each window; coverage: the percentage of each window the features cover. '
+        'empty=omit leaves the track out of a figure in which no feature of the drawn records matches it '
+        '(default: draw, an empty track). '
         'Window and step default to --window and --step, else to the automatic window and step of the longest '
         'record in the figure (with --one_circle, of all the bases the circle draws). Repeat the option for more '
         'tracks.',
@@ -1069,7 +1240,7 @@ def add_feature_density_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         '--feature_density_table',
         help='Path to a TSV file of feature density tracks: a header line naming the columns (id, type, qualifier, '
-        'value, min_length, max_length, metric, style, window, step, color, caption) and one track per line '
+        'value, min_length, max_length, metric, style, window, step, color, caption, empty) and one track per line '
         '(optional)',
         type=str,
         default='')

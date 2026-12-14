@@ -347,6 +347,7 @@
  * @property {unknown} [colorOverrides]
  * @property {unknown} [deletedEntries]
  * @property {unknown} [entries]
+ * @property {unknown} [orderEdited]
  * @property {unknown} [strokeOverrides]
  */
 /**

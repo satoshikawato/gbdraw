@@ -55,13 +55,13 @@ def _old_skew_df(record, window, step, nt) -> pd.DataFrame:
     seq_bytes = _counted(record.seq)
     seq_length = len(seq_bytes)
     content_legend, skew_legend = f"{nt} content", f"{nt} skew"
-    cumulative_legend = f"Cumulative {nt} skew, normalized"
     if seq_length == 0 or window <= 0 or step <= 0:
-        return pd.DataFrame(columns=[content_legend, skew_legend, cumulative_legend])
+        return pd.DataFrame(columns=[content_legend, skew_legend])
+    # A window no shorter than the record reads the whole record once (OV-4256), not round it more than once.
+    window = min(int(window), seq_length)
     p1, p2 = _old_prefix(seq_bytes, ord(nt_1)), _old_prefix(seq_bytes, ord(nt_2))
     pn = _old_prefix(seq_bytes, ord("N"))
-    starts, content, skews, cumulative = [], [], [], []
-    skew_sum = 0.0
+    starts, content, skews = [], [], []
     for position in range(0, seq_length, step):
         # Each sample's window is centred on it (OV-2870) and wraps around the record's ends.
         start = (position - int(window) // 2) % seq_length
@@ -73,24 +73,11 @@ def _old_skew_df(record, window, step, nt) -> pd.DataFrame:
         if known == 0:
             content.append(math.nan)
             skews.append(math.nan)
-            cumulative.append(math.nan)
             continue
         skew = 0.0 if total == 0 else (c1 - c2) / total
         content.append(total / float(known))
         skews.append(skew)
-        skew_sum += skew
-        cumulative.append(skew_sum)
-    max_skew = max((abs(v) for v in skews if not math.isnan(v)), default=0.0)
-    max_cumulative = max((abs(v) for v in cumulative if not math.isnan(v)), default=0.0)
-    factor = 0.0 if max_cumulative == 0 else max_skew / max_cumulative
-    return pd.DataFrame(
-        {
-            content_legend: content,
-            skew_legend: skews,
-            cumulative_legend: [v * factor for v in cumulative],
-        },
-        index=starts,
-    )
+    return pd.DataFrame({content_legend: content, skew_legend: skews}, index=starts)
 
 
 def _record(sequence: str) -> SeqRecord:

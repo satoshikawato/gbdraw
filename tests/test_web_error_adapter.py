@@ -88,7 +88,6 @@ def test_known_native_validation_correction_is_not_unknown(call, code, context):
 
 
 @pytest.mark.parametrize(('message', 'code', 'context'), [
-    ('min_depth must be <= max_depth.', 'INPUT_INVALID', {'field': 'min_depth', 'reason': 'ORDER'}),
     ('bitscore must be a finite value >= 0', 'INPUT_INVALID', {'field': 'bitscore', 'reason': 'NONNEGATIVE'}),
     ('Malformed line in label override file \'PRIVATE_PATH_SENTINEL\' at line 4: expected 5 columns.', 'TABLE_INVALID', {'row': 4, 'columnCount': 5}),
 ])
@@ -310,7 +309,7 @@ def test_a_genbank_slot_file_without_records_says_what_it_looks_like(helpers, tm
 def test_a_memory_error_is_the_memory_refusal_by_its_class_raised_or_as_a_cause(stage):
     # PD-OI-125 (OV-3027): the SVG writer raised ExportError from the MemoryError of a large figure; it was a RENDER_FAILED
     # ("fails the same way"). The class decides, anywhere in the explicit cause chain that the adapter reads (the
-    # first 8 links, error_adapter._chain), never the message.
+    # first 8 links, gbdraw.exceptions.explicit_causes), never the message.
     wrapped = ExportError('Failed to generate SVG: PRIVATE_SENTINEL')
     wrapped.__cause__ = MemoryError('PRIVATE_SENTINEL')
     twice = ValueError('PRIVATE_SENTINEL')

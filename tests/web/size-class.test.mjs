@@ -192,8 +192,8 @@ test('OV-494: the Circular Auto notes show the sizes of the records Generate dra
 
   // Separate diagrams: the 30 kb record is drawn short and the 300 kb record long.
   const separate = circularNotes(circularDrawing());
-  assert.equal(separate.autoValueText('labelFontSize'), 'Auto (by genome size)');
-  assert.equal(separate.autoValueText('circularFeatureWidth'), 'Auto (by genome size)');
+  assert.equal(separate.autoValueText('labelFontSize'), 'by length (auto)');
+  assert.equal(separate.autoValueText('circularFeatureWidth'), 'by length (auto)');
   assert.equal(separate.autoValueText('scaleInterval'), 'by record length (auto)');
 
   assert.equal(circularNotes(circularDrawing({ circular_record_selector: 'short' })).autoValueText('labelFontSize'), '14 px (auto)');
@@ -217,7 +217,7 @@ test('OV-493: the Linear Label Font Size note follows the records in the label s
   for (const scope of ['all', 'orthogroup_top', 'none']) {
     assert.equal(notes(scope).autoValueText('labelFontSize'), '5 px (auto)', scope);
   }
-  assert.equal(notes('first', []).autoValueText('labelFontSize'), 'Auto (by genome size)');
+  assert.equal(notes('first', []).autoValueText('labelFontSize'), 'by length (auto)');
 });
 
 // OV-518: Generate crops the one record of a single choice to its region
@@ -415,10 +415,10 @@ test('the Circular window and scale interval hints follow each record\'s own Aut
   const cases = vectors.autoValues.filter((/** @type {{ recordValues?: unknown }} */ entry) => entry.recordValues);
   assert.ok(cases.some((/** @type {{ mode: string }} */ entry) => entry.mode === 'circular'), 'a Circular vector exists');
   const hints = /** @type {const} */ ([
-    ['window', 'dinucleotideWindow', 'Auto (by genome size)'],
-    ['step', 'dinucleotideStep', 'Auto (by genome size)'],
-    ['depth_window', 'depthWindow', 'Auto (by genome size)'],
-    ['depth_step', 'depthStep', 'Auto (by genome size)'],
+    ['window', 'dinucleotideWindow', 'by length (auto)'],
+    ['step', 'dinucleotideStep', 'by length (auto)'],
+    ['depth_window', 'depthWindow', 'by length (auto)'],
+    ['depth_step', 'depthStep', 'by length (auto)'],
     ['objects.scale.interval', 'scaleInterval', 'by record length (auto)']
   ]);
   for (const entry of cases) {
@@ -471,7 +471,7 @@ test('a Depth series field without its own tick shows the drawing\'s tick as its
     assert.equal(own.autoValueText('depthSmallTick'), '1000 (auto)', mode);
     assert.equal(own.autoValueText('depthTickFont', series), '9 px (auto)', mode);
     const none = display({});
-    assert.equal(none.autoValueText('depthLargeTick'), 'endpoints only', mode);
+    assert.equal(none.autoValueText('depthLargeTick'), 'ends (auto)', mode);
     assert.equal(none.autoValueText('depthSmallTick'), 'None', mode);
     assert.match(none.autoValueText('depthTickFont', series), /^\d+(\.\d)? px \(auto\)$/, mode);
     assert.notEqual(none.autoValueText('depthTickFont', series), '9 px (auto)', mode);
@@ -526,7 +526,7 @@ test('the Feature density Window and Step notes follow the shared Auto size vect
   const separate = createAutoValueDisplay(withDrawings({ mode: { value: 'circular' }, form: {}, adv: {} }), {
     circularDiagrams: () => [diagramOf([50_000]), diagramOf([5000])]
   });
-  assert.equal(separate.autoValueText('featureDensityWindow'), 'Auto (by genome size)');
+  assert.equal(separate.autoValueText('featureDensityWindow'), 'by length (auto)');
   // The Feature density fields of index.html show these notes.
   const html = readFileSync(new URL('../../gbdraw/web/index.html', import.meta.url), 'utf8');
   for (const [field, key] of [['window', 'featureDensityWindow'], ['step', 'featureDensityStep']]) {
@@ -602,7 +602,7 @@ test('the Auto notes of a drawing on one circle show the values its circle draws
   // A blank setting is its default; one that is not a number leaves the lengths unknown.
   assert.deepEqual(circularRequestDiagrams(records, oneCircle({ one_circle_gap_degrees: '' }))[0].circle, diagram.circle);
   assert.deepEqual(circularRequestDiagrams(records, oneCircle({ one_circle_gap_degrees: 'x' })), []);
-  assert.equal(circularNotes(oneCircle({ one_circle_gap_degrees: 'x' }), records).autoValueText('dinucleotideWindow'), 'Auto (by genome size)');
+  assert.equal(circularNotes(oneCircle({ one_circle_gap_degrees: 'x' }), records).autoValueText('dinucleotideWindow'), 'by length (auto)');
   // Two short records whose gaps take the circle's axis past the Circular boundary (75,000 bp) are drawn long.
   const nearBoundary = [
     { identity: 'file:1', selector: '#1', record_id: 'a', record_length: 40_000 },

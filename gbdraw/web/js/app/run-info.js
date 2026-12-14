@@ -15,6 +15,7 @@ import {
   syncLinearSlotsFromAxisIndex
 } from '../services/linear-track-slot-model.js';
 import { countGenBankRecords } from '../services/genbank-header.js';
+import { DEPTH_SERIES_DEFAULTS, SERIES_SETTINGS } from '../services/depth-track-state.js';
 import { identityScalePathForMode } from '../mode-profiles.js';
 import { msg, t } from '../utils/i18n.js';
 import { encodeAnnotationTable } from './annotations/table-codec.js';
@@ -25,9 +26,11 @@ import {
   cliRecordKey, expandedRecordKey, recordKeyExpansion
 } from '../services/record-draw-selection.js';
 import { recordOrderPlaces } from '../services/record-options.js';
+import { SVG_SIZE_UNIT } from '../services/figure-size-form.js';
 import { parseSpecificRules, serializeSpecificRules } from '../services/file-imports.js';
 import {
   CIRCULAR_SLOT_UNREAD_PARAM_KEYS,
+  DEPTH_SERIES_FLAGS,
   FEATURE_DENSITY_TRACK_WORDS,
   FEATURE_INSTANCE_SEPARATOR,
   LINEAR_SLOT_UNREAD_PARAM_KEYS,
@@ -60,7 +63,9 @@ import { LEGEND_EDIT_CONFIG_PATHS } from '../services/legend-draft-rows.js';
  * @typedef {(resourceId: string) => string | Promise<string>} ResourceTextReader
  * @typedef {(resourceId: string) => Promise<Uint8Array | null>} ResourceFileBytesReader The bytes a File holds for a
  *   resource whose descriptor holds none (a File Generate described), as stored (a gzip input unexpanded), else null.
- * @typedef {{ source?: boolean, fallback?: string, slot?: string, nameHintSlot?: string }} RecipeResourcePathOptions
+ * @typedef {{ source?: boolean, fallback?: string, slot?: string, nameHintSlot?: string, ownName?: boolean }} RecipeResourcePathOptions
+ *   `ownName`: a resource without an original name keeps the name its descriptor stores (with its suffix, which a
+ *   reader may read the file's format from) before the hints and the fallback.
  * @typedef {object} RecipeFiles The files a recipe names, by visible name and resource.
  * @property {(resourceId: unknown, options?: RecipeResourcePathOptions) => string} resourcePath
  * @property {(nameRaw: unknown, data: string | ((finalNameForPath: FinalNameForPath) => string), slot: string | undefined) => string} generatedTextPath
@@ -199,7 +204,10 @@ const filenameCollisionKey = (name) => String(name || '')
  * @param {number} suffix
  */
 const suffixedFilename = (name, suffix) => {
-  const dot = name.lastIndexOf('.');
+  // A compressed file keeps its whole extension (x.bed.gz -> x-2.bed.gz): the CLI reads a `.bed`/`.bed.gz` name
+  // under Auto as BED, as the request's decoder reads the resource's name.
+  const compressedDot = /\.gz$/i.test(name) ? name.lastIndexOf('.', name.length - 4) : -1;
+  const dot = compressedDot > 0 ? compressedDot : name.lastIndexOf('.');
   return dot > 0
     ? `${name.slice(0, dot)}-${suffix}${name.slice(dot)}`
     : `${name}-${suffix}`;
@@ -535,7 +543,8 @@ const createRecipeFiles = (resources, webFiles, generatedFileNameHints, readReso
     source = false,
     fallback = 'helper.tsv',
     slot = '',
-    nameHintSlot = ''
+    nameHintSlot = '',
+    ownName = false
   } = {}) => {
     const resourceId = String(resourceIdRaw || '').trim();
     const descriptor = descriptors[resourceId];
@@ -551,7 +560,7 @@ const createRecipeFiles = (resources, webFiles, generatedFileNameHints, readReso
     }
     const generated = !originalName;
     const name = originalName || visibleBasename(
-      generatedNames.get(resourceId) || generatedNames.get(nameHintSlot) || fallback
+      (ownName ? descriptor.name : '') || generatedNames.get(resourceId) || generatedNames.get(nameHintSlot) || fallback
     );
     if (!name) {
       throw recipeUnavailable(msg('a generated helper has no trustworthy visible filename.'));
@@ -959,7 +968,7 @@ const validateCurrentSemanticCoverage = (request) => {
     const path = `diagramOptions.depthTracks[${index}]`;
     coverObject(coverage, track, path, [
       'source', 'label', 'color', 'height', 'largeTickInterval', 'smallTickInterval',
-      'tickFontSize'
+      'tickFontSize', ...SERIES_SETTINGS.map(([, key]) => key)
     ]);
     const refs = Array.isArray(track.source) ? track.source : [track.source];
     refs.forEach((ref, refIndex) => coverResourceRef(
@@ -1096,7 +1105,7 @@ const regionArgs = async (records, readCount) => {
   let readBefore = 0;
   for (const [index, record] of records.entries()) {
     const selector = selectorText(record.selector) || `#${readBefore + 1}`;
-    record.windows.forEach((window) => args.push('--region', `${selector}:${regionText(window)}`));
+    record.windows.forEach((window) => args.push(...optionTokens('--region', [`${selector}:${regionText(window)}`])));
     if (placed.slice(index + 1).some(Boolean)) readBefore += await readCount(index);
   }
   return args;
@@ -1326,11 +1335,11 @@ const appendInputArgs = async (args, request, files, planRecordPlaces) => {
   if (request.mode !== 'linear') return { recordsTableUsed: false, cliPositions };
   // A record drawn in a window names its record in its `--region`.
   const selectors = records.map((record) => (record.windows.length ? '' : selectorText(record.selector)));
-  if (selectors.some(Boolean)) args.push(...selectors.flatMap((value) => ['--record_id', value]));
+  if (selectors.some(Boolean)) args.push(...selectors.flatMap((value) => optionTokens('--record_id', [value])));
   const labels = records.map((record) => String(record.presentation?.label || ''));
-  if (labels.some(Boolean)) args.push(...labels.flatMap((value) => ['--record_label', value]));
+  if (labels.some(Boolean)) args.push(...labels.flatMap((value) => optionTokens('--record_label', [value])));
   const subtitles = records.map((record) => String(record.presentation?.subtitle || ''));
-  if (subtitles.some(Boolean)) args.push(...subtitles.flatMap((value) => ['--record_subtitle', value]));
+  if (subtitles.some(Boolean)) args.push(...subtitles.flatMap((value) => optionTokens('--record_subtitle', [value])));
   const reverseFlags = records.map((record) => Boolean(record.presentation?.reverseComplement));
   if (reverseFlags.some(Boolean)) {
     args.push(...reverseFlags.flatMap((value) => ['--reverse_complement', value ? '1' : '0']));
@@ -1347,13 +1356,44 @@ const appendInputArgs = async (args, request, files, planRecordPlaces) => {
 };
 
 /**
+ * A value as its CLI token. A negative number JavaScript writes with an exponent (-1e-7) is written in plain
+ * digits (-0.0000001): argparse reads a token that starts with "-" as an option unless it looks like a negative
+ * number, and its pattern has no exponent. The digits are those of the shortest form, so the CLI reads the same number.
+ * @param {unknown} value
+ */
+const cliToken = (value) => {
+  const exponent = typeof value === 'number' ? /^-(\d)(?:\.(\d+))?e([+-]\d+)$/.exec(String(value)) : null;
+  if (!exponent) return String(value);
+  const [, lead, fraction = '', power] = exponent;
+  const digits = `${lead}${fraction}`;
+  const point = 1 + Number(power);
+  if (point <= 0) return `-0.${'0'.repeat(-point)}${digits}`;
+  return point >= digits.length ? `-${digits}${'0'.repeat(point - digits.length)}` : `-${digits.slice(0, point)}.${digits.slice(point)}`;
+};
+
+/**
+ * An option and its values as CLI tokens: the one owner of how Run Info writes a value. argparse reads a token that
+ * starts with "-" as an option unless it looks like a negative number, so a text that starts with "-" is written
+ * `--option=value` when it is the option's only value; among several values of a list option argparse cannot read
+ * it, and the Source recipe is unavailable. A number keeps `cliToken`'s rule.
+ * @param {string} option
+ * @param {readonly unknown[]} values
+ * @returns {string[]}
+ */
+const optionTokens = (option, values) => {
+  if (!values.some((value) => typeof value === 'string' && value.startsWith('-'))) return [option, ...values.map(cliToken)];
+  if (values.length === 1) return [`${option}=${values[0]}`];
+  throw recipeUnavailable(msg('{option} has several values and one of them starts with "-", which the CLI reads as an option.'), { option });
+};
+
+/**
  * @param {string[]} args
  * @param {string} option
  * @param {unknown} value
  */
 const appendOption = (args, option, value) => {
   if (value === null || value === undefined || value === '') return;
-  args.push(option, String(value));
+  args.push(...optionTokens(option, [value]));
 };
 
 /**
@@ -1491,7 +1531,7 @@ const canvasPaddingArg = (value) => {
   if (value === undefined) return null;
   if (!Array.isArray(value) || value.length !== 4
     || !value.every((side) => typeof side === 'number' && Number.isFinite(side) && side >= 0)) {
-    throw recipeUnavailable(msg('the canvas padding is not four px numbers of 0 or more.'));
+    throw recipeUnavailable(msg('the canvas padding is not four {unit} numbers of 0 or more.'), { unit: SVG_SIZE_UNIT });
   }
   return value.some((side) => side !== 0) ? value.map(String).join(',') : null;
 };
@@ -1716,6 +1756,8 @@ const appendDepthOptions = (args, options, files) => {
       const resourceId = referencedResourceId(ref);
       return resourceId
         ? files.resourcePath(resourceId, {
+            // The file keeps its name's suffix, which the CLI reads its format from under auto, as the request does.
+            ownName: true,
             fallback: `depth-${trackIndex + 1}-record-${recordIndex + 1}.tsv`
           })
         : '';
@@ -1731,12 +1773,10 @@ const appendDepthOptions = (args, options, files) => {
    */
   const appendTrackValues = (option, field) => {
     if (tracks.length === 0) return;
-    const values = tracks.map((track) => {
+    args.push(...optionTokens(option, tracks.map((track) => {
       const value = track?.[field];
-      return value === null || value === undefined || value === '' ? 'auto' : String(value);
-    });
-    appendOption(args, option, values[0]);
-    if (values.length > 1) args.push(...values.slice(1));
+      return value === null || value === undefined || value === '' ? 'auto' : value;
+    })));
   };
   appendTrackValues('--depth_track_label', 'label');
   appendTrackValues('--depth_track_color', 'color');
@@ -1744,6 +1784,17 @@ const appendDepthOptions = (args, options, files) => {
   appendTrackValues('--depth_track_large_tick_interval', 'largeTickInterval');
   appendTrackValues('--depth_track_small_tick_interval', 'smallTickInterval');
   appendTrackValues('--depth_track_tick_font_size', 'tickFontSize');
+  // A series setting has its flag only when a series of the request sets it; each series then gives its value, and
+  // a series without one the token the CLI reads as the default (`depth_track_inputs_from_cli`).
+  SERIES_SETTINGS.forEach(([, key]) => {
+    if (!tracks.some((track) => Object.hasOwn(track, key))) return;
+    // Unset (null) is '', which the CLI reads as unset (a range bound then takes --depth_min/--depth_max, a negative
+    // color the series color).
+    args.push(...optionTokens(DEPTH_SERIES_FLAGS[key], tracks.map((track) => {
+      const value = Object.hasOwn(track, key) ? track[key] : DEPTH_SERIES_DEFAULTS[key];
+      return value === null ? '' : value;
+    })));
+  });
 };
 
 /**
@@ -2012,6 +2063,18 @@ const featureDensityTrackValue = (track, path) => path.reduce(
   (/** @type {unknown} */ owner, key) => (isPlainObject(owner) ? owner[key] : undefined), track
 );
 
+/**
+ * The text a word writes for a request track, or null when the word is not written: the field is unset, or holds the
+ * value Python does not write (`unwritten`: `empty=draw`, the default, so a track reads as it did before `empty`).
+ * @param {CanonicalFeatureDensityTrack} track
+ * @param {{ path: readonly string[], unwritten: string | null }} word
+ * @returns {string | null}
+ */
+const writtenFeatureDensityValue = (track, { path, unwritten }) => {
+  const value = featureDensityTrackValue(track, path);
+  return value === null || value === undefined || value === unwritten ? null : String(value);
+};
+
 // Read a track's words back with the CLI's rules (gbdraw/analysis/feature_density.py `parse_feature_density_words`:
 // a word splits at its first "=", the key lowercased and given once, the value stripped, an empty value unset) and
 // require each field to read as the track's own value. A value the words cannot carry makes the recipe unavailable.
@@ -2029,10 +2092,8 @@ const assertFeatureDensityWordsLossless = (words, track) => {
     if (at < 0 || read.has(key)) throw unavailable();
     read.set(key, word.slice(at + 1).trim());
   });
-  FEATURE_DENSITY_TRACK_WORDS.forEach(({ word, path }) => {
-    const value = featureDensityTrackValue(track, path);
-    const expected = value === null || value === undefined ? '' : String(value);
-    if ((read.get(word) ?? '') !== expected) throw unavailable();
+  FEATURE_DENSITY_TRACK_WORDS.forEach((entry) => {
+    if ((read.get(entry.word) ?? '') !== (writtenFeatureDensityValue(track, entry) ?? '')) throw unavailable();
   });
 };
 
@@ -2044,9 +2105,9 @@ const assertFeatureDensityWordsLossless = (words, track) => {
  * @returns {string[]}
  */
 const featureDensityTrackWords = (track) => {
-  const words = FEATURE_DENSITY_TRACK_WORDS.flatMap(({ word, path }) => {
-    const value = featureDensityTrackValue(track, path);
-    return value === null || value === undefined ? [] : [`${word}=${String(value)}`];
+  const words = FEATURE_DENSITY_TRACK_WORDS.flatMap((entry) => {
+    const value = writtenFeatureDensityValue(track, entry);
+    return value === null ? [] : [`${entry.word}=${value}`];
   });
   assertFeatureDensityWordsLossless(words, track);
   return words;
@@ -2137,7 +2198,7 @@ const appendComparisonOptions = (args, request, files, units) => {
     } else if (genomes.some((paths) => paths.length > 0)) {
       args.push('--conservation_sequence', ...genomes.map((paths) => paths[0] || ''));
     }
-    if (labels.length > 0) args.push('--conservation_labels', ...labels.map(String));
+    if (labels.length > 0) args.push(...optionTokens('--conservation_labels', labels.map(String)));
     // A ring without a color of its own ('') is `auto` (gbdraw/circular.py conservation_colors_from_cli);
     // with no ring colored the flag is left out.
     if (colors.some((color) => String(color) !== '')) {
@@ -2263,7 +2324,7 @@ const appendDiagramOptions = (args, request, files, colorTablePath, units) => {
       throw recipeUnavailable(msg('selected features must contain only non-empty strings.'));
     }
     if (options.selectedFeaturesSet.length > 0) {
-      args.push('-k', options.selectedFeaturesSet.join(','));
+      args.push(...optionTokens('-k', [options.selectedFeaturesSet.join(',')]));
     }
   }
   Object.entries(isPlainObject(options.featureShapes) ? options.featureShapes : {})
@@ -2539,7 +2600,10 @@ const projectInvocation = ({ mode, args, fileMetadata, generatedBy }) => {
     if (meta.kind === 'generated') {
       helperFiles.push({ path: meta.path, name: displayName, slot: meta.slot || '' });
     }
-    return displayName;
+    // OV-4120: argparse reads a token that starts with "-" as an option, so such a file is written "./<name>":
+    // the same file, in an option that takes one file or several, with the suffix the BED name rule reads.
+    // The files the recipe lists keep their names.
+    return displayName.startsWith('-') ? `./${displayName}` : displayName;
   });
   /** @type {Map<string, number[]>} */
   const bindingArgIndexesByName = new Map();
@@ -2555,7 +2619,7 @@ const projectInvocation = ({ mode, args, fileMetadata, generatedBy }) => {
     const meta = metadata.get(String(arg ?? ''));
     if (!meta?.slot) return;
     const displayName = meta.name || fallbackNameFromPath(meta.path);
-    const indexes = bindingArgIndexesByName.get(displayName) || [];
+    const indexes = bindingArgIndexesByName.get(displayArgs[originalIndex]) || [];
     const argIndex = indexes.shift();
     if (!Number.isInteger(argIndex)) return;
     const key = `${argIndex}:${meta.slot}`;

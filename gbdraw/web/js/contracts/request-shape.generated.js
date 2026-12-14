@@ -773,7 +773,8 @@ export const CANONICAL_REQUEST_DESCRIPTION = Object.freeze({
         caption: Object.freeze({
           kind: "union",
           options: Object.freeze([Object.freeze({kind: "string"}), Object.freeze({kind: "null"})])
-        })
+        }),
+        empty: Object.freeze({kind: "literal", values: Object.freeze(["draw", "omit"])})
       }),
       optional: Object.freeze([]),
       open: false,
@@ -821,17 +822,59 @@ export const CANONICAL_REQUEST_DESCRIPTION = Object.freeze({
         tickFontSize: Object.freeze({
           kind: "union",
           options: Object.freeze([Object.freeze({kind: "number", exclusiveMinimum: 0}), Object.freeze({kind: "null"})])
-        })
+        }),
+        format: Object.freeze({
+          kind: "literal",
+          values: Object.freeze(["auto", "samtools", "bedgraph", "bed", "position_value"])
+        }),
+        agg: Object.freeze({kind: "literal", values: Object.freeze(["mean", "max", "sum"])}),
+        style: Object.freeze({kind: "literal", values: Object.freeze(["area", "line"])}),
+        negativeColor: Object.freeze({
+          kind: "union",
+          options: Object.freeze([Object.freeze({kind: "string"}), Object.freeze({kind: "null"})])
+        }),
+        baseline: Object.freeze({
+          kind: "union",
+          options: Object.freeze([
+            Object.freeze({kind: "literal", values: Object.freeze(["auto", "mean"])}),
+            Object.freeze({kind: "number"})
+          ])
+        }),
+        minValue: Object.freeze({
+          kind: "union",
+          options: Object.freeze([
+            Object.freeze({kind: "number"}),
+            Object.freeze({kind: "literal", values: Object.freeze(["auto"])}),
+            Object.freeze({kind: "null"})
+          ])
+        }),
+        maxValue: Object.freeze({
+          kind: "union",
+          options: Object.freeze([
+            Object.freeze({kind: "number"}),
+            Object.freeze({kind: "literal", values: Object.freeze(["auto"])}),
+            Object.freeze({kind: "null"})
+          ])
+        }),
+        unit: Object.freeze({kind: "string"})
       }),
-      optional: Object.freeze([]),
+      optional: Object.freeze(["agg", "baseline", "format", "maxValue", "minValue", "negativeColor", "style", "unit"]),
       open: false,
       defaults: Object.freeze({
+        agg: "mean",
+        baseline: "auto",
         color: null,
+        format: "auto",
         height: null,
         label: null,
         largeTickInterval: null,
+        maxValue: null,
+        minValue: null,
+        negativeColor: null,
         smallTickInterval: null,
-        tickFontSize: null
+        style: "area",
+        tickFontSize: null,
+        unit: "x"
       })
     }),
     CanonicalCircularFeaturePlacement: Object.freeze({
@@ -1156,17 +1199,59 @@ export const CANONICAL_REQUEST_DESCRIPTION = Object.freeze({
         tickFontSize: Object.freeze({
           kind: "union",
           options: Object.freeze([Object.freeze({kind: "number", exclusiveMinimum: 0}), Object.freeze({kind: "null"})])
-        })
+        }),
+        format: Object.freeze({
+          kind: "literal",
+          values: Object.freeze(["auto", "samtools", "bedgraph", "bed", "position_value"])
+        }),
+        agg: Object.freeze({kind: "literal", values: Object.freeze(["mean", "max", "sum"])}),
+        style: Object.freeze({kind: "literal", values: Object.freeze(["area", "line"])}),
+        negativeColor: Object.freeze({
+          kind: "union",
+          options: Object.freeze([Object.freeze({kind: "string"}), Object.freeze({kind: "null"})])
+        }),
+        baseline: Object.freeze({
+          kind: "union",
+          options: Object.freeze([
+            Object.freeze({kind: "literal", values: Object.freeze(["auto", "mean"])}),
+            Object.freeze({kind: "number"})
+          ])
+        }),
+        minValue: Object.freeze({
+          kind: "union",
+          options: Object.freeze([
+            Object.freeze({kind: "number"}),
+            Object.freeze({kind: "literal", values: Object.freeze(["auto"])}),
+            Object.freeze({kind: "null"})
+          ])
+        }),
+        maxValue: Object.freeze({
+          kind: "union",
+          options: Object.freeze([
+            Object.freeze({kind: "number"}),
+            Object.freeze({kind: "literal", values: Object.freeze(["auto"])}),
+            Object.freeze({kind: "null"})
+          ])
+        }),
+        unit: Object.freeze({kind: "string"})
       }),
-      optional: Object.freeze([]),
+      optional: Object.freeze(["agg", "baseline", "format", "maxValue", "minValue", "negativeColor", "style", "unit"]),
       open: false,
       defaults: Object.freeze({
+        agg: "mean",
+        baseline: "auto",
         color: null,
+        format: "auto",
         height: null,
         label: null,
         largeTickInterval: null,
+        maxValue: null,
+        minValue: null,
+        negativeColor: null,
         smallTickInterval: null,
-        tickFontSize: null
+        style: "area",
+        tickFontSize: null,
+        unit: "x"
       })
     }),
     CanonicalLinearFeaturePlacement: Object.freeze({

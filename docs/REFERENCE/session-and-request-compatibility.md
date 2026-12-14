@@ -104,6 +104,11 @@ Save keep the crops, and `config.form.circular_range_fields_record` names the re
 fields hold. A Session without these keys reads as no such crops.
 These five form fields are Session 51's: a Session 46-50 that holds one in a drawing's slice is refused by the
 command line and the Python API, and the Web app loads it without that field, listed in the Load dialog.
+A Session 51 drawing records whether the user reordered its Legend (Move, Sort A-Z or Z-A, or Keep both, which
+lists the new row right after the row whose name a feature takes) in `editorState.legend.orderEdited`; Default order
+clears it. A Session without the key reads its Legend rows as before:
+their order is the user's when it differs from the default order of the saved Legend. The key is Session 51's, like
+the five form fields above.
 A Session 51 Linear drawing keeps the raw LOSAT file names typed on the window pairs of a pair of records (a record
 drawn in several windows) in that pair's `config.linearComparisonPlan` edge, as `windowLosatFilenames`, keyed by the
 window pair. A Session without the key reads as no typed names: each window pair takes its default name, the pair's
@@ -116,6 +121,10 @@ Each record of a Session 51 drawing's saved track-slot geometry
 record's origin), which the Web app's **Select region** reads. A saved Result without them
 (written before they existed) loads as before; Select region stays off with the
 reason "Generate to enable region selection" until the next Generate.
+A Circular record's `axis` may also list, in `originJoins`, the features its drawing
+draws as one block over the record's origin; a click and Shift+click range selection
+orders such a feature by the middle of that block. A saved Result without the list
+orders it by its parts as written until the next Generate.
 A region annotation's style in a Session 51 request may hold a **gradient**
 (`style.gradient`: `startColor`, `endColor`, `direction`, `forward` or
 `reverse`, and, for a region over a part of its query, `queryStart` and
@@ -220,8 +229,19 @@ and saves them. Its track stacks take `feature_density` rows, each naming a
 track by id, and its Source recipe writes the tracks as
 `--feature_density_track` words. Use custom stack builds a stack that no
 Session saved with a row per track after the features row; it adds no row to
-a stack you changed. It has no editor for the tracks themselves yet and shows
-how many the drawing has under the track switches.
+a stack you changed. Its Feature density section edits the tracks, and the
+track switches show how many the drawing has. Each track of the request holds
+`empty` (`draw` or `omit`); a Session saved by a development build before
+`empty` existed does not load (no released version wrote these tracks).
+
+Each `diagramOptions.depthTracks` entry of request schema 10 may also hold
+how its series is read and drawn: `format`, `agg`, `style`, `negativeColor`,
+`baseline`, `minValue`, `maxValue`, and `unit`, the fields of
+`DepthTrackInput` ([Typed requests](typed-requests.md#depth-tracks)) and the
+`--depth_track_*` options of the same names. A writer writes each key only when
+it differs from its default, so a track drawn as before is written as before;
+a request or Session without them reads each track with the defaults and draws
+as it did. An entry with any other key is refused.
 
 Request schema 10 also writes `diagramOptions.conservationFastaFiles` as one
 list of file references per similarity ring: the files of the ring's
@@ -813,6 +833,13 @@ maps a `#N` record selector (`#02` and `#+2` are `#2`) to that record where the 
 otherwise the selector stays `#N`, and the Web app places it over the records of
 the cards as they were loaded, taken together in card order. Python validates and preserves a draft binding of a
 Session 41 to 50 without combining its components for rendering.
+
+A Session 51 Linear drawing names the File card of each row: a row of
+`webFiles.bindings.linearSeqs` may hold `fileUid`, the uid of its card. Two
+cards whose files have the same bytes share one stored resource, and the key
+keeps them two File cards when the Session is loaded. A row without it, as in
+a Session written before the key existed, belongs to the File of every row
+that names the same resource.
 
 A Session 51 Circular drawing binds each similarity ring's comparison genome as
 a list of files (`c_conservation_fastas` and `c_conservation_sequence_sources`,

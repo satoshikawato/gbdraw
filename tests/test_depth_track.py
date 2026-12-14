@@ -15,7 +15,7 @@ from svgwrite import Drawing
 import gbdraw.circular as circular_cli_module
 import gbdraw.linear as linear_cli_module
 import gbdraw.api.request_render as request_render_module
-from gbdraw.analysis.depth import DepthCoverage, clear_depth_tsv_cache, depth_df, read_depth_tsv
+from gbdraw.analysis.depth import DepthCoverage, DepthFileFormat, clear_depth_tsv_cache, depth_df, read_depth_tsv
 from gbdraw.analysis.depth_tracks import (
     DepthTrackSpec,
     build_depth_track_dataframes,
@@ -90,11 +90,13 @@ def test_sparse_depth_normalization_preserves_logical_indices_count_and_heights(
 
     normalized = normalize_depth_tracks(
         records,
-        depth_track_tables=[
-            [_constant_depth_table("rec1", 10), None],
-            [None, _constant_depth_table("rec2", 50)],
-        ],
-        depth_track_labels=["Sample A", "Sample B"],
+        LinearDiagramOptions(
+            depth_track_tables=[
+                [_constant_depth_table("rec1", 10), None],
+                [None, _constant_depth_table("rec2", 50)],
+            ],
+            depth_track_labels=["Sample A", "Sample B"],
+        ),
         depth_track_heights=[12, 28],
     )
 
@@ -134,12 +136,14 @@ def test_sparse_depth_shared_axis_and_representatives_are_per_logical_track() ->
     records = [_make_record("rec1", length=40), _make_record("rec2", length=40)]
     normalized = normalize_depth_tracks(
         records,
-        depth_track_tables=[
-            [_constant_depth_table("rec1", 10), None],
-            [None, _constant_depth_table("rec2", 50)],
-        ],
-        depth_track_labels=["Sample A", "Sample B"],
-        depth_track_colors=["#112233", "#445566"],
+        LinearDiagramOptions(
+            depth_track_tables=[
+                [_constant_depth_table("rec1", 10), None],
+                [None, _constant_depth_table("rec2", 50)],
+            ],
+            depth_track_labels=["Sample A", "Sample B"],
+            depth_track_colors=["#112233", "#445566"],
+        ),
     )
     assert normalized is not None
     config_dict = load_config_toml("gbdraw.data", "config.toml")
@@ -173,10 +177,12 @@ def test_depth_normalization_rejects_globally_empty_logical_column() -> None:
     with pytest.raises(ValidationError, match="Depth track 2 is empty"):
         normalize_depth_tracks(
             records,
-            depth_track_tables=[
-                [_constant_depth_table("rec1", 10), None],
-                [_constant_depth_table("rec2", 20), None],
-            ],
+            LinearDiagramOptions(
+                depth_track_tables=[
+                    [_constant_depth_table("rec1", 10), None],
+                    [_constant_depth_table("rec2", 20), None],
+                ],
+            ),
         )
 
 
@@ -197,7 +203,7 @@ def test_canonical_depth_track_normalizes_one_shared_source() -> None:
 
     normalized = normalize_depth_tracks(
         records,
-        depth_tracks=(
+        LinearDiagramOptions(depth_tracks=(
             DepthTrackInput(
                 source=table,
                 label="Coverage",
@@ -206,7 +212,7 @@ def test_canonical_depth_track_normalizes_one_shared_source() -> None:
                 small_tick_interval=10,
                 tick_font_size=8,
             ),
-        ),
+        )),
     )
 
     assert normalized is not None
@@ -243,7 +249,7 @@ def test_canonical_depth_tracks_support_mixed_and_sparse_per_record_sources(
 
     normalized = normalize_depth_tracks(
         records,
-        depth_tracks=(
+        LinearDiagramOptions(depth_tracks=(
             DepthTrackInput(
                 source=(rec1_table, rec2_file, None),
                 label="Sparse",
@@ -254,7 +260,7 @@ def test_canonical_depth_tracks_support_mixed_and_sparse_per_record_sources(
                 label="Shared",
                 height=22,
             ),
-        ),
+        )),
     )
 
     assert normalized is not None
@@ -275,10 +281,40 @@ def test_canonical_depth_tracks_reject_wrong_per_record_cardinality() -> None:
     with pytest.raises(ValidationError, match="one source per displayed record"):
         normalize_depth_tracks(
             records,
-            depth_tracks=(
+            LinearDiagramOptions(depth_tracks=(
                 DepthTrackInput(source=(_depth_table("rec1"),)),
-            ),
+            )),
         )
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ({"depth_files": ()}, "depth_files must include at least one logical depth track."),
+        ({"depth_tables": ()}, "depth_tables must include at least one logical depth track."),
+        (
+            {"depth_files": ("a.tsv", "a.tsv", "a.tsv")},
+            "depth_files must contain one record row or one row per record (2); got 3.",
+        ),
+        ({"depth_track_files": ()}, "depth_track_files must include at least one logical depth track."),
+        (
+            {"depth_track_files": (("a.tsv",), ("a.tsv",), ("a.tsv",))},
+            "depth_track_files must contain one record row or one row per record (2); got 3.",
+        ),
+    ],
+)
+def test_an_invalid_compatibility_depth_input_is_refused_in_the_words_of_the_field_given(
+    options: dict[str, object], message: str
+) -> None:
+    """Review r8a L-1: since the compatibility inputs read through one projection, an empty or miscounted plural or
+    matrix input was refused in the projection's words, which named a field the user did not give, or counted an
+    empty input as "got 0". Each keeps the message it had: the field given, an empty input reported as empty."""
+
+    records = [_make_record("rec1"), _make_record("rec2")]
+
+    with pytest.raises(ValidationError) as excinfo:
+        normalize_depth_tracks(records, LinearDiagramOptions(**options))
+    assert str(excinfo.value) == message
 
 
 def test_typed_options_reject_canonical_and_compatibility_depth_inputs() -> None:
@@ -2157,10 +2193,10 @@ def test_circular_cli_reads_depth_file_once_for_multiple_records(
 
     real_read_cached_depth_coverage = depth_tracks_module.read_cached_depth_coverage
 
-    def counting_read_cached_depth_coverage(path: str) -> DepthCoverage:
+    def counting_read_cached_depth_coverage(path: str, file_format: DepthFileFormat = "auto") -> DepthCoverage:
         nonlocal read_count
         read_count += 1
-        return real_read_cached_depth_coverage(path)
+        return real_read_cached_depth_coverage(path, file_format)
 
     monkeypatch.setattr(depth_tracks_module, "read_cached_depth_coverage", counting_read_cached_depth_coverage)
     monkeypatch.setattr(request_render_module, "load_gbks", lambda paths, **_kwargs: records)

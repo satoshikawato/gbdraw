@@ -1627,6 +1627,12 @@
             }
           ],
           "default": null
+        },
+        "empty": {
+          "enum": [
+            "draw",
+            "omit"
+          ]
         }
       },
       "required": [
@@ -1637,7 +1643,8 @@
         "window",
         "step",
         "color",
-        "caption"
+        "caption",
+        "empty"
       ],
       "additionalProperties": false
     },
@@ -1732,6 +1739,88 @@
             }
           ],
           "default": null
+        },
+        "format": {
+          "enum": [
+            "auto",
+            "samtools",
+            "bedgraph",
+            "bed",
+            "position_value"
+          ],
+          "default": "auto"
+        },
+        "agg": {
+          "enum": [
+            "mean",
+            "max",
+            "sum"
+          ],
+          "default": "mean"
+        },
+        "style": {
+          "enum": [
+            "area",
+            "line"
+          ],
+          "default": "area"
+        },
+        "negativeColor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "baseline": {
+          "anyOf": [
+            {
+              "enum": [
+                "auto",
+                "mean"
+              ]
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "default": "auto"
+        },
+        "minValue": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "const": "auto"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "maxValue": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "const": "auto"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "unit": {
+          "type": "string",
+          "default": "x"
         }
       },
       "required": [
@@ -2324,6 +2413,88 @@
             }
           ],
           "default": null
+        },
+        "format": {
+          "enum": [
+            "auto",
+            "samtools",
+            "bedgraph",
+            "bed",
+            "position_value"
+          ],
+          "default": "auto"
+        },
+        "agg": {
+          "enum": [
+            "mean",
+            "max",
+            "sum"
+          ],
+          "default": "mean"
+        },
+        "style": {
+          "enum": [
+            "area",
+            "line"
+          ],
+          "default": "area"
+        },
+        "negativeColor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "baseline": {
+          "anyOf": [
+            {
+              "enum": [
+                "auto",
+                "mean"
+              ]
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "default": "auto"
+        },
+        "minValue": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "const": "auto"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "maxValue": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "const": "auto"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "unit": {
+          "type": "string",
+          "default": "x"
         }
       },
       "required": [

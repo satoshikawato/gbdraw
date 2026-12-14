@@ -30,6 +30,16 @@ Object.defineProperty(globalThis, 'navigator', {
   configurable: true
 });
 
+// Threaded LOSAT's browser preconditions (`losatThreadingPrecondition`): Node has SharedArrayBuffer but neither
+// Workers nor cross-origin isolation, so the page these settings model, one that can run threaded LOSAT, is stubbed.
+// `setIsolation(false)` models a page without cross-origin isolation.
+const setIsolation = (isolated) => {
+  Object.defineProperty(globalThis, 'crossOriginIsolated', { value: isolated, configurable: true, writable: true });
+};
+const nodeWorker = globalThis.Worker;
+globalThis.Worker = class {};
+setIsolation(true);
+
 const sourceRoot = new URL('../../gbdraw/web/js/app/', import.meta.url);
 const tempDir = await makeTempDir('gbdraw-losat-settings-');
 const tempModulePath = join(tempDir, 'losat-settings.mjs');
@@ -58,6 +68,12 @@ await writeFile(
 );
 
 const { createLosatSettings } = await import(pathToFileURL(tempModulePath));
+const { resolveLosatThreadPlan } = await import(new URL('../services/losat-thread-plan.js', sourceRoot).href);
+
+/** The app state of a fixture drawing, with the threading status state.js starts with (no run yet). */
+const losatState = (fixture) => withDrawings(Object.assign(fixture, {
+  losatThreadingStatus: fixture.losatThreadingStatus ?? { value: { state: 'unknown', message: '' } }
+}));
 
 const resolved = ({ mode = 'adjacent', defaultSource = 'losat', sources = [], valid = true } = {}) => ({
   value: {
@@ -84,7 +100,7 @@ const state = {
   losatProgram: { value: 'blastp' }
 };
 
-const settings = createLosatSettings({ state: withDrawings(state) });
+const settings = createLosatSettings({ state: losatState(state) });
 
 assert.equal(state.losatExecution.threadsPerJob, '32');
 assert.equal(settings.losatEffectiveThreadsPerJob.value, 4);
@@ -105,7 +121,7 @@ const loadingOrderState = {
   losatProgram: { value: 'blastn' }
 };
 
-createLosatSettings({ state: withDrawings(loadingOrderState) });
+createLosatSettings({ state: losatState(loadingOrderState) });
 assert.equal(loadingOrderState.losatExecution.threadsPerJob, '32');
 
 const noneState = {
@@ -119,7 +135,7 @@ const noneState = {
   },
   losatProgram: { value: 'blastn' }
 };
-const noneSettings = createLosatSettings({ state: withDrawings(noneState) });
+const noneSettings = createLosatSettings({ state: losatState(noneState) });
 assert.equal(noneSettings.losatEstimatedJobCount.value, 0);
 assert.equal(noneSettings.losatMaxPairWorkers.value, 0);
 assert.equal(noneSettings.losatAutoPairWorkers.value, 0);
@@ -143,7 +159,7 @@ const mixedState = {
   },
   losatProgram: { value: 'blastn' }
 };
-const mixedSettings = createLosatSettings({ state: withDrawings(mixedState) });
+const mixedSettings = createLosatSettings({ state: losatState(mixedState) });
 assert.equal(mixedSettings.losatEstimatedJobCount.value, 2);
 mixedState.losatProgram.value = 'blastp';
 assert.equal(mixedSettings.losatEstimatedJobCount.value, 2);
@@ -159,7 +175,7 @@ const expansionState = {
   },
   losatProgram: { value: 'blastp' }
 };
-const expansionSettings = createLosatSettings({ state: withDrawings(expansionState) });
+const expansionSettings = createLosatSettings({ state: losatState(expansionState) });
 assert.equal(
   expansionSettings.losatEstimatedJobCount.value,
   25,
@@ -207,7 +223,7 @@ const offState = {
   losat: { blastn: { task: 'megablast' }, blastp: { mode: 'orthogroup', collinearSearchScope: 'all' } },
   losatProgram: { value: 'blastp' }
 };
-const offSettings = createLosatSettings({ state: withDrawings(offState) });
+const offSettings = createLosatSettings({ state: losatState(offState) });
 assert.equal(offSettings.losatEstimatedJobCount.value, 4, 'two drawn records: two self and two cross searches');
 offState.recordsOff = [];
 assert.equal(offSettings.losatEstimatedJobCount.value, 9);
@@ -221,7 +237,7 @@ const gencodeState = {
   losat: { blastn: { task: 'megablast' }, blastp: { mode: 'orthogroup', collinearSearchScope: 'all' } },
   losatProgram: { value: 'blastn' }
 };
-const gencodeSettings = createLosatSettings({ state: withDrawings(gencodeState) });
+const gencodeSettings = createLosatSettings({ state: losatState(gencodeState) });
 const losatnJobs = gencodeSettings.losatEstimatedJobCount.value;
 assert.ok(losatnJobs > 0, 'LOSATN counts its searches with a TLOSATX Gencode 7 left on a card');
 gencodeState.linearSeqs[1].losat_gencode = null;
@@ -249,7 +265,7 @@ expansionState.linearComparisonResolution = { value: {
   })))
 } };
 // The computed owner retains its original resolution ref.
-const batchedSettings = createLosatSettings({ state: withDrawings(expansionState) });
+const batchedSettings = createLosatSettings({ state: losatState(expansionState) });
 assert.equal(batchedSettings.losatEstimatedJobCount.value, 1);
 
 // Four source jobs must use the selected total, rather than stay at two threads per job.
@@ -263,7 +279,7 @@ const budgetState = {
   losat: { blastn: { task: 'megablast' }, blastp: { mode: 'orthogroup', collinearSearchScope: 'all' } },
   losatProgram: { value: 'blastp' }
 };
-const budgetSettings = createLosatSettings({ state: withDrawings(budgetState) });
+const budgetSettings = createLosatSettings({ state: losatState(budgetState) });
 for (const [budget, runs, threads] of [['32', 4, 8], ['16', 4, 4], ['2', 2, 1], ['safe', 4, 8], ['available', 4, 16]]) {
   budgetState.losatExecution.totalThreadBudget = budget;
   assert.equal(budgetSettings.losatAutoPairWorkers.value, runs);
@@ -293,9 +309,78 @@ for (const mode of ['blastn', 'tblastx']) {
 }
 console.log('losat total-budget allocation tests passed');
 
-// CO-01: Node has no cross-origin isolation, so the Threaded option says so.
-assert.equal(globalThis.crossOriginIsolated, undefined);
+// CO-01: without cross-origin isolation the Threaded option says so.
+assert.equal(budgetSettings.losatThreadedOptionLabel.value, 'Threaded');
+setIsolation(false);
 assert.equal(budgetSettings.losatThreadedOptionLabel.value, 'Threaded (unavailable here)');
+setIsolation(true);
+
+// OV-4209: Auto names the mode it runs (`losatAutoRunsThreaded`, the decision `runLosatPairsParallel` takes: threaded
+// wherever threading is available), whichever mode is selected, and Parallel runs and Threads per run show the plan of
+// the mode Generate runs. No run yet ('unknown') and a last run Serial by request ('disabled') leave Auto threaded on a
+// page that can run it; so does a run that fell back after its threaded host failed (the next Auto run tries threaded
+// again). A run that found threading unavailable reads serial, also after a later Serial run ('disabled' with that
+// support), as does a page without cross-origin isolation. Under
+// Auto that runs serial, Threads per run stays editable and shows "(1 effective)" (PD-OI-020 item 4).
+{
+  const autoState = {
+    linearSeqs: ['a', 'b', 'c'].map((uid) => ({ uid, windows: [] })),
+    linearComparisonResolution: resolved({ sources: ['losat', 'losat'] }),
+    losatExecution: { executionMode: 'auto', totalThreadBudget: '32', threadsPerJob: '8', parallelWorkers: undefined },
+    losat: { blastn: { task: 'megablast' }, blastp: { mode: 'orthogroup', collinearSearchScope: 'all' } },
+    losatProgram: { value: 'blastp' },
+    losatThreadingStatus: { value: { state: 'unknown', message: '' } }
+  };
+  const autoSettings = createLosatSettings({ state: losatState(autoState) });
+  const jobCount = autoSettings.losatEstimatedJobCount.value;
+  /** @param {number | string} threadsPerJob */
+  const plan = (threadsPerJob) => resolveLosatThreadPlan({ jobCount, totalThreadBudget: '32', parallelWorkers: undefined, threadsPerJob });
+  // The plan of the serial pool Generate runs (`serialPlan` in services/losat.js): one thread per search.
+  const serialPlan = plan(1);
+  const threadedPlan = plan('8');
+  assert.ok(threadedPlan.threadsPerJob === 8 && serialPlan.autoPairWorkers > threadedPlan.autoPairWorkers,
+    'the two plans differ, so the pane shows which one runs');
+  /** @param {'threaded' | 'serial'} mode @param {string} why */
+  const assertAutoRuns = (mode, why) => {
+    assert.equal(autoSettings.losatEffectiveExecutionMode.value, mode, why);
+    assert.equal(autoSettings.losatThreadsPerJobFixed.value, false, `${why}: Threads per run stays editable`);
+    const shown = mode === 'serial' ? serialPlan : threadedPlan;
+    assert.equal(autoSettings.losatEffectiveThreadsPerJob.value, shown.threadsPerJob, why);
+    assert.equal(autoSettings.losatAutoPairWorkers.value, shown.autoPairWorkers, why);
+    const saved = autoSettings.losatThreadOptions.value.find((option) => option.value === '8');
+    assert.equal(saved?.label, mode === 'serial' ? '8 (1 effective)' : '8', why);
+  };
+  const statuses = [
+    ['unknown'], ['disabled'], ['disabled', 'unavailable'], ['running'], ['available'], ['fallback', 'available'],
+    ['fallback', 'unavailable'], ['unavailable']
+  ];
+  for (const [state, support] of statuses) {
+    autoState.losatThreadingStatus.value = { state, message: '', ...(support ? { support } : {}) };
+    const serial = state === 'unavailable' || support === 'unavailable';
+    assertAutoRuns(serial ? 'serial' : 'threaded', `Auto, isolated page, status ${state} ${support ?? ''}`);
+  }
+  setIsolation(false);
+  for (const [state, support] of statuses) {
+    autoState.losatThreadingStatus.value = { state, message: '', ...(support ? { support } : {}) };
+    assertAutoRuns('serial', `Auto, page without cross-origin isolation, status ${state} ${support ?? ''}`);
+  }
+  // Serial and Threaded by request: the Auto option still names what Auto would run. Threaded keeps its plan where
+  // Generate refuses it (PD-OI-018); Serial fixes Threads per run at 1.
+  autoState.losatThreadingStatus.value = { state: 'unknown', message: '' };
+  autoState.losatExecution.executionMode = 'threaded';
+  assert.equal(autoSettings.losatEffectiveExecutionMode.value, 'serial', 'Threaded selected without isolation');
+  assert.equal(autoSettings.losatThreadsPerJobFixed.value, false);
+  assert.equal(autoSettings.losatEffectiveThreadsPerJob.value, threadedPlan.threadsPerJob);
+  setIsolation(true);
+  autoState.losatExecution.executionMode = 'serial';
+  autoState.losatThreadingStatus.value = { state: 'disabled', message: '' };
+  assert.equal(autoSettings.losatEffectiveExecutionMode.value, 'threaded', 'Serial selected on an isolated page');
+  assert.equal(autoSettings.losatThreadsPerJobFixed.value, true);
+  assert.equal(autoSettings.losatEffectiveThreadsPerJob.value, 1);
+  assert.equal(autoSettings.losatAutoPairWorkers.value, serialPlan.autoPairWorkers);
+  assert.equal(autoSettings.losatThreadOptions.value[0].label, 'Fixed (1)');
+  console.log('losat-settings execution mode tests passed');
+}
 
 // OV-2741: a card drawn in two windows is two drawn units, and a pair of records compares every window pair, so the
 // estimate counts the searches of Python's unit plan, as Generate plans them (`planLinearUnitSearch`).
@@ -330,3 +415,5 @@ assert.equal(budgetSettings.losatThreadedOptionLabel.value, 'Threaded (unavailab
   assert.equal(windowsSettings.losatEstimatedJobCount.value, 2, 'each window of a against b');
   console.log('losat-settings unit plan tests passed');
 }
+
+globalThis.Worker = nodeWorker;

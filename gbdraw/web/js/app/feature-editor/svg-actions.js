@@ -693,10 +693,8 @@ export const createFeatureSvgActions = ({
 
     closeOtherPopups('feature');
     clickedFeature.value = buildClickedFeaturePayload(drawing, target, featureElements, renderedSvgId);
-    if (featurePopupSize) {
-      featurePopupSize.width = 0;
-      featurePopupSize.height = 0;
-    }
+    featurePopupSize.width = 0;
+    featurePopupSize.height = 0;
 
     placePopupAt(clickedFeaturePos, eventLike, state.richFeaturePopup.value === false ? 440 : 720);
     if (typeof onFeaturePopupOpened === 'function') {
@@ -1812,7 +1810,7 @@ export const createFeatureSvgActions = ({
         if (
           clickedFeature.value ||
           clickedPairwiseMatch.value ||
-          featureSelectionDrag?.active
+          featureSelectionDrag.active
         ) {
           hideHoverSummary();
           return;
@@ -1879,13 +1877,11 @@ export const createFeatureSvgActions = ({
         if (annotationEl) {
           e.preventDefault();
           e.stopPropagation();
-          if (selectedAnnotation) {
-            selectedAnnotation.value = {
-              id: annotationEl.getAttribute(ANNOTATION_ID_ATTRIBUTE) || '',
-              setId: annotationEl.getAttribute(ANNOTATION_SET_ID_ATTRIBUTE) || '',
-              trackId: annotationEl.getAttribute('data-gbdraw-annotation-track-id') || ''
-            };
-          }
+          selectedAnnotation.value = {
+            id: annotationEl.getAttribute(ANNOTATION_ID_ATTRIBUTE) || '',
+            setId: annotationEl.getAttribute(ANNOTATION_SET_ID_ATTRIBUTE) || '',
+            trackId: annotationEl.getAttribute('data-gbdraw-annotation-track-id') || ''
+          };
           hideHoverSummary();
           return;
         }
@@ -2040,7 +2036,7 @@ export const createFeatureSvgActions = ({
       const detachRingHover = attachRingHover({
         svg, isPreviewTransformActive,
         axisRecords: shownAxisRecords,
-        held: () => Boolean(clickedFeature.value || clickedPairwiseMatch.value || featureSelectionDrag?.active || previewPopupsHeld())
+        held: () => Boolean(clickedFeature.value || clickedPairwiseMatch.value || featureSelectionDrag.active || previewPopupsHeld())
       });
       handlerState.cleanup = () => {
         detachRingHover();

@@ -5,7 +5,9 @@ const { openApp, evaluateWithRetainedPromise } = require('./helpers/app-lifecycl
 const { readSessionFileEntries } = require('./helpers/session-file.cjs');
 
 const repoRoot = resolve(process.env.GBDRAW_REPO || process.cwd());
-const sessionFile = {
+// Read when a test runs: the Gallery Session is placed by the global setup's fetch, which
+// `playwright test --list` does not run.
+const sessionFile = () => ({
   name: 'HmmtDNA_basic_circular.gbdraw',
   mimeType: 'application/json',
   buffer: readFileSync(join(
@@ -16,7 +18,7 @@ const sessionFile = {
     'sessions',
     'HmmtDNA_basic_circular.gbdraw'
   ))
-};
+});
 
 const installSaveProbe = (page) => page.addInitScript(() => {
   window.__GBDRAW_SAVE_PROBE__ = {
@@ -135,7 +137,7 @@ test('Save Session is single-flight, paints pending state, and releases every se
   await openApp(page);
   await page.locator(
     'input[type="file"][accept*=".gbdraw"]'
-  ).setInputFiles(sessionFile);
+  ).setInputFiles(sessionFile());
   await page.waitForFunction(() => (
     window.__GBDRAW_APP__?.sessionImportPending === false
     && window.__GBDRAW_APP__?.results?.length === 1
@@ -359,7 +361,7 @@ test('Rename Session asks in the app dialog with the title selected; Enter renam
   await openApp(page);
   await page.locator(
     'input[type="file"][accept*=".gbdraw"]'
-  ).setInputFiles(sessionFile);
+  ).setInputFiles(sessionFile());
   await page.waitForFunction(() => window.__GBDRAW_APP__?.sessionImportPending === false);
   const before = await page.evaluate(() => window.__GBDRAW_APP__.sessionTitle);
   expect(before.length).toBeGreaterThan(0);
@@ -403,7 +405,7 @@ test('Rename Session is one History step: Undo and Redo move the title apart fro
   await openApp(page);
   await page.locator(
     'input[type="file"][accept*=".gbdraw"]'
-  ).setInputFiles(sessionFile);
+  ).setInputFiles(sessionFile());
   await page.waitForFunction(() => window.__GBDRAW_APP__?.sessionImportPending === false);
   const read = () => page.evaluate(() => ({
     title: window.__GBDRAW_APP__.sessionTitle, gc: window.__GBDRAW_APP__.form.show_gc

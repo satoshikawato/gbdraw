@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Mapping, Sequence
 
 from gbdraw.api.input_summary import _threshold_text
-from gbdraw.api.record_planning import CLI_RECORD_KEY_PREFIX, DrawnUnitName, comparison_selector_units
+from gbdraw.api.record_planning import DrawnUnitName, cli_input_record_key, comparison_selector_units
 from gbdraw.cli_utils.common import setup_logging
 from gbdraw.cli_utils.losat_output import parse_positive_int, write_losat_output_files
 from gbdraw.comparisons.locate import (
@@ -325,7 +325,7 @@ def locate_main(cmd_args: Sequence[str]) -> None:
     search = prepare_locate_search(
         reference, targets, record=args.reference_record,
         # The key `gbdraw linear` gives the record of its first input.
-        record_key=f"{CLI_RECORD_KEY_PREFIX}1",
+        record_key=cli_input_record_key(0),
         windows=_reference_windows(args.reference_region), program=program,
     )
     require_losat_program(

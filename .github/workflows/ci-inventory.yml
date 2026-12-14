@@ -54,6 +54,9 @@ jobs:
       - name: Install the managed LOSAT runtime
         uses: ./.github/actions/managed-losat
 
+      - name: Fetch the files kept in Releases
+        uses: ./.github/actions/test-data-cache
+
       - name: Install Biopython's development head
         id: head
         env:
@@ -65,9 +68,6 @@ jobs:
           echo "version=${version}" >> "$GITHUB_OUTPUT"
           echo "commit=${COMMIT}" >> "$GITHUB_OUTPUT"
           echo "Biopython ${version} at ${COMMIT}" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Cache the test inputs
-        uses: ./.github/actions/test-data-cache
 
       - name: Run the GFF3 tests
         env:

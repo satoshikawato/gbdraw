@@ -1225,6 +1225,102 @@ test('a v0.14.5 Session that stores "5kb" in its draft and request loads wrapped
   }
 });
 
+// A v0.14.5 Web Save holding a Reset fill color rule (tests/fixtures/sessions/HmmtDNA-reset-fill-color.v50-web0145
+// .provenance.json): s-rRNA's `hash` rule in the palette's rRNA color, named `other rRNAs`. Load reads it as a rule
+// of the type color value without a caption, as `gbdraw render --session` replays the same file
+// (tests/test_specific_color_captions.py), so the Legend draws one `rRNA` row; the product rule stays.
+test('a v0.14.5 Session with a Reset fill color rule loads it as a palette rule without a caption', async () => {
+  const fixture = JSON.parse(gunzipSync(readFileSync(new URL('../fixtures/sessions/HmmtDNA-reset-fill-color.v50-web0145.gbdraw-session.json.gz', import.meta.url))));
+  const reset = { feat: 'rRNA', qual: 'hash', val: '^f24a47546@record-1$' };
+  assert.deepEqual(fixture.modes.circular.config.rules[1], { ...reset, color: '#71ee7d', cap: 'other rRNAs' });
+  resetDrawings();
+  loadDialogs.length = 0;
+  const loaded = await load(fixture);
+  assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+  assert.deepEqual(state.activeDrawing().manualSpecificRules.map(({ feat, qual, val, color, cap }) => ({ feat, qual, val, color, cap })), [
+    { feat: 'rRNA', qual: 'product', val: '^s-rRNA$', color: '#ff00ff', cap: 'small rRNA' },
+    { ...reset, color: 'palette', cap: '' }
+  ]);
+});
+
+// The same Session saved while a palette was queued (Instant Preview off: the draft palette is mint, the Result and
+// the committed request were drawn with the applied default palette). Load reads the reset rule by the applied
+// palette, as `gbdraw render --session` reads it by the committed request's (tests/fixtures/saved_rule_captions.json,
+// `draft`; tests/test_specific_color_captions.py): the rule in default's rRNA color is the type color value; a rule
+// in the queued palette's rRNA color is no reset.
+test('a v0.14.5 Session saved under a queued palette reads its reset rule by the applied palette', () => withBootPalettes(state, async () => {
+  const reset = { feat: 'rRNA', qual: 'hash', val: '^f24a47546@record-1$' };
+  const mint = state.paletteDefinitions.value.mint;
+  for (const [color, read] of [['#71ee7d', { color: 'palette', cap: '' }], [mint.rRNA, { color: mint.rRNA, cap: 'other rRNAs' }]]) {
+    const fixture = JSON.parse(gunzipSync(readFileSync(new URL('../fixtures/sessions/HmmtDNA-reset-fill-color.v50-web0145.gbdraw-session.json.gz', import.meta.url))));
+    const circular = fixture.modes.circular;
+    circular.config.palette = 'mint';
+    circular.config.colors = { ...circular.config.colors, ...mint };
+    circular.ui.pendingPaletteName = 'mint';
+    circular.config.rules[1] = { ...circular.config.rules[1], color };
+    assert.equal(fixture.ui.appliedPaletteName, 'default');
+    resetDrawings();
+    loadDialogs.length = 0;
+    const loaded = await load(fixture);
+    assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+    assert.deepEqual(state.activeDrawing().manualSpecificRules.filter((rule) => rule.qual === 'hash')
+      .map(({ feat, qual, val, color: ruleColor, cap }) => ({ feat, qual, val, color: ruleColor, cap })), [{ ...reset, ...read }], color);
+  }
+}));
+
+// Session 51 records whether the user put a drawing's Legend rows in an order of their own
+// (`editorState.legend.orderEdited`, written by the order acts). Save writes it and Load reads it back; a Session
+// without it reads it from its rows (whether they differ from the default order of the saved inventory); a value
+// that is no boolean reads as absent, with a row; a Session 46-50 slice, whose writers never wrote it, drops it with
+// a row (its band of the Session contract holds no such field).
+test('Session 51 keeps the record of a user Legend order; a Session without it reads it from its rows', async () => {
+  const outcomeOf = async (session) => {
+    resetDrawings();
+    const outcome = await load(session);
+    assert.equal(outcome.status, 'ok', JSON.stringify(outcome.error));
+    const drawing = state.drawingOf('circular');
+    return {
+      captions: drawing.legendEntries.value.map((entry) => entry.caption),
+      edited: drawing.legendOrderEdited?.value,
+      rows: (outcome.repairs ?? []).map(({ code, path }) => `${code}@${path}`)
+    };
+  };
+  const recorded = v51File('HmmtDNA-legend-order-edited.v51-web.gbdraw');
+  assert.equal(recorded.drawings[0].editorState.legend.orderEdited, true);
+  const moved = ['Genes', 'tRNA', 'rRNA', 'GC content', 'GC skew (+)', 'GC skew (-)'];
+  assert.deepEqual(await outcomeOf(recorded), { captions: moved, edited: true, rows: [] }, 'the fixture');
+  const resaved = await save('legend order');
+  assert.equal(savedDrawingView(resaved, 'circular').modes.circular.editorState.legend.orderEdited, true, 'Save writes it');
+  assert.deepEqual(await outcomeOf(resaved), { captions: moved, edited: true, rows: [] }, 'its Save');
+
+  // A Session without the record reads it from its rows.
+  const unrecorded = v51File('HmmtDNA-figure-size-180mm.v51-web.gbdraw');
+  assert.equal(Object.hasOwn(unrecorded.drawings[0].editorState.legend, 'orderEdited'), false);
+  assert.equal((await outcomeOf(structuredClone(unrecorded))).edited, false, 'rows in the default order');
+  const reordered = structuredClone(unrecorded);
+  const entries = reordered.drawings[0].editorState.legend.entries;
+  entries.unshift(...entries.splice(2, 1));
+  assert.deepEqual(await outcomeOf(reordered), { captions: moved, edited: true, rows: [] }, 'rows in an order of their own');
+  // A record that is no boolean reads as absent, with a row.
+  const damaged = structuredClone(recorded);
+  damaged.drawings[0].editorState.legend.orderEdited = 'yes';
+  const read = await outcomeOf(damaged);
+  assert.deepEqual([read.captions, read.edited], [moved, true], 'read from the rows');
+  assert.equal(read.rows.length, 1, JSON.stringify(read.rows));
+
+  // A Session 50 slice holding it drops it with a row, and the rows decide: here they stand in the user's order.
+  resetDrawings();
+  const current = await save('session 50 legend order');
+  const older = olderView(savedDrawingView(current, 'circular'), 50);
+  const legend = older.modes.circular.editorState?.legend;
+  assert.ok(legend, 'a Session 50 slice holds the Legend');
+  assert.equal(Object.hasOwn(legend, 'orderEdited'), false, 'no Session 50 writer wrote it');
+  legend.orderEdited = false;
+  const dropped = await outcomeOf(older);
+  assert.deepEqual([dropped.captions, dropped.edited, dropped.rows],
+    [moved, true, ['session-field-dropped@modes.circular.editorState.legend.orderEdited']]);
+});
+
 // Issue #1427: a Web Save of a Circular drawing sized 180 x 180 mm
 // (tests/fixtures/sessions/HmmtDNA-figure-size-180mm.v51-web.provenance.json) keeps both sides as typed in the
 // form and in the committed request; Load reads them back with no repair row, and its Save keeps them.
@@ -2207,6 +2303,9 @@ test('a Session 51 whose track-slot geometry has the axis loads it back for Sele
   const { readRegionAxisRecords } = await import('../../gbdraw/web/js/services/region-axis.js');
   const fixture = v51File('HmmtDNA-region-axis.v51-web.gbdraw');
   const [stored] = fixture.drawings[0].runMetadata.trackSlotGeometry.records;
+  // The fixture's record draws no join over the origin, so Python wrote no `originJoins`: the reader reads it as none.
+  assert.equal('originJoins' in stored.axis, false);
+  const storedAxis = { ...stored.axis, originJoins: [] };
   for (const session of [fixture, null]) {
     const document = session ?? await save('region-axis');
     resetDrawings();
@@ -2215,7 +2314,7 @@ test('a Session 51 whose track-slot geometry has the axis loads it back for Sele
     assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
     const records = readRegionAxisRecords(state.trackSlotResolvedGeometry.value, 0);
     assert.deepEqual(records.map(({ recordKey, recordId, axis }) => ({ recordKey, recordId, axis })),
-      [{ recordKey: 'record-1', recordId: 'NC_012920.1', axis: stored.axis }], session ? 'the fixture' : 'its Save');
+      [{ recordKey: 'record-1', recordId: 'NC_012920.1', axis: storedAxis }], session ? 'the fixture' : 'its Save');
     assert.equal(records[0].axis.source.drawnLength, 16_569);
     assert.deepEqual(loadDialogs.flatMap((dialog) => dialog.items), []);
   }

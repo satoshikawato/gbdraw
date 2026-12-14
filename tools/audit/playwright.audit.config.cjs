@@ -14,6 +14,8 @@ const serverUrl = `http://127.0.0.1:${serverPort}`;
 module.exports = defineConfig({
   testDir: __dirname,
   testMatch: /.*\.audit\.spec\.js/,
+  // Places the files kept in GitHub Releases, as the shared configurations do.
+  globalSetup: resolve(repositoryRoot, 'tests', 'web', 'playwright', 'fetch-release-files.cjs'),
   fullyParallel: false,
   workers: 1,
   retries: 0,

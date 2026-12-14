@@ -2,9 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
-import subprocess
-import sys
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -233,38 +230,6 @@ def test_every_python_evidence_marker_has_one_internal_owner_and_compiles() -> N
         assert token in typed_recipe
     assert "gbdraw.session" not in typed_recipe
     assert "gbdraw.session_io" not in typed_recipe
-
-
-def test_python_evidence_recipes_regenerate_from_a_clean_external_context(
-    tmp_path: Path,
-) -> None:
-    environment = os.environ.copy()
-    existing_pythonpath = environment.get("PYTHONPATH")
-    environment["PYTHONPATH"] = (
-        str(REPO_ROOT)
-        if not existing_pythonpath
-        else os.pathsep.join((str(REPO_ROOT), existing_pythonpath))
-    )
-
-    for scenario_id in SCENARIO_IDS:
-        result = subprocess.run(
-            [
-                sys.executable,
-                str(REPO_ROOT / RUNNER),
-                "--scenario",
-                scenario_id,
-                "--check",
-            ],
-            cwd=tmp_path,
-            env=environment,
-            capture_output=True,
-            text=True,
-            timeout=180,
-            check=False,
-        )
-        assert result.returncode == 0, result.stderr
-        assert f"{scenario_id}: verified" in result.stdout
-    assert list(tmp_path.iterdir()) == []
 
 
 def test_typed_session_artifact_is_current_and_deterministic() -> None:

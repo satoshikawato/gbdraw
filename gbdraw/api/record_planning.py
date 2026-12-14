@@ -8,7 +8,7 @@ import logging
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Callable, Hashable, Iterable, Literal, Mapping, MutableMapping, NamedTuple, Sequence, TypeAlias, TypeVar, cast
+from typing import Callable, Hashable, Iterable, Literal, Mapping, MutableMapping, NamedTuple, Sequence, TypeAlias, TypeVar, cast
 
 import pandas as pd
 from Bio.Seq import Seq
@@ -30,7 +30,7 @@ from gbdraw.config.models.canvas import LINEAR_WRAP_LENGTH_PATH, LinearWrapLengt
 from gbdraw.config.modify import modify_config_dict, raw_config_value, with_config_overrides
 from gbdraw.exceptions import ValidationError
 from gbdraw.analysis.windows import WINDOW_SOURCE_ANNOTATION, WindowSource, cut_content
-from gbdraw.core.numeric import ascii_float, parse_ascii_integer
+from gbdraw.core.numeric import parse_ascii_integer
 from gbdraw.core.record_metadata import (
     WINDOW_OF_ANNOTATION,
     WINDOW_SPAN_ANNOTATION,
@@ -56,9 +56,9 @@ from gbdraw.io.cli_tables import (
 )
 from gbdraw.io.comparisons import read_comparison_resource
 from gbdraw.io.genome import (
-    FeatureOutsideRecord, SourceFits, feature_types_left_out, filter_features_by_type, fit_features_to_record, load_fasta,
-    load_gbks, parse_gff_fasta, require_record_sequence,
+    feature_types_left_out, filter_features_by_type, load_fasta, load_gbks, parse_gff_fasta, require_record_sequence,
 )
+from gbdraw.io.record_fit import FeatureOutsideRecord, SourceFits
 from gbdraw.io.record_sequences import detached_records
 from gbdraw.io.record_select import (
     RecordSelector,
@@ -79,7 +79,11 @@ from gbdraw.io.regions import (
 )
 from gbdraw.layout.linear_wrap import refuse_undrawable_wrap, resolve_wrap_length, wrap_blocking_inputs
 from gbdraw.layout.record_coordinates import RecordDisplayTransform
-from gbdraw.layout.record_transform import detected_topology, drawn_circular, reads_over_origin
+from gbdraw.layout.record_transform import detected_topology, drawn_circular, fit_as_drawn
+from gbdraw.analysis.depth import DEPTH_AGGREGATIONS, DEPTH_FILE_FORMATS
+from gbdraw.analysis.depth_tracks import depth_track_number
+from gbdraw.core.numeric import parse_ascii_finite_float
+from gbdraw.layout.series_style import SERIES_STYLES, SeriesBaseline, SeriesBound
 from gbdraw.render_stages import render_stage
 from gbdraw.layout.record_placement import FeatureAnchorPlacement, FeatureAnchorStatus, resolve_record_row_positions
 from gbdraw.layout.similarity_alignment import (
@@ -96,6 +100,7 @@ from .options import (
     LinearWrapDefaults,
     CircularDiagramOptions,
     DepthTrackInput,
+    given_depth_series_settings,
     LinearDiagramOptions,
     LinearMultiRecordOptions,
 )
@@ -416,6 +421,14 @@ class ResolvedRecordCollection:
 # input expands to (`<key>:<k>`). The Web Source recipe names a CLI record by
 # them (gbdraw/web/js/contracts/schema.generated.js).
 CLI_RECORD_KEY_PREFIX = "record-"
+
+
+def cli_input_record_key(index: int) -> str:
+    """The record key of record input ``index`` (from 0) when it names none, ``record-<index + 1>``: the key the
+    planner gives each record it draws (alone, or before ":<k>" for one of several records of its file), the uid of
+    the CLI's File card ``index``, and the key a request decoder gives a record that stores none (schema 1)."""
+
+    return f"{CLI_RECORD_KEY_PREFIX}{index + 1}"
 
 _SOURCE_BINDING_COLUMNS = frozenset(
     f"{role}_{name}" for role in ("query", "subject") for name in ("feature_index", "feature_svg_id")
@@ -1491,74 +1504,101 @@ def _expanded_cli_track_values(
     return items
 
 
-def _optional_positive_float(value: object | None, *, field_name: str) -> float | None:
-    if value is None or str(value).strip().lower() in {
-        "",
-        "auto",
-        "none",
-        "null",
-        "-",
-    }:
+@dataclass(frozen=True)
+class DepthTrackCliValues:
+    """The values of the CLI's per-track depth options (``--depth_track_label`` ...), as typed: each one value for
+    every ``--depth_track`` or one per track (``_expanded_cli_track_values``), or None when the option is not given.
+    Numbers are text (``auto`` or empty: unset); ``min_values``/``max_values`` take ``auto`` for the series' own
+    bound and an empty value or ``-`` for the global one; ``baselines`` take ``auto``, ``mean`` or a number."""
+
+    labels: Sequence[str] | None = None
+    colors: Sequence[str] | None = None
+    heights: Sequence[object] | None = None
+    large_tick_intervals: Sequence[object] | None = None
+    small_tick_intervals: Sequence[object] | None = None
+    tick_font_sizes: Sequence[object] | None = None
+    formats: Sequence[str] | None = None
+    aggs: Sequence[str] | None = None
+    styles: Sequence[str] | None = None
+    negative_colors: Sequence[str] | None = None
+    baselines: Sequence[str] | None = None
+    min_values: Sequence[str] | None = None
+    max_values: Sequence[str] | None = None
+    units: Sequence[str] | None = None
+
+
+_Word = TypeVar("_Word", bound=str)
+_CLI_UNSET_WORDS = frozenset({"", "-", "none", "null"})
+
+
+def _cli_text(value: object | None) -> str | None:
+    return str(value).strip() if value is not None else None
+
+
+def _cli_word(value: object | None, words: Sequence[_Word], *, field_name: str) -> _Word | None:
+    """``value`` as one of ``words`` (None when not given)."""
+
+    if value is None:
         return None
-    try:
-        numeric = ascii_float(cast(Any, value))
-    except (TypeError, ValueError) as exc:
-        raise ValidationError(f"{field_name} values must be numeric or auto.") from exc
-    if numeric <= 0:
-        raise ValidationError(f"{field_name} values must be > 0.")
+    for word in words:
+        if str(value).strip() == word:
+            return word
+    raise ValidationError(f"{field_name} values must be one of: {', '.join(words)}; got {value!r}.")
+
+
+def _cli_number(text: str, *, field_name: str, words: str) -> float:
+    numeric = parse_ascii_finite_float(text)
+    if numeric is None:
+        raise ValidationError(f"{field_name} values must be finite numbers or {words}; got {text!r}.")
     return numeric
+
+
+def cli_series_bound(value: object | None, *, field_name: str) -> SeriesBound:
+    """A series' range bound option (``--depth_track_min``/``--depth_track_max``): a number, ``auto``, or unset."""
+
+    text = str(value).strip().lower() if value is not None else ""
+    if text in _CLI_UNSET_WORDS:
+        return None
+    return "auto" if text == "auto" else _cli_number(text, field_name=field_name, words="auto")
+
+
+def cli_series_baseline(value: object | None, *, field_name: str) -> SeriesBaseline | None:
+    """A series' ``--depth_track_baseline``: a number, ``auto`` or ``mean`` (None when not given)."""
+
+    if value is None:
+        return None
+    text = str(value).strip().lower()
+    if text == "auto":
+        return "auto"
+    return "mean" if text == "mean" else _cli_number(text, field_name=field_name, words="auto or mean")
 
 
 def depth_track_inputs_from_cli(
     groups: Sequence[Sequence[str]] | None,
-    *,
-    labels: Sequence[str] | None = None,
-    colors: Sequence[str] | None = None,
-    heights: Sequence[object] | None = None,
-    large_tick_intervals: Sequence[object] | None = None,
-    small_tick_intervals: Sequence[object] | None = None,
-    tick_font_sizes: Sequence[object] | None = None,
+    values: DepthTrackCliValues = DepthTrackCliValues(),
 ) -> tuple[DepthTrackInput, ...] | None:
-    """Translate logical CLI depth groups without knowing record cardinality."""
+    """Translate logical CLI depth groups and their per-track ``values`` without knowing record cardinality."""
 
     if not groups:
         return None
     track_count = len(groups)
-    label_values = _expanded_cli_track_values(
-        labels,
-        track_count=track_count,
-        field_name="depth_track_labels",
-    )
-    color_values = _expanded_cli_track_values(
-        colors,
-        track_count=track_count,
-        field_name="depth_track_colors",
-    )
-    height_values = _expanded_cli_track_values(
-        heights,
-        track_count=track_count,
-        field_name="depth_track_heights",
-    )
-    large_values = _expanded_cli_track_values(
-        large_tick_intervals,
-        track_count=track_count,
-        field_name="depth_track_large_tick_intervals",
-    )
-    small_values = _expanded_cli_track_values(
-        small_tick_intervals,
-        track_count=track_count,
-        field_name="depth_track_small_tick_intervals",
-    )
-    font_values = _expanded_cli_track_values(
-        tick_font_sizes,
-        track_count=track_count,
-        field_name="depth_track_tick_font_sizes",
-    )
+
+    def each(items: Sequence[object] | None, name: str) -> list[object | None]:
+        return _expanded_cli_track_values(items, track_count=track_count, field_name=f"depth_track_{name}")
+
+    labels, colors = each(values.labels, "labels"), each(values.colors, "colors")
+    heights, large_ticks = each(values.heights, "heights"), each(values.large_tick_intervals, "large_tick_intervals")
+    small_ticks = each(values.small_tick_intervals, "small_tick_intervals")
+    font_sizes = each(values.tick_font_sizes, "tick_font_sizes")
+    formats, aggs, styles = each(values.formats, "formats"), each(values.aggs, "aggs"), each(values.styles, "styles")
+    negative_colors, baselines = each(values.negative_colors, "negative_colors"), each(values.baselines, "baselines")
+    min_values, max_values = each(values.min_values, "min_values"), each(values.max_values, "max_values")
+    units = each(values.units, "units")
     inputs: list[DepthTrackInput] = []
     for index, group in enumerate(groups):
         sources = tuple(
             None
-            if str(path).strip().lower() in {"", "-", "none", "null"}
+            if str(path).strip().lower() in _CLI_UNSET_WORDS
             else str(path)
             for path in group
         )
@@ -1570,31 +1610,26 @@ def depth_track_inputs_from_cli(
         inputs.append(
             DepthTrackInput(
                 source=source,
-                label=(
-                    str(label_values[index]).strip()
-                    if label_values[index] is not None
-                    else None
+                label=_cli_text(labels[index]),
+                color=_cli_text(colors[index]),
+                height=depth_track_number(heights[index], field_name="depth_track_heights"),
+                large_tick_interval=depth_track_number(
+                    large_ticks[index], field_name="depth_track_large_tick_intervals"
                 ),
-                color=(
-                    str(color_values[index]).strip()
-                    if color_values[index] is not None
-                    else None
+                small_tick_interval=depth_track_number(
+                    small_ticks[index], field_name="depth_track_small_tick_intervals"
                 ),
-                height=_optional_positive_float(
-                    height_values[index],
-                    field_name="depth_track_heights",
-                ),
-                large_tick_interval=_optional_positive_float(
-                    large_values[index],
-                    field_name="depth_track_large_tick_intervals",
-                ),
-                small_tick_interval=_optional_positive_float(
-                    small_values[index],
-                    field_name="depth_track_small_tick_intervals",
-                ),
-                tick_font_size=_optional_positive_float(
-                    font_values[index],
-                    field_name="depth_track_tick_font_sizes",
+                tick_font_size=depth_track_number(font_sizes[index], field_name="depth_track_tick_font_sizes"),
+                # Only the settings given; DepthTrackInput owns the defaults (and reads a file named as BED as BED).
+                **given_depth_series_settings(
+                    format=_cli_word(formats[index], DEPTH_FILE_FORMATS, field_name="depth_track_formats"),
+                    agg=_cli_word(aggs[index], DEPTH_AGGREGATIONS, field_name="depth_track_aggs"),
+                    style=_cli_word(styles[index], SERIES_STYLES, field_name="depth_track_styles"),
+                    negative_color=_cli_text(negative_colors[index]) or None,
+                    baseline=cli_series_baseline(baselines[index], field_name="depth_track_baselines"),
+                    min_value=cli_series_bound(min_values[index], field_name="depth_track_min_values"),
+                    max_value=cli_series_bound(max_values[index], field_name="depth_track_max_values"),
+                    unit=None if units[index] is None else str(units[index]),
                 ),
             )
         )
@@ -2176,7 +2211,7 @@ def resolve_record_inputs(
     """Load each unique source once, then apply typed selection and transforms.
 
     ``circle_diagram`` is true for a Circular diagram, which draws every record as a circle: a feature part that
-    runs past its record's end then reads as a span over the origin (``fit_features_to_record``).
+    runs past its record's end then reads as a span over the origin (``fit_as_drawn``).
 
     ``parsed_sources`` keeps the parses across calls: a caller that resolves the
     same sources again with other GFF3 candidate types does not parse them again.
@@ -2231,9 +2266,10 @@ def resolve_record_inputs(
                 source_record = filter_features_by_type(
                     source_record, gff_types, source_indexes=_feature_source_index_map(source_record.features),
                 )
-            fitted = fit_features_to_record(source_record, over_origin=reads_over_origin(
-                circle_diagram, record_input.display.is_circular, source_record, source_kind,
-            ), source_fits=source_fits)
+            fitted = fit_as_drawn(
+                source_record, circle_diagram=circle_diagram, is_circular=record_input.display.is_circular,
+                source_kind=source_kind, source_fits=source_fits,
+            )
             source_record = fitted.record
             source_cropped = bool(source_record.annotations.get("gbdraw_region_applied"))
             record = _detached_record(source_record)
@@ -2251,7 +2287,7 @@ def resolve_record_inputs(
                 except ValueError as exc:
                     raise ValidationError(str(exc)) from exc
                 reverse = False
-            base_key = record_input.record_key or f"{CLI_RECORD_KEY_PREFIX}{input_index + 1}"
+            base_key = record_input.record_key or cli_input_record_key(input_index)
             record_key = expanded_record_key(base_key, source_record_index + 1) if expands else base_key
             item = ResolvedRecordProvenance(
                 resolved_index=len(pending),
@@ -2389,7 +2425,7 @@ def record_input_manifest_from_paths(
                 presentation=RecordPresentation(
                     reverse_complement=parse_cli_bool(reverse_values[index]),
                 ),
-                record_key=f"{CLI_RECORD_KEY_PREFIX}{index + 1}",
+                record_key=cli_input_record_key(index),
             )
         )
     return RecordInputManifest(
@@ -2442,7 +2478,7 @@ def _records_table_input(record: RecordsTableRecord, index: int) -> RecordInput:
             grid_row=first.row,
             grid_column=None if windowed else first.column,
         ),
-        record_key=f"{CLI_RECORD_KEY_PREFIX}{index + 1}",
+        record_key=cli_input_record_key(index),
     )
     # A record drawn in one window carries its orientation on the window, as every request writer writes it.
     return drawn.oriented(drawn.is_reversed) if len(drawn.windows) == 1 else drawn
@@ -2888,6 +2924,7 @@ __all__ = [
     "RecordInputManifest",
     "ResolvedRecordCollection",
     "ResolvedRecordProvenance",
+    "DepthTrackCliValues",
     "depth_track_inputs_from_cli",
     "parse_cli_bool",
     "prepared_parsed_source",

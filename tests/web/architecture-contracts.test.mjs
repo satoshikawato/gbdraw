@@ -503,19 +503,25 @@ test('production rendering crosses the canonical request and Worker boundary', (
     new Map([['app/run-analysis.js', 1]])
   );
   assert.deepEqual(directImports.get('app/run-analysis.js')?.has('services/diagram-generation.js'), true);
-  const canonicalPayloadCall = /runDiagramGeneration\s*\(\s*\{\s*request:\s*canonical\.renderRequest,\s*resources:\s*canonical\.resources\s*\}\s*(?=\)|,\s*\{\s*onProgress\s*:)/s;
+  // The payload is the canonical request, its resources, and the names Load gave the resources' files, read from the
+  // same envelope (a Loaded file is staged under them, as the depth reader reads its format from them).
+  const canonicalPayloadCall = /runDiagramGeneration\s*\(\s*\{\s*request:\s*canonical\.renderRequest,\s*resources:\s*canonical\.resources,\s*resourceNames:\s*committedResourceReadNameMap\(\s*\{\s*webFiles:\s*canonical\.webFiles,\s*resources:\s*canonical\.resources\s*\}\s*\)\s*\}\s*(?=\)|,\s*\{\s*onProgress\s*:)/s;
   assert.match(productionSources.get('app/run-analysis.js'), canonicalPayloadCall);
+  const names = 'resourceNames: committedResourceReadNameMap({ webFiles: canonical.webFiles, resources: canonical.resources })';
   for (const ending of [')', ', { onProgress: observer })']) {
-    assert.match(
-      `runDiagramGeneration({ request: canonical.renderRequest, resources: canonical.resources }${ending}`,
-      canonicalPayloadCall
-    );
+    assert.match(`runDiagramGeneration({ request: canonical.renderRequest, resources: canonical.resources, ${names} }${ending}`,
+      canonicalPayloadCall);
   }
   for (const call of [
+    'runDiagramGeneration({ request: canonical.renderRequest, resources: canonical.resources })',
     'runDiagramGeneration({ request: alternateRequest, resources: canonical.resources })',
     'runDiagramGeneration({ request: canonical.renderRequest, resources: alternateResources })',
     'runDiagramGeneration({ request: canonical.renderRequest, resources: canonical.resources, argv: [] })',
-    'runDiagramGeneration({ request: canonical.renderRequest, resources: canonical.resources }, alternatePayload)'
+    'runDiagramGeneration({ request: canonical.renderRequest, resources: canonical.resources }, alternatePayload)',
+    `runDiagramGeneration({ request: canonical.renderRequest, resources: canonical.resources, ${names}, argv: [] })`,
+    'runDiagramGeneration({ request: canonical.renderRequest, resources: canonical.resources, resourceNames: {} })',
+    'runDiagramGeneration({ request: canonical.renderRequest, resources: canonical.resources, resourceNames: committedResourceReadNameMap({ webFiles: alternate.webFiles, resources: canonical.resources }) })',
+    'runDiagramGeneration({ request: canonical.renderRequest, resources: canonical.resources, resourceNames: committedResourceReadNameMap({ webFiles: canonical.webFiles, resources: alternateResources }) })'
   ]) {
     assert.doesNotMatch(call, canonicalPayloadCall);
   }
@@ -1423,6 +1429,40 @@ test('report-only source facts preserve the characterized masking behavior', () 
   });
 });
 
+test('reactive declarations count a reactivity function imported under another name as its kind', () => {
+  const facts = detectReportOnlySourceFacts(
+    "import {\n  computed as typedComputed, reactive as typedReactive, ref as typedRef, shallowRef as typedShallowRef\n} from './utils/reactivity.js';\n"
+      + "const { computed } = window.Vue;\n"
+      + 'const count = typedRef(0);\n'
+      + 'const rows = typedShallowRef([]);\n'
+      + 'const drag = typedReactive({ active: false });\n'
+      + 'const total = typedComputed(() => count.value);\n'
+      + 'const shown = computed(() => total.value);\n'
+      + 'const other = typedRows(0);\n'
+  );
+
+  assert.deepEqual(facts.reactiveDeclarations, [
+    'count (ref)', 'rows (shallowRef)', 'drag (reactive)', 'total (computed)', 'shown (computed)'
+  ]);
+});
+
+test('reactive declarations count a call inside a JSDoc cast and only aliases of utils/reactivity.js', () => {
+  const facts = detectReportOnlySourceFacts(
+    "import { ref as typedRef } from '../utils/reactivity.js';\n"
+      + "import { ref as dbRef, $ref as dollarRef } from './services/db.js';\n"
+      + "import { $ref as plainDollar } from './utils/reactivity.js';\n"
+      + 'const { ref } = window.Vue;\n'
+      + 'const tooltip = /** @type {{ value: HTMLElement | null }} */ (ref(null));\n'
+      + 'const typed = /** @type {import("vue").Ref<number>} */ (typedRef(0));\n'
+      + "const row = dbRef('features');\n"
+      + 'const other = dollarRef(0);\n'
+      + 'const third = plainDollar(0);\n'
+      + 'const handler = (ref) => ref;\n'
+  );
+
+  assert.deepEqual(facts.reactiveDeclarations, ['tooltip (ref)', 'typed (ref)']);
+});
+
 test('source masking follows template expressions as code', () => {
   const lines = (source) => source.split('\n');
   const declarationsOf = (masked) => [...masked.matchAll(/^const\s+(\w+)/gm)].map(match => match[1]);
@@ -1564,7 +1604,7 @@ test('PR-to-dev jobs and aggregate use the trusted selective plan', () => {
   assert.match(webPrSmoke, /\n    timeout-minutes: 20\n/);
   assert.equal([...webPrSmoke.matchAll(/uses: actions\/checkout@/g)].length, 1);
   assert.equal([...webPrSmoke.matchAll(/npm ci/g)].length, 1);
-  assert.equal([...webPrSmoke.matchAll(/playwright install --with-deps chromium/g)].length, 1);
+  assert.equal([...webPrSmoke.matchAll(/uses: \.\/\.github\/actions\/playwright-install/g)].length, 1);
   assert.equal([...webPrSmoke.matchAll(/python tools\/prepare_browser_wheel\.py/g)].length, 1);
   const webContracts = workflowJob('web-contracts-pr');
   assert.match(webContracts, /Run fast Web JavaScript contracts/);
@@ -1951,6 +1991,7 @@ test('steady-state topology removes legacy main producers without changing final
     'ci-inventory.yml',
     'codeql.yml',
     'deploy_web.yml',
+    'gallery-assets.yml',
     'gallery-publication.yml',
     'losat-distribution.yml',
     'release.yml',

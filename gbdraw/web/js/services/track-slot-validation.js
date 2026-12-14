@@ -77,7 +77,7 @@ import { MODE_PROFILE_DATA } from '../mode-profiles.generated.js';
  * @property {unknown} [depthSourcedTrackIndexes] The Depth series that have a source; a non-array skips that check.
  * @property {unknown} [annotationSetIds] The annotation sets (ids or { id } entries); null or undefined skips the check.
  * @property {unknown} [featureDensityTracks] The drawing's feature density tracks (ids or { id } entries) a
- *   `feature_density` row may name (Python: gbdraw/tracks/parsing.py `check_feature_density_slots`); null or
+ *   `feature_density` row may name (Python: gbdraw/tracks/parsing.py `feature_density_rows`); null or
  *   undefined skips the check.
  * @property {unknown} [conservationSeries] The Comparison Series entries.
  */
@@ -291,7 +291,7 @@ export const normalizeAnnotationSlotParams = (params, at, losses = null) => {
 
 /**
  * A slot an Overlay annotation slot names by id (Python
- * `_OVERLAY_SLOT_REFERENCES`, gbdraw/tracks/parsing.py): `anchor_slot` is the
+ * `OVERLAY_SLOT_REFERENCES`, gbdraw/tracks/parsing.py): `anchor_slot` is the
  * slot it is drawn on, `to_slot` (Extend to) the slot its span reaches.
  * @typedef {'anchor_slot' | 'to_slot'} OverlaySlotReference
  */
@@ -606,7 +606,7 @@ export const trackAddBlockReason = (renderer, {
 }) => {
   if (!supported) return t('Choose a track type this diagram can draw');
   if (renderer === 'annotations' && annotationSetCount <= 0) return t('Import or add a Region annotation set in Region Annotations first');
-  if (renderer === 'depth' && depthSeriesCount <= 0) return t('Load a Depth TSV first');
+  if (renderer === 'depth' && depthSeriesCount <= 0) return t('Load a numeric series first');
   if (renderer === 'feature_density' && featureDensityTrackCount <= 0) return t('The drawing has no feature density track');
   if (renderer === 'features' && featuresRowEnabled) return t('The stack already has an enabled Features row; disable or delete it first');
   return '';
@@ -1292,14 +1292,17 @@ const TRACK_DESCRIPTION_PARAMS = new Set(['legend_label', 'label', 'color', 'fil
  * The params a row keeps when its renderer changes (TK-04): those the new
  * renderer accepts under PARAM_OWNER, without the params that describe the
  * previous track (`TRACK_DESCRIPTION_PARAMS`), so the new renderer starts
- * without them.
+ * without them, and without `track_index`: a Depth row counts it from 0 and a
+ * comparison ring from 1, so a row that becomes a Depth row draws the first
+ * series, as Python reads a row without one.
  * @param {unknown} params
  * @param {string} renderer
  * @returns {Record<string, unknown>}
  */
 export const paramsKeptOnRendererChange = (params, renderer) => Object.fromEntries(
   Object.entries(params && typeof params === 'object' && !Array.isArray(params) ? params : {})
-    .filter(([key]) => !TRACK_DESCRIPTION_PARAMS.has(key) && paramsAllowedForRenderer(renderer, normalizedString(key)))
+    .filter(([key]) => !TRACK_DESCRIPTION_PARAMS.has(key) && normalizedString(key) !== 'track_index'
+      && paramsAllowedForRenderer(renderer, normalizedString(key)))
 );
 
 /**
@@ -1375,20 +1378,74 @@ export const axisIndexAfterReconcile = (stored, placed, readsAs) => (isUnsetValu
 
 /**
  * Whether a stored stack is one the Web holds when a Session saved none (`unsaved`, the mode's stacks for that case):
- * row for row the same ids, renderers, switches, sides and params as one of them. Use custom stack builds such a stack
- * again from the simple controls, with the feature density rows; it adds no row to any other stored stack, so rows a
- * user deleted or turned off do not come back (as PD-OI-058 decides for Depth rows).
- * @typedef {{ id: string, renderer: string, enabled?: boolean, side?: string | null, params?: Record<string, unknown> }} StoredStackRow
+ * row for row the same value in every field as one of them (id, renderer, switch, side, sizes, gaps, z, params, and any
+ * other field a row holds), an empty field ('', null or none) reading as any other empty one. So a stack that differs
+ * from it only in a size field the user typed is no such stack (OV-4065). Use custom stack builds such a stack again
+ * from the simple controls with every track (`buildsTrackStackFromSimpleControls`).
+ * @typedef {Readonly<Record<string, unknown>>} StoredStackRow
  */
 /**
  * @param {readonly StoredStackRow[]} rows
  * @param {readonly (readonly StoredStackRow[])[]} unsaved
  * @returns {boolean}
  */
-export const isUnsavedDefaultStack = (rows, unsaved) => {
-  const key = (/** @type {readonly StoredStackRow[]} */ list) => JSON.stringify(list.map(({ id, renderer, enabled, side, params }) => [id, renderer, enabled, side, params]));
+const isUnsavedDefaultStack = (rows, unsaved) => {
+  const key = (/** @type {readonly StoredStackRow[]} */ list) => JSON.stringify(list.map((row) => (
+    Object.entries(row).filter(([, value]) => !isUnsetValue(value)).sort(([a], [b]) => (a < b ? -1 : 1)))));
   return unsaved.some((stack) => key(stack) === key(rows));
 };
+
+/**
+ * Whether Use custom stack, turned on, builds the drawing's stack of `stack` again from the simple controls (with the
+ * Depth, GC and feature density rows they draw), so the custom stack draws what the simple layout drew: a stack nobody
+ * placed (`placesTrackStack`; rows that joined it, such as a Depth file's, leave it unplaced, OV-3926), or a stack that is
+ * row for row one no Session saved (`isUnsavedDefaultStack`; a Web before OV-3696 set the Axis index of every stack it
+ * normalized). Any other stack is kept as it is; a stack the request drew stays placed when it is turned off
+ * (`turnedOffTrackStack`). Read before the switch is written. One rule for both modes.
+ * @param {Readonly<Record<string, unknown>>} adv The drawing's settings.
+ * @param {'circular' | 'linear'} stack
+ * @param {readonly (readonly StoredStackRow[])[]} unsaved The mode's stacks no Session saved.
+ * @returns {boolean}
+ */
+export const buildsTrackStackFromSimpleControls = (adv, stack, unsaved) => {
+  const rows = adv[`${stack}_track_slots`];
+  // A list of the drawing's rows, read as the stored rows the comparison reads.
+  return !Array.isArray(rows) || !placesTrackStack(adv, stack) || isUnsavedDefaultStack(/** @type {readonly StoredStackRow[]} */ (rows), unsaved);
+};
+
+/**
+ * The settings that Use custom stack, turned off, writes for the drawing's stack of `stack`: the switch off, and for a
+ * stack the request drew an unset Axis index set to `readsAs`, the index its rows read as (no row changes side), as an
+ * edit of the stack sets it. So that stack stays placed, and Use custom stack turned on again keeps it
+ * (`buildsTrackStackFromSimpleControls`, OV-3926). Writes nothing; the stack editor applies them. One rule for both modes.
+ * @param {Readonly<Record<string, unknown>>} adv The drawing's settings.
+ * @param {'circular' | 'linear'} stack
+ * @param {unknown} readsAs The index the slot model reads the stack about (`circularTrackAxisIndexOf`,
+ *   `linearTrackAxisIndexOf`, the one reading of an unset index that Generate's request also uses); written only for an
+ *   unset stored index, where it is the index read from the rows.
+ * @returns {Record<string, unknown>}
+ */
+export const turnedOffTrackStack = (adv, stack, readsAs) => {
+  const axisKey = `${stack}_track_slots_axis_index`;
+  const drawn = adv[`${stack}_track_slots_enabled`] === true && isUnsetValue(adv[axisKey]);
+  return { [`${stack}_track_slots_enabled`]: false, ...(drawn ? { [axisKey]: readsAs } : {}) };
+};
+
+/**
+ * The settings that an edit of a row of the drawing's stack of `stack` writes besides the row: for a stack nobody placed
+ * (`placesTrackStack`), the Axis index its rows read as (`readsAs`, no row changes side); for a placed stack none
+ * (null). So every edit of the stack places it, also one that changes no side or order (a row's ID, a field, a color),
+ * as the edits that normalize the stack do, and Use custom stack turned on keeps the edit
+ * (`buildsTrackStackFromSimpleControls`, OV-3926). Writes nothing; the stack editor applies them in the feature placement
+ * transition. One rule for both modes.
+ * @param {Readonly<Record<string, unknown>>} adv The drawing's settings.
+ * @param {'circular' | 'linear'} stack
+ * @param {() => number} readsAs The index the stack editor reads the rows about; read only for a stack nobody placed.
+ * @returns {Record<string, number> | null}
+ */
+export const trackStackPlacedByRowEdit = (adv, stack, readsAs) => (
+  placesTrackStack(adv, stack) ? null : { [`${stack}_track_slots_axis_index`]: readsAs() }
+);
 
 /**
  * The ID of a track slot or annotation set that Add creates, in both modes: the
@@ -1854,7 +1911,9 @@ const collectCustomTrackIssues = ({
     }
 
     // An annotation row names its set, and an enabled feature density row its track, by id; Python refuses a name
-    // the drawing does not have (gbdraw/tracks/parsing.py `check_feature_density_slots`).
+    // the drawing does not have (gbdraw/tracks/parsing.py `feature_density_rows`). An annotation row anchored to, or
+    // extending to, an `empty=omit` track's row is refused by Generate on every input, in Python's words
+    // (gbdraw/diagrams/feature_density.py `feature_density_figure_slots`); the Web keeps no copy of that rule (R7).
     const reference = renderer === 'annotations' && params ? namedReferenceIssue(params.set_id, annotationInventory,
       { field: 'params.set_id', slotId: id || null },
       { code: 'annotation_set_required', message: `${modeLabel} Annotation track ${slotLabel} requires an annotation set.`,

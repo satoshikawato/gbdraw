@@ -7,6 +7,7 @@ import { drawnRecordIdentities } from '../services/record-draw-selection.js';
 import { MODE_PROFILE_DATA } from '../mode-profiles.generated.js';
 import { copyRefusalLine } from './region-drawing/copy-text.js';
 import { createLastTarget, pasteLinesOf, pastePayloadOf, pasteTargetsOf } from './region-drawing/paste.js';
+import { committedResourceReadNameMap } from '../services/loaded-resource-names.js';
 
 /** @import { DrawingId } from '../services/drawing-view.js' */
 /** @import { ProjectedDraftRequest, RegionDerivation } from '../services/config.js' */
@@ -245,6 +246,9 @@ const startingChoices = () => ({
 /** A copy as the dialog's choices make it: a new drawing, or a paste into the drawing of `drawingId`. */
 /** @typedef {NewDrawingCopy | ({ into: 'existing', drawingId: DrawingId } & Pick<PageExistingDrawingCopy, 'edits' | 'duplicates'>)} CopyChoice */
 
+/** What one derive is asked: the regions, whether sizes adapt (not Keep my values), and the copy. */
+/** @typedef {{ regions: RegionDrawingRegion[], adaptSizes: boolean, choice: CopyChoice }} DeriveInputs */
+
 /** The copy the dialog's choices make. @param {RegionDialogView} dialog @returns {CopyChoice} */
 const copyOf = ({ target, settings, newMode, edits, duplicates }) => (target === 'new'
   ? { into: 'new', settings, mode: newMode }
@@ -377,16 +381,67 @@ const deriveCopy = async (ports, regions, adaptSizes, choice) => {
   const { shownDrawingId, projectShownRequest, deriveRegion, newDrawingFromRegion, pasteTargets } = ports;
   const sourceId = shownDrawingId();
   const sent = await projectShownRequest();
-  const resources = /** @type {RegionDrawingHelperPayload['resources']} */ (sent.envelope.resources);
+  const staged = { resources: /** @type {RegionDrawingHelperPayload['resources']} */ (sent.envelope.resources),
+    resourceNames: committedResourceReadNameMap(sent.envelope) };
   const into = choice.into === 'existing' ? { choice, targetSent: await pasteTargets.projectDrawing(choice.drawingId) } : null;
   const payload = into
-    ? pastePayloadOf(resources, into.targetSent, { edits: into.choice.edits, duplicates: into.choice.duplicates })
-    : { resources, copy: /** @type {NewDrawingCopy} */ (choice) };
+    ? pastePayloadOf(staged, into.targetSent, { edits: into.choice.edits, duplicates: into.choice.duplicates })
+    : { ...staged, copy: /** @type {NewDrawingCopy} */ (choice) };
   const reply = readRegionDrawingReply((await deriveRegion({ canonicalRequest: sent.envelope.renderRequest, regions, adaptSizes, ...payload })).result);
   if (reply.status === 'refused') return reply;
   if (reply.status !== 'pasted') return { ...reply, create: () => newDrawingFromRegion(sourceId, { derived: reply, sent }) };
   if (!into) throw REPLY_INVALID();
   return { ...reply, create: () => pasteTargets.pasteInto(into.choice.drawingId, { pasted: reply, sent, targetSent: into.targetSent }) };
+};
+
+/**
+ * At most one derive in flight, for the newest inputs (OV-4200: each keystroke ran its own derive in the Worker, in
+ * turn). `want(inputs)` derives them at once when no derive runs; while one runs they wait as the one pending derive,
+ * and newer inputs replace them. A derive's reply (or failure) reaches `show` (or `fail`) only when no other `want`
+ * (a null one included) came after the derive started; otherwise it is dropped and the pending inputs, if any, derive next.
+ * @template Inputs, Offer
+ * @param {(inputs: Inputs) => Promise<Offer>} derive
+ * @param {(offer: Offer) => void} show
+ * @param {(error: Error | Record<string, unknown> | string | null) => void} fail
+ */
+const createNewestDerive = (derive, show, fail) => {
+  // Counts the wants: a reply is shown only when none came after its derive started.
+  let request = 0;
+  /** @type {{ inputs: Inputs } | null} */
+  let pending = null;
+  /** The running derives until none is pending; null when none runs. @type {Promise<void> | null} */
+  let running = null;
+  const deriveNewest = async () => {
+    try {
+      while (pending) {
+        const { inputs } = pending;
+        pending = null;
+        const mine = request;
+        try {
+          const offer = await derive(inputs);
+          if (mine === request) show(offer);
+        } catch (error) {
+          if (mine === request) fail(error);
+        }
+      }
+    } finally {
+      running = null;
+    }
+  };
+  /**
+   * Derives `inputs`, or with null (inputs that are no region, a Close) derives nothing and drops the running
+   * derive's reply and the pending inputs. Settles once the reply of these inputs or newer ones is shown, or none is
+   * wanted.
+   * @param {Inputs | null} inputs @returns {Promise<void>}
+   */
+  const want = (inputs) => {
+    request += 1;
+    pending = inputs === null ? null : { inputs };
+    if (pending === null) return Promise.resolve();
+    running ??= deriveNewest();
+    return running;
+  };
+  return { want };
 };
 
 /**
@@ -406,6 +461,7 @@ export const createRegionDrawing = (ports) => {
   const dialog = reactive({ show: false, rows: [], ...startingChoices() });
   /** @type {(() => Promise<DrawingListOutcome>) | null} */
   let create = null;
+  // Counts the Closes (an open closes first): an open whose records are read after a Close stops.
   let request = 0;
 
   /** @param {RegionDialogView['status']} status @param {string} message */
@@ -414,29 +470,46 @@ export const createRegionDrawing = (ports) => {
     Object.assign(dialog, { status, message, ...NO_LINES });
   };
 
-  /** Derives again from the inputs; a reply that a newer request superseded is dropped. None while Create runs. */
-  const refresh = async () => {
-    if (dialog.status === 'creating') return undefined;
-    const mine = ++request;
-    const choice = regionsOf(dialog.rows);
-    if (!('regions' in choice)) return showStatus(choice.status, choice.reason);
-    showStatus('deriving', '');
-    try {
-      const offer = await deriveFromShown(choice.regions, !dialog.keepValues, copyOf(dialog));
-      if (mine !== request) return undefined;
-      // The reason alone, from the wording owner of its vocabulary: the dialog's rows are the region.
-      if (offer.status === 'refused') return showStatus('refused', refusalText(offer));
-      Object.assign(dialog, { status: 'derived', message: '', mode: offer.mode, ...NO_LINES, ...(offer.status === 'pasted'
-        ? { ...pasteLinesOf(offer, captionOf, dialog.targets.find(({ id }) => id === dialog.target)?.name ?? ''),
-            addsNothing: offer.pastedRecordKeys.length === 0 }
-        : derivedDrawingNotes(offer)) });
-      create = dialog.addsNothing ? null : offer.create;
-    } catch (error) {
-      if (mine !== request) return undefined;
-      const normalized = normalizeUserFacingError(error);
-      showStatus('error', normalized ? errorText(normalized.summaryParts) : String(error));
+  /** A caught failure: a diagnostic, a Worker error, or its text. @param {Error | Record<string, unknown> | string | null} error */
+  const showError = (error) => {
+    const normalized = normalizeUserFacingError(error);
+    showStatus('error', normalized ? errorText(normalized.summaryParts) : String(error));
+  };
+
+  /** @param {RegionDrawingOffer} offer */
+  const showOffer = (offer) => {
+    // The reason alone, from the wording owner of its vocabulary: the dialog's rows are the region.
+    if (offer.status === 'refused') {
+      showStatus('refused', refusalText(offer));
+      return;
     }
-    return undefined;
+    Object.assign(dialog, { status: 'derived', message: '', mode: offer.mode, ...NO_LINES, ...(offer.status === 'pasted'
+      ? { ...pasteLinesOf(offer, captionOf, dialog.targets.find(({ id }) => id === dialog.target)?.name ?? ''),
+          addsNothing: offer.pastedRecordKeys.length === 0 }
+      : derivedDrawingNotes(offer)) });
+    create = dialog.addsNothing ? null : offer.create;
+  };
+
+  // One derive at a time, for the newest inputs.
+  const derives = createNewestDerive(
+    (/** @type {DeriveInputs} */ { regions, adaptSizes, choice }) => deriveFromShown(regions, adaptSizes, choice), showOffer, showError
+  );
+
+  /**
+   * Derives again from the inputs (none while Create runs): inputs that are not a region show their reason at once,
+   * others 'deriving' and derive once the running derive, if any, settles (`createNewestDerive`). Settles once the
+   * dialog shows the reply or reason of these inputs or newer ones, or is closed.
+   * @returns {Promise<void>}
+   */
+  const refresh = () => {
+    if (dialog.status === 'creating') return Promise.resolve();
+    const inputs = regionsOf(dialog.rows);
+    if (!('regions' in inputs)) {
+      showStatus(inputs.status, inputs.reason);
+      return derives.want(null);
+    }
+    showStatus('deriving', '');
+    return derives.want({ regions: inputs.regions, adaptSizes: !dialog.keepValues, choice: copyOf(dialog) });
   };
 
   /**
@@ -463,6 +536,7 @@ export const createRegionDrawing = (ports) => {
 
   const close = () => {
     request += 1;
+    derives.want(null);
     create = null;
     Object.assign(dialog, { show: false, rows: [], ...startingChoices() });
   };
@@ -484,9 +558,7 @@ export const createRegionDrawing = (ports) => {
       const sent = sources ? await projectShownRequest() : null;
       records = sources && sent ? regionSourceRecords(sent.envelope.renderRequest.records, sources, resultFeatures) : [];
     } catch (error) {
-      if (mine !== request) return;
-      const normalized = normalizeUserFacingError(error);
-      showStatus('error', normalized ? errorText(normalized.summaryParts) : String(error));
+      if (mine === request) showError(error);
       return;
     }
     if (mine !== request) return undefined;
@@ -534,8 +606,7 @@ export const createRegionDrawing = (ports) => {
       close();
       return outcome;
     } catch (error) {
-      const normalized = normalizeUserFacingError(error);
-      showStatus('error', normalized ? errorText(normalized.summaryParts) : String(error));
+      showError(error);
       return null;
     }
   };

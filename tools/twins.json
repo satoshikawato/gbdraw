@@ -166,21 +166,24 @@
     },
     {
       "id": "vector:tests/fixtures/legend_generated_rows.json",
-      "concern": "Default Legend rows, the feature rows of a Legend, and the row each drawn feature is in",
+      "concern": "Default Legend rows, the feature rows of a Legend, the rows of one name and one swatch joined into one, and the row each drawn feature is in",
       "pythonOwner": [
         "gbdraw/legend/table.py:_generated_legend_rows",
-        "gbdraw/legend/table.py:FeatureLegendRows"
+        "gbdraw/legend/table.py:FeatureLegendRows",
+        "gbdraw/legend/table.py:prepare_legend_table",
+        "gbdraw/legend/table.py:LegendTable"
       ],
       "jsOwner": [
         "gbdraw/web/js/services/track-legend-rows.js:trackLegendRows",
         "gbdraw/web/js/services/specific-color-rules.js:legendRowType",
         "gbdraw/web/js/services/specific-color-rules.js:isTrackLegendKey",
-        "gbdraw/web/js/services/specific-color-rules.js:featureLegendRows"
+        "gbdraw/web/js/services/specific-color-rules.js:featureLegendRows",
+        "gbdraw/web/js/services/specific-color-rules.js:tableLegendRows"
       ],
       "vector": "tests/fixtures/legend_generated_rows.json",
-      "reason": "A live edit, the feature popup and the Legend editor read the Legend rows before Generate, on edits that send no Worker request (a rule color, a palette change); the vector pins their keys and each feature's row to Python's.",
+      "reason": "A live edit, the feature popup and the Legend editor read the Legend rows before Generate, on edits that send no Worker request (a rule color, a palette change); the vector pins their keys, the joined rows a rule commit reads (PD-OI-095) and each feature's row to Python's.",
       "retireWhen": "the Web calls the Python owner (Worker) instead of its own copy",
-      "source": "inventory C section B (Legend row identity and facts; OV-63)"
+      "source": "inventory C section B (Legend row identity and facts; OV-63); the joined rows came with a review of 2026-12-11"
     },
     {
       "id": "vector:tests/fixtures/legend_layout_vectors.json",
@@ -437,17 +440,21 @@
     },
     {
       "id": "vector:tests/fixtures/saved_rule_captions.json",
-      "concern": "Saved rule caption read without its color ID suffix",
+      "concern": "Saved rule read as saved: its caption without its color ID suffix, and an older Reset fill color rule as a palette rule without a caption",
       "pythonOwner": [
-        "gbdraw/legend/table.py:saved_rule_caption"
+        "gbdraw/legend/table.py:saved_rule_caption",
+        "gbdraw/legend/table.py:is_saved_reset_rule",
+        "gbdraw/session_drawings.py:saved_reset_type_colors"
       ],
       "jsOwner": [
-        "gbdraw/web/js/services/specific-color-rules.js:savedRuleCaption"
+        "gbdraw/web/js/services/specific-color-rules.js:savedRuleCaption",
+        "gbdraw/web/js/services/specific-color-rules.js:isSavedResetRule",
+        "gbdraw/web/js/services/specific-color-rules.js:savedResetTypeColors"
       ],
       "vector": "tests/fixtures/saved_rule_captions.json",
-      "reason": "Web Load and CLI read the saved caption alike; the vector pins it.",
+      "reason": "Web Load and Session replay (gbdraw render --session) read saved rules alike; the vector pins the caption and the reset reading, the earlier palette rows included.",
       "retireWhen": "the Web calls the Python owner (Worker) instead of its own copy",
-      "source": "twin.unregistered.v1 on origin/dev 927b658b"
+      "source": "twin.unregistered.v1 on origin/dev 927b658b; the reset owners came with PD-OI-2201 (#2201)"
     },
     {
       "id": "vector:tests/fixtures/session_admission_vectors.json",
@@ -1535,7 +1542,7 @@
         "gbdraw/session_migration.py:_without_resource_id_prefix"
       ],
       "jsOwner": [
-        "gbdraw/web/js/services/session-request.js:withoutResourceIdPrefix"
+        "gbdraw/web/js/services/loaded-resource-names.js:withoutResourceIdPrefix"
       ],
       "vector": "tests/fixtures/resource-id-prefix-vectors.json",
       "reason": "Web Load reads a Session 46-51 without Python (a saved preview loads without starting the Worker), and Web-written Sessions of those versions hold resources that store no name: tables gbdraw made (resolved and LOSAT comparison tables, color tables) and test-written fixtures. Python names the same files for `gbdraw render --session` and stores the names when it moves a Session 31-45 to the current writer (loaded_resource_display_names), so the CLI and the Web show one name. A generator cannot carry the rule: it reads each resource's own ID. Both sides take a name as given; the Web first takes its base name and drops control characters (normalizeOriginalResourceName), which its writer has already done to every name it stores.",
@@ -1578,8 +1585,46 @@
       "whyNotAskPython": "Web Load checks a Session's file bindings before any Worker is started, and a saved Session must load and show its repair rows without Python.",
       "whyNotGenerate": "The rule is one field check (a non-empty string, or left out) with different outcomes on each side: the Web drops the value and lists a repair row, Python refuses the Session; there is no Python value to generate from.",
       "retireBy": "2027-02-28",
-      "waiver": "The row registers the check pair of a fix pull request in the same change; no row was retired first because this authority-only pull request holds no production change. The row retires with the Web Load check when Load reads file bindings through Python.",
+      "waiver": "The row registers the check pair of a fix pull request in the same change; no row was retired first because this authority-only pull request holds no production change. The row retires with the Web Load check when Load reads file bindings through Python."
+    },
+    {
+      "id": "vector:tests/fixtures/circular-definition-font-set-vectors.json",
+      "concern": "Whether a Circular request's definition font size is set or Auto: set when its config overrides set it, or when its full config holds a size other than the packaged start size (`circular_definition_auto_start_px`, generated as `circularDefinitionStartPx`); Auto otherwise (OV-3323)",
+      "pythonOwner": [
+        "gbdraw/api/diagram.py:_requested_definition_font"
+      ],
+      "jsOwner": [
+        "gbdraw/web/js/services/session-request.js:projectFullConfigOverrides"
+      ],
+      "vector": "tests/fixtures/circular-definition-font-set-vectors.json",
+      "reason": "Web Load reads a Session's full config without Python (a saved preview loads without starting the Worker), and released Sessions (older Web Sessions with a stored full config, Python API Sessions 46-50) hold a set size only in their full config. Both sides read the start size from Python's one value (`circular_definition_auto_start_px`, generated as `circularDefinitionStartPx`); the vector's Python API Session cases run through the command-line replay (tests/test_circular_auto_definition_font.py) and Web Load (tests/web/session-cli-compatibility.test.mjs).",
+      "retireWhen": "the Web reads a stored request's set and Auto sizes through the Python owner (Worker), or no supported Session holds a set size only in its full config",
+      "source": "OV-3323 review r4 (N1): the Web read only the overrides while Python also read the full config",
+      "whyNotAskPython": "Web Load reads a stored Circular request's full config before any Worker is started: a saved Session loads its definition font field without Python (a Load that needs no Python leaves the Worker unconstructed).",
+      "whyNotGenerate": "The start size the rule compares with is generated from Python (`circularDefinitionStartPx`); the rule itself is a comparison each side makes on its own form of the request (Python on the parsed config, the Web on the stored JSON), so there is no further Python value to generate from.",
+      "retireBy": "2027-03-31",
+      "waiver": "The row registers the twin of a fix pull request before that fix lands; no row was retired first because this authority-only pull request holds no production change. The row retires when Web Load reads a stored request's set and Auto sizes through Python.",
       "pending": true
+    },
+    {
+      "id": "constant:gallery-remote-assets",
+      "concern": "The Gallery relay map: its path in the Cloudflare bundle (gallery/remote-assets.json) and its row fields (url, sha256)",
+      "pythonOwner": [
+        "tools/gallery_artifact_manifest.py:REMOTE_MANIFEST_PATH",
+        "tools/gallery_artifact_manifest.py:RemoteAsset"
+      ],
+      "jsOwner": [
+        "gbdraw/web/cloudflare-worker.js:REMOTE_ASSET_MANIFEST_PATH",
+        "gbdraw/web/cloudflare-worker.js:isRemoteAsset"
+      ],
+      "vector": null,
+      "reason": "tools/prepare_cloudflare_pages.py writes remote_assets() into the bundle at REMOTE_MANIFEST_PATH; the Worker reads the map at its own copy of the path and relays a row only when it has a url and a sha256 (its ETag), so a rename on one side alone serves every Gallery output from the static assets, where they are not. tests/web/cloudflare-worker.test.mjs runs the Worker on rows and the path that Python prints; no shared vector.",
+      "retireWhen": "the Worker reads the path and the row fields from a module generated from tools/gallery_artifact_manifest.py, or the relay map is removed",
+      "whyNotAskPython": "The Worker runs on Cloudflare's edge with no Python; it already reads the map Python wrote at deploy time, and only the map's path and its two field names are copied.",
+      "whyNotGenerate": "tools/generate_web_contracts.py writes the Web's contracts from the gbdraw package, and this owner is a tool outside it; the Worker is one module that wrangler.toml deploys and its test loads without imports, so a generated module would add an import and a generator input for a path and two field names.",
+      "retireBy": "2027-06-30",
+      "waiver": "No row was retired first. The Worker has copied the relay map's path since the map was added (June 2026), before the registry existed (2026-10-13); the row fields url and sha256 are new in this change, where each row was a URL string before. The twin cannot be generated: the Worker is one module without imports, and tools/generate_web_contracts.py writes only from the gbdraw package. This change registers the path and the two field names and changes no other twin.",
+      "source": "review of the move of the Gallery outputs to the gallery-assets Release; the detector does not see it"
     }
   ]
 }

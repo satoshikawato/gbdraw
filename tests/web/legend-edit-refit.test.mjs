@@ -25,7 +25,9 @@ const INVENTORY = ['CDS', 'tRNA', 'rRNA'];
 const ENTRIES = [row('CDS'), row('tRNA'), row('rRNA')];
 // The drawing's values as a step left them, with the shown Result's inventory and Python's rows of every Result.
 const drawing = (values = {}) => ({
-  legendEntries: ENTRIES, deletedLegendEntries: [], canvasPadding: NO_PADDING, originalLegendOrder: INVENTORY, ...values,
+  legendEntries: ENTRIES, deletedLegendEntries: [], canvasPadding: NO_PADDING, originalLegendOrder: INVENTORY,
+  // One Result that draws no feature: these rules' rows are keyed in no type color.
+  results: { renderedFeaturesByResult: [[]], palette: {} }, ...values,
   // Python's rows hold the shown Result's inventory.
   pythonRowKeys: values.pythonRowKeys ?? values.originalLegendOrder ?? INVENTORY
 });
@@ -36,7 +38,8 @@ test('the Legend editor and Canvas padding rows are live, name the draft fields 
   assert.equal(rows['legend-editor'].application, 'live');
   assert.deepEqual(rows['legend-editor'].refitPaths, {
     'editorState.legend.entries': 'legendEntries', 'editorState.legend.deletedEntries': 'deletedLegendEntries',
-    'editorState.legend.dormantEntries': 'dormantLegendEntries', 'config.rules': 'rules'
+    'editorState.legend.dormantEntries': 'dormantLegendEntries', 'editorState.legend.orderEdited': 'legendOrderEdited',
+    'config.rules': 'rules'
   });
   assert.equal(rows['canvas-padding'].application, 'live');
   assert.deepEqual(rows['canvas-padding'].refitPaths, { 'ui.canvasPadding': 'canvasPadding' });
@@ -52,7 +55,15 @@ test('a rename, a deletion, a Restore, a Move, and a Sort change what Python dra
   const renamed = [row('CDS', 'Genes'), row('tRNA'), row('rRNA')];
   assert.equal(stepRefitsDrawnLegend([entriesChange(ENTRIES, renamed)], undefined, drawing({ legendEntries: renamed })), true, 'rename');
   const moved = [row('tRNA'), row('CDS'), row('rRNA')];
-  assert.equal(stepRefitsDrawnLegend([entriesChange(ENTRIES, moved)], undefined, drawing({ legendEntries: moved })), true, 'Move or Sort');
+  // A Move or Sort writes the rows and the record that their order is the user's own (`legendOrderEdited`).
+  const ordered = (before, after) => ({ path: ['editorState', 'legend', 'orderEdited'], before, after, beforeHas: true, afterHas: true });
+  assert.equal(stepRefitsDrawnLegend([entriesChange(ENTRIES, moved), ordered(false, true)], undefined,
+    drawing({ legendEntries: moved, legendOrderEdited: true })), true, 'Move or Sort');
+  // A Move back to the default order clears the record: Python draws its own order again.
+  assert.equal(stepRefitsDrawnLegend([entriesChange(moved, ENTRIES), ordered(true, false)], undefined,
+    drawing({ legendOrderEdited: false })), true, 'Move back to the default order');
+  assert.equal(stepRefitsDrawnLegend([entriesChange(moved, ENTRIES), ordered(true, false)], 'undo',
+    drawing({ legendEntries: moved, legendOrderEdited: true })), true, 'Undo of a Move back to the default order');
   const deletedRows = [row('tRNA')];
   const afterDelete = [row('CDS'), row('rRNA')];
   const deletion = [entriesChange(ENTRIES, afterDelete),

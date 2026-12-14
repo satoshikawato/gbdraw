@@ -8,6 +8,8 @@ import {
   colorSwatchView,
   colorValueForMode,
   colorValueMode,
+  isTypeColorValue,
+  ruleFill,
   toNativeColorInputValue
 } from './utils/color-utils.js';
 
@@ -19,6 +21,7 @@ import { limitedList, moreLine } from './utils/limited-list.js';
 import { placeTooltip } from './utils/tooltip-placement.js';
 import { detectedTopologyNote } from './services/record-display-model.js';
 import { specificRuleHasQualifier } from './services/specific-color-rules.js';
+
 import { getLinearSourceDefaultDefinition, getLinearSourceDefaultSubtitle, resolveLinearRecordEffectiveDefinition } from './services/linear-sources.js';
 import { SETTINGS_SECTIONS, settingsEntriesOf, settingsEntryOf, settingsSectionElement, settingsScrollOwner, settingsShortText, settingsView } from './services/settings-sections.js';
 import { SETTING_NOTE_APPLIES, SETTING_NOTE_ONE_CIRCLE_CHANGE, settingApplicationNote, settingClassNote, settingClockLabel } from './services/setting-application.js';
@@ -76,46 +79,6 @@ export const dialogFocus = {
     const active = document.activeElement;
     if (active && active !== document.body && !element.contains(active)) return;
     if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
-  }
-};
-
-// UI-02: a modal choice. The panel is the dialog, named by the heading and
-// described by the text that `labelledby` and `describedby` name. Escape and a
-// backdrop click emit `cancel`, which a use binds to its Cancel handler; a use
-// binds Tab to `trapDialogFocus`. While `busy` (a choice still applying), its
-// controls are disabled and it says so (D-12), or says `busyStatus` when a use
-// is busy with something else (the label fit dialog finishing a row, LP-D60). Focus stays in it: the panel
-// takes focus before the controls are disabled, so Escape still reaches the
-// dialog, and the first enabled control gets it back if the dialog stays open.
-export const ChoiceDialog = {
-  template: '#choice-dialog-template',
-  props: {
-    labelledby: { type: String, required: true },
-    describedby: { type: String, default: null },
-    busy: { type: Boolean, default: false },
-    busyStatus: { type: String, default: null },
-    // A wide panel, for a dialog that shows a table (Find in other files) instead of a few choices.
-    wide: { type: Boolean, default: false }
-  },
-  emits: ['cancel'],
-  /** @param {{ busy: boolean }} props */
-  setup(props) {
-    /** @type {{ value: HTMLElement | null }} */
-    const panel = ref(null);
-    const focusLost = () => !document.activeElement || document.activeElement === document.body;
-    watch(() => props.busy, async (/** @type {boolean} */ busy) => {
-      const element = panel.value;
-      if (!element) return;
-      if (busy) {
-        if (focusLost() || element.contains(document.activeElement)) element.focus({ preventScroll: true });
-        return;
-      }
-      await nextTick();
-      if (element.isConnected && (focusLost() || document.activeElement === element)) {
-        /** @type {HTMLElement | null} */ (element.querySelector('button:not(:disabled)'))?.focus({ preventScroll: true });
-      }
-    });
-    return { panel };
   }
 };
 
@@ -857,6 +820,8 @@ export const ColorValueControl = {
  *   Circular Add files zone)
  * @property {boolean} [parentStep] the parent's `update:modelValue` handler records the History step itself
  *   (the Circular Add files writer's "Add File"): the uploader opens none
+ * @property {string} [addOff] why no file can be chosen now, shown under the zone ('' or absent: files can be chosen); a
+ *   chosen file can still be removed (one circle, OV-4086)
  */
 
 /**
@@ -929,10 +894,20 @@ const startChosenFileWork = (props, chosen) => {
 // `inspectionFailed` is the slot's existing inspection status, passed by the
 // parent that shows its message (for example "No records were found"): a
 // selected file whose inspection failed is not shown as ready (UI-08).
+/**
+ * When a FileUploader takes a file: a choice, a Replace and a drop need no Session operation running and no `addOff`;
+ * Remove needs the first only.
+ * @param {FileUploaderProps} props
+ */
+const fileUploaderAvailability = (props) => {
+  const removeAvailable = computed(() => !state.sessionOperationAvailability());
+  return { removeAvailable, uploadAvailable: computed(() => removeAvailable.value && !props.addOff) };
+};
+
 export const FileUploader = {
   template: '#file-uploader-template',
   components: { HelpTip },
-  props: ['label', 'accept', 'modelValue', 'small', 'multiple', 'testId', 'afterChange', 'requestClear', 'importStep', 'inspectionFailed', 'fileKind', 'help', 'replace', 'drop', 'parentStep'],
+  props: ['label', 'accept', 'modelValue', 'small', 'multiple', 'testId', 'afterChange', 'requestClear', 'importStep', 'inspectionFailed', 'fileKind', 'help', 'replace', 'drop', 'parentStep', 'addOff'],
   emits: ['update:modelValue', 'clearRequest'],
   /**
    * @param {FileUploaderProps} props
@@ -941,7 +916,7 @@ export const FileUploader = {
   setup(props, { emit }) {
     const input = ref(null);
     const helpId = `file-help-${useId()}`;
-    const uploadAvailable = computed(() => !state.sessionOperationAvailability());
+    const { removeAvailable, uploadAvailable } = fileUploaderAvailability(props);
     const selectedFiles = computed(() => {
       if (Array.isArray(props.modelValue)) return props.modelValue.filter(Boolean);
       return props.modelValue ? [props.modelValue] : [];
@@ -1074,7 +1049,7 @@ export const FileUploader = {
       }
     };
     return {
-      input, root, zone, helpId, handleFile, chooseSessionFile, clearFile, hasSelection, selectedLabel, sessionFiles, uploadAvailable,
+      input, root, zone, helpId, handleFile, chooseSessionFile, clearFile, hasSelection, selectedLabel, sessionFiles, uploadAvailable, removeAvailable,
       dragging, dragOver, dropFiles, dropHintId
     };
   }
@@ -1215,6 +1190,54 @@ export const OperationError = {
   }
 };
 
+// UI-02: a modal choice. The panel is the dialog, named by the heading and
+// described by the text that `labelledby` and `describedby` name. Escape and a
+// backdrop click emit `cancel`, which a use binds to its Cancel handler; a use
+// binds Tab to `trapDialogFocus`. While `busy` (a choice still applying), its
+// controls are disabled and it says so (D-12), or says `busyStatus` when a use
+// is busy with something else (the label fit dialog finishing a row, LP-D60). Focus stays in it: the panel
+// takes focus before the controls are disabled, so Escape still reaches the
+// dialog, and the first enabled control gets it back if the dialog stays open.
+// A use that stays open when its choice fails passes the error shown (`error`):
+// the dialog shows, under its choices, an error that came after it opened and
+// while no choice applies, the compact operation error (OV-4139). An error it
+// opened over belongs to something else and stays in the page's error card.
+export const ChoiceDialog = {
+  template: '#choice-dialog-template',
+  props: {
+    labelledby: { type: String, required: true },
+    describedby: { type: String, default: null },
+    busy: { type: Boolean, default: false },
+    busyStatus: { type: String, default: null },
+    // A wide panel, for a dialog that shows a table (Find in other files) instead of a few choices.
+    wide: { type: Boolean, default: false },
+    error: { type: null, default: null }
+  },
+  emits: ['cancel'],
+  components: { OperationError },
+  /** @param {{ busy: boolean, error: unknown }} props */
+  setup(props) {
+    const openedOver = props.error;
+    const choiceError = computed(() => (props.error && props.error !== openedOver && !props.busy ? props.error : null));
+    /** @type {{ value: HTMLElement | null }} */
+    const panel = ref(null);
+    const focusLost = () => !document.activeElement || document.activeElement === document.body;
+    watch(() => props.busy, async (/** @type {boolean} */ busy) => {
+      const element = panel.value;
+      if (!element) return;
+      if (busy) {
+        if (focusLost() || element.contains(document.activeElement)) element.focus({ preventScroll: true });
+        return;
+      }
+      await nextTick();
+      if (element.isConnected && (focusLost() || document.activeElement === element)) {
+        /** @type {HTMLElement | null} */ (element.querySelector('button:not(:disabled)'))?.focus({ preventScroll: true });
+      }
+    });
+    return { panel, choiceError };
+  }
+};
+
 // The read of a popup's sequence action (`SequenceReadState` of services/catalog-sequences.js, written by
 // app/sequence-reads.js): "Reading the sequence…" while Python reads, "No sequence available", or the failure with
 // Details, Copy diagnostics and Retry. One view for every popup and panel that reads sequences.
@@ -1227,14 +1250,21 @@ export const SequenceReadLine = {
 // The Specific color rules rows: a child of the root, so a root update that
 // leaves the rules unchanged renders no row (OV-251). The root keeps the
 // actions; a row emits them with the arguments it passed before.
+// A rule of the type color value (Reset fill color writes one) shows its
+// type's color in the swatch and a "Palette color" tag beside its caption;
+// picking a color in the swatch writes that color (`typeColors`: the
+// drawing's type colors, `currentColors`).
 export const SpecificRuleRows = {
   template: '#specific-rule-rows-template',
   components: { OperationError, HelpTip },
-  props: ['rules', 'featureKeys', 'available', 'patternText', 'patternDraft', 'fieldId'],
+  props: ['rules', 'featureKeys', 'available', 'patternText', 'patternDraft', 'fieldId', 'typeColors'],
   emits: ['set-field', 'move-up', 'move-down', 'remove', 'edit-pattern', 'retry-pattern', 'revert-pattern'],
   // OV-2435: a row without a qualifier shows the reason the Add form gives, by the same check.
-  setup() {
-    return { specificRuleHasQualifier };
+  /** @param {{ typeColors?: Readonly<Record<string, string>> | null }} props */
+  setup(props) {
+    /** @param {{ feat?: unknown, color?: unknown }} rule @returns {string} */
+    const ruleSwatch = (rule) => toNativeColorInputValue(ruleFill(rule.color, rule.feat, props.typeColors || {}));
+    return { specificRuleHasQualifier, ruleSwatch, followsTypeColor: (/** @type {{ color?: unknown }} */ rule) => isTypeColorValue(rule.color) };
   }
 };
 

@@ -164,7 +164,7 @@ def test_accepted_colors_pass_every_entry_point(value: str) -> None:
     defaults = load_default_colors("")
     defaults.loc[defaults["feature_type"] == "CDS", "color"] = value
     # A color table without captions writes its colors as given; captions need
-    # a name or hex color (`_check_caption_colors`, gbdraw/api/diagram.py).
+    # a name or hex color (`_check_color_table_colors`, gbdraw/api/diagram.py).
     table = DataFrame(
         [["CDS", "product", "kinase", value]],
         columns=["feature_type", "qualifier_key", "value", "color"],
@@ -263,7 +263,7 @@ def test_the_check_accepts_everything_the_older_checks_accepted() -> None:
     for value in (*ACCEPTED, *REJECTED, *EMPTY):
         if svg.is_paint(value) and value not in left_the_domain:  # svgwrite's debug check let it through
             assert is_user_color(value), value
-        if color_io._is_specific_table_color(value):  # the -t file domain
+        if color_io.is_color_table_color(value):  # the -t file domain
             assert is_user_color(value), value
     for name in SVGWRITE_COLOR_NAMES:
         assert is_user_color(name) and is_user_color(name.upper()), name
@@ -419,7 +419,14 @@ def test_a_type_the_palette_does_not_list_is_drawn_and_listed_in_the_palette_def
         "-k", "D-loop", "-p", palette, "-o", str(tmp_path / "out"), "-f", "svg",
     )
     svg = (tmp_path / "out.svg").read_text(encoding="utf-8")
-    fills = set(re.findall(r'<path [^>]*data-gbdraw-feature-part="block"[^>]*fill="([^"]+)"', svg))
+    # A block open at a cut (the D-loop over the origin, drawn Linear) is its
+    # fill plus an outline path with no fill of its own (id "<part>__outline").
+    blocks = re.findall(r'<path [^>]*data-gbdraw-feature-part="block"[^>]*>', svg)
+    fills = {
+        re.search(r' fill="([^"]+)"', block).group(1)
+        for block in blocks
+        if not re.search(r' id="[^"]*__outline"', block)
+    }
     legend = re.search(r'<g data-legend-key="D-loop">.*?fill="([^"]+)"', svg, re.S)
     expected = load_default_colors("", palette).set_index("feature_type").at["default", "color"]
     assert fills == {expected}

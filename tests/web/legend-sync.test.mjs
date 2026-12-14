@@ -15,6 +15,8 @@ await cp(join(repoRoot, 'gbdraw', 'web', 'js', 'contracts'), join(tempRoot, 'con
 await cp(join(repoRoot, 'gbdraw', 'web', 'js', 'config.js'), join(tempRoot, 'config.js'));
 // track-slot-display.js reads the generated size-class boundaries.
 await cp(join(repoRoot, 'gbdraw', 'web', 'js', 'mode-profiles.generated.js'), join(tempRoot, 'mode-profiles.generated.js'));
+// specific-color-rules.js reads the earlier palette rows a saved reset rule may be written in.
+await cp(join(repoRoot, 'gbdraw', 'web', 'js', 'mode-slice-defaults.generated.js'), join(tempRoot, 'mode-slice-defaults.generated.js'));
 await writeFile(join(tempRoot, 'package.json'), '{"type":"module"}\n', 'utf8');
 
 const {
@@ -132,7 +134,7 @@ const rules = [
   { feat: 'CDS', qual: 'gene', val: 'a', color: '#112233', cap: 'Shared' },
   { feat: 'CDS', qual: 'product', val: 'b', color: '#112233', cap: 'Shared' }
 ];
-const desired = buildLegendIntents(rules).intents;
+const desired = buildLegendIntents(rules, { palette: {}, types: [] }).intents;
 assert.deepEqual(desired, [{ caption: 'Shared', color: '#112233' }]);
 
 const first = diffLegendIntents([], desired);
@@ -153,7 +155,7 @@ assert.deepEqual(second, {
 assert.deepEqual(buildLegendIntents([
   { feat: 'CDS', qual: 'gene', val: 'a', color: '#112233', cap: 'Historical [#112233]' },
   { feat: 'CDS', qual: 'gene', val: 'b', color: '#445566', cap: 'Historical [#445566]' }
-]).intents, [
+], { palette: {}, types: [] }).intents, [
   { caption: 'Historical [#112233]', color: '#112233' },
   { caption: 'Historical [#445566]', color: '#445566' }
 ]);
@@ -396,13 +398,15 @@ const mockLegendEntry = (caption, color, x) => {
   actions.extractLegendEntries();
   assert.deepEqual(state.originalLegendOrder.value, ['Alpha', 'Beta', 'Deleted']);
   actions.extractLegendEntries({ replaceGeneratedInventory: true });
-  assert.deepEqual(state.originalLegendOrder.value, ['Beta', 'Deleted', 'Gamma']);
+  // No Move or Sort recorded the order as the user's own (`legendOrderEdited`), so the drawn order becomes the
+  // default order; the deleted row keeps its place.
+  assert.deepEqual(state.originalLegendOrder.value, ['Gamma', 'Beta', 'Deleted']);
   assert.deepEqual(state.legendEntries.value.map(e => e.caption), ['Gamma', 'Beta', 'Manual']);
   actions.extractLegendEntries();
-  assert.deepEqual(state.originalLegendOrder.value, ['Beta', 'Deleted', 'Gamma']);
+  assert.deepEqual(state.originalLegendOrder.value, ['Gamma', 'Beta', 'Deleted']);
   featureLegend.children[0].remove();
   actions.extractLegendEntries();
-  assert.deepEqual(state.originalLegendOrder.value, ['Beta', 'Deleted', 'Gamma']);
+  assert.deepEqual(state.originalLegendOrder.value, ['Gamma', 'Beta', 'Deleted']);
   actions.extractLegendEntries({ replaceGeneratedInventory: true });
   assert.deepEqual(state.originalLegendOrder.value, ['Beta', 'Deleted']);
   assert.deepEqual(state.legendEntries.value.map(e => e.caption), ['Beta', 'Manual']);
@@ -450,7 +454,8 @@ const mockLegendEntry = (caption, color, x) => {
     const replayed = compileDirectEditorMutationPlan({
       catalogAdmission: { resultNames: ['diagram.svg'], renderedTargetsByOverrideKey: new Map(), resultIndexesByRenderedId: new Map() },
       legendEntries: state.legendEntries.value,
-      originalLegendOrder: state.originalLegendOrder.value
+      originalLegendOrder: state.originalLegendOrder.value,
+      legendOrderEdited: state.legendOrderEdited.value
     }).operationsByResult[0].legendOrder.map(({ captions }) => [...captions]);
     render(...rendered);
     actions.extractLegendEntries({ replaceGeneratedInventory: true });
@@ -464,8 +469,9 @@ const mockLegendEntry = (caption, color, x) => {
   assert.deepEqual(generate('Core', 'Added', 'Other'), [], 'an unedited Legend order replays no order');
 
   // Sort Z-A, then Generate replays it; a new category follows the edited order.
-  render('Other', 'Core', 'Added');
-  actions.extractLegendEntries();
+  createLegendSortActions({ state: withDrawings(state), showLegendStructure: () => render(...state.legendEntries.value.map((entry) => entry.caption)) })
+    .sortLegendEntries('desc');
+  assert.equal(state.legendOrderEdited.value, true, 'the Sort records the order as the user\'s own');
   assert.deepEqual(generate('Other', 'Core', 'Added', 'Late'), [['Other', 'Core', 'Added']]);
   assert.deepEqual(state.originalLegendOrder.value, ['Core', 'Added', 'Other', 'Late']);
   assert.deepEqual(generate('Other', 'Core', 'Added', 'Late'), [['Other', 'Core', 'Added', 'Late']]);
@@ -597,6 +603,45 @@ const mockLegendEntry = (caption, color, x) => {
 }
 
 {
+  // The order acts record whether the listed order is the user's own: Move
+  // and Sort record it, a Move back to the default order and Default order
+  // (also on a list already in the default order) clear it. The paint reset
+  // (a new drawing, Reset this drawing's slice) clears it; Settings Reset keeps
+  // the rows in their order, so it keeps the record with them.
+  const { PAINT_SLICE, resetPaintEdits } = await import(pathToFileURL(join(tempRoot, 'services', 'drawing', 'paint.js')));
+  const ref = (value) => ({ value });
+  const row = (caption) => ({ caption, originalCaption: caption, color: '#112233' });
+  const drawing = withDrawings({
+    legendEntries: ref([row('CDS'), row('tRNA'), row('rRNA')]),
+    originalLegendOrder: ref(['CDS', 'tRNA', 'rRNA'])
+  });
+  let shows = 0;
+  const sortActions = createLegendSortActions({ state: drawing, showLegendStructure: () => { shows += 1; } });
+  const listed = () => drawing.legendEntries.value.map((entry) => entry.caption);
+  const edited = () => drawing.legendOrderEdited?.value;
+  sortActions.moveLegendEntry(0, 2);
+  assert.deepEqual([listed(), edited()], [['tRNA', 'rRNA', 'CDS'], true], 'Move records the user order');
+  sortActions.moveLegendEntry(2, 0);
+  assert.deepEqual([listed(), edited()], [['CDS', 'tRNA', 'rRNA'], false], 'a Move back to the default order is no edit');
+  sortActions.sortLegendEntries('asc');
+  assert.deepEqual([listed(), edited()], [['CDS', 'rRNA', 'tRNA'], true], 'Sort A-Z records the user order');
+  sortActions.sortLegendEntriesByDefault();
+  assert.deepEqual([listed(), edited()], [['CDS', 'tRNA', 'rRNA'], false], 'Default order clears the record');
+  const before = shows;
+  PAINT_SLICE.install(drawing.slices.paint, { legendOrderEdited: true });
+  sortActions.sortLegendEntriesByDefault();
+  assert.deepEqual([listed(), edited(), shows], [['CDS', 'tRNA', 'rRNA'], false, before + 1],
+    'Default order on a list already in the default order clears the record and shows once');
+  sortActions.sortLegendEntriesByDefault();
+  assert.equal(shows, before + 1, 'Default order with nothing to change records nothing');
+  sortActions.sortLegendEntries('desc');
+  resetPaintEdits(drawing.slices.paint);
+  assert.deepEqual([listed(), edited()], [['tRNA', 'rRNA', 'CDS'], true], 'Settings Reset keeps the rows and their record');
+  PAINT_SLICE.reset(drawing.slices.paint);
+  assert.deepEqual([listed(), edited()], [[], false], 'the paint reset clears the rows and the record');
+}
+
+{
   // OV-47: each batch Result has its own generated Legend order. A draw made
   // while Result 2 is displayed does not replace the order of Result 1, which
   // is read from its Legend when it is displayed first, and each Result gets
@@ -661,6 +706,8 @@ const mockLegendEntry = (caption, color, x) => {
   state.originalLegendOrder.value = ['A', 'B'];
   render('B', 'A');
   actions.extractLegendEntries();
+  // The Move that listed B first recorded the order as the user's own.
+  state.legendOrderEdited.value = true;
   identity = 'result-2';
   actions.extractLegendEntries({ replaceGeneratedInventory: true, liveResultIdentities: ['result-1', 'result-2', 'result-3'] });
   render('B', 'A', 'Own');
@@ -900,7 +947,10 @@ const mockLegendEntry = (caption, color, x) => {
   });
   assert.deepEqual(split.apply(), { add: [{ caption: 'CDS [#00aa00]', name: 'CDS', color: '#00aa00', before: 'New' }], retire: [] });
   assert.deepEqual(listed(), [['CDS', '#112233'], ['CDS [#00aa00]', '#00aa00'], ['New', '#aa0000'], ['tRNA', '#334455']]);
+  // That place is the user's order, which the commit records as a Move does, so the redraw and Generate replay it.
+  assert.equal(state.legendOrderEdited.value, true, 'the split row\'s place is recorded as the user\'s order');
   state.legendEntries.value = state.legendEntries.value.filter(({ caption }) => caption !== 'CDS [#00aa00]');
+  state.legendOrderEdited.value = false;
   // OV-2194, OV-2247 (Owner 2026-10-29): the rows go where Python's answer
   // puts them (the keys of its feature rows in Legend order). A row the commit
   // adds goes before the first listed row the answer puts after it, and the
@@ -936,6 +986,8 @@ const mockLegendEntry = (caption, color, x) => {
   // and so does the inventory.
   state.originalLegendOrder.value = [...inventory];
   state.legendEntries.value = [listedRows[2], listedRows[0], listedRows[1]];
+  // The Move that listed tRNA first recorded the order as the user's own (OV-4136).
+  state.legendOrderEdited.value = true;
   const edited = await actions.prepareFileLegendEntries(twoNews, {
     ownedKeys: new Set(['New']), legendOrder: ['CDS', 'Newer', 'New', 'tRNA']
   });
@@ -943,6 +995,7 @@ const mockLegendEntry = (caption, color, x) => {
   assert.deepEqual(listed().map(([caption]) => caption), ['Newer', 'tRNA', 'CDS', 'New']);
   assert.deepEqual(state.originalLegendOrder.value, inventory);
   state.legendEntries.value = listedRows;
+  state.legendOrderEdited.value = false;
   // A rule color change draws no row; a listed row the rules do not own keeps
   // its color or stops the commit.
   const recolored = await actions.prepareFileLegendEntries([{ caption: 'New', color: '#00aa00' }], {
@@ -970,6 +1023,25 @@ const mockLegendEntry = (caption, color, x) => {
   assert.equal(reused.apply(), null);
   assert.equal(shownRows(), drawnRows, 'a rule commit leaves the Result to the executor');
   assert.equal(commits, 0);
+  // OV-4375 (OV-2264): in the default order, a re-keyed row that Python's answer
+  // moves (its first drawing rule is now after another row's) is a kept row the
+  // answer moves: the Result shows the answer's order at once (`order`), the
+  // inventory takes it, the commit asks for the rerender (`reorders`), and the
+  // order stays the default one, not the user's.
+  state.legendEntries.value = listedRows;
+  state.originalLegendOrder.value = ['CDS', 'New', 'tRNA'];
+  state.legendOrderEdited.value = false;
+  const rekeyedRow = await actions.prepareFileLegendEntries([{ caption: 'New [#aa0000]', name: 'New', color: '#aa0000' }], {
+    ownedKeys: new Set(['New']), rekeyed: new Map([['New', 'New [#aa0000]']]), legendOrder: ['CDS', 'tRNA', 'New [#aa0000]']
+  });
+  assert.equal(rekeyedRow.reorders, true, 'the re-keyed row the answer moves asks for the rerender');
+  assert.deepEqual(rekeyedRow.apply(), {
+    add: [{ caption: 'New [#aa0000]', name: 'New', color: '#aa0000', before: 'New' }], retire: ['New'],
+    order: ['CDS', 'tRNA', 'New [#aa0000]']
+  });
+  assert.deepEqual(listed().map(([caption]) => caption), ['CDS', 'tRNA', 'New [#aa0000]']);
+  assert.deepEqual(state.originalLegendOrder.value, ['CDS', 'tRNA', 'New [#aa0000]']);
+  assert.equal(state.legendOrderEdited.value, false, 'Python\'s order is no edit of the Legend order');
 }
 
 {
@@ -1060,7 +1132,7 @@ const mockLegendEntry = (caption, color, x) => {
     prepared.apply();
     const leaves = legendEditConfigLeaves({
       legendEntries: state.legendEntries.value, deletedLegendEntries: [], dormantLegendEntries: state.dormantLegendEntries.value,
-      originalLegendOrder: state.originalLegendOrder.value, pythonRowKeys: state.originalLegendOrder.value, rules: [],
+      originalLegendOrder: state.originalLegendOrder.value, pythonRowKeys: state.originalLegendOrder.value, rules: [], results: { renderedFeaturesByResult: [[]], palette: {} },
       canvasPadding: { top: 0, right: 0, bottom: 0, left: 0 }
     });
     return {
@@ -1408,11 +1480,91 @@ const mockLegendEntry = (caption, color, x) => {
     actions.readLegendRowNames();
     return actions.keepBothNamesOf({ name: 'Beta', renamedKey: 'Alpha', targetKey: null, color: '#112233', deletedKey: 'Beta' });
   };
-  assert.deepEqual(keepBoth(), { keepBothName: 'Beta', targetNameAfter: null, restores: false },
+  assert.deepEqual(keepBoth(), { keepBothName: 'Beta', targetNameAfter: null, restores: false, joinsTarget: false },
     'one fill, another line: two rows, so Keep both leaves the deleted row deleted');
   deletedSwatch.removeAttribute('stroke');
   deletedSwatch.removeAttribute('stroke-width');
-  assert.deepEqual(keepBoth(), { keepBothName: 'Beta', targetNameAfter: null, restores: true }, 'one swatch: one row, restored');
+  assert.deepEqual(keepBoth(), { keepBothName: 'Beta', targetNameAfter: null, restores: true, joinsTarget: true }, 'one swatch: one row, restored');
+}
+
+// OV-4135 (PD-OI-061 scenario revision 5): Keep both names the rows by the
+// swatches the displayed Result shows when the dialog asks. A type's default
+// color set from the Legend item popup recolors the Result's swatch without
+// a Legend row change; the names read before it are not the rows' swatches.
+{
+  const ref = (value) => ({ value });
+  const svg = new MockElement('svg');
+  const legend = new MockElement('g', { id: 'legend' });
+  const featureLegend = new MockElement('g', { id: 'feature_legend' });
+  const typeRow = mockLegendEntry('tRNA', '#e8b441', 0);
+  featureLegend.appendChild(typeRow);
+  featureLegend.appendChild(mockLegendEntry('beta', '#e8b441', 70));
+  legend.appendChild(featureLegend);
+  svg.appendChild(legend);
+  const state = {
+    results: ref([]), selectedResultIndex: ref(0), svgContainer: ref({ querySelector: () => svg }), adv: {},
+    displayedResultMetadata: () => null, legendKeyIsStale: () => false, extractedFeatures: ref([]),
+    legendEntries: ref(['tRNA', 'beta'].map((caption) => ({ caption, originalCaption: caption, color: '#e8b441', featureIds: [] }))),
+    deletedLegendEntries: ref([]), dormantLegendEntries: ref([]), originalLegendOrder: ref(['tRNA', 'beta']), originalLegendColors: ref({}),
+    legendStrokeOverrides: {}, legendColorOverrides: {}, manualSpecificRules: [], skipCaptureBaseConfig: ref(false)
+  };
+  const actions = createLegendEntryActions({ state: withDrawings(state), readLegendRowColors: (drawing) => displayedLegendRowColors(NO_DISPLAYED_RESULT, drawing, []) });
+  actions.readLegendRowNames();
+  typeRow.querySelector('path').setAttribute('fill', '#123456');
+  assert.deepEqual(actions.keepBothNamesOf({ name: 'tRNA', renamedKey: 'beta', targetKey: 'tRNA', color: '#e8b441' }),
+    { keepBothName: 'tRNA (2)', targetNameAfter: 'tRNA (1)', restores: false, joinsTarget: false },
+    'two swatches: two rows, numbered in Legend order');
+}
+
+// PD-OI-061 scenario revision 6: a row renamed onto the name of a row of
+// another feature type in its swatch is one Legend item with Keep both (rows
+// of one name and one swatch are one row, PD-OI-095). The Legend owner's
+// naming rule says so (`joinsTarget`), for a listed target, a deleted one,
+// and a color rule's name that no row draws; the dialog only reads it.
+{
+  const ref = (value) => ({ value });
+  /** @param {string} rrnaColor @param {{ deletedTarget?: boolean }} [options] */
+  const keepBothOnto = (rrnaColor, { deletedTarget = false } = {}) => {
+    const svg = new MockElement('svg');
+    const legend = new MockElement('g', { id: 'legend' });
+    const featureLegend = new MockElement('g', { id: 'feature_legend' });
+    const trnaRow = mockLegendEntry('tRNA', '#e8b441', 0);
+    if (deletedTarget) trnaRow.setAttribute('display', 'none');
+    featureLegend.appendChild(trnaRow);
+    featureLegend.appendChild(mockLegendEntry('rRNA', rrnaColor, 70));
+    legend.appendChild(featureLegend);
+    svg.appendChild(legend);
+    const row = (caption, color) => ({ caption, originalCaption: caption, color, featureIds: [] });
+    const state = {
+      results: ref([]), selectedResultIndex: ref(0), svgContainer: ref({ querySelector: () => svg }), adv: {},
+      displayedResultMetadata: () => null, legendKeyIsStale: () => false, extractedFeatures: ref([]),
+      legendEntries: ref(deletedTarget ? [row('rRNA', rrnaColor)] : [row('tRNA', '#e8b441'), row('rRNA', rrnaColor)]),
+      deletedLegendEntries: ref(deletedTarget ? [row('tRNA', '#e8b441')] : []), dormantLegendEntries: ref([]),
+      originalLegendOrder: ref(['tRNA', 'rRNA']), originalLegendColors: ref({}),
+      legendStrokeOverrides: {}, legendColorOverrides: {}, manualSpecificRules: [], skipCaptureBaseConfig: ref(false)
+    };
+    const actions = createLegendEntryActions({ state: withDrawings(state), readLegendRowColors: (drawing) => displayedLegendRowColors(NO_DISPLAYED_RESULT, drawing, []) });
+    actions.readLegendRowNames();
+    return actions;
+  };
+  assert.deepEqual(keepBothOnto('#e8b441').keepBothNamesOf({ name: 'tRNA', renamedKey: 'rRNA', targetKey: 'tRNA', color: '#e8b441', rule: null }),
+    { keepBothName: 'tRNA', targetNameAfter: null, restores: false, joinsTarget: true }, 'one swatch: one Legend item');
+  assert.deepEqual(keepBothOnto('#71ee7d').keepBothNamesOf({ name: 'tRNA', renamedKey: 'rRNA', targetKey: 'tRNA', color: '#71ee7d', rule: null }),
+    { keepBothName: 'tRNA (2)', targetNameAfter: 'tRNA (1)', restores: false, joinsTarget: false }, 'two swatches: two items');
+  assert.deepEqual(keepBothOnto('#e8b441').keepBothNamesOf({ name: 'trna', renamedKey: 'rRNA', targetKey: 'tRNA', color: '#e8b441', rule: null }),
+    { keepBothName: 'trna', targetNameAfter: null, restores: false, joinsTarget: false }, 'another name in one swatch: two items');
+  assert.deepEqual(keepBothOnto('#e8b441', { deletedTarget: true }).keepBothNamesOf({ name: 'tRNA', renamedKey: 'rRNA', targetKey: null,
+    color: '#e8b441', deletedKey: 'tRNA', rule: null }),
+  { keepBothName: 'tRNA', targetNameAfter: null, restores: true, joinsTarget: true }, 'a deleted target in one swatch: restored, one item');
+  assert.deepEqual(keepBothOnto('#71ee7d', { deletedTarget: true }).keepBothNamesOf({ name: 'tRNA', renamedKey: 'rRNA', targetKey: null,
+    color: '#71ee7d', deletedKey: 'tRNA', rule: null }),
+  { keepBothName: 'tRNA', targetNameAfter: null, restores: false, joinsTarget: false }, 'a deleted target in another swatch: two items');
+  // A color rule's name that no row draws: the rule's row would be drawn in its color with the Result's block stroke.
+  const ruleOnly = keepBothOnto('#e8b441', { deletedTarget: true });
+  assert.equal(ruleOnly.keepBothNamesOf({ name: 'Leu', renamedKey: 'rRNA', targetKey: null, color: '#e8b441', rule: { name: 'Leu', color: '#e8b441' } }).joinsTarget,
+    true, 'a rule of the name in one swatch: one item');
+  assert.equal(ruleOnly.keepBothNamesOf({ name: 'Leu', renamedKey: 'rRNA', targetKey: null, color: '#e8b441', rule: { name: 'Leu', color: '#123456' } }).joinsTarget,
+    false, 'a rule of the name in another color: two items');
 }
 
 {

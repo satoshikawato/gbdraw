@@ -8,21 +8,36 @@ import io
 import json
 import re
 import shlex
+import sys
 import tempfile
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 from PIL import Image, ImageDraw, ImageFont
 
-from gbdraw.exceptions import GbdrawError
-from gbdraw.features.ids import compute_feature_hash_from_parts
-from gbdraw.render.export import convert_svg_with_cairosvg, get_cairosvg
-from gbdraw.render.interactive_svg import InteractiveSvgContext, enrich_svg
-from gbdraw.session import _resource_original_names
-from gbdraw.session_resources import canonical_resource_ids
-from gbdraw.web_support.feature_catalog import (
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from gbdraw.api.options import LinearDiagramOptions  # noqa: E402
+from gbdraw.exceptions import GbdrawError  # noqa: E402
+from gbdraw.features.ids import compute_feature_hash_from_parts  # noqa: E402
+from gbdraw.linear import (  # noqa: E402
+    ProteinSettingFlag,
+    _cli_losat_search,
+    _linear_collinearity_fields,
+    _linear_parser,
+    describe_protein_comparison_flags,
+)
+from gbdraw.render.export import convert_svg_with_cairosvg, get_cairosvg  # noqa: E402
+from gbdraw.render.interactive_svg import InteractiveSvgContext, enrich_svg  # noqa: E402
+from gbdraw.session import _resource_original_names  # noqa: E402
+from gbdraw.session_request_codec import _PROTEIN_SETTINGS_WIRE, _encode_protein_settings  # noqa: E402
+from gbdraw.session_resources import canonical_resource_ids  # noqa: E402
+from gbdraw.web_support.feature_catalog import (  # noqa: E402
     ANCHOR_FEATURE_CATALOG_SCHEMA,
     FEATURE_CATALOG_SCHEMA,
     INTERACTIVE_EMBED_SCHEMA,
@@ -33,6 +48,8 @@ from gbdraw.web_support.feature_catalog import (
     promote_legacy_feature_catalog,
     select_feature_catalog_item,
 )
+from tools import test_data  # noqa: E402
+from tools.gallery_artifact_manifest import regenerating_gallery_outputs  # noqa: E402
 
 # Interactive SVG metadata embeds one catalog item in the export profile
 # (schema 5, with drawn selector values and the sequences); published Gallery
@@ -42,7 +59,6 @@ INTERACTIVE_CATALOG_SCHEMAS = frozenset(
 )
 
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
 WEB_ROOT = REPO_ROOT / "gbdraw" / "web"
 GALLERY_ROOT = WEB_ROOT / "gallery"
 EXAMPLE_ROOT = GALLERY_ROOT / "examples"
@@ -219,16 +235,25 @@ BGC_COMMAND = (
 
 HEPATOPLASMATACEAE_COLLINEAR_COMMAND = (
     "gbdraw linear --losat_threads 32 --losat losatp --losatp_mode collinear "
-    "--collinear_infer_orthogroups on -f interactive_svg "
+    "--collinear_infer_orthogroups on --losatp_member_max_hits 5 -f interactive_svg "
     "--gbk AP027078.gb AP027131.gb AP027133.gb AP027132.gb NZ_CP006932.gb "
     "--align_center --separate_strands --pairwise_match_style curve --scale_style ruler "
     "--gc --skew --palette ajisai --collinear_color_mode orientation_identity "
     "-o hepatoplasmataceae_collinear"
 )
 
+HEPATOPLASMATACEAE_ORTHOGROUP_COMMAND = (
+    "gbdraw linear --losat_threads 32 --losat losatp --losatp_mode similarity_groups "
+    "--losatp_member_max_hits 5 -f interactive_svg "
+    "--gbk AP027078.gb AP027131.gb AP027133.gb AP027132.gb NZ_CP006932.gb "
+    "--align_center --separate_strands --pairwise_match_style curve --scale_style ruler "
+    "--gc --skew --palette ajisai -o hepatoplasmataceae_orthogroup"
+)
+
 MAJANIVIRUS_COMMAND = (
     "gbdraw linear --separate_strands --losat_threads 32 --losat losatp "
-    "--losatp_mode similarity_groups --definition_font_size 18 --block_stroke_width 1 "
+    "--losatp_mode similarity_groups --collinear_infer_orthogroups on --losatp_member_max_hits 5 "
+    "--definition_font_size 18 --block_stroke_width 1 "
     "--line_stroke_width 2 --legend_box_size 18 --legend_font_size 18 "
     "-d modified_default_colors.tsv -t majani_custom_color_table.tsv --align_center "
     "--bitscore 100 --evalue 1e-3 --identity 20 --hide_length -f interactive_svg "
@@ -479,7 +504,8 @@ EXAMPLES: tuple[GallerySessionExample, ...] = (
         input_summary="5 GenBank files",
         display_order=70,
         command_kind="runnable",
-        command_note="Download the five accession-pinned GenBank inputs from Files. The CLI value remains orthogroup for compatibility.",
+        command_note="Download the five accession-pinned GenBank inputs from Files. The command runs LOSATP locally.",
+        command=HEPATOPLASMATACEAE_ORTHOGROUP_COMMAND,
     ),
     GallerySessionExample(
         id="BGC0000708-BGC0000713",
@@ -649,6 +675,8 @@ def _with_session_values(command: str, session: dict[str, Any]) -> str:
     only from --record_label and --record_subtitle (OV-1698), so they follow the --gbk files. The
     settings of SESSION_CONFIG_FLAGS follow them from the Session's configuration overrides (OV-1703).
     The Session is the one owner of these values, so the declared command never repeats them by hand.
+    The declared command writes the settings of the Session's protein comparison itself, and
+    ``_check_session_protein_settings`` refuses one that differs from the Session (OV-4196).
     A CLI-made Session draws its own command's values.
     """
 
@@ -673,6 +701,7 @@ def _with_session_values(command: str, session: dict[str, Any]) -> str:
         for key, flag in ((template.format(mode=request.get("mode")), flag) for template, flag in SESSION_CONFIG_FLAGS)
         if isinstance(overrides, dict) and overrides.get(key) is not None
     ]
+    _check_session_protein_settings(command, request)
     tokens = command.split(" ")
     if names:
         if "--gbk" not in tokens:
@@ -686,6 +715,81 @@ def _with_session_values(command: str, session: dict[str, Any]) -> str:
         end = tokens.index("-o") if "-o" in tokens else len(tokens)
         tokens = [*tokens[:end], *settings, *tokens[end:]]
     return " ".join(tokens)
+
+
+def card_protein_setting_flags() -> list[ProteinSettingFlag]:
+    """The protein comparison settings a card command carries: each one ``gbdraw linear`` has an option for,
+    except the runtime ones (the LOSAT and BLAST+ programs and the thread count), which change no output and
+    belong to the machine that runs the command."""
+
+    runtime = {key for key, owner, _name in _PROTEIN_SETTINGS_WIRE if owner == "runtime"}
+    return [
+        row
+        for row in describe_protein_comparison_flags()["settings"]
+        if row["flag"] is not None and row["setting"] not in runtime
+    ]
+
+
+def protein_setting_value(settings: Mapping[str, object], row: ProteinSettingFlag) -> object:
+    """The value ``row`` names in a ``generatedProteinComparison``'s settings."""
+
+    held = settings[row["setting"]]
+    if row["parameter"] is None:
+        return held
+    parameters = held.get("parameters") if isinstance(held, Mapping) else None
+    if not isinstance(parameters, Mapping):
+        raise ValueError(f"The protein comparison setting {row['setting']} holds no parameters.")
+    return parameters[row["parameter"]]
+
+
+def command_protein_settings(command: str) -> dict[str, object]:
+    """The protein comparison settings a ``gbdraw linear`` card command writes: its options as the command's own
+    parser reads them, encoded as the command encodes its request."""
+
+    tokens = shlex.split(command)
+    if tokens[:2] != ["gbdraw", "linear"]:
+        raise ValueError(f"Not a gbdraw linear command: {command}")
+    args = _linear_parser().parse_args(tokens[2:])
+    options = replace(
+        LinearDiagramOptions(), losat_search=_cli_losat_search(args), **_linear_collinearity_fields(args)
+    )
+    return _encode_protein_settings(options)
+
+
+def session_protein_settings(request: Mapping[str, object]) -> Mapping[str, object] | None:
+    """The settings of the request's ``generatedProteinComparison``, or None when it has none."""
+
+    comparisons = request.get("comparisons")
+    markers = [
+        comparison["settings"]
+        for comparison in (comparisons if isinstance(comparisons, list) else [])
+        if isinstance(comparison, dict) and comparison.get("kind") == "generatedProteinComparison"
+    ]
+    if len(markers) > 1:
+        raise ValueError("A Gallery request holds more than one generated protein comparison.")
+    if markers and not isinstance(markers[0], Mapping):
+        raise ValueError("A generated protein comparison holds no settings.")
+    return markers[0] if markers else None
+
+
+def _check_session_protein_settings(command: str, request: Mapping[str, object]) -> None:
+    """Refuse a declared card command that does not write the protein comparison settings of the Session's
+    request: every setting of ``card_protein_setting_flags``, read by the command's own parser, has the Session's
+    value. The declared command is the one writer of these options; this only checks it."""
+
+    settings = session_protein_settings(request)
+    if settings is None:
+        return
+    declared = command_protein_settings(command)
+    words = describe_protein_comparison_flags()["words"]
+    for row in card_protein_setting_flags():
+        value = protein_setting_value(settings, row)
+        if protein_setting_value(declared, row) != value:
+            word = words[json.dumps(value)] if value is None or isinstance(value, bool) else str(value)
+            raise ValueError(
+                f"The card command writes {row['flag']} with another value than its Session: declare "
+                f"{row['flag']} {shlex.quote(word)}."
+            )
 
 
 def _example_command(example: GallerySessionExample, session: dict[str, Any], drawing: str | None = None) -> str:
@@ -1603,7 +1707,7 @@ def _read_or_create_source_svg(
     else:
         ET.fromstring(migrated)
     if migrated != existing_source:
-        example.source_svg_path.write_text(migrated, encoding="utf-8")
+        test_data.replace_file(example.source_svg_path, migrated.encode("utf-8"))
     return migrated
 
 
@@ -1674,7 +1778,7 @@ def _write_gallery_svg(
                 f"Gallery artifact metrics [{example.id}]: "
                 f"{_format_artifact_measurements(measurements)}"
             )
-    example.gallery_svg_path.write_text(output, encoding="utf-8")
+    test_data.replace_file(example.gallery_svg_path, output.encode("utf-8"))
 
 
 def _sync_session_result_svg(
@@ -1876,7 +1980,8 @@ def main(argv: list[str] | None = None) -> int:
         )
     )
     parser.parse_args(argv)
-    payload = prepare_gallery_assets()
+    with regenerating_gallery_outputs():
+        payload = prepare_gallery_assets()
     print(f"Prepared {len(payload)} interactive gallery examples in {GALLERY_ROOT.relative_to(REPO_ROOT)}")
     return 0
 

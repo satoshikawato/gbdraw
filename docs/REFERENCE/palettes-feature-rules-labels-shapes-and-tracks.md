@@ -129,11 +129,12 @@ explicit track list, `--hide_scale` does not remove an enabled ticks slot, so
 remove the ticks slot; in the web app, clear **Show Coordinate Scale**, or
 remove the Ticks row when Custom Track Slots is on).
 
-GC-content mode can show deviation from the record mean or an absolute
-percentage. Window and step control smoothing and sampling: larger values
-produce a smoother, less local trace. Reversing a configured base pair leaves
-its content trace unchanged and reverses the sign of its skew. GC-content and
-depth axes and ticks are independent of the genome-coordinate scale.
+GC-content mode can show deviation from the mean or an absolute percentage.
+Window and step control smoothing and sampling: larger values produce a
+smoother, less local trace. The [GC content and skew
+formulas](#gc-content-and-skew-formulas) give the counts and how each track
+draws them. GC-content and depth axes and ticks are independent of the
+genome-coordinate scale.
 
 Each repeated depth input is one logical series. It can use one source for all
 records or one source, `DataFrame`, or `None` per displayed record. A missing
@@ -155,7 +156,10 @@ figure share one window. A `heatmap` track
 is one band of colored cells with a gradient row in the Legend; a `histogram`
 track draws like a depth series. With no track list, each track gets a row after
 the features; a track list draws only the tracks its `feature_density` slots
-name. See [`--feature_density_table`](../CLI_Reference.md#--feature_density_table)
+name. A track with `empty=omit` (Web: **Leave out when no feature matches**)
+is left out of a figure in which no feature of the drawn records matches it,
+with its slot and its Legend row; when one record of the figure matches, the
+track is drawn on every record of the figure. See [`--feature_density_table`](../CLI_Reference.md#--feature_density_table)
 for the track words and columns.
 
 An annotation renderer draws one named `set_id`, not every row in an annotation
@@ -184,6 +188,56 @@ would carry its lanes past that size: it draws every mark, leaves out the
 labels that needed that room, the labels whose letters that size would
 cut, and the labels whose own mark lies wholly past it, and warns. The lanes alone can still pass it and be clipped. Increase the slot extent or reduce padding and label offset
 when the content must remain fully visible.
+
+### GC content and skew formulas
+
+The `dinucleotide_content` and `dinucleotide_skew` tracks count each sample's
+window as follows. The configured base pair is `GC` unless you choose another
+(for example `AT`); the formulas below name its two letters first and second.
+
+- **Window and step.** Samples lie every step bases from the start of the
+  drawn record. If you set no window or step, gbdraw takes them from the size
+  class of one length (`[objects.sliding_window]` in the configuration): a
+  Circular record's own length; in a Linear figure, the longest record's, so
+  that the records of one figure share one window; on one circle, all the
+  bases the circle draws. The Auto window is at most a tenth of that length,
+  and the Auto step at most a tenth of the Auto window, each at least 1 bp. A
+  window or step you set replaces only that value: a window you set keeps the
+  Auto step.
+- **Where a window lies.** A window is centred on its sample. On a circular
+  record it wraps round the origin. On a linear record it is clipped at the
+  ends, so every window within half a window of an end reads fewer bases. A
+  region reads the bases beyond its ends from the record it was cut from; only
+  that record's own ends wrap or clip.
+- **Known bases.** Only A, C, G, and T are counted, in upper or lower case;
+  U counts as T. N, the other IUPAC codes, and gaps are unknown and count in
+  nothing below.
+- **Content** is the number of first and second bases in the window divided
+  by the number of known bases in it. A pair of one letter (`GG`, or `TU`,
+  where U counts as T) counts that letter once.
+- **Skew** is (first - second) / (first + second). A window that has known
+  bases but neither of the pair has skew 0, and so does every window with
+  known bases of a pair of one letter.
+- **No value.** A window with no known base has no content and no skew. A
+  record of only unknown bases draws no GC track.
+- **Drawing.** The skew track draws each window's distance from the mean skew
+  of the windows with a value, in one colour above the mean and another below
+  it; the window farthest from the mean reaches the edge of the track. The
+  content track has one colour: it draws each window's distance from the
+  mean content of the windows with a value, the farthest window at the edge
+  of the track, or, in percent mode, the content in percent on its axis. A window with no value
+  lies on the mean, or in percent mode on the axis minimum, so the trace
+  breaks there.
+- **Other pairs.** `AT`, `CG`, and the other pairs follow the same formulas
+  with their own letters. Reversing a pair reverses the sign of its skew and
+  leaves its content unchanged.
+- **GC percent in a Circular definition line.** It counts bases, not windows:
+  100 x (G + C) / (known bases), rounded to two decimals, and 0 when there is
+  no known base. It covers the drawn record, or a drawn region only; on one
+  circle, the records the circle draws taken together (records shorter than
+  `--one_circle_min_length`, in the web app **Minimum record length drawn
+  (bp)**, are not drawn and not counted). It always counts G and C, whatever
+  pair the tracks use.
 
 ## Feature presentation
 
@@ -243,13 +297,34 @@ remainder row, and each type it colors none of keeps its caption. The same rule
 applies to Web regeneration after
 a **This feature only** color edit creates a specific rule: the default caption
 changes because its category now contains only the remaining members.
-**Reset fill color** in the Web app gives a feature its palette color back; when
-another rule still colors that feature, the reset writes a rule in the palette
-color named like the type's remainder row (`other proteins` for CDS,
-`other <feature type>s` for other types). Such a rule counts as the default
-color: while no other rule with a caption colors a drawn feature of the type,
-the legend keeps the plain caption (`rRNA`), and once one does, the feature
-belongs to the `other rRNAs` row.
+A rule whose color is `palette` (any letter case) draws the features it
+matches in their type's color: the palette's color for the type, or your
+Default colors entry for it, as the figure is drawn, so a later palette or
+Default colors change reaches those features too. Without a caption, its
+features count as features of no rule: while no other rule with a caption
+colors a drawn feature of the type, they are in the plain caption's row
+(`rRNA`), and once one does, in the remainder row (`other rRNAs`). With a
+caption, the rule's row is drawn in the type's color; a `*` rule with a
+caption draws a row in the color of each type it colors. In the Web app,
+changing the legend color or name of one type's row of such a rule writes a
+rule for that type alone, just before the `*` rule; the `*` rule and the rows
+of the other types stay as they are. When the edit joins the row to another
+legend row (a **Merge**, or that row's name and color), the new rule goes just
+before that row's first rule instead, so the joined row keeps its place in the
+legend.
+
+**Reset fill color** in the Web app gives a feature its palette color back.
+When another rule still colors that feature, the reset writes a rule for it
+alone with the color `palette` and no caption. **This only + add legend
+entry** writes the same rule with the feature's legend row name as its
+caption. In the rule table, such a rule shows its type's color and the tag
+**Palette color**; picking a color there gives the rule that color instead.
+A Session saved by gbdraw 0.14.5 or earlier holds such a reset as a rule named
+like the remainder row (`other proteins` for CDS, `other <feature type>s` for
+other types) in the type's color, as the Session's palette had it then;
+loading the Session in the Web app, or drawing it with
+`gbdraw render --session`, reads it as a `palette` rule without a caption. A
+color table file given with `-t` is read as written.
 
 Legend rows that have one name follow one rule in the CLI, the Python API, and
 the Web app:
@@ -432,13 +507,13 @@ drawing the whole figure again. The rows depend on which labels do not fit:
 | outward, both directions | `--outer_label_x_radius_offset` and `--outer_label_y_radius_offset` together, in steps of 0.025, up to 2 | outer labels |
 | outward, vertical only | `--outer_label_y_radius_offset`, in steps of 0.025, up to 2 | outer labels |
 | outward, horizontal only | `--outer_label_x_radius_offset`, in steps of 0.025, up to 2 | outer labels |
-| smaller font | `--label_font_size`, in steps of 0.5 pt, down to 6 pt | all labels |
+| smaller font | `--label_font_size`, in steps of 0.5 px, down to 6 px | all labels |
 | tighter rows | `--circular_label_spacing`: 2.5, 2, 1.5, 1, 0.5, 0.25, or 0.1 px, below the current value | outer labels |
-| combination | the font reduced by half the smaller-font change (at least 0.5 pt), with the smallest Y offset that then fits | outer labels |
+| combination | the font reduced by half the smaller-font change (at least 0.5 px), with the smallest Y offset that then fits | outer labels |
 | all labels outside | `--labels out` | records with inner labels, in either placement |
 | radial labels | `--label_placement radial` | inner and embedded labels |
 | separate overlapping features | `--resolve_overlaps` | labels drawn on features that are drawn on top of each other, Circular and Linear |
-| smaller definition font | `--definition_font_size`, in steps of 0.5 pt, down to 6 pt | the Circular definition text over a track, when the figure is drawn |
+| smaller definition font | `--definition_font_size`, in steps of 0.5 px, down to 6 px | the Circular definition text over a track, when the figure is drawn |
 | narrow the inside tracks | `--center_reserved_radius`: the radius the definition needs on one line, rounded up to 0.01 px | the Circular definition text over a track whose band it enters, when the figure is drawn and no center reserved radius is set |
 
 Each row gives the mildest value that fits, or says that none fits within its
@@ -459,7 +534,7 @@ order and first selects a row that fits, when there is one. With several
 records, one value must fit every record. The outer-label rows do not move
 inner, embedded, or radial labels. The combination halves the drop to the
 font size the smaller-font row offers when that row fits without a note,
-else the drop to 6 pt. For inner, embedded, or radial labels,
+else the drop to 6 px. For inner, embedded, or radial labels,
 the switches are tried first; the smaller font is then the first font size,
 going down from the current one, at which the labels fit; when that size
 keeps a region label warning, the row goes on down to the first size whose
@@ -518,11 +593,14 @@ over the figure, with no **Choose a fix** button.
 
 A Circular region label moves along its own region to keep clear of the
 feature labels. Where its letters still meet a feature label's letters, the
-region label keeps its place and the feature labels make way for it, as in
-Linear: the feature labels it meets, and the labels around them, move along
-their side of the circle in the same order, each text by at most 24 px plus
-the region label's height. A move that would add another overlap or a leader
-crossing is not made. The figure can grow a little where the labels open up.
+feature labels make way for it, as in Linear: the feature labels it meets, and
+the labels around them, move along their side of the circle in the same order,
+each text by at most 24 px plus the region label's height. A move that would
+add another overlap or a leader crossing is not made. Of the places along its
+region where it meets the fewest labels, the region label tries, nearest the
+middle of the region first, one place for each set of labels it meets, and
+keeps the first where the feature labels make way and it meets nothing. The
+figure can grow a little where the labels open up.
 
 A Circular region label that still meets another label or a leader line where
 it is drawn (for example a leader line that passes behind its letters, two
@@ -634,7 +712,7 @@ ellipse the labels are placed on. Radial and embedded labels are not counted.
 The estimate assumes every label sits on the ellipse; a label box is counted
 with the same 1 px and 0.1 px margins as the check above.
 
-- **Over 1.5 times, and no single fix makes room:** when even 6 pt labels, both
+- **Over 1.5 times, and no single fix makes room:** when even 6 px labels, both
   outer offsets at 2 (outer labels), or all labels outside (inner labels) would
   still need more than the room there is, gbdraw does not place the labels and
   searches no fix. Nothing is drawn: the command line prints `ERROR:` with the
@@ -642,7 +720,7 @@ with the same 1 px and 0.1 px margins as the check above.
   room they need, then the ways to make room (label fewer features with
   `--label_blacklist` or `--label_whitelist`, shorten the label text with
   `--qualifier_priority`, use a smaller `--label_font_size` unless the labels
-  are already 6 pt or smaller, or draw a Linear map), and exits with status 1.
+  are already 6 px or smaller, or draw a Linear map), and exits with status 1.
   The other records of a multi-record figure are still placed and checked, and
   every record that does not fit is named. Python raises `LabelsDoNotFitError`
   with no rows (`report.rows` is empty, `row_search` is `None`); each record that
@@ -658,7 +736,7 @@ with the same 1 px and 0.1 px margins as the check above.
 
 When the labels of a Circular map are placed and searched and every row is
 `not_found`, gbdraw names the same ways to make room for their outer and inner
-labels (again without a smaller font at 6 pt): the command line prints
+labels (again without a smaller font at 6 px): the command line prints
 `To make room:` and the ways after `No single change of the label settings
 fits this map.`, and the **Labels do not fit** dialog lists them under the rows
 once every row is computed. The rows, the search time, and the drawing do not

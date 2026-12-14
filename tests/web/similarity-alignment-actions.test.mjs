@@ -367,6 +367,8 @@ for (const missing of [null, '', '  ']) {
     assert.deepEqual(await startAlign(fixture), { status: 'ok' });
     assert.equal(fixture.helperCalls.length, 1);
     assert.equal('sourceStart' in fixture.helperCalls[0].payload.request.members[1], false);
+    // The resolver stages the baseline's resources, each read by the name the committed Session gives it.
+    assert.deepEqual(fixture.helperCalls[0].payload.resourceNames, { source: 'source.gbk' });
   });
 }
 

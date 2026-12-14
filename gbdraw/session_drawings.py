@@ -39,7 +39,7 @@ import json
 import re
 from typing import Any, Callable, Literal, Mapping, Sequence, TypeAlias, TypedDict, cast, get_args
 
-from gbdraw.api.record_planning import CLI_RECORD_KEY_PREFIX
+from gbdraw.api.record_planning import CLI_RECORD_KEY_PREFIX, cli_input_record_key
 from gbdraw.api.requests import EXPANDED_RECORD_KEY_SEPARATOR
 from gbdraw.exceptions import ValidationError
 from gbdraw.io.record_select import record_selector_number
@@ -323,6 +323,22 @@ def _drawing_view(project: Mapping[str, Any], drawing: Mapping[str, Any]) -> dic
         view["ui"][_INPUT_TYPE_FIELDS[mode]] = drawing_ui["inputType"]
     web_files = {**_mapping(project.get("webFiles")), **_mapping(drawing.get("webFiles"))}
     _with_key(view, "webFiles", web_files, False)
+    return view
+
+
+def drawing_names_view(data: Mapping[str, Any], drawing_id: str | None) -> Mapping[str, Any]:
+    """What names the files of the drawing ``drawing_id`` of the Session ``data``: a Session 51's one-drawing view of
+    that drawing (its project with its own Web files), or, for a drawing it does not hold, its project with the
+    project's ``webFiles`` only; a Session 31-50 or a one-drawing view is that drawing itself."""
+
+    drawings = data.get("drawings")
+    if not isinstance(drawings, list):
+        return data
+    for drawing in drawings:
+        if isinstance(drawing, Mapping) and drawing.get("id") == drawing_id:
+            return _drawing_view(data, drawing)
+    view = _only(data, PROJECT_FIELDS)
+    _with_key(view, "webFiles", _mapping(data.get("webFiles")), False)
     return view
 
 
@@ -821,6 +837,19 @@ def _mode_slice_defaults() -> ModeSliceDefaults:
     return cast(ModeSliceDefaults, json.loads(text))
 
 
+def saved_reset_type_colors(type_colors: Mapping[str, str], palette: str) -> tuple[Mapping[str, str], ...]:
+    """The type colors a reset rule of a Session drawn in ``type_colors`` with the palette ``palette`` may have
+    been written in (``gbdraw.legend.table.is_saved_reset_rule``): ``type_colors``, and ``type_colors`` with the
+    rows the palette held in the release that wrote such rules (``earlierPaletteRows``, OV-3259). The Web's twin is
+    ``savedResetTypeColors`` (gbdraw/web/js/services/specific-color-rules.js); both answer
+    tests/fixtures/saved_rule_captions.json (``rules``)."""
+
+    from gbdraw.io.colors import current_palette_name
+
+    earlier = _mode_slice_defaults()["earlierPaletteRows"]["palettes"].get(current_palette_name(palette or "default"))
+    return (type_colors,) if not earlier else (type_colors, {**type_colors, **earlier})
+
+
 def _normalized(row: ModeScopedSetting, value: object) -> object:
     """``value`` without the run-time identities the packaged rules name for ``row``."""
 
@@ -1024,7 +1053,7 @@ def _card_uids(files: Sequence[object], records: Sequence[object]) -> list[str]:
         bases.append(base if _CLI_RECORD_KEY.fullmatch(base) else "")
     if all(bases) and len(set(bases)) == len(bases):
         return bases
-    return ["record-1" if len(files) == 1 else f"source-{index + 1}" for index in range(len(files))]
+    return [cli_input_record_key(0) if len(files) == 1 else f"source-{index + 1}" for index in range(len(files))]
 
 
 def circular_sources_of_mode_scoped(data: Mapping[str, object]) -> dict[str, object]:
@@ -1288,6 +1317,7 @@ __all__ = [
     "checked_drawing_views",
     "describe_session_drawings_layout",
     "drawing_draft_config",
+    "drawing_names_view",
     "circular_sources_of_mode_scoped",
     "drawings_document_from_mode_scoped",
     "other_mode_fields",

@@ -18,6 +18,7 @@ import { recordTranslationsFor } from '../services/linear-record-layout.js';
 import { canonicalRecordReverseComplement, cropFormReverseComplement, linearCardCropForm } from '../services/record-display-model.js';
 /** @import { LinearSeq, WebState } from '../state.js' */
 /** @import { DrawingId } from '../services/drawing-view.js' */
+/** @import { GenerationPayload } from '../services/diagram-generation.js' */
 /**
  * The ports through which the drawer, the preview binder, the result watchers, the drawing switch and the drawing list
  * reach the Similarity alignment owner and its review (R13); the root assigns them from this owner.
@@ -48,6 +49,7 @@ import { cloneJsonData as cloneJson } from '../services/json-clone.js';
 import { SIMILARITY_ALIGNMENT_PLAN_SCHEMA } from '../contracts/schema.generated.js';
 import { ownEntry } from '../utils/own-entry.js';
 import { catalogNameIndex } from '../services/feature-catalog.js';
+import { committedResourceReadNameMap } from '../services/loaded-resource-names.js';
 
 /**
  * @import { FeatureCatalog } from '../services/feature-catalog.js'
@@ -153,6 +155,12 @@ const { computed, ref, watch } = window.Vue;
  * }} AlignmentHelperProjection The committed request a helper call places every candidate on (Python's
  *   `AlignmentHelperProjection`): `orientations` are the directions the projection geometry is drawn after (null:
  *   every record flipped); `geometry: false` asks for the decisions only, and the reply's projection is null.
+ * @typedef {{
+ *   request: AlignmentHelperRequest, projection: AlignmentHelperProjection,
+ *   resources: GenerationPayload['resources'], resourceNames: Readonly<Record<string, string>>
+ * }} AlignmentHelperPayload What a helper call sends: the request, its projection, and the resources of the
+ *   baseline's canonical Session the page stages, each read by the name `resourceNames` gives
+ *   (`committedResourceReadNameMap`).
  */
 
 /** @type {Set<string | null>} */
@@ -932,6 +940,14 @@ export const projectSimilarityAlignmentDirections = ({ resolution, intent, expec
  * @returns {AlignmentHelperProjection}
  */
 const decisionsOnlyProjection = (canonicalRequest) => ({ canonicalRequest, orientations: null, geometry: false });
+/**
+ * The resources of a baseline's canonical Session the resolver's Worker stages, with the name each is read by.
+ * @param {AlignmentBaseline['canonical']} canonical
+ */
+const stagedResourcesOf = (canonical) => ({
+  resources: canonical.resources,
+  resourceNames: committedResourceReadNameMap({ webFiles: canonical.webFiles, resources: canonical.resources })
+});
 
 /**
  * The fields of a helper reply.
@@ -1244,7 +1260,7 @@ const replacementTranslations = (state, recordKeys) => recordTranslationsFor(
  * @property {(args: Record<string, any>) => Record<string, any>} projectCommittedAlignment
  * @property {(run: AlignmentCandidateRun) => Promise<Record<string, any>>} runRecordAlignment
  * @property {(() => void) | null} [cancelRunAnalysis]
- * @property {(operation: string, payload: Record<string, any>) => Promise<Record<string, any>>} runHelperOperation
+ * @property {(operation: string, payload: AlignmentHelperPayload) => Promise<Record<string, any>>} runHelperOperation
  * @property {string} resolveOperation
  * @property {(() => SVGSVGElement | null) | null} [getCurrentSvg]
  * @property {((anchor: Record<string, any>) => any) | null} [previewCandidate]
@@ -1820,7 +1836,7 @@ export const createSimilarityAlignmentActions = ({
         projection: { canonicalRequest: /** @type {AlignmentBaseline} */ (activeBaseline).request,
           orientations: Object.fromEntries(
             request.records.map(record => [record.recordKey, baseReverseComplement(record)])) },
-        resources: /** @type {AlignmentBaseline} */ (activeBaseline).canonical.resources });
+        ...stagedResourcesOf(/** @type {AlignmentBaseline} */ (activeBaseline).canonical) });
       if (expectedActionId !== actionId) return { status: 'stale' };
       response = validateSimilarityAlignmentResolution(helper?.result, request);
       if (!artifactIsCurrent()) return rejectStaleDraft();
@@ -1937,7 +1953,7 @@ export const createSimilarityAlignmentActions = ({
       // An open draft (`activeRequest`, checked above) always has its baseline (see `applyPlan`).
       const helper = await runHelperOperation(resolveOperation, { request,
         projection: { canonicalRequest: /** @type {AlignmentBaseline} */ (activeBaseline).request, orientations },
-        resources: /** @type {AlignmentBaseline} */ (activeBaseline).canonical.resources });
+        ...stagedResourcesOf(/** @type {AlignmentBaseline} */ (activeBaseline).canonical) });
       if (expectedActionId !== actionId) return { status: 'stale' };
       const response = validateSimilarityAlignmentResolution(helper?.result, request);
       if (!artifactIsCurrent()) return rejectStaleDraft();
@@ -2116,7 +2132,7 @@ export const createSimilarityAlignmentActions = ({
           reference:plan.reference, request:current.request, choices:planChoices(plan)});
         const vector = Object.fromEntries(orientations.map(direction => [direction.recordKey,direction.reverseComplement]));
         const helper = await runHelperOperation(resolveOperation, {request,
-          projection:{canonicalRequest:current.request,orientations:vector},resources:current.canonical.resources});
+          projection:{canonicalRequest:current.request,orientations:vector},...stagedResourcesOf(current.canonical)});
         if (expectedActionId !== actionId) return {status:'stale'};
         translations = restoredAxisTranslations({ translations, vector,
           projection: validateSimilarityAlignmentResolution(helper?.result,request).projection });
@@ -2210,7 +2226,7 @@ export const createSimilarityAlignmentActions = ({
     activeBaseline = repairBaseline(baseline);
     try {
       const helper = await runHelperOperation(resolveOperation, { request: repairRequest,
-        projection:{canonicalRequest:activeBaseline.request, orientations:null}, resources:activeBaseline.canonical.resources });
+        projection:{canonicalRequest:activeBaseline.request, orientations:null}, ...stagedResourcesOf(activeBaseline.canonical) });
       if (expectedActionId !== actionId) return { status: 'stale' };
       response = validateSimilarityAlignmentResolution(helper?.result, repairRequest);
     } catch (cause) {
@@ -2274,7 +2290,7 @@ export const createSimilarityAlignmentActions = ({
       // reads no placement off the shown Result (one an older gbdraw drew has no record keys to read it by).
       const committed = baseline({ materializePlan: true, fromResult: false });
       const helper = await runHelperOperation(resolveOperation, { request,
-        projection: decisionsOnlyProjection(committed.request), resources: committed.canonical.resources });
+        projection: decisionsOnlyProjection(committed.request), ...stagedResourcesOf(committed.canonical) });
       if (expectedActionId !== actionId) return { status: 'stale' };
       validateSimilarityAlignmentCheck(helper?.result, request);
     } catch (_cause) {

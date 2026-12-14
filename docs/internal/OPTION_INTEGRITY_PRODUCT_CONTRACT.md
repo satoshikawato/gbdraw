@@ -6253,6 +6253,19 @@ Decision date: 2026-10-22
 - Acceptance contracts: `OIC-007`, `OIC-013`.
 - Owner and decision date: `satoshikawato`, `2026-08-28`.
 
+#### Revision #2193
+
+A Circular request's Linear comparisons, which no Circular drawing draws, are
+no imported committed comparison of a drawing. `PD-OI-2193` (concern
+`web.session.legacy-circular-linear-comparisons`) drops them at the Load of a
+Session 27-50 and lists them in one line of the Load confirmation dialog of
+`PD-OI-099`, so they are not converted to no comparison silently, and no
+Linear drawing shows a `DECISION_REQUIRED` state for them. A Session 51 drops
+them with no line, as the rule of `PD-OI-099` for settings only the other
+diagram type uses already says. The outcome of this record and `OIC-007` and
+`OIC-013` are otherwise unchanged. The approval is quoted in the Revision
+#2193 entry of `PD-OI-2193`.
+
 ### PD-OI-009: GUI-unmanaged configuration overrides
 
 - Concern key: `diagram-generation.gui-unmanaged-config-overrides`
@@ -6760,17 +6773,26 @@ Scenario revision `5` narrows the `customLayoutRule` below in the same way: a Fi
 ### PD-OI-019: Fresh Web multi-record layout defaults
 
 - Concern key: `diagram-generation.web-multi-record-layout-defaults`
-- Scenario revision: `2`
-- Supersedes: `PD-OI-019`, scenario revision `1` (Revision 3 entry above).
-  Scenario revision `2` adds One circle to the Circular record layouts and
-  keeps the defaults; every scenario revision `1` term that its receipt does
-  not name stays in force. Scenario revision `1` superseded none.
+- Scenario revision: `3`
+- Supersedes: `PD-OI-019`, scenario revision `2` (Revision 145 entry above),
+  only in the terms its receipt names: Generate and the command no longer
+  refuse a One circle figure with region tracks, depth tracks, or
+  conservation rings; they draw it without them and name each (its
+  Revision #2210 entry below). Scenario revision `2` superseded scenario
+  revision `1` (Revision 3 entry above): it adds One circle to the Circular
+  record layouts and keeps the defaults; every scenario revision `1` term
+  that its receipt does not name stays in force. Scenario revision `1`
+  superseded none.
 - Status: `ACCEPTED`
-- Selected outcome: `A WEB-ONE-CIRCLE-CHOICE` (scenario revision `2`;
-  scenario revision `1` named no outcome)
+- Selected outcome: `A2 ONE-CIRCLE-ADDS-OFF-KEEP` (scenario revision `3`);
+  `A WEB-ONE-CIRCLE-CHOICE` (scenario revision `2`); scenario revision `1`
+  named no outcome
 - Normative outcome: the scenario revision `1` outcome below, read together
   with exactly the complete approved scenario revision `2`
-  `PRODUCT_DECISION` receipt and its nine-field JSON representation below.
+  `PRODUCT_DECISION` receipt and its nine-field JSON representation below,
+  and then with exactly the complete approved scenario revision `3`
+  `PRODUCT_DECISION` receipt below, which replaces the scenario revision `2`
+  terms it names and keeps the others.
 - Normative outcome (scenario revision `1`): In a fresh Web document and after Reset Settings, Linear
   defaults to Arrange in rows, grouping records from each source file into the
   same row while retaining independent per-record placement controls. Circular
@@ -6803,6 +6825,13 @@ Scenario revision `5` narrows the `customLayoutRule` below in the same way: a Fi
   no runtime acceptance evidence.
 - Receipt SHA-256 (scenario revision `2`; UTF-8, excluding the final
   newline): `ffb03c45c15512a16b9aab8e151f0afc98f61cae441cae12ff91f9876a0ab05b`.
+- Decision source (scenario revision `3`): the Product Decision Owner's
+  approval of `2026-12-11`, described in its Revision #2210 entry below.
+  The scenario revision `3` receipt below reproduces the approved text byte
+  for byte. The runtime that implements it merges with it (static Product
+  Contract co-change).
+- Receipt SHA-256 (scenario revision `3`; UTF-8, excluding the final
+  newline): `f7d1902859a8f5586fa3f91fbfb9698477a27ce417bfd7568352858a10da036e`.
 
 ```text
 PRODUCT_DECISION
@@ -6838,6 +6867,71 @@ Decision date: 2026-11-10
 }
 ```
 
+```text
+PRODUCT_DECISION
+Concern: diagram-generation.web-multi-record-layout-defaults（Web で複数の record を 1 つの図に描くときの配置）
+Scenario revision: 3
+Choice: A2 ONE-CIRCLE-ADDS-OFF-KEEP
+  - One circle の drawing では、region のトラック、Depth のトラック、conservation ring を新しく加える操作を、押す前に止める。止めるのは、Region Annotations の "Add annotation set"、"Import TSV"、set の複製、"Coordinates" と "Selected features" による行の追加、Select region の "Add to annotation set"、Sequence search の "Search"、Depth TSV の読み込み（"Add Depth TSV series" と "Per-record Depth TSV" を含む）と "Show Depth"、Pairwise Comparisons の比較ファイル（BLAST の結果と、LOSAT で比べる配列）の読み込みと "Run LOSAT"、"Show Comparison Rings"。止めた操作のそばに、コマンドと同じ文（"Region tracks are not drawn when several records share one circle." など）と、One circle を外すと加えられることを示す。止めたチェックボックスの値はそのまま残る。
+  - One circle にする前から drawing にある region の set、Depth TSV、比較は、消さず、変えず、One circle の間は描かない。Generate は断らず、それらを除いた One circle の図を描き、Result の上に、描かなかった set とファイルの名前と、One circle を外すとまた描くことを示す。Region Annotations、Depth TSV tracks、Pairwise Comparisons の節にも同じことを示す。One circle の間も、今ある set の行の編集と削除、set の削除、Depth TSV と比較の取り除きはできる。比較の計算（BLAST の結果の読み込みと LOSAT の実行）は One circle の間は行わない。One circle を外すと、次の Generate でそれらをまた描く。
+  - One circle にする前に始めた Sequence search が One circle の間に終わったときは、その hit の set を加え、ほかの set と同じく One circle の間は描かない。
+  - コマンドラインと Python も同じ規則にする。One circle の図に region の表、Depth、比較を指定しても断らず、それらを除いて描き、除いたものごとに今の断りと同じ文の WARNING を 1 行書く。Session の読み込みと描き直しも同じ。Run info のコマンドは drawing の設定のまま示す。
+  - 新しい英語の文は英語で加え、ほかの言語へは翻訳の一括作業で訳す。
+  - ここに書いていない revision 2 の内容は変えない。
+Rationale: 今の dev では、One circle の drawing でも region の set、Depth TSV、比較を加えられ、加えたあとで Live edit と Generate が断る。断りの文は、どの set やファイルが原因かを示さない。加えても描けない操作は押す前に止め、理由と次にできることを示す。One circle は Hide GC Skew を On にし、外すと元に戻す配置なので、ほかの配置のために持っている入力も同じく残して描かないほうが、配置を試すたびに入力を消したり Generate を断られたりせずに済む。
+Must preserve: revision 2 の Must preserve のすべて（新しい文書と Reset Settings の既定、record ごとの別の図と Multi-Record Canvas を選べること、描かない record の数を図に示すこと、保存した配置の選択を読み込みで優先すること、比較の範囲（PD-OI-018）、drawing の複製がすべての設定を写すこと（PD-OI-090）、Generate が断られても直前の Result、request、draft、History が残ること（PD-OI-016））。One circle でない図で region のトラック、Depth のトラック、conservation ring を描くこと。One circle を選ぶことと外すことが、それぞれ 1 回の Undo で戻る 1 つの操作であること。
+May retire: One circle で region のトラック、Depth のトラック、conservation ring を指定した図を Generate とコマンドが断ること（revision 2）。One circle の間に region の set、Depth TSV、比較を新しく加えられること。
+Accepted residual risk: 保存した PNG、PDF、SVG には、描かなかったものの知らせは入らない（知らせは Web の Result の上とコマンドの WARNING だけ）。One circle の図に region のトラック、Depth のトラック、conservation ring を描くことは、Web でもコマンドでもできないまま。
+Owner: satoshikawato
+Decision date: 2026-12-11
+```
+
+#### Revision #2210
+
+`PD-OI-019` gains scenario revision `3` (concern
+`diagram-generation.web-multi-record-layout-defaults`; the outcome
+`A2 ONE-CIRCLE-ADDS-OFF-KEEP`). On a One circle drawing the Web turns off,
+before they are pressed, the operations that add a region track, a depth
+track, or a conservation ring, and shows beside each the command's sentence
+and that turning off One circle allows the add. Region annotation sets,
+Depth TSV tracks, and comparisons the drawing held before One circle are
+kept unchanged and not drawn while One circle is on; they can still be
+edited and removed. Generate no longer refuses: it draws the One circle
+figure without them and names, above the Result and in the Region
+Annotations, Depth TSV tracks, and Pairwise Comparisons sections, the sets
+and files it did not draw, saying that they are drawn again when One circle
+is off. No comparison is computed while One circle is on. The command line,
+Python, and Session replay follow the same rule: they draw without the
+region tables, depth, and comparisons and write one WARNING per input with
+the sentence of the former refusal; Run info shows the drawing's command as
+set. This replaces the scenario revision `2` term that Generate refuses
+them with the command's text, and its accepted residual risk that such a
+figure cannot be generated; every other scenario revision `2` term stays in
+force.
+
+- On `2026-12-11` the session of the campaign `euk-feasibility-20261108`
+  asked the Product Decision Owner the question OV-4086 (「One circle の図に
+  region・Depth・conservation を加えられてしまう件」), with the options A1, A2,
+  B, C, and D and the complete text of each receipt. Option A2 was
+  described as 「加える前に止める。今あるものは残して描かず、Generate は描いて知らせる」.
+- On `2026-12-11` (`DECISIONS.md` `D-93`) the Owner replied
+  「Q-A=A2 受領文A2=承認」. The shown receipt's last line was the placeholder
+  `Decision date: <approval date>`. The serialized receipt fills it with the
+  date of the approval, `2026-12-11`, and changes nothing else (shown text
+  SHA-256, UTF-8, excluding the final newline:
+  `50f94565dc509e6a96f613e058ba3c29550b3aa89f1a4617cf0ee9249d1fd1ed`).
+- The receipt above reproduces the approved text byte for byte, without
+  translation or additional terms. New receipt SHA-256: `PD-OI-019`
+  scenario revision `3`
+  `f7d1902859a8f5586fa3f91fbfb9698477a27ce417bfd7568352858a10da036e`.
+- Retired, as the receipt's May retire field names: Generate and the
+  command refusing a One circle figure with region tracks, depth tracks, or
+  conservation rings (scenario revision `2`), and adding region annotation
+  sets, Depth TSV tracks, and comparisons while One circle is on.
+- No other record is amended or retired.
+- This change is a static Product Contract co-change: the runtime, tests,
+  documentation, and changelog that implement it are in the same pull
+  request, and the Review is `REQUIRED`.
 
 ### PD-OI-020: LOSAT total-thread allocation and control agreement
 
@@ -8871,8 +8965,13 @@ Decision date: 2026-10-18
 ### PD-OI-061: Legend rename collisions for every entry
 
 - Concern key: `web.legend.rename-collision`
-- Scenario revision: `5`
-- Supersedes: `PD-OI-061`, scenario revision `4`. Scenario revision `5`
+- Scenario revision: `6`
+- Supersedes: `PD-OI-061`, scenario revision `5`. Scenario revision `6`
+  keeps every outcome of scenario revision `5` and the conditions of
+  **Merge**, makes **Keep both** onto a row of the same swatch that cannot be
+  merged one Legend item, and adds a **Rename** choice to the Legend Name
+  Conflict dialog; its Revision #2234 entry below says what changes. Scenario
+  revision `5`
   keeps the outcome `B / MERGE-SAME-FEATURE-TYPE-ONLY`, the choices, and the
   conditions of **Merge**, and retires the naming in which the original row
   keeps its name without a number and only the renamed row gets a numbered
@@ -8888,12 +8987,19 @@ Decision date: 2026-10-18
 - Status: `ACCEPTED`
 - Selected outcomes: `B / MERGE-SAME-FEATURE-TYPE-ONLY` (scenario revision
   `2`, and scenario revision `4` with the names of color rules and the
-  popup's list), the label change of scenario revision `3`, and the naming of
-  **Keep both** of scenario revision `5`; the receipts of scenario revisions
-  `3` and `5` name no choice code
-- Normative outcome: exactly the four approved `PRODUCT_DECISION` receipts
+  popup's list), the label change of scenario revision `3`, the naming of
+  **Keep both** of scenario revision `5`, and the one Legend item of **Keep
+  both** for rows in one swatch with the **Rename** choice of scenario
+  revision `6`; the receipts of scenario revisions `3`, `5`, and `6` name no
+  choice code
+- Normative outcome: exactly the five approved `PRODUCT_DECISION` receipts
   and their nine-field JSON representations below, read together, and the
   Owner's Replies 4, 5, and 6 of the Revision 49 entry with their questions.
+  Where the scenario-6 receipt differs from an earlier receipt, the
+  scenario-6 receipt governs: **Keep both** onto a row that cannot be merged
+  and has the same swatch (fill and line) gives one Legend item, the dialog
+  says so before the choice, and every Legend Name Conflict dialog offers
+  **Rename** with another name.
   Where the scenario-5 receipt differs from an earlier receipt, the
   scenario-5 receipt governs: **Keep both** keeps the typed name, and every
   row of that name is numbered in legend order. Where the scenario-4 receipt
@@ -8933,6 +9039,14 @@ Decision date: 2026-10-18
   acceptance evidence.
 - Receipt SHA-256 (scenario revision `5`; UTF-8, excluding the final newline):
   `fe82de9744104885fea0d9f44209565f879373c6b9462ae6f44df99f06247f63`.
+- Decision source (scenario revision `6`): the Owner replies of `2026-12-13`
+  quoted verbatim in its Revision #2234 entry below. The fifth receipt and JSON
+  below reproduce all nine supplied fields without translation or additional
+  terms. The runtime, tests, and documentation that implement it merge with
+  it (static Product Contract co-change); this record supplies no runtime
+  acceptance evidence.
+- Receipt SHA-256 (scenario revision `6`; UTF-8, excluding the final newline):
+  `1d3e232cb5f710361c975a63feb54cb033668822b2ecc509575e440bb76d5ad2`.
 - Acceptance contracts: `OIC-006`. These obligations and the complete
   selected outcome are jointly required; their citation does not claim
   completed dependent-runtime checks.
@@ -9050,6 +9164,85 @@ Decision date: 2026-10-13
   "decisionDate": "2026-10-13"
 }
 ```
+
+Scenario revision `6` receipt, confirmed by `satoshikawato` on `2026-12-13`:
+
+```text
+PRODUCT_DECISION
+Concern: web.legend.rename-collision
+Scenario revision: 6
+Choice: 名前を入力して既存の名前に変えたとき、変えた行と衝突先が Merge できない組み合わせ（別の feature type など）でも、見本（塗りと線）が同じなら、Keep both で 1 つの凡例項目になる（PD-OI-095）。ダイアログは選ぶ前にそれを示す（説明 "<name>" already exists in the same color, so <衝突先の名前> and <変えた行の名前> will be listed as one Legend item, "<Keep both で付く名前>".、ボタン Keep both: name it "<Keep both で付く名前>" (one Legend item)）。Keep both で付く名前はふつう <name> で、<name> の行がほかの見本にもあって番号付きで示されるときは、その番号付きの名前（"tRNA (1)" など）になる。衝突先が削除した凡例項目でも、見本が同じならダイアログは同じことを示し、Keep both はその項目を元に戻して 1 つの凡例項目にする。その項目の色をあとで変えると、両方の feature type の色が変わる。Legend Name Conflict ダイアログには、どの衝突でも、別の名前を入力する欄（Another name、入力した名前が入っている）と Rename ボタンを加える。Rename はその名前で同じ rename をやり直し、その名前も衝突するときは、同じダイアログでその衝突を示す。選択肢は Merge / Keep both / Rename / Cancel で、Merge の条件は変えない。
+Rationale: Keep both の結果を「同じ名前で見本が同じ行は 1 つにまとめる」規則（PD-OI-095）にそろえ、ダイアログが示す結果と描かれる凡例を一致させる。1 つにまとめたくないときは、ダイアログからそのまま別の名前を付けられる。
+Must preserve: scenario revision 5 の内容すべて（見本が違う行の番号付けを含む）。Merge は同じ track の同じ feature type の項目どうしだけ。Rename も 1 回の Undo で戻ること（Cancel は何も変えない）、Redo、Generate と Session での保持。
+May retire: Merge できない組み合わせで見本が同じ行に Keep both を選んだとき、ダイアログが "cannot be merged" と示したまま 1 つの凡例項目に描く動作。scenario revision 2 の「別のものを 1 つの凡例項目にまとめない」と「別の feature type の項目に同じ名前を付けたいときは Suffix の付いた名前になる」を、見本が同じ行に使うこと。
+Accepted residual risk: 別の feature type の行に同じ名前と同じ色を付けると 1 つの凡例項目になり、凡例からは 2 つの type を区別できない（区別するときは色を変えるか、Rename で別の名前を付ける）。
+Owner: satoshikawato
+Decision date: 2026-12-13
+```
+
+```json
+{
+  "concern": "web.legend.rename-collision",
+  "scenarioRevision": 6,
+  "choice": "名前を入力して既存の名前に変えたとき、変えた行と衝突先が Merge できない組み合わせ（別の feature type など）でも、見本（塗りと線）が同じなら、Keep both で 1 つの凡例項目になる（PD-OI-095）。ダイアログは選ぶ前にそれを示す（説明 \"<name>\" already exists in the same color, so <衝突先の名前> and <変えた行の名前> will be listed as one Legend item, \"<Keep both で付く名前>\".、ボタン Keep both: name it \"<Keep both で付く名前>\" (one Legend item)）。Keep both で付く名前はふつう <name> で、<name> の行がほかの見本にもあって番号付きで示されるときは、その番号付きの名前（\"tRNA (1)\" など）になる。衝突先が削除した凡例項目でも、見本が同じならダイアログは同じことを示し、Keep both はその項目を元に戻して 1 つの凡例項目にする。その項目の色をあとで変えると、両方の feature type の色が変わる。Legend Name Conflict ダイアログには、どの衝突でも、別の名前を入力する欄（Another name、入力した名前が入っている）と Rename ボタンを加える。Rename はその名前で同じ rename をやり直し、その名前も衝突するときは、同じダイアログでその衝突を示す。選択肢は Merge / Keep both / Rename / Cancel で、Merge の条件は変えない。",
+  "rationale": "Keep both の結果を「同じ名前で見本が同じ行は 1 つにまとめる」規則（PD-OI-095）にそろえ、ダイアログが示す結果と描かれる凡例を一致させる。1 つにまとめたくないときは、ダイアログからそのまま別の名前を付けられる。",
+  "mustPreserve": "scenario revision 5 の内容すべて（見本が違う行の番号付けを含む）。Merge は同じ track の同じ feature type の項目どうしだけ。Rename も 1 回の Undo で戻ること（Cancel は何も変えない）、Redo、Generate と Session での保持。",
+  "mayRetire": "Merge できない組み合わせで見本が同じ行に Keep both を選んだとき、ダイアログが \"cannot be merged\" と示したまま 1 つの凡例項目に描く動作。scenario revision 2 の「別のものを 1 つの凡例項目にまとめない」と「別の feature type の項目に同じ名前を付けたいときは Suffix の付いた名前になる」を、見本が同じ行に使うこと。",
+  "acceptedResidualRisk": "別の feature type の行に同じ名前と同じ色を付けると 1 つの凡例項目になり、凡例からは 2 つの type を区別できない（区別するときは色を変えるか、Rename で別の名前を付ける）。",
+  "owner": "satoshikawato",
+  "decisionDate": "2026-12-13"
+}
+```
+
+#### Revision #2234
+
+`PD-OI-061` gains scenario revision `6` (concern
+`web.legend.rename-collision`). A row can be renamed onto the name of a row
+it cannot be merged with: a row of another feature type, a rule of another
+type, or a deleted Legend item. When the two rows have the same swatch (fill
+and line), **Keep both** now gives one Legend item, as `PD-OI-095` lists rows
+of one name and one swatch, and the Legend Name Conflict dialog says so before
+the choice, in its sentence and on the **Keep both** button. Until now the
+dialog said that the two cannot be merged and named two numbered rows, while
+the Legend listed one item. Every Legend Name Conflict dialog also gains a
+field **Another name** and a **Rename** button, which runs the same rename
+again with the name in the field. The conditions of **Merge**, the numbered
+names of rows in different swatches, and the other outcomes of scenario
+revisions `2` to `5` stay. The entry comes from the Product Decision Owner
+`satoshikawato`'s replies of `2026-12-13` in Claude Code sessions of the
+campaign `figure-size-1427` (`DECISIONS.md` `D-414` and `D-425`; bug
+`OV-4210`):
+
+- `12:22 JST`. A question batch asked, as Q7,
+  「別の種類の凡例項目（rRNA と tRNA など）を、同じ色・同じ名前にしたときの扱い（OV-4210）」
+  and offered three outcomes. A:
+  「1 行にまとめ、ダイアログもそう書く（ボタン「Keep both: name it "tRNA" (one Legend item)」）。その後この行の色を変えると tRNA と rRNA の両方が変わります。Python・CLI の結果は今のままで、変わるのは Web のダイアログだけ。PD-OI-061 に「同じ色のとき」の例外ができ、文言 1 つ分の翻訳が要ります。」
+  B:
+  「「tRNA (1)」「tRNA (2)」の 2 行に分ける。今のダイアログの文言どおりですが、同じ見た目の行が 2 つ並び、見る人には区別できません。Python の行の決め方を作り直す大きな作業になります。」
+  C:
+  「受け付けない（理由を書き、Cancel だけを出す）。今できる操作ができなくなります。」
+  The Owner replied 「Q7=Aというか、リネームする選択肢を設けて。」 ("A, or
+  rather: provide a choice to rename"). It selects outcome A and adds the
+  **Rename** choice.
+- `17:09 JST`. The session showed the complete receipt above as 「受領文1b」,
+  with its three differences from a text shown at `14:57 JST` marked. The
+  Owner replied 「受領文1b=承認」 ("receipt 1b: approved"). An earlier reply
+  of the same day, 「受領文1=承認」, approved the `14:57 JST` text; that text
+  was corrected before any serialization (the name **Keep both** gives is the
+  numbered name when the target is shown numbered, and a deleted target in the
+  same swatch is covered) and is not part of this contract.
+- New receipt SHA-256: `PD-OI-061` scenario revision `6`
+  `1d3e232cb5f710361c975a63feb54cb033668822b2ecc509575e440bb76d5ad2`.
+- `PD-OI-061` scenario revision `6` supersedes scenario revision `5` only as
+  its May retire says: for rows of the same swatch, the dialog's "cannot be
+  merged" sentence over a Legend that lists one item, and the two scenario-2
+  statements that receipt quotes. The receipts of scenario revisions `2` to
+  `5` stay in this record. No other record is amended or retired; `PD-OI-095`
+  keeps its text.
+- The runtime, tests, and documentation that implement this outcome merge
+  with it, by the static Product Contract co-change route
+  (`docs/internal/NORMS_INDEX.md` is regenerated). This record supplies no
+  runtime acceptance evidence. The Review is `REQUIRED`.
 
 ### PD-OI-062: Batch live edits projected on Result mount
 
@@ -12353,6 +12546,52 @@ today are drawn as before. It comes from the Product Decision Owner
   documentation that implement it are in the same pull request, and the
   Review is `REQUIRED`.
 
+#### Revision #2208
+
+This confirmation fixes the unit word that `PD-OI-097` and every other label
+fit surface use for a size the user sets: a font size or a stroke width is in
+SVG px, and every warning, error, Web notice and fix dialog, command help
+line and document says "px" for it. The numbers do not change, the sentence
+forms and every other word do not change, and the figures do not change. It
+comes from the Product Decision Owner `satoshikawato`'s reply in the Claude
+Code conversation `gbdraw-work` to the campaign `euk-feasibility-20261108`
+(`DECISIONS.md` `D-95`, bug `OV-4125`).
+
+- D-95 (`2026-12-12`). The question page asked, for the bug `OV-4125`, whether
+  the font sizes and stroke widths that the messages, help and Web text
+  called "pt" are said in "px", with the options A to D; the selected option is
+  A (UNIT-WORD-PX). The Owner typed 「euk-feasibility-20261108 Q-C=A 確認文=承認」
+  (`2026-12-12`, 00:08 JST), approving the confirmation text below as shown.
+  The shown text's last line was the placeholder
+  `Decision date: <approval date>`. The serialized confirmation fills it with
+  the date of the approval, `2026-12-12`, and changes nothing else (shown text
+  SHA-256 `c4f24ecd72fdb3a625ece8f9bd361cedeabca35ab5631f422db0abb605bdeea7`).
+
+```text
+OWNER_CONFIRMATION
+Concern: product.circular-outer-label-fit（PD-OI-097）と、文字の大きさと線の太さを取るすべての option の単位の言い方
+Choice: A UNIT-WORD-PX
+  - 文字の大きさと線の太さを取る option（--label_font_size、--definition_font_size、--tick_label_font_size、--legend_font_size、各 stroke width、Web の Default font size と Label Font Size など）の数は、SVG の px である。数は変えない。
+  - 警告、エラー、Web の通知と修正の画面、コマンドの help、docs は、その数の単位を "px" と言う。単位の言い方だけを変える。文の形（例：「<種類> do not fit at <大きさ> px (<内訳>).」）と、ほかの語は変えない。
+  - PD-OI-097 の受領文と Reply 48 にある "pt" は、option の数の単位として書かれたものであり、px と読む。受領文は変えない。Reply 48 は、答えられたとおりの引用を残す。
+  - PDF のページの大きさの pt（PD-OI-113 の 14,400 pt）と、PD-OI-072 の 1 px = 0.75 pt は変えない。
+Owner: satoshikawato
+Decision date: 2026-12-12
+```
+
+- Confirmation SHA-256 (UTF-8, excluding the final newline):
+  `c590a0cf1acf3965506884d253813cdffdb5d266a25f88a0eefc50194f17b905`.
+- This is an Owner confirmation, not a receipt: no scenario revision is
+  added. The `PD-OI-097` receipt texts, and Reply 48 of the Revision 69 entry,
+  are unchanged and stay quoted as they were approved; their "pt" for the size
+  of an option's number is read as px, as the third line of the confirmation
+  says. The page size in pt (`PD-OI-113`) and 1 px = 0.75 pt (`PD-OI-072`) are
+  unchanged.
+- No other record is amended or retired.
+- This change is a static Product Contract co-change: the runtime, tests, and
+  documentation that implement it are in the same pull request, and the Review
+  is `REQUIRED`.
+
 ### PD-OI-098: Font of the diagram text
 
 - Concern key: `diagram-generation.diagram-font`
@@ -12489,6 +12728,20 @@ Decision date: 2026-10-14
   "decisionDate": "2026-10-14"
 }
 ```
+
+#### Revision #2193
+
+For a Session 27-50, two terms of the receipt above follow `PD-OI-2193`
+(concern `web.session.legacy-circular-linear-comparisons`). The 〔出さないもの〕
+rule that dropping a setting only the other diagram type uses shows no dialog
+no longer covers the Linear comparisons of a Circular request: Load drops them
+and lists them in one line of this dialog ("Comparisons: the saved Circular diagram holds Linear comparison data (renderRequest.comparisons), which a Circular diagram does not draw; it was dropped."). The 〔今までの知らせ〕
+sentence that the Linear Comparisons card's frame still shows after Load no
+longer covers that data, which no drawing holds after Load. The line is new
+for Sessions 46-50, whose Load dropped the data with no line; Sessions 27-44
+showed the frame instead. A Session 51 is unchanged. The receipt above keeps
+its text and its SHA-256; its other terms and `OIC-031` are unchanged. The
+approval is quoted in the Revision #2193 entry of `PD-OI-2193`.
 
 ### PD-OI-100: Rich Feature Popup outside Undo
 
@@ -15094,6 +15347,32 @@ Decision date: 2026-11-10
 }
 ```
 
+#### Revision #2194
+
+`PD-OI-2194` (concern `diagram-generation.feature-density-empty-track`)
+adds to each track of the Feature density section the checkbox "Leave out
+when no feature matches" (the track's `empty` field: `omit` when on, `draw`
+when off). The list of fields in this record's Choice reads with that
+checkbox added; every other term of this record stays, and none is retired.
+The approval is quoted in the Revision #2194 entry of `PD-OI-2194`.
+
+#### Revision #2203
+
+`PD-OI-2203` (concern `web.track-stack.rebuild-untouched-stack`) retires one
+part of the fourth item of this record's Choice. With Use custom stack Off,
+that item treated a track stack that a Session saved as saved even when
+nobody had changed a row: Add and Duplicate put the track's row into it, and
+turning Use custom stack On did not rebuild it. Now only whether the user
+touched the track stack decides, as the receipt of `PD-OI-2203` defines it.
+With Use custom stack Off, Add and Duplicate put no row into an untouched
+track stack, and turning Use custom stack On rebuilds it from the simple
+settings with a row for every track; this holds for a track stack loaded
+from a Session too, except one saved by a Web before #2144, as the Accepted
+residual risk of `PD-OI-2203` says. A track stack the user touched is used
+as it is, as before. This record's Accepted residual risk stays, every
+other term of this record stays, and nothing else is retired. The approval
+is quoted in the Revision #2203 entry of `PD-OI-2203`.
+
 ### PD-OI-127: Session file container
 
 - Concern key: `session.file-container`
@@ -15288,6 +15567,17 @@ Owner `satoshikawato`'s replies to the campaign `ci-review-20261110/D`
   that implement it are in the same pull request, and the Review is
   `REQUIRED`.
 
+#### Revision #2201
+
+`PD-OI-2201` (concern `styles.specific-color-type-color-value`) narrows the
+preservation term 「Session の形式」 of this record: the color value that
+Reset fill color writes now follows that decision (the value `palette`
+instead of the palette color's hex with the name `other <type>s`), and the
+Session version number does not change. The dialog's choices and their
+results, the counting by the feature's Legend row, and one History step per
+choice stay as this record says. The approval is quoted in the Revision #2201
+entry of `PD-OI-2201`. No other part of this record is amended.
+
 ### PD-OI-2173: Record captions that would overlap in a Linear row
 
 - Concern key: `diagram-generation.linear-row-record-captions`
@@ -15370,6 +15660,428 @@ Decision Owner `satoshikawato`'s replies to the campaign
   Choice and two preservation terms of `PD-OI-122`, as the Revision #2173
   entry of that record says. No other
   record is amended or retired.
+- This change is a static Product Contract co-change: the runtime and tests
+  that implement it are in the same pull request, and the Review is
+  `REQUIRED`.
+
+### PD-OI-2193: Load drops a Session 27-50 Circular request's Linear comparisons with one dialog line
+
+- Concern key: `web.session.legacy-circular-linear-comparisons`
+- Scenario revision: `1`
+- Supersedes: none. It narrows two terms of `PD-OI-099` (its 〔出さないもの〕
+  rule for settings only the other diagram type uses, and its 〔今までの知らせ〕
+  sentence on the Linear Comparisons card's frame) for Sessions 27-50, as its
+  receipt's May retire says, and says how `PD-OI-008` reads for that data; the
+  Revision #2193 entries of those records record this.
+- Status: `ACCEPTED`
+- Selected outcome: `A / DROP-AT-LOAD-WITH-DIALOG-LINE`
+- Normative outcome: exactly the complete approved `PRODUCT_DECISION` receipt
+  and its nine-field JSON representation below.
+- Decision source: its Revision #2193 entry below. The receipt and JSON below
+  reproduce all nine fields of the approved receipt without translation or
+  additional terms. The runtime that implements it merges with it (static
+  Product Contract co-change); this record supplies no runtime acceptance
+  evidence.
+- Receipt SHA-256 (UTF-8, excluding the final newline):
+  `e460fd4555a32bcad7fad66bef757d8ce28a63edd4cf75a5bacc3af150ecf6a9`.
+
+```text
+PRODUCT_DECISION
+Concern: web.session.legacy-circular-linear-comparisons
+Scenario revision: 1
+Choice: A / DROP-AT-LOAD-WITH-DIALOG-LINE
+Rationale: Session 27〜50 の Circular 図の保存された request に、Linear 図の比較データが入っていることがある。Circular 図はそれを描かない。今の Web は、Session 27〜44 では読み込んだ後に Linear の Comparisons 欄に Replace / Clear の枠を出すが、どちらを選んでも Save Session で何も聞かずに捨て、次に読み込むと何も出ない。Session 46〜50 では知らせずに捨てる。Session 51 と同じく読み込むときに捨て、読み込む前の dialog に 1 行で知らせると、Session 27〜51 が 1 つの規則になり、捨てたことを 1 回だけ知らせられる。
+Must preserve: Session 51 の Circular 図の request にある Linear 図の比較データは、今までどおり知らせずに捨てる。Circular 図の request にある conservation ring は、今までどおり Circular 図が持つ。Linear 図の request にある比較の扱い（Linear の Comparisons 欄の、保存された比較を読み取り専用で残した、または決定が要るという枠と、その選ぶ操作）は変えない。Circular 図のほかの設定、Result、入力ファイルは今までどおり読み込む。dialog のほかの行、[Load] と [Cancel] の動作、読み込む前の「Replace the current work?」の確認は変えない。ファイル自体は変えない。
+May retire: Session 27〜44 を読み込んだ後、Linear の Comparisons 欄に「A Circular session contains unsupported Linear comparison data.」と Replace / Clear の枠を出す動作。Session 46〜50 で、このデータを dialog に示さずに捨てる動作。web.session.load-repair-confirmation の receipt の〔出さないもの〕にある、もう一方の図の型（Circular か Linear）だけで使う設定を捨てるだけのときは dialog を出さない、という規則のうち、Session 27〜50 の Circular 図の request にある Linear 図の比較データ。同じ receipt の〔今までの知らせ〕にある、Linear の Comparisons 欄の枠を今までどおり読み込んだ後に出す、という規則のうち、このデータについて出していた枠。
+Accepted residual risk: 捨てた比較データは、読み込んだ後のどの図にも残らず、Save Session で保存したファイルにも書かれない（元のファイルには残る）。Session 46〜50 では、今まで dialog を出さずに読み込めたファイルでも、この 1 行のある dialog が出る。dialog の行は、ファイルの中の場所（renderRequest.comparisons など）をそのまま示す。この行は、次のリリースの前の翻訳の作業までは、英語以外の表示でも英語で出る。
+Owner: satoshikawato
+Decision date: 2026-11-19
+```
+
+```json
+{
+  "concern": "web.session.legacy-circular-linear-comparisons",
+  "scenarioRevision": 1,
+  "choice": "A / DROP-AT-LOAD-WITH-DIALOG-LINE",
+  "rationale": "Session 27〜50 の Circular 図の保存された request に、Linear 図の比較データが入っていることがある。Circular 図はそれを描かない。今の Web は、Session 27〜44 では読み込んだ後に Linear の Comparisons 欄に Replace / Clear の枠を出すが、どちらを選んでも Save Session で何も聞かずに捨て、次に読み込むと何も出ない。Session 46〜50 では知らせずに捨てる。Session 51 と同じく読み込むときに捨て、読み込む前の dialog に 1 行で知らせると、Session 27〜51 が 1 つの規則になり、捨てたことを 1 回だけ知らせられる。",
+  "mustPreserve": "Session 51 の Circular 図の request にある Linear 図の比較データは、今までどおり知らせずに捨てる。Circular 図の request にある conservation ring は、今までどおり Circular 図が持つ。Linear 図の request にある比較の扱い（Linear の Comparisons 欄の、保存された比較を読み取り専用で残した、または決定が要るという枠と、その選ぶ操作）は変えない。Circular 図のほかの設定、Result、入力ファイルは今までどおり読み込む。dialog のほかの行、[Load] と [Cancel] の動作、読み込む前の「Replace the current work?」の確認は変えない。ファイル自体は変えない。",
+  "mayRetire": "Session 27〜44 を読み込んだ後、Linear の Comparisons 欄に「A Circular session contains unsupported Linear comparison data.」と Replace / Clear の枠を出す動作。Session 46〜50 で、このデータを dialog に示さずに捨てる動作。web.session.load-repair-confirmation の receipt の〔出さないもの〕にある、もう一方の図の型（Circular か Linear）だけで使う設定を捨てるだけのときは dialog を出さない、という規則のうち、Session 27〜50 の Circular 図の request にある Linear 図の比較データ。同じ receipt の〔今までの知らせ〕にある、Linear の Comparisons 欄の枠を今までどおり読み込んだ後に出す、という規則のうち、このデータについて出していた枠。",
+  "acceptedResidualRisk": "捨てた比較データは、読み込んだ後のどの図にも残らず、Save Session で保存したファイルにも書かれない（元のファイルには残る）。Session 46〜50 では、今まで dialog を出さずに読み込めたファイルでも、この 1 行のある dialog が出る。dialog の行は、ファイルの中の場所（renderRequest.comparisons など）をそのまま示す。この行は、次のリリースの前の翻訳の作業までは、英語以外の表示でも英語で出る。",
+  "owner": "satoshikawato",
+  "decisionDate": "2026-11-19"
+}
+```
+
+#### Revision #2193
+
+`PD-OI-2193` is added (`A / DROP-AT-LOAD-WITH-DIALOG-LINE`, concern
+`web.session.legacy-circular-linear-comparisons`). It comes from the Product
+Decision Owner `satoshikawato`'s replies:
+
+- Choice (`2026-11-19`). A Claude Code session asked, as Q9 of a page of
+  questions to the Owner,
+  「Q9 古い Session（27〜50 版）で、Circular 図のリクエストに Linear 用の比較データが入っているとき（OV-3927）」,
+  with three options: A drops the data at the first Load, as Session 51
+  does, and says so in one line of the Load dialog (recommended); B keeps
+  the Linear Comparisons card's frame and asks at Save; C keeps saving the
+  data as the Linear drawing's request. The Owner answered
+  「Q1=B Q2=承認 Q3=A Q4=A Q5=A Q6=承認 Q7=承認 Q8=i Q9=A Q10=OK Q11=OK Q12=A Q13=A Q14=A」
+  (Claude Code session `c6b93fb6`, 20:04 JST), which chose A.
+- Receipt (`2026-12-11`). The Claude Code session `13196519` showed the
+  complete text of the receipt above as
+  「受領文 3：古い Session の Circular 図にある Linear の比較データを、読み込む時に捨てて dialog に 1 行出す（OV-3927）」,
+  on a page whose answer template was
+  「Q1=B2 Q2=A Q3=B 受領文1=承認 受領文2=承認 Q4=A Q5=A Q6=A 受領文3=承認」.
+  The Owner answered 「すべて推奨通り」 (in that session, by 22:37 JST),
+  which approved it.
+- The receipt's SHA-256 is `e460fd4555a32bcad7fad66bef757d8ce28a63edd4cf75a5bacc3af150ecf6a9`. It
+  narrows two terms of `PD-OI-099`, as the Revision #2193 entry of that record
+  says, and the Revision #2193 entry of `PD-OI-008` says how that record reads
+  for this data. No other record is amended or retired.
+- This change is a static Product Contract co-change: the runtime and tests
+  that implement it are in the same pull request, and the Review is
+  `REQUIRED`.
+
+### PD-OI-2194: Leave out a feature density track that no feature matches
+
+- Concern key: `diagram-generation.feature-density-empty-track`
+- Scenario revision: `1`
+- Supersedes: none. It adds one control to the Feature density section that
+  `PD-OI-126` decides, as the Revision #2194 entry of that record says; every
+  term of `PD-OI-126` stays.
+- Status: `ACCEPTED`
+- Selected outcome: `B / EMPTY-OMIT-FIELD`
+- Normative outcome: exactly the complete approved `PRODUCT_DECISION` receipt
+  and its nine-field JSON representation below.
+- Decision source: its Revision #2194 entry below. The receipt and JSON below
+  reproduce all nine fields of the approved receipt without translation or
+  additional terms. The runtime that implements it merges with it (static
+  Product Contract co-change); this record supplies no runtime acceptance
+  evidence.
+- Receipt SHA-256 (UTF-8, excluding the final newline):
+  `69790015d35a2bd0f73922f1da7d6318c9b4581a78e2fa0f2eaed56b3d28b586`.
+
+```text
+PRODUCT_DECISION
+Concern: diagram-generation.feature-density-empty-track（当てはまる feature が 1 つもない図で、フィーチャー密度トラックを描かないこと）
+Scenario revision: 1
+Choice: B / EMPTY-OMIT-FIELD
+  - フィーチャー密度トラックに設定を 1 つ加える。名前は empty、値は draw（既定、今と同じ）と omit。コマンドラインでは --feature_density_track の語 empty=omit と --feature_density_table の列 empty、Python では FeatureDensityTrack の empty、Session ではトラックの empty、Web では Feature density の節のトラックごとのチェックボックス "Leave out when no feature matches"（On が omit）。Run info のコマンドは empty=omit を示す。
+  - omit のトラックは、1 つの図が描く record（region を選んだときはその範囲）に、そのトラックの条件に当てはまる feature が 1 つもないとき、その図に描かない。track stack のそのトラックの行も Legend の行も描かず、図はその行のない track stack の図と同じになる。
+  - 当てはまる feature が 1 つでもあれば描く（数の下限は設けない）。1 つの図に複数の record を描くとき（One circle、Multi-Record Canvas、Linear の図）は、どれか 1 つの record に当てはまればすべての record にそのトラックを描き、当てはまらない record の部分は空になる。record ごとに別の図を描くときは図ごとに決める。入力の差し替え、record の選択、region の切り出し、別の入力での Session の描き直しのあとも、描くときの record で同じように決める。
+  - トラックを描かなかった図ごとに、コマンドラインと Python は INFO を 1 行書く："Feature density track '<id>' is left out: no feature in the drawn records matches it (empty=omit)."
+  - draw は今と同じで、当てはまる feature がなくても空のトラックと Legend の目盛りを描く。
+  - empty の値は draw か omit で、ほかの値は Python の文（トラックの id を含む）で断る。空欄は draw。1 つのトラックに empty を 2 回書くと断る（ほかの欄と同じ）。
+  - track stack の行がそのトラックを名指ししていても、トラックを描かない図では行ごと描かない（断らない）。Region Annotation の行が omit のトラックの行から始まる、またはその行まで伸びる設定は、入力によらず、描く前に Python の文（両方の行の名前を含む）で断る。
+  - Web のチェックボックスの変更は、Feature density の節のほかの欄と同じく 1 回の Undo で戻る 1 つの操作で、Generate で図に反映され、欄の横にそう示す。drawing の複製はこの設定を写し、Reset Settings はトラックとともに取り除き、Save Session は書く。
+  - 新しい英語の語と文は英語で加え、ほかの言語へは翻訳の一括作業で訳す。
+Rationale: 染色体規模の概観（D-33、2026-11-09）は repeat_region の被覆率を repeat_region のある図にだけ描くと決めた。今のフィーチャー密度トラックは当てはまる feature がなくても描かれ、大腸菌のように repeat_region のない入力では、空の輪と 0〜1% の目盛りが残る。描くかどうかを図を描くときに決めれば、入力を差し替えても、record を選んでも、region を切り出しても、Session を別の入力で描き直しても、コマンドラインと Web が同じ規則で同じ図を描く。概観に限らず、利用者が加えたトラックにも使える。
+Must preserve: empty を書かないトラック（draw）の図が今と同じであること（reference outputs、examples、Gallery の図）。Feature density の節とその規則（PD-OI-126）。ほかの行が届く行を取り除く前の確認（PD-OI-104 scenario revision 6、7）。drawing の複製がすべての設定を写すこと（PD-OI-090）。設定は live の証拠の規則を満たすまで Generate で反映すること（PD-OI-103）。Generate が断られても直前の Result、request、draft、History が残ること（PD-OI-016）。
+May retire: なし
+Accepted residual risk: omit のトラックは図ごとに描かれたり描かれなかったりするので、record ごとの別の図を並べると、輪や行の位置が図によって違うことがある。1 つの図の中では、当てはまる feature のない record にも空のトラックが描かれる（例：酵母の図のミトコンドリア）。リリース前の開発版で保存し、フィーチャー密度トラックを含む Session は、empty の欄がないため読み込めない（リリースした版にフィーチャー密度トラックはない）。
+Owner: satoshikawato
+Decision date: 2026-12-11
+```
+
+```json
+{
+  "concern": "diagram-generation.feature-density-empty-track（当てはまる feature が 1 つもない図で、フィーチャー密度トラックを描かないこと）",
+  "scenarioRevision": 1,
+  "choice": "B / EMPTY-OMIT-FIELD\n  - フィーチャー密度トラックに設定を 1 つ加える。名前は empty、値は draw（既定、今と同じ）と omit。コマンドラインでは --feature_density_track の語 empty=omit と --feature_density_table の列 empty、Python では FeatureDensityTrack の empty、Session ではトラックの empty、Web では Feature density の節のトラックごとのチェックボックス \"Leave out when no feature matches\"（On が omit）。Run info のコマンドは empty=omit を示す。\n  - omit のトラックは、1 つの図が描く record（region を選んだときはその範囲）に、そのトラックの条件に当てはまる feature が 1 つもないとき、その図に描かない。track stack のそのトラックの行も Legend の行も描かず、図はその行のない track stack の図と同じになる。\n  - 当てはまる feature が 1 つでもあれば描く（数の下限は設けない）。1 つの図に複数の record を描くとき（One circle、Multi-Record Canvas、Linear の図）は、どれか 1 つの record に当てはまればすべての record にそのトラックを描き、当てはまらない record の部分は空になる。record ごとに別の図を描くときは図ごとに決める。入力の差し替え、record の選択、region の切り出し、別の入力での Session の描き直しのあとも、描くときの record で同じように決める。\n  - トラックを描かなかった図ごとに、コマンドラインと Python は INFO を 1 行書く：\"Feature density track '<id>' is left out: no feature in the drawn records matches it (empty=omit).\"\n  - draw は今と同じで、当てはまる feature がなくても空のトラックと Legend の目盛りを描く。\n  - empty の値は draw か omit で、ほかの値は Python の文（トラックの id を含む）で断る。空欄は draw。1 つのトラックに empty を 2 回書くと断る（ほかの欄と同じ）。\n  - track stack の行がそのトラックを名指ししていても、トラックを描かない図では行ごと描かない（断らない）。Region Annotation の行が omit のトラックの行から始まる、またはその行まで伸びる設定は、入力によらず、描く前に Python の文（両方の行の名前を含む）で断る。\n  - Web のチェックボックスの変更は、Feature density の節のほかの欄と同じく 1 回の Undo で戻る 1 つの操作で、Generate で図に反映され、欄の横にそう示す。drawing の複製はこの設定を写し、Reset Settings はトラックとともに取り除き、Save Session は書く。\n  - 新しい英語の語と文は英語で加え、ほかの言語へは翻訳の一括作業で訳す。",
+  "rationale": "染色体規模の概観（D-33、2026-11-09）は repeat_region の被覆率を repeat_region のある図にだけ描くと決めた。今のフィーチャー密度トラックは当てはまる feature がなくても描かれ、大腸菌のように repeat_region のない入力では、空の輪と 0〜1% の目盛りが残る。描くかどうかを図を描くときに決めれば、入力を差し替えても、record を選んでも、region を切り出しても、Session を別の入力で描き直しても、コマンドラインと Web が同じ規則で同じ図を描く。概観に限らず、利用者が加えたトラックにも使える。",
+  "mustPreserve": "empty を書かないトラック（draw）の図が今と同じであること（reference outputs、examples、Gallery の図）。Feature density の節とその規則（PD-OI-126）。ほかの行が届く行を取り除く前の確認（PD-OI-104 scenario revision 6、7）。drawing の複製がすべての設定を写すこと（PD-OI-090）。設定は live の証拠の規則を満たすまで Generate で反映すること（PD-OI-103）。Generate が断られても直前の Result、request、draft、History が残ること（PD-OI-016）。",
+  "mayRetire": "なし",
+  "acceptedResidualRisk": "omit のトラックは図ごとに描かれたり描かれなかったりするので、record ごとの別の図を並べると、輪や行の位置が図によって違うことがある。1 つの図の中では、当てはまる feature のない record にも空のトラックが描かれる（例：酵母の図のミトコンドリア）。リリース前の開発版で保存し、フィーチャー密度トラックを含む Session は、empty の欄がないため読み込めない（リリースした版にフィーチャー密度トラックはない）。",
+  "owner": "satoshikawato",
+  "decisionDate": "2026-12-11"
+}
+```
+
+#### Revision #2194
+
+`PD-OI-2194` is added (`B / EMPTY-OMIT-FIELD`, concern
+`diagram-generation.feature-density-empty-track`). It comes from the Product
+Decision Owner `satoshikawato`'s replies to the campaign
+`euk-feasibility-20261108` (`DECISIONS.md` `D-33` and `D-89`).
+
+- Q-b (`2026-12-11`). The Claude Code session `13196519` asked, on a page of
+  questions, 「Q3 Overview の「repeat_region があるときだけ描く」を、どの仕組みで決めるか（E5）」 with the situation
+  「D-33 で、repeat_region（反復配列の領域）の被覆率の輪は「あるときだけ」描くと決めていただきました。1 つでもあれば「ある」とし、しきい値は設けません。repeat_region のない入力（大腸菌など）にそのまま描くと、中身のない白い輪と、意味のない「repeat_region, % of 10 kbp 0–1%」の Legend 行が残ります。」
+  and three options, of which it recommended B:
+  「B: フィーチャー密度トラックに「当てはまる feature が 1 つもない図では描かない」設定（empty=omit）を加え、Overview の repeat_region のトラックで有効にする。描くたびにその図の record で決まるので、入力が変わっても追従し、コマンドラインと Web が同じ Python の 1 か所で決めます。既定は今のまま（描く）なので、ほかの図は 1 枚も変わりません。設定が 1 つ増え（コマンドライン、表の列、Session、Web のチェックボックス "Leave out when no feature matches"）、Overview の前に PR が 1 本（約 900 行）増えます。開発版で保存した、フィーチャー密度トラックを含む Session は読めなくなります（リリース版にはこのトラックがないので、利用者のファイルには影響しません）。」
+  The Owner answered 「すべて推奨通り」 in that session (by 22:37 JST), to the
+  page's answer template
+  「Q1=B2 Q2=A Q3=B 受領文1=承認 受領文2=承認 Q4=A Q5=A Q6=A 受領文3=承認」,
+  which chose B.
+- Receipt (`2026-12-11`). The same session showed, on the same page, the
+  complete text of the receipt above, with `Decision date: <approval date>`,
+  as 「受領文 1：フィーチャー密度トラックの empty=omit（Q3=B の中身）」 with the recommended answer 「承認」
+  (「下の全文を承認していただくと、1 文字も変えずに Contract に載せます。」). The same answer, 「すべて推奨通り」, approved it; its
+  Decision date is the date of that answer.
+- The receipt's SHA-256 is `69790015d35a2bd0f73922f1da7d6318c9b4581a78e2fa0f2eaed56b3d28b586`. It adds one control to the Feature
+  density section of `PD-OI-126`, as the Revision #2194 entry of that record
+  says. No other record is amended or retired.
+- This change is a static Product Contract co-change: the runtime and tests
+  that implement it are in the same pull request, and the Review is
+  `REQUIRED`.
+
+### PD-OI-2201: The type's palette color is a value of the color column
+
+- Concern key: `styles.specific-color-type-color-value`
+- Scenario revision: `1`
+- Supersedes: none. It narrows one preservation term of `PD-OI-2108` (the
+  Session format) as its receipt's May retire says; the Revision #2201 entry
+  of `PD-OI-2108` records this.
+- Status: `ACCEPTED`
+- Selected outcome: `A / PALETTE-KEYWORD`
+- Normative outcome: exactly the complete approved `PRODUCT_DECISION` receipt
+  and its nine-field JSON representation below, with one placement the Owner
+  decided later (`2026-12-13`, its Revision #2201 entry): when the edit of a
+  row that a named `*` palette rule draws joins that row to another listed
+  Legend row that a rule draws (a Merge, or a new name and color that are that
+  row's), the rule for the row's type goes just before that row's first rule,
+  wherever the `*` rule is, so the joined row keeps its place in the Legend.
+  The colors are the same either way.
+- Decision source: its Revision #2201 entry below. The receipt and JSON below
+  reproduce all nine fields of the approved receipt without translation or
+  additional terms. The runtime that implements it merges with it (static
+  Product Contract co-change); this record supplies no runtime acceptance
+  evidence.
+- Receipt SHA-256 (UTF-8, excluding the final newline):
+  `3c2b4fdc027241a511c4f1e3202fe2485580e0fbf36d6bcd88d1c07e9cb65bd4`.
+
+```text
+PRODUCT_DECISION
+Concern: styles.specific-color-type-color-value
+Scenario revision: 1
+Choice: A / PALETTE-KEYWORD。色ルール（Specific colors）の色の欄に、色の代わりに palette と書ける（大文字小文字は問わず、書き出しは小文字）。palette のルールが当たる feature は、その feature type の色（選んだパレットに利用者の Default colors を重ねた色）で描き、パレットや Default colors を変えるとその色に従う。type が * のルールでは feature ごとにその type の色。type が * の名前のある palette のルールが描く、ある type の行で凡例の色や名前を変えると、その type だけのルール（* のルールを写して type をその行の type にし、新しい色か名前にしたもの）をその * のルールの前に書き、ほかの type の行と feature は変わらない。凡例名を変えても（凡例の行でも feature のポップアップでも）、palette のルールの色は palette のままで、ルールに当たらない feature に名前のルールを書くときもその色は palette。凡例名のない palette のルールの feature は、ルールに当たらない feature と同じ凡例行（その type の行。名前のあるルールがその type を描くときはその type の other 行）に入り、ルール自身の行はない。凡例名のある palette のルールは、その名前の行をその type の色で描く。Reset fill color では、ほかのルールがまだその feature を塗るとき、This feature only は凡例名のない palette のルールを、This only + add legend entry はその行の名前の palette のルールを書き、パレットの色の hex と名前 other <type>s を書かない。SPECIFIC RULES の表では、palette のルールの見本にその type の色を示し、名前の横に Palette color と表示する。見本で色を選ぶとその色のルールになり、パレットに従わなくなる。Default colors には palette を書けない。CLI の色表（-t）、Python API、Web で同じ規則。
+Rationale: 「パレットの色に戻す」という意図を色の値として保存し、色と名前から推測し直さない。パレットや Default colors を変えても、リセットした feature はその type の色に従い、凡例の行が分かれない。利用者が自分で other <type>s と名付けたルールを、Reset が書いたものと取り違えない。
+Must preserve: Reset fill color の 3 つの選択肢と Cancel、各選択の結果と 1 回の選択が History の 1 ステップであること（PD-OI-2108）。ルールに当たらない feature の凡例行（05A4-04 の L-C1..L-C4）。同じ名前と見本の行は 1 つにまとめ、見本の違う同じ名前には番号を付け、名前のないルールは凡例行を持たず、使った色をすべて凡例に示すこと（PD-OI-042）。利用者が編集した Default colors がパレットに勝つこと（PD-OI-089）。Session の版番号。Undo/Redo、Session と Generate での保持。
+May retire: Reset fill color がパレットの色を hex で、名前 other <type>s を付けて書くこと。凡例名が other <type>s で色がその type のパレットの色と同じルールを、Reset が書いたものとみなしてその type の行に入れること（v0.15.0 の開発版だけの動き。0.14.5 はそのルールの行を描いた）。PD-OI-2108 が保つ「Session の形式」は、Reset が書く色の値がこの決定に従う範囲で変わる（版番号は変えない）。
+Accepted residual risk: 0.14.5 以前に書き出した色表の TSV ファイルにある Reset の行（パレットの色の hex と名前 other <type>s）は書かれたとおりに読むので、other <type>s の行として描かれ、パレットを変えても色は変わらない。その行の色を palette に書き換えれば従う。保存済みの Session では、名前が other <type>s（CDS では other proteins）で、色がその type の色（その Session が保存した色、または 0.14.5 のそのパレットが持っていた色。misc_feature と一覧にない type の色はその後の版で変わった）と同じ hash のルールを、読み込むとき（Web の Load と gbdraw render --session）に名前のない palette のルールとして読む。利用者が This feature only でその名前とその色を自分で選んでいた場合もそう読まれ、その feature は凡例でその type の行に入り、後のパレットの変更に従う。palette を含む色表や Session は 0.14.5 以前では読めない。
+Owner: satoshikawato
+Decision date: 2026-11-19
+```
+
+```json
+{
+  "concern": "styles.specific-color-type-color-value",
+  "scenarioRevision": 1,
+  "choice": "A / PALETTE-KEYWORD。色ルール（Specific colors）の色の欄に、色の代わりに palette と書ける（大文字小文字は問わず、書き出しは小文字）。palette のルールが当たる feature は、その feature type の色（選んだパレットに利用者の Default colors を重ねた色）で描き、パレットや Default colors を変えるとその色に従う。type が * のルールでは feature ごとにその type の色。type が * の名前のある palette のルールが描く、ある type の行で凡例の色や名前を変えると、その type だけのルール（* のルールを写して type をその行の type にし、新しい色か名前にしたもの）をその * のルールの前に書き、ほかの type の行と feature は変わらない。凡例名を変えても（凡例の行でも feature のポップアップでも）、palette のルールの色は palette のままで、ルールに当たらない feature に名前のルールを書くときもその色は palette。凡例名のない palette のルールの feature は、ルールに当たらない feature と同じ凡例行（その type の行。名前のあるルールがその type を描くときはその type の other 行）に入り、ルール自身の行はない。凡例名のある palette のルールは、その名前の行をその type の色で描く。Reset fill color では、ほかのルールがまだその feature を塗るとき、This feature only は凡例名のない palette のルールを、This only + add legend entry はその行の名前の palette のルールを書き、パレットの色の hex と名前 other <type>s を書かない。SPECIFIC RULES の表では、palette のルールの見本にその type の色を示し、名前の横に Palette color と表示する。見本で色を選ぶとその色のルールになり、パレットに従わなくなる。Default colors には palette を書けない。CLI の色表（-t）、Python API、Web で同じ規則。",
+  "rationale": "「パレットの色に戻す」という意図を色の値として保存し、色と名前から推測し直さない。パレットや Default colors を変えても、リセットした feature はその type の色に従い、凡例の行が分かれない。利用者が自分で other <type>s と名付けたルールを、Reset が書いたものと取り違えない。",
+  "mustPreserve": "Reset fill color の 3 つの選択肢と Cancel、各選択の結果と 1 回の選択が History の 1 ステップであること（PD-OI-2108）。ルールに当たらない feature の凡例行（05A4-04 の L-C1..L-C4）。同じ名前と見本の行は 1 つにまとめ、見本の違う同じ名前には番号を付け、名前のないルールは凡例行を持たず、使った色をすべて凡例に示すこと（PD-OI-042）。利用者が編集した Default colors がパレットに勝つこと（PD-OI-089）。Session の版番号。Undo/Redo、Session と Generate での保持。",
+  "mayRetire": "Reset fill color がパレットの色を hex で、名前 other <type>s を付けて書くこと。凡例名が other <type>s で色がその type のパレットの色と同じルールを、Reset が書いたものとみなしてその type の行に入れること（v0.15.0 の開発版だけの動き。0.14.5 はそのルールの行を描いた）。PD-OI-2108 が保つ「Session の形式」は、Reset が書く色の値がこの決定に従う範囲で変わる（版番号は変えない）。",
+  "acceptedResidualRisk": "0.14.5 以前に書き出した色表の TSV ファイルにある Reset の行（パレットの色の hex と名前 other <type>s）は書かれたとおりに読むので、other <type>s の行として描かれ、パレットを変えても色は変わらない。その行の色を palette に書き換えれば従う。保存済みの Session では、名前が other <type>s（CDS では other proteins）で、色がその type の色（その Session が保存した色、または 0.14.5 のそのパレットが持っていた色。misc_feature と一覧にない type の色はその後の版で変わった）と同じ hash のルールを、読み込むとき（Web の Load と gbdraw render --session）に名前のない palette のルールとして読む。利用者が This feature only でその名前とその色を自分で選んでいた場合もそう読まれ、その feature は凡例でその type の行に入り、後のパレットの変更に従う。palette を含む色表や Session は 0.14.5 以前では読めない。",
+  "owner": "satoshikawato",
+  "decisionDate": "2026-11-19"
+}
+```
+
+#### Revision #2201
+
+`PD-OI-2201` is added (`A / PALETTE-KEYWORD`, concern
+`styles.specific-color-type-color-value`). It comes from the Product Decision
+Owner `satoshikawato`'s replies to the campaign `legend-row-identity-20261117`
+(`DECISIONS.md` `D-15`).
+
+- Q4 to Q8 (`2026-11-19`). The Claude Code session `c6b93fb6` showed one page
+  of questions for several campaigns, with images of each state and the
+  complete text of the receipt below. Its questions Q4 to Q8 were
+  「色ルールの新しい値の名前（palette / default）」,
+  「ルール表での表示（文字のタグ / アイコン）」,
+  「「パレットの色」を色ルールの値にする変更の受領文（Q4=A、Q5=A、Q8=i のときの全文）」,
+  「tools/twins.json の登録（権限の変更）」 and
+  「type が * の palette ルールが描く 1 行だけを、凡例で編集したとき」.
+  The Owner answered
+  「Q1=B Q2=承認 Q3=A Q4=A Q5=A Q6=承認 Q7=承認 Q8=i Q9=A Q10=OK Q11=OK Q12=A Q13=A Q14=A」
+  (20:04 JST, typed in that session), which chose A for Q4 (the value
+  `palette`), A for Q5 (the text tag "Palette color"), approved the receipt
+  in Q6, and chose i for Q8 (a rule for the row's type before the `*` rule).
+  Q7 approves a later change to `tools/twins.json`, outside this record; the
+  other answers concern other changes.
+- Q8 and Q8b (`2026-12-13`). The receipt's 「その * のルールの前に」 did not
+  settle where the rule for the row's type goes when the edit joins the row to
+  another listed Legend row; the runtime places it just before the joined
+  row's first rule. The Claude Code session `1c2dafdd` showed one page of
+  questions for several campaigns, with images of the color rule table in both
+  orders. Its Q8 was
+  「凡例の Merge で作る CDS の色ルールを、色ルール表のどこに置くか（D-24）」,
+  with b 「「Other」の行（CDS · gene = ^ND1$）のすぐ隣に置く。今の実装のまま。」
+  and a 「* ルールの前に置く。受領文の言葉どおり。」; Q8b asked whether the
+  pull request may merge by itself once its conflict is fixed and its checks
+  pass. The Owner answered
+  「Q1=C Q1b=1本 Q2=A Q3=A Q4=ハローなしでも文字の背景を半透明の塗りつぶしにすればよくね？てか前そうだったよね？ Q5=A 受領文1=承認 Q6=A Q7=Aというか、リネームする選択肢を設けて。 Q8=b Q8b=A Q9=B 受領文2=承認 受領文3=承認 Q10=B Q11=A Q12=A Q13=A」
+  (12:22 JST, typed in that session), which chose b for Q8 and A for Q8b
+  (`DECISIONS.md` `D-34`, `D-35`); the Normative outcome line above records
+  Q8. The approved receipt and its SHA-256 are unchanged; the other answers
+  concern other changes.
+- The receipt's SHA-256 is `3c2b4fdc027241a511c4f1e3202fe2485580e0fbf36d6bcd88d1c07e9cb65bd4`. It narrows one preservation term of
+  `PD-OI-2108`, as the Revision #2201 entry of that record says. No other
+  record is amended or retired.
+- This change is a static Product Contract co-change: the runtime and tests
+  that implement it are in the same pull request, and the Review is
+  `REQUIRED`.
+
+### PD-OI-2203: Use custom stack rebuilds a track stack nobody touched, a loaded one included
+
+- Concern key: `web.track-stack.rebuild-untouched-stack`
+- Scenario revision: `1`
+- Supersedes: none. It retires one part of the fourth item of the Choice of
+  `PD-OI-126` (with Use custom stack Off, a track stack that a Session saved
+  counts as saved even when nobody changed a row), as its receipt's May
+  retire says; the Revision #2203 entry of that record records this.
+  `PD-OI-058` and the other terms of `PD-OI-126` stay.
+- Status: `ACCEPTED`
+- Selected outcome: `B / REBUILD-UNTOUCHED-SESSION-STACK`
+- Normative outcome: exactly the complete approved `PRODUCT_DECISION` receipt
+  and its nine-field JSON representation below.
+- Decision source: its Revision #2203 entry below. The receipt and JSON below
+  reproduce all nine fields of the approved receipt without translation or
+  additional terms. The runtime that implements it merges with it (static
+  Product Contract co-change); this record supplies no runtime acceptance
+  evidence.
+- Receipt SHA-256 (UTF-8, excluding the final newline):
+  `58f8be2c3b298c7dadbfe7129f08ad38171cfef9d9af5f589ea566ff25574ea0`.
+
+```text
+PRODUCT_DECISION
+Concern: web.track-stack.rebuild-untouched-stack
+Scenario revision: 1
+Choice: B / REBUILD-UNTOUCHED-SESSION-STACK
+  - Use custom stack を On にしたとき、利用者が手を加えていない track stack は、Session から読み込んだものでも（#2144 より前の Web で保存したものは除く。Accepted residual risk を参照）、すべてのトラックの行（Depth とフィーチャー密度の行を含む）を含めて簡易の設定から作り直す。手を加えたとは、Use custom stack を On にしたことがある、track stack の行を 1 つでも変えた、または track stack の Reset かテンプレート（Tuckin、Middle、Spreadout）を押したことをいう。行を変えると、その track stack の Axis index が未設定なら、そのときの行の並びから決まる値に設定され（行の並びも Axis のどちら側かも変わらない）、Save Session はそれを書く。
+  - 手を加えた track stack は、Session から読み込んだものも、今の文書で手を加えたものも、今までどおり On でそのまま使う。ただし、どの行のどの欄も、どの Session も保存していない既定の track stack と同じ track stack は、今までどおり作り直す（PD-OI-126 の Accepted residual risk）。
+  - Feature density の Add と複製も同じ規則を読む。Use custom stack が Off で、手を加えていない track stack には行を加えない（On にしたとき作り直す track stack に、そのトラックの行が入る）。
+Rationale: Use custom stack が Off のまま Depth ファイルを加えると、track stack にその行が加わり、既定の形でなくなる（そのあとに加えたフィーチャー密度トラックの行も加わる）。今の Web は既定の形でない track stack を作り直さないため、On にすると簡易の設定が描いていた図と違う図になる（Linear では Features が軸に重なり Track layout の Above が効かず、簡易の設定で描いていた GC content と GC skew の行がない。Circular ではフィーチャー密度の行がない）。読み込んだ track stack と、今の文書で手を加えていない track stack はデータが同じで見分けられない。Session から読み込んだ track stack だけを今までどおり残すには、図ごとに「Session から読み込んだ」という印を History、Load、Save、図の複製に通す新しい状態が要る。B はその状態を加えずに、Save Session と Load の前後で同じ操作が同じ図になる。作り直した track stack は、Off のとき簡易の設定が描いていた図と同じ図を描く。
+Must preserve: Load と Generate は変えない（読み込んだ Session のトラック、その id と track stack の行は読み込んだとおりに描く。#1836）。手を加えた track stack は、On にしたとき今までどおりに使い、作り直さない。Use custom stack が On の間の Add と複製は、今までどおり行を加える。利用者が削除した行や Off にした行を Add が戻さないこと（PD-OI-058）。描かれていた track stack を Off にして On に戻したとき（Save Session と Load をはさんでも）、行の並びと Axis のどちら側かは Off にする前と同じであること。行を変える操作は、Axis index が決まることも含めて 1 回の Undo で戻ること。新しい文書と Reset Settings の既定（トラックなし）。
+May retire: PD-OI-126 の Choice の 4 つめで、Use custom stack が Off のとき、Session が保存した track stack を、行を変えていなくても保存したものとして扱い、Add と複製で行を加え、On にしたとき作り直さない部分（この判断では、利用者が手を加えたかどうかだけで決める）。
+Accepted residual risk: #2144（2026-11-19）より前の Web（gbdraw.app で公開している 0.14.5 の Web を含む）は、Depth ファイルを加えたときや Session を読み込んだときにも Axis index を設定した。その Web で保存した Session の track stack は、利用者が手を加えていなくても手を加えたものと読み、既定の形でない（Depth の行がある）ときは、On にしても今までどおりそのまま使う（Linear では Features が軸に重なり、簡易の設定で描いていた GC content と GC skew の行がないまま。Gallery と試験用の Session に 11 個ある）。また、この変更より前に dev から作った開発中の Web（gbdraw.app で公開している 0.14.5 の Web ではない）は、行の色、Legend label、ID、Show labels、大きさなどの欄を変えても Axis index を設定しなかった。その Web で Use custom stack が Off のまま欄だけを変えて保存した Session では、track stack を手を加えていないものと読み、On にすると簡易の設定から作り直して、その欄の変更は図から消える（元のファイルには残る）。
+Owner: satoshikawato
+Decision date: 2026-12-13
+```
+
+```json
+{
+  "concern": "web.track-stack.rebuild-untouched-stack",
+  "scenarioRevision": 1,
+  "choice": "B / REBUILD-UNTOUCHED-SESSION-STACK\n  - Use custom stack を On にしたとき、利用者が手を加えていない track stack は、Session から読み込んだものでも（#2144 より前の Web で保存したものは除く。Accepted residual risk を参照）、すべてのトラックの行（Depth とフィーチャー密度の行を含む）を含めて簡易の設定から作り直す。手を加えたとは、Use custom stack を On にしたことがある、track stack の行を 1 つでも変えた、または track stack の Reset かテンプレート（Tuckin、Middle、Spreadout）を押したことをいう。行を変えると、その track stack の Axis index が未設定なら、そのときの行の並びから決まる値に設定され（行の並びも Axis のどちら側かも変わらない）、Save Session はそれを書く。\n  - 手を加えた track stack は、Session から読み込んだものも、今の文書で手を加えたものも、今までどおり On でそのまま使う。ただし、どの行のどの欄も、どの Session も保存していない既定の track stack と同じ track stack は、今までどおり作り直す（PD-OI-126 の Accepted residual risk）。\n  - Feature density の Add と複製も同じ規則を読む。Use custom stack が Off で、手を加えていない track stack には行を加えない（On にしたとき作り直す track stack に、そのトラックの行が入る）。",
+  "rationale": "Use custom stack が Off のまま Depth ファイルを加えると、track stack にその行が加わり、既定の形でなくなる（そのあとに加えたフィーチャー密度トラックの行も加わる）。今の Web は既定の形でない track stack を作り直さないため、On にすると簡易の設定が描いていた図と違う図になる（Linear では Features が軸に重なり Track layout の Above が効かず、簡易の設定で描いていた GC content と GC skew の行がない。Circular ではフィーチャー密度の行がない）。読み込んだ track stack と、今の文書で手を加えていない track stack はデータが同じで見分けられない。Session から読み込んだ track stack だけを今までどおり残すには、図ごとに「Session から読み込んだ」という印を History、Load、Save、図の複製に通す新しい状態が要る。B はその状態を加えずに、Save Session と Load の前後で同じ操作が同じ図になる。作り直した track stack は、Off のとき簡易の設定が描いていた図と同じ図を描く。",
+  "mustPreserve": "Load と Generate は変えない（読み込んだ Session のトラック、その id と track stack の行は読み込んだとおりに描く。#1836）。手を加えた track stack は、On にしたとき今までどおりに使い、作り直さない。Use custom stack が On の間の Add と複製は、今までどおり行を加える。利用者が削除した行や Off にした行を Add が戻さないこと（PD-OI-058）。描かれていた track stack を Off にして On に戻したとき（Save Session と Load をはさんでも）、行の並びと Axis のどちら側かは Off にする前と同じであること。行を変える操作は、Axis index が決まることも含めて 1 回の Undo で戻ること。新しい文書と Reset Settings の既定（トラックなし）。",
+  "mayRetire": "PD-OI-126 の Choice の 4 つめで、Use custom stack が Off のとき、Session が保存した track stack を、行を変えていなくても保存したものとして扱い、Add と複製で行を加え、On にしたとき作り直さない部分（この判断では、利用者が手を加えたかどうかだけで決める）。",
+  "acceptedResidualRisk": "#2144（2026-11-19）より前の Web（gbdraw.app で公開している 0.14.5 の Web を含む）は、Depth ファイルを加えたときや Session を読み込んだときにも Axis index を設定した。その Web で保存した Session の track stack は、利用者が手を加えていなくても手を加えたものと読み、既定の形でない（Depth の行がある）ときは、On にしても今までどおりそのまま使う（Linear では Features が軸に重なり、簡易の設定で描いていた GC content と GC skew の行がないまま。Gallery と試験用の Session に 11 個ある）。また、この変更より前に dev から作った開発中の Web（gbdraw.app で公開している 0.14.5 の Web ではない）は、行の色、Legend label、ID、Show labels、大きさなどの欄を変えても Axis index を設定しなかった。その Web で Use custom stack が Off のまま欄だけを変えて保存した Session では、track stack を手を加えていないものと読み、On にすると簡易の設定から作り直して、その欄の変更は図から消える（元のファイルには残る）。",
+  "owner": "satoshikawato",
+  "decisionDate": "2026-12-13"
+}
+```
+
+#### Revision #2203
+
+`PD-OI-2203` is added (`B / REBUILD-UNTOUCHED-SESSION-STACK`, concern
+`web.track-stack.rebuild-untouched-stack`). It comes from the Product
+Decision Owner `satoshikawato`'s reply of `2026-12-13`:
+
+- Question. A Claude Code session asked, as Q9 of a page of questions to the
+  Owner,
+  「Use custom stack を On にしたとき、手を加えていない track stack を、Session から読み込んだものも作り直すか（OV-3926）」,
+  with two options: A keeps a track stack loaded from a Session as before,
+  which needs a new "loaded from a Session" state carried through History,
+  Load, Save and the duplication of a drawing; B rebuilds a loaded track
+  stack too when nobody touched it (recommended). Under the options, the
+  page showed the complete text of the receipt above as
+  「受領文 2（Q9 が B のとき）」. Its answer template for this question was
+  「Q9=B 受領文2=承認」 or 「Q9=A」.
+- Reply. The Owner answered
+  「Q1=C Q1b=1本 Q2=A Q3=A Q4=ハローなしでも文字の背景を半透明の塗りつぶしにすればよくね？てか前そうだったよね？ Q5=A 受領文1=承認 Q6=A Q7=Aというか、リネームする選択肢を設けて。 Q8=b Q8b=A Q9=B 受領文2=承認 受領文3=承認 Q10=B Q11=A Q12=A Q13=A」
+  (Claude Code session `1c2dafdd`, 12:22 JST). 「Q9=B 受領文2=承認」 chose B
+  and approved the receipt; the other keys answer other questions of the
+  page.
+- The receipt's SHA-256 is `58f8be2c3b298c7dadbfe7129f08ad38171cfef9d9af5f589ea566ff25574ea0`. It
+  retires one part of the fourth item of the Choice of `PD-OI-126`, as the
+  Revision #2203 entry of that record says. No other record is amended or
+  retired.
+- This change is a static Product Contract co-change: the runtime and tests
+  that implement it are in the same pull request, and the Review is
+  `REQUIRED`.
+
+### PD-OI-2189: Feature edits move to the same feature of a record's new version
+
+- Concern key: `web.feature-edits.record-version-continuation`
+- Scenario revision: `1`
+- Supersedes: none. It stands beside `PD-OI-065`: a record replaced by a
+  record of another accession keeps that record's outcome, as the receipt
+  says, and no term of `PD-OI-065` changes.
+- Status: `ACCEPTED`
+- Selected outcome: `A / MOVE_EDITS_TO_THE_SAME_FEATURE_OF_THE_NEW_VERSION`
+- Normative outcome: exactly the complete approved `PRODUCT_DECISION` receipt
+  and its nine-field JSON representation below.
+- Decision source: its Revision #2189 entry below. The receipt and JSON below
+  reproduce all nine fields of the approved receipt without translation or
+  additional terms. The runtime that implements it merges with it (static
+  Product Contract co-change); this record supplies no runtime acceptance
+  evidence.
+- Receipt SHA-256 (UTF-8, excluding the final newline):
+  `5ca70aa293ec05fd749215daab41ec0470d1b9fa59ec8855eaf3eed854ea9c12`.
+
+```text
+PRODUCT_DECISION
+Concern: web.feature-edits.record-version-continuation
+Scenario revision: 1
+Choice: A / MOVE_EDITS_TO_THE_SAME_FEATURE_OF_THE_NEW_VERSION. In the Web app, when a record is replaced by a new version of itself (the same accession with another version, for example BGC0000708.1 by BGC0000708.2) and Generate runs, each edit of one of its features moves to the new version's feature of the same type, location and strand, when exactly one feature on each side has them; otherwise the edit is removed as before.
+  - The edits are a feature's label text, its feature and label visibility, its own fill colour ("This feature only", a colour rule written for that one feature), its stroke, its Feature placement, and an annotation that targets it.
+  - An edit of a feature whose type, location or strand changed in the new version, or that shares them with another feature on either side, is removed as before.
+  - A record replaced by a record of another accession keeps PD-OI-065: edits of features with the same identity stay, the others are removed.
+  - Saved Session files and their feature IDs do not change.
+Rationale: レコードを新しい版に Replace して Generate すると、その前に付けた feature の編集（ラベル名の変更・個別の色など）がすべて消える。版を除いた feature の鍵（種類・位置・向き）が新旧で一つに決まるときだけ、編集を新しい版の同じ feature に移し、決まらない feature の編集は今どおり消す。版を上げても作業が残る。
+Must preserve: 別のアクセッションのレコードへの置き換えでは PD-OI-065 のとおり、同じ identity の feature への編集を保ち、ほかは外すこと。表示の変化（Result 選択、mount、record 選択、mode、非表示、reflow）では編集を作成・削除しないこと。bulk の label override（matcher として残す）。Undo による復元。Session の往復と Session 形式（保存済みの feature ID と SESSION_VERSION は変わらない）。reference outputs と Gallery の図。Depth ファイルが新しい版に付いて行くこと。
+May retire: レコードを新しい版に Replace して Generate したとき、その feature の編集をすべて消す動作。
+Accepted residual risk: 新しい版で種類・位置・向きが同じで注釈だけ変わった feature にも編集が移る。位置が変わった feature や、種類・位置・向きが同じ feature が新旧どちらかに複数ある feature の編集は、今どおり消える。
+Owner: satoshikawato
+Decision date: 2026-12-11
+```
+
+```json
+{
+  "concern": "web.feature-edits.record-version-continuation",
+  "scenarioRevision": 1,
+  "choice": "A / MOVE_EDITS_TO_THE_SAME_FEATURE_OF_THE_NEW_VERSION. In the Web app, when a record is replaced by a new version of itself (the same accession with another version, for example BGC0000708.1 by BGC0000708.2) and Generate runs, each edit of one of its features moves to the new version's feature of the same type, location and strand, when exactly one feature on each side has them; otherwise the edit is removed as before.\n  - The edits are a feature's label text, its feature and label visibility, its own fill colour (\"This feature only\", a colour rule written for that one feature), its stroke, its Feature placement, and an annotation that targets it.\n  - An edit of a feature whose type, location or strand changed in the new version, or that shares them with another feature on either side, is removed as before.\n  - A record replaced by a record of another accession keeps PD-OI-065: edits of features with the same identity stay, the others are removed.\n  - Saved Session files and their feature IDs do not change.",
+  "rationale": "レコードを新しい版に Replace して Generate すると、その前に付けた feature の編集（ラベル名の変更・個別の色など）がすべて消える。版を除いた feature の鍵（種類・位置・向き）が新旧で一つに決まるときだけ、編集を新しい版の同じ feature に移し、決まらない feature の編集は今どおり消す。版を上げても作業が残る。",
+  "mustPreserve": "別のアクセッションのレコードへの置き換えでは PD-OI-065 のとおり、同じ identity の feature への編集を保ち、ほかは外すこと。表示の変化（Result 選択、mount、record 選択、mode、非表示、reflow）では編集を作成・削除しないこと。bulk の label override（matcher として残す）。Undo による復元。Session の往復と Session 形式（保存済みの feature ID と SESSION_VERSION は変わらない）。reference outputs と Gallery の図。Depth ファイルが新しい版に付いて行くこと。",
+  "mayRetire": "レコードを新しい版に Replace して Generate したとき、その feature の編集をすべて消す動作。",
+  "acceptedResidualRisk": "新しい版で種類・位置・向きが同じで注釈だけ変わった feature にも編集が移る。位置が変わった feature や、種類・位置・向きが同じ feature が新旧どちらかに複数ある feature の編集は、今どおり消える。",
+  "owner": "satoshikawato",
+  "decisionDate": "2026-12-11"
+}
+```
+
+#### Revision #2189
+
+`PD-OI-2189` is added
+(`A / MOVE_EDITS_TO_THE_SAME_FEATURE_OF_THE_NEW_VERSION`, concern
+`web.feature-edits.record-version-continuation`). It comes from the Product
+Decision Owner `satoshikawato`'s replies to the campaign
+`carried-known-issues-20261117` (`DECISIONS.md` `D-42` and `D-52`):
+
+- Choice (`2026-12-11`). The Claude Code session `13196519` asked, as Q6 of a
+  page of questions to the Owner,
+  「Web で record を新しい版に Replace すると、それまでの feature の編集が消える件を、どうするか（OV-4034）」,
+  with three options: A moves each edit to the new version's feature when the
+  feature's type, location and strand pick one feature on each side, and
+  removes the other edits as before (recommended); B builds feature IDs from
+  the accession without its version, which changes every saved feature ID; C
+  keeps removing the edits. The Owner answered 「すべて推奨通り」 in that session,
+  the reply that the Revision #2193 entry of `PD-OI-2193` quotes, which chose A.
+  Before the receipt was written, the campaign limited A to a record replaced
+  by a new version of the same accession (`D-44`), as the receipt says.
+- Receipt (`2026-12-13`). The Claude Code session `1c2dafdd` showed the
+  complete text of the receipt above, on a page of questions, as
+  「受領文 3」, titled
+  「レコードを新しい版に Replace したとき、feature の編集を新しい版の同じ feature に移す（OV-4034）の受領文」, with the
+  recommended answer 「承認」. The Owner answered
+  「Q1=C Q1b=1本 Q2=A Q3=A Q4=ハローなしでも文字の背景を半透明の塗りつぶしにすればよくね？てか前そうだったよね？ Q5=A 受領文1=承認 Q6=A Q7=Aというか、リネームする選択肢を設けて。 Q8=b Q8b=A Q9=B 受領文2=承認 受領文3=承認 Q10=B Q11=A Q12=A Q13=A」
+  in that session (12:22 JST), which approved it. Its Decision date,
+  `2026-12-11`, is the date of the Choice reply.
+- The receipt's SHA-256 is `5ca70aa293ec05fd749215daab41ec0470d1b9fa59ec8855eaf3eed854ea9c12`. It
+  stands beside `PD-OI-065`, which still decides a record replaced by a record
+  of another accession. No other record is amended or retired.
 - This change is a static Product Contract co-change: the runtime and tests
   that implement it are in the same pull request, and the Review is
   `REQUIRED`.

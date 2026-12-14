@@ -19,6 +19,7 @@ from typing import Literal, Mapping, Sequence, TypedDict
 from Bio.SeqRecord import SeqRecord
 
 from gbdraw.contract_shapes import ResolvedTrackSlotGeometry
+from gbdraw.features.ids import SourceFeatureHash
 from gbdraw.features.placement import FeaturePlacementSlot
 from gbdraw.layout.record_coordinates import RecordDisplayTransform
 from gbdraw.layout.record_transform import spans_may_cross_origin
@@ -49,15 +50,7 @@ class AxisSourceMap(TypedDict):
     isCircular: bool
 
 
-class CircularAxisGeometry(TypedDict):
-    """A Circular record's axis: centred on the frame's origin.
-
-    Display offset ``d`` (bp from the drawn start) lies at the angle
-    ``startAngleDeg + degreesPerBp * d`` (degrees, SVG orientation). The band
-    ``bandInnerPx``..``bandOuterPx`` is the radial extent of the drawn feature
-    tracks.
-    """
-
+class _CircularAxisGeometryFields(TypedDict):
     kind: Literal["circular"]
     radiusPx: float
     bandInnerPx: float
@@ -65,6 +58,20 @@ class CircularAxisGeometry(TypedDict):
     startAngleDeg: float
     degreesPerBp: float
     source: AxisSourceMap
+
+
+class CircularAxisGeometry(_CircularAxisGeometryFields, total=False):
+    """A Circular record's axis: centred on the frame's origin.
+
+    Display offset ``d`` (bp from the drawn start) lies at the angle
+    ``startAngleDeg + degreesPerBp * d`` (degrees, SVG orientation). The band
+    ``bandInnerPx``..``bandOuterPx`` is the radial extent of the drawn feature
+    tracks. ``originJoins`` lists, sorted, the stable feature IDs (the catalog's
+    ``stable_feature_id``) of the features the record's drawing draws as one block
+    over its origin (``origin_join_order``); it is written only when there is one.
+    """
+
+    originJoins: list[str]
 
 
 class LinearAxisRow(TypedDict):
@@ -133,11 +140,14 @@ class CircularTrackSlotRecord(_CircularTrackSlotRecordFields, total=False):
 class RecordAxisInput:
     """One drawn record as its axis is built from: the record, its identity in the
     Result (``recordKey``), and the transform it is drawn by (the plan's, or
-    ``bind_record_transforms``' for a record no plan bound one to)."""
+    ``bind_record_transforms``' for a record no plan bound one to), and the
+    stable feature IDs of the features its drawing joins over the origin (the
+    feature factory's ``FeatureBuildResult.origin_joins``; Circular only)."""
 
     record: SeqRecord
     record_key: str
     transform: RecordDisplayTransform
+    origin_joins: frozenset[SourceFeatureHash] = frozenset()
 
     @classmethod
     def of_records(
@@ -185,7 +195,7 @@ def circular_axis_geometry(
         # A record that shares its circle starts at its offset on it, at the circle's scale.
         start_angle = position_angle(place.offset, place.length)
         degrees_per_bp = position_angle(1, place.length) - position_angle(0, place.length)
-    return {
+    axis: CircularAxisGeometry = {
         "kind": "circular",
         "radiusPx": float(radius_px),
         "bandInnerPx": min((band["innerPx"] for band in feature_bands), default=float(radius_px)),
@@ -194,6 +204,9 @@ def circular_axis_geometry(
         "degreesPerBp": degrees_per_bp,
         "source": source,
     }
+    if drawn.origin_joins:
+        axis["originJoins"] = sorted(drawn.origin_joins)
+    return axis
 
 
 def linear_axis_geometry(

@@ -70,6 +70,7 @@ from gbdraw.tracks.circular import (  # noqa: E402
 )
 from gbdraw.tracks.scalars import ScalarSpec  # noqa: E402
 from tools import test_data  # noqa: E402
+from tools.gallery_artifact_manifest import regenerating_gallery_outputs  # noqa: E402
 
 if TYPE_CHECKING:
     from gbdraw.session import SessionDocument
@@ -190,7 +191,6 @@ def _gallery_mutation_targets(
                 }
             )
         targets.add(ASSET_GALLERY_ROOT / "examples.json")
-        targets.add(ASSET_GALLERY_ROOT / "artifact-manifest.json")
         for root, pattern in (
             (EXAMPLE_ROOT, "*.svg"),
             (SOURCE_ROOT, "*.svg"),
@@ -223,8 +223,8 @@ def _gallery_file_transaction(paths: tuple[Path, ...]):
                     if path.is_file():
                         path.unlink()
                     continue
-                path.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(backup_path, path)
+                # Replace, never write into: a placed file is a read-only link into the fetch cache.
+                test_data.replace_file(path, backup_path.read_bytes())
             raise
 
 
@@ -1552,8 +1552,20 @@ def _reopen_stored_protein_comparisons(session: dict[str, Any], mode: str) -> in
         for comparison in comparisons
         if comparison is not markers[0] and comparison not in stored
     ] + [{**markers[0], "mode": mode}]
-    for resource_id in set(_referenced_resource_ids(stored)):
+    removed = set(_referenced_resource_ids(stored))
+    for resource_id in removed:
         session["resources"].pop(resource_id, None)
+    # The Web's adopted-comparison bindings mirror the request: those naming a
+    # removed resource leave with it, and the marker's takes the mode (OV-4205).
+    web_files = session.get("webFiles")
+    bindings = web_files.get("bindings") if isinstance(web_files, Mapping) else None
+    adopted = bindings.get("linearCanonicalComparisons") if isinstance(bindings, dict) else None
+    if isinstance(adopted, list):
+        bindings["linearCanonicalComparisons"] = [
+            {**entry, "mode": mode} if entry.get("kind") == "generatedProteinComparison" else entry
+            for entry in adopted
+            if not (isinstance(entry.get("file"), Mapping) and entry["file"].get("resourceId") in removed)
+        ]
     blastp = _draft_losat_blastp(session)
     if blastp is not None:
         blastp["mode"] = mode
@@ -1861,6 +1873,48 @@ def _search_stale_losat_results(session: dict[str, Any], directory: Path, *, env
     return len(stale)
 
 
+def _embed_reader_files(document: dict[str, Any], gallery_id: str) -> int:
+    """Embed in a stored Gallery Session the files its tutorial gives the reader.
+
+    A Session saved in the Web holds the bytes its author uploaded; the
+    tutorial gives the reader the file of that name that
+    ``tools/gallery_reader_files.py`` resolves (a pinned tutorial-data or
+    Gallery file). Each file resource of that name takes the reader's bytes,
+    so the Gallery figure is drawn from the reader's file (OV-4191). A table
+    stored as canonical TSV is the request's encoding of a table, not a
+    file, and stays. Returns the number of resources changed.
+    """
+
+    from tools.gallery_reader_files import gallery_tutorial, reader_file_bytes
+
+    offered = reader_file_bytes(gallery_tutorial(gallery_id))
+    changed = 0
+    for resource_id, name in document["webFiles"]["resourceOriginalNames"].items():
+        descriptor = document["resources"][resource_id]
+        data = offered.get(name)
+        if data is None or descriptor["kind"] == "canonical-tsv":
+            continue
+        if base64.b64decode(descriptor["data"], validate=True) == data:
+            continue
+        document["resources"][resource_id] = {**_embedded_descriptor(descriptor, data), "size": len(data)}
+        changed += 1
+    return changed
+
+
+def _read_gallery_source(session_path: Path, *, declared_command: bool) -> dict[str, Any]:
+    """The Session a refresh publishes, with the reader's files embedded (:func:`_embed_reader_files`).
+
+    Only a Session in the Gallery's ``sessions`` folder has a tutorial. A
+    declared command reads its inputs in ``command_dir``; a test input or any
+    other Session has no tutorial. Those are read as they are.
+    """
+
+    document = _read_session_file(session_path)
+    if not declared_command and session_path.parent == SESSION_ROOT:
+        _embed_reader_files(document, _gallery_id(session_path))
+    return document
+
+
 def _refresh_one_session(
     session_path: Path,
     *,
@@ -1869,7 +1923,7 @@ def _refresh_one_session(
 ) -> None:
     gallery_id = _gallery_id(session_path)
     load_session(session_path)
-    document = _read_session_file(session_path)
+    document = _read_gallery_source(session_path, declared_command=declared_command)
     _keep_render_of_shown_drawing(document)
     session, drawing_id = _gallery_view(document)
     mode = session_mode(session)
@@ -1945,7 +1999,10 @@ def _refresh_one_session(
         )
         _write_session_file(
             finalized_path,
-            _with_source_drawings(_read_session_file(finalized_staged_path), _read_session_file(session_path)),
+            _with_source_drawings(
+                _read_session_file(finalized_staged_path),
+                _read_gallery_source(session_path, declared_command=declared_command),
+            ),
         )
         load_session(finalized_path)
         gc.collect()
@@ -1979,9 +2036,6 @@ def refresh_gallery_sessions(
             raise FileNotFoundError(
                 f"Missing gallery session: {session_path.relative_to(REPO_ROOT)}"
             )
-    if any(_declared_session_example(path) for path in session_paths):
-        # Declared commands read large inputs that live in the test-data Release.
-        test_data.fetch(require=True)
 
     # Render every requested session successfully before replacing any tracked session.
     # A failed promotion therefore cannot leave a half-refreshed gallery behind.
@@ -2037,9 +2091,6 @@ def prepare_gallery_assets() -> None:
     )
 
     prepare_assets(refresh_sources=True)
-    from tools.gallery_artifact_manifest import write_gallery_artifact_manifest
-
-    write_gallery_artifact_manifest()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -2080,16 +2131,20 @@ def main(argv: list[str] | None = None) -> int:
 
     session_names = tuple(args.session) if args.session else None
     if args.check:
+        test_data.fetch(require=True)
         return 1 if check_stored_protein_results(session_names) else 0
-    targets = _gallery_mutation_targets(
-        () if args.skip_session_refresh else session_names,
-        include_assets=not args.no_assets,
-    )
-    with _gallery_file_transaction(targets):
-        if not args.skip_session_refresh:
-            refresh_gallery_sessions(session_names)
-        if not args.no_assets:
-            prepare_gallery_assets()
+    # The Gallery Sessions and the large inputs that declared commands read live
+    # in GitHub Releases: fetch places them before the transaction backs them up.
+    with regenerating_gallery_outputs():
+        targets = _gallery_mutation_targets(
+            () if args.skip_session_refresh else session_names,
+            include_assets=not args.no_assets,
+        )
+        with _gallery_file_transaction(targets):
+            if not args.skip_session_refresh:
+                refresh_gallery_sessions(session_names)
+            if not args.no_assets:
+                prepare_gallery_assets()
     return 0
 
 

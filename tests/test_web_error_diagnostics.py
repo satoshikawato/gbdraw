@@ -301,7 +301,6 @@ def test_the_center_definition_alone_reserves_no_band_for_the_tracks():
     ("content", "code", "context"),
     [
         ("chr\t1\t4\nchr\t2\tPRIVATE\n", "DEPTH_INVALID", {"reason": "DEPTH_VALUES"}),
-        ("chr\t1\t4\nchr\t2\t-5\n", "DEPTH_INVALID", {"reason": "NONNEGATIVE"}),
         ("chr\n", "TABLE_INVALID", {"reason": "DEPTH_COLUMNS"}),
         ("chr\t5\t4\t3\n", "DEPTH_INVALID", {"reason": "INTERVAL"}),
         ("chr\t1\t4\nchr\t2\tnan\n", "DEPTH_INVALID", {"reason": "FINITE"}),
@@ -309,7 +308,7 @@ def test_the_center_definition_alone_reserves_no_band_for_the_tracks():
     ],
 )
 def test_depth_failure_reports_series_locator(tmp_path: Path, surface, content, code, context):
-    from gbdraw.api.options import DepthTrackInput
+    from gbdraw.api.options import CircularDiagramOptions, DepthTrackInput
 
     good = tmp_path / "good.tsv"
     good.write_text("chr\t1\t4\nchr\t2\t5\n", encoding="utf-8")
@@ -321,10 +320,10 @@ def test_depth_failure_reports_series_locator(tmp_path: Path, surface, content, 
         if surface == "logical":
             normalize_depth_tracks(
                 [record],
-                depth_tracks=[DepthTrackInput(source=str(good)), DepthTrackInput(source=str(bad))],
+                CircularDiagramOptions(depth_tracks=[DepthTrackInput(source=str(good)), DepthTrackInput(source=str(bad))]),
             )
         else:
-            normalize_depth_tracks([record], depth_track_files=[[str(good), str(bad)]])
+            normalize_depth_tracks([record], CircularDiagramOptions(depth_track_files=[[str(good), str(bad)]]))
     payload = _web(caught.value)
     assert payload["code"] == code
     assert payload["context"] == {**context, "seriesIndex": 1}

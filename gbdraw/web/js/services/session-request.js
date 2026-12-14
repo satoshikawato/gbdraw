@@ -1,5 +1,6 @@
 // @ts-check
 import { storedRegionWindows, writeCanonicalRecordReverseComplement } from './record-display-model.js';
+import { loadedResourceFileName, normalizeOriginalResourceName, withoutResourceIdPrefix } from './loaded-resource-names.js';
 import {
   INPUT_TYPES, inputSourceFiles, inputSourceSlotFiles, inputTypeOfSourceKind, inputTypeSpec,
   recordSourceOf, recordSourceSlotIds
@@ -68,7 +69,9 @@ import {
   circularRequestSlotsWithPlacedLanes
 } from './circular-track-slot-model.js';
 import { countGenBankRecords } from './genbank-header.js';
-import { LEGEND_EDIT_CONFIG_PATHS, legendEditConfigLeaves, pythonLegendRowKeys } from './legend-draft-rows.js';
+import { LEGEND_EDIT_CONFIG_PATHS, legendEditConfigLeaves, pythonLegendRowKeys, pythonRowsOfResults } from './legend-draft-rows.js';
+import { drawingDrawnResults } from './feature-visibility.js';
+/** @import { DisplayedDrawnInputs } from './feature-visibility.js' */
 /** @import { LegendEditConfigLeaves } from './legend-draft-rows.js' */
 import { DEFAULT_LINEAR_OUTPUT_PREFIX, downloadSafeName } from '../utils/download-names.js';
 import { projectCircularMeasureDraft } from './circular-track-measure.js';
@@ -95,8 +98,12 @@ import {
   isRecordMajorDepthFileMatrix,
   normalizeRecordMajorDepthFileRows,
   parseDepthTrackIndexIdentity,
+  DEPTH_SERIES_DEFAULTS,
+  depthSeriesValueFits,
+  SERIES_SETTINGS,
   SERIES_TICKS
 } from './depth-track-state.js';
+/** @import { DepthSeriesKey, RawDepthTrackConfig } from './depth-track-state.js' */
 import {
   circularDrawingRecordSet,
   circularFormCrop,
@@ -270,10 +277,13 @@ import {
 } from './file-content-cache.js';
 import {
   adoptedSessionResourceDescriptor,
+  asLinearFileCardView,
   createSessionResourceFileView,
   expandInputBytes,
   fileBackedDescriptor,
   fileBackedReaderOf,
+  resourcePayloadKey,
+  sessionResourceSourceKey,
   validateWebFileBindings,
   webBindingInputSlot,
   webFileBindingsWithoutDepth
@@ -1233,36 +1243,6 @@ const normalizeResourceName = (resourceId, name) => {
   return `${prefix}${leaf || 'resource.dat'}`;
 };
 
-/** @param {unknown} name */
-const normalizeOriginalResourceName = (name) => {
-  // split() always returns at least one element, so pop() is a string.
-  const basename = /** @type {string} */ (String(name || '')
-    .replace(/\\/g, '/')
-    .split('/')
-    .pop())
-    .replace(/[\u0000-\u001f\u007f]/g, '')
-    .trim();
-  if (!basename || basename === '.' || basename === '..') return '';
-  return basename.slice(0, 1024);
-};
-
-/**
- * `name` without each leading "<resource ID>-" while a name remains: the Web writer names a resource "<ID>-<file>"
- * (`normalizeResourceName`), so Load shows a resource that stores no name of its own by what follows. Python's
- * `_without_resource_id_prefix` (gbdraw/session_migration.py) does the same for the CLI and for the Sessions it moves
- * to the current writer; the vector of tools/twins.json row `vector:tests/fixtures/resource-id-prefix-vectors.json`
- * pins both.
- * @param {string} resourceId
- * @param {string} name
- * @returns {string}
- */
-export const withoutResourceIdPrefix = (resourceId, name) => {
-  const prefix = `${resourceId}-`;
-  let shown = name;
-  while (shown.startsWith(prefix) && shown.length > prefix.length) shown = shown.slice(prefix.length);
-  return shown;
-};
-
 /**
  * The text or JSON value of each descriptor the request writer generated, keyed by that descriptor.
  * @type {WeakMap<object, string | { bindings: unknown[] }>}
@@ -1441,6 +1421,23 @@ const ringFileResources = (resources, base, rings) => rings.map((files, ringInde
  */
 const ringFileRefs = (resources, base, rings) => ringFileResources(resources, base, rings)
   .map((ids) => ids.map((resourceId) => fileRef(resourceId)));
+/**
+ * A LOSAT drawing's query files, one list of resource IDs per ring (`webFiles.conservationLosatFastaSources`). One
+ * circle searches no ring (`runAnalysis`), so there a shown ring also reaches Python as its comparison sequences
+ * (`conservationFastaFiles`), which Python does not read on one circle and names among what it leaves out
+ * (`oneCircleOmitted`).
+ * @param {{ resources: ResourceBuilder, drawing: CircularLayoutDraft & { circularConservation: { enabled?: unknown } },
+ *   losatQueryFastas: readonly (readonly ResourceEntry[])[], searched: boolean, webFiles: Record<string, unknown>,
+ *   diagramOptions: Record<string, unknown> }} target
+ */
+const writeLosatQueryFastas = ({ resources, drawing, losatQueryFastas, searched, webFiles, diagramOptions }) => {
+  if (losatQueryFastas.length === 0) return;
+  const ids = ringFileResources(resources, 'conservation-losat-fasta-files', losatQueryFastas);
+  webFiles.conservationLosatFastaSources = ids;
+  if (!searched && drawing.circularConservation.enabled === true && drawsOneCircle(drawing)) {
+    diagramOptions.conservationFastaFiles = ids.map((ring) => ring.map((resourceId) => fileRef(resourceId)));
+  }
+};
 // The table inputs whose committed file a rebuilt request keeps (`publicationFileRef`).
 const REQUEST_TABLE_FILE_SLOTS = Object.freeze(['d_color', 't_color', 'whitelist', 'qualifier_priority']);
 /**
@@ -3575,22 +3572,26 @@ export const requestLabelProjection = (state, drawing) => {
  * The config leaves of the drawing's Legend row edits and canvas padding (`legendEditConfigLeaves`): the one
  * projection Generate's request and the automatic rerender's write (issue #1427). The drawing is the shown one.
  * Python's rows are those of every Result of the drawing (`pythonLegendRowKeys`), so the leaves do not depend on
- * which Result of a batch is shown. The drawing view a Gallery publication rebuilds holds no paint or canvas slice,
- * and sends none of these leaves.
- * @param {RequestTableState} state
+ * which Result of a batch is shown. The rule rows are keyed in each Result alone (what it draws and Python's rows of
+ * it, `drawingDrawnResults`), and are those of any Result.
+ * The drawing view a Gallery publication rebuilds holds no paint or canvas slice, and sends none of these leaves.
+ * @param {RequestTableState & DisplayedDrawnInputs} state
  * @param {RequestDrawing} drawing
  * @returns {LegendEditConfigLeaves}
  */
 export const requestLegendEditLeaves = (state, drawing) => {
   if (!drawing.slices) return {};
   const inventory = state.originalLegendOrder ? state.originalLegendOrder.value : [];
+  const results = state.results ? state.results.value : [];
   return legendEditConfigLeaves({
     legendEntries: drawing.legendEntries.value,
     deletedLegendEntries: drawing.deletedLegendEntries.value,
     dormantLegendEntries: drawing.dormantLegendEntries.value,
     originalLegendOrder: inventory,
-    pythonRowKeys: pythonLegendRowKeys(inventory, state.results ? state.results.value : []),
+    pythonRowKeys: pythonLegendRowKeys(inventory, results),
+    orderEdited: drawing.legendOrderEdited.value,
     rules: drawing.manualSpecificRules,
+    results: drawingDrawnResults(state, drawing, requestDrawingMode(drawing), pythonRowsOfResults(results)),
     canvasPadding: drawing.canvasPadding
   });
 };
@@ -3777,6 +3778,25 @@ const logicalDepthTrackCountForRequest = ({ mode, filesData, recordCount }) => {
 };
 
 /**
+ * A Depth series' settings for the request: each one the draft series holds
+ * that is not its default, as Python's encoder writes them, so a series with
+ * the defaults keeps the request's bytes. A value that is not one of the
+ * setting's is a typed INPUT_INVALID (R7).
+ * @param {RawDepthTrackConfig} track
+ * @param {number} seriesIndex
+ * @returns {Partial<Record<DepthSeriesKey, unknown>>}
+ */
+const depthSeriesRequestSettings = (track, seriesIndex) => Object.fromEntries(SERIES_SETTINGS.flatMap(([field, key]) => {
+  if (!Object.hasOwn(track, field)) return [];
+  const value = track[field];
+  if (!depthSeriesValueFits(key, value)) {
+    // A setting that takes a number (a baseline, a range bound) names the finite-number rule.
+    throw diagnosticError('INPUT_INVALID', { field, seriesIndex, reason: depthSeriesValueFits(key, 0) ? 'FINITE' : 'FIELDS' });
+  }
+  return value === DEPTH_SERIES_DEFAULTS[key] ? [] : [[key, value]];
+}));
+
+/**
  * @param {{ drawing: RequestDrawing, filesData: RequestFilesData,
  *   resources: ResourceBuilder, diagramOptions: Record<string, any>, recordCount: number }} input
  */
@@ -3829,7 +3849,8 @@ const buildDepthResources = ({ drawing, filesData, resources, diagramOptions, re
         : null,
       largeTickInterval: projectOptionalNumber(track.large_tick_interval, { field: 'large_tick_interval', seriesIndex: trackIndex }),
       smallTickInterval: projectOptionalNumber(track.small_tick_interval, { field: 'small_tick_interval', seriesIndex: trackIndex }),
-      tickFontSize: projectOptionalNumber(track.tick_font_size, { field: 'tick_font_size', seriesIndex: trackIndex })
+      tickFontSize: projectOptionalNumber(track.tick_font_size, { field: 'tick_font_size', seriesIndex: trackIndex }),
+      ...depthSeriesRequestSettings(track, trackIndex)
     };
   });
 };
@@ -5294,8 +5315,10 @@ const projectCanonicalRenderInput = ({
     const conservationBlastsAreDerived = (
       filesData.c_conservation_blasts_source === 'losat-cache'
     );
+    // The tables an earlier search derived are not sent on one circle, which searches none: the rings reach Python as
+    // their comparison sequences (`writeLosatQueryFastas`), as on the command line.
     const conservation = (
-      conservationSource === 'upload' || conservationBlastsAreDerived
+      conservationSource === 'upload' || (conservationBlastsAreDerived && !drawsOneCircle(drawing))
     ) && Array.isArray(filesData.c_conservation_blasts)
       ? filesData.c_conservation_blasts
       : [];
@@ -5334,10 +5357,7 @@ const projectCanonicalRenderInput = ({
     const losatQueryFastas = conservationSource !== 'losat' ? []
       : searchedRingFastas.length > 0 ? searchedRingFastas
         : ringGenomeFilesInRingOrder({ files: filesData, circularConservation: drawing.circularConservation });
-    if (losatQueryFastas.length > 0) {
-      // Each ring's LOSAT query files, one list of resource IDs per ring.
-      webFiles.conservationLosatFastaSources = ringFileResources(resources, 'conservation-losat-fasta-files', losatQueryFastas);
-    }
+    writeLosatQueryFastas({ resources, drawing, losatQueryFastas, searched: searchedRings.length > 0, webFiles, diagramOptions });
     if (searchedRings.length > 0) {
       diagramOptions.conservationBlastFiles = searchedRings.map(
         (entry, index) => fileRef(resources.addText(
@@ -5464,7 +5484,9 @@ const generationResourceIdentity = (resource) => {
   const owner = /** @type {UnvalidatedFields<'arrayBuffer' | 'data' | 'encoding'>} */ (getResourcePayloadOwner(resource));
   const backing = /** @type {SessionResourceSource | null} */ (getSessionResourceSource(owner));
   if (backing?.descriptor) return { bindings: [backing.descriptor] };
-  if (typeof owner?.arrayBuffer === 'function'
+  // A File, or a Session resource that holds its payload: a Session file's entry (what Load commits, named by its
+  // reader as a view's source is) or encoded text.
+  if (typeof owner?.arrayBuffer === 'function' || fileBackedReaderOf(owner)
     || (typeof owner?.data === 'string' && owner?.encoding)) {
     return { bindings: [owner] };
   }
@@ -5498,7 +5520,7 @@ const compositionSourceIdentity = (source, resources) => {
       const part = /** @type {UnvalidatedFields<'data' | 'size' | 'encoding'>} */ (entry);
       return {
         // A file-backed part is named by its File's reader, not by its metadata.
-        payload: typeof part?.data === 'string' ? part.data : fileBackedReaderOf(part) ?? part,
+        payload: resourcePayloadKey(/** @type {RawSessionResourceDescriptor} */ (part)) ?? part,
         size: part?.size,
         encoding: part?.encoding || 'file'
       };
@@ -5717,6 +5739,43 @@ const webBindingValueAsLegacyFile = (resources, value, resolveResourceFile = nul
 const isAdoptedComparisonList = (value) => Array.isArray(value);
 
 /**
+ * The record files of one Linear drawing's rows at Load, one file per File card and slot: the rows of one card read
+ * one file, as the rows an upload expands from one file do (`expandDiscoveredLinearRecords`), so a Save and Load
+ * leaves the same files. A row's card is the `fileUid` Save writes, whose file is a source of its own
+ * (`asLinearFileCardView`), so two cards of equal stored bytes stay two (OV-3703); a row without one (an older Save,
+ * a CLI request) is on the card of the stored resources it reads, which every view of one resource stands for
+ * (`sessionResourceSourceKey`). A slot that names no resource and a file of no stored resource stay the row's own.
+ * The two Load producers of the rows, the Web bindings and the request's records, read their files here.
+ * @returns {(fileUid: unknown, resourceIdOf: (slot: InputSlot) => unknown, make: (slot: InputSlot) => unknown)
+ *   => Record<InputSlot, unknown>}
+ */
+const linearCardRecordFiles = () => {
+  /** @type {Map<string, unknown>} */
+  const shared = new Map();
+  return (fileUid, resourceIdOf, make) => {
+    /** @param {InputSlot} slot */
+    const idOf = (slot) => {
+      const id = resourceIdOf(slot);
+      return typeof id === 'string' && id ? id : null;
+    };
+    const ids = { gb: idOf('gb'), gff: idOf('gff'), fasta: idOf('fasta') };
+    const ownCard = typeof fileUid === 'string';
+    const card = ownCard ? ['card', fileUid] : ['stored', ids.gb, ids.gff, ids.fasta];
+    /** @param {InputSlot} slot */
+    const fileOf = (slot) => {
+      if (ids[slot] === null) return make(slot);
+      const key = JSON.stringify([...card, slot, ids[slot]]);
+      if (shared.has(key)) return shared.get(key);
+      const made = make(slot);
+      if (!made || typeof made !== 'object' || (!ownCard && !sessionResourceSourceKey(made))) return made;
+      shared.set(key, ownCard ? asLinearFileCardView(made) : made);
+      return made;
+    };
+    return { gb: fileOf('gb'), gff: fileOf('gff'), fasta: fileOf('fasta') };
+  };
+};
+
+/**
  * @param {Record<string, any>} files
  * @param {{ readonly bindings?: WebFileBindings } | null | undefined} webMetadata `webFiles`, its bindings checked
  * @param {Record<string, any> | null | undefined} resources
@@ -5773,11 +5832,15 @@ const applyWebFileBindings = (
     bindings.c_conservation_blasts_source === 'losat-cache' ? 'losat-cache' : null;
 
   if (Array.isArray(bindings.linearSeqs)) {
+    const recordFilesOf = linearCardRecordFiles();
     restored.linearSeqs = bindings.linearSeqs.map((/** @type {WebFileBindingRow} */ sequence, /** @type {number} */ index) => ({
       uid: String(sequence?.uid || `canonical-seq-${index + 1}`),
-      gb: webBindingValueAsLegacyFile(resources, sequence?.gb, resolveBinding, bindings.schema),
-      gff: webBindingValueAsLegacyFile(resources, sequence?.gff, resolveBinding, bindings.schema),
-      fasta: webBindingValueAsLegacyFile(resources, sequence?.fasta, resolveBinding, bindings.schema),
+      // `webFileBindingFaults` dropped a `fileUid` that is no non-empty text.
+      ...recordFilesOf(
+        sequence?.fileUid,
+        (slot) => /** @type {UnvalidatedFields<'resourceId'>} */ (sequence?.[slot])?.resourceId,
+        (slot) => webBindingValueAsLegacyFile(resources, sequence?.[slot], resolveBinding, bindings.schema)
+      ),
       depth: webBindingValueAsLegacyFile(resources, sequence?.depth, resolveBinding, bindings.schema),
       blast: webBindingValueAsLegacyFile(resources, sequence?.blast, resolveBinding, bindings.schema),
       losat_filename: String(sequence?.losat_filename || ''),
@@ -6169,6 +6232,14 @@ const projectCanonicalDepthTracks = ({
       ...Object.fromEntries(SERIES_TICKS.flatMap(([field, requestField]) => {
         const tick = canonicalDepthNumber(track[requestField], `${fieldName}.${requestField}`);
         return tick === null ? [] : [[field, tick]];
+      })),
+      // A series setting the request leaves out, or gives its default, stays unset in the draft (its default).
+      ...Object.fromEntries(SERIES_SETTINGS.flatMap(([field, key]) => {
+        if (!Object.hasOwn(track, key)) return [];
+        if (!depthSeriesValueFits(key, track[key])) {
+          throw new Error(`${fieldName}.${key} must be one of the values of a Depth series ${key}.`);
+        }
+        return track[key] === DEPTH_SERIES_DEFAULTS[key] ? [] : [[field, track[key]]];
       }))
     };
   });
@@ -7148,8 +7219,7 @@ export const projectCanonicalSessionRequest = ({
         );
         // `String` is the property key the read used before: an id is text or a JSON value.
         const displayName = normalizeOriginalResourceName(metadata.name)
-          || normalizeOriginalResourceName(originalNameHints[String(resourceId)])
-          || withoutResourceIdPrefix(String(resourceId), normalizeOriginalResourceName(descriptor.name));
+          || loadedResourceFileName(originalNameHints, String(resourceId), descriptor.name);
         return createSessionResourceFileView(
           sessionResourceTable,
           resourceId,
@@ -7237,6 +7307,7 @@ export const projectCanonicalSessionRequest = ({
       return { uid: uids[index], gb: slotFile('gb'), gff: slotFile('gff'), fasta: slotFile('fasta') };
     });
   } else {
+    const recordFilesOf = linearCardRecordFiles();
     files.linearSeqs = records.map((record, index) => {
       const source = record.source || {};
       const sourceIndex = normalizedRecordOrdering.sourceIndexByProjectedIndex[index];
@@ -7247,13 +7318,10 @@ export const projectCanonicalSessionRequest = ({
       const recordLabel = String(record.presentation?.label || '');
       const recordSubtitle = String(record.presentation?.subtitle || '');
       const ids = recordSourceSlotIds(source);
-      const slotFile = (/** @type {InputSlot} */ slot) => (!ids[slot] ? null
-        : resolveResourceFile ? resolveResourceFile(ids[slot]) : resourceAsLegacyFile(resources, ids[slot]));
       return {
         uid: String(record.recordKey || `canonical-seq-${index + 1}`),
-        gb: slotFile('gb'),
-        gff: slotFile('gff'),
-        fasta: slotFile('fasta'),
+        ...recordFilesOf(undefined, (slot) => ids[slot], (slot) => (!ids[slot] ? null
+          : resolveResourceFile ? resolveResourceFile(ids[slot]) : resourceAsLegacyFile(resources, ids[slot]))),
         depth: null,
         blast: null,
         losat_gencode: readStoredCardGencode(Object.hasOwn(savedMetadata, 'losatGencode') ? savedMetadata.losatGencode : savedMetadata.losat_gencode).value,
@@ -9297,7 +9365,7 @@ const referencedResourceIds = (value, ids = new Set()) => {
 /**
  * The live editor intent a redraw of the committed Session reads from the page: the Legend row edits and canvas
  * padding, the per-feature edits (design Q4), and the editor tables `tables` names, with the resources they write.
- * @param {RequestTableState} state
+ * @param {RequestTableState & DisplayedDrawnInputs} state
  * @param {RequestDrawing} drawing
  * @param {CanonicalRecord[]} records The request's records, which per-feature edits name.
  * @param {Readonly<Record<string, boolean>>} tables
@@ -9396,7 +9464,7 @@ export const projectCommittedEditorIntent = ({
   });
   const records = candidate.renderRequest.records;
   // `state` is the app state (state.js), which holds the refs the tables read.
-  const readIntent = () => readCommittedEditorIntent(/** @type {RequestTableState} */ (state), drawing, records, tables);
+  const readIntent = () => readCommittedEditorIntent(/** @type {RequestTableState & DisplayedDrawnInputs} */ (state), drawing, records, tables);
   const intent = readIntent();
   replaceLegendEditLeaves(options, intent.legendLeaves);
   options.featureOverrides = intent.featureOverrides;

@@ -336,7 +336,10 @@ def resolve_linear_track_layout(
     overlay_resolved: list[LinearResolvedTrack] = []
     anchor_by_id = {track.id: track for track in (*above_resolved, *below_resolved)}
     for slot in overlay_slots:
-        height = _slot_height(slot, canvas_config=canvas_config) if slot.renderer == "annotations" else 0.0
+        # The same height and extents as on either side, centred on the anchor: a features slot keeps its lanes at
+        # the anchor and its typed h as the minimum of its reserve band (OV-4268).
+        height = _slot_height(slot, canvas_config=canvas_config)
+        slot_top, slot_bottom = _track_extents_for_slot(slot, height=height, cfg=cfg)
         spacing = (
             _slot_spacing(slot, canvas_config=canvas_config)
             if slot.renderer == "features"
@@ -356,11 +359,11 @@ def resolve_linear_track_layout(
             id=slot.id,
             renderer=slot.renderer,
             side=slot.side,
-            y_offset=anchor_center - (0.5 * height),
+            y_offset=anchor_center - 0.5 * (slot_bottom - slot_top),
             height=float(height),
             spacing_after_px=float(spacing),
-            top_extent=0.0,
-            bottom_extent=float(height),
+            top_extent=float(slot_top),
+            bottom_extent=float(slot_bottom),
             z=slot.z,
             params=dict(slot.params),
         )

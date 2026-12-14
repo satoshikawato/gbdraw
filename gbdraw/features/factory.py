@@ -14,13 +14,13 @@ from ..core.record_metadata import (
     location_over_origin,
     _feature_source_index_map,
 )
-from .ids import compute_source_feature_hash, feature_instances, shared_source_feature_hashes
+from .ids import SourceFeatureHash, compute_source_feature_hash, feature_instances, shared_source_feature_hashes
 from .objects import GeneObject, RepeatObject, FeatureObject
 from .overrides import feature_override_lookup
 from .visibility import should_render_feature
 from ..labels.filtering import get_label_text
 from .colors import get_color, get_color_with_info
-from .coordinates import get_exon_and_intron_coordinates, origin_join_order, project_feature_parts
+from .coordinates import get_exon_and_intron_coordinates, origin_join_order, part_contacts, project_feature_parts
 from ..layout.record_coordinates import RecordDisplayTransform
 from ..layout.record_transform import spans_may_cross_origin, unset_record_transform
 from .shapes import (
@@ -216,8 +216,10 @@ class _FeatureGeometry(NamedTuple):
     drawn: DrawnParts
     # The parts the display projection draws, in drawing order; None when the record is not projected.
     projected: list[SimpleLocation] | None
-    # Its two blocks are drawn as one block where they meet in this view (``FeatureObject.joins_over_origin``).
-    joins_over_origin: bool
+    # Where the parts it draws in this view touch in the feature's own order (``FeatureObject.part_contacts``).
+    part_contacts: frozenset[int]
+    # Whether this view draws its parts as one block over the origin (``origin_join_order`` ordered them).
+    joined_over_origin: bool
 
 
 def _feature_geometry(
@@ -233,8 +235,8 @@ def _feature_geometry(
     Linear axis and a display projection draw that join; the feature keeps its location, and Circular draws the
     part by its angles. A view that joins blocks over the origin, on a record whose drawing meets there
     (``RecordDisplayTransform.meets_at_origin``), draws the parts the contact rule joins (``origin_join_order``) in
-    the order it gives, the first part's 3' end meeting the second's 5' end; the drawers and the label anchors read
-    the decision.
+    the order it gives, the first part's 3' end meeting the second's 5' end. Where the parts it draws touch in that
+    order (``part_contacts``) the drawers draw one block where the drawing meets them, and the label anchors read it.
     """
     joins = layer_mode.joins_over_origin and transform.meets_at_origin
 
@@ -245,14 +247,34 @@ def _feature_geometry(
     parts = joined_parts if joined_parts is not None and layer_mode.past_end_as_join else feature.location.parts
     drawn = DrawnParts(parts, origin_length, over_origin(parts))
     if not transform.projects:
-        return _FeatureGeometry(drawn, None, drawn.over_origin is not None)
+        return _FeatureGeometry(
+            drawn, None, part_contacts(drawn.in_drawing_order, origin_length), drawn.over_origin is not None
+        )
     projected = joined_parts if joined_parts is not None else feature.location.parts
     projected_over_origin = over_origin(projected)
-    return _FeatureGeometry(
-        drawn,
-        projected_over_origin if projected_over_origin is not None else list(projected),
-        projected_over_origin is not None,
-    )
+    in_order = projected_over_origin if projected_over_origin is not None else list(projected)
+    return _FeatureGeometry(drawn, in_order, part_contacts(in_order, origin_length), projected_over_origin is not None)
+
+
+def _place_drawn_parts(
+    feature_object: FeatureObject,
+    feature: SeqFeature,
+    geometry: _FeatureGeometry,
+    transform: RecordDisplayTransform,
+    origin_length: int | None,
+) -> frozenset[SourceFeatureHash]:
+    """Give ``feature_object`` the parts it draws in the view of ``geometry`` (the display projection's, and where
+    they touch), and return its stable feature ID when that view draws them as one block over the origin."""
+
+    if geometry.projected is not None:
+        feature_object.display_parts = project_feature_parts(
+            geometry.projected, transform,
+            origin_length=origin_length,
+            is_trans_spliced="trans_splicing" in feature.qualifiers,
+        )
+    feature_object.part_contacts = geometry.part_contacts
+    stable_id = feature_object.feature_hash
+    return frozenset((stable_id,)) if geometry.joined_over_origin and stable_id is not None else frozenset()
 
 
 def _record_origin(
@@ -272,6 +294,11 @@ class FeatureBuildResult:
     foreground_features: dict[str, FeatureObject]
     underlay_features: tuple[FeatureObject, ...]
     used_color_rules: frozenset[tuple[str, str]]
+    # The stable feature IDs (``FeatureObject.feature_hash``) of the features this result holds (foreground and
+    # underlay) that their record's build draws as one block over the origin (``_feature_geometry``). A result made
+    # from builds (several records on one circle, or one record's foreground of them) keeps the IDs of the features
+    # it holds; the Circular record axis reads each record's own build and carries them to the Web.
+    origin_joins: frozenset[SourceFeatureHash]
 
 
 def _build_feature_layers(
@@ -294,6 +321,7 @@ def _build_feature_layers(
     foreground_features: Dict[str, FeatureObject] = {}
     underlay_features: list[FeatureObject] = []
     used_color_rules: Set[Tuple[str, str]] = set()
+    origin_joins: set[SourceFeatureHash] = set()
     locus_count: int = 0
     repeat_count: int = 0
     feature_count: int = 0
@@ -392,13 +420,7 @@ def _build_feature_layers(
         feature_object.feature_hash = compute_source_feature_hash(feature, gb_record)
         if feature_object.feature_hash in shared_hashes:
             feature_object.rendered_instance_index = feature_object.source_feature_index
-        if geometry.projected is not None:
-            feature_object.display_parts = project_feature_parts(
-                geometry.projected, transform,
-                origin_length=origin_length,
-                is_trans_spliced="trans_splicing" in feature.qualifiers,
-            )
-        feature_object.joins_over_origin = geometry.joins_over_origin
+        origin_joins.update(_place_drawn_parts(feature_object, feature, geometry, transform, origin_length))
         if rendering == "underlay":
             underlay_features.append(feature_object)
         else:
@@ -424,6 +446,7 @@ def _build_feature_layers(
         foreground_features=foreground_features,
         underlay_features=tuple(underlay_features),
         used_color_rules=frozenset(used_color_rules),
+        origin_joins=frozenset(origin_joins),
     )
 
 

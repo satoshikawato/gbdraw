@@ -46,6 +46,9 @@ await copyModule('gbdraw/web/js/services/result-records.generated.js', 'services
 await copyModule('gbdraw/web/js/services/svg-transform.js', 'services/svg-transform.js');
 await copyModule('gbdraw/web/js/services/diagram-generation.js', 'services/diagram-generation.js');
 await copyModule('gbdraw/web/js/services/label-fit.js', 'services/label-fit.js');
+// label-fit.js reads the unit word of a size from the figure size form's unit table.
+await copyModule('gbdraw/web/js/services/figure-size-form.js', 'services/figure-size-form.js');
+await copyModule('gbdraw/web/js/services/stored-leaf-readings.js', 'services/stored-leaf-readings.js');
 await copyModule('gbdraw/web/js/services/font-store.js', 'services/font-store.js');
 await copyModule('gbdraw/web/js/services/font-families.js', 'services/font-families.js');
 await copyModule('gbdraw/web/js/utils/font-family-rules.generated.js', 'utils/font-family-rules.generated.js');
@@ -71,6 +74,7 @@ await copyModule('gbdraw/web/js/services/diagram-worker-protocol.js', 'services/
 await copyModule('gbdraw/web/js/utils/error-normalization.js', 'utils/error-normalization.js');
 // error-normalization.js reads Python's figure length units from the generated mode profiles.
 await copyModule('gbdraw/web/js/mode-profiles.generated.js', 'mode-profiles.generated.js');
+await copyModule('gbdraw/web/js/mode-slice-defaults.generated.js', 'mode-slice-defaults.generated.js');
 await copyModule('gbdraw/web/js/services/byte-utils.js', 'services/byte-utils.js');
 await copyModule('gbdraw/web/js/services/file-content-cache.js', 'services/file-content-cache.js');
 await copyModule('gbdraw/web/js/services/depth-file-codec.js', 'services/depth-file-codec.js');

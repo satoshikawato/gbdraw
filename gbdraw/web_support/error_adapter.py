@@ -9,7 +9,7 @@ from contextlib import contextmanager, redirect_stderr, redirect_stdout
 import json
 import logging
 import re
-from typing import Iterator, Protocol, cast, get_args
+from typing import Protocol, cast, get_args
 
 from Bio.Seq import UndefinedSequenceError
 
@@ -17,13 +17,13 @@ from gbdraw.core.figure_length import FIGURE_LENGTH_UNITS
 from gbdraw.diagrams.circular.radial_layout import SWITCHED_TRACK_IDS
 from gbdraw.exceptions import (
     ComparisonIdentityError, ConfigError, ExportError, GbdrawError, InputFileError, ParseError, ValidationError,
-    label_capacity_context_key,
+    explicit_causes, label_capacity_context_key,
 )
 from gbdraw.labels.fit import HorizontalLabelKind
 from gbdraw.layout.figure_size import FIGURE_PRIMARY_ITEMS, FIGURE_SIZE_PARTS, FIGURE_SIZE_REASONS
 
 OPERATIONS = frozenset("""unknown generate align feature-extraction export-svg export-png export-pdf evaluateRules embedFonts pdfFonts
-buildProteinLosatCacheKeys checkExportLimit convertLosatpPairsToGenomicPayload decideAutoOrientation deriveRegionDrawing convertRingTablesToSearchFrame convertStoredProteinResultFrames
+buildProteinLosatCacheKeys checkExportLimit continuedFeatureIds convertLosatpPairsToGenomicPayload decideAutoOrientation deriveRegionDrawing convertRingTablesToSearchFrame convertStoredProteinResultFrames
 extractCdsProteinFasta extractFirstFasta findInOtherFiles hydrateProteinLosatTsv
 listGffFastaRecords listSequenceRecords planCardWindows planGenomeScales planLinearUnits planRecordPlaces planRingScales promoteLegacyLosatpCache
 readAllSequenceRecords readComparisonSequence readEmbedSequences readFeatureOverrideTable readFeatureSequences readMatchSequences readRecordSpanSequences readSearchQueries registerFonts resolveFeatureAnchor resolveLegacyProteinReferences resolveSimilarityAlignment computeLabelFitRow
@@ -52,13 +52,14 @@ min_gc max_gc gc_tick_interval gc_axis_font_size depth_tick_interval depth_axis_
 conservation_ring_width conservation_ring_gap center_reserved_radius multi_record_min_radius_ratio
 multi_record_column_gap_ratio multi_record_row_gap_ratio
 protein_blastp_mode protein_blastp_candidate_limit collinear_search_scope collinear_unit_mode collinear_anchor_mode collinear_merge_orientation collinear_color_mode orthogroup_membership_mode collinear_max_unit_gap collinear_max_conflicts collinear_max_paralog_links_per_orthogroup circular_multi_record_size_mode linear_track_layout linear_label_placement set_id anchor_slot side renderer lane_gap_px padding_px cover_anchor overflow layer z axis match_height source fasta gff annotations featurePlacements output_prefix
+min_value max_value negativeColor baseline format agg style unit
 """.split())
 
 # Producer ``diagnostic=`` vocabulary: bounded identifiers that the Web wording
 # owner (utils/error-normalization.js) defines, never document values.
 # tests/test_web_error_producer_coverage.py keeps it aligned with producers.
 DIAGNOSTIC_CODES = frozenset("INPUT_INVALID INPUT_UNREADABLE NO_RECORDS REGION_INVALID DEPTH_INVALID TABLE_INVALID COMPARISON_INPUT TRACK_INVALID TRACK_LAYOUT LABEL_LAYOUT LOSAT_RUNTIME FEATURE_PLACEMENT FEATURE_IDENTITY MODE_SETTING HELPER_PROTOCOL EXPORT_LIMIT".split())
-DIAGNOSTIC_REASONS = frozenset("""BOOLEAN INTEGER FINITE POSITIVE NONNEGATIVE POSITIVE_INTEGER REQUIRED FIELDS POSITIVE_UNIT_INTERVAL
+DIAGNOSTIC_REASONS = frozenset("""BOOLEAN INTEGER FINITE CHOICE LOG_SCALE_NEGATIVE BED_INTERVAL POSITIVE NONNEGATIVE POSITIVE_INTEGER REQUIRED FIELDS POSITIVE_UNIT_INTERVAL
 POSITIVE_OR_AUTO POSITIVE_INTEGER_OR_AUTO NONNEGATIVE_INTEGER PERCENT INCREASING UNKNOWN_CONFIG_PATH
 DINUCLEOTIDE CANNOT_FIT CENTER_RESERVED THREE_COLUMNS DEPTH_COLUMNS INTERVAL DEPTH_VALUES FILENAME FILENAME_LENGTH
 REFERENCE_REQUIRED REFERENCE_MISMATCH DISPLAY_START_BOUNDS ADJACENT_ALL WINDOWED_FILE_COMPARISON COLLINEAR_ANCHOR_MODE COLLINEAR_COLOR_MODE COLLINEAR_MERGE_ORIENTATION COLOR SEARCH_FRAME GENETIC_CODE
@@ -66,7 +67,6 @@ LOSAT_OPTION_PROGRAM LOSAT_PLAN LOSAT_TASK UNAVAILABLE FAILED OUTPUT NO_PROTEINS
 RING_LOSAT_PROGRAM RING_LOSAT_INPUT SEQUENCE_MISSING SPLIT_LANES OVERLAY_LANES ANNOTATION_LANE_CONFLICT CIRCULAR_SETTING LINEAR_SETTING
 ORDER ROW_WIDTH ROW_AUTO_GAPS ROW_WINDOW_MARKS RECORD_BOUNDS START_AFTER_END EMPTY_FILE FASTA_IN_GENBANK NOT_GENBANK GENBANK_PARSE SEQUENCE_UNDEFINED GFF_NO_FEATURES FASTA_NO_ENTRIES NOT_NUCLEOTIDE NOT_SEQUENCE EMPTY_SEQUENCE RECORD_ID UNIQUE_IDS OUTFMT7_FIELDS UNDERLAY_FEATURE_SLOTS FONT_FILE FONT_EMBEDDING FONT_RASTER LABEL_CAPACITY WRAP
 WRAP_ANCHOR_FEATURE WRAP_RECORD_POSITION WRAP_TRACK_LAYOUT WRAP_SCALE_STYLE WRAP_NORMALIZE_LENGTH WRAP_GRID_ROW
-ONE_CIRCLE_DEPTH ONE_CIRCLE_CONSERVATION ONE_CIRCLE_REGIONS
 SELECTOR_NO_MATCH SELECTOR_AMBIGUOUS ANCHOR_SHARED_ROW ANCHOR_RECORD_CARDS PNG_SIZE PDF_SIZE GZIP_EXPANDED_SIZE
 JSON_FORMAT""".split()) | frozenset(FIGURE_SIZE_REASONS)
 # The room each side's labels need when they were not placed (CAPACITY-STOP): bounded numbers, by the key the producer
@@ -130,7 +130,6 @@ _CONSTRAINTS = {
     "must be non-empty text without NUL": "REQUIRED",
     "must be an integer greater than or equal to 0": "NONNEGATIVE_INTEGER",
     "must be an integer greater than or equal to 1": "POSITIVE_INTEGER",
-    "must be <= max_depth": "ORDER",
 }
 
 _EXACT = {
@@ -190,15 +189,6 @@ class WebErrorAttributes(Protocol):
     _web_error_stage: str
     _web_error_secondary: list[dict[str, str]]
     __notes__: list[str]
-
-
-def _chain(error: BaseException) -> Iterator[BaseException]:
-    seen: set[int] = set()
-    current: BaseException | None = error
-    while current is not None and id(current) not in seen and len(seen) < 8:
-        seen.add(id(current))
-        yield current
-        current = current.__cause__  # implicit context is not explicit authority
 
 
 def _regex_reason(error: re.error) -> str:
@@ -376,7 +366,7 @@ def serialize_web_error(error: BaseException, *, operation: str, stage: str) -> 
     actual_stage = getattr(error, "_web_error_stage", None)
     if isinstance(actual_stage, str) and actual_stage in STAGES:
         stage = actual_stage
-    chain = list(_chain(error))
+    chain = list(explicit_causes(error))
     diagnosed = next((found for found in map(_diagnostic, chain) if found is not None), None)
     if diagnosed is not None:
         code, context = diagnosed

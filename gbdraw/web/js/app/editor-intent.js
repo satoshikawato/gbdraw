@@ -114,6 +114,8 @@ export const createEditorIntentShow = ({
   const compileDisplayedResultOperations = (drawing, resultIndex, { replayDefaultLegendOrder = null, domains = null, ruleRows = null } = {}) => {
     const catalog = toRaw(state.featureCatalog.value);
     const svg = svgContainer.value?.querySelector?.('svg') || null;
+    // The type colors the displayed Results were drawn in.
+    const typeColors = appliedFeatureColors(state);
     // A Result without a catalog (a Session older than 40) is reached through
     // the features read from it and the fills it draws.
     const plan = compileDirectEditorMutationPlan({
@@ -129,14 +131,16 @@ export const createEditorIntentShow = ({
       deletedLegendEntries: drawing.deletedLegendEntries.value,
       dormantLegendEntries: drawing.dormantLegendEntries.value,
       originalLegendOrder: originalLegendOrder.value,
+      legendOrderEdited: drawing.legendOrderEdited.value,
       addedLegendCaptions: drawing.addedLegendCaptions.value,
       legendColorOverrides: drawing.legendColorOverrides,
       legendStrokeOverrides: drawing.legendStrokeOverrides,
       manualSpecificRules: drawing.manualSpecificRules,
+      paletteColors: typeColors,
       replayDefaultLegendOrder,
       livePreview: domains ? {
         domains,
-        paletteColors: appliedFeatureColors(state),
+        paletteColors: typeColors,
         drawnTracks: readDrawnTracks(),
         ...legendRowsOf(displayedLegendRowContext(state, drawing)),
         drawnContext: domains.includes('featureVisibility')

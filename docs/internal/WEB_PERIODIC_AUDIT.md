@@ -366,8 +366,14 @@ When the site is broken after a deploy:
    that version → Rollback. Or run
    `npx wrangler rollback <version-id> --message "<reason>"`. Cloudflare keeps
    the 100 most recent versions for rollback.
-3. The large Gallery files of the restored version come from
-   raw.githubusercontent.com at that version's commit, so they keep working.
+3. The Gallery outputs of the restored version (its Sessions, figures and
+   media) come from the `gallery-assets` Release, as that version's relay map
+   (`gallery/remote-assets.json`) names them. The Release keeps the files that
+   a branch head, a tag, or a `main` commit of the last 60 days names
+   (`python tools/test_data.py prune`), so such a version keeps working. An
+   older untagged `main` version answers 404 for its Gallery outputs: roll
+   back to a tagged version or to a `main` version of the last 60 days
+   instead.
 4. Confirm: dispatch `Verify hosted Web app` with `site_sha` set to the
    restored version's commit
    (`gh workflow run deploy_web.yml -f site_sha=<sha>`).
