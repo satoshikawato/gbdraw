@@ -731,12 +731,15 @@ export const createFeatureColorActions = ({
    */
   const getFeatureStyleScope = (feat, requestedLegendName = null) => {
     const requestedCaption = normalizeCaption(requestedLegendName);
-    // D-26: a feature that no Legend row draws has no Legend name (''), so no Legend item to share.
-    const legendName = requestedCaption || normalizeCaption(getEffectiveLegendCaption(feat));
+    // D-26: a feature that no Legend row draws has no Legend name (''), so no Legend item to share. The Legend item is
+    // the drawn row (OV-3817): a feature of a row merged into another (D-28) shares the row it is drawn in, with the
+    // features of every row that row stands for (D-35, D-43).
+    const legendName = drawnLegendRowKey(getCurrentSvg(),
+      /** @type {PythonLegendKey} */ (requestedCaption || normalizeCaption(getEffectiveLegendCaption(feat))));
 
     const matchingRule = findMatchingRegexRule(feat);
     const ruleMatchCount = matchingRule ? countFeaturesMatchingRule(matchingRule) : 0;
-    const siblings = findFeaturesWithSameLegendItem(feat, legendName);
+    const siblings = ofLegendRow(getCurrentSvg(), legendName, findFeaturesWithSameLegendItem.bind(null, feat));
     const siblingCount = siblings.length;
     const displayLabel = normalizeCaption(getDisplayedFeatureLabel(feat));
     const displayLabelSiblings = displayLabel ? findFeaturesWithSameDisplayedLabel(feat, displayLabel) : [];
@@ -1621,8 +1624,8 @@ export const createFeatureColorActions = ({
         showClickedFeatureColor(feat, color);
       } else {
         // The rows the Legend row stands for (D-35), so it stays one row.
-        const siblings = legendRowKeys(getCurrentSvg(), /** @type {PythonLegendKey} */ (targetLegendName))
-          .flatMap((key) => findFeaturesWithSameLegendItem(feat, key));
+        const siblings = ofLegendRow(getCurrentSvg(), /** @type {PythonLegendKey} */ (targetLegendName),
+          findFeaturesWithSameLegendItem.bind(null, feat));
         await applyColorToFeatureGroup(drawing, [feat, ...siblings], legendRowName(targetLegendName), color);
       }
     } else if (choice === 'displayLabel') {
@@ -2001,8 +2004,8 @@ export const createFeatureColorActions = ({
     } else if (choice === 'caption') {
       // An open dialog holds the feature's row (a key) or a typed name (`openFeatureStyleScopeDialog`),
       // read as a key as the fill choice reads it.
-      targetFeatures = [feat, ...legendRowKeys(getCurrentSvg(), /** @type {PythonLegendKey} */ (legendName))
-        .flatMap((key) => findFeaturesWithSameLegendItem(feat, key))];
+      targetFeatures = [feat, ...ofLegendRow(getCurrentSvg(), /** @type {PythonLegendKey} */ (legendName),
+        findFeaturesWithSameLegendItem.bind(null, feat))];
       legendCaption = normalizeCaption(legendName);
     } else if (choice === 'displayLabel') {
       targetFeatures = [feat, ...findFeaturesWithSameDisplayedLabel(feat, displayLabel)];

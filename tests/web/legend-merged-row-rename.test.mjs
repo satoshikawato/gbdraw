@@ -58,19 +58,22 @@ const editorOf = ({ clicked = null } = {}) => {
   });
   const committed = [];
   const legendRenameDialog = {};
+  const featureStyleScopeDialog = {};
+  const errorLog = ref(null);
+  const legendStrokeOverrides = {};
   const actions = createFeatureColorActions({ readDrawnTracks: () => [], runUndoableCheckpoint: (_label, fn) => fn(),
     writeLegendRowColor: () => {}, findLegendRowNamed: () => null,
-    state: withDrawings({
+    state: Object.assign(withDrawings({
       results: ref([]), selectedResultIndex: ref(0), appliedPaletteColors: ref({ tRNA: '#e8b441', CDS: BLUE }),
       manualSpecificRules: rules, extractedFeatures: featureList, biologicalFeatures: featureList, featureColorOverrides: {},
       svgContainer: ref({ querySelector: (selector) => (selector === 'svg' ? svg : null) }), displayedResultMetadata: () => null,
-      clickedFeature: ref(clicked), featureStyleScopeDialog: {}, resetColorDialog: {}, legendRenameDialog,
+      clickedFeature: ref(clicked), featureStyleScopeDialog, resetColorDialog: {}, legendRenameDialog,
       legendEntries: ref(entries.map((entry) => ({ featureIds: [], ...entry }))), deletedLegendEntries: ref([]), dormantLegendEntries: ref([]),
-      legendStrokeOverrides: {}, legendColorOverrides: {}, originalLegendOrder: ref(order),
+      legendStrokeOverrides, legendColorOverrides: {}, originalLegendOrder: ref(order),
       originalLegendColors: ref({ [STAR_TRNA]: '#e8b441', [STAR_CDS]: BLUE, [LITERAL]: BLUE }),
       featureStrokeOverrides: {}, skipCaptureBaseConfig: ref(false), skipExtractOnSvgChange: ref(false),
-      addedLegendCaptions: ref(new Set()), errorLog: ref(null), svgContent: ref(null)
-    }),
+      addedLegendCaptions: ref(new Set()), errorLog, svgContent: ref(null)
+    }), { sessionOperationAvailability: () => null }),
     nextTick: async () => {},
     runWithRuleMatches: (next, commit) => runWhenPrepared(prepState, () => [preparation.prepare(next)], commit),
     commitSpecificRules: async (next) => {
@@ -82,12 +85,14 @@ const editorOf = ({ clicked = null } = {}) => {
     getLegendRowRules: (_drawing, key) => legendRowRules(key, legendRows()),
     otherLegendRowType: () => null,
     getFeatureQualifier: (feature) => ({ qual: 'hash', val: feature.svg_id }),
-    findFeaturesWithSameLegendItem: () => [], findFeaturesWithSameDisplayedLabel: () => [], findFeaturesWithSameIndividualLabel: () => [],
+    findFeaturesWithSameLegendItem: (feat, key) => featureList.value.filter((other) => other.svg_id !== feat.svg_id && other.legendCaption === key), findFeaturesWithSameDisplayedLabel: () => [], findFeaturesWithSameIndividualLabel: () => [],
     getDisplayedFeatureLabel: (feature) => feature.product, getIndividualFeatureLabel: (feature) => feature.product,
     groupColorRules: ruleOwner.groupColorRules, reviseColorRules: ruleOwner.reviseColorRules,
+    findMatchingRegexRule: ruleOwner.findMatchingRegexRule, countFeaturesMatchingRule: ruleOwner.countFeaturesMatchingRule,
+    findExistingColorForCaption: ruleOwner.findExistingColorForCaption, readUserDefaultColor: () => null, setDefaultColor: () => {},
     getFeatureElements: () => [], getFeatureFillElements: () => []
   });
-  return { actions, committed, legendRenameDialog };
+  return { actions, committed, legendRenameDialog, featureStyleScopeDialog, legendStrokeOverrides, featureList, errorLog };
 };
 
 // Every member takes the name: the `*` rule's copy for CDS (Q5 (i)) and the literal rule; the tRNA row keeps the `*` rule.
@@ -109,5 +114,34 @@ for (const svgId of ['c1', 'n1']) {
       'the scope dialog counts the other member\'s feature');
     await editor.actions.handleLegendRenameChoice('group');
     assert.deepEqual(editor.committed, RENAMED_BOTH);
+  });
+}
+
+// The feature popup's "Legend item" scope of a color or a stroke edits the drawn row, wherever the clicked feature's
+// own row is: a feature of the merged (hidden) member row offers and edits the whole row (D-43), as one of the shown row.
+const RED = '#ff0000';
+const RECOLORED_BOTH = [[['CDS', 'tRNA|COX', RED, 'Highlighted'], ['*', 'tRNA|COX', 'palette', 'Highlighted'], ['CDS', '^ND1$', RED, 'Highlighted']]];
+for (const svgId of ['c1', 'n1']) {
+  test(`a popup color of a merged row's feature (${svgId}) offers and recolors the whole row`, async () => {
+    const editor = editorOf();
+    const feat = editor.featureList.value.find((feature) => feature.svg_id === svgId);
+    await editor.actions.requestFeatureColorChange(feat, RED);
+    assert.equal(editor.errorLog.value, null);
+    assert.deepEqual([editor.featureStyleScopeDialog.legendName, editor.featureStyleScopeDialog.siblingCount], [STAR_CDS, 1],
+      'the Legend item choice names the drawn row and counts the other member\'s feature');
+    await editor.actions.handleFeatureStyleScopeChoice('caption');
+    assert.deepEqual(editor.committed, RECOLORED_BOTH);
+  });
+
+  test(`a popup stroke of a merged row's feature (${svgId}) strokes every row the drawn row stands for`, async () => {
+    // The popup's Legend name is the feature's own row key (`effectiveLegendCaptions`), until the user types one.
+    const ownRow = svgId === 'c1' ? STAR_CDS : LITERAL;
+    const editor = editorOf({ clicked: { svg_id: svgId, color: BLUE, legendName: ownRow, appliedLegendName: ownRow } });
+    await editor.actions.setClickedFeatureStrokeColorValue(RED);
+    assert.equal(editor.errorLog.value, null);
+    assert.deepEqual([editor.featureStyleScopeDialog.kind, editor.featureStyleScopeDialog.legendName], ['stroke', STAR_CDS]);
+    await editor.actions.handleFeatureStyleScopeChoice('caption');
+    assert.deepEqual(Object.keys(editor.legendStrokeOverrides).sort(), [STAR_CDS, LITERAL].sort());
+    assert.deepEqual(Object.values(editor.legendStrokeOverrides).map((override) => override.strokeColor), [RED, RED]);
   });
 }
