@@ -673,7 +673,7 @@ def test_feature_labels_make_way_for_a_region_label_keeping_side_and_order() -> 
 
     assert labels == before
     assert made_way is not None
-    moved, cleared = made_way
+    moved, cleared = made_way.labels, made_way.cleared
     assert cleared == (0,)
     assert _over(before, total_length, box) and not _over(moved, total_length, box)
     _assert_order_kept(before, moved)
@@ -874,6 +874,20 @@ def test_each_region_label_is_cleared_on_its_own_and_the_others_kept() -> None:
     assert not _over(made_way[0], total_length, own)
     assert not _over(made_way[0], total_length, taken)
 
+
+def test_a_region_label_the_caller_needs_cleared_stops_the_make_way_when_the_labels_cannot_clear_it() -> None:
+    """A caller that keeps the result only when the labels clear certain region labels (``needed``, OV-2041) gets
+    None as soon as one of those stays blocked, where the same call without it returns the region labels the labels
+    did clear; a needed region label they clear changes nothing."""
+
+    labels, total_length, definition, box = _region_box_over("o_lambda_f14", "Lom outer membrane protein")
+    ring = Aabb(-2000.0, -2000.0, 2000.0, 2000.0)
+    regions, kwargs = [_letters(box), _letters(ring)], dict(overlapped=(), region_overlaps=_no_overlaps, definition_text=definition)
+
+    without = make_way_for_region_labels(labels, total_length, regions, [1, 0], **kwargs)
+    assert without is not None and without.cleared == (0,)
+    assert make_way_for_region_labels(labels, total_length, regions, [1, 0], needed={1}, **kwargs) is None
+    assert make_way_for_region_labels(labels, total_length, regions, [1, 0], needed={0}, **kwargs) == without
 
 def test_an_elbow_move_never_lowers_an_outer_elbow_below_its_lane_clearance() -> None:
     """An outer label kept clear of its feature's lane (``min_outer_middle_radius_px``, OV-3627) keeps its leader

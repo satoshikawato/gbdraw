@@ -593,11 +593,14 @@ over the figure, with no **Choose a fix** button.
 
 A Circular region label moves along its own region to keep clear of the
 feature labels. Where its letters still meet a feature label's letters, the
-region label keeps its place and the feature labels make way for it, as in
-Linear: the feature labels it meets, and the labels around them, move along
-their side of the circle in the same order, each text by at most 24 px plus
-the region label's height. A move that would add another overlap or a leader
-crossing is not made. The figure can grow a little where the labels open up.
+feature labels make way for it, as in Linear: the feature labels it meets, and
+the labels around them, move along their side of the circle in the same order,
+each text by at most 24 px plus the region label's height. A move that would
+add another overlap or a leader crossing is not made. Of the places along its
+region where it meets the fewest labels, the region label tries, nearest the
+middle of the region first, one place for each set of labels it meets, and
+keeps the first where the feature labels make way and it meets nothing. The
+figure can grow a little where the labels open up.
 
 A Circular region label that still meets another label or a leader line where
 it is drawn (for example a leader line that passes behind its letters, two

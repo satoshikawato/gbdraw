@@ -208,6 +208,7 @@ from ...render.drawers.circular.annotations import (
     CircularLaneLabels,
     CircularObstacleLabel,
     LeaderSegment,
+    RegionLabelOtherPlace,
     RegionLabelPlace,
     circular_annotation_label_extent,
     circular_annotation_label_room,
@@ -1131,13 +1132,16 @@ class _RegionLabelsNotClear(NamedTuple):
     """What a record's annotation slots could not draw clear (``CircularAnnotationLabels``): the labels left out
     because no letter fits their circle, and what each drawn label still overlaps (OV-3015); with the letters each
     drawn label keeps clear and their height, which the feature labels clear when they make way (CIR-RGN-YIELD).
-    Both are keyed by slot id and annotation id, in slot order, then in each slot's order."""
+    Both are keyed by slot id and annotation id, in slot order, then in each slot's order; so are the other places
+    with as few conflicts of each label drawn over a feature label's letters, where they may make way instead
+    (OV-2041)."""
 
     without_letters: tuple[CircularAnnotationLabel, ...] = ()
     overlapped: Mapping[_RegionLabelKey, frozenset[int]] = MappingProxyType({})
     letters: Mapping[_RegionLabelKey, BoxedLetters] = MappingProxyType({})
     # The places of the drawn labels whose letters meet a feature label's letters, by slot id (OV-3017).
     over_feature_letters: Mapping[str, tuple[RegionLabelPlace, ...]] = MappingProxyType({})
+    other_places: Mapping[_RegionLabelKey, tuple[RegionLabelOtherPlace, ...]] = MappingProxyType({})
 
     @property
     def overlaps(self) -> int:
@@ -1176,6 +1180,7 @@ def _circular_annotation_labels_by_slot(
     over_feature_letters: dict[str, tuple[RegionLabelPlace, ...]] = {}
     overlapped: dict[_RegionLabelKey, frozenset[int]] = {}
     letters: dict[_RegionLabelKey, BoxedLetters] = {}
+    other_places: dict[_RegionLabelKey, tuple[RegionLabelOtherPlace, ...]] = {}
     for slot in radial_layout.slots:
         layout = (annotation_track_layouts or {}).get(slot.id)
         if str(slot.renderer) != "annotations" or layout is None:
@@ -1213,8 +1218,20 @@ def _circular_annotation_labels_by_slot(
             over_feature_letters[slot.id] = measured.over_feature_letters
         overlapped.update(((slot.id, annotation_id), met) for annotation_id, met in measured.overlapped.items())
         letters.update(((slot.id, annotation_id), drawn) for annotation_id, drawn in measured.letters.items())
+        other_places.update(((slot.id, annotation_id), found) for annotation_id, found in measured.other_places.items())
         obstacles = obstacles.with_labels(measured.drawn)
-    return labels, _RegionLabelsNotClear(tuple(without_letters), overlapped, letters, over_feature_letters)
+    return labels, _RegionLabelsNotClear(tuple(without_letters), overlapped, letters, over_feature_letters, other_places)
+
+
+class _MadeWay(NamedTuple):
+    """One run of the feature labels making way (``_feature_labels_making_way``): the labels moved, the places they
+    made way for by slot id, the indices of the region labels they cleared, and what each region label overlaps where
+    it is drawn after the move, in the order of ``_RegionLabelsNotClear.letters``."""
+
+    moved: list[CircularLabel]
+    made_way: _RegionLabelsMadeWay
+    cleared: frozenset[int]
+    overlapped: tuple[frozenset[int], ...]
 
 
 def _feature_labels_making_way(
@@ -1229,8 +1246,11 @@ def _feature_labels_making_way(
     for, by slot id (CIR-RGN-YIELD, OV-3017); None when they clear none. ``not_clear`` is what ``placed`` drew with
     the feature labels at ``labels``. The feature label repair moves them (``make_way_for_region_labels``, the one
     owner of their positions) off every drawn region label's letters, and keeps no move that raises what a region
-    label overlaps where ``placed`` then draws it, as its warning counts it; a region label it cannot clear is drawn
-    and warns (CIR-REGION-WARN). Every region label is found by its slot id and annotation id."""
+    label overlaps where ``placed`` then draws it, as its warning counts it. A region label they cannot clear where
+    it is drawn is tried, in order, at its other places with as few conflicts (``not_clear.other_places``, OV-2041):
+    the first place where it overlaps nothing after they make way, and every region label cleared before stays
+    cleared, is kept. One they clear at none is drawn and warns (CIR-REGION-WARN). Every region label is found by its
+    slot id and annotation id."""
 
     keys = list(not_clear.letters)
     places = {
@@ -1239,31 +1259,57 @@ def _feature_labels_making_way(
     blocked = [at for at, key in enumerate(keys) if key in places]
     if not labels or not blocked:
         return None
+    overlapped = [not_clear.overlapped[key] for key in keys]
 
-    def made_way_at(cleared: Sequence[int]) -> _RegionLabelsMadeWay:
-        made_way: dict[str, tuple[RegionLabelPlace, ...]] = {}
-        for slot_id, annotation_id in (keys[at] for at in cleared):
-            made_way[slot_id] = (*made_way.get(slot_id, ()), places[slot_id, annotation_id])
-        return made_way
+    def making_way(
+        letters: Sequence[BoxedLetters],
+        places: Mapping[_RegionLabelKey, RegionLabelPlace],
+        needed: frozenset[int] = frozenset(),
+    ) -> _MadeWay | None:
+        def made_way_at(cleared: Sequence[int]) -> _RegionLabelsMadeWay:
+            made_way: dict[str, tuple[RegionLabelPlace, ...]] = {}
+            for slot_id, annotation_id in (keys[at] for at in cleared):
+                made_way[slot_id] = (*made_way.get(slot_id, ()), places[slot_id, annotation_id])
+            return made_way
 
-    def region_overlaps(moved: Sequence[CircularLabel], cleared: Sequence[int]) -> tuple[frozenset[int], ...]:
-        overlapped = placed(moved, made_way_at(cleared)).overlapped
-        return tuple(overlapped[key] for key in keys)
+        def region_overlaps(moved: Sequence[CircularLabel], cleared: Sequence[int]) -> tuple[frozenset[int], ...]:
+            overlapped = placed(moved, made_way_at(cleared)).overlapped
+            return tuple(overlapped[key] for key in keys)
 
-    made_way = make_way_for_region_labels(
-        labels,
-        total_length,
-        [not_clear.letters[key] for key in keys],
-        blocked,
-        overlapped=[not_clear.overlapped[key] for key in keys],
-        region_overlaps=region_overlaps,
-        definition_text=definition_text,
-        drawn_parts=lambda label: _feature_label_drawn_parts(label, total_length, style),
-    )
-    if made_way is None:
+        made_way = make_way_for_region_labels(
+            labels,
+            total_length,
+            letters,
+            blocked,
+            overlapped=overlapped,
+            region_overlaps=region_overlaps,
+            definition_text=definition_text,
+            drawn_parts=lambda label: _feature_label_drawn_parts(label, total_length, style),
+            needed=needed,
+        )
+        if made_way is None:
+            return None
+        return _MadeWay(
+            made_way.labels, made_way_at(made_way.cleared), frozenset(made_way.cleared), made_way.overlapped
+        )
+
+    letters = [not_clear.letters[key] for key in keys]
+    best = making_way(letters, places)
+    for at in blocked:
+        if best is not None and at in best.cleared:
+            continue
+        for other in not_clear.other_places.get(keys[at], ()):
+            trial_letters = [*letters[:at], other.letters, *letters[at + 1 :]]
+            trial_places = {**places, keys[at]: other.place}
+            # A trial that leaves this label, or one cleared before, not cleared is not kept: it stops there.
+            trial = making_way(trial_letters, trial_places, frozenset((at, *(best.cleared if best else ()))))
+            # Kept only where the label is clear after the move, not merely no worse than where it is drawn.
+            if trial is not None and not trial.overlapped[at]:
+                letters, places, best = trial_letters, trial_places, trial
+                break
+    if best is None:
         return None
-    moved, cleared = made_way
-    return moved, made_way_at(cleared)
+    return best.moved, best.made_way
 
 
 @dataclass(eq=False)
