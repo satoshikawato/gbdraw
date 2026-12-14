@@ -288,7 +288,7 @@ FUNCTION_PARAMETERS: dict[str, int] = {
     "gbdraw/analysis/protein_colinearity.py::build_pairwise_protein_blastp_comparisons": 14,
     "gbdraw/analysis/protein_colinearity.py::build_rbh_orthogroup_protein_blastp_comparisons": 19,
     "gbdraw/api/diagram.py::_build_linear_diagram": 14,
-    "gbdraw/api/diagram.py::_invoke_protein_analysis_helper": 26,
+    "gbdraw/api/diagram.py::_invoke_protein_analysis_helper": 24,
     "gbdraw/api/diagram.py::build_linear_diagram": 13,
     "gbdraw/api/diagram.py::build_linear_diagram_result": 13,
     "gbdraw/configurators/depth.py::DepthConfigurator.__init__": 14,

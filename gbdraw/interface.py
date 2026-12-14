@@ -36,6 +36,7 @@ from gbdraw.io.comparison_sequences import comparison_genome, read_comparison_se
 from gbdraw.io.genome import load_fasta as _load_fasta
 from gbdraw.io.record_sequences import detached_records
 from gbdraw.analysis.depth import DepthAggregation, DepthFileFormat
+from gbdraw.analysis.protein_hsp_bands import LosatpMatchExtent
 from gbdraw.analysis.depth_tracks import depth_track_number
 from gbdraw.layout.series_style import SeriesBaseline, SeriesBound, SeriesStyle
 from gbdraw.api.options import (
@@ -436,6 +437,9 @@ class LinearComparisonOptions:
     only); without it, records in adjacent rows are compared.
     ``max_hits``, ``max_target_seqs``, and ``member_max_hits`` apply to
     LOSATP; the runtime fields apply when ``losat`` is set.
+    ``match_extent`` applies to ``losatp_mode="pairwise"``: ``"cds"`` (the
+    default) draws each match over both whole CDSs, ``"hsp"`` each HSP (local
+    alignment) over the CDS bases of its aligned residues.
     ``collinearity_infer_orthogroups`` adds within-record searches to
     ``losatp_mode="collinear"`` and groups proteins into similarity groups
     before blocks are built (off by default).
@@ -476,6 +480,8 @@ class LinearComparisonOptions:
         _LINEAR_DIAGRAM_DEFAULTS.collinear_infer_orthogroups
     )
     max_hits: int = 5
+    # Keyword-only, so the positional order of every options class stays as released.
+    match_extent: LosatpMatchExtent = field(default="cds", kw_only=True)
     max_target_seqs: int | None = None
     member_max_hits: int | None = None
     losat_executable: str | None = None
@@ -1204,6 +1210,7 @@ def _linear_losat_search(
             else tuple(gencodes)
         ),
         losatp_max_hits=comparisons.max_hits,
+        losatp_match_extent=comparisons.match_extent,
         losatp_max_target_seqs=comparisons.max_target_seqs,
         losatp_member_max_hits=comparisons.member_max_hits,
         runtime=_LosatRuntimeOptions(

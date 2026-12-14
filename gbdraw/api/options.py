@@ -48,6 +48,7 @@ from gbdraw.analysis.protein_colinearity import (
     OrthogroupGraphResult,
     normalize_orthogroup_membership_mode,
 )
+from gbdraw.analysis.protein_hsp_bands import LOSATP_MATCH_EXTENTS, LosatpMatchExtent
 from gbdraw.comparisons.losat_runtime import (
     AUTOMATIC_LOSAT_BIN,
     COMPARISON_LOSAT_PROGRAMS,
@@ -1084,7 +1085,9 @@ class LosatSearchOptions:
     ``tlosatx``: empty uses the runtime default table (1) for every record, one
     value applies to every record input, otherwise one value (or ``None``) per
     record input. ``pairs`` lists explicit ``(query, subject)`` record indexes;
-    ``None`` compares adjacent rows.
+    ``None`` compares adjacent rows. ``losatp_match_extent`` applies to
+    ``losatp_mode="pairwise"``: ``cds`` (default) draws each match over both
+    whole CDSs, ``hsp`` each HSP over the CDS bases of its aligned residues.
     """
 
     program: LosatProgram
@@ -1093,6 +1096,8 @@ class LosatSearchOptions:
     losatn_task: LosatnTask | None = None
     record_gencodes: Sequence[int | None] = ()
     losatp_max_hits: int = 5
+    # Keyword-only, so the positional order of the released fields stays.
+    losatp_match_extent: LosatpMatchExtent = field(default="cds", kw_only=True)
     losatp_max_target_seqs: int | None = None
     losatp_member_max_hits: int | None = None
     runtime: LosatRuntimeOptions = field(default_factory=LosatRuntimeOptions)
@@ -1151,6 +1156,7 @@ class LosatSearchOptions:
             "losatp_max_hits",
             _validate_positive_int(self.losatp_max_hits, field_name="losatp_max_hits"),
         )
+        self._validate_losatp_match_extent()
         for name in ("losatp_max_target_seqs", "losatp_member_max_hits"):
             object.__setattr__(
                 self,
@@ -1162,11 +1168,28 @@ class LosatSearchOptions:
                 ),
             )
 
+    def _validate_losatp_match_extent(self) -> None:
+        """The one check of ``losatp_match_extent``, which the CLI and both Python APIs reach: ``hsp`` draws
+        Pairwise matches, so another LOSATP mode refuses it."""
+
+        if self.losatp_match_extent not in LOSATP_MATCH_EXTENTS:
+            raise ValidationError(
+                "losatp_match_extent must be one of: " + ", ".join(LOSATP_MATCH_EXTENTS) + ".",
+                diagnostic={"code": "COMPARISON_INPUT"},
+            )
+        if self.losatp_match_extent == "hsp" and self.losatp_mode != "pairwise":
+            raise ValidationError(
+                "LOSATP match extent hsp applies only to --losatp_mode pairwise (Python: losatp_mode='pairwise'), "
+                f"not {self.losatp_mode}.",
+                diagnostic={"code": "COMPARISON_INPUT", "reason": "LOSAT_PLAN", "field": "losatp_mode"},
+            )
+
     def _validate_nucleotide(self) -> None:
         if self.losatp_mode is not None:
             raise self._option_program_error("losatp_mode")
         for name, default in (
             ("losatp_max_hits", 5),
+            ("losatp_match_extent", "cds"),
             ("losatp_max_target_seqs", None),
             ("losatp_member_max_hits", None),
         ):

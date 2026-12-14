@@ -68,6 +68,7 @@ from .analysis.protein_colinearity import (
     is_protein_losat_cache_entry,
     protein_losat_entry_outfmt,
 )
+from .analysis.protein_hsp_bands import LOSATP_MATCH_EXTENTS
 from .io.comparisons import losat_outfmt_columns
 from .config.modify import modify_config_dict
 from .config.models.objects import normalize_pairwise_match_style
@@ -459,6 +460,16 @@ def _add_linear_losat_args(parser: argparse.ArgumentParser) -> None:
         type=_parse_positive_int,
         default=None,
         help='Maximum distinct subject proteins per query protein in --losatp_mode pairwise links (default: 5).',
+    )
+    parser.add_argument(
+        '--losatp_match_extent',
+        choices=LOSATP_MATCH_EXTENTS,
+        default=None,
+        help=(
+            'Match extent of --losatp_mode pairwise links: cds draws each link over both whole CDSs; hsp runs the '
+            'search for every HSP (local alignment) of a protein pair and draws each over the CDS bases of its '
+            'aligned residues (default: cds).'
+        ),
     )
     parser.add_argument(
         '--losatp_max_target_seqs',
@@ -1547,6 +1558,7 @@ def _cli_losat_search(
             losatn_task=args.losatn_task,
             record_gencodes=tuple(args.losat_gencode or record_gencodes),
             losatp_max_hits=5 if args.losatp_max_hits is None else args.losatp_max_hits,
+            losatp_match_extent=args.losatp_match_extent or "cds",
             losatp_max_target_seqs=args.losatp_max_target_seqs,
             losatp_member_max_hits=args.losatp_member_max_hits,
             runtime=LosatRuntimeOptions(
