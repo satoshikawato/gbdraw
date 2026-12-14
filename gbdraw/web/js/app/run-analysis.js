@@ -3399,9 +3399,10 @@ export const createRunAnalysis = ({
     window._origPairwiseMin = activeRunColors.pairwise_match_min || '#FFE7E7';
     window._origPairwiseMax = activeRunColors.pairwise_match_max || '#FF7272';
     clearLabelBuildNotices();
-    // The cards of the units this Linear Generate's request writes, which a failure's pair names (OV-4225, OV-4172).
-    /** @type {ComparisonUnitSides | null} */
-    let requestUnitSides = null;
+    // The units this Linear Generate's request draws, which its comparison indexes count, and their cards, which a
+    // failure's pair names (OV-4225, OV-4172).
+    let requestDrawnUnits = /** @type {LinearUnitSearch | null} */ (null),
+      requestUnitSides = /** @type {ComparisonUnitSides | null} */ (null);
 
     try {
       colorCandidate = await prepareAndAdmitCandidate(
@@ -3485,7 +3486,6 @@ export const createRunAnalysis = ({
       const resolvedComparisons = [];
       // The comparison plan the request writes: over drawn units in Linear mode (OV-2738).
       let requestComparisonPlan = activeComparisonPlanSnapshot;
-      let requestDrawnUnits = /** @type {LinearUnitSearch | null} */ (null); // The units its comparison indexes count.
       /** @type {InheritedPipelineSearch | null} */
       let searchedSavedPipeline = null; // The saved pipeline Inherit runs, when it searched it (OV-3003).
       // The rings the ring searches read and their tables, in ring order (`losatRequestRings`); none without a search.
