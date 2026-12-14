@@ -3070,19 +3070,16 @@ const openedDrawingPathOf = (sessionData) => {
 };
 
 /**
- * Load's readers of a Session's parts, at the file's own paths: its requests,
- * Result sets, receipts, catalogs, editor state, resources and LOSAT caches.
- * They read every Session the same way; a Session 27-44 is read here and
- * then converted by Python (D-15-129), which receives `data`.
- * @param {SessionEnvelope} stored The document as the file holds it (`restoresNothing`).
+ * Load's Legend-edit step: a Session 27-50's Legend edits moved to the keys
+ * the readers after it read, with what it could not restore added to
+ * `repairs`, and the rows of its Legends the rule-row migration moved. A
+ * Session 51's Legend edits are row keyed already: it is returned as it is.
  * @param {SessionChecked} sessionData The document `readSessionDocument` read.
  * @param {LoadRepair[]} repairs Collects what Load cannot restore.
- * @param {readonly ResultSetPath[]} uncomposedSets The sets whose Results the composition transform could not compose.
- * @param {SourceFacts} [drawingsSourceFacts] A Session 51 document's source facts when it came from another
- *   file (Python's conversion of a Session 27-44: that file's); by default a Session 51 file's own.
+ * @returns {{ session: SessionChecked, rekeys: LegendRuleRowRekey[] }}
  */
-const readSessionImportParts = async (stored, sessionData, repairs, uncomposedSets,
-  drawingsSourceFacts = sessionSourceFactsOf(sessionData.version, false)) => {
+const readSessionLegendEdits = (sessionData, repairs) => {
+  if (isDrawingsBand(sessionData)) return { session: sessionData, rekeys: [] };
   const sourceSessionVersion = sessionData.version;
   // A Session before 47 stored the Legend edits under the shown caption; every
   // reader below reads them by row key (PD-OI-061 revision 5). An edit a later
@@ -3090,13 +3087,7 @@ const readSessionImportParts = async (stored, sessionData, repairs, uncomposedSe
   // its drop has a code the dialog does not list (Q1).
   /** @type {{ slice: string, unread: LegendEditsUnread }[]} */
   const unreadLegendEdits = [];
-  // A Session 51 is a list of drawings, each read by its set's readers below
-  // (`storedResultSets`); its tables are framed and its Legend edits row keyed.
-  const drawingsBand = isDrawingsBand(sessionData);
-  const openedDrawingAt = openedDrawingPathOf(sessionData);
-  const legendRead = drawingsBand
-    ? { session: sessionData, outcomes: [] }
-    : sessionLegendEditsByRowKey(sessionData, sourceSessionVersion, unreadLegendEdits);
+  const legendRead = sessionLegendEditsByRowKey(sessionData, sourceSessionVersion, unreadLegendEdits);
   unreadLegendEdits.forEach(({ slice, unread }) => repairs.push(
     ...legendEditRepairs(unread, `${slice === 'draft' ? '' : `modes.${slice}.`}editorState.legend`)
   ));
@@ -3117,12 +3108,35 @@ const readSessionImportParts = async (stored, sessionData, repairs, uncomposedSe
   // An edit or entry an id already holds one of is dropped and listed (B39).
   /** @type {DroppedRuleRowRecord[]} */
   const droppedRuleRowRecords = [];
-  const ruleRowRead = drawingsBand
-    ? { session: legendRead.session, rekeys: [] }
-    : sessionLegendEditsByRuleRowId(legendRead.session, sourceSessionVersion, storedSliceTypeColors, droppedRuleRowRecords);
+  const ruleRowRead = sessionLegendEditsByRuleRowId(
+    legendRead.session, sourceSessionVersion, storedSliceTypeColors, droppedRuleRowRecords
+  );
   droppedRuleRowRecords.forEach(({ at, store, fromKey, name }) => repairs.push(loadRepair({
     code: 'legend-edit-rekey-dropped', path: `${at}.${store}`, effect: 'dropped', label: fromKey, used: name
   })));
+  return ruleRowRead;
+};
+
+/**
+ * Load's readers of a Session's parts, at the file's own paths: its requests,
+ * Result sets, receipts, catalogs, editor state, resources and LOSAT caches.
+ * They read every Session the same way; a Session 27-44 is read here and
+ * then converted by Python (D-15-129), which receives `data`.
+ * @param {SessionEnvelope} stored The document as the file holds it (`restoresNothing`).
+ * @param {SessionChecked} sessionData The document `readSessionDocument` read.
+ * @param {LoadRepair[]} repairs Collects what Load cannot restore.
+ * @param {readonly ResultSetPath[]} uncomposedSets The sets whose Results the composition transform could not compose.
+ * @param {SourceFacts} [drawingsSourceFacts] A Session 51 document's source facts when it came from another
+ *   file (Python's conversion of a Session 27-44: that file's); by default a Session 51 file's own.
+ */
+const readSessionImportParts = async (stored, sessionData, repairs, uncomposedSets,
+  drawingsSourceFacts = sessionSourceFactsOf(sessionData.version, false)) => {
+  const sourceSessionVersion = sessionData.version;
+  // A Session 51 is a list of drawings, each read by its set's readers below
+  // (`storedResultSets`); its tables are framed and its Legend edits row keyed.
+  const drawingsBand = isDrawingsBand(sessionData);
+  const openedDrawingAt = openedDrawingPathOf(sessionData);
+  const ruleRowRead = readSessionLegendEdits(sessionData, repairs);
   const resourceTableOf = loadResourceTable();
   const tokenRecordIds = await readTokenRecordIdsBeforeRequests(ruleRowRead.session, resourceTableOf);
   const requestRead = readSessionRequests(ruleRowRead.session, sourceSessionVersion, repairs, tokenRecordIds);
