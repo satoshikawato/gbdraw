@@ -10548,8 +10548,8 @@
                  they stick to the panel's edges, over its padding (-top-6, -bottom-6), and cover the text scrolling under them,
                  also text in a layer of its own, such as the turned caret of an open Details (z-10, OV-4643).
                  data-dialog-sticky marks them, and the panel keeps its scroll padding at their height (ChoiceDialog) -->
-            <h2 id="choice-prompt-title" data-dialog-sticky="top" class="sticky -top-6 z-10 -mt-6 bg-white pt-6 text-base font-bold text-slate-800">{{ choicePrompt.title }}</h2>
-            <div id="choice-prompt-description" class="mt-2 text-sm leading-relaxed text-slate-600">
+            <h2 id="choice-prompt-title" data-dialog-sticky="top" class="sticky -top-6 z-10 -mt-6 bg-white pt-6 text-base font-bold text-slate-800 [overflow-wrap:anywhere]">{{ choicePrompt.title }}</h2>
+            <div id="choice-prompt-description" class="mt-2 text-sm leading-relaxed text-slate-600 [overflow-wrap:anywhere]">
                 <p v-if="choicePrompt.description">{{ choicePrompt.description }}</p>
                 <ul v-if="choicePrompt.lines.length" class="space-y-1" data-choice-prompt-lines>
                     <li v-for="(line, index) in choicePrompt.lines" :key="index" class="flex items-center gap-2"><i class="ph" :class="line.icon" aria-hidden="true"></i><span>{{ line.text }}</span></li>

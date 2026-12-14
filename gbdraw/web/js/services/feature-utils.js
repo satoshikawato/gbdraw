@@ -33,8 +33,8 @@ import { classifyOptionalNumber } from '../utils/optional-positive-number.js';
  * What a feature search matched in one feature: the field's label, its value, and the matched text
  * (`runFeatureSearch` of app/feature-search/search-core.js writes it; the Web state keeps it per match).
  * @typedef {object} SearchMatchDetail
- * @property {string} label
- * @property {string} value
+ * @property {string} label The field's label; never empty (each search item is written with its field's label).
+ * @property {string} value The field's value; never blank (a search item skips an empty or blank value).
  * @property {string} match
  */
 

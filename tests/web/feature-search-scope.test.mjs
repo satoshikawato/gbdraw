@@ -5,8 +5,10 @@ import * as featureUtils from '../../gbdraw/web/js/services/feature-utils.js';
 import {
   buildFeatureSearchIndex,
   formatSearchMatchLine,
+  getFeatureSearchFieldOptions,
   runFeatureSearch
 } from '../../gbdraw/web/js/app/feature-search/search-core.js';
+import { sourceKeys } from '../../tools/i18n/source-keys.mjs';
 import { buildMatchPopupPayload, matchSpanFasta, matchSpanUnavailableReason } from '../../gbdraw/web/js/services/pairwise-match-popup.js';
 import { STANDALONE_INTERACTIVE_SCRIPT } from '../../gbdraw/web/js/services/standalone-interactivity-assets.js';
 import { featureSequenceKey } from '../../gbdraw/web/js/services/catalog-sequences.js';
@@ -367,13 +369,50 @@ test('the match line gives the field and the matched text to the UI language as 
   const gene = { label: 'Qualifier gene', value: 'dnaA', match: 'dnaA' };
   try {
     await setUiLocale('ja', async () => ({ default: {
-      'Record {id}': 'レコード {id}', 'Matched {label}: {value}': '{label}：{value} に一致', 'Matched {detail}': '{detail} に一致'
+      'Record {id}': 'レコード {id}', 'Matched {label}: {value}': '{label}：{value} に一致'
     } }));
     assert.equal(formatSearchMatchLine({ record_id: 'NC_022349.1' }, [gene]), 'レコード NC_022349.1 · Qualifier gene：dnaA に一致');
-    assert.equal(formatSearchMatchLine(null, [{ label: 'Qualifier gene', value: '', match: '' }]), 'Qualifier gene に一致');
   } finally {
     await setUiLocale(SOURCE_LOCALE);
   }
+});
+
+// OV-4402: every match a search writes names the field it is in and a value that is not empty (a field has its label;
+// an empty or blank value is not searched), so the match line is always the one sentence of two values. No key is
+// left for a field label or a matched text alone: one key carried both ('Matched {detail}'), and a translation of it
+// ("found in {detail}") read wrong for a matched text.
+test('OV-4402: every match a search writes has its field and its value, so the match line is one sentence', async () => {
+  const blank = {
+    svg_id: 'f-blank', type: 'CDS', record_id: 'REC', gene: 'blnK', product: '  spaced   product  ',
+    start: 10, end: 40, strand: '+', location_parts: [{ start: 10, end: 40, strand: '+', display: '11..40' }],
+    qualifiers: { gene: ['blnK', '', '   '], product: ['  spaced   product  '], note: [], empty: [''], ' lead': ['x'] }
+  };
+  const rows = [...appFeatures, { ...blank, recordKey: 'REC', biologicalFeatureId: blank.svg_id }];
+  const shown = new Set(rows.map((row) => row.svg_id));
+  try {
+    await setUiLocale('ja', async () => ({ default: { 'Record {id}': 'レコード {id}', 'Matched {label}: {value}': '{label}：{value} に一致' } }));
+    const lines = [];
+    for (const { id: field } of getFeatureSearchFieldOptions()) {
+      const search = (qualifierKey) => runFeatureSearch({
+        features: rows, renderedFeatureIds: shown, query: '.', useRegex: true, field, qualifierKey, sequences: appSequences
+      });
+      for (const result of field === 'qualifier-value' ? ['gene', 'empty', 'lead'].map(search) : [search('')]) {
+        for (const details of Object.values(result.matchDetails)) {
+          for (const detail of details) {
+            assert.ok(detail.label.trim() && detail.value.trim(), `${field}: ${JSON.stringify(detail)}`);
+            lines.push(formatSearchMatchLine(null, [detail]));
+          }
+        }
+      }
+    }
+    assert.ok(lines.length > 20, String(lines.length));
+    assert.deepEqual(lines.filter((line) => !/^\S.*：\S.* に一致$/.test(line)), []);
+  } finally {
+    await setUiLocale(SOURCE_LOCALE);
+  }
+  const { keys } = await sourceKeys();
+  assert.ok(keys.has('Matched {label}: {value}'));
+  assert.equal(keys.has('Matched {detail}'), false);
 });
 
 // The popup title and the Details Protein ID of the Interactive SVG follow the
