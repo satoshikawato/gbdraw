@@ -185,7 +185,7 @@ def _embedded_path_radius(text: str) -> float:
         "font_style": "normal",
     }
     group = CircularLabelDrawer(profile=CircularRenderProfile(cfg)).draw(
-        label, Group(id="test"), 1000, float(cfg.canvas.circular.radius)
+        label, Group(id="test"), 1000
     )
     match = re.search(r'd="M [^"]*A ?([-\d.e+]+),', group.tostring())
     assert match is not None

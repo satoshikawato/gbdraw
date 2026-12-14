@@ -100,7 +100,7 @@ class SeqRecordGroup:
             label_drawer = LabelDrawer(profile=self.render_context.profile)
             for label in label_list:
                 if label["is_embedded"]:
-                    group = label_drawer.draw(label, group, record_length, feature_anchor_radius)
+                    group = label_drawer.draw(label, group, record_length)
         return group
 
     def setup_record_group(self) -> Group:
