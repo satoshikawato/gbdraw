@@ -38,7 +38,7 @@ import { legendColorIdentity } from './legend-row-names.js';
 import { isSavedResetRule, ruleRowId, savedRuleCaption } from './specific-color-rules.js';
 import { withoutUnarrangedEntries } from './linear-record-layout.js';
 import { isCliRecordKey, recordSelectorNumber } from './record-draw-selection.js';
-import { isTypeColorValue, normalizeDefaultColor, ruleFill } from '../utils/color-utils.js';
+import { normalizeDefaultColor } from '../utils/color-utils.js';
 import { diagnosticError } from '../utils/error-normalization.js';
 import { normalizeLegendColorOverrides, normalizeStrokeOverrideMap } from './style-overrides.js';
 /** @import { LegendEditsUnread } from './style-overrides.js' */
@@ -305,24 +305,21 @@ const legendRowFills = (legend) => {
  * drawn colors passes `NO_SAVED_TYPE_COLORS`.
  * @typedef {(slice: { mode: string, config: Fields, set: Fields | null }) => SavedTypeColors} SliceTypeColors
  */
-/** No type colors: no rule reads as a reset rule, a type color rule keeps its fill identity. @type {SliceTypeColors} */
+/** No type colors: no rule reads as a reset rule. @type {SliceTypeColors} */
 export const NO_SAVED_TYPE_COLORS = () => () => [];
 
 /**
  * `_rule_row_groups`: a slice's color rules (`config.rules`) by caption as read
  * (`savedRuleCaption`) and fill identity, each with the ids of the rows its
  * rules draw (`ruleRowId`; none for a rule of every feature type, which drew
- * no row). A rule of the type color value takes the fill `typeColorFill`
- * gives its caption and type, as v0.14.5 keyed its row in its type's color.
- * A rule an older Reset fill color wrote (`isSavedResetRule`) still took its
- * part in v0.14.5's keys, but Load reads it as a rule of the type color value
- * without a caption, which draws no rule row: like a rule of every type, it
- * draws no row here.
+ * no row). A rule an older Reset fill color wrote (`isSavedResetRule`)
+ * still took its part in v0.14.5's keys, but Load reads it as a rule of the
+ * type color value without a caption, which draws no rule row: like a rule of
+ * every type, it draws no row here.
  * @param {unknown} rules
  * @param {SavedTypeColors} typeColors
- * @param {(caption: string, featureType: string, color: string) => string} typeColorFill
  */
-const ruleRowGroups = (rules, typeColors, typeColorFill) => {
+const ruleRowGroups = (rules, typeColors) => {
   /** @type {Map<string, Map<string, string[]>>} */
   const groups = new Map();
   (Array.isArray(rules) ? rules : []).filter(isObject).forEach((/** @type {Fields} */ rule) => {
@@ -332,7 +329,7 @@ const ruleRowGroups = (rules, typeColors, typeColorFill) => {
     const featureType = String(rule.feat || '').trim();
     const fills = groups.get(caption) || new Map();
     groups.set(caption, fills);
-    const fill = isTypeColorValue(color) ? typeColorFill(caption, featureType, color) : legendColorIdentity(color);
+    const fill = legendColorIdentity(color);
     const members = fills.get(fill) || [];
     fills.set(fill, members);
     if (featureType === '*' || isSavedResetRule(rule, caption, typeColors)) return;
@@ -347,10 +344,8 @@ const ruleRowGroups = (rules, typeColors, typeColorFill) => {
  * with the ids of the rules that draw that row now: the twin of
  * `legend_rule_row_rekeys` (gbdraw/session_io.py), which says how v0.14.5
  * allocated them. `legend` is a slice's Legend with its set's `originalOrder`
- * and `originalColors`. A rule of the type color value was keyed in its
- * type's color: of the drawing's type colors (`typeColors`), the one its row
- * is stored in (that name's row fill, or a `caption [fill]` key the Legend
- * holds), else the drawn one.
+ * and `originalColors`. `typeColors` are the drawing's type colors, which
+ * tell a rule an older Reset fill color wrote (`isSavedResetRule`).
  * @param {Fields} legend
  * @param {unknown} rules
  * @param {SavedTypeColors} typeColors
@@ -362,13 +357,7 @@ export const legendRuleRowRekeys = (legend, rules, typeColors) => {
   const colorsOnce = () => (colors ||= typeColors());
   const stored = legendStoredKeys(legend);
   const rowFills = legendRowFills(legend);
-  /** @param {string} caption @param {string} featureType @param {string} color */
-  const typeColorFill = (caption, featureType, color) => {
-    const fills = [...new Set(colorsOnce().map((drawn) => legendColorIdentity(ruleFill(color, featureType, drawn))))];
-    return fills.find((fill) => rowFills.get(caption) === fill || stored.has(`${caption} [${fill}]`))
-      ?? fills[0] ?? legendColorIdentity(color);
-  };
-  const groups = ruleRowGroups(rules, colorsOnce, typeColorFill);
+  const groups = ruleRowGroups(rules, colorsOnce);
   const originalColors = mapping(legend.originalColors);
   const reserved = new Set([...groups.keys(), ...Object.keys(originalColors)]);
   /** @type {LegendRuleRowRekey[]} */
