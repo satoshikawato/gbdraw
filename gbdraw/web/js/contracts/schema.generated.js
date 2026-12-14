@@ -902,6 +902,12 @@ export const PROTEIN_COMPARISON_FLAGS = Object.freeze({
       cliDefault: 5
     }),
     Object.freeze({
+      setting: 'proteinBlastpMatchExtent',
+      parameter: null,
+      flag: '--losatp_match_extent',
+      cliDefault: 'cds'
+    }),
+    Object.freeze({
       setting: 'proteinBlastpCandidateLimit',
       parameter: null,
       flag: '--losatp_max_target_seqs',

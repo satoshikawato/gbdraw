@@ -3051,6 +3051,13 @@
         "proteinBlastpMaxHits": {
           "type": "integer"
         },
+        "proteinBlastpMatchExtent": {
+          "enum": [
+            "cds",
+            "hsp"
+          ],
+          "default": "cds"
+        },
         "proteinBlastpCandidateLimit": {
           "anyOf": [
             {

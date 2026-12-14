@@ -567,6 +567,7 @@ _PROTEIN_SETTINGS_WIRE: tuple[tuple[str, str, str], ...] = (
     ("ncbiBlastpBin", "runtime", "ncbi_blast_executable"),
     ("losatpThreads", "runtime", "threads"),
     ("proteinBlastpMaxHits", "search", "losatp_max_hits"),
+    ("proteinBlastpMatchExtent", "search", "losatp_match_extent"),
     ("proteinBlastpCandidateLimit", "search", "losatp_max_target_seqs"),
     ("orthogroupMembershipMode", "options", "orthogroup_membership_mode"),
     ("orthogroupMemberMaxHits", "search", "losatp_member_max_hits"),
@@ -582,11 +583,16 @@ _PROTEIN_SETTINGS_WIRE: tuple[tuple[str, str, str], ...] = (
 _SETTING_NAMES_SCHEMA = 9
 # Schemas 1-7 also stored the retired alignment target in the settings.
 _LEGACY_ALIGNMENT_SETTING = "alignOrthogroupFeature"
-_OPTIONAL_PROTEIN_SETTINGS = frozenset({"collinearInferOrthogroups"})
+_OPTIONAL_PROTEIN_SETTINGS = frozenset({"collinearInferOrthogroups", "proteinBlastpMatchExtent"})
 # What a request without an optional setting held. A request written before
 # `collinearInferOrthogroups` existed always inferred Collinear groups; the
-# reading stays when the option's default changes.
-_ABSENT_PROTEIN_SETTINGS: dict[str, object] = {"collinearInferOrthogroups": True}
+# reading stays when the option's default changes. A request without a match
+# extent draws whole CDSs.
+_ABSENT_PROTEIN_SETTINGS: dict[str, object] = {"collinearInferOrthogroups": True, "proteinBlastpMatchExtent": "cds"}
+# Optional settings a request writes only when they differ from their absent
+# reading, so a request that does not use them keeps its bytes and its stored
+# results (the match extent: only ``hsp`` is written).
+_PROTEIN_SETTINGS_WRITTEN_WHEN_SET = frozenset({"proteinBlastpMatchExtent"})
 _WIRE_LOSATP_MODES = cast(
     "dict[str, LosatpMode | Literal['none']]",
     {wire: typed for typed, wire in LOSATP_MODE_WIRE.items()},
@@ -4616,7 +4622,10 @@ def _encode_protein_settings(options: LinearDiagramOptions) -> dict[str, Any]:
         value = getattr(owners[owner], name)
         if key == "losatpBin" and value is None:
             value = AUTOMATIC_LOSAT_BIN
-        settings[key] = _encode_pipeline_value(key, name, value)
+        encoded = _encode_pipeline_value(key, name, value)
+        if key in _PROTEIN_SETTINGS_WRITTEN_WHEN_SET and encoded == _absent_protein_setting(key):
+            continue
+        settings[key] = encoded
     return settings
 
 
@@ -4969,7 +4978,7 @@ def _decode_pipeline(
     if schema < 8:
         owned_settings.append((_LEGACY_ALIGNMENT_SETTING, "legacy", "align_orthogroup_feature"))
     for key, owner, name in owned_settings:
-        raw = settings[key] if key in settings else _absent_protein_setting(key)
+        raw = stored_protein_setting(settings, key)
         if owner == "search":
             search_values[name] = raw
             continue
@@ -5029,6 +5038,13 @@ def _absent_protein_setting(key: str) -> object:
     """The value of an optional protein setting (``_OPTIONAL_PROTEIN_SETTINGS``) that a request does not hold."""
 
     return _ABSENT_PROTEIN_SETTINGS[key]
+
+
+def stored_protein_setting(settings: Mapping[str, object], key: str) -> object:
+    """The value of ``generatedProteinComparison`` setting ``key`` in stored ``settings``: the one it holds, else the
+    absent reading of an optional setting. A missing required setting raises KeyError."""
+
+    return settings[key] if key in settings else _absent_protein_setting(key)
 
 
 def read_retired_anchor_mode(raw: object, *, path: str) -> object:
@@ -6231,14 +6247,14 @@ def protein_setting_defaults() -> list[ProteinSettingDefault]:
         replace(_DEFAULT_LINEAR_OPTIONS, losat_search=LosatSearchOptions(program="losatp", losatp_mode="pairwise"))
     )
     rows: list[ProteinSettingDefault] = []
-    for setting, value in defaults.items():
+    for setting, _owner, _name in _PROTEIN_SETTINGS_WIRE:
         if setting == "collinearityParams":
             rows.extend(
                 {"setting": setting, "parameter": parameter, "cliDefault": held}
-                for parameter, held in value["parameters"].items()
+                for parameter, held in defaults[setting]["parameters"].items()
             )
         else:
-            rows.append({"setting": setting, "parameter": None, "cliDefault": value})
+            rows.append({"setting": setting, "parameter": None, "cliDefault": stored_protein_setting(defaults, setting)})
     return rows
 
 
