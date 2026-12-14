@@ -764,7 +764,13 @@ def _depth_chunks(resolved_path: str, file_format: DepthFileFormat = "auto") -> 
                 **EXACT_FLOAT_READ_OPTIONS,
             )
             with reader:
-                for read in reader:
+                while True:
+                    # pandas casts a number column that is not whole (1e30, -1e400) to int64 before it raises the
+                    # ValueError reported below: the cast's numpy warning would print beside that report.
+                    with np.errstate(invalid="ignore"):
+                        read = next(reader, None)
+                    if read is None:
+                        break
                     _refuse_past_largest_position(read)
                     chunk = _named_rows(_scored_rows(read) if form.stacks else read)
                     failed.update(_failed_depth_checks(chunk))
