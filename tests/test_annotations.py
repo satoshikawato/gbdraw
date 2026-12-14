@@ -310,6 +310,8 @@ _ANNOTATION_TABLE_REFUSALS = {
     "empty-mark": (f"{_HEADER}\ns\ta\t\t1\t2\n", "TABLE_INVALID", {"row": 2, "reason": "REQUIRED"}),
     "start-not-integer": (f"{_HEADER}\ns\ta\tband\tx\t2\n", "TABLE_INVALID", {"row": 2, "field": "start", "reason": "INTEGER"}),
     "end-missing": (f"{_HEADER}\ns\ta\tband\t1\t\n", "TABLE_INVALID", {"row": 2, "field": "end", "reason": "REQUIRED"}),
+    "end-not-integer": (f"{_HEADER}\ns\ta\tband\t1\tx\n", "TABLE_INVALID", {"row": 2, "field": "end", "reason": "INTEGER"}),
+    "lane-not-integer": (f"{_HEADER}\tlane\ns\ta\tband\t1\t2\tq\n", "TABLE_INVALID", {"row": 2, "reason": "INTEGER"}),
     "no-target": (f"{_HEADER}\ns\ta\tband\t\t\n", "TABLE_INVALID", {"row": 2}),
     "record-selector": (f"{_HEADER}\trecord\ns\ta\tband\t1\t2\t#x\n", "RECORD_SELECTION", {"reason": "SELECTOR_FORMAT"}),
     "wraps-not-boolean": (f"{_HEADER}\twraps_origin\ns\ta\tband\t1\t2\tmaybe\n", "TABLE_INVALID", {"row": 2, "reason": "BOOLEAN"}),
@@ -322,6 +324,7 @@ _ANNOTATION_TABLE_REFUSALS = {
     "coordinate-space": (f"{_HEADER}\tcoordinate_space\ns\ta\tband\t1\t2\tweird\n", "TABLE_INVALID", {"row": 2}),
     "feature-envelope": ("set_id\tid\tmark\tfeature_selector\tenvelope\ns\ta\tband\tlocus_tag=A\tweird\n", "TABLE_INVALID", {"row": 2}),
     "hatch-spacing": (f"{_HEADER}\thatch_spacing\ns\ta\tband\t1\t2\t0\n", "TABLE_INVALID", {"row": 2}),
+    "hatch-width-not-number": (f"{_HEADER}\thatch_width\ns\ta\tband\t1\t2\tx\n", "TABLE_INVALID", {"row": 2, "reason": "FINITE"}),
     # A refusal of the row's values keeps the reason its producer states.
     "selector-value-empty": ("set_id\tid\tmark\tfeature_selector\ns\ta\tband\tlocus_tag=\n", "TABLE_INVALID", {"row": 2, "reason": "REQUIRED"}),
     "duplicate-id": (f"{_HEADER}\ns\ta\tband\t1\t2\ns\ta\tband\t3\t4\n", "INPUT_INVALID", {}),

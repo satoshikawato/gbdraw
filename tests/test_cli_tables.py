@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -465,6 +466,18 @@ def test_a_path_cell_with_a_nul_character_is_refused_as_an_invalid_table(tmp_pat
         read_records_table(str(table))
 
     assert serialize_web_error(caught.value, operation="generate", stage="request-validation")["code"] == "TABLE_INVALID"
+
+
+@pytest.mark.parametrize("content", [b"gbk\nrecord\xff.gbk\n", None], ids=["not-utf8", "missing"])
+def test_a_records_table_that_cannot_be_read_is_refused_as_unreadable(tmp_path: Path, content: bytes | None) -> None:
+    table = tmp_path / "records.tsv"
+    if content is not None:
+        table.write_bytes(content)
+
+    with pytest.raises(ValidationError, match=f"^Could not read records table: {re.escape(str(table))}: ") as caught:
+        read_records_table(str(table))
+
+    assert serialize_web_error(caught.value, operation="generate", stage="request-validation")["code"] == "INPUT_UNREADABLE"
 
 
 def _read_conservation_with_losat(path: str) -> ConservationTable:
