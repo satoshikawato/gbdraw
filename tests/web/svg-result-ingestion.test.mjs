@@ -2642,7 +2642,8 @@ test('rows of one name and one swatch are one row: the later row is hidden until
 // D-43: a delete of a merged row is written for every row it stands for
 // (app/legend/entry-actions.js `deleteLegendEntry`); the executor hides each
 // deleted row, so no row of the name is drawn, also after a recolor splits
-// them. A delete of the first row alone leaves the other drawn.
+// them. D-45, D-49: a delete of one key of the merged row (a CLI table's)
+// hides every row it stands for too.
 test('a merged row is drawn by none of its rows once each is deleted, before and after a split (D-43)', () => {
   const nd1 = 'rule:["CDS","gene","^ND1$"]';
   const cox1 = 'rule:["CDS","gene","^COX1$"]';
@@ -2652,7 +2653,7 @@ test('a merged row is drawn by none of its rows once each is deleted, before and
   reconcileMountedResult(svg, legendOperations());
   assert.deepEqual(shown(), [nd1, 'CDS'], 'one "Hits" row');
   reconcileMountedResult(svg, legendOperations({ legendDeletes: [{ caption: nd1, allowMissing: false }] }));
-  assert.deepEqual(shown(), [cox1, 'CDS'], 'a delete of one key draws the other row of the name');
+  assert.deepEqual(shown(), ['CDS'], 'a delete of one key hides every row of the name (D-49)');
   const both = [{ caption: nd1, allowMissing: false }, { caption: cox1, allowMissing: false }];
   reconcileMountedResult(svg, legendOperations({ legendDeletes: both }));
   assert.deepEqual(shown(), ['CDS'], 'no "Hits" row');
@@ -2660,6 +2661,37 @@ test('a merged row is drawn by none of its rows once each is deleted, before and
   assert.deepEqual(shown(), ['CDS'], 'split by a recolor, both rows stay deleted');
   reconcileMountedResult(svg, legendOperations());
   assert.deepEqual(shown(), [nd1, 'CDS'], 'without the deletes, one row again');
+});
+
+// D-45, D-49: a rename or a delete of one key reaches every row the drawn row
+// stands for as the rows merge before the row edits, whatever the Result
+// shows now: Python's edited drawing hides a deleted merged row's members
+// with no merge mark. A recolor of this pass that splits the rows leaves the
+// other row alone, as Python draws a split pair; a retirement hides its row only.
+test('one key of a merged row is renamed or deleted for each row it stands for, read before the row edits (D-49)', () => {
+  const nd1 = 'rule:["CDS","gene","^ND1$"]';
+  const cox1 = 'rule:["CDS","gene","^COX1$"]';
+  const svg = legendSvg([legendRow(nd1, 7, { 'data-legend-name': 'Hits' }), legendRow(cox1, 31, { 'data-legend-name': 'Hits' }),
+    legendRow('CDS', 55)]);
+  const shown = () => legendRows(svg).filter(([, , display]) => display !== 'none').map(([key, text]) => `${key}=${text}`);
+  const deleteOf = (caption, extra = {}) => ({ caption, allowMissing: false, ...extra });
+  reconcileMountedResult(svg, legendOperations({ legendDeletes: [deleteOf(cox1)] }));
+  assert.deepEqual(shown(), ['CDS=CDS'], 'the later row\'s key hides the drawn row');
+  reconcileMountedResult(svg, legendOperations({ legendDeletes: [deleteOf(cox1)] }));
+  assert.deepEqual(shown(), ['CDS=CDS'], 'again over the hidden rows, which carry no merge mark');
+  reconcileMountedResult(svg, legendOperations({ legendRenames: [{ from: nd1, to: 'Matches', allowMissing: false }] }));
+  assert.deepEqual(shown(), ['Matches=Matches', 'CDS=CDS'], 'one renamed row');
+  assert.deepEqual(legendRows(svg).map(([key]) => key), ['Matches', 'Matches', 'CDS']);
+  reconcileMountedResult(svg, legendOperations({
+    legendRenames: [{ from: nd1, to: 'Matches', allowMissing: false }, { from: cox1, to: 'COX1', allowMissing: false }]
+  }));
+  assert.deepEqual(shown(), ['Matches=Matches', 'COX1=COX1', 'CDS=CDS'], 'a member\'s own rename keeps it');
+  reconcileMountedResult(svg, legendOperations({ legendFills: [{ caption: cox1, color: '#2a9d8f' }], legendDeletes: [deleteOf(cox1)] }));
+  assert.deepEqual(shown(), [`${nd1}=Hits`, 'CDS=CDS'], 'split by this pass\'s recolor, the other row stays');
+  reconcileMountedResult(svg, legendOperations({ legendDeletes: [deleteOf(cox1, { retire: true })] }));
+  assert.deepEqual(shown(), [`${nd1}=Hits`, 'CDS=CDS'], 'a retirement hides its row only');
+  reconcileMountedResult(svg, legendOperations());
+  assert.deepEqual(shown(), [`${nd1}=Hits`, 'CDS=CDS'], 'without the edits, one row again');
 });
 
 // U3a H1: main's writer renamed a generated row (GC content to "GC %") by

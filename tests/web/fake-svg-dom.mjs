@@ -158,6 +158,24 @@ class FakeSvgElement {
     return child;
   }
 
+  // A copy of the element, with copies of its children and text runs when `deep`, as the DOM's.
+  cloneNode(deep = false) {
+    const copy = new FakeSvgElement(`<${this.tagName}>`);
+    copy.attributes = new Map(this.attributes);
+    if (deep) {
+      this.childNodes.forEach((node) => (typeof node === 'string' ? copy.childNodes.push(node) : copy.appendChild(node.cloneNode(true))));
+    }
+    return copy;
+  }
+
+  remove() {
+    const parent = this.parentElement;
+    if (!parent) return;
+    parent.children = parent.children.filter((item) => item !== this);
+    parent.childNodes = parent.childNodes.filter((item) => item !== this);
+    this.parentElement = null;
+  }
+
   querySelectorAll(selector) {
     const selectors = selectorParts(selector);
     const matches = [];
@@ -215,8 +233,10 @@ class FakeSvgRoot extends FakeSvgElement {
     if (this.localName === 'svg') this.#parseChildren();
   }
 
-  cloneNode() {
-    return this;
+  // A deep copy is the root itself (its serialization is the parsed content);
+  // a shallow one is an element of its tag and attributes.
+  cloneNode(deep = false) {
+    return deep ? this : super.cloneNode(false);
   }
 
   #parseChildren() {
