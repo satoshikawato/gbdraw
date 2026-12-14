@@ -3011,7 +3011,11 @@ for (const [name, target] of [
 const OWN_A = { feat: 'CDS', qual: 'hash', val: '^a@record-1$', color: '#ff0000', cap: '' };
 const OWN_A_AGAIN = { ...OWN_A, val: 'a@record-1', color: '#00ff00' };
 /** @param {string[]} answers The dialog's answers, in order; Cancel once they run out. */
-const unseenAdd = (answers = [], { evaluate = evaluatePythonRules, rules = [OWN_A, OWN_A_AGAIN], ...options } = {}) => {
+// The shown Result was drawn with these feature types (`getCommittedRequest`), whatever Settings now hold.
+/** @param {string[]} types */
+const committedTypes = (types) => () => ({ diagramOptions: { selectedFeaturesSet: types } });
+const unseenAdd = (answers = [], { evaluate = evaluatePythonRules, rules = [OWN_A, OWN_A_AGAIN],
+  getCommittedRequest = committedTypes(['CDS', 'tRNA', 'rRNA']), ...options } = {}) => {
   /** @type {import('../../gbdraw/web/js/app/app-messages.js').ChoiceRequest[]} */
   const asked = [];
   /** @param {Record<string, any>} state */
@@ -3020,7 +3024,7 @@ const unseenAdd = (answers = [], { evaluate = evaluatePythonRules, rules = [OWN_
     apply: ({ rules: restored }) => { state.manualSpecificRules.splice(0, Infinity, ...structuredClone(restored)); }
   });
   const s = setup(evaluate, { askChoice: async (request) => { asked.push(request); return answers.shift() ?? 'cancel'; },
-    createHistory: (state) => {
+    getCommittedRequest, createHistory: (state) => {
       const { build, apply } = sides(state);
       return createHistoryManager({ buildIntent: build, applyIntent: apply, buildCheckpoint: build, applyCheckpoint: apply });
     }, ...options });
@@ -3132,17 +3136,29 @@ test('an Add while the shown table is not prepared asks once its own request has
 // A rule that matches a feature of a type the drawing does not select draws
 // it (Python's should_render_feature): it is seen, so nothing asks, while a
 // selected-type feature with its own color still asks (OV-4245, review 1).
+const GENE_ND1 = { type: 'gene', svg_id: 'g1', record_key: 'record-1', biological_feature_id: 'g1', qualifiers: { gene: ['ND1'] } };
 test('an Add that draws a feature of an unselected type asks nothing; one over an own color still asks (OV-4245)', () => withDocument(async () => {
-  const gene = { type: 'gene', svg_id: 'g1', record_key: 'record-1', biological_feature_id: 'g1', qualifiers: { gene: ['ND1'] } };
   const drawsGene = unseenAdd();
-  Object.assign(drawsGene.s.state, { adv: { features: ['CDS', 'tRNA', 'rRNA'] }, biologicalFeatures: { value: [gene] } });
+  drawsGene.s.state.biologicalFeatures.value = [GENE_ND1];
   drawsGene.s.state.newSpecRule.feat = 'gene';
   assert.equal(await drawsGene.add('^ND1$'), true);
   assert.deepEqual([drawsGene.asked, drawsGene.table().at(-1)], [[], 'gene ^ND1$']);
   const ownColor = unseenAdd(['cancel']);
-  Object.assign(ownColor.s.state, { adv: { features: ['CDS', 'tRNA', 'rRNA'] }, biologicalFeatures: { value: [gene] } });
+  ownColor.s.state.biologicalFeatures.value = [GENE_ND1];
   assert.equal(await ownColor.add('^a$'), false);
   assert.deepEqual(ownColor.question(), OWN_COLOR_QUESTION);
+}));
+// The feature types apply on Generate: while Settings hold `gene` and the shown
+// Result was drawn without it, the rerender after the Add draws gene ND1 with the
+// rule (the types the shown Result was drawn with decide, as for its Legend rows),
+// so nothing asks (OV-4245, review 2).
+test('an Add for a type Settings hold but the shown Result was drawn without asks nothing: the rerender draws it (OV-4245)', () => withDocument(async () => {
+  const u = unseenAdd();
+  Object.assign(u.s.state, { adv: { features: ['CDS', 'tRNA', 'rRNA', 'gene'] } });
+  u.s.state.biologicalFeatures.value = [GENE_ND1];
+  u.s.state.newSpecRule.feat = 'gene';
+  assert.equal(await u.add('^ND1$'), true);
+  assert.deepEqual([u.asked, u.table().at(-1)], [[], 'gene ^ND1$']);
 }));
 // Design cases 5 and 6 (OV-4245): an edit, a pattern edit, and a Move of a
 // rule that colors no drawn feature before and after the write ask; Cancel

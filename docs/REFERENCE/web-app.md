@@ -2229,8 +2229,7 @@ editor with those fields and the **Move rule up**, **Move rule down** and
 **Delete rule** buttons.
 
 **Color Rule Not Shown** asks before a rule is added, edited, or moved when it
-would color no feature of the current Result, so a rule that leaves the figure
-unchanged is never written unnoticed. An edit or a move of a rule that colors
+would color no feature of the current Result. An edit or a move of a rule that colors
 features asks nothing: those features change. It names the reason: the features have
 their own color (set with **This feature only**), which wins over every color
 rule; another rule colors them first; or no drawn feature matches the
@@ -2245,8 +2244,9 @@ rules file** or a **Preset scheme** is written without asking; then one notice
 lists each of its rules that colors no drawn feature, with the reasons. Rules of
 one name with the same reasons share one line, which gives their number, and a
 long list shows its first lines and opens the rest on request. The
-question and the notice need one shown Result: with no Result, or a batch of
-Results, nothing asks.
+question and the notice need one shown Result and the features each rule
+matches: with no Result, a batch of Results, or matches not known yet, neither
+appears.
 
 A rejected edit to an existing Color rule's pattern stays visible in that field as **Not applied**, with its cause, a compact **Details** disclosure, **Retry**, and **Revert** under the field. A syntax error names the character position counted from one.
 The displayed text is a temporary draft; the accepted rule, Result and History
