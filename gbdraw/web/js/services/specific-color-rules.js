@@ -14,6 +14,9 @@ import { isPlainObject } from '../utils/contract-shape.js';
  * @typedef {Readonly<{ feat?: unknown, qual?: unknown, val?: unknown, color?: unknown, cap?: unknown, fromFile?: unknown, rowId?: unknown }> | null | undefined} SpecificRuleInput
  */
 
+// THE trim of a rule's fields, its selector's in `ruleRowId` too: String.prototype.trim, the trim of every rule the
+// Web sends to Python (normalizeTsvCell). Its twin is SELECTOR_TRIM in gbdraw/features/colors.py, which
+// `rule_row_id` trims the selector of (OV-3813).
 /** @param {unknown} value */
 const normalizeText = (value) => String(value ?? '').trim();
 /** @param {unknown} value */
