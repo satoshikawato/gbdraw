@@ -8,6 +8,13 @@ const recordKeyOf = (/** @type {any} */ feature) => feature.record_key ?? featur
 const idOf = (/** @type {any} */ feature) => feature.biological_feature_id ?? feature.biologicalFeatureId;
 
 /**
+ * A committed request with no resources, for a test whose features no Load staged: every field rule matching reads
+ * of a request (`RuleRowsRequest` in services/rule-matchers.js). Each call is a new request, with results of its own.
+ * @returns {{ renderRequest: object, resources: Record<string, never>, webFiles: Record<string, never> }}
+ */
+export const requestWithoutResources = () => ({ renderRequest: {}, resources: {}, webFiles: {} });
+
+/**
  * Records the color rules `keys` over the rows `features` of `request`: `answer(index)` gives the indexes of the
  * rules (`matched`) the feature at `index` matches, with their `priorities`. Every feature has its identity.
  * @param {object} request the committed request object the rule preparation reads

@@ -48,7 +48,7 @@ import {
   shownPythonLegendRow
 } from '../../gbdraw/web/js/services/legend-svg.js';
 import { ruleKey } from '../../gbdraw/web/js/services/rule-matchers.js';
-import { recordColorMatches, recordDeclinedColorRules } from './helpers/rule-matches.mjs';
+import { recordColorMatches, recordDeclinedColorRules, requestWithoutResources } from './helpers/rule-matches.mjs';
 import { displayedFeatureAddressing, featureOverrideKey } from '../../gbdraw/web/js/services/feature-override-identity.js';
 // The root's reader without a displayed Result or its inventory: a row shows the color it holds.
 const NO_DISPLAYED_RESULT = { svgContent: { value: null }, originalLegendOrder: { value: [] }, originalLegendColors: { value: {} } };
@@ -2237,7 +2237,7 @@ test('live fills follow override > rule > palette > what Python drew', () => {
   assert.deepEqual(fills({ paletteColors: { CDS: '#00ff00' } }), ['#00ff00']);
   assert.deepEqual(fills({ paletteColors: { CDS: '#00ff00' }, manualSpecificRules: [rule] }), [null],
     'a feature whose rule match is not known keeps the fill the Result shows');
-  recordColorMatches({}, [previewFeature(admission)], [ruleKey(rule)], () => ({ matched: [0], priorities: [0] }));
+  recordColorMatches(requestWithoutResources(), [previewFeature(admission)], [ruleKey(rule)], () => ({ matched: [0], priorities: [0] }));
   assert.deepEqual(fills({ paletteColors: { CDS: '#00ff00' }, manualSpecificRules: [rule] }), ['#ff0000']);
   assert.deepEqual(fills({
     paletteColors: { CDS: '#00ff00' }, manualSpecificRules: [rule],
@@ -2291,7 +2291,7 @@ test('a rule captioned with its type that colors a feature draws the type row', 
   const { admission } = currentFixture();
   const mounted = buildSvgRoot();
   const rule = { feat: 'CDS', qual: 'gene', val: 'y', cap: 'CDS', color: '#ff0000' };
-  recordColorMatches({}, [previewFeature(admission)], [ruleKey(rule)], () => ({ matched: [0], priorities: [0] }));
+  recordColorMatches(requestWithoutResources(), [previewFeature(admission)], [ruleKey(rule)], () => ({ matched: [0], priorities: [0] }));
   reconcileMountedResult(mounted, previewPlan(admission, { manualSpecificRules: [rule] }), { domains: ['legendFills'] });
   assert.equal(swatchFill(mounted), '#ff0000');
   reconcileMountedResult(mounted, previewPlan(admission, { manualSpecificRules: [rule], domains: ['legendFills'] }), { domains: ['legendFills'] });
@@ -2334,7 +2334,7 @@ test('a feature fill reconcile keeps the shown palette paint while a rule match 
   reconcileMountedResult(mounted, previewPlan(admission, { paletteColors: { CDS: '#00ff00' } }), { domains: ['featureFills'] });
   assert.equal(featureFill(mounted), '#00ff00');
   const declined = { feat: 'CDS', qual: 'location', val: '1..9', cap: 'Declined', color: '#ff0000' };
-  recordDeclinedColorRules({}, [previewFeature(admission)], [ruleKey(declined)]);
+  recordDeclinedColorRules(requestWithoutResources(), [previewFeature(admission)], [ruleKey(declined)]);
   reconcileMountedResult(mounted, previewPlan(admission, { paletteColors: { CDS: '#00ff00' }, manualSpecificRules: [declined] }), { domains: ['featureFills'] });
   assert.equal(featureFill(mounted), '#00ff00', 'the palette paint stays');
 });
@@ -2381,7 +2381,7 @@ test('each edit kind runs exactly the compile stages of its allowlist', () => {
   const { admission } = currentFixture();
   const feature = previewFeature(admission);
   const rule = { feat: 'CDS', qual: 'gene', val: 'x', cap: 'Rule row', color: '#ff0000' };
-  recordColorMatches({}, [feature], [ruleKey(rule)], () => ({ matched: [], priorities: [] }));
+  recordColorMatches(requestWithoutResources(), [feature], [ruleKey(rule)], () => ({ matched: [], priorities: [] }));
   // A feature's rule match results are read through its raw object
   // (services/rule-matchers.js), so a read of this feature's results counts.
   let ruleReads = 0;
@@ -2940,7 +2940,7 @@ const geneRule = (val, cap, color) => ({ feat: 'CDS', qual: 'gene', val, color, 
 // Records each rule's match on the admitted features, as the rule preparation does.
 const recordGeneMatches = (admission, rules) => {
   const features = [...admission.renderedFeaturesByResult[0].values()];
-  recordColorMatches({}, features, rules.map(ruleKey), (index) => {
+  recordColorMatches(requestWithoutResources(), features, rules.map(ruleKey), (index) => {
     const matched = rules.flatMap((rule, ruleIndex) => (
       rule.feat === features[index].type && new RegExp(rule.val).test(features[index].gene) ? [ruleIndex] : []
     ));
