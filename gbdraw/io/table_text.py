@@ -45,19 +45,21 @@ def read_table_lines(filepath: str) -> list[str]:
     readers must not use the pandas ``comment`` option, which cuts a line at
     its first ``#``. A line of only tabs and spaces has no cell, as in the Web
     readers (``services/file-imports.js``). A blanked line keeps its position,
-    so line numbers in later error messages still match the file. A leading
-    UTF-8 byte order mark is dropped, so it cannot hide a first-line comment.
+    so line numbers in later error messages still match the file. Every UTF-8
+    byte order mark at the start of the file is dropped (a file saved again may
+    hold two), so none can hide a first-line comment or start the first cell,
+    and pandas, which drops one more, reads the same lines as the caller.
     A file that is not UTF-8 text, or a damaged gzip file, raises
     :class:`ParseError` with the ``INPUT_UNREADABLE`` diagnostic.
     """
     try:
-        with open_input_text(filepath, encoding="utf-8-sig") as handle:
-            return [
-                "\n" if not raw_line.strip() or raw_line.lstrip().startswith("#") else raw_line
-                for raw_line in handle
-            ]
+        with open_input_text(filepath, encoding="utf-8") as handle:
+            raw_lines = list(handle)
     except (UnicodeError, *GZIP_ERRORS) as exc:  # Not UTF-8 text, or a gzip table cut off or damaged.
         raise ParseError(f"Table {filepath} could not be read: {exc}", diagnostic={"code": "INPUT_UNREADABLE"}) from exc
+    if raw_lines:
+        raw_lines[0] = raw_lines[0].lstrip("\ufeff")
+    return ["\n" if not raw_line.strip() or raw_line.lstrip().startswith("#") else raw_line for raw_line in raw_lines]
 
 
 def refuse_missing_values(df: pd.DataFrame, required_cols: Sequence[str], filepath: str) -> None:

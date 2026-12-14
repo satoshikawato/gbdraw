@@ -71,6 +71,16 @@ def test_read_color_table_skips_whitespace_only_lines_as_the_web_does(tmp_path: 
     ]
 
 
+def test_read_color_table_reads_byte_order_marks_alone_as_no_rows(tmp_path: Path) -> None:
+    color_table_path = tmp_path / "specific_colors.tsv"
+    color_table_path.write_bytes(b"\xef\xbb\xbf" * 2)
+
+    df = read_color_table(str(color_table_path))
+
+    assert df is not None
+    assert df.empty
+
+
 def test_read_color_table_reports_file_line_numbers(tmp_path: Path) -> None:
     lines = "# comment\n\n\t\t\nCDS\tproduct\tNADH\t#ff0000\n"
     color_table_path = tmp_path / "specific_colors.tsv"
