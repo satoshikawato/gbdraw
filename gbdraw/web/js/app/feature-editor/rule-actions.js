@@ -16,7 +16,7 @@ import { isCardRow, serializeSpecificRules, withoutImportedRows } from '../../se
 import { formatFeatureRange, getFeatureColorRuleHash } from '../../services/feature-utils.js';
 import {
   buildLegendIntents, drawnRuleMatches, legendColorCopies, legendRowRules, listedRuleRowRemoval,
-  prepareSpecificColorImport, reviseLegendRowRules, revisesWholeRuleRows, ruleCommitLegendRows, ruleFillsOf, ruleLegendCaptions, ruleRowColors,
+  inRuleGroup, prepareSpecificColorImport, reviseLegendRowRules, revisesWholeRuleRows, ruleCommitLegendRows, ruleFillsOf, ruleLegendCaptions, ruleRowColors,
   ruleRowFills, ruleRowId, rulesInFills, specificRuleHasQualifier
 } from '../../services/specific-color-rules.js';
 import { downloadTextFile } from '../../services/text-download.js';
@@ -929,11 +929,16 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
       if (rule && normalizeCaption(rule.cap)) return featureRow(feat, rule) ?? legendCaption(rule, feat.type);
 
       // A color edit carries a name (its rule's caption): its row is the one
-      // the rules of that caption and color draw, else the row it names. A
-      // bare color (an older Session's edit) carries no name.
+      // the first rule of that caption and color draws (`inRuleGroup`; the
+      // row is the rule's, by its id), else the row it names. A bare color
+      // (an older Session's edit) carries no name.
       const override = getFeatureOverride(drawing.featureColorOverrides, feat);
       const overrideCaption = typeof override === 'object' && normalizeCaption(override.caption);
-      if (overrideCaption) return legendCaption({ cap: overrideCaption, color: override.color });
+      if (overrideCaption) {
+        const group = { cap: overrideCaption, color: override.color };
+        const drawer = drawing.manualSpecificRules.find((each) => inRuleGroup(group, each));
+        return drawer ? legendCaption(drawer, feat.type) : captionKey(overrideCaption);
+      }
 
       return featureRow(feat, rule) ?? captionKey('');
     };
