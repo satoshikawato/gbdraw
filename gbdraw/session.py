@@ -41,6 +41,7 @@ from gbdraw.session_io import (
     CANONICAL_SESSION_MIN_VERSION,
     DEPTH_FILE_ENCODING,
     DRAWINGS_SESSION_MIN_VERSION,
+    LegendRuleRowRekey,
     MODE_SCOPED_SESSION_MAX_VERSION,
     mode_slice_of_version,
     MODE_SCOPED_SESSION_MIN_VERSION,
@@ -1897,6 +1898,9 @@ class LegacyDrawings(NamedTuple):
     moved_annotation_targets: int
     # The document's resources: its descriptors and their bytes' sources.
     resources: SessionResources
+    # The moves of the rule rows' Legend edits to the rules' ids, by mode slice (the drawing's mode): the stored
+    # Results still key those rows by caption, and Web Load moves them with these (OV-4380).
+    rule_row_rekeys: tuple[LegendRuleRowRekey, ...]
 
 
 def _set_aside_results(stored_results: StoredResults, drawing_id: str, state: dict[str, Any]) -> None:
@@ -2056,9 +2060,11 @@ def _upgraded_session(
     # The move reads the document's own data, whose manifest stays sealed
     # (``to_dict`` thaws it), and builds a new document that SessionDocument
     # copies: the manifest is not checked again.
-    drawings = cast(Mapping[str, Any], _drawings_of_current(
+    # The CLI redraws the Results it keeps, so the rule rows' moves are not needed here.
+    current_drawings, _rule_row_rekeys = _drawings_of_current(
         upgrade.document._data, type_colors_of=_drawn_type_colors(upgrade.document, temporary_directory)
-    ))
+    )
+    drawings = cast(Mapping[str, Any], current_drawings)
     sources = upgrade.document._resource_sources
     moved = (SessionDocument._built(drawings, sources) if checked
              else SessionDocument._from_checked_move(drawings, sources))
@@ -2104,21 +2110,21 @@ def _drawings_of_current(
     *,
     type_colors_of: SliceTypeColors,
     stored_results: StoredResults | None = None,
-) -> GbdrawSession51:
+) -> tuple[GbdrawSession51, list[LegendRuleRowRekey]]:
     """A mode-scoped (46-50) document's data moved to drawings, the drawings of
     ``stored_results`` counting as drawings with a Result, its rule rows read in
-    the type colors ``type_colors_of`` gives (:func:`_drawn_type_colors`); a
-    refusal is a :class:`SessionConversionError`."""
+    the type colors ``type_colors_of`` gives (:func:`_drawn_type_colors`), and
+    the moves of those rows; a refusal is a :class:`SessionConversionError`."""
 
     try:
-        drawings, _source_facts = drawings_document_of_mode_scoped(
+        drawings, _source_facts, rule_row_rekeys = drawings_document_of_mode_scoped(
             data, stored_result_modes=frozenset(stored_results or ()), type_colors_of=type_colors_of
         )
     except SessionError:
         raise
     except ValidationError as exc:
         raise SessionConversionError(str(exc)) from exc
-    return drawings
+    return drawings, rule_row_rekeys
 
 
 def drawings_document_from_legacy(
@@ -2128,7 +2134,8 @@ def drawings_document_from_legacy(
     stored_request_schema: int | None = None,
 ) -> LegacyDrawings:
     """A Session 27-44 as a Session 51, as Web Load reads it, with its stored
-    Results, where each drawing's Result set was in the file, and Load repairs.
+    Results, where each drawing's Result set was in the file, Load repairs, and
+    the moves of its rule rows' Legend edits to the rules' ids (OV-4380).
 
     Web Load's readers read the file first and send what they kept; it is
     admitted with :data:`gbdraw.session_io.WEB_READ_SESSION_ADMISSION`, here
@@ -2184,7 +2191,9 @@ def drawings_document_from_legacy(
         ).document
         current, sources = upgraded.to_dict(), upgraded._resource_sources
         type_colors_of = _drawn_type_colors(upgraded, temporary_directory)
-    drawings = _drawings_of_current(current, type_colors_of=type_colors_of, stored_results=stored_results)
+    drawings, rule_row_rekeys = _drawings_of_current(
+        current, type_colors_of=type_colors_of, stored_results=stored_results
+    )
     drawing_ids = {drawing["id"] for drawing in drawings["drawings"]}
     if not stored_results.keys() <= drawing_ids:
         raise SessionConversionError(
@@ -2206,7 +2215,7 @@ def drawings_document_from_legacy(
         )
     return LegacyDrawings(
         drawings, stored_results, set_sources, tuple(report.repairs), report.moved_annotation_targets,
-        checked.resources,
+        checked.resources, tuple(rule_row_rekeys),
     )
 
 

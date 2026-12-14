@@ -58,6 +58,7 @@ from gbdraw.session_io import (
     CURRENT_SESSION_VERSION,
     DRAWINGS_SESSION_MIN_VERSION,
     FILE_IMPORT_ORIGIN_SESSION_MIN_VERSION,
+    LegendRuleRowRekey,
     MODE_SCOPED_CIRCULAR_INPUT_SLOTS,
     MODE_SCOPED_SESSION_MAX_VERSION,
     MODE_SCOPED_SESSION_MIN_VERSION,
@@ -1170,8 +1171,8 @@ def drawings_document_from_mode_scoped(
     *,
     stored_result_modes: frozenset[str] = frozenset(),
     type_colors_of: SliceTypeColors = NO_SAVED_TYPE_COLORS,
-) -> tuple[GbdrawSession51, ModeScopedSourceFacts]:
-    """The Session 51 of a validated Session 46-50, and what only the source says.
+) -> tuple[GbdrawSession51, ModeScopedSourceFacts, list[LegendRuleRowRekey]]:
+    """The Session 51 of a validated Session 46-50, what only the source says, and the moves of its rule rows.
 
     The rules of the Product Contract (PD-OI-090, the move of an earlier
     Session) as the design lists them: each mode's committed set goes to its
@@ -1192,7 +1193,10 @@ def drawings_document_from_mode_scoped(
     (:func:`gbdraw.session_io.session_legend_edits_by_rule_row_id`), read in
     the type colors ``type_colors_of`` gives (the caller's: the CLI's are
     those its requests draw; none by default, as in the Web twin, whose
-    Load passes its own before this move). Resources no
+    Load passes its own before this move). The third item lists those
+    moves, each naming its mode slice (``LegendRuleRowRekey``): the stored
+    Results still key the rows by caption, and Web Load of a Session 27-44,
+    which this move converts, moves their rows with them. Resources no
     drawing names are left out. The Web's ``upgradeModeScopedSession`` is the
     twin; ``tests/fixtures/sessions/drawings-vectors.json`` pins both.
     """
@@ -1207,8 +1211,9 @@ def drawings_document_from_mode_scoped(
     source: Mapping[str, Any] = data
     if version < ROW_KEYED_LEGEND_SESSION_MIN_VERSION:
         source, _outcomes = session_legend_edits_by_row_key(data)
+    rule_row_rekeys: list[LegendRuleRowRekey] = []
     if version < RULE_ROW_ID_LEGEND_SESSION_MIN_VERSION:
-        source, _rekeys = session_legend_edits_by_rule_row_id(source, type_colors_of)
+        source, rule_row_rekeys = session_legend_edits_by_rule_row_id(source, type_colors_of)
     source = circular_sources_of_mode_scoped(source)
     committed = {drawing.mode: dict(drawing.artifacts.fields) for drawing in read_session_drawings(source)}
     if not committed:
@@ -1243,7 +1248,7 @@ def drawings_document_from_mode_scoped(
         "cardRowsAreFileRows": version >= FILE_IMPORT_ORIGIN_SESSION_MIN_VERSION and not has_draft,
         "proteinResultsInDrawnFrame": version < FILE_IMPORT_ORIGIN_SESSION_MIN_VERSION,
     }
-    return cast(GbdrawSession51, document), facts
+    return cast(GbdrawSession51, document), facts, rule_row_rekeys
 
 
 class SessionDrawingsLayout(TypedDict):

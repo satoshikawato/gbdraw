@@ -6831,7 +6831,7 @@ def build_session_json(
     )
     # One check, of the Session 51 returned (OV-1815): the mode-scoped payload
     # is this builder's own and moves unchecked.
-    drawings, _source_facts = drawings_document_of_mode_scoped(payload)
+    drawings, _source_facts, _rule_row_rekeys = drawings_document_of_mode_scoped(payload)
     sources = {resource_id: sources[resource_id] for resource_id in drawings["resources"]}
     validate_session(drawings, resource_sources=sources)
     return dict(drawings), sources
@@ -6842,16 +6842,17 @@ def drawings_document_of_mode_scoped(
     *,
     stored_result_modes: frozenset[str] = frozenset(),
     type_colors_of: SliceTypeColors = NO_SAVED_TYPE_COLORS,
-) -> tuple[GbdrawSession51, ModeScopedSourceFacts]:
+) -> tuple[GbdrawSession51, ModeScopedSourceFacts, list[LegendRuleRowRekey]]:
     """A Session 46-50 as the current Session: its move to drawings
     (:func:`gbdraw.session_drawings.drawings_document_from_mode_scoped`, which only restructures the document, as its
     Web twin does), then each catalog promoted from schema 5, which stored the sequences, to the current schema, which
-    holds none (D5). ``type_colors_of`` gives each slice's drawn type colors to the move's rule-row reading."""
+    holds none (D5). ``type_colors_of`` gives each slice's drawn type colors to the move's rule-row reading, whose
+    moves come back as the third item."""
 
     from .session_drawings import drawings_document_from_mode_scoped
     from .web_support.feature_catalog import promote_legacy_feature_catalog
 
-    document, facts = drawings_document_from_mode_scoped(
+    document, facts, rule_row_rekeys = drawings_document_from_mode_scoped(
         data, stored_result_modes=stored_result_modes, type_colors_of=type_colors_of
     )
     drawings = document.get("drawings")
@@ -6862,7 +6863,7 @@ def drawings_document_of_mode_scoped(
         catalog = editor.get("featureCatalog")
         if isinstance(catalog, Mapping) and catalog.get("schema") == SEQUENCE_FEATURE_CATALOG_SCHEMA:
             editor["featureCatalog"] = promote_legacy_feature_catalog(catalog)
-    return document, facts
+    return document, facts, rule_row_rekeys
 
 
 JSON_SESSION_OUTPUT_SUFFIXES = (".json", ".json.gz")

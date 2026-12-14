@@ -2760,7 +2760,7 @@ def test_two_mode_session_48_moves_to_drawings_with_no_saved_value_lost() -> Non
 
     with gzip.open(_TWO_MODE_V48_SESSION, "rt", encoding="utf-8") as handle:
         source = json.load(handle)
-    document, facts = drawings_document_of_mode_scoped(source)
+    document, facts, _rekeys = drawings_document_of_mode_scoped(source)
     load_session_mapping(document)
 
     linear, circular = document["drawings"]

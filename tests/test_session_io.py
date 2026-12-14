@@ -714,7 +714,7 @@ def test_session_50_legend_edits_of_rule_rows_move_to_the_rule_row_ids() -> None
 
     source = load_session(LEGEND_RULE_ROWS_V50)
     assert source["version"] == 50
-    moved, _facts = drawings_document_of_mode_scoped(source)
+    moved, _facts, _rekeys = drawings_document_of_mode_scoped(source)
     (drawing,) = moved["drawings"]
     legend = drawing["editorState"]["legend"]
     nd1, cox1, cox3, nd2, nd3, nd4, nd5 = map(_rule_id, ("ND1", "COX1", "COX3", "ND2", "ND3", "ND4", "ND5"))
@@ -806,9 +806,9 @@ def test_every_session_46_50_route_keys_the_rule_rows_once() -> None:
     from gbdraw.session_drawings import drawings_document_from_mode_scoped
 
     source = load_session(LEGEND_RULE_ROWS_V50)
-    once, _facts = drawings_document_from_mode_scoped(source)
+    once, _facts, _rekeys = drawings_document_from_mode_scoped(source)
     # Session 46 (keyed by row first) and 50 reach the same step; a moved document is read as it is.
-    as_46, _facts = drawings_document_from_mode_scoped({**source, "version": 46})
+    as_46, _facts, _rekeys = drawings_document_from_mode_scoped({**source, "version": 46})
     moved_legend = once["drawings"][0]["editorState"]["legend"]
     legend_46 = as_46["drawings"][0]["editorState"]["legend"]
     # The Session 46 reading also writes the drawn stroke color `gray` as its hex.
@@ -5467,7 +5467,7 @@ def test_session_47_catalog_schema_5_loads_without_its_stored_sequences() -> Non
     document = load_session_document(path).to_dict()
     # Python keeps the Session 47 as it was stored; its move to drawings (the Web's Load, a resave) promotes it.
     assert document["editorState"]["featureCatalog"]["schema"] == SEQUENCE_FEATURE_CATALOG_SCHEMA
-    moved, _facts = drawings_document_of_mode_scoped(document)
+    moved, _facts, _rekeys = drawings_document_of_mode_scoped(document)
     loaded = drawing_view(dict(moved))["editorState"]["featureCatalog"]
 
     assert loaded["schema"] == CURRENT_FEATURE_CATALOG_SCHEMA
