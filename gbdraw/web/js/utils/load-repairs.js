@@ -1,7 +1,7 @@
 // @ts-check
 
-import { SESSION_TABLE_LABELS } from './error-normalization.js';
-import { listText, t, tm, tn } from './i18n.js';
+import { SESSION_TABLE_LABELS, listWithMoreText } from './error-normalization.js';
+import { t, tm, tn } from './i18n.js';
 import { SELECTOR_TEXT } from './selector-syntax.js';
 import { limitedList, moreLine } from './limited-list.js';
 
@@ -136,13 +136,10 @@ export const loadRepair = (repair) => ({
 });
 
 /**
- * The first five items, then how many more, as one list (`listText`).
+ * The first five items, then how many more, as one list (`listWithMoreText`).
  * @param {readonly unknown[]} items
  */
-const cappedList = (items) => {
-  const head = items.slice(0, 5).map(String);
-  return listText(items.length > 5 ? [...head, tn(items.length - 5, 'one more', '{count} more')] : head);
-};
+const cappedList = (items) => listWithMoreText(items.slice(0, 5).map(String), items.length - 5);
 /** @param {readonly LoadRepair[]} repairs */
 const total = (repairs) => repairs.reduce((sum, repair) => sum + (repair.count ?? 1), 0);
 /**

@@ -2367,6 +2367,16 @@ test('the Run info tab shows the notes a reader acts on, from the stored notes',
   } finally {
     await setUiLocale(SOURCE_LOCALE);
   }
+  // OV-4224: past three names the list ends in how many more, one list of the UI language (`listWithMoreText`): the
+  // German list pattern and the one "more" pair every capped list shares, no sentence glued from a fragment.
+  assert.equal(shownRunInfoNotes(helper(5).noteParts)[0],
+    'Needs the files pair_0.tsv, pair_1.tsv, pair_2.tsv, and 2 more from "Download reproducibility files"');
+  try {
+    await setUiLocale('de', async () => ({ default: { [other]: 'Braucht {files}', '{count} more': '{count} weitere' } }));
+    assert.equal(shownRunInfoNotes(helper(5).noteParts)[0], 'Braucht pair_0.tsv, pair_1.tsv, pair_2.tsv und 2 weitere');
+  } finally {
+    await setUiLocale(SOURCE_LOCALE);
+  }
   const plain = buildRunInfo({ mode: 'circular', args: ['--gbk', '/seq.gb'], fileMetadata: { '/seq.gb': { name: 'seq.gb', kind: 'uploaded' } } });
   assert.deepEqual(plain.reproducibility.notes, ['The Source recipe can be rerun with the uploaded file names shown here.']);
   assert.deepEqual(shownRunInfoNotes(plain.reproducibility.noteParts), []);

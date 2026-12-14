@@ -274,27 +274,23 @@ const allocateVisibleFilenames = ({ sourceMetadata, exactMetadata, sourceAvailab
 
 /**
  * The helper files a note names and how many they are: up to three file names,
- * listed as the UI language lists items, then how many more. The count is
- * the files the note names (one name each), which chooses its one or several
- * wording.
- * @typedef {{ files: ErrorTextPart | ErrorTextList, count: number }} HelperFileList
+ * listed as the UI language lists items, then how many more (`listWithMoreText`
+ * through the list's `more`). Each file has a name: its own, else the last part
+ * of its path (`fallbackNameFromPath`). The count is the files the note names
+ * (one name each), which chooses its one or several wording.
+ * @typedef {{ files: ErrorTextList, count: number }} HelperFileList
  */
+/** The file names a note lists before how many more. */
+const HELPER_FILE_NAMES_SHOWN = 3;
 /**
  * @param {readonly { name?: unknown, path?: unknown }[] | null | undefined} files
  * @returns {HelperFileList}
  */
 const helperFileList = (files) => {
   const listed = Array.isArray(files) ? files : [];
-  const names = Array.from(new Set(listed
-    .map((file) => String(file?.name || fallbackNameFromPath(file?.path)).trim())
-    .filter(Boolean)));
-  if (names.length === 0) return { files: { text: msg('generated helper files') }, count: listed.length };
-  if (names.length <= 3) return { files: { items: names }, count: names.length };
-  const rest = names.length - 3;
-  return {
-    files: { text: rest === 1 ? msg('{names}, and one more') : msg('{names}, and {count} more'), params: { names: { items: names.slice(0, 3) }, count: rest } },
-    count: names.length
-  };
+  const names = Array.from(new Set(listed.map((file) => String(file?.name ?? '').trim() || fallbackNameFromPath(file?.path))));
+  const more = names.length - HELPER_FILE_NAMES_SHOWN;
+  return { files: more > 0 ? { items: names.slice(0, HELPER_FILE_NAMES_SHOWN), more } : { items: names }, count: names.length };
 };
 
 /** @param {unknown} selector */

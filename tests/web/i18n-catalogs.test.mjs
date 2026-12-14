@@ -1980,7 +1980,11 @@ test('the record topology a file declares and the option values of an error are 
   const stale = [
     /^Choose error, compress/, /^Choose foreground or/, /^Choose auto,/, /^Choose above, middle/, /^Choose auto or above_feature/,
     /^Choose pairwise,/, /^Choose adjacent or all/, /^Choose all or rbh/, /^Choose strand or order/, /^Choose average_identity/,
-    /^vs$/, /^Not moved \(/, /^skipped$/, /\{name\} \(\{path\}\)/
+    /^vs$/, /^Not moved \(/, /^skipped$/, /\{name\} \(\{path\}\)/,
+    // OV-4224: a fragment in place of the file names, and a "more" pair of its own beside the shared one.
+    /^generated helper files$/, /^\{names\}, and /,
+    // OV-4222: a field's name that does not hold the label it shows; OV-4223: a next step that names only a set.
+    /^Track \{id\} (minimum|maximum) feature length$/, /^Track \{id\} (window|step)$/, /^Turn off One circle to add a set\.$/
   ];
   assert.deepEqual(keys.filter((key) => stale.some((pattern) => pattern.test(key))), []);
 });

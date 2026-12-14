@@ -7,16 +7,13 @@ import {
 } from '../services/drawing/palette.js';
 /** @import { PaletteDrawing } from '../services/drawing/palette.js' */
 /** @import { DrawingId } from '../services/drawing-view.js' */
-import { listText, tn } from '../utils/i18n.js';
+import { listWithMoreText } from '../utils/error-normalization.js';
 import { importedDefaultColors, withoutImportedDefaultColors } from '../services/file-imports.js';
 /** @import { FileImports } from '../services/file-imports.js' */
 
 // The palette dialog body names up to three keys (Q6 A, Owner 2026-10-09).
 /** @param {string[]} keys */
-const describeKeys = (keys) => {
-  const rest = keys.length - 3;
-  return listText(rest > 0 ? [...keys.slice(0, 3), tn(rest, 'one more', '{count} more')] : keys);
-};
+const describeKeys = (keys) => listWithMoreText(keys.slice(0, 3), keys.length - 3);
 
 /**
  * The palette refs the manager reads and writes (state.js owns them).
