@@ -694,6 +694,51 @@ const editLegendSide = (svg) => applyCompositionEdit(svg, {
   );
 }
 
+// The planner refuses an overlay obstacle outside the primary, as Python's
+// `CompositionRequest` does. An obstacle Python planned on the primary's edge
+// and a Result rebuilt from the final x and width less the translation (here
+// x 90.2 + width 9.700000000000003 = 99.9 on a primary of x 30.9, width 69,
+// moved 0.1) can cross that edge by one ulp; the rebuilt box keeps Python's
+// edge, so a v0.14 Result still replans.
+{
+  const request = {
+    primaryBounds: { x: 10, y: 20, width: 100, height: 80 },
+    legendBounds: { x: -2, y: -5, width: 30, height: 20 },
+    legendSide: 'upper_left',
+    spacing: compositionSpacing,
+    overlayPolicy
+  };
+  for (const outside of [
+    { x: 9, y: 30, width: 10, height: 10 },
+    { x: 50, y: 30, width: 60.5, height: 10 },
+    { x: 50, y: 19.5, width: 10, height: 10 },
+    { x: 50, y: 95, width: 10, height: 5.5 }
+  ]) {
+    for (const legendSide of ['upper_left', 'right', 'none']) {
+      assert.throws(
+        () => planComposition({ ...request, legendSide, overlayObstacles: [outside] }),
+        /Overlay obstacles must lie inside the primary item's bounds/
+      );
+    }
+  }
+  planComposition({ ...request, overlayObstacles: [{ x: 10, y: 20, width: 100, height: 80 }] });
+
+  const fixture = schemaOneSvg();
+  const metadata = JSON.parse(fixture.svg.getAttribute(COMPOSITION_METADATA_ATTRIBUTE));
+  metadata.primary = targetPayload('primary', [0.1, 0], 'finalBounds', { x: 30.9, y: 56, width: 69, height: 80 });
+  metadata.overlayObstacles = [{ x: 90.2, y: 56, width: 9.700000000000003, height: 20 }];
+  fixture.svg.setAttribute(COMPOSITION_METADATA_ATTRIBUTE, JSON.stringify(metadata));
+  const parsed = parseCompositionMetadata(fixture.svg);
+  assert.ok((90.2 - 0.1) + 9.700000000000003 > (30.9 - 0.1) + 69, 'the rebuilt edge crosses the primary by an ulp');
+  assert.deepEqual(
+    replanCompositionMetadata(parsed, { legendSide: 'upper_right', titleSide: 'none' }),
+    replanCompositionMetadata(
+      { ...parsed, overlayObstacleLocalBounds: [{ minX: 90.2 - 0.1, minY: 56, maxX: (30.9 - 0.1) + 69, maxY: 76 }] },
+      { legendSide: 'upper_right', titleSide: 'none' }
+    )
+  );
+}
+
 // A replan places the Legend and the title with the boxes Python placed them
 // with (`legendLocalBounds`, `titleLocalBounds`, OV-4291): rebuilt from x and
 // width, a max edge can differ by one ulp. A composition edit keeps them, a

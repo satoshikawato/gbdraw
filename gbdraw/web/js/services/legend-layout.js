@@ -1470,6 +1470,12 @@ export const planLegendComposition = ({
   requestedCanvas = null
 }) => {
   if (isEmptyBox(primary)) throw new Error('Primary bounds must have positive width and height.');
+  // Python's `CompositionRequest` refuses the same: the corner Legend's
+  // outward search counts on every obstacle lying inside the primary.
+  if (overlayObstacles.some((obstacle) => (
+    obstacle.minX < primary.minX || obstacle.minY < primary.minY
+    || obstacle.maxX > primary.maxX || obstacle.maxY > primary.maxY
+  ))) throw new Error("Overlay obstacles must lie inside the primary item's bounds.");
   /** @type {WorkingPlacement[]} */
   const working = [{ role: 'primary', dx: 0.0, dy: 0.0, local: primary, bounds: translatedBox(primary, 0.0, 0.0) }];
   /** @type {WorkingPlacement | null} */

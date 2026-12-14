@@ -276,7 +276,7 @@ from gbdraw.layout.record_placement import FeatureAnchorPlacement, resolve_recor
 from gbdraw.layout.record_transform import bind_record_transforms
 from gbdraw.layout.record_units import circle_units, record_units
 from gbdraw.layout.similarity_alignment import SimilarityAlignmentPlan
-from gbdraw.layout.spatial import Aabb
+from gbdraw.layout.spatial import Aabb, union_aabbs
 from gbdraw.legend.row_facts import LegendRowFacts, attach_legend_row_facts
 from gbdraw.legend.sources import LegendSources, drawn_dinucleotide_series
 from gbdraw.legend.table import (
@@ -1256,10 +1256,17 @@ def _pack_circular_record_bounds(
     resolved_translations = tuple(
         translation for translation in translations if translation is not None
     )
-    return _CircularGridLayout(
-        bounds=Aabb(0.0, 0.0, grid_width, grid_height),
-        translations=resolved_translations,
+    # The sums above can round one ulp short of a translated record edge; the
+    # grid box holds every record as placed, since a record's labels (overlay
+    # obstacles of the grid's composition) can reach its edge.
+    grid_bounds = union_aabbs(
+        (
+            Aabb(0.0, 0.0, grid_width, grid_height),
+            *(bound.translated(*translation) for bound, translation in zip(record_bounds, resolved_translations)),
+        )
     )
+    assert grid_bounds is not None  # the grid box itself is in the union
+    return _CircularGridLayout(bounds=grid_bounds, translations=resolved_translations)
 
 
 def _strip_nested_composition_roles(element: object) -> None:

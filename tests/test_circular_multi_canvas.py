@@ -4637,6 +4637,42 @@ def test_direct_bounds_grid_packs_unequal_rows_with_exact_visible_gaps() -> None
     assert layout.bounds.height == pytest.approx(147.0)
 
 
+def test_direct_bounds_grid_contains_every_placed_record_for_the_composition() -> None:
+    """A record's labels can reach its box edge, and the grid's composition
+    refuses an overlay obstacle outside its primary box: the grid box contains
+    each record box as placed, even where the sum of widths and gaps rounds one
+    ulp short of the translated edge."""
+    from gbdraw.layout.composition import CompositionItem, CompositionRequest
+
+    bounds = (
+        diagram_api_module.Aabb(-130.0, 0.0, 265.0, 100.0),
+        diagram_api_module.Aabb(103.9, 0.0, 943.0, 100.0),
+    )
+
+    layout = diagram_api_module._pack_circular_record_bounds(
+        bounds,
+        [2],
+        column_gap_px=50.1,
+        row_gap_px=0.0,
+    )
+    placed = tuple(
+        bound.translated(*translation)
+        for bound, translation in zip(bounds, layout.translations)
+    )
+
+    assert all(
+        layout.bounds.min_x <= box.min_x
+        and layout.bounds.min_y <= box.min_y
+        and box.max_x <= layout.bounds.max_x
+        and box.max_y <= layout.bounds.max_y
+        for box in placed
+    )
+    CompositionRequest(
+        primary=CompositionItem("primary", layout.bounds),
+        overlay_obstacles=placed,
+    )
+
+
 def test_direct_bounds_grid_zero_ratios_make_visible_edges_touch() -> None:
     bounds = (
         diagram_api_module.Aabb(20.0, 30.0, 120.0, 130.0),
