@@ -98,7 +98,7 @@ test('a record with no feature to draw: the status area says so and Run Info lis
   });
   for (const [testId, count, first] of [
     ['annotation-resolution-notice', 12, 'regions/row-1 · record #1 (EMPTY001.1): no feature matches gene=MISSING'],
-    ['comparison-id-notice', 6, "Comparison between query record #1 'Q0' and subject record #2 'S0': 1 row(s) use sequence IDs that match no displayed record ('contig_A'); these rows are drawn on the records assigned by position."]
+    ['comparison-id-notice', 6, "Comparison between query record #1 'Q0' and subject record #2 'S0': 1 row uses sequence IDs that match no displayed record ('contig_A'); this row is drawn on the records assigned by position."]
   ]) {
     const shown = page.getByTestId(testId);
     await expect(shown).toHaveAttribute('aria-atomic', 'true');

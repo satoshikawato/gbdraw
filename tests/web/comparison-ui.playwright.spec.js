@@ -1961,8 +1961,8 @@ test('unmatched uploaded table IDs show a notice that follows the Result through
   const { hit, generateWithTable } = await prepareUploadedTablePair(page);
   const notice = page.getByTestId('comparison-id-notice');
   const message = "Comparison between query record #1 'Co06A' and subject record #2 'Co06B': "
-    + "1 row(s) use sequence IDs that match no displayed record ('contig_A', 'contig_B'); "
-    + 'these rows are drawn on the records assigned by position.';
+    + "1 row uses sequence IDs that match no displayed record ('contig_A', 'contig_B'); "
+    + 'this row is drawn on the records assigned by position.';
 
   const matching = await generateWithTable(hit('Co06A', 'Co06B'), 'matching-ids.tsv');
   expect(matching.status, matching.errorCode).toBe('ok');

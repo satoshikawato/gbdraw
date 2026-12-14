@@ -736,6 +736,45 @@ def test_web_warning_metadata_reuses_one_resolution_and_one_load_per_source(
     )
 
 
+def test_a_linear_annotation_warning_counts_the_drawn_units_the_result_catalog_names(tmp_path) -> None:
+    """OV-4225, OV-4172: a Linear warning's ``recordIndex`` is the place of its unit among the drawn units, the list
+    the Result's catalog names in ``recordKeys``: the Web reads it there (``catalogUnitSides``) to name the record as
+    its card does. A record drawn in two windows before the warned record moves it to unit 3 of 2 request records."""
+
+    from gbdraw.annotations import AnnotationOptions, AnnotationSet, FeatureSpan, RegionAnnotation
+    from gbdraw.io.record_select import parse_record_selector
+    from gbdraw.io.regions import RecordWindow
+
+    first, warned = (
+        SeqRecord(Seq("ACGT" * 300), id=record_id, annotations={"molecule_type": "DNA", "topology": "linear"})
+        for record_id in ("WINDOWED", "WARNED")
+    )
+    request = LinearDiagramRequest(
+        records=(
+            RecordInput(
+                InMemoryRecordSource(first),
+                windows=(RecordWindow(1, 400), RecordWindow(600, 1000)),
+                record_key="windowed",
+            ),
+            RecordInput(InMemoryRecordSource(warned), record_key="warned"),
+        ),
+        options=LinearDiagramOptions(annotations=AnnotationOptions(sets=(AnnotationSet("s", (
+            RegionAnnotation("missing", FeatureSpan(parse_record_selector("WARNED"), ("gene=MISSING",))),
+        )),))),
+        output=RenderOutputRequest(output_prefix="unit-warning", formats=("interactive_svg",)),
+    )
+    document = drawing_view(_embedded_document(build_session_document(request)))
+    result = render_embedded_canonical_web_request(
+        document["renderRequest"], resources=document["resources"], workspace=tmp_path / "render",
+    )
+    [warning] = result["metadata"]["annotationWarnings"]
+    [item] = result["featureCatalog"]["items"]
+    assert item["recordKeys"] == ["windowed~w1", "windowed~w2", "warned"]
+    assert item["windowOf"] == {"windowed~w1": "windowed", "windowed~w2": "windowed"}
+    assert (warning["recordIndex"], warning["recordId"]) == (2, "WARNED")
+    assert item["recordKeys"][warning["recordIndex"]] == "warned"
+
+
 _RECORDED_PROTEIN_REPLY_DIGESTS = {
     # Recorded at the base (a86dd2d74), where the Web build still built the
     # derived LOSAT entries: the reply does not change when it stops. Updated

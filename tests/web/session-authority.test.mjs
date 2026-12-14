@@ -447,10 +447,14 @@ for (const invalid of [
   [{ ...comparisonWarning, message: '' }], [{ ...comparisonWarning, message: {} }]
 ]) assert.throws(() => validateComparisonWarnings(invalid, warningResults), /Result metadata schema/);
 // OV-4225, OV-4172: the notice line is worded from the warning's fields, each record named as its card's pair rows
-// name it. With every card drawn and no windows that is the sentence the command line logs.
-assert.equal(comparisonWarningText(comparisonWarning, (unit) => String(unit + 1)), comparisonWarning.message);
+// name it. With every card drawn and no windows it is the sentence the command line logs, its "row(s)" worded as the
+// count's plural (OV-1475).
+assert.equal(comparisonWarningText(comparisonWarning, (unit) => String(unit + 1)),
+  comparisonWarning.message.replace('row(s) use', 'rows use'));
 assert.equal(comparisonWarningText(comparisonWarning, (unit) => ['2 window 1', '3'][unit]),
-  'Comparison between query record #2 window 1 \'R2\' and subject record #3 \'R3\': 2 row(s) use sequence IDs that match no displayed record (\'contig_A\', \'contig_B\'); these rows are drawn on the records assigned by position.');
+  'Comparison between query record #2 window 1 \'R2\' and subject record #3 \'R3\': 2 rows use sequence IDs that match no displayed record (\'contig_A\', \'contig_B\'); these rows are drawn on the records assigned by position.');
+assert.equal(comparisonWarningText({ ...comparisonWarning, rowCount: 1, exampleIds: ['contig_A'] }, (unit) => String(unit + 1)),
+  'Comparison between query record #1 \'R2\' and subject record #2 \'R3\': 1 row uses sequence IDs that match no displayed record (\'contig_A\'); this row is drawn on the records assigned by position.');
 // The Session validator checks a saved warning against the saved Results.
 assert.throws(() => validateSessionAuthorityInventory({
   ...frozen, runMetadata: { comparisonWarnings: [comparisonWarning] }
