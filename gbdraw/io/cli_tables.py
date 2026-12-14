@@ -841,7 +841,7 @@ def _read_tsv_table(
         ) from exc
     except csv.Error as exc:  # A cell longer than the csv module's field limit.
         raise ValidationError(
-            f"Could not read {table_name}: {table_path}: {exc}", diagnostic={"code": "TABLE_INVALID"}
+            f"Could not read {table_name}: {table_path}: {exc}", diagnostic=_table_invalid()
         ) from exc
 
     header: tuple[str, ...] | None = None
@@ -926,7 +926,7 @@ def _comparison_sequence_cell_parts(table_path: Path, raw: str) -> list[str]:
 def _resolve_table_path(table_path: Path, raw_value: str) -> str:
     if "\x00" in raw_value:  # No file system path holds one; Path.resolve and open raise ValueError.
         raise ValidationError(
-            f"{table_path}: the path {raw_value!r} contains a NUL character.", diagnostic={"code": "TABLE_INVALID"}
+            f"{table_path}: the path {raw_value!r} contains a NUL character.", diagnostic=_table_invalid()
         )
     candidate = Path(str(raw_value))
     if candidate.is_absolute():

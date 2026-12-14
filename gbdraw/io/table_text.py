@@ -73,7 +73,7 @@ def refuse_missing_values(df: pd.DataFrame, required_cols: Sequence[str], filepa
     missing = [c for c in required_cols if pd.isna(row[c])]
     raise ValidationError(
         f"Missing values in '{filepath}' at line {line}. Missing columns: {missing}.",
-        diagnostic={"code": "TABLE_INVALID", "reason": "REQUIRED", "row": line},
+        diagnostic=table_invalid_diagnostic(line, reason="REQUIRED"),
     )
 
 
@@ -83,15 +83,19 @@ def table_text_stream(lines: list[str]) -> io.StringIO:
 
 
 def table_invalid_diagnostic(
-    row: int | None = None, field: str | None = None, reason: str | None = None
+    row: int | None = None,
+    field: str | None = None,
+    reason: str | None = None,
+    *,
+    column_count: int | None = None,
 ) -> dict[str, object]:
-    """The diagnostic of a refused table: its line, column and reason, each when known.
+    """The diagnostic of a refused table: its line, column, reason and expected column count, each when known.
 
     ``field`` is the column name; the Web adapter keeps it only when it is in its field vocabulary.
     """
 
     diagnostic: dict[str, object] = {"code": "TABLE_INVALID"}
-    for key, value in (("row", row), ("field", field), ("reason", reason)):
+    for key, value in (("row", row), ("field", field), ("reason", reason), ("columnCount", column_count)):
         if value is not None:
             diagnostic[key] = value
     return diagnostic
@@ -234,7 +238,7 @@ def read_literal_table(
                 f"Malformed line in {label} '{filepath}' at line {line_no}: "
                 f"expected {len(names)} columns."
             )
-            raise ParseError(message, diagnostic={"code": "TABLE_INVALID", "row": line_no, "columnCount": len(names)})
+            raise ParseError(message, diagnostic=table_invalid_diagnostic(line_no, column_count=len(names)))
     options.setdefault("engine", "python")
     options.setdefault("on_bad_lines", "error")
     frame = pd.read_csv(

@@ -394,7 +394,7 @@ def read_annotation_table(
             if len(row) != len(header):
                 raise ValidationError(
                     f"Annotation table row {row_number}: expected {len(header)} columns, got {len(row)}.",
-                    diagnostic={"code": "TABLE_INVALID", "row": row_number, "columnCount": len(header)},
+                    diagnostic=table_invalid_diagnostic(row_number, column_count=len(header)),
                 )
             values.append(row)
             row_numbers.append(row_number)
