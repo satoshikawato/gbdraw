@@ -29,8 +29,8 @@
       "sha256": "4c7efbddb55742bd0e01399b0df7c45b67d2b0fa58b35c172c5ea2cb2e661358"
     },
     "gallery/examples/HmmtDNA_basic_circular.svg": {
-      "bytes": 435243,
-      "sha256": "759d0a6de768addd9e56bb7afe749e4710706f71c0907c5756746e2255d09242"
+      "bytes": 434967,
+      "sha256": "62517cbcedaff24c4c1082e3268b741710e29be668a16341739d7e5b30fe6286"
     },
     "gallery/examples/Vnig_TUMSAT-TG-2018.svg": {
       "bytes": 27276792,
@@ -65,8 +65,8 @@
       "sha256": "12e3cc7c9e94e58fd3c0b0533f4a072dbe8894788c2450e1dcbb7511e6322969"
     },
     "gallery/examples/tobacco-chloroplast.svg": {
-      "bytes": 1393292,
-      "sha256": "0c177017f4081e02c8c4d80d1e84f1e9f42c22164ad4427b68a9d8a3c958e3ca"
+      "bytes": 1392523,
+      "sha256": "f4da5243651c4f65530253bd82792b8da9d857100316c47b32ec163a3ea33631"
     },
     "gallery/examples/vibrio-harveyi-group-collinear.svg": {
       "bytes": 14498595,
@@ -85,8 +85,8 @@
       "sha256": "5339e305eab605c0cde2568edf1d093f8ec6165591550eff1dfd24289f8f12d2"
     },
     "gallery/sessions/HmmtDNA_basic_circular.gbdraw": {
-      "bytes": 45564,
-      "sha256": "238b30834d9979852c6dead849e2e30107d8dc006e982357a1b0c1fc04e5b006"
+      "bytes": 45466,
+      "sha256": "01be473f58c2d8b15c737a021afc29d5586bd3fa730e8cae0c05cbe23a6b17e6"
     },
     "gallery/sessions/Vnig_TUMSAT-TG-2018.gbdraw": {
       "bytes": 7375597,
@@ -121,8 +121,8 @@
       "sha256": "6fd6eab85bc6d0adbbc0e3a5769112ff92ae2cf70ec3927009b94a9d4a8e88ea"
     },
     "gallery/sessions/tobacco-chloroplast.gbdraw": {
-      "bytes": 189834,
-      "sha256": "26b453a511a64b29956ffcfea5ddc5fdd74f37fab5accbcb6e9611696aad6e9a"
+      "bytes": 189545,
+      "sha256": "ce1549769dbda50e5db674391cbd669678ce71147075c93e30f5c09179aee4ec"
     },
     "gallery/sessions/vibrio-harveyi-group-collinear.gbdraw": {
       "bytes": 21125185,
@@ -141,8 +141,8 @@
       "sha256": "3c82abbea7e1ee2ff32915bb2cbaf0b3bf4a98b66bf837f22f95edb0e32ee26f"
     },
     "gallery/sources/HmmtDNA_basic_circular.svg": {
-      "bytes": 75242,
-      "sha256": "9dcef4d8e16eb2549b73b5a2263697b4c6af08fba49b88525fd5719ff8375686"
+      "bytes": 74966,
+      "sha256": "2bc6396402f7d04b30b09d9e82f703a46008f95ee87761a98650c1c3ac39f414"
     },
     "gallery/sources/Vnig_TUMSAT-TG-2018.svg": {
       "bytes": 2628828,
@@ -177,8 +177,8 @@
       "sha256": "29507cb0e4947c4e58b1220a5ba383914ba79e41b1b3703caf315b15e6fbec97"
     },
     "gallery/sources/tobacco-chloroplast.svg": {
-      "bytes": 218225,
-      "sha256": "9f1f9dca21467dd96b2955a0fe504b95e209d308b3a1a177bc7a3c864ef736e0"
+      "bytes": 217456,
+      "sha256": "c1ca5c3d718bf981639786b0a58af1534e4a57db7db1899226cbf832724280a8"
     },
     "gallery/sources/vibrio-harveyi-group-collinear.svg": {
       "bytes": 4699876,
@@ -197,8 +197,8 @@
       "sha256": "f853901dd2f19e36bcd3505c0ec005a344222ed520a4db135167e5633e8ee1a7"
     },
     "gallery/thumbnails/HmmtDNA_basic_circular.webp": {
-      "bytes": 18742,
-      "sha256": "86b9209722b0f4e4679af4107855de09e8c8fb0e6ca23b226f12791be87bcf90"
+      "bytes": 18466,
+      "sha256": "5533ee6148c2d1f4a0e2ff929a8f94d2f9f0bf4ee6c95983832554296e9e8044"
     },
     "gallery/thumbnails/Vnig_TUMSAT-TG-2018.webp": {
       "bytes": 28600,
@@ -233,8 +233,8 @@
       "sha256": "bb9b788d85156e5a1ff110b53cd03dbb40329c7a01c0c7adcf2b999211b7ca83"
     },
     "gallery/thumbnails/tobacco-chloroplast.webp": {
-      "bytes": 20726,
-      "sha256": "159cbccb60a06c852a8841aab19d8370113f1ae9a05d3204e6986e5c47e305b1"
+      "bytes": 20674,
+      "sha256": "f2abd5bf5d9a0ebd0687cb3f43192ffa13284e2aaf65b5e484825d0bcc7d6494"
     },
     "gallery/thumbnails/vibrio-harveyi-group-collinear.webp": {
       "bytes": 7740,
