@@ -441,25 +441,47 @@ def _record_label(record: RecordInputSummary, *, place: bool = False) -> str:
     return f"Record {f'#{record.record_index + 1} ' if place else ''}{record.record_id} ({record.source_name})"
 
 
+@dataclass(frozen=True)
+class _LabelledWarning:
+    """A warning before its line is chosen: the label the reader sees, the same label naming the warned item's place
+    in the drawing (a drawn record, a comparison table), the text after the label, and the input it is about."""
+
+    code: InputWarningCode
+    label: str
+    placed_label: str
+    text: str
+    subject: tuple[str, ...]
+
+
+def _named_apart(warnings: Sequence[_LabelledWarning]) -> Iterator[InputWarning]:
+    """Each warning, its line naming its place where the warnings of its label are about more than one (input, text)
+    pair: then two lines never read the same for two inputs (two drawn records of one file or one record in memory,
+    two tables of one name), nor two lines of one label read otherwise without saying which is which. The place is
+    decided by the label the reader sees. One input whose warnings read the same (one file given twice, two windows
+    of one record) keeps its line without a place and gives it once (``_unsaid``)."""
+
+    said_of: dict[str, set[tuple[tuple[str, ...], str]]] = {}
+    for warning in warnings:
+        said_of.setdefault(warning.label, set()).add((warning.subject, warning.text))
+    for warning in warnings:
+        label = warning.placed_label if len(said_of[warning.label]) > 1 else warning.label
+        yield InputWarning(warning.code, label + warning.text, warning.subject)
+
+
 def _record_warnings(
     code: InputWarningCode,
     records: Sequence[RecordInputSummary],
     subject: Callable[[RecordInputSummary], tuple[str, ...]],
     text: Callable[[RecordInputSummary], str],
 ) -> Iterator[InputWarning]:
-    """The warning of each of ``records``: its label, then its ``text``, about its input ``subject``. Where drawn
-    records with one label give other texts (one file, or one record in memory, drawn circular and linear), each
-    names its place in the drawing, so each line says which drawn record it is for. The place is decided by the
-    label the reader sees, not by the input's identity, which for a record in memory reads its left-out features.
-    Drawn records of one input whose warnings read the same give it once (``_unsaid``)."""
+    """The warning of each of ``records``: its label, then its ``text``, about its input ``subject``, each naming
+    its place in the drawing where lines of its label would not say which drawn record they are for
+    (``_named_apart``)."""
 
-    texts = [text(record) for record in records]
-    texts_of: dict[str, set[str]] = {}
-    for record, body in zip(records, texts, strict=True):
-        texts_of.setdefault(_record_label(record), set()).add(body)
-    for record, body in zip(records, texts, strict=True):
-        place = len(texts_of[_record_label(record)]) > 1
-        yield InputWarning(code, _record_label(record, place=place) + body, subject(record))
+    return _named_apart([
+        _LabelledWarning(code, _record_label(record), _record_label(record, place=True), text(record), subject(record))
+        for record in records
+    ])
 
 
 def _record_line(record: RecordInputSummary) -> str:
@@ -491,17 +513,23 @@ def _record_line(record: RecordInputSummary) -> str:
     return line + "."
 
 
-def _comparison_label(table: ComparisonTableTally, records: Sequence[RecordInputSummary]) -> str:
+def _comparison_label(
+    table: ComparisonTableTally, records: Sequence[RecordInputSummary], *, position: int | None = None
+) -> str:
+    """The table's name and record pair; with ``position``, also its place among the drawing's comparisons, as a
+    drawn record's label names its place (``_record_label``)."""
+
     def endpoint(index: int) -> str:
         record_id = records[index].record_id if index < len(records) else ""
         return f"record #{index + 1} {record_id}".rstrip()
 
     pair = f"{endpoint(table.query_record_index)} and {endpoint(table.subject_record_index)}"
+    place = "" if position is None else f" #{position + 1}"
     if table.protein_matches:
-        return f"Protein comparison of {pair}"
+        return f"Protein comparison{place} of {pair}"
     if table.source_name:
-        return f"Comparison table {table.source_name} ({pair})"
-    return f"Comparison of {pair}"
+        return f"Comparison table{place} {table.source_name} ({pair})"
+    return f"Comparison{place} of {pair}"
 
 
 def _threshold_text(item: ComparisonThresholdTally) -> str:
@@ -628,6 +656,38 @@ def _scale_marks_thinned_warnings(summary: InputSummary) -> Iterator[InputWarnin
         )
 
 
+def _comparison_warnings(summary: InputSummary) -> Iterator[_LabelledWarning]:
+    """The warning of each comparison table that draws no match, before ``_named_apart`` chooses its line."""
+
+    for position, table in enumerate(summary.comparisons):
+        tally = table.tally
+        # A Linear comparison is one input by its place among the Result's comparisons: two tables of one base name
+        # and one record pair are two inputs (the summary keeps the base name only).
+        table_subject = (
+            "comparison", str(position), table.source_name or "", str(table.query_record_index),
+            str(table.subject_record_index),
+        )
+        code: InputWarningCode
+        if table.protein_matches and tally.rows_kept == 0:
+            code, text = COMPARISON_TABLE_EMPTY, " has no protein match to draw."
+        elif tally.rows_read == 0:
+            code, text = COMPARISON_TABLE_EMPTY, " has no rows, so no match is drawn."
+        elif tally.rows_kept == 0:
+            code, text = COMPARISON_ROWS_FILTERED_OUT, (
+                f": the thresholds leave out all {_count(tally.rows_read, 'row')}, so no match is drawn: "
+                + "; ".join(_threshold_text(item) for item in tally.thresholds) + "."
+            )
+        else:
+            continue
+        yield _LabelledWarning(
+            code,
+            _comparison_label(table, summary.records),
+            _comparison_label(table, summary.records, position=position),
+            text,
+            table_subject,
+        )
+
+
 def input_warnings(summary: InputSummary) -> tuple[InputWarning, ...]:
     """The reasons the drawing shows nothing of a record, of a comparison table, of a region annotation set, or of an
     input records on one circle do not draw, and the comparison files whose hover and span export name some records
@@ -655,28 +715,7 @@ def input_warnings(summary: InputSummary) -> tuple[InputWarning, ...]:
         lambda record: record.source_subject,
         _features_outside_record_text,
     ))
-    for position, table in enumerate(summary.comparisons):
-        tally = table.tally
-        label = _comparison_label(table, summary.records)
-        # A Linear comparison is one input by its place among the Result's comparisons: two tables of one base name
-        # and one record pair are two inputs (the summary keeps the base name only).
-        table_subject = (
-            "comparison", str(position), table.source_name or "", str(table.query_record_index),
-            str(table.subject_record_index),
-        )
-        if table.protein_matches and tally.rows_kept == 0:
-            warnings.append(InputWarning(COMPARISON_TABLE_EMPTY, f"{label} has no protein match to draw.", table_subject))
-        elif tally.rows_read == 0:
-            warnings.append(
-                InputWarning(COMPARISON_TABLE_EMPTY, f"{label} has no rows, so no match is drawn.", table_subject)
-            )
-        elif tally.rows_kept == 0:
-            warnings.append(InputWarning(
-                COMPARISON_ROWS_FILTERED_OUT,
-                f"{label}: the thresholds leave out all {_count(tally.rows_read, 'row')}, so no match is drawn: "
-                + "; ".join(_threshold_text(item) for item in tally.thresholds) + ".",
-                table_subject,
-            ))
+    warnings.extend(_named_apart(list(_comparison_warnings(summary))))
     warnings.extend(
         InputWarning(
             ANNOTATION_SET_NOT_DRAWN,

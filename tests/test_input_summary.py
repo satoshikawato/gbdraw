@@ -723,7 +723,8 @@ def test_a_run_log_writes_each_warning_once_per_input_and_text(caplog: pytest.Lo
     ]
 
 def test_records_without_a_file_each_warn_in_the_python_api(caplog: pytest.LogCaptureFixture) -> None:
-    """A record held in memory has no file to name it: each one drawn is its own input and warns."""
+    """A record held in memory has no file to name it: each one drawn is its own input and warns, naming its place in
+    the drawing, so the two lines do not read the same."""
     from gbdraw import read_genbank
 
     records = read_genbank(str(ZERO_FEATURES))
@@ -731,18 +732,24 @@ def test_records_without_a_file_each_warn_in_the_python_api(caplog: pytest.LogCa
         gbdraw.draw_linear(records + records)
 
     warning = ZERO_FEATURES_WARNING.removeprefix("WARNING: ").replace("(zero_features_record.gb)", "(in-memory record)")
-    assert [record.getMessage() for record in caplog.records if record.levelname == "WARNING"] == [warning, warning]
+    assert [record.getMessage() for record in caplog.records if record.levelname == "WARNING"] == [
+        warning.replace("Record ", f"Record #{place} ", 1) for place in (1, 2)
+    ]
 
 
 def test_two_comparison_tables_of_one_name_and_record_pair_each_warn() -> None:
-    """Two empty tables of one base name (two folders) for one record pair are two inputs."""
+    """Two empty tables of one base name (two folders) for one record pair are two inputs: each warns and names its
+    place among the comparisons, so the two lines do not read the same. A table alone keeps its line without one."""
     empty = ComparisonTableTally("hits.tsv", 0, 1, ComparisonRowTally(rows_read=0, rows_kept=0, thresholds=()))
+    other = ComparisonTableTally("other.tsv", 1, 2, ComparisonRowTally(rows_read=0, rows_kept=0, thresholds=()))
 
-    warnings = input_warnings(InputSummary(records=(), comparisons=(empty, empty)))
+    warnings = input_warnings(InputSummary(records=(), comparisons=(empty, other, empty)))
 
     assert [item.message for item in warnings] == [
-        "Comparison table hits.tsv (record #1 and record #2) has no rows, so no match is drawn."
-    ] * 2
+        "Comparison table #1 hits.tsv (record #1 and record #2) has no rows, so no match is drawn.",
+        "Comparison table other.tsv (record #2 and record #3) has no rows, so no match is drawn.",
+        "Comparison table #3 hits.tsv (record #1 and record #2) has no rows, so no match is drawn.",
+    ]
 
 
 @pytest.mark.parametrize("mode", ["circular", "linear"])
@@ -1440,8 +1447,10 @@ def test_two_records_in_memory_alike_but_for_their_bases_each_warn_about_their_l
         gbdraw.draw_linear(records)
 
     assert [record.getMessage() for record in caplog.records if "left out 1 feature" in record.getMessage()] == [
-        "Record rec (in-memory record): left out 1 feature that does not fit in the record's 100 bp: CDS 81..110 (past)."
-    ] * 2
+        f"Record #{place} rec (in-memory record): left out 1 feature that does not fit in the record's 100 bp: "
+        "CDS 81..110 (past)."
+        for place in (1, 2)
+    ]
 
 
 @pytest.mark.parametrize("copies", [1, 2])
@@ -1597,8 +1606,9 @@ def test_a_window_over_the_wrapped_part_of_a_left_out_feature_says_it_does_not_f
     """Where the record is read over the origin, a left-out part past its end runs on through the record's start:
     a window there holds part of it and says that its feature does not fit (review r4 of OV-3867: the window
     1..30 said that its region holds no feature of a type drawn). A linear record in Linear has no origin to cross:
-    1..30 holds none of the feature, and the reason of the record without it is true; as the two windows' lines then
-    read otherwise under one label, each names its window's place."""
+    1..30 holds none of the feature, and the reason of the record without it is true. In Linear the two windows are
+    two drawn records under one label, so each line names its window's place, also where the lines read the same
+    (review r3 of OV-4320: they were two identical lines)."""
     (tmp_path / "rec.gb").write_text(_genbank_text("rec", topology, LONGER_THAN_RECORD), encoding="utf-8")
     (tmp_path / "rec.tsv").write_text("gbk\tregion\nrec.gb\t1-30\nrec.gb\t71-90\n", encoding="utf-8")
 
@@ -1606,8 +1616,8 @@ def test_a_window_over_the_wrapped_part_of_a_left_out_feature_says_it_does_not_f
 
     assert run.returncode == 0, run.stderr
     wraps = mode == "circular" or topology == "circular"
-    # Circular draws each window as its own figure, so its lines come in another order.
-    place = ("", "") if wraps else ("#1 ", "#2 ")
+    # Circular draws each window as its own figure, with one record each, so its lines come in another order.
+    place = ("", "") if mode == "circular" else ("#1 ", "#2 ")
     assert sorted(line for line in _lines(run) if line.startswith("WARNING: Record ")) == sorted([
         f"WARNING: Record {place[0]}rec (rec.gb) has no feature to draw: "
         + ("its 1 feature does not fit in the record." if wraps else "its 1 source feature is of a type not drawn; "
@@ -1641,8 +1651,9 @@ def test_a_crop_over_the_wrapped_part_of_a_left_out_feature_says_it_does_not_fit
         getattr(gbdraw, draw)(apply_region_specs([record], parse_region_specs(["rec:1-30", "rec:71-90"])))
 
     assert [record.getMessage() for record in caplog.records if "has no feature to draw" in record.getMessage()] == [
-        "Record rec (in-memory record) has no feature to draw: its 1 feature does not fit in the record."
-    ] * 2
+        f"Record #{place} rec (in-memory record) has no feature to draw: its 1 feature does not fit in the record."
+        for place in (1, 2)
+    ]
 
 
 def test_the_reason_for_one_feature_of_a_type_not_drawn_is_in_the_singular(tmp_path: Path) -> None:
