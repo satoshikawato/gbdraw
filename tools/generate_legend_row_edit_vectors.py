@@ -90,6 +90,7 @@ class Case:
     legend: str = "right"
     rules: bool = False
     marker: bool = False
+    joined: bool = False
     extra: dict[str, object] = field(default_factory=dict)
 
 
@@ -118,6 +119,8 @@ def _row_of(rule: ColorTableRule) -> str:
 
 RULE_RED, RULE_GREEN, RULE_KINASE = (_row_of(rule) for rule in COLOR_RULES)
 RULE_MARKER = _row_of(MARKER_RULES[0])
+# A rule of the misc_feature captioned "rRNA" in rRNA's default color: its row and the rRNA row are one drawn row (D-28).
+JOINED_RULES: tuple[ColorTableRule, ...] = (("misc_feature", "product", "p5", "#71ee7d", "rRNA"),)
 
 CASES: tuple[Case, ...] = (
     Case("circular-rename-plain", "circular", row_names=(("CDS", "Protein-coding genes"),)),
@@ -178,6 +181,8 @@ CASES: tuple[Case, ...] = (
          note="a rule row's key or a key the table lacks names no other row"),
     Case("circular-type-named-its-key-other-row", "circular", marker=True, row_names=(("CDS", "CDS"),),
          note="the type named by its own key names its other row so while a captioned rule draws some CDS"),
+    Case("circular-delete-joined-one-key", "circular", joined=True, hidden_rows=("rRNA",),
+         note="one key of a drawn row that stands for two (a rule's row merged into the type's) hides both (D-45)"),
 )
 
 
@@ -215,9 +220,9 @@ def _overrides(case: Case, edited: bool) -> dict[str, object]:
 
 def _draw(case: Case, edited: bool, workdir: Path) -> str:
     color_table = None
-    if case.rules or case.marker:
+    if case.rules or case.marker or case.joined:
         color_table = workdir / "rules.tsv"
-        rules = COLOR_RULES if case.rules else MARKER_RULES
+        rules = COLOR_RULES if case.rules else JOINED_RULES if case.joined else MARKER_RULES
         color_table.write_text("".join("\t".join(rule) + "\n" for rule in rules), encoding="utf-8")
     features = gbdraw.FeatureOptions(types=list(FEATURE_TYPES), color_table=color_table)
     overrides = _overrides(case, edited)
