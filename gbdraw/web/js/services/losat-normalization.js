@@ -42,6 +42,18 @@ export const readStoredCollinearityParams = (value) => (
   value === null ? UNSET_COLLINEARITY_PARAMS : /** @type {Exclude<T, null>} */ (value)
 );
 /**
+ * The value of setting `key` in a stored comparison's `settings`: the one they hold, else the description default of
+ * an optional setting, as Python's `stored_protein_setting` reads it (a request without the match extent draws whole
+ * CDSs); undefined for a required setting they do not hold.
+ * @param {Readonly<Record<string, unknown>>} settings
+ * @param {string} key
+ * @returns {unknown}
+ */
+export const storedComparisonSetting = (settings, key) => {
+  if (Object.hasOwn(settings, key)) return settings[key];
+  return COMPARISON_SETTINGS_SHAPE.optional.includes(key) ? COMPARISON_SETTINGS_SHAPE.defaults?.[key] : undefined;
+};
+/**
  * Each of the five is a literal with spellings (tests/web/current-option-values.test.mjs).
  * @param {ComparisonSettingName} name
  */

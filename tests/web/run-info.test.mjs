@@ -3006,14 +3006,13 @@ const proteinResources = async (names) => Object.fromEntries(await Promise.all(n
   resource('genbank', `${name}.gbk`, await readFile(join(repoRoot, 'tests', 'test_inputs', `${name}.gbk`), 'utf8'))
 ])));
 // The settings the CLI writes for `--losat losatp` without other options, as the Web writes them.
+// What `gbdraw linear --losat losatp` writes without a setting option: an optional setting at its default (the match
+// extent cds) holds no key.
 const defaultProteinSettings = () => evaluatePython([
-  'from gbdraw.linear import describe_protein_comparison_flags',
-  'result = {}',
-  'for row in describe_protein_comparison_flags()["settings"]:',
-  '    if row["parameter"] is None:',
-  '        result[row["setting"]] = row["cliDefault"]',
-  '    else:',
-  '        result.setdefault(row["setting"], {"kind": "lossless", "parameters": {}})["parameters"][row["parameter"]] = row["cliDefault"]'
+  'from gbdraw.api.options import LinearDiagramOptions, LosatSearchOptions',
+  'from gbdraw.session_request_codec import _encode_protein_settings',
+  'result = _encode_protein_settings(LinearDiagramOptions(',
+  '    losat_search=LosatSearchOptions(program="losatp", losatp_mode="pairwise")))'
 ].join('\n'), {});
 const proteinSession = async ({ names, comparisons, extraResources = {} }) => canonical({
   mode: 'linear',
@@ -3043,6 +3042,34 @@ test('the Source recipe of a LOSATP Pairwise Generate runs the search with its c
   assert.deepEqual(comparisonFields(cli, 'generatedProteinComparison', ['mode', 'pairs', 'settings']), [
     { mode: 'pairwise', pairs: [{ queryRecordIndex: 0, subjectRecordIndex: 1 }], settings }
   ]);
+});
+
+test('the Source recipe of a LOSATP Pairwise Generate gives its match extent only when it is hsp', async () => {
+  const defaults = await defaultProteinSettings();
+  assert.equal(Object.hasOwn(defaults, 'proteinBlastpMatchExtent'), false);
+  for (const [settings, extentArgs] of [
+    [defaults, []],
+    [{ ...defaults, proteinBlastpMatchExtent: 'hsp' }, ['--losatp_match_extent', 'hsp']]
+  ]) {
+    const session = await proteinSession({
+      names: ['BGC0000708', 'BGC0000709'],
+      extraResources: { 'comparison-protein-1': resource('canonical-tsv', 'comparison-protein-1.tsv', 'query\n') },
+      comparisons: [
+        { kind: 'precomputedProteinComparison', resourceId: 'comparison-protein-1', encoding: 'canonicalTsv',
+          queryRecordIndex: 0, subjectRecordIndex: 1 },
+        { kind: 'generatedProteinComparison', mode: 'none', pairs: [], settings }
+      ]
+    });
+    const recipe = await buildSourceRecipe(session);
+    assert.equal(recipe.available, true, recipe.unavailableReason);
+    const at = recipe.args.indexOf('--losatp_match_extent');
+    assert.deepEqual(at < 0 ? [] : recipe.args.slice(at, at + 2), extentArgs);
+    await assertCliParserAccepts(recipe);
+    const cli = await cliComparisonsOf(session, recipe, `losatp pairwise extent ${extentArgs.length}`);
+    assert.deepEqual(comparisonFields(cli, 'generatedProteinComparison', ['mode', 'pairs', 'settings']), [
+      { mode: 'pairwise', pairs: [{ queryRecordIndex: 0, subjectRecordIndex: 1 }], settings }
+    ]);
+  }
 });
 
 test('the Source recipe of a loaded CLI -b Session gives its BLAST table', async () => {

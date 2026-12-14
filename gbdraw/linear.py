@@ -213,6 +213,7 @@ _PROTEIN_SETTING_DESTS: dict[tuple[str, str | None], str | None] = {
     ("ncbiBlastpBin", None): "ncbi_blast_bin",
     ("losatpThreads", None): "losat_threads",
     ("proteinBlastpMaxHits", None): "losatp_max_hits",
+    ("proteinBlastpMatchExtent", None): "losatp_match_extent",
     ("proteinBlastpCandidateLimit", None): "losatp_max_target_seqs",
     ("orthogroupMembershipMode", None): None,
     ("orthogroupMemberMaxHits", None): "losatp_member_max_hits",
