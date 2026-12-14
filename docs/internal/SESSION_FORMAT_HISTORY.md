@@ -562,6 +562,21 @@ full config the v0.14.5 CLI wrote) and `HmmtDNA-wrap-5kb.v50-web0145.gbdraw-sess
 draft a v0.14.5 Web Save wrote), read by `tests/test_scalar_axis_tick_labels.py`; the Web Load records of the
 legacy fixtures (`legacy-request-load.expected.json`) hold the numbered drafts.
 
+## Unreleased: GC content and GC skew style, baseline, and negative colour
+
+No Session or request version changes. Five config leaves say how the GC content and GC skew tracks are
+drawn: `objects.gc_content.style` and `objects.gc_skew.style` (`"area"` or `"line"`), `objects.gc_content.baseline`
+(`"auto"`, `"mean"`, or a GC percent) and `objects.gc_skew.baseline` (`"auto"`, `"mean"`, or a skew value), and
+`objects.gc_content.negative_color` (the paint below the baseline; null: the track colour). Each Session 51
+drawing's draft holds them as `config.adv.gc_content_style`, `gc_content_baseline`, `gc_content_negative_color`,
+`gc_skew_style`, and `gc_skew_baseline` (both modes, `copy` in `gbdraw/web_support/mode_scoped_settings.py`, since
+51). The Web writes a leaf to `configOverrides` only when its reading differs from the reading of an unset value
+(`statedSeriesSetting` in `gbdraw/web/js/services/session-request.js`), so a request at the defaults keeps its
+bytes, and Load reads the draft back from the request's overrides (`projectQuantitativeTrackDraft`). The readers
+(`readSeriesStyle`, `readSeriesBaseline`, `readOptionalColor` in `gbdraw/web/js/services/config-field-readers.js`)
+read an absent key as the default, so an older Session, request, or stored config draws as before; no migration
+is needed. Python accepts the leaves in a request's overrides (`gbdraw/session_request_codec.py`).
+
 ## Unreleased: unset collinearity parameters are written as their defaults
 
 No Session or request version changes. A `generatedProteinComparison` holds `settings.collinearityParams`, which may be
