@@ -359,8 +359,9 @@ def held_resource_names(
 def reads_cli_file_bindings(view: Mapping[str, object]) -> bool:
     """Whether Web Load names the files of one drawing's view (of a Session 51, or a Session 31-50) by its CLI file
     bindings where no other name is stored (:func:`loaded_resource_names` with ``cli_file_bindings``): a Session 31-45,
-    which Python moves to the current writer (OV-3660), and a Session 46-50 that stores no file name (a CLI Session),
-    whose Web Load stores the names Python gives (:func:`gbdraw.session.mode_scoped_file_names`). The Web names the
+    which Python moves to the current writer (OV-3660), and a Session 46-50 that stores no file name (every CLI
+    Session 46-50; a Web one without stored names gets the names the Web shows it by), whose Web Load stores the names
+    Python gives (:func:`gbdraw.session.mode_scoped_file_names`). The Web names the
     files of any other Session itself, and reads no CLI file binding."""
 
     version = view.get("version")

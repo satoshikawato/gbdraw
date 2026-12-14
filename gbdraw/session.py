@@ -2368,19 +2368,21 @@ class SavedProteinResults(NamedTuple):
 
 
 def mode_scoped_file_names(loaded: SessionDocument) -> dict[str, str]:
-    """The name each file of a Session 46-50 that stores no file name (a CLI Session: its writer bound the file each
-    option read and stored no name) is shown by, by resource ID: the names
-    :func:`gbdraw.session_migration.loaded_resource_display_names` gives with the CLI file bindings
-    (:func:`gbdraw.session_migration.reads_cli_file_bindings`), as the CLI replay names them
+    """The name each file of a Session 46-50 that stores no file name (every CLI Session 46-50, whose writer bound
+    the file each option read and stored no name; a Web one without stored names gets the names the Web shows it by)
+    is shown by, by resource ID: the names :func:`gbdraw.session_migration.loaded_resource_display_names` gives with
+    the CLI file bindings (:func:`gbdraw.session_migration.reads_cli_file_bindings`), as the CLI replay names them
     (:func:`_loaded_file_names`). Web Load stores them where the Session stores none
     (:func:`mode_scoped_saved_protein_results`), and so does Gallery publication where it reads a Session file
-    (``tools/refresh_gallery_sessions.py``). Empty for any other Session.
+    (``tools/refresh_gallery_sessions.py``). Empty for a Session 46-50 that stores its names.
+
+    ``loaded`` is a Session 46-50; its callers check the version (:func:`mode_scoped_saved_protein_results` and
+    ``_with_mode_scoped_file_names`` in ``tools/refresh_gallery_sessions.py``). A Session 31-45 must not reach it:
+    :func:`gbdraw.session_migration.reads_cli_file_bindings` is true for it too.
     """
 
     from gbdraw.session_migration import loaded_resource_display_names, reads_cli_file_bindings
 
-    if not MODE_SCOPED_SESSION_MIN_VERSION <= loaded.version <= MODE_SCOPED_SESSION_MAX_VERSION:
-        return {}
     names: dict[str, str] = {}
     for drawing in loaded._drawings:
         fields = drawing.artifacts.fields
