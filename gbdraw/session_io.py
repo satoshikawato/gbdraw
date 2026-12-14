@@ -6841,16 +6841,19 @@ def drawings_document_of_mode_scoped(
     data: Mapping[str, object],
     *,
     stored_result_modes: frozenset[str] = frozenset(),
+    type_colors_of: SliceTypeColors = NO_SAVED_TYPE_COLORS,
 ) -> tuple[GbdrawSession51, ModeScopedSourceFacts]:
     """A Session 46-50 as the current Session: its move to drawings
     (:func:`gbdraw.session_drawings.drawings_document_from_mode_scoped`, which only restructures the document, as its
     Web twin does), then each catalog promoted from schema 5, which stored the sequences, to the current schema, which
-    holds none (D5)."""
+    holds none (D5). ``type_colors_of`` gives each slice's drawn type colors to the move's rule-row reading."""
 
     from .session_drawings import drawings_document_from_mode_scoped
     from .web_support.feature_catalog import promote_legacy_feature_catalog
 
-    document, facts = drawings_document_from_mode_scoped(data, stored_result_modes=stored_result_modes)
+    document, facts = drawings_document_from_mode_scoped(
+        data, stored_result_modes=stored_result_modes, type_colors_of=type_colors_of
+    )
     drawings = document.get("drawings")
     for drawing in drawings if isinstance(drawings, list) else ():
         editor = drawing.get("editorState") if isinstance(drawing, dict) else None

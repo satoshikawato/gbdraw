@@ -69,6 +69,7 @@ from gbdraw.session_io import (
     WEB_BINDING_CARD_SLOTS,
     ROW_KEYED_LEGEND_SESSION_MIN_VERSION,
     RULE_ROW_ID_LEGEND_SESSION_MIN_VERSION,
+    SliceTypeColors,
     WEB_BINDING_INPUT_SLOT,
     WEB_BINDING_MODE_SLOTS,
     session_legend_edits_by_row_key,
@@ -1168,6 +1169,7 @@ def drawings_document_from_mode_scoped(
     data: Mapping[str, object],
     *,
     stored_result_modes: frozenset[str] = frozenset(),
+    type_colors_of: SliceTypeColors = NO_SAVED_TYPE_COLORS,
 ) -> tuple[GbdrawSession51, ModeScopedSourceFacts]:
     """The Session 51 of a validated Session 46-50, and what only the source says.
 
@@ -1187,7 +1189,10 @@ def drawings_document_from_mode_scoped(
     modes'. A Session 46 gets its Legend edits keyed by row key first
     (:func:`gbdraw.session_io.session_legend_edits_by_row_key`), then every
     Session 46-50 its rule rows' edits keyed by rule id
-    (:func:`gbdraw.session_io.session_legend_edits_by_rule_row_id`). Resources no
+    (:func:`gbdraw.session_io.session_legend_edits_by_rule_row_id`), read in
+    the type colors ``type_colors_of`` gives (the caller's: the CLI's are
+    those its requests draw; none by default, as in the Web twin, whose
+    Load passes its own before this move). Resources no
     drawing names are left out. The Web's ``upgradeModeScopedSession`` is the
     twin; ``tests/fixtures/sessions/drawings-vectors.json`` pins both.
     """
@@ -1203,7 +1208,7 @@ def drawings_document_from_mode_scoped(
     if version < ROW_KEYED_LEGEND_SESSION_MIN_VERSION:
         source, _outcomes = session_legend_edits_by_row_key(data)
     if version < RULE_ROW_ID_LEGEND_SESSION_MIN_VERSION:
-        source, _rekeys = session_legend_edits_by_rule_row_id(source, NO_SAVED_TYPE_COLORS)
+        source, _rekeys = session_legend_edits_by_rule_row_id(source, type_colors_of)
     source = circular_sources_of_mode_scoped(source)
     committed = {drawing.mode: dict(drawing.artifacts.fields) for drawing in read_session_drawings(source)}
     if not committed:
