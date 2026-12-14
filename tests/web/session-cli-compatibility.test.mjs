@@ -1175,7 +1175,8 @@ await test('Load reads a Python API full-config Circular definition font as Pyth
     '    output=RenderOutputRequest(output_prefix="api", formats=("svg",))), overwrite=True)'
   ].join('\n');
   const { cases } = JSON.parse(readFileSync(path.join(root, 'tests/fixtures/circular-definition-font-set-vectors.json'), 'utf8'));
-  for (const { fullConfigSize: size, set: expected } of cases) {
+  const intervalPath = 'objects.definition.circular.interval';
+  for (const { fullConfigSize: size, set: expected, setInterval: expectedInterval } of cases) {
     const file = path.join(directory, `api-${size}.gbdraw`);
     execFileSync('python', ['-c', script, file, path.join(root, 'tests/test_inputs/MERS-CoV.gbk'), String(size)], {
       cwd: directory, env: { ...process.env, PYTHONPATH: root }, stdio: 'pipe', timeout: 1_800_000
@@ -1187,8 +1188,10 @@ await test('Load reads a Python API full-config Circular definition font as Pyth
     const result = await load(await sessionJsonBytes(await readFile(file)));
     assert.equal(result.status, 'ok', result.error?.stack);
     assert.equal(modeDrawing(state, 'circular').adv.def_font_size, expected, `full config ${size}`);
-    assert.equal((await nextGenerate()).renderRequest.diagramOptions.configOverrides?.[fontPath] ?? null, expected,
-      `full config ${size}`);
+    const overrides = (await nextGenerate()).renderRequest.diagramOptions.configOverrides;
+    assert.equal(overrides?.[fontPath] ?? null, expected, `full config ${size}`);
+    // An Auto size's packaged interval follows the drawn size, as Python reads the full config (OV-4406).
+    assert.equal(overrides?.[intervalPath] ?? null, expectedInterval, `full config ${size} interval`);
   }
 });
 

@@ -278,6 +278,13 @@ def test_a_python_api_session_with_a_full_config_replays_its_size_or_auto(
     assert (options.get("configOverrides") or {}).get("objects.definition.circular.font_size") is None
     replayed, _ = _draw(tmp_path, monkeypatch, capsys, "replayed", "--session", str(session))
     assert _definition_sizes(replayed) == [{drawn}]
+    # The lines are spaced by the interval the request sets, else by the one that follows the drawn size.
+    from gbdraw.config.models.objects import circular_definition_interval_for_font
+
+    interval = case["setInterval"]
+    expected = circular_definition_interval_for_font(drawn) if interval is None else float(interval)
+    ys = [float(y) for y in _LINE_Y.findall(_DEFINITION_GROUP.search(replayed).group(0))]
+    assert {b - a for a, b in zip(ys, ys[1:])} == {2.0 * expected}
 
 
 V0145_SET_18_SESSION = REPO_ROOT / "tests" / "fixtures" / "sessions" / "MERS-CoV-definition-font-18.v50-cli0145.gbdraw-session.json.gz"
