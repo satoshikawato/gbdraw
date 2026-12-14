@@ -6,7 +6,7 @@ You will combine measured sequencing depth with GC content and GC skew on the co
 
 ![AP027133.1 with depth, GC content, and GC skew in explicit circular slots](../images/t-cli-05/quantitative_genome_map.svg)
 
-*Depth and GC content have labeled axes and ticks; GC skew is read around its zero baseline.*
+*Depth and GC content have labeled axes and ticks; GC skew is drawn around its mean.*
 
 ## Before you start
 
@@ -154,8 +154,10 @@ easy to compare.
 
 `--window 1000 --step 1000` derives both sequence tracks at the same sampling
 interval as the depth input. GC content uses a 10%–55% percent axis. GC skew
-has positive and negative filled series around zero, so its direction changes
-are meaningful even without a separate tick axis.
+is drawn as the distance from its mean, with one colour above the mean and
+another below it, so its direction changes are meaningful even without a
+separate tick axis (see
+[GC content and skew formulas](../REFERENCE/palettes-feature-rules-labels-shapes-and-tracks.md#gc-content-and-skew-formulas)).
 
 #### Place the track stack explicitly
 
