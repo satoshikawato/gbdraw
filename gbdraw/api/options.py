@@ -386,14 +386,18 @@ def checked_file_names(given: object, *, where: str) -> dict[str, str]:
     if not isinstance(given, Mapping) or not all(
         isinstance(path, str) and isinstance(name, str) for path, name in given.items()
     ):
-        raise ValidationError(f"{where} must map source paths to file names.")
+        raise ValidationError(f"{where} must map source paths to file names.", diagnostic=_invalid_input(where, "FIELDS"))
     keyed: dict[str, str] = {}
     for path, name in given.items():
         if not name:
-            raise ValidationError(f"{where}: the name of {path} must not be empty.")
+            raise ValidationError(
+                f"{where}: the name of {path} must not be empty.", diagnostic=_invalid_input(where, "REQUIRED")
+            )
         key = source_path_key(path)
         if keyed.setdefault(key, name) != name:
-            raise ValidationError(f"{where} gives {key} two names, {keyed[key]!r} and {name!r}.")
+            raise ValidationError(
+                f"{where} gives {key} two names, {keyed[key]!r} and {name!r}.", diagnostic=_invalid_input(where, "FIELDS")
+            )
     return keyed
 
 
