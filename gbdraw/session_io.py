@@ -18,6 +18,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from types import MappingProxyType
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -62,9 +63,9 @@ from .config.models.root import read_stored_font_size
 from .io.input_text import GZIP_ERRORS, open_input_text
 from .definition_line_styles import DEFINITION_LINE_KINDS
 from .exceptions import GbdrawError, ValidationError
-from .io.cli_tables import COMPARISON_SEQUENCE_SEPARATOR
+from .io.cli_tables import COMPARISON_SEQUENCE_SEPARATOR, resolve_table_path
 from .io.colors import current_palette_name, is_user_color, named_color_hex, packaged_color_palettes
-from .io.filenames import _SAFE_FILENAME_RE, safe_embedded_filename, unique_filenames
+from .io.filenames import _SAFE_FILENAME_RE, safe_embedded_filename, source_path_key, unique_filenames
 from .io.regions import region_text
 from .render.formats import normalize_format_token
 from .session_container import (
@@ -327,17 +328,24 @@ class SessionRunSpec:
     warnings: tuple[str, ...] = ()
     cli_invocation_args: tuple[str, ...] = ()
     file_bindings: tuple[SessionFileBinding, ...] = ()
+    # By the path a restored CLI table's cell names (:func:`resolve_table_path`), the name the Session gave the file
+    # the replay copied there (:func:`_restore_cli_table_paths`).
+    table_file_names: Mapping[str, str] = MappingProxyType({})
 
     @property
     def file_names(self) -> dict[str, str]:
-        """By the path of the copy the replay reads (``args``), the name the Session gave that file, for a request's
-        ``file_names``: the copy is named '<role>-<file>' (OV-202, OV-4161). The name is its slot entry's
-        (:func:`stored_file_name`), not its binding's, which is sanitized for a file path ('pair hits.tsv' ->
-        'pair_hits.tsv'). Every slot entry of a binding is a file object: the replay materialized it."""
+        """By the path of the copy the replay reads (``args``, or a cell of a restored CLI table), the name the
+        Session gave that file, for a request's ``file_names``: the copy is named '<role>-<file>' (OV-202, OV-4161,
+        OV-4438). The name is its slot entry's (:func:`stored_file_name`), not its binding's, which is sanitized for a
+        file path ('pair hits.tsv' -> 'pair_hits.tsv'). Every slot entry of a binding is a file object: the replay
+        materialized it."""
 
         return {
-            self.args[binding.argIndex]: stored_file_name(get_session_slot(self.source_session, binding.slot))
-            for binding in self.file_bindings
+            **{
+                self.args[binding.argIndex]: stored_file_name(get_session_slot(self.source_session, binding.slot))
+                for binding in self.file_bindings
+            },
+            **self.table_file_names,
         }
 
 
@@ -6964,7 +6972,7 @@ def _session_cli_invocation_to_args(
 
     session_version = int(session.get("version", 0))
     migrate_legacy_cli = session_version < CURRENT_AUTHORITY_SESSION_MIN_VERSION
-    _restore_cli_table_paths(
+    table_file_names = _restore_cli_table_paths(
         session,
         run_args,
         temp_dir=temp_dir,
@@ -6999,6 +7007,7 @@ def _session_cli_invocation_to_args(
         source_session=session,
         cli_invocation_args=tuple(invocation_args),
         file_bindings=tuple(file_bindings),
+        table_file_names=table_file_names,
     )
 
 
@@ -7089,13 +7098,20 @@ def _restore_cli_table_paths(
     *,
     temp_dir: Path,
     migrate_legacy_cli: bool = False,
-) -> None:
+) -> dict[str, str]:
+    """Materialize the files each of ``files.cliTables`` names and rewrite its cells to them.
+
+    Returns, by the path the table reader resolves each rewritten cell to, the name the Session gave the file
+    (OV-4438): the copy is named '<slot>-<file>'.
+    """
+
+    names: dict[str, str] = {}
     files = session.get("files")
     if not isinstance(files, Mapping):
-        return
+        return names
     cli_tables = files.get("cliTables")
     if not isinstance(cli_tables, list):
-        return
+        return names
 
     for table_entry in cli_tables:
         if not isinstance(table_entry, Mapping):
@@ -7156,11 +7172,12 @@ def _restore_cli_table_paths(
                 temp_dir=temp_dir,
                 role=slot.replace(".", "_").replace("[", "_").replace("]", ""),
             )
-            replacements.setdefault((row_index, column), []).append(
-                _relative_path_for_table(materialized, table_path.parent)
-            )
+            cell = _relative_path_for_table(materialized, table_path.parent)
+            replacements.setdefault((row_index, column), []).append(cell)
+            names[source_path_key(resolve_table_path(table_path, cell))] = stored_file_name(dependency_entry)
         if replacements:
             _rewrite_tsv_path_cells(table_path, replacements)
+    return names
 
 
 def _relative_path_for_table(path: Path, table_dir: Path) -> str:

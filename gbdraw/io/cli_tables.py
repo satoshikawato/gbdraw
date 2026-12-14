@@ -433,7 +433,7 @@ def read_conservation_table(path: str, *, losat: bool = False) -> ConservationTa
                 diagnostic=_table_invalid(row.row_number, required, "REQUIRED"),
             )
         blast_raw = row.values.get("blast", "").strip()
-        blast_path = _resolve_table_path(table_path, blast_raw) if blast_raw else ""
+        blast_path = resolve_table_path(table_path, blast_raw) if blast_raw else ""
         gencode_raw = row.values.get("losat_gencode", "").strip()
         losat_gencode: int | None = None
         if gencode_raw:
@@ -458,7 +458,7 @@ def read_conservation_table(path: str, *, losat: bool = False) -> ConservationTa
                 diagnostic=_table_invalid(row.row_number, "comparison_sequence", "REQUIRED"),
             )
         comparison_sequence_paths = tuple(
-            _resolve_table_path(table_path, part) for part in comparison_sequence_parts
+            resolve_table_path(table_path, part) for part in comparison_sequence_parts
         )
         parsed_rows.append(
             ConservationTableRow(
@@ -648,9 +648,9 @@ def read_records_table(path: str) -> RecordsTable:
             )
         row_kinds.setdefault("gbk" if gbk_raw else "gff_fasta" if gff_raw else "fasta")
 
-        gbk_path = _resolve_table_path(table_path, gbk_raw) if gbk_raw else ""
-        gff_path = _resolve_table_path(table_path, gff_raw) if gff_raw else ""
-        fasta_path = _resolve_table_path(table_path, fasta_raw) if fasta_raw else ""
+        gbk_path = resolve_table_path(table_path, gbk_raw) if gbk_raw else ""
+        gff_path = resolve_table_path(table_path, gff_raw) if gff_raw else ""
+        fasta_path = resolve_table_path(table_path, fasta_raw) if fasta_raw else ""
         for dependency_column, resolved_path in (
             ("gbk", gbk_path),
             ("gff", gff_path),
@@ -783,7 +783,7 @@ def read_comparisons_table(path: str) -> ComparisonTable:
                     _cell_error(table_path, row.row_number, column, "value is required"),
                     diagnostic=_table_invalid(row.row_number, column, "REQUIRED"),
                 )
-        blast = _resolve_table_path(table_path, blast_raw) if blast_raw else ""
+        blast = resolve_table_path(table_path, blast_raw) if blast_raw else ""
         if blast and not Path(blast).is_file():
             raise ValidationError(
                 _cell_error(table_path, row.row_number, "blast", f"file does not exist: {blast}"),
@@ -918,16 +918,19 @@ def _comparison_sequence_cell_parts(table_path: Path, raw: str) -> list[str]:
 
     if not raw:
         return []
-    if COMPARISON_SEQUENCE_SEPARATOR not in raw or Path(_resolve_table_path(table_path, raw)).is_file():
+    if COMPARISON_SEQUENCE_SEPARATOR not in raw or Path(resolve_table_path(table_path, raw)).is_file():
         return [raw]
     return [part.strip() for part in raw.split(COMPARISON_SEQUENCE_SEPARATOR)]
 
 
-def _resolve_table_path(table_path: Path, raw_value: str) -> str:
+def resolve_table_path(table_path: Path, raw_value: str) -> str:
+    """The path a table cell names: an absolute path as written, else the cell under the table's folder, resolved."""
+
     if "\x00" in raw_value:  # No file system path holds one; Path.resolve and open raise ValueError.
         raise ValidationError(
             f"{table_path}: the path {raw_value!r} contains a NUL character.", diagnostic=_table_invalid()
         )
+
     candidate = Path(str(raw_value))
     if candidate.is_absolute():
         return str(candidate)
@@ -1281,4 +1284,5 @@ __all__ = [
     "read_records_table",
     "records_table_text",
     "require_listable_comparison_sequences",
+    "resolve_table_path",
 ]

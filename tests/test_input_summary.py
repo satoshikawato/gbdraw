@@ -2093,3 +2093,29 @@ def test_a_replay_names_a_circular_input_by_the_name_it_was_given_as_not_by_its_
     with caplog.at_level("WARNING"):
         run_circular_from_namespace(_get_args([*argv, "-o", str(tmp_path / "out" / "ring")]), file_names=copies)
     assert [record.getMessage() for record in caplog.records if record.levelname == "WARNING"].count(expected) == 1
+
+
+def test_a_linear_result_names_a_comparison_table_read_from_a_copy_as_its_input_summary_does(tmp_path: Path) -> None:
+    # Review r2b L-1: the public Linear metadata and the input summary name a -b table read from a copy (a replay, a
+    # Web render) by one value, the name the request gave the file, not by its copy's name and the given name.
+    from gbdraw.api.request_render import render_request
+    from gbdraw.linear import _get_args, _linear_request, _read_linear_inputs
+
+    variants = Path(__file__).parent / "fixtures" / "input_variants"
+    names: dict[str, str] = {}
+
+    def copied(name: str, source: str, given: str) -> Path:
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes((variants / source).read_bytes())
+        names[str(path)] = given
+        return path
+
+    query = copied("a/record.gb", "prokka_locus_tag_only.gb", "query.gb")
+    subject = copied("b/record.gb", "rast_seed_dbxref.gb", "subject.gb")
+    hits = copied("arg4-hits.tsv", "blast_rows_below_identity.tsv", "my hits.tsv")
+    args = _get_args(["--gbk", str(query), str(subject), "-b", str(hits), "-o", str(tmp_path / "out"), "-f", "svg"])
+    result = render_request(_linear_request(args, _read_linear_inputs(args, names), None, names))
+    assert result.linear_metadata is not None
+    assert [tally.source_name for tally in result.linear_metadata.comparison_tallies] == ["my hits.tsv"]
+    assert [tally.source_name for tally in result.input_summary.comparisons] == ["my hits.tsv"]

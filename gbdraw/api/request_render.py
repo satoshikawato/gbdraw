@@ -1270,7 +1270,15 @@ class LinearRequestPlan:
                     ),
                 ),
             )
-        metadata = built.metadata
+        # A -b table's tally is named by the name its file was given as (given_file_name), once, here: a replay or a
+        # Web render reads a copy, whose name the build gave it. The input summary reads this metadata.
+        file_names = self.request.file_names or {}
+        metadata = replace(built.metadata, comparison_tallies=tuple(
+            replace(tally, source_name=given_file_name(file_names, tally.source_path))
+            if tally.source_path is not None else tally
+            for tally in built.metadata.comparison_tallies
+        ))
+        built = replace(built, metadata=metadata)
         if not self._reverses or not has_source_bound_results(
             metadata.linear_comparisons, metadata.protein_comparisons,
             metadata.orthogroups, metadata.collinearity_result,
@@ -3722,12 +3730,7 @@ def _plan_input_summary(
     omitted = (
         one_circle_omissions(cast(CircularDiagramOptions, plan.request.options), bundle, file_names) if one_circle else ()
     )
-    # A -b table is named by the name its file was given as, as every file of the summary (given_file_name).
-    comparisons = tuple(
-        replace(tally, source_name=given_file_name(file_names or {}, tally.source_path))
-        if tally.source_path is not None else tally
-        for tally in (linear_metadata.comparison_tallies if linear_metadata is not None else ())
-    )
+    comparisons = linear_metadata.comparison_tallies if linear_metadata is not None else ()
     captions_left_out = linear_metadata.record_captions_left_out if linear_metadata is not None else ()
     if not plan.provenance:  # A plan built without record planning has no sources to name.
         return InputSummary(

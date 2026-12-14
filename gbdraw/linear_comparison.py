@@ -539,7 +539,8 @@ class ComparisonTableTally:
     # (hits, collinearity blocks, or reciprocal best-hit pairs, by mode), after
     # it applied the thresholds itself (OV-2389), so the tally counts no threshold.
     protein_matches: bool = False
-    # The ``-b`` file's path as the request named it: its identity, which the shown ``source_name`` is not.
+    # The ``-b`` file's path as the request named it: its identity, which the shown ``source_name`` is not. The
+    # Linear request plan names the tally by it (``given_file_name``), once, for the metadata and the input summary.
     source_path: str | None = None
 
 

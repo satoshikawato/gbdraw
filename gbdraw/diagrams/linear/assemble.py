@@ -810,7 +810,8 @@ def linear_comparison_rows(
     this stage projects them onto the records. The ordered tables (comparison
     files, then protein comparisons) pair record ``i`` with ``i + 1``;
     explicit comparisons (given, then protein pairs) name their records.
-    ``blast_paths`` are the comparison files' paths; each tally of one is named by the path's own name.
+    ``blast_paths`` are the comparison files' paths; each tally of one is named by the path's own name, which the
+    request plan replaces with the name the request gave the file (a copy's).
     """
 
     proteins = protein_comparisons or ProteinComparisonFrames()
