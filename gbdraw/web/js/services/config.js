@@ -824,15 +824,17 @@ const hasStoredLayoutValue = (value) => typeof value === 'string' && value.trim(
 // dropped and, when `repairs` is given, listed there for the Load dialog
 // (D-43) under `path`, the stored Legend. A list holds one entry
 // per row key (Session 47: two rows may show one name); a Session 46 or older
-// kept the first entry of each caption (OV-719). A later entry of one row is
+// kept the first entry of each caption (OV-719), save an entry the rule-row
+// migration moved to a rule's id (a key of `movedRows`), which is its row
+// (OV-4381: two fills of one caption are two rows). A later entry of one row is
 // dropped and listed, and so is an entry that is no object or has no caption (TB8).
 /**
  * @param {unknown} entries
  * @param {'entries' | 'dormantEntries' | 'deletedEntries'} list
  * @param {{ repairs: LoadRepair[] | null, path: string, sessionVersion: number,
- *   inventory: ReadonlySet<string>, overrides: Readonly<Record<string, string>> }} load
+ *   inventory: ReadonlySet<string>, overrides: Readonly<Record<string, string>>, movedRows: ReadonlySet<string> }} load
  */
-const normalizeSessionLegendEntries = (entries, list, { repairs, path, sessionVersion, inventory, overrides }) => {
+const normalizeSessionLegendEntries = (entries, list, { repairs, path, sessionVersion, inventory, overrides, movedRows }) => {
   /** @type {SettingLoss[]} */
   const losses = [];
   if (!Array.isArray(entries)) {
@@ -840,7 +842,8 @@ const normalizeSessionLegendEntries = (entries, list, { repairs, path, sessionVe
     return [];
   }
   const rowOf = holdsCaptionLegendRows({ format: 'gbdraw-session', version: sessionVersion })
-    ? (/** @type {Record<string, unknown>} */ entry) => String(entry.caption || '').trim()
+    ? (/** @type {Record<string, unknown>} */ entry) => (movedRows.has(legendEntryKey(entry))
+      ? legendEntryKey(entry) : String(entry.caption || '').trim())
     : (/** @type {Record<string, unknown>} */ entry) => legendEntryKey(entry);
   /** @type {Record<string, unknown>[]} */
   const normalized = [];
@@ -1233,12 +1236,13 @@ const legendEditRepairs = ({ colors, strokes }, path) => [
 
 /**
  * @param {unknown} [editorState] A stored editor state; one that is no object is read as none.
- * @param {{ featureCatalog?: unknown, repairs?: LoadRepair[] | null, path?: string, sessionVersion?: number }} [options]
+ * @param {{ featureCatalog?: unknown, repairs?: LoadRepair[] | null, path?: string, sessionVersion?: number,
+ *   ruleRowRekeys?: readonly LegendRuleRowRekey[] }} [options]
  *   `repairs` collects what Load cannot restore of the editor state stored at `path`; `sessionVersion`: the
- *   version of the Session it was read from.
+ *   version of the Session it was read from; `ruleRowRekeys`: the rows of its Legend the rule-row migration moved.
  */
 export const normalizeEditorStateData = (editorState = {}, {
-  featureCatalog = undefined, repairs = null, path = 'editorState', sessionVersion = SESSION_VERSION
+  featureCatalog = undefined, repairs = null, path = 'editorState', sessionVersion = SESSION_VERSION, ruleRowRekeys = []
 } = {}) => {
   const defaults = defaultEditorStateData();
   const source = isPlainObject(editorState) ? editorState : {};
@@ -1307,7 +1311,10 @@ export const normalizeEditorStateData = (editorState = {}, {
   const colorOverrides = readColors(legend.colorOverrides, 'legend.colorOverrides');
   // A Session 46 slice lists the renamed rows its Result does not draw
   // (OV-120) after the shown rows, marked `dormant`.
-  const legendLoad = { repairs, path: `${path}.legend`, sessionVersion, inventory: new Set(originalOrder), overrides: colorOverrides };
+  const legendLoad = {
+    repairs, path: `${path}.legend`, sessionVersion, inventory: new Set(originalOrder), overrides: colorOverrides,
+    movedRows: new Set(ruleRowRekeys.flatMap(({ toKeys }) => toKeys))
+  };
   const entries = normalizeSessionLegendEntries(legend.entries, 'entries', legendLoad);
   const dormantEntries = [
     ...normalizeSessionLegendEntries(legend.dormantEntries, 'dormantEntries', legendLoad),
@@ -7377,6 +7384,7 @@ const liveFileStateOf = ({ target, linearSeqs, circularSources }) => /** @type {
  * @property {number | undefined} sourceSessionVersion The version of the file it is in.
  * @property {number} sliceVersion The version of the document that holds its slice: the file's, or for a Session
  *   27-44 the version of Python's conversion of it.
+ * @property {readonly LegendRuleRowRekey[]} ruleRowRekeys The rows of its Legend the rule-row migration moved.
  */
 /**
  * One stored drawing's draft as Load installs it, and the settings its
@@ -7413,7 +7421,7 @@ const readStoredDrawingDraft = async (view, repairs) => {
   const storedEditorState = slice.editorState;
   const editorPath = pathIn(at, 'editorState');
   const editorState = normalizeEditorStateData(isPlainObject(storedEditorState) ? storedEditorState : {}, {
-    repairs, path: editorPath, sessionVersion: view.sourceSessionVersion
+    repairs, path: editorPath, sessionVersion: view.sourceSessionVersion, ruleRowRekeys: view.ruleRowRekeys
   });
   // A Session that recorded no `orderEdited` reads it from its saved rows.
   const loadedEditorState = {
@@ -7558,7 +7566,7 @@ export const prepareStoredDrawing = async ({ mode, renderRequest, resources, sou
   const { draft } = await readStoredDrawingDraft({
     id, mode, part, config,
     listedOrderEdited: false, resultUi: null, files, storedConservationBlasts: null, resolveTrackPlacements: true, validatedConfig: null,
-    sourceSessionVersion: SESSION_VERSION, sliceVersion: SESSION_VERSION
+    sourceSessionVersion: SESSION_VERSION, sliceVersion: SESSION_VERSION, ruleRowRekeys: []
   }, repairs);
   return {
     mode,
@@ -9028,7 +9036,7 @@ const importSessionDocument = async (e, options = {}) => {
         storedConservationBlasts: canonicalSession ? null : /** @type {UnvalidatedFields<'c_conservation_blasts'>} */ (data.files)?.c_conservation_blasts,
         resolveTrackPlacements: !settingsOnly && !isStoredSlice(id),
         validatedConfig: unmanagedConfigValidation ? restoredConfig : null,
-        sourceSessionVersion, sliceVersion: storedDocument.version
+        sourceSessionVersion, sliceVersion: storedDocument.version, ruleRowRekeys: ruleRowRekeysOf(id)
       }, repairs);
       installedSettings.set(id, settings);
       drafts.set(id, draft);
