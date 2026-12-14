@@ -1181,13 +1181,60 @@ def test_a_ticks_row_without_a_layout_takes_the_layout_of_its_place_by_the_featu
         plan = circular_track_slots_from_preset_order(slots, track_type, context)
         return next(slot for slot in plan.slots if slot.id == "ticks").params.get("tick_label_layout")
 
-    assert by_place == {"before": "label_out_tick_in", "after": "label_in_tick_out"}
+    assert by_place == {"before": "label_out_tick_in", "after": "label_in_tick_out", "no_features": "label_out_tick_in"}
     # The preset's own ticks row, after the features, draws the "after" layout.
     assert preset_ticks.params["tick_label_layout"] == by_place["after"]
     assert drawn_layout({}) == by_place[expected_place]
     # A layout the row names is kept wherever the row stands.
     for layout in ("label_out_tick_in", "label_in_tick_out", "tick_only", "label_only"):
         assert drawn_layout({"tick_label_layout": layout}) == layout
+
+
+@pytest.mark.circular
+@pytest.mark.parametrize("track_type", ["tuckin", "middle", "spreadout"])
+@pytest.mark.parametrize("strandedness", [True, False])
+@pytest.mark.parametrize("load_record", [_load_record, _load_edl933_record], ids=["short", "long"])
+def test_a_ticks_row_in_a_stack_without_features_takes_the_tables_no_features_layout(
+    track_type: str,
+    strandedness: bool,
+    load_record: Callable[[], Any],
+) -> None:
+    # OV-4392: Overview draws no features row. Python's ticks row there names no layout and draws the table's
+    # "no_features" layout; the Web's own stack without features writes that layout from the same table
+    # (tests/web/tick-label-layout-by-place.test.mjs), so the CLI and the Web place the scale alike.
+    from gbdraw.canvas import CircularCanvasConfigurator
+    from gbdraw.config.models import CircularRenderProfile, GbdrawConfig
+    from gbdraw.diagrams.circular.presets import (
+        CircularPresetContext,
+        circular_track_preset_table,
+        circular_track_slots_for_preset,
+        circular_track_slots_from_preset_order,
+    )
+
+    record = load_record()
+    config = _base_config(track_type=track_type)
+    config = modify_config_dict(config, {"canvas.strandedness": strandedness})
+    cfg = GbdrawConfig.from_dict(config)
+    canvas_config = CircularCanvasConfigurator("test", CircularRenderProfile(cfg), "none", record)
+    context = CircularPresetContext(
+        cfg=cfg,
+        geometry=canvas_config.geometry(),
+        total_length=len(record.seq),
+        strandedness=strandedness,
+        show_features=False,
+        show_ticks=True,
+        show_depth=False,
+        show_gc=True,
+        show_skew=False,
+        track_ids=tuple(canvas_config.track_ids.items()),
+    )
+    no_features = circular_track_preset_table()["tickLabelLayoutByFeaturePlace"]["no_features"]
+    preset_ticks = next(slot for slot in circular_track_slots_for_preset(track_type, context) if slot.id == "ticks")
+    stack = default_circular_track_slots(show_features=False, show_skew=False)
+    plan = circular_track_slots_from_preset_order(stack, track_type, context)
+
+    assert preset_ticks.params["tick_label_layout"] == no_features
+    assert next(slot for slot in plan.slots if slot.id == "ticks").params["tick_label_layout"] == no_features
 
 
 @pytest.mark.circular

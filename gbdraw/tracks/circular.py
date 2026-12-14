@@ -122,7 +122,6 @@ _GENERIC_LAYOUT_KEYS = {
     "show",
     "visible",
 }
-_TICK_SIDE_VALUES = {"inside", "outside", "both", "none"}
 _TICK_LABEL_LAYOUT_VALUES = {
     "label_out_tick_in",
     "label_in_tick_out",
@@ -262,13 +261,6 @@ def _normalize_side_value(raw: object, *, field_name: str = "side") -> str:
     return side
 
 
-def _normalize_tick_side(raw: object, *, field_name: str) -> str:
-    side = str(raw).strip().lower()
-    if side not in _TICK_SIDE_VALUES:
-        raise ValueError(f"{field_name} must be one of inside, outside, both, none")
-    return side
-
-
 def normalize_tick_label_layout(raw: object | None) -> str:
     layout = str(raw or DEFAULT_TICK_LABEL_LAYOUT).strip().lower()
     if layout not in _TICK_LABEL_LAYOUT_VALUES:
@@ -290,20 +282,6 @@ def tick_sides_for_tick_label_layout(layout: object | None, side: object | None 
     if normalized_layout == "tick_only":
         return "none", single_side
     return single_side, "none"
-
-
-def tick_label_layout_from_sides(label_side: object, tick_side: object) -> str:
-    label = _normalize_tick_side(label_side, field_name="label_side")
-    tick = _normalize_tick_side(tick_side, field_name="tick_side")
-    if label == "outside" and tick == "inside":
-        return "label_out_tick_in"
-    if label == "inside" and tick == "outside":
-        return "label_in_tick_out"
-    if label == "none" and tick != "none":
-        return "tick_only"
-    if label != "none" and tick == "none":
-        return "label_only"
-    return DEFAULT_TICK_LABEL_LAYOUT
 
 
 def _normalize_feature_lane(raw: object) -> str:

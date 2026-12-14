@@ -23,8 +23,11 @@ const loaded = (order) => {
   return slots.find((slot) => slot.renderer === 'ticks')?.params.tick_label_layout;
 };
 
-test('the table comes from Python and names two layouts', () => {
-  assert.deepEqual({ ...BY_PLACE }, { before: 'label_out_tick_in', after: 'label_in_tick_out' });
+test('the table comes from Python and names the layout before, after, and without the features row', () => {
+  assert.deepEqual(
+    { ...BY_PLACE },
+    { before: 'label_out_tick_in', after: 'label_in_tick_out', no_features: 'label_out_tick_in' }
+  );
 });
 
 test('a loaded ticks row without a layout takes the layout of its place by the features row', () => {
@@ -37,6 +40,13 @@ test('a loaded ticks row without a layout takes the layout of its place by the f
 test('the Web\'s own stack puts its ticks row after the features with the "after" layout', () => {
   const ticks = createDefaultCircularTrackSlots().find((slot) => slot.renderer === 'ticks');
   assert.equal(ticks?.params.tick_label_layout, BY_PLACE.after);
+});
+
+test('the Web\'s own stack without a features row gives its ticks row the layout Python draws there', () => {
+  // OV-4392: Overview builds a stack without Features; its ticks row took the "after" layout, labels inside the
+  // ticks, while Python draws the labels outside.
+  const ticks = createDefaultCircularTrackSlots({ showFeatures: false }).find((slot) => slot.renderer === 'ticks');
+  assert.equal(ticks?.params.tick_label_layout, BY_PLACE.no_features);
 });
 
 test('the slot model holds no copy of the layouts by place', () => {
