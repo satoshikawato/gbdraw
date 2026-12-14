@@ -3858,6 +3858,20 @@ def test_overlay_collision_bounds_come_from_composition_plan(
     assert bounds == expected
 
 
+def test_overlay_collision_bounds_are_none_when_the_record_takes_the_corner() -> None:
+    """OV-4461: a Legend that slides off its corner moves no labels."""
+    bounds = circular_assemble_module._overlay_legend_bounds_for_collision(
+        legend_measurement=SimpleNamespace(
+            local_bounds=Aabb(-10.0, -5.0, 110.0, 55.0)
+        ),
+        primary_bounds=Aabb(100.0, 200.0, 500.0, 600.0),
+        placement=circular_assemble_module.LegendPlacement("upper_left"),
+        record_obstacles=(Aabb(100.0, 200.0, 150.0, 250.0),),
+    )
+
+    assert bounds is None
+
+
 def test_label_legend_collision_prefers_label_shift() -> None:
     labels, total_length, canvas_config, legend_config = _make_legend_collision_fixture()
     legend_bounds = _fixture_legend_bounds(canvas_config, legend_config)
@@ -4506,3 +4520,51 @@ def test_corner_legend_that_fits_beside_the_circle_still_moves_labels(tmp_path: 
     legend_x = legend["localBounds"]["x"] + legend["automaticTranslation"][0]
     legend_y = legend["localBounds"]["y"] + legend["automaticTranslation"][1]
     assert (legend_x, legend_y) == pytest.approx((primary["x"], primary["y"]))
+
+
+@pytest.mark.circular
+def test_corner_legend_that_slides_leaves_the_labels_where_they_are(tmp_path: Path) -> None:
+    """OV-4461: the label pass clears only a Legend that sits at its corner.
+
+    In this figure the record takes the corner, so the Legend moves sideways
+    at its corner's height (PD-OI-2224). The labels stay where a docked Legend
+    leaves them, and the final plan places the Legend clear of them.
+    """
+    import json
+    import xml.etree.ElementTree as ET
+
+    import gbdraw.circular as circular_cli_module
+
+    def render(legend: str) -> tuple[list[tuple[str, ...]], dict]:
+        output = tmp_path / f"mt_spreadout_{legend}"
+        circular_cli_module.circular_main(
+            [
+                "--gbk", "tests/test_inputs/HmmtDNA.gbk", "--separate_strands", "--track_type", "spreadout",
+                "--labels", "out", "-l", legend, "-f", "svg", "-o", str(output),
+            ]
+        )
+        root = ET.parse(f"{output}.svg").getroot()
+        group = root.find(".//{http://www.w3.org/2000/svg}g[@id='label_text']")
+        assert group is not None
+        labels = [
+            (str(element.text), *(element.attrib.get(name, "") for name in ("x", "y")))
+            for element in group.iter("{http://www.w3.org/2000/svg}text")
+        ]
+        return labels, json.loads(root.attrib["data-gbdraw-composition"])
+
+    corner_labels, corner = render("upper_left")
+    side_labels, _ = render("right")
+    assert corner_labels == side_labels
+    primary = corner["primary"]["finalBounds"]
+    legend = corner["legend"]
+    local = legend["localBounds"]
+    dx, dy = legend["automaticTranslation"]
+    legend_box = (local["x"] + dx, local["y"] + dy, local["x"] + local["width"] + dx, local["y"] + local["height"] + dy)
+    assert legend_box[1] == pytest.approx(primary["y"])
+    for obstacle in corner["overlayObstacles"]:
+        assert not (
+            legend_box[0] < obstacle["x"] + obstacle["width"]
+            and legend_box[2] > obstacle["x"]
+            and legend_box[1] < obstacle["y"] + obstacle["height"]
+            and legend_box[3] > obstacle["y"]
+        ), obstacle

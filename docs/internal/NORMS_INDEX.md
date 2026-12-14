@@ -1012,6 +1012,7 @@ under "Cited ids without a record".
 - [PD-OI-2203](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2203-use-custom-stack-rebuilds-a-track-stack-nobody-touched-a-loaded-one-included): Use custom stack rebuilds a track stack nobody touched, a loaded one included. ACCEPTED, concern `web.track-stack.rebuild-untouched-stack`, scenario revision 1.
 
 - [PD-OI-2224](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2224-a-corner-legend-keeps-its-corners-height-and-moves-only-sideways): A corner Legend keeps its corner's height and moves only sideways. ACCEPTED, concern `legend.corner-keeps-height`, scenario revision 1.
+  - `tests/test_circular_label_placement.py`
   - `tests/test_circular_multi_canvas.py`
   - `tests/test_composition_layout.py`
   - `tests/web/composition-layout.test.mjs`
