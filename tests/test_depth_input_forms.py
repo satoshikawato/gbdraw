@@ -22,6 +22,7 @@ from gbdraw.analysis.depth import DepthCoverage, depth_df, parse_depth_tsv, read
 from gbdraw.core.record_metadata import _write_coord_map
 from gbdraw.exceptions import GbdrawError
 from tests.utils.cli_in_process import run_gbdraw
+from tests.utils.depth_runs import dense
 
 
 def _write(path: Path, text: str) -> Path:
@@ -36,9 +37,9 @@ def _assert_same_coverage(actual: DepthCoverage, expected: DepthCoverage) -> Non
     assert list(actual.depths) == list(expected.depths)
     assert dict(actual.extents) == dict(expected.extents)
     for name, depths in expected.depths.items():
-        assert actual.depths[name].dtype == depths.dtype, name
-        assert np.array_equal(actual.depths[name], depths), name
-        assert not actual.depths[name].flags.writeable, name
+        assert actual.depths[name].values.dtype == depths.values.dtype, name
+        assert np.array_equal(dense(actual.depths[name]), dense(depths)), name
+        assert not actual.depths[name].values.flags.writeable, name
 
 
 def _windows(record: SeqRecord, coverage: DepthCoverage) -> list[pd.DataFrame]:
@@ -117,13 +118,41 @@ def test_a_bedgraph_reads_as_its_per_base_rows(seed: int, tmp_path: Path, monkey
     _assert_same_windows(record, parsed, parse_depth_tsv(str(per_base)))
 
 
+@pytest.mark.parametrize("seed", range(40))
+def test_bed_rows_stack_however_they_are_read(seed: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A BED file's value at a base is the sum of the scores of the rows covering it: rows of one base and rows
+    longer than a run of values, in order and then overlapping or going back, read and laid out in any batches."""
+
+    rng = np.random.default_rng(seed)
+    monkeypatch.setattr(depth_module, "_CHUNK_ROWS", int(rng.choice([2, 7, 1 << 20])))
+    monkeypatch.setattr(depth_module, "_SPREAD_BASES", int(rng.choice([1, 3, 64, 1 << 18])))
+    rows: list[tuple[int, int, int]] = []
+    start = int(rng.integers(0, 30))
+    for _ in range(int(rng.integers(1, 30))):
+        end = start + int(rng.choice([1, int(rng.integers(2, 80))]))
+        rows.append((start, end, int(rng.integers(0, 300))))
+        start = end + (int(rng.integers(1, 10)) if rng.random() < 0.4 else 0)
+    for _ in range(int(rng.integers(0, 30))):
+        first = int(rng.integers(0, start + 20))
+        rows.append((first, first + int(rng.choice([1, int(rng.integers(2, 80))])), int(rng.integers(0, 300))))
+    path = _write(tmp_path / "rows.bed", "".join(f"chr\t{s}\t{e}\tf\t{v}\n" for s, e, v in rows))
+    expected = np.zeros(max(e for _s, e, _v in rows), dtype=np.int64)
+    for first, end, value in rows:
+        expected[first:end] += value
+
+    parsed = parse_depth_tsv(str(path), "bed")
+
+    assert dense(parsed.depths["chr"]).tolist() == expected.tolist()
+    assert parsed.extents["chr"] == (min(s for s, _e, _v in rows) + 1, expected.size)
+
+
 def test_a_bedgraph_of_zero_runs_covers_the_whole_reference(tmp_path: Path) -> None:
     path = _write(tmp_path / "cov.bedgraph", "chr\t0\t4\t0\nchr\t4\t6\t3\nchr\t6\t10\t0\n")
 
     parsed = parse_depth_tsv(str(path))
 
-    assert parsed.depths["chr"].tolist() == [0, 0, 0, 0, 3, 3, 0, 0, 0, 0]
-    assert parsed.depths["chr"].dtype == np.uint8
+    assert dense(parsed.depths["chr"]).tolist() == [0, 0, 0, 0, 3, 3, 0, 0, 0, 0]
+    assert parsed.depths["chr"].values.dtype == np.uint8
     assert parsed.extents["chr"] == (1, 10)
 
 
@@ -155,7 +184,7 @@ def test_comment_track_and_header_lines_before_the_rows_are_skipped(
 ) -> None:
     parsed = parse_depth_tsv(str(_write(tmp_path / "depth.txt", text)))
 
-    assert {name: depths.tolist() for name, depths in parsed.depths.items()} == expected
+    assert {name: dense(depths).tolist() for name, depths in parsed.depths.items()} == expected
 
 
 @pytest.mark.parametrize(
@@ -266,8 +295,8 @@ def test_the_form_does_not_depend_on_the_file_name(tmp_path: Path) -> None:
     _assert_same_coverage(staged, named)
 
 
-def test_parsing_a_bedgraph_holds_its_dense_values_and_one_batch(tmp_path: Path) -> None:
-    """A run of 16 Mbp costs its uint8 values (16 MB, one growth step) and one batch of bases, not 8 bytes per base."""
+def test_parsing_a_bedgraph_holds_a_value_per_row_not_per_base(tmp_path: Path) -> None:
+    """Two rows of 8 Mbp each cost a run each (one value, a start, an end and an offset), not their 16 Mbp."""
 
     length = 16_000_000
     path = _write(tmp_path / "long.bedgraph", f"chr\t0\t{length // 2}\t3\nchr\t{length // 2}\t{length}\t200\n")
@@ -279,11 +308,75 @@ def test_parsing_a_bedgraph_holds_its_dense_values_and_one_batch(tmp_path: Path)
     finally:
         tracemalloc.stop()
 
-    assert parsed.depths["chr"].dtype == np.uint8
-    assert parsed.nbytes == length
-    # The stored values, the last growth step of their array, and the transients of one batch of 256 Ki bases
-    # (36 MB measured, 49 MB allowed), where 8 bytes per base would take 128 MB.
-    assert peak < length + length // 2 + 24 * 2**20
+    assert peak < 2**20
+    runs = parsed.depths["chr"]
+    assert runs.values.dtype == np.uint8
+    assert runs.values.tolist() == [3, 200]
+    assert parsed.nbytes == 2 + 2 * 8 + 2 * 8 + 3 * 8
+    assert parsed.extents["chr"] == (1, length)
+    record = SeqRecord(Seq(None, length=length), id="chr")
+    assert depth_df(record, parsed, 4_000_000, 4_000_000, circular=False)["depth"].tolist() == [3.0, 3.0, 101.5, 200.0]
+
+
+_FAR = 2**31
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "near", "file_format"),
+    [
+        ("far.tsv", f"{_FAR}\t6\n", "", "auto"),
+        ("far.tsv", f"chr\t5\t2\nchr\t{_FAR}\t6\n", "chr\t5\t2\n", "samtools"),
+        ("far.tsv", f"chr\t{_FAR}\t6\nchr\t5\t2\n", "chr\t5\t2\n", "samtools"),
+        ("far.bedgraph", f"chr\t0\t{_FAR}\t5\n", "chr\t0\t100\t5\n", "bedgraph"),
+        ("far.bed", f"chr\t0\t{_FAR}\nchr\t3\t{_FAR + 7}\n", "chr\t0\t100\nchr\t3\t100\n", "bed"),
+        ("far.tsv", f"chr\t{2**63 - 1}\t6\n", "", "samtools"),
+    ],
+)
+def test_a_far_position_costs_its_rows_not_the_positions_before_it(
+    name: str, text: str, near: str, file_format: str, tmp_path: Path
+) -> None:
+    """A position of 2^31 (or the largest int64) neither allocates GiBs nor fails: the parsed form holds the rows,
+    and a record of 100 bases draws what the rows give its bases."""
+
+    path = _write(tmp_path / name, text)
+    record = SeqRecord(Seq(None, length=100), id="chr")
+
+    tracemalloc.start()
+    try:
+        parsed = parse_depth_tsv(str(path), file_format)
+        frame = depth_df(record, parsed, 10, 10, circular=False)
+        _current, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert peak < 4 * 2**20
+    assert parsed.nbytes < 256
+    if near:
+        expected = depth_df(record, parse_depth_tsv(str(_write(tmp_path / f"near-{name}", near)), file_format), 10, 10, circular=False)
+        pd.testing.assert_frame_equal(frame, expected)
+    else:
+        assert frame["depth"].tolist() == [0.0] * 10
+
+
+@pytest.mark.parametrize("position", [2**63, 2**64 - 1, 2**64, 10**20])
+@pytest.mark.parametrize("form", ["{p}\t6\n", "chr\t{p}\t6\n", "chr\t0\t{p}\t6\n", "chr\t5\t2\nchr\t{p}\t6\n"])
+def test_a_position_past_int64_is_refused_as_a_value_the_reader_cannot_hold(
+    position: int, form: str, tmp_path: Path
+) -> None:
+    from gbdraw.web_support.error_adapter import serialize_web_error
+
+    path = _write(tmp_path / "far.tsv", form.format(p=position))
+
+    with pytest.raises(GbdrawError) as caught:
+        parse_depth_tsv(str(path))
+
+    assert caught.value.diagnostic == {"code": "DEPTH_INVALID", "reason": "DEPTH_VALUES"}
+    assert serialize_web_error(caught.value, operation="render", stage="render")["code"] == "DEPTH_INVALID"
+    # One reason past int64 and past uint64 (which pandas does not read), naming the column.
+    column = "'end'" if "\t0\t" in form else "'position'"
+    message = str(caught.value)
+    assert message.startswith(f"Unable to parse depth file '{path}': a number in column ")
+    assert column in message and message.endswith(f" is above {2**63 - 1}")
 
 
 def test_the_cli_draws_a_bedgraph_as_the_per_base_file_of_the_same_values(tmp_path: Path) -> None:
