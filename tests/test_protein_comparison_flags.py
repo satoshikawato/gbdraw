@@ -47,7 +47,7 @@ CHANGED: dict[str, tuple[str, object]] = {
 
 def _settings(*options: str) -> Any:
     args = _get_args(["--gbk", *INPUTS, "--losat", "losatp", "--losatp_mode", "collinear", "-o", "out", *options])
-    payload = encode_canonical_request(_linear_request(args, _read_linear_inputs(args), None)).payload
+    payload = encode_canonical_request(_linear_request(args, _read_linear_inputs(args, None), None)).payload
     (marker,) = [item for item in payload["comparisons"] if item["kind"] == "generatedProteinComparison"]
     return marker["settings"]
 

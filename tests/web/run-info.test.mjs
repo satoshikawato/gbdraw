@@ -2941,7 +2941,7 @@ const cliComparisonsOf = async (session, recipe, fixture) => {
     'os.chdir(payload["dir"])',
     'try:',
     '    args = _get_args(payload["args"])',
-    '    plan = plan_linear_request(_linear_request(args, _read_linear_inputs(args), None))',
+    '    plan = plan_linear_request(_linear_request(args, _read_linear_inputs(args, None), None))',
     // The assembly inputs of these checks are the drawn options; a Similarity alignment the build gives besides.
     '    options = plan._drawn_options',
     '    drawn = SimpleNamespace(**{f.name: getattr(options, f.name) for f in fields(options)}, similarity_alignment=None)',
