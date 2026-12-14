@@ -42,6 +42,7 @@
 //   block): no shown text from the shown language's catalog is cut (a field's hint, judged by app/field-hint.js
 //   textFit, OV-3901; a select's shown option; a text ended with an ellipsis; a text leaving its box or its button,
 //   OV-4013, OV-4014), and a cut user text shows whole on pointer and focus through app/field-hint.js (OV-4016);
+//   the same with a Depth series shown in Circular and in Linear (OV-4284);
 // - storage that throws, or a catalog that fails to load, leaves English.
 // - in every language, the "Suggest a translation fix" link beside the menu is
 //   named in that language (English where the catalog has no entry), opens a
@@ -849,6 +850,55 @@ test('no shown catalog text is cut, and a cut user text shows whole on pointer a
   await drawer.locator('[data-legend-drawer-row]').first().getByRole('button', { name: /^Stroke options for / }).click();
   await expect(drawer.getByRole('spinbutton', { name: /^Legend stroke width for / })).toHaveCount(1);
   await count('Linear File names');
+  expect(cut).toEqual([]);
+});
+
+// The same rule (`cutTexts`) with a Depth series shown, in every UI language: a GenBank record and a signed bedGraph in
+// a Circular drawing, then in a Linear one, whose sequence card shows its record selector, its definition line's
+// visibility selects, the series' title and its Negative color (OV-4284).
+test('no shown catalog text is cut, and a cut user text shows whole, in every language with a Depth series shown', async ({ page }) => {
+  test.setTimeout(120_000);
+  const { showDrawing } = require('./helpers/drawing-bar.cjs');
+  const files = {
+    genbankText: readFileSync(join(process.cwd(), 'tests/test_inputs/BGC0000708.gbk'), 'utf8'),
+    signalText: 'BGC0000708\t0\t20000\t-1.5\nBGC0000708\t20000\t40579\t2\n'
+  };
+  await openApp(page);
+  const tags = await menu(page).locator('option').evaluateAll((options) => options.map((option) => option.value));
+  expect(tags).toHaveLength(17);
+  const cut = [];
+  for (const mode of ['Circular', 'Linear']) {
+    await menu(page).selectOption('en');
+    await expect.poll(() => pageLanguage(page)).toBe('en');
+    if (mode === 'Circular') {
+      await evaluateWithRetainedPromise(page, async ({ genbankText, signalText }) => {
+        const app = window.__GBDRAW_APP__;
+        app.setCircularInputType('gb');
+        const inputs = await import('./js/services/drawing/inputs.js');
+        const { state } = await import('./js/state.js');
+        const slice = state.activeDrawing().slices.inputs;
+        const card = inputs.createCircularSource();
+        inputs.addCircularSource(slice, card);
+        inputs.bindCircularSourceFile(state.inputFiles, slice, card.uid, 'gb', new File([genbankText], 'BGC0000708.gbk', { type: 'text/plain', lastModified: 1 }));
+        app.setCircularDepthFile(0, new File([signalText], 'signal.bedgraph', { type: 'text/plain', lastModified: 2 }));
+        await window.Vue.nextTick();
+      }, files);
+    } else {
+      await showDrawing(page, { kind: 'linear' });
+      await evaluateWithRetainedPromise(page, async ({ genbankText, signalText }) => {
+        const app = window.__GBDRAW_APP__;
+        app.setLinearSeqPrimaryFile(0, 'gb', new File([genbankText], 'BGC0000708.gbk', { type: 'text/plain', lastModified: 1 }));
+        app.setLinearDepthFile(app.linearSeqs[0], 0, new File([signalText], 'signal.bedgraph', { type: 'text/plain', lastModified: 2 }));
+        await window.Vue.nextTick();
+      }, files);
+    }
+    await expect(page.getByRole('checkbox', { name: 'Shared Y-axis', exact: true, includeHidden: true })).toHaveCount(1);
+    for (const tag of tags) {
+      await menu(page).selectOption(tag);
+      await expect.poll(() => pageLanguage(page)).toBe(tag);
+      cut.push(...(await cutTexts(page)).map((miss) => `${tag} ${mode} ${miss}`));
+    }
+  }
   expect(cut).toEqual([]);
 });
 

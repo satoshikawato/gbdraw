@@ -3011,8 +3011,8 @@
                                 </div>
                                 <div v-for="track in circularDepthTrackRows" :key="`c-depth-${track.key}`" class="rounded border border-slate-200 bg-slate-50 p-2 space-y-1">
                                     <div class="flex items-center justify-between gap-2">
-                                        <div class="text-[10px] font-bold text-slate-500 truncate">#{{ track.index + 1 }} {{ depthSeriesName(track.index) }}</div>
-                                        <button type="button" @click="removeCircularDepthTrack(track.index)" class="text-[10px] text-red-600 hover:text-red-700 flex items-center gap-1" :disabled="!semanticMutationAvailable">
+                                        <div :id="`cut-depth-series-circular-${track.index}`" class="text-[10px] font-bold text-slate-500 truncate" data-cut-text>#{{ track.index + 1 }} {{ depthSeriesName(track.index) }}</div>
+                                        <button type="button" @click="removeCircularDepthTrack(track.index)" :aria-describedby="`cut-depth-series-circular-${track.index}`" class="text-[10px] text-red-600 hover:text-red-700 flex items-center gap-1" :disabled="!semanticMutationAvailable">
                                             <i class="ph ph-trash" aria-hidden="true"></i> {{ t('Remove series') }}
                                         </button>
                                     </div>
@@ -3112,9 +3112,9 @@
                                         <div class="grid grid-cols-2 gap-1.5 items-start">
                                             <div class="min-w-0">
                                                 <span class="input-label text-[10px]">{{ t('Negative color') }} <help-tip :id="`help-circular-depth-negative-color-${track.index}`" :text="t('Color of the series below its baseline. Default: the series color.')"></help-tip></span>
-                                                <div class="flex items-center gap-1">
+                                                <div class="flex flex-wrap items-center gap-1">
                                                     <input type="color" v-committed-value="track.series.negative_color || getDepthTrackColor(track.index)" @input="setDepthSeriesSetting(track.index, 'negative_color', $event.target.value)" :aria-label="track.index === 0 ? t('Depth negative color') : t('Depth {n} negative color', { n: track.index + 1 })" :aria-describedby="`help-circular-depth-negative-color-${track.index}`" class="h-6 w-8 shrink-0 p-0 border rounded" :disabled="!semanticMutationAvailable">
-                                                    <span class="min-w-0 flex-1 truncate text-[9px] text-slate-500">{{ track.series.negative_color ? t('Custom') : t('Default') }}</span>
+                                                    <span class="flex-1 text-[9px] text-slate-500">{{ track.series.negative_color ? t('Custom') : t('Default') }}</span>
                                                     <button type="button" @click="setDepthSeriesSetting(track.index, 'negative_color', null)" :aria-label="track.index === 0 ? t('Use the series color below the Depth baseline') : t('Use the series color below the Depth {n} baseline', { n: track.index + 1 })" :title="t('Use the series color')" class="btn btn-secondary h-6 w-6 shrink-0 p-0 text-[10px]" :disabled="!semanticMutationAvailable || !track.series.negative_color"><i class="ph ph-x" aria-hidden="true"></i></button>
                                                 </div>
                                             </div>
@@ -3267,7 +3267,7 @@
                                         :data-linear-source-depth-series="track.index"
                                     >
                                         <div class="flex min-w-0 items-center justify-between gap-2 text-[9px]">
-                                            <span class="min-w-0 truncate font-bold text-slate-500">#{{ track.index + 1 }} {{ depthSeriesName(track.index) }}</span>
+                                            <span class="min-w-0 truncate font-bold text-slate-500" tabindex="0" data-cut-text>#{{ track.index + 1 }} {{ depthSeriesName(track.index) }}</span>
                                             <span
                                                 class="shrink-0"
                                                 :class="track.status.state === 'mixed' ? 'text-amber-700' : 'text-slate-500'"
@@ -3604,10 +3604,10 @@
                                 <div v-for="track in linearDepthTrackRows()" :key="`linear-depth-settings-${track.key}`" class="rounded border border-slate-200 bg-slate-50 p-2 space-y-1">
                                     <div class="flex items-center justify-between gap-2">
                                         <div class="min-w-0">
-                                            <div class="text-[10px] font-bold text-slate-500 truncate">#{{ track.index + 1 }} {{ depthSeriesName(track.index) }}</div>
+                                            <div :id="`cut-depth-series-linear-${track.index}`" class="text-[10px] font-bold text-slate-500 truncate" data-cut-text>#{{ track.index + 1 }} {{ depthSeriesName(track.index) }}</div>
                                             <div class="text-[9px] text-slate-500">{{ linearDepthTrackCoverageLabel(track.index) }}</div>
                                         </div>
-                                        <button type="button" @click="removeLinearDepthTrack(track.index)" class="text-[10px] text-red-600 hover:text-red-700 flex items-center gap-1" :disabled="!semanticMutationAvailable">
+                                        <button type="button" @click="removeLinearDepthTrack(track.index)" :aria-describedby="`cut-depth-series-linear-${track.index}`" class="text-[10px] text-red-600 hover:text-red-700 flex items-center gap-1" :disabled="!semanticMutationAvailable">
                                             <i class="ph ph-trash" aria-hidden="true"></i> {{ t('Remove series') }}
                                         </button>
                                     </div>
@@ -3722,9 +3722,9 @@
                                         <div class="grid grid-cols-2 gap-1.5 items-start">
                                             <div class="min-w-0">
                                                 <span class="input-label text-[10px]">{{ t('Negative color') }} <help-tip :id="`help-linear-depth-negative-color-${track.index}`" :text="t('Color of the series below its baseline. Default: the series color.')"></help-tip></span>
-                                                <div class="flex items-center gap-1">
+                                                <div class="flex flex-wrap items-center gap-1">
                                                     <input type="color" v-committed-value="track.series.negative_color || getDepthTrackColor(track.index)" @input="setDepthSeriesSetting(track.index, 'negative_color', $event.target.value)" :aria-label="track.index === 0 ? t('Depth negative color') : t('Depth {n} negative color', { n: track.index + 1 })" :aria-describedby="`help-linear-depth-negative-color-${track.index}`" class="h-6 w-8 shrink-0 p-0 border rounded" :disabled="!semanticMutationAvailable">
-                                                    <span class="min-w-0 flex-1 truncate text-[9px] text-slate-500">{{ track.series.negative_color ? t('Custom') : t('Default') }}</span>
+                                                    <span class="flex-1 text-[9px] text-slate-500">{{ track.series.negative_color ? t('Custom') : t('Default') }}</span>
                                                     <button type="button" @click="setDepthSeriesSetting(track.index, 'negative_color', null)" :aria-label="track.index === 0 ? t('Use the series color below the Depth baseline') : t('Use the series color below the Depth {n} baseline', { n: track.index + 1 })" :title="t('Use the series color')" class="btn btn-secondary h-6 w-6 shrink-0 p-0 text-[10px]" :disabled="!semanticMutationAvailable || !track.series.negative_color"><i class="ph ph-x" aria-hidden="true"></i></button>
                                                 </div>
                                             </div>
@@ -4229,8 +4229,8 @@
                                 <div v-if="linearRecordLayoutEnabled" class="min-w-0 space-y-1.5">
                                     <template v-for="cell in linearLayoutCellRows()" :key="`layout-${cell.key}`">
                                         <div v-for="{ seq, idx } in [{ seq: linearSeqs[cell.cardIndex], idx: cell.cardIndex }]" :key="`layout-cell-${cell.key}`" class="grid min-w-0 grid-cols-[minmax(0,1fr)_4.5rem] gap-1" data-linear-record-layout-cell :data-layout-window="cell.window ?? ''" :class="{ 'opacity-60': !recordSelection.isDrawn('linear', seq.uid) }">
-                                            <div class="flex min-w-0 items-center self-center text-[10px] font-semibold text-slate-600" data-linear-record-layout-name><record-name :prefix="`#${idx + 1}`" v-bind="linearComparisonRecordName(seq.uid)"></record-name><span v-if="cell.window !== null" data-linear-record-layout-window class="ms-1 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-slate-600 text-[9px] font-bold text-slate-700" :class="{ invisible: cell.number === null }" :aria-label="cell.number === null ? null : t('Window {n}', { n: cell.number })">{{ cell.number ?? '' }}</span><span v-if="!recordSelection.isDrawn('linear', seq.uid)" data-record-off-badge class="ms-1 shrink-0 rounded bg-slate-200 px-1 text-[9px] text-slate-700">{{ t('OFF') }}</span></div>
-                                            <input type="number" min="1" v-committed-value="linearRecordRowFor(seq.uid, idx + 1)" @input="setLinearRecordRow(seq.uid, $event.target.value)" class="form-input form-input-compact min-w-0" :aria-label="cell.window === null ? t('Linear record row for sequence {n}', { n: idx + 1 }) : t('Linear record row for sequence {n}, window {window}', { n: idx + 1, window: cell.label })" :disabled="!semanticMutationAvailable">
+                                            <div class="flex min-w-0 items-center self-center text-[10px] font-semibold text-slate-600" data-linear-record-layout-name><record-name :prefix="`#${idx + 1}`" v-bind="linearComparisonRecordName(seq.uid)" :cut-id="`cut-record-layout-name-${encodeURIComponent(cell.key)}`"></record-name><span v-if="cell.window !== null" data-linear-record-layout-window class="ms-1 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-slate-600 text-[9px] font-bold text-slate-700" :class="{ invisible: cell.number === null }" :aria-label="cell.number === null ? null : t('Window {n}', { n: cell.number })">{{ cell.number ?? '' }}</span><span v-if="!recordSelection.isDrawn('linear', seq.uid)" data-record-off-badge class="ms-1 shrink-0 rounded bg-slate-200 px-1 text-[9px] text-slate-700">{{ t('OFF') }}</span></div>
+                                            <input type="number" min="1" v-committed-value="linearRecordRowFor(seq.uid, idx + 1)" @input="setLinearRecordRow(seq.uid, $event.target.value)" class="form-input form-input-compact min-w-0" :aria-describedby="`cut-record-layout-name-${encodeURIComponent(cell.key)}`" :aria-label="cell.window === null ? t('Linear record row for sequence {n}', { n: idx + 1 }) : t('Linear record row for sequence {n}, window {window}', { n: idx + 1, window: cell.label })" :disabled="!semanticMutationAvailable">
                                             <div class="col-span-2 grid min-w-0 grid-cols-2 gap-1">
                                                 <button type="button" class="btn btn-secondary min-w-0 px-1 py-0.5 text-[10px]" @click="moveLinearRecordWithinRow(seq.uid, -1, cell.window)" :disabled="!semanticMutationAvailable">{{ t('Up') }}</button>
                                                 <button type="button" class="btn btn-secondary min-w-0 px-1 py-0.5 text-[10px]" @click="moveLinearRecordWithinRow(seq.uid, 1, cell.window)" :disabled="!semanticMutationAvailable">{{ t('Down') }}</button>
@@ -5905,17 +5905,17 @@
                                 <div v-if="mode === 'linear'" class="space-y-1.5">
                                     <p v-if="linearLabelAutoDisclosure" class="text-[11px] text-slate-600" data-linear-label-auto-labels>{{ linearLabelAutoDisclosure }}</p>
                                     <div v-for="row in definitionLineStyleRows" :key="row.key" class="rounded border border-slate-200 bg-white px-2 py-1.5">
-                                        <div class="flex items-center justify-between gap-2">
+                                        <div class="flex flex-wrap items-center justify-between gap-2">
                                             <span class="text-[10px] font-semibold text-slate-700">{{ row.label }}</span>
                                             <label v-if="row.visibilityType === 'boolean'" class="option-label inline-flex items-center gap-1.5 text-[10px] text-slate-600 cursor-pointer select-none">
                                                 <input type="checkbox" v-model="adv[row.visibilityKey]" class="form-checkbox" :aria-label="t('{label} visibility', { label: row.label })" :disabled="!semanticMutationAvailable">
                                                 <span>{{ t('Show') }}</span>
                                             </label>
-                                            <select v-else-if="row.visibilityType === 'mode'" :id="'linear-label-visibility-' + row.key" v-model="adv[row.visibilityKey]" class="form-input form-input-compact w-28 text-[10px]" :aria-label="t('{label} visibility', { label: row.label })" :disabled="!semanticMutationAvailable">
+                                            <span v-else-if="row.visibilityType === 'mode'" class="hint-width-field ms-auto min-w-28"><span data-hint-width aria-hidden="true"></span><select :id="'linear-label-visibility-' + row.key" v-model="adv[row.visibilityKey]" v-hint-width class="form-input form-input-compact text-[10px]" :aria-label="t('{label} visibility', { label: row.label })" :disabled="!semanticMutationAvailable">
                                                 <option value="auto">{{ linearLabelVisibilitySummary('auto') }}</option>
                                                 <option value="show">{{ t('Show') }}</option>
                                                 <option value="hide">{{ t('Hide') }}</option>
-                                            </select>
+                                            </select></span>
                                         </div>
                                         <details class="mt-1" :data-definition-line-style="row.key" data-setting="definition-text">
                                             <summary :aria-label="t('{label} style', { label: row.label })" class="text-[10px]">{{ t('Style') }}<span v-if="isDefinitionLineStyleMuted(row)" class="ui-hint" :title="t('Its style applies when the line is shown.')">{{ ' ' }}{{ t('(line hidden)') }}</span> <setting-note setting="definition-text"></setting-note></summary>

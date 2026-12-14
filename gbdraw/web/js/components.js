@@ -1095,15 +1095,15 @@ export const NoticeLines = {
 
 // A record's name in a narrow row: the name shrinks with an ellipsis and its
 // detail (the accession) never does, so records of one File stay distinct
-// (OV-436). The tooltip and the text hold the whole name.
+// (OV-436). The name is user content (`data-cut-text`): while it is cut, the
+// house tooltip shows it whole on pointer, and on keyboard focus of the row's
+// control that names `cutId` in its aria-describedby (app/field-hint.js).
 export const RecordName = {
-  props: { prefix: { type: String, default: '' }, name: { type: String, default: '' }, detail: { type: String, default: '' } },
-  /** @param {{ prefix: string, name: string, detail: string }} props */
-  setup(props) {
-    const title = computed(() => [props.prefix, [props.name, props.detail].filter(Boolean).join(' · ')].filter(Boolean).join(' '));
-    return { title };
+  props: {
+    prefix: { type: String, default: '' }, name: { type: String, default: '' }, detail: { type: String, default: '' },
+    cutId: { type: String, default: '' }
   },
-  template: `<span class="record-name" :title="title"><span v-if="prefix" class="record-name-part">{{ prefix + ' ' }}</span><span class="record-name-main truncate">{{ name }}</span><span v-if="detail" class="record-name-part" data-record-name-detail>{{ ' · ' + detail }}</span></span>`
+  template: `<span class="record-name"><span v-if="prefix" class="record-name-part">{{ prefix + ' ' }}</span><span :id="cutId || null" class="record-name-main truncate" data-cut-text>{{ name }}</span><span v-if="detail" class="record-name-part" data-record-name-detail>{{ ' · ' + detail }}</span></span>`
 };
 
 /**

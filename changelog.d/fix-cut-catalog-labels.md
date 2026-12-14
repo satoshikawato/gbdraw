@@ -30,3 +30,7 @@
   four options (Labels outside / ticks inside, Labels inside / ticks outside, Ticks only, Labels only) instead of a
   list, so each option shows whole, wrapping at its words, in every interface language. The automatic value of a track
   slot that varies by record reads shorter in German, Spanish, French, Italian, Thai and Vietnamese.
+- Fixed: in the Web app's Linear settings, the Accession and Length / Coordinates visibility lists show their chosen
+  option whole in every interface language, moving under their name where the row cannot hold both. A Depth series'
+  Negative color shows Default or Custom whole, on a line of its own where needed. A Depth series' name and a record
+  name in the record rows that end with an ellipsis show whole in the tooltip on pointer and on keyboard focus.
