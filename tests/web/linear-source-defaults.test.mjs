@@ -313,18 +313,18 @@ test('the File card template takes its name fields from the one decision and one
   assert.match(uses[0], /v-if="linearFileCardRecord\(source\)"/);
   assert.match(uses[1], /v-if="!linearFileCardRecord\(source\)"/);
   // The record's fields exist once: in the component both places render.
-  for (const label of ["t('Definition for sequence {n}', { n: idx + 1 })", "t('Subtitle / title for sequence {n}', { n: idx + 1 })"]) {
+  for (const label of ["t('Organism / strain for sequence {n}', { n: idx + 1 })", "t('Subtitle / title for sequence {n}', { n: idx + 1 })"]) {
     assert.equal(lines.filter((line) => line.includes(label)).length, 1, label);
   }
   const template = html.slice(html.indexOf('id="linear-record-names-template"'));
-  assert.ok(template.indexOf("t('Definition for sequence {n}', { n: idx + 1 })") > 0, 'the fields live in the component template');
+  assert.ok(template.indexOf("t('Organism / strain for sequence {n}', { n: idx + 1 })") > 0, 'the fields live in the component template');
   assert.match(template.slice(0, template.indexOf('</script>')), /v-model="seq\.definition"[\s\S]*v-model="seq\.record_subtitle"/);
 });
 
 test('a blank record Definition placeholder previews the inherited definition Generate draws', async () => {
   const { readFileSync } = await import('node:fs');
   const html = readFileSync(new URL('../../gbdraw/web/index.html', import.meta.url), 'utf8');
-  const input = html.split('\n').find((line) => line.includes("t('Definition for sequence {n}', { n: idx + 1 })"));
+  const input = html.split('\n').find((line) => line.includes("t('Organism / strain for sequence {n}', { n: idx + 1 })"));
   assert.ok(input, 'record Definition input not found');
   // One rule: the placeholder uses the function that resolves the drawn text,
   // so File default, then the inferred definition, then the example text.
@@ -339,4 +339,30 @@ test('a blank record Definition placeholder previews the inherited definition Ge
   inferredOnly.file_definition = 'File default';
   assert.equal(resolveLinearRecordEffectiveDefinition(inferredOnly, source), 'File default');
   assert.equal(resolveLinearRecordEffectiveDefinition(createLinearSeq(), { records: [] }), '');
+});
+
+// OV-4403 (WCAG 2.5.3 label in name): each record-name field of a Linear record card, the File card's names for all
+// its records and the record's LOSAT Gencode is named with the caption it shows, so a user who reads "Organism / strain"
+// can say it to reach the field; the card's Record options button, which shows the record's name when its File has
+// several records, is named with that name.
+test('each Linear record name field is named with the caption it shows (OV-4403)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const page = readFileSync(new URL('../../gbdraw/web/index.html', import.meta.url), 'utf8');
+  const names = page.slice(page.indexOf('id="linear-record-names-template"'));
+  const fields = [
+    // The record's own names (their template): the caption sits on the line above, before its timing note.
+    [names.slice(0, names.indexOf('</script>')), /<span>\{\{ t\('([^']+)'\) \}\} <setting-note [^>]*><\/setting-note><\/span>[\s\S]*?<input type="text" v-model="seq\.\w+" :aria-label="t\('([^']+)'/g],
+    // The File card's names for all its records.
+    [page, /<label class="text-\[9px\] font-semibold text-slate-500 block mb-0\.5">\{\{ t\('([^']+)'\) \}\}<\/label>\s*<input\s[^>]*?:aria-label="t\('([^']+)'/g],
+    // The record's LOSAT Gencode.
+    [page, /<div class="linear-primary-label mb-1">\{\{ t\('([^']+)'\) \}\}<\/div>\s*<input [^>]*?data-linear-gencode-input[^>]*?:aria-label="t\('([^']+)'/g]
+  ];
+  const pairs = fields.flatMap(([text, field]) => [...text.matchAll(field)].map(([, label, name]) => [label, name]));
+  assert.deepEqual(pairs.map(([label]) => label), ['Organism / strain', 'Subtitle / title', 'Organism / strain', 'Subtitle / title', 'LOSAT Gencode']);
+  for (const [label, name] of pairs) assert.ok(name.toLowerCase().startsWith(label.toLowerCase()), `${name} starts with ${label}`);
+  const options = page.match(/<summary role="button" :aria-label="([^"]+)" class="linear-secondary-summary"[^>]*>\s*<i [^>]*><\/i>\s*<record-name v-if="([^"]+)" v-bind="linearComparisonRecordName\(seq\.uid\)"><\/record-name>\s*<span v-else>\{\{ t\('([^']+)'\) \}\}<\/span>/);
+  assert.ok(options, 'the Record options button shows the record name or its caption');
+  const [, name, shownWhen, caption] = options;
+  assert.equal(name, `${shownWhen} ? t('{record}: record options for sequence {n}', { record: linearComparisonRecordLabel(seq.uid), n: idx + 1 }) : t('${caption} for sequence {n}', { n: idx + 1 })`,
+    'the name starts with the record name the button shows (linearComparisonRecordLabel, the text <record-name> shows) or with its caption');
 });

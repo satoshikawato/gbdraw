@@ -377,7 +377,7 @@ test('an OFF card keeps its Definition through Save and Load; Delete settings cl
   await expect.poll(() => linearState(page)).toHaveLength(2);
   await openRecords(page);
   await (await drawCheckbox(page, 'D2')).uncheck();
-  const definition = (await cardOf(page, 'D2')).getByLabel('Definition for sequence 2', { exact: true });
+  const definition = (await cardOf(page, 'D2')).getByLabel('Organism / strain for sequence 2', { exact: true });
   await definition.fill('Kept while OFF');
   const saved = await saveSession(page, 'off-definition');
 

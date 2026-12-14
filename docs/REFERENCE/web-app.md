@@ -1184,7 +1184,7 @@ not disable comparison work or discard its values.
 
 TLOSATX translates each sequence with its selected genetic code. In Linear
 mode, each card's **Gencode (this entry)** control, with accessible name
-**TLOSATX gencode for sequence N**, supplies the code for that endpoint. In
+**LOSAT Gencode for sequence N**, supplies the code for that endpoint. In
 Circular mode, **Reference gencode** applies to the displayed subject. Each
 comparison row's **Comparison gencode** control applies to that comparison
 sequence, which the search passes as its query.

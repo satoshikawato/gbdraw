@@ -32,7 +32,11 @@ for (const mode of ['circular', 'linear']) {
     await upload.setInputFiles({ name: 'same.gbk', mimeType: 'text/plain', buffer: Buffer.from(genbank('circular') + genbank('linear')) });
     if (mode === 'linear') {
       await page.getByRole('button', { name: 'Records for file 1', exact: true }).click();
-      await page.getByRole('button', { name: 'Record options for sequence 1', exact: true }).click();
+      // A File of two records: the button shows the record's name, and its name starts with that name (OV-4403).
+      const options = page.getByRole('button', { name: /: record options for sequence 1$/ });
+      const shown = (await options.locator('.record-name').innerText()).trim();
+      await expect(options).toHaveAccessibleName(`${shown}: record options for sequence 1`);
+      await options.click();
       const selector = page.getByRole('combobox', { name: 'Record selector for sequence 1', exact: true });
       await expect(selector).toBeEnabled();
       await selector.selectOption('#1');
@@ -326,7 +330,7 @@ for (const mode of ['circular', 'linear']) {
       for (const row of await circularRows.all()) await expect(row).not.toBeChecked();
     } else {
       await expect.poll(() => page.evaluate(() => window.__GBDRAW_APP__.linearSeqs.length), { timeout: 180000 }).toBe(2);
-      await expect(page.getByLabel('Default definition for file 1', { exact: true })).toBeVisible();
+      await expect(page.getByLabel('Organism / strain for file 1', { exact: true })).toBeVisible();
     }
     await generateAndWaitForResult(page);
     const drawn = await drawnText(page);

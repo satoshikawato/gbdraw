@@ -475,7 +475,7 @@ test('a path that leads to a setting docks its section when the rail is alone', 
   const box = await definition.boundingBox();
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await page.getByRole('button', { name: 'Show in settings', exact: true }).click();
-  const field = page.getByLabel('Definition for sequence 1', { exact: true });
+  const field = page.getByLabel('Organism / strain for sequence 1', { exact: true });
   await expect(field).toBeFocused();
   expect(await paneState(page)).toMatchObject({ docked: 'input-genomes', marked: ['Go to Input Genomes'] });
   expect(await inView(field), 'the field is inside the panel').toBe(true);
