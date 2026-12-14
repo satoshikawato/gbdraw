@@ -85,7 +85,9 @@ const editorOf = ({ clicked = null } = {}) => {
     getLegendRowRules: (_drawing, key) => legendRowRules(key, legendRows()),
     otherLegendRowType: () => null,
     getFeatureQualifier: (feature) => ({ qual: 'hash', val: feature.svg_id }),
-    findFeaturesWithSameLegendItem: (feat, key) => featureList.value.filter((other) => other.svg_id !== feat.svg_id && other.legendCaption === key), findFeaturesWithSameDisplayedLabel: () => [], findFeaturesWithSameIndividualLabel: () => [],
+    // The port reads a key or the keys a merged row stands for (`legendRowKeys`), in their order.
+    findFeaturesWithSameLegendItem: (feat, rows) => (typeof rows === 'string' ? [rows] : rows).flatMap((key) => (
+      featureList.value.filter((other) => other.svg_id !== feat.svg_id && other.legendCaption === key))), findFeaturesWithSameDisplayedLabel: () => [], findFeaturesWithSameIndividualLabel: () => [],
     getDisplayedFeatureLabel: (feature) => feature.product, getIndividualFeatureLabel: (feature) => feature.product,
     groupColorRules: ruleOwner.groupColorRules, reviseColorRules: ruleOwner.reviseColorRules,
     findMatchingRegexRule: ruleOwner.findMatchingRegexRule, countFeaturesMatchingRule: ruleOwner.countFeaturesMatchingRule,

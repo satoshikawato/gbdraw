@@ -88,8 +88,9 @@ import { normalizeCaughtError, retryCanSucceed } from '../../utils/error-normali
  * @typedef {(feature: ColorFeature, label?: string | null) => ColorFeature[]} FindFeaturesWithSameIndividualLabelPort
  */
 /**
- * The other features drawn in the Legend row of key `caption` (default: the feature's row).
- * @typedef {(feature: ColorFeature, caption?: string | null) => ColorFeature[]} FindFeaturesWithSameLegendItemPort
+ * The other features drawn in the Legend rows of `rows`: a key, or the keys a merged Legend row stands for
+ * (`legendRowKeys`), read in one pass; default (or an empty key): the feature's row.
+ * @typedef {(feature: ColorFeature, rows?: string | readonly string[] | null) => ColorFeature[]} FindFeaturesWithSameLegendItemPort
  */
 /**
  * The first rule other than a `hash` rule that matches the feature, or null.
@@ -739,7 +740,7 @@ export const createFeatureColorActions = ({
 
     const matchingRule = findMatchingRegexRule(feat);
     const ruleMatchCount = matchingRule ? countFeaturesMatchingRule(matchingRule) : 0;
-    const siblings = ofLegendRow(getCurrentSvg(), legendName, findFeaturesWithSameLegendItem.bind(null, feat));
+    const siblings = findFeaturesWithSameLegendItem(feat, legendRowKeys(getCurrentSvg(), legendName));
     const siblingCount = siblings.length;
     const displayLabel = normalizeCaption(getDisplayedFeatureLabel(feat));
     const displayLabelSiblings = displayLabel ? findFeaturesWithSameDisplayedLabel(feat, displayLabel) : [];
@@ -951,12 +952,23 @@ export const createFeatureColorActions = ({
     return resolveColorToHex(fallbackColor) || fallbackColor;
   };
 
-  /** @param {unknown} caption */
-  const getFeaturesForLegendCaption = (caption) => {
-    const normalizedCaption = normalizeCaption(caption);
-    if (!normalizedCaption) return [];
+  // The features drawn in the Legend rows of `rows` (a key, or the keys a merged Legend row stands for,
+  // `legendRowKeys`, D-35), in the order of `rows`, in one pass over the features (OV-193).
+  /** @param {string | readonly string[]} rows */
+  const getFeaturesForLegendCaption = (rows) => {
+    /** @type {Map<string, ColorFeature[]>} */
+    const byRow = new Map();
+    for (const key of typeof rows === 'string' ? [rows] : rows) {
+      const target = normalizeCaptionKey(key);
+      if (target && !byRow.has(target)) byRow.set(target, []);
+    }
+    if (byRow.size === 0) return [];
     const captionOf = effectiveLegendCaptions();
-    return /** @type {ColorFeature[]} */ (extractedFeatures.value).filter((feat) => captionsMatch(captionOf(feat), normalizedCaption));
+    for (const feat of /** @type {ColorFeature[]} */ (extractedFeatures.value)) {
+      const row = byRow.get(normalizeCaptionKey(captionOf(feat)));
+      if (row) row.push(feat);
+    }
+    return [...byRow.values()].flat();
   };
 
   // Whether a rename takes every feature of the row of `sourceKey` (also a
@@ -966,7 +978,7 @@ export const createFeatureColorActions = ({
   const takesWholeRow = (sourceKey, features) => {
     const selected = new Set(features.map(feature => feature.svg_id));
     // A feature of no row (D-26, key '') takes no row: it splits off into a row of its own.
-    return Boolean(sourceKey) && ofLegendRow(getCurrentSvg(), sourceKey, getFeaturesForLegendCaption).every(feature => selected.has(feature.svg_id));
+    return Boolean(sourceKey) && getFeaturesForLegendCaption(legendRowKeys(getCurrentSvg(), sourceKey)).every(feature => selected.has(feature.svg_id));
   };
 
   // The rename of a Legend row without rules, or of a type's palette row
@@ -1114,7 +1126,7 @@ export const createFeatureColorActions = ({
 
     let features = Array.isArray(request.features) ? request.features.filter(Boolean) : [];
     if (!request.sourceScope) {
-      const availableFeatures = request.source === 'popup' ? ofLegendRow(getCurrentSvg(), request.sourceKey, getFeaturesForLegendCaption) : features;
+      const availableFeatures = request.source === 'popup' ? getFeaturesForLegendCaption(legendRowKeys(getCurrentSvg(), request.sourceKey)) : features;
       const siblingCount = Math.max(0, availableFeatures.length - 1);
       if (request.source === 'popup' && siblingCount > 0) {
         openLegendRenameScopeDialog(
@@ -1135,7 +1147,7 @@ export const createFeatureColorActions = ({
     if (request.sourceScope === 'single') {
       features = request.feat ? [request.feat] : [];
     } else if (request.sourceScope === 'group') {
-      features = features.length > 0 ? features : ofLegendRow(getCurrentSvg(), request.sourceKey, getFeaturesForLegendCaption);
+      features = features.length > 0 ? features : getFeaturesForLegendCaption(legendRowKeys(getCurrentSvg(), request.sourceKey));
     } else {
       features = [];
     }
@@ -1592,7 +1604,7 @@ export const createFeatureColorActions = ({
       sourceKey: key,
       newCaption: requestedCaption,
       currentColor: resolveColorToHex(shownColor) || shownColor || '#cccccc',
-      features: otherLegendRowType(key) === null ? ofLegendRow(getCurrentSvg(), key, getFeaturesForLegendCaption) : []
+      features: otherLegendRowType(key) === null ? getFeaturesForLegendCaption(legendRowKeys(getCurrentSvg(), key)) : []
     });
   };
 
@@ -1624,8 +1636,8 @@ export const createFeatureColorActions = ({
         showClickedFeatureColor(feat, color);
       } else {
         // The rows the Legend row stands for (D-35), so it stays one row.
-        const siblings = ofLegendRow(getCurrentSvg(), /** @type {PythonLegendKey} */ (targetLegendName),
-          findFeaturesWithSameLegendItem.bind(null, feat));
+        const siblings = findFeaturesWithSameLegendItem(feat,
+          legendRowKeys(getCurrentSvg(), /** @type {PythonLegendKey} */ (targetLegendName)));
         await applyColorToFeatureGroup(drawing, [feat, ...siblings], legendRowName(targetLegendName), color);
       }
     } else if (choice === 'displayLabel') {
@@ -2004,8 +2016,8 @@ export const createFeatureColorActions = ({
     } else if (choice === 'caption') {
       // An open dialog holds the feature's row (a key) or a typed name (`openFeatureStyleScopeDialog`),
       // read as a key as the fill choice reads it.
-      targetFeatures = [feat, ...ofLegendRow(getCurrentSvg(), /** @type {PythonLegendKey} */ (legendName),
-        findFeaturesWithSameLegendItem.bind(null, feat))];
+      targetFeatures = [feat, ...findFeaturesWithSameLegendItem(feat,
+        legendRowKeys(getCurrentSvg(), /** @type {PythonLegendKey} */ (legendName)))];
       legendCaption = normalizeCaption(legendName);
     } else if (choice === 'displayLabel') {
       targetFeatures = [feat, ...findFeaturesWithSameDisplayedLabel(feat, displayLabel)];

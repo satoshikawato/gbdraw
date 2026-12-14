@@ -1305,15 +1305,26 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
     return count;
   };
 
-  /** @param {ColorFeature} currentFeat @param {string | null} [caption] */
-  const findFeaturesWithSameLegendItem = (currentFeat, caption = null) => {
+  // The other features drawn in the Legend rows of `rows` (a key, or the keys a merged Legend row stands for,
+  // `legendRowKeys`, D-35), in the order of `rows`; an empty key is the feature's own row. One pass over the
+  // features for all the rows (OV-193: a merged row of K rule rows over K features is read in O(K)).
+  /** @param {ColorFeature} currentFeat @param {string | readonly string[] | null} [rows] */
+  const findFeaturesWithSameLegendItem = (currentFeat, rows = null) => {
     const captionOf = effectiveLegendCaptions();
-    const targetCaption = normalizeCaption(caption || captionOf(currentFeat));
-    if (!targetCaption) return [];
-    return /** @type {ColorFeature[]} */ (extractedFeatures.value).filter((f) => {
-      if (f.svg_id === currentFeat.svg_id) return false;
-      return captionMatches(captionOf(f), targetCaption);
-    });
+    const listed = rows === null || typeof rows === 'string' ? [rows] : rows;
+    /** @type {Map<string, ColorFeature[]>} */
+    const byRow = new Map();
+    for (const key of listed) {
+      const target = normalizeCaptionKey(key || captionOf(currentFeat));
+      if (target && !byRow.has(target)) byRow.set(target, []);
+    }
+    if (byRow.size === 0) return [];
+    for (const f of /** @type {ColorFeature[]} */ (extractedFeatures.value)) {
+      if (f.svg_id === currentFeat.svg_id) continue;
+      const row = byRow.get(normalizeCaptionKey(captionOf(f)));
+      if (row) row.push(f);
+    }
+    return [...byRow.values()].flat();
   };
 
   /** @param {ColorFeature} currentFeat @param {string | null} [label] */
