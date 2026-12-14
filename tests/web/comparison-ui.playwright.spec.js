@@ -172,7 +172,7 @@ test('Phase 1 keeps secondary controls quiet until they are useful', { tag: '@pr
   await expect(page.locator('[data-linear-source-depth]').first().locator(':scope > summary'))
     .toHaveText('No depth track attached');
   // A fresh File card has one row, so the record's own name fields are on it.
-  const definition = page.getByLabel('Definition for sequence 1', { exact: true });
+  const definition = page.getByLabel('Organism / strain for sequence 1', { exact: true });
   await expect(definition).toBeVisible();
   await expect(definition).toHaveAttribute('placeholder', 'e.g., Escherichia coli O157:H7 Sakai');
 
@@ -738,7 +738,7 @@ test('LOSAT and LOSATP modes own their controls and mixed plans require explicit
   const controlCounts = async () => ({
     blastnTask: await page.getByRole('combobox', { name: 'LOSATN task' }).count(),
     gencode: await page.locator(
-      'input[aria-label^="TLOSATX gencode for sequence"]'
+      'input[aria-label^="LOSAT Gencode for sequence"]'
     ).count(),
     pairwiseHits: await page.getByRole('spinbutton', {
       name: 'Pairwise display max hits per protein'
@@ -785,7 +785,7 @@ test('LOSAT and LOSATP modes own their controls and mixed plans require explicit
   await page.keyboard.press('Enter');
   await expect(recordOptions).toHaveAttribute('open', '');
   await expect(page.getByRole('spinbutton', {
-    name: 'TLOSATX gencode for sequence 1'
+    name: 'LOSAT Gencode for sequence 1'
   })).toBeVisible();
   await page.keyboard.press('Space');
   await expect(recordOptions).not.toHaveAttribute('open', '');
@@ -1301,7 +1301,7 @@ test('cleared number fields stay blank through Undo, Redo, Save and Load', async
   });
   const options = page.locator(`details[data-linear-record-options="${cardUid}"]`);
   const mark = options.locator(':scope > summary');
-  const gencode = page.getByRole('spinbutton', { name: 'TLOSATX gencode for sequence 2', exact: true });
+  const gencode = page.getByRole('spinbutton', { name: 'LOSAT Gencode for sequence 2', exact: true });
   const tick = page.locator('[data-linear-depth-settings]').getByRole('spinbutton', { name: 'Depth large tick', exact: true });
   const legendFont = page.getByRole('spinbutton', { name: 'Legend font size', exact: true });
   const fields = [gencode, tick, legendFont];
@@ -1329,7 +1329,7 @@ test('cleared number fields stay blank through Undo, Redo, Save and Load', async
   await expect.poll(shown).toEqual(['', '', '']);
   await expect(mark).toContainText('Gencode required');
   // Undo of a later edit of the other card installs the cards as they were: the cleared gencode stays blank.
-  await type(page.getByRole('spinbutton', { name: 'TLOSATX gencode for sequence 1', exact: true }), '4');
+  await type(page.getByRole('spinbutton', { name: 'LOSAT Gencode for sequence 1', exact: true }), '4');
   await undo();
   await expect.poll(() => page.evaluate(() => window.__GBDRAW_APP__.linearSeqs[0].losat_gencode)).toBe(1);
   await gencode.scrollIntoViewIfNeeded();
@@ -1515,7 +1515,7 @@ test('a TLOSATX genetic code LOSAT does not read is marked on its card, and Show
   });
   const options = page.locator(`details[data-linear-record-options="${cardUid}"]`);
   const mark = options.locator(':scope > summary');
-  const gencode = page.getByRole('spinbutton', { name: 'TLOSATX gencode for sequence 2', exact: true });
+  const gencode = page.getByRole('spinbutton', { name: 'LOSAT Gencode for sequence 2', exact: true });
   await options.evaluate((details) => { details.open = true; });
   await gencode.fill('7');
   await expect(gencode).toHaveAttribute('aria-invalid', 'true');

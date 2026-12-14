@@ -128,7 +128,7 @@
       "replay": [
         {
           "type": "fill",
-          "selector": "input[aria-label=\"Definition for sequence 1\"]",
+          "selector": "input[aria-label=\"Organism / strain for sequence 1\"]",
           "value": "<i>Streptomyces lividus</i> CBS 844.73"
         },
         {
@@ -187,7 +187,7 @@
             ],
             "visibleControls": [
               {
-                "selector": "input[aria-label='Definition for sequence 1']",
+                "selector": "input[aria-label='Organism / strain for sequence 1']",
                 "value": "<i>Streptomyces lividus</i> CBS 844.73"
               },
               {
@@ -240,7 +240,7 @@
       "replay": [
         {
           "type": "fill",
-          "selector": "input[aria-label=\"Definition for sequence 2\"]",
+          "selector": "input[aria-label=\"Organism / strain for sequence 2\"]",
           "value": "<i>Streptomyces fradiae</i> ATCC 10745"
         },
         {
@@ -250,7 +250,7 @@
         },
         {
           "type": "fill",
-          "selector": "input[aria-label=\"Definition for sequence 3\"]",
+          "selector": "input[aria-label=\"Organism / strain for sequence 3\"]",
           "value": "<i>Streptomyces fradiae</i> MCIMB 8233"
         },
         {
@@ -260,7 +260,7 @@
         },
         {
           "type": "fill",
-          "selector": "input[aria-label=\"Definition for sequence 4\"]",
+          "selector": "input[aria-label=\"Organism / strain for sequence 4\"]",
           "value": "<i>Streptomyces rimosus</i> subsp. <i>paromomycinus</i> NRRL 2455"
         },
         {
@@ -270,7 +270,7 @@
         },
         {
           "type": "fill",
-          "selector": "input[aria-label=\"Definition for sequence 5\"]",
+          "selector": "input[aria-label=\"Organism / strain for sequence 5\"]",
           "value": "<i>Streptomyces ribosidificus</i> ATCC 21294"
         },
         {
@@ -331,7 +331,7 @@
             ],
             "visibleControls": [
               {
-                "selector": "input[aria-label='Definition for sequence 5']",
+                "selector": "input[aria-label='Organism / strain for sequence 5']",
                 "value": "<i>Streptomyces ribosidificus</i> ATCC 21294"
               },
               {

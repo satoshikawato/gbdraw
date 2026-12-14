@@ -258,7 +258,7 @@ run('record-names circular: a record label change is live and equals a Generate'
 run('record-names linear: a record name edited after Session Load is live and equals a Generate', BGC, async (page) => {
   const card = page.locator('[data-linear-source-card]').first();
   await expect(noteOf(card.locator('[data-setting="record-names"]'))).toHaveCount(0);
-  const input = page.locator('input[aria-label="Definition for sequence 1"]');
+  const input = page.locator('input[aria-label="Organism / strain for sequence 1"]');
   await expectLiveUnit(page, 'Linear record name', () => commitValue(input, 'G2 record name'),
     (request) => JSON.stringify(request.records).includes('G2 record name'));
 });
@@ -308,6 +308,6 @@ run('record-names waits: a record name in a card whose File was replaced keeps t
   await settleLive(page);
   await expect(noteOf(card.locator('[data-setting="record-names"]'))).toHaveAttribute('aria-label', 'Applies on Generate');
   const before = await facts(page);
-  await commitValue(page.locator('input[aria-label="Definition for sequence 1"]'), 'G2 replaced name');
+  await commitValue(page.locator('input[aria-label="Organism / strain for sequence 1"]'), 'G2 replaced name');
   await expectWaits(page, before);
 });

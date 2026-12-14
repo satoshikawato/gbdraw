@@ -168,8 +168,10 @@
     .app-notice > i { @apply mt-0.5 shrink-0 text-sm; }
     .app-notice.is-info { @apply border-blue-200 bg-blue-50 text-blue-900; }
     .app-notice.is-warning { @apply border-amber-200 bg-amber-50 text-amber-900; }
-    /* A choice dialog shows one primary option; the others share one secondary style. */
-    .choice-option { @apply flex w-full items-start gap-2 rounded-lg border px-4 py-2 text-start text-sm font-bold transition-colors; color: var(--ui-text-2); background-color: var(--ui-surface); border-color: var(--ui-line-strong); }
+    /* A choice dialog shows one primary option; the others share one secondary style. An option's label and detail
+       may carry a user's name (a file, an annotation set): a word longer than the button breaks instead of
+       overflowing it, and a word that fits its line stays whole. */
+    .choice-option { @apply flex w-full items-start gap-2 rounded-lg border px-4 py-2 text-start text-sm font-bold transition-colors; overflow-wrap: anywhere; color: var(--ui-text-2); background-color: var(--ui-surface); border-color: var(--ui-line-strong); }
     .choice-option:hover { @apply bg-slate-50; }
     .choice-option > i { @apply mt-0.5 shrink-0 text-lg; }
     .choice-option.is-primary { @apply border-transparent text-white hover:bg-blue-700; background-color: var(--ui-accent); }

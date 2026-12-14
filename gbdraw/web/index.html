@@ -235,8 +235,9 @@
         /* Japanese UI text: as in Korean, a line breaks between phrases, never inside a word, in every element (names, hints,
            paragraphs, the footer): 適用, not 適 / 用 (OV-1518); クオリファイアの / ない, not クオ / リファイア (OV-2448).
            A phrase wider than its box still breaks rather than overflow. Browsers without phrase breaking keep
-           the normal Japanese breaks. The rail names keep their own breaks, never inside a word (css/tailwind.input.css), and an
-           element that asks for break-all (a file name) keeps it. */
+           the normal Japanese breaks. The rail names keep their own breaks, never inside a word (css/tailwind.input.css). A
+           user's name (a file, a record) breaks inside a word only when the word is wider than its line ([overflow-wrap:anywhere],
+           OV-4417); a sequence, an ID or a setting path that asks for break-all keeps it. */
         :root:lang(ja) body { word-break: auto-phrase; overflow-wrap: break-word; }
         /* Japanese and Chinese hints, paragraphs and field labels: a wrapped text does not end on a line of one
            or two characters (…してくださ / い。, 比 / 较。), where the browser can move a few onto it (OV-1524).
@@ -3231,7 +3232,7 @@
                                         type="text"
                                         v-committed-value="getLinearSourceDefaultDefinition(source)"
                                         @input="setLinearSourceDefaultDefinition(source, $event.target.value)"
-                                        :aria-label="t('Default definition for file {n}', { n: sourceIndex + 1 })"
+                                        :aria-label="t('Organism / strain for file {n}', { n: sourceIndex + 1 })"
                                         :placeholder="t('e.g., {example}', { example: 'Escherichia coli O157:H7 Sakai' })"
                                         class="form-input px-1 py-0.5 text-xs"
                                         :disabled="!semanticMutationAvailable"
@@ -3244,7 +3245,7 @@
                                         type="text"
                                         v-committed-value="getLinearSourceDefaultSubtitle(source)"
                                         @input="setLinearSourceDefaultSubtitle(source, $event.target.value)"
-                                        :aria-label="t('Default subtitle for file {n}', { n: sourceIndex + 1 })"
+                                        :aria-label="t('Subtitle / title for file {n}', { n: sourceIndex + 1 })"
                                         :placeholder="t('e.g., Complete genome')"
                                         class="form-input px-1 py-0.5 text-xs"
                                         :disabled="!semanticMutationAvailable"
@@ -3341,7 +3342,7 @@
                                     :aria-label="t('Linear sequence {n}', { n: idx + 1 })"
                                 >
                             <details class="mt-2 min-w-0 rounded border border-slate-200 bg-white/70 p-2" :data-linear-record-options="seq.uid">
-                                <summary role="button" :aria-label="t('Record options for sequence {n}', { n: idx + 1 })" class="linear-secondary-summary" :class="{ 'opacity-60': !recordSelection.isDrawn('linear', seq.uid) }">
+                                <summary role="button" :aria-label="source.records.length > 1 ? t('{record}: record options for sequence {n}', { record: linearComparisonRecordLabel(seq.uid), n: idx + 1 }) : t('Record options for sequence {n}', { n: idx + 1 })" class="linear-secondary-summary" :class="{ 'opacity-60': !recordSelection.isDrawn('linear', seq.uid) }">
                                     <i class="ph ph-sliders-horizontal" aria-hidden="true"></i>
                                     <record-name v-if="source.records.length > 1" v-bind="linearComparisonRecordName(seq.uid)"></record-name>
                                     <span v-else>{{ t('Record options') }}</span>
@@ -3508,7 +3509,7 @@
                             </div>
                             <div v-if="hasActiveLinearLosatIntent && losatProgram === 'tblastx'" class="mt-2 pt-2 border-t border-slate-200 border-dashed">
                                 <div class="linear-primary-label mb-1">{{ t('LOSAT Gencode') }}</div>
-                                <input type="number" v-model.number="seq.losat_gencode" v-blank-null :data-linear-gencode-input="seq.uid" :aria-invalid="linearRecordGencodeProblem(seq) === 'unread' ? 'true' : undefined" :aria-describedby="linearRecordGencodeProblem(seq) ? `linear-record-gencode-${seq.uid}` : undefined" :aria-label="t('TLOSATX gencode for sequence {n}', { n: idx + 1 })" :placeholder="t('Gencode (this entry)')" class="form-input px-1 py-0.5 text-xs" :disabled="!semanticMutationAvailable">
+                                <input type="number" v-model.number="seq.losat_gencode" v-blank-null :data-linear-gencode-input="seq.uid" :aria-invalid="linearRecordGencodeProblem(seq) === 'unread' ? 'true' : undefined" :aria-describedby="linearRecordGencodeProblem(seq) ? `linear-record-gencode-${seq.uid}` : undefined" :aria-label="t('LOSAT Gencode for sequence {n}', { n: idx + 1 })" :placeholder="t('Gencode (this entry)')" class="form-input px-1 py-0.5 text-xs" :disabled="!semanticMutationAvailable">
                             </div>
                                 </div>
                             </details>
@@ -6943,7 +6944,7 @@
 
                             <div>
                                 <strong class="block mb-1 text-slate-700 flex items-center gap-1"><i class="ph ph-quotes" aria-hidden="true"></i> {{ t('How to cite') }}</strong>
-                                <div dir="ltr" class="bg-white p-2 rounded border border-slate-200 font-mono text-[10px] select-all text-slate-500 break-all">
+                                <div dir="ltr" class="bg-white p-2 rounded border border-slate-200 font-mono text-[10px] select-all text-slate-500 [overflow-wrap:anywhere]">
                                     Kawato, S. (2026). gbdraw: a genome diagram generator for microbes and organelles. bioRxiv. https://doi.org/10.64898/2026.04.07.716863
                                 </div>
                                 <p class="mt-1.5 text-[11px] flex items-center gap-1">
@@ -7553,7 +7554,7 @@
                             <div class="min-w-0 flex-1">
                                 <div id="cut-feature-popup-title" dir="auto" tabindex="-1" data-dialog-initial-focus class="text-base font-bold text-slate-700 truncate" data-cut-text data-feature-popup-title>{{ clickedFeatureHeading.title }}</div>
                                 <div v-if="clickedFeatureHeading.product" class="text-sm text-slate-600 break-words" data-feature-popup-product>{{ clickedFeatureHeading.product }}</div>
-                                <div class="text-xs text-slate-500 mt-0.5 break-all" data-feature-popup-summary>{{ clickedFeatureSummary }}</div>
+                                <div class="text-xs text-slate-500 mt-0.5 [overflow-wrap:anywhere]" data-feature-popup-summary>{{ clickedFeatureSummary }}</div>
                             </div>
                             <button @click="closeFeaturePopup" class="text-slate-500 hover:text-slate-600 ms-auto text-xl shrink-0" :aria-label="t('Close feature popup')" aria-describedby="cut-feature-popup-title">
                                 <i class="ph ph-x" aria-hidden="true"></i>
@@ -8087,8 +8088,8 @@
                             <div v-if="previewItemView && previewItemView.kind === 'region'" class="min-w-0 flex-1">
                                 <div id="cut-match-popup-title" dir="auto" class="text-base font-bold text-slate-700 truncate" data-cut-text data-match-popup-title>{{ previewItemView.title }}</div>
                                 <div class="text-sm text-slate-600 break-words" data-preview-item-subtitle>{{ previewItemView.subtitle }}</div>
-                                <div class="text-xs text-slate-500 mt-0.5 break-all" data-region-span>{{ previewItemView.span }}</div>
-                                <div v-if="regionPopup" class="text-xs text-slate-500 break-all" data-region-feature-count>{{ regionPopup.featureText }}</div>
+                                <div class="text-xs text-slate-500 mt-0.5 [overflow-wrap:anywhere]" data-region-span>{{ previewItemView.span }}</div>
+                                <div v-if="regionPopup" class="text-xs text-slate-500 [overflow-wrap:anywhere]" data-region-feature-count>{{ regionPopup.featureText }}</div>
                             </div>
                             <div v-else-if="previewItemView" class="min-w-0">
                                 <div dir="auto" class="text-base font-bold text-slate-700 break-words" data-match-popup-title>{{ previewItemView.title }}</div>
@@ -9859,7 +9860,7 @@
         </div>
         <div
             v-if="linearSourceRemovalDialog.open"
-            class="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/45 p-4"
+            class="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-slate-950/45 p-4"
             data-linear-source-removal-overlay
             @keydown.esc.prevent.stop="cancelLinearSourceRemoval"
             @keydown.tab="trapDialogFocus"
@@ -9870,9 +9871,9 @@
                 aria-labelledby="linear-source-removal-title"
                 aria-describedby="linear-source-removal-description"
                 data-linear-source-removal-dialog
-                class="w-full max-w-md rounded-xl border border-slate-200 bg-white p-4 shadow-2xl"
+                class="my-auto w-full max-w-md rounded-xl border border-slate-200 bg-white p-4 shadow-2xl"
             >
-                <h2 id="linear-source-removal-title" class="break-all text-base font-bold text-slate-800">{{ t('Remove {name}?', { name: linearSourceRemovalTargetName }) }}</h2>
+                <h2 id="linear-source-removal-title" class="[overflow-wrap:anywhere] text-base font-bold text-slate-800">{{ t('Remove {name}?', { name: linearSourceRemovalTargetName }) }}</h2>
                 <p id="linear-source-removal-description" class="mt-2 text-sm leading-relaxed text-slate-600">
                     {{ tn(linearSourceRemovalTarget?.records?.length || 0, 'It contains {count} record.', 'It contains {count} records.') }}
                     <span v-if="linearSourceRemovalTarget?.records?.some((record) => hasLinearDepthFiles(record.sequence))" data-setting="depth-sources"><setting-note setting="depth-sources"></setting-note></span>
@@ -9908,7 +9909,7 @@
              data-circular-source-removal-dialog
              @cancel="circularFileCards.cancelRemoval()" @keydown.tab="trapDialogFocus"
              class="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/45 p-4">
-            <h2 id="circular-source-removal-title" class="break-all text-base font-bold text-slate-800">{{ t('Remove {name}?', { name: circularFileCards.removalName.value }) }}</h2>
+            <h2 id="circular-source-removal-title" class="[overflow-wrap:anywhere] text-base font-bold text-slate-800">{{ t('Remove {name}?', { name: circularFileCards.removalName.value }) }}</h2>
             <p id="circular-source-removal-description" class="mt-2 text-sm leading-relaxed text-slate-600">
                 <template v-if="!circularFileCards.removalTarget.value">{{ t('This File is no longer available. Cancel and try again.') }}</template>
                 <template v-else-if="circularFileCards.removalTarget.value.records.length">{{ tn(circularFileCards.removalTarget.value.records.length, 'It contains {count} record.', 'It contains {count} records.') }}</template>
@@ -10007,7 +10008,7 @@
              class="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/45 p-4">
             <h2 id="record-list-title" class="text-base font-bold text-slate-800">{{ t('Choose records') }}</h2>
             <p id="record-list-description" class="mt-1 text-sm leading-relaxed text-slate-600">
-                <i18n-text :text="t('{file} · {records}')"><template #file><strong class="break-all text-slate-800">{{ recordSelection.recordListView.value.name }}</strong></template><template #records><span data-record-list-count>{{ tn(recordSelection.recordListView.value.total, '{drawn} of {count} record drawn', '{drawn} of {count} records drawn', { drawn: recordSelection.recordListView.value.drawn }) }}</span></template></i18n-text> <span data-setting="inputs"><setting-note setting="inputs"></setting-note></span>
+                <i18n-text :text="t('{file} · {records}')"><template #file><strong class="[overflow-wrap:anywhere] text-slate-800">{{ recordSelection.recordListView.value.name }}</strong></template><template #records><span data-record-list-count>{{ tn(recordSelection.recordListView.value.total, '{drawn} of {count} record drawn', '{drawn} of {count} records drawn', { drawn: recordSelection.recordListView.value.drawn }) }}</span></template></i18n-text> <span data-setting="inputs"><setting-note setting="inputs"></setting-note></span>
             </p>
             <div class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <label class="text-xs font-semibold text-slate-600">{{ t('Search record IDs') }}
@@ -10059,7 +10060,7 @@
              class="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/45 p-4">
             <h2 id="record-remove-file-title" class="text-base font-bold text-slate-800">{{ t('Remove the whole file?') }}</h2>
             <p id="record-remove-file-description" class="mt-2 text-sm leading-relaxed text-slate-600">
-                <i18n-text :text="t('{name}: every record of this file would be OFF. Remove the file instead?')"><template #name><strong class="break-all text-slate-800">{{ recordSelection.removeFileDialog.name }}</strong></template></i18n-text>
+                <i18n-text :text="t('{name}: every record of this file would be OFF. Remove the file instead?')"><template #name><strong class="[overflow-wrap:anywhere] text-slate-800">{{ recordSelection.removeFileDialog.name }}</strong></template></i18n-text>
             </p>
             <div class="mt-4 flex justify-end gap-2">
                 <button type="button" data-history-ignore @click="recordSelection.resolveRemoveFile('cancel')" class="btn btn-secondary btn-sm">{{ t('Cancel') }}</button>
@@ -10565,9 +10566,10 @@
 </div>
 
 <script type="text/x-template" id="choice-dialog-template">
-    <div v-dialog-focus data-modal-overlay @click.self="$emit('cancel')" @keydown.esc.prevent.stop="$emit('cancel')">
+    <!-- The overlay scrolls and the panel centres with auto margins: a short dialog stays centred, a taller one starts at the top (OV-4404). -->
+    <div v-dialog-focus data-modal-overlay class="overflow-y-auto" @click.self="$emit('cancel')" @keydown.esc.prevent.stop="$emit('cancel')">
         <div ref="panel" role="dialog" aria-modal="true" :aria-labelledby="labelledby" :aria-describedby="describedby" tabindex="-1"
-             :aria-busy="busy ? 'true' : null" class="bg-white rounded-xl shadow-2xl p-6 mx-4" :class="wide ? 'w-full max-w-4xl' : 'max-w-md'">
+             :aria-busy="busy ? 'true' : null" class="bg-white rounded-xl shadow-2xl p-6 mx-4 my-auto" :class="wide ? 'w-full max-w-4xl' : 'max-w-md'">
             <fieldset :disabled="busy" class="contents [&_button:disabled]:opacity-60 [&_button:disabled]:cursor-wait"><slot></slot></fieldset>
             <operation-error v-if="choiceError" compact :error="choiceError" class="mt-3"></operation-error>
             <p v-if="busy" role="status" class="mt-3 text-xs text-slate-500">{{ busyStatus || t('Applying an edit…') }}</p>
@@ -10657,7 +10659,7 @@
         <span v-if="!seq.definition && getLinearSourceDefaultDefinition(source)" class="shrink-0 whitespace-nowrap text-[9px] font-normal text-blue-600 bg-blue-50 px-1 rounded">{{ t('Using file default') }}</span>
         <button v-if="seq.definition && getLinearSourceDefaultDefinition(source)" type="button" @click="$emit('reset-definition', seq)" class="shrink-0 whitespace-nowrap text-[9px] font-normal text-slate-500 hover:text-slate-700" :disabled="disabled">{{ t('Reset to default') }}</button>
       </div>
-      <input type="text" v-model="seq.definition" :aria-label="t('Definition for sequence {n}', { n: idx + 1 })" :aria-describedby="`linear-definition-timing-${seq.uid}`" :placeholder="resolveLinearRecordEffectiveDefinition(seq, source) || t('e.g., {example}', { example: 'Escherichia coli O157:H7 Sakai' })" class="form-input px-1 py-0.5 text-xs" :disabled="disabled">
+      <input type="text" v-model="seq.definition" :aria-label="t('Organism / strain for sequence {n}', { n: idx + 1 })" :aria-describedby="`linear-definition-timing-${seq.uid}`" :placeholder="resolveLinearRecordEffectiveDefinition(seq, source) || t('e.g., {example}', { example: 'Escherichia coli O157:H7 Sakai' })" class="form-input px-1 py-0.5 text-xs" :disabled="disabled">
       <markup-preview :text="seq.definition || resolveLinearRecordEffectiveDefinition(seq, source)"></markup-preview>
     </div>
     <div data-setting="inputs">

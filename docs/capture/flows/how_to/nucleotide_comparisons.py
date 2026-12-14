@@ -480,7 +480,7 @@ def capture_gui_tlosatx(
             )
             record_options.click()
             gencode = page.get_by_label(
-                f"TLOSATX gencode for sequence {index}", exact=True
+                f"LOSAT Gencode for sequence {index}", exact=True
             )
             gencode.fill("1")
             expect(gencode).to_have_value("1")
