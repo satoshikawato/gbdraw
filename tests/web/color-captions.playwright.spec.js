@@ -462,10 +462,15 @@ test('a rule added over a feature with its own color asks, and Reset colors it i
     expect(reset.undoLabel).toBe('Add specific color rule');
     expect(reset.rules).toEqual([ND1_RULE]);
     expect(reset.result).toEqual(['#54bcf8']);
-    await expectLiveEqualsGenerate(page, { label: 'Reset of an own color for a new rule' });
+    // One Undo brings the own color back; Redo makes the Reset again. Generate adds a History step of its own,
+    // so the parity check runs last.
     await history(page, 'Undo');
     await expect.poll(async () => (await nd1State(page)).mounted).toEqual(['#ff0000']);
     expect((await nd1State(page)).rules).toEqual(own.rules);
+    await history(page, 'Redo');
+    await expect.poll(async () => (await nd1State(page)).mounted).toEqual(['#54bcf8']);
+    expect((await nd1State(page)).rules).toEqual([ND1_RULE]);
+    await expectLiveEqualsGenerate(page, { label: 'Reset of an own color for a new rule' });
     expect(page.externalRequests).toEqual([]);
   } finally {
     await page.context().close();
