@@ -228,8 +228,8 @@ def generate_circular_narrow_arrow_shaft_path_with_radii(
 
 def circular_feature_parts(feature_object: "FeatureObject", total_length: int) -> list[tuple[CircularCoordDict, bool]]:
     """The parts a Circular feature is drawn with (``circular_drawn_parts``), each with its ``is_last``, in drawing
-    order, as the path functions read them. The feature path and the leader anchor (``circular_feature_edge_radii_at``)
-    read these parts."""
+    order, as the path functions read them. The feature path and its outline (``circular_feature_edge_radii``), which the
+    leader anchor reads, read these parts."""
     parts: list[tuple[CircularCoordDict, bool]] = []
     for coord in circular_drawn_parts(feature_object, total_length):
         coord_dict: CircularCoordDict = {
@@ -324,9 +324,10 @@ def circular_feature_edge_radii(
     radii_px: tuple[float, float, float],
     shaft_width_ratio: float,
 ) -> CircularOutline:
-    """The outline of one feature in one lane (``circular_feature_edge_radii_at`` as a function of the position),
-    with the feature's drawn blocks, their glyphs and their outlines (``circular_block_edge_radii``) read once: for a
-    caller that reads many positions of the same feature."""
+    """The outline of one feature in one lane: at a position, the inner and outer radius it is drawn with, read on
+    the drawn block that holds the position, or the nearest one, so a leader that starts there starts on the
+    feature's ink, also beside an arrowhead that narrows toward its tip. The feature's drawn blocks, their glyphs and
+    their outlines (``circular_block_edge_radii``) are read once, for a caller that reads many positions."""
     blocks = [
         (
             int(coord_dict["coord_start"]),
@@ -358,22 +359,6 @@ def circular_feature_edge_radii(
         return best[1](position_bp)
 
     return CircularOutline(radii_at, tuple(step for _start, _span, outline in blocks for step in outline.steps_bp))
-
-
-def circular_feature_edge_radii_at(
-    feature_object: "FeatureObject",
-    position_bp: float,
-    total_length: int,
-    head_length_bp: float,
-    radii_px: tuple[float, float, float],
-    shaft_width_ratio: float,
-) -> tuple[float, float]:
-    """The inner and outer radius of the outline ``feature_object`` is drawn with at ``position_bp``, in its lane of
-    ``radii_px`` (inner, centre, outer): read on the drawn block that holds the position, or the nearest one. A
-    leader that starts there starts on the feature's ink, also beside an arrowhead that narrows toward its tip."""
-    return circular_feature_edge_radii(feature_object, total_length, head_length_bp, radii_px, shaft_width_ratio).radii_at(
-        position_bp
-    )
 
 
 def generate_circular_intron_path(
@@ -529,7 +514,6 @@ __all__ = [
     "CircularOutline",
     "circular_block_edge_radii",
     "circular_feature_edge_radii",
-    "circular_feature_edge_radii_at",
     "circular_feature_parts",
     "generate_circular_arrow_path",
     "generate_circular_arrow_path_with_radii",
