@@ -473,8 +473,16 @@ def test_the_downloaded_color_table_of_an_older_build_draws_numbered_names(tmp_p
     ]
     rows = legend_rows(result.output_paths[0])
     # The keys are the rules' selectors; the names and the numbering are what the older build drew.
-    assert rows[rule_key("CDS", "gene", "^COX1$")] == ("Complex IV", "Complex IV (1)", "#ffe700")
-    assert rows[rule_key("CDS", "gene", "^COX2$")] == ("Complex IV", "Complex IV (2)", "#1f77b4")
+    assert rows[rule_key("CDS", "gene", "^COX1$")] == (
+        "Complex IV",
+        "Complex IV (1)",
+        "#ffe700",
+    )
+    assert rows[rule_key("CDS", "gene", "^COX2$")] == (
+        "Complex IV",
+        "Complex IV (2)",
+        "#1f77b4",
+    )
     assert rows[rule_key("CDS", "gene", "^ND1$")] == ("Complex I", "Complex I", "#2ca02c")
 
 
@@ -495,7 +503,11 @@ def test_the_session_of_an_older_build_replays_with_numbered_names(tmp_path):
         "Complex IV",
         "Complex I",
     ]
-    assert rows[rule_key("CDS", "gene", "^COX1$")] == ("Complex IV", "Complex IV (1)", "#ffe700")
+    assert rows[rule_key("CDS", "gene", "^COX1$")] == (
+        "Complex IV",
+        "Complex IV (1)",
+        "#ffe700",
+    )
     assert rows[rule_key("CDS", "gene", "^COX2$")] == ("Complex IV", "Complex IV (2)", "#1f77b4")
     assert not any("[#" in text or "[#" in name for name, text, _ in rows.values())
 
@@ -547,8 +559,14 @@ def test_a_saved_session_is_read_without_the_color_ids_of_its_own_rules(form, tm
             "Complex I [#ffe700]",
         ]
         rows_drawn = legend_rows(result.output_paths[0])
-    assert rows_drawn[rule_key("CDS", "gene", "^COX1$")][:2] == ("Complex IV", "Complex IV (1)")
-    assert rows_drawn[rule_key("CDS", "gene", "^COX2$")][:2] == ("Complex IV", "Complex IV (2)")
+    assert rows_drawn[rule_key("CDS", "gene", "^COX1$")][:2] == (
+        "Complex IV",
+        "Complex IV (1)",
+    )
+    assert rows_drawn[rule_key("CDS", "gene", "^COX2$")][:2] == (
+        "Complex IV",
+        "Complex IV (2)",
+    )
     assert rows_drawn[rule_key("CDS", "gene", "^ND1$")][:2] == ("Complex I [#ffe700]", "Complex I [#ffe700]")
 
 
@@ -637,7 +655,11 @@ def test_a_feature_hash_rule_draws_its_feature_in_its_row_over_a_matching_captio
     )
     drawn = legend_rows(result.output_paths[0])
 
-    assert drawn[rule_key("CDS", "hash", get_feature_hash(edited, record.id))] == ("Edited", "Edited", "#00bb00")
+    assert drawn[rule_key("CDS", "hash", get_feature_hash(edited, record.id))] == (
+        "Edited",
+        "Edited",
+        "#00bb00",
+    )
     assert rule_key("CDS", "product", "ribosomal") not in drawn
     assert "Ribosomal" not in {name for name, _, _ in drawn.values()}
 
@@ -691,8 +713,14 @@ def test_a_palette_rule_for_every_type_draws_a_row_in_each_type_color():
                                                                  ("CDS", ("Ribosomal", "palette"))],
                                 {"rRNA": "#71ee7d", "CDS": "#54bcf8", "default": "#d3d3d3"})
     # One row per drawn type, each keyed by the rule's selector and its type (rule_row_id).
-    assert [(row.caption, row.fill, row.key) for row in rows.rows() if not isinstance(row, str)] == [
-        ("Ribosomal", "#71ee7d", 'rule:["*","",""]@rRNA'), ("Ribosomal", "#54bcf8", 'rule:["*","",""]@CDS')]
+    assert [
+        (row.caption, row.fill, row.key)
+        for row in rows.rows()
+        if not isinstance(row, str)
+    ] == [
+        ("Ribosomal", "#71ee7d", 'rule:["*","",""]@rRNA'),
+        ("Ribosomal", "#54bcf8", 'rule:["*","",""]@CDS'),
+    ]
 
 
 RESET_SESSION = SAVED_SESSION.with_name("HmmtDNA-reset-fill-color.v50-web0145.gbdraw-session.json.gz")

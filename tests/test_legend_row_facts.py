@@ -86,7 +86,9 @@ def _color_table(*rows: tuple[str, str, str, str, str]) -> ColorOptions:
 
 def _rule_key(feature_type: str, qualifier: str, pattern: str) -> str:
     """The Legend row id of a color rule for ``feature_type`` (``rule_row_id``): its selector, never its caption."""
-    return str(rule_row_id((feature_type, "", "#000000", qualifier, pattern), feature_type))
+    return str(
+        rule_row_id((feature_type, "", "#000000", qualifier, pattern), feature_type)
+    )
 
 
 def _hide(record_id: str, feature_type: str) -> pd.DataFrame:
@@ -508,7 +510,9 @@ def test_each_drawn_feature_is_in_a_row_generate_draws(case):
     drawn_rows = list(rows.rows())
     # A rule row by the index of its own rule and its id (rules of one caption and color are each a row here; the
     # Legend table merges rows of one drawn name and one swatch).
-    assert [row.rule if isinstance(row, LegendRuleRow) else row for row in drawn_rows] == case["rows"]
+    assert [
+        row.rule if isinstance(row, LegendRuleRow) else row for row in drawn_rows
+    ] == case["rows"]
     assert [row.key if isinstance(row, LegendRuleRow) else row for row in drawn_rows] == case["ids"]
     grouped = {row for row in (rows.row_of(*feature) for feature in drawn) if row is not None}
     assert grouped == {(row.caption, row.fill) if isinstance(row, LegendRuleRow) else row for row in drawn_rows}
@@ -576,11 +580,15 @@ def test_rows_of_one_name_and_swatch_are_one_row(case):
 
 
 RULE_ROW_IDS = json.loads(
-    (Path(__file__).parent / "fixtures" / "legend_generated_rows.json").read_text(encoding="utf-8")
+    (Path(__file__).parent / "fixtures" / "legend_generated_rows.json").read_text(
+        encoding="utf-8"
+    )
 )["rule_row_ids"]
 
 
-@pytest.mark.parametrize("case", RULE_ROW_IDS, ids=[case["name"] for case in RULE_ROW_IDS])
+@pytest.mark.parametrize(
+    "case", RULE_ROW_IDS, ids=[case["name"] for case in RULE_ROW_IDS]
+)
 def test_a_color_rules_legend_row_id_is_the_id_the_web_gives_it(case):
     """The one owner of a color rule's row id (``rule_row_id``) answers the vector the Web's twin answers
     (``ruleRowId``, tests/web/legend-feature-rows.test.mjs): its trimmed selector, never its caption or color."""
