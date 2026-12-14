@@ -139,8 +139,9 @@ const applyOverview = (ports, drawing, settings, words, control) => {
     adv: Object.fromEntries([...Object.keys(settings.adv), 'one_circle_left'].map((key) => [key, adv[key]])),
     tracks: [...drawing.adv.feature_density_tracks]
   };
+  // The items list what the press wrote: an information, not a warning.
   const notify = () => ports.showNotice({ text: () => t('Overview is written into the settings. Generate draws it.'),
-    items: [...new Set(words)].map((word) => () => tm(word)) });
+    items: [...new Set(words)].map((word) => () => tm(word)), tone: 'info' });
   let pressing = true;
   const apply = () => {
     writeOverview(drawing, ports.rebuildCircularStack, settings);
