@@ -42,6 +42,9 @@
 //   block): every shown empty field shows its whole hint, judged by app/field-hint.js hintFit (OV-3901), and every
 //   shown button keeps its label inside its box (OV-4013; a label that the truncate rule ends with an ellipsis counts
 //   by that element's box);
+// - in en and ar at 360 px, a choice dialog that names a long name with no break point (58 characters, and a Load
+//   repair name at its 200-character bound) keeps its panel, its texts and the page inside the window, and splits
+//   no piece of an item that fits its line;
 // - storage that throws, or a catalog that fails to load, leaves English.
 // - in every language, the "Suggest a translation fix" link beside the menu is
 //   named in that language (English where the catalog has no entry), opens a
@@ -792,6 +795,80 @@ test('Arabic and Persian take their script font and the 12 px floor', async ({ p
     })).toEqual(['12px', 'none', 'normal']);
   }
   expect(errors).toEqual([]);
+});
+
+// The choice dialog at a phone width (360 px): its panel, every text of it and the page stay inside the window, so a
+// name with no break point (a file or drawing name, a Load repair name at its 200-character bound) breaks inside
+// itself only as a last resort; each piece of an item between spaces and the item's `<wbr>` points (OV-3761) that fits
+// its line is not split over two lines.
+const choiceDialogFit = (page) => page.evaluate(() => {
+  const panel = document.querySelector('[data-choice-prompt] [role="dialog"]');
+  const box = panel.getBoundingClientRect();
+  const outside = [...panel.querySelectorAll('h2, p, li, li > span')].filter((element) => {
+    const rect = element.getBoundingClientRect();
+    return element.scrollWidth > element.clientWidth + 1 || rect.left < box.left - 0.5 || rect.right > box.right + 0.5;
+  }).map((element) => `${element.tagName} ${element.textContent.slice(0, 40)}`);
+  const canvas = document.createElement('canvas').getContext('2d');
+  const split = [];
+  for (const item of panel.querySelectorAll('ul:not([data-choice-prompt-lines]) > li')) {
+    canvas.font = getComputedStyle(item).font;
+    for (const node of item.childNodes) {
+      if (node.nodeType !== Node.TEXT_NODE) continue;
+      for (const piece of node.data.matchAll(/\S+/g)) {
+        if (canvas.measureText(piece[0]).width > item.clientWidth) continue;
+        const range = document.createRange();
+        range.setStart(node, piece.index);
+        range.setEnd(node, piece.index + piece[0].length);
+        const tops = new Set([...range.getClientRects()].filter((rect) => rect.width > 0).map((rect) => Math.round(rect.top)));
+        if (tops.size > 1) split.push(piece[0]);
+      }
+    }
+  }
+  return {
+    panel: [Math.round(box.left), Math.round(box.right), panel.scrollWidth <= panel.clientWidth],
+    page: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+    window: window.innerWidth,
+    outside,
+    split
+  };
+});
+
+test('a choice dialog that names a long name with no break point fits a phone screen in English and Arabic', async ({ page }) => {
+  await openApp(page);
+  const name = 'Vibrio_parahaemolyticus_RIMD2210633_chromosome_1_complete';
+  const bound = `${'n'.repeat(199)}…`;
+  const path = 'drawings[0].renderRequest.layout.multiRecordPositions[0]';
+  expect([name.length, bound.length]).toEqual([57, 200]);
+  const fits = {};
+  for (const tag of ['en', 'ar']) {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await menu(page).selectOption(tag);
+    await expect.poll(() => pageLanguage(page)).toBe(tag);
+    await page.setViewportSize({ width: 360, height: 760 });
+    await page.evaluate(({ name, bound, path }) => {
+      Object.assign(window.__GBDRAW_APP__.choicePrompt, {
+        title: `Delete ${name}?`,
+        description: `${name} is also used in ${name}.`,
+        lines: [{ icon: 'ph-warning', text: `${name} ${name}` }],
+        items: [`Saved diagram: the settings (${path}) of sample.gb could not be read.`, `files (${name}, a.gb)`, `files (${bound})`],
+        breakPaths: [path, name, bound],
+        note: `The font ${name} is kept.`,
+        actions: [{ id: 'ok', label: 'OK', tone: 'primary' }],
+        cancelLabel: 'Cancel',
+        show: true
+      });
+    }, { name, bound, path });
+    const dialog = page.locator('[data-choice-prompt] [role="dialog"]');
+    await expect(dialog).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.dir)).toBe(tag === 'ar' ? 'rtl' : 'ltr');
+    const fit = await choiceDialogFit(page);
+    fits[tag] = { inWindow: fit.panel[0] >= 0 && fit.panel[1] <= fit.window, panel: fit.panel[2], page: fit.page,
+      outside: fit.outside, split: fit.split };
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+  }
+  const fitting = { inWindow: true, panel: true, page: true, outside: [], split: [] };
+  expect(fits).toEqual({ en: fitting, ar: fitting });
 });
 
 // The text of a rail name, as line boxes, against the rail column inside its

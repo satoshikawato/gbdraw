@@ -831,17 +831,13 @@ const searchMatchSnippet = (value, matchText) => {
 
 /**
  * "Matched" and what: the field the match is in and the text it matched are two values of one sentence, so the UI
- * language places them and writes the sign between them; one of them alone when the other is empty.
- * @param {SearchMatchDetail | null | undefined} detail
+ * language places them and writes the sign between them. A detail always has both (SearchMatchDetail), so there is
+ * no sentence for one of them alone (OV-4402).
+ * @param {SearchMatchDetail} detail
  */
-const formatSearchMatchDetail = (detail) => {
-  if (!detail) return '';
-  const label = collapseWhitespace(detail.label);
-  const snippet = searchMatchSnippet(detail.value, detail.match);
-  if (!label && !snippet) return '';
-  if (label && snippet) return t('Matched {label}: {value}', { label, value: snippet });
-  return t('Matched {detail}', { detail: label || snippet });
-};
+const formatSearchMatchDetail = (detail) => t('Matched {label}: {value}', {
+  label: collapseWhitespace(detail.label), value: searchMatchSnippet(detail.value, detail.match)
+});
 
 // The line under the search row. The record comes first so that a truncated
 // line still says which record the active match is on (OV-211).
