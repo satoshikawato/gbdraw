@@ -99,8 +99,9 @@ def feature_legend_presence(
 @dataclass(frozen=True)
 class DinucleotideLegendSource:
     """The rows of a GC content or GC skew track: named ``<dinucleotide> content`` or ``<dinucleotide> skew``
-    (``row_name``), in the paint the track draws with (its configurator's ``series_paint``). A paint of one fill
-    shows one row; one whose fill below its baseline differs (GC skew) shows a ``(+)`` and a ``(-)`` row. Each kind
+    (``row_name``), in the track's colours as areas (its configurator's ``legend_paint``, whatever its style; GC
+    content's negative colour shows no row). A paint of one fill shows one row; one whose fill below its baseline
+    differs (GC skew) shows a ``(+)`` and a ``(-)`` row. Each kind
     is a type of its own (``GcContentLegendSource``, ``GcSkewLegendSource``), so a source of one kind passed where
     the other is expected fails the type check."""
 
@@ -133,7 +134,7 @@ class GcContentLegendSource(DinucleotideLegendSource):
 
     @classmethod
     def of(cls, config: GcContentConfigurator) -> GcContentLegendSource:
-        return cls(config.dinucleotide, config.series_paint)
+        return cls(config.dinucleotide, config.legend_paint)
 
 
 @dataclass(frozen=True)
@@ -144,7 +145,7 @@ class GcSkewLegendSource(DinucleotideLegendSource):
 
     @classmethod
     def of(cls, config: GcSkewConfigurator) -> GcSkewLegendSource:
-        return cls(config.dinucleotide, config.series_paint)
+        return cls(config.dinucleotide, config.legend_paint)
 
     def slot_paint(self, slot: LegendSlotSource) -> SeriesPaint:
         """The paint a slot of this track draws with: its own fills (``slot_skew_fill_colors``)."""

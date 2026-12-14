@@ -202,7 +202,7 @@ import {
   activeDepthTrackCount, circularDepthRepresentatives, circularDepthRows, circularDepthSources, createDepthFiles,
   createDepthSeriesEdits, createDepthTrackPanels, depthTrackCountLabel, ensureDepthTrackConfigCount, getLinearDepthFile,
   hasLinearDepthFiles, linearDepthLogicalWidth, linearDepthRows, linearDepthSources, normalizeDepthSlotTrackIndex,
-  refreshDepthTrackLabelsAfterRemoval, syncDepthTrackSlotLabelsForTrack
+  refreshDepthTrackLabelsAfterRemoval, seriesBaselineFromControl, syncDepthTrackSlotLabelsForTrack
 } from './depth-tracks.js';
 import { createLinearRecordLabels, definitionLineStyleRows } from './linear-record-labels.js';
 import {
@@ -3902,6 +3902,7 @@ export const createAppSetup = () => {
       const drawing = state.activeDrawing();
       drawing.adv.identity_scale = identityScaleWithEnd(drawing.adv.identity_scale, end, text);
     },
+    seriesBaselineFromControl,
     comparisonHeightValidationError,
     optionalNumberInputValue,
     setOptionalNumberInputValue,

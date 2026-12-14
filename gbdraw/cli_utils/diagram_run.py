@@ -17,7 +17,12 @@ from gbdraw.api.input_summary import InputWarning, log_input_summary
 from gbdraw.api.options import ColorOptions, DepthTrackInput
 from gbdraw.api.request_render import RequestRenderResult
 from gbdraw.api.requests import RenderOutputRequest
-from gbdraw.cli_utils.common import cli_font_family, feature_density_tracks_from_args, handle_output_formats
+from gbdraw.cli_utils.common import (
+    GC_SERIES_OPTION_LEAVES,
+    cli_font_family,
+    feature_density_tracks_from_args,
+    handle_output_formats,
+)
 from gbdraw.features.overrides import log_feature_identity_notices
 from gbdraw.features.shapes import FeatureShape
 from gbdraw.labels.label_style import LabelStyleMode
@@ -105,24 +110,16 @@ def label_filtering_override(
     return override
 
 
-def gc_content_overrides(args: argparse.Namespace, *, gc_content_mode: str | None) -> dict[str, object]:
-    """``objects.gc_content``: the mode as the command resolves it, then the axis, its ticks and its labels."""
+def gc_series_overrides(args: argparse.Namespace, *, gc_content_mode: str | None) -> dict[str, object]:
+    """``objects.gc_content`` and ``objects.gc_skew``: the leaf of each option (``GC_SERIES_OPTION_LEAVES``), with the
+    mode as the command resolves it and the large tick interval falling back on its alias,
+    --gc_content_tick_interval."""
 
-    large_tick_interval = args.gc_content_large_tick_interval
-    return {
-        "objects.gc_content.mode": gc_content_mode,
-        "objects.gc_content.min_percent": args.gc_content_min_percent,
-        "objects.gc_content.max_percent": args.gc_content_max_percent,
-        "objects.gc_content.show_axis": args.gc_content_show_axis,
-        "objects.gc_content.show_ticks": args.gc_content_show_ticks,
-        "objects.gc_content.axis_labels": args.gc_content_axis_labels,
-        # --gc_content_tick_interval is the alias the large interval falls back on.
-        "objects.gc_content.large_tick_interval": (
-            large_tick_interval if large_tick_interval is not None else args.gc_content_tick_interval
-        ),
-        "objects.gc_content.small_tick_interval": args.gc_content_small_tick_interval,
-        "objects.gc_content.tick_font_size": args.gc_content_tick_font_size,
-    }
+    overrides: dict[str, object] = {path: getattr(args, dest) for dest, path in GC_SERIES_OPTION_LEAVES.items()}
+    overrides[GC_SERIES_OPTION_LEAVES["gc_content_mode"]] = gc_content_mode
+    if args.gc_content_large_tick_interval is None:
+        overrides["objects.gc_content.large_tick_interval"] = args.gc_content_tick_interval
+    return overrides
 
 
 def depth_overrides(args: argparse.Namespace) -> dict[str, object]:
