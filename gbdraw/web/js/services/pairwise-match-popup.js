@@ -25,7 +25,7 @@ import {
   textAliasStatus,
   orthogroupIdStatus
 } from './feature-identity.js';
-import { msg, numberText, t, tm, tmx, tn, tx } from '../utils/i18n.js';
+import { itemListText, msg, numberText, t, tm, tmx, tn, tx } from '../utils/i18n.js';
 
 /** @import { AliasSource, FeatureIdentity } from './feature-identity.js' */
 /** @import { FeatureLike } from './feature-utils.js' */
@@ -1904,7 +1904,10 @@ const buildCollinearBlockView = ({ element, descriptor, genePairs, localGroups }
     groupHeading,
     genePairs,
     /** @type {Wording} */
-    summaryText: () => `${tm(MATCH_KIND_TITLES.collinear)}: ${query.text} ${t('vs {record}', { record: subject.text })}; ${facts.map((fact) => fact()).join('; ')}`,
+    // One sentence, so the language places the spans and the facts and lists the facts (`itemListText`).
+    summaryText: () => t('Collinear block: {query} vs {subject}; {facts}', {
+      query: query.text, subject: subject.text, facts: itemListText(facts.map((fact) => fact()))
+    }),
     pairsCopyText: [
       ['Query record', 'Query location', 'Query protein ID', 'Query product',
         'Subject record', 'Subject location', 'Subject protein ID', 'Subject product',

@@ -6,6 +6,7 @@
 // when another row starts at or extends to the track's row (PD-OI-104); a field writes the request's shape and
 // leaves the value checks to Python (R7).
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { FEATURE_DENSITY_CHOICE_WORDS, createFeatureDensityTrackEditor } from '../../gbdraw/web/js/app/feature-density-tracks.js';
 import { createAskingStackPorts } from '../../gbdraw/web/js/app/track-slot-edits.js';
@@ -234,4 +235,14 @@ test('a busy Session stops every edit', () => {
 test('the stacks no Session saved include a new drawing\'s default stack in both modes (OV-3276)', () => {
   assert.deepEqual(createDefaultAdv('circular').circular_track_slots, createDefaultCircularTrackSlots());
   assert.deepEqual(createDefaultAdv('linear').linear_track_slots, createDefaultLinearTrackSlots());
+});
+
+// OV-4222 (WCAG 2.5.3 label in name): the accessible name of each labelled field of a Feature density track holds
+// the label the field shows, so a user who reads "Shortest (bp)" can say it to reach the field.
+test('each labelled Feature density field is named with the label it shows (OV-4222)', () => {
+  const page = readFileSync(new URL('../../gbdraw/web/index.html', import.meta.url), 'utf8');
+  const field = /<label class="block"><span class="input-label[^"]*">\{\{ t\('([^']+)'\) \}\}<\/span>\s*(?:<auto-value-field[^>]*>\s*)?<(?:input|select)[^>]*?setFeatureDensityTrackField[^>]*?:aria-label="t\('([^']+)'/g;
+  const pairs = [...page.matchAll(field)].map(([, label, name]) => [label, name]);
+  assert.deepEqual(pairs.map(([label]) => label), ['Shortest (bp)', 'Longest (bp)', 'Style', 'Value', 'Window (bp)', 'Step (bp)', 'Legend name']);
+  for (const [label, name] of pairs) assert.ok(name.toLowerCase().includes(label.toLowerCase()), `${name} holds ${label}`);
 });

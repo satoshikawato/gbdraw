@@ -169,7 +169,7 @@ test('UX-B01: a collinear block leads with one summary and lists gene pairs by g
   assert.deepEqual(block.facts.map((fact) => fact()), ['Same orientation', '76% identity', '1 gene pair']);
   assert.equal(
     block.summaryText(),
-    'Collinear block: AP027133.1 10,124..28,017 (17.9 kb) vs AP027132.1 16,057..34,176 (18.1 kb); Same orientation; 76% identity; 1 gene pair'
+    'Collinear block: AP027133.1 10,124..28,017 (17.9 kb) vs AP027132.1 16,057..34,176 (18.1 kb); Same orientation, 76% identity, 1 gene pair'
   );
   assert.deepEqual(block.genePairs.map((pair) => [pair.query?.label(), pair.subject?.label(), pair.group?.id]), [
     ['QUERY.1', 'SUBJECT.1', 'og_2']
@@ -326,7 +326,9 @@ test('OV-3676: an open match popup shows its texts in the language chosen after 
     'This Result was saved by an older gbdraw, so its sequences are read after the next Generate.': 'Old-ja',
     '{count} gene': '{count} g-ja', '{count} genes': '{count} gs-ja', '{count} record': '{count} r-ja',
     '{count} records': '{count} rs-ja', '{genes} in {records}': '{records} / {genes}', 'Similarity group ID': 'SGID-ja',
-    'Collinear block': 'CB-ja', 'vs {record}': 'vs-ja {record}', 'Same orientation': 'Same-ja', 'Color mode': 'CM-ja',
+    'Collinear block': 'CB-ja', 'vs {record}': 'vs-ja {record}',
+    // OV-4221: the copied summary is one sentence, which places the spans and the listed facts as the language does.
+    'Collinear block: {query} vs {subject}; {facts}': 'CB-ja {subject} vs-ja {query}: {facts}', 'Same orientation': 'Same-ja', 'Color mode': 'CM-ja',
     '{identity}% identity': '{identity}%-ja', '{count} gene pair': '{count} gp-ja', '{count} gene pairs': '{count} gps-ja',
     'Collinear group': 'CG-ja', 'Block envelopes may include intergenic sequence and genes that are not anchors.': 'Note-ja'
   });
@@ -354,7 +356,7 @@ test('OV-3676: an open match popup shows its texts in the language chosen after 
     assert.equal(block.pairsLabel(), '0 gps-ja');
     assert.equal(tm(block.groupHeading), 'CG-ja');
     assert.equal(tm(block.note), 'Note-ja');
-    assert.equal(block.summaryText(), 'CB-ja: AP027133.1 10,124..28,017 (17.9 kb) vs-ja AP027132.1 16,057..34,176 (18.1 kb); Same-ja; 76%-ja; 0 gps-ja');
+    assert.equal(block.summaryText(), 'CB-ja AP027132.1 16,057..34,176 (18.1 kb) vs-ja AP027133.1 10,124..28,017 (17.9 kb): Same-ja, 76%-ja, 0 gps-ja');
     const colorMode = block.detailRows.find((row) => row.id === 'Color mode');
     assert.deepEqual([colorMode.label(), colorMode.value()], ['CM-ja', 'O-ja']);
   } finally {
