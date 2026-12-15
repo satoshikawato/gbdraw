@@ -6933,16 +6933,16 @@ force.
   documentation, and changelog that implement it are in the same pull
   request, and the Review is `REQUIRED`.
 
-#### Revision #<PR>
+#### Revision #2272
 
-`PD-OI-<PR>` (concern `diagram-generation.overview-preset`) narrows one
+`PD-OI-2272` (concern `diagram-generation.overview-preset`) narrows one
 sentence of this record's scenario revision `2` Choice: 「One circle を外すと、
 選ぶ前の配置（Multi-Record Canvas か record ごとの別の図）と、そのときの Hide GC
 Skew と GC content の描き方に戻る。」 When the Overview button was pressed while
 One circle was chosen, leaving One circle returns Hide GC Skew and the GC
 content mode to Overview's values (GC skew hidden, percent); the layout still
 returns as this record says. Every other term of this record stays. The
-approval is quoted in the Revision #<PR> entry of `PD-OI-<PR>`.
+approval is quoted in the Revision #2272 entry of `PD-OI-2272`.
 
 ### PD-OI-020: LOSAT total-thread allocation and control agreement
 
@@ -16562,20 +16562,20 @@ Decision Owner `satoshikawato`'s replies in the Claude Code session `dbe8133a`
   that implement it are in the same pull request, and the Review is
   `REQUIRED`.
 
-### PD-OI-<PR>: The Overview preset for chromosome-scale figures
+### PD-OI-2272: The Overview preset for chromosome-scale figures
 
 - Concern key: `diagram-generation.overview-preset`
 - Scenario revision: `1`
 - Supersedes: none. It narrows one sentence of the scenario revision `2`
   Choice of `PD-OI-019` (what leaving One circle returns to) as its receipt's
-  May retire says; the Revision #<PR> entry of `PD-OI-019` records this. It
+  May retire says; the Revision #2272 entry of `PD-OI-019` records this. It
   uses the `empty` field that `PD-OI-2194` decides and changes no term of
   that record.
 - Status: `ACCEPTED`
 - Selected outcome: `A / OVERVIEW-EXPANDED-PRESET`
 - Normative outcome: exactly the complete approved `PRODUCT_DECISION` receipt
   and its nine-field JSON representation below.
-- Decision source: its Revision #<PR> entry below. The receipt and JSON below
+- Decision source: its Revision #2272 entry below. The receipt and JSON below
   reproduce all nine fields of the approved receipt without translation or
   additional terms. The runtime that implements it merges with it (static
   Product Contract co-change); this record supplies no runtime acceptance
@@ -16624,9 +16624,9 @@ Decision date: 2026-12-11
 }
 ```
 
-#### Revision #<PR>
+#### Revision #2272
 
-`PD-OI-<PR>` is added (`A / OVERVIEW-EXPANDED-PRESET`, concern
+`PD-OI-2272` is added (`A / OVERVIEW-EXPANDED-PRESET`, concern
 `diagram-generation.overview-preset`). It comes from the Product Decision
 Owner `satoshikawato`'s replies to the campaign `euk-feasibility-20261108`
 (`DECISIONS.md` `D-08`, `D-12`, `D-33` and `D-89`).
@@ -16659,7 +16659,7 @@ Owner `satoshikawato`'s replies to the campaign `euk-feasibility-20261108`
   (「承認していただくと 1 文字も変えずに Contract に載せます（Decision date だけ承認の日付に置き換え）。」). The same answer, 「すべて推奨通り」, approved it; its
   Decision date is the date of that answer.
 - The receipt's SHA-256 is `fb0ce19cef4a0bb0df1373570c0b512c8d9081e3dce29e2ad8b488bd667b3d35`. It narrows one sentence of the scenario
-  revision `2` Choice of `PD-OI-019`, as the Revision #<PR> entry of that
+  revision `2` Choice of `PD-OI-019`, as the Revision #2272 entry of that
   record says. No other record is amended or retired.
 - This change is a static Product Contract co-change: the runtime and tests
   that implement it are in the same pull request, and the Review is
