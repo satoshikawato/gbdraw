@@ -3,8 +3,11 @@
 // (docs/internal/SELECTIVE_CI.md, "Pyodide snapshot"). The runtime it captures
 // is the Worker's cold boot: the same package recipe (installRuntimePackages)
 // on the dependency wheels config.js lists and the gbdraw wheel, then the
-// Worker helpers. The build fails when an install fails or an installed
-// distribution misses a requirement. Run tools/prepare_browser_wheel.py first.
+// Worker helpers. Its key is the Worker's (pyodideSnapshotKeyOf): from the
+// gbdraw wheel's sidecar, which tools/prepare_browser_wheel.py writes, the
+// engine and the helper file. The build fails when an install fails or an
+// installed distribution misses a requirement. Run
+// tools/prepare_browser_wheel.py first.
 //
 // Usage: node tools/build_pyodide_snapshot.mjs <output directory>
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -16,6 +19,21 @@ const web = join(root, 'gbdraw/web');
 /** @param {string} path */
 const importWeb = (path) => import(pathToFileURL(join(web, path)).href);
 
+/**
+ * The key of a snapshot built here: the Worker's derivation on the sidecar at
+ * `sidecarPath` and the helper file on disk, the two files the Worker fetches.
+ * @param {string} sidecarPath
+ * @returns {Promise<string>}
+ */
+export const buildPyodideSnapshotKey = async (sidecarPath) => {
+  const { PYTHON_HELPER_FILE, pyodideSnapshotKeyOf } = await importWeb('js/workers/pyodide-snapshot.js');
+  return pyodideSnapshotKeyOf({
+    sidecar: new Uint8Array(readFileSync(sidecarPath)),
+    helperFile: new Uint8Array(readFileSync(PYTHON_HELPER_FILE)),
+    where: sidecarPath
+  });
+};
+
 const main = async () => {
   if (process.argv.length !== 3) throw new Error('Usage: node tools/build_pyodide_snapshot.mjs <output directory>');
   // With WebAssembly JSPI, Pyodide adds a function table entry at startup, so a
@@ -26,10 +44,12 @@ const main = async () => {
   }
   const outDir = resolve(process.argv[2]);
   const started = performance.now();
-  const { GBDRAW_WHEEL_NAME, PYODIDE_INDEX_URL, PYODIDE_LOCAL_WHEELS } = await importWeb('js/config.js');
+  const {
+    GBDRAW_WHEEL_NAME, PYODIDE_INDEX_URL, PYODIDE_LOCAL_WHEELS, RUNTIME_INPUTS_SIDECAR_SUFFIX
+  } = await importWeb('js/config.js');
   const { PYTHON_HELPERS } = await importWeb('js/app/python-helpers.js');
   const {
-    PYODIDE_SNAPSHOT_FILES, PYTHON_HELPER_FILE, capturePyodideSnapshot, installRuntimePackages, pyodideSnapshotKey
+    PYODIDE_SNAPSHOT_FILES, capturePyodideSnapshot, installRuntimePackages
   } = await importWeb('js/workers/pyodide-snapshot.js');
   const indexURL = `${join(web, PYODIDE_INDEX_URL)}/`;
   const { loadPyodide } = await import(pathToFileURL(join(indexURL, 'pyodide.mjs')).href);
@@ -56,11 +76,7 @@ json.dumps(sorted({f"{d.metadata['Name']} requires {r}" for d in md.distribution
 `, { globals: pyodide.toPy({}) })));
   if (missing.length) throw new Error(`The snapshot runtime misses dependencies: ${missing.join('; ')}`);
   pyodide.runPython('import gc; gc.collect()');
-  const key = await pyodideSnapshotKey({
-    localWheels: wheels.localWheels.map(({ source }) => /** @type {const} */ ([source, readFileSync(source)])),
-    gbdrawWheel: readFileSync(wheels.gbdrawWheel.source),
-    helperFile: readFileSync(PYTHON_HELPER_FILE)
-  });
+  const key = await buildPyodideSnapshotKey(join(web, `${GBDRAW_WHEEL_NAME}${RUNTIME_INPUTS_SIDECAR_SUFFIX}`));
   const { memory, state, files } = capturePyodideSnapshot(pyodide, key);
   mkdirSync(outDir, { recursive: true });
   writeFileSync(join(outDir, PYODIDE_SNAPSHOT_FILES.memory), memory);
@@ -71,10 +87,13 @@ json.dumps(sorted({f"{d.metadata['Name']} requires {r}" for d in md.distribution
     + `${((performance.now() - started) / 1000).toFixed(1)} s`);
 };
 
-main().then(
-  () => process.exit(0),
-  (error) => {
-    console.error(error?.stack || error);
-    process.exit(1);
-  }
-);
+// Run as a command, not when a test imports buildPyodideSnapshotKey.
+if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+  main().then(
+    () => process.exit(0),
+    (error) => {
+      console.error(error?.stack || error);
+      process.exit(1);
+    }
+  );
+}

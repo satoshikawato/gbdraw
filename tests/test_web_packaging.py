@@ -612,7 +612,8 @@ def test_web_config_pyodide_values_are_written_from_the_web_asset_manifest() -> 
 
     config_text = CONFIG_PATH.read_text(encoding="utf-8")
     assert render_pyodide_asset_config(config_text) == config_text, (
-        "gbdraw/web/js/config.js differs from gbdraw/_web_assets.py: run `python tools/prepare_browser_wheel.py`."
+        "gbdraw/web/js/config.js differs from gbdraw/_build_support.py or gbdraw/_web_assets.py: "
+        "run `python tools/prepare_browser_wheel.py`."
     )
 
 

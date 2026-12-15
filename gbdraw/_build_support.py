@@ -274,13 +274,14 @@ def pyodide_runtime_dir() -> Path:
 
 
 def pyodide_asset_config_values() -> dict[str, str | list[str]]:
-    """The config.js values that gbdraw/_web_assets.py owns, by constant name."""
+    """The config.js values that this module and gbdraw/_web_assets.py own, by constant name."""
     web_assets = _load_web_assets_module()
 
     def url(path: Path) -> str:
         return f"./{path.as_posix()}"
 
     return {
+        "RUNTIME_INPUTS_SIDECAR_SUFFIX": RUNTIME_INPUTS_SIDECAR_SUFFIX,
         "PYODIDE_INDEX_URL": f"{url(web_assets.PYODIDE_RUNTIME_DIR.relative_to(web_assets.WEB_ROOT))}/",
         "PYODIDE_RUNTIME_FILES": list(web_assets.PYODIDE_LOADER_FILES),
         "PYODIDE_LOCAL_WHEELS": [url(path) for path in web_assets.PYODIDE_LOCAL_WHEELS],

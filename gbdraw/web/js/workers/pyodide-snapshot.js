@@ -64,12 +64,7 @@ const KEPT_SNAPSHOT = Object.freeze({
  */
 const KEPT_HEADER_WORDS = 4;
 
-/**
- * Where a Worker restores a snapshot from: the one this browser keeps
- * (`kept`), the files a test server serves (`served`), or none (`none`: the
- * Workers a page starts after a restore failed).
- * @typedef {{ kind: 'kept' } | { kind: 'served', folderUrl: string } | { kind: 'none' }} PyodideSnapshotSource
- */
+/** @import { PyodideSnapshotSource } from '../services/diagram-worker-protocol.js' */
 
 /**
  * The sidecar tools/prepare_browser_wheel.py writes next to the gbdraw wheel
@@ -615,7 +610,24 @@ const fetchBytes = async (url, init = {}) => {
 };
 
 /**
- * The key of the snapshot this Worker restores or makes (pyodideSnapshotKey):
+ * The key (pyodideSnapshotKey) of a snapshot of this engine, from the bytes of
+ * the gbdraw wheel's sidecar and of PYTHON_HELPER_FILE: the one derivation the
+ * Worker and tools/build_pyodide_snapshot.mjs both use. It throws when the
+ * sidecar holds no runtime inputs digest.
+ * @param {{ sidecar: Uint8Array, helperFile: Uint8Array, where: string }} inputs `where`: the sidecar's URL or path.
+ * @returns {Promise<string>}
+ */
+export const pyodideSnapshotKeyOf = async ({ sidecar, helperFile, where }) => {
+  /** @type {Partial<RuntimeInputsSidecar>} */
+  const inputs = JSON.parse(textDecoder.decode(sidecar));
+  if (typeof inputs.runtimeInputs !== 'string' || !inputs.runtimeInputs) {
+    throw snapshotFailure(`No runtime inputs digest at ${where}`);
+  }
+  return pyodideSnapshotKey({ runtimeInputs: inputs.runtimeInputs, engine: snapshotEngine(), helperFile });
+};
+
+/**
+ * The key of the snapshot this Worker restores or makes (pyodideSnapshotKeyOf):
  * from the gbdraw wheel's sidecar, revalidated since its name stays the same
  * within a version, and the helper source. It throws when either is missing.
  * @param {string} runtimeInputsUrl
@@ -626,12 +638,7 @@ export const expectedPyodideSnapshotKey = async (runtimeInputsUrl) => {
     fetchBytes(runtimeInputsUrl, { cache: 'no-cache' }),
     fetchBytes(PYTHON_HELPER_FILE.href)
   ]);
-  /** @type {Partial<RuntimeInputsSidecar>} */
-  const inputs = JSON.parse(textDecoder.decode(sidecar));
-  if (typeof inputs.runtimeInputs !== 'string' || !inputs.runtimeInputs) {
-    throw snapshotFailure(`No runtime inputs digest at ${runtimeInputsUrl}`);
-  }
-  return pyodideSnapshotKey({ runtimeInputs: inputs.runtimeInputs, engine: snapshotEngine(), helperFile });
+  return pyodideSnapshotKeyOf({ sidecar, helperFile, where: runtimeInputsUrl });
 };
 
 /**
