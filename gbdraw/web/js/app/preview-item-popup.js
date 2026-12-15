@@ -2,6 +2,7 @@
 /** @import { DefaultColorChange, DrawingState, LinearSeq, WebState } from '../state.js' */
 /** @import { LegendRow } from '../services/drawing/paint.js' */
 /** @import { DrawnTrack } from '../services/track-legend-rows.js' */
+/** @import { PythonLegendKey } from '../services/legend-svg.js' */
 /** @import { SettingApplicationId } from '../services/setting-application.js' */
 /** @import { RegionSelection } from '../services/region-axis.js' */
 // The legend-entry and record-definition popups of the preview. A click (or
@@ -85,8 +86,8 @@ import { msg, numberText, t, tn, tm, tx } from '../utils/i18n.js';
  *   The name the Legend draws for the row that shows the key `caption` (never the key).
  * @property {(entry: LegendRow) => readonly ColorRuleLike[]} readLegendRowRules
  *   The color rules that draw a row of the displayed Result.
- * @property {(caption: string) => number} countLegendCaptionFeatures
- *   The number of features whose legend entry is `caption`.
+ * @property {(key: PythonLegendKey) => number} countLegendCaptionFeatures
+ *   The number of features the Legend row of `key` colors (every row a merged row stands for).
  * @property {(entry: LegendRow) => DrawnTrack['kind'] | null} readLegendTrackKind
  *   The kind of the track whose row this is in the displayed Result (`trackLegendRows`); null: a feature row.
  * @property {(entry: LegendRow) => readonly DefaultColorChange[]} readLegendRowDefaultColorChanges
@@ -377,7 +378,7 @@ const legendRowFacts = (ports, entry, matchesReady) => {
   try {
     facts.rules = ports.readLegendRowRules(entry);
     if (matchesReady) {
-      [facts.featureCount, facts.defaultColorChanges] = [ports.countLegendCaptionFeatures(rowKey(entry)), ports.readLegendRowDefaultColorChanges(entry)];
+      [facts.featureCount, facts.defaultColorChanges] = [ports.countLegendCaptionFeatures(legendEntryKey(entry)), ports.readLegendRowDefaultColorChanges(entry)];
     }
   } catch {
     // The rule matches are still preparing: the popup shows the color alone.
