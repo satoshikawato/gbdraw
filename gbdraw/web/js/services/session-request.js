@@ -5708,6 +5708,19 @@ const ringResourceFiles = (idLists, resources, resolveResourceFile) => idLists.m
 }));
 
 /**
+ * The name, type and time a Web or CLI file binding gives its file: the File card shows the file under this name.
+ * @param {NonNullable<UnvalidatedFields<'name' | 'type' | 'lastModified'>>} binding
+ * @param {number} schema The bindings' schema: 2 stores them as written, 1 as the reader normalizes them.
+ */
+const webBindingFileMetadata = (binding, schema) => (schema === 2
+  ? { name: binding.name, type: binding.type, lastModified: binding.lastModified }
+  : {
+      name: normalizeOriginalResourceName(binding.name),
+      type: String(binding.type || ''),
+      lastModified: Number(binding.lastModified) || 0
+    });
+
+/**
  * @param {StoredResources} resources
  * @param {UnvalidatedFields<'resourceId' | 'name' | 'type' | 'lastModified'>} binding
  * @param {ResourceFileResolver | null} [resolveResourceFile]
@@ -5715,16 +5728,38 @@ const ringResourceFiles = (idLists, resources, resolveResourceFile) => idLists.m
 const webBindingAsLegacyFile = (resources, binding, resolveResourceFile = null, schema = 1) => {
   if (binding === null || binding === undefined) return null;
   const resourceId = String(binding.resourceId || '').trim();
-  const metadata = schema === 2
-    ? { name: binding.name, type: binding.type, lastModified: binding.lastModified }
-    : {
-        name: normalizeOriginalResourceName(binding.name),
-        type: String(binding.type || ''),
-        lastModified: Number(binding.lastModified) || 0
-      };
+  const metadata = webBindingFileMetadata(binding, schema);
   if (resolveResourceFile) return resolveResourceFile(resourceId, metadata);
   const file = resourceAsLegacyFile(resources, resourceId);
   return { ...file, ...metadata, name: schema === 2 ? metadata.name : (metadata.name || file.name) };
+};
+
+/**
+ * The file of the table a request reads at `slot`, named in the order Python's `loaded_resource_names` names a
+ * resource: by the slot's binding when it binds this table's own resource, else by the name the table stored (Web
+ * Generate stores a card file's name, the CLI writer the file a table option read), else as its resource is named
+ * (`resolveResourceFile`, which names it by `loadedResourceFileName` in loaded-resource-names.js). A binding of another file names the File card only: it is the file the CLI derived the
+ * table from (the CLI writer stores its name for the table; for a CLI Session 46-50, whose writer did not, Load
+ * stores the name Python gives it), or a card the request has not read (no Generate since). A Save and a Gallery
+ * publication store the table under this name (`publicationFileRef`).
+ * @param {unknown} storedBindings The Session's `webFiles.bindings`, as `applyWebFileBindings` reads them.
+ * @param {typeof REQUEST_TABLE_FILE_SLOTS[number]} slot
+ * @param {unknown} resourceId
+ * @param {StoredResources} resources
+ * @param {ResourceFileResolver | null} resolveResourceFile
+ */
+const requestTableFile = (storedBindings, slot, resourceId, resources, resolveResourceFile) => {
+  // A table slot holds one leaf or null.
+  const bindings = /** @type {WebFileBindings | undefined} */ (storedBindings);
+  const binding = /** @type {UnvalidatedFields<'resourceId' | 'name' | 'type' | 'lastModified'> | null | undefined} */ (
+    bindings?.[slot]);
+  const name = bindings && binding && typeof binding === 'object'
+    && String(binding.resourceId || '').trim() === String(resourceId)
+    ? webBindingFileMetadata(binding, bindings.schema).name : undefined;
+  const named = typeof name === 'string' && name ? { name } : {};
+  return resolveResourceFile
+    ? resolveResourceFile(resourceId, named)
+    : { ...resourceAsLegacyFile(resources, resourceId), ...named };
 };
 
 /**
@@ -7213,8 +7248,10 @@ export const projectCanonicalSessionRequest = ({
   const storedResourceOriginalNames = webMetadata.resourceOriginalNames;
   /** @type {Parameters<typeof storedComparisonSourceNames>[0][number][]} The request's nucleotide comparisons (Linear). */
   const storedComparisons = [];
-  // The names a Session stored: a Web Save's, or those Python's move of a Session 31-45 to the current writer
-  // stores (`loaded_resource_display_names`, OV-3660).
+  // The names a Session stored: a Web Save's, the CLI writer's for the file of each table option
+  // (`cli_table_file_names`), or those Python gives a Session 31-45 in its move to the current writer and a Session
+  // 46-50 that stores none at Load (`loaded_resource_display_names`, OV-3660), which names a table by its CLI file
+  // binding too.
   /** @type {Readonly<Record<string, unknown>>} */
   const originalNameHints = storedResourceOriginalNames && typeof storedResourceOriginalNames === 'object' &&
     !Array.isArray(storedResourceOriginalNames) ? storedResourceOriginalNames : {};
@@ -7557,9 +7594,7 @@ export const projectCanonicalSessionRequest = ({
     ? storedConfig.colors
     : {};
   if (defaultColorsRef?.resourceId) {
-    files.d_color = resolveResourceFile
-      ? resolveResourceFile(defaultColorsRef.resourceId)
-      : resourceAsLegacyFile(resources, defaultColorsRef.resourceId);
+    files.d_color = requestTableFile(webMetadata.bindings, 'd_color', defaultColorsRef.resourceId, resources, resolveResourceFile);
     if (!deferResourceContent) {
       projectedDefaultColors = readLegacyTable('default-colors', defaultColorsRef, parseColorTable).colors;
     }
@@ -7568,9 +7603,7 @@ export const projectCanonicalSessionRequest = ({
     ? storedConfig.rules
     : [];
   if (colorTableRef?.resourceId) {
-    files.t_color = resolveResourceFile
-      ? resolveResourceFile(colorTableRef.resourceId)
-      : resourceAsLegacyFile(resources, colorTableRef.resourceId);
+    files.t_color = requestTableFile(webMetadata.bindings, 't_color', colorTableRef.resourceId, resources, resolveResourceFile);
     if (!deferResourceContent) {
       projectedSpecificRules = readSessionTable('specific-colors', () => parseSpecificRules(
         resourceTextFromRef(resources, colorTableRef, resourceTexts)
@@ -7581,9 +7614,7 @@ export const projectCanonicalSessionRequest = ({
     ? storedConfig.whitelist
     : [];
   if (whitelistRef) {
-    files.whitelist = resolveResourceFile
-      ? resolveResourceFile(whitelistRef.resourceId)
-      : resourceAsLegacyFile(resources, whitelistRef.resourceId);
+    files.whitelist = requestTableFile(webMetadata.bindings, 'whitelist', whitelistRef.resourceId, resources, resolveResourceFile);
     if (!deferResourceContent) {
       projectedWhitelist = readLegacyTable('label-whitelist', whitelistRef, parseWhitelistRules).rules;
     }
@@ -7593,9 +7624,7 @@ export const projectCanonicalSessionRequest = ({
     ? storedConfig.qualifierPriorityRules
     : [];
   if (qualifierPriorityRef) {
-    files.qualifier_priority = resolveResourceFile
-      ? resolveResourceFile(qualifierPriorityRef.resourceId)
-      : resourceAsLegacyFile(resources, qualifierPriorityRef.resourceId);
+    files.qualifier_priority = requestTableFile(webMetadata.bindings, 'qualifier_priority', qualifierPriorityRef.resourceId, resources, resolveResourceFile);
     if (!deferResourceContent) {
       projectedPriorityRules = readLegacyTable('qualifier-priority', qualifierPriorityRef, parsePriorityRules).rules;
     }
@@ -7666,8 +7695,7 @@ export const projectCanonicalSessionRequest = ({
       ringGenomeIdLists(webMetadata.conservationLosatFastaSources), resources, resolveResourceFile
     );
   }
-  // The tables the request reads. A Web or CLI binding names the file a table
-  // was imported from; the writer stored the table derived from it (OV-367).
+  // The tables the request reads, each named as `requestTableFile` names it.
   const requestTableFiles = Object.fromEntries(REQUEST_TABLE_FILE_SLOTS.map((slot) => [slot, files[slot] || null]));
   Object.assign(files, applyWebFileBindings(
     files,

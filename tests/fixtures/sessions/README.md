@@ -262,6 +262,23 @@ Session 40+ Result without composition metadata, which Load gives the legacy
 composition (OV-273); as a CLI Session it holds no manual positions (no
 `ui` offsets). Commands, inputs, and hashes are in each `.provenance.json`.
 
+`cli-linear-tables.v39.gbdraw-session.json.gz` and
+`cli-linear-tables.v50-cli0145.gbdraw-session.json.gz` are CLI Sessions of the
+same case, written from the repository root by first-parent `main` commit
+`cdd31013` (Session 39, request schema 5) and by release tag `v0.14.5`
+(Session 50, request schema 9), each run from `git archive <ref> gbdraw`.
+Neither stores a name for its tables: a Session 39 binds the file of each
+table option only in `cliInvocation.fileBindings`; the v0.14.5 Session binds
+it in `webFiles.bindings` as well. They are the positive fixtures for naming
+each table the request reads by the file the command read: when Python moves
+the Session 39 to the current writer (`test_input_summary.py`), and in the
+names Python gives the Session 50 at Web Load and where Gallery publication
+reads the file (`test_web_legacy_session.py`,
+`tests/web/saved-protein-results-load.test.mjs`,
+`tests/web/session-cli-compatibility.test.mjs`,
+`tests/web/gallery-session-publication.test.mjs`). Commands, inputs, and
+hashes are in each `.provenance.json`.
+
 `legend-renamed-rows.v46.gbdraw-session.json.gz` is the Session that the Web
 app of first-parent `main` commit `9839de8e` wrote (bytes unchanged; see its
 `.provenance.json`) after renaming the Legend rows GC skew (+) to `Z` and GC

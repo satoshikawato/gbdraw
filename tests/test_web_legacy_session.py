@@ -610,7 +610,7 @@ def _session_47_with_saved_protein_results() -> tuple[dict[str, Any], dict[str, 
     stored = json.loads(_text(CLI_SEARCH_SESSION_47))
     reply = json.loads(saved_protein_results_json(json.dumps(stored)))
     assert "error" not in reply, reply.get("error")
-    assert set(reply) == {"requests", "resources"}
+    assert set(reply) == {"requests", "resources", "resourceOriginalNames"}
     assert list(reply["requests"]) == [stored["renderRequest"]["mode"]]
     assert not set(reply["resources"]) & set(stored["resources"])
     loaded = {
@@ -680,7 +680,64 @@ def test_a_cli_session_47_losatp_search_without_all_its_rows_keeps_the_search(mo
     _without_losat_runtime(monkeypatch)
     document = json.loads(_text(CLI_SEARCH_SESSION_47))
     del document["losatCache"]["entries"][0]
-    assert json.loads(saved_protein_results_json(json.dumps(document))) == {"requests": {}, "resources": {}}
+    assert json.loads(saved_protein_results_json(json.dumps(document))) == {
+        "requests": {}, "resources": {}, "resourceOriginalNames": {},
+    }
+
+
+CLI_TABLES_SESSION_50 = "cli-linear-tables.v50-cli0145.gbdraw-session.json.gz"
+
+
+def test_a_cli_session_50_names_each_table_by_the_file_the_command_read() -> None:
+    """The v0.14.5 CLI stored no name for the tables its table options read; Web Load stores the names Python
+    gives in the same reply, the file the command read, as v0.14.5's own Web showed them."""
+
+    from gbdraw.web_support.legacy_session import saved_protein_results_json
+
+    document = json.loads(_text(CLI_TABLES_SESSION_50))
+    assert "resourceOriginalNames" not in document["webFiles"]
+    reply = json.loads(saved_protein_results_json(json.dumps(document)))
+    assert "error" not in reply, reply.get("error")
+    assert (reply["requests"], reply["resources"]) == ({}, {})
+    options = document["renderRequest"]["diagramOptions"]
+    tables = [
+        options["colors"]["defaultColors"], options["colors"]["colorTable"],
+        options["labelWhitelistTable"], options["qualifierPriorityTable"],
+    ]
+    assert [reply["resourceOriginalNames"][table["resourceId"]] for table in tables] == [
+        "default_colors.tsv", "colors.tsv", "whitelist.tsv", "priority.tsv",
+    ]
+
+
+def test_a_cli_session_47_with_saved_rows_and_a_table_option_takes_both_in_one_reply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from gbdraw.web_support.legacy_session import saved_protein_results_json
+
+    _without_losat_runtime(monkeypatch)
+    document = json.loads(_text(CLI_SEARCH_SESSION_47))
+    tables = json.loads(_text(CLI_TABLES_SESSION_50))
+    table = tables["renderRequest"]["diagramOptions"]["qualifierPriorityTable"]
+    document["resources"][table["resourceId"]] = tables["resources"][table["resourceId"]]
+    document["renderRequest"]["diagramOptions"]["qualifierPriorityTable"] = table
+    invocation = document["cliInvocation"]
+    invocation["args"] += ["--qualifier_priority", "priority.tsv"]
+    invocation["fileBindings"].append(
+        {"argIndex": len(invocation["args"]) - 1, "slot": "files.qualifier_priority", "name": "priority.tsv"}
+    )
+    reply = json.loads(saved_protein_results_json(json.dumps(document)))
+    assert "error" not in reply, reply.get("error")
+    assert list(reply["requests"]) == ["linear"]
+    assert reply["resourceOriginalNames"] == {table["resourceId"]: "priority.tsv"}
+
+
+@pytest.mark.parametrize("name", ["BGC0000708-BGC0000713.v47.gbdraw-session.json.gz", "web-losat-ring-copies.v50.gbdraw-session.json.gz"])
+def test_a_session_46_50_that_stores_its_names_takes_none(name: str) -> None:
+    from gbdraw.web_support.legacy_session import saved_protein_results_json
+
+    document = json.loads(_text(name))
+    assert document["webFiles"]["resourceOriginalNames"]
+    assert json.loads(saved_protein_results_json(json.dumps(document)))["resourceOriginalNames"] == {}
 
 
 def test_saved_protein_results_are_read_only_from_a_session_46_to_50() -> None:
