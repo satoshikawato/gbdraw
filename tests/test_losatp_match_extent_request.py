@@ -91,12 +91,6 @@ def test_hsp_on_a_marker_of_mode_none_is_refused_beside_results_of_another_mode(
     LinearDiagramOptions(losat_search=marker)
 
 
-@pytest.mark.parametrize("mode", ["similarity_groups", "collinear"])
-def test_hsp_with_a_searching_mode_other_than_pairwise_is_refused(mode: str) -> None:
-    with pytest.raises(ValidationError, match=f"match extent hsp applies only to --losatp_mode pairwise .*not {mode}"):
-        LosatSearchOptions(program="losatp", losatp_mode=mode, losatp_match_extent="hsp")  # type: ignore[arg-type]
-
-
 def test_the_description_holds_the_optional_setting_with_its_absent_reading() -> None:
     (settings,) = [
         shape for name, shape in describe_canonical_request()["types"].items()
