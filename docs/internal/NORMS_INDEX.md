@@ -552,8 +552,10 @@ under "Cited ids without a record".
   - `tests/test_circular_auto_definition_font.py`
   - `tests/test_circular_definition_fit.py`
   - `tests/test_circular_track_narrowing.py`
+  - `tests/test_figure_size.py`
   - `tests/test_session_resources.py`
   - `tests/web/circular-auto-definition-font.playwright.spec.js`
+  - `tests/web/label-fit.playwright.spec.js`
   - `tests/web/run-info.test.mjs`
   - `tests/web/session-cli-compatibility.test.mjs`
   - `tests/web/size-class.test.mjs`
