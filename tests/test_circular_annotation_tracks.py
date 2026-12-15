@@ -2005,7 +2005,8 @@ def test_circular_region_label_cost_builds_the_backing_only_where_it_can_decide_
     """OV-4317: the placer's cost of a backed place counts its backing's room, which meets the feature letters 3.3 px
     off where the letters' room does not. Where the letters' room alone already costs more than ``most`` (the place
     cannot be taken), the cost is returned without the backing, so it is not built at the many places along a region
-    over leader lines."""
+    over leader lines; and where the backing meets no label beyond the letters' room, the drawer's rule is not asked
+    (``overlaps``)."""
 
     import gbdraw.render.drawers.circular.annotations as drawer
     from gbdraw.render.drawers.circular.annotations import CircularLabelObstacles, CircularObstacleLabel, _ObstacleIndex
@@ -2022,6 +2023,14 @@ def test_circular_region_label_cost_builds_the_backing_only_where_it_can_decide_
     monkeypatch.setattr(drawer, "_backed", lambda label, **kwargs: built.append(label) or backed(label, **kwargs))
     assert index.conflicts(default, most=letters - 1) == letters
     assert built == []
+    asked: list[object] = []
+    overlaps = _ObstacleIndex.overlaps
+    monkeypatch.setattr(_ObstacleIndex, "overlaps", lambda self, label, *args: asked.append(label) or overlaps(self, label, *args))
+    leaders_only = _ObstacleIndex(CircularLabelObstacles(labels=(leaders,), clearance=3.0), outward=True)
+    assert leaders_only.conflicts(default) == letters
+    assert asked == []
+    assert index.conflicts(default) == letters + 1
+    assert asked == [default]
 
 
 _LAMBDA_REGIONS = (
