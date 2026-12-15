@@ -399,14 +399,14 @@ def loaded_resource_names(session: Mapping[str, object], *, cli_file_bindings: b
     Each resource is named in the order Web Load names it (``resolveResourceFile`` and, for a table the request
     reads, ``requestTableFile`` in ``services/session-request.js``): by the name its Web file binding gives it, else
     (:func:`loaded_resource_file_name`) by its ``webFiles.resourceOriginalNames`` entry (the CLI writer stores the
-    file each table option read, :func:`cli_table_file_names`), else (``cli_file_bindings``: a Session 31-45, which
-    Python moves to the current writer for Web Load, storing these names, and a Session 46-50 that stores no name,
-    whose Web Load stores them, :func:`gbdraw.session.mode_scoped_file_names`; :func:`reads_cli_file_bindings`) by
-    the CLI file binding of its record or table slot, else by its stored name without the "<resource ID>-" prefix
-    its writer gave it (Sessions 31-33 stored no name: 06e131414 added them for Session 34). The Web reads no CLI
-    file binding. A resource that gets no name is left out. Both sides read each name as stored (``nameAsStored`` in
-    ``services/loaded-resource-names.js``), so a name keeps its folder, spaces and control characters; no read name
-    becomes a path (a copy is named apart from it).
+    file each table option read, :func:`cli_table_file_names`), else (``cli_file_bindings``, which the Web never
+    reads: a Session 31-45, which Python moves to the current writer for Web Load, storing these names, and a Session
+    46-50 that stores no name, whose Web Load stores them, :func:`gbdraw.session.mode_scoped_file_names`;
+    :func:`reads_cli_file_bindings`) by the CLI file binding of its record or table slot, else by its stored name
+    without the "<resource ID>-" prefix its writer gave it (Sessions 31-33 stored no
+    name: 06e131414 added them for Session 34). A resource that gets no name is left out. Both sides read each name as
+    stored (``nameAsStored`` in ``services/loaded-resource-names.js``), so a name keeps its folder, spaces and control
+    characters; no read name becomes a path (a copy is named apart from it).
     """
 
     web_files, resources = session.get("webFiles"), session.get("resources")
