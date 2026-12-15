@@ -494,11 +494,14 @@ class _StoredRuns:
         return DepthRuns(starts, ends, offsets, self.values), (self.first, self.end)
 
 
-def _integer_runs(values: NDArray[np.int64]) -> tuple[NDArray[np.int64], NDArray[np.int64]]:
-    """The runs of consecutive integers of sorted unique ``values``: their first and last values."""
+def _move(values: NDArray[np.generic], source: int, target: int, size: int) -> None:
+    """Move ``values[source : source + size]`` to ``target``, ``_SPREAD_BASES`` at a time: the two may overlap
+    without a copy of them all."""
 
-    breaks = np.flatnonzero(np.diff(values) != 1) + 1
-    return values[np.append(0, breaks)], values[np.append(breaks - 1, values.size - 1)]
+    lows = range(0, size, _SPREAD_BASES)
+    for low in reversed(lows) if target > source else lows:
+        high = min(low + _SPREAD_BASES, size)
+        values[target + low : target + high] = values[source + low : source + high]
 
 
 class _SummedRuns:
@@ -506,68 +509,30 @@ class _SummedRuns:
     (``bed``: the sum is the value).
 
     The rows' starts and ends (bounds) cut the reference into pieces that every
-    row covers whole or not at all; piece ``i`` lies between bound ``i`` and
-    bound ``i + 1`` and takes the sum of the rows that cover it, added in row
-    order as each of its positions would take them, so a long row adds once, not
-    once per position. The bounds are kept as runs of consecutive integers: rows
-    of single positions over a stretch take one run, and the sums one value per
-    position, as a value per position would.
+    row covers whole or not at all; each piece takes the sum of the rows that
+    cover it, added in row order as each of its positions would take them, so a
+    long row adds once, not once per position. Bounds at most ``_RUN_BASES``
+    apart join one run in which every position is a bound: short rows and the
+    gaps of at most ``_RUN_BASES`` between them hold a piece per position (count
+    0 where no row is), as a value per position would, and a longer gap or row
+    is one piece.
+
+    Run ``r`` holds its pieces, from the one at bound ``firsts[r]`` to the one
+    at ``lasts[r]`` that reaches the next run, in the slots from ``offsets[r]``
+    of one pool, and owns the slots ``lows[r]`` to ``highs[r] - 1``: room to
+    grow on the side it grew. A run's slots stay where they are while bounds
+    come elsewhere, so a row costs the same however many pieces came before it.
     """
 
     def __init__(self, stacks: bool) -> None:
         self.stacks = stacks
-        # Bound runs: firsts[r] .. lasts[r]; before[r] bounds lie in the runs before run r, before[-1] in all.
         self.firsts: NDArray[np.int64] = np.zeros(0, dtype=np.int64)
         self.lasts: NDArray[np.int64] = np.zeros(0, dtype=np.int64)
-        self.before: NDArray[np.int64] = np.zeros(1, dtype=np.int64)
+        self.offsets: NDArray[np.int64] = np.zeros(0, dtype=np.int64)
+        self.lows: NDArray[np.int64] = np.zeros(0, dtype=np.int64)
+        self.highs: NDArray[np.int64] = np.zeros(0, dtype=np.int64)
         self.sums: NDArray[np.float64] = np.zeros(0, dtype=np.float64)
         self.counts: NDArray[np.uint32] = np.zeros(0, dtype=np.uint32)
-
-    def _ranks(self, bounds: NDArray[np.int64]) -> NDArray[np.int64]:
-        """The rank of the largest bound at or below each of ``bounds`` (each at or above the least bound)."""
-
-        run = np.searchsorted(self.firsts, bounds, side="right") - 1
-        return self.before[run] + np.minimum(bounds, self.lasts[run]) - self.firsts[run]
-
-    def _bounds(self, ranks: NDArray[np.int64]) -> NDArray[np.int64]:
-        run = np.searchsorted(self.before, ranks, side="right") - 1
-        return self.firsts[run] + ranks - self.before[run]
-
-    def _set_bounds(self, firsts: NDArray[np.int64], lasts: NDArray[np.int64]) -> None:
-        """Take the bound runs ``firsts`` .. ``lasts`` (any order, overlapping or not) beside the bounds so far; a
-        piece that new bounds cut keeps its sum and count in each part."""
-
-        firsts, lasts = np.concatenate((self.firsts, firsts)), np.concatenate((self.lasts, lasts))
-        order = np.argsort(firsts, kind="stable")
-        firsts, lasts = firsts[order], lasts[order]
-        reach = np.maximum.accumulate(lasts)
-        # A run starts anew past the reach of those before it (``first - 1``: an end may be the largest int64).
-        merged = np.flatnonzero(np.append(True, firsts[1:] - 1 > reach[:-1]))
-        old = (self.firsts, self.lasts, self.before)
-        self.firsts, self.lasts = firsts[merged], np.maximum.reduceat(lasts, merged)
-        self.before = np.append(0, np.cumsum(self.lasts - self.firsts + 1))
-        pieces, laid = max(int(self.before[-1]) - 1, 0), self.sums.size
-        if pieces == laid:
-            return
-        # Re-laid in place, from the last piece down: a piece's rank only rises as bounds are added, so each step
-        # reads ranks no step before it has written, and the old and the new sums are never held at once.
-        self.sums.resize(pieces, refcheck=False)
-        self.counts.resize(pieces, refcheck=False)
-        if not laid:
-            return
-        new = (self.firsts, self.lasts, self.before)
-        for high in range(pieces, 0, -_SPREAD_BASES):
-            low = max(high - _SPREAD_BASES, 0)
-            ranks = np.arange(low, high, dtype=np.int64)
-            bounds = self._bounds(ranks)
-            self.firsts, self.lasts, self.before = old
-            # The old piece each new piece lies in, if any; a piece in none holds nothing yet.
-            inside = (bounds >= self.firsts[0]) & (bounds < self.lasts[-1])
-            within = self._ranks(bounds[inside])
-            self.firsts, self.lasts, self.before = new
-            sums, counts = self.sums[within], self.counts[within]
-            self.sums[low:high], self.counts[low:high] = 0.0, 0
-            self.sums[ranks[inside]], self.counts[ranks[inside]] = sums, counts
 
     def _unknown(self, bounds: NDArray[np.int64]) -> NDArray[np.int64]:
         """Those of ``bounds`` that are not bounds yet."""
@@ -577,21 +542,128 @@ class _SummedRuns:
         run = np.searchsorted(self.firsts, bounds, side="right") - 1
         return bounds[(run < 0) | (bounds > self.lasts[np.maximum(run, 0)])]
 
-    def add(self, starts: NDArray[np.int64], ends: NDArray[np.int64], depths: NDArray[np.float64]) -> None:
-        unknown = np.concatenate((self._unknown(starts), self._unknown(ends)))
-        if unknown.size:
-            self._set_bounds(*_integer_runs(np.unique(unknown)))
-        first_piece = self._ranks(starts)
-        lengths = self._ranks(ends) - first_piece
-        if bool((lengths == 1).all()):
-            # Each row covers one piece: the spread is the rows themselves.
-            np.add.at(self.sums, first_piece, depths)
-            np.add.at(self.counts, first_piece, 1)
+    def _take_bounds(self, starts: NDArray[np.int64], ends: NDArray[np.int64]) -> None:
+        """Make the rows' starts and ends bounds. Each run they join or extend keeps the slots of its largest old
+        run where that run's room holds it, else moves to the end of the pool (from the first slot of that run when
+        it ends the pool); each of its other pieces takes the sum and count of the piece it was part of."""
+
+        new = np.concatenate((self._unknown(starts), self._unknown(ends)))
+        if not new.size:
             return
-        for rows, within in _spread(lengths):
-            pieces = first_piece[rows] + within
-            np.add.at(self.sums, pieces, depths[rows])
-            np.add.at(self.counts, pieces, 1)
+        new = np.unique(new)
+        breaks = np.flatnonzero(np.diff(new) > _RUN_BASES) + 1
+        firsts = np.concatenate((self.firsts, new[np.append(0, breaks)]))
+        lasts = np.concatenate((self.lasts, new[np.append(breaks - 1, new.size - 1)]))
+        order = np.argsort(firsts, kind="stable")
+        firsts, lasts = firsts[order], lasts[order]
+        reach = np.maximum.accumulate(lasts)
+        heads = np.flatnonzero(np.append(True, firsts[1:] - reach[:-1] > _RUN_BASES))
+        firsts, lasts = firsts[heads], np.maximum.reduceat(lasts, heads)
+        pieces = lasts - firsts + 1
+        # Each run's largest old run, or the index past the old runs (``has`` False) for a run without one.
+        old = self.firsts.size
+        kept = np.full(firsts.size, old, dtype=np.int64)
+        if old:
+            members = np.bincount(np.searchsorted(firsts, self.firsts, side="right") - 1, minlength=firsts.size)
+            by_size = np.lexsort((self.lasts - self.firsts, np.repeat(np.arange(firsts.size), members)))
+            kept[members > 0] = by_size[np.cumsum(members)[members > 0] - 1]
+        has = kept < old
+        old_offsets = np.append(self.offsets, 0)
+        kept_firsts, kept_lasts = np.append(self.firsts, 0)[kept], np.append(self.lasts, 0)[kept]
+        offsets = old_offsets[kept] - (kept_firsts - firsts)
+        lows, highs = np.append(self.lows, 0)[kept], np.append(self.highs, 0)[kept]
+        moved = np.flatnonzero(~has | (offsets < lows) | (offsets + (pieces - 1) >= highs))
+        # A moved run takes half its pieces again as room on each side it grew.
+        below = np.where(has & (firsts < kept_firsts), pieces // 2, 0)[moved]
+        sizes = pieces[moved] + below + np.where(has & (lasts > kept_lasts), pieces // 2, 0)[moved]
+        end = self.sums.size
+        moved_lows = end + np.cumsum(sizes) - sizes
+        ends_pool = np.flatnonzero(has[moved] & (highs[moved] == end))
+        if ends_pool.size:
+            # The run whose largest old run ends the pool moves first, from that run's first slot; the others
+            # follow it, past the pool's end.
+            first = int(ends_pool[0])
+            place = np.append(first, np.delete(np.arange(moved.size), first))
+            moved, below, sizes = moved[place], below[place], sizes[place]
+            moved_lows = int(lows[moved[0]]) + np.cumsum(sizes) - sizes
+            moved_lows[1:] += max(end - int(moved_lows[0] + sizes[0]), 0)
+        lows[moved], highs[moved], offsets[moved] = moved_lows, moved_lows + sizes, moved_lows + below
+        if highs.max() > end:
+            self.sums.resize(int(highs.max()), refcheck=False)
+            self.counts.resize(int(highs.max()), refcheck=False)
+        for run in moved[has[moved]].tolist():
+            # The largest old run's pieces, as far from the first bound as before.
+            source, target = int(old_offsets[kept[run]]), int(offsets[run] + (kept_firsts[run] - firsts[run]))
+            _move(self.sums, source, target, int(kept_lasts[run] - kept_firsts[run]) + 1)
+            _move(self.counts, source, target, int(kept_lasts[run] - kept_firsts[run]) + 1)
+            old_offsets[kept[run]] = target
+        if old:
+            # The other pieces of each run: below and above its largest old run's (all of them without one).
+            below_kept = np.where(has, kept_firsts - firsts, pieces)
+            above_kept = np.where(has, lasts - kept_lasts, 0)
+            lengths = np.concatenate((below_kept, above_kept))
+            filled = np.flatnonzero(lengths)
+            bounds = np.concatenate((firsts, lasts - above_kept + 1))[filled]
+            slots = np.concatenate((offsets, offsets + (pieces - above_kept)))[filled]
+            for rows, within in _spread(lengths[filled]):
+                self._fill(bounds[rows] + within, slots[rows] + within, old_offsets)
+        self.firsts, self.lasts, self.offsets, self.lows, self.highs = firsts, lasts, offsets, lows, highs
+        owned = int((highs - lows).sum())
+        if self.sums.size - owned > owned // 2:
+            self._compact()
+
+    def _fill(self, bounds: NDArray[np.int64], slots: NDArray[np.int64], offsets: NDArray[np.int64]) -> None:
+        """Give the pieces at ``bounds`` (laid out in ``slots``) the sum and count of the piece of the runs so far
+        (with ``offsets``) that each lies in; 0 before the first."""
+
+        run = np.searchsorted(self.firsts, bounds, side="right") - 1
+        before = run < 0
+        run = np.maximum(run, 0)
+        source = (np.clip(bounds, self.firsts[run], self.lasts[run]) - self.firsts[run]) + offsets[run]
+        self.sums[slots] = np.where(before, 0.0, self.sums[source])
+        self.counts[slots] = np.where(before, 0, self.counts[source])
+
+    def _compact(self) -> None:
+        """Move the runs' slots together, in pool order, and free the slots runs left when they moved."""
+
+        order = np.argsort(self.lows, kind="stable")
+        sources, sizes = self.lows[order], (self.highs - self.lows)[order]
+        lows = np.cumsum(sizes) - sizes
+        for rows, within in _spread(sizes):
+            # Each slot moves down, and in order: no slot is written before it is read.
+            low = int(lows[rows[0]] + within[0])
+            taken = sources[rows] + within
+            self.sums[low : low + taken.size] = self.sums[taken]
+            self.counts[low : low + taken.size] = self.counts[taken]
+        self.offsets[order] += lows - sources
+        self.lows[order], self.highs[order] = lows, lows + sizes
+        self.sums.resize(int(sizes.sum()), refcheck=False)
+        self.counts.resize(int(sizes.sum()), refcheck=False)
+
+    def add(self, starts: NDArray[np.int64], ends: NDArray[np.int64], depths: NDArray[np.float64]) -> None:
+        self._take_bounds(starts, ends)
+        run = np.searchsorted(self.firsts, starts, side="right") - 1
+        first_slots = (starts - self.firsts[run]) + self.offsets[run]
+        if bool((ends - starts == 1).all()):
+            # Each row one position: its piece is the slot of its start.
+            np.add.at(self.sums, first_slots, depths)
+            np.add.at(self.counts, first_slots, 1)
+            return
+        # A row covers the slots of its pieces in the runs from its start's to its end's: from its start (else the
+        # run's first) to its end (else through the run's last piece).
+        last_run = np.searchsorted(self.firsts, ends, side="right") - 1
+        runs = (last_run - run + 1).astype(np.intp)
+        rows = np.repeat(np.arange(starts.size, dtype=np.intp), runs)
+        firsts_of_rows = np.cumsum(runs) - runs
+        segment_runs = np.arange(rows.size) - firsts_of_rows[rows] + run[rows]
+        lows = self.offsets[segment_runs]
+        highs = lows + (self.lasts[segment_runs] - self.firsts[segment_runs]) + 1
+        lows[firsts_of_rows] = first_slots
+        highs[firsts_of_rows + runs - 1] = (ends - self.firsts[last_run]) + self.offsets[last_run]
+        for spread_rows, within in _spread(highs - lows):
+            slots = lows[spread_rows] + within
+            np.add.at(self.sums, slots, depths[rows[spread_rows]])
+            np.add.at(self.counts, slots, 1)
 
     def finish(self) -> tuple[DepthRuns, tuple[int, int]]:
         # The means in place and which pieces a row covers: the counts are not held beside the stored values.
@@ -600,13 +672,16 @@ class _SummedRuns:
             np.divide(self.sums, self.counts, out=self.sums, where=present)
         self.counts = np.zeros(0, dtype=np.uint32)
         stored = _StoredRuns()
-        for low in range(0, self.sums.size, _SPREAD_BASES):
-            high = min(low + _SPREAD_BASES, self.sums.size)
-            # The bounds of pieces low .. high - 1, and the end of the last.
-            bounds = self._bounds(np.arange(low, high + 1, dtype=np.int64))
-            kept = np.flatnonzero(present[low:high])
+        pieces = self.lasts - self.firsts + 1
+        # Where each run's last piece ends: the next run's first bound (no row covers the last run's last piece).
+        reaches = np.append(self.firsts[1:], self.lasts[-1])
+        for rows, within in _spread(pieces):
+            slots = self.offsets[rows] + within
+            kept = np.flatnonzero(present[slots])
             if kept.size:
-                stored.add(bounds[kept], bounds[kept + 1], self.sums[low + kept])
+                rows, within, slots = rows[kept], within[kept], slots[kept]
+                starts = self.firsts[rows] + within
+                stored.add(starts, np.where(within == pieces[rows] - 1, reaches[rows], starts + 1), self.sums[slots])
         return stored.finish()
 
 
