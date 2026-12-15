@@ -682,24 +682,32 @@ def _make_way(
     obstacles = list(obstacles)
     rows: list[FeatureLabelRow] = []
     new_row = False
-    for owner, letters in sorted(_hits(ink, obstacles).items()):
-        if not letters:
-            continue
-        if owner[0] != record.record_index or owner[1] != "feature":
-            return None
-        found = _another_row(
-            owner, ink, record, (labels, proposed), obstacles, gap=gap, new_rows=next_view is not None, past_requests=past_requests
-        )
-        if found is None:
-            return None
-        row, room, moved, boxes = found
-        labels[owner[2]] = proposed[owner[2]] = moved
-        obstacles = [*(item for item in obstacles if item.owner != owner), *boxes]
-        source_feature_index = moved["source_feature_index"]
-        # A label that moves rows has a source feature (``linear_label_side``).
-        assert source_feature_index is not None
-        rows.append(FeatureLabelRow(record.record_index, source_feature_index, row))
-        new_row = new_row or room
+    covered = ink
+    made_way: set[ObstacleOwner] = set()
+    while met := sorted(owner for owner, letters in _hits(covered, obstacles).items() if letters):
+        for owner in met:
+            if owner[0] != record.record_index or owner[1] != "feature" or owner in made_way:
+                return None
+            found = _another_row(
+                owner, covered, record, (labels, proposed), obstacles, gap=gap, new_rows=next_view is not None,
+                past_requests=past_requests,
+            )
+            if found is None:
+                return None
+            row, room, moved, boxes = found
+            labels[owner[2]] = proposed[owner[2]] = moved
+            obstacles = [*(item for item in obstacles if item.owner != owner), *boxes]
+            made_way.add(owner)
+            source_feature_index = moved["source_feature_index"]
+            # A label that moves rows has a source feature (``linear_label_side``).
+            assert source_feature_index is not None
+            rows.append(FeatureLabelRow(record.record_index, source_feature_index, row))
+            new_row = new_row or room
+        if not past_requests:
+            break
+        # A request is measured by what the next assembly draws there once these labels moved: its backing where it
+        # rests on leader lines, which the feature labels whose letters it meets make way for too.
+        covered = _next_footprint(label, origin_y, obstacles, record.record_index, may_back=may_back)
     if new_row and next_view is not None and not past_requests:
         return _make_way(
             label, origin_y=origin_y, obstacles=next_view, hard=hard, record=record, gap=gap,
