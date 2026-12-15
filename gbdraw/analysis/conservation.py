@@ -521,6 +521,27 @@ def _reference_key_map(records: Sequence[SeqRecord]) -> dict[str, str]:
     return mapping
 
 
+def drawn_side_of_rows(
+    query: pd.Series, subject: pd.Series, drawn_keys: Iterable[str]
+) -> ConservationReferenceSide | Literal["both"] | None:
+    """The column of comparison rows that names the drawn records, decided once per table.
+
+    ``query`` and ``subject`` are the rows' record names; ``drawn_keys`` the names of the drawn records. The
+    drawn side is the column in which drawn names appear: ``"both"`` when both columns name drawn records (the
+    side cannot be told), ``None`` when no row names one. A similarity ring's table and a reference order's
+    hits table read their drawn side by this one rule.
+    """
+
+    keys = set(drawn_keys)
+    query_any = bool(query.astype(str).isin(keys).any())
+    subject_any = bool(subject.astype(str).isin(keys).any())
+    if query_any and subject_any:
+        return "both"
+    if query_any:
+        return "query"
+    return "subject" if subject_any else None
+
+
 def resolve_conservation_reference_side(
     source: ConservationSource,
     displayed_records: Sequence[SeqRecord],
@@ -534,22 +555,14 @@ def resolve_conservation_reference_side(
     if df is None or df.empty:
         return None
 
-    reference_keys = set(_reference_key_map(displayed_records))
-    query_matches = df["query"].astype(str).isin(reference_keys)
-    subject_matches = df["subject"].astype(str).isin(reference_keys)
-    mentioned = query_matches | subject_matches
-    if not bool(mentioned.any()):
+    side = drawn_side_of_rows(df["query"], df["subject"], _reference_key_map(displayed_records))
+    if side is None:
         raise ValidationError(
             f"Could not resolve conservation source {source.source_index} reference side. "
             "Set --conservation_reference to query or subject."
         )
-
-    query_any = bool(query_matches[mentioned].any())
-    subject_any = bool(subject_matches[mentioned].any())
-    if query_any and not subject_any:
-        return "query"
-    if subject_any and not query_any:
-        return "subject"
+    if side != "both":
+        return side
     raise ValidationError(
         f"Conservation source {source.source_index} matches displayed records on both BLAST sides. "
         "Set --conservation_reference to query or subject."
@@ -725,6 +738,7 @@ __all__ = [
     "conservation_slot_ring",
     "conservation_slot_track",
     "conservation_track_gradient_colors",
+    "drawn_side_of_rows",
     "empty_normalized_conservation_hits",
     "load_conservation_sources",
     "normalize_conservation_color",

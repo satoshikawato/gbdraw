@@ -1355,12 +1355,14 @@ def _source_file_transforms(
     """Each record's crop and orientation when the records are drawn from their files.
 
     ``origins`` say which record of the files the planner read each record
-    from. Returns ``None`` unless each record of the files is drawn once and
-    each is the file's record, and each is drawn whole or cropped (its crop's
-    window holds its own orientation) or whole and reverse-complemented (its
-    Reverse, PD-OI-2242). Only when ``per_record`` allows it may some records
-    of the files be left undrawn or drawn by several records (each with its own
-    selector and window, OV-2716).
+    from. Returns ``None`` unless each record drawn is the file's record, and
+    each is drawn whole or cropped (its crop's window holds its own
+    orientation) or whole and reverse-complemented (its Reverse, PD-OI-2242).
+    Some records of the files may be left undrawn: a Circular grid's or
+    batch's File card then draws the records the request names (OV-3531), so
+    a reversed one keeps its Reverse there too. Only when ``per_record``
+    allows it may a record of the files be drawn by several records (each with
+    its own selector and window, OV-2716).
     """
 
     kind = origins[0].source_kind
@@ -1375,9 +1377,9 @@ def _source_file_transforms(
         len(paths) == len(_SOURCE_FILE_RESOURCES.get(kind, ()))
         and all(Path(path).is_file() for path in paths)
         and (indexes == list(range(count)) or (
-            per_record
-            and 0 <= indexes[0]
+            0 <= indexes[0]
             and indexes[-1] < count
+            and (per_record or len(set(indexes)) == len(indexes))
         ))
         and all(origin.source_kind == kind and origin.source_record_count == count for origin in origins)
     ):
@@ -1401,7 +1403,7 @@ def _encode_records(
     the CLI binds the same file for the Web draft, so Session Load sees the
     request draw from its bound inputs. ``per_record`` says whether the Web
     draft selects each record (every Linear record, and a single Circular
-    record); otherwise (a Circular grid or batch) every record of the file
+    record); otherwise (a Circular grid or batch) every drawn record of the file
     reads the file, each whole, cropped or reversed, and a crop given in memory is
     written as the record it was cut from and its window (PD-OI-044 scenario
     revision 5). Other records whose provenance names one source

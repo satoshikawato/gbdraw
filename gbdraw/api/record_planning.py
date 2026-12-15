@@ -2127,8 +2127,10 @@ def reverse_resolved_records(
     """
 
     records = list(collection.records)
-    for index in sorted(indexes):
-        (records[index],) = reverse_records((records[index],), True, log=logger)
+    turned = sorted(indexes)
+    # One call, so the records turned are logged in one line (OV-4409).
+    for index, record in zip(turned, reverse_records([records[index] for index in turned], True, log=logger), strict=True):
+        records[index] = record
         _apply_provenance_annotations(records[index], collection.provenance[index])
         # A reversed crop keeps the digest of its reverse complement as cut (``reversed_window_source``).
         _keep_record_origin(records[index], collection.provenance[index], cut_content(records[index]))

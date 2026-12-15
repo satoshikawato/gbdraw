@@ -764,10 +764,11 @@ Which records Web draws from a CLI session depends on the request:
   coordinates as `region` and its orientation as `region.reverseComplement` or
   `presentation.reverseComplement`, as Web Save does. Each Linear row takes its crop and orientation from the request, so
   **Generate Diagram** draws the record the CLI drew.
-- A cropped or reversed record of a Circular batch or grid, the records of a
-  file that a Circular batch or grid draws only partly, and every record of an
-  older CLI session keep their own drawn copy. Rotating such a record needs
-  **Generate Diagram** first.
+- A record of a Circular batch or grid, also one that a records table draws
+  among only some records of its file, reads its file and is selected by record
+  ID; a crop is stored as its range and a whole reversed record with Reverse on.
+  Every record of an older CLI session keeps its own drawn copy; rotating such
+  a record needs **Generate Diagram** first.
 
 A CLI binding uid such as `cli-seq-1` is only an initial value: each Linear
 file takes the record identity of `renderRequest.records[].recordKey`. A

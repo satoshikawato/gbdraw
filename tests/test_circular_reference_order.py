@@ -12,7 +12,7 @@ from Bio.Seq import Seq
 from Bio.SeqFeature import FeatureLocation, SeqFeature
 from Bio.SeqRecord import SeqRecord
 
-from gbdraw.analysis.record_order import OrderReferenceRecord, decide_reference_order
+from gbdraw.analysis.record_order import OrderDrawnRecord, OrderReferenceRecord, decide_reference_order
 from gbdraw.api.options import CircularDiagramOptions, CircularMultiRecordOptions, CircularRecordOrderOptions
 from gbdraw.api.record_planning import record_is_reverse_complemented
 from gbdraw.api.request_render import plan_circular_request
@@ -40,8 +40,8 @@ def _rows(*hits: dict) -> pd.DataFrame:
 def _decide(rows: pd.DataFrame, drawn: tuple[str, ...], references: tuple[OrderReferenceRecord, ...], **kwargs):
     keep = kwargs.pop("keep_orientation", tuple(False for _ in drawn))
     return decide_reference_order(
-        rows, drawn_ids=drawn, references=references, keep_orientation=keep,
-        thresholds=kwargs.pop("thresholds", _ALL_ROWS), table_name="hits.tsv",
+        rows, drawn=tuple(OrderDrawnRecord(name, 100_000, kept) for name, kept in zip(drawn, keep, strict=True)),
+        references=references, thresholds=kwargs.pop("thresholds", _ALL_ROWS), table_name="hits.tsv",
     )
 
 
@@ -105,10 +105,10 @@ def test_a_record_goes_to_the_reference_record_with_most_aligned_bases_ties_in_r
         _hit("a", "chr2", 1, 900, 9_001, 9_900),
         _hit("a", "chr1", 1, 400, 101, 500),
         _hit("b", "chr1", 1, 500, 5_001, 5_500),
-        _hit("c", "chr2", 1, 300, 1, 300),
+        _hit("c", "chr2", 1, 300, 9_601, 9_900),
         _hit("c", "chr1", 301, 600, 8_001, 8_300),
     )
-    # a: chr2 (900 > 400); b: chr1 at 5,250; c: a tie, so chr1 at 8,150.
+    # a: chr2 (900 > 400); b: chr1 at 5,250; c: a tie, so chr1 at 8,150 (on chr2 it would follow a, at 9,750).
     assert _decide(rows, ("a", "b", "c"), references).order == (1, 2, 0)
 
 
@@ -128,9 +128,55 @@ def test_a_table_that_names_unknown_records_is_refused_with_their_names() -> Non
 
 
 def test_a_row_between_two_drawn_records_is_refused() -> None:
+    # A9 (Owner-delegated): a row must compare a drawn record with a reference record; drawn names in both
+    # columns leave the drawn side untold, as the ring reader refuses such a table.
     rows = _rows(_hit("a", "b", 1, 500, 1, 500))
-    with pytest.raises(ValidationError, match=r"compares a with b"):
+    with pytest.raises(ValidationError, match=r"names drawn records in both its query and its subject column"):
         _decide(rows, ("a", "b"), _REF)
+
+
+def test_a_row_between_two_reference_records_is_refused() -> None:
+    references = (OrderReferenceRecord("chr1", 10_000, True), OrderReferenceRecord("chr2", 10_000, True))
+    rows = _rows(_hit("a", "chr1", 1, 500, 1, 500), _hit("chr1", "chr2", 1, 500, 1, 500))
+    with pytest.raises(ValidationError, match=r"compares chr1 with chr2"):
+        _decide(rows, ("a",), references)
+
+
+def test_a_table_whose_ids_fit_both_readings_is_refused_not_read_one_way() -> None:
+    # Finding A1 / D-119: draft and reference share record IDs and the table is written `-query draft -subject
+    # ref`. Read with the subject as the drawn side it would put c2 at c1's start and c1 last; the drawn side is
+    # decided once per table by the ring reader's rule, which cannot tell it here, so the table is refused.
+    references = (OrderReferenceRecord("c1", 10_000, True), OrderReferenceRecord("c2", 10_000, True))
+    rows = _rows(_hit("c1", "c1", 1, 1_000, 9_001, 10_000), _hit("c2", "c1", 1, 1_000, 100, 1_099))
+    with pytest.raises(ValidationError, match=r"drawn side cannot be told") as refused:
+        _decide(rows, ("c1", "c2"), references)
+    assert refused.value.diagnostic["code"] == "COMPARISON_INPUT"
+
+
+def test_the_drawn_side_is_decided_once_per_table() -> None:
+    # One row names the drawn record as the query, another as the subject: a table holds one search direction.
+    rows = _rows(_hit("contig1", "ref", 1, 500, 1, 500), _hit("ref", "contig2", 2_001, 2_500, 1, 500))
+    with pytest.raises(ValidationError, match=r"names drawn records in both"):
+        _decide(rows, ("contig1", "contig2"), _REF)
+
+
+def test_the_ring_reader_and_the_order_read_the_drawn_side_by_one_rule() -> None:
+    import gbdraw.analysis.conservation as conservation
+    import gbdraw.analysis.record_order as record_order
+
+    assert record_order.drawn_side_of_rows is conservation.drawn_side_of_rows
+
+
+def test_the_place_at_an_even_split_is_the_lower_median() -> None:
+    # A9 (Owner-delegated): two hits of equal weight; the place is the first (lower) midpoint, 1,250, so a
+    # before b at 2,000; the upper median (3,250) would put a after b.
+    rows = _rows(
+        _hit("a", "ref", 1, 500, 1_001, 1_500),
+        _hit("a", "ref", 501, 1_000, 3_001, 3_500),
+        _hit("b", "ref", 1, 500, 1_751, 2_250),
+    )
+    linear = (OrderReferenceRecord("ref", 10_000, circular=False),)
+    assert _decide(rows, ("a", "b"), linear).order == (0, 1)
 
 
 def test_the_linear_auto_orient_rule_reads_the_shared_reverse_weight() -> None:
@@ -190,6 +236,132 @@ def test_the_planner_writes_the_reference_order_into_positions_and_reverses_into
     assert plan.layout is not None and plan.layout.multi_record_positions == ("#2@1", "#1@1")
     assert plan.request.options.record_order is None
     assert [record_is_reverse_complemented(record) for record in plan.records] == [True, False]
+    # The planned request (which a Python API Session stores) names the turned record it draws.
+    planned = plan.request.records[0].source
+    assert isinstance(planned, InMemoryRecordSource) and record_is_reverse_complemented(planned.record)
+
+
+@pytest.mark.parametrize("planner", ["single", "batch"])
+def test_one_drawn_record_is_still_turned_by_the_reference_order(planner: str, tmp_path) -> None:
+    # D3: one drawn record has no place to take, but its orientation follows the rule; the planned request (a
+    # Session's records) names the turned record.
+    from gbdraw.api.request_render import plan_circular_batch_request
+    from gbdraw.api.requests import CircularBatchRequest, RenderOutputRequest
+
+    _contigs, reference, _hits = _inputs(tmp_path)
+    hits = tmp_path / "one.tsv"
+    hits.write_text("contig1\tref\t99.0\t20000\t0\t0\t1\t20000\t50000\t30001\t0.0\t36000\n", encoding="utf-8")
+    options = CircularDiagramOptions(record_order=CircularRecordOrderOptions(
+        by="reference", reference=(reference,), reference_hits=str(hits),
+    ))
+    records = [RecordInput(InMemoryRecordSource(_contig("contig1", 20_000)))]
+    plan = (
+        plan_circular_request(CircularDiagramRequest(records=records, options=options))
+        if planner == "single"
+        else plan_circular_batch_request(CircularBatchRequest(
+            records=records, options=options, outputs=(RenderOutputRequest(output_prefix="one"),)
+        ))
+    )
+    assert [record_is_reverse_complemented(record) for record in plan.records] == [True]
+    planned = plan.request.records[0].source
+    assert isinstance(planned, InMemoryRecordSource) and record_is_reverse_complemented(planned.record)
+
+
+def _across_origin_plan(tmp_path, reference_file: str) -> tuple[str, ...]:
+    hits = tmp_path / "origin.tsv"
+    hits.write_text(
+        "x\tref\t99.0\t300\t0\t0\t1\t300\t51\t350\t0.0\t600\n"
+        "x\tref\t99.0\t50\t0\t0\t301\t350\t4976\t5025\t0.0\t100\n"
+        "x\tref\t99.0\t300\t0\t0\t351\t650\t9551\t9850\t0.0\t600\n"
+        "y\tref\t99.0\t500\t0\t0\t1\t500\t6751\t7250\t0.0\t1000\n",
+        encoding="utf-8",
+    )
+    request = CircularDiagramRequest(
+        records=[RecordInput(InMemoryRecordSource(_contig(name, 1_000))) for name in ("x", "y")],
+        options=CircularDiagramOptions(record_order=CircularRecordOrderOptions(
+            by="reference", reference=(reference_file,), reference_hits=str(hits),
+        )),
+        layout=CircularMultiRecordOptions(record_layout="one_circle"),
+    )
+    plan = plan_circular_request(request)
+    assert plan.layout is not None
+    return tuple(plan.layout.multi_record_positions)
+
+
+@pytest.mark.parametrize(("topology", "positions"), [("circular", ("#2@1", "#1@1")), ("linear", ("#1@1", "#2@1"))])
+def test_a_genbank_reference_reads_its_topology_from_the_locus_line(topology: str, positions, tmp_path) -> None:
+    # D2: a reference record is circular unless its file says linear. On a circular reference contig x, whose
+    # hits run across the origin, is placed at the origin after y; on a linear one at its middle hit, before y.
+    reference = SeqRecord(Seq("ACGT" * 2_500), id="ref", name="ref", description="reference")
+    reference.annotations["molecule_type"] = "DNA"
+    reference.annotations["topology"] = topology
+    path = tmp_path / f"reference_{topology}.gb"
+    SeqIO.write([reference], path, "genbank")
+    assert _across_origin_plan(tmp_path, str(path)) == positions
+
+
+def test_a_reference_file_with_a_repeated_record_id_is_warned_about(tmp_path, caplog) -> None:
+    # A8: as for a ring's comparison genome, an ID that names two records of one reference file is drawn and
+    # warned about; the order places that ID's hits on the first record with it.
+    import logging
+
+    reference = tmp_path / "repeated.fasta"
+    reference.write_text(">ref first\n" + "ACGT" * 2_500 + "\n>ref second\n" + "ACGT" * 100 + "\n", encoding="utf-8")
+    with caplog.at_level(logging.WARNING):
+        assert _across_origin_plan(tmp_path, str(reference)) == ("#2@1", "#1@1")
+    assert "repeated.fasta: record ID ref names more than one record" in caplog.text
+
+
+def test_rows_outside_the_drawn_record_do_not_count(tmp_path) -> None:
+    # A2: the records table draws contig1's first 5 kb; the hits table, in the drawn records' search frame, also
+    # holds a row at contig1 5,001-20,000 (reverse, at the reference's end). The ring reader leaves such a row
+    # out; so does the order: contig1 stays forward and goes first (at 3,500), before contig2 (at 27,500).
+    from gbdraw.circular import circular_main
+
+    contigs, reference, _hits = _inputs(tmp_path)
+    hits = tmp_path / "cropped_hits.tsv"
+    hits.write_text(
+        "contig1\tref\t99.0\t5000\t0\t0\t1\t5000\t1001\t6000\t0.0\t9000\n"
+        "contig1\tref\t99.0\t15000\t0\t0\t5001\t20000\t60000\t45001\t0.0\t27000\n"
+        "contig2\tref\t99.0\t15000\t0\t0\t1\t15000\t20001\t35000\t0.0\t27000\n",
+        encoding="utf-8",
+    )
+    table = tmp_path / "records.tsv"
+    table.write_text(f"gbk\trecord_id\tregion\n{contigs}\tcontig1\t1-5000\n{contigs}\tcontig2\t\n", encoding="utf-8")
+    circular_main([
+        "--records_table", str(table), "--one_circle", "--record_order", "reference", "--order_reference", reference,
+        "--order_reference_hits", str(hits), "-o", str(tmp_path / "cropped"), "-f", "svg",
+    ])
+    svg = (tmp_path / "cropped.svg").read_text(encoding="utf-8")
+    assert _band_order(svg) == ["contig1", "contig2"]
+    assert "(−)" not in "".join(_band_names(svg).values())
+
+
+def test_the_records_the_reference_order_turns_are_logged_once(tmp_path, caplog) -> None:
+    # OV-4409: one "Reverse complemented 2 record(s)." line for the two records turned, not one line per record.
+    import logging
+
+    _contigs, reference, _hits = _inputs(tmp_path)
+    hits = tmp_path / "both_reverse.tsv"
+    hits.write_text(
+        "contig1\tref\t99.0\t20000\t0\t0\t1\t20000\t50000\t30001\t0.0\t36000\n"
+        "contig2\tref\t99.0\t15000\t0\t0\t1\t15000\t15100\t101\t0.0\t27000\n",
+        encoding="utf-8",
+    )
+    request = CircularDiagramRequest(
+        records=[RecordInput(InMemoryRecordSource(_contig(name, length))) for name, length in
+                 (("contig1", 20_000), ("contig2", 15_000))],
+        options=CircularDiagramOptions(record_order=CircularRecordOrderOptions(
+            by="reference", reference=(reference,), reference_hits=str(hits),
+        )),
+        layout=CircularMultiRecordOptions(record_layout="one_circle"),
+    )
+    with caplog.at_level(logging.INFO, logger="gbdraw"):
+        plan = plan_circular_request(request)
+    assert [record_is_reverse_complemented(record) for record in plan.records] == [True, True]
+    assert [line for line in caplog.messages if line.startswith("Reverse complemented")] == [
+        "Reverse complemented 2 record(s)."
+    ]
 
 
 def test_a_record_the_user_reversed_keeps_its_orientation(tmp_path) -> None:
@@ -222,6 +394,14 @@ def test_a_record_the_user_reversed_keeps_its_orientation(tmp_path) -> None:
 def test_record_order_reference_inputs_belong_to_by_reference(fields: dict, message: str) -> None:
     with pytest.raises(ValidationError, match=message):
         CircularRecordOrderOptions(**fields)
+
+
+@pytest.mark.parametrize("reference", ["ref.fasta", b"ref.fasta", 5, None, ("ref.fasta", 5)])
+def test_the_order_reference_is_a_sequence_of_file_paths(reference: object) -> None:
+    # A3: a single path string is not split into characters, and a value that is no sequence is refused as
+    # invalid input, not a bare TypeError.
+    with pytest.raises(ValidationError, match="reference"):
+        CircularRecordOrderOptions(by="reference", reference=reference, reference_hits="hits.tsv")  # type: ignore[arg-type]
 
 
 def _ordered_with_session(tmp_path) -> None:
