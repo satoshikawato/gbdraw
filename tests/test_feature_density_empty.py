@@ -61,7 +61,8 @@ def cfg() -> GbdrawConfig:
 
 
 def _left_out_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
-    return [record.getMessage() for record in caplog.records if "is left out" in record.getMessage()]
+    return [message for record in caplog.records for message in [record.getMessage()]
+            if message.startswith("Feature density track") and "is left out" in message]
 
 
 def _svg(drawing: object) -> str:

@@ -2163,15 +2163,17 @@ for (const mode of ['circular', 'linear']) {
 
 // A Session 30 (gbdraw 0.13.0) has no request: the Web shows its saved Result,
 // described by the track settings Load recorded. A palette change repaints its
-// skew track and the track's Legend rows as Generate then draws them.
+// skew track and the track's Legend rows as Generate then draws them. The record
+// (human mtDNA) has a GC skew that varies, so Generate draws the track and its
+// rows; a record whose GC skew has one value draws nothing, so its Legend leaves the rows out.
 test('Palette change repaints the skew track and its Legend rows of a loaded Session 30 Result', async ({ page }) => {
   test.setTimeout(240_000);
   await openFresh(page);
   // A CLI Session of 0.13.0 lists no extracted features, so the Load is awaited by its Result.
-  await page.locator('input[accept*=".gbdraw"]').setInputFiles('tests/fixtures/sessions/scale-interval-zero-circular-cli.v30.gbdraw-session.json.gz');
+  await page.locator('input[accept*=".gbdraw"]').setInputFiles('tests/fixtures/sessions/precomputed-ring-unlabelled-cli.v30.gbdraw-session.json.gz');
   await expectNoLoadRepairDialog(page);
   await page.waitForFunction(() => !window.__GBDRAW_APP__.sessionImportPending
-    && window.__GBDRAW_APP__.svgContainer?.querySelector('g#skew'), null, { timeout: 60_000 });
+    && window.__GBDRAW_APP__.svgContainer?.querySelector('g#skew, g#gc_skew'), null, { timeout: 60_000 });
   await settleLive(page);
   expect(await page.evaluate(async () => (await import('/gbdraw/web/js/services/config.js')).getCommittedCanonicalRenderRequest()),
     'the loaded Result has no request').toBeNull();

@@ -763,8 +763,11 @@ def test_assemble_linear_custom_slots_places_tracks_above_and_below_axis() -> No
 
 def test_assemble_linear_dinucleotide_skew_slot_uses_custom_colors_and_legend() -> None:
     default_colors = load_default_colors("", palette="default")
+    record = _record()
+    # Two halves of different GC and AT skew, so both skew tracks draw (a flat track draws no Legend row).
+    record.seq = Seq("ATGCGC" * 100 + "AAAGGC" * 100)
     svg = assemble_linear_diagram_from_records(
-        [_record()],
+        [record],
         LinearAssemblyInputs(
             cfg=apply_config_overrides(
                 None,
