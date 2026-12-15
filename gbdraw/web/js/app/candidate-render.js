@@ -474,7 +474,7 @@ export const draftLegendPanelColors = ({ legendColorOverrides, rules, pythonRows
  *   paletteColors: Record<string, string> } | null} result With a displayed Result: its Legend rows, the applied
  *   palette and the drawing's Legend lists; null: none.
  * @property {readonly DrawnTrack[]} drawnTracks
- * @property {readonly string[]} originalOrder The displayed Result's Legend inventory (`originalLegendOrder`).
+ * @property {readonly PythonLegendKey[]} originalOrder The displayed Result's Legend inventory (`originalLegendOrder`).
  * @property {Readonly<Record<string, string>>} originalColors Python's swatches of its rows.
  * @property {string} values The JSON of `result`, `drawnTracks`, `originalOrder` and `originalColors` when they were read.
  */
