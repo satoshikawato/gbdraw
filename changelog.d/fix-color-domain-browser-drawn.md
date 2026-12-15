@@ -49,7 +49,8 @@
 - Fixed: The CLI draws a hand-edited older Session whose feature type color or
   Specific colors color has a `U+FEFF` character around it, as the Web app draws it;
   before, the CLI stopped with "Invalid color".
-- Fixed: The Web app reads a Specific colors file as the CLI does: a color with
-  `U+0085` or `U+001C` to `U+001F` around it is taken, and a color with a `U+FEFF`
-  character around it is refused, as the CLI always refused it; before, the Web app
-  refused the first and took the second.
+- Fixed: The Web app reads a Specific colors file, and the Specific colors table a
+  Session stores, as the CLI does: a color with `U+0085` or `U+001C` to `U+001F`
+  around it is taken, and a color with a `U+FEFF` character around it is refused, as
+  the CLI always refused it; before, the Web app refused the first (a Session that
+  stored it stopped at Load) and took the second.
