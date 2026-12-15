@@ -3146,6 +3146,10 @@ class LosatpCacheManager(LosatRawCache):
             key = str(entry.get("key") or "").strip()
             if not key:
                 continue
+            try:
+                outfmt = protein_losat_entry_outfmt(entry)
+            except ValidationError:
+                continue
             normalized = {
                 "schema": PROTEIN_LOSAT_CACHE_SCHEMA,
                 "kind": "raw-losat",
@@ -3156,7 +3160,7 @@ class LosatpCacheManager(LosatRawCache):
                 "display": bool(entry.get("display")) if "display" in entry else False,
                 "text": str(entry.get("text") or ""),
                 "program": str(entry.get("program") or "blastp"),
-                "outfmt": str(entry.get("outfmt") or "6"),
+                "outfmt": outfmt,
                 "args": [str(arg) for arg in cast("Sequence[object]", entry.get("args") or ())],
                 "queryProteinSetHash": str(entry.get("queryProteinSetHash") or ""),
                 "subjectProteinSetHash": str(entry.get("subjectProteinSetHash") or ""),
