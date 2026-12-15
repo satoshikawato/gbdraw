@@ -466,8 +466,9 @@ test('Web fresh/reset Lock ON preserves explicit drafts, Result on Load, and reg
         await expect(lock).toBeChecked({ checked: false });
         continue;
       }
-      await answerLoadRepairs(page, [`Settings: the value "${typeof malformed === 'string' ? malformed : JSON.stringify(malformed)}"`
-        + ` (drawings[${linearAt}].config.form.keep_definition_left_aligned) cannot be used; true is used.`], 'cancel');
+      const stored = typeof malformed === 'string' ? malformed : JSON.stringify(malformed);
+      await answerLoadRepairs(page, [`Lock Definition Column: the saved value "${stored}" cannot be used; true is used instead.`], 'cancel',
+        { details: [`drawings[${linearAt}].config.form.keep_definition_left_aligned = "${stored}"`] });
       expect((await pending).status).toBe('canceled');
       await expect(lock).toBeChecked({ checked: locked });
       expect(await measureDefinitionColumns(page)).toEqual(stable);

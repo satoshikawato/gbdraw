@@ -1056,10 +1056,13 @@ const answerSessionTitle = async (page, title = '', { timeout = 120_000 } = {}) 
 // BA-D25: a Load that cannot restore everything lists what it cannot in one
 // dialog before it changes anything. The spec names the lines it expects and
 // answers `load` or `cancel`.
-const answerLoadRepairs = async (page, items, answer = 'load', { timeout = 120_000 } = {}) => {
+// The list lines name no place in the file (OV-4501); `details` is the Details list under them
+// (`path[:line] ("label") = "stored" (count)`, one line per record), asserted when given.
+const answerLoadRepairs = async (page, items, answer = 'load', { timeout = 120_000, details } = {}) => {
   const prompt = page.locator('[data-choice-prompt]');
   await expect(prompt.getByRole('heading', { name: 'Load this file?', exact: true })).toBeVisible({ timeout });
-  await expect(prompt.locator('li')).toHaveText(items);
+  await expect(prompt.locator('li:not([data-choice-prompt-details] li)')).toHaveText(items);
+  if (details !== undefined) await expect(prompt.locator('[data-choice-prompt-details] li')).toHaveText(details);
   if (answer === 'load') await prompt.locator('[data-choice-prompt-action="load"]').click();
   else await prompt.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(prompt).toHaveCount(0);
