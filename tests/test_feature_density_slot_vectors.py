@@ -44,10 +44,12 @@ def test_the_vectors_cover_both_modes_and_every_track_count() -> None:
 def test_rows_go_after_features_else_after_ticks_else_on_top() -> None:
     # Every stack the drawings build today has a features slot, so the ticks rule moves no current figure (the
     # stored vectors above are unchanged); the Overview preset's stack has ticks without features.
-    from gbdraw.tracks.circular import default_circular_track_slots
+    from gbdraw.tracks.circular import circular_feature_density_slot, default_circular_track_slots
+    from gbdraw.tracks.parsing import with_feature_density_slots
 
     def ids(**shown: bool) -> list[str]:
-        return [str(slot.id) for slot in default_circular_track_slots(feature_density_track_ids=["g"], **shown)]
+        stack = with_feature_density_slots(default_circular_track_slots(**shown), ["g"], circular_feature_density_slot)
+        return [str(slot.id) for slot in stack]
 
     assert ids() == ["features", "density_g", "ticks", "gc_content", "gc_skew"]
     assert ids(show_features=False) == ["ticks", "density_g", "gc_content", "gc_skew"]

@@ -61,7 +61,7 @@ from .layout.record_placement import parse_record_row_position
 from .features.shapes import FeatureShape, parse_feature_shape_overrides
 from .exceptions import ValidationError
 from .io.filenames import given_file_name
-from .mode_profiles import CIRCULAR_MODE_PROFILE, resolve_mode_profile_overrides
+from .mode_profiles import CIRCULAR_MODE_PROFILE, resolve_mode_profile_overrides, with_overview_overrides
 from .tracks import (
     CircularTrackSlot,
     ScalarSpec,
@@ -373,7 +373,8 @@ def _profile_values(args: argparse.Namespace) -> dict[str, object]:
     if args.gc_content_mode is not None:
         typed["objects.gc_content.mode"] = args.gc_content_mode
     return resolve_mode_profile_overrides(
-        "circular", typed, one_circle=args.one_circle, overview=args.preset == "overview"
+        "circular", with_overview_overrides("circular", typed, overview=args.preset == "overview"),
+        one_circle=args.one_circle,
     )
 
 
@@ -1101,6 +1102,7 @@ def circular_main(cmd_args) -> None:
         run_result=run_result,
         cmd_args=cmd_args,
         overwrite=bool(args.overwrite),
+        records_cli_invocation=args.preset is None,
     )
 
 
@@ -1697,8 +1699,7 @@ def run_circular_from_namespace(
     if args.preset == "overview":
         options = overview_tracks(options)
     request = _circular_request(args, inputs, options, out_formats, dpi, file_names)
-    run_result = _circular_run_result(_render_circular(args, request), out_formats)
-    return replace(run_result, records_cli_invocation=args.preset is None)
+    return _circular_run_result(_render_circular(args, request), out_formats)
 
 
 if __name__ == "__main__":

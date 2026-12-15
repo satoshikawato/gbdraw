@@ -15,7 +15,7 @@ const REPO = new URL('../../', import.meta.url);
 const LINEAR_GC_HEIGHT = 30;
 
 // Python's Overview request, by mode: its config values, its tracks as a Session writes them, its stack
-// (id, renderer, GC content size), and the Linear GC height under a drawing's own GC height.
+// (id, renderer, GC content size), and the Linear GC content height when the request writes a GC height.
 const PYTHON = JSON.parse(execFileSync('python', ['-c', [
   'import json',
   'from gbdraw.api.options import CircularDiagramOptions, LinearDiagramOptions',
@@ -45,7 +45,7 @@ test('the Overview data of each mode is the config values and tracks Python draw
   }
 });
 
-test('the Overview GC content size is Python\'s: the share of the usual size, or of the drawing\'s Linear GC height', () => {
+test('the Overview GC content size is Python\'s: the share of the usual size, or the Linear GC height written', () => {
   assert.deepEqual(overviewGcSize('circular'), pythonGcSize('circular'));
   assert.deepEqual(overviewGcSize('linear'), pythonGcSize('linear'));
   assert.deepEqual(overviewGcSize('linear', LINEAR_GC_HEIGHT), PYTHON.linearGivenGcHeight);

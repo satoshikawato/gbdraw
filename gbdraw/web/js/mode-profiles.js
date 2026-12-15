@@ -124,16 +124,17 @@ export const PACKAGED_FONT_FAMILY = /** @type {ModeProfileData} */ (MODE_PROFILE
 export const overviewPreset = (mode) => /** @type {ModeProfileData} */ (MODE_PROFILE_DATA).overviewPresets[normalizeMode(mode)];
 
 /**
- * The size the Overview preset gives the GC content track: its share of `given` (Linear: the drawing's GC height in
- * px), else of the packaged usual size. Python's Overview request draws the same (gbdraw/api/overview.py
- * `overview_tracks`; tests/web/overview-preset-data.test.mjs compares them).
+ * The size the Overview preset gives the GC content track: `given` (Linear: the GC height the drawing's field holds,
+ * in px), which wins as a value the user wrote does, else its share of the packaged usual size. Python's Overview
+ * request draws the same (gbdraw/api/overview.py `overview_tracks`; tests/web/overview-preset-data.test.mjs compares
+ * them).
  * @param {unknown} mode
  * @param {number | null} [given]
  * @returns {GcSize}
  */
 export const overviewGcSize = (mode, given = null) => {
   const { gcSizeShare, usualGcSize } = overviewPreset(mode);
-  return { value: (given ?? usualGcSize.value) * gcSizeShare, unit: usualGcSize.unit };
+  return { value: given ?? usualGcSize.value * gcSizeShare, unit: usualGcSize.unit };
 };
 
 /** @param {unknown} mode */
