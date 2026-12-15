@@ -359,6 +359,19 @@ def test_a_far_position_costs_its_rows_not_the_positions_before_it(
         assert frame["depth"].tolist() == [0.0] * 10
 
 
+def test_rows_that_go_back_are_read_again_from_the_first_row(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Rows stored in order write 0 into the bases between them; a row that goes back to such a base is that
+    base's only row, not one of two rows (the 0 and its value) to average."""
+
+    monkeypatch.setattr(depth_module, "_CHUNK_ROWS", 2)
+
+    parsed = parse_depth_tsv(str(_write(tmp_path / "depth.tsv", "chr\t1\t10\nchr\t3\t20\nchr\t2\t7\n")))
+
+    assert dense(parsed.depths["chr"]).tolist() == [10, 7, 20]
+
+
 @pytest.mark.parametrize("position", [2**63, 2**64 - 1, 2**64, 10**20])
 @pytest.mark.parametrize("form", ["{p}\t6\n", "chr\t{p}\t6\n", "chr\t0\t{p}\t6\n", "chr\t5\t2\nchr\t{p}\t6\n"])
 def test_a_position_past_int64_is_refused_as_a_value_the_reader_cannot_hold(

@@ -502,30 +502,6 @@ class _SummedRuns:
         self.sums: NDArray[np.float64] = np.zeros(0, dtype=np.float64)
         self.counts: NDArray[np.uint32] = np.zeros(0, dtype=np.uint32)
 
-    @classmethod
-    def of_stored(cls, stored: _StoredRuns, stacks: bool) -> _SummedRuns:
-        """The sums of rows a ``_StoredRuns`` held, to go on with rows in any order."""
-
-        summed = cls(stacks)
-        if not stored.size:
-            return summed
-        runs, _extent = stored.finish()
-        per_base = np.diff(runs.offsets) == runs.ends - runs.starts
-        # A run with a value per position bounds each position; a run of one value, its start and end.
-        firsts = np.concatenate((runs.starts, runs.ends[~per_base]))
-        lasts = np.concatenate((np.where(per_base, runs.ends, runs.starts), runs.ends[~per_base]))
-        summed._set_bounds(firsts, lasts)
-        # Each stored value is one piece, in order, and a gap between two runs one more (empty): value ``j`` of
-        # run ``r`` is piece ``j`` plus the gaps before run ``r``. No two stored rows share a position, so its sum
-        # is its value (``0.0 + value``, as the store wrote it) and its count 1.
-        gaps = np.concatenate(([0], np.cumsum(runs.starts[1:] > runs.ends[:-1])))
-        for low in range(0, runs.values.size, _SPREAD_BASES):
-            values = np.arange(low, min(low + _SPREAD_BASES, runs.values.size), dtype=np.int64)
-            pieces = values + gaps[np.searchsorted(runs.offsets, values, side="right") - 1]
-            summed.sums[pieces] = runs.values[values]
-            summed.counts[pieces] = 1
-        return summed
-
     def _ranks(self, bounds: NDArray[np.int64]) -> NDArray[np.int64]:
         """The rank of the largest bound at or below each of ``bounds`` (each at or above the least bound)."""
 
@@ -646,28 +622,43 @@ def _coverage(references: Mapping[str, tuple[DepthRuns, tuple[int, int]]]) -> De
     )
 
 
-def _rows_coverage(chunks: Iterable[DataFrame], *, stacks: bool = False) -> DepthCoverage:
-    """The coverage of depth rows, read once: stored while each reference's rows come in increasing positions
-    without overlapping, summed (``_SummedRuns``) from the first that does not."""
+def _store_rows(stored: dict[str, _StoredRuns], chunk: DataFrame) -> bool:
+    """Store a chunk's rows; False once a reference's rows go back or overlap. A function of its own: no array
+    made from a chunk outlives it while the next chunk is read."""
+
+    single = "position" in chunk
+    return all(
+        stored.setdefault(reference, _StoredRuns()).add(starts, ends, depths, single=single)
+        for reference, starts, ends, depths in _reference_rows(chunk)
+    )
+
+
+def _sum_rows(summed: dict[str, _SummedRuns], chunk: DataFrame, stacks: bool) -> None:
+    for reference, starts, ends, depths in _reference_rows(chunk):
+        summed.setdefault(reference, _SummedRuns(stacks)).add(starts, ends, depths)
+
+
+def _rows_coverage(read: Callable[[], Generator[DataFrame, None, None]], *, stacks: bool = False) -> DepthCoverage:
+    """The coverage of the depth rows ``read`` gives: stored while each reference's rows come in increasing
+    positions without overlapping, else read again from the first row and summed (``_SummedRuns``). Not summed
+    from what was stored: the store writes 0 between rows, which would count as a row of depth 0."""
 
     stored: dict[str, _StoredRuns] = {}
-    summed: dict[str, _SummedRuns] | None = None
-
-    def add(chunk: DataFrame) -> None:
-        # A function of its own: no array made from a chunk outlives it while the next chunk is read.
-        nonlocal summed
-        single = "position" in chunk
-        for reference, starts, ends, depths in _reference_rows(chunk):
-            if summed is None:
-                if stored.setdefault(reference, _StoredRuns()).add(starts, ends, depths, single=single):
-                    continue
-                summed = {name: _SummedRuns.of_stored(store, stacks) for name, store in stored.items()}
-                stored.clear()
-            summed.setdefault(reference, _SummedRuns(stacks)).add(starts, ends, depths)
-
-    for chunk in chunks:
-        add(chunk)
-    return _coverage({name: runs.finish() for name, runs in (stored if summed is None else summed).items()})
+    chunks = read()
+    try:
+        if all(_store_rows(stored, chunk) for chunk in chunks):
+            return _coverage({name: runs.finish() for name, runs in stored.items()})
+    finally:
+        chunks.close()
+    stored.clear()
+    summed: dict[str, _SummedRuns] = {}
+    chunks = read()
+    try:
+        for chunk in chunks:
+            _sum_rows(summed, chunk, stacks)
+    finally:
+        chunks.close()
+    return _coverage({name: runs.finish() for name, runs in summed.items()})
 
 
 def _named_rows(chunk: DataFrame) -> DataFrame:
@@ -815,14 +806,10 @@ def _past_largest_position(columns: Iterable[str]) -> str:
 
 
 def _parse_depth_file(resolved_path: str, file_format: DepthFileFormat = "auto") -> DepthCoverage:
-    """Parse and validate one depth file into its coverage (see ``parse_depth_tsv``), read once: a ``bed`` file's
-    rows stack (the sum is the value)."""
+    """Parse and validate one depth file into its coverage (see ``parse_depth_tsv``): a ``bed`` file's rows stack
+    (the sum is the value)."""
 
-    chunks = _depth_chunks(resolved_path, file_format)
-    try:
-        return _rows_coverage(chunks, stacks=file_format == "bed")
-    finally:
-        chunks.close()
+    return _rows_coverage(lambda: _depth_chunks(resolved_path, file_format), stacks=file_format == "bed")
 
 
 def clear_depth_tsv_cache() -> None:
@@ -906,7 +893,7 @@ def _table_coverage(depth_table: DataFrame) -> DepthCoverage:
             diagnostic=_invalid_depth("DEPTH_VALUES"),
         ) from exc
     _raise_first_failed_check(_failed_depth_checks(normalized))
-    return _rows_coverage([normalized])
+    return _rows_coverage(lambda: (chunk for chunk in (normalized,)))
 
 
 # The checks of depth rows in the order a failure is reported: reason, message, and whether rows fail it.
