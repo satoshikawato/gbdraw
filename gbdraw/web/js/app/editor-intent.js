@@ -17,6 +17,7 @@ import { drawnLabelIntentGone, drawsResult, editorPaintState, paintRuleTable, sa
 import { admitFeatureCatalog, biologicalFeatureKey, resultCatalogFeatures } from '../services/feature-catalog.js';
 import { displayedFeatureAddressing } from '../services/feature-override-identity.js';
 import { displayedLegendRowContext, featureDrawnContext } from '../services/feature-visibility.js';
+import { legendEntryKey } from '../services/drawing/paint.js';
 import { drawsPythonLegendRow, legendStructureEdited } from '../services/legend-svg.js';
 import { recordStructuralMetric } from '../services/runtime-test-hooks.js';
 import { appliedFeatureColors } from '../utils/color-utils.js';
@@ -25,7 +26,7 @@ import { t } from '../utils/i18n.js';
 import { toRaw } from '../utils/vue-raw.js';
 /** @import { DrawingState, WebState } from '../state.js' */
 /** @import { SvgResultEntry } from '../services/svg-result-ingestion.js' */
-/** @import { KeptLegendRow, LegendRow } from '../services/drawing/paint.js' */
+/** @import { LegendRow } from '../services/drawing/paint.js' */
 /** @import { DisplayedLegendRowContext } from '../services/feature-visibility.js' */
 /** @import { SpecificColorRule } from '../services/specific-color-rules.js' */
 /** @import { DrawnTrack } from '../services/track-legend-rows.js' */
@@ -380,12 +381,12 @@ export const createDepartedResultIntent = ({ state, originalLegendOrder, resultP
   /** @param {DrawingState} drawing */
   const displayedIntentSignature = (drawing) => JSON.stringify([
     currentEditorProjectionState(drawing),
-    drawing.deletedLegendEntries.value.map((/** @type {KeptLegendRow} */ entry) => entry.originalCaption || entry.caption),
+    drawing.deletedLegendEntries.value.map(legendEntryKey),
     [...drawing.addedLegendCaptions.value],
     drawing.legendEntries.value.filter((/** @type {LegendRow} */ entry) => /** @type {string} */ (entry.caption) !== entry.originalCaption)
       .map((/** @type {LegendRow} */ entry) => [entry.originalCaption, entry.caption]),
     // The direct additions, which no Result's inventory lists.
-    drawing.legendEntries.value.filter((/** @type {LegendRow} */ entry) => !originalLegendOrder.value.includes(entry.originalCaption || entry.caption))
+    drawing.legendEntries.value.filter((/** @type {LegendRow} */ entry) => !originalLegendOrder.value.includes(legendEntryKey(entry)))
       .map((/** @type {LegendRow} */ entry) => entry.caption)
   ]);
   /** @param {DrawingState} drawing */
