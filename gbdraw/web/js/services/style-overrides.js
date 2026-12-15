@@ -45,9 +45,10 @@ export const isNoStrokeColor = (value) => typeof value === 'string' && value.tri
 /**
  * A stroke edit's color as Load reads it: a color the live drawing accepts,
  * as `readCommittedPaint` reads it (`none`, the None choice of the stroke
- * controls, is one), with a hex code or color name as lowercase 6-digit hex,
- * or null when it holds none. Python twin: `_stroke_color` in
- * gbdraw/session_io.py.
+ * controls, is one), with a 3- or 6-digit hex code or a color name as
+ * lowercase 6-digit hex and any other color as the check reads it, or null
+ * when it holds none. Python twin: `_stroke_color` in gbdraw/session_io.py,
+ * which only stores the value in the Session (Python draws no stroke edit).
  * @param {unknown} value
  * @returns {string | null}
  */

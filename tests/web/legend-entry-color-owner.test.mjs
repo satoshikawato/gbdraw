@@ -193,7 +193,7 @@ test('Load keeps an entry\'s color only for an editor row, and reads an entry wi
   // spaces JavaScript's trim() takes around it, then without those Python's check takes.
   const spaced = [];
   const around = normalizeEditorStateData({ legend: { ...storedLegend(), entries: [
-    { caption: 'Mine', originalCaption: 'Mine', color: '﻿#123456' }, { caption: 'Own', originalCaption: 'Own', color: '\u0085red\u001c' }
+    { caption: 'Mine', originalCaption: 'Mine', color: '\ufeff#123456' }, { caption: 'Own', originalCaption: 'Own', color: '\u0085red\u001c' }
   ] } }, { repairs: spaced });
   assert.deepEqual(colors(around.legend.entries), [['Mine', '#123456'], ['Own', '#FF0000']]);
   assert.deepEqual(spaced, []);
