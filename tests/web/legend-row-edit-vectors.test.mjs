@@ -14,6 +14,8 @@ import { installFakeSvgDom } from './fake-svg-dom.mjs';
 import { normalizeGenerationResponse } from '../../gbdraw/web/js/services/diagram-generation.js';
 import { FEATURE_CATALOG_SCHEMA, admitFeatureCatalog } from '../../gbdraw/web/js/services/feature-catalog.js';
 import { getAllFeatureLegendGroups } from '../../gbdraw/web/js/services/legend-svg.js';
+import { legendEditConfigLeaves } from '../../gbdraw/web/js/services/legend-draft-rows.js';
+import { ruleRowId } from '../../gbdraw/web/js/services/specific-color-rules.js';
 import { admitCurrentGeneratedResults, createEmptySvgMutationPlan } from '../../gbdraw/web/js/services/svg-result-ingestion.js';
 
 installFakeSvgDom();
@@ -99,6 +101,43 @@ test('the vectors cover every edit kind in both modes, with a comparison block i
     'circular-comparison-ring', 'linear-pairwise-comparison', 'linear-combined-top', 'circular-delete-all',
     'linear-delete-all', 'circular-rule-rows', 'linear-rule-rows', 'linear-missing-key']) {
     assert.ok(ids.includes(id), id);
+  }
+});
+
+// OV-4212 in the order it was found: the rRNA type row renamed or deleted
+// before a rule of its name and color ("rRNA", #71ee7d) exists. The Web sends
+// the type's key alone, as a CLI table does; Generate then draws the rule's row
+// alone with its caption (D-64), the drawing the joined vectors pin for Python
+// and for the executor.
+test('OV-4212: a type row edited before a rule of its name and color exists leaves the rule\'s row drawn alone', () => {
+  const rule = { feat: 'misc_feature', qual: 'product', val: 'p5', color: '#71ee7d', cap: 'rRNA' };
+  const id = ruleRowId(rule);
+  const results = {
+    renderedFeaturesByResult: [[{ type: 'misc_feature', qualifiers: { product: ['p5'] } }, { type: 'rRNA' }, { type: 'tRNA' }]],
+    palette: { CDS: '#54bcf8', rRNA: '#71ee7d', tRNA: '#e8b441', default: '#d3d3d3' }
+  };
+  const pythonRowKeys = ['CDS', 'tRNA', 'rRNA', 'repeat_region', id];
+  const entry = (caption, originalCaption) => ({ caption, originalCaption, color: '#71ee7d', xPos: 0, yPos: 0, featureIds: [] });
+  const others = ['CDS', 'tRNA', 'repeat_region'].map((key) => entry(key, key));
+  const state = { originalLegendOrder: pythonRowKeys, pythonRowKeys, rules: [rule], results,
+    canvasPadding: { top: 0, right: 0, bottom: 0, left: 0 } };
+  const leaves = {
+    'circular-rename-joined-one-key': legendEditConfigLeaves({ ...state,
+      legendEntries: [...others, entry('ribosomal', 'rRNA'), entry('rRNA', id)], deletedLegendEntries: [] }),
+    'circular-delete-joined-one-key': legendEditConfigLeaves({ ...state,
+      legendEntries: [...others, entry('rRNA', id)], deletedLegendEntries: [entry('rRNA', 'rRNA')] })
+  };
+  for (const [caseId, sent] of Object.entries(leaves)) {
+    const vector = VECTORS.cases.find(({ id: vectorId }) => vectorId === caseId);
+    assert.ok(vector, caseId);
+    assert.deepEqual({
+      row_names: sent['objects.legends.row_names'] ?? [],
+      hidden_rows: sent['objects.legends.hidden_rows'] ?? [],
+      row_order: sent['objects.legends.row_order'] ?? []
+    }, vector.edits, caseId);
+    const ruleRows = vector.expected.flatMap(({ rows }) => rows).filter(({ attributes }) => attributes['data-legend-key'] === id);
+    assert.deepEqual(ruleRows.map(({ attributes, children }) => [attributes.display ?? null,
+      children.find(({ tag }) => tag === 'text')?.text]), [[null, 'rRNA']], `${caseId}: the rule's row is drawn alone`);
   }
 });
 

@@ -181,8 +181,12 @@ CASES: tuple[Case, ...] = (
          note="a rule row's key or a key the table lacks names no other row"),
     Case("circular-type-named-its-key-other-row", "circular", marker=True, row_names=(("CDS", "CDS"),),
          note="the type named by its own key names its other row so while a captioned rule draws some CDS"),
+    Case("circular-rename-joined-one-key", "circular", joined=True, row_names=(("rRNA", "ribosomal"),),
+         note="OV-4212: the type's key of a drawn row that stands for two (a rule's row merged into the type's) "
+              "renames the type's row; the rule's row is drawn alone with its caption (D-64)"),
     Case("circular-delete-joined-one-key", "circular", joined=True, hidden_rows=("rRNA",),
-         note="one key of a drawn row that stands for two (a rule's row merged into the type's) hides both (D-45)"),
+         note="OV-4212: the type's key of a drawn row that stands for two (a rule's row merged into the type's) "
+              "hides the type's row; the rule's row is drawn alone with its caption (D-64)"),
 )
 
 

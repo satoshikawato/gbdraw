@@ -19,11 +19,9 @@ import {
   isAutoFeatureUnderlay
 } from './feature-dom.js';
 import {
-  drawnLegendRowKey,
   drawnLegendRowName,
   getAllFeatureLegendGroups,
   getLegendEntrySwatch as legendSwatch,
-  legendRowKeys,
   legendRowsFeatureStrokes,
   legendRowName,
   legendRowShown,
@@ -1072,40 +1070,6 @@ const unmergeLegendRow = (row) => {
   row.removeAttribute('display');
 };
 
-// The keys a rename or a delete of one key edits (D-45, D-49): every row of the
-// drawn row the key names, merged as the naming pass merges the Result's rows
-// before the row edits (`nameLegendRows`, read by `legendRowKeys`), as Python
-// reads a key in its drawing before them. Python's edited drawing hides the
-// members of a merged row without the merge mark, so they are read on a copy
-// of the Legend without the editor's rows, with Python's values back except
-// the swatch colors and strokes this pass painted, built once per pass that
-// renames or deletes, before its row edits.
-/** @param {LazyMutationIndex} index @returns {(key: PythonLegendKey) => PythonLegendKey[]} */
-const uneditedLegendRowKeys = (index) => {
-  const copy = uneditedLegendCopy(index);
-  return (key) => (copy ? legendRowKeys(copy, drawnLegendRowKey(copy, key)) : [key]);
-};
-
-/** @param {LazyMutationIndex} index @returns {SVGSVGElement | null} */
-const uneditedLegendCopy = ({ svg, painted }) => {
-  const legend = svg.querySelector('#legend');
-  if (!legend) return null;
-  const copy = /** @type {SVGSVGElement} */ (svg.cloneNode(false));
-  copy.appendChild(legend.cloneNode(true));
-  const rows = copy.querySelectorAll('g[data-legend-key]');
-  /** @type {Map<Element, Set<string>>} */
-  const swatches = new Map();
-  legend.querySelectorAll('g[data-legend-key]').forEach((row, at) => {
-    const [swatch, copied] = [legendSwatch(row), legendSwatch(rows[at])];
-    const names = swatch && painted.get(swatch);
-    if (names && copied) swatches.set(copied, names);
-  });
-  copy.querySelectorAll('g[data-legend-owner]').forEach((row) => row.remove());
-  restorePaintBases(copy, RESULT_PAINT_DOMAINS, swatches);
-  nameLegendRows(copy);
-  return copy;
-};
-
 // An added row's key and name: `data-legend-name` only where the name is not
 // the key, as Python writes it (a rule's row, whose name is the rule's caption).
 /** @param {Element} row @param {string} key @param {string | undefined} name */
@@ -1330,16 +1294,12 @@ const applyLegendRowEdits = (index, operations, mayBeAbsent) => {
   let changed = false;
   // A rename keeps the row in place and Python's key as a record; the Legend
   // layout then places every row in the Legend's order, as Python does (OV-156).
-  // A rename or a delete of a merged row's key edits each of its rows; a row a
-  // rename of its own names keeps that rename.
-  const expands = operations.legendRenames.length > 0 || operations.legendDeletes.some(({ retire = false }) => !retire);
-  const members = expands ? uneditedLegendRowKeys(index) : (/** @type {PythonLegendKey} */ key) => [key];
-  const renamed = new Set(operations.legendRenames.map((rename) => rename.from));
+  // A rename or a delete edits the row of its key only: the rows still of one
+  // name and swatch after the edits are drawn as one by `nameLegendRows` (D-64),
+  // and an edit of a merged row lists each of its keys (`legendRowKeys`).
   operations.legendRenames.forEach(({ from, to, allowMissing }) => {
-    members(/** @type {PythonLegendKey} */ (from)).filter((key) => key === from || !renamed.has(key)).forEach((key) => {
-      renamedLegendRows(index, { from: key, allowMissing }, operations.legendRenames, mayBeAbsent).forEach((entry) => {
-        changed = setPaintAttribute(index, entry, 'data-legend-key', to) || changed;
-      });
+    renamedLegendRows(index, { from, allowMissing }, operations.legendRenames, mayBeAbsent).forEach((entry) => {
+      changed = setPaintAttribute(index, entry, 'data-legend-key', to) || changed;
     });
   });
   // A delete hides the row and keeps it with Python's key, so a reconcile
@@ -1347,7 +1307,7 @@ const applyLegendRowEdits = (index, operations, mayBeAbsent) => {
   // A rule commit's retired row (`retire`) stays hidden, with no record, until
   // Python draws the Legend again; it alone leaves the row it was merged into.
   operations.legendDeletes.forEach(({ caption, allowMissing, retire = false }) => {
-    (retire ? [caption] : members(caption)).flatMap((key) => requireLegendEntries(index, key, { allowMissing })).forEach((entry) => {
+    requireLegendEntries(index, caption, { allowMissing }).forEach((entry) => {
       unmergeLegendRow(entry);
       changed = (retire ? setAttributeIfDifferent(entry, 'display', 'none') : setPaintAttribute(index, entry, 'display', 'none'))
         || changed;
