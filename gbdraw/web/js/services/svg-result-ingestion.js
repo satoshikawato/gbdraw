@@ -1890,34 +1890,48 @@ const nameSavedRuleRows = (svg, edits, rendered) => {
  */
 
 // A Result an older gbdraw drew may hold a fill or stroke a browser drops: an
-// rgb() or rgba() spelling only CairoSVG reads, or a color with spaces around
-// it that are not CSS whitespace (U+00A0, U+3000), as a Default colors file
-// gave them. Load reads each distinct stored fill and stroke value once, as
-// the DOM reads it (`decodeAttributeText`; a record of Python's paint,
-// `data-gbdraw-base-fill`, is not a paint), and writes each value whose browser
-// spelling differs from it without its CSS whitespace as the executor writes
-// it (`writtenValue`); a paint a browser draws, or one outside the colors
-// Python writes (`url(#g)`), keeps the Result's bytes. The
-// records stay as saved, so a color set back returns in that spelling. No
-// Result this gbdraw writes holds one. A Result admitted without a catalog
-// (`ingestSvgResult`) is read the same way.
-const STORED_PAINT = /(?<![\w:-])(?:fill|stroke)="([^"]*)"/gi;
-/** @param {unknown} content @returns {ReadonlySet<string>} */
-const savedUndrawnPaints = (content) => {
-  const written = new Set(Array.from(String(content ?? '').matchAll(STORED_PAINT), ([, value]) => value));
-  return new Set([...written].map(decodeAttributeText).filter((value) => {
-    const read = cssTrim(value);
-    return browserColorSpelling(read) !== read;
-  }));
+// rgb() or rgba() spelling only CairoSVG reads, or a color with a space around
+// it that neither CSS nor the sanitizer takes (U+0085), as a Default colors
+// file gave it. Both admissions write each such value of the DOM they build,
+// after the sanitizer, as the executor writes it (`writtenValue`): a value
+// whose browser spelling differs from it without its CSS whitespace. A paint a
+// browser draws, or one outside the colors Python writes (`url(#g)`), stays as
+// it is, and so do the records of Python's paint (`data-gbdraw-base-fill`), so a
+// color set back returns in the spelling Python writes. No Result this gbdraw
+// writes holds one.
+/** @param {string} value */
+const undrawnPaint = (value) => {
+  const read = cssTrim(value);
+  return browserColorSpelling(read) !== read;
 };
-/** @param {SvgResultRoot} svg @param {ReadonlySet<string>} paints @returns {boolean} */
-const respellSavedPaints = (svg, paints) => {
-  if (paints.size === 0) return false;
+// A stored attribute value as the DOM of its sanitized text holds it: the
+// sanitizer (DOMPurify) trims each attribute value with JavaScript's trim
+// (U+00A0, U+3000 and U+FEFF too) and writes the document as HTML, which writes
+// a tab, line feed or carriage return it decoded from a character reference
+// (`&#10;`) as the character; the XML parse reads each as a space.
+/** @param {string} text */
+const sanitizedAttributeValue = (text) => decodeAttributeText(text).trim().replace(/\r\n?|[\t\n]/g, ' ');
+const STORED_PAINT = /(?<![\w:-])(?:fill|stroke)="([^"]*)"/gi;
+/**
+ * Whether the Result's text holds a paint its admitted DOM holds in a spelling
+ * a browser drops: each distinct stored fill and stroke value, read once.
+ * @param {unknown} content
+ */
+const holdsUndrawnPaint = (content) => {
+  const written = new Set(Array.from(String(content ?? '').matchAll(STORED_PAINT), ([, value]) => value));
+  return [...written].some((value) => undrawnPaint(sanitizedAttributeValue(value)));
+};
+/** @param {SvgResultRoot} svg @returns {boolean} */
+const respellUndrawnPaints = (svg) => {
+  /** @type {Map<string, boolean>} Each distinct value, read once. */
+  const undrawn = new Map();
   let changed = false;
   for (const element of svg.querySelectorAll('[fill],[stroke]')) {
     for (const name of ['fill', 'stroke']) {
       const value = element.getAttribute(name);
-      if (value === null || !paints.has(value)) continue;
+      if (value === null) continue;
+      if (!undrawn.has(value)) undrawn.set(value, undrawnPaint(value));
+      if (!undrawn.get(value)) continue;
       element.setAttribute(name, writtenValue(name, value));
       changed = true;
     }
@@ -1935,7 +1949,8 @@ const respellSavedPaints = (svg, paints) => {
  * renamed without one (`recordSavedLegendKeys`); and for each Result whose
  * text shows a color ID while the Session has captioned color rules, the names
  * of its rule rows (`nameSavedRuleRows`); and for each Result that holds a
- * paint a browser drops, that paint in a browser's spelling (`respellSavedPaints`).
+ * paint its sanitized DOM holds in a spelling a browser drops, that paint as
+ * Python writes it (`respellUndrawnPaints`).
  * @param {readonly { content?: unknown }[]} results
  * @param {FeatureCatalogAdmission} catalogAdmission
  * @param {SavedResultEdits | null} edits
@@ -1960,9 +1975,9 @@ export const createSavedResultPlan = (results, catalogAdmission, edits, legacy =
   const recordsLabels = (/** @type {{ content?: unknown }} */ result, /** @type {number} */ resultIndex) => (
     labelSources.has(resultIndex) || String(result?.content ?? '').includes(LABEL_EDITABLE_ATTRIBUTE)
   );
-  const undrawnPaints = results.map((result) => savedUndrawnPaints(result?.content));
+  const undrawnPaints = results.map((result) => holdsUndrawnPaint(result?.content));
   if (legacyNormalizationCount === 0 && renames.size === 0 && !needsRecords && rekeyed.size === 0 && !results.some(namesRuleRows)
-    && !results.some(recordsLabels) && undrawnPaints.every((paints) => paints.size === 0)) {
+    && !results.some(recordsLabels) && !undrawnPaints.includes(true)) {
     return createEmptySvgMutationPlan(results.length);
   }
   const savedEdits = /** @type {SavedResultEdits} */ (edits);
@@ -1990,9 +2005,7 @@ export const createSavedResultPlan = (results, catalogAdmission, edits, legacy =
         ...(recordsLabels(result, resultIndex)
           ? [(/** @type {SvgResultRoot} */ svg) => recordLabelSourceTexts(svg, labelSources.get(resultIndex) ?? new Map())]
           : []),
-        ...(undrawnPaints[resultIndex].size > 0
-          ? [(/** @type {SvgResultRoot} */ svg) => respellSavedPaints(svg, undrawnPaints[resultIndex])]
-          : [])
+        ...(undrawnPaints[resultIndex] ? [respellUndrawnPaints] : [])
       ];
       return transforms.length > 0
         ? Object.freeze({ ...freezeEmptyOperations(), callerTransforms: Object.freeze(transforms) })
@@ -2179,7 +2192,7 @@ const ingestSvgResult = (
     resultIndex
   });
   if (typeof transformSvg === 'function') transformSvg(svg, { result, resultIndex });
-  respellSavedPaints(svg, savedUndrawnPaints(content));
+  respellUndrawnPaints(svg);
   normalizeSvgResultIds(svg);
   const renderedFeatureIdentities = collectRenderedFeatureIdentitiesFromSvgRoot(svg);
   recordStructuralMetric('svgIdentityScanCount', 1, { phase: sourceClass, resultIndex });

@@ -2019,70 +2019,41 @@ test('Load writes a paint only CairoSVG reads in the spelling a browser draws an
   assert.equal(admitted.querySelector('g[data-legend-key]').children[0].getAttribute('data-gbdraw-base-fill'), 'rgb(50%, 128, 128)');
 });
 
-// Python's XML writer writes a tab, line feed or carriage return inside an
-// attribute as a character reference (`&#10;`), which the DOM reads as the
-// character: Load reads a stored paint the way the DOM reads it.
-test('Load writes a stored paint written with character references in the spelling a browser draws', () => {
-  const content = '<svg><path id="f0001" fill="rgb(50%,&#10;128,&#09;128)"></path></svg>';
-  const plan = createSavedResultPlan([{ name: 'diagram.svg', content }], null, null);
-  assert.equal(plan.kind, 'MUTATING');
-  const svg = parseSvgText(content);
-  assert.deepEqual(plan.operationsByResult[0].callerTransforms.map((transform) => transform(svg)), [true]);
-  assert.equal(svg.querySelector('#f0001').getAttribute('fill'), 'rgb(127.5, 128, 128)');
-});
-
-// An older gbdraw wrote a Default color with the spaces around it as the file
-// gave them (`CDS<TAB> rgb(50%, 128, 128) `): Load finds that paint too and
-// writes it as Python writes it now, without the spaces.
-test('Load writes a stored paint with spaces around it in the spelling a browser draws', () => {
-  const content = '<svg><path id="f0001" fill=" rgb(50%, 128, 128) " stroke="&#10;rgba(50%, 128, 128, 50%)&#9;"></path></svg>';
-  const plan = createSavedResultPlan([{ name: 'diagram.svg', content }], null, null);
-  assert.equal(plan.kind, 'MUTATING');
-  const svg = parseSvgText(content);
-  assert.deepEqual(plan.operationsByResult[0].callerTransforms.map((transform) => transform(svg)), [true]);
-  assert.deepEqual(['fill', 'stroke'].map((name) => svg.querySelector('#f0001').getAttribute(name)),
-    ['rgb(127.5, 128, 128)', 'rgba(127.5, 128, 128, 0.5)']);
-});
-
-// The DOM reads a literal tab, line feed or carriage return inside an
-// attribute as a space (XML attribute-value normalization), before it reads a
-// character reference: Load reads the stored text the same way.
-test('Load reads a literal tab inside a stored paint as a space, as the DOM does', () => {
-  const content = '<svg><path id="f0001" fill="rgb(50%,\t128,\r\n128)" stroke="rgb(50%,&#9;128, 128)"></path></svg>';
-  const plan = createSavedResultPlan([{ name: 'diagram.svg', content }], null, null);
-  assert.equal(plan.kind, 'MUTATING');
-  const svg = parseSvgText(content);
-  assert.deepEqual(['fill', 'stroke'].map((name) => svg.querySelector('#f0001').getAttribute(name)),
-    ['rgb(50%, 128, 128)', 'rgb(50%,\t128, 128)']);
-  assert.deepEqual(plan.operationsByResult[0].callerTransforms.map((transform) => transform(svg)), [true]);
-  assert.deepEqual(['fill', 'stroke'].map((name) => svg.querySelector('#f0001').getAttribute(name)),
-    ['rgb(127.5, 128, 128)', 'rgb(127.5, 128, 128)']);
-});
-
-// A paint a browser draws, CSS whitespace around it included, keeps the
-// Result's bytes at Load.
-test('Load keeps a stored paint a browser draws with CSS whitespace around it', () => {
-  for (const kept of [
-    '<svg><path fill=" rgb(1, 2, 3) " stroke="rgb(1, 2, 3) "></path></svg>',
-    '<svg><path fill="#ff0000" stroke="&#10;rgba(1, 2, 3, 0.5)"></path></svg>',
-    '<svg><path fill=" url(#g) " stroke=" currentColor "></path></svg>'
+// Load admits a saved Result through the page's DOMPurify, which trims each
+// attribute value (JavaScript's trim: U+00A0, U+3000 and U+FEFF too) and
+// writes the document as HTML: a tab or line feed it decoded from a character
+// reference (`&#10;`) becomes the character, which the XML parse reads as a
+// space. The plan reads each stored paint as that DOM will hold it; a paint
+// the browser then draws keeps the Result's bytes
+// (tests/web/svg-result-load-paints.playwright.spec.js admits these with DOMPurify).
+test('Load plans a respell only for a stored paint the sanitized DOM holds in a spelling a browser drops', () => {
+  const plan = (paint) => createSavedResultPlan([{ name: 'diagram.svg', content: `<svg><path ${paint}></path></svg>` }], null, null).kind;
+  for (const undrawn of [
+    'fill="rgb(50%,&#10;128,&#09;128)"', 'fill=" rgb(50%, 128, 128) "', 'stroke="&#10;rgba(50%, 128, 128, 50%)&#9;"',
+    'fill="rgb(50%,\t128,\r\n128)"', 'fill=" rgb(50%, 128, 128)　"', 'fill="﻿rgb(50%, 128, 128)"',
+    'fill="\u0085#ff0000\u0085"'
   ]) {
-    assert.deepEqual(createSavedResultPlan([{ name: 'diagram.svg', content: kept }], null, null), createEmptySvgMutationPlan(1), kept);
+    assert.equal(plan(undrawn), 'MUTATING', undrawn);
+  }
+  for (const drawn of [
+    'fill=" rgb(1, 2, 3) " stroke="rgb(1, 2, 3) "', 'fill="#ff0000" stroke="&#10;rgba(1, 2, 3, 0.5)"',
+    'fill=" url(#g) " stroke=" currentColor "', 'fill=" #ff0000 " stroke=" red"', 'fill="　hsl(0, 0%, 50%)"'
+  ]) {
+    assert.equal(plan(drawn), 'EMPTY', drawn);
   }
 });
 
-// Other spaces around a color (U+00A0, U+3000), around which a browser draws
-// nothing, an older gbdraw wrote as a Default colors file gave them: Load
-// writes that paint as Python writes it now.
-test('Load respells a stored paint with spaces around it that are not CSS whitespace', () => {
-  const content = '<svg><path id="f0001" fill="\u00a0#ff0000" stroke="\u00a0red"></path>'
-    + '<path id="f0002" fill="\u3000hsl(0, 0%, 50%)" stroke=" rgb(50%, 128, 128) "></path></svg>';
-  const plan = createSavedResultPlan([{ name: 'diagram.svg', content }], null, null);
-  assert.equal(plan.kind, 'MUTATING');
+// The respell reads each fill and stroke of the DOM the app builds, and writes
+// one a browser drops as Python writes it now (`browserColorSpelling`).
+test('Load writes each paint of the sanitized DOM a browser drops as Python writes it now', () => {
+  const content = '<svg><path id="a" fill="rgb(50%, 128, 128)" stroke="rgba(50%, 128, 128, 50%)"></path>'
+    + '<path id="b" fill="\u0085#ff0000\u0085" stroke="rgb(1, 2, 3)"></path><path id="c" fill="url(#g)" stroke="currentColor"></path></svg>';
+  const { callerTransforms } = createSavedResultPlan([{ name: 'diagram.svg', content }], null, null).operationsByResult[0];
   const svg = parseSvgText(content);
-  assert.deepEqual(plan.operationsByResult[0].callerTransforms.map((transform) => transform(svg)), [true]);
-  assert.deepEqual(['#f0001', '#f0002'].flatMap((id) => ['fill', 'stroke'].map((name) => svg.querySelector(id).getAttribute(name))),
-    ['#ff0000', 'red', 'hsl(0, 0%, 50%)', 'rgb(127.5, 128, 128)']);
+  assert.deepEqual(callerTransforms.map((transform) => transform(svg)), [true]);
+  assert.deepEqual(['#a', '#b', '#c'].flatMap((id) => ['fill', 'stroke'].map((name) => svg.querySelector(id).getAttribute(name))),
+    ['rgb(127.5, 128, 128)', 'rgba(127.5, 128, 128, 0.5)', '#ff0000', 'rgb(1, 2, 3)', 'url(#g)', 'currentColor']);
+  assert.deepEqual(callerTransforms.map((transform) => transform(svg)), [false]);
 });
 
 // D-19: a build of first-parent main drew a color rule's row under its key

@@ -211,9 +211,10 @@ export const sanitizeSvgContent = (
     throw new Error('The diagram engine returned empty SVG content.');
   }
   const sanitized = sanitizer.sanitize(rawSvg, SVG_SANITIZE_OPTIONS);
-  const content = typeof sanitized === 'string'
-    ? sanitized
-    : String(sanitized ?? '');
+  // DOMPurify writes the document as HTML, which writes a no-break space as
+  // `&nbsp;`, an entity XML does not define: its character reference keeps the
+  // text an SVG the XML parser reads.
+  const content = (typeof sanitized === 'string' ? sanitized : String(sanitized ?? '')).replaceAll('&nbsp;', '&#160;');
   if (!content.trim()) {
     throw new Error('The diagram engine returned SVG content that could not be sanitized.');
   }
