@@ -1547,6 +1547,26 @@ test('a rule commit that removes a rule row retires the Legend color copied from
   assert.equal(s.rerenders(), before + 1, 'the last rule of the type row asks for the rerender');
 });
 
+// OV-152 for a moved row: a selector edit moves the rule's row to its new id
+// and the Legend owner moves the row's records with it (`rekeyed`). The copy of
+// the old rule color retires under the old key first, so the moved row is not
+// painted in the old color; a Legend color that is no copy stays to move. A
+// removed row's records, the copy with them, retire through
+// `retireRuleRowRecords` (the case above).
+test('a selector edit that recolors a rule row retires the copied Legend color under its old key (OV-152)', async () => {
+  const s = setup();
+  const copied = { feat: 'CDS', qual: 'gene', val: 'a', color: '#112233', cap: 'Copied' };
+  const own = { feat: 'CDS', qual: 'gene', val: 'b', color: '#445566', cap: 'Own' };
+  s.state.manualSpecificRules.push({ ...copied }, { ...own });
+  const [COPIED, OWN] = [copied, own].map((rule) => ruleRowId(rule));
+  Object.assign(s.state.legendColorOverrides, { [COPIED]: '#112233', [OWN]: '#000000' });
+  const moved = [{ ...copied, val: 'c', color: '#778899' }, { ...own, val: 'd', color: '#aabbcc' }];
+  assert.equal(await s.actions.commitSpecificRules(() => moved), true);
+  assert.deepEqual([...s.rekeyed()], [[COPIED, ruleRowId(moved[0])], [OWN, ruleRowId(moved[1])]], 'both rows move');
+  assert.equal(Object.hasOwn(s.state.legendColorOverrides, COPIED), false, 'the copy of the old rule color retires');
+  assert.equal(s.state.legendColorOverrides[OWN], '#000000', 'a Legend color that is no copy stays for the move');
+});
+
 // U3a 1d (R14-8): a rule commit asks for the automatic rerender only when the
 // displayed Result cannot show the Legend rows it regroups (OV-43 narrowed): a
 // rename keeps the rule row's key, so the row is shown at once in its place

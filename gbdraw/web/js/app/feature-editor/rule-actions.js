@@ -18,7 +18,7 @@ import { appliedFeatureColorOf, appliedFeatureColors, isTypeColorValue, resolveC
 import { isCardRow, serializeSpecificRules, withoutImportedRows } from '../../services/file-imports.js';
 import { formatFeatureRange, getFeatureColorRuleHash } from '../../services/feature-utils.js';
 import {
-  buildLegendIntents, drawnRuleMatches, legendColorCopies, legendRowRules,
+  drawnRuleMatches, legendColorCopies, legendRowRules,
   inRuleGroup, retiredRuleRows, prepareSpecificColorImport, reviseLegendRowRules, revisesWholeRuleRows, ruleCommitLegendRows, ruleFillsOf, ruleLegendCaptions, ruleRowColors,
   ruleRowFills, ruleRowId, specificRuleHasQualifier
 } from '../../services/specific-color-rules.js';
@@ -540,10 +540,10 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
   // `retiredLegendIntents`, listed rows this commit replaces. `ownedCaptions` are those keys with
   // the caption of every current rule's row, drawn or not: the
   // rows the rules leave in the Legend editor's record of added rows
-  // (`addedLegendCaptions`). `removedRuleRows` are
-  // the rows of current rules that no candidate rule names, drawn or not;
-  // `rekeyed` are the rule rows whose selector the commit changes (old id to
-  // new id), and `retired` the rule rows the commit removes.
+  // (`addedLegendCaptions`). `rekeyed` are the rule rows whose selector the
+  // commit changes (old id to new id), `movedRuleRows` those rows as the
+  // current captioned rules draw them, drawn or not, and `retired` the rule
+  // rows the commit removes.
   /**
    * @param {DrawingState} drawing
    * @param {readonly Partial<SpecificColorRule>[]} candidateRules
@@ -578,14 +578,13 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
     const listed = drawing.legendEntries.value;
     const takenRowKeys = listed.map(entry => legendEntryKey(entry)).filter(key => takenKeys.has(key));
     const retiredKeys = retiredLegendIntents.map(intent => intent.caption);
-    const candidateCaptions = new Set(buildLegendIntents(candidateRules, fills).intents.map(intent => intent.caption));
     /** @type {ReadonlySet<string>} The Legend editor's record of added rows holds captions. */
     const ownedCaptions = new Set([...ruleRows.map(row => row.caption), ...takenRowKeys, ...retiredKeys]);
     return {
       intents: intents.map(shownRow),
       ownedKeys: new Set([...drawnRuleKeys, ...takenRowKeys, ...retiredKeys]),
       ownedCaptions,
-      removedRuleRows: ruleRows.filter(row => !candidateCaptions.has(row.caption)),
+      movedRuleRows: ruleRows.filter(row => rekeyed.has(row.caption)),
       rekeyed,
       retired,
       fills,
@@ -692,15 +691,18 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
   // popup stores the caption's color when it recolors a whole group) would
   // win at Generate over the recolored rule, so a commit that recolors the row
   // retires it; `afterCommit` may store a new one.
-  // OV-152: a commit that removes a rule row (Clear All, a deleted or
-  // recaptioned rule) retires that copy too (`legendColorCopies`).
+  // OV-152: a commit that moves a rule row (a selector edit) retires that copy
+  // too, under the row's old key before the Legend owner moves the row's
+  // records (`legendColorCopies`): moved, a copy would paint the new row in
+  // the old rule color. The rows the commit removes retire all their records
+  // through `retireRuleRowRecords` (V7), the copy with them.
   /**
    * @param {DrawingState} drawing
    * @param {{ caption: string, color: string }[]} intents
-   * @param {readonly RuleRowColor[]} removedRuleRows
+   * @param {readonly RuleRowColor[]} movedRuleRows
    * @returns {PythonLegendKey[]} The keys of the Legend colors the commit retires.
    */
-  const supersededLegendColors = (drawing, intents, removedRuleRows) => {
+  const supersededLegendColors = (drawing, intents, movedRuleRows) => {
     const overrides = drawing.legendColorOverrides;
     /** @param {string} caption @param {string} color */
     const recolors = (caption, color) => Object.hasOwn(overrides, caption)
@@ -708,7 +710,7 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
     // An intent's `caption` is its row's key.
     return [
       .../** @type {PythonLegendKey[]} */ (intents.filter(({ caption, color }) => recolors(caption, color)).map(({ caption }) => caption)),
-      ...legendColorCopies(overrides, removedRuleRows)
+      ...legendColorCopies(overrides, movedRuleRows)
     ];
   };
   // OV-444 (OV-443, OV-445): this owner is the one writer of the rule table,
@@ -881,7 +883,7 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
     const current = () => !state.sessionOperationAvailability() && isCurrent()
       && isRuleInputCurrent(candidate.snapshot);
     if (!current()) return false;
-    const { intents, ownedKeys, ownedCaptions, removedRuleRows, rekeyed, retired, fills, defaultRowOf, defaultRows, rowTypeOf } = candidateLegendIntents(drawing, candidate.rules, previousLegendIntents);
+    const { intents, ownedKeys, ownedCaptions, movedRuleRows, rekeyed, retired, fills, defaultRowOf, defaultRows, rowTypeOf } = candidateLegendIntents(drawing, candidate.rules, previousLegendIntents);
     // OV-2194, OV-2247, OV-2248 (Owner 2026-10-29): Python's answer is where
     // Generate draws each row from the next table; its rule rows are keyed by
     // their rule's selector (`ruleRowId`), each for the type Python names (a
@@ -945,7 +947,7 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
         ...intents.map(intent => intent.caption)
       ]);
       refreshFeatureOverrides(drawing, extractedFeatures.value);
-      supersededLegendColors(drawing, intents, removedRuleRows).forEach((key) => setLegendColor(drawing.slices.paint, key, null));
+      supersededLegendColors(drawing, intents, movedRuleRows).forEach((key) => setLegendColor(drawing.slices.paint, key, null));
       retireRuleRowRecords(drawing.slices.paint, retired);
       afterCommit(intents);
       applied = true;

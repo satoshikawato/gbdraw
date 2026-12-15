@@ -951,23 +951,21 @@ export const retiredRuleRows = (current, candidate, fills, moved) => {
  * @typedef {{ caption: PythonLegendKey, color: string }} RuleRowColor
  */
 
-// OV-152: the keys of the Legend colors that copy a removed rule row's color,
-// which go with the row: left behind, a copy would paint the row Generate
-// draws for the features' palette color. A copy is stored under the row's key
-// in the row's color (the popup stores the caption's color when it recolors a
-// whole group, OV-61). A color set in the Legend editor is no copy: the editor
-// recolors the rules of a row a rule draws (legend.js), so its colors sit on
-// rows no rule draws and stay. Each removed row is read on its own, so two
-// removed groups stored under one key each retire their own copy.
+// OV-152: the keys of the Legend colors that copy the color of a rule row a
+// selector edit moves, which retire under the row's old key: moved with the
+// row, a copy would paint the new row in the old rule color. A copy is stored
+// under the row's key in the row's color (the popup stores the caption's color
+// when it recolors a whole group, OV-61); any other Legend color moves with the
+// row. A row a commit removes retires all its records (`retireRuleRowRecords`).
 /**
  * @param {Readonly<Record<string, string>>} overrides
- * @param {readonly RuleRowColor[]} removedRows
+ * @param {readonly RuleRowColor[]} movedRows The moved rows, by their old key and color.
  * @returns {PythonLegendKey[]}
  */
-export const legendColorCopies = (overrides, removedRows) => {
+export const legendColorCopies = (overrides, movedRows) => {
   /** @type {PythonLegendKey[]} */
   const copies = [];
-  for (const { caption, color } of removedRows) {
+  for (const { caption, color } of movedRows) {
     if (Object.hasOwn(overrides, caption) && resolveColorToHex(overrides[caption]) === resolveColorToHex(color)) copies.push(caption);
   }
   return copies;
