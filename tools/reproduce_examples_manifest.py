@@ -68,7 +68,6 @@ RECIPE_ONLY_FIGURES: frozenset[str] = frozenset(
         "examples/majani_collinear.svg",
         "examples/outer_label_offset_comparison.png",
         "examples/python-api-circular.png",
-        "examples/skew_comparison.png",
         "examples/track_layout_separate_strands.png",
         "examples/tutorial-2-pairwise-blast.svg",
         "examples/tutorial-3-above-feature-labels.svg",
