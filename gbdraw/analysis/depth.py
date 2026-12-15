@@ -92,8 +92,10 @@ _SPREAD_BASES = 1 << 18
 # where it saves more than this many values: the runs stay fewer than two per this many positions, and the values
 # never more than one per position from the first row to the last.
 _RUN_BASES = 4096
-# The largest position (or end) a row can name: the reader holds positions as int64.
-_LARGEST_POSITION = int(np.iinfo(np.int64).max)
+# What a position (or a start or end) must be: the reader holds positions as int64.
+_POSITION_RANGE = f"a whole number from {np.iinfo(np.int64).min} to {np.iinfo(np.int64).max}"
+# The 0-based column pandas names in a value it cannot read as the column's type.
+_PANDAS_COLUMN = re.compile(r" in column (\d+)$")
 _COORDINATES = ("position", "start", "end")
 # Whole depths take the first of these that holds them all (signed when one is negative); others are float64.
 _WHOLE_DEPTH_DTYPES = (np.dtype(np.uint8), np.dtype(np.uint16), np.dtype(np.uint32))
@@ -789,26 +791,41 @@ def _depth_chunks(resolved_path: str, file_format: DepthFileFormat = "auto") -> 
     except _READ_ERRORS as exc:
         # Before ValueError: a UnicodeDecodeError is one.
         raise _unreadable(resolved_path, exc) from exc
-    except (ValueError, OverflowError) as exc:
-        # OverflowError: pandas reads no integer above uint64, and only the coordinate columns are integers.
-        reason = _past_largest_position(column for column in columns if column in _COORDINATES)
-        raise ParseError(
-            f"Unable to parse depth file '{resolved_path}': {reason if isinstance(exc, OverflowError) else exc}",
-            diagnostic=_invalid_depth("DEPTH_VALUES"),
-        ) from exc
+    except OverflowError as exc:
+        # pandas reads no integer above uint64 or below int64's minimum, and does not say in which column; only the
+        # coordinate columns are integers.
+        coordinates = [column for column in columns if column in _COORDINATES]
+        raise _unreadable_values(resolved_path, _not_positions(coordinates, each=False)) from exc
+    except ValueError as exc:
+        # A coordinate that is not whole (or missing) by its column's name; any other value as pandas words it.
+        named = _PANDAS_COLUMN.search(str(exc))
+        index = int(named.group(1)) if named else len(columns)
+        column = columns[index] if index < len(columns) else ""
+        reason = _not_positions([column], each=True) if column in _COORDINATES else str(exc)
+        raise _unreadable_values(resolved_path, reason) from exc
     _raise_first_failed_check(failed, bed=form.stacks)
 
 
 def _refuse_past_largest_position(read: DataFrame) -> None:
-    """Refuse a coordinate above ``_LARGEST_POSITION``: pandas reads one up to uint64 as uint64."""
+    """Refuse a coordinate above int64's largest, each column that holds one: pandas reads those up to uint64's
+    largest as uint64."""
 
-    for column in _COORDINATES:
-        if column in read and read[column].dtype != np.int64:
-            raise ValueError(_past_largest_position([column]))
+    past = [column for column in _COORDINATES if column in read and read[column].dtype != np.int64]
+    if past:
+        raise ValueError(_not_positions(past, each=True))
 
 
-def _past_largest_position(columns: Iterable[str]) -> str:
-    return f"a number in column {' or '.join(repr(column) for column in columns)} is above {_LARGEST_POSITION}"
+def _not_positions(columns: list[str], *, each: bool) -> str:
+    """Why ``columns`` cannot be read: each of them holds a value out of ``_POSITION_RANGE``, or (not ``each``) one
+    of them does."""
+
+    named = [f"column {column!r}" for column in columns]
+    held = f"{' and '.join(named)} each hold" if each and len(named) > 1 else f"{' or '.join(named)} holds"
+    return f"{held} a value that is not {_POSITION_RANGE}"
+
+
+def _unreadable_values(path: str, reason: str) -> ParseError:
+    return ParseError(f"Unable to parse depth file '{path}': {reason}", diagnostic=_invalid_depth("DEPTH_VALUES"))
 
 
 def _parse_depth_file(resolved_path: str, file_format: DepthFileFormat = "auto") -> DepthCoverage:

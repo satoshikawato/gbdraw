@@ -409,39 +409,66 @@ def test_rows_that_go_back_are_read_again_from_the_first_row(
     assert dense(parsed.depths["chr"]).tolist() == [10, 7, 20]
 
 
-@pytest.mark.parametrize("position", [2**63, 2**64 - 1, 2**64, 10**20])
-@pytest.mark.parametrize("form", ["{p}\t6\n", "chr\t{p}\t6\n", "chr\t0\t{p}\t6\n", "chr\t5\t2\nchr\t{p}\t6\n"])
+_NOT_A_POSITION = f"a value that is not a whole number from {-(2**63)} to {2**63 - 1}"
+
+
+def _refusal_text(path: Path, text: str) -> str:
+    from gbdraw.web_support.error_adapter import serialize_web_error
+
+    with warnings.catch_warnings():
+        # The refusal is the only report: no numpy warning about a cast reaches the CLI's output beside it.
+        warnings.simplefilter("error")
+        with pytest.raises(GbdrawError) as caught:
+            parse_depth_tsv(str(_write(path, text)))
+    assert caught.value.diagnostic == {"code": "DEPTH_INVALID", "reason": "DEPTH_VALUES"}
+    assert serialize_web_error(caught.value, operation="render", stage="render")["code"] == "DEPTH_INVALID"
+    prefix = f"Unable to parse depth file '{path}': "
+    message = str(caught.value)
+    assert message.startswith(prefix)
+    return message[len(prefix) :]
+
+
+@pytest.mark.parametrize("position", [2**63, 2**64 - 1, 2**64, 10**20, -(2**63) - 1, -(10**20)])
+@pytest.mark.parametrize("form", ["{p}\t6\n", "chr\t{p}\t6\n", "chr\t5\t2\nchr\t{p}\t6\n"])
 def test_a_position_past_int64_is_refused_as_a_value_the_reader_cannot_hold(
     position: int, form: str, tmp_path: Path
 ) -> None:
-    from gbdraw.web_support.error_adapter import serialize_web_error
+    """One reason past int64 in either direction, and past uint64 (which pandas does not read), naming the
+    column."""
 
-    path = _write(tmp_path / "far.tsv", form.format(p=position))
+    assert _refusal_text(tmp_path / "far.tsv", form.format(p=position)) == f"column 'position' holds {_NOT_A_POSITION}"
 
-    with pytest.raises(GbdrawError) as caught:
-        parse_depth_tsv(str(path))
 
-    assert caught.value.diagnostic == {"code": "DEPTH_INVALID", "reason": "DEPTH_VALUES"}
-    assert serialize_web_error(caught.value, operation="render", stage="render")["code"] == "DEPTH_INVALID"
-    # One reason past int64 and past uint64 (which pandas does not read), naming the column.
-    column = "'end'" if "\t0\t" in form else "'position'"
-    message = str(caught.value)
-    assert message.startswith(f"Unable to parse depth file '{path}': a number in column ")
-    assert column in message and message.endswith(f" is above {2**63 - 1}")
+@pytest.mark.parametrize(
+    ("row", "columns"),
+    [
+        (f"chr\t0\t{2**63}\t6\n", "column 'end' holds"),
+        (f"chr\t{2**63}\t{2**63 + 1}\t6\n", "column 'start' and column 'end' each hold"),
+        (f"chr\t{2**63}\t{2**64 - 1}\t6\n", "column 'start' and column 'end' each hold"),
+        # pandas does not say which column holds a number past uint64, or past int64 below 0.
+        (f"chr\t0\t{2**64}\t6\n", "column 'start' or column 'end' holds"),
+        (f"chr\t{-(2**63) - 1}\t5\t6\n", "column 'start' or column 'end' holds"),
+        # A start or end that is not whole: its column, by name.
+        ("chr\t2.5\t5\t6\n", "column 'start' holds"),
+        ("chr\t0\t1e30\t6\n", "column 'end' holds"),
+        ("chr\t-1e20\t5\t6\n", "column 'start' holds"),
+    ],
+)
+def test_a_bedgraph_start_or_end_the_reader_cannot_hold_names_its_columns(
+    row: str, columns: str, tmp_path: Path
+) -> None:
+    text = _refusal_text(tmp_path / "far.bedgraph", "chr\t0\t5\t1\n" + row)
+
+    assert text == f"{columns} {_NOT_A_POSITION}"
 
 
 @pytest.mark.parametrize("position", ["-1e400", "1e30", "2.5", "nan"])
 def test_a_position_that_is_not_whole_is_refused_without_a_warning(position: str, tmp_path: Path) -> None:
-    """The refusal is the only report: no numpy warning about the cast reaches the CLI's output beside it."""
+    """Refused by the name of its column, not by pandas' 0-based column number."""
 
-    path = _write(tmp_path / "depth.tsv", f"1\t5\n{position}\t7\n3\t0\n")
+    text = _refusal_text(tmp_path / "depth.tsv", f"1\t5\n{position}\t7\n3\t0\n")
 
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        with pytest.raises(GbdrawError) as caught:
-            parse_depth_tsv(str(path))
-
-    assert caught.value.diagnostic == {"code": "DEPTH_INVALID", "reason": "DEPTH_VALUES"}
+    assert text == f"column 'position' holds {_NOT_A_POSITION}"
 
 
 def test_the_cli_draws_a_bedgraph_as_the_per_base_file_of_the_same_values(tmp_path: Path) -> None:
