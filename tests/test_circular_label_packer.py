@@ -651,6 +651,29 @@ def test_a_figure_whose_size_search_fits_today_is_drawn_as_today(tmp_path: Path,
 
 @pytest.mark.slow
 @pytest.mark.circular
+def test_the_packed_search_draws_the_same_figure_with_and_without_reusing_todays_passes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """P1 11 px at 1400 px wide: the packed search keeps two of today's passes, whose placement did not skip the packer.
+    With ``_packer_skipped`` always true every base is measured again with the packer, and the SVG bytes are the same."""
+
+    args = [*P1, "--label_font_size", "11", "--figure_width", "1400px"]
+    reused = _draw(tmp_path / "reused", args).read_bytes()
+    real = diagram_module._packer_skipped
+    answers: list[bool] = []
+
+    def always_skipped(measured: object) -> bool:
+        answers.append(real(measured))  # type: ignore[arg-type]
+        return True
+
+    monkeypatch.setattr(diagram_module, "_packer_skipped", always_skipped)
+    measured_again = _draw(tmp_path / "measured_again", args).read_bytes()
+    assert False in answers  # a base whose pass the reuse keeps was measured again
+    assert reused == measured_again
+
+
+@pytest.mark.slow
+@pytest.mark.circular
 def test_a_packed_figure_keeps_the_requested_width(tmp_path: Path, looks: list[tuple[PackerLook, bool]]) -> None:
     """P1 14 px at 1700 px wide stops today (6 overlaps, 11 crossings); the packed search draws it 1700 px wide."""
 
