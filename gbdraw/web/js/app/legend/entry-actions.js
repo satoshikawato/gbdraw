@@ -167,7 +167,7 @@ const placeByInventory = (placed, unplaced, inventory, keyOf) => {
 
 /**
  * @typedef {object} LegendEntryActionsOptions
- * @property {Pick<WebState, 'activeDrawing' | 'sessionOperationAvailability' | 'svgContainer' | 'results'
+ * @property {Pick<WebState, 'activeDrawing' | 'sessionOperationAvailability' | 'svgContainer' | 'displayedPythonLegendRows' | 'results'
  *   | 'originalLegendOrder' | 'originalLegendColors' | 'legendStrokeOptionsOpen' | 'extractedFeatures'
  *   | 'displayedResultMetadata' | 'legendKeyIsStale' | 'ruleMatchingPending'>} state
  * @property {(() => string | undefined) | null} [readActiveResultIdentity]

@@ -124,7 +124,7 @@ import {
  *   | 'displayedResultMetadata' | 'editableLabels' | 'errorLog' | 'extractedFeatures' | 'labelReflowProcessing' | 'newColorFeat' | 'newColorVal'
  *   | 'newFeatureToAdd' | 'newPriorityRule' | 'newSpecRule' | 'originalLegendOrder' | 'paletteDefinitions' | 'results'
  *   | 'selectedResultIndex' | 'selectedSpecificPreset' | 'sessionOperationAvailability' | 'specificRulePresetLoading'
- *   | 'specificRulePresets' | 'svgContainer'>} state
+ *   | 'specificRulePresets' | 'svgContainer' | 'displayedPythonLegendRows'>} state
  *   The members of the app state (state.js) this owner and the helpers it passes `state` to read.
  * @property {PrepareFileLegendEntriesPort} prepareFileLegendEntries
  *   The Legend owner's preparation of the rows the rules draw.

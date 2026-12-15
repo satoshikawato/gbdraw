@@ -940,11 +940,8 @@ export const createAppSetup = () => {
     pendingDiscoveryOf, requestRecordListAfterUpload, listedDrawingOf, rebindAnnotationRecords,
     refreshLinearRecords: linearRecordSelector.refresh
   });
-  // Bumped by each edit of the displayed Result's root (R1).
-  const resultEditRevision = shallowRef(0);
-  // Counts the Result roots the binder made ready: a History restore can mount a root whose content equals the
-  // content the preview already held (its live edits were never serialized), which neither ref above shows.
-  const mountedResultRevision = shallowRef(0);
+  // The revisions of the displayed Result's root (state.js), which Python's Legend rows are read again on.
+  const { resultEditRevision, mountedResultRevision } = state;
   const previewRuntime = createPreviewRuntime({ state, serializeSvg: serializeCleanSvg, editRevision: resultEditRevision });
   setPreviewRuntime({
     clearActiveRuntime: previewRuntime.clearActiveRuntime,
