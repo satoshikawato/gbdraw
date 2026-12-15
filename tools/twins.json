@@ -166,24 +166,30 @@
     },
     {
       "id": "vector:tests/fixtures/legend_generated_rows.json",
-      "concern": "Default Legend rows, the feature rows of a Legend, the rows of one name and one swatch joined into one, and the row each drawn feature is in",
+      "concern": "Default Legend rows, the feature rows of a Legend, the rows of one name and one swatch joined into one, the row each drawn feature is in, and the id of a color rule's row (`rule:` and its selector)",
       "pythonOwner": [
         "gbdraw/legend/table.py:_generated_legend_rows",
         "gbdraw/legend/table.py:FeatureLegendRows",
         "gbdraw/legend/table.py:prepare_legend_table",
-        "gbdraw/legend/table.py:LegendTable"
+        "gbdraw/legend/table.py:LegendTable",
+        "gbdraw/legend/table.py:apply_legend_row_edits",
+        "gbdraw/legend/table.py",
+        "gbdraw/features/colors.py",
+        "gbdraw/features/colors.py"
       ],
       "jsOwner": [
         "gbdraw/web/js/services/track-legend-rows.js:trackLegendRows",
         "gbdraw/web/js/services/specific-color-rules.js:legendRowType",
         "gbdraw/web/js/services/specific-color-rules.js:isTrackLegendKey",
         "gbdraw/web/js/services/specific-color-rules.js:featureLegendRows",
-        "gbdraw/web/js/services/specific-color-rules.js:tableLegendRows"
+        "gbdraw/web/js/services/specific-color-rules.js:tableLegendRows",
+        "gbdraw/web/js/services/legend-row-names.js",
+        "gbdraw/web/js/services/specific-color-rules.js"
       ],
       "vector": "tests/fixtures/legend_generated_rows.json",
       "reason": "A live edit, the feature popup and the Legend editor read the Legend rows before Generate, on edits that send no Worker request (a rule color, a palette change); the vector pins their keys, the joined rows a rule commit reads (PD-OI-095) and each feature's row to Python's.",
       "retireWhen": "the Web calls the Python owner (Worker) instead of its own copy",
-      "source": "inventory C section B (Legend row identity and facts; OV-63); the joined rows came with a review of 2026-12-11"
+      "source": "inventory C section B (Legend row identity and facts; OV-63); the joined rows came with a review of 2026-12-11; the rule row ids come with the legend row identity change (branch feat/legend-row-identity): the owners given by their module alone are the functions that change adds there (`rule_row_id` in gbdraw/legend/table.py, `rule_selector_id` and `color_rule_row_id` in gbdraw/features/colors.py, `legendRowIdentity` in legend-row-names.js, `ruleRowId` in specific-color-rules.js), and it names them"
     },
     {
       "id": "vector:tests/fixtures/legend_layout_vectors.json",
@@ -1061,6 +1067,31 @@
       "reason": "Both Load paths rekey a Session 46 Legend's edits; each case pins the result and its outcomes.",
       "retireWhen": "the JS Session 27-44 migrations are deleted and Python alone migrates a legacy Session at Load (BA-D02, multi-drawing X step)",
       "source": "OV-1665 (tests/fixtures subfolders; twin.unregistered.v1 on origin/dev f0b23d4ac)"
+    },
+    {
+      "id": "vector:tests/fixtures/sessions/legend-rule-row-id-vectors.json",
+      "concern": "Session 46-50 Legend edits of color rule rows move from the row key (caption, or caption [fill]) to the rules' ids (Session 51)",
+      "pythonOwner": [
+        "gbdraw/session_io.py:legend_rule_row_rekeys",
+        "gbdraw/session_io.py:legend_edits_by_rule_row_id",
+        "gbdraw/session_io.py:session_legend_edits_by_rule_row_id",
+        "gbdraw/session_drawings.py:stored_slice_type_colors"
+      ],
+      "jsOwner": [
+        "gbdraw/web/js/services/session-drawings-upgrade.js:legendRuleRowRekeys",
+        "gbdraw/web/js/services/session-drawings-upgrade.js:legendEditsByRuleRowId",
+        "gbdraw/web/js/services/session-drawings-upgrade.js:sessionLegendEditsByRuleRowId",
+        "gbdraw/web/js/services/config.js:storedSliceTypeColors"
+      ],
+      "vector": "tests/fixtures/sessions/legend-rule-row-id-vectors.json",
+      "reason": "Python's Session upgrade (the command-line replay of a Session 46-50) and the Web Load both read a Session 46-50 Legend whose rule rows are keyed by caption; each case of the shared vector pins the re-keys and the moved stores, so both sides move the same rows to the same rule ids.",
+      "retireWhen": "Session 46-50 is no longer read, or Python alone moves a Session 46-50 to a Session 51 at Load",
+      "source": "legend row identity (branch feat/legend-row-identity): Session migration of Legend row keys to rule row ids; an authority-only row that goes in before its twin, with pending until that branch lands",
+      "whyNotAskPython": "Web Load moves a Session 46-50 to a Session 51 without Python, and a saved preview loads without starting the Worker (gbdraw/web/CLAUDE.md, R15 and the runtime data flow). The rule-row move runs in Load's first read of the file (`readSessionImportParts` in services/config.js), before Load reads the requests and before any Worker exists; asking Python would start the Worker and wait for Pyodide on every Session 46-50 Load.",
+      "whyNotGenerate": "The move is logic over one Session's data (its color rules, the drawn type colors, the stored Legend rows and edits), not a value or a schema. tools/generate_web_contracts.py writes constants and typedefs: it carries the Session version of the move (`RULE_ROW_ID_LEGEND_SESSION_VERSION`), and the id of a rule's row comes from `ruleRowId`, the twin the legend_generated_rows vector pins; the move itself cannot be generated.",
+      "retireBy": "2027-06-30",
+      "waiver": "No row could be retired first. The change this row goes before retires vector:tests/fixtures/legend_rule_keys.json (the Web's copy of a rule's caption row keys, which rule row ids replace), so the line adds one row and retires one; but that row can only leave with the runtime change that deletes its twin, and this authority-only pull request must merge before it. The row retires when Session 46-50 is no longer read or Python alone moves it at Load.",
+      "pending": true
     },
     {
       "id": "vector:tests/fixtures/sessions/mode-split-vectors.json",
