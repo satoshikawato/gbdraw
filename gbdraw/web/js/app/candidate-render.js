@@ -663,16 +663,16 @@ const ruleRowKeysOf = (contexts) => {
 // features in (`editLegendRow`), by rendered id, and the rendered features of
 // each such row; each Result files the features it draws under the edit's row.
 /**
- * @param {EditorPlanOptions['featureColorOverrides']} featureColorOverrides
+ * @param {[string, SavedFeatureColorEdit][]} colorEdits The feature color edits, as `[key, edit]` entries.
  * @param {readonly Partial<SpecificColorRule>[]} rules
  * @param {EditorAddressing} catalogAdmission
  */
-const colorEditRowsOf = (featureColorOverrides, rules, catalogAdmission) => {
+const colorEditRowsOf = (colorEdits, rules, catalogAdmission) => {
   /** @type {Map<string, Set<RenderedFeatureId>>} */
   const renderedIdsByEditRow = new Map();
   /** @type {Map<RenderedFeatureId, PythonLegendKey>} The row each edit puts its rendered features in. */
   const editRows = new Map();
-  Object.entries(featureColorOverrides || {}).forEach(([key, override]) => {
+  colorEdits.forEach(([key, override]) => {
     const row = editLegendRow(override, rules);
     if (row === undefined) return;
     overrideKeyTargets(catalogAdmission, key).forEach(({ renderedId }) => {
@@ -885,7 +885,7 @@ const compilePlanBundle = ({
   // (`editLegendRow`); a row's stroke reaches them too (`namedIds`). A rule
   // row's features are those each Result draws in it, by the rule's id
   // (`resultFeatureRowsOf`, D-38).
-  const { renderedIdsByEditRow, editRows } = colorEditRowsOf(featureColorOverrides, rules, catalogAdmission);
+  const { renderedIdsByEditRow, editRows } = colorEditRowsOf(Object.entries(featureColorOverrides || {}), rules, catalogAdmission);
   const featureRowsIn = resultFeatureRowsOf({ contexts: ruleRowContexts, editRows });
 
   runStage('legend', () => {
