@@ -160,11 +160,35 @@ def test_the_drawn_side_is_decided_once_per_table() -> None:
         _decide(rows, ("contig1", "contig2"), _REF)
 
 
-def test_the_ring_reader_and_the_order_read_the_drawn_side_by_one_rule() -> None:
+def test_the_ring_reader_and_the_order_read_the_drawn_side_by_one_rule(monkeypatch: pytest.MonkeyPatch) -> None:
+    # D-119: one table, read by the similarity ring's reader and by the reference order, takes its drawn side from
+    # the one rule, asked once by each reader with the table's columns. With the rule's answer replaced, both
+    # readers follow it; a copy of the rule in either reader would not.
     import gbdraw.analysis.conservation as conservation
     import gbdraw.analysis.record_order as record_order
 
-    assert record_order.drawn_side_of_rows is conservation.drawn_side_of_rows
+    rows = _rows(_hit("a", "b", 1, 500, 1, 500))
+    drawn = tuple(SeqRecord(Seq("A" * 1_000), id=name) for name in ("a", "b"))
+    references = (OrderReferenceRecord("a", 10_000, True), OrderReferenceRecord("b", 10_000, True))
+    source = conservation.ConservationSource(source_index=1, label="hits", color=None, dataframe=rows)
+    with pytest.raises(ValidationError, match=r"on both BLAST sides"):
+        conservation.resolve_conservation_reference_side(source, drawn)
+    with pytest.raises(ValidationError, match=r"drawn side cannot be told"):
+        _decide(rows, ("a", "b"), references)
+
+    for side, placed in (("query", 0), ("subject", 1)):
+        asked: list[tuple[list[str], list[str], set[str]]] = []
+
+        def rule(query: pd.Series, subject: pd.Series, drawn_keys: object, side: str = side, asked: list = asked) -> str:
+            asked.append((list(query.astype(str)), list(subject.astype(str)), set(drawn_keys)))
+            return side
+
+        monkeypatch.setattr(conservation, "drawn_side_of_rows", rule)
+        monkeypatch.setattr(record_order, "drawn_side_of_rows", rule)
+        assert conservation.resolve_conservation_reference_side(source, drawn) == side
+        assert _decide(rows, ("a", "b"), references).unplaced == (1 - placed,)
+        assert [(query, subject) for query, subject, _keys in asked] == [(["a"], ["b"])] * 2
+        assert all({"a", "b"} <= keys for _query, _subject, keys in asked)
 
 
 def test_the_place_at_an_even_split_is_the_lower_median() -> None:
