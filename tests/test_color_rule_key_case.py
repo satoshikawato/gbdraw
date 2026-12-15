@@ -136,3 +136,14 @@ def test_a_rank_does_not_depend_on_which_keys_the_table_names() -> None:
     rules = build_specific_color_rules(DataFrame([dict(feature_type="*", qualifier_key=key, value=".", color=key,
                                                        caption="") for key in ("hash", "location")]))
     assert _matched(qualifiers, rules) == [("hash", 5), ("location", 9)]
+
+
+@pytest.mark.parametrize("key", ["location", "hash"])
+def test_a_rule_on_a_selector_key_reads_a_feature_qualifier_of_that_name_whatever_else_the_table_names(
+    key: str,
+) -> None:
+    # A GFF3 attribute `location=chr7` (or `hash=chr7`) is a qualifier the rule reads at its own place, as on dev,
+    # whether or not another row names a qualifier (OV-4473): the feature's own location and hash do not match.
+    qualifiers = {key: ["chr7"], "gene": ["g"]}
+    assert _ranks(qualifiers, [key], "^chr7$")[:1] == [(key, 2)]
+    assert _ranks(qualifiers, [key, "gene"], "^chr7$")[:1] == [(key, 2)]
