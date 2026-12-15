@@ -2256,16 +2256,15 @@ _REGION_CASES = {
                                      (1380, 1400, "A long region label here2", {"label_offset": 12}),
                                      (1360, 1380, "Region B with a very long label3", {"label_offset": 0}),
                                      (1550, 1570, "A long region label here4", {"label_offset": 12})), 10.0),
-    # Four region labels around 2370-2610; no retry is kept, and a refused one has fewer overlaps than the first.
-    "refused_with_fewer": (((825, 840, "tRNA-Ser long name 0", 1), (1350, 1365, "cytochrome b 1", 1),
-                            (1525, 1540, "NADH dehydrogenase subunit 4L 2", 1),
-                            (1825, 1840, "tRNA-Leu with a long product name 3", 1), (1850, 1865, "cytochrome b 4", 1),
-                            (2075, 2090, "tRNA-Pro with a long product name 5", 1), (2475, 2490, "cytochrome b 6", 1),
+    # Four region labels around 1150-1290; no try is kept, and the refused one has fewer overlaps than the first.
+    "refused_with_fewer": (((1475, 1490, "tRNA-Ser long name 0", 1), (1650, 1665, "cytochrome b 1", 1),
+                            (1800, 1815, "tRNA-Pro with a long product name 2", 1),
+                            (2200, 2215, "NADH dehydrogenase subunit 4L 3", 1), (2250, 2265, "tRNA-Ser long name 4", 1),
+                            (2325, 2340, "tRNA-Ser long name 5", 1), (2425, 2440, "tRNA-Leu with a long product name 6", 1),
                             (3000, 3300, "photosystem II protein D1", 1)),
-                           ((2520, 2540, "Region B with a very long label0", {"label_offset": 24}),
-                            (2400, 2420, "Rc1", {"label_offset": 45}),
-                            (2590, 2610, "Region B with a very long label2", {"label_offset": 0}),
-                            (2370, 2390, "Region B with a very long label3", {"label_offset": 12})), 10.0),
+                           ((1270, 1290, "Rc0", {"label_offset": 45}), (1210, 1230, "Ra label1", {"label_offset": 12}),
+                            (1260, 1280, "A long region label here2", {"label_offset": 12}),
+                            (1150, 1170, "A long region label here3", {"label_offset": 24})), 10.0),
     # Two region labels around 940-1180; the first one's request moves a feature label to a new row and leaves the
     # label on that label's leader, where the next figure backs it 1.3 px into the feature label row above.
     "new_row_backing": (((575, 590, "tRNA-Leu with a long product name 0", 1), (975, 990, "tRNA-Leu with a long product name 1", 1),
@@ -3061,10 +3060,11 @@ def test_a_refused_figure_leaves_out_the_request_of_a_region_label_met_that_move
 
 def test_a_figure_that_keeps_no_try_draws_the_refused_try_with_fewer_region_label_overlaps() -> None:
     """When no try is kept, the refused try with the fewest region label overlaps is drawn if it makes no count
-    the keep rule checks larger than the first figure's. Here the first retry clears both requesting labels but
-    leaves one that requested nothing over another (one overlap where the first figure has five) and is refused;
-    the second keeps two. The first retry is drawn, one row taller (2367.9975 x 346.3435), and the warning counts
-    its one overlap. Before, the first figure was drawn with five overlaps although that retry had been built."""
+    the keep rule checks larger than the first figure's. Here the one try moves the label that asked for room up
+    to a new row, clear of the two labels it met, but a short label that requested nothing now meets its letters
+    (one overlap where the first figure has two) and is refused; with that request left out, no label asks again.
+    The try is drawn, one row taller (2367.9975 x 346.3435), and the warning counts its one overlap. Before, the
+    first figure was drawn with two overlaps although that try had been built."""
 
     drawing, messages = _region_case("refused_with_fewer", style=RegionAnnotationStyle())
 
@@ -3084,7 +3084,7 @@ def test_a_figure_that_keeps_no_try_draws_the_refused_try_with_fewer_region_labe
             "330px",
             [2367.9975, 330.0],
             313.507,
-            "refused_with_fewer: 4 region labels do not fit at 10 px (5 region label overlaps). The figure is drawn.",
+            "refused_with_fewer: 4 region labels do not fit at 10 px (2 region label overlaps). The figure is drawn.",
         ),
         (
             "kept_two_rows_taller",
@@ -3100,7 +3100,7 @@ def test_a_try_taller_than_a_requested_figure_height_is_not_drawn(
 ) -> None:
     """A try is drawn, kept or refused, only when it fits a requested figure height; otherwise the first figure is
     drawn at that height, as before the tries. ``refused_with_fewer`` at 330 px: its refused try with one overlap
-    is 346.3435 px tall, so the first figure (313.507 px, five overlaps) is drawn. ``kept_two_rows_taller`` at
+    is 346.3435 px tall, so the first figure (313.507 px, two overlaps) is drawn. ``kept_two_rows_taller`` at
     281 px: the try kept without a requested height is 346.3435 px tall, so the first figure (280.6705 px, ten
     overlaps) is drawn. Before, the taller try was chosen and the requested height was refused with an error."""
 
