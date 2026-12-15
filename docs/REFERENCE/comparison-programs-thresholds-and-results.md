@@ -9,7 +9,7 @@
 | Uploaded BLAST outfmt 6/7 | **Upload BLAST TSV** | Prepared table input | One retained row per Linear link or Circular span |
 | LOSATN | Browser nucleotide search | Linear and Circular rings: `--losat losatn` (Python `losat="losatn"`) | Local nucleotide-alignment spans |
 | TLOSATX | Browser six-frame translated-nucleotide search | Linear and Circular rings: `--losat tlosatx` (Python `losat="tlosatx"`) | Translated query and subject spans |
-| LOSATP Pairwise | Browser protein search | `--losat losatp --losatp_mode pairwise` (Python `losat="losatp", losatp_mode="pairwise"`) | Retained individual protein matches |
+| LOSATP Pairwise | Browser protein search | `--losat losatp --losatp_mode pairwise` (Python `losat="losatp", losatp_mode="pairwise"`) | Retained individual protein matches, across whole CDSs or over their aligned regions (HSP) |
 | LOSATP **Similarity groups** | Browser protein search | `--losat losatp --losatp_mode similarity_groups` (Python `losatp_mode="similarity_groups"`) | Search-derived group membership and links |
 | LOSATP **Collinear blocks** | Browser protein search | `--losat losatp --losatp_mode collinear` (Python `losatp_mode="collinear"`) | Ordered blocks built from compatible anchors |
 | Selected mixed edges | Per-edge browser plan | `--comparisons_table` rows with `source` `losat` or `table` | Only the selected record pairs |
@@ -124,8 +124,10 @@ TSV can therefore contain more rows than the finished diagram. Record the
 program and version, inputs and order, task, thresholds, search scope,
 scheduling, and thread count when an exact result must be reproduced.
 
-LOSATP Pairwise search keeps at most one HSP for each query-subject protein
-combination in its raw result. The display-stage `max_hits` setting
+With the default match extent, `cds`, the LOSATP Pairwise search keeps at most
+one HSP for each query-subject protein combination in its raw result; `hsp`
+keeps every HSP (see [LOSATP Pairwise match
+extent](#losatp-pairwise-match-extent)). The display-stage `max_hits` setting
 (`--losatp_max_hits` on the command line) is a separate limit: it
 defaults to `5` and keeps the strongest distinct subject proteins for each
 query protein after the display thresholds are applied. Similarity-group and
@@ -246,6 +248,69 @@ For a Circular ring, the selected reference side is `query`, `subject`, or
 record. It does not infer binned coverage or a wraparound hit from one BLAST
 row.
 
+### LOSATP Pairwise match extent
+
+**Match extent** chooses what a LOSATP Pairwise match covers. **Whole CDS**
+(`cds`, the default) draws each match across both whole CDSs, as before.
+**Aligned regions (HSP)** (`hsp`) draws each aligned region (HSP, a local
+alignment) over the CDS bases of the residues it aligns: a match that covers
+only part of a protein, such as one shared domain, shows only that part, and a
+protein pair with several aligned regions shows each of them. On the command
+line it is `--losatp_match_extent cds|hsp`; in Python
+`LinearComparisonOptions.match_extent`, or
+`LosatSearchOptions.losatp_match_extent` in typed requests; in the Web app
+**Match extent** under LOSATP **Settings**.
+
+- Search: `hsp` runs a LOSAT search of its own, which keeps every HSP of each
+  protein pair and writes the alignment of each (`-outfmt "6 std btop"`,
+  without `-max_hsps`). Its raw rows, from **Save Raw LOSAT TSV** and
+  `--losat_output_dir`, have 13 columns: the 12 standard columns and BTOP. The
+  first Generate after switching to `hsp` runs this search once, and a Session
+  can hold the results of both searches. Because it keeps every HSP, the raw
+  rows and the Session are larger, and the figure has more bands.
+- Filters: the E-value, bitscore, identity, and alignment length thresholds
+  apply to each HSP. **Pairwise display max hits** (`--losatp_max_hits`)
+  still counts partner proteins: it ranks the partners of each query protein by
+  their best HSP that passes the thresholds, keeps the strongest, and draws
+  every passing HSP of each kept pair.
+- Position: an HSP covers the codons of its aligned residues, counted in
+  threes from `codon_start`. An HSP that reaches the first residue of a protein
+  extends to the 5' end of its CDS (the `codon_start` offset included), and one
+  that reaches the last residue extends to the 3' end (the stop codon
+  included).
+- Location parts: where the aligned residues of either protein cross a
+  boundary between parts of its CDS location (an intron, the origin of a
+  circular record, trans-splicing), the HSP is drawn as several bands, each
+  inside one part on both proteins. The cut follows the alignment (BTOP): a
+  boundary inside a codon cuts the partner at the same position of the
+  aligned codon, and where the partner has a gap, the partner is cut at that
+  gap.
+- Crops and windows: a band outside the drawn range is not drawn, and a band
+  that the range cuts is cut at the aligned position on the partner too. A
+  reverse-complemented record draws the same bands.
+- Values: every band of one HSP carries that HSP's identity colour, E-value,
+  bitscore, and alignment length, and its match popup shows them, with the
+  input-file coordinates first. The colour is the identity of the whole HSP,
+  not of the band.
+- Whole-CDS fallback: when the location of either CDS does not hold its
+  protein codon for codon (its codons counted from `codon_start`, without a
+  final stop codon, differ in number from the protein's residues, as for a
+  `/translation` written from transcript or proteomic evidence), that HSP is
+  drawn over both whole CDSs, as with `cds`. The command line and Python write
+  one INFO line for each such CDS:
+  `LOSATP match extent hsp: CDS '<label>' is drawn whole: its location holds <n> codons for a <m>-residue protein.`
+  A CDS whose reading frame cannot be read is drawn whole in the same way,
+  and its INFO line gives that reason.
+- Other modes: Similarity groups and Collinear blocks draw over whole CDSs
+  whatever the setting. The command line and Python refuse `hsp` with another
+  LOSATP mode; the Web app shows **Match extent** only for Pairwise matches,
+  leaves it out of the other modes' searches, and keeps its value in the
+  drawing.
+
+A `cds` figure, its raw rows, and its Session are as before. A Session saved
+with `hsp` is not read by gbdraw versions without this setting; see [Session
+and request compatibility](session-and-request-compatibility.md).
+
 ### Automatic Linear orientation
 
 `--auto_orient` (`auto_orient=True` in `LinearComparisonOptions` and in typed
@@ -306,8 +371,10 @@ finished diagram limits ribbon endpoints for readability.
 
 ## Result meanings and limits
 
-- A Pairwise link is one retained search row. It does not establish that two
-  complete genes or genomes are equivalent.
+- A Pairwise link is one retained search row, or with match extent `hsp` one
+  part of one, when the row is split at a CDS location-part boundary or a crop
+  edge. It does not establish that two complete genes or genomes are
+  equivalent.
 - A Similarity group is a connected group derived from retained protein-search
   relationships. It is not a phylogenetic orthogroup. Generated `og_*` IDs are
   stable only for the same inputs, input order, program and runtime version,
