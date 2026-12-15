@@ -855,7 +855,7 @@ test('a saved comparison entry that is neither resource-backed nor a generated c
     assert.deepEqual(modeDrawing(state, 'linear').files.linearCanonicalComparisons, [], JSON.stringify(value));
     assert.ok(result.repairs.some(({ code, path }) => code === 'setting-entries-dropped'
       && path === 'files.linearCanonicalComparisons'), JSON.stringify(value));
-    assert.ok(dialogs.flat().includes('Other saved values: 1 saved entry could not be read; it is left out.'), JSON.stringify(dialogs));
+    assert.ok(dialogs.flat().includes('Comparison: 1 saved entry could not be read; it is left out.'), JSON.stringify(dialogs));
     assert.ok(details.flat().includes('files.linearCanonicalComparisons'), JSON.stringify(details));
   }
 });

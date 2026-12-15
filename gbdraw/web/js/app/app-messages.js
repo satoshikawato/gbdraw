@@ -39,8 +39,8 @@ import { t, tm, tx } from '../utils/i18n.js';
  *   an item breaks only between words.
  * @property {string} [note] A closing sentence under the list.
  * @property {string[]} [details] Lines under a closed Details disclosure below the list (a Load repair's places in the
- *   file, for a bug report; OV-4501); they break as the items do. A question without them shows no disclosure.
- * @property {string} [detailsLabel] The disclosure's summary text; set with `details`.
+ *   file, for a bug report; OV-4501, the disclosure's summary says so); they break as the items do. A question without
+ *   them shows no disclosure.
  * @property {ChoiceAction[]} actions
  * @property {string} [cancelLabel] The text of the button that changes nothing.
  *
@@ -109,7 +109,6 @@ export const createChoicePrompt = ({ reactive }) => {
     breakPaths: /** @type {string[]} */ ([]),
     note: '',
     details: /** @type {string[]} */ ([]),
-    detailsLabel: '',
     actions: /** @type {ChoiceAction[]} */ ([]),
     cancelLabel: '',
     field: /** @type {TextField | null} */ (null)
@@ -134,7 +133,6 @@ export const createChoicePrompt = ({ reactive }) => {
       breakPaths: [...(request.breakPaths || [])],
       note: request.note || '',
       details: [...(request.details || [])],
-      detailsLabel: request.detailsLabel || '',
       actions: request.actions.map((action) => ({ tone: 'secondary', ...action })),
       cancelLabel: request.cancelLabel || t('Cancel'),
       field: null,

@@ -397,15 +397,25 @@ const OPERATION_DEFINITIONS = Object.freeze({
 // size'), or the nearest panel heading for a setting without a control of its own ('Record Labels'). A
 // setting stored outside `config` is keyed by its identity there (`AppSettingKey` in load-repairs.js: 'ui.<field>',
 // 'linearSeqs.<field>') and named by its control's words the same way; one the page names by no word of its own has
-// no key. An error field that names no setting is keyed bare (no '.', so the two never meet).
-/** @type {Readonly<Record<string, string>>} */
+// no key. An error field that names no setting is keyed bare (no '.', so the two never meet). A name whose control
+// reads its words in a context of its own (`tx`), because they mean something else elsewhere on the page, is a
+// `ContextName` with that context.
+/**
+ * Words a control reads in a context of its own: the catalog key `context + '\u0004' + text` (`tx`).
+ * @typedef {Readonly<{ text: string, context: string }>} ContextName
+ */
+// The Circular record selector, 「環状図のレコード」 (its aria-label in index.html, in the context 'record selector'), not
+// the region crop's "Circular record" checkbox, a record that is circular.
+/** @type {ContextName} */
+const RECORD_SELECTOR = Object.freeze({ text: 'Circular record', context: 'record selector' });
+/** @type {Readonly<Record<string, string | ContextName>>} */
 const FIELD_LABELS = Object.freeze({
   'config.form.prefix': 'Output Prefix', 'config.form.species': 'Species', 'config.form.strain': 'Strain',
   'config.form.plot_title': 'Plot Title', 'config.form.track_type': 'Track Preset',
   'config.form.linear_track_layout': 'Track Layout', 'config.form.show_scale': 'Show Coordinate Scale',
   'config.form.scale_style': 'Scale Style', 'config.form.linear_ruler_on_axis': 'Ruler on Axis',
   'config.form.labels_mode': 'Label Mode', 'config.form.show_labels_linear': 'Show Labels',
-  'config.form.circular_record_selector': 'Circular record',
+  'config.form.circular_record_selector': RECORD_SELECTOR,
   'config.form.circular_region_start': 'Circular region start',
   'config.form.circular_region_end': 'Circular region end', 'config.form.circular_reverse': 'Reverse complement',
   'config.form.circular_record_label': 'Circular record label',
@@ -470,7 +480,7 @@ const FIELD_LABELS = Object.freeze({
   'config.adv.multi_record_column_gap_ratio': 'Column Gap Ratio',
   'config.adv.multi_record_row_gap_ratio': 'Row Gap Ratio', 'config.adv.multi_record_positions': 'Record Order',
   'config.adv.circular_record_layout': 'Multi-Record Canvas',
-  'config.adv.circular_grouping_intent': 'Circular record', 'config.adv.one_circle_left': 'One circle',
+  'config.adv.circular_grouping_intent': RECORD_SELECTOR, 'config.adv.one_circle_left': 'One circle',
   'config.adv.one_circle_gap_degrees': 'Gap between records (degrees)',
   'config.adv.one_circle_min_length': 'Minimum record length drawn (bp)',
   'config.adv.one_circle_record_band': 'Record band', 'config.adv.tick_label_font_size': 'Tick Label Font Size',
@@ -566,6 +576,16 @@ depth_axis_font_size gff`.split(/\s+/));
 const KEPT_FIELDS = new Set(['placement', 'strict', 'compress', 'reserve', 'gapAfter', 'gap_after', 'innerRadius',
   'inner_radius', 'outerRadius', 'outer_radius']);
 /**
+ * The name of a FIELD_LABELS key as a text part, which every reader shows through the one renderer
+ * (`renderErrorText`): its catalog key, with its context when it has one.
+ * @param {string} key
+ * @returns {ErrorTextPart}
+ */
+const namePart = (key) => {
+  const name = FIELD_LABELS[key];
+  return typeof name === 'string' ? { text: name } : { text: name.text, context: name.context };
+};
+/**
  * A field of the error text by its name: its setting's when it names one, else its own; a kept field
  * (KEPT_FIELDS) as written; null for a field shown by no name (UNNAMED_FIELDS, or one without a name).
  * @param {string} field
@@ -574,16 +594,16 @@ const KEPT_FIELDS = new Set(['placement', 'strict', 'compress', 'reserve', 'gapA
 const fieldName = (field) => {
   if (KEPT_FIELDS.has(field)) return field;
   const key = Object.hasOwn(FIELD_SETTINGS, field) ? FIELD_SETTINGS[field] : field;
-  return !UNNAMED_FIELDS.has(field) && Object.hasOwn(FIELD_LABELS, key) ? { text: FIELD_LABELS[key] } : null;
+  return !UNNAMED_FIELDS.has(field) && Object.hasOwn(FIELD_LABELS, key) ? namePart(key) : null;
 };
 /**
- * The name of a saved setting as the page shows it (an English catalog key), by its identity: a registry setting's
- * `config.<section>.<field>` ('config.adv.font_family' gives 'Font'), or a setting's stored outside `config`
- * ('ui.richFeaturePopup' gives 'Rich Feature Popup'); null for any other key.
+ * The name of a saved setting as the page shows it (a text part), by its identity: a registry setting's
+ * `config.<section>.<field>` ('config.adv.font_family' gives `{ text: 'Font' }`), or a setting's stored outside
+ * `config` ('ui.richFeaturePopup' gives `{ text: 'Rich Feature Popup' }`); null for any other key.
  * @param {string} key
- * @returns {string | null}
+ * @returns {ErrorTextPart | null}
  */
-export const settingName = (key) => (key.includes('.') && Object.hasOwn(FIELD_LABELS, key) ? FIELD_LABELS[key] : null);
+export const settingName = (key) => (key.includes('.') && Object.hasOwn(FIELD_LABELS, key) ? namePart(key) : null);
 const CODES = new Set(Object.keys(DEFINITIONS));
 // Python exception classes the adapter may name for RENDER_FAILED (class names, never messages).
 const EXCEPTION_TYPES = new Set(`ValidationError ParseError ConfigError ExportError GbdrawError ZeroDivisionError
@@ -712,9 +732,11 @@ const NOT_A_SESSION = Object.freeze({
  * template and its catalog key; each `{name}` takes `params[name]`: a part is
  * shown through its own key, a string or a number as written (identifiers,
  * file names, counts). A `verbatim` text is no key: it is shown as written
- * (Python words it, D-09).
+ * (Python words it, D-09). A part with a `context` is read with the key that
+ * `tx` reads in that context: a control's words that mean something else elsewhere.
  * @typedef {object} ErrorTextPart
  * @property {string} text
+ * @property {string} [context]
  * @property {Readonly<Record<string, string | number | ErrorTextPart>>} [params]
  * @property {true} [verbatim]
  */
@@ -733,9 +755,9 @@ const shownLosatMessage = (message) => message.replace(/(^|[\s'"(<[])(-+)/g, (_w
  */
 export const reasonText = (reason) => (Object.hasOwn(REASONS, reason) ? REASONS[reason] : null);
 /**
- * A key's text with its values: the English text (`fillText`), or the shown
- * text (`tm`, which isolates the values in a right-to-left language).
- * @typedef {(text: string, params?: Readonly<Record<string, string | number>>) => string} PartText
+ * A key's text with its values, read in `context` when the part has one: the English text (`fillText`), or the
+ * shown text (`tm`, or `tmx` in a context, which isolate the values in a right-to-left language).
+ * @typedef {(text: string, params?: Readonly<Record<string, string | number>>, context?: string) => string} PartText
  */
 /**
  * @param {ErrorTextPart} part
@@ -745,7 +767,7 @@ export const reasonText = (reason) => (Object.hasOwn(REASONS, reason) ? REASONS[
 const renderPart = (part, shown) => {
   const { params } = part;
   const values = params && Object.fromEntries(Object.entries(params).map(([name, value]) => [name, typeof value === 'object' ? renderPart(value, shown) : value]));
-  return part.verbatim ? fillText(part.text, values) : shown(part.text, values);
+  return part.verbatim ? fillText(part.text, values) : shown(part.text, values, part.context);
 };
 /**
  * The one renderer of error text parts: the English text with no `shown`,

@@ -1,8 +1,11 @@
 // @ts-check
 
 import { SESSION_TABLE_LABELS, settingName } from './error-normalization.js';
+import { errorText } from './error-text.js';
 import { listText, msg, t, tm, tn } from './i18n.js';
 import { limitedList, moreLine } from './limited-list.js';
+
+/** @import { ErrorTextPart } from './error-normalization.js' */
 
 /**
  * What Load did with a value it could not restore as stored. `kept`: the
@@ -94,7 +97,6 @@ import { limitedList, moreLine } from './limited-list.js';
  * @property {string[]} items What Load cannot use, in plain words: no line names a place in the file (OV-4501).
  * @property {string[]} details One line per record under a closed disclosure: its place in the file, line, label,
  *   stored value and count (`detailLine`), for a bug report.
- * @property {string} detailsLabel The disclosure's summary text.
  * @property {string[]} breakPaths The listed records' paths, which the dialog may break after `.` and `[` (OV-3761).
  * @property {string} note
  */
@@ -204,10 +206,12 @@ const SETTING_PATH = /^(?:form|adv|losat)\.\w+/;
 const REQUEST_PATH = /^(?:otherModeResult\.)?renderRequest(?:\.|\[|$)/;
 /**
  * The kind of a saved value outside the settings, by the shape of its path
- * after the drawing prefix: the first that matches.
+ * after the drawing prefix: the first that matches. The Linear drawing's saved
+ * comparisons are named by the Settings panel section that shows them.
  * @type {readonly (readonly [RegExp, string])[]}
  */
 const VALUE_KINDS = Object.freeze([
+  [/^files\.linearCanonicalComparisons$/, msg('Comparison')],
   [/^editorState\.featureStrokes\.overrides\.[^.]*\.strokeColor$/, msg('Feature stroke colors')],
   [/^editorState\.featureStrokes\.overrides\.[^.]*\.strokeWidth$/, msg('Feature stroke widths')],
   [/^features\.featureColorOverrides(?:\.|$)/, msg('Feature colors')],
@@ -219,10 +223,11 @@ const VALUE_KINDS = Object.freeze([
  * The kind a saved value's line names: a setting's on-screen name (`settingName`; the setting the producer
  * names, else the config setting the path names), else `Settings` for the other settings (one the producer names
  * that has no name of its own, a drawing's config, a configuration file, a saved diagram's request), else a kind of
- * edit (`VALUE_KINDS`), else other saved values: saved state that is not a setting. The English catalog key.
+ * saved value (`VALUE_KINDS`), else other saved values: saved state that is not a setting. A text part, shown with
+ * `errorText` (a setting's name may be read in its control's context).
  * @param {LoadRepair} repair
  * @param {LoadedFile} file
- * @returns {string}
+ * @returns {ErrorTextPart}
  */
 const valueKind = ({ path, setting }, file) => {
   const named = setting === undefined ? null : settingName(setting);
@@ -231,10 +236,10 @@ const valueKind = ({ path, setting }, file) => {
   const settings = file === 'configuration' ? at : (/^config(?:\.|$)/.test(at) ? at.slice('config.'.length) : null);
   if (settings !== null) {
     const field = SETTING_PATH.exec(settings);
-    return (field && settingName(`config.${field[0]}`)) ?? msg('Settings');
+    return (field && settingName(`config.${field[0]}`)) ?? { text: msg('Settings') };
   }
-  if (setting !== undefined || REQUEST_PATH.test(at)) return msg('Settings');
-  return VALUE_KINDS.find(([shape]) => shape.test(at))?.[1] ?? msg('Other saved values');
+  if (setting !== undefined || REQUEST_PATH.test(at)) return { text: msg('Settings') };
+  return { text: VALUE_KINDS.find(([shape]) => shape.test(at))?.[1] ?? msg('Other saved values') };
 };
 
 /**
@@ -290,7 +295,7 @@ const settingLines = (repairs, file) => {
   return [...groups.values()].map((group) => {
     const [first] = group;
     const count = total(group);
-    const params = { kind: tm(valueKind(first, file)), used: first.used ?? '', stored: first.stored ?? '' };
+    const params = { kind: errorText([valueKind(first, file)]), used: first.used ?? '', stored: first.stored ?? '' };
     return valueLine(valueEffect(first), count, params, count === 1 && first.stored !== undefined);
   });
 };
@@ -323,9 +328,19 @@ const WORDING = {
   'session-part-dropped': (repairs) => repairs.map(({ path }) => (Object.hasOwn(SESSION_PART_WORDING, path)
     ? tm(SESSION_PART_WORDING[path])
     : t('Session file: a part of the file could not be read and is left out.'))),
-  'session-field-dropped': (repairs) => [tn(total(repairs),
-    'Session file: {count} field could not be read and was left out.',
-    'Session file: {count} fields could not be read and were left out.')],
+  // A field that holds input files (the legacy `files` of a Session 40+, which load from no other place) is named
+  // with them, one line per field so that each field's names stay together; the other fields are counted.
+  'session-field-dropped': (repairs) => {
+    const counted = repairs.filter(({ label }) => label === undefined);
+    return [
+      ...repairs.flatMap(({ label }) => (label === undefined ? [] : [
+        t('Session file: a field that holds input files ({label}) could not be read and was left out with those files.', { label })
+      ])),
+      ...(counted.length ? [tn(total(counted),
+        'Session file: {count} field could not be read and was left out.',
+        'Session file: {count} fields could not be read and were left out.')] : [])
+    ];
+  },
   // One sentence per drawing; a record without a readable mode names the other one.
   'other-result-set-dropped': (repairs) => repairs.map(({ mode }) => {
     if (mode === 'circular') return t('Saved Circular diagram: its settings could not be read; that diagram and its Results are left out.');
@@ -501,7 +516,6 @@ export const describeLoadRepairs = (repairs, file = 'session') => {
     description: t('Some parts of this file cannot be fully restored:'),
     items: linesWithin([...new Set(lines)]),
     details: linesWithin(listed.map(detailLine)),
-    detailsLabel: t('Details (places in the file, for a bug report)'),
     breakPaths: [...new Set(listed.map(({ path }) => path))],
     note: t('Save Session afterwards writes the current format. The file itself is not changed.')
   };
