@@ -833,9 +833,13 @@ const hintCopyFonts = (page) => page.evaluate(() => [...document.querySelectorAl
 const legendNameRow = (page) => evaluateWithRetainedPromise(page, async () => {
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   const { textFit } = await import(new URL('js/app/field-hint.js', document.baseURI).href);
-  const field = document.querySelector('.feature-selection-toolbar .hint-width-field > input');
+  // The toolbar's one text field, and its row: the nearest box that also holds the color swatch. Neither is found
+  // through the field's sizing markup, so the case judges any markup by what it shows.
+  const field = document.querySelector('.feature-selection-toolbar input[type="text"][placeholder]');
   if (!(field instanceof HTMLInputElement)) return ['no Legend name field in the selection toolbar'];
-  const row = field.parentElement.parentElement;
+  let row = field.parentElement;
+  while (row && !row.querySelector(':scope > input[type="color"]')) row = row.parentElement;
+  if (!row) return ['no color swatch beside the Legend name field'];
   const [swatch, apply] = [row.querySelector(':scope > input[type="color"]'), row.querySelector(':scope > button')];
   const fit = textFit(field);
   if (!fit) return ['the Legend name field shows no hint'];
