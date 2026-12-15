@@ -75,7 +75,7 @@ const EXPLICIT_ANY_BASELINE = {
   'services/losat.js': 2,
   'services/mode-scoped-migration.js': 2,
   'services/result-normalization.js': 1,
-  'services/rule-matchers.js': 10,
+  'services/rule-matchers.js': 3,
   'services/session-active-config-contract.js': 23,
   'services/session-authority.js': 14,
   'services/session-request.js': 30,
