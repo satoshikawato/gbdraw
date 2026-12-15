@@ -311,6 +311,14 @@
         /* <record-name>: the name (`truncate`) shrinks with an ellipsis; the prefix and the accession stay whole (OV-436). */
         .record-name { display: inline-flex; max-width: 100%; min-width: 0; vertical-align: bottom; white-space: nowrap; }
         .record-name-part { flex: none; white-space: pre; }
+        /* The Features list record picker shows its chosen record as <record-name> over the select, whose own text is
+           hidden: records of one File share a name, and a select cuts their accessions off (OV-4400). The text fill,
+           not the color, is hidden, so the select's arrow, drawn in its color, stays (OV-4432). */
+        .feature-record-picker { position: relative; }
+        .feature-record-picker > select { -webkit-text-fill-color: transparent; }
+        .feature-record-picker > select option { -webkit-text-fill-color: #0f172a; }
+        .feature-record-picker-shown { position: absolute; inset-block: 0; inset-inline-start: 0.25rem; inset-inline-end: 1.75rem;
+            display: flex; align-items: center; min-width: 0; pointer-events: none; color: #0f172a; }
         #app-boot-splash .gbdraw-loader {
             width: calc(2.5rem * 115.2 / 109.2);
             height: 2.5rem;
@@ -9301,9 +9309,12 @@
                             </div>
                         </div>
                         <div v-if="featureRecordPickerVisible" class="px-4 py-2 border-b border-slate-100 shrink-0">
-                            <select v-model="selectedFeatureRecordIdx" :aria-label="t('Feature list record')" class="form-select text-xs w-full">
-                                <option v-for="(rid, idx) in featureRecordIds" :key="idx" :value="idx">{{ rid }}</option>
-                            </select>
+                            <div class="feature-record-picker text-xs">
+                                <select v-model="selectedFeatureRecordIdx" :aria-label="t('Feature list record')" class="form-select text-xs w-full">
+                                    <option v-for="(label, idx) in featureRecordLabels" :key="idx" :value="idx">{{ label }}</option>
+                                </select>
+                                <span class="feature-record-picker-shown" aria-hidden="true"><record-name v-bind="featureRecordNames[selectedFeatureRecordIdx] ?? {}"></record-name></span>
+                            </div>
                         </div>
                         <div class="px-4 py-2 border-b border-slate-100 shrink-0">
                             <input v-model="featureSearchInput" data-history-ignore :placeholder="t('Search by feature or annotation...')" :aria-label="t('Search by feature or annotation')" class="form-input text-xs w-full">

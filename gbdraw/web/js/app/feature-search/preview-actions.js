@@ -37,7 +37,8 @@ import { reactive } from '../../utils/reactivity.js';
 /**
  * @typedef {object} PreviewFeatureSearchOptions
  * @property {Pick<WebState, 'activeDrawing' | 'canvasContainerRef' | 'canvasPan' | 'clickedFeature'
- *   | 'editableLabels' | 'extractedFeatures' | 'featureCatalog' | 'featureList' | 'featureListState' | 'orthogroups'
+ *   | 'editableLabels' | 'extractedFeatures' | 'featureCatalog' | 'featureList' | 'featureListState'
+ *   | 'featureRecordLabels' | 'orthogroups'
  *   | 'previewFeatureSearchActiveIndex' | 'previewFeatureSearchError' | 'previewFeatureSearchField'
  *   | 'previewFeatureSearchInput' | 'previewFeatureSearchMatchDetails' | 'previewFeatureSearchMatches'
  *   | 'previewFeatureSearchQualifierKey' | 'previewFeatureSearchQuery' | 'previewFeatureSearchRenderedCount'
@@ -285,7 +286,8 @@ export const createPreviewFeatureSearch = ({
         }),
         popupMode: getPopupMode(),
         orthogroups: resolveOrthogroups(),
-        sequences: searchSequences.current()
+        sequences: searchSequences.current(),
+        recordLabels: state.featureRecordLabels.value
       });
       recordStructuralMetric('featureSearchIndexBuildCount', 1, { phase: 'feature-search' });
     }
@@ -609,7 +611,9 @@ export const createPreviewFeatureSearch = ({
     () => Object.values(state.activeDrawing().featureOverrides || {}).map((row) => [row.recordKey, row.biologicalFeatureId, row.labelText]),
     () => state.activeDrawing().labelTextBulkOverrides,
     () => state.activeDrawing().orthogroupNameOverrides,
-    () => state.activeDrawing().orthogroupDescriptionOverrides
+    () => state.activeDrawing().orthogroupDescriptionOverrides,
+    // A record's name follows its card and the UI language (OV-4400).
+    state.featureRecordLabels
   ], reindexSearch, { deep: true });
 
   updateRenderedCount();
