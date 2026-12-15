@@ -463,7 +463,7 @@ export default Object.freeze({
   "Clear specific color rules": "ล้างกฎสีเฉพาะ",
   "Clear {count} LOSAT result": "ล้างผล LOSAT {count} รายการ",
   "Clear {count} LOSAT results": "ล้างผล LOSAT {count} รายการ",
-  "Clearance between the reserved feature band and its adjacent outer track, in pixels (px optional; nonnegative). Leave blank for the automatic record-specific value.": "ระยะห่างจากแถบฟีเจอร์ที่สงวนไว้ถึงแทร็กด้านนอกที่อยู่ติดกัน หน่วยเป็นพิกเซล (ใส่ px หรือไม่ก็ได้ และต้องไม่ติดลบ) เว้นว่างไว้เพื่อใช้ค่าอัตโนมัติเฉพาะของแต่ละระเบียน",
+  "Clearance between the reserved feature band and its adjacent outer track, in pixels (px optional; nonnegative). Leave blank for the automatic spacing.": "ระยะห่างจากแถบฟีเจอร์ที่สงวนไว้ถึงแทร็กด้านนอกที่อยู่ติดกัน หน่วยเป็นพิกเซล (ใส่ px หรือไม่ก็ได้ และต้องไม่ติดลบ) เว้นว่างไว้เพื่อใช้ระยะห่างอัตโนมัติ",
   "Click to open its settings": "คลิกเพื่อเปิดการตั้งค่า",
   "Clip": "ตัดส่วนเกิน",
   "Clipboard unavailable. Select diagnostics and copy manually.": "คลิปบอร์ดไม่พร้อมใช้งาน เลือกข้อมูลการวินิจฉัยแล้วคัดลอกด้วยตนเอง",

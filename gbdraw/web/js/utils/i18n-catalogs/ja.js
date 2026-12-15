@@ -472,7 +472,7 @@ export default Object.freeze({
   "Clear specific color rules": "個別の色ルールのクリア",
   "Clear {count} LOSAT result": "{count}件のLOSAT結果をクリア",
   "Clear {count} LOSAT results": "{count}件のLOSAT結果をクリア",
-  "Clearance between the reserved feature band and its adjacent outer track, in pixels (px optional; nonnegative). Leave blank for the automatic record-specific value.": "確保されたフィーチャー帯と、隣接する外側のトラックとの間隔です。単位はピクセルです（pxは省略可、0以上）。レコードごとの自動の値を使う場合は空欄のままにしてください。",
+  "Clearance between the reserved feature band and its adjacent outer track, in pixels (px optional; nonnegative). Leave blank for the automatic spacing.": "確保されたフィーチャー帯と、隣接する外側のトラックとの間隔です。単位はピクセルです（pxは省略可、0以上）。自動の間隔にする場合は空欄のままにしてください。",
   "Click to open its settings": "設定を開くにはクリックしてください。",
   "Clip": "クリップ",
   "Clipboard unavailable. Select diagnostics and copy manually.": "クリップボードを利用できません。診断情報を選択して、手動でコピーしてください。",

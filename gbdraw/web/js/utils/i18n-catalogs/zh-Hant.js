@@ -463,7 +463,7 @@ export default Object.freeze({
   "Clear specific color rules": "清除特定顏色規則",
   "Clear {count} LOSAT result": "清除{count}個LOSAT結果",
   "Clear {count} LOSAT results": "清除{count}個LOSAT結果",
-  "Clearance between the reserved feature band and its adjacent outer track, in pixels (px optional; nonnegative). Leave blank for the automatic record-specific value.": "預留特徵帶區與相鄰外側軌道之間的間隙，單位為像素（px可省略；須為非負數）。留空則使用依記錄自動決定的值。",
+  "Clearance between the reserved feature band and its adjacent outer track, in pixels (px optional; nonnegative). Leave blank for the automatic spacing.": "預留特徵帶區與相鄰外側軌道之間的間隙，單位為像素（px可省略；須為非負數）。留空則使用自動間距。",
   "Click to open its settings": "點選以開啟其設定",
   "Clip": "裁剪",
   "Clipboard unavailable. Select diagnostics and copy manually.": "剪貼簿無法使用。請選取診斷資訊後手動複製。",
