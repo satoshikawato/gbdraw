@@ -53,6 +53,44 @@ UNREFERENCED_FIGURE_RETENTION: dict[str, str] = {
 }
 
 
+# Figures that no page shows and no test reads. The repository keeps their recipes, not their
+# files: .gitignore lists the same paths, and `--check` draws each figure, so it still has to
+# render, but compares no file. Every other figure is committed, the ones in
+# UNREFERENCED_FIGURE_RETENTION included.
+RECIPE_ONLY_FIGURES: frozenset[str] = frozenset(
+    {
+        "examples/MjeNMV_modified_default_colors.svg",
+        "examples/definition_font_size_comparison.png",
+        "examples/ecoli_orchid.svg",
+        "examples/ecoli_with_title.svg",
+        "examples/label_font_size_comparison.png",
+        "examples/linear_multi_record.svg",
+        "examples/majani_collinear.svg",
+        "examples/outer_label_offset_comparison.png",
+        "examples/python-api-circular.png",
+        "examples/track_layout_separate_strands.png",
+        "examples/tutorial-2-pairwise-blast.svg",
+        "examples/tutorial-3-above-feature-labels.svg",
+        "examples/tutorial-3-embedded-labels.svg",
+        "examples/tutorial-5-circular-grid.svg",
+        "examples/tutorial-5-conservation-table.svg",
+        "examples/tutorial-5-records-table.svg",
+        "examples/tutorial-6-depth-tracks.svg",
+        "examples/tutorial-6-gc-percent.svg",
+        "examples/tutorial-6-two-skew-tracks.svg",
+        "examples/tutorial-7-definition-lines.svg",
+        "examples/tutorial-7-linear-layout.svg",
+        "examples/tutorial-7-linear-track-slots.svg",
+        "examples/tutorial-7-track-layout-below.svg",
+        "examples/tutorial-9-arrow-geometry-linear.svg",
+        "examples/tutorial-circular-track-table.svg",
+        "examples/tutorial-depth-log-axis.svg",
+        "examples/tutorial-protein-pairwise.svg",
+        "examples/vibrio-nigripulchritudo-multi-record.svg",
+    }
+)
+
+
 @dataclass(frozen=True)
 class SupportAsset:
     filename: str
@@ -1925,6 +1963,7 @@ __all__ = [
     "MANUALLY_MANAGED_FIGURES",
     "PALETTES_FILE",
     "PROJECT_ROOT",
+    "RECIPE_ONLY_FIGURES",
     "SUPPORT_ASSETS",
     "SupportAsset",
     "UNREFERENCED_FIGURE_RETENTION",
