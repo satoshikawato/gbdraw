@@ -39,6 +39,12 @@ import { refitFieldsBeforeStep } from './setting-application.js';
 /** @param {unknown} value */
 const text = (value) => String(value ?? '').trim();
 
+/**
+ * A Legend entry's row key: Python's key of the row (`originalCaption`), or the shown name of a row that has none.
+ * @param {LegendEntryInput | null | undefined} entry
+ */
+const entryRowKey = (entry) => text(entry?.originalCaption || entry?.caption);
+
 /** @typedef {string & { readonly __brand: 'LegendRowId' }} LegendRowId A Legend list row's identity on this page. */
 
 // The identity of a Legend list row on this page (OV-3070), which the Legend list keys its rows by: the id of the
@@ -103,7 +109,7 @@ export const normalizedLegendEntries = (entries) => (
   Array.isArray(entries)
     ? entries.map((entry) => ({
         caption: text(entry?.caption),
-        originalCaption: text(entry?.originalCaption || entry?.caption),
+        originalCaption: entryRowKey(entry),
         color: text(entry?.color),
         xPos: Number.isFinite(Number(entry?.xPos)) ? Number(entry.xPos) : null,
         yPos: Number.isFinite(Number(entry?.yPos)) ? Number(entry.yPos) : null,
@@ -130,7 +136,7 @@ export const draftLegendRows = ({
   );
   const deletedCaptions = new Set(
     (Array.isArray(deletedLegendEntries) ? deletedLegendEntries : [])
-      .map((entry) => text(entry?.originalCaption || entry?.caption))
+      .map(entryRowKey)
       .filter((caption) => originalCaptions.has(caption))
   );
   // OV-120: a renamed row an earlier Generate hid (GC off, Show Depth off)
@@ -265,17 +271,16 @@ const withPlacedKeys = (keys, placed, skip = new Set()) => {
  * and the executor replays on each Result of the next draw (`compileDirectEditorMutationPlan`), so the two draw every
  * Result of a batch alike (OV-4482). `listed`: the keys of the listed rows in the user's order. A row only another
  * Result draws (a key of `pythonRowKeys` that the shown Result's inventory and the deleted rows lack) stays where that
- * Result shows it (`withPlacedKeys`); the shown Result's rows and the deleted ones are the editor's to place. Without
- * `pythonRowKeys` (a single Result, or a live edit of the shown Result) the order is `listed`.
+ * Result shows it (`withPlacedKeys`); the shown Result's rows and the deleted ones are the editor's to place. When
+ * every key of `pythonRowKeys` is in the shown Result's inventory or deleted (a single Result, or a live edit of the
+ * shown Result, whose compile passes no keys) the order is `listed`.
  * @template {string} K
  * @param {readonly K[]} listed
- * @param {Pick<DraftLegendLists, 'originalLegendOrder' | 'deletedLegendEntries'> & { pythonRowKeys?: readonly string[] }} drawing
+ * @param {Pick<DraftLegendLists, 'originalLegendOrder' | 'deletedLegendEntries'> & { pythonRowKeys: readonly string[] }} drawing
  * @returns {K[]}
  */
-export const editedLegendRowOrder = (listed, { pythonRowKeys = [], originalLegendOrder = [], deletedLegendEntries = [] }) => {
-  const editorPlaced = new Set([
-    ...originalLegendOrder, ...deletedLegendEntries.map((entry) => text(entry?.originalCaption || entry?.caption))
-  ]);
+export const editedLegendRowOrder = (listed, { pythonRowKeys, originalLegendOrder = [], deletedLegendEntries = [] }) => {
+  const editorPlaced = new Set([...originalLegendOrder, ...deletedLegendEntries.map(entryRowKey)]);
   return withPlacedKeys(listed, /** @type {readonly K[]} */ (pythonRowKeys), editorPlaced);
 };
 
