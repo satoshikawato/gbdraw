@@ -682,7 +682,7 @@ test('the exported viewer writes the group count line of a 1,234-member group as
   assert.equal(count, groupCountText(1234, 12));
 });
 
-// C-D19: the group counts beside the match rows are written as the UI writes numbers too.
+// The group counts beside the match rows are written as the UI writes numbers too.
 test('the group facts and the feature popup group counts write their numbers as the UI does', () => {
   const element = elementFrom({ 'data-gbdraw-match-id': 'comparison1_match2', 'data-match-kind': 'orthogroup', 'data-orthogroup-id': 'og_7' });
   const orthogroups = [{ id: 'og_7', member_count: 1234, record_coverage_count: 12, orthologPathCount: 1234, relatedEdgeCount: 5678, members: [] }];
