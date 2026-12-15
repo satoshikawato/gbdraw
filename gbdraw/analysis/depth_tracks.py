@@ -22,6 +22,7 @@ from gbdraw.analysis.depth import (
     check_depth_range,
     depth_coverage,
     depth_df,
+    depth_tables_converted_once,
     parse_depth_tsv,
     read_cached_depth_coverage,
     record_depth_reference,
@@ -141,8 +142,6 @@ class DepthTrackData:
 
 
 DepthDfBuilder = Callable[..., DataFrame]
-# Record-major normalized specs a builder read once (``freeze_depth_tracks``).
-ResolvedDepthTracks = tuple[tuple[DepthTrackSpec, ...], ...]
 DepthTrack = TypeVar("DepthTrack", DepthTrackSpec, DepthTrackData, DepthLegendSource)
 
 
@@ -285,10 +284,23 @@ class DepthRowsAbsent:
 
 @dataclass(frozen=True)
 class DepthTrackCells:
-    """The record-major specs of the Depth tracks, and the records whose sources hold no rows of them."""
+    """The record-major specs of the Depth tracks, the records whose sources hold no rows of them, and how many Depth
+    tracks the input has (``track_count``: its Depth inputs, whichever records hold rows of them). Every Circular track
+    stack of the run counts its Depth tracks by ``track_count``, so a track keeps its slot and its number in every
+    figure, and a record without rows of it leaves that slot empty."""
 
     specs: list[list[DepthTrackSpec]]
     rows_absent: tuple[DepthRowsAbsent, ...]
+    track_count: int
+
+
+@dataclass(frozen=True)
+class ResolvedDepthTracks:
+    """The cells a builder read once (``freeze_depth_tracks``): the record-major specs, frozen, and the input's Depth
+    track count (``DepthTrackCells.track_count``)."""
+
+    rows: tuple[tuple[DepthTrackSpec, ...], ...]
+    track_count: int
 
 
 def _tracks_from_logical_inputs(
@@ -312,8 +324,6 @@ def _tracks_from_logical_inputs(
     rows_absent: list[DepthRowsAbsent] = []
     # A file read in two formats is two series.
     loaded_files: dict[tuple[str, DepthFileFormat], DepthCoverage] = {}
-    # An API table converted once, by the table object, for every record it is given for.
-    converted_tables: dict[int, DepthCoverage] = {}
     track_ids = _default_depth_track_ids(track_count)
     default_labels = _default_depth_track_labels(track_count)
 
@@ -342,14 +352,13 @@ def _tracks_from_logical_inputs(
         for record_index, source_value in enumerate(source_values):
             if source_value is None:
                 continue
-            # The spec keeps an API table as given (``depth_df`` converts it); its references are read from it once.
+            # The spec keeps an API table as given; ``depth_coverage`` converts it once per run
+            # (``depth_tables_converted_once``), for its references here and for ``depth_df`` later.
             table: DepthCoverage | DataFrame
             coverage: DepthCoverage
             try:
                 if isinstance(source_value, DataFrame):
-                    if id(source_value) not in converted_tables:
-                        converted_tables[id(source_value)] = depth_coverage(source_value)
-                    table, coverage = source_value, converted_tables[id(source_value)]
+                    table, coverage = source_value, depth_coverage(source_value)
                 elif isinstance(source_value, (str, Path)):
                     file_key = (str(source_value), track.read_format)
                     if file_key not in loaded_files:
@@ -389,7 +398,7 @@ def _tracks_from_logical_inputs(
                 )
             )
 
-    return DepthTrackCells(record_tracks, tuple(rows_absent))
+    return DepthTrackCells(record_tracks, tuple(rows_absent), track_count)
 
 
 class DepthInputs(Protocol):
@@ -555,19 +564,6 @@ def _matrix_tracks(
     return tuple(tracks)
 
 
-def normalize_depth_tracks(
-    records: Sequence[SeqRecord],
-    given: DepthInputs,
-    *,
-    depth_track_heights: Sequence[float | str | None] | None = None,
-) -> list[list[DepthTrackSpec]] | None:
-    """The record-major depth track specs of the tracks ``given`` draws (``depth_track_cells``); None when it has no
-    depth input."""
-
-    cells = depth_track_cells(records, given, depth_track_heights=depth_track_heights)
-    return None if cells is None else cells.specs
-
-
 def depth_track_cells(
     records: Sequence[SeqRecord],
     given: DepthInputs,
@@ -589,36 +585,35 @@ def depth_track_cells(
         return None
     if not tracks:
         raise ValidationError("depth_tracks must include at least one logical depth track.")
-    return _tracks_from_logical_inputs(
-        tracks,
-        records=records,
-        input_ids=input_record_ids(records),
-    )
+    with depth_tables_converted_once():
+        return _tracks_from_logical_inputs(
+            tracks,
+            records=records,
+            input_ids=input_record_ids(records),
+        )
 
 
-def freeze_depth_tracks(
-    record_tracks: Sequence[Sequence[DepthTrackSpec]] | None,
-) -> ResolvedDepthTracks | None:
-    """Normalized specs, frozen for assembly inputs (``_resolved_depth_tracks``).
+def freeze_depth_tracks(cells: DepthTrackCells | None) -> ResolvedDepthTracks | None:
+    """The record-major specs of ``cells`` (``depth_track_cells``), frozen for assembly inputs
+    (``_resolved_depth_tracks``), with the input's Depth track count.
 
     A builder that assembles a figure more than once reads each depth file
     once; on the Web its staged files are gone after the first assembly.
     """
 
-    if record_tracks is None:
+    if cells is None:
         return None
-    return tuple(tuple(row) for row in record_tracks)
+    return ResolvedDepthTracks(tuple(tuple(row) for row in cells.specs), cells.track_count)
 
 
 def thaw_depth_tracks(resolved: ResolvedDepthTracks | None) -> list[list[DepthTrackSpec]] | None:
     """The builder's resolved specs as an assembly reads them; None when it resolved none.
 
-    An assembly reads ``thaw_depth_tracks(inputs._resolved_depth_tracks) or
-    normalize_depth_tracks(...)``: a resolved value holds a row per record, so
-    it is never empty.
+    An assembly reads the cells its builder resolved, else ``freeze_depth_tracks(depth_track_cells(...))``: a
+    resolved value holds a row per record, so it is never empty.
     """
 
-    return None if resolved is None else [list(row) for row in resolved]
+    return None if resolved is None else [list(row) for row in resolved.rows]
 
 
 def index_depth_track_row(
@@ -969,7 +964,6 @@ __all__ = [
     "depth_track_indices",
     "freeze_depth_tracks",
     "index_depth_track_row",
-    "normalize_depth_tracks",
     "representative_depth_tracks",
     "series_bound",
     "sync_depth_track_legend_entries",

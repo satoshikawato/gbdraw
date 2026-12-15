@@ -11,7 +11,7 @@ import pytest
 from Bio.Seq import Seq
 from Bio.SeqRecord import SeqRecord
 
-from gbdraw.analysis.depth_tracks import normalize_depth_tracks
+from gbdraw.analysis.depth_tracks import depth_track_cells
 from gbdraw.api.options import CircularDiagramOptions, LinearDiagramOptions
 from gbdraw.canvas import CircularCanvasConfigurator
 from gbdraw.config.models import CircularRenderProfile, GbdrawConfig
@@ -318,12 +318,12 @@ def test_depth_failure_reports_series_locator(tmp_path: Path, surface, content, 
     record = SeqRecord(Seq("ACGT"), id="chr")
     with pytest.raises(GbdrawError) as caught:
         if surface == "logical":
-            normalize_depth_tracks(
+            depth_track_cells(
                 [record],
                 CircularDiagramOptions(depth_tracks=[DepthTrackInput(source=str(good)), DepthTrackInput(source=str(bad))]),
             )
         else:
-            normalize_depth_tracks([record], CircularDiagramOptions(depth_track_files=[[str(good), str(bad)]]))
+            depth_track_cells([record], CircularDiagramOptions(depth_track_files=[[str(good), str(bad)]]))
     payload = _web(caught.value)
     assert payload["code"] == code
     assert payload["context"] == {**context, "seriesIndex": 1}

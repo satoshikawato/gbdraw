@@ -8,6 +8,7 @@ window still draws its GC content track, in Circular and in Linear.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pandas as pd
@@ -29,9 +30,16 @@ from gbdraw.api import (
     render_request,
 )
 from gbdraw.api.request_render import CircularBatchRenderResult, RequestRenderResult
-from gbdraw.api.options import CircularDiagramOptions, CircularMultiRecordOptions, DepthTrackInput, LinearDiagramOptions
+from gbdraw.api.options import (
+    CircularDiagramOptions,
+    CircularMultiRecordOptions,
+    CircularRequestTrackOptions,
+    DepthTrackInput,
+    LinearDiagramOptions,
+)
 from gbdraw.core.record_metadata import RECORD_ORIGIN_ANNOTATION, RecordContent, RecordOrigin
 from gbdraw.exceptions import GbdrawError, stated_diagnostic
+from gbdraw.tracks.circular import default_circular_track_slots
 from tests.utils.count_boundaries import record, run_cli, svg_text, svgs, write_genbank
 from tests.utils.svg_figure import DrawnTrack, read_figure
 
@@ -103,14 +111,40 @@ def test_a_record_the_depth_file_does_not_name_never_draws_another_records_rows(
 @pytest.mark.parametrize("mode", ["circular", "linear"])
 def test_a_record_drawn_alone_never_draws_rows_its_file_gives_another_record(inputs: Path, mode: str) -> None:
     """rec2 drawn alone (selected by ``#2`` in a records table) from a file of rec1 and rec2, with a depth file of rec1's rows:
-    the rows name a record of the input, so rec2 draws none of them, whichever records are drawn."""
+    the rows name a record of the input, so rec2 draws none of them, whichever records are drawn: its figure is, byte
+    for byte, the figure it draws with no depth input (no empty Depth ring or row, no room for one, no Depth legend
+    entry)."""
 
     (inputs / "second.tsv").write_text("gbk\trecord_id\ntwo.gb\t#2\n", encoding="utf-8")
     result = run_cli(
         inputs, mode, "--records_table", "second.tsv", "--depth_track", "rec1.tsv", "-o", "fig", "-f", "svg"
     )
     assert result.returncode == 0, result.stderr
+    assert run_cli(inputs, mode, "--records_table", "second.tsv", "-o", "none", "-f", "svg").returncode == 0
     assert _tracks(inputs / "fig.svg", "depth") == []
+    assert svg_text(inputs / "fig.svg") == svg_text(inputs / "none.svg")
+
+
+@pytest.mark.circular
+@pytest.mark.parametrize(
+    ("order", "order_without_depth"),
+    [((), ()), (("--circular_track_order", "features,ticks,depth,gc_content,gc_skew"),
+                ("--circular_track_order", "features,ticks,gc_content,gc_skew"))],
+    ids=["default-stack", "track-slots"],
+)
+def test_a_circular_figure_of_a_record_without_depth_rows_draws_no_depth_ring(
+    inputs: Path, order: tuple[str, ...], order_without_depth: tuple[str, ...]
+) -> None:
+    """One Circular figure per record of ``two.gb`` with ``rec1.tsv`` (rows of rec1 only): rec2's figure is, byte for
+    byte, rec2's figure with no depth input (no empty Depth ring, no room for one, no Depth legend entry), also when the
+    track slots name the Depth track (that slot draws nothing for rec2 and takes no room, as a slot turned off); rec1's
+    figure draws its depth."""
+
+    result = run_cli(inputs, "circular", "--gbk", "two.gb", "--depth_track", "rec1.tsv", *order, "-o", "fig", "-f", "svg")
+    assert result.returncode == 0, result.stderr
+    assert run_cli(inputs, "circular", "--gbk", "two.gb", *order_without_depth, "-o", "none", "-f", "svg").returncode == 0
+    assert [_filled_height(track) > 0 for track in _tracks(inputs / "fig_1.svg", "depth")] == [True]
+    assert svg_text(inputs / "fig_2.svg") == svg_text(inputs / "none_2.svg")
 
 
 @pytest.mark.circular
@@ -138,44 +172,272 @@ def _render_depth(inputs: Path, mode: str, source: object, prefix: str) -> Reque
     records stacked), ``batch`` (one Circular figure per record) or ``canvas`` (one Multi-Record Canvas)."""
 
     records = (RecordInput(GenBankInputSource(inputs / "two.gb"), cardinality=RecordCardinality.ALL),)
-    track = DepthTrackInput(source=source)  # type: ignore[arg-type]
+    # No source: no depth input at all.
+    tracks = () if source is None else (DepthTrackInput(source=source),)  # type: ignore[arg-type]
     output = RenderOutputRequest(output_prefix=prefix, output_directory=inputs)
     if mode == "linear":
-        return render_request(
-            LinearDiagramRequest(records=records, options=LinearDiagramOptions(depth_tracks=(track,)), output=output)
-        )
+        options = LinearDiagramOptions(depth_tracks=tracks) if tracks else LinearDiagramOptions()
+        return render_request(LinearDiagramRequest(records=records, options=options, output=output))
+    circular_options = CircularDiagramOptions(depth_tracks=tracks) if tracks else CircularDiagramOptions()
     if mode == "batch":
         return render_request(
             CircularBatchRequest(
                 records=records,
-                options=CircularDiagramOptions(depth_tracks=(track,)),
+                options=circular_options,
                 output_policy=CircularBatchOutputPolicy(output_prefix=inputs / prefix),
             )
         )
     return render_request(
-        CircularDiagramRequest(
-            records=records,
-            options=CircularDiagramOptions(depth_tracks=(track,)),
-            layout=CircularMultiRecordOptions(),
-            output=output,
-        )
+        CircularDiagramRequest(records=records, options=circular_options, layout=CircularMultiRecordOptions(), output=output)
     )
+
+
+def _record_drawing(path: Path, record_index: int) -> list[tuple[object, ...]]:
+    """What the tracks of record ``record_index`` of a Multi-Record Canvas draw: each slot and its paints' outlines."""
+
+    return [
+        (track.slot_id, [[(round(x, 2), round(y, 2)) for outline in paint.outlines for x, y in outline] for paint in track.paints])
+        for track in read_figure(path).tracks
+        if track.record_index == record_index
+    ]
 
 
 @pytest.mark.parametrize("mode", ["linear", "batch", "canvas"])
 def test_a_record_its_file_gives_no_rows_draws_what_a_record_given_no_file_draws(inputs: Path, mode: str) -> None:
     """One file over rec1 and rec2 that names only rec1 draws, byte for byte, the figure of that file bound to
-    rec1 with rec2's cell empty (the record-major Depth matrix's null cell): no reserved empty row, no extra legend entry."""
+    rec1 with rec2's cell empty (the record-major Depth matrix's null cell): no reserved empty row or ring, no extra
+    legend entry. And rec2 draws what it draws with no depth input at all: its own Circular figure byte for byte; its
+    rings in a Multi-Record Canvas (no room for an empty Depth ring)."""
 
     rows = str(inputs / "rec1.tsv")
     _render_depth(inputs, mode, rows, "file")
     _render_depth(inputs, mode, (rows, None), "cell")
+    _render_depth(inputs, mode, None, "none")
     file_figures = [name for name in svgs(inputs) if name.startswith("file")]
     cell_figures = [name for name in svgs(inputs) if name.startswith("cell")]
     assert len(file_figures) == (2 if mode == "batch" else 1)
     assert [name.replace("file", "cell", 1) for name in file_figures] == cell_figures
     for file_figure, cell_figure in zip(file_figures, cell_figures):
         assert svg_text(inputs / file_figure) == svg_text(inputs / cell_figure), file_figure
+    if mode == "batch":
+        assert svg_text(inputs / file_figures[1]) == svg_text(inputs / file_figures[1].replace("file", "none", 1))
+    if mode == "canvas":
+        assert _record_drawing(inputs / file_figures[0], 1) == _record_drawing(inputs / "none.svg", 1)
+
+
+@pytest.mark.circular
+def test_a_circular_record_without_rows_of_one_depth_track_draws_only_its_other_track(inputs: Path) -> None:
+    """Two Depth tracks, one Circular figure per record: track 1 has rows of rec1 and rec2, track 2 (``rec1.tsv``) of
+    rec1 only. rec2's figure draws track 1 and no track-2 ring, room or legend entry: byte for byte, the figure of the
+    same tracks with track 2's slot turned off; rec1's figure draws both."""
+
+    rec2_rows = "".join(f"rec2\t{position}\t5\n" for position in range(1, 3001))
+    (inputs / "both.tsv").write_text(REC1_ROWS + rec2_rows, encoding="utf-8")
+    records = (RecordInput(GenBankInputSource(inputs / "two.gb"), cardinality=RecordCardinality.ALL),)
+    tracks = (
+        DepthTrackInput(source=str(inputs / "both.tsv"), label="Sample A"),
+        DepthTrackInput(source=str(inputs / "rec1.tsv"), label="Sample B"),
+    )
+    stack = default_circular_track_slots(show_ticks=True, show_depth=True, depth_track_count=2, show_gc=True, show_skew=True)
+    track_2_off = [replace(slot, enabled=False) if slot.id == "depth_2" else slot for slot in stack]
+    for prefix, slots in (("fig", None), ("off", track_2_off)):
+        render_request(
+            CircularBatchRequest(
+                records=records,
+                options=CircularDiagramOptions(
+                    depth_tracks=tracks,
+                    tracks=None if slots is None else CircularRequestTrackOptions(circular_track_slots=slots),
+                ),
+                output_policy=CircularBatchOutputPolicy(output_prefix=inputs / prefix),
+            )
+        )
+
+    def depth_slots(name: str) -> list[str]:
+        return [track.slot_id for track in read_figure(inputs / name).tracks if track.renderer == "depth"]
+
+    assert depth_slots("fig_1.svg") == ["depth_1", "depth_2"]
+    assert depth_slots("fig_2.svg") == ["depth_1"]
+    assert "Sample B" in svg_text(inputs / "fig_1.svg") and "Sample B" not in svg_text(inputs / "fig_2.svg")
+    assert svg_text(inputs / "fig_2.svg") == svg_text(inputs / "off_2.svg")
+
+
+# Explicit track slots naming both Depth tracks of a two-track input.
+TWO_DEPTH_SLOTS = tuple(
+    arg
+    for slot in ("features:features", "ticks:ticks", "depth_1:depth@track_index=0", "depth_2:depth@track_index=1",
+                 "gc_content:gc_content", "gc_skew:gc_skew")
+    for arg in ("--circular_track_slot", slot)
+)
+
+
+@pytest.mark.circular
+@pytest.mark.parametrize("slots", [(), TWO_DEPTH_SLOTS], ids=["default-stack", "track-slots"])
+@pytest.mark.parametrize(
+    ("depth", "rec2_depth_slots"),
+    [(("both.tsv", "rec1.tsv"), ["depth_1"]), (("rec1.tsv", "rec1b.tsv"), [])],
+    ids=["rec2-in-track-1", "rec2-in-neither"],
+)
+def test_a_circular_record_drawn_alone_draws_the_figure_it_draws_in_the_run_of_all_records(
+    inputs: Path, slots: tuple[str, ...], depth: tuple[str, str], rec2_depth_slots: list[str]
+) -> None:
+    """Two Depth tracks; track 2 has no rows of rec2. rec2 drawn alone (``#2`` in a records table) draws, byte for
+    byte, its figure of the run of all records: the input's two Depth tracks, with track 2's slot drawing nothing for
+    it, whether the slots are the default stack or name ``depth_2`` themselves (not refused)."""
+
+    rec2_rows = "".join(f"rec2\t{position}\t5\n" for position in range(1, 3001))
+    (inputs / "both.tsv").write_text(REC1_ROWS + rec2_rows, encoding="utf-8")
+    (inputs / "rec1b.tsv").write_text(REC1_ROWS.replace("\t100\n", "\t40\n"), encoding="utf-8")
+    (inputs / "second.tsv").write_text("gbk\trecord_id\ntwo.gb\t#2\n", encoding="utf-8")
+    depth_args = ("--depth_track", depth[0], "--depth_track", depth[1])
+    alone = run_cli(inputs, "circular", "--records_table", "second.tsv", *depth_args, *slots, "-o", "alone", "-f", "svg")
+    assert alone.returncode == 0, alone.stderr
+    run = run_cli(inputs, "circular", "--gbk", "two.gb", *depth_args, *slots, "-o", "all", "-f", "svg")
+    assert run.returncode == 0, run.stderr
+
+    assert [track.slot_id for track in read_figure(inputs / "alone.svg").tracks if track.renderer == "depth"] == (
+        rec2_depth_slots
+    )
+    assert svg_text(inputs / "alone.svg") == svg_text(inputs / "all_2.svg")
+
+
+@pytest.mark.circular
+@pytest.mark.parametrize("layout", [(), ("--multi_record_canvas",)], ids=["batch", "canvas"])
+def test_a_depth_slot_of_a_track_no_drawn_record_has_rows_of_draws_nothing(inputs: Path, layout: tuple[str, ...]) -> None:
+    """Track 2 (``rec3.tsv``) holds rows of rec3 only, which the records table does not draw. The slots name
+    ``depth_2``: the figures are drawn, not refused, and that slot draws nothing on rec1 or rec2."""
+
+    write_genbank(inputs / "three.gb", [record(1), record(2), record(3)])
+    (inputs / "rec3.tsv").write_text(REC1_ROWS.replace("rec1\t", "rec3\t"), encoding="utf-8")
+    (inputs / "first_two.tsv").write_text("gbk\trecord_id\nthree.gb\t#1\nthree.gb\t#2\n", encoding="utf-8")
+    result = run_cli(
+        inputs, "circular", "--records_table", "first_two.tsv", "--depth_track", "rec1.tsv", "--depth_track", "rec3.tsv",
+        *TWO_DEPTH_SLOTS, *layout, "-o", "fig", "-f", "svg",
+    )
+    assert result.returncode == 0, result.stderr
+    drawn_depth = [
+        (name, track.record_index, track.slot_id)
+        for name in svgs(inputs)
+        for track in read_figure(inputs / name).tracks
+        if track.renderer == "depth"
+    ]
+    assert [slot_id for _name, _index, slot_id in drawn_depth] == ["depth_1"], drawn_depth
+
+
+def _linear_slots(*slots: str) -> tuple[str, ...]:
+    return tuple(arg for slot in slots for arg in ("--linear_track_slot", slot))
+
+
+# Linear track slots naming one, or both, Depth tracks; ``_OFF`` is a slot the input turns off.
+_OFF = ",enabled=false"
+LINEAR_ONE_DEPTH = ("features:features", "depth_1:depth@track_index=0", "gc_content:gc_content")
+LINEAR_TWO_DEPTHS = ("features:features", "depth_1:depth@track_index=0", "depth_2:depth@track_index=1", "gc_content:gc_content")
+
+
+def _linear_depth_inputs(inputs: Path) -> None:
+    """``both.tsv`` (rows of rec1 and rec2), ``rec1b.tsv`` (rec1 only), ``rec3.tsv`` (rec3 only), ``three.gb`` and
+    the records tables ``second.tsv`` (two.gb #2), ``first_two.tsv`` (three.gb #1, #2), ``second3.tsv`` (three.gb #2)."""
+
+    rec2_rows = "".join(f"rec2\t{position}\t5\n" for position in range(1, 3001))
+    (inputs / "both.tsv").write_text(REC1_ROWS + rec2_rows, encoding="utf-8")
+    (inputs / "rec1b.tsv").write_text(REC1_ROWS.replace("\t100\n", "\t40\n"), encoding="utf-8")
+    (inputs / "rec3.tsv").write_text(REC1_ROWS.replace("rec1\t", "rec3\t"), encoding="utf-8")
+    write_genbank(inputs / "three.gb", [record(1, topology="linear"), record(2, topology="linear"), record(3, topology="linear")])
+    for name, rows in (("second.tsv", "two.gb\t#2\n"), ("first_two.tsv", "three.gb\t#1\nthree.gb\t#2\n"), ("second3.tsv", "three.gb\t#2\n")):
+        (inputs / name).write_text(f"gbk\trecord_id\n{rows}", encoding="utf-8")
+
+
+@pytest.mark.linear
+@pytest.mark.parametrize(
+    ("table", "depth", "figure", "same_as", "drawn_depth"),
+    [
+        # The track order: the same records with that Depth input left out.
+        ("second.tsv", ("rec1.tsv",), ("--linear_track_order", "features,depth,gc_content"),
+         ((), ("--linear_track_order", "features,depth,gc_content")), []),
+        # Stated slots: the same input with the slots of tracks without drawn rows turned off.
+        ("second.tsv", ("rec1.tsv",), _linear_slots(*LINEAR_ONE_DEPTH),
+         (("rec1.tsv",), _linear_slots("features:features", "depth_1:depth@track_index=0" + _OFF, "gc_content:gc_content")), []),
+        ("second.tsv", ("both.tsv", "rec1.tsv"), _linear_slots(*LINEAR_TWO_DEPTHS),
+         (("both.tsv", "rec1.tsv"), _linear_slots(*LINEAR_TWO_DEPTHS[:2], LINEAR_TWO_DEPTHS[2] + _OFF, LINEAR_TWO_DEPTHS[3])),
+         ["depth_1"]),
+        ("second.tsv", ("rec1.tsv", "rec1b.tsv"), _linear_slots(*LINEAR_TWO_DEPTHS),
+         (("rec1.tsv", "rec1b.tsv"), _linear_slots(LINEAR_TWO_DEPTHS[0], *(slot + _OFF for slot in LINEAR_TWO_DEPTHS[1:3]), LINEAR_TWO_DEPTHS[3])),
+         []),
+        ("first_two.tsv", ("rec1.tsv", "rec3.tsv"), _linear_slots(*LINEAR_TWO_DEPTHS),
+         (("rec1.tsv", "rec3.tsv"), _linear_slots(*LINEAR_TWO_DEPTHS[:2], LINEAR_TWO_DEPTHS[2] + _OFF, LINEAR_TWO_DEPTHS[3])),
+         ["depth_1"]),
+        ("second3.tsv", ("rec1.tsv", "rec3.tsv"), _linear_slots(*LINEAR_TWO_DEPTHS),
+         (("rec1.tsv", "rec3.tsv"), _linear_slots(LINEAR_TWO_DEPTHS[0], *(slot + _OFF for slot in LINEAR_TWO_DEPTHS[1:3]), LINEAR_TWO_DEPTHS[3])),
+         []),
+    ],
+    ids=["order", "one-track", "track-2-without-rows", "neither-track-has-rows", "two-records", "neither-of-three"],
+)
+def test_a_linear_depth_slot_of_a_track_no_drawn_record_has_rows_of_draws_nothing(
+    inputs: Path,
+    table: str,
+    depth: tuple[str, ...],
+    figure: tuple[str, ...],
+    same_as: tuple[tuple[str, ...], tuple[str, ...]],
+    drawn_depth: list[str],
+) -> None:
+    """The input's Depth tracks hold no rows of some track for any record the Linear figure draws: the figure is drawn,
+    not refused, and the Depth slot of that track takes no row, no room and no legend entry. It equals, byte for byte,
+    the figure of the same records with that Depth input left out, or, where the stack names that slot, with the slot
+    turned off."""
+
+    _linear_depth_inputs(inputs)
+
+    def depth_args(files: tuple[str, ...]) -> tuple[str, ...]:
+        return tuple(arg for name in files for arg in ("--depth_track", name))
+
+    result = run_cli(inputs, "linear", "--records_table", table, *depth_args(depth), *figure, "-o", "fig", "-f", "svg")
+    assert result.returncode == 0, result.stderr
+    same_depth, same_figure = same_as
+    reference = run_cli(
+        inputs, "linear", "--records_table", table, *depth_args(same_depth), *same_figure, "-o", "same", "-f", "svg"
+    )
+    assert reference.returncode == 0, reference.stderr
+
+    assert [track.slot_id for track in read_figure(inputs / "fig.svg").tracks if track.renderer == "depth"] == drawn_depth
+    assert svg_text(inputs / "fig.svg") == svg_text(inputs / "same.svg")
+
+
+@pytest.mark.linear
+@pytest.mark.parametrize(
+    ("spec", "annotation_drawn"),
+    [("anchor_slot=features,to_slot=depth_1,layer=underlay,z=-1", True), ("anchor_slot=depth_1,layer=foreground,z=1", False)],
+    ids=["to_slot", "anchor_slot"],
+)
+def test_a_linear_annotation_naming_a_depth_slot_without_drawn_rows(inputs: Path, spec: str, annotation_drawn: bool) -> None:
+    """A Linear figure of rec2, whose Depth file holds rows of rec1 only, with an annotation slot that names the Depth
+    slot: drawn, not refused. A span to that slot (``to_slot``) covers its anchor alone; an annotation drawn on it
+    (``anchor_slot``) has nothing to draw on and is not drawn."""
+
+    _linear_depth_inputs(inputs)
+    (inputs / "regions.tsv").write_text(
+        "set_id\tid\tmark\tstart\tend\nregions\tspan\thighlight\t100\t300\n", encoding="utf-8"
+    )
+    result = run_cli(
+        inputs, "linear", "--records_table", "second.tsv", "--depth_track", "rec1.tsv", "--annotation_table", "regions.tsv",
+        *_linear_slots(*LINEAR_ONE_DEPTH, f"regions:annotations@side=overlay,set_id=regions,padding_px=0,{spec}"),
+        "-o", "fig", "-f", "svg",
+    )
+    assert result.returncode == 0, result.stderr
+    svg = svg_text(inputs / "fig.svg")
+    assert 'data-gbdraw-slot-renderer="depth"' not in svg
+    assert ('data-gbdraw-annotation-id="span"' in svg) is annotation_drawn
+
+
+@pytest.mark.circular
+def test_one_circle_says_once_that_it_draws_no_depth_track(inputs: Path) -> None:
+    """Several records on one circle draw no Depth track: the run says so once, and names no record its Depth file
+    holds no rows of (that record would draw nothing of it in any case)."""
+
+    result = run_cli(
+        inputs, "circular", "--gbk", "two.gb", "--depth_track", "rec1.tsv", "--one_circle", "-o", "fig", "-f", "svg"
+    )
+    assert result.returncode == 0, result.stderr
+    warnings = [line for line in result.stderr.splitlines() if line.startswith("WARNING:")]
+    assert warnings == ["WARNING: rec1.tsv: Depth tracks are not drawn when several records share one circle."]
 
 
 @pytest.mark.parametrize("mode", ["linear", "batch", "canvas"])
@@ -204,6 +466,31 @@ def test_the_run_reads_a_depth_file_once_for_the_figure_and_its_warning(
 
     assert [len(summary.depth_rows_absent) for summary in summaries] == ([0, 1] if mode == "batch" else [1])
     assert parsed == [str((inputs / "rec1.tsv").resolve())]
+
+
+@pytest.mark.parametrize("mode", ["linear", "batch", "canvas"])
+def test_the_run_converts_a_depth_table_once(inputs: Path, mode: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A Python API table bound to both records is converted to depth coverage once in the run: for the cells of both
+    records, every figure and label fit pass that draws it, and the run summary's records without rows."""
+
+    converted: list[int] = []
+    real_convert = depth_module._table_coverage
+
+    def counting_convert(table: pd.DataFrame) -> DepthCoverage:
+        converted.append(id(table))
+        return real_convert(table)
+
+    monkeypatch.setattr(depth_module, "_table_coverage", counting_convert)
+    table = _rows("rec1")
+    result = _render_depth(inputs, mode, table, "table")
+    summaries = (
+        [item.input_summary for item in result.items]
+        if isinstance(result, CircularBatchRenderResult)
+        else [result.input_summary]
+    )
+
+    assert [len(summary.depth_rows_absent) for summary in summaries] == ([0, 1] if mode == "batch" else [1])
+    assert converted == [id(table)]
 
 
 def _rows(*references: str) -> pd.DataFrame:
