@@ -409,6 +409,9 @@ const normalizeCaption = (value) => String(value || '').trim();
 const normalizeCaptionKey = (value) => normalizeCaption(value).toLowerCase();
 /** @param {unknown} left @param {unknown} right */
 const captionsMatch = (left, right) => normalizeCaptionKey(left) === normalizeCaptionKey(right);
+// The listed row `row` when its name is `caption`, else null.
+/** @param {LegendRow | null} row @param {string} caption @returns {LegendRow | null} */
+const rowNamed = (row, caption) => (row && captionsMatch(row.caption, caption) ? row : null);
 /** @param {Readonly<Record<string, unknown>> | null | undefined} object @param {string} key */
 const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object || {}, key);
 
@@ -1312,9 +1315,11 @@ export const createFeatureColorActions = ({
     if (!features?.length || !normalizeCaption(caption)) return false;
     // The rules take `color`; the Legend and the popup show the fill it draws (`appliedRuleFill`).
     const fill = appliedRuleFill(state, color, features[0].type);
-    const existingEntry = findLegendRowOfName(drawing, caption, fill);
-    // The features of that row, by its key and the keys it stands for (D-35), never by the name (OV-4389): the
-    // commit replaces the row when they are the features colored.
+    // The row the features are drawn in, by their row's key (a merged row's member names the row drawn for it), when
+    // `caption` is its name: never the row the name finds, which of two rows of the name in two swatches may be the
+    // other. Its features, by its key and the keys it stands for (D-35), never by the name (OV-4389): the commit
+    // replaces the row when they are the features colored.
+    const existingEntry = rowNamed(findLegendRow(drawing, drawnLegendRowKey(getCurrentSvg(), effectiveLegendCaptions()(features[0]))), caption);
     const contributors = existingEntry ? legendRowFeatures(legendRowKeys(getCurrentSvg(), legendEntryKey(existingEntry))) : [];
     const [selectedIds, contributorIds] = [features, contributors].map((each) => new Set(each.map(feature => feature.svg_id)));
     const replacesExistingGroup = existingEntry && contributors.length > 0
