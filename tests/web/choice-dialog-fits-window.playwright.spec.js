@@ -176,6 +176,16 @@ test('a text question in a 200 px tall window shows its focused field clear of t
   await expect(dialog).toHaveCount(0);
 });
 
+// What `ask` (createChoicePrompt) does to the app's question: a new question, with its own id, in place of the open
+// one, in one tick. The page exposes the question's state, not `ask`.
+const askInPage = (page, request) => page.evaluate((fields) => {
+  const prompt = window.__GBDRAW_APP__.choicePrompt;
+  Object.assign(prompt, {
+    description: '', lines: [], items: [], breakPaths: [], note: '', cancelLabel: 'Cancel', field: null,
+    ...fields, id: prompt.id + 1, show: true
+  });
+}, request);
+
 // Whether the panel's scroll padding equals the heights the sticky title and answer row cover (OV-4500, round 3):
 // a title or a row that wraps covers more than one line, and the padding follows it.
 const paddingFollowsStickyRows = async (dialog) => {
@@ -220,14 +230,14 @@ test('a question whose title and answer row wrap keeps the focus and PageDown cl
     expect(await settledScrollTop(dialog), `PageDown skips no line at ${width}`).toBeLessThanOrEqual(rows.rowTop - rows.titleBottom);
   }
   // A later question in the same dialog: a one-line title and answers that form a list, with no sticky row.
-  await page.evaluate(() => {
-    Object.assign(window.__GBDRAW_APP__.choicePrompt, {
-      title: 'Choose', actions: [1, 2].map((n) => ({ id: `answer-${n}`, label: `Answer ${n}`, detail: 'What it does.', tone: 'secondary' }))
-    });
+  await askInPage(page, {
+    title: 'Choose', description: 'One line.',
+    actions: [1, 2].map((n) => ({ id: `answer-${n}`, label: `Answer ${n}`, detail: 'What it does.', tone: 'secondary' }))
   });
   await expect(dialog.locator('[data-choice-prompt-options]')).toBeVisible();
   await expect.poll(() => paddingFollowsStickyRows(dialog), 'scroll padding follows the new question').toBe(true);
-  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
 });
 
@@ -259,4 +269,41 @@ test('a narrow window wraps the title, and Tab stops on the first answer clear o
   expect(await clearOfStickyRows(dialog, first), 'Tab: the first answer clear of the title').toBe(true);
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
+});
+
+// OV-4503: a question that replaces an open one shows as a newly opened dialog, also when its answers take another
+// form (a list of described answers, or a text field, instead of the button row): its first target takes the focus,
+// Tab and Escape work in it, and when it closes the focus returns to the control focused before the first question.
+test('a question that replaces an open one takes the first focus, and Escape returns it to the opener', async ({ page }) => {
+  test.setTimeout(180_000);
+  await openApp(page);
+  const opener = page.locator('button.app-session-button');
+  const dialog = page.locator('[data-choice-prompt] [role="dialog"]');
+  const plain = { title: 'Keep the edits?', actions: [{ id: 'keep', label: 'Keep', tone: 'primary' }] };
+  await opener.focus();
+  await askInPage(page, plain);
+  await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
+  await askInPage(page, {
+    title: 'Choose how to go on',
+    actions: [1, 2].map((n) => ({ id: `answer-${n}`, label: `Answer ${n}`, detail: 'What it does.', tone: 'secondary' }))
+  });
+  await expect(dialog.locator('[data-choice-prompt-options]')).toBeVisible();
+  await expect(dialog.locator('[data-choice-prompt-options] .choice-cancel'), 'the list\'s Cancel takes the focus').toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(dialog.locator('[data-choice-prompt-action="answer-1"]'), 'Tab stays in the dialog').toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(opener, 'the focus returns to the opener').toBeFocused();
+  // Rename Session asks for text (askText) while a question is open: its field takes the focus with its text selected.
+  await page.evaluate(() => { window.__GBDRAW_APP__.sessionTitle = 'replaced-question'; });
+  await askInPage(page, plain);
+  await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
+  await page.evaluate(() => { void window.__GBDRAW_APP__.editSessionTitle(); });
+  const field = dialog.getByRole('textbox', { name: 'Session title' });
+  await expect(field, 'the field takes the focus').toBeFocused();
+  expect(await field.evaluate((input) => input.value.length > 0 && input.selectionStart === 0 && input.selectionEnd === input.value.length),
+    'the field\'s text is selected').toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(opener, 'the focus returns to the opener').toBeFocused();
 });

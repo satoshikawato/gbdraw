@@ -72,10 +72,11 @@ const focusInDialog = (root, target) => {
 // padding on that side is the row's height, so a control that takes focus
 // (focusInDialog, Tab) and the lines Page Down brings in stop clear of it; a
 // side without a marked row keeps the panel's class value. A row's height
-// changes when its text wraps (the window's width, the UI language), and a
-// later question in the same dialog can swap its rows, so the panel is
-// measured again on both. Vue runs the panel's `mounted` before the one of
-// v-dialog-focus on its overlay, so the first focus sees the measured padding.
+// changes when its text wraps (the window's width, the UI language), so the
+// panel is measured again when a row's size changes. A dialog's rows stay for
+// its life: a later question mounts a new dialog (`id` of createChoicePrompt).
+// Vue runs the panel's `mounted` before the one of v-dialog-focus on its
+// overlay, so the first focus sees the measured padding.
 /** @type {WeakMap<HTMLElement, ResizeObserver>} */
 const stickyRowObservers = new WeakMap();
 /** @param {HTMLElement} panel */
@@ -87,15 +88,13 @@ const fitScrollPaddingToStickyRows = (panel) => {
 };
 /** @param {HTMLElement} panel */
 const observeStickyRows = (panel) => {
-  const observer = stickyRowObservers.get(panel) || new ResizeObserver(() => fitScrollPaddingToStickyRows(panel));
+  const observer = new ResizeObserver(() => fitScrollPaddingToStickyRows(panel));
   stickyRowObservers.set(panel, observer);
-  observer.disconnect();
   panel.querySelectorAll('[data-dialog-sticky]').forEach((row) => observer.observe(row));
   fitScrollPaddingToStickyRows(panel);
 };
 const stickyScrollPadding = {
   mounted: observeStickyRows,
-  updated: observeStickyRows,
   /** @param {HTMLElement} panel */
   unmounted: (panel) => stickyRowObservers.get(panel)?.disconnect()
 };
