@@ -6,6 +6,7 @@ const { test, expect } = require('@playwright/test');
 const path = require('node:path');
 const { openApp, generateAndWaitForResult, reveal } = require('./helpers/app-lifecycle.cjs');
 const { circularFileInput } = require('./helpers/circular-inputs.cjs');
+const { load } = require('./helpers/mode-transition.cjs');
 
 // Enterobacteria phage P1: 117 gene and 4 repeat_region features, so both of Overview's density rows draw.
 const P1 = path.resolve('tests/test_inputs/NC_005856.1.gb');
@@ -55,4 +56,38 @@ test('Overview writes its settings as one History step, Generate draws density r
   await undoButton.click();
   await expect.poll(() => history(page).then(({ undo: count }) => count)).toBe(undo);
   expect(await settings(page)).toEqual(before);
+});
+
+// Overview drops the features row, so a lane Feature placement loses its lane and the feature placement transition
+// asks first. Its Cancel changes nothing: the settings, the Legend list and its waiting rows, and History stay as
+// they were (no "Apply Overview" step), although Overview hides GC skew, whose rows would leave the Legend list.
+test('Overview over a lane Feature placement: the lane question\'s Cancel changes nothing, the Legend list and History included', async ({ browser }) => {
+  test.setTimeout(300_000);
+  const page = await load(browser, 'gbdraw/web/gallery/sessions/HmmtDNA_basic_circular.gbdraw');
+  try {
+    await page.evaluate(async () => {
+      const app = window.__GBDRAW_APP__;
+      await app.featurePlacementActions.setPlacement([app.extractedFeatures.find((item) => item.type === 'CDS')], 'outward');
+    });
+    const shown = () => page.evaluate(async () => {
+      const { state } = await import('./js/state.js');
+      const drawing = state.activeDrawing();
+      return JSON.parse(JSON.stringify({ form: drawing.form, adv: drawing.adv, placements: drawing.featurePlacementOverrides,
+        legend: drawing.legendEntries.value, waiting: drawing.dormantLegendEntries.value,
+        undo: window.__GBDRAW_HISTORY__.getUndoCount() }));
+    });
+    const before = await shown();
+    expect(before.legend.map((entry) => entry.originalCaption || entry.caption), 'the Legend lists GC skew')
+      .toEqual(expect.arrayContaining(['GC skew (+)', 'GC skew (-)']));
+    const button = await reveal(page.locator('[data-overview-preset] button[aria-describedby="circular-overview-preset-hint"]'));
+    await button.click({ timeout: 60_000 });
+    const question = page.getByRole('dialog', { name: 'Reset Feature placements?', exact: true });
+    await expect(question).toBeVisible();
+    await question.getByRole('button', { name: 'Keep current layout', exact: true }).click();
+    await expect(question).toBeHidden();
+    expect(await shown()).toEqual(before);
+    await expect(page.locator('[data-app-notice]')).not.toContainText('Overview is written into the settings.');
+  } finally {
+    await page.context().close();
+  }
 });
