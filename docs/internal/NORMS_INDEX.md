@@ -999,6 +999,8 @@ under "Cited ids without a record".
 
 - [PD-OI-2242](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2242-order-and-orient-the-records-of-a-circular-figure-by-length-or-by-a-reference-genome-resolved-once): Order and orient the records of a Circular figure by length or by a reference genome, resolved once. ACCEPTED, concern `diagram-generation.circular-record-order`, scenario revision 1.
 
+- [PD-OI-2292](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2292-the-web-replans-a-legend-with-the-boxes-python-placed-it-with): The Web replans a Legend with the boxes Python placed it with. ACCEPTED, concern `web.composition-replan-exact-boxes`, scenario revision 1.
+
 ### Cited ids without a record
 
 - `PD-OI-086`: no record. Records that mention it: [PD-OI-089](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-089-default-colors-a-user-edits-win-over-the-palette), [PD-OI-090](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-090-project-with-drawings).

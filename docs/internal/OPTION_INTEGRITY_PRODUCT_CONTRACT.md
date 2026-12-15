@@ -8466,6 +8466,17 @@ Decision date: 2026-10-23
 }
 ```
 
+#### Revision #2292
+
+`PD-OI-2292` (concern `web.composition-replan-exact-boxes`) retires one part
+of this record's scenario revision `2` Must preserve: the sentence
+「composition metadata に Linear scale の大きさを加えることだけ認める」 no longer refuses the
+three keys `legendLocalBounds`, `titleLocalBounds` and
+`overlayObstacleLocalBounds`, which hold the Legend, title and overlay
+obstacle boxes the planner used, in min/max form. It still refuses any other
+addition. Every other term of this record stays, and none is retired. The
+approval is quoted in the Revision #2292 entry of `PD-OI-2292`.
+
 ### PD-OI-053: Explicit Layout edit with discoverable targets
 
 - Concern key: `web.layout-edit-affordance`
@@ -16292,6 +16303,89 @@ Decision Owner `satoshikawato`'s reply:
 - The shown text's SHA-256 (of the file as shown, with its final newline) is `7a7e342f0e1e44ec766b5fbfbd330d264ded721f4170feac409854e01e6c2252`; the recorded text, with the approval
   date `2026-12-13` filled in, has `70fdfaebb4b22525d74dfeb8a9c451b791d250b93ef40d466c2348f89a26ac4b`. It extends the One circle record
   of `PD-OI-019` without amending it. No other record is amended.
+- This change is a static Product Contract co-change: the runtime and tests
+  that implement it are in the same pull request, and the Review is
+  `REQUIRED`.
+
+### PD-OI-2292: The Web replans a Legend with the boxes Python placed it with
+
+- Concern key: `web.composition-replan-exact-boxes`
+- Scenario revision: `1`
+- Supersedes: none. It retires one part of the scenario revision `2` Must
+  preserve of `PD-OI-052`, as the Revision #2292 entry of that record says;
+  every other term of `PD-OI-052` stays.
+- Status: `ACCEPTED`
+- Selected outcome: `A / RECORD-PLANNER-BOXES`
+- Normative outcome: exactly the complete approved `PRODUCT_DECISION` receipt
+  and its nine-field JSON representation below.
+- Decision source: its Revision #2292 entry below. The receipt and JSON below
+  reproduce all nine fields of the approved receipt without translation or
+  additional terms. The runtime that implements it merges with it (static
+  Product Contract co-change); this record supplies no runtime acceptance
+  evidence.
+- Receipt SHA-256 (UTF-8, excluding the final newline):
+  `4039e94953d02b7fa347d1eb40df25be7991d81f0f48c86342382258e927f067`.
+
+```text
+PRODUCT_DECISION
+Concern: web.composition-replan-exact-boxes
+Scenario revision: 1
+Choice: A / RECORD-PLANNER-BOXES
+Rationale: Web で凡例の位置を変えると、Web は図の composition metadata から凡例・題の置き場所を計算し直す。今の metadata は凡例・題と、それらが避ける領域の箱を x・y・幅・高さで持つので、Web が端の座標を足し算で作り直すと Python の値と最小桁でずれ、別の候補を選ぶことがある（dev で無作為 1,500 例中 6〜10 例、凡例が最大 129 px 別の場所に置かれる）。Python が配置に使った箱を最小・最大の座標のまま metadata に書き、Web はそれで計算し直す。Owner は 2026-12-13 にこの 3 項目を加えることを認めた（「3 項目を足すのはいいけど」）。同じ回答で、凡例が設定した高さから上下に動くことを誤りとした。その規則はこの記録ではなく、別の記録（Concern: legend.corner-keeps-height）に定める。
+Must preserve: 図の描画（図形・文字・キャンバスの大きさ）は変えない。今ある metadata の項目は残す（凡例・題の localBounds の数値は最小桁で変わることがある）。加えるのは legendLocalBounds・titleLocalBounds・overlayObstacleLocalBounds の 3 項目だけにする。この 3 項目がない保存 Result は今までどおり読む。Session の版は上げない。PD-OI-052 の Must preserve は、この 3 項目を加えることを除いてすべて保つ。
+May retire: PD-OI-052 scenario revision 2 の Must preserve「composition metadata に Linear scale の大きさを加えることだけ認める」が、この 3 項目を加えることを認めない部分だけ。
+Accepted residual risk: 凡例・題・避ける領域のある図はすべて、SVG の composition metadata の属性のバイト列が変わる（見た目は同じ）。この 3 項目がない保存 Result では、次の Generate まで今までどおり食い違うことがある。
+Owner: satoshikawato
+Decision date: 2026-12-14
+```
+
+```json
+{
+  "concern": "web.composition-replan-exact-boxes",
+  "scenarioRevision": 1,
+  "choice": "A / RECORD-PLANNER-BOXES",
+  "rationale": "Web で凡例の位置を変えると、Web は図の composition metadata から凡例・題の置き場所を計算し直す。今の metadata は凡例・題と、それらが避ける領域の箱を x・y・幅・高さで持つので、Web が端の座標を足し算で作り直すと Python の値と最小桁でずれ、別の候補を選ぶことがある（dev で無作為 1,500 例中 6〜10 例、凡例が最大 129 px 別の場所に置かれる）。Python が配置に使った箱を最小・最大の座標のまま metadata に書き、Web はそれで計算し直す。Owner は 2026-12-13 にこの 3 項目を加えることを認めた（「3 項目を足すのはいいけど」）。同じ回答で、凡例が設定した高さから上下に動くことを誤りとした。その規則はこの記録ではなく、別の記録（Concern: legend.corner-keeps-height）に定める。",
+  "mustPreserve": "図の描画（図形・文字・キャンバスの大きさ）は変えない。今ある metadata の項目は残す（凡例・題の localBounds の数値は最小桁で変わることがある）。加えるのは legendLocalBounds・titleLocalBounds・overlayObstacleLocalBounds の 3 項目だけにする。この 3 項目がない保存 Result は今までどおり読む。Session の版は上げない。PD-OI-052 の Must preserve は、この 3 項目を加えることを除いてすべて保つ。",
+  "mayRetire": "PD-OI-052 scenario revision 2 の Must preserve「composition metadata に Linear scale の大きさを加えることだけ認める」が、この 3 項目を加えることを認めない部分だけ。",
+  "acceptedResidualRisk": "凡例・題・避ける領域のある図はすべて、SVG の composition metadata の属性のバイト列が変わる（見た目は同じ）。この 3 項目がない保存 Result では、次の Generate まで今までどおり食い違うことがある。",
+  "owner": "satoshikawato",
+  "decisionDate": "2026-12-14"
+}
+```
+
+#### Revision #2292
+
+`PD-OI-2292` is added (`A / RECORD-PLANNER-BOXES`, concern
+`web.composition-replan-exact-boxes`). It comes from two replies of the
+Product Decision Owner `satoshikawato` to the campaign
+`region-select-seq-search-20261104` (`DECISIONS.md` `D-191` and `D-195`).
+
+- Question (`2026-12-13`). A Claude Code session asked
+  「Q1（OV-4186：Web で凡例を置き直すと Python と別の場所になることがある）」, with the option
+  「A（推奨）：下の受領文を承認し、3 項目を足す。」 and an earlier text of the receipt,
+  and the answer template 「Q1=A 受領文1=承認」 / 「Q1=B」. The Owner answered
+  「A1、 受領文A: 3 項目を足すのはいいけど、そもそもラベルが設定した高さから垂直方向に動くのはダメでしょ。」
+  (`2026-12-13`, about 22:2x JST, in the Claude Code conversation `99af175b`).
+  The reply accepted the three keys but did not approve that text, and it
+  named a separate defect (a corner Legend that moves vertically), which this
+  record does not decide.
+- Receipt (`2026-12-14`). The Claude Code session `779a0224` showed the
+  complete text of the receipt above, with `<approval date>` in its Decision
+  date line and the Rationale's last three sentences added to the earlier
+  text, as
+  「受領文 1（OV-4186 の PR と一緒に、新しい記録として入れる全文。2026-12-13 にお見せした文に、Rationale の最後の 3 文だけを足しました）」,
+  with the answer template 「Q1=A 受領文1=承認 受領文2=承認」, its recommended
+  answer. The Owner answered 「推奨通り」 (`2026-12-14`, 14:03 JST, from the
+  session board to that session), which approved the receipt; its Decision
+  date is the date of that answer. The other keys of the template answer
+  another question and another receipt.
+- The shown text's SHA-256 (of the file as shown, with its final newline) is
+  `5de492bf1234ceedbc84dfa5fc0e719c8dc93c771ad679c3f023b0fb6ee95a80`; the
+  recorded text, with the approval date `2026-12-14` filled in, has
+  `4039e94953d02b7fa347d1eb40df25be7991d81f0f48c86342382258e927f067`. It retires
+  one part of the scenario revision `2` Must preserve of `PD-OI-052`, as the
+  Revision #2292 entry of that record says. No other record is amended or
+  retired.
 - This change is a static Product Contract co-change: the runtime and tests
   that implement it are in the same pull request, and the Review is
   `REQUIRED`.
