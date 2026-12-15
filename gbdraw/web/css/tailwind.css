@@ -169,7 +169,5 @@
 @media (min-width: 768px){.md\:table{display:table}.md\:hidden{display:none}.md\:grid-cols-4{grid-template-columns:repeat(4, minmax(0, 1fr))}}
 .\[\&\:disabled_button\]\:cursor-wait:disabled button{cursor:wait}
 .\[\&\:disabled_button\]\:opacity-60:disabled button{opacity:0.6}
-.\[\&\>div\]\:scroll-pt-12>div{scroll-padding-top:3rem}
-.\[\&\>div\]\:scroll-pb-\[4\.125rem\]>div{scroll-padding-bottom:4.125rem}
 .\[\&\>i\]\:text-lg>i{font-size:1.125rem;line-height:1.75rem}
 .\[\&\>i\]\:text-blue-600>i{--tw-text-opacity:1;color:rgb(37 99 235 / var(--tw-text-opacity, 1))}

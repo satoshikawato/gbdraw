@@ -175,3 +175,88 @@ test('a text question in a 200 px tall window shows its focused field clear of t
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
 });
+
+// Whether the panel's scroll padding equals the heights the sticky title and answer row cover (OV-4500, round 3):
+// a title or a row that wraps covers more than one line, and the padding follows it.
+const paddingFollowsStickyRows = async (dialog) => {
+  const rows = await stickyRows(dialog);
+  return Math.abs(rows.paddingTop - rows.titleCovers) < 0.5 && Math.abs(rows.paddingBottom - (rows.rowCovers || 24)) < 0.5;
+};
+
+// A question whose title and answer row both wrap at the panel's full width (a long title, three long answers
+// without details): the scroll padding follows the rows' heights at open, after the window narrows, and after a
+// later question replaces the row with a list, so PageDown skips no line and the focused Cancel stays in reach.
+test('a question whose title and answer row wrap keeps the focus and PageDown clear of them', async ({ page }) => {
+  test.setTimeout(180_000);
+  await openApp(page);
+  await page.setViewportSize({ width: 1280, height: 300 });
+  await page.evaluate(() => {
+    const sentence = 'Each answer below changes the drawing in its own way, and this question explains how at length. ';
+    Object.assign(window.__GBDRAW_APP__.choicePrompt, {
+      title: 'Remove the feature density track and turn off the rows that extend to it?',
+      description: sentence.repeat(6), lines: [], items: [], breakPaths: [], note: '',
+      actions: ['Load with the fonts this browser has', 'Choose a font file to load', 'Use a font installed here']
+        .map((label, n) => ({ id: `answer-${n + 1}`, label, tone: 'secondary' })),
+      cancelLabel: 'Cancel', field: null, show: true
+    });
+  });
+  const dialog = page.locator('[data-choice-prompt] [role="dialog"]');
+  await expect(dialog).toBeVisible();
+  const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
+  await expect(cancel).toBeFocused();
+  const scrollTop = () => dialog.evaluate((panel) => panel.scrollTop);
+  for (const width of [1280, 400]) {
+    await page.setViewportSize({ width, height: 300 });
+    const lines = width === 1280 ? 2 : 3;
+    await expect.poll(async () => (await stickyRows(dialog)).titleCovers, `the title wraps at ${width}`).toBeGreaterThan(24 + 24 * lines - 6);
+    expect((await stickyRows(dialog)).rowCovers, `the answer row wraps at ${width}`).toBeGreaterThan(80);
+    await expect.poll(() => paddingFollowsStickyRows(dialog), `scroll padding follows the sticky rows at ${width}`).toBe(true);
+    expect(await reachable(cancel), `the focused Cancel in reach at ${width}`).toBe(true);
+    await page.keyboard.press('Home');
+    expect(await settledScrollTop(dialog), `back at the top at ${width}`).toBe(0);
+    const rows = await stickyRows(dialog);
+    await page.keyboard.press('PageDown');
+    await expect.poll(scrollTop, `PageDown scrolls at ${width}`).toBeGreaterThan(0);
+    expect(await settledScrollTop(dialog), `PageDown skips no line at ${width}`).toBeLessThanOrEqual(rows.rowTop - rows.titleBottom);
+  }
+  // A later question in the same dialog: a one-line title and answers that form a list, with no sticky row.
+  await page.evaluate(() => {
+    Object.assign(window.__GBDRAW_APP__.choicePrompt, {
+      title: 'Choose', actions: [1, 2].map((n) => ({ id: `answer-${n}`, label: `Answer ${n}`, detail: 'What it does.', tone: 'secondary' }))
+    });
+  });
+  await expect(dialog.locator('[data-choice-prompt-options]')).toBeVisible();
+  await expect.poll(() => paddingFollowsStickyRows(dialog), 'scroll padding follows the new question').toBe(true);
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+});
+
+// In a window 320 px wide (400 % zoom of a 1280 px window) the title wraps; Tab from Cancel to the first answer
+// stops below the whole title.
+test('a narrow window wraps the title, and Tab stops on the first answer clear of it', async ({ page }) => {
+  test.setTimeout(180_000);
+  await openApp(page);
+  await page.setViewportSize({ width: 320, height: 200 });
+  await page.evaluate(() => {
+    Object.assign(window.__GBDRAW_APP__.choicePrompt, {
+      title: 'Every set you could add already has a row',
+      description: 'Each answer below changes the drawing in its own way.', lines: [], items: [], breakPaths: [], note: '',
+      actions: [1, 2, 3].map((n) => ({ id: `answer-${n}`, label: `Answer ${n}`, detail: 'What it does.', tone: 'secondary' })),
+      cancelLabel: 'Cancel', field: null, show: true
+    });
+  });
+  const dialog = page.locator('[data-choice-prompt] [role="dialog"]');
+  await expect(dialog).toBeVisible();
+  expect((await stickyRows(dialog)).titleCovers, 'the title wraps').toBeGreaterThan(66);
+  expect(await paddingFollowsStickyRows(dialog), 'scroll padding follows the title').toBe(true);
+  const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
+  await expect(cancel).toBeFocused();
+  expect(await clearOfStickyRows(dialog, cancel), 'Cancel in view when the dialog opens').toBe(true);
+  const first = dialog.locator('[data-choice-prompt-action="answer-1"]');
+  await page.keyboard.press('Tab');
+  await expect(first).toBeFocused();
+  await settledScrollTop(dialog);
+  expect(await clearOfStickyRows(dialog, first), 'Tab: the first answer clear of the title').toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+});
