@@ -148,9 +148,9 @@ test('the Features list reads the selected types the displayed Result was drawn 
   state.featureCatalog.value = null;
 });
 
-// S6 (D-15-89): the catalog names its records by the mode of the drawing that
-// owns the displayed Result, which the Features list's owner passes; a state
-// with no generated mode still lists a Linear Result's records as "File N:".
+// S6 (D-15-89): the Features list names its records by the mode of the drawing
+// it lists for; a state with no generated mode still names a Linear Result's
+// records as the Linear panels do (OV-4400).
 test('the Features list names Linear records by the drawing it lists for, not by a generated mode', async () => {
   globalThis.window ??= { Vue: {
     ref: (value) => ({ value }), reactive: (value) => value,
@@ -161,12 +161,18 @@ test('the Features list names Linear records by the drawing it lists for, not by
   const generatedBefore = state.generatedDrawingId.value;
   state.activeDrawingId.value = state.drawingOf('linear').id;
   state.generatedDrawingId.value = state.activeDrawingId.value;
+  const cards = state.activeDrawing().linearSeqs;
+  const cardsBefore = [...cards];
+  cards.splice(0, cards.length, { uid: 'REC1', gb: { name: 'rec1.gb' }, definition: 'Phage T4' });
   state.featureCatalog.value = { schema: 5, items: [item(0, 'REC1', [['A', 'CDS']], ['A'])] };
+  state.featureRecordIds.value = ['REC1'];
   state.selectedResultIndex.value = 0;
   state.results.value = [{ name: 'result-0.svg', content: '<svg />' }];
   try {
-    assert.deepEqual(state.featureList.value.rows.map((row) => row.displayRecordId), ['File 1: REC1']);
+    assert.deepEqual(state.featureRecordLabels.value, ['Phage T4']);
   } finally {
+    cards.splice(0, cards.length, ...cardsBefore);
+    state.featureRecordIds.value = [];
     state.results.value = [];
     state.featureCatalog.value = null;
     state.generatedDrawingId.value = generatedBefore;

@@ -170,7 +170,9 @@ export { FEATURE_CATALOG_SCHEMA };
  * @typedef {object} FeatureCatalogFeatureState
  * @property {CatalogFeatureProjection[]} extractedFeatures
  * @property {CatalogFeatureProjection[]} biologicalFeatures
- * @property {string[]} featureRecordIds
+ * @property {string[]} featureRecordIds Each drawn record's ID, by drawn record index (`record_idx`).
+ * @property {string[]} featureRecordKeys The request record key each drawn record index draws: a record drawn in
+ *   windows under each of its units. The Features list names a Linear record by it (OV-4400).
  * @property {number} selectedFeatureRecordIdx
  * @property {CatalogOrthogroupRow[]} orthogroups
  * @property {CatalogOrthogroupRow[]} collinearGroups
@@ -215,9 +217,10 @@ export { FEATURE_CATALOG_SCHEMA };
 
 /**
  * The state one admission traversal builds up while it walks the catalog items.
- * @typedef {Omit<FeatureCatalogFeatureState, 'featureRecordIds' | 'selectedFeatureRecordIdx' | 'featureOrthogroupIndex'> & {
+ * @typedef {Omit<FeatureCatalogFeatureState, 'featureRecordIds' | 'featureRecordKeys' | 'selectedFeatureRecordIdx' | 'featureOrthogroupIndex'> & {
  *   mode: string,
  *   recordKeys: string[],
+ *   recordKeyOfUnit: Map<string, string>,
  *   recordIndexByKey: Map<string, number>,
  *   publicRecordIdByKey: Map<string, string>,
  *   orthogroupProjection: {
@@ -638,14 +641,18 @@ const catalogRecordUnits = (item, recordKeys) => {
 
 /**
  * The record index of each record a catalog item's rows name: the index of its first drawn unit in the item, as
- * Python writes its rows. A record drawn in windows enters the catalog's record index under that unit's index there.
+ * Python writes its rows. A record drawn in windows enters the catalog's record index under that unit's index there,
+ * and each of its units names it in `recordKeyOfUnit` (the record a drawn index draws, OV-4400).
  * @param {Map<string, number[]>} recordUnits `catalogRecordUnits`
  * @param {readonly string[]} recordKeys
- * @param {Pick<CatalogAdmissionContext, 'recordIndexByKey'>} context
+ * @param {Pick<CatalogAdmissionContext, 'recordIndexByKey' | 'recordKeyOfUnit'>} context
  * @returns {Map<string, number>}
  */
 const itemRecordIndexes = (recordUnits, recordKeys, context) => {
   const indexes = new Map([...recordUnits].map(([recordKey, units]) => [recordKey, units[0]]));
+  recordUnits.forEach((units, recordKey) => units.forEach((unit) => {
+    if (!context.recordKeyOfUnit.has(recordKeys[unit])) context.recordKeyOfUnit.set(recordKeys[unit], recordKey);
+  }));
   indexes.forEach((unitIndex, recordKey) => {
     if (!context.recordIndexByKey.has(recordKey)) {
       context.recordIndexByKey.set(recordKey, /** @type {number} */ (context.recordIndexByKey.get(recordKeys[unitIndex])));
@@ -671,16 +678,6 @@ const renderedRowUnit = (feature, recordUnits, recordKeys) => {
   if (!units) return null;
   if (recordKeys.includes(recordKey)) return named === undefined ? units[0] : null;
   return typeof named === 'number' && units.includes(named) ? named : null;
-};
-
-/**
- * @param {Pick<CatalogAdmissionContext, 'mode' | 'recordIndexByKey' | 'publicRecordIdByKey'>} context
- * @param {string} recordKey
- */
-const displayRecordId = (context, recordKey) => {
-  const recordIndex = context.recordIndexByKey.get(recordKey) ?? 0;
-  const recordId = context.publicRecordIdByKey.get(recordKey) || recordKey;
-  return context.mode === 'linear' ? `File ${recordIndex + 1}: ${recordId}` : recordId;
 };
 
 /**
@@ -752,11 +749,7 @@ function* validateAndProjectCatalogItem(item, result, resultIndex, context) {
     if (recordId && !context.publicRecordIdByKey.has(recordKey)) {
       context.publicRecordIdByKey.set(recordKey, recordId);
     }
-    const expanded = expandBiologicalFeature(
-      feature,
-      context.recordIndexByKey.get(recordKey) ?? 0,
-      recordKey
-    );
+    const expanded = expandBiologicalFeature(feature, context.recordIndexByKey.get(recordKey) ?? 0);
     context.orthogroupProjection.registerFeature(expanded);
     biologicalByKey.set(key, expanded);
     expandedBiological.push(expanded);
@@ -774,7 +767,6 @@ function* validateAndProjectCatalogItem(item, result, resultIndex, context) {
     }
   });
   expandedBiological.forEach((feature) => {
-    feature.displayRecordId = displayRecordId(context, text(feature.recordKey));
     // Record keys belong to the request's mode; per-feature edits name it (R2).
     feature.scope = context.mode;
   });
@@ -1062,6 +1054,7 @@ function* catalogAdmissionSteps(
   const context = {
     mode: normalizedMode,
     recordKeys: [],
+    recordKeyOfUnit: new Map(),
     recordIndexByKey: new Map(),
     publicRecordIdByKey: new Map(),
     extractedFeatures: [],
@@ -1097,15 +1090,15 @@ function* catalogAdmissionSteps(
   }
 
   context.scalarMetrics.recordCount = context.recordKeys.length;
-  const featureRecordIds = context.recordKeys.map((recordKey) => (
-    displayRecordId(context, recordKey)
-  ));
+  const featureRecordKeys = context.recordKeys.map((unitKey) => context.recordKeyOfUnit.get(unitKey) ?? unitKey);
+  const featureRecordIds = featureRecordKeys.map((recordKey) => context.publicRecordIdByKey.get(recordKey) || recordKey);
   const featureOrthogroupIndex = orthogroupProjection.index;
   const scalarMetrics = Object.freeze({ ...context.scalarMetrics });
   const featureState = {
     extractedFeatures: context.extractedFeatures,
     biologicalFeatures: context.biologicalFeatures,
     featureRecordIds,
+    featureRecordKeys,
     selectedFeatureRecordIdx: 0,
     orthogroups: context.orthogroups,
     collinearGroups: context.collinearGroups,
@@ -1334,14 +1327,9 @@ const restoreCompactBiologicalDefaults = (feature) => {
 /**
  * @param {CatalogBiologicalFeatureRow} feature
  * @param {number} recordIndex
- * @param {string} displayRecordId
  * @returns {CatalogFeatureProjection}
  */
-const expandBiologicalFeature = (
-  feature,
-  recordIndex,
-  displayRecordId
-) => {
+const expandBiologicalFeature = (feature, recordIndex) => {
   const recordKey = text(feature.recordKey);
   const biologicalFeatureId = text(feature.biologicalFeatureId);
   const stableId = text(feature.stableFeatureId) || biologicalFeatureId;
@@ -1364,7 +1352,6 @@ const expandBiologicalFeature = (
     svg_id: stableId,
     fileIdx: recordIndex,
     record_idx: recordIndex,
-    displayRecordId,
     selector: selectorForFeature(feature, stableId)
   });
   if (sourceFeatureIndex.value !== null) {
@@ -1512,7 +1499,8 @@ export const catalogNameIndex = (catalog) => {
 // rendered feature of each source identity the Result draws. `results` is the
 // Result list the admission matches by name (the state's by default). `mode`
 // is the mode of the drawing that owns the Result, given by the caller that
-// holds that drawing; it names the catalog's records ("File N:" in Linear).
+// holds that drawing; it scopes the catalog's rows to it. `recordKeys` is the
+// admission's `featureRecordKeys`: the record key of each drawn record index.
 /**
  * The state fields this module reads; the app state and a drawing satisfy it.
  * @typedef {object} CatalogStateView
@@ -1538,7 +1526,8 @@ export const resultCatalogFeatures = (state, mode, resultIndex = state?.selected
     return rendered ? {
       biological: admission.biologicalFeaturesByResult[index] || [],
       rendered,
-      renderedByIdentity: admission.renderedByIdentityByResult[index] || new Map()
+      renderedByIdentity: admission.renderedByIdentityByResult[index] || new Map(),
+      recordKeys: admission.featureRecordKeys
     } : null;
   } catch {
     return null;

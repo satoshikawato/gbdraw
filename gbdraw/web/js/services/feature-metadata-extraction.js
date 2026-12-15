@@ -466,8 +466,8 @@ export const extractFeatureMetadataForPreview = async ({
     let allFeatures = [];
     /** @type {NormalizedFeature[]} */
     let allBiologicalFeatures = [];
-    /** @type {{ label: string, fileIdx: number, recordIdx: number }[]} */
-    const allRecordLabels = [];
+    /** @type {{ recordId: string, fileIdx: number, recordIdx: number }[]} */
+    const drawnRecords = [];
     for (let i = 0; i < linearSeqs.length; i += 1) {
       const seq = linearSeqs[i] || {};
       const featData = await readFeatureExtractionDataImpl({
@@ -502,7 +502,6 @@ export const extractFeatureMetadataForPreview = async ({
         const enriched = enrichFeature(feature, i) || feature;
         return normalizeBiologicalFeature(enriched, {
           fileIdx: i,
-          displayRecordId: `File ${i + 1}: ${feature.record_id}`,
           id: `file${i}_${feature.id}`
         });
       };
@@ -513,16 +512,17 @@ export const extractFeatureMetadataForPreview = async ({
       allBiologicalFeatures = allBiologicalFeatures.concat(biologicalFeatures);
 
       (featData.record_ids || []).forEach((rid, ridx) => {
-        allRecordLabels.push({ label: `File ${i + 1}: ${rid}`, fileIdx: i, recordIdx: ridx });
+        drawnRecords.push({ recordId: String(rid ?? ''), fileIdx: i, recordIdx: ridx });
       });
     }
 
     return {
       extractedFeatures: allFeatures,
       biologicalFeatures: allBiologicalFeatures,
-      featureRecordIds: allRecordLabels.map((record) => record.label),
+      // Each drawn record's ID; the Features list names the records (`featureRecordLabels` in state.js).
+      featureRecordIds: drawnRecords.map((record) => record.recordId),
       /** @type {FeatureRecordInput[]} The drawn records in order. */
-      featureRecordInputs: allRecordLabels.map(({ fileIdx, recordIdx }) => ({ fileIdx, recordIdx })),
+      featureRecordInputs: drawnRecords.map(({ fileIdx, recordIdx }) => ({ fileIdx, recordIdx })),
       selectedFeatureRecordIdx: 0,
       errors
     };

@@ -160,7 +160,7 @@ export const normalizeFeatureSelectionId = (value) =>
 export const getFeatureSelectionScope = (feature) => [
   feature?.fileIdx ?? '',
   feature?.record_idx ?? '',
-  feature?.displayRecordId || feature?.record_id || ''
+  feature?.record_id || ''
 ].join('::');
 
 /** @param {Element | null | undefined} svg */

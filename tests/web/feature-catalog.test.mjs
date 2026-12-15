@@ -758,7 +758,7 @@ test('schema-3 compact defaults restore stable IDs and record indexes', () => {
   assert.equal(state.orthogroups[0].members[0].recordIndex, 0);
 });
 
-test('linear catalog state uses global record indexes and matching display labels', () => {
+test('linear catalog state uses global record indexes and lists each record by its ID and record key', () => {
   const multiRecordCatalog = structuredClone(catalog);
   multiRecordCatalog.items[0].recordKeys.push('record-instance-b');
   multiRecordCatalog.items[0].features.push({
@@ -785,25 +785,17 @@ test('linear catalog state uses global record indexes and matching display label
     { mode: 'linear' }
   );
 
-  assert.deepEqual(state.featureRecordIds, [
-    'File 1: duplicated-accession',
-    'File 2: second-accession'
-  ]);
+  // The Features list names the records (`featureRecordLabels` in state.js, OV-4400); the catalog gives their IDs
+  // and record keys by drawn record index, and no row carries a display name.
+  assert.deepEqual(state.featureRecordIds, ['duplicated-accession', 'second-accession']);
+  assert.deepEqual(state.featureRecordKeys, ['record-instance-a', 'record-instance-b']);
   assert.deepEqual(
     state.extractedFeatures.map((feature) => ({
       recordIdx: feature.record_idx,
       fileIdx: feature.fileIdx,
-      displayRecordId: feature.displayRecordId
+      named: 'displayRecordId' in feature
     })),
-    [{
-      recordIdx: 0,
-      fileIdx: 0,
-      displayRecordId: 'File 1: duplicated-accession'
-    }, {
-      recordIdx: 1,
-      fileIdx: 1,
-      displayRecordId: 'File 2: second-accession'
-    }]
+    [{ recordIdx: 0, fileIdx: 0, named: false }, { recordIdx: 1, fileIdx: 1, named: false }]
   );
 });
 
@@ -853,10 +845,7 @@ test('circular batch catalog state rebases item-local record indexes globally', 
     state.extractedFeatures.map((feature) => feature.record_idx),
     [0, 1]
   );
-  assert.deepEqual(
-    state.extractedFeatures.map((feature) => feature.displayRecordId),
-    ['duplicated-accession', 'second-accession']
-  );
+  assert.deepEqual(state.featureRecordKeys, ['record-instance-a', 'record-instance-b']);
 });
 
 test('one catalog admission produces identities, indexes, scalar footprint, and zero secondary traversal', () => {

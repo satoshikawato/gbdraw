@@ -94,6 +94,7 @@ const createFixture = () => {
     featureCatalog: ref(null),
     editableLabels: ref([]),
     featureList: ref({ rows: [kinase, phosphatase] }),
+    featureRecordLabels: ref([]),
     featureListState: (row) => ({ drawn: true, renderedId: row.svg_id }),
     orthogroups: ref([]),
     richFeaturePopup: ref(true),
