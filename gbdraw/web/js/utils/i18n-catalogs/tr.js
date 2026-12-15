@@ -463,7 +463,7 @@ export default Object.freeze({
   "Clear specific color rules": "Belirli renk kurallarını temizleme",
   "Clear {count} LOSAT result": "{count} LOSAT sonucunu temizle",
   "Clear {count} LOSAT results": "{count} LOSAT sonucunu temizle",
-  "Clearance between the reserved feature band and its adjacent outer track, in pixels (px optional; nonnegative). Leave blank for the automatic record-specific value.": "Ayrılmış özellik bandı ile bitişik dış iz arasındaki boşluk, piksel cinsinden (px isteğe bağlı; negatif olmayan). Kayda özgü otomatik değer için boş bırakın.",
+  "Clearance between the reserved feature band and its adjacent outer track, in pixels (px optional; nonnegative). Leave blank for the automatic spacing.": "Ayrılmış özellik bandı ile bitişik dış iz arasındaki boşluk, piksel cinsinden (px isteğe bağlı; negatif olmayan). Otomatik aralık için boş bırakın.",
   "Click to open its settings": "Ayarlarını açmak için tıklayın",
   "Clip": "Kes",
   "Clipboard unavailable. Select diagnostics and copy manually.": "Pano kullanılamıyor. Tanılama bilgilerini seçip elle kopyalayın.",

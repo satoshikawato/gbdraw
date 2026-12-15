@@ -463,7 +463,7 @@ export default Object.freeze({
   "Clear specific color rules": "Очистить индивидуальные правила цвета",
   "Clear {count} LOSAT result": "Очистить {count} результат LOSAT",
   "Clear {count} LOSAT results": {"one": "Очистить {count} результат LOSAT", "few": "Очистить {count} результата LOSAT", "many": "Очистить {count} результатов LOSAT", "other": "Очистить {count} результата LOSAT"},
-  "Clearance between the reserved feature band and its adjacent outer track, in pixels (px optional; nonnegative). Leave blank for the automatic record-specific value.": "Промежуток между зарезервированной полосой элементов и соседним внешним треком в пикселях (px, необязательно; неотрицательное). Оставьте пустым для автоматического значения, зависящего от записи.",
+  "Clearance between the reserved feature band and its adjacent outer track, in pixels (px optional; nonnegative). Leave blank for the automatic spacing.": "Промежуток между зарезервированной полосой элементов и соседним внешним треком в пикселях (px, необязательно; неотрицательное). Оставьте пустым для автоматического значения.",
   "Click to open its settings": "Нажмите, чтобы открыть настройки",
   "Clip": "Обрезать",
   "Clipboard unavailable. Select diagnostics and copy manually.": "Буфер обмена недоступен. Выделите диагностику и скопируйте ее вручную.",

@@ -463,7 +463,7 @@ export default Object.freeze({
   "Clear specific color rules": "Borrar reglas de color específicas",
   "Clear {count} LOSAT result": "Borrar {count} resultado de LOSAT",
   "Clear {count} LOSAT results": "Borrar {count} resultados de LOSAT",
-  "Clearance between the reserved feature band and its adjacent outer track, in pixels (px optional; nonnegative). Leave blank for the automatic record-specific value.": "Espacio libre entre la banda reservada de características y la pista exterior adyacente, en píxeles (px opcional; no negativo). Déjelo vacío para usar el valor automático de cada registro.",
+  "Clearance between the reserved feature band and its adjacent outer track, in pixels (px optional; nonnegative). Leave blank for the automatic spacing.": "Espacio libre entre la banda reservada de características y la pista exterior adyacente, en píxeles (px opcional; no negativo). Déjelo vacío para usar el espaciado automático.",
   "Click to open its settings": "Haga clic para abrir la configuración de este elemento",
   "Clip": "Truncar",
   "Clipboard unavailable. Select diagnostics and copy manually.": "El portapapeles no está disponible. Seleccione el diagnóstico y cópielo manualmente.",

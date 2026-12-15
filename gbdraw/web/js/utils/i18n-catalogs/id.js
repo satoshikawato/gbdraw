@@ -463,7 +463,7 @@ export default Object.freeze({
   "Clear specific color rules": "Hapus semua aturan warna spesifik",
   "Clear {count} LOSAT result": "Hapus {count} hasil LOSAT",
   "Clear {count} LOSAT results": "Hapus {count} hasil LOSAT",
-  "Clearance between the reserved feature band and its adjacent outer track, in pixels (px optional; nonnegative). Leave blank for the automatic record-specific value.": "Jarak antara pita fitur yang dicadangkan dan track luar di sebelahnya, dalam piksel (px opsional; nonnegatif). Kosongkan untuk nilai otomatis per record.",
+  "Clearance between the reserved feature band and its adjacent outer track, in pixels (px optional; nonnegative). Leave blank for the automatic spacing.": "Jarak antara pita fitur yang dicadangkan dan track luar di sebelahnya, dalam piksel (px opsional; nonnegatif). Kosongkan untuk jarak otomatis.",
   "Click to open its settings": "Klik untuk membuka pengaturannya",
   "Clip": "Potong",
   "Clipboard unavailable. Select diagnostics and copy manually.": "Papan klip tidak tersedia. Pilih diagnostik dan salin secara manual.",

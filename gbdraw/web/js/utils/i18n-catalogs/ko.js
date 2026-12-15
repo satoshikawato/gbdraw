@@ -463,7 +463,7 @@ export default Object.freeze({
   "Clear specific color rules": "개별 색 규칙 지우기",
   "Clear {count} LOSAT result": "LOSAT 결과 {count}건 지우기",
   "Clear {count} LOSAT results": "LOSAT 결과 {count}건 지우기",
-  "Clearance between the reserved feature band and its adjacent outer track, in pixels (px optional; nonnegative). Leave blank for the automatic record-specific value.": "확보된 feature 밴드와 그 바깥쪽에 인접한 트랙 사이의 간격으로, 단위는 픽셀입니다(px 생략 가능, 0 이상). 비워 두면 레코드별 값으로 자동 설정됩니다.",
+  "Clearance between the reserved feature band and its adjacent outer track, in pixels (px optional; nonnegative). Leave blank for the automatic spacing.": "확보된 feature 밴드와 그 바깥쪽에 인접한 트랙 사이의 간격으로, 단위는 픽셀입니다(px 생략 가능, 0 이상). 비워 두면 간격이 자동으로 설정됩니다.",
   "Click to open its settings": "설정을 열려면 클릭하십시오",
   "Clip": "클립",
   "Clipboard unavailable. Select diagnostics and copy manually.": "클립보드를 사용할 수 없습니다. 진단 정보를 선택하여 직접 복사하십시오.",

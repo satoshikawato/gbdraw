@@ -463,7 +463,7 @@ export default Object.freeze({
   "Clear specific color rules": "Xoá các quy tắc màu riêng",
   "Clear {count} LOSAT result": "Xoá {count} kết quả LOSAT",
   "Clear {count} LOSAT results": "Xoá {count} kết quả LOSAT",
-  "Clearance between the reserved feature band and its adjacent outer track, in pixels (px optional; nonnegative). Leave blank for the automatic record-specific value.": "Khoảng cách giữa dải feature dành riêng và track bên ngoài liền kề, tính bằng pixel (px không bắt buộc; không âm). Để trống để dùng giá trị tự động theo từng bản ghi.",
+  "Clearance between the reserved feature band and its adjacent outer track, in pixels (px optional; nonnegative). Leave blank for the automatic spacing.": "Khoảng cách giữa dải feature dành riêng và track bên ngoài liền kề, tính bằng pixel (px không bắt buộc; không âm). Để trống để dùng khoảng cách tự động.",
   "Click to open its settings": "Nhấp để mở cài đặt của mục này",
   "Clip": "Cắt phần tràn",
   "Clipboard unavailable. Select diagnostics and copy manually.": "Bảng nhớ tạm không khả dụng. Chọn thông tin chẩn đoán và sao chép thủ công.",
