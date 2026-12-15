@@ -561,8 +561,8 @@ test('summary shows Sequence, Line, Track row, Depth series, band and setting lo
   for (const [source, pattern] of [
     [diagnosticError('INPUT_REQUIRED', { inputOrdinal: 2 }), /^Supply GenBank input or matching GFF3 and FASTA inputs\. Sequence 2\.$/],
     [diagnosticError('COMPARISON_INPUT', { inputOrdinal: 1, reason: 'REQUIRED' }), / Comparison sequence 1\. Supply the required value\.$/],
-    [diagnosticError('DECORATION_CONTINUITY', { inputOrdinal: 3, field: 'scale', reason: 'DECORATION_TARGET' }), / Result 3\. Field: scale\./],
-    [diagnosticError('TABLE_INVALID', { row: 3, field: 'color', reason: 'COLOR' }), /^The table is invalid\. Line 3\. Field: color\. Use none/],
+    [diagnosticError('DECORATION_CONTINUITY', { inputOrdinal: 3, field: 'scale', reason: 'DECORATION_TARGET' }), / Result 3\. Field: Show Coordinate Scale\./],
+    [diagnosticError('TABLE_INVALID', { row: 3, field: 'color', reason: 'COLOR' }), /^The table is invalid\. Line 3\. Field: Color\. Use none/],
     [{ code: 'COMPARISON_INPUT', context: { reason: 'NONNEGATIVE_INTEGER', row: 4, column: 7 } }, / Line 4\. Column 7\. Use an integer of zero or greater\.$/],
     [{ code: 'TRACK_LAYOUT', context: { reason: 'CANNOT_FIT', slotIndex: 1, innerPx: 181, outerPx: 209 } },
       /^A circular track does not fit\. Track row 2\. Move the track.*the other side of the Axis\. Available band: 181–209 px\.$/],
@@ -950,7 +950,7 @@ const producerSummary = (code, context = {}) => normalizeUserFacingError({ code,
 
 test('a region wholly beyond the record keeps the region correction (CI-01)', () => {
   assert.equal(producerSummary('REGION_INVALID', { field: 'region', reason: 'RECORD_BOUNDS' }),
-    'The region is invalid. Field: region. Keep the region within the record length.');
+    'The region is invalid. Field: Region. Keep the region within the record length.');
 });
 
 test('a BLAST table error names its locator and correction, not the sequence-file sentence (CI-04)', () => {
@@ -1105,7 +1105,7 @@ test('a field a user can type or choose is named by its control label', () => {
   for (const [field, label] of [
     ['collinear_merge_orientation', 'Merge orientation'], ['collinear_unit_mode', 'Unit mode'], ['collinear_anchor_mode', 'Anchor mode'],
     ['collinear_search_scope', 'Search between'], ['collinear_color_mode', 'Color mode'], ['overflow', 'Overflow behavior'],
-    ['layer', 'Annotation layer'], ['set_id', 'Annotation set'], ['anchor_slot', 'Enabled drawable anchor'], ['to_slot', 'Extend to'],
+    ['layer', 'Annotations'], ['set_id', 'Annotation set'], ['anchor_slot', 'Enabled drawable anchor'], ['to_slot', 'Extend to'],
     ['renderer', 'Renderer'], ['side', 'Track placement'], ['spacing', 'Spacing'], ['depth_min', 'Depth Min'], ['depth_max', 'Depth Max'],
     ['min_depth', 'Depth Min'], ['max_depth', 'Depth Max'], ['conservation_ring_gap', 'Ring Gap'],
     ['multi_record_min_radius_ratio', 'Min Radius Ratio'], ['multi_record_column_gap_ratio', 'Column Gap Ratio'],

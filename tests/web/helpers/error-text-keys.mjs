@@ -29,6 +29,10 @@ export const errorVocabulary = {
   labelledFields: [...Object.keys(FIELD_LABELS).filter((key) => !key.includes('.')), ...Object.keys(FIELD_SETTINGS)],
   ownLabelledFields: Object.keys(FIELD_LABELS).filter((key) => !key.includes('.')),
   fieldSettings: Object.entries(FIELD_SETTINGS),
+  // Every field an error context keeps, and those it shows by no name (UNNAMED_FIELDS) or as written (KEPT_FIELDS).
+  fields: [...FIELDS],
+  unnamedFields: typeof UNNAMED_FIELDS === 'undefined' ? [] : [...UNNAMED_FIELDS],
+  keptFields: typeof KEPT_FIELDS === 'undefined' ? [] : [...KEPT_FIELDS],
   sessionTables: Object.keys(SESSION_TABLE_LABELS), switchedTracks: Object.keys(SWITCHED_TRACKS),
   operations: Object.keys(OPERATION_TITLES), recoveries: Object.keys(RECOVERY_GUIDANCE),
   definedOperations: Object.keys(OPERATION_DEFINITIONS)
@@ -45,7 +49,8 @@ export const errorTextKeyTables = async () => (await probe()).errorTextKeyTables
 /**
  * The codes, reasons, labelled fields (`ownLabelledFields` with a name of
  * their own, `fieldSettings` the [field, setting key] pairs of those named by
- * the setting they name), Session tables, switched tracks,
+ * the setting they name), every field an error context keeps (`fields`), those shown by no name
+ * (`unnamedFields`) or as written (`keptFields`), Session tables, switched tracks,
  * operations, recoveries and operations with their own code sentences
  * (`definedOperations`) the wording owner words.
  * @returns {Promise<Record<string, string[]>>}

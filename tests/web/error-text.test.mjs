@@ -91,9 +91,9 @@ test('a locale translates each part and the labels inside it; values stay as wri
       + ' Use a finite value greater than zero.', 'the summary stays English in every locale');
     assert.equal(errorText(model.summaryParts), '«An input value is invalid.»«Line 3.»«Setting: objects.scale.interval.»'
       + '«Field: «Window».»«Use a finite value greater than zero.»', 'Japanese puts no space between the parts');
-    const unlabelled = normalizeUserFacingError({ code: 'INPUT_INVALID', context: { field: 'record_selector' } });
-    assert.equal(errorText(unlabelled.summaryParts), '«An input value is invalid.»«Field: record_selector.»',
-      'a field without a label is an identifier');
+    const kept = normalizeUserFacingError({ code: 'INPUT_INVALID', context: { field: 'gapAfter' } });
+    assert.equal(errorText(kept.summaryParts), '«An input value is invalid.»«Field: gapAfter.»',
+      'an obsolete key of the user\'s file stays as written');
     const room = normalizeUserFacingError({ code: 'TRACK_LAYOUT',
       context: { reason: 'CANNOT_FIT', keptInsidePx: 34, keptInsideTracks: 'gc_content,gc_skew', slotTrack: 'ticks',
         labelFitCounts: 'Overlapping label pairs: 2.' } });
@@ -127,7 +127,7 @@ test('a locale translates each part and the labels inside it; values stay as wri
     assert.equal(errorText(live.noteParts), '«Live edit failed: direct edits already applied are kept; geometry may still need updating.»'
       + '«The diagram runtime could not start. Save a Session and reload before retrying.»«Retry the live edit or use Generate.»');
     await setUiLocale('zh-Hans', async () => ({ default: catalog }));
-    assert.equal(errorText(unlabelled.summaryParts), '«An input value is invalid.»«Field: record_selector.»', 'so does Chinese');
+    assert.equal(errorText(kept.summaryParts), '«An input value is invalid.»«Field: gapAfter.»', 'so does Chinese');
     assert.equal(tm(operationErrorTitle('generate')), '«Generation Error»');
     assert.equal(tm(generationRecoveryGuidance('preserved')), '«Showing the last successful Result; your changes were not applied.»');
   } finally {

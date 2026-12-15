@@ -39,7 +39,7 @@ font_size plot_title_font_size height large_tick_interval small_tick_interval ti
 qualifier value record_id label_text config configOverrides records anchors schema
 recordKey groupId direction sourceStrand role blast files input comparison
 protein_blastp_max_hits orthogroup_member_max_hits bitscore evalue identity
-losatp_max_hits losatp_max_target_seqs losatp_member_max_hits losatp_mode losatn_task record_gencodes
+losatp_max_hits losatp_max_target_seqs losatp_member_max_hits losatp_mode losatn_task record_gencodes reference_gencode query_fasta
 losat losat_search program pairs source losat_gencode comparison_sequence comparison_sequence_source comparison_fasta
 conservation_blast_files conservation_dataframes conservation_reference conservation_sequence_files
 conservation_labels conservation_colors conservation_losat_gencodes conservation_search_results
@@ -135,9 +135,9 @@ _CONSTRAINTS = {
 _EXACT = {
     "A record input source resolved to no records.": ("NO_RECORDS", {}),
     "A request requires at least one RecordInput.": ("INPUT_REQUIRED", {}),
-    "DepthTrackInput.source must include at least one source.": ("DEPTH_INVALID", {"field": "source", "reason": "REQUIRED"}),
-    "DepthTrackInput.source must include at least one non-None source.": ("DEPTH_INVALID", {"field": "source", "reason": "REQUIRED"}),
-    "DepthTrackInput.source path must not be empty.": ("DEPTH_INVALID", {"field": "source", "reason": "REQUIRED"}),
+    "DepthTrackInput.source must include at least one source.": ("DEPTH_INVALID", {"field": "depth", "reason": "REQUIRED"}),
+    "DepthTrackInput.source must include at least one non-None source.": ("DEPTH_INVALID", {"field": "depth", "reason": "REQUIRED"}),
+    "DepthTrackInput.source path must not be empty.": ("DEPTH_INVALID", {"field": "depth", "reason": "REQUIRED"}),
     "No records found": ("NO_RECORDS", {}),
     "A resolved record collection cannot be empty.": ("NO_RECORDS", {}),
     "Specify either GenBank paths, or FASTA paths with or without GFF3 paths.": ("INPUT_REQUIRED", {}),

@@ -9,3 +9,9 @@
 - Changed: error messages name three settings as the Settings panel shows
   them: **Minimum Identity** (was "Identity"), **Minimum Length** (was
   "Alignment length"), and **LOSATN task** (was `losatn_task`).
+- Fixed: Web error messages no longer show an internal key such as
+  `losatp_mode`, `start`, or `legend` where they name what to change.
+  Each such part names the control or panel as the page shows it
+  (**LOSATP mode**, **Start**, **Legend**, **Reference gencode**,
+  **Query FASTA**, **Normalize Record Lengths**, ...); a part about a value
+  that nothing on the page sets is left out.
