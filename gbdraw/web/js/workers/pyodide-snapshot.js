@@ -628,18 +628,28 @@ export const pyodideSnapshotKeyOf = async ({ sidecar, helperFile, where }) => {
 
 /**
  * The key of the snapshot this Worker restores or makes (pyodideSnapshotKeyOf):
- * from the gbdraw wheel's sidecar, revalidated since its name stays the same
- * within a version, and the helper source. It throws when either is missing.
+ * from the gbdraw wheel's sidecar and the helper source. The sidecar is
+ * requested as the gbdraw wheel is, with its `?v=` token and the same HTTP
+ * caching, so the key describes the wheel this Worker installs, and the
+ * page's boot file prefetch (services/pyodide-assets.js) serves it from the
+ * HTTP cache. It throws when either file is missing.
  * @param {string} runtimeInputsUrl
  * @returns {Promise<string>}
  */
 export const expectedPyodideSnapshotKey = async (runtimeInputsUrl) => {
   const [sidecar, helperFile] = await Promise.all([
-    fetchBytes(runtimeInputsUrl, { cache: 'no-cache' }),
+    fetchBytes(runtimeInputsUrl),
     fetchBytes(PYTHON_HELPER_FILE.href)
   ]);
   return pyodideSnapshotKeyOf({ sidecar, helperFile, where: runtimeInputsUrl });
 };
+
+/**
+ * Why a snapshot whose key is not this Worker's is refused: its recipe
+ * (PYODIDE_SNAPSHOT_FORMAT), runtime inputs (the sidecar's digest), engine
+ * (snapshotEngine) or helper source differs (pyodideSnapshotKey).
+ */
+export const PYODIDE_SNAPSHOT_KEY_MISMATCH = 'Pyodide snapshot was made from another recipe, runtime, engine or helper source';
 
 /**
  * One snapshot, from either source or from capturePyodideSnapshot.
@@ -656,9 +666,7 @@ export const expectedPyodideSnapshotKey = async (runtimeInputsUrl) => {
  * @param {string} key
  */
 const checkSnapshotState = (state, key) => {
-  if (state.key !== key) {
-    throw snapshotFailure('Pyodide snapshot was made from another recipe, runtime, engine or helper source');
-  }
+  if (state.key !== key) throw snapshotFailure(PYODIDE_SNAPSHOT_KEY_MISMATCH);
   assertRestorable(state);
 };
 

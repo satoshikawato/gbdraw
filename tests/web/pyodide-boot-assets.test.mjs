@@ -40,19 +40,24 @@ const prefetchWith = async ({ saveData = false, respond = () => new Response('by
   return requests;
 };
 
-test('the boot files are the Worker manifest URLs plus the Pyodide runtime files and distribution wheels', async () => {
+// The page prefetches what the Worker's boot requests: every file the manifest
+// names (all but the Pyodide folder and the snapshot source) is a boot file, so
+// a file added to the manifest is prefetched too.
+test('the boot files are every file of the Worker manifest plus the Pyodide runtime files and distribution wheels', async () => {
   const { buildPyodideAssetManifest, resolvePyodideBootAssetUrls } = await freshAssets();
-  const manifest = buildPyodideAssetManifest(BASE);
-  const index = new URL(PYODIDE_INDEX_URL, BASE).toString();
-  assert.deepEqual(resolvePyodideBootAssetUrls(BASE), [
-    manifest.pyodideModuleUrl,
-    ...PYODIDE_RUNTIME_FILES.map((file) => `${index}${file}`),
-    ...PYODIDE_RUNTIME_WHEELS.map((path) => new URL(path, BASE).toString()),
-    ...manifest.localWheelUrls,
-    manifest.gbdrawWheelUrl
-  ]);
-  assert.equal(manifest.localWheelUrls.length, PYODIDE_LOCAL_WHEELS.length);
-  assert.match(manifest.gbdrawWheelUrl, new RegExp(`/${GBDRAW_WHEEL_NAME.replaceAll('.', '\\.')}(\\?|$)`));
+  const { pyodideIndexUrl, pyodideSnapshotSource, ...files } = buildPyodideAssetManifest(BASE);
+  const manifestFiles = Object.values(files).flat();
+  const bootFiles = resolvePyodideBootAssetUrls(BASE);
+  assert.equal(new Set(bootFiles).size, bootFiles.length);
+  assert.deepEqual(new Set(bootFiles), new Set([
+    ...manifestFiles,
+    ...PYODIDE_RUNTIME_FILES.map((file) => new URL(file, pyodideIndexUrl).toString()),
+    ...PYODIDE_RUNTIME_WHEELS.map((path) => new URL(path, BASE).toString())
+  ]));
+  assert.equal(pyodideIndexUrl, new URL(PYODIDE_INDEX_URL, BASE).toString());
+  assert.equal(pyodideSnapshotSource.kind, 'kept');
+  assert.equal(files.localWheelUrls.length, PYODIDE_LOCAL_WHEELS.length);
+  assert.match(files.gbdrawWheelUrl, new RegExp(`/${GBDRAW_WHEEL_NAME.replaceAll('.', '\\.')}(\\?|$)`));
 });
 
 // The Worker's snapshot inputs (workers/pyodide-snapshot.js): the gbdraw wheel's
