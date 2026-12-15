@@ -3080,12 +3080,10 @@ test('a failed match shows the Rule error without the question; Retry asks then,
   assert.equal(await u.s.actions.retrySpecificRuleFailure(), true);
   assert.deepEqual([u.asked.length, u.table(), u.steps()], [1, [...OWN_ROWS, 'gene ^z$'], [1, 'Add specific color rule']]);
 }));
-test('no question while a match is declined, while no Result is shown, or for a batch of Results (OV-4245)', () => withDocument(async () => {
-  const declined = unseenAdd();
-  declined.s.state.extractedFeatures.value.push({ type: 'CDS', svg_id: 'c', record_key: 'record-1', biological_feature_id: 'c',
-    qualifiers: { gene: ['c'] }, drawnSelector: null, selector: { hash: 'not-c' } });
-  assert.equal(await declined.add('^1..9$', 'location'), true);
-  assert.deepEqual([declined.asked, declined.table().at(-1)], [[], 'location ^1..9$']);
+// A match Python declines is unknown (`unseenRule` answers null: rule-matching-identity.test.mjs, feature-color-rule-hash.test.mjs);
+// Python reads every row of the request, a `location` rule over an undrawn feature included, so only a Result without
+// rows declines.
+test('no question while no Result is shown, or for a batch of Results (OV-4245)', () => withDocument(async () => {
   for (const results of [[], [{ name: 'one', content: 'a' }, { name: 'two', content: 'b' }]]) {
     const u = unseenAdd();
     u.s.state.results.value = results;
@@ -3266,9 +3264,9 @@ test('an import into a table whose matches are not prepared shows the notice fro
   assert.equal(await u.s.actions.importSpecificRules(BULK_TSV), 3);
   assert.deepEqual([u.shown().map(([text]) => text), u.sent.length], [['2 new color rules color no drawn feature:'], 1]);
 }));
-// The rerender after a write replaces the feature objects, so the shown rows' matches are unknown on them. A preset
-// replaces every row, so its own request also matches the shown rows Python has accepted (not as rows of the preset):
-// it shows its notice from that one request. A shown row Python never accepted (a Session-loaded pattern) is not sent:
+// The rerender after a write replaces the feature objects, but the shown rows' matches belong to the request they are
+// rows of, so they stay known: a preset shows its notice with no request of its own (a preset's own request also
+// matches the shown rows Python has accepted, as `alsoMatch`, when they are unknown). A shown row Python never accepted (a Session-loaded pattern) is not sent:
 // the preset that replaces it is written, and with the drawn features unknown it shows nothing (OV-4249).
 test('a preset after the rerender of an import shows its notice from its own request; a row never accepted is not sent (OV-4245, OV-4249)', () => withDocument(async () => {
   const PRESET = 'CDS\tgene\t^z$\t#123456\tTypo\n';
@@ -3283,7 +3281,7 @@ test('a preset after the rerender of an import shows its notice from its own req
   const before = u.sent.length;
   await withPreset(u.s, PRESET);
   assert.deepEqual([u.shown().at(-1), u.table(), u.sent.length - before],
-    [['1 new color rule colors no drawn feature:', ['The rule "Typo": No drawn feature matches it.'], 'warning'], ['gene ^z$'], 1]);
+    [['1 new color rule colors no drawn feature:', ['The rule "Typo": No drawn feature matches it.'], 'warning'], ['gene ^z$'], 0]);
   const loaded = await rerendered();
   loaded.s.state.manualSpecificRules.push({ feat: 'CDS', qual: 'gene', val: '(', color: '#123456', cap: 'Broken' });
   const notices = loaded.notices.length;

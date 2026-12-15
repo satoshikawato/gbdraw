@@ -284,7 +284,7 @@ export const ruleTargets = ({ extractedFeatures, biologicalFeatures }) => [...ne
 
 // Whether Python has accepted a rule's key (`validated`): a key's syntax is a fact of its content.
 /** @param {ReadonlySet<string>} validated */
-const acceptedIn = (validated) => (/** @type {ColorRule | Partial<SpecificColorRule>} */ rule) => validated.has(ruleKey(rule));
+const acceptedIn = (validated) => (/** @type {Partial<SpecificColorRule>} */ rule) => validated.has(ruleKey(rule));
 
 /**
  * The rule preparation: every owner that reads rule matches runs through it

@@ -23,7 +23,7 @@ test('the color rule hash drops record and instance suffixes (PD-OI-069)', () =>
 // is another rule.
 test('unseenRule names what keeps a color rule from coloring any drawn feature (OV-4245)', async () => {
   const { ruleKey, unseenRule } = await import('../../gbdraw/web/js/services/rule-matchers.js');
-  const { recordColorMatches, recordDeclinedColorRules } = await import('./helpers/rule-matches.mjs');
+  const { recordColorMatches, recordDeclinedColorRules, requestWithoutResources } = await import('./helpers/rule-matches.mjs');
   const feature = (id) => ({ type: 'CDS', svg_id: id, record_key: 'record-1', biological_feature_id: id });
   const [a, b, c] = ['a', 'b', 'c'].map(feature);
   const own = { feat: 'CDS', qual: 'hash', val: '^a@record-1$', color: '#ff0000', cap: '' };
@@ -39,14 +39,14 @@ test('unseenRule names what keeps a color rule from coloring any drawn feature (
     [c, []]
   ]);
   const keys = [own, ownAgain, stable, earlier, rule, none].map(ruleKey);
-  const request = {};
+  const request = requestWithoutResources();
   recordColorMatches(request, [a, b], keys, (index) => {
     const matched = matches.get([a, b][index]);
     return { matched: matched.map(([row]) => keys.indexOf(ruleKey(row))), priorities: matched.map(([, rank]) => rank) };
   });
   // `c` is a row of a request that declined the rules: its matches are settled as unknown.
   const unknown = feature('unread');
-  recordDeclinedColorRules({}, [c], keys);
+  recordDeclinedColorRules(requestWithoutResources(), [c], keys);
   const after = (rules, row = rules.at(-1)) => ({ rules, rule: row });
   assert.deepEqual(unseenRule(after([own, ownAgain, rule]), null, [a]),
     { ownColored: 1, ownColorRows: [own, ownAgain], otherRules: [], noMatch: false });
