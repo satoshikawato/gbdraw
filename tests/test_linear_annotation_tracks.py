@@ -2240,6 +2240,13 @@ _REGION_CASES = {
                             (3000, 3300, "photosystem II protein D1", 1)),
                            ((2050, 2070, "A long region label here0", {"label_offset": 0}),
                             (1790, 1810, "A long region label here1", {"label_offset": 12})), 10.0),
+    # Three region labels around 720-970: the last moves up past the second (backed) and comes to rest within the label
+    # spacing of the first, whose request draws it backed in the next figure.
+    "past_from_own_x": (((525, 540, "cytochrome b 0", 1), (675, 690, "tRNA-Pro with a long product name 1", 1),
+                         (850, 865, "tRNA-Ser long name 2", 1), (900, 915, "tRNA-Pro with a long product name 3", 1),
+                         (1775, 1790, "tRNA-Pro with a long product name 4", 1), (3000, 3300, "photosystem II protein D1", 1)),
+                        ((720, 740, "Ra label0", {"label_offset": 24}), (900, 920, "Ra label1", {"label_offset": 12}),
+                         (950, 970, "A long region label here2", {"label_offset": 12})), 10.0),
     # Five region labels around 1290-1710; at no label spacing a move past others is requested where its backing fails.
     "past_unbacked_at_no_spacing": (((1450, 1465, "cytochrome b 0", 1), (1600, 1615, "NADH dehydrogenase subunit 4L 1", 1),
                                      (1725, 1740, "tRNA-Leu with a long product name 2", 1),
@@ -3019,6 +3026,20 @@ def test_a_region_label_on_leader_lines_is_backed_where_its_backing_meets_only_a
     assert upper[1] > lower[0]
     assert upper[1] <= _text_ink_box(lower_text, parents)[1]
     assert _text_ink_box(upper_text, parents)[3] <= lower[0]
+
+
+def test_a_move_past_region_labels_places_the_label_along_its_span_from_its_own_x() -> None:
+    """A region label moved past other region labels is placed along its span from its own x, as the next figure
+    places it there, so the place the request is measured at is the place drawn. Here "A long region label here2"
+    moves up past "Ra label1"; along its span every x comes within the label spacing of the backing "Ra label0" has
+    in the next figure, and of those the one nearest its own x puts its letters on that backing: the move passes
+    "Ra label0" too, and the figure keeps that try with no overlap. Placed from the x it had before the move, the
+    request rested beside that backing, the next figure placed the label on it, and three overlaps were drawn."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    drawing, messages = _region_case("past_from_own_x", style=RegionAnnotationStyle())
+    assert messages == [] and label_fit_report(drawing) is None
 
 
 def test_a_refused_figure_leaves_out_the_request_of_a_region_label_met_that_moved_only_feature_labels() -> None:
