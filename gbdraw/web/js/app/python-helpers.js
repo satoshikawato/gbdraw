@@ -52,6 +52,7 @@ from gbdraw.web_support.label_fit import (
 from gbdraw.web_support.export_fonts import pdf_fonts_json, svg_font_embedding_json
 from gbdraw.web_support.export_limit import check_web_export_limit_json
 from gbdraw.web_support.worker_cancel import WorkerCancelRequest
+from gbdraw.web_support.worker_heap import WorkerHeap
 
 _WEB_LOSATP_CACHE_LIMIT = 64
 
@@ -62,7 +63,7 @@ def _start_web_worker_state():
     calls it again, so no two Workers share the state the snapshot froze
     (OV-1000)."""
     global _WEB_LOSATP_HIT_TABLES, _WEB_LOSATP_CONVERTED_PAYLOAD_CACHE, _WEB_LOSATP_CACHE_ORDER
-    global _WEB_PREPARED_INPUT_CACHE, _WEB_LABEL_FIT_SEARCHES, _WEB_CANCEL
+    global _WEB_PREPARED_INPUT_CACHE, _WEB_LABEL_FIT_SEARCHES, _WEB_CANCEL, _WEB_HEAP
     import random
     import signal
     import sys
@@ -80,10 +81,16 @@ def _start_web_worker_state():
     # The last figure of each mode drawn with crossing label leaders, for the
     # rows the label fit dialog computes later (OD-F14).
     _WEB_LABEL_FIT_SEARCHES = LabelFitRowSearches()
+    # The garbage collection the Worker runs after each reply (worker_heap.py).
+    _WEB_HEAP = WorkerHeap()
 
 def clear_web_cancel():
     """The Worker's drain step after a Cancel: later requests run again."""
     _WEB_CANCEL.clear()
+
+def settle_web_worker_heap():
+    """The Worker's step after each reply: collect what the request left, freeze the rest."""
+    _WEB_HEAP.settle()
 
 def _web_losatp_cache_by_name(name):
     if name == "converted":
@@ -1814,6 +1821,8 @@ _WEB_JSON_HELPERS = {
     "evaluate_rules_json": (evaluate_rules_json, "evaluateRules"),
     # The drain after a Cancel: part of the Generate it stopped.
     "clear_web_cancel": (clear_web_cancel, "generate"),
+    # The heap settle after each reply (worker_heap.py); the vocabulary has no operation of its own for it.
+    "settle_web_worker_heap": (settle_web_worker_heap, "generate"),
     # Its errors are rule errors: the error vocabulary has no operation of its own for it.
     "synthesize_color_rules_json": (synthesize_color_rules_json, "evaluateRules"),
     "synthesis_qualifiers_json": (synthesis_qualifiers_json, "evaluateRules"),
