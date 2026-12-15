@@ -653,14 +653,11 @@ class _Repair:
 
             def hits(
                 turn: float,
-                following: int = following,
                 previous_box: Aabb | None = previous_box,
                 fit_bounds_at: Callable[[float, float], tuple[float, float, float, float]] = fit_bounds_at,
                 radius: float = radius,
                 angle: float = angle,
             ) -> bool:
-                if not turn:
-                    return aabbs_touch(self.geometry[following].box, previous_box)
                 return aabbs_touch(finite_aabb(*fit_bounds_at(*circle_point(radius, angle + turn))), previous_box)
 
             low, high = 0.0, delta
