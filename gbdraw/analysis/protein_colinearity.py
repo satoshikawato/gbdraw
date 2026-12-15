@@ -161,11 +161,9 @@ LOSATP_METADATA_COLUMNS = (
 LOSATP_COMPARISON_COLUMNS = tuple(COMPARISON_COLUMNS) + LOSATP_METADATA_COLUMNS
 # A search that keeps every HSP writes each HSP's BTOP; its table "holds alignments" (:func:`_holds_alignments`).
 _BTOP_COLUMN = LOSAT_OUTFMT_EXTRA_COLUMNS["6 std btop"][0]
-# The identity of an HSP's rows within their protein pair: the HSP's place in LOSAT output order, numbered by the
-# reader, and the band's place in alignment order among the HSP's rows (both 1-based).
+# An HSP's place in LOSAT output order within its protein pair (from 1), numbered by the reader of a table that holds
+# alignments: the order of a kept pair's HSPs and the HSP an alignment error names.
 HSP_ORDINAL_COLUMN = "hsp_ordinal"
-BAND_ORDINAL_COLUMN = "band_ordinal"
-LOSATP_HSP_IDENTITY_COLUMNS = (HSP_ORDINAL_COLUMN, BAND_ORDINAL_COLUMN)
 PROTEIN_BLASTP_MODES = ("none", "pairwise", "orthogroup", "collinear")
 ProteinBlastpMode = Literal["none", "pairwise", "orthogroup", "collinear"]
 ORTHOGROUP_INFERENCE_VERSION = "anchor_core_v1"
@@ -6618,14 +6616,14 @@ def _link_rows(
     row: dict[str, object], query: CdsProtein, subject: CdsProtein, hsp: _KeptHsp | None, logged: set[str]
 ) -> list[dict[str, object]]:
     """``row`` placed on the records: over both whole CDSs for a hit without an alignment, else one row per band of
-    the HSP inside the shown source, each with the HSP's values and its ordinals (``LOSATP_HSP_IDENTITY_COLUMNS``)
-    and its ends moved from the source onto each record by the record's coordinate map (:attr:`CdsProtein.frame`)."""
+    the HSP inside the shown source, each with the HSP's values and its ends moved from the source onto each record
+    by the record's coordinate map (:attr:`CdsProtein.frame`)."""
 
     if hsp is None:
         return _whole_cds_rows(row, query, subject)
     bands = _hsp_bands_or_whole(query, subject, hsp, logged)
     on_query, on_subject = query.frame.local_base, subject.frame.local_base
-    pieces = _whole_cds_rows(row, query, subject) if bands is None else [
+    return _whole_cds_rows(row, query, subject) if bands is None else [
         {
             **row,
             "qstart": on_query(band.qstart),
@@ -6634,10 +6632,6 @@ def _link_rows(
             "send": on_subject(band.send),
         }
         for band in bands
-    ]
-    return [
-        {**piece, HSP_ORDINAL_COLUMN: hsp.ordinal, BAND_ORDINAL_COLUMN: band_ordinal}
-        for band_ordinal, piece in enumerate(pieces, start=1)
     ]
 
 
@@ -6760,9 +6754,8 @@ def convert_pair_protein_hits_to_genomic_links(
     converting several tables writes each line once."""
 
     holds_alignments = _holds_alignments(hits)
-    columns = LOSATP_COMPARISON_COLUMNS + (LOSATP_HSP_IDENTITY_COLUMNS if holds_alignments else ())
     if hits.empty:
-        return pd.DataFrame(columns=columns)
+        return pd.DataFrame(columns=LOSATP_COMPARISON_COLUMNS)
 
     logged = set() if logged_whole_cds is None else logged_whole_cds
     # Build each touched group once, preserving lazy handling of unused groups.
@@ -6886,7 +6879,7 @@ def convert_pair_protein_hits_to_genomic_links(
             + ", ".join(sorted(missing_ids))
         )
 
-    return pd.DataFrame.from_records(rows, columns=columns)
+    return pd.DataFrame.from_records(rows, columns=LOSATP_COMPARISON_COLUMNS)
 
 
 # The search that keeps the best HSP of each protein pair: the Pairwise cds extent and a direct run's default.
@@ -7837,7 +7830,6 @@ __all__ = [
     "LEGACY_PROTEIN_RAW_CANDIDATE_SCHEMA",
     "LOSAT_CACHE_SCHEMA",
     "LOSATP_COMPARISON_COLUMNS",
-    "LOSATP_HSP_IDENTITY_COLUMNS",
     "LOSATP_METADATA_COLUMNS",
     "LegacyProteinRawCachePromotion",
     "LegacyProteinRawCachePromotionScan",

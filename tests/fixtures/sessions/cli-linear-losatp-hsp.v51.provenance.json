@@ -1,15 +1,15 @@
 {
-  "purpose": "Positive fixture of Session 51 (request schema 10) that the CLI wrote for a LOSATP Pairwise search with match extent hsp (#2166). The request's generatedProteinComparison marker of mode none holds settings.proteinBlastpMatchExtent hsp beside the stored Pairwise table of the two records; the CLI --session replay and the Web helper draw the same four HSP bands from it, each with data-hsp-ordinal and data-band-ordinal.",
+  "purpose": "Positive fixture of Session 51 (request schema 10) that the CLI wrote for a LOSATP Pairwise search with match extent hsp (#2166). The request's generatedProteinComparison marker of mode none holds settings.proteinBlastpMatchExtent hsp beside the stored Pairwise table of the two records; the CLI --session replay and the Web helper draw the same four HSP bands from it, each with the values of its HSP.",
   "writer": "gbdraw/linear.py --save_session (CLI sidecar, the Session file container), run in-process by tests/test_losatp_match_extent_session.py _save_hsp_session with its fake LOSATP runner _fake_losatp (two identical HSPs per protein pair, outfmt 6 std btop), driven by a scratch script that imports that test module",
-  "writerCommit": "branch feat/losatp-hsp-extent 51b1c99e6 with the commit that adds this fixture (the OV-4298 fix lets --save_session store hsp on the mode none marker)",
+  "writerCommit": "branch feat/losatp-hsp-extent 1bc03d04c with the commit that rewrites this fixture (the bands no longer carry HSP or band ordinals; first written on 51b1c99e6, where the OV-4298 fix lets --save_session store hsp on the mode none marker)",
   "command": "gbdraw linear --gbk rec0.gbk rec1.gbk --losat losatp --losatp_mode pairwise --losatp_match_extent hsp -o hsp -f svg --save_session",
   "workingDirectory": "a scratch folder holding rec0.gbk and rec1.gbk, which _save_hsp_session writes from _record(0) and _record(1) (120 bp each, two CDSs of MKFGPKFGPKFGPKF)",
   "inputs": {
     "rec0.gbk": "98065133bc7f807fd6902aa3299a4815bc91241186d8c35d911f245591f14b88",
     "rec1.gbk": "b9849d68042564ccca1ee67737b742732ae88ebdba86bd75ebbb881832bf1045"
   },
-  "values": "drawings[0].renderRequest.comparisons: generatedProteinComparison mode none with settings.proteinBlastpMatchExtent hsp, and the stored Pairwise table of records 0 and 1 (four HSP rows); drawings[0].results[0] holds four match paths with data-hsp-ordinal 1 and 2",
-  "sha256": "60c12bc03f3cd3b777d40d0dea20912dba10b40bfabbf6e48d565114118c86a7",
+  "values": "drawings[0].renderRequest.comparisons: generatedProteinComparison mode none with settings.proteinBlastpMatchExtent hsp, and the stored Pairwise table of records 0 and 1 (four HSP rows); drawings[0].results[0] holds four match paths, alignment length 8 and bitscore 60 for each pair's first HSP, 6 and 59 for its second",
+  "sha256": "996acfd7f62e4f39e2f0a95fef3f5249bb65bf1f2be5818ffa566137e9d64b5e",
   "sessionVersion": 51,
   "requestSchema": 10
 }

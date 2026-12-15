@@ -1,8 +1,8 @@
 """A LOSATP Pairwise ``match extent = hsp`` Session: saved by the command line, replayed, and drawn by the Web (#2166).
 
 The command line saves ``proteinBlastpMatchExtent: "hsp"`` in the request; ``--session`` replays it from the stored
-LOSAT output and draws the same SVG; the Web helper draws the same bands from the same Session; and each band names
-its HSP and its place in it (``data-hsp-ordinal``, ``data-band-ordinal``), as the feature catalog does.
+LOSAT output and draws the same SVG; and the Web helper draws the same bands from the same Session, with the values of
+their HSPs in the feature catalog.
 """
 
 from __future__ import annotations
@@ -97,8 +97,8 @@ def _bands(svg: str) -> list[str]:
     return _MATCH.findall(svg)
 
 
-def _hsp_identities(svg: str) -> list[tuple[str, str, str, str]]:
-    """Each band's pair, HSP ordinal and band ordinal."""
+def _band_values(svg: str) -> list[tuple[str, ...]]:
+    """Each band's protein pair and the values of its HSP."""
 
     def attribute(element: str, name: str) -> str:
         found = re.search(rf' {name}="([^"]*)"', element)
@@ -106,7 +106,7 @@ def _hsp_identities(svg: str) -> list[tuple[str, str, str, str]]:
 
     return sorted(
         tuple(attribute(element, name) for name in (
-            "data-query-protein-id", "data-subject-protein-id", "data-hsp-ordinal", "data-band-ordinal"))
+            "data-query-protein-id", "data-subject-protein-id", "data-alignment-length", "data-bitscore"))
         for element in _bands(svg)
     )
 
@@ -124,10 +124,10 @@ def test_a_saved_hsp_session_replays_the_same_bands(tmp_path: Path, monkeypatch:
     svg_path, session = _save_hsp_session(tmp_path, monkeypatch)
     assert _protein_settings(session)[KEY] == "hsp"
     first = svg_path.read_text(encoding="utf-8")
-    # Two pairs, each with two HSPs of one band.
-    identities = _hsp_identities(first)
-    assert sorted(identity[2:] for identity in identities) == [("1", "1"), ("1", "1"), ("2", "1"), ("2", "1")]
-    assert len(set(identities)) == 4 and all(identity[0] and identity[1] for identity in identities)
+    # Two pairs, each with two HSPs of one band, each band with its HSP's alignment length and bitscore.
+    values = _band_values(first)
+    assert sorted(value[2:] for value in values) == [("6", "59"), ("6", "59"), ("8", "60"), ("8", "60")]
+    assert len(set(values)) == 4 and all(value[0] and value[1] for value in values)
     assert _replay(session, tmp_path / "replay", monkeypatch) == first
 
 
@@ -143,14 +143,13 @@ def test_the_web_draws_the_bands_the_command_line_draws(tmp_path: Path, monkeypa
     web = web_result_svg(reply["results"][0])
     assert len(_bands(cli)) == 4
     assert _bands(web) == _bands(cli)
-    assert {identity[2] for identity in _hsp_identities(web)} == {"1", "2"}
     (item,) = reply["featureCatalog"]["items"]
-    assert sorted((match["hsp_ordinal"], match["band_ordinal"]) for match in item["comparisonMatches"]) == [
-        ("1", "1"), ("1", "1"), ("2", "1"), ("2", "1")
+    assert sorted((match["alignment_length"], match["bitscore"]) for match in item["comparisonMatches"]) == [
+        ("6", "59"), ("6", "59"), ("8", "60"), ("8", "60")
     ]
 
 
-def test_a_cds_search_draws_no_hsp_identity(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_cds_search_draws_each_pair_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     for index in range(2):
         SeqIO.write(_record(index), tmp_path / f"rec{index}.gbk", "genbank")
     monkeypatch.chdir(tmp_path)
@@ -169,7 +168,6 @@ def test_a_cds_search_draws_no_hsp_identity(tmp_path: Path, monkeypatch: pytest.
     linear_main(["--gbk", "rec0.gbk", "rec1.gbk", "--losat", "losatp", "--losatp_mode", "pairwise", "-o", "cds", "-f", "svg"])
     svg = (tmp_path / "cds.svg").read_text(encoding="utf-8")
     assert len(_bands(svg)) == 2
-    assert "data-hsp-ordinal" not in svg and "data-band-ordinal" not in svg
 
 
 def test_an_invalid_extent_names_its_field_for_the_web() -> None:
