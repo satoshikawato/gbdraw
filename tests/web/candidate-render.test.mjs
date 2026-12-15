@@ -372,6 +372,48 @@ test('a Legend style may miss its row only in a Result that draws none of its fe
   ]);
 });
 
+// OV-4385, D-53: Load writes the records of a Session 46-50 rule row whose caption also had its fill (`kept`)
+// under the caption and under each rule's id. A rule draws its row under its id, so a row of the caption's key
+// is the renderer's (a type, track or other row of that name) if any: a style under a current rule's written
+// name may find no row in a Result, while the rule's row stays required where the Result draws its features.
+test('a Legend style under a rule\'s written name may find no row; the rule\'s row stays required', async () => {
+  const { recordRuleMatches, ruleKey } = await import('../../gbdraw/web/js/services/rule-matchers.js');
+  const rule = { feat: 'tRNA', qual: 'hash', val: 'f571eb983', color: '#e8b441', cap: 'tRNA_RENAMED' };
+  const row = 'rule:["tRNA","hash","f571eb983"]';
+  const taken = { svg_id: 'f0001', type: 'tRNA', fill_color: '#e8b441' };
+  recordRuleMatches([taken], [ruleKey(rule)], () => ({ matched: [0], priorities: [0], declined: [] }));
+  const plan = compileDirectEditorMutationPlan({
+    catalogAdmission: { ...admission(), renderedFeaturesByResult: [new Map([[taken.svg_id, taken]])] },
+    manualSpecificRules: [rule],
+    legendEntries: [
+      { caption: 'Z', originalCaption: 'tRNA_RENAMED' }, { caption: 'Z', originalCaption: row }
+    ],
+    originalLegendOrder: ['tRNA_RENAMED', row],
+    legendColorOverrides: { tRNA_RENAMED: '#0000ff', [row]: '#0000ff' },
+    legendStrokeOverrides: { tRNA_RENAMED: { strokeColor: '#333333', strokeWidth: 1.5 }, [row]: { strokeColor: '#333333', strokeWidth: 1.5 } }
+  });
+  const [operations] = plan.operationsByResult;
+  assert.deepEqual(operations.legendFills.map(({ caption, allowMissing }) => [caption, allowMissing]),
+    [['tRNA_RENAMED', true], [row, false]]);
+  assert.deepEqual(operations.legendStrokes.map(({ caption, allowMissing }) => [caption, allowMissing]),
+    [['tRNA_RENAMED', true], [row, false]]);
+  // A row the user added under the rule's caption is no row the renderer keyed: it stays required (D-60).
+  const added = compileDirectEditorMutationPlan({
+    catalogAdmission: { ...admission(), renderedFeaturesByResult: [new Map([[taken.svg_id, taken]])] },
+    manualSpecificRules: [rule],
+    legendEntries: [
+      { caption: 'tRNA_RENAMED', originalCaption: 'tRNA_RENAMED', color: '#123456' }, { caption: 'Z', originalCaption: row }
+    ],
+    originalLegendOrder: [row],
+    legendColorOverrides: { tRNA_RENAMED: '#0000ff' },
+    legendStrokeOverrides: { tRNA_RENAMED: { strokeColor: '#333333', strokeWidth: 1.5 } }
+  });
+  const [addedOperations] = added.operationsByResult;
+  assert.deepEqual(addedOperations.legendAdds.map(({ caption }) => caption), ['tRNA_RENAMED']);
+  assert.deepEqual(addedOperations.legendFills.map(({ caption, allowMissing }) => [caption, allowMissing]), [['tRNA_RENAMED', false]]);
+  assert.deepEqual(addedOperations.legendStrokes.map(({ caption, allowMissing }) => [caption, allowMissing]), [['tRNA_RENAMED', false]]);
+});
+
 // A caption written in two colors draws one row per rule, each under its
 // rule's id (`rule:` + its selector); the rules keep the caption as written,
 // and so does the color edit a rule's feature carries. The edit reaches its row

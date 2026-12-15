@@ -1036,11 +1036,14 @@ export const resultLegendRowContexts = (table, { renderedFeaturesByResult, palet
   });
 };
 
-// The keys of every rule row the Results of a drawing draw: the union of each
-// Result's (`captionedRuleRows`), so a reader names the same rule rows
-// whichever Result of a batch is shown.
+// Every rule row the Results of a drawing draw: each Result's
+// (`captionedRuleRows`), so a reader names the same rule rows whichever
+// Result of a batch is shown; `resultsRuleRowKeys` reads their keys.
+/** @param {readonly LegendRowContext[]} contexts @returns {{ key: PythonLegendKey, name: string }[]} */
+export const resultsRuleRows = (contexts) => contexts.flatMap((context) => captionedRuleRows(context));
+
 /** @param {readonly LegendRowContext[]} contexts @returns {Set<PythonLegendKey>} */
-export const resultsRuleRowKeys = (contexts) => new Set(contexts.flatMap((context) => captionedRuleRows(context).map((row) => row.key)));
+export const resultsRuleRowKeys = (contexts) => new Set(resultsRuleRows(contexts).map((row) => row.key));
 
 // The key of the Legend row each color-rule group of `context.rules` is drawn
 // in: a group is the rules of one caption and one color, whose rows Generate
