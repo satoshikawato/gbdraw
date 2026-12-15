@@ -184,7 +184,9 @@ runs `python tools/reproduce_examples.py --check --jobs "$(nproc)"`, which
 renders every figure of `tools/reproduce_examples_manifest.py` into a
 temporary root, compares each output with the tracked file under `examples/`,
 lists every figure that differs, and prints the command that refreshes them (`python tools/reproduce_examples.py --output-root . --figure
-<id> ...`). An SVG is compared byte for byte. A PNG's pixels depend on the
+<id> ...`). A figure that no page shows has no committed file
+(`RECIPE_ONLY_FIGURES` in the manifest; `.gitignore` lists the same paths):
+the check draws it, so it still has to render, and compares nothing. An SVG is compared byte for byte. A PNG's pixels depend on the
 machine's FreeType and fonts, so each PNG the tool writes carries, in its
 `gbdraw-example-source` text chunk, the sha256 of what it was rasterized from:
 the SVG bytes and sizing options gbdraw hands to CairoSVG's `svg2png`, recorded

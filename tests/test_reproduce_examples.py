@@ -25,6 +25,7 @@ from tools.reproduce_examples import (
 )
 from tools.reproduce_examples_manifest import (
     MANUALLY_MANAGED_FIGURES,
+    RECIPE_ONLY_FIGURES,
     UNREFERENCED_FIGURE_RETENTION,
     CliRecipe,
     CompositeRecipe,
@@ -345,10 +346,24 @@ def test_public_figures_have_reproduction_inventory_coverage() -> None:
 
     assert references - manifest_paths - scenario_paths - gallery_paths - manual_paths == set()
     assert retained_unreferenced <= manifest_paths - references
+    assert RECIPE_ONLY_FIGURES <= manifest_paths - references - retained_unreferenced - manual_paths
     assert all(reason.strip() for reason in MANUALLY_MANAGED_FIGURES.values())
     assert all(reason.strip() for reason in UNREFERENCED_FIGURE_RETENTION.values())
     assert all((PROJECT_ROOT / path).exists() for path in manual_paths)
     assert "examples/gbdraw_social_preview.png" in manual_paths
+
+
+def test_the_repository_keeps_no_file_of_a_recipe_only_figure() -> None:
+    paths = sorted(RECIPE_ONLY_FIGURES)
+
+    def git(*args: str) -> list[str]:
+        return subprocess.run(
+            ["git", "-C", str(PROJECT_ROOT), *args], capture_output=True, text=True, check=True
+        ).stdout.splitlines()
+
+    assert git("ls-files", "--", *paths) == []
+    # .gitignore keeps an in-place render (--output-root .) out of commits.
+    assert sorted(git("check-ignore", "--no-index", "--", *paths)) == paths
 
 
 def test_alias_resolution_and_support_asset_materialization(tmp_path: Path) -> None:

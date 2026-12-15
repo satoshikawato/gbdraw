@@ -346,6 +346,11 @@ git diff --stat -- examples/
 When the CI job fails, its `examples-<run>` artifact holds the figures CI
 rendered.
 
+A figure that no page shows is not committed: `RECIPE_ONLY_FIGURES` in
+`tools/reproduce_examples_manifest.py` lists it, and the check only makes sure
+it still renders. `python tools/reproduce_examples.py --figure <id>` draws it
+into `_reproduced/`.
+
 ## Changing documentation
 
 Public documentation has four teaching routes:

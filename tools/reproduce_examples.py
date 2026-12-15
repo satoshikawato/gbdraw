@@ -29,6 +29,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from tools import test_data  # noqa: E402
 from tools.reproduce_examples_manifest import (  # noqa: E402
+    RECIPE_ONLY_FIGURES,
     CliRecipe,
     CompositePanel,
     CompositeRecipe,
@@ -176,7 +177,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help=(
             "Render the figures and compare each with the tracked file (an SVG byte for byte, a "
             "PNG by the digest of what it was rasterized from); list every figure that differs "
-            "and the command that refreshes it, and exit 1."
+            "and the command that refreshes it, and exit 1. A figure in RECIPE_ONLY_FIGURES has "
+            "no committed file: it only has to render."
         ),
     )
     parser.add_argument(
@@ -957,8 +959,10 @@ def check_outputs(
     tracked_root: Path = PROJECT_ROOT,
 ) -> bool:
     """Compare every rendered figure with its tracked file and print the result: an SVG byte for
-    byte, a PNG by the source digest it carries (a tracked PNG without one is stale)."""
+    byte, a PNG by the source digest it carries (a tracked PNG without one is stale). A figure in
+    RECIPE_ONLY_FIGURES has no committed file, so it only has to render."""
     same: list[str] = []
+    drawn: list[str] = []
     stale: list[str] = []
     problems: list[str] = []
     for figure_id in figure_ids:
@@ -972,6 +976,8 @@ def check_outputs(
                 if figure_id in entry["figures"]
             )
             problems.append(f"{figure_id}: not rendered; missing inputs: {', '.join(missing) or 'none reported'}")
+        elif spec.output_path in RECIPE_ONLY_FIGURES:
+            drawn.append(figure_id)
         else:
             tracked = tracked_root / spec.output_path
             generated = output_root / spec.output_path
@@ -981,7 +987,7 @@ def check_outputs(
                 stale.append(figure_id)
     print(
         f"\nExamples check: {len(same)} match, {len(stale)} differ, "
-        f"{len(problems)} failed."
+        f"{len(problems)} failed; {len(drawn)} drawn with no committed file to compare."
     )
     if stale:
         print("\nThese tracked files differ from what the generator renders now:")
