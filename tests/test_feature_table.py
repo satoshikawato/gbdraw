@@ -7,8 +7,8 @@ its generated inputs:
 - ``from_seq_features`` of the oracle's features: every row's ``seq_feature``
   equals the oracle's feature.
 - ``from_flat_region`` of each record's feature region, cut from the lines the
-  oracle handed Biopython: every row's ``seq_feature`` equals the oracle's
-  feature, and the warnings of the build together with those of the record's
+  oracle handed Biopython: every row's ``seq_feature`` and every feature it
+  returns equal the oracle's feature, and the warnings of the build together with those of the record's
   header-only read are the oracle's warnings (as a multiset: the builder gives a
   feature's warnings together, Biopython gives a record's feature-loop warnings
   before its location and qualifier warnings).
@@ -31,7 +31,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from Bio.GenBank import _FeatureConsumer
-from Bio.GenBank.Scanner import EmblScanner, GenBankScanner
+from Bio.GenBank.Scanner import EmblScanner, GenBankScanner, InsdcScanner
 from Bio.SeqFeature import (
     AfterPosition,
     BeforePosition,
@@ -48,6 +48,7 @@ from Bio.SeqRecord import SeqRecord
 from gbdraw.exceptions import ParseError, ValidationError
 from gbdraw.io.feature_table import (
     FeatureTable,
+    FlatRegion,
     LocationContext,
     RegionLine,
     attach_feature_table,
@@ -164,16 +165,16 @@ def _header_contexts(text: str, fmt: FlatFileFormat) -> list[LocationContext]:
     return contexts
 
 
-def built_tables(path: Path) -> tuple[list[FeatureTable | None], WarningCount, WarningCount]:
-    """The table of each record of ``path`` built from its feature region, and the warnings of the header-only read
-    and of the builds."""
+def built_tables(path: Path) -> tuple[list[FlatRegion | None], WarningCount, WarningCount]:
+    """The table and features of each record of ``path`` built from its feature region, and the warnings of the
+    header-only read and of the builds."""
 
     lines, fmt = oracle_flat_lines(path)
     text, regions = _cut(lines, fmt)
     with recorded_warnings() as header_caught:
         contexts = _header_contexts(text, fmt)
     assert len(contexts) == len(regions), f"{path.name}: records of the header-only read"
-    tables: list[FeatureTable | None] = []
+    tables: list[FlatRegion | None] = []
     with recorded_warnings() as built_caught:
         for region, context in zip(regions, contexts):
             tables.append(None if region is None else from_flat_region(region, fmt, context, _MemoryBlocks(region)))
@@ -207,7 +208,9 @@ def check_tables(path: Path) -> None:
             want = [feature_signature(feature, len(record)) for feature in record.features]
             where = f"{path.name} record {number} ({record.id})"
             assert _rows(from_seq_features(record.features), len(record)) == want, f"{where}: from_seq_features"
-            assert (_rows(table, len(record)) if table is not None else []) == want, f"{where}: from_flat_region"
+            assert (_rows(table.table, len(record)) if table is not None else []) == want, f"{where}: from_flat_region"
+            assert [feature_signature(feature, len(record)) for feature in (table.features if table else [])] == want, (
+                f"{where}: from_flat_region features")
     assert not caught, f"{path.name}: seq_feature warned again: {_count(caught)}"
 
 
@@ -257,7 +260,7 @@ def test_positions_past_two_to_the_31_stay_exact() -> None:
     line = f"     gene            <{start + 1}..>{end}\n"
     gene = '                     /gene="far"\n'
     region = [RegionLine(line, 0, len(line), True), RegionLine(gene, len(line), len(gene), True)]
-    big = from_flat_region(region, "genbank", LocationContext(2**41, "linear", "DNA"), _MemoryBlocks(region))
+    big = from_flat_region(region, "genbank", LocationContext(2**41, "linear", "DNA"), _MemoryBlocks(region)).table
     location = seq_feature(big, 0).location
     assert (type(location.start), int(location.start), type(location.end), int(location.end)) == (
         BeforePosition, start, AfterPosition, end)
@@ -353,7 +356,7 @@ def test_a_block_that_no_longer_holds_its_feature_is_a_parse_error() -> None:
             return ["     gene            1..30\n", "     gene            40..50\n"]
 
     region = [RegionLine("     gene            1..30\n", 0, 26, True)]
-    table = from_flat_region(region, "genbank", LocationContext(1000, "linear", "DNA"), Changed())
+    table = from_flat_region(region, "genbank", LocationContext(1000, "linear", "DNA"), Changed()).table
     with pytest.raises(ParseError, match="no longer holds one feature"):
         seq_feature(table, 0)
 
@@ -379,8 +382,8 @@ def test_bytes_per_feature(name: str) -> None:
     if not path.is_file():
         pytest.skip(f"test data {path.name} is missing: run python tools/test_data.py fetch")
     tables, _, _ = built_tables(path)
-    rows = sum(len(table) for table in tables if table is not None)
-    size = sum(getattr(table, column).nbytes for table in tables if table is not None for column in COLUMNS)
+    rows = sum(len(table.table) for table in tables if table is not None)
+    size = sum(getattr(table.table, column).nbytes for table in tables if table is not None for column in COLUMNS)
     print(f"{path.name}: {rows} features, {size / rows:.2f} B per feature")
     assert rows > 4000 and size / rows <= 48
 
@@ -473,3 +476,21 @@ def test_a_record_the_reader_returns_pickles_with_its_features_and_without_its_t
         with pytest.raises(LookupError):
             record_feature_table(record)
     assert len(record_feature_table(records[1])) == 1  # the pickled records keep theirs
+
+
+def test_the_reader_parses_each_feature_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The read builds each feature's table row and the feature it hands out from one Biopython parse; a feature whose
+    location the columns cannot rebuild is held by the table as its own copy, apart from the feature handed out."""
+
+    parse_feature = InsdcScanner.parse_feature
+    keys: list[str] = []
+
+    def counted(self: InsdcScanner, feature_key: str, lines: list[str]) -> tuple[str, str, list[tuple[str, str]]]:
+        keys.append(feature_key)
+        return parse_feature(self, feature_key, lines)
+
+    monkeypatch.setattr(InsdcScanner, "parse_feature", counted)
+    records = read_flat_file_records(str(_two_records(tmp_path, "(15.20)..30")))
+    assert keys == ["gene", "gene"]
+    table = record_feature_table(records[1])
+    assert 0 in table.rare and table.rare[0] is not records[1].features[0].location

@@ -52,7 +52,7 @@ import weakref
 from array import array
 from collections import OrderedDict, deque
 from collections.abc import Callable, Generator, Iterable, Iterator, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from os import PathLike, fspath
 from typing import IO, Literal, NamedTuple, TypeVar
 
@@ -92,7 +92,6 @@ from .feature_table import (
     drop_feature_table,
     from_flat_region,
     record_feature_table,
-    seq_feature,
 )
 from .input_text import (
     GZIP_ERRORS,
@@ -1707,30 +1706,13 @@ class _FileBlocks:
         return [line.text for line in _region_lines(self._source, self._fmt, offset, offset + size, repair=repair)]
 
 
-class _HeldBlocks:
-    """The feature blocks of a region whose lines are in memory (a :class:`FeatureBlockSource`): the read builds
-    every feature of a record from them, without reading the file once per feature."""
-
-    def __init__(self, lines: list[RegionLine]) -> None:
-        self._lines = lines
-        self._at = {line.offset: number for number, line in enumerate(lines)}
-
-    def feature_block(self, offset: int, size: int, *, repair: bool) -> list[str]:
-        first = last = self._at[offset]
-        while last < len(self._lines) and self._lines[last].offset < offset + size:
-            last += 1
-        return [line.text for line in self._lines[first:last]]
-
-
 def _read_features(source: _SequenceFile, fmt: FlatFileFormat, record: SeqRecord, context: LocationContext,
                    span: tuple[int, int] | None) -> None:
     """Give ``record`` the feature table of its feature region (``span``, read again from the file) and its
-    features, each built from its row."""
+    features, from one parse of each feature."""
 
-    lines = [] if span is None else list(_region_lines(source, fmt, *span, repair=True))
-    table = from_flat_region(lines, fmt, context, _FileBlocks(source, fmt))
-    held = replace(table, source=_HeldBlocks(lines))
-    record.features = [seq_feature(held, row) for row in range(len(held))]
+    lines = iter(()) if span is None else _region_lines(source, fmt, *span, repair=True)
+    table, record.features = from_flat_region(lines, fmt, context, _FileBlocks(source, fmt))
     attach_feature_table(record, table)
 
 

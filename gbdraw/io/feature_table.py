@@ -14,7 +14,9 @@ Biopython reads every part of the text: its own feature-table loop
 ``_FeatureConsumer`` parses the location (with the record's length, topology
 and residue type) and cleans the qualifier values. The table only records
 what Biopython produced, so a feature built from a row equals the feature
-Biopython's ``SeqIO.parse`` builds.
+Biopython's ``SeqIO.parse`` builds. The read of a region builds each feature
+once: ``from_flat_region`` returns the table and the features that one
+Biopython parse built.
 
 Locations whose objects the columns cannot rebuild (position kinds other than
 exact, before and after; remote references; operators other than join and
@@ -46,6 +48,7 @@ from gbdraw.io.input_text import FlatFileFormat, canonical_feature_type
 __all__ = [
     "FeatureBlockSource",
     "FeatureTable",
+    "FlatRegion",
     "LocationContext",
     "RegionLine",
     "attach_feature_table",
@@ -342,26 +345,39 @@ def _feed_qualifiers(consumer: _FeatureConsumer, feature: SeqFeature, qualifiers
         consumer.feature_qualifier(key, value if value is None else value.replace("\n", " "))
 
 
+class FlatRegion(NamedTuple):
+    """A record's feature region, read: its table and its features, both from one parse of each feature."""
+
+    table: FeatureTable
+    features: list[SeqFeature]  # in file order, one per row: the objects Biopython's parse built
+
+
 def from_flat_region(lines: Iterable[RegionLine], fmt: FlatFileFormat, context: LocationContext,
-                     source: FeatureBlockSource) -> FeatureTable:
-    """The table of one record's feature region. Each feature's location and qualifiers are parsed as Biopython's
-    ``SeqIO.parse`` parses them, with its warnings, once; the table keeps the location and the block, and
-    ``seq_feature`` reads the qualifiers from ``source`` when asked."""
+                     source: FeatureBlockSource) -> FlatRegion:
+    """The table and the features of one record's feature region. Each feature's location and qualifiers are
+    parsed as Biopython's ``SeqIO.parse`` parses them, with its warnings, once; the feature is the object that
+    parse built, the table keeps its location and block, and ``seq_feature`` reads a row's qualifiers from
+    ``source`` when asked."""
 
     columns = _Columns()
     consumer = _consumer(context)
+    features: list[SeqFeature] = []
 
     def add(key: str, location: str, qualifiers: ParsedQualifiers, block: list[RegionLine]) -> None:
-        feature = SeqFeature()
+        feature = SeqFeature(type=canonical_feature_type(key))
         consumer._cur_feature = feature
         consumer.location(location)
         _feed_qualifiers(consumer, feature, qualifiers)
         first, last = block[0], block[-1]
-        columns.add(canonical_feature_type(key), feature.location, first.offset,
-                    last.offset + last.size - first.offset, repair=first.repair)
+        row = len(columns.operator)
+        columns.add(feature.type, feature.location, first.offset, last.offset + last.size - first.offset,
+                    repair=first.repair)
+        if row in columns.rare:  # the table keeps its own copy: the feature handed out may be changed
+            columns.rare[row] = copy.deepcopy(feature.location)
+        features.append(feature)
 
     _scan_region(lines, fmt, add)
-    return columns.finish(ids=None, qualifiers=None, fmt=fmt, source=source)
+    return FlatRegion(columns.finish(ids=None, qualifiers=None, fmt=fmt, source=source), features)
 
 
 # --- Reading rows -------------------------------------------------------------------------------------------------
