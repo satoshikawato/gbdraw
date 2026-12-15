@@ -1,6 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const { evaluateWithRetainedPromise, expectSessionLoadedWithoutWarnings, openApp } = require('./helpers/app-lifecycle.cjs');
 const { showDrawing } = require('./helpers/drawing-bar.cjs');
+const { generateAndCollect, installLosatStandIn } = require('./helpers/losat-stand-in.cjs');
 
 // Issue #2166: LOSATP Pairwise matches draw each protein match over both whole CDSs ("Whole CDS", cds) or over the
 // codons each aligned region (HSP) aligns ("Aligned regions (HSP)", hsp). The control shows only for Pairwise matches,
@@ -52,23 +53,9 @@ const HSP_ROWS = [
   ['100.000', '6', '0', '0', '10', '15', '10', '15', '2e-10', '55.5', '6']
 ];
 
-const installProteinExecutor = (page) => page.addInitScript(({ wholeCdsRow, hspRows }) => {
-  window.__GBDRAW_MATCH_EXTENT_EXECUTOR__ = [];
-  window.__GBDRAW_LOSAT_EXECUTOR__ = async (jobs, options) => {
-    const proteins = (key) => [...String(options.sequences.get(key) || '')
-      .matchAll(/^>(\S+)[^\n]*\n([^>]*)/gm)]
-      .map((match) => [match[1], match[2].replace(/\s+/g, '')]);
-    return jobs.map((job) => {
-      window.__GBDRAW_MATCH_EXTENT_EXECUTOR__.push(job.outfmt);
-      const values = job.outfmt === '6 std btop' ? hspRows : [wholeCdsRow];
-      const subjects = proteins(job.subjectSequenceKey);
-      const rows = proteins(job.querySequenceKey).flatMap(([queryId, querySequence]) => subjects
-        .filter(([, subjectSequence]) => subjectSequence === querySequence)
-        .flatMap(([subjectId]) => values.map((row) => [queryId, subjectId, ...row].join('\t'))));
-      return { cacheKey: job.cacheKey, text: `${rows.join('\n')}\n` };
-    });
-  };
-}, { wholeCdsRow: WHOLE_CDS_ROW, hspRows: HSP_ROWS });
+const installProteinExecutor = (page) => installLosatStandIn(page, {
+  rowsByOutfmt: { default: [WHOLE_CDS_ROW], '6 std btop': HSP_ROWS }
+});
 
 const matchExtent = (page) => page.getByRole('combobox', { name: 'LOSATP match extent', exact: true });
 const losatpMode = (page) => page.getByRole('combobox', { name: 'LOSATP mode', exact: true });
@@ -95,32 +82,20 @@ const openPair = async (page, mode) => {
 const storedExtent = (page) => page.evaluate(() => window.__GBDRAW_APP__.losat.blastp.matchExtent);
 
 // Generate, then each drawn match: its query and subject spans and the values of the alignment it draws.
-const generate = async (page) => {
-  const key = await page.evaluate(async () => (await import('./js/state.js')).state.resultGenerationKey.value);
-  await page.getByRole('button', { name: 'Generate Diagram', exact: true }).click();
-  await expect.poll(() => page.evaluate(async () => {
-    const { state } = await import('./js/state.js');
-    return {
-      key: state.resultGenerationKey.value,
-      processing: state.processing.value,
-      error: state.errorLog.value?.summary || null
-    };
-  }), { timeout: 180000 }).toEqual({ key: key + 1, processing: false, error: null });
-  return page.evaluate(() => {
-    const app = window.__GBDRAW_APP__;
-    const svg = new DOMParser().parseFromString(app.currentResults()[app.selectedResultIndex].content, 'image/svg+xml');
-    const value = (node, name) => node.getAttribute(name) || '';
-    return {
-      matches: [...svg.querySelectorAll('[data-pairwise-match-style]')].map((node) => ({
-        // Protein IDs are per-page runtime handles, so matches compare by coordinates.
-        span: `${value(node, 'data-qstart')}-${value(node, 'data-qend')} ${value(node, 'data-sstart')}-${value(node, 'data-send')}`,
-        width: Number(value(node, 'data-qend')) - Number(value(node, 'data-qstart')) + 1,
-        length: value(node, 'data-alignment-length')
-      })).sort((left, right) => left.span.localeCompare(right.span, 'en', { numeric: true })),
-      searches: [...window.__GBDRAW_MATCH_EXTENT_EXECUTOR__]
-    };
-  });
-};
+const generate = (page) => generateAndCollect(page, () => {
+  const app = window.__GBDRAW_APP__;
+  const svg = new DOMParser().parseFromString(app.currentResults()[app.selectedResultIndex].content, 'image/svg+xml');
+  const value = (node, name) => node.getAttribute(name) || '';
+  return {
+    matches: [...svg.querySelectorAll('[data-pairwise-match-style]')].map((node) => ({
+      // Protein IDs are per-page runtime handles, so matches compare by coordinates.
+      span: `${value(node, 'data-qstart')}-${value(node, 'data-qend')} ${value(node, 'data-sstart')}-${value(node, 'data-send')}`,
+      width: Number(value(node, 'data-qend')) - Number(value(node, 'data-qstart')) + 1,
+      length: value(node, 'data-alignment-length')
+    })).sort((left, right) => left.span.localeCompare(right.span, 'en', { numeric: true })),
+    searches: [...window.__GBDRAW_LOSAT_EXECUTOR_OUTFMTS__]
+  };
+});
 
 test('Match extent shows only for LOSATP Pairwise matches, and a change of it is one History step', async ({ page }) => {
   test.setTimeout(180000);

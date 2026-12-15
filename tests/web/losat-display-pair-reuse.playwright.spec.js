@@ -5,6 +5,7 @@ const { evaluateWithRetainedPromise, expectSessionLoadedWithoutWarnings, openApp
 const { showDrawing, shownDrawing } = require('./helpers/drawing-bar.cjs');
 const { shownSavedDrawing } = require('./helpers/saved-session.cjs');
 const { readSessionFile } = require('./helpers/session-file.cjs');
+const { generateAndCollect, installLosatStandIn } = require('./helpers/losat-stand-in.cjs');
 
 // F-4 (OD-3, #694): a LOSAT derived payload holds the displayed direction of
 // each record pair and, for Collinear blocks, whether a CLI grid limits the
@@ -44,26 +45,8 @@ ${origin}
 `;
 };
 
-// Deterministic LOSATP stand-in: a hit for every query and subject protein with
-// the same sequence. The raw and derived caches, the converter, and the
-// renderer all run unchanged.
-const installProteinExecutor = (page) => page.addInitScript(() => {
-  window.__GBDRAW_DISPLAY_PAIR_EXECUTOR_CALLS__ = 0;
-  window.__GBDRAW_LOSAT_EXECUTOR__ = async (jobs, options) => {
-    window.__GBDRAW_DISPLAY_PAIR_EXECUTOR_CALLS__ += 1;
-    const proteins = (key) => [...String(options.sequences.get(key) || '')
-      .matchAll(/^>(\S+)[^\n]*\n([^>]*)/gm)]
-      .map((match) => [match[1], match[2].replace(/\s+/g, '')]);
-    return jobs.map((job) => {
-      const subjects = proteins(job.subjectSequenceKey);
-      const rows = proteins(job.querySequenceKey).flatMap(([queryId, querySequence]) => subjects
-        .filter(([, subjectSequence]) => subjectSequence === querySequence)
-        .map(([subjectId]) => [queryId, subjectId, '100', '10', '0', '0', '1', '10', '1', '10',
-          '1e-30', '200'].join('\t')));
-      return { cacheKey: job.cacheKey, text: `${rows.join('\n')}\n` };
-    });
-  };
-});
+const PAIR_ROW = ['100', '10', '0', '0', '1', '10', '1', '10', '1e-30', '200'];
+const installProteinExecutor = (page) => installLosatStandIn(page, { rowsByOutfmt: { default: [PAIR_ROW] } });
 
 const chooseLosatp = async (page, mode) => {
   await page.getByRole('button', { name: 'Run LOSAT for all adjacent pairs' }).click();
@@ -92,45 +75,31 @@ const turnOffRows = async (page) => {
     .toBe(false);
 };
 
-const generate = async (page) => {
-  const key = await page.evaluate(async () => (
-    (await import('./js/state.js')).state.resultGenerationKey.value
-  ));
-  await page.getByRole('button', { name: 'Generate Diagram', exact: true }).click();
-  await expect.poll(() => page.evaluate(async () => {
-    const { state } = await import('./js/state.js');
-    return {
-      key: state.resultGenerationKey.value,
-      processing: state.processing.value,
-      error: state.errorLog.value?.summary || null
-    };
-  }), { timeout: 180000 }).toEqual({ key: key + 1, processing: false, error: null });
-  return page.evaluate(() => {
-    const app = window.__GBDRAW_APP__;
-    const svg = new DOMParser().parseFromString(
-      app.currentResults()[app.selectedResultIndex].content, 'image/svg+xml'
-    );
-    const attribute = (node, name) => node.getAttribute(name) || '';
-    const telemetry = app.lastRunInfo?.losatTelemetry || {};
-    const matches = [...svg.querySelectorAll('[data-pairwise-match-style]')];
-    return {
-      // Protein IDs are per-page runtime handles, so links compare by coordinates.
-      links: matches.map((node) => [
-        `${attribute(node, 'data-query-record-index')}->${attribute(node, 'data-subject-record-index')}`,
-        `${attribute(node, 'data-qstart')}-${attribute(node, 'data-qend')}`,
-        `${attribute(node, 'data-sstart')}-${attribute(node, 'data-send')}`
-      ].join(' ')).sort(),
-      paths: matches.map((node) => attribute(node, 'd')).sort(),
-      cache: {
-        cacheHits: telemetry.cacheHits,
-        cacheMisses: telemetry.cacheMisses,
-        derivedHits: telemetry.proteinDerivedPayloadCacheHits,
-        derivedMisses: telemetry.proteinDerivedPayloadCacheMisses
-      },
-      executorCalls: window.__GBDRAW_DISPLAY_PAIR_EXECUTOR_CALLS__
-    };
-  });
-};
+const generate = (page) => generateAndCollect(page, () => {
+  const app = window.__GBDRAW_APP__;
+  const svg = new DOMParser().parseFromString(
+    app.currentResults()[app.selectedResultIndex].content, 'image/svg+xml'
+  );
+  const attribute = (node, name) => node.getAttribute(name) || '';
+  const telemetry = app.lastRunInfo?.losatTelemetry || {};
+  const matches = [...svg.querySelectorAll('[data-pairwise-match-style]')];
+  return {
+    // Protein IDs are per-page runtime handles, so links compare by coordinates.
+    links: matches.map((node) => [
+      `${attribute(node, 'data-query-record-index')}->${attribute(node, 'data-subject-record-index')}`,
+      `${attribute(node, 'data-qstart')}-${attribute(node, 'data-qend')}`,
+      `${attribute(node, 'data-sstart')}-${attribute(node, 'data-send')}`
+    ].join(' ')).sort(),
+    paths: matches.map((node) => attribute(node, 'd')).sort(),
+    cache: {
+      cacheHits: telemetry.cacheHits,
+      cacheMisses: telemetry.cacheMisses,
+      derivedHits: telemetry.proteinDerivedPayloadCacheHits,
+      derivedMisses: telemetry.proteinDerivedPayloadCacheMisses
+    },
+    executorCalls: window.__GBDRAW_LOSAT_EXECUTOR_CALLS__
+  };
+});
 
 // Runs the final settings in a new browser context, which has no LOSAT cache.
 const freshRun = async (browser, open) => {
