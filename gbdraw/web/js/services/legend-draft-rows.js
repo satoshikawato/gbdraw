@@ -10,6 +10,7 @@ import {
   getVisibleFeatureLegendGroup, pythonLegendKey, pythonLegendRows, pythonOrderedLegendRows, resultLegendRows
 } from './legend-svg.js';
 import { resultLegendRowContexts, resultsRuleRowKeys } from './specific-color-rules.js';
+import { legendEntryKey } from './drawing/paint.js';
 import { refitFieldsBeforeStep } from './setting-application.js';
 /** @import { PythonLegendKey, PythonLegendRow } from './legend-svg.js' */
 /** @import { DrawingResults, SpecificColorRule } from './specific-color-rules.js' */
@@ -40,10 +41,10 @@ import { refitFieldsBeforeStep } from './setting-application.js';
 const text = (value) => String(value ?? '').trim();
 
 /**
- * A Legend entry's row key: Python's key of the row (`originalCaption`), or the shown name of a row that has none.
- * @param {LegendEntryInput | null | undefined} entry
+ * The row keys (`legendEntryKey`) of a list's entries, a missing entry left out.
+ * @param {readonly (LegendEntryInput | null | undefined)[]} entries
  */
-const entryRowKey = (entry) => text(entry?.originalCaption || entry?.caption);
+const entryRowKeys = (entries) => entries.flatMap((entry) => (entry ? [legendEntryKey(entry)] : []));
 
 /** @typedef {string & { readonly __brand: 'LegendRowId' }} LegendRowId A Legend list row's identity on this page. */
 
@@ -109,7 +110,7 @@ export const normalizedLegendEntries = (entries) => (
   Array.isArray(entries)
     ? entries.map((entry) => ({
         caption: text(entry?.caption),
-        originalCaption: entryRowKey(entry),
+        originalCaption: entry ? legendEntryKey(entry) : '',
         color: text(entry?.color),
         xPos: Number.isFinite(Number(entry?.xPos)) ? Number(entry.xPos) : null,
         yPos: Number.isFinite(Number(entry?.yPos)) ? Number(entry.yPos) : null,
@@ -134,9 +135,9 @@ export const draftLegendRows = ({
   const originalCaptions = new Set(
     (Array.isArray(originalLegendOrder) ? originalLegendOrder : []).map(text).filter(Boolean)
   );
+  /** @type {ReadonlySet<string>} */
   const deletedCaptions = new Set(
-    (Array.isArray(deletedLegendEntries) ? deletedLegendEntries : [])
-      .map(entryRowKey)
+    entryRowKeys(Array.isArray(deletedLegendEntries) ? deletedLegendEntries : [])
       .filter((caption) => originalCaptions.has(caption))
   );
   // OV-120: a renamed row an earlier Generate hid (GC off, Show Depth off)
@@ -280,7 +281,7 @@ const withPlacedKeys = (keys, placed, skip = new Set()) => {
  * @returns {K[]}
  */
 export const editedLegendRowOrder = (listed, { pythonRowKeys, originalLegendOrder = [], deletedLegendEntries = [] }) => {
-  const editorPlaced = new Set([...originalLegendOrder, ...deletedLegendEntries.map(entryRowKey)]);
+  const editorPlaced = new Set([...originalLegendOrder, ...entryRowKeys(deletedLegendEntries)]);
   return withPlacedKeys(listed, /** @type {readonly K[]} */ (pythonRowKeys), editorPlaced);
 };
 
