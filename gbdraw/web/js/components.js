@@ -1196,8 +1196,10 @@ export const OperationError = {
 };
 
 // UI-02: a modal choice. The panel is the dialog, named by the heading and
-// described by the text that `labelledby` and `describedby` name. Escape and a
-// backdrop click emit `cancel`, which a use binds to its Cancel handler; a use
+// described by the text that `labelledby` and `describedby` name. It stays
+// inside the window, and a taller one scrolls, so its choices stay in reach
+// (OV-4500). Escape and a backdrop click emit `cancel`, which a use binds to
+// its Cancel handler; a use
 // binds Tab to `trapDialogFocus`. While `busy` (a choice still applying), its
 // controls are disabled and it says so (D-12), or says `busyStatus` when a use
 // is busy with something else (the label fit dialog finishing a row, LP-D60). Focus stays in it: the panel
