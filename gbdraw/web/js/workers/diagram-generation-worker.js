@@ -16,7 +16,8 @@ import { ORTHOGROUP_INFERENCE_VERSION } from '../contracts/schema.generated.js';
 import { recordSourceFilesOf } from '../services/input-types.js';
 import { createWorkerFontRegistry } from './worker-font-registry.js';
 import {
-  fetchPyodideSnapshot, installRuntimePackages, pyodideSnapshotFailureDetail, pyodideSnapshotStep, runtimeWheelDownloads
+  capturePyodideSnapshot, installRuntimePackages, keepPyodideSnapshot, openPyodideSnapshot, pyodideSnapshotFailureDetail,
+  pyodideSnapshotStep, runtimeWheelDownloads
 } from './pyodide-snapshot.js';
 
 let runtimePromise = null;
@@ -461,13 +462,44 @@ const RUNTIME_PREPARATION_STEPS = Object.freeze([
   msg('Preparing diagram runtime (first use): step {step} of {total}, starting gbdraw...')
 ]);
 
+// Messages other than init this Worker has handled. A snapshot is made only
+// while it is 0 and no font is registered (makeKeptSnapshot): it then holds
+// no input, file name, Session, request or font.
+let handledRequests = 0;
+// The snapshot this Worker's cold boot made, until the init reply is posted
+// and keepKeptSnapshot writes it.
+let snapshotToKeep = null;
+
+// The snapshot of a cold boot whose source is `kept`, captured at the end of
+// initializeRuntime (the snapshot builder's point: after the Worker helpers
+// and a garbage collection, before any request or font reaches Python). Null
+// when refused or when the capture fails; the runtime goes on either way (the
+// capture copies memory).
+const makeKeptSnapshot = (pyodide, key) => {
+  if (handledRequests !== 0 || fontRegistry !== null) return null;
+  try {
+    return capturePyodideSnapshot(pyodide, key);
+  } catch {
+    return null;
+  }
+};
+
+// Writes the snapshot this Worker made, once its init reply is posted; the
+// write does not hold the queue, so the first request does not wait for it.
+const keepKeptSnapshot = () => {
+  const snapshot = snapshotToKeep;
+  snapshotToKeep = null;
+  if (snapshot) keepPyodideSnapshot(snapshot).catch(() => {});
+};
+
 const initializeRuntime = async ({
   id = null,
   pyodideIndexUrl,
   pyodideModuleUrl,
   localWheelUrls = [],
   gbdrawWheelUrl,
-  pyodideSnapshotUrl = null
+  runtimeInputsUrl,
+  pyodideSnapshotSource = { kind: 'none' }
 } = {}) => {
   if (runtime) return runtime;
   if (runtimePromise) return runtimePromise;
@@ -484,32 +516,30 @@ const initializeRuntime = async ({
   });
   runtimePromise = (async () => {
     reportStep(0);
-    // The wheels download while Pyodide loads.
-    const wheels = runtimeWheelDownloads({ localWheelUrls, gbdrawWheelUrl });
-    // A test server may serve a snapshot of the runtime this function builds
-    // (workers/pyodide-snapshot.js). An error in a step of its restore is a
-    // snapshot failure (pyodideSnapshotStep); any other error is an ordinary
-    // init error (OV-1021).
-    const [{ loadPyodide }, snapshot] = await Promise.all([
+    // A snapshot of the runtime this function builds (workers/pyodide-snapshot.js):
+    // the one this browser keeps or one a test server serves. An error in a
+    // step of its restore is a snapshot failure (pyodideSnapshotStep); any
+    // other error is an ordinary init error (OV-1021).
+    const [{ loadPyodide }, { restore, keepKey }] = await Promise.all([
       import(pyodideModuleUrl),
-      pyodideSnapshotUrl
-        ? pyodideSnapshotStep(() => fetchPyodideSnapshot({ folderUrl: pyodideSnapshotUrl, wheels }))
-        : null
+      openPyodideSnapshot(pyodideSnapshotSource, runtimeInputsUrl)
     ]);
-    const load = () => loadPyodide({
-      indexURL: pyodideIndexUrl,
-      packageBaseUrl: pyodideIndexUrl,
-      ...(snapshot && { _loadSnapshot: snapshot.memory, _snapshotDeserializer: snapshot.deserialize })
-    });
-    const pyodide = await (snapshot ? pyodideSnapshotStep(load) : load());
-    if (snapshot) {
+    /** @param {Record<string, unknown>} options */
+    const load = (options) => loadPyodide({ indexURL: pyodideIndexUrl, packageBaseUrl: pyodideIndexUrl, ...options });
+    if (restore) {
+      const pyodide = await pyodideSnapshotStep(() => load({
+        _loadSnapshot: restore.memory, _snapshotDeserializer: restore.deserialize
+      })).catch(async (error) => { await restore.discard(); throw error; });
       reportStep(4);
       runtime = await pyodideSnapshotStep(async () => {
-        await snapshot.complete(pyodide);
+        await restore.complete(pyodide);
         return bootedRuntime(pyodide, 'snapshot');
-      });
+      }).catch(async (error) => { await restore.discard(); throw error; });
       return runtime;
     }
+    // The wheels download while Pyodide loads.
+    const wheels = runtimeWheelDownloads({ localWheelUrls, gbdrawWheelUrl });
+    const pyodide = await load(keepKey ? { _makeSnapshot: true } : {});
     reportStep(1);
     await installRuntimePackages(pyodide, {
       wheels,
@@ -520,7 +550,10 @@ const initializeRuntime = async ({
       }
     });
     reportStep(4);
-    await pyodide.runPythonAsync(PYTHON_HELPERS);
+    // A boot that makes a snapshot collects garbage after the helpers, as
+    // tools/build_pyodide_snapshot.mjs does, so the snapshot holds none.
+    await pyodide.runPythonAsync(PYTHON_HELPERS + (keepKey ? '\nimport gc\ngc.collect()\n' : ''));
+    if (keepKey) snapshotToKeep = makeKeptSnapshot(pyodide, keepKey);
     runtime = bootedRuntime(pyodide, 'cold');
     return runtime;
   })();
@@ -1885,6 +1918,7 @@ const runFeatureExtraction = async ({
 
 const handleWorkerMessage = async (data) => {
   const { id, requestId, type } = data;
+  if (type !== 'init') handledRequests += 1;
   try {
     if (type === 'init') {
       interruptBuffer = data.interruptBuffer instanceof Uint8Array ? data.interruptBuffer : null;
@@ -1914,6 +1948,7 @@ const handleWorkerMessage = async (data) => {
         lostFonts,
         boot: initialized.boot
       });
+      keepKeptSnapshot();
       return;
     }
     if (type === 'ping') {
