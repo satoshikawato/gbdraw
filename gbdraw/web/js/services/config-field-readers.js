@@ -1,7 +1,7 @@
 // @ts-check
 import { MODE_SCOPED_SETTINGS } from '../mode-scoped-settings.generated.js';
 import { LABEL_STYLE_CHOICES, labelStyleForMode, readGcContentMode } from '../mode-profiles.js';
-import { normalizeOptionalHexColor, readCommittedPaint, resolveColorToHex } from '../utils/color-utils.js';
+import { appliedFeatureColors, normalizeOptionalHexColor, readCommittedPaint, resolveColorToHex } from '../utils/color-utils.js';
 import { CONSERVATION_COLOR_SCHEMES, CONSERVATION_DEFAULT_COLOR_SCHEME } from '../utils/conservation-colors.generated.js';
 import { classifyOptionalNumber } from '../utils/optional-positive-number.js';
 import { readLinearSeqWindows, readStoredCardGencode } from './drawing/inputs.js';
@@ -58,7 +58,7 @@ import {
 import { LINEAR_LABEL_VISIBILITY_MODES } from './linear-label-visibility.js';
 import { wrapFormValue } from './linear-wrap-form.js';
 import { figureLengthFormValue } from './figure-size-form.js';
-import { featureColorEditColor } from './specific-color-rules.js';
+import { featureColorEditColor, savedResetTypeColors } from './specific-color-rules.js';
 import { isLabelOverrideRow } from './label-override-table.js';
 import { isCardRow, markedRows } from './file-imports.js';
 
@@ -67,6 +67,7 @@ import { isCardRow, markedRows } from './file-imports.js';
 /** @import { CardMarkedRow, FileImports, PriorityRuleRow, WhitelistRuleRow } from './file-imports.js' */
 /** @import { LoadRepair } from '../utils/load-repairs.js' */
 /** @import { CircularRecordRange } from './record-options.js' */
+/** @import { FallbackUiData } from './history-snapshot.js' */
 
 // The readers of the stored settings of a configuration (a drawing's draft, a
 // legacy configuration file) and of a Session's app `ui`, a drawing's `ui`
@@ -1887,3 +1888,97 @@ export const losatExecutionRepairs = (execution, path, { own = false } = {}) => 
     .map((field) => ({ at: field, stored: execution[field], used: undefined })) : []),
   ...readValueTables([{ at: '', rows: LOSAT_EXECUTION_ROWS }], execution)
 ], path, execution);
+
+/**
+ * The saved palette values of a `ui` object as they are read: unvalidated.
+ * @typedef {Pick<FallbackUiData, 'appliedPaletteName' | 'appliedPaletteColors' | 'pendingPaletteName'
+ *   | 'pendingPaletteColors'>} SavedPaletteFields
+ */
+
+// THE applied palette a Session saved with a drawing's Results
+// (`ui.appliedPaletteName`, `ui.appliedPaletteColors`), else the draft palette
+// the reader holds (`draft`: a drawing without Results, or a `ui` without it).
+// A queued palette (Instant Preview off) is the draft and drew no Result; the
+// committed request holds the applied one, which `gbdraw render --session`
+// reads (tests/fixtures/saved_rule_captions.json, `draft`). Load reads it for
+// the shown drawing (`restoreAppliedPaletteFromSession`, over the drawing's
+// palette) and for the drawn state of each drawing's saved Results
+// (`storedPalette`, over the config's).
+/**
+ * @template {Record<string, string | null> | null} Colors
+ * @param {SavedPaletteFields | null | undefined} ui
+ * @param {{ name: string, colors: Colors }} draft
+ * @returns {{ name: string, colors: Record<string, string | null> | Colors }}
+ */
+export const savedAppliedPalette = (ui, draft) => ({
+  name: String(ui?.appliedPaletteName || draft.name || 'default'),
+  colors: readPaletteColors(ui?.appliedPaletteColors).value ?? draft.colors
+});
+// The palette a stored drawing's saved Results were drawn with
+// (`savedAppliedPalette` over its config's palette).
+/**
+ * @param {Readonly<Record<string, unknown>> | null | undefined} config
+ * @param {SavedPaletteFields | null} resultUi The `ui` of the drawing's set (`storedSliceTypeColors`); null without one.
+ */
+const storedPalette = (config, resultUi) => savedAppliedPalette(resultUi, {
+  name: String(config?.palette || ''),
+  colors: isPlainObject(config?.colors) ? /** @type {Record<string, string | null>} */ (config?.colors) : null
+});
+// The palette tables a reader holds by palette name: the app's
+// (`state.paletteDefinitions`), or the packaged palette file a tool reads
+// (gbdraw/web/gallery/palettes/palettes.json, as `normalizePaletteDefinitions` reads it).
+/** @typedef {{ value: Record<string, Record<string, string>> | null }} PaletteDefinitionsSource */
+// The type colors of that palette in `paletteDefinitions`
+// (`appliedFeatureColors`: its colors with the drawing's own Default colors
+// over them). Load keys the rule rows of its saved Results in them (`savedResultEdits`).
+/**
+ * @param {PaletteDefinitionsSource} paletteDefinitions
+ * @returns {(config: Readonly<Record<string, unknown>> | null | undefined, resultUi: SavedPaletteFields | null)
+ *   => Readonly<Record<string, string>>} `resultUi` as for `storedPalette`.
+ */
+export const storedFeatureColorsIn = (paletteDefinitions) => (config, resultUi) => {
+  const { name, colors } = storedPalette(config, resultUi);
+  return appliedFeatureColors({ paletteDefinitions, appliedPaletteName: { value: name }, appliedPaletteColors: { value: colors } });
+};
+// The type colors a stored drawing may have written a reset rule in
+// (`savedResetTypeColors`): the colors its Results were drawn with
+// (`storedFeatureColorsIn`), and those with the rows its palette held in the
+// release that wrote such rules. Load reads a rule an older Reset fill color
+// wrote by them (`savedSpecificRules`).
+/**
+ * @param {PaletteDefinitionsSource} paletteDefinitions
+ * @param {Readonly<Record<string, unknown>> | null | undefined} config
+ * @param {SavedPaletteFields | null} resultUi As for `storedPalette`.
+ * @returns {() => readonly Readonly<Record<string, string>>[]}
+ */
+const storedTypeColors = (paletteDefinitions, config, resultUi) => () => savedResetTypeColors(
+  storedFeatureColorsIn(paletteDefinitions)(config, resultUi), storedPalette(config, resultUi).name
+);
+
+// The `ui` a stored Result set saved with its request and Results (`storedPalette`).
+/** @param {{ ui?: unknown } | undefined} set @returns {SavedPaletteFields | null} */
+export const setResultUi = (set) => (set && isPlainObject(set.ui) ? /** @type {SavedPaletteFields} */ (set.ui) : null);
+/**
+ * A stored drawing's set as `storedSliceTypeColorsIn` reads it: its request and
+ * its `ui` (unvalidated); null when the drawing has no set.
+ * @typedef {{ renderRequest?: unknown, ui?: unknown } | null} StoredSetPaletteSource
+ */
+// The type colors a stored slice's v0.14.x Reset fill color rules are read in
+// (`savedResetTypeColors`, D-55), for the rule-row migration and the slice's
+// saved rules (`savedSpecificRules`): the applied palette of its set
+// (`ui.appliedPaletteName`, `ui.appliedPaletteColors`) when the set has a
+// request, with or without Results, else the slice's own palette (`config`).
+// A queued palette (Instant Preview off) is the draft and drew nothing; the
+// request was drawn in the applied one. Every reader of a Session 46-50 reads
+// them here in its palette tables: Load (`storedSliceTypeColors` in
+// services/config.js, the app's) and Gallery publication (the packaged file).
+// Python's twin is gbdraw/session_drawings.py::stored_slice_type_colors; both answer
+// tests/fixtures/sessions/legend-rule-row-id-vectors.json (`typeColorsOfSlice`).
+/**
+ * @param {PaletteDefinitionsSource} paletteDefinitions
+ * @returns {(slice: { config: Readonly<Record<string, unknown>> | null | undefined, set: StoredSetPaletteSource })
+ *   => () => readonly Readonly<Record<string, string>>[]}
+ */
+export const storedSliceTypeColorsIn = (paletteDefinitions) => ({ config, set }) => storedTypeColors(
+  paletteDefinitions, config, set && isPlainObject(set.renderRequest) ? setResultUi(set) : null
+);

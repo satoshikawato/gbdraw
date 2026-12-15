@@ -45,6 +45,10 @@ const { buildSimilarityAlignmentResetReceipt, validateSimilarityAlignmentResetRe
 const { SESSION_VERSION: CURRENT_SESSION_VERSION } = await import(
   '../../gbdraw/web/js/contracts/schema.generated.js'
 );
+const { normalizePaletteDefinitions } = await import('../../gbdraw/web/js/utils/color-utils.js');
+const paletteDefinitions = JSON.parse(await readFile('gbdraw/web/gallery/palettes/palettes.json', 'utf8')).palettes;
+// The palette tables the publication reads a Session 46-50's type colors in, as the bridge passes them.
+const publicationPalettes = normalizePaletteDefinitions(paletteDefinitions);
 
 const {
   admitGallerySession,
@@ -59,11 +63,11 @@ const {
   projectRequest: projectCanonicalSessionRequest,
   resolveComparisonPlan: resolveLinearComparisonPlan,
   planLinearUnits,
-  splitDraft
+  splitDraft,
+  paletteDefinitions: publicationPalettes
 });
 
 const sessionRoot = 'gbdraw/web/gallery/sessions';
-const paletteDefinitions = JSON.parse(await readFile('gbdraw/web/gallery/palettes/palettes.json', 'utf8')).palettes;
 // The rows of a published Session's Default colors table.
 const projectedRows = (session) => {
   const colors = session.renderRequest.diagramOptions.colors;
@@ -180,6 +184,22 @@ for (const name of sessionNames) {
   const admitted = await admitGallerySession({ ...source, version: 46 });
   assert.equal(admitted.version, CURRENT_SESSION_VERSION);
   assert.deepEqual(admitted.modes[mode].editorState.legend.colorOverrides, { 'GC content': '#ff0000' });
+}
+
+// D-55: a Session 46-50's v0.14.x Reset fill rule ("other proteins" in CDS's color of the palette its set drew in)
+// draws no rule row, as at Load (`storedSliceTypeColors`), so the Legend edits of the "other proteins" row stay there.
+{
+  const source = structuredClone(await loadSession(sessionNames[0]));
+  const mode = source.renderRequest.mode;
+  const slice = source.modes[mode];
+  const palette = source.ui?.appliedPaletteName || slice.config.palette || 'default';
+  const color = { ...paletteDefinitions[palette], ...(source.ui?.appliedPaletteColors || {}) }.CDS;
+  slice.config = { ...slice.config, rules: [...(slice.config.rules || []),
+    { feat: 'CDS', qual: 'hash', val: '^f1@record-1$', color, cap: 'other proteins' }] };
+  const strokeOverrides = { 'other proteins': { strokeColor: '#000000', strokeWidth: 2 } };
+  slice.editorState = { ...slice.editorState, legend: { ...slice.editorState?.legend, strokeOverrides } };
+  const admitted = await admitGallerySession({ ...source, version: 50 });
+  assert.deepEqual(admitted.modes[mode].editorState.legend.strokeOverrides, strokeOverrides);
 }
 
 // OV-1145: a Session 47 is admitted as current unless it stored protein
@@ -814,7 +834,8 @@ assert.rejects(
     projectRequest: projectCanonicalSessionRequest,
     resolveComparisonPlan: resolveLinearComparisonPlan,
     planLinearUnits,
-    splitDraft
+    splitDraft,
+    paletteDefinitions: publicationPalettes
   });
   await assert.rejects(recolored.prepareGallerySessionForPublication(await loadSessionFile(stated)),
     /depthTracks\[0\]\.color/);
@@ -872,7 +893,8 @@ assert.rejects(
       projectRequest: projectCanonicalSessionRequest,
       resolveComparisonPlan: resolveLinearComparisonPlan,
       planLinearUnits,
-      splitDraft
+      splitDraft,
+      paletteDefinitions: publicationPalettes
     });
     await assert.rejects(tampered.prepareGallerySessionForPublication(structuredClone(source)),
       (error) => at.test(String(error?.message)) && error.comparison?.equivalent === false);
