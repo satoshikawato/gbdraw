@@ -119,6 +119,7 @@ import {
 } from './record-draw-selection.js';
 import { cardUids, requestRecordFile } from './session-drawings-upgrade.js';
 import {
+  defaultConservationSeriesLabel,
   distinctSchemeIndexes,
   orderedConservationSources,
   readRingColorScheme,
@@ -6720,7 +6721,7 @@ const projectCircularConservationConfig = (options, files, { scheme, slots }) =>
     // A Session without stored labels predates D-03 and drew the full file name,
     // as the Python decoder reads it; every Web Session stores its labels.
     const defaultLabel = Array.isArray(options.conservationLabels)
-      ? fileName.replace(/\.[^.]+$/, '').trim() || `Comparison ${index + 1}`
+      ? defaultConservationSeriesLabel({ name: fileName }, index)
       : fileName;
     return {
       fileName,

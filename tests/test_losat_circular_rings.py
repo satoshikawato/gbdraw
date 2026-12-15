@@ -31,7 +31,7 @@ from gbdraw.api.requests import GenBankInputSource
 from gbdraw.circular import circular_main
 from gbdraw.comparisons.losat_runtime import resolve_losat_runtime
 from gbdraw.exceptions import ValidationError
-from gbdraw.session_io import _session_ring_series
+from gbdraw.session_io import _session_ring_series, session_to_cli_args
 from gbdraw.session_request_codec import CanonicalRequestEncodingError, encode_canonical_request
 from tests.test_comparison_sequences import ddbj_flat_file
 from tests.test_losat_linear_nucleotide import _fake_losat, _fresh_probe_caches, _searches  # noqa: F401
@@ -1265,7 +1265,7 @@ def test_a_legacy_replay_names_an_unreadable_comparison_table_by_its_given_name(
         assert str(replay.value).startswith("broken.tsv: line 1:"), extra
 
 
-# OV-4435: a Session 29-30 that the Web saved after a Circular LOSAT ring run holds no command line; its ring tables
+# OV-4435: a Session 27-30 that the Web saved after a Circular LOSAT ring run holds no command line; its ring tables
 # are generated files the Session does not bind. The replay searches the rings again from the stored comparison
 # sequences, as the Web's Generate of the same Session does (it does not reuse LOSATN or TLOSATX rows of a Session
 # before 44, OV-2377), with the label, colour and genetic codes the Session stores; the cached rows are not read.
@@ -1390,3 +1390,55 @@ def test_the_replay_reads_a_web_session_ring_order_as_the_web_does() -> None:
             ],
             "withoutFile": without_file,
         } == case["expected"], case["name"]
+
+
+@pytest.mark.circular
+def test_a_web_session_ring_replay_passes_a_stored_filter_of_zero(tmp_path: Path) -> None:
+    # The 0.12 and 0.13 Web stored identity 0 by default, and its Generate, like the current one, sent a raw 0: only a
+    # blank field takes the mode default (resolveComparisonThresholds). The replay dropped a 0, so the ring kept only
+    # hits of the Circular defaults (identity 70, bitscore 50).
+    import gzip
+
+    document = json.loads(gzip.decompress(WEB_LOSAT_RING_V30.read_bytes()))
+    document["config"]["adv"].update({"identity": 0, "min_bitscore": 0, "alignment_length": " "})
+    args = list(session_to_cli_args(
+        document, mode="circular", temp_dir=tmp_path, output_override="replay", format_override=None
+    ).args)
+    assert args[args.index("--identity") + 1] == "0"
+    assert args[args.index("--bitscore") + 1] == "0"
+    assert "--alignment_length" not in args
+
+
+@pytest.mark.circular
+def test_a_web_session_with_a_ring_label_starting_with_a_dash_among_several_still_draws_its_rings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    # The command line reads a label that starts with "-" among several values of --conservation_labels as an option.
+    # The replay draws the rings without their stored labels and names the label in a warning, as the replay before
+    # OV-4436 drew them, rather than stop.
+    data = (COMPARISON / "danio-human.tlosatx.tsv").read_bytes()
+
+    def upload_rings(document: dict) -> None:
+        conservation = document["config"]["circularConservation"]
+        conservation["source"] = "upload"
+        conservation["series"] = [
+            {"sourceKey": f"t{place}.tsv|{len(data)}|{1767225600000 + place}|0", "fileName": f"t{place}.tsv",
+             "sourceIndex": place, "label": label, "color": "#d62728", "losat_gencode": 1}
+            for place, label in enumerate(["-x", "B"])
+        ]
+        document["files"]["c_conservation_fastas"] = []
+        document["files"]["c_conservation_blasts"] = [
+            {"name": f"t{place}.tsv", "type": "", "size": len(data), "lastModified": 1767225600000 + place,
+             "data": base64.b64encode(data).decode("ascii")}
+            for place in range(2)
+        ]
+        document.pop("losatCache")
+
+    monkeypatch.chdir(tmp_path)
+    caplog.set_level("WARNING", logger="gbdraw")
+    circular_main(["--session", str(_web_ring_session(tmp_path, upload_rings)), "-o", "replay", "-f", "svg"])
+    rings = _ring_attributes((tmp_path / "replay.svg").read_bytes())
+    assert [color for _name, color in rings] == ["#d62728", "#d62728"]
+    assert "-x" not in [name for name, _color in rings]
+    warnings = [record.getMessage() for record in caplog.records if "'-x'" in record.getMessage()]
+    assert len(warnings) == 1

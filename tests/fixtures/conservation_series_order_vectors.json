@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "description": "The rings a Circular drawing of a Session 29-30 that the Web saved from its GUI state draws, from its ring entries (circularConservation) and its ring files, one per place: each ring's place among the files, label, colour ('' for the colour a ring without one takes) and TLOSATX genetic code, in drawing order, and the series entries left without a file (withoutFile, by series position). tests/web/conservation-series.test.mjs runs the Web orderedConservationSources (and conservationSourcesOfSeries for withoutFile) and tests/test_losat_circular_rings.py runs gbdraw.session_io._session_ring_series on every case; both must give the expected values (OV-4435, OV-4436).",
+  "description": "The rings a Circular drawing of a Session 27-30 that the Web saved from its GUI state draws, from its ring entries (circularConservation) and its ring files, one per place: each ring's place among the files, label, colour ('' for the colour a ring without one takes) and TLOSATX genetic code, in drawing order, and the series entries left without a file (withoutFile, by series position). The Web's Load reconciles the series with its files first (reconcileConservationSeries: a stored place lends an entry only a file of its file name; an entry without a label takes its stored name, else the stored label list), then Generate orders the rings (orderedConservationSources). tests/web/conservation-series.test.mjs runs those two on every case and tests/test_losat_circular_rings.py runs gbdraw.session_io._session_ring_series; both must give the expected values (OV-4435, OV-4436).",
   "cases": [
     {
       "name": "entries matched by source key in another order than the files",
@@ -527,6 +527,101 @@
             "placeIndex": 0,
             "label": "Danio rerio",
             "color": "#d62728",
+            "losat_gencode": 1
+          }
+        ],
+        "withoutFile": []
+      }
+    },
+    {
+      "name": "an entry whose stored place holds a file of another name draws no ring, and that file draws as one no entry claims",
+      "sourceFiles": [
+        {
+          "name": "a.fna",
+          "size": 10,
+          "lastModified": 0
+        },
+        {
+          "name": "b.fna",
+          "size": 20,
+          "lastModified": 0
+        }
+      ],
+      "circularConservation": {
+        "series": [
+          {
+            "sourceKey": "gone.fna|30|0|0",
+            "fileName": "gone.fna",
+            "sourceIndex": 1,
+            "label": "Gone genome",
+            "color": "#1f77b4",
+            "losat_gencode": 2
+          }
+        ]
+      },
+      "expected": {
+        "rings": [
+          {
+            "placeIndex": 0,
+            "label": "a",
+            "color": "",
+            "losat_gencode": 1
+          },
+          {
+            "placeIndex": 1,
+            "label": "b",
+            "color": "",
+            "losat_gencode": 1
+          }
+        ],
+        "withoutFile": [
+          0
+        ]
+      }
+    },
+    {
+      "name": "an entry without a label takes its stored name, else the stored label list at its file's place",
+      "sourceFiles": [
+        {
+          "name": "a.fna",
+          "size": 10,
+          "lastModified": 0
+        },
+        {
+          "name": "b.fna",
+          "size": 20,
+          "lastModified": 0
+        }
+      ],
+      "circularConservation": {
+        "labels": "List A, List B",
+        "series": [
+          {
+            "sourceKey": "a.fna|10|0|0",
+            "fileName": "a.fna",
+            "sourceIndex": 0,
+            "name": "Named A"
+          },
+          {
+            "sourceKey": "b.fna|20|0|0",
+            "fileName": "b.fna",
+            "sourceIndex": 1,
+            "label": null
+          }
+        ]
+      },
+      "expected": {
+        "rings": [
+          {
+            "placeIndex": 0,
+            "label": "Named A",
+            "color": "",
+            "losat_gencode": 1
+          },
+          {
+            "placeIndex": 1,
+            "label": "List B",
+            "color": "",
             "losat_gencode": 1
           }
         ],

@@ -30,7 +30,6 @@ from typing import (
     NamedTuple,
     NoReturn,
     Sequence,
-    TypeAlias,
     TypedDict,
     TypeGuard,
     cast,
@@ -7571,7 +7570,7 @@ def _append_circular_gui_args(
 
 
 class _RingSource(NamedTuple):
-    """One comparison file of a Session 29-30 Circular drawing, as ``conservationSourceDescriptors`` of the Web
+    """One comparison file of a Session 27-30 Circular drawing, as ``conservationSourceDescriptors`` of the Web
     ``conservation-series.js`` reads it: its place, its order among the files, its source key (name, size and date,
     then the count of earlier files of those three), its name and its default label."""
 
@@ -7583,16 +7582,13 @@ class _RingSource(NamedTuple):
 
 
 class _SessionRing(NamedTuple):
-    """A ring of a Session 29-30 Circular drawing: its file's place, its label, its colour (``None``: the colour the
+    """A ring of a Session 27-30 Circular drawing: its file's place, its label, its colour (``None``: the colour the
     command line gives a ring without one) and its TLOSATX genetic code."""
 
     place: int
     label: str
     color: str | None
     losat_gencode: int
-
-
-_RingEntry: TypeAlias = Mapping[str, object]
 
 
 def _ring_sources(places: Sequence[object]) -> list[_RingSource]:
@@ -7620,7 +7616,7 @@ def _source_key_files(key: str) -> str:
     return re.sub(r"\|\d+$", "", key)
 
 
-def _stored_ring_place(entry: _RingEntry, position: int) -> int:
+def _stored_ring_place(entry: Mapping[str, object], position: int) -> int:
     """The place a series entry stored (``sourceIndex``), else its own position in the series."""
 
     value = _js_number(entry["sourceIndex"]) if "sourceIndex" in entry else math.nan
@@ -7629,7 +7625,7 @@ def _stored_ring_place(entry: _RingEntry, position: int) -> int:
 
 def _claim_ring_sources(
     matched: list[_RingSource | None],
-    entries: Sequence[_RingEntry | None],
+    entries: Sequence[Mapping[str, object] | None],
     sources: Sequence[_RingSource],
     fits: Callable[[int, _RingSource], bool],
 ) -> None:
@@ -7645,11 +7641,12 @@ def _claim_ring_sources(
 
 
 def _matched_ring_sources(
-    entries: Sequence[_RingEntry | None], sources: Sequence[_RingSource]
+    entries: Sequence[Mapping[str, object] | None], sources: Sequence[_RingSource]
 ) -> list[_RingSource | None]:
-    """Each series entry's file (``conservationSourcesOfSeries`` of the Web), in three passes over every entry: the
-    file of its source key when one file and one entry carry those files, then the file of its file name when one
-    file left and one entry left carry that name, then the file at the place it stored."""
+    """Each series entry's file as the Web's Load reconciles a Session's series (``conservationSourcesOfSeries`` with
+    ``storedPlace: 'same name'``), in three passes over every entry: the file of its source key when one file and one
+    entry carry those files, then the file of its file name when one file left and one entry left carry that name,
+    then the file at the place it stored when that file has its file name."""
 
     matched: list[_RingSource | None] = [None] * len(entries)
     keys = [_clean_id(entry.get("sourceKey"), "") if entry is not None else "" for entry in entries]
@@ -7672,7 +7669,9 @@ def _matched_ring_sources(
 
     _claim_ring_sources(matched, entries, sources, same_name)
     places = [_stored_ring_place(entry, position) if entry is not None else -1 for position, entry in enumerate(entries)]
-    _claim_ring_sources(matched, entries, sources, lambda position, source: source.place == places[position])
+    _claim_ring_sources(
+        matched, entries, sources, lambda position, source: source.place == places[position] and source.name == names[position]
+    )
     return matched
 
 
@@ -7687,14 +7686,17 @@ def _ring_scheme_index(value: object, fallback: int) -> int:
 def _session_ring_series(
     conservation: Mapping[str, object], places: Sequence[object]
 ) -> tuple[list[_SessionRing], list[int]]:
-    """The rings of a Session 29-30 Circular drawing in the order they draw, and the series entries left without a
-    file: ``orderedConservationSources`` of the Web ``conservation-series.js`` (a twin, ``tools/twins.json``; vector
-    ``tests/fixtures/conservation_series_order_vectors.json``) for a list of one file per place.
+    """The rings of a Session 27-30 Circular drawing in the order they draw, and the series entries left without a
+    file: the Web's Load reconciles the series with the files (``reconcileConservationSeries`` of
+    ``conservation-series.js``), then its Generate orders them (``orderedConservationSources``); a twin,
+    ``tools/twins.json``, vector ``tests/fixtures/conservation_series_order_vectors.json``, for a list of one file per
+    place.
 
-    The matched entries draw in series order with their own label, colour (else the colour of their scheme index
-    in the stored colour scheme) and genetic code; the files no entry took follow, labelled from ``labels`` past
-    the series, else by their default label, each with the first scheme index left. A scheme the Session does not
-    name is left to the command line's default, which is the Web's too.
+    The matched entries draw in series order with their own label (else their stored name, else ``labels`` at their
+    file's place, else their file's default label), colour (else the colour of their scheme index in the stored colour
+    scheme) and genetic code; the files no entry took follow, labelled from ``labels`` past the series, else by their
+    default label, each with the first scheme index left. A scheme the Session does not name is left to the command
+    line's default, which is the Web's too.
     """
 
     stored = conservation.get("series")
@@ -7713,8 +7715,12 @@ def _session_ring_series(
         index = _ring_scheme_index(entry.get("schemeIndex"), len(rings)) if entry is not None else next(
             index for index in range(len(indexes) + 1) if index not in indexes
         )
-        listed_label = listed[source.order] if len(entries) <= source.order < len(listed) else None
-        label = _clean_id(entry.get("label") if entry is not None else listed_label, source.default_label)
+        listed_label = listed[source.order] if source.order < len(listed) else None
+        if entry is None:
+            stored_label = listed_label if len(entries) <= source.order else None
+        else:
+            stored_label = next((entry[key] for key in ("label", "name") if entry.get(key) is not None), listed_label)
+        label = _clean_id(stored_label, source.default_label)
         own = _optional_hex_color(entry.get("color")) if entry is not None else None
         gencode = _positive_integer_or(entry.get("losat_gencode"), 1) if entry is not None else 1
         rings.append(_SessionRing(source.place, label, own or (cycle[index % len(cycle)] if cycle else None), gencode))
@@ -7730,7 +7736,9 @@ def _positive_integer_or(value: object, fallback: int) -> int:
 
 
 def _append_gui_blast_filter_args(run_args: list[str], invocation_args: list[str], adv: Mapping[str, object]) -> None:
-    """The BLAST filters a Session stores in its advanced settings, for Circular rings and Linear comparisons."""
+    """The BLAST filters a Session stores in its advanced settings, for Circular rings and Linear comparisons. As the
+    Web's ``resolveComparisonThresholds``, only a blank field (none, or text that trims to nothing) takes the mode
+    default: a stored 0 is passed (the 0.12 and 0.13 Web stored identity 0 by default)."""
 
     for key, option in (
         ("min_bitscore", "--bitscore"),
@@ -7739,7 +7747,7 @@ def _append_gui_blast_filter_args(run_args: list[str], invocation_args: list[str
         ("alignment_length", "--alignment_length"),
     ):
         value = adv.get(key)
-        if value not in (None, "", False):
+        if value is not None and not (isinstance(value, str) and value.strip(JS_WHITESPACE) == ""):
             _append_pair(run_args, invocation_args, option, str(value))
 
 
@@ -7753,7 +7761,7 @@ def _append_circular_gui_ring_args(
     adv: Mapping[str, object],
     temp_dir: Path,
 ) -> None:
-    """The comparison rings of a Session 29-30 Circular drawing, as the Web's Generate passes them (OV-4435,
+    """The comparison rings of a Session 27-30 Circular drawing, as the Web's Generate passes them after Load (OV-4435,
     OV-4436): the uploaded tables, or a LOSAT search of the stored comparison sequences (the Web searches a Session
     before 44 again, OV-2377, so its cached rows are not read), in ring order with each ring's label, colour and
     genetic code, the BLAST side, the ring width and gap, and the BLAST filters. A series entry left without a file
@@ -7772,7 +7780,7 @@ def _append_circular_gui_ring_args(
     for position in without_file:
         entry = cast("Mapping[str, object]", series[position])
         name = _clean_id(entry.get("label"), "") or _clean_id(entry.get("fileName"), "") or f"#{position + 1}"
-        logger.warning("Comparison ring %r of the Session has no stored file; the replay draws no ring for it.", name)
+        logger.warning("Comparison ring %r of the Session matches no stored file; the replay draws no ring for it.", name)
     if not rings:
         return
     _append_circular_gui_ring_files(
@@ -7785,7 +7793,7 @@ def _append_circular_gui_ring_args(
             _append_pair(run_args, invocation_args, "--conservation_reference", reference)
     else:
         _append_circular_gui_losat_args(run_args, invocation_args, conservation, rings, config)
-    _append_option_values(run_args, invocation_args, "--conservation_labels", [ring.label for ring in rings])
+    _append_circular_gui_ring_labels(run_args, invocation_args, [ring.label for ring in rings])
     if any(ring.color for ring in rings):
         _append_option_values(
             run_args, invocation_args, "--conservation_colors", [ring.color or "auto" for ring in rings]
@@ -7795,6 +7803,22 @@ def _append_circular_gui_ring_args(
         if math.isfinite(value) and value > 0:
             _append_pair(run_args, invocation_args, option, _js_string(value))
     _append_gui_blast_filter_args(run_args, invocation_args, adv)
+
+
+def _append_circular_gui_ring_labels(run_args: list[str], invocation_args: list[str], labels: Sequence[str]) -> None:
+    """The rings' labels. Among several values of ``--conservation_labels`` the command line reads a label that starts
+    with "-" as an option, and no form of the option takes it there: the rings then draw with the labels the command
+    line gives them, as the replay before OV-4436 drew them, and a warning names the labels left out."""
+
+    dashed = [label for label in labels if label.startswith("-")]
+    if len(labels) > 1 and dashed:
+        logger.warning(
+            "The command line cannot pass the comparison ring labels %s among several rings; the replay draws the "
+            "rings with the labels the command line gives them.",
+            ", ".join(repr(label) for label in dashed),
+        )
+        return
+    _append_option_values(run_args, invocation_args, "--conservation_labels", labels)
 
 
 def _append_circular_gui_ring_files(
