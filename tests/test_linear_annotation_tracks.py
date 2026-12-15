@@ -1985,6 +1985,13 @@ _REGION_CASES = {
                             (2400, 2420, "Rc1", {"label_offset": 45}),
                             (2590, 2610, "Region B with a very long label2", {"label_offset": 0}),
                             (2370, 2390, "Region B with a very long label3", {"label_offset": 12})), 10.0),
+    # Two region labels around 940-1180; the first one's request moves a feature label to a new row and leaves the
+    # label on that label's leader, where the next figure backs it 1.3 px into the feature label row above.
+    "new_row_backing": (((575, 590, "tRNA-Leu with a long product name 0", 1), (975, 990, "tRNA-Leu with a long product name 1", 1),
+                         (1300, 1315, "tRNA-Pro with a long product name 2", 1), (1400, 1415, "cytochrome b 3", 1),
+                         (2300, 2315, "tRNA-Leu with a long product name 4", 1), (3000, 3300, "photosystem II protein D1", 1)),
+                        ((940, 960, "Region B with a very long label0", {"label_offset": 36}),
+                         (1160, 1180, "Rc1", {"label_offset": 6})), 10.0),
     # Four region labels around 2120-2340; a retry two rows taller than the first figure is kept.
     "kept_two_rows_taller": (((675, 690, "cytochrome b 0", 1), (975, 990, "tRNA-Ser long name 1", 1),
                               (1250, 1265, "NADH dehydrogenase subunit 4L 2", 1),
@@ -2586,6 +2593,26 @@ def test_a_request_that_leaves_a_region_label_in_place_on_leader_lines_is_made_o
 
     view_box = re.search(r'viewBox="([^"]+)"', drawing.tostring())
     assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(379.18, abs=0.01)
+    assert messages == [] and label_fit_report(drawing) is None
+
+
+def test_a_request_with_a_new_row_is_measured_with_the_backing_the_next_figure_draws() -> None:
+    """The first region label's letters meet one feature label; its request moves that label to a new row and leaves
+    the region label on its leader, where the next figure draws it in front on its backing. The backing reaches
+    1.3 px further up than the letters, into the feature label in the row above: the request measures the label
+    with that backing and moves that feature label too, and the next figure draws the region label backed on the
+    leader, with every region label clear (346.3435). Measured with the letters only, the request left that feature
+    label in place, the next figure refused the backing and left the label over the leader (one overlap, drawn as
+    the refused figure at 313.507)."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    drawing, messages = _region_case("new_row_backing", style=RegionAnnotationStyle())
+    svg = drawing.tostring()
+
+    assert [text.text for _target, _rect, text in _front_labels(svg)] == ["Region B with a very long label0"]
+    view_box = re.search(r'viewBox="([^"]+)"', svg)
+    assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(346.3435, abs=0.01)
     assert messages == [] and label_fit_report(drawing) is None
 
 
