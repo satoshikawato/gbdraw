@@ -147,7 +147,7 @@ def test_each_leader_keeps_its_own_width_clear_in_a_figure_with_two_label_sizes(
         ),
         clearance=3.0,
     )
-    assert _ObstacleIndex(obstacles).conflicts(SimpleNamespace(parts=(square,))) == 1
+    assert _ObstacleIndex(obstacles, outward=True).conflicts(SimpleNamespace(parts=(square,))) == 1
 
 
 def test_only_a_horizontal_label_gets_the_underline_and_its_obstacles_agree() -> None:
