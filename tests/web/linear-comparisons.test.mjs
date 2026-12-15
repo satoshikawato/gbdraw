@@ -420,7 +420,7 @@ assert.deepEqual(missingUploadPairsToResolve(missingUploadAndTopology), []);
 assert.deepEqual(missingUploadPairsToResolve(selectedUploadOnly), []);
 assert.deepEqual(missingUploadPairsToResolve(null), []);
 
-// OV-4048 (C-D32): a record's "#n" is a list ordinal, grouped as every count of the page ("#1,000"), with a window's
+// OV-4048: a record's "#n" is a list ordinal, grouped as every count of the page ("#1,000"), with a window's
 // number after it when a window pair names one window of several ("#1 window 2"). linearRecordNumber is its one owner:
 // the pair label of Generate's dialog of missing BLAST files reads it, as the comparison panel's rows do.
 assert.equal(linearRecordNumber(0), '1');

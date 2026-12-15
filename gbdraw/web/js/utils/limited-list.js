@@ -34,7 +34,7 @@ export const moreLine = (count) => tn(count, 'and one more', 'and {count} more')
  * one more", "A, B, C, and 2 more"; the items alone ("A, B, and C") when it leaves none out (`more` absent, 0 or
  * below). The item that stands for the rest, "one more" / "{count} more", names no kind of item, so one pair serves
  * every such list (file names, color keys, the values of a Load repair, the files of an upload), and a language words
- * it with a noun that suits any kind (Persian مورد). The one owner of that list; `english` words it in English in every
+ * it with a noun that suits any kind (the Japanese counter 件). The one owner of that list; `english` words it in English in every
  * UI language (the English text of an error, utils/error-normalization.js) with the English forms of the same pair
  * (`englishCountText`, `englishListText`).
  * @param {readonly string[]} items each already a shown text

@@ -186,7 +186,7 @@ const trackRowName = (index) => t('Track row {row}', { row: index + 1 });
  * The numbers of the rows a sentence acts on, as one list ("3 and 5"). Each
  * sentence is one key that names the rows itself ("Turn off Track rows {rows}"),
  * with a form per count, so that a language writes "Track row" in the case and
- * number (the Arabic dual) that sentence needs.
+ * number (the Polish few form, say) that sentence needs.
  * @param {readonly number[]} numbers
  */
 export const trackRowNumbers = (numbers) => listText(numbers.map(String));

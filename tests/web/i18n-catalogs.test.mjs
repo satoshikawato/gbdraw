@@ -967,7 +967,7 @@ test('the Depth panels write a series ordinal through depthSeriesOrdinal, as the
 // "#3") groups through numberText, as every other count does ("#1,000"); the template never writes the number after
 // "#" itself. A Linear record's "#n" (its card badge, its Record Layout cell, the comparison pair rows, their pair
 // labels and window pair sides, and the rows of Generate's dialog of missing BLAST files) comes from one owner,
-// linearRecordNumber (services/linear-comparisons.js; C-D32). Two forms are exempt, by site: the record selector of
+// linearRecordNumber (services/linear-comparisons.js). Two forms are exempt, by site: the record selector of
 // "Edit Species / Strain…" (`#<number>`, the form an annotation's record field takes, annotationRecordSelectorValue),
 // which stays as typed (I18N_STYLE.md, Identifiers); and the loading logo's SVG mask references (`url(#…)`).
 test('OV-4048: index.html writes no "#" ordinal itself, and a Linear record\'s "#n" comes from linearRecordNumber', () => {
