@@ -536,7 +536,7 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
     // A helper message settles once, after its whole reply; the part acknowledgements it waits for settle nothing.
     replies.length = 0;
     helperReply = () => JSON.stringify({ rows: Array.from({ length: 3000 }, (_, index) => `${index}`.padEnd(100, 'x')) });
-    self.onmessage({ data: { type: 'helper', requestId: 16, operation: 'evaluateRules', payload: { rules: [] } } });
+    self.onmessage({ data: { type: 'helper', requestId: 16, operation: 'checkExportLimit', payload: {} } });
     await settle();
     let acknowledgedParts = 0;
     while (!replies.some(({ type, ok }) => type === 'helper' && ok === true)) {
