@@ -1165,8 +1165,10 @@ def make_way_for_region_labels(
     region label overlaps after the last move kept (``region_overlaps``); None when they clear none, or as soon as they
     cannot clear one of ``needed`` (a caller that keeps the result only when they clear all of those, OV-2041).
 
-    ``regions`` holds the letters of every region label the record draws and
-    their height, grown by the label spacing; ``overlapped`` what each of them
+    ``regions`` holds, for every region label the record draws, its letters
+    grown by the label spacing together with its backing, and its height
+    grown on each side by the spacing or the backing's padding (0.18 em),
+    whichever is larger; ``overlapped`` what each of them
     overlaps where it is drawn now, in the same order: the labels its warning
     counts; and ``region_overlaps`` what each overlaps where it is drawn after
     a move. The blocked region labels are taken
@@ -1175,7 +1177,7 @@ def make_way_for_region_labels(
     defect, the other region labels' letters included). A text moves no
     further from where it was before the first one than ``MAX_TEXT_SHIFT_PX``
     plus the height of the tallest region label it made way for itself (its
-    letters' height across their baseline, grown by the spacing): a stack of labels opens by that height to
+    letters' height across their baseline, grown as in ``regions``): a stack of labels opens by that height to
     let a region label through. A region label is skipped when the labels
     cannot clear it, or clear it only by adding a defect of their own that
     they did not have (an overlapping or crossing pair, a label over the

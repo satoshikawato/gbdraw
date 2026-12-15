@@ -68,6 +68,7 @@ from gbdraw.render.drawers.annotation_marks import (
     past_span_edge,
 )
 from gbdraw.render.drawers.label_backing import (
+    BACKING_PADDING_EM,
     BackedRegionLabel,
     SectorBacking,
     TurnedBacking,
@@ -223,9 +224,9 @@ class RegionLabelPlace(NamedTuple):
 
 class RegionLabelOtherPlace(NamedTuple):
     """Another place along its region where a label drawn over a feature label's letters meets as few labels
-    (``_TrackLabelPlacing._other_places``), and its letters there with their height, grown by the obstacles' clearance
-    (``_kept_letters``, as ``CircularAnnotationLabels.letters`` holds them): the feature labels may make way for it
-    there (CIR-RGN-YIELD, OV-2041)."""
+    (``_TrackLabelPlacing._other_places``), and the room the feature labels keep clear for it there (``_kept_letters``,
+    as ``CircularAnnotationLabels.letters`` holds it): the feature labels may make way for it there (CIR-RGN-YIELD,
+    OV-2041)."""
 
     place: RegionLabelPlace
     letters: BoxedLetters
@@ -240,9 +241,9 @@ class CircularAnnotationLabels:
     left out is not drawn and takes no place, room, obstacle or canvas bounds; the label fit warning counts it,
     with its font size. With obstacles, each drawn label also has what it still overlaps where it is drawn
     (``overlapped``): the labels or leader lines of the obstacles, then the labels of the track placed before it, by
-    their index, that its letters meet with no clearance kept (REGION-WARN, OV-3015); and its letters and their
-    height grown by the obstacles' clearance (``letters``), which the feature labels keep clear when they make way
-    (CIR-RGN-YIELD). Both are keyed by annotation id. ``over_feature_letters`` are the places of the drawn labels whose
+    their index, that its letters meet with no clearance kept (REGION-WARN, OV-3015); and the room the feature labels
+    keep clear when they make way (``letters``, ``_kept_letters``, CIR-RGN-YIELD): its letters grown by the obstacles'
+    clearance and its backing, with their height. Both are keyed by annotation id. ``over_feature_letters`` are the places of the drawn labels whose
     letters meet a feature label's letters (OV-3017), and ``other_places`` the other places of each of those labels
     with as few conflicts, nearest its default first, one for each set of labels met, by annotation id (OV-2041)."""
 
@@ -459,11 +460,24 @@ def _grown_label_parts(parts: Sequence[Sequence[Point]], by: float) -> list[Boxe
     return [(_box(part), part) for part in (grown_convex_polygon(part, by) for part in parts)]
 
 
-def _kept_letters(label: CircularAnnotationLabel, clearance: float) -> BoxedLetters:
-    """A region label's letters and their height, grown by the obstacles' clearance: what the feature labels keep
-    clear when they make way for it (CIR-RGN-YIELD)."""
+def _kept_letters(label: CircularAnnotationLabel, clearance: float, *, outward: bool) -> BoxedLetters:
+    """A region label's letters grown by the obstacles' clearance, with its backing (``_backing_parts``), and their
+    height grown by the clearance or the backing's padding, whichever reaches further: what the feature labels keep
+    clear when they make way for it (CIR-RGN-YIELD), so that the label, once only leader lines run behind its
+    letters, is backed in front of them (CIR-RGN-FRONT). The backing reaches 0.18 em beyond the letters, so the room
+    grows where the backing reaches past the clearance; a curved label's sector corners do so at a smaller size than a
+    straight label's box."""
 
-    return BoxedLetters(tuple(_grown_label_parts(label.parts, clearance)), label.height + 2.0 * clearance)
+    kept = max(clearance, BACKING_PADDING_EM * label.font_size)
+    return BoxedLetters(
+        (*_grown_label_parts(label.parts, clearance), *_backing_parts(label, outward=outward)), label.height + 2.0 * kept
+    )
+
+
+def _backing_parts(label: CircularAnnotationLabel, *, outward: bool) -> list[BoxedPart]:
+    """A region label's backing as the drawer would draw it (``_backed``), each part with its box."""
+
+    return [(_box(part), part) for part in _backed(label, outward=outward).backing]
 
 
 class _IndexedLabel(NamedTuple):
@@ -1175,7 +1189,7 @@ def circular_annotation_labels(
         track_labels.drawn,
         without_letters,
         track_labels.overlapped,
-        {label.annotation_id: _kept_letters(label, obstacles.clearance) for label in track_labels.drawn},
+        {label.annotation_id: _kept_letters(label, obstacles.clearance, outward=outward) for label in track_labels.drawn},
         track_labels.over_feature_letters,
         track_labels.other_places,
     )
@@ -1332,7 +1346,8 @@ class _TrackLabelPlacing:
             seen.add(met.met)
             found.append(
                 RegionLabelOtherPlace(
-                    RegionLabelPlace(entry.annotation.id, position), _kept_letters(label, self.obstacles.clearance)
+                    RegionLabelPlace(entry.annotation.id, position),
+                    _kept_letters(label, self.obstacles.clearance, outward=self.outward),
                 )
             )
         return tuple(found)

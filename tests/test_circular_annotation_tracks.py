@@ -2128,6 +2128,65 @@ def test_circular_region_label_backing_pads_the_letters_and_stops_before_the_mar
     assert all(min(turns) - 1e-9 <= math.atan2(y, x) <= max(turns) + 1e-9 for part in parts for x, y in part)
 
 
+@pytest.mark.parametrize("font_size", [12.0, 20.0])
+@pytest.mark.parametrize("outward", [True, False])
+@pytest.mark.parametrize("curved", [False, True])
+def test_circular_region_label_room_the_feature_labels_clear_holds_its_backing(
+    outward: bool, curved: bool, font_size: float
+) -> None:
+    """CIR-RGN-YIELD, CIR-RGN-FRONT: a region label is backed in front of the leader lines behind its letters only
+    where its backing covers no feature label's letters, and the backing reaches 0.18 em beyond the letters, which
+    can reach past a 3 px clearance. The feature labels that made way for lambda's 20 px "Lysis" kept clear of its
+    letters grown by 3 px only, so "hypothetical protein" stood within its backing and "Lysis" was drawn unbacked
+    over leader lines. The room the feature labels keep clear holds the backing at every size, on either side,
+    straight or curved."""
+
+    from gbdraw.layout.text_geometry import annular_sector_parts
+    from gbdraw.render.drawers.circular.annotations import (
+        CircularAnnotationLabel,
+        CircularLabelArc,
+        _backed,
+        _kept_letters,
+    )
+
+    def inside(point: tuple[float, float], polygon: tuple[tuple[float, float], ...]) -> bool:
+        crosses = [
+            (x2 - x1) * (point[1] - y1) - (y2 - y1) * (point[0] - x1)
+            for (x1, y1), (x2, y2) in zip(polygon, (*polygon[1:], polygon[0]))
+        ]
+        return all(cross >= -1e-6 for cross in crosses) or all(cross <= 1e-6 for cross in crosses)
+
+    clearance, turn = 3.0, 1.1
+    middle = 308.0 if outward else 192.0
+    half = 0.4 * font_size
+    if curved:
+        near, far = middle - half, middle + half
+        parts = tuple(tuple(part) for part in annular_sector_parts(near, far, math.degrees(turn), 6.0))
+        arc = CircularLabelArc(middle, math.degrees(turn), 6.0, False)
+        rotation = 0.0
+    else:
+        rotation = math.degrees(turn) + 90.0
+        c, s_ = math.cos(math.radians(rotation)), math.sin(math.radians(rotation))
+        x0, y0 = middle * math.cos(turn), middle * math.sin(turn)
+        corners = ((-80, -half), (80, -half), (80, half), (-80, half))
+        parts = (tuple((x0 + dx * c - dy * s_, y0 + dx * s_ + dy * c) for dx, dy in corners),)
+        near, far = middle - half, max(math.hypot(x, y) for x, y in parts[0])
+        arc = None
+    label = CircularAnnotationLabel(
+        "r", (), middle * math.cos(turn), middle * math.sin(turn), rotation, font_size, "#000000", parts, (near, far),
+        4.0, far - near, arc,
+    )
+    kept = _kept_letters(label, clearance, outward=outward)
+    rooms = [polygon for _box, polygon in kept.parts]
+    outside = [
+        point for part in _backed(label, outward=outward).backing for point in part
+        if not any(inside(point, room) for room in rooms)
+    ]
+    assert outside == []
+    # The room keeps at least the clearance, across the letters too.
+    assert kept.height >= label.height + 2.0 * max(clearance, 0.18 * font_size) - 1e-9
+
+
 # Region labels on lambda (found by a seeded search) where clearing "cos" (r12) and "Head genes" (r10) of feature
 # letters lets "Recombination" (r11), over no feature letters, take another place along its region when the region
 # labels are placed again, over "cos".
