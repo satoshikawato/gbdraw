@@ -173,7 +173,7 @@ test('the vectors cover every Gallery Legend, its edits, and the synthetic branc
   assert.ok(branches.some((expected) => expected.gradient?.moreScales?.length > 0), 'Circular gradient rows of two scales');
   assert.ok(branches.some((expected) => expected.horizontal?.gradient?.moreScales?.length > 0), 'Linear gradient rows of two scales');
   assert.ok(branches.some((expected) => expected.rings && expected.gradient), 'Circular rings and gradient rows in one side block');
-  assert.ok(vectors.layout.some((vector) => vector.rows.some((row) => row.type === 'ring' && row.key.includes('<i>'))), 'italic ring names');
+  assert.ok(vectors.layout.some((vector) => vector.rows.some((row) => row.type === 'ring' && row.name.includes('<i>'))), 'italic ring names');
   assert.ok(branches.some((expected) => expected.composition.overlayResolution === 'canvas_growth'), 'an overlay that grows the canvas');
   const sized = vectors.layout.filter((vector) => vector.composition.requestedCanvas);
   assert.ok(sized.some((vector) => vector.expected.composition.canvas[2] === vector.composition.requestedCanvas.widthPx), 'a requested canvas width');

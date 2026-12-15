@@ -93,7 +93,7 @@ def test_linear_legend_box_contains_every_drawn_caption(family: str, side: str) 
 def _corpus() -> list[tuple[str, str, float]]:
     """Every Legend caption of the shared vectors (the Gallery Legends and their edits) in each face."""
     vectors = json.loads(VECTORS.read_text(encoding="utf-8"))
-    captions = {row["key"] for case in vectors["layout"] for row in case["rows"]}
+    captions = {row["name"] for case in vectors["layout"] for row in case["rows"]}
     captions |= {case["text"] for case in vectors["measurement"] if case["text"].strip()}
     sizes = {float(case["options"]["fontSize"]) for case in vectors["layout"]}
     return [(caption, family, size) for caption in sorted(captions) for family in FAMILIES for size in sorted(sizes)]
