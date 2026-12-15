@@ -368,8 +368,6 @@ class _Repair:
         (``region``)."""
 
         found: list[Defect] = []
-        if geometry.drawn_box is None:
-            return found
         if (
             self.target_box is not None
             and aabbs_touch(geometry.drawn_box, self.target_box)
