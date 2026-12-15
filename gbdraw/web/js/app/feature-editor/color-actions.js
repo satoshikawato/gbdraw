@@ -311,6 +311,30 @@ const typeDefaultRowRename = ({ listed, dormant }, row, type, name, keepDormant)
   return /** @type {LegendCaption} */ (namesType ? key : name);
 };
 
+// A rename "for all its features" of a row with rules revises those rules in their rows (`reviseColorRules`).
+/** @param {Pick<LegendRenameRequest, 'sourceScope'>} request @param {readonly unknown[]} sourceRules */
+const revisesRowRules = (request, sourceRules) => request.sourceScope === 'group' && sourceRules.length > 0;
+
+// OV-4520 (D-43): a merged row's rename for all its features names every row the shown row stands for
+// (`legendRowDrawers`), not only those its rules draw: the edit of a merged row writes every member (receipt), also a
+// rename that joins another row. Each other row no rule draws (a type's palette row) takes `caption` as its row name
+// in the rule commit's step, so the rows of one name and one swatch stay one row. Such a row is not listed (the
+// shown row stands for it): its name waits on its key as a dormant row, which Python's row names and the live rename
+// draw (OV-120). It holds no Legend color of its own: the row's color records stay on its key. Returns the drawing's
+// dormant rows with those names in place of any their keys had (the same rows when no member is named).
+/**
+ * @param {DrawingState} drawing @param {ReadonlyArray<{ key: PythonLegendKey, rules: readonly unknown[] }>} rows The
+ *   shown row first, then the rows merged into it. @param {string} caption
+ * @returns {KeptLegendRow[]}
+ */
+const dormantRowsNamingMembers = (drawing, rows, caption) => {
+  /** @type {KeptLegendRow[]} */
+  const named = rows.slice(1).filter((row) => row.rules.length === 0)
+    .map((row) => ({ caption: /** @type {LegendCaption} */ (caption), originalCaption: row.key, featureIds: [] }));
+  const namedKeys = new Set(named.map(legendEntryKey));
+  return [...drawing.dormantLegendEntries.value.filter((entry) => !namedKeys.has(legendEntryKey(entry))), ...named];
+};
+
 // OV-4133: a Legend Name Conflict choice whose rule commit is refused closes the dialog, as
 // Cancel does (`closeDialog` restores the name field), and the refusal goes on to the caller,
 // whose `colorAction` shows it in the Rule error banner; a refused commit changed nothing. A
@@ -379,6 +403,12 @@ const WITHOUT_HISTORY = (_label, fn) => fn();
 const normalizeColor = (value) => String(value || '').trim().toLowerCase();
 /** @param {unknown} left @param {unknown} right */
 const colorsMatch = (left, right) => normalizeColor(left) === normalizeColor(right);
+/** @param {unknown} value */
+const normalizeCaption = (value) => String(value || '').trim();
+/** @param {unknown} value */
+const normalizeCaptionKey = (value) => normalizeCaption(value).toLowerCase();
+/** @param {unknown} left @param {unknown} right */
+const captionsMatch = (left, right) => normalizeCaptionKey(left) === normalizeCaptionKey(right);
 /** @param {Readonly<Record<string, unknown>> | null | undefined} object @param {string} key */
 const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object || {}, key);
 
@@ -451,12 +481,6 @@ export const createFeatureColorActions = ({
   const commitRuleWrite = (build, label, options) => commitSpecificRules(build, label, { ...options, joinsOpenStep: true });
   /** @param {ColorFeature} feature */
   const getEffectiveLegendCaption = (feature) => effectiveLegendCaptions()(feature);
-  /** @param {unknown} value */
-  const normalizeCaption = (value) => String(value || '').trim();
-  /** @param {unknown} value */
-  const normalizeCaptionKey = (value) => normalizeCaption(value).toLowerCase();
-  /** @param {unknown} left @param {unknown} right */
-  const captionsMatch = (left, right) => normalizeCaptionKey(left) === normalizeCaptionKey(right);
   // The domains a Legend row rename shows: the row's structure, and the fill
   // and stroke an editor row takes under its new caption.
   const RENAMED_ROW_DOMAINS = [...LIVE_EDIT_DOMAINS.legendStructure, ...LIVE_EDIT_DOMAINS.legendFills, ...LIVE_EDIT_DOMAINS.strokes];
@@ -1027,10 +1051,9 @@ export const createFeatureColorActions = ({
       // and at Generate, where its rules go before that row's first rule
       // (OV-2193, Owner 2026-10-29).
       const retireOld = Boolean(oldEntry) && features.length > 0 && takesWholeRow(request.sourceKey, features);
-      const joins = request.joins ?? null;
-      const rules = request.sourceScope === 'group' && sourceRules.length
-        ? reviseColorRules(sourceRules, { cap: caption, color: written }, joins, keepsColor, legendRowKeys(getCurrentSvg(), request.sourceKey))
-        : groupColorRules(features, written, caption, retireOld && !joins ? 'row' : 'group', joins);
+      const rules = revisesRowRules(request, sourceRules)
+        ? reviseColorRules(sourceRules, { cap: caption, color: written }, request.joins ?? null, keepsColor, legendRowKeys(getCurrentSvg(), request.sourceKey))
+        : groupColorRules(features, written, caption, retireOld && !request.joins ? 'row' : 'group', request.joins ?? null);
       return commitRuleWrite(rules, msg('Rename legend item'), {
         drawing,
         previousLegendIntents: retireOld && oldEntry ? [{ caption: request.sourceKey }] : [],
@@ -1040,7 +1063,11 @@ export const createFeatureColorActions = ({
         // OV-2247, OV-2248, Owner 2026-10-29).
         legendPlacement: retireOld && oldEntry ? { name: caption, at: request.sourceKey, replaces: true }
           : request.keepBothAfter ? { name: caption, at: request.keepBothAfter } : null,
-        afterCommit: () => updateClickedFeatureLegendState(features, color)
+        afterCommit: () => {
+          replaceDormantLegendRows(drawing.slices.paint,
+            dormantRowsNamingMembers(drawing, revisesRowRules(request, sourceRules) ? legendRowDrawers(drawing, request.sourceKey) : [], caption));
+          updateClickedFeatureLegendState(features, color);
+        }
       });
     }
     // A whole palette row's rename is a History step of its own, as the rule commit it replaces was: a Legend tab
