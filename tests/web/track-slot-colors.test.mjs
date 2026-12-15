@@ -17,6 +17,7 @@ globalThis.document = {
 
 const {
   normalizeColorInputValue,
+  resolveGcContentNegativeColorValue,
   resolveInheritedSkewSlotColor,
   resolveTrackSlotSkewColorValue
 } = await import('../../gbdraw/web/js/app/track-slot-colors.js');
@@ -116,3 +117,23 @@ assert.equal(resolveInheritedSkewSlotColor({
   paletteDefinitions,
   selectedPalette
 }), '#777777');
+
+// The GC content negative color field shows the drawing's own negative color, else the color the track draws:
+// the drawing's gc_content, then its palette's, then the default palette's, as Generate reads them. Before the
+// palette file has loaded no color is known, and the field gets none rather than an empty value (a color input
+// warns on "" and shows black).
+const gcSources = {
+  currentColors: vueRef({ gc_content: '#a1a1a1' }),
+  paletteDefinitions: vueRef({ ocean: { gc_content: '#0a0b0c' }, default: { gc_content: '#dddddd' } }),
+  selectedPalette: vueRef('ocean')
+};
+assert.equal(resolveGcContentNegativeColorValue({ ...gcSources, negativeColor: null }), '#a1a1a1');
+assert.equal(resolveGcContentNegativeColorValue({ ...gcSources, negativeColor: '#C026D3' }), '#c026d3');
+assert.equal(resolveGcContentNegativeColorValue({ ...gcSources, negativeColor: 'tomato' }), '#ff6347');
+assert.equal(resolveGcContentNegativeColorValue({ ...gcSources, currentColors: vueRef({}), negativeColor: null }), '#0a0b0c');
+assert.equal(resolveGcContentNegativeColorValue({
+  ...gcSources, currentColors: vueRef({}), selectedPalette: vueRef('missing'), negativeColor: null
+}), '#dddddd');
+assert.equal(resolveGcContentNegativeColorValue({
+  currentColors: vueRef({}), paletteDefinitions: vueRef({}), selectedPalette: vueRef('default'), negativeColor: null
+}), null);

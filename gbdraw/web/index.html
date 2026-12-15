@@ -6848,7 +6848,8 @@
                                 <div class="min-w-0 col-span-2">
                                     <span class="input-label text-[10px]">{{ t('GC Content Negative Color') }} <help-tip id="help-gc-content-negative-color" :text="t('Color of the GC content track below its baseline. Default: the track color.')"></help-tip></span>
                                     <div class="flex items-center gap-1">
-                                        <input type="color" v-committed-value="adv.gc_content_negative_color || currentColors.gc_content" @input="adv.gc_content_negative_color = $event.target.value" :aria-label="t('GC Content Negative Color')" aria-describedby="help-gc-content-negative-color" class="h-6 w-8 shrink-0 p-0 border rounded" :disabled="!semanticMutationAvailable">
+                                        <input v-if="gcContentNegativeColorValue" type="color" v-committed-value="gcContentNegativeColorValue" @input="adv.gc_content_negative_color = $event.target.value" :aria-label="t('GC Content Negative Color')" aria-describedby="help-gc-content-negative-color" class="h-6 w-8 shrink-0 p-0 border rounded" :disabled="!semanticMutationAvailable">
+                                        <span v-else class="h-6 w-8 shrink-0 border rounded" aria-hidden="true"></span>
                                         <span class="flex-1 text-[9px] text-slate-500">{{ adv.gc_content_negative_color ? t('Custom') : t('Default') }}</span>
                                         <button type="button" @click="adv.gc_content_negative_color = null" :aria-label="t('Use the track color below the GC content baseline')" :title="t('Use the track color')" class="btn btn-secondary h-6 w-6 shrink-0 p-0 text-[10px]" :disabled="!semanticMutationAvailable || !adv.gc_content_negative_color"><i class="ph ph-x" aria-hidden="true"></i></button>
                                     </div>

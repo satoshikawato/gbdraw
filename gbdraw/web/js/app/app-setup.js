@@ -3481,7 +3481,7 @@ export const createAppSetup = () => {
     clearAlignmentForMutation: similarityAlignmentActions.clearForMutation
   });
 
-  const { labelSettingsShown, drawingMember, defaultColorGroups } = createShownDrawingMembers({
+  const { labelSettingsShown, drawingMember, defaultColorGroups, gcContentNegativeColorValue } = createShownDrawingMembers({
     state, linearComparisonGlobalAction, userDefaultColorRows: resultsManager.userDefaultColorRows
   });
 
@@ -3599,6 +3599,7 @@ export const createAppSetup = () => {
     hostedBuild: readHostedBuild(document),
     fontSettings,
     defaultColorGroups,
+    gcContentNegativeColorValue,
     recordDisplayControls,
     featureRecordRotationDraft: featureRecordRotation.draft,
     recordActionsExpanded,
