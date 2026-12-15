@@ -853,8 +853,12 @@ const featureRecordPickerVisible = typedComputed(() => (
 // panel names it (`linearRecordNames`, through the record key its index draws,
 // with its window when the record is drawn in several); a Circular record, and a
 // Linear one without a catalog, by its record ID. The picker keeps a record's
-// rows by `record_idx`, never by this name.
-const featureRecordNames = typedComputed(() => {
+// rows by `record_idx`, never by this name. `withWindow: false` names the record
+// a drawn index draws without the window: the record of a biological feature,
+// which lies in its record, not in one window (its `record_idx` is its record's
+// first drawn index).
+/** @param {{ withWindow: boolean }} options @returns {import('./services/linear-sources.js').RecordNameParts[]} */
+const drawnRecordNames = ({ withWindow }) => {
   const ids = featureRecordIds.value.map((id) => String(id ?? ''));
   /** @param {string} recordId @param {number} index @returns {import('./services/linear-sources.js').RecordNameParts} */
   const byRecordId = (recordId, index) => ({ name: recordId || t('Record {n}', { n: index + 1 }), detail: '' });
@@ -866,12 +870,18 @@ const featureRecordNames = typedComputed(() => {
   return ids.map((recordId, index) => {
     const { recordKey, window } = recordPlaces[index] ?? { recordKey: '', window: null };
     const card = requestRecordCard(recordKey, cards);
-    const parts = card === undefined ? null : linearDrawnRecordName(names, card, { member: card !== recordKey, recordId, window });
+    const parts = card === undefined ? null
+      : linearDrawnRecordName(names, card, { member: card !== recordKey, recordId, window: withWindow ? window : null });
     return parts && parts.name ? parts : byRecordId(recordId, index);
   });
-});
+};
+const featureRecordNames = typedComputed(() => drawnRecordNames({ withWindow: true }));
 // The same names as one line each: the picker's options and the text Search features matches.
 const featureRecordLabels = typedComputed(() => featureRecordNames.value.map(({ name, detail }) => recordNameLabel(name, detail)));
+// The record each drawn record index draws, one line each, without its window: the
+// Similarity group drawer names its members' records by these (OV-4490).
+const featureWholeRecordLabels = typedComputed(() => drawnRecordNames({ withWindow: false })
+  .map(({ name, detail }) => recordNameLabel(name, detail)));
 
 const filteredFeatures = typedComputed(() => {
   /** @type {ExtractedFeature[]} */
@@ -1459,6 +1469,7 @@ export const state = Object.freeze({
   featureRecordPickerVisible,
   featureRecordNames,
   featureRecordLabels,
+  featureWholeRecordLabels,
   featureListTopSpacerPx,
   featureListBottomSpacerPx,
   labelSearch,
