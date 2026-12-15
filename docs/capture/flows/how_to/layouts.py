@@ -527,7 +527,7 @@ def capture_gui_linear_layout(
         )
 
         arrange_rows = page.get_by_label(
-            "Arrange linear records in rows", exact=True
+            "Arrange in rows", exact=True
         )
         arrange_rows.check()
         expect(arrange_rows).to_be_checked()

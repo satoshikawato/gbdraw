@@ -1,0 +1,127 @@
+// WCAG 2.5.3 label in name (OV-4403, OV-4415): a control named with :aria-label
+// keeps the caption of its <label> in that name, so a speech-input user who says
+// the caption they see reaches the control. The label is the one that wraps the
+// control, the one whose `for` names the control's id, or the <label> just
+// before the control (a caption written above its field). The caption is the
+// label's static {{ t('...') }} text; every t('...') key of the name holds it
+// (case aside). The rule has no exception list.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+const html = readFileSync(new URL('../../gbdraw/web/index.html', import.meta.url), 'utf8');
+const lineOf = (offset) => html.slice(0, offset).split('\n').length;
+
+/**
+ * An element of index.html: its tag, attributes, children and offset; a text
+ * node is `{ text }`. Vue interpolations stay in the text; a script that is
+ * not a Vue template is skipped.
+ * @typedef {{ tag: string, attrs: Record<string, string>, children: Array<HtmlNode | { text: string }>, parent: HtmlNode | null, at: number }} HtmlNode
+ */
+const VOID = new Set(['input', 'br', 'img', 'hr', 'meta', 'link', 'source', 'col', 'wbr', 'area', 'base', 'embed', 'param', 'track']);
+const parse = (src) => {
+  /** @type {HtmlNode} */
+  const root = { tag: '#root', attrs: {}, children: [], parent: null, at: 0 };
+  let current = root;
+  let textStart = 0;
+  const pushText = (end) => { if (end > textStart) current.children.push({ text: src.slice(textStart, end) }); };
+  let i = 0;
+  while (i < src.length) {
+    if (src.startsWith('{{', i)) { i = src.indexOf('}}', i) + 2; continue; }
+    if (src.startsWith('<!--', i)) { pushText(i); i = src.indexOf('-->', i) + 3; textStart = i; continue; }
+    if (src[i] !== '<' || !/[a-zA-Z/!]/.test(src[i + 1] || '')) { i += 1; continue; }
+    pushText(i);
+    const start = i;
+    if (src[i + 1] === '!') { i = src.indexOf('>', i) + 1; textStart = i; continue; }
+    const closing = src[i + 1] === '/';
+    let j = i + (closing ? 2 : 1);
+    const tag = /^[a-zA-Z][\w-]*/.exec(src.slice(j, j + 64))[0];
+    j += tag.length;
+    /** @type {Record<string, string>} */
+    const attrs = {};
+    let selfClosing = false;
+    while (j < src.length && src[j] !== '>') {
+      if (src[j] === '/' && src[j + 1] === '>') { selfClosing = true; j += 1; break; }
+      const attr = /^\s*([^\s=>/]+)(?:\s*=\s*("([^"]*)"|'([^']*)'|[^\s>]+))?/.exec(src.slice(j, j + 20000));
+      if (!attr || attr[0].length === 0) { j += 1; continue; }
+      attrs[attr[1]] = attr[3] ?? attr[4] ?? attr[2] ?? '';
+      j += attr[0].length;
+    }
+    i = j + 1;
+    textStart = i;
+    const name = tag.toLowerCase();
+    if (closing) {
+      let open = current;
+      while (open && open.tag !== name) open = open.parent;
+      if (open?.parent) current = open.parent;
+      continue;
+    }
+    /** @type {HtmlNode} */
+    const element = { tag: name, attrs, children: [], parent: current, at: start };
+    current.children.push(element);
+    if (name === 'script' && attrs.type !== 'text/x-template') {
+      i = src.indexOf('</script>', i);
+      textStart = i;
+      current = element;
+    } else if (!VOID.has(name) && !selfClosing) {
+      current = element;
+    }
+  }
+  return root;
+};
+
+const KEY = /\bt\('((?:[^'\\]|\\.)*)'/g;
+const CAPTION = /\{\{\s*t\('((?:[^'\\]|\\.)*)'\)\s*\}\}/g;
+/** @param {HtmlNode} node */
+const elements = (node) => /** @type {HtmlNode[]} */ (node.children.filter((child) => !('text' in child)));
+/** @param {HtmlNode} node */
+const hasText = (node) => node.children.some((child) => 'text' in child && child.text.trim());
+/** The static captions a <label> shows in its own text, joined; null when it shows none. @param {HtmlNode} label */
+const labelCaption = (label) => {
+  const keys = label.children.flatMap((child) => ('text' in child ? [...child.text.matchAll(CAPTION)].map((match) => match[1]) : []));
+  return keys.length ? keys.join(' ') : null;
+};
+/** @param {HtmlNode} node @returns {HtmlNode[]} */
+const descendants = (node) => elements(node).flatMap((child) => [child, ...descendants(child)]);
+
+const root = parse(html);
+const all = descendants(root);
+/** The <label> just before a control: the nearest earlier shown sibling, climbing out of wrappers that hold no text. @param {HtmlNode} control */
+const labelBefore = (control) => {
+  for (let node = control; node.parent && node.parent !== root; node = node.parent) {
+    const siblings = elements(node.parent);
+    const previous = siblings.slice(0, siblings.indexOf(node)).reverse().find((sibling) => !(sibling.attrs['aria-hidden'] === 'true' && !hasText(sibling)));
+    if (previous) return [previous, elements(previous)[0]].find((candidate) => candidate?.tag === 'label') ?? null;
+    if (hasText(node.parent)) return null;
+  }
+  return null;
+};
+/** The <label>s of a control: the one around it, the one whose `for` names its id, and the one just before it. @param {HtmlNode} control */
+const labelsOf = (control) => {
+  const labels = [];
+  for (let node = control.parent; node; node = node.parent) if (node.tag === 'label') { labels.push(node); break; }
+  const id = control.attrs.id ?? null;
+  const boundId = control.attrs[':id'] ?? null;
+  labels.push(...all.filter((label) => label.tag === 'label' && ((id !== null && label.attrs.for === id) || (boundId !== null && label.attrs[':for'] === boundId))));
+  const before = labelBefore(control);
+  if (before) labels.push(before);
+  return [...new Set(labels)];
+};
+
+test('every control named with :aria-label keeps the caption of its <label> in its name (label in name)', () => {
+  const controls = all.filter((node) => ['input', 'select', 'textarea'].includes(node.tag) && node.attrs[':aria-label']);
+  const misses = [];
+  let pairs = 0;
+  for (const control of controls) {
+    const keys = [...control.attrs[':aria-label'].matchAll(KEY)].map((match) => match[1]);
+    if (!keys.length) continue;
+    for (const caption of labelsOf(control).map(labelCaption).filter((text) => text !== null)) {
+      pairs += 1;
+      for (const key of keys) {
+        if (!key.toLowerCase().includes(caption.toLowerCase())) misses.push(`line ${lineOf(control.at)}: "${key}" lacks its label "${caption}"`);
+      }
+    }
+  }
+  assert.ok(pairs > 60, `the scan pairs the labelled controls of index.html (${pairs})`);
+  assert.deepEqual(misses, []);
+});

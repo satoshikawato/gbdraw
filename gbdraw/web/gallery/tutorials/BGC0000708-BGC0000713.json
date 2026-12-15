@@ -445,7 +445,7 @@
         },
         {
           "type": "fill",
-          "selector": "input[aria-label=\"Linear comparison minimum identity\"]",
+          "selector": "input[aria-label=\"Min identity (%) for Linear comparisons\"]",
           "value": 30
         },
         {
