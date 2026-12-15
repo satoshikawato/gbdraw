@@ -3623,6 +3623,19 @@ def _optional_hex_color(value: object) -> str | None:
     return text.lower() if _LONG_HEX_COLOR.fullmatch(text) else None
 
 
+def _stroke_color(value: object) -> str | None:
+    """``readStrokeColor`` of the Web ``services/style-overrides.js``.
+
+    A stroke edit's color ``none`` (any letter case, spaces around it) is the
+    None choice of the stroke controls, which draws no stroke; any other value
+    is read by :func:`_optional_hex_color`.
+    """
+
+    if isinstance(value, str) and _js_text(value).lower() == "none":
+        return "none"
+    return _optional_hex_color(value)
+
+
 def _stroke_width(value: object) -> int | float | None:
     """``normalizeStrokeWidth`` of the Web ``services/config.js``."""
 
@@ -3644,7 +3657,7 @@ def _stroke_override_map(source: object) -> dict[str, Any]:
         if not name or not isinstance(value, Mapping):
             continue
         override: dict[str, Any] = {}
-        color = _optional_hex_color(value.get("strokeColor"))
+        color = _stroke_color(value.get("strokeColor"))
         width = _stroke_width(value.get("strokeWidth"))
         if color is not None:
             override["strokeColor"] = color

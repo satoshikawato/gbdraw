@@ -1,0 +1,1 @@
+- Fixed: In the Web app, a stroke set to None for a feature or a Legend row now stays None after Save Session and Load Session. Load no longer lists each such stroke as a value that "cannot be used", and no longer draws the stroke again. This includes Sessions saved by v0.14.5.

@@ -216,6 +216,58 @@ for (const [mode, otherMode] of [['circular', 'linear'], ['linear', 'circular']]
     });
 }
 
+// OV-4495: the stroke None of the feature popup, given to every feature of the
+// Legend row, stays None after Save Session and Load Session, and Load asks
+// nothing (it listed each stroke as a value that cannot be used and drew the
+// stroke again).
+test('a linear stroke set to None for a Legend row stays None after Save and Load, with no Load question (OV-4495)',
+  async ({ page, browser }, testInfo) => {
+    test.setTimeout(360_000);
+    await openFresh(page);
+    await switchMode(page, 'linear');
+    await loadStrokeInput(page, 'linear');
+    await generateAndWaitForResult(page);
+    await evaluateWithRetainedPromise(page, async () => {
+      const app = window.__GBDRAW_APP__;
+      await app.openFeatureEditorFromList(app.extractedFeatures.find((item) => item.type === 'CDS'), null);
+      await window.Vue.nextTick();
+      if (await app.setClickedFeatureStrokeColorValue('none') !== true
+        && !(app.featureStyleScopeDialog.show && await app.handleFeatureStyleScopeChoice('caption') === true)) {
+        throw new Error('stroke None not applied');
+      }
+      app.clickedFeature = null;
+    });
+    await settle(page);
+    const drawnStrokes = (target) => target.evaluate(() => {
+      const app = window.__GBDRAW_APP__;
+      return Object.fromEntries(Object.entries(app.featureStrokeOverrides).map(([key, { strokeColor }]) => {
+        const feature = app.extractedFeatures.find((item) => item.stable_override_key === key);
+        const shown = feature ? [...document.querySelectorAll(`[data-gbdraw-feature-id="${feature.svg_id}"]`)] : [];
+        return [key, { strokeColor, drawn: [...new Set(shown.map((element) => element.getAttribute('stroke')))] }];
+      }));
+    });
+    const before = await drawnStrokes(page);
+    expect(Object.keys(before).length).toBeGreaterThan(1);
+    expect(Object.values(before).every(({ strokeColor, drawn }) => strokeColor === 'none' && drawn.includes('none'))).toBe(true);
+
+    const saved = testInfo.outputPath('stroke-none.gbdraw');
+    await download(page, 'Save Session', saved, { title: '' });
+    const context = await browser.newContext({ baseURL: new URL(page.url()).origin });
+    try {
+      const fresh = await context.newPage();
+      await openFresh(fresh);
+      await fresh.locator('input[accept*=".gbdraw"]').setInputFiles(saved);
+      await fresh.waitForFunction(() => window.__GBDRAW_APP__.choicePrompt.show
+        || (!window.__GBDRAW_APP__.sessionImportPending && window.__GBDRAW_APP__.results.length > 0), null, { timeout: 180_000 });
+      expect(await fresh.evaluate(() => (window.__GBDRAW_APP__.choicePrompt.show
+        ? [...window.__GBDRAW_APP__.choicePrompt.items] : []))).toEqual([]);
+      await settle(fresh);
+      expect(await drawnStrokes(fresh)).toEqual(before);
+    } finally {
+      await context.close();
+    }
+  });
+
 // OV-84 (Owner-delegated 2026-10-07): a source replacement retires the stroke
 // of a feature the new file does not have, as it does the feature's label
 // edits; Generate and Save Session do not fail, and the stroke does not return

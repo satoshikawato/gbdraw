@@ -1362,8 +1362,10 @@ const mockLegendEntry = (caption, color, x) => {
     return state.legendStrokeOverrides[caption];
   };
   // A first edit stores the stroke Python drew and the one field it writes.
+  // OV-4495: the None choice stores the color `none`, which Load reads as None.
   for (const [name, edit, written] of [
     ['color', (actions) => actions.updateLegendEntryStrokeColor(0, '#222222'), { strokeColor: '#222222' }],
+    ['None', (actions) => actions.setLegendEntryStrokeColorValue(0, 'none'), { strokeColor: 'none' }],
     ['width', (actions) => actions.updateLegendEntryStrokeWidth(0, 3), { strokeWidth: 3 }]
   ]) {
     const ordinary = strokeOverridesAfterFirstEdit('Gamma', edit);
