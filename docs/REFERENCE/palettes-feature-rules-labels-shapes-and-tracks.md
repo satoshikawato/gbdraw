@@ -227,7 +227,11 @@ window as follows. The configured base pair is `GC` unless you choose another
   mean content of the windows with a value, the farthest window at the edge
   of the track, or, in percent mode, the content in percent on its axis. A window with no value
   lies on the mean, or in percent mode on the axis minimum, so the trace
-  breaks there.
+  breaks there. On one circle, the skew track and the content track drawn
+  as distance from the mean take the mean and the farthest window over the
+  windows of all the records the circle draws, so every record is drawn
+  about one baseline and on one scale; records shorter than
+  `--one_circle_min_length` are not drawn and not counted.
 - **Other pairs.** `AT`, `CG`, and the other pairs follow the same formulas
   with their own letters. Reversing a pair reverses the sign of its skew and
   leaves its content unchanged.
