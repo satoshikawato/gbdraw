@@ -10,7 +10,8 @@ import { readFileSync } from 'node:fs';
 import {
   colorRuleLegendGroups, diffLegendIntents, joinedGroupColor, joinedRuleColor, legendRowRules, retiredRuleRows,
   prepareSpecificColorImport, reviseLegendRowRules, revisesWholeRuleRows, ruleCommitLegendRows, ruleLegendCaptions, savedResetTypeColors,
-  savedRuleCaption, savedSpecificRules, specificRuleHasQualifier, captionedRuleRows, ruleRowId
+  savedRuleCaption, savedSpecificRules, specificRuleHasQualifier, captionedRuleRows, ruleRowId,
+  resultLegendRowContexts, resultsRuleRowKeys
 } from '../../gbdraw/web/js/services/specific-color-rules.js';
 import { isTypeColorValue } from '../../gbdraw/web/js/utils/color-utils.js';
 import { displayedLegendRowContext, legendRuleOrder } from '../../gbdraw/web/js/services/feature-visibility.js';
@@ -985,6 +986,58 @@ test('adding a rule that takes a type row\'s features keeps another rule\'s row 
   assert.equal(live.owned.includes('tRNA'), true, 'the type row the rule takes is the commit\'s');
   assert.deepEqual(live.keys, [RULE_A, 'other proteins', RULE_H], 'the Legend keys of `gbdraw circular`, in its order');
   assert.deepEqual({ ...live.strokes[RULE_A] }, STROKE, 'rule G\'s stroke record stays on its row');
+});
+// The rule owner's commit through the real Legend preparation, read from the drawing after the commit (the first
+// preparation is the commit's, as in `typeRowCommit`).
+const committedLegend = async ({ edit, ...result }) => {
+  const s = setup();
+  const legend = await typeRowState(s, result);
+  let prepared = false;
+  s.setLegendPreparation(async (intents, options) => {
+    if (prepared) return;
+    prepared = true;
+    (await legend.prepareFileLegendEntries(intents, options)).apply();
+  });
+  assert.equal(await s.actions.commitSpecificRules(edit), true);
+  const drawing = s.view.activeDrawing();
+  return { strokes: { ...drawing.legendStrokeOverrides }, deleted: drawing.deletedLegendEntries.value.map(legendEntryKey) };
+};
+// OV-4044: a type row's records were keyed by the row key a rule's row took over while rule H drew every tRNA
+// feature, so adding H dropped the type row's stroke and deleting H gave the type row back without it. Each row keeps
+// its own records now; on origin/dev 144427066 the same commits leave "tRNA" without a stroke (FX6 probe log).
+test('adding then deleting a rule that takes a type row\'s features gives the type row back its stroke (OV-4044)', async () => {
+  const typeRowStroke = { strokeColor: '#222222', strokeWidth: 1 };
+  const added = await committedLegend({
+    rows: [[RULE_A, '#ff0000'], ['other proteins', '#54bcf8'], ['tRNA', '#e6194b']], features: [fa, fb, ft],
+    rules: [ruleA], edit: (current) => [...current, ruleH], strokeOn: RULE_A, strokes: { tRNA: typeRowStroke }
+  });
+  assert.deepEqual(added.strokes.tRNA, typeRowStroke, 'the type row no rule draws now keeps its stroke');
+  const removed = await committedLegend({
+    rows: [[RULE_A, '#ff0000'], ['other proteins', '#54bcf8'], [RULE_H, '#00aa00']], features: [fa, fb, { ...ft, fill_color: '#00aa00' }],
+    rules: [ruleA, ruleH], edit: (current) => current.filter((rule) => rule.cap !== 'x'), strokeOn: RULE_A, strokes: added.strokes
+  });
+  assert.deepEqual(removed.strokes.tRNA, typeRowStroke, 'the type row is drawn again with its stroke');
+  assert.deepEqual(removed.strokes[RULE_A], STROKE, 'and rule G\'s row keeps its own');
+});
+// OV-3812: deleting a rule's Legend row, removing the rule, then adding another rule whose row took the same key (its
+// caption) left the deletion hiding the new row, which the user never deleted. The keys here are the ones the
+// Web gives the rules' rows (`resultsRuleRowKeys`), so this case runs as written on origin/dev, where it fails.
+test('a removed rule\'s row deletion does not hide a later rule\'s row (OV-3812)', async () => {
+  const gene = (name) => ({ type: 'CDS', svg_id: name, fill_color: '#ff0000', qualifiers: { gene: [name] } });
+  const features = [gene('ND1'), gene('COX1')];
+  const nd1 = { feat: 'CDS', qual: 'gene', val: '^ND1$', color: '#ff0000', cap: 'alpha' };
+  const cox1 = { ...nd1, val: '^COX1$' };
+  const rowKeyOf = (rule) => [...resultsRuleRowKeys(resultLegendRowContexts({ rules: [rule], originalLegendOrder: [] },
+    { renderedFeaturesByResult: [features], palette: { CDS: '#54bcf8' } }))][0];
+  const removed = await committedLegend({
+    rows: [['other proteins', '#54bcf8']], deleted: [[rowKeyOf(nd1), '#ff0000']], features, rules: [nd1], edit: () => [],
+    strokeOn: 'other proteins'
+  });
+  const added = await committedLegend({
+    rows: [['other proteins', '#54bcf8']], deleted: removed.deleted.map((key) => [key, '#ff0000']), features, rules: [],
+    edit: () => [cox1], strokeOn: 'other proteins'
+  });
+  assert.equal(added.deleted.includes(rowKeyOf(cox1)), false, 'no deletion record hides the new rule\'s row');
 });
 // OV-1486 (PD-OI-063): removing the only captioned CDS rule from a sorted Legend gives the CDS type its own row back
 // ("other proteins" becomes "CDS"). The type still draws a row, so the commit does not take its listed row: the row

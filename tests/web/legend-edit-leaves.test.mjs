@@ -426,3 +426,24 @@ test('a stored request gives its Legend edit leaves from its overrides, else fro
   } } }), {});
   assert.deepEqual(readLegendEditLeaves(null), {});
 });
+
+// OV-3807: one `row_names` leaf names a key in every Result of a batch. A captioned rule draws a row named like a
+// type row ("tRNA") in a Result without that type, while another Result draws the type's own row "tRNA": a rename of
+// the type row reaches Python. With rule rows keyed by caption (as before rule row ids), the rule's row in the second
+// Result took the key "tRNA", so the rename was dropped from the leaves and Generate drew "tRNA".
+test('OV-3807: in a batch, a type row rename reaches Python although another Result draws a rule captioned like the type', () => {
+  const rule = { feat: 'CDS', qual: 'product', val: '.', color: '#ff0000', cap: 'tRNA' };
+  const leaves = legendEditConfigLeaves({
+    legendEntries: [{ caption: 'Transfer RNA', originalCaption: 'tRNA', color: '#e8b441', xPos: 0, yPos: 0, featureIds: [] }],
+    deletedLegendEntries: [], originalLegendOrder: ['tRNA'], rules: [rule], orderEdited: false,
+    results: {
+      renderedFeaturesByResult: [
+        [{ type: 'tRNA', qualifiers: {} }, { type: 'CDS', qualifiers: { product: ['kinase'] } }],
+        [{ type: 'CDS', qualifiers: { product: ['capsid'] } }]
+      ],
+      palette: { CDS: '#54bcf8', tRNA: '#e8b441', default: '#d3d3d3' }
+    },
+    canvasPadding: { top: 0, right: 0, bottom: 0, left: 0 }, pythonRowKeys: ['tRNA']
+  });
+  assert.deepEqual(leaves, { 'objects.legends.row_names': [['tRNA', 'Transfer RNA']] });
+});
