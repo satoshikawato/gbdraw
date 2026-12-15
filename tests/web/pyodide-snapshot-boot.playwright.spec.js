@@ -9,13 +9,14 @@
 // to download, when they were built from other inputs, and when a side module
 // is not linked after the restore. A snapshot that stops restoring, after a
 // Pyodide upgrade for example, fails this test instead of silently making
-// every other spec boot cold.
+// every other spec boot cold. Without a served snapshot, as the app ships, the
+// first Worker on an address keeps the snapshot it made and the next restores it.
 const { test, expect } = require('@playwright/test');
 const { spawn } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const { readFileSync, rmSync } = require('node:fs');
 const { join } = require('node:path');
-const { fetchRoute, openApp } = require('./helpers/app-lifecycle.cjs');
+const { fetchRoute, openApp, waitForAppShell } = require('./helpers/app-lifecycle.cjs');
 const { generate } = require('./helpers/mode-transition.cjs');
 const { PYODIDE_SNAPSHOT_TEST_PATH, forceColdPyodideBoot } = require('./helpers/pyodide-snapshot-test-server.cjs');
 const { circularFileInput } = require('./helpers/circular-inputs.cjs');
@@ -54,32 +55,42 @@ const unlinkNumpy = (state) => {
   state.extraSlots = state.extraSlots.filter(([, library]) => !numpy.has(library));
 };
 
-// Loads a saved Circular Session (no Worker yet), Generates, and returns the
-// Worker boots the page reported and the generated SVG. `prepare` runs before
-// the app opens.
+// Records the Worker boots the page reports in `window.__WORKER_BOOTS__`, from
+// each load of the page on.
+const recordWorkerBoots = (page) => page.addInitScript(() => {
+  window.__WORKER_BOOTS__ = [];
+  window.__GBDRAW_TEST_HOOKS__ = {
+    onStructuralMetric: (metric) => {
+      if (metric.name === 'workerBoot') window.__WORKER_BOOTS__.push(metric.boot);
+    }
+  };
+});
+
+// Opens the app in `page` (`open`), loads a saved Circular Session (no Worker
+// yet), Generates, and returns the Worker boots the page reported and the
+// generated SVG.
+const loadSessionAndGenerate = async (page, open = openApp) => {
+  await open(page);
+  await page.locator('input[accept*=".gbdraw"]').setInputFiles(SESSION);
+  await expect.poll(() => page.evaluate(() => !window.__GBDRAW_APP__.sessionImportPending
+    && window.__GBDRAW_APP__.extractedFeatures.length > 0), { timeout: 180_000 }).toBe(true);
+  await generate(page);
+  return await page.evaluate(async () => {
+    const { state } = await import('./js/state.js');
+    return { boots: window.__WORKER_BOOTS__, svg: state.svgContainer.value?.querySelector('svg')?.outerHTML || '' };
+  });
+};
+
+// `loadSessionAndGenerate` in a fresh context. `prepare` runs before the app
+// opens.
 const bootAndGenerate = async (browser, prepare = async () => {}) => {
   const context = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
   const page = await context.newPage();
   try {
-    await page.addInitScript(() => {
-      window.__WORKER_BOOTS__ = [];
-      window.__GBDRAW_TEST_HOOKS__ = {
-        onStructuralMetric: (metric) => {
-          if (metric.name === 'workerBoot') window.__WORKER_BOOTS__.push(metric.boot);
-        }
-      };
-    });
+    await recordWorkerBoots(page);
     await prepare(page);
     page.on('dialog', (dialog) => dialog.dismiss());
-    await openApp(page);
-    await page.locator('input[accept*=".gbdraw"]').setInputFiles(SESSION);
-    await expect.poll(() => page.evaluate(() => !window.__GBDRAW_APP__.sessionImportPending
-      && window.__GBDRAW_APP__.extractedFeatures.length > 0), { timeout: 180_000 }).toBe(true);
-    await generate(page);
-    return await page.evaluate(async () => {
-      const { state } = await import('./js/state.js');
-      return { boots: window.__WORKER_BOOTS__, svg: state.svgContainer.value?.querySelector('svg')?.outerHTML || '' };
-    });
+    return await loadSessionAndGenerate(page);
   } finally {
     await context.close();
   }
@@ -121,6 +132,42 @@ test('the diagram Worker restores the served Pyodide snapshot and boots cold whe
   for (const served of coldWheels) {
     const wheelPath = new URL(served.url).pathname.replace(/^\//, '');
     expect(served.sha256, wheelPath).toBe(createHash('sha256').update(readFileSync(join(process.cwd(), wheelPath))).digest('hex'));
+  }
+});
+
+// The snapshot this browser keeps: with no snapshot served, the first
+// Worker on an address boots cold and keeps the snapshot it made in Cache
+// Storage after its init reply; after a reload the page's Worker restores it,
+// and both draw the same figure. config.js is served as the app ships it
+// (PYODIDE_SNAPSHOT_URL null), also where the test server serves a snapshot.
+const KEPT_SNAPSHOT_CACHE = 'gbdraw-pyodide-snapshot';
+test('the diagram Worker keeps the snapshot its cold boot made and restores it after a reload', async ({ browser }) => {
+  test.setTimeout(600_000);
+  const context = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
+  try {
+    await context.route((url) => url.pathname.endsWith('/js/config.js'), async (route) => {
+      const response = await fetchRoute(route);
+      const body = (await response.text()).replace(/export const PYODIDE_SNAPSHOT_URL = [^;]*;/, 'export const PYODIDE_SNAPSHOT_URL = null;');
+      await route.fulfill({ response, body });
+    });
+    const page = await context.newPage();
+    await recordWorkerBoots(page);
+    page.on('dialog', (dialog) => dialog.dismiss());
+    const first = await loadSessionAndGenerate(page);
+    expect(first.boots).toEqual(['cold']);
+    expect(first.svg).toContain('<svg');
+    // The Worker writes the snapshot after its init reply, while the page goes on.
+    await expect.poll(() => page.evaluate(async (name) => (
+      (await caches.has(name)) ? (await (await caches.open(name)).keys()).length : 0
+    ), KEPT_SNAPSHOT_CACHE), { timeout: 120_000 }).toBe(1);
+    const second = await loadSessionAndGenerate(page, async (reloaded) => {
+      await reloaded.reload({ waitUntil: 'domcontentloaded' });
+      await waitForAppShell(reloaded);
+    });
+    expect(second.boots).toEqual(['snapshot']);
+    expect(second.svg).toBe(first.svg);
+  } finally {
+    await context.close();
   }
 });
 
