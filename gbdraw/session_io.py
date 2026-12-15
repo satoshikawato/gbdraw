@@ -3996,26 +3996,46 @@ class DroppedRuleRowRecord(_DroppedRuleRowRecordRequired, total=False):
     at: str
 
 
+class SavedLegend(TypedDict, total=False):
+    """The Legend (``editorState.legend``) of a Session 46-50 mode slice or
+    Result set as it was saved, read by the move of its rule rows to the rule
+    ids (:func:`legend_edits_by_rule_row_id`): the lists of drawn rows
+    (``entries``, ``dormantEntries``, ``deletedEntries``: records with
+    ``caption``, ``originalCaption`` and ``color``), the stores keyed by row
+    key (``colorOverrides``, ``strokeOverrides``, ``originalColors``) and the
+    lists of row keys (``originalOrder``, ``addedCaptions``). Any of them may
+    be absent, and no reader has checked them, so each value is ``object`` and
+    the move narrows it; it keeps the Legend's other fields as they are."""
+
+    entries: object
+    dormantEntries: object
+    deletedEntries: object
+    colorOverrides: object
+    strokeOverrides: object
+    originalColors: object
+    originalOrder: object
+    addedCaptions: object
+
+
 # The Legend lists of drawn rows, the lists of row keys, and the stores keyed by row key.
-_LEGEND_ROW_LISTS: tuple[Literal["entries", "dormantEntries", "deletedEntries"], ...] = (
-    "entries", "dormantEntries", "deletedEntries"
-)
-_LEGEND_KEY_LISTS = ("originalOrder", "addedCaptions")
+_LegendRowList = Literal["entries", "dormantEntries", "deletedEntries"]
+_LEGEND_ROW_LISTS: tuple[_LegendRowList, ...] = ("entries", "dormantEntries", "deletedEntries")
+_LEGEND_KEY_LISTS: tuple[Literal["originalOrder", "addedCaptions"], ...] = ("originalOrder", "addedCaptions")
 _LEGEND_KEYED_STORES: tuple[Literal["colorOverrides", "strokeOverrides", "originalColors"], ...] = (
     "colorOverrides", "strokeOverrides", "originalColors"
 )
 
 
-def _legend_record_key(entry: Mapping[str, Any]) -> str:
+def _legend_record_key(entry: Mapping[str, object]) -> str:
     return _js_text(entry.get("originalCaption") or entry.get("caption") or "")
 
 
-def _legend_rows_of(legend: Mapping[str, Any], store: str) -> list[Mapping[str, Any]]:
+def _legend_rows_of(legend: SavedLegend, store: _LegendRowList) -> list[Mapping[str, object]]:
     rows = legend.get(store)
     return [row for row in rows if isinstance(row, Mapping)] if isinstance(rows, list) else []
 
 
-def _legend_stored_keys(legend: Mapping[str, Any]) -> set[str]:
+def _legend_stored_keys(legend: SavedLegend) -> set[str]:
     """Every row key a Legend's stores hold."""
 
     keys = {_legend_record_key(row) for store in _LEGEND_ROW_LISTS for row in _legend_rows_of(legend, store)}
@@ -4026,7 +4046,7 @@ def _legend_stored_keys(legend: Mapping[str, Any]) -> set[str]:
     return keys
 
 
-def _legend_row_fills(legend: Mapping[str, Any]) -> dict[str, str]:
+def _legend_row_fills(legend: SavedLegend) -> dict[str, str]:
     """The fill identity of each row a Legend stores, by row key: the color of
     its first record that has one (entries, then dormant, then deleted), else
     its original color when ``originalOrder`` lists it. A record without a
@@ -4050,10 +4070,12 @@ def _legend_row_fills(legend: Mapping[str, Any]) -> dict[str, str]:
 # The type colors of each mode slice, given its mode, its ``config`` and its mode's committed set (the Session's top
 # level or ``otherModeResult``; None when no set is of its mode). The caller owns them: the Web's Load passes the
 # colors it reads the saved Results in; a caller without drawn colors passes ``NO_SAVED_TYPE_COLORS``.
-SliceTypeColors = Callable[[str, Mapping[str, Any], Mapping[str, Any] | None], SavedTypeColors]
+SliceTypeColors = Callable[[str, Mapping[str, object], Mapping[str, object] | None], SavedTypeColors]
 
 
-def _no_saved_type_colors(_mode: str, _config: Mapping[str, Any], _set: Mapping[str, Any] | None) -> SavedTypeColors:
+def _no_saved_type_colors(
+    _mode: str, _config: Mapping[str, object], _set: Mapping[str, object] | None
+) -> SavedTypeColors:
     return tuple
 
 
@@ -4092,7 +4114,7 @@ def _rule_row_groups(rules: object, type_colors: SavedTypeColors) -> dict[str, d
 
 
 def legend_rule_row_rekeys(
-    legend: Mapping[str, Any], rules: object, type_colors: SavedTypeColors
+    legend: SavedLegend, rules: object, type_colors: SavedTypeColors
 ) -> list[LegendRuleRowRekey]:
     """The row keys a Session 46-50 Legend gave the rows of its color rules,
     each with the ids of the rules that draw that row now.
@@ -4140,10 +4162,10 @@ def _rule_row_targets(rekey: LegendRuleRowRekey) -> list[str]:
 
 
 def legend_edits_by_rule_row_id(
-    legend: Mapping[str, Any],
+    legend: SavedLegend,
     rekeys: Sequence[LegendRuleRowRekey],
     dropped: list[DroppedRuleRowRecord] | None = None,
-) -> dict[str, Any]:
+) -> SavedLegend:
     """A Legend (a slice's, or its set's) with each row key of ``rekeys`` read
     as the ids of the rules that draw that row now (:func:`legend_rule_row_rekeys`).
 
@@ -4163,9 +4185,9 @@ def legend_edits_by_rule_row_id(
     """
 
     by_key = {rekey["fromKey"]: rekey for rekey in rekeys}
-    changed = dict(legend)
+    changed: SavedLegend = {**legend}
 
-    def named(row: Mapping[str, Any], rekey: LegendRuleRowRekey, target: str) -> dict[str, Any]:
+    def named(row: Mapping[str, object], rekey: LegendRuleRowRekey, target: str) -> dict[str, object]:
         caption = rekey["name"] if _js_text(row.get("caption") or "") == rekey["fromKey"] else row.get("caption")
         return {**row, "caption": caption, "originalCaption": target}
 
@@ -4175,7 +4197,7 @@ def legend_edits_by_rule_row_id(
         if store != "originalColors":
             listed_store = store
         if isinstance(values, Mapping):
-            keyed: dict[str, Any] = {}
+            keyed: dict[str, object] = {}
             holder: dict[str, str] = {}  # the caption of the record each key holds
             for key, value in values.items():
                 rekey = by_key.get(key)
@@ -4196,7 +4218,7 @@ def legend_edits_by_rule_row_id(
         for row in rows:
             if isinstance(row, Mapping):
                 held.setdefault(_legend_record_key(row), _js_text(row.get("caption") or _legend_record_key(row)))
-        listed: list[Any] = []
+        listed: list[object] = []
         for row in rows:
             key = _legend_record_key(row) if isinstance(row, Mapping) else ""
             rekey = by_key.get(key)
@@ -4216,7 +4238,7 @@ def legend_edits_by_rule_row_id(
         keys = legend.get(key_store)
         if not isinstance(keys, list):
             continue
-        ordered: list[Any] = []
+        ordered: list[object] = []
         for key in keys:
             rekey = by_key.get(key) if isinstance(key, str) else None
             for target in _rule_row_targets(rekey) if rekey else [key]:
@@ -4226,10 +4248,11 @@ def legend_edits_by_rule_row_id(
     return changed
 
 
-def _editor_legend(holder: object) -> Mapping[str, Any] | None:
+def _editor_legend(holder: object) -> SavedLegend | None:
     editor = holder.get("editorState") if isinstance(holder, Mapping) else None
     legend = editor.get("legend") if isinstance(editor, Mapping) else None
-    return legend if isinstance(legend, Mapping) else None
+    # A saved object is a SavedLegend: every field of it is optional and an ``object``.
+    return cast(SavedLegend, legend) if isinstance(legend, Mapping) else None
 
 
 def _request_mode_of(holder: object) -> str | None:
@@ -4238,11 +4261,13 @@ def _request_mode_of(holder: object) -> str | None:
     return mode if mode in {"circular", "linear"} else None
 
 
-def _with_editor_legend(holder: Mapping[str, Any], legend: Mapping[str, Any]) -> dict[str, Any]:
-    return {**holder, "editorState": {**holder["editorState"], "legend": legend}}
+def _with_editor_legend(holder: Mapping[str, object], legend: SavedLegend) -> dict[str, object]:
+    editor = holder["editorState"]
+    assert isinstance(editor, Mapping)  # _editor_legend read the Legend from it
+    return {**holder, "editorState": {**editor, "legend": legend}}
 
 
-def _committed_set_names(session: Mapping[str, Any]) -> dict[str, Literal["top", "otherModeResult"]]:
+def _committed_set_names(session: Mapping[str, object]) -> dict[str, Literal["top", "otherModeResult"]]:
     """Where a Session 46-50 holds each mode's committed Result set, by mode,
     as :func:`gbdraw.session_drawings.read_session_drawings` finds them: a
     Session without a request holds one, at the top level, of its ``ui`` mode;
@@ -4265,10 +4290,10 @@ def _committed_set_names(session: Mapping[str, Any]) -> dict[str, Literal["top",
 
 
 def session_legend_edits_by_rule_row_id(
-    session: Mapping[str, Any],
+    session: Mapping[str, object],
     type_colors_of: SliceTypeColors,
     dropped: list[DroppedRuleRowRecord] | None = None,
-) -> tuple[dict[str, Any], list[LegendRuleRowRekey]]:
+) -> tuple[dict[str, object], list[LegendRuleRowRekey]]:
     """The fields of a Session 46-50 with each Legend's rule rows keyed by the
     ids of their rules (:func:`legend_edits_by_rule_row_id`), and the rekeys,
     each naming its ``slice``.
@@ -4296,9 +4321,10 @@ def session_legend_edits_by_rule_row_id(
         set_name = set_of.get(mode)
         set_holder = session if set_name == "top" else other if set_name else None
         set_legend = _editor_legend(set_holder)
-        read = {**(slice_legend or {}), **{
-            store: set_legend[store] for store in ("originalOrder", "originalColors") if set_legend and store in set_legend
-        }}
+        read: SavedLegend = {**(slice_legend or {})}
+        for store in ("originalOrder", "originalColors"):
+            if set_legend is not None and store in set_legend:
+                read[store] = set_legend[store]
         slice_config = config if isinstance(config, Mapping) else {}
         set_fields = set_holder if isinstance(set_holder, Mapping) else None
         rekeys = legend_rule_row_rekeys(
@@ -4308,7 +4334,7 @@ def session_legend_edits_by_rule_row_id(
             continue
         outcomes.extend({**rekey, "slice": str(mode)} for rekey in rekeys)
 
-        def move_at(legend: Mapping[str, Any], at: str, rekeys: list[LegendRuleRowRekey] = rekeys) -> dict[str, Any]:
+        def move_at(legend: SavedLegend, at: str, rekeys: list[LegendRuleRowRekey] = rekeys) -> SavedLegend:
             lost: list[DroppedRuleRowRecord] = []
             moved = legend_edits_by_rule_row_id(legend, rekeys, lost)
             if dropped is not None:
@@ -4318,11 +4344,11 @@ def session_legend_edits_by_rule_row_id(
         if slice_legend is not None and isinstance(mode_slice, Mapping):
             changed_modes[mode] = _with_editor_legend(mode_slice, move_at(slice_legend, f"modes.{mode}."))
         if set_legend is not None and isinstance(set_holder, Mapping):
-            moved = move_at(set_legend, "" if set_name == "top" else "otherModeResult.")
+            moved_set = _with_editor_legend(set_holder, move_at(set_legend, "" if set_name == "top" else "otherModeResult."))
             if set_name == "top":
-                changed["editorState"] = {**session["editorState"], "legend": moved}
+                changed["editorState"] = moved_set["editorState"]
             else:
-                changed["otherModeResult"] = _with_editor_legend(set_holder, moved)
+                changed["otherModeResult"] = moved_set
     changed["modes"] = changed_modes
     return changed, outcomes
 
