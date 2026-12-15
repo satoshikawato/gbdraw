@@ -105,6 +105,28 @@ def test_cds_cache_key_and_entries_stay_byte_identical() -> None:
     ) is None
 
 
+@pytest.mark.parametrize(("stored", "found"), [(None, True), ("", True), ("6 std btop", False), ("7", False)])
+def test_a_cds_entry_is_found_by_the_outfmt_its_validation_reads(stored: str | None, found: bool) -> None:
+    # One owner reads a stored entry's outfmt (protein_losat_entry_outfmt): an entry without the field, or with "",
+    # validates as outfmt 6, so the cache serves it to an outfmt 6 search instead of running LOSAT again.
+    extraction = _extraction()
+    query, subject = _handles(extraction)
+    text = f"{query}\t{subject}\t{_ROW}\n"
+    cache = LosatpCacheManager(identity_manifest=extraction.identity_manifest)
+    cache.store_search(
+        "query-row", "subject-row", args=_CDS_ARGS, search_context=_CONTEXT, outfmt="6",
+        text=text, runtime=None, display=True, filename="p.tsv",
+    )
+    ((key, entry),) = cache.state().entries
+    edited = {name: value for name, value in entry.items() if name != "outfmt"}
+    if stored is not None:
+        edited["outfmt"] = stored
+    restored = LosatpCacheManager(identity_manifest=extraction.identity_manifest)
+    restored._restore_raw_state([(key, edited)], [])
+    cached = restored.cached_text("query-row", "subject-row", args=_CDS_ARGS, search_context=_CONTEXT, outfmt="6")
+    assert cached == (text if found else None)
+
+
 def test_reader_reads_btop_only_for_its_outfmt() -> None:
     hsp = parse_losatp_outfmt6(f"# comment\nq1\ts1\t{_ROW}\t2\nq2\ts2\t{_ROW}\t1KR-A\n", "6 std btop")
     assert list(hsp.columns) == [*COMPARISON_COLUMNS, "btop", "hsp_ordinal"]
