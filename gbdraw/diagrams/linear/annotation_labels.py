@@ -487,6 +487,7 @@ def _past_region_labels(
     above: bool,
     may_back: bool,
     record_index: int,
+    own_x: float,
 ) -> LinearAnnotationLabel | None:
     """``label`` moved on away from its mark (up when its track's labels stand ``above`` their marks) past the
     region labels that what it covers in the next assembly (``_next_footprint``) meets, its letters ``gap`` past
@@ -510,7 +511,8 @@ def _past_region_labels(
             if above
             else max(max(box.max_y - ink.min_y + gap, letters.max_y - foot.min_y) for box, letters in passed)
         )
-        moved = moved.translated(0.0, dy)
+        # Placed along its span from its own x (``own_x``), as the next assembly places it there.
+        moved = moved.translated(0.0, dy).moved_to(own_x)
         moved = moved.moved_to(_place_along_span(moved, origin_y, obstacles, gap))
         regions = [region for region in regions if region not in met]
     return None if moved is label else moved
@@ -776,6 +778,7 @@ def _past_way(
     gap: float,
     above: bool,
     may_back: bool,
+    own_x: float,
 ) -> _Way | None:
     """``label`` moved on past the region labels it meets (``_past_region_labels``; ``obstacles`` has them where
     the next assembly draws them), as a request; ``None`` where it meets none. The record's feature labels whose
@@ -788,7 +791,7 @@ def _past_way(
     label spacing below the backing's pad that move still clears more region labels than leaving the label in place."""
 
     past = _past_region_labels(
-        label, origin_y, obstacles, gap, above=above, may_back=may_back, record_index=record.record_index
+        label, origin_y, obstacles, gap, above=above, may_back=may_back, record_index=record.record_index, own_x=own_x
     )
     if past is None:
         return None
@@ -919,7 +922,7 @@ def place_linear_annotation_labels(
             if way is None and next_view is not None and not track.clipped:
                 way = _past_way(
                     moved, origin_y=origin_y, obstacles=next_view, record=record, gap=gap,
-                    above=track.labels_above, may_back=may_back,
+                    above=track.labels_above, may_back=may_back, own_x=label.x,
                 )
             if way is not None and not way.request:
                 moved, conflicts = way.label, 0
