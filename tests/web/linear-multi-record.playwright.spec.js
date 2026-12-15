@@ -863,7 +863,7 @@ test('Linear record rows and N-to-M comparison batches remain keyed by sequence 
   );
   await advancedComparison.locator(':scope > summary').press('Enter');
   await expect(page.getByRole('spinbutton', {
-    name: /^Linear record row for sequence \d+$/
+    name: /^Linear record row for #\d+ /
   })).toHaveCount(4);
   await expect(page.locator('[data-linear-source-card]')).toHaveCount(4);
   await expect(page.locator('[data-linear-comparison-boundary]')).toHaveCount(1);
@@ -1672,13 +1672,13 @@ test('Automatic Linear per-record rows survive fresh Load with contiguous biolog
 
   await page.getByRole('button', { name: 'Advanced comparison and layout', exact: true }).press('Enter');
   await page.getByLabel('Arrange in rows').check();
-  await page.getByLabel('Linear record row for sequence 1').fill('1');
-  await page.getByLabel('Linear record row for sequence 2').fill('1');
-  await page.getByLabel('Linear record row for sequence 3').fill('2');
-  await page.getByLabel('Linear record row for sequence 4').fill('2');
+  await page.getByLabel(/^Linear record row for #1 /).fill('1');
+  await page.getByLabel(/^Linear record row for #2 /).fill('1');
+  await page.getByLabel(/^Linear record row for #3 /).fill('2');
+  await page.getByLabel(/^Linear record row for #4 /).fill('2');
   await page.getByRole('button', { name: 'Set no comparison' }).click();
   const rowControls = page.getByRole('spinbutton', {
-    name: /^Linear record row for sequence \d+$/
+    name: /^Linear record row for #\d+ /
   });
   await expect.poll(() => rowControls.evaluateAll((elements) => (
     elements.map((element) => element.value)
@@ -1764,7 +1764,7 @@ test('Automatic Linear per-record rows survive fresh Load with contiguous biolog
     exact: true
   }).press('Enter');
   const restoredRows = restoredPage.getByRole('spinbutton', {
-    name: /^Linear record row for sequence \d+$/
+    name: /^Linear record row for #\d+ /
   });
   await expect.poll(() => restoredRows.evaluateAll((elements) => (
     elements.map((element) => element.value)
@@ -2996,7 +2996,7 @@ test('A field that stores each keystroke keeps a refused text through a render o
       [content], `typed-row-${index + 1}.gbk`, { type: 'text/plain', lastModified: index + 1 })));
     app.setLinearRecordLayoutEnabled(true);
   }, [makeComparisonGenbank('TypedRowA', 'atg'), makeComparisonGenbank('TypedRowB', 'gct')]);
-  const row = page.getByLabel('Linear record row for sequence 2', { exact: true });
+  const row = page.getByLabel(/^Linear record row for #2 /);
   await (await reveal(row)).scrollIntoViewIfNeeded();
   await expect(row).toHaveValue('2');
   const stored = () => page.evaluate(() => {
@@ -4234,7 +4234,7 @@ test('@comparison-contract OIC-015: multi-record Adjacent searches all six pairs
   await uploadCompleteRecordSources(page);
   await page.evaluate(() => window.__GBDRAW_APP__.setLinearComparisonLosatMode('blastn'));
   await page.getByRole('button', { name: 'Advanced comparison and layout', exact: true }).click();
-  const controls = page.getByRole('spinbutton', { name: /^Linear record row for sequence \d+$/ });
+  const controls = page.getByRole('spinbutton', { name: /^Linear record row for #\d+ / });
   await expect(controls).toHaveCount(5);
   await expect(page.locator('[data-linear-source-card]')).toHaveCount(2);
   await expect(page.getByRole('button', { name: 'Choose GenBank / DDBJ File' })).toHaveCount(2);

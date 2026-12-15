@@ -177,7 +177,7 @@ def _set_presentation(page: Page, *, title: str) -> None:
 
     title_panel = page.get_by_label("Titles and Record Labels", exact=True)
     toggle_disclosure(title_panel)
-    page.get_by_role("textbox", name="Plot Title", exact=True).fill(title)
+    page.get_by_role("textbox", name="Plot Title text", exact=True).fill(title)
     page.get_by_label("Plot Title Position", exact=True).select_option("top")
     toggle_disclosure(title_panel)
     legend_panel = page.get_by_label("Legend settings", exact=True)
@@ -254,7 +254,7 @@ def _configure_all_record_collinear(
 
     settings.get_by_label("Collinear max unit gap", exact=True).fill("0")
     settings.get_by_label(
-        "Collinear minimum block genes", exact=True
+        "Collinear min block genes", exact=True
     ).fill("1")
     settings.get_by_label("Collinear color mode", exact=True).select_option(
         "orientation_identity"

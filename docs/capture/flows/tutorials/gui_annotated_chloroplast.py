@@ -312,7 +312,7 @@ def _configure_gallery_presentation(page: Page) -> None:
 
     title = page.get_by_label("Titles and Record Labels", exact=True)
     toggle_disclosure(title)
-    page.get_by_role("textbox", name="Plot Title", exact=True).fill("")
+    page.get_by_role("textbox", name="Plot Title text", exact=True).fill("")
     page.get_by_label("Plot Title Position", exact=True).select_option("none")
     page.get_by_label("Default font size", exact=True).fill("28")
     toggle_disclosure(title)

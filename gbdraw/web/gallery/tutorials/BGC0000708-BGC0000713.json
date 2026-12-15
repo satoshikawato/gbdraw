@@ -1829,7 +1829,7 @@
         },
         {
           "type": "fill",
-          "selector": "input[aria-label=\"Plot Title\"]",
+          "selector": "input[aria-label=\"Plot Title text\"]",
           "value": "Aminoglycoside biosynthetic gene clusters from <i>Streptomyces</i> spp."
         },
         {
@@ -2014,7 +2014,7 @@
             },
             "visibleControls": [
               {
-                "selector": "input[aria-label='Plot Title']",
+                "selector": "input[aria-label='Plot Title text']",
                 "value": "Aminoglycoside biosynthetic gene clusters from <i>Streptomyces</i> spp."
               }
             ]

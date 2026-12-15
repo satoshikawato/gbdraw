@@ -1386,9 +1386,11 @@ test('a choice dialog taller than a phone screen starts at its title and scrolls
 });
 
 // A user's name in a sentence (OV-4417): the File removal question 'Remove {name}?' at a phone width moves a file
-// name that fits a line to the next line whole; break-all split it after 'Remove'.
+// name that fits a line to the next line whole; break-all split it after 'Remove'. The name is long enough that
+// the question wraps in both languages and short enough to fit one line; the case counts the line boxes of the
+// whole question and of the name in it.
 test('the File removal question keeps a file name that fits its line whole, in English and German', async ({ page }) => {
-  const name = 'Vibrio_harveyi_3384.gb';
+  const name = 'Vibrio_harveyi_3384_c1.gb';
   await openApp(page);
   await circularFileInput(page, 'gb').setInputFiles({ name, mimeType: 'text/plain',
     buffer: readFileSync(join(process.cwd(), 'tests/fixtures/feature_location_search.gb')) });
@@ -1406,22 +1408,27 @@ test('the File removal question keeps a file name that fits its line whole, in E
     const title = page.locator('#circular-source-removal-title');
     await expect(title).toBeVisible();
     result[tag] = await title.evaluate((element, name) => {
-      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-      const node = walker.nextNode();
+      const lineHeight = parseFloat(getComputedStyle(element).lineHeight);
+      // The line boxes a range lies on: its rects grouped by their tops, a new line
+      // where a top lies over half a line below the previous one.
+      const lineCount = (range) => [...range.getClientRects()].filter((rect) => rect.width > 0).map((rect) => rect.top)
+        .sort((a, b) => a - b).filter((top, index, tops) => index === 0 || top - tops[index - 1] > lineHeight / 2).length;
+      const node = document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode();
+      const whole = document.createRange();
+      whole.selectNodeContents(element);
       const at = node.data.indexOf(name);
-      const range = document.createRange();
-      range.setStart(node, at);
-      range.setEnd(node, at + name.length);
-      const lines = new Set([...range.getClientRects()].filter((rect) => rect.width > 0).map((rect) => Math.round(rect.top)));
+      const named = document.createRange();
+      named.setStart(node, at);
+      named.setEnd(node, at + name.length);
       const canvas = document.createElement('canvas').getContext('2d');
       canvas.font = getComputedStyle(element).font;
-      return { nameFitsLine: canvas.measureText(name).width <= element.clientWidth, sentenceWraps: canvas.measureText(node.data).width > element.clientWidth,
-        nameLines: lines.size };
+      return { nameFitsLine: canvas.measureText(name).width <= element.clientWidth, titleWraps: lineCount(whole) >= 2,
+        nameLines: lineCount(named) };
     }, name);
     await page.keyboard.press('Escape');
     await expect(title).toHaveCount(0);
   }
-  const whole = { nameFitsLine: true, sentenceWraps: true, nameLines: 1 };
+  const whole = { nameFitsLine: true, titleWraps: true, nameLines: 1 };
   expect(result).toEqual({ en: whole, de: whole });
 });
 

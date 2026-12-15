@@ -290,7 +290,7 @@ def capture_gui_precomputed_circular_rings(
             FIRST_LINEAR_LABEL_RULE_PATH
         )
         toggle_disclosure(page.get_by_label("Titles and Record Labels", exact=True))
-        page.get_by_role("textbox", name="Plot Title", exact=True).fill(TITLE)
+        page.get_by_role("textbox", name="Plot Title text", exact=True).fill(TITLE)
         page.get_by_label("Plot Title Position", exact=True).select_option("bottom")
         page.get_by_label("Default font size", exact=True).fill("18")
         toggle_disclosure(page.get_by_label("Legend settings", exact=True))
