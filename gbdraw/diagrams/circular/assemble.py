@@ -91,7 +91,7 @@ from ...labels.circular_repair import make_way_for_region_labels, record_defects
 from ...labels.circular_capacity import CircularLabelCapacity, CircularLabelCapacityExceeded
 from ...labels.circular_fit import CircularDefinitionFitProbe, CircularLabelFitProbe, CircularLabelLayout
 from ...labels.circular_radial import RADIAL_GROWTH_TOLERANCE_PX
-from ...labels.circular_types import CircularLabel, CircularLabelCandidate, CircularLabelCandidateCache
+from ...labels.circular_types import CircularLabel, CircularLabelCandidate, CircularLabelCandidateCache, PackerSkip
 from ...labels.fit import (
     DEFINITION_FONT_PATH,
     FITS,
@@ -3220,12 +3220,11 @@ def _default_outer_label_arena(
 class _PlacementReport(NamedTuple):
     """What a record's drawn placement reports besides its labels: radial labels refused for want of room
     (OV-694, RADIAL-JOIN), the sides whose labels need much more room than the map has and were not placed
-    (CAPACITY-STOP), and whether today's placement left defects that the packed placement would try the packer on
-    (CP-D11)."""
+    (CAPACITY-STOP), and what the label pass left that the packed placement would try the packer on (CP-D11)."""
 
     radial_refused: bool = False
     capacity: tuple[CircularLabelCapacity, ...] = ()
-    packer_skipped: bool = False
+    packer_skipped: PackerSkip | None = None
 
 
 class _DefinitionTrackOverlap(NamedTuple):
@@ -3554,7 +3553,7 @@ def circular_labels(
         )
     except CircularLabelCapacityExceeded as exceeded:
         # CAPACITY-STOP: the figure stops at the label fit check; nothing of this record is placed.
-        labels, capacity, packer_skipped = [], exceeded.capacities, False
+        labels, capacity, packer_skipped = [], exceeded.capacities, None
     # Radial labels that collide once the canvas stops growing are refused (OV-694, RADIAL-JOIN).
     radial_refused = False
     if radial_growth is not None:

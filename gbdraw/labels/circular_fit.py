@@ -50,6 +50,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from typing import Literal, TypeAlias
 
+from .circular_types import PackerSkip
 from .fit import (
     ALL_OUTSIDE_SCOPE,
     CENTER_RESERVED_RADIUS_PATH,
@@ -188,9 +189,10 @@ class CircularLabelLayout:
     # band enters a track's band (not the ink the notice reads) and no radius is set (``circular_definition``); 0
     # otherwise.
     definition_narrow_radius_px: float = 0.0
-    # Whether today's placement (a figure-size search's first search, CP-D11) left labels that the packed placement
-    # would try the packer on: the size search then searches again with the packer.
-    packer_skipped: bool = False
+    # What the record's label pass left that the packed placement would try the packer on (`PackerSkip`): after its
+    # first search, with today's placement, a figure-size search searches again with the packer for "fit" (CP-D11), and
+    # draws a refusal again with the packer for "refusal" (OV-4449).
+    packer_skipped: PackerSkip | None = None
 
     @property
     def fit(self) -> LabelFit:
