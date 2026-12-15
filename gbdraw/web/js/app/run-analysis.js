@@ -95,6 +95,7 @@ import {
   cardNamesRequestRecord
 } from '../services/session-request.js';
 import { committedResourceReadNameMap } from '../services/loaded-resource-names.js';
+import { pythonLegendRowKeys } from '../services/legend-draft-rows.js';
 /** @import { RawSessionResourceDescriptor } from '../services/session-resource-backing.js' */
 /** @import { LinearComparisonResolution } from '../services/linear-comparisons.js' */
 import { labelDrawingBlocker } from './feature-editor/label-actions.js';
@@ -5540,6 +5541,8 @@ export const createRunAnalysis = ({
           dormantLegendEntries: drawing.dormantLegendEntries.value,
           originalLegendOrder: originalLegendOrder.value,
           legendOrderEdited: drawing.legendOrderEdited.value,
+          // The rows the request names (`requestLegendEditLeaves`): its edited order is replayed as it was sent.
+          pythonRowKeys: pythonLegendRowKeys(originalLegendOrder.value, results.value),
           addedLegendCaptions: drawing.addedLegendCaptions.value,
           unrequestedDepthCaptions: unrequestedDepthCaptions(drawing, canonical.renderRequest),
           legendColorOverrides: drawing.legendColorOverrides,
@@ -6144,6 +6147,8 @@ export const createRunAnalysis = ({
           dormantLegendEntries: drawing.dormantLegendEntries.value,
           originalLegendOrder: originalLegendOrder.value,
           legendOrderEdited: drawing.legendOrderEdited.value,
+          // The rows the request names (`requestLegendEditLeaves`): its edited order is replayed as it was sent.
+          pythonRowKeys: pythonLegendRowKeys(originalLegendOrder.value, results.value),
           addedLegendCaptions: drawing.addedLegendCaptions.value,
           unrequestedDepthCaptions: unrequestedDepthCaptions(drawing, canonical.renderRequest),
           legendColorOverrides: drawing.legendColorOverrides,
@@ -6540,6 +6545,8 @@ export const createRunAnalysis = ({
           dormantLegendEntries: drawing.dormantLegendEntries.value,
           originalLegendOrder: originalLegendOrder.value,
           legendOrderEdited: drawing.legendOrderEdited.value,
+          // The rows the request names (`requestLegendEditLeaves`): its edited order is replayed as it was sent.
+          pythonRowKeys: pythonLegendRowKeys(originalLegendOrder.value, results.value),
           addedLegendCaptions: drawing.addedLegendCaptions.value,
           unrequestedDepthCaptions: unrequestedDepthCaptions(drawing, canonical.renderRequest),
           legendColorOverrides: drawing.legendColorOverrides,
