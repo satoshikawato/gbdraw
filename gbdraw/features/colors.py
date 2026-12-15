@@ -11,13 +11,20 @@ from gbdraw.core.color import normalize_hex_color
 from gbdraw.exceptions import ValidationError
 
 from .ids import compute_feature_hash as compute_feature_hash
-from .selector_values import ColorRuleList, feature_matches_specific_color_rule, find_specific_color_rule
+from .selector_values import (
+    ColorRuleList,
+    feature_matches_specific_color_rule,
+    find_specific_color_rule,
+    fold_qualifier_key,
+)
 
 
 def build_specific_color_rules(color_table: Optional[DataFrame]) -> dict[str, dict[str, ColorRuleList]]:
     """Compile the rows of a color table into feature_type -> qualifier -> rules.
 
-    Each rule is ``(pattern, color, caption)``; patterns match case-insensitively.
+    Each rule is ``(pattern, color, caption)``; patterns match case-insensitively. Rules are keyed by the
+    folded qualifier key (``fold_qualifier_key``), so a key matches in any letter case and with spaces around it;
+    the table keeps the key as written.
     """
 
     rows: dict[str, dict[str, list[tuple[re.Pattern[str], str, str]]]] = {}
@@ -25,7 +32,7 @@ def build_specific_color_rules(color_table: Optional[DataFrame]) -> dict[str, di
         for row in color_table.itertuples(index=False):
             pattern = re.compile(row.value, re.IGNORECASE)
             qualifier_rules = rows.setdefault(row.feature_type, {})
-            rule_list = qualifier_rules.setdefault(row.qualifier_key, [])
+            rule_list = qualifier_rules.setdefault(fold_qualifier_key(row.qualifier_key), [])
             # Include caption for legend tracking
             caption = getattr(row, 'caption', '') or ''
             rule_list.append((pattern, row.color, caption))

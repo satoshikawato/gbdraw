@@ -87,7 +87,7 @@ from gbdraw.exceptions import ValidationError
 from gbdraw.features.colors import build_specific_color_rules
 from gbdraw.features.ids import exact_value_pattern, feature_instance
 from gbdraw.features.overrides import FeatureOverride
-from gbdraw.features.selector_values import find_specific_color_rule
+from gbdraw.features.selector_values import find_specific_color_rule, fold_qualifier_key
 from gbdraw.io.colors import read_color_table
 from gbdraw.io.record_select import RecordSelector
 from gbdraw.io.regions import RecordWindow, window_drawn_reverse
@@ -1553,7 +1553,7 @@ def _pasted_colors(
     table = _color_rows(source)
     if table is None or "qualifier_key" not in table.columns:
         return None
-    hash_rules = build_specific_color_rules(table[table["qualifier_key"] == "hash"])
+    hash_rules = build_specific_color_rules(table[table["qualifier_key"].map(fold_qualifier_key) == "hash"])
     added: list[tuple[str, str, str, str, str]] = []
     for region, key in pasted:
         for entry in region.item.source_feature_catalog:
