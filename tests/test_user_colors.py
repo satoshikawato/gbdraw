@@ -25,6 +25,7 @@ from gbdraw import cli
 from gbdraw.analysis.conservation import conservation_track_gradient_colors
 from gbdraw.analysis.depth_tracks import clone_depth_config
 from gbdraw.api.diagram import resolve_feature_inputs
+from gbdraw.api.prepared import ResolvedFeatureInputs
 from gbdraw.api.request_render import _prepare_diagram_inputs
 from gbdraw.config.modify import validate_config_overrides
 from gbdraw.exceptions import ValidationError
@@ -103,31 +104,46 @@ def test_invalid_default_color_is_a_gbdraw_error(
 @pytest.mark.parametrize("header", ["feature_type\tcolor", "Feature_Type\tColor"])
 def test_default_colors_header_row_is_not_an_override(header: str, tmp_path: Path) -> None:
     # The Web writes `feature_type<TAB>color` above its -d rows (Run Info recipe, Generate request).
-    for load_comparison in (False, True):
-        colors = load_default_colors(
-            _tsv(tmp_path, "colors.tsv", f"{header}\nCDS\t#ff0000\n"), load_comparison=load_comparison
-        )
-        assert "feature_type" not in set(colors["feature_type"].str.lower())
-        assert colors.set_index("feature_type").at["CDS", "color"] == "#ff0000"
-        resolve_feature_inputs(color_table=None, default_colors=colors, feature_visibility_table=None)
+    colors = load_default_colors(_tsv(tmp_path, "colors.tsv", f"{header}\nCDS\t#ff0000\n"))
+    assert "feature_type" not in set(colors["feature_type"].str.lower())
+    assert colors.set_index("feature_type").at["CDS", "color"] == "#ff0000"
+    resolve_feature_inputs(color_table=None, default_colors=colors, feature_visibility_table=None)
 
 
-def test_first_row_of_a_repeated_default_color_wins_for_comparisons(tmp_path: Path) -> None:
-    # A repeated feature type in -d: every row of it takes the first row's color, and a later
-    # row's color is never read. A later invalid color is therefore no error.
-    path = _tsv(tmp_path, "colors.tsv", "CDS\tred\ngene\tblue\nCDS\tgreen\nCDS\tnotacolor\n")
-    colors = resolve_feature_inputs(
+def _resolve_default_color_file(tmp_path: Path, text: str, *, load_comparison: bool) -> ResolvedFeatureInputs:
+    return resolve_feature_inputs(
         color_table=None,
         default_colors=None,
         feature_visibility_table=None,
-        default_color_overrides=color_io.read_default_color_overrides(path),
-        load_comparison_colors=True,
-    ).default_colors
-    assert colors[colors["feature_type"] == "CDS"]["color"].tolist() == ["#FF0000"] * 3
-    assert colors[colors["feature_type"] == "gene"]["color"].tolist() == ["#0000FF"]
+        default_color_overrides=color_io.read_default_color_overrides(_tsv(tmp_path, "colors.tsv", text)),
+        load_comparison_colors=load_comparison,
+    )
 
 
-def test_linear_comparison_draws_the_first_row_of_a_repeated_default_color(tmp_path: Path) -> None:
+@pytest.mark.parametrize("load_comparison", [False, True])
+def test_a_repeated_default_color_takes_its_last_row_with_and_without_comparisons(
+    load_comparison: bool, tmp_path: Path
+) -> None:
+    # A repeated feature type in -d takes its last row, as the Web import keeps it, in every mode;
+    # every reader of the table (the map, the GC and comparison colors) reads that one row.
+    resolved = _resolve_default_color_file(
+        tmp_path, "CDS\tred\ngene\tblue\nCDS\tgreen\nCDS\t#123456\n", load_comparison=load_comparison
+    )
+    colors = resolved.default_colors
+    assert colors[colors["feature_type"] == "CDS"]["color"].tolist() == ["#123456"]
+    assert resolved.default_color_map["CDS"] == "#123456"
+    assert colors[colors["feature_type"] == "gene"]["color"].tolist() == ["#0000FF" if load_comparison else "blue"]
+
+
+@pytest.mark.parametrize("load_comparison", [False, True])
+@pytest.mark.parametrize("text", ["CDS\tnotacolor\nCDS\tred\n", "CDS\tred\nCDS\tnotacolor\n"])
+def test_every_row_of_a_repeated_default_color_is_checked(load_comparison: bool, text: str, tmp_path: Path) -> None:
+    # The Web import refuses a file with an invalid row wherever it stands.
+    with pytest.raises(ValidationError, match="'notacolor' for feature type 'CDS'"):
+        _resolve_default_color_file(tmp_path, text, load_comparison=load_comparison)
+
+
+def test_linear_comparison_draws_the_last_row_of_a_repeated_default_color(tmp_path: Path) -> None:
     _run_cli(
         "linear", "--gbk", str(EXAMPLES / "MjeNMV.gb"), str(EXAMPLES / "MelaMJNV.gb"),
         "-b", str(EXAMPLES / "MjeNMV.MelaMJNV.tblastx.out"),
@@ -135,8 +151,8 @@ def test_linear_comparison_draws_the_first_row_of_a_repeated_default_color(tmp_p
         "-o", str(tmp_path / "out"), "-f", "svg",
     )
     svg = (tmp_path / "out.svg").read_text(encoding="utf-8")
-    assert 'fill="#FF0000"' in svg
-    assert 'fill="#008000"' not in svg
+    assert 'fill="#008000"' in svg
+    assert 'fill="#FF0000"' not in svg
 
 
 def test_invalid_specific_table_color_stays_a_gbdraw_error(tmp_path: Path) -> None:

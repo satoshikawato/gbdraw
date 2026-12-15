@@ -2029,6 +2029,19 @@ test('Load writes a stored paint written with character references in the spelli
   assert.equal(svg.querySelector('#f0001').getAttribute('fill'), 'rgb(127.5, 128, 128)');
 });
 
+// An older gbdraw wrote a Default color with the spaces around it as the file
+// gave them (`CDS<TAB> rgb(50%, 128, 128) `): Load finds that paint too and
+// writes it as Python writes it now, without the spaces.
+test('Load writes a stored paint with spaces around it in the spelling a browser draws', () => {
+  const content = '<svg><path id="f0001" fill=" rgb(50%, 128, 128) " stroke="&#10;rgba(50%, 128, 128, 50%)\t"></path></svg>';
+  const plan = createSavedResultPlan([{ name: 'diagram.svg', content }], null, null);
+  assert.equal(plan.kind, 'MUTATING');
+  const svg = parseSvgText(content);
+  assert.deepEqual(plan.operationsByResult[0].callerTransforms.map((transform) => transform(svg)), [true]);
+  assert.deepEqual(['fill', 'stroke'].map((name) => svg.querySelector('#f0001').getAttribute(name)),
+    ['rgb(127.5, 128, 128)', 'rgba(127.5, 128, 128, 0.5)']);
+});
+
 // D-19: a build of first-parent main drew a color rule's row under its key
 // (`Complex IV [#ffe700]`) and wrote no `data-legend-name`
 // (tests/fixtures/sessions/rule-captions-with-color-id.provenance.json). Load

@@ -558,15 +558,11 @@ def require_palette_name(palette: str) -> str:
     return palette
 
 
-def merge_default_colors(
-    overrides: DataFrame | None,
-    palette: str = "default",
-    load_comparison: bool = False,
-) -> DataFrame:
+def merge_default_colors(overrides: DataFrame | None, palette: str = "default") -> DataFrame:
     """The packaged ``palette`` with the ``overrides`` rows applied.
 
-    With ``load_comparison`` a repeated feature type takes its first row's color on every row. Colors stay as
-    written; ``resolve_default_colors`` gives every default colors table the colors gbdraw draws.
+    Every row stays, as written; ``resolve_default_colors`` gives every default colors table the colors gbdraw
+    draws, one row per feature type.
     """
 
     # ── 1) The packaged palette
@@ -583,26 +579,13 @@ def merge_default_colors(
 
     # ── 2) Apply user overrides
     if overrides is not None:
-        user_df = overrides.set_index("feature_type")
-        if load_comparison:
-            # A repeated feature type takes its first row's color on every row; later
-            # rows of it are not read.
-            first: dict[object, object] = {}
-            for feature_type, color in zip(user_df.index, user_df["color"]):
-                if feature_type not in first:
-                    first[feature_type] = color
-            user_df = user_df.assign(color=[first[feature_type] for feature_type in user_df.index])
-        default_colors = user_df.combine_first(default_colors)
+        default_colors = overrides.set_index("feature_type").combine_first(default_colors)
 
     # ── 3) Return tidy DataFrame (index reset for downstream code)
     return default_colors.reset_index()
 
 
-def load_default_colors(
-    user_defined_default_colors: str,
-    palette: str = "default",
-    load_comparison: bool = False,
-) -> DataFrame:
+def load_default_colors(user_defined_default_colors: str, palette: str = "default") -> DataFrame:
     """Read an overrides file (optional) and apply it to ``palette``."""
 
     overrides = (
@@ -610,7 +593,7 @@ def load_default_colors(
         if user_defined_default_colors
         else None
     )
-    merged = merge_default_colors(overrides, palette, load_comparison)
+    merged = merge_default_colors(overrides, palette)
     if user_defined_default_colors:
         logger.info(f"User overrides applied: {user_defined_default_colors}")
     return merged

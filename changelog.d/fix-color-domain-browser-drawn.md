@@ -14,7 +14,8 @@
   override), and the default colors of the Python API. In the Web app, a live
   edit to such a color draws at once, and a feature in such a color keeps it when
   another color is edited. A Session saved with a figure drawn in such a color by an
-  older gbdraw now shows that color when loaded in the Web app, without Generate.
+  older gbdraw now shows that color when loaded in the Web app, without Generate,
+  also when the Default colors file had spaces around the color.
 - Fixed: PNG, PDF, EPS, and PS export draw `hsl()` and `hsla()` colors, the
   `rgb(1 2 3 / 50%)` syntax, and the alpha of `#RGBA` and `#RRGGBBAA` colors as the
   SVG does; before, `hsl()` drew black, the alpha was dropped, and the
@@ -30,3 +31,8 @@
   such as Garay or Kawi, is now read alike by the Web app and by the CLI on every
   supported Python version; before, the Web app took it and the CLI could reject it at
   Generate, depending on the Unicode version of the running Python.
+- Fixed: A feature type listed on more than one row of a Default colors file now
+  takes its last row with a comparison too, as it does without one and in the Web
+  app; before, a figure with a comparison (`-b`, a comparisons table, or a search)
+  drew the first row's color, and a later row with an invalid color was not
+  rejected.

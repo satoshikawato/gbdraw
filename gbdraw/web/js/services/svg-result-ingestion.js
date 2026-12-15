@@ -1896,8 +1896,9 @@ const nameSavedRuleRows = (svg, edits, rendered) => {
 // paint, `data-gbdraw-base-fill`, is not a paint) and writes each such paint
 // as the executor writes it (`writtenValue`); the records stay as saved, so a
 // color set back returns in that spelling. No Result this gbdraw writes holds one.
+// An older gbdraw wrote the spaces a Default colors file gave around the color.
 // A Result admitted without a catalog (`ingestSvgResult`) is read the same way.
-const STORED_RGB_PAINT = /(?<![\w:-])(?:fill|stroke)="(rgba?\([^"]*\))"/gi;
+const STORED_RGB_PAINT = /(?<![\w:-])(?:fill|stroke)="([^"]*rgba?\([^"]*)"/gi;
 /** @param {unknown} content @returns {ReadonlySet<string>} */
 const savedCairoOnlyPaints = (content) => new Set([...String(content ?? '').matchAll(STORED_RGB_PAINT)]
   .map(([, value]) => decodeAttributeText(value)).filter((value) => browserColorSpelling(value) !== value));

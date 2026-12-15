@@ -140,10 +140,10 @@ export const estimateColorFactor = (currentColor, minColor, maxColor) => {
 // opaque color (`opaqueColorHex`: a name and its hex, any letter case, #RGB and
 // #RRGGBB, an alpha digit of full alpha, an opaque rgb() or hsl()); any other
 // paint, such as a color with alpha below 1, in the spelling a browser draws
-// (`browserColorSpelling`), in lower case, without the CSS whitespace around
+// (`functionPaintSpelling`), in lower case, without the CSS whitespace around
 // it. Read where a Map or a list keys colors.
 /** @param {unknown} value @returns {string} */
-export const paintKey = (value) => opaqueColorHex(value) ?? browserColorSpelling(cssTrim(value)).toLowerCase();
+export const paintKey = (value) => opaqueColorHex(value) ?? functionPaintSpelling(cssTrim(value)).toLowerCase();
 
 // Whether two paints are one (`paintKey`).
 /** @param {unknown} left @param {unknown} right */
@@ -320,16 +320,30 @@ const pythonNumber = (value, highest) => {
 
 /**
  * `color` as Python writes a Default color into the SVG (Python's
- * `browser_color_spelling`): as written when a browser draws it; else, for an
- * rgb() or rgba() only CairoSVG reads as written, the comma-separated rgb() or
- * rgba() of its paint, which both draw. A channel keeps its kind (number or
- * percentage) unless the kinds are mixed: then each is a number; the alpha is
- * a number. The `drawn` field of tests/fixtures/default_color_domain.json pins
- * both.
- * @param {string} color without the spaces around it
+ * `browser_color_spelling`): a value of the Default colors domain loses the
+ * spaces Python's str.strip() takes around it, then is written as
+ * `functionPaintSpelling` writes it; a value outside the domain stays as
+ * written. The `drawn` field of tests/fixtures/default_color_domain.json pins
+ * it.
+ * @param {string} color
  * @returns {string}
  */
 export const browserColorSpelling = (color) => {
+  const text = pythonStrip(color);
+  return normalizeDefaultColor(text) === null ? color : functionPaintSpelling(text);
+};
+
+/**
+ * `color` as written when a browser draws it; else, for an rgb() or rgba()
+ * only CairoSVG reads as written, the comma-separated rgb() or rgba() of its
+ * paint, which both draw. A channel keeps its kind (number or percentage)
+ * unless the kinds are mixed: then each is a number; the alpha is a number.
+ * The readers that compare paints give it the value as a browser reads it, so
+ * a value with other spaces around it stays a paint no browser draws.
+ * @param {string} color
+ * @returns {string}
+ */
+const functionPaintSpelling = (color) => {
   const fn = cssColorFunction(color);
   if (!fn || fn.css || !fn.drawn) return color;
   const percent = fn.channels.map((channel) => channel.endsWith('%'));
@@ -346,7 +360,7 @@ const HUE_DEGREES = Object.freeze({ deg: 1, grad: 0.9, rad: 180 / Math.PI, turn:
  * The #rrggbb an opaque color names, as CSS computes it (OV-4038, OV-4170): a
  * name of the shared table, #RGB, #RRGGBB, #RGBA or #RRGGBBAA of full alpha, or
  * rgb()/rgba()/hsl()/hsla() of the Default colors domain whose alpha is absent
- * or 1 (100%), read in the spelling a browser is given (`browserColorSpelling`),
+ * or 1 (100%), read in the spelling a browser is given (`functionPaintSpelling`),
  * with only CSS whitespace around it. Null for anything else; a color with
  * alpha below 1 names no #rrggbb, and a value no output draws names none: CSS
  * reads no number that ends in "." and no space but CSS whitespace, and it
@@ -364,7 +378,7 @@ export const opaqueColorHex = (value) => {
   const color = cssTrim(value);
   if (color !== color.trim()) return null;
   const fullAlpha = /^(#[0-9a-f]{3})f$|^(#[0-9a-f]{6})ff$/i.exec(color);
-  const fn = fullAlpha ? null : cssColorFunction(browserColorSpelling(color));
+  const fn = fullAlpha ? null : cssColorFunction(functionPaintSpelling(color));
   if (!fn) return normalizeOptionalHexColor(fullAlpha ? fullAlpha[1] ?? fullAlpha[2] : color);
   if (!fn.css || (fn.alpha !== null && !(cssAmount(fn.alpha, 1) >= 1))) return null;
   let rgb = fn.channels.map((channel) => cssAmount(channel, 255));

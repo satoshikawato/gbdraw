@@ -274,6 +274,8 @@ validColors.forEach(({ value, normalized, drawn }) => {
   assert.equal(browserColorSpelling(normalized), drawn ?? normalized, JSON.stringify(value));
   assert.equal(samePaint(normalized, drawn ?? normalized), true, JSON.stringify(value));
   if (drawn) assert.equal(browserColorSpelling(drawn), drawn, drawn);
+  // Python reads the value without the spaces str.strip() takes around it.
+  if (drawn) assert.equal(browserColorSpelling(value), drawn, JSON.stringify(value));
 });
 // The Web reads the digits of Python's check (DECIMAL_DIGIT_ZEROS, runs of ten
 // from each zero), not the engine's: they hold every decimal digit the engine
