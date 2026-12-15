@@ -87,7 +87,7 @@ from ...labels.circular import (
     x_overlap,
     y_overlap,
 )
-from ...labels.circular_repair import make_way_for_region_labels, too_close_on_one_line
+from ...labels.circular_repair import make_way_for_region_labels, record_defects, too_close_on_one_line
 from ...labels.circular_capacity import CircularLabelCapacity, CircularLabelCapacityExceeded
 from ...labels.circular_fit import CircularDefinitionFitProbe, CircularLabelFitProbe, CircularLabelLayout
 from ...labels.circular_radial import RADIAL_GROWTH_TOLERANCE_PX
@@ -1975,15 +1975,44 @@ def _expand_shift_block_to_preserve_order(
     return left, right
 
 
+def _drawn_defect_count(
+    labels: Sequence[CircularLabel], total_length: int, moved: Mapping[int, CircularLabel] | None = None
+) -> int:
+    """The defects the fit check counts on ``labels`` with ``moved`` in their places, leaders attached as drawn.
+
+    A shift moves a label's text but not its leader's elbow, so the leader's last segment turns with the shift; the
+    contacts are placed again on copies, as the drawing places them after the shift (OV-4451).
+    """
+    trial = [(moved or {}).get(index, label).copy() for index, label in enumerate(labels)]
+    assign_leader_start_points(trial, total_length)
+    return record_defects(trial, total_length).total
+
+
+def _shift_keeps_order_and_fit(
+    labels: Sequence[CircularLabel],
+    total_length: int,
+    side_indices: Sequence[int],
+    moved: Mapping[int, CircularLabel],
+    allowed_defects: int,
+) -> bool:
+    """Whether ``moved`` keeps the labels of one side in feature order and adds no defect the fit check counts."""
+    angles = [_label_unwrapped_angle(moved.get(index, labels[index]), total_length) for index in side_indices]
+    if any(current <= previous + MIN_LABEL_ORDER_GAP_RAD for previous, current in zip(angles, angles[1:])):
+        return False
+    return _drawn_defect_count(labels, total_length, moved) <= allowed_defects
+
+
 def _try_shift_labels_away_from_legend(
     labels: list[CircularLabel],
     total_length: int,
     canvas_config: CircularCanvasConfigurator,
     legend_bounds: Aabb,
 ) -> bool:
-    """Resolve collisions by moving labels first (preferred strategy)."""
+    """Resolve collisions by moving labels first (preferred strategy); a shift never adds a defect the fit check
+    counts, such as crossing leaders (OV-4451)."""
     if not labels:
         return True
+    allowed_defects = _drawn_defect_count(labels, total_length)
 
     max_passes = 4
     for _ in range(max_passes):
@@ -2097,19 +2126,9 @@ def _try_shift_labels_away_from_legend(
                     if not candidate_valid:
                         continue
 
-                    def _unwrapped_for_order(check_idx: int) -> float:
-                        candidate = candidate_labels.get(check_idx)
-                        if candidate is not None:
-                            return _label_unwrapped_angle(candidate, total_length)
-                        return _label_unwrapped_angle(labels[check_idx], total_length)
-
-                    for order_pos in range(1, len(side_indices)):
-                        prev_idx = side_indices[order_pos - 1]
-                        curr_idx = side_indices[order_pos]
-                        if _unwrapped_for_order(curr_idx) <= _unwrapped_for_order(prev_idx) + MIN_LABEL_ORDER_GAP_RAD:
-                            candidate_valid = False
-                            break
-                    if not candidate_valid:
+                    if not _shift_keeps_order_and_fit(
+                        labels, total_length, side_indices, candidate_labels, allowed_defects
+                    ):
                         continue
 
                     for block_idx, (candidate_x, candidate_y) in candidate_positions.items():

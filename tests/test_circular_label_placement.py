@@ -3923,6 +3923,40 @@ def test_label_legend_collision_keeps_feature_order_by_moving_neighbor_block() -
     assert abs(labels[1]["start_y"] - initial_high_y) > 0.1
 
 
+@pytest.mark.circular
+@pytest.mark.parametrize(("track_type", "separate_strands"), (("tuckin", False), ("middle", True)))
+def test_corner_legend_shift_adds_no_crossing_leaders(track_type: str, separate_strands: bool) -> None:
+    """OV-4451: moving labels off a corner Legend never makes leaders cross.
+
+    HmmtDNA packs its outer labels without a crossing; the label shift away from a lower-left Legend moved the
+    text of a block of labels along its circle, kept their elbows, and so made three leaders cross.
+    """
+
+    from gbdraw.api.diagram import _circular_label_layouts, build_circular_diagram
+    from gbdraw.api.options import CircularDiagramOptions, CircularOutputOptions
+
+    record = SeqIO.read(str(Path(__file__).parent / "test_inputs" / "HmmtDNA.gbk"), "genbank")
+    cfg = GbdrawConfig.from_dict(
+        modify_config_dict(
+            load_config_toml("gbdraw.data", "config.toml"),
+            {
+                "labels.filtering.blacklist_keywords": [],
+                "labels.circular.scope": "outer",
+                "canvas.strandedness": separate_strands,
+                "canvas.circular.track_type": track_type,
+            },
+        )
+    )
+
+    diagram = build_circular_diagram(
+        record, options=CircularDiagramOptions(config=cfg, output=CircularOutputOptions(legend="lower_left"))
+    )
+
+    (layout,) = _circular_label_layouts(diagram)
+    assert layout.fit.overlap_pairs == 0
+    assert layout.fit.crossing_pairs == 0
+
+
 @pytest.mark.parametrize(
     "style",
     [FeatureLabelStyle(line="none", protection="none", italic_gene_labels=False), FeatureLabelStyle(line="under", protection="box", italic_gene_labels=False)],
