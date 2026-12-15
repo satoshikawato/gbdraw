@@ -2410,19 +2410,21 @@ def test_circular_region_label_curved_letters_outside_their_backing_keep_the_lea
     sliver = ((px - 1e-4, py - 1e-4), (px + 1e-4, py - 1e-4), (px + 1e-4, py + 1e-4), (px - 1e-4, py + 1e-4))
     turn = math.radians(centre)
     leader = LeaderSegment((290.0 * math.cos(turn), 290.0 * math.sin(turn)), (320.0 * math.cos(turn), 320.0 * math.sin(turn)), 0.5)
-    index = _ObstacleIndex(
-        CircularLabelObstacles(
-            labels=(
-                CircularObstacleLabel((sliver,)),
-                CircularObstacleLabel((((900.0, 900.0), (910.0, 900.0), (910.0, 905.0), (900.0, 905.0)),), (leader,), feature=True),
-            ),
-            clearance=0.0,
-        ),
-        outward=True,
-    )
+    behind = CircularObstacleLabel((((900.0, 900.0), (910.0, 900.0), (910.0, 905.0), (900.0, 905.0)),), (leader,), feature=True)
+
+    def index_over(letters: CircularObstacleLabel, *, make_way: bool = True) -> _ObstacleIndex:
+        return _ObstacleIndex(
+            CircularLabelObstacles(labels=(letters, behind), clearance=0.0, feature_labels_make_way=make_way), outward=True
+        )
+
+    index = index_over(CircularObstacleLabel((sliver,)))
     assert index.overlaps(label).region_letters and not index._backing_meets(label, None)
     assert index.leaders_stay(label)
     assert index.conflicts(label) == _cost(2, 2)
+    # A feature label's letters there stay only where the feature labels cannot make way (CIR-RGN-YIELD).
+    feature_letters = CircularObstacleLabel((sliver,), feature=True)
+    assert index_over(feature_letters, make_way=False).leaders_stay(label)
+    assert not index_over(feature_letters).leaders_stay(label)
 
 
 def test_circular_region_label_place_over_feature_letters_that_cannot_make_way_ranks_after_one_over_one_label() -> None:
