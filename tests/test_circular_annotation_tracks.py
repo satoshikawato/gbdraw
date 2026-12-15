@@ -2463,6 +2463,9 @@ def test_circular_region_label_place_over_feature_letters_that_cannot_make_way_r
     assert radial.leaders_stay(at_p) and not horizontal.leaders_stay(at_p)
     assert (radial.conflicts(at_p), radial.conflicts(at_r)) == (_cost(3, 3), _cost(1, 1))
     assert (horizontal.conflicts(at_p), horizontal.conflicts(at_r)) == (_cost(0, 3), _cost(1, 1))
+    # How much of the letters stays covered reads the same rule: the feature letters that stay cover P's letters.
+    assert radial.covered(at_p) > 0.0 and horizontal.covered(at_p) == 0.0
+    assert radial.covered(at_p, skip=0) < radial.covered(at_p)
     # The one rule the repair and the obstacles read.
     assert feature_labels_can_move([{"placement": "horizontal"}]) and not feature_labels_can_move(
         [{"placement": "horizontal"}, {"placement": "radial"}]
