@@ -2195,7 +2195,7 @@ const adoptPromotedPreservedSettings = (data, repairs, leafReadings) => {
     // The cast: the adoption changes only a plain object.
     const stored = /** @type {Record<string, unknown>} */ (config);
     for (const container of adoption.containers) repairs.push(...valueRepairs(readPlainObject, stored[container], `${path}.${container}`));
-    repairs.push(...notedLossRepairs(adoption.dropped.map(({ at, stored: value }) => ({ at, stored: value, used: null })), path));
+    repairs.push(...notedLossRepairs(adoption.dropped.map((loss) => ({ ...loss, used: null })), path));
     return adoption.config;
   };
   /** @type {{ config?: unknown, modes?: unknown, drawings?: unknown }} */

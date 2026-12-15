@@ -1890,7 +1890,7 @@ test('a schema 1/2 request lists an invalid comparison height of its full config
     assert.equal(loaded.status, 'ok', `${name}: ${JSON.stringify(loaded.error)}`);
     assert.deepEqual(loaded.repairs.filter(({ code }) => code === 'setting-replaced').map(({ path, effect, stored }) => [path, effect, stored]),
       [['renderRequest.diagramOptions.config.canvas.linear.comparison_height', 'defaulted', '0']], name);
-    assert.ok(dialogs.flat().includes('Other saved values: the saved value "0" cannot be used; the default is used instead.'), name);
+    assert.ok(dialogs.flat().includes('Match height: the saved value "0" cannot be used; the default is used instead.'), name);
     assert.ok(details.flat().includes('renderRequest.diagramOptions.config.canvas.linear.comparison_height = "0"'), name);
     assert.equal(modeDrawing(state, 'linear').adv.comparison_height, 60, name);
   }

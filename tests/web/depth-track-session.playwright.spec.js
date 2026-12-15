@@ -1891,7 +1891,7 @@ ORIGIN
   // A Session 31 to 33 drew an invalid comparison height; Load lists it
   // before it leaves the height unset (B17, D-OD05).
   await answerLoadRepairs(page, [
-    'Other saved values: the saved value "-2" cannot be used; the default is used instead.'
+    'Match height: the saved value "-2" cannot be used; the default is used instead.'
   ], 'load', { details: ['renderRequest.diagramOptions.configOverrides.comparison_height = "-2"'] });
   await expect(page.locator('[data-app-notice]')).toContainText('Session loaded: repaired-canonical.gbdraw-session.json', { timeout: 120_000 });
   await expect(page.locator('[data-app-notice] li')).toHaveCount(0);

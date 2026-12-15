@@ -205,6 +205,33 @@ test('a config setting is named by the words the Settings panel shows, in a Sess
   ]);
 });
 
+test('a saved diagram\'s settings are settings: named when the producer names the setting, else Settings', async () => {
+  const comparisonHeight = /** @type {const} */ ('config.adv.comparison_height');
+  const repairs = [
+    // A Session 31-33 request's override, and a schema 1-2 request's full config (legacy-render-request.js).
+    { code: 'setting-replaced', path: 'renderRequest.diagramOptions.configOverrides.comparison_height', effect: 'dropped', stored: '-2', setting: comparisonHeight },
+    { code: 'setting-replaced', path: 'otherModeResult.renderRequest.diagramOptions.config.canvas.linear.comparison_height', effect: 'defaulted', stored: '0', setting: comparisonHeight },
+    // A wrap length and a figure width the request projection cannot read (session-request.js).
+    { code: 'setting-replaced', path: 'drawings[1].config.unmanagedConfigOverrides.canvas.linear.wrap_length', effect: 'dropped', stored: 'abc', setting: 'config.form.linear_wrap_length' },
+    { code: 'setting-replaced', path: 'canvas.figure_width', effect: 'dropped', stored: '180 parsecs', setting: 'config.form.figure_width' },
+    // Request values no producer names a setting for.
+    { code: 'setting-replaced', path: 'drawings[0].renderRequest.diagramOptions.tracks.circularTrackSlots[1].innerGapPx', effect: 'changed', stored: '4', used: '4 px' },
+    { code: 'setting-entries-dropped', path: 'otherModeResult.renderRequest.records', effect: 'dropped', count: 1 },
+    // The app's own state is not a setting of the saved diagram.
+    { code: 'setting-replaced', path: 'ui.featurePanelTab', effect: 'defaulted', stored: 'banana', used: 'colors' }
+  ];
+  assert.deepEqual(items(repairs), [
+    'Match height: 2 saved values cannot be used; the defaults are used instead.',
+    'Wrap Rows: the saved value "abc" cannot be used; the default is used instead.',
+    'Figure width: the saved value "180 parsecs" cannot be used; the default is used instead.',
+    'Settings: the saved value "4" cannot be used; 4 px is used instead.',
+    'Other saved values: the saved value "banana" cannot be used; colors is used instead.',
+    // A code's lines follow the lines of the codes before it in the dialog's order.
+    'Settings: 1 saved entry could not be read; it is left out.'
+  ]);
+  await inJapanese(() => assert.deepEqual(items(repairs.slice(4, 5)), ['設定：保存された値「4」は使えないため、代わりに4 pxを使います。']));
+});
+
 test('Details lists one compact line per record: place, line, label, stored value, count', () => {
   const dialog = dialogOf([
     { code: 'setting-replaced', path: 'modes.linear.ui.canvasPadding', effect: 'defaulted', stored: 'wide', used: '0' },

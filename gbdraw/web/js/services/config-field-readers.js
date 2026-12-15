@@ -65,7 +65,7 @@ import { isCardRow, markedRows } from './file-imports.js';
 /** @import { FieldLeaf, FieldReader, FieldReading } from '../utils/field-reading.js' */
 /** @import { CanonicalLinearRecordTranslation, CanonicalSimilarityAlignmentPlan } from '../contracts/request.generated.js' */
 /** @import { CardMarkedRow, FileImports, PriorityRuleRow, WhitelistRuleRow } from './file-imports.js' */
-/** @import { LoadRepair } from '../utils/load-repairs.js' */
+/** @import { LoadRepair, SettingKey } from '../utils/load-repairs.js' */
 /** @import { CircularRecordRange } from './record-options.js' */
 
 // The readers of the stored settings of a configuration (a drawing's draft, a
@@ -94,8 +94,8 @@ import { isCardRow, markedRows } from './file-imports.js';
  * A stored value a reading did not restore: `at` is its place in the read
  * value (`adv.depth_tracks[0].height`); `dropped` counts the entries of a list
  * it dropped; `kept`: the stored value is not used, and the target keeps the
- * value it holds.
- * @typedef {{ at: string, stored: unknown, used: unknown, dropped?: number, kept?: boolean }} SettingLoss
+ * value it holds; `setting`: the setting the value is stored for, when its place does not name it.
+ * @typedef {{ at: string, stored: unknown, used: unknown, dropped?: number, kept?: boolean, setting?: SettingKey }} SettingLoss
  */
 
 /**
@@ -1682,9 +1682,10 @@ const holds = (value, at) => {
 const lossRepairs = (losses, path, stored, { mode = null, root = '', targets = 'default' } = {}) => losses
   .filter(({ at, stored: storedValue, used }) => holds(stored, at) && drawnByMode(mode, root, at)
     && !keepsMeaning(storedValue, used))
-  .map(({ at, stored: storedValue, used, dropped, kept }) => {
+  .map(({ at, stored: storedValue, used, dropped, kept, setting }) => {
     const fieldPath = [path, at].filter(Boolean).join('.');
-    if (dropped) return loadRepair({ code: 'setting-entries-dropped', path: fieldPath, effect: 'dropped', count: dropped });
+    const settingOf = setting === undefined ? {} : { setting };
+    if (dropped) return loadRepair({ code: 'setting-entries-dropped', path: fieldPath, effect: 'dropped', count: dropped, ...settingOf });
     // A kept value: the drawing's current one or its default; else nothing
     // used: the value is dropped; an unset value, a list or an object used:
     // the default is used. Free text is named by its place.
@@ -1693,12 +1694,12 @@ const lossRepairs = (losses, path, stored, { mode = null, root = '', targets = '
     if (isFreeText(at)) {
       return loadRepair({
         code: 'setting-replaced', path: fieldPath,
-        effect: keptEffect ?? (used === undefined ? 'dropped' : named ? 'changed' : 'defaulted')
+        effect: keptEffect ?? (used === undefined ? 'dropped' : named ? 'changed' : 'defaulted'), ...settingOf
       });
     }
     return loadRepair({
       code: 'setting-replaced', path: fieldPath, effect: keptEffect ?? (used === undefined ? 'dropped' : 'defaulted'),
-      stored: excerpt(storedValue), ...(named ? { used: excerpt(used) } : {})
+      stored: excerpt(storedValue), ...(named ? { used: excerpt(used) } : {}), ...settingOf
     });
   });
 

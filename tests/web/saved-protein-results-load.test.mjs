@@ -117,7 +117,7 @@ test('the Load dialog lists what Load could not restore of the stored request th
     assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
     assert.deepEqual(comparisonKinds(sessionConfig.getCommittedCanonicalSession().renderRequest)[0], ['precomputedProteinComparison', null]);
     const items = dialogs.flatMap((dialog) => dialog.items);
-    assert.deepEqual(items, ['Other saved values: 1 saved entry could not be read; it is left out.']);
+    assert.deepEqual(items, ['Settings: 1 saved entry could not be read; it is left out.']);
     assert.deepEqual(dialogs.flatMap((dialog) => dialog.details), ['renderRequest.layout']);
   } finally {
     setLegacySessionUpgrader(pythonLegacySessionUpgrader([], workerCalls));
