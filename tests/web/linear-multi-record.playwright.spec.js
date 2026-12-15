@@ -1491,7 +1491,7 @@ test('Automatic Linear renders every record from one GenBank source and survives
   // The source is read once when chosen: that read writes its copy, and the page then drops its bytes.
   expect(await page.evaluate(() => window.__GBDRAW_SOURCE_READS__)).toBe(1);
   await page.getByRole('button', { name: 'Advanced comparison and layout', exact: true }).press('Enter');
-  await expect(page.getByLabel('Arrange linear records in rows')).toBeChecked();
+  await expect(page.getByLabel('Arrange in rows')).toBeChecked();
   expect(await page.evaluate(() => window.__GBDRAW_APP__.linearRecordRows.map(({ row }) => row)))
     .toEqual([1, 1]);
   await page.getByRole('button', { name: 'Set no comparison' }).click();
@@ -1670,7 +1670,7 @@ test('Automatic Linear per-record rows survive fresh Load with contiguous biolog
   ))).toEqual([3, 3, 3, 3]);
 
   await page.getByRole('button', { name: 'Advanced comparison and layout', exact: true }).press('Enter');
-  await page.getByLabel('Arrange linear records in rows').check();
+  await page.getByLabel('Arrange in rows').check();
   await page.getByLabel('Linear record row for sequence 1').fill('1');
   await page.getByLabel('Linear record row for sequence 2').fill('1');
   await page.getByLabel('Linear record row for sequence 3').fill('2');
@@ -2012,7 +2012,7 @@ test('Sparse upload and mixed selected renders keep snapshots and raw cache iden
   )).toHaveCount(1);
   await expect(uploadPair).toContainText('mixed-a-to-b.tsv');
   await expect(losatRawUnplaced.getByRole('textbox', {
-    name: 'Raw LOSAT filename for unplaced comparison selected-losat-b-c'
+    name: 'Retained Raw LOSAT filename for unplaced comparison selected-losat-b-c'
   })).toHaveValue('selected-b-to-c.tsv');
 
   await page.evaluate((uid) => window.__GBDRAW_APP__.setLinearRecordRow(uid, 2), uidC);
@@ -3698,7 +3698,7 @@ test('@comparison-contract File source order moves multi-record blocks through p
   await expect(sources.nth(0).locator('[data-linear-record-card]')).toHaveCount(2);
   await expect(sources.nth(1).locator('[data-linear-record-card]')).toHaveCount(3);
   await expect(sources.nth(0).locator('[data-linear-source-records]')).not.toHaveAttribute('open', '');
-  await expect(page.getByLabel('Arrange linear records in rows')).toBeChecked();
+  await expect(page.getByLabel('Arrange in rows')).toBeChecked();
   await expect(page.getByRole('button', { name: 'Move File 1 up' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Move File 2 down' })).toBeDisabled();
 
@@ -3854,7 +3854,7 @@ test('@comparison-contract File source order moves multi-record blocks through p
   await expect(page.getByRole('button', { name: 'Move File 1 down' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Move File 2 up' })).toBeDisabled();
   await page.evaluate(() => window.__GBDRAW_APP__.setLinearRecordLayoutEnabled(false));
-  await expect(page.getByLabel('Arrange linear records in rows')).not.toBeChecked();
+  await expect(page.getByLabel('Arrange in rows')).not.toBeChecked();
   await expect(page.locator('[data-linear-source-move-blocked]')).toContainText('does not give each File its own consecutive rows');
   await expect(page.getByRole('button', { name: 'Move File 1 down' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Move File 2 up' })).toBeDisabled();

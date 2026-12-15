@@ -87,7 +87,7 @@ const setRows = async (page, rows) => {
 
 const turnOffRows = async (page) => {
   await openLayoutControls(page);
-  await page.getByLabel('Arrange linear records in rows').uncheck();
+  await page.getByLabel('Arrange in rows').uncheck();
   await expect.poll(() => page.evaluate(() => window.__GBDRAW_APP__.linearRecordLayoutEnabled))
     .toBe(false);
 };
@@ -167,7 +167,7 @@ const openSimilarityGroups = async (page, rows) => {
   ))).toEqual(PAIR_SOURCES.map((source) => source.name));
   await chooseLosatp(page, 'orthogroup');
   await openLayoutControls(page);
-  await page.getByLabel('Arrange linear records in rows').check();
+  await page.getByLabel('Arrange in rows').check();
   await setRows(page, rows);
 };
 
@@ -348,7 +348,7 @@ test('A grid arranged in the Web draws LOSATP Collinear blocks between every rec
   await page.getByRole('checkbox', { name: 'Build similarity groups with within-record searches', exact: true }).check();
   await page.getByRole('combobox', { name: 'Collinear search between' }).selectOption('all');
   await openLayoutControls(page);
-  await page.getByLabel('Arrange linear records in rows').check();
+  await page.getByLabel('Arrange in rows').check();
   await setRows(page, [1, 1, 2]);
   // GridA and GridB share row 1; GridC sits in row 2.
   expect((await generate(page)).links).toEqual(['0->2 1-330 61-360', '1->2 31-360 61-360']);

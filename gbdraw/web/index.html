@@ -3919,19 +3919,19 @@
                                             </div>
                                             <div>
                                                 <label class="linear-primary-label mb-1">{{ t('Min identity (%)') }}</label>
-                                                <input type="number" min="0" v-model.number="adv.identity" v-blank-null @blur="adv.identity = $event.target.value === '' ? comparisonProfileDefault('linear', 'identity') : Number($event.target.value)" :aria-label="t('Linear comparison minimum identity')" class="form-input px-2 py-1.5 text-xs" :placeholder="String(comparisonProfileDefault('linear', 'identity'))" :disabled="!semanticMutationAvailable">
+                                                <input type="number" min="0" v-model.number="adv.identity" v-blank-null @blur="adv.identity = $event.target.value === '' ? comparisonProfileDefault('linear', 'identity') : Number($event.target.value)" :aria-label="t('Min identity (%) for Linear comparisons')" class="form-input px-2 py-1.5 text-xs" :placeholder="String(comparisonProfileDefault('linear', 'identity'))" :disabled="!semanticMutationAvailable">
                                             </div>
                                             <div>
                                                 <label class="linear-primary-label mb-1">{{ t('Min length') }}</label>
-                                                <input type="number" min="0" v-model.number="adv.alignment_length" v-blank-null @blur="adv.alignment_length = $event.target.value === '' ? comparisonProfileDefault('linear', 'alignment_length') : Number($event.target.value)" :aria-label="t('Linear comparison minimum alignment length')" class="form-input px-2 py-1.5 text-xs" :placeholder="String(comparisonProfileDefault('linear', 'alignment_length'))" :disabled="!semanticMutationAvailable">
+                                                <input type="number" min="0" v-model.number="adv.alignment_length" v-blank-null @blur="adv.alignment_length = $event.target.value === '' ? comparisonProfileDefault('linear', 'alignment_length') : Number($event.target.value)" :aria-label="t('Min length for Linear comparisons')" class="form-input px-2 py-1.5 text-xs" :placeholder="String(comparisonProfileDefault('linear', 'alignment_length'))" :disabled="!semanticMutationAvailable">
                                             </div>
                                             <div>
                                                 <span class="linear-primary-label mb-1"><label for="linear-identity-scale-min">{{ t('Identity scale min (%)') }}</label> <help-tip id="help-linear-identity-scale" :text="t('Fix the identity color scale so figures with different thresholds share colors and Legend labels. Leave the minimum blank to color from the minimum identity to 100%.')"></help-tip></span>
-                                                <input type="number" min="0" max="100" v-committed-value="adv.identity_scale ? adv.identity_scale[0] : ''" id="linear-identity-scale-min" @change="setIdentityScaleEnd(0, $event.target.value)" :aria-label="t('Linear comparison identity scale minimum')" aria-describedby="help-linear-identity-scale" class="form-input px-2 py-1.5 text-xs" :placeholder="String(adv.identity)" :disabled="!semanticMutationAvailable" data-testid="linear-identity-scale-min">
+                                                <input type="number" min="0" max="100" v-committed-value="adv.identity_scale ? adv.identity_scale[0] : ''" id="linear-identity-scale-min" @change="setIdentityScaleEnd(0, $event.target.value)" :aria-label="t('Identity scale min (%) for Linear comparisons')" aria-describedby="help-linear-identity-scale" class="form-input px-2 py-1.5 text-xs" :placeholder="String(adv.identity)" :disabled="!semanticMutationAvailable" data-testid="linear-identity-scale-min">
                                             </div>
                                             <div>
                                                 <label class="linear-primary-label mb-1">{{ t('Identity scale max (%)') }}</label>
-                                                <input type="number" min="0" max="100" v-committed-value="adv.identity_scale ? adv.identity_scale[1] : ''" @change="setIdentityScaleEnd(1, $event.target.value)" :aria-label="t('Linear comparison identity scale maximum')" class="form-input px-2 py-1.5 text-xs" :placeholder="String(identityPercentMaximum)" :disabled="!semanticMutationAvailable || !adv.identity_scale" data-testid="linear-identity-scale-max">
+                                                <input type="number" min="0" max="100" v-committed-value="adv.identity_scale ? adv.identity_scale[1] : ''" @change="setIdentityScaleEnd(1, $event.target.value)" :aria-label="t('Identity scale max (%) for Linear comparisons')" class="form-input px-2 py-1.5 text-xs" :placeholder="String(identityPercentMaximum)" :disabled="!semanticMutationAvailable || !adv.identity_scale" data-testid="linear-identity-scale-max">
                                             </div>
                                         </div>
                                     </div>
@@ -4174,7 +4174,7 @@
                                     </ul>
                                     <div v-if="unplaced.draft.losatFilename" :data-linear-raw-unplaced="unplaced.draft.id" class="min-w-0 space-y-1">
                                         <label class="linear-primary-label block" :for="`linear-raw-name-unplaced-${unplaced.draft.id}`">{{ t('Retained Raw LOSAT filename') }}</label>
-                                        <input :id="`linear-raw-name-unplaced-${unplaced.draft.id}`" type="text" v-committed-value="unplaced.draft.losatFilename" @change="setLinearComparisonLosatFilename(unplaced.draft.id, $event.target.value)" :aria-label="t('Raw LOSAT filename for unplaced comparison {id}', { id: unplaced.draft.id })" class="form-input form-input-compact min-w-0" :disabled="!semanticMutationAvailable">
+                                        <input :id="`linear-raw-name-unplaced-${unplaced.draft.id}`" type="text" v-committed-value="unplaced.draft.losatFilename" @change="setLinearComparisonLosatFilename(unplaced.draft.id, $event.target.value)" :aria-label="t('Retained Raw LOSAT filename for unplaced comparison {id}', { id: unplaced.draft.id })" class="form-input form-input-compact min-w-0" :disabled="!semanticMutationAvailable">
                                         <button v-if="!unplaced.draft.losatFilenameActive" type="button" class="btn btn-secondary w-full px-1 py-0.5 text-[9px]" @click="reuseLinearComparisonLosatFilename(unplaced.draft.id)" :disabled="!semanticMutationAvailable">{{ t('Reuse name and LOSAT') }}</button>
                                         <button v-else type="button" class="btn btn-secondary w-full px-1 py-0.5 text-[9px]" @click="deactivateLinearComparisonLosatFilename(unplaced.draft.id)" :disabled="!semanticMutationAvailable">{{ t('Use automatic filename') }}</button>
                                     </div>
@@ -4226,7 +4226,7 @@
                             <section v-if="linearComparisonUi.sectionKeys.advanced.includes('record-layout')" class="min-w-0 space-y-2">
                                 <div class="linear-primary-label">{{ t('Record Layout') }}</div>
                                 <label class="flex items-center gap-2 text-xs text-slate-600">
-                                    <input type="checkbox" :checked="linearRecordLayoutEnabled" @change="setLinearRecordLayoutEnabled($event.target.checked)" :aria-label="t('Arrange linear records in rows')" class="form-checkbox" :disabled="!semanticMutationAvailable">
+                                    <input type="checkbox" :checked="linearRecordLayoutEnabled" @change="setLinearRecordLayoutEnabled($event.target.checked)" class="form-checkbox" :disabled="!semanticMutationAvailable">
                                     {{ t('Arrange in rows') }}
                                 </label>
                                 <div v-if="linearRecordLayoutEnabled" class="min-w-0 space-y-1.5">
@@ -4700,15 +4700,15 @@
                                     </div>
                                     <div>
                                         <label class="input-label text-[10px]">{{ t('Minimum Length') }}</label>
-                                        <input type="number" min="0" v-model.number="adv.alignment_length" v-blank-null @blur="adv.alignment_length = $event.target.value === '' ? comparisonProfileDefault('circular', 'alignment_length') : Number($event.target.value)" :aria-label="t('Circular comparison minimum alignment length')" class="form-input form-input-compact" :placeholder="String(comparisonProfileDefault('circular', 'alignment_length'))" :disabled="!semanticMutationAvailable">
+                                        <input type="number" min="0" v-model.number="adv.alignment_length" v-blank-null @blur="adv.alignment_length = $event.target.value === '' ? comparisonProfileDefault('circular', 'alignment_length') : Number($event.target.value)" :aria-label="t('Minimum length for Circular comparisons')" class="form-input form-input-compact" :placeholder="String(comparisonProfileDefault('circular', 'alignment_length'))" :disabled="!semanticMutationAvailable">
                                     </div>
                                     <div>
                                         <span class="input-label text-[10px]"><label for="circular-identity-scale-min">{{ t('Identity scale min (%)') }}</label> <help-tip id="help-circular-identity-scale" :text="t('Fix the identity color scale so figures with different thresholds share colors and Legend labels. Leave the minimum blank to color from the minimum identity to 100%.')"></help-tip></span>
-                                        <input type="number" min="0" max="100" v-committed-value="adv.identity_scale ? adv.identity_scale[0] : ''" id="circular-identity-scale-min" @change="setIdentityScaleEnd(0, $event.target.value)" :aria-label="t('Circular comparison identity scale minimum')" aria-describedby="help-circular-identity-scale" class="form-input form-input-compact" :placeholder="String(adv.identity)" :disabled="!semanticMutationAvailable" data-testid="circular-identity-scale-min">
+                                        <input type="number" min="0" max="100" v-committed-value="adv.identity_scale ? adv.identity_scale[0] : ''" id="circular-identity-scale-min" @change="setIdentityScaleEnd(0, $event.target.value)" :aria-label="t('Identity scale min (%) for Circular comparisons')" aria-describedby="help-circular-identity-scale" class="form-input form-input-compact" :placeholder="String(adv.identity)" :disabled="!semanticMutationAvailable" data-testid="circular-identity-scale-min">
                                     </div>
                                     <div>
                                         <label class="input-label text-[10px]">{{ t('Identity scale max (%)') }}</label>
-                                        <input type="number" min="0" max="100" v-committed-value="adv.identity_scale ? adv.identity_scale[1] : ''" @change="setIdentityScaleEnd(1, $event.target.value)" :aria-label="t('Circular comparison identity scale maximum')" class="form-input form-input-compact" :placeholder="String(identityPercentMaximum)" :disabled="!semanticMutationAvailable || !adv.identity_scale" data-testid="circular-identity-scale-max">
+                                        <input type="number" min="0" max="100" v-committed-value="adv.identity_scale ? adv.identity_scale[1] : ''" @change="setIdentityScaleEnd(1, $event.target.value)" :aria-label="t('Identity scale max (%) for Circular comparisons')" class="form-input form-input-compact" :placeholder="String(identityPercentMaximum)" :disabled="!semanticMutationAvailable || !adv.identity_scale" data-testid="circular-identity-scale-max">
                                     </div>
                                 </div>
                             </div>
@@ -9136,7 +9136,7 @@
                                                        :checked="card.skipped"
                                                        :disabled="similarityAlignmentBusy"
                                                        @change="skipSimilarityAlignmentRecord(card.recordKey)"
-                                                       :aria-label="t('Skip {record}', { record: alignmentRecordName(record.recordNames).label })">
+                                                       :aria-label="t('Skip this record ({record})', { record: alignmentRecordName(record.recordNames).label })">
                                                 {{ t('Skip this record') }}
                                             </label>
                                         </div>

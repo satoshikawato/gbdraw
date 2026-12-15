@@ -256,7 +256,7 @@ test('the Generate after a fresh protein analysis rebuilds only what its own cha
   ok(await generate());
   await setInput('input[aria-label="Plot Title"]', 'Title A');
   const withoutAnalysis = ok(await generate());
-  await setInput('input[aria-label="Linear comparison minimum identity"]', '50');
+  await setInput('input[aria-label="Min identity (%) for Linear comparisons"]', '50');
   const freshAnalysis = ok(await generate());
   // The identity filter draws other comparison rows, so this Generate rebuilds the comparison stages.
   expect(freshAnalysis.comparison_rows).toBeGreaterThan(0);

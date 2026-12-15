@@ -281,7 +281,7 @@ def _set_linear_comparison_filter(page: Page, minimum_length: int) -> None:
         "Comparison Settings",
     )
     minimum = settings.get_by_label(
-        "Linear comparison minimum alignment length", exact=True
+        "Min length for Linear comparisons", exact=True
     )
     minimum.fill(str(minimum_length))
     minimum.press("Tab")
@@ -926,7 +926,7 @@ def capture_gui_circular_rings(
             ("Circular comparison minimum bitscore", "50"),
             ("Circular comparison maximum e-value", "1e-5"),
             ("Circular comparison minimum identity", "40"),
-            ("Circular comparison minimum alignment length", "50"),
+            ("Minimum length for Circular comparisons", "50"),
         ):
             control = page.get_by_label(label, exact=True)
             control.fill(value)
