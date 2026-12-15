@@ -485,9 +485,9 @@ test('a feature of a caption written in two colors belongs to the row of its col
   const captionOf = s.actions.effectiveLegendCaptions();
   assert.deepEqual([a, b].map(captionOf), [rowA, rowB]);
 });
-// Left failing (production defect, see the report): a feature with only a color edit of the caption and color of
-// rule b (its rule match not known) belongs to b's row; `effectiveLegendCaptions` keys it `rule:["","",""]`,
-// the id of a selector-less pseudo rule (rule-actions.js, `legendCaption({ cap, color })`).
+// A feature with only a color edit of the caption and color of rule b (its rule match not known) belongs to b's
+// row: `effectiveLegendCaptions` keys it by b's rule row, not by the id of a selector-less pseudo rule
+// (`rule:["","",""]`, rule-actions.js `legendCaption({ cap, color })`) (OV-3814).
 test('a feature with only a color edit of a caption written in two colors belongs to the row of its color', () => {
   const s = setup();
   s.state.manualSpecificRules.push(...rules.map((rule) => ({ ...rule })));
