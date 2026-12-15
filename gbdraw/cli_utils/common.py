@@ -812,22 +812,22 @@ def _add_comparison_filter_args(parser: argparse.ArgumentParser) -> None:
     thresholds = CIRCULAR_MODE_PROFILE.comparison
     parser.add_argument(
         '--evalue',
-        help='Maximum BLAST e-value retained for similarity rings (default: 1e-5).',
+        help='Maximum BLAST e-value retained for similarity rings and --order_reference_hits (default: 1e-5).',
         type=argparse_float,
         default=thresholds.evalue)
     parser.add_argument(
         '--bitscore',
-        help='Minimum BLAST bitscore retained for similarity rings (default: 50).',
+        help='Minimum BLAST bitscore retained for similarity rings and --order_reference_hits (default: 50).',
         type=argparse_float,
         default=thresholds.bitscore)
     parser.add_argument(
         '--identity',
-        help='Minimum BLAST identity percentage retained for similarity rings (default: 70).',
+        help='Minimum BLAST identity percentage retained for similarity rings and --order_reference_hits (default: 70).',
         type=argparse_float,
         default=thresholds.identity)
     parser.add_argument(
         '--alignment_length',
-        help='Minimum BLAST alignment length retained for similarity rings (default: 0).',
+        help='Minimum BLAST alignment length retained for similarity rings and --order_reference_hits (default: 0).',
         type=argparse_integer,
         default=thresholds.alignment_length)
     add_identity_scale_arg(parser, "similarity rings")

@@ -550,14 +550,15 @@ options:
                         frame of the drawn records, and conservation.tsv,
                         which --conservation_table accepts unchanged.
   --evalue EVALUE       Maximum BLAST e-value retained for similarity rings
-                        (default: 1e-5).
+                        and --order_reference_hits (default: 1e-5).
   --bitscore BITSCORE   Minimum BLAST bitscore retained for similarity rings
-                        (default: 50).
+                        and --order_reference_hits (default: 50).
   --identity IDENTITY   Minimum BLAST identity percentage retained for
-                        similarity rings (default: 70).
+                        similarity rings and --order_reference_hits (default:
+                        70).
   --alignment_length ALIGNMENT_LENGTH
                         Minimum BLAST alignment length retained for similarity
-                        rings (default: 0).
+                        rings and --order_reference_hits (default: 0).
   --identity_scale MIN MAX
                         Fix the identity colour scale of the similarity rings
                         and their Legend to MIN..MAX percent (0 <= MIN < MAX
@@ -942,15 +943,45 @@ crop); records of the same length keep their file order. On the canvas, each
 row then holds as many records as the default grid gives it. To set the order
 yourself, repeat `--multi_record_position SELECTOR@ROW` once for every record;
 on one circle, records are drawn clockwise in the order the rows and then the
-options give. `--record_order length` cannot be combined with
-`--multi_record_position` or with a records table that gives any row an
-`order`, `row`, or `column` value, which already give the order; a records
-table without those columns lists its records in table order, and length
-orders them. Several records also need one of the two layouts, as records
-drawn as separate figures have no order to change. With one record drawn and
-nothing else giving the order, `--record_order length` changes nothing. A Session saved from
-the command stores the order drawn as record positions, so its replay and the
-web app draw the same order.
+options give. `--record_order length` and `--record_order reference` cannot be
+combined with `--multi_record_position` or with a records table that gives any
+row an `order`, `row`, or `column` value, which already give the order; a
+records table without those columns lists its records in table order, and the
+chosen order reorders them. Several records also need one of the two layouts,
+as records drawn as separate figures have no order to change. With one record
+drawn and nothing else giving the order, `--record_order length` changes
+nothing, and `--record_order reference` only reverse-complements the record
+when its hits say so. A Session saved from the command stores the order drawn
+as record positions, and each record `--record_order reference` turned as that
+record's reverse complement, so its replay and the web app draw the same figure
+without the reference files or the hits table.
+
+`--record_order reference` orders and orients the records against a reference
+genome, such as the contigs of a draft assembly against a finished genome of a
+related strain. Give the reference with `--order_reference FILE [FILE ...]`
+(FASTA, GenBank, or DDBJ; the files are one genome, such as a chromosome and its
+plasmids) and a BLAST outfmt 6/7 table of the drawn records against it with
+`--order_reference_hits`; gbdraw does not run this search itself. Each record
+goes to the reference record with the most aligned bases of its hits, at the
+median of its hits' midpoints there, each hit weighted by its alignment length.
+Records are drawn in the order of the reference records in their files, and on
+each reference record in the order of those places; records without hits come
+last, in file order. A record whose reverse-strand hits on its reference record
+weigh more than half of its aligned bases there is drawn reverse-complemented,
+and on one circle the record band writes ` (−)` after its name. A reference
+record is circular unless its GenBank or DDBJ file marks it linear (a FASTA
+record is circular). The hits of a record that run across the origin of a
+circular reference record are read as one run, so the record is placed by the
+origin, not between its hits. The table is read as a ring table is: a row names
+a drawn record and a reference record by ID (the first word of a FASTA header,
+or a GenBank accession.version), with the drawn record in either column, and
+its positions on the drawn record are in that record's search frame (on its
+source strand). A record you reverse-complemented yourself (a records table's
+`reverse_complement`, or a `region` ending in `:rc`) keeps that orientation and
+is only placed. Rows below `--evalue`, `--bitscore`, `--identity`, or
+`--alignment_length` do not count. A table that names a record that is neither
+drawn nor in the reference, or compares two drawn records, stops the run with
+the names.
 
 Circular BLAST similarity rings use one ring per `--conservation_blast` source and a shared identity gradient legend. The rings display raw HSPs rather than an inferred measure of evolutionary conservation. Without `--conservation_labels`, a ring is labelled with its table's file name without the last extension (`danio-human.tlosatx.tsv` gives `danio-human.tlosatx`), as in the web app. BLAST tables must be outfmt 6 or 7. Coordinates on the selected reference side are in the search frame of the drawn record (after its crop, on its source strand, 1-based; a row outside it is skipped with a warning) and are normalized from BLAST 1-based inclusive coordinates to drawing spans; `start > end` marks reverse orientation and is not interpreted as a circular-origin-spanning hit.
 

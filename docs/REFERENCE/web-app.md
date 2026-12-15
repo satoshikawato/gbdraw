@@ -901,7 +901,8 @@ default, draws a band outside the tracks that names each record: its
 chromosome, plasmid or organelle; where that does not fit its arc, "mt" for a
 mitochondrion or "cp" for a chloroplast (or a plastid of no named kind), else
 the record's number in the input; and no name only where even the number does
-not fit. Choosing
+not fit. Each name of a record drawn reverse-complemented ends with " (−)".
+Choosing
 **One circle** turns on **Hide GC Skew** and, unless you changed the GC content
 form first, draws GC content in percent, as the command does. Depth tracks,
 conservation rings and region tracks are not drawn on one circle, so while it
