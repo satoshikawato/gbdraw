@@ -86,6 +86,9 @@ _SUM_CHUNK_BASES = 1 << 20
 # four times the transient bytes of a read row (its row, index and value arrays and the store's copies), so a
 # quarter of a read chunk.
 _SPREAD_BASES = 1 << 18
+# Rows whose values are written to the store per batch: their index arrays (a few per row) stay small beside the
+# chunk's columns and the stored values, so writing them adds little to the read's peak.
+_WRITE_ROWS = 1 << 15
 # The positions a run of its own must save: a row this long or shorter stores a value per position, and a row at
 # most this far after a run of such values continues it, the positions between holding 0. A run costs 24 bytes (two
 # positions and an offset) and a Python step each time windows are read (``DepthRuns.read``), so it is opened only
@@ -420,23 +423,25 @@ class _StoredRuns:
         """Store rows (0-based starts, exclusive ends) that follow every earlier one; False (nothing stored) when
         they do not."""
 
-        if starts[0] < self.end or bool((starts[1:] < ends[:-1]).any()):
+        gaps = starts[1:] - ends[:-1]
+        if starts[0] < self.end or bool((gaps < 0).any()):
             return False
+        long = ends - starts > _RUN_BASES
+        # A row opens a run when it is long, follows a long row, or starts more than _RUN_BASES after the row before.
+        opens = np.empty(starts.size, dtype=bool)
+        opens[0] = not self.open or int(starts[0]) - self.end > _RUN_BASES
+        np.greater(gaps, _RUN_BASES, out=opens[1:])
+        del gaps
+        opens[1:] |= long[:-1]
+        opens |= long
+        new = np.flatnonzero(opens)
+        del opens
         if not self.size:
             self.first = int(starts[0]) + 1
         dtype = _smallest_exact_dtype(depths, self.values.dtype, self.held)
         if dtype != self.values.dtype:
             self.values = self.values.astype(dtype)
         self.held = (min(self.held[0], float(depths.min())), max(self.held[1], float(depths.max())))
-        long = ends - starts > _RUN_BASES
-        # A row opens a run when it is long, follows a long row, or starts more than _RUN_BASES after the row before.
-        opens = np.empty(starts.size, dtype=bool)
-        opens[0] = not self.open or int(starts[0]) - self.end > _RUN_BASES
-        np.greater(starts[1:] - ends[:-1], _RUN_BASES, out=opens[1:])
-        opens[1:] |= long[:-1]
-        opens |= long
-        new = np.flatnonzero(opens)
-        del opens
         run_starts, run_ends = starts[new], ends[np.append(new[1:] - 1, starts.size - 1)]
         counts = np.where(long[new], 1, run_ends - run_starts)
         # The rows before the first new run continue the last run: its values reach the last one's end.
@@ -460,11 +465,20 @@ class _StoredRuns:
         else:
             # Run ``r`` of these (0: the last run) holds the value of a position at the position plus ``shifts[r]``.
             shifts = np.append(self.shift, offsets - run_starts)
-            for low in range(0, starts.size, _SPREAD_BASES):
-                high = min(low + _SPREAD_BASES, starts.size)
-                first_values = shifts[np.searchsorted(new, np.arange(low, high), side="right")]
+            for low in range(0, starts.size, _WRITE_ROWS):
+                high = min(low + _WRITE_ROWS, starts.size)
+                # The rows from ``low`` are in run ``first``, and each new run from here on starts a row: the rows of
+                # each run take its shift (repeat counts in the platform's index type, as in ``_spread``).
+                first, last = np.searchsorted(new, (low, high - 1), side="right")
+                rows_in_runs = np.diff(new[first:last], prepend=low, append=high).astype(np.intp, copy=False)
+                first_values = np.repeat(shifts[first : last + 1], rows_in_runs)
                 first_values += starts[low:high]
-                widths = np.where(long[low:high], 1, ends[low:high] - starts[low:high])
+                widths = ends[low:high] - starts[low:high]
+                if widths.max() == 1:
+                    # Each row one value (per-base rows with positions between): no spread to make.
+                    self.values[first_values] = depths[low:high] + 0.0
+                    continue
+                widths[long[low:high]] = 1
                 for rows, within in _spread(widths):
                     within += first_values[rows]
                     self.values[within] = depths[low + rows] + 0.0

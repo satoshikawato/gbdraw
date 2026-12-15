@@ -187,7 +187,9 @@ def test_binned_depth_equals_the_row_table_algorithm(seed: int, tmp_path: Path, 
     for case in range(30):
         monkeypatch.setattr(depth_module, "_CHUNK_ROWS", int(rng.choice([11, 97, 1 << 20])))
         monkeypatch.setattr(depth_module, "_SUM_CHUNK_BASES", (1, 5, 1 << 20)[case % 3])
-        monkeypatch.setattr(depth_module, "_SPREAD_BASES", int(rng.choice([1, 3, 1 << 18])))
+        spread = int(rng.choice([1, 3, 1 << 18]))
+        monkeypatch.setattr(depth_module, "_SPREAD_BASES", spread)
+        monkeypatch.setattr(depth_module, "_WRITE_ROWS", spread)
         path = tmp_path / f"depth-{case}.tsv"
         text = _depth_text(rng)
         path.write_text(text, encoding="utf-8")
@@ -195,6 +197,7 @@ def test_binned_depth_equals_the_row_table_algorithm(seed: int, tmp_path: Path, 
         binning = _binning(rng)
         args = (binning["window"], binning["step"])
         kwargs = {key: binning[key] for key in ("min_depth", "max_depth")}
+        monkeypatch.setattr(depth_module, "_RUN_BASES", int(rng.choice([1, 3, 4096])))
         expected = _outcome(lambda: _reference_depth_df(record, _reference_parse(path), *args, **kwargs))
         _assert_same(_outcome(lambda: depth_df(record, parse_depth_tsv(str(path)), *args, circular=False, **kwargs)), expected)
         _assert_same(_outcome(lambda: depth_df(record, read_depth_tsv(str(path)), *args, circular=False, **kwargs)), expected)
