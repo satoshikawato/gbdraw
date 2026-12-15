@@ -12,9 +12,11 @@ import csv
 import dataclasses
 import hashlib
 import json
+import logging
 import math
 import os
 import re
+from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
@@ -33,6 +35,7 @@ from typing import (
     cast,
 )
 
+from .analysis.conservation import CONSERVATION_COLOR_SCHEMES
 from .analysis.collinearity import (
     COLLINEARITY_MERGE_ORIENTATION_SPELLINGS,
     COLLINEARITY_MERGE_ORIENTATIONS,
@@ -64,6 +67,7 @@ from .io.input_text import GZIP_ERRORS, open_input_text
 from .definition_line_styles import DEFINITION_LINE_KINDS
 from .exceptions import GbdrawError, ValidationError
 from .io.cli_tables import COMPARISON_SEQUENCE_SEPARATOR, resolve_table_path
+from .io.comparison_sequences import comparison_default_label
 from .io.colors import current_palette_name, is_user_color, named_color_hex, packaged_color_palettes
 from .io.filenames import _SAFE_FILENAME_RE, safe_embedded_filename, source_path_key, unique_filenames
 from .io.regions import region_text
@@ -119,6 +123,8 @@ from .web_support.mode_scoped_settings import (
     slice_containers,
     unmanaged_config_override_modes,
 )
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from .analysis.protein_colinearity import ProteinIdentityManifest
@@ -7579,19 +7585,323 @@ def _append_circular_gui_args(
         show_depth=bool(form.get("show_depth")),
     )
 
-    conservation_blasts = files.get("c_conservation_blasts")
-    if isinstance(conservation_blasts, list) and conservation_blasts:
-        _append_flag(run_args, invocation_args, "--conservation_blast")
-        for index, entry in enumerate(conservation_blasts):
-            if entry:
-                _append_materialized_value(
-                    run_args,
-                    invocation_args,
-                    bindings,
-                    session=session,
-                    slot=f"files.c_conservation_blasts[{index}]",
-                    temp_dir=temp_dir,
-                )
+    _append_circular_gui_ring_args(
+        run_args, invocation_args, bindings, session=session, files=files, adv=adv, temp_dir=temp_dir
+    )
+
+
+class _RingSource(NamedTuple):
+    """One comparison file of a Session 27-30 Circular drawing, as ``conservationSourceDescriptors`` of the Web
+    ``conservation-series.js`` reads it: its place, its order among the files, its source key (name, size and date,
+    then the count of earlier files of those three), its name and its default label."""
+
+    place: int
+    order: int
+    key: str
+    name: str
+    default_label: str
+
+
+class _SessionRing(NamedTuple):
+    """A ring of a Session 27-30 Circular drawing: its file's place, its label, its colour (``None``: the colour the
+    command line gives a ring without one) and its TLOSATX genetic code."""
+
+    place: int
+    label: str
+    color: str | None
+    losat_gencode: int
+
+
+def _ring_sources(places: Sequence[object]) -> list[_RingSource]:
+    """The files of a Session's ring list, one per place (what 0.12.x and 0.13.0 wrote); a place without one is left
+    out."""
+
+    sources: list[_RingSource] = []
+    for place, file in enumerate(places):
+        if not isinstance(file, Mapping):
+            continue
+        index = len(sources)
+        name = _js_text(file["name"]) if _js_truthy(file.get("name")) else f"source_{index + 1}"
+        numbers = (_js_number(file.get(field)) for field in ("size", "lastModified"))
+        signature = "|".join([name, *(_js_string(value if math.isfinite(value) else 0.0) for value in numbers)])
+        earlier = sum(_source_key_files(source.key) == signature for source in sources)
+        given = _js_text(file["name"]) if _js_truthy(file.get("name")) else ""
+        default_label = comparison_default_label(given) or f"Series {index + 1}"
+        sources.append(_RingSource(place, index, f"{signature}|{earlier}", name, default_label))
+    return sources
+
+
+def _source_key_files(key: str) -> str:
+    """A source key less its count of earlier files of the same name, size and date."""
+
+    return re.sub(r"\|\d+$", "", key)
+
+
+def _stored_ring_place(entry: Mapping[str, object], position: int) -> int:
+    """The place a series entry stored (``sourceIndex``), else its own position in the series."""
+
+    value = _js_number(entry["sourceIndex"]) if "sourceIndex" in entry else math.nan
+    return int(value) if value.is_integer() else position
+
+
+def _claim_ring_sources(
+    matched: list[_RingSource | None],
+    entries: Sequence[Mapping[str, object] | None],
+    sources: Sequence[_RingSource],
+    fits: Callable[[int, _RingSource], bool],
+) -> None:
+    """One pass over the series: each entry without a file yet takes the first file no entry took that ``fits``."""
+
+    for position, entry in enumerate(entries):
+        if entry is None or matched[position] is not None:
+            continue
+        taken = {source.key for source in matched if source is not None}
+        matched[position] = next(
+            (source for source in sources if source.key not in taken and fits(position, source)), None
+        )
+
+
+def _matched_ring_sources(
+    entries: Sequence[Mapping[str, object] | None], sources: Sequence[_RingSource]
+) -> list[_RingSource | None]:
+    """Each series entry's file as the Web's Load reconciles a Session's series (``conservationSourcesOfSeries`` with
+    ``storedPlace: 'same name'``), in three passes over every entry: the file of its source key when one file and one
+    entry carry those files, then the file of its file name when one file left and one entry left carry that name,
+    then the file at the place it stored when that file has its file name."""
+
+    matched: list[_RingSource | None] = [None] * len(entries)
+    keys = [_clean_id(entry.get("sourceKey"), "") if entry is not None else "" for entry in entries]
+    source_files = Counter(_source_key_files(source.key) for source in sources)
+    entry_files = Counter(_source_key_files(key) for key in keys if key)
+
+    def same_key(position: int, source: _RingSource) -> bool:
+        files = _source_key_files(keys[position])
+        return keys[position] == source.key and source_files[files] == 1 and entry_files[files] == 1
+
+    _claim_ring_sources(matched, entries, sources, same_key)
+    names = [_clean_id(entry.get("fileName"), "") if entry is not None else "" for entry in entries]
+    taken = {source.key for source in matched if source is not None}
+    source_names = Counter(source.name for source in sources if source.key not in taken)
+    entry_names = Counter(name for name, entry, source in zip(names, entries, matched) if entry and source is None)
+
+    def same_name(position: int, source: _RingSource) -> bool:
+        name = names[position]
+        return name != "" and source.name == name and source_names[name] == 1 and entry_names[name] == 1
+
+    _claim_ring_sources(matched, entries, sources, same_name)
+    places = [_stored_ring_place(entry, position) if entry is not None else -1 for position, entry in enumerate(entries)]
+    _claim_ring_sources(
+        matched, entries, sources, lambda position, source: source.place == places[position] and source.name == names[position]
+    )
+    return matched
+
+
+def _ring_scheme_index(value: object, fallback: int) -> int:
+    """``readSchemeIndex`` of the Web: a stored integer from 0, else ``fallback``."""
+
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return fallback
+    return int(value) if float(value).is_integer() and value >= 0 else fallback
+
+
+def _session_ring_series(
+    conservation: Mapping[str, object], places: Sequence[object]
+) -> tuple[list[_SessionRing], list[int]]:
+    """The rings of a Session 27-30 Circular drawing in the order they draw, and the series entries left without a
+    file: the Web's Load reconciles the series with the files (``reconcileConservationSeries`` of
+    ``conservation-series.js``), then its Generate orders them (``orderedConservationSources``); a twin,
+    ``tools/twins.json``, vector ``tests/fixtures/conservation_series_order_vectors.json``, for a list of one file per
+    place.
+
+    The matched entries draw in series order with their own label (else their stored name, else ``labels`` at their
+    file's place, else their file's default label), colour (else the colour of their scheme index in the stored colour
+    scheme) and genetic code; the files no entry took follow, labelled from ``labels`` past the series, else by their
+    default label, each with the first scheme index left. A scheme the Session does not name is left to the command
+    line's default, which is the Web's too.
+    """
+
+    stored = conservation.get("series")
+    entries = [entry if isinstance(entry, Mapping) else None for entry in (stored if isinstance(stored, list) else [])]
+    sources = _ring_sources(places)
+    matched = _matched_ring_sources(entries, sources)
+    scheme = conservation.get("colorScheme")
+    cycle = next((colors for name, colors in CONSERVATION_COLOR_SCHEMES.items() if name == scheme), ())
+    listed = [part.strip(JS_WHITESPACE) for part in re.split(r"[\n,]+", _clean_id(conservation.get("labels"), ""))]
+    listed = [part for part in listed if part]
+    rings: list[_SessionRing] = []
+    indexes: list[int] = []
+    for entry, source in [*zip(entries, matched), *((None, source) for source in sources if source not in matched)]:
+        if source is None:
+            continue
+        index = _ring_scheme_index(entry.get("schemeIndex"), len(rings)) if entry is not None else next(
+            index for index in range(len(indexes) + 1) if index not in indexes
+        )
+        listed_label = listed[source.order] if source.order < len(listed) else None
+        if entry is None:
+            stored_label = listed_label if len(entries) <= source.order else None
+        else:
+            stored_label = next((entry[key] for key in ("label", "name") if entry.get(key) is not None), listed_label)
+        label = _clean_id(stored_label, source.default_label)
+        own = _optional_hex_color(entry.get("color")) if entry is not None else None
+        gencode = _positive_integer_or(entry.get("losat_gencode"), 1) if entry is not None else 1
+        rings.append(_SessionRing(source.place, label, own or (cycle[index % len(cycle)] if cycle else None), gencode))
+        indexes.append(index)
+    return rings, [position for position, entry in enumerate(entries) if entry is not None and matched[position] is None]
+
+
+def _positive_integer_or(value: object, fallback: int) -> int:
+    """``normalizePositiveInteger`` of the Web."""
+
+    number = _js_number(value)
+    return int(number) if number.is_integer() and number > 0 else fallback
+
+
+def _append_gui_blast_filter_args(run_args: list[str], invocation_args: list[str], adv: Mapping[str, object]) -> None:
+    """The BLAST filters a Session stores in its advanced settings, for Circular rings and Linear comparisons. As the
+    Web's ``resolveComparisonThresholds``, only a blank field (none, or text that trims to nothing) takes the mode
+    default: a stored 0 is passed (the 0.12 and 0.13 Web stored identity 0 by default)."""
+
+    for key, option in (
+        ("min_bitscore", "--bitscore"),
+        ("evalue", "--evalue"),
+        ("identity", "--identity"),
+        ("alignment_length", "--alignment_length"),
+    ):
+        value = adv.get(key)
+        if value is not None and not (isinstance(value, str) and value.strip(JS_WHITESPACE) == ""):
+            _append_pair(run_args, invocation_args, option, str(value))
+
+
+def _append_circular_gui_ring_args(
+    run_args: list[str],
+    invocation_args: list[str],
+    bindings: list[SessionFileBinding],
+    *,
+    session: Mapping[str, object],
+    files: Mapping[str, object],
+    adv: Mapping[str, object],
+    temp_dir: Path,
+) -> None:
+    """The comparison rings of a Session 27-30 Circular drawing, as the Web's Generate passes them after Load (OV-4435,
+    OV-4436): the uploaded tables, or a LOSAT search of the stored comparison sequences (the Web searches a Session
+    before 44 again, OV-2377, so its cached rows are not read), in ring order with each ring's label, colour and
+    genetic code, the BLAST side, the ring width and gap, and the BLAST filters. A series entry left without a file
+    draws no ring and is named in a warning."""
+
+    config = session.get("config")
+    stored = config.get("circularConservation") if isinstance(config, Mapping) else None
+    conservation: Mapping[str, object] = stored if isinstance(stored, Mapping) else {}
+    upload = _js_text(conservation.get("source")).lower() == "upload"
+    slot = "c_conservation_blasts" if upload else "c_conservation_fastas"
+    listed = _as_list(files.get(slot))
+    # The Web drops an empty place from the uploaded tables (normalizeFileList), and keeps it among ring genomes.
+    kept = [place for place, file in enumerate(listed) if not upload or _js_truthy(file)]
+    rings, without_file = _session_ring_series(conservation, [listed[place] for place in kept])
+    series = cast("list[object]", conservation.get("series"))
+    for position in without_file:
+        entry = cast("Mapping[str, object]", series[position])
+        name = _clean_id(entry.get("label"), "") or _clean_id(entry.get("fileName"), "") or f"#{position + 1}"
+        logger.warning("Comparison ring %r of the Session matches no stored file; the replay draws no ring for it.", name)
+    if not rings:
+        return
+    _append_circular_gui_ring_files(
+        run_args, invocation_args, bindings, session=session, slots=[f"files.{slot}[{kept[ring.place]}]" for ring in rings],
+        upload=upload, temp_dir=temp_dir,
+    )
+    if upload:
+        reference = _js_text(conservation.get("reference")).lower()
+        if reference in ("query", "subject"):
+            _append_pair(run_args, invocation_args, "--conservation_reference", reference)
+    else:
+        _append_circular_gui_losat_args(run_args, invocation_args, conservation, rings, config)
+    _append_circular_gui_ring_labels(run_args, invocation_args, [ring.label for ring in rings])
+    if any(ring.color for ring in rings):
+        _append_option_values(
+            run_args, invocation_args, "--conservation_colors", [ring.color or "auto" for ring in rings]
+        )
+    for key, option in (("ring_width", "--conservation_ring_width"), ("ring_gap", "--conservation_ring_gap")):
+        value = _js_number(conservation[key]) if conservation.get(key) is not None else math.nan
+        if math.isfinite(value) and value > 0:
+            _append_pair(run_args, invocation_args, option, _js_string(value))
+    _append_gui_blast_filter_args(run_args, invocation_args, adv)
+
+
+def _append_circular_gui_ring_labels(run_args: list[str], invocation_args: list[str], labels: Sequence[str]) -> None:
+    """The rings' labels. Among several values of ``--conservation_labels`` the command line reads a label that starts
+    with "-", is longer than one character and is not a negative number (or has a space) as an option, and no form of
+    the option takes it there: the rings then draw with the labels the command line gives them, as the replay before
+    OV-4436 drew them, and a warning names the labels left out."""
+
+    # argparse reads a "-5" or "-.5" value as a value when the parser has no option that looks like a negative number.
+    dashed = [
+        label
+        for label in labels
+        if label.startswith("-")
+        and len(label) > 1
+        and (" " in label or not re.fullmatch(r"-\d+|-\d*\.\d+", label))
+    ]
+    if len(labels) > 1 and dashed:
+        logger.warning(
+            "The command line cannot pass the comparison ring labels %s among several rings; the replay draws the "
+            "rings with the labels the command line gives them.",
+            ", ".join(repr(label) for label in dashed),
+        )
+        return
+    _append_option_values(run_args, invocation_args, "--conservation_labels", labels)
+
+
+def _append_circular_gui_ring_files(
+    run_args: list[str],
+    invocation_args: list[str],
+    bindings: list[SessionFileBinding],
+    *,
+    session: Mapping[str, object],
+    slots: Sequence[str],
+    upload: bool,
+    temp_dir: Path,
+) -> None:
+    """The ring files in ring order: the uploaded tables, or the comparison sequences a LOSAT search reads."""
+
+    _append_flag(run_args, invocation_args, "--conservation_blast" if upload else "--conservation_sequence")
+    for slot in slots:
+        _append_materialized_value(run_args, invocation_args, bindings, session=session, slot=slot, temp_dir=temp_dir)
+
+
+def _append_circular_gui_losat_args(
+    run_args: list[str],
+    invocation_args: list[str],
+    conservation: Mapping[str, object],
+    rings: Sequence[_SessionRing],
+    config: object,
+) -> None:
+    """The LOSAT search of the rings: TLOSATX with the reference's and each ring's genetic code, else LOSATN with
+    the stored task."""
+
+    if _js_text(conservation.get("losat_program")).lower() == "tblastx":
+        _append_pair(run_args, invocation_args, "--losat", "tlosatx")
+        _append_pair(
+            run_args, invocation_args, "--losat_gencode", _positive_integer_or(conservation.get("subject_gencode"), 1)
+        )
+        _append_option_values(
+            run_args, invocation_args, "--conservation_losat_gencode", [ring.losat_gencode for ring in rings]
+        )
+        return
+    losat = config.get("losat") if isinstance(config, Mapping) else None
+    blastn = losat.get("blastn") if isinstance(losat, Mapping) else None
+    task = _clean_id(blastn.get("task"), "") if isinstance(blastn, Mapping) else ""
+    _append_pair(run_args, invocation_args, "--losat", "losatn")
+    _append_pair(run_args, invocation_args, "--losatn_task", task or "megablast")
+
+
+def _append_option_values(run_args: list[str], invocation_args: list[str], option: str, values: Sequence[object]) -> None:
+    """``option`` with its values; one value is written as ``_append_pair`` writes it."""
+
+    if len(values) == 1:
+        _append_pair(run_args, invocation_args, option, values[0])
+        return
+    _append_flag(run_args, invocation_args, option)
+    for value in values:
+        _append_value(run_args, invocation_args, value)
 
 
 def _append_linear_gui_args(
@@ -7978,15 +8288,7 @@ def _append_linear_gui_blastp_args(
     if mode != "pairwise" and candidate_limit not in (None, "", False):
         _append_pair(run_args, invocation_args, "--losatp_max_target_seqs", str(candidate_limit))
 
-    for key, option in (
-        ("min_bitscore", "--bitscore"),
-        ("evalue", "--evalue"),
-        ("identity", "--identity"),
-        ("alignment_length", "--alignment_length"),
-    ):
-        value = adv.get(key)
-        if value not in (None, "", False):
-            _append_pair(run_args, invocation_args, option, str(value))
+    _append_gui_blast_filter_args(run_args, invocation_args, adv)
 
     if mode == "orthogroup":
         orthogroup_state = session.get("orthogroupState")

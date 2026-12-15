@@ -1,0 +1,632 @@
+{
+  "schema": 1,
+  "description": "The rings a Circular drawing of a Session 27-30 that the Web saved from its GUI state draws, from its ring entries (circularConservation) and its ring files, one per place: each ring's place among the files, label, colour ('' for the colour a ring without one takes) and TLOSATX genetic code, in drawing order, and the series entries left without a file (withoutFile, by series position). The Web's Load reconciles the series with its files first (reconcileConservationSeries: a stored place lends an entry only a file of its file name; an entry without a label takes its stored name, else the stored label list), then Generate orders the rings (orderedConservationSources). tests/web/conservation-series.test.mjs runs those two on every case and tests/test_losat_circular_rings.py runs gbdraw.session_io._session_ring_series; both must give the expected values (OV-4435, OV-4436).",
+  "cases": [
+    {
+      "name": "entries matched by source key in another order than the files",
+      "sourceFiles": [
+        {
+          "name": "a.fna",
+          "size": 10,
+          "lastModified": 0
+        },
+        {
+          "name": "b.fna",
+          "size": 20,
+          "lastModified": 0
+        }
+      ],
+      "circularConservation": {
+        "series": [
+          {
+            "sourceKey": "b.fna|20|0|0",
+            "fileName": "b.fna",
+            "sourceIndex": 0,
+            "label": "B genome"
+          },
+          {
+            "sourceKey": "a.fna|10|0|0",
+            "fileName": "a.fna",
+            "sourceIndex": 1,
+            "label": "A genome"
+          }
+        ]
+      },
+      "expected": {
+        "rings": [
+          {
+            "placeIndex": 1,
+            "label": "B genome",
+            "color": "",
+            "losat_gencode": 1
+          },
+          {
+            "placeIndex": 0,
+            "label": "A genome",
+            "color": "",
+            "losat_gencode": 1
+          }
+        ],
+        "withoutFile": []
+      }
+    },
+    {
+      "name": "a source key that matches nothing falls back to the file name",
+      "sourceFiles": [
+        {
+          "name": "a.fna",
+          "size": 10,
+          "lastModified": 0
+        },
+        {
+          "name": "b.fna",
+          "size": 99,
+          "lastModified": 5
+        }
+      ],
+      "circularConservation": {
+        "series": [
+          {
+            "sourceKey": "b.fna|20|0|0",
+            "fileName": "b.fna",
+            "sourceIndex": 0,
+            "label": "B genome"
+          },
+          {
+            "sourceKey": "a.fna|10|0|0",
+            "fileName": "a.fna",
+            "sourceIndex": 1,
+            "label": "A genome"
+          }
+        ]
+      },
+      "expected": {
+        "rings": [
+          {
+            "placeIndex": 1,
+            "label": "B genome",
+            "color": "",
+            "losat_gencode": 1
+          },
+          {
+            "placeIndex": 0,
+            "label": "A genome",
+            "color": "",
+            "losat_gencode": 1
+          }
+        ],
+        "withoutFile": []
+      }
+    },
+    {
+      "name": "two files of one name fall back to the stored place, or to the entry's own place without one",
+      "sourceFiles": [
+        {
+          "name": "sequence.fasta",
+          "size": 10,
+          "lastModified": 0
+        },
+        {
+          "name": "sequence.fasta",
+          "size": 20,
+          "lastModified": 0
+        },
+        {
+          "name": "sequence.fasta",
+          "size": 30,
+          "lastModified": 0
+        }
+      ],
+      "circularConservation": {
+        "series": [
+          {
+            "sourceKey": "sequence.fasta|98|0|0",
+            "fileName": "sequence.fasta",
+            "sourceIndex": 1,
+            "label": "Second"
+          },
+          {
+            "sourceKey": "sequence.fasta|97|0|0",
+            "fileName": "sequence.fasta",
+            "sourceIndex": 0,
+            "label": "First"
+          },
+          {
+            "sourceKey": "sequence.fasta|99|0|0",
+            "fileName": "sequence.fasta",
+            "label": "Own place"
+          }
+        ]
+      },
+      "expected": {
+        "rings": [
+          {
+            "placeIndex": 1,
+            "label": "Second",
+            "color": "",
+            "losat_gencode": 1
+          },
+          {
+            "placeIndex": 0,
+            "label": "First",
+            "color": "",
+            "losat_gencode": 1
+          },
+          {
+            "placeIndex": 2,
+            "label": "Own place",
+            "color": "",
+            "losat_gencode": 1
+          }
+        ],
+        "withoutFile": []
+      }
+    },
+    {
+      "name": "two copies of one file are told apart by their count",
+      "sourceFiles": [
+        {
+          "name": "c.fna",
+          "size": 10,
+          "lastModified": 0
+        },
+        {
+          "name": "c.fna",
+          "size": 10,
+          "lastModified": 0
+        }
+      ],
+      "circularConservation": {
+        "series": [
+          {
+            "sourceKey": "c.fna|10|0|1",
+            "fileName": "c.fna",
+            "sourceIndex": 1,
+            "label": "Copy 2"
+          },
+          {
+            "sourceKey": "c.fna|10|0|0",
+            "fileName": "c.fna",
+            "sourceIndex": 0,
+            "label": "Copy 1"
+          }
+        ]
+      },
+      "expected": {
+        "rings": [
+          {
+            "placeIndex": 1,
+            "label": "Copy 2",
+            "color": "",
+            "losat_gencode": 1
+          },
+          {
+            "placeIndex": 0,
+            "label": "Copy 1",
+            "color": "",
+            "losat_gencode": 1
+          }
+        ],
+        "withoutFile": []
+      }
+    },
+    {
+      "name": "files no entry claims follow with their default label",
+      "sourceFiles": [
+        {
+          "name": "a.fna",
+          "size": 10,
+          "lastModified": 0
+        },
+        {
+          "name": "NC_002333.2.fna",
+          "size": 20,
+          "lastModified": 0
+        },
+        {
+          "name": "",
+          "size": 30,
+          "lastModified": 0
+        }
+      ],
+      "circularConservation": {
+        "labels": "",
+        "series": [
+          {
+            "sourceKey": "a.fna|10|0|0",
+            "fileName": "a.fna",
+            "sourceIndex": 0,
+            "label": "  "
+          }
+        ]
+      },
+      "expected": {
+        "rings": [
+          {
+            "placeIndex": 0,
+            "label": "a",
+            "color": "",
+            "losat_gencode": 1
+          },
+          {
+            "placeIndex": 1,
+            "label": "NC_002333.2",
+            "color": "",
+            "losat_gencode": 1
+          },
+          {
+            "placeIndex": 2,
+            "label": "Series 3",
+            "color": "",
+            "losat_gencode": 1
+          }
+        ],
+        "withoutFile": []
+      }
+    },
+    {
+      "name": "files no entry claims take the stored label text past the series",
+      "sourceFiles": [
+        {
+          "name": "a.fna",
+          "size": 10,
+          "lastModified": 0
+        },
+        {
+          "name": "b.fna",
+          "size": 20,
+          "lastModified": 0
+        },
+        {
+          "name": "c.fna",
+          "size": 30,
+          "lastModified": 0
+        }
+      ],
+      "circularConservation": {
+        "labels": "Not used, Listed B\n  Listed C ,",
+        "series": [
+          {
+            "sourceKey": "a.fna|10|0|0",
+            "fileName": "a.fna",
+            "sourceIndex": 0,
+            "label": "A genome"
+          }
+        ]
+      },
+      "expected": {
+        "rings": [
+          {
+            "placeIndex": 0,
+            "label": "A genome",
+            "color": "",
+            "losat_gencode": 1
+          },
+          {
+            "placeIndex": 1,
+            "label": "Listed B",
+            "color": "",
+            "losat_gencode": 1
+          },
+          {
+            "placeIndex": 2,
+            "label": "Listed C",
+            "color": "",
+            "losat_gencode": 1
+          }
+        ],
+        "withoutFile": []
+      }
+    },
+    {
+      "name": "an entry whose file is gone draws no ring",
+      "sourceFiles": [
+        {
+          "name": "a.fna",
+          "size": 10,
+          "lastModified": 0
+        },
+        null
+      ],
+      "circularConservation": {
+        "series": [
+          {
+            "sourceKey": "a.fna|10|0|0",
+            "fileName": "a.fna",
+            "sourceIndex": 0,
+            "label": "A genome"
+          },
+          {
+            "sourceKey": "lost.fna|10|0|0",
+            "fileName": "lost.fna",
+            "sourceIndex": 1,
+            "label": "Lost genome"
+          }
+        ]
+      },
+      "expected": {
+        "rings": [
+          {
+            "placeIndex": 0,
+            "label": "A genome",
+            "color": "",
+            "losat_gencode": 1
+          }
+        ],
+        "withoutFile": [
+          1
+        ]
+      }
+    },
+    {
+      "name": "a series colour, scheme colours and genetic codes",
+      "sourceFiles": [
+        {
+          "name": "a.fna",
+          "size": 10,
+          "lastModified": 0
+        },
+        {
+          "name": "b.fna",
+          "size": 20,
+          "lastModified": 0
+        },
+        {
+          "name": "c.fna",
+          "size": 30,
+          "lastModified": 0
+        },
+        {
+          "name": "d.fna",
+          "size": 40,
+          "lastModified": 0
+        }
+      ],
+      "circularConservation": {
+        "colorScheme": "ten",
+        "series": [
+          {
+            "sourceKey": "a.fna|10|0|0",
+            "fileName": "a.fna",
+            "sourceIndex": 0,
+            "label": "A",
+            "color": "#D62728",
+            "losat_gencode": 4
+          },
+          {
+            "sourceKey": "b.fna|20|0|0",
+            "fileName": "b.fna",
+            "sourceIndex": 1,
+            "label": "B",
+            "schemeIndex": 2,
+            "losat_gencode": "11"
+          },
+          {
+            "sourceKey": "c.fna|30|0|0",
+            "fileName": "c.fna",
+            "sourceIndex": 2,
+            "label": "C",
+            "color": "#F00",
+            "losat_gencode": 0
+          }
+        ]
+      },
+      "expected": {
+        "rings": [
+          {
+            "placeIndex": 0,
+            "label": "A",
+            "color": "#d62728",
+            "losat_gencode": 4
+          },
+          {
+            "placeIndex": 1,
+            "label": "B",
+            "color": "#8fc4c0",
+            "losat_gencode": 11
+          },
+          {
+            "placeIndex": 2,
+            "label": "C",
+            "color": "#ff0000",
+            "losat_gencode": 1
+          },
+          {
+            "placeIndex": 3,
+            "label": "d",
+            "color": "#e5a972",
+            "losat_gencode": 1
+          }
+        ],
+        "withoutFile": []
+      }
+    },
+    {
+      "name": "without a colour scheme a ring without its own colour takes the default",
+      "sourceFiles": [
+        {
+          "name": "a.fna",
+          "size": 10,
+          "lastModified": 0
+        },
+        {
+          "name": "b.fna",
+          "size": 20,
+          "lastModified": 0
+        }
+      ],
+      "circularConservation": {
+        "series": [
+          {
+            "sourceKey": "a.fna|10|0|0",
+            "fileName": "a.fna",
+            "sourceIndex": 0,
+            "label": "A",
+            "color": "#d62728"
+          },
+          {
+            "sourceKey": "b.fna|20|0|0",
+            "fileName": "b.fna",
+            "sourceIndex": 1,
+            "label": "B",
+            "color": "not a colour"
+          }
+        ]
+      },
+      "expected": {
+        "rings": [
+          {
+            "placeIndex": 0,
+            "label": "A",
+            "color": "#d62728",
+            "losat_gencode": 1
+          },
+          {
+            "placeIndex": 1,
+            "label": "B",
+            "color": "",
+            "losat_gencode": 1
+          }
+        ],
+        "withoutFile": []
+      }
+    },
+    {
+      "name": "a Session as the Web saved it, with file fields the matching does not read",
+      "sourceFiles": [
+        {
+          "name": "NC_002333.2.fna",
+          "type": "",
+          "size": 16886,
+          "lastModified": 1767225600000
+        }
+      ],
+      "circularConservation": {
+        "enabled": true,
+        "source": "losat",
+        "losat_program": "tblastx",
+        "subject_gencode": 1,
+        "reference": "auto",
+        "labels": "",
+        "ring_width": null,
+        "ring_gap": null,
+        "series": [
+          {
+            "sourceKey": "NC_002333.2.fna|16886|1767225600000|0",
+            "fileName": "NC_002333.2.fna",
+            "sourceIndex": 0,
+            "label": "Danio rerio",
+            "color": "#d62728",
+            "losat_gencode": 1
+          }
+        ]
+      },
+      "expected": {
+        "rings": [
+          {
+            "placeIndex": 0,
+            "label": "Danio rerio",
+            "color": "#d62728",
+            "losat_gencode": 1
+          }
+        ],
+        "withoutFile": []
+      }
+    },
+    {
+      "name": "an entry whose stored place holds a file of another name draws no ring, and that file draws as one no entry claims",
+      "sourceFiles": [
+        {
+          "name": "a.fna",
+          "size": 10,
+          "lastModified": 0
+        },
+        {
+          "name": "b.fna",
+          "size": 20,
+          "lastModified": 0
+        }
+      ],
+      "circularConservation": {
+        "series": [
+          {
+            "sourceKey": "gone.fna|30|0|0",
+            "fileName": "gone.fna",
+            "sourceIndex": 1,
+            "label": "Gone genome",
+            "color": "#1f77b4",
+            "losat_gencode": 2
+          }
+        ]
+      },
+      "expected": {
+        "rings": [
+          {
+            "placeIndex": 0,
+            "label": "a",
+            "color": "",
+            "losat_gencode": 1
+          },
+          {
+            "placeIndex": 1,
+            "label": "b",
+            "color": "",
+            "losat_gencode": 1
+          }
+        ],
+        "withoutFile": [
+          0
+        ]
+      }
+    },
+    {
+      "name": "an entry without a label takes its stored name, else the stored label list at its file's place",
+      "sourceFiles": [
+        {
+          "name": "a.fna",
+          "size": 10,
+          "lastModified": 0
+        },
+        {
+          "name": "b.fna",
+          "size": 20,
+          "lastModified": 0
+        }
+      ],
+      "circularConservation": {
+        "labels": "List A, List B",
+        "series": [
+          {
+            "sourceKey": "a.fna|10|0|0",
+            "fileName": "a.fna",
+            "sourceIndex": 0,
+            "name": "Named A"
+          },
+          {
+            "sourceKey": "b.fna|20|0|0",
+            "fileName": "b.fna",
+            "sourceIndex": 1,
+            "label": null
+          }
+        ]
+      },
+      "expected": {
+        "rings": [
+          {
+            "placeIndex": 0,
+            "label": "Named A",
+            "color": "",
+            "losat_gencode": 1
+          },
+          {
+            "placeIndex": 1,
+            "label": "List B",
+            "color": "",
+            "losat_gencode": 1
+          }
+        ],
+        "withoutFile": []
+      }
+    }
+  ]
+}

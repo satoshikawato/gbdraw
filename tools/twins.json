@@ -50,7 +50,7 @@
       "id": "vector:tests/fixtures/comparison_ring_default_label_cases.json",
       "concern": "Default comparison ring label from the file name (D-03)",
       "pythonOwner": [
-        "gbdraw/io/comparison_sequences.py:comparison_file_stem"
+        "gbdraw/io/comparison_sequences.py:comparison_default_label"
       ],
       "jsOwner": [
         "gbdraw/web/js/services/conservation-series.js:defaultConservationSeriesLabel"
@@ -1660,7 +1660,7 @@
     },
     {
       "id": "vector:tests/fixtures/conservation_series_order_vectors.json",
-      "concern": "Which comparison genome file each Circular similarity ring entry of a Session 29-30 that the Web saved from its GUI state (0.12.x, 0.13.0) draws, in which order, and with which label, colour, genetic code and source: entries matched to their files by source key, then by an unambiguous file name, then by the place the Session stored; files that no entry claims follow with their default label (OV-4435, OV-4436)",
+      "concern": "Which comparison genome file each Circular similarity ring entry of a Session 27-30 that the Web saved from its GUI state (0.12.x, 0.13.0) draws, in which order, and with which label, colour, genetic code and source: entries matched to their files by source key, then by an unambiguous file name, then by the place the Session stored when the file there has the entry's file name, as Load reconciles them before Generate; files that no entry claims follow with their default label (OV-4435, OV-4436)",
       "pythonOwner": [
         "gbdraw/session_io.py:_session_ring_series"
       ],
@@ -1668,14 +1668,13 @@
         "gbdraw/web/js/services/conservation-series.js:orderedConservationSources"
       ],
       "vector": "tests/fixtures/conservation_series_order_vectors.json",
-      "reason": "The command line replays a Session 29-30 that the Web saved from its GUI state: it holds no request, only the drawing's ring entries and files. Web Generate matches them with orderedConservationSources; the replay must match them the same way to draw the rings the Web draws (OV-4435: the replay drew no LOSAT ring; OV-4436: an uploaded ring lost its label, colour and width). The vector runs through both owners.",
-      "retireWhen": "the command line replays a Session 29-30 through a request converted once from its GUI state, or no supported Session is replayed from its GUI state",
+      "reason": "The command line replays a Session 27-30 that the Web saved from its GUI state: it holds no request, only the drawing's ring entries and files. Web Load reconciles them with reconcileConservationSeries and Generate orders them with orderedConservationSources; the replay must match them the same way to draw the rings the Web draws (OV-4435: the replay drew no LOSAT ring; OV-4436: an uploaded ring lost its label, colour and width). The vector runs through both owners.",
+      "retireWhen": "the command line replays a Session 27-30 through a request converted once from its GUI state, or no supported Session is replayed from its GUI state",
       "source": "OV-4435 fix (S4-2): the replay needs the Web's ring matching",
       "whyNotAskPython": "Web Generate, the ring keys and Add Seq read the ring order on the page, synchronously, from the drawing's state; a Load that needs no Python leaves the Worker unconstructed, and the command line cannot run the Web's code.",
       "whyNotGenerate": "The rule is a matching over each side's own form of the state (the Web's drawing, the Session JSON the command line reads), not a value; the default label it uses is already one registered twin (comparison_ring_default_label_cases.json), and there is no further Python value to generate from.",
       "retireBy": "2027-03-31",
-      "waiver": "The row registers the twin of a fix pull request before that fix lands; no row was retired first because this authority-only pull request holds no production change. Released Sessions (0.12.x, 0.13.0) can only be replayed with their rings through this matching.",
-      "pending": true
+      "waiver": "The row registers the twin of a fix pull request before that fix lands; no row was retired first because this authority-only pull request holds no production change. Released Sessions (0.12.x, 0.13.0) can only be replayed with their rings through this matching."
     }
   ]
 }

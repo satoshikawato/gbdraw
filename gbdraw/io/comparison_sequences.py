@@ -29,6 +29,7 @@ from Bio import SeqIO
 from Bio.Seq import Seq, UndefinedSequenceError
 from Bio.SeqRecord import SeqRecord
 
+from gbdraw.core.numeric import JS_WHITESPACE
 from gbdraw.exceptions import ValidationError
 from gbdraw.io.input_text import GZIP_ERRORS, read_sequence_text
 
@@ -45,8 +46,8 @@ class ComparisonSequenceFile:
     file named otherwise reads under its own path): every message and the
     default label name the file by it. ``record_label`` is the label the file
     names itself (GenBank / DDBJ: the first record's DEFINITION, else its
-    organism), or ``None``; ``label`` falls back to :func:`comparison_file_stem`
-    of ``name`` when it is ``None``.
+    organism), or ``None``; ``label`` falls back to
+    :func:`comparison_default_label` of ``name`` when it is ``None``.
     """
 
     path: str
@@ -63,18 +64,22 @@ class ComparisonSequenceFile:
 def comparison_file_stem(path: str | os.PathLike[str]) -> str:
     """The file name without its last extension: ``genome.v2.fasta`` -> ``genome.v2``.
 
-    The default label of a ring whose file names no label (D-03) and the stem
-    of its raw LOSAT TSV name; the Web ``defaultConservationSeriesLabel`` uses
-    the same rule (``tests/fixtures/comparison_ring_default_label_cases.json``).
+    The stem of a ring's raw LOSAT TSV name, and the step of
+    :func:`comparison_default_label` that drops the extension.
     """
 
     return re.sub(r"\.[^.]+$", "", os.path.basename(os.fspath(path)))
 
 
 def comparison_default_label(name: str) -> str:
-    """The label of a ring whose file names none (D-03): :func:`comparison_file_stem` of ``name``, else ``name``."""
+    """The label of a ring whose file names none (D-03): the file name less the white space around it, without its
+    last extension and the white space that leaves; the whole trimmed name when that leaves nothing ('.fasta', ' .fa':
+    OV-4452), and '' for a blank name, which its caller numbers. White space is JavaScript's ``trim``: the Web
+    ``defaultConservationSeriesLabel`` gives the same label (``tests/fixtures/comparison_ring_default_label_cases.json``).
+    """
 
-    return comparison_file_stem(name).strip() or name
+    whole = os.path.basename(name).strip(JS_WHITESPACE)
+    return comparison_file_stem(whole).strip(JS_WHITESPACE) or whole
 
 
 def _unreadable(message: str, *, reason: str | None = None) -> ValidationError:

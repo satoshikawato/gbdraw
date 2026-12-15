@@ -6828,6 +6828,12 @@ for (const invalid of ['10', '10px', true, [], {}, Infinity, NaN, -1, -0.5]) {
   assert.deepEqual(ringLabels(labelled), ['Caenorhabditis']);
   labelled.diagramOptions.conservationLabels = [''];
   assert.deepEqual(ringLabels(labelled), ['caenorhabditis-human.tlosatx']);
+  // A blank stored label takes the one default-label rule (defaultConservationSeriesLabel, the twin of Python's
+  // comparison_default_label): a file name with an empty stem keeps the whole name (OV-4452).
+  const resources = structuredClone(session.resources);
+  resources['conservation-blast-files-1'].name = '.tsv';
+  assert.deepEqual(projectStoredSession({ renderRequest: labelled, resources })
+    .config.circularConservation.series.map((entry) => entry.label), ['.tsv']);
 }
 
 // OV-133: the GenBank reads with which Web Load names the rendered-ID edits of
