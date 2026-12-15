@@ -487,14 +487,15 @@ def test_t5_at_12pt_needs_more_room_than_its_ellipse_so_the_packer_is_not_tried(
 
 
 @pytest.mark.circular
-def test_a_record_the_packer_cannot_fit_keeps_todays_placement_and_stop(
+def test_a_record_no_look_fits_draws_the_look_without_overlapping_labels(
     tmp_path: Path, looks: list[tuple[PackerLook, bool]]
 ) -> None:
-    """P1 15 px on one strand: look 2 has no placement, and look 1's placement is rejected after the clearance chain
-    and the repair, so the record keeps today's placement and stops with today's counts."""
+    """P1 15 px on one strand: "half" has no placement, and "pole"'s placement keeps defects after the clearance
+    chain and the repair. Today's placement has overlapping labels (15 pairs, and 12 crossing pairs), which stop the
+    figure; "pole"'s has none, only crossing leaders, so it is drawn with its warning (CP-D48)."""
 
     args = ["--gbk", str(TEST_INPUTS / "NC_005856.1.gb"), *DENSE[1:], "--label_font_size", "15"]
-    with pytest.raises(LabelsDoNotFitError, match=r"15 label pairs overlap, 12 leader pairs cross"):
+    with pytest.raises(LabelLeadersCrossWarning, match=r"0 label pairs overlap, 69 leader pairs cross\). The figure is drawn"):
         _draw(tmp_path, args)
     assert looks == [("half", False), ("pole", True)]
 
