@@ -1884,7 +1884,7 @@ def _place_linear_annotation_labels_by_record(
                 inks = own_ink(other) + (
                     linear_annotation_label_inks(placed[other].by_slot, plans[other], other) if other < index else []
                 )
-                obstacles.extend(item._replace(box=item.box.translated(dx, dy)) for item in inks)
+                obstacles.extend(item.translated(dx, dy) for item in inks)
         placed.append(
             place_linear_annotation_labels(
                 record_index=index,
