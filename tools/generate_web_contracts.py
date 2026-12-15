@@ -221,6 +221,8 @@ _DERIVED: tuple[tuple[str, str, str], ...] = (
     ("PROTEIN_COMPARISON_FLAGS", "gbdraw.linear", "describe_protein_comparison_flags"),
     # The option of each depth track series setting: the Source recipe writes a series' settings with them.
     ("DEPTH_SERIES_FLAGS", "gbdraw.cli_utils.common", "describe_depth_series_flags"),
+    # Each spelling of --definition_font_size: Load asks Python for a CLI Circular Session's font only when one is given.
+    ("CLI_DEFINITION_FONT_SPELLINGS", "gbdraw.session_migration", "cli_definition_font_spellings"),
 )
 # (Web name, Python module, dataclass, field): the values of a field typed as a
 # string Literal (typing.get_args, in the owner's order) and the field's

@@ -37,7 +37,7 @@
      "status": "error",
      "error": "SESSION_SAVE_REQUIRES_GENERATE"
     },
-    "areas": "0de083a01126"
+    "areas": "04cc04fa1edb"
    },
    "requests": {
     "committed": {
@@ -150,7 +150,7 @@
   }
  },
  "areaSets": {
-  "0de083a01126": {
+  "04cc04fa1edb": {
    "state.mode": "a61c6a9679c686ca",
    "state.sessionTitle": "7941c01c181e05cd",
    "state.results": "650520a1dcfa5736",
@@ -210,7 +210,7 @@
    "state.generationFailureRecovery": "1c197daef20de3f4",
    "state.svgContent": "7441dfc0c15462c2",
    "drawings.circular.addedLegendCaptions": "0f0bc932a5b9fc1e",
-   "drawings.circular.adv": "734629cb46cff190",
+   "drawings.circular.adv": "a23b0d2f5af2b71e",
    "drawings.circular.annotationSets": "4f53cda18c2baa0c",
    "drawings.circular.canonicalLabelOverrideRows": "99bcfca61a865fe7",
    "drawings.circular.canvasPadding": "9b646bdfa19d75d9",

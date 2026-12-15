@@ -10,7 +10,13 @@
 // the base Load with that migration added, but for the differences the
 // hand-offs of PR-D steps D2 and D3a class (no rows for Python's "none" small
 // tick interval, OV-791; schema-1 comparisons read as their schema-2
-// re-saves; the committed request of schema 9).
+// re-saves; the committed request of schema 9). Since OV-3323 a stored full
+// config's packaged Circular definition size (18) loads as Auto, as Python
+// draws it, so HmmtDNA's command-line Session (no `--definition_font_size`)
+// loads its Default font size as Auto; it still draws at 18 px. Since OV-4406
+// the line interval of that Auto definition (20, the one 18 px derives) loads
+// as following the drawn size, as Python reads it, so its Circular adv area
+// holds no interval.
 //
 //   UPDATE_LEGACY_LOAD_EXPECTATIONS=1 node --test tests/web/legacy-request-sessions.test.mjs
 //

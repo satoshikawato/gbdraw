@@ -162,6 +162,7 @@ from gbdraw.diagrams.circular.assemble import (
 )
 from gbdraw.diagrams.circular.parts import (
     CircularCircleUnit,
+    CircularDefinitionFont,
     CircularOneCircle,
     CircularPresentationInputs,
     CircularRecordData,
@@ -197,6 +198,7 @@ from gbdraw.labels.circular_fit import (
     CircularLabelLayout,
     check_circular_label_fit,
     circular_label_outcome,
+    font_grid,
     labels_not_placed,
 )
 from gbdraw.labels.filtering import (
@@ -206,6 +208,7 @@ from gbdraw.labels.filtering import (
     read_qualifier_priority_file,
 )
 from gbdraw.labels.fit import (
+    DEFINITION_FONT_PATH,
     FITS,
     WARN_SEARCH_SECONDS,
     LabelFitReport,
@@ -285,6 +288,7 @@ from gbdraw.linear_comparison import (
 from gbdraw.mode_profiles import (
     DEFAULT_FEATURE_TYPES,
     ComparisonThresholds,
+    circular_definition_auto_start_px,
 )
 from gbdraw.render.document import bind_export_size, drawing_size
 from gbdraw.render.export_limits import bind_export_wrap
@@ -474,6 +478,21 @@ def _set_config_paths(options: CircularDiagramOptions | LinearDiagramOptions) ->
     """The config paths the caller's ``config_overrides`` set, which a label-fit row keeps."""
 
     return frozenset(path for path, value in (options.config_overrides or {}).items() if value is not None)
+
+
+def _requested_definition_font(
+    options: CircularDiagramOptions, cfg: GbdrawConfig, row_overrides: Mapping[str, object]
+) -> CircularDefinitionFont:
+    """The Circular definition font the figure asks for: set when the caller's config overrides (the CLI's
+    ``--definition_font_size``, the Web field, a Session's value) or a label-fit row set it, or when the config's
+    size is not the packaged start size (a full config that holds a set size); Auto otherwise."""
+
+    set_paths = _set_config_paths(options)
+    return CircularDefinitionFont(
+        auto=DEFINITION_FONT_PATH not in set_paths | frozenset(row_overrides)
+        and float(cfg.objects.definition.circular.font_size) == circular_definition_auto_start_px(),
+        set_paths=set_paths,
+    )
 
 
 def _resolve_diagram_options_config(
@@ -3445,6 +3464,7 @@ def _compose_circular_record(
             ),
             definition_group_id=context.definition_group_id,
             center_reserved_radius=inputs.center_reserved_radius,
+            definition_font=inputs.definition_font,
             record_transform=context.record_transform,
             record_presentation=context.record_presentation,
         ),
@@ -3985,6 +4005,7 @@ def _grid_record_drawing(
     record_index: int,
     scaled_cfg: GbdrawConfig,
     definition_group_id: str | None,
+    definition_font: CircularDefinitionFont,
 ) -> Drawing:
     """The one-record assembly of one record of the canvas, at its own scale and without a Legend or plot title."""
 
@@ -4016,6 +4037,7 @@ def _grid_record_drawing(
             plot_title=None,
             plot_title_position="none",
             center_reserved_radius=inputs.center_reserved_radius,
+            definition_font=definition_font,
             circular_track_slots=tracks.slots,
             _implicit_track_stack=tracks.implicit,
             _label_pass=inputs._label_pass,
@@ -4054,38 +4076,68 @@ def _grid_record_drawing(
     )
 
 
+def _one_grid_definition_size(
+    results: list[CircularAssemblyResult],
+    start_px: float,
+    font: CircularDefinitionFont,
+    drawn: Callable[[int, CircularDefinitionFont], CircularAssemblyResult],
+) -> list[CircularAssemblyResult]:
+    """One Auto definition size on every record of a canvas (AUTO-DEFINITION-FONT-SHRINK).
+
+    When a record drew its definition below the start size, the canvas draws
+    the first size of the font grid at which no line of any record meets a
+    track (``CircularDefinitionFontFit.clears``), else the start size, where a
+    record that cannot clear warns. ``drawn`` assembles a record again at
+    that size when it drew another one; its tracks and labels stay as placed
+    around the start-size text, so only its definition group changes. The
+    size is in figure px, which is also a record's px: a record's scale
+    changes its radius, not its text (``_scale_circular_cfg``), and the
+    canvas only moves a record (``_merge_grid_records``).
+    """
+
+    fits = {index: result.definition_font_fit for index, result in enumerate(results) if result.definition_font_fit}
+    if all(fit.drawn_px == start_px for fit in fits.values()):
+        return results
+    size = next((size for size in font_grid(start_px) if all(fit.clears(size) for fit in fits.values())), start_px)
+    return [
+        drawn(index, replace(font, figure_px=size)) if index in fits and fits[index].drawn_px != size else result
+        for index, result in enumerate(results)
+    ]
+
+
 def _assemble_grid_records(grid: _CircularGrid, ring_names: Mapping[int, DrawnLegendName]) -> _CircularGridDrawings:
     """Assemble each record of the canvas; a record ID that several records share names their definitions apart."""
 
     records = grid.records.records
-    record_results: list[CircularAssemblyResult] = []
-    record_radii_px: list[float] = []
     track_slot_geometry_records: list[CircularTrackSlotRecord] = []
     record_id_counts = Counter(str(record.id) for record in records)
-    total_record_count = len(records)
-    for record_index, (record, record_scale) in enumerate(zip(records, grid.record_scales)):
-        scaled_cfg = _scale_circular_cfg(grid.cfg, scale=record_scale)
-        record_radii_px.append(float(scaled_cfg.canvas.circular.radius))
-        raw_record_id = str(record.id)
-        definition_group_id = (
-            definition_group_svg_id(
-                raw_record_id,
-                mode="circular",
-                record_index=record_index,
-                record_count=total_record_count,
-            )
-            if record_id_counts[raw_record_id] > 1
-            else None
-        )
-        result = _require_circular_assembly_result(
-            _grid_record_drawing(grid, ring_names, record_index, scaled_cfg, definition_group_id)
-        )
-        record_results.append(result)
+    scaled_cfgs = [_scale_circular_cfg(grid.cfg, scale=record_scale) for record_scale in grid.record_scales]
+    definition_group_ids = [
+        definition_group_svg_id(str(record.id), mode="circular", record_index=index, record_count=len(records))
+        if record_id_counts[str(record.id)] > 1
+        else None
+        for index, record in enumerate(records)
+    ]
+
+    def drawn(record_index: int, font: CircularDefinitionFont) -> CircularAssemblyResult:
+        return _require_circular_assembly_result(_grid_record_drawing(
+            grid, ring_names, record_index, scaled_cfgs[record_index], definition_group_ids[record_index], font
+        ))
+
+    record_results = _one_grid_definition_size(
+        [drawn(record_index, grid.inputs.definition_font) for record_index in range(len(records))],
+        float(grid.cfg.objects.definition.circular.font_size),
+        grid.inputs.definition_font,
+        drawn,
+    )
+    for record_index, result in enumerate(record_results):
         for record_payload in result.track_slot_geometry["records"]:
             updated_record = record_payload.copy()
             updated_record["recordIndex"] = int(record_index)
             track_slot_geometry_records.append(updated_record)
-    return _CircularGridDrawings(record_results, record_radii_px, track_slot_geometry_records)
+    return _CircularGridDrawings(
+        record_results, [float(cfg.canvas.circular.radius) for cfg in scaled_cfgs], track_slot_geometry_records
+    )
 
 
 def _circular_grid_bounds(grid: _CircularGrid, drawings: _CircularGridDrawings) -> _CircularGridLayout:
@@ -4634,6 +4686,7 @@ def build_circular_diagram(
             ),
             plot_title_font_size=options.plot_title_font_size,
             keep_full_definition_with_plot_title=options.keep_full_definition_with_plot_title,
+            definition_font=_requested_definition_font(options, drawn_cfg, config_overrides),
             # The "narrow the inside tracks" row sets the radius (PD-OI-097).
             center_reserved_radius=(
                 row_center_reserved_radius
@@ -5076,6 +5129,7 @@ def build_circular_multi_diagram(
             ),
             plot_title_font_size=options.plot_title_font_size,
             keep_full_definition_with_plot_title=options.keep_full_definition_with_plot_title,
+            definition_font=_requested_definition_font(options, drawn_cfg, config_overrides),
             # The "narrow the inside tracks" row sets the radius (PD-OI-097).
             center_reserved_radius=(
                 row_center_reserved_radius

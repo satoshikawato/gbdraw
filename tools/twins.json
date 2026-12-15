@@ -1635,8 +1635,7 @@
       "whyNotAskPython": "Web Load reads a stored Circular request's full config before any Worker is started: a saved Session loads its definition font field without Python (a Load that needs no Python leaves the Worker unconstructed).",
       "whyNotGenerate": "The start size the rule compares with is generated from Python (`circularDefinitionStartPx`); the rule itself is a comparison each side makes on its own form of the request (Python on the parsed config, the Web on the stored JSON), so there is no further Python value to generate from.",
       "retireBy": "2027-03-31",
-      "waiver": "The row registers the twin of a fix pull request before that fix lands; no row was retired first because this authority-only pull request holds no production change. The row retires when Web Load reads a stored request's set and Auto sizes through Python.",
-      "pending": true
+      "waiver": "The row registers the twin of a fix pull request before that fix lands; no row was retired first because this authority-only pull request holds no production change. The row retires when Web Load reads a stored request's set and Auto sizes through Python."
     },
     {
       "id": "constant:gallery-remote-assets",

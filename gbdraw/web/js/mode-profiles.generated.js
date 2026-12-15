@@ -57,6 +57,8 @@ export const MODE_PROFILE_DATA = deepFreeze({
         "objects.depth.tick_font_size"
       ]
     },
+    "circularDefinitionStartInterval": 20,
+    "circularDefinitionStartPx": 18.0,
     "circularSlots": {
       "gapPx": 3.9,
       "oneCircleWidthPx": {
@@ -227,6 +229,10 @@ export const MODE_PROFILE_DATA = deepFreeze({
     "depthWindow": {
       "divisor": 10,
       "minWindow": 100
+    },
+    "linearDefinitionFontPx": {
+      "long": 10.0,
+      "short": 24.0
     },
     "linearLabelSizeRecords": {
       "all": "all",

@@ -363,16 +363,36 @@ def _face_text_box(face: FontFace, text, font_size):
     space is collapsed as renderers draw it (``collapse_svg_white_space``). A
     character the face lacks counts as an em box (advance and ink one em wide,
     ``hhea`` ascent to descent high), as a fallback font draws it. The height
-    is the tallest glyph's top to the lowest glyph's bottom.
+    is the tallest glyph's top to the lowest glyph's bottom. The face is read
+    once per text (``_face_text_units``); each size only scales it.
     """
     font = load_font(face)
     if font is None:
         # Fallback approximation
         return len(str(text)) * float(font_size) * 0.6, float(font_size)
 
+    units = _face_text_units(face, text)
+    if units is None:
+        return 0.0, 0.0
+    total_advance_width, glyph_height, units_per_em = units
+
+    # SVG font-size values are user units (CSS px in the generated SVG).
+    scale_factor = float(font_size) / units_per_em
+    text_width_pixels = total_advance_width * scale_factor
+    text_height_pixels = glyph_height * scale_factor
+
+    return text_width_pixels, text_height_pixels
+
+
+@functools.lru_cache(maxsize=8192)
+def _face_text_units(face: FontFace, text) -> tuple[int, int, int] | None:
+    """``_face_text_box`` in font units: the kerned advance, the glyph-extent height and the face's units per em;
+    None for text that collapses to nothing. Read only for a face ``load_font`` reads."""
+
+    font = load_font(face)
+    assert font is not None
     hmtx = font["hmtx"]
-    head = font["head"]
-    units_per_em = head.unitsPerEm
+    units_per_em = font["head"].unitsPerEm
 
     t = _measured_cmap(font)
 
@@ -382,7 +402,7 @@ def _face_text_box(face: FontFace, text, font_size):
 
     text_str = collapse_svg_white_space(str(text))
     if not text_str:
-        return 0.0, 0.0
+        return None
 
     previous_glyph_name: Optional[str] = None
 
@@ -421,12 +441,7 @@ def _face_text_box(face: FontFace, text, font_size):
 
         previous_glyph_name = glyph_name
 
-    # SVG font-size values are user units (CSS px in the generated SVG).
-    scale_factor = float(font_size) / units_per_em
-    text_width_pixels = total_advance_width * scale_factor
-    text_height_pixels = (max(ymaxes) + abs(min(ymins))) * scale_factor
-
-    return text_width_pixels, text_height_pixels
+    return total_advance_width, max(ymaxes) + abs(min(ymins)), units_per_em
 
 
 def measurement_font_file(
