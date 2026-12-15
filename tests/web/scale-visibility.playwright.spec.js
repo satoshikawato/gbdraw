@@ -278,7 +278,9 @@ const gcSeriesLineCase = async (page, mode) => {
   await page.locator('select[aria-label="GC Content Baseline"]').selectOption('value');
   await page.locator('input[aria-label="GC Content Baseline value"]').fill('44');
   await page.locator('input[aria-label="GC Content Baseline value"]').press('Tab');
-  await page.locator('input[type="color"][aria-label="GC Content Negative Color"]').fill('#ff0000');
+  const negativeColor = page.locator('input[type="color"][aria-label="GC Content Negative Color"]');
+  await expect(negativeColor, 'unset, the field shows the color the track draws').toHaveValue(areaFigure.gc_content[0].fill.toLowerCase());
+  await negativeColor.fill('#ff0000');
   await page.locator('select[aria-label="GC Skew Style"]').selectOption('line');
   await page.locator('select[aria-label="GC Skew Baseline"]').selectOption('mean');
 
