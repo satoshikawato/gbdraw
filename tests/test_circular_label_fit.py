@@ -567,12 +567,10 @@ def test_one_budget_covers_the_switches_then_the_font_scan(monkeypatch: pytest.M
     assert row is not None and row.values == {path: 12.0 for path in FONT_SIZE_PATHS}
 
 
-def test_the_first_verification_starts_while_any_time_is_left_and_the_next_waits_for_its_measure(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_the_first_verification_starts_while_any_time_is_left(monkeypatch: pytest.MonkeyPatch) -> None:
     """OV-2527: no estimate before a verification is measured, so the first starts with 1 s left, even if it then
-    takes 5 s (a row passes its bound by at most one verification); the next would end after the deadline and does
-    not start."""
+    takes 5 s (a row passes its bound by at most one verification). The wait of a later verification of the same
+    search for that measure is pinned by the test below."""
 
     clock = [0.0]
     monkeypatch.setattr(circular_fit_module.time, "monotonic", lambda: clock[0])
@@ -586,8 +584,32 @@ def test_the_first_verification_starts_while_any_time_is_left_and_the_next_waits
     clock[0] = 29.0
 
     assert search.row("labels_out", deadline=30.0).status == "not_found"
-    assert search.row("radial", deadline=30.0).status == "not_computed"
     assert calls == [{SCOPE_PATH: "outer"}]
+
+
+def test_a_long_verification_bounds_the_rest_of_its_call_and_not_a_later_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    """OV-4474: within one search, the next verification starts only if one as long as the last ends before the
+    deadline (the CLI's bound is unchanged); a later call with a deadline of its own starts its first value while any
+    of its time is left, however long the last verification took."""
+
+    clock = [0.0]
+    monkeypatch.setattr(circular_fit_module.time, "monotonic", lambda: clock[0])
+    verify, calls = _assembly(_p1_inner)
+
+    def slow(values: Mapping[str, object]) -> LabelFitVerification:
+        clock[0] += 20.0
+        return verify(values)
+
+    search = CircularLabelFitSearch([_inner_layout()], slow, offer_notice_rows=True)
+
+    # One call: labels_out takes 20 s of 30 s; radial (20 s more) would end after the deadline and does not start.
+    rows = {row.kind: row.status for row in search.rows(deadline=30.0)}
+    assert calls == [{SCOPE_PATH: "outer"}]
+    assert rows["labels_out"] == "not_found" and rows["radial"] == "not_computed"
+
+    # A later call with 10 s left of its own deadline starts radial, though the last verification took 20 s.
+    assert search.row("radial", deadline=clock[0] + 10.0).status == "not_found"
+    assert calls == [{SCOPE_PATH: "outer"}, {PLACEMENT_PATH: "radial"}]
 
 
 def test_the_outer_error_path_computes_every_row_past_the_budget(monkeypatch: pytest.MonkeyPatch) -> None:

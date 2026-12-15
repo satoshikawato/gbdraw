@@ -1069,6 +1069,52 @@ def test_a_web_row_of_a_figure_whose_first_assembly_took_the_whole_bound_still_v
     assert row["status"] != "not_computed", row["reason"]
 
 
+@pytest.mark.usefixtures("todays_label_placement_only")
+def test_a_web_row_searched_after_a_verification_that_took_the_whole_bound_starts_its_first_value(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """OV-4474: a later row search has its own 30 s, and its first value starts while any of it is left, however
+    long the last verification of an earlier search took. Before, a verification of 30 s or more left every later
+    row "No value found within 30 seconds." with no value tried."""
+
+    import time
+
+    import gbdraw.api.diagram as diagram_module
+    from gbdraw.api.diagram import build_circular_diagram, label_fit_report
+
+    clock = [0.0]
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    real_assemble = diagram_module.assemble_circular_diagram_from_record
+    assemblies: list[float] = []
+
+    def timed_assemble(*args: object, **kwargs: object):
+        # The figure draws in half a second; each verification takes the whole Web bound.
+        clock[0] += 0.5 if not assemblies else WEB_ROW_SEARCH_SECONDS
+        assemblies.append(clock[0])
+        return real_assemble(*args, **kwargs)
+
+    monkeypatch.setattr(diagram_module, "assemble_circular_diagram_from_record", timed_assemble)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        # The search while drawing has 1 s: its first verification runs to 30.5 s and leaves the other rows.
+        drawing = build_circular_diagram(
+            _crossing_record(), options=_crossing_options(), _label_fit_warn_search_seconds=1.0
+        )
+    report = label_fit_report(drawing)
+    assert report is not None and report.drawn
+    assert len(assemblies) == 2
+    left = [row.kind for row in report.rows if row.status == "not_computed"]
+    assert left
+    searches = LabelFitRowSearches()
+    (token,) = searches.retain("circular", [drawing])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        row = searches.row(str(token), left[0])
+
+    assert len(assemblies) > 2
+    assert row["status"] != "not_computed", row["reason"]
+
+
 @pytest.mark.parametrize("digit", ("١", "²", "３"))
 def test_label_fit_row_token_with_non_ascii_digits_is_stale(digit: str) -> None:
     rows = _Rows()
